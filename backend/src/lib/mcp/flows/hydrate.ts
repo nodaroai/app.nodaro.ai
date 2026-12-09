@@ -1,4 +1,5 @@
 import { supabase } from "../../supabase.js"
+import { STORED_COPY, jobsFailureTextFor } from "../../provider-words-readers.js"
 import { applyFlowDelta } from "./workflow-delta.js"
 import { workflowIdOfFlowNode } from "./flow-graph.js"
 import { OUTPUT_URL_FIELD, outputKeyOfStep } from "./mappers/kit.js"
@@ -80,8 +81,13 @@ export async function hydrateFlowNodeForJob(jobId: string): Promise<void> {
       .select("id, user_id, node_id, source, status, output_data, error_message, completed_at")
       .eq("id", jobId)
       .maybeSingle()
-    const job = data as JobRow | null
-    if (!job || job.source !== "mcp") return
+    const read = data as JobRow | null
+    if (!read || read.source !== "mcp") return
+    // The graph is a stored copy everyone who opens the conversation reads: a failed job's failure
+    // text goes on it as a reader who is not an admin reads it, decided now (a job whose request
+    // the content check answered, or whose record cannot be read, leaves the neutral sentence).
+    const [job] = await jobsFailureTextFor([read], STORED_COPY)
+    if (!job) return
     // The node id names the conversation (flow-graph.ts flowNodeId); the job
     // carries no workflow_id on purpose.
     const workflowId = workflowIdOfFlowNode(job.node_id)

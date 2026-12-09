@@ -36,6 +36,7 @@ import { redactPrivateJobOutput } from "../../public-job-data.js"
 import { withCollectionReadJobText } from "@nodaro/render-rules"
 import { isParkedJobStatus, TERMINAL_JOB_STATUSES } from "../../job-status.js"
 import { resolveOutputUrl } from "./_job-view.js"
+import { jobFailureTextFor } from "../../provider-words-readers.js"
 import type { ErrorHint } from "../../safety-block.js"
 import { QueuedPollClock } from "../../concurrency-lanes/queued-clock.js"
 import { creditCoordinatorWait, waitsAsJob } from "../../concurrency-lanes/coordinator-wait.js"
@@ -114,6 +115,22 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set<string>(TERMINAL_JOB_STAT
 function errorHintOf(raw: unknown): ErrorHint | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
   return typeof (raw as { kind?: unknown }).kind === "string" ? (raw as ErrorHint) : null
+}
+
+const ABORTED = Symbol("aborted")
+
+/** `work`'s answer, or ABORTED as soon as `signal` aborts (the work itself is left to settle). */
+function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T | typeof ABORTED> {
+  if (!signal) return work
+  if (signal.aborted) return Promise.resolve(ABORTED)
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(ABORTED)
+    signal.addEventListener("abort", onAbort, { once: true })
+    work.then(
+      (value) => { signal.removeEventListener("abort", onAbort); resolve(value) },
+      (err: unknown) => { signal.removeEventListener("abort", onAbort); reject(err) },
+    )
+  })
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -206,11 +223,17 @@ export async function waitForJob(opts: WaitForJobOpts): Promise<WaitForJobResult
       if (TERMINAL_STATUSES.has(status)) {
         // A Read Collection job's text is derived from its records (its route stores none).
         const out = redactPrivateJobOutput(withCollectionReadJobText({ job_type: jobType, output_data: (data.output_data ?? {}) as Record<string, unknown> }).output_data)
+        // Its failure text as a reader who is not an admin reads it: every caller is one (an MCP
+        // session, a plugin, a server-side run that copies it), and a job whose request the content
+        // check answered keeps it for admins (lib/provider-words-readers.ts).
+        // The read point is awaited as the poll's sleep is: an abort ends the wait at once.
+        const failure = await untilAborted(jobFailureTextFor(opts.jobId, { status, error_message: data.error_message as string | null }, { isAdmin: false }), opts.signal)
+        if (failure === ABORTED) return { status: "aborted", ...nothing, error: `Wait for job ${opts.jobId} was aborted`, jobType: null }
         return {
           status: status as "completed" | "failed" | "cancelled",
           outputUrl: resolveOutputUrl(out),
           outputData: out,
-          error: (data.error_message as string | null) ?? null,
+          error: failure.error_message ?? null,
           jobType,
           errorHint: status === "failed" ? errorHintOf(data.error_hint) : null,
         }

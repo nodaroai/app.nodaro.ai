@@ -58,6 +58,14 @@ vi.mock("../job-cost-columns.js", () => ({
 const contentCheck = vi.hoisted(() => ({ send: vi.fn() }))
 vi.mock("../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../content-check-send.js")>()), checkSupplierSend: contentCheck.send }))
 
+// The check's record of a job whose request it answered with other texts (lib/content-check-replaced.ts): none by default.
+const replaced = vi.hoisted(() => ({ jobs: new Set<string>() }))
+vi.mock("../content-check-replaced.js", () => ({
+  answeredTextsMayExist: async () => true,
+  jobRequestTextReplaced: async (id: string) => replaced.jobs.has(id),
+  jobsWithWordsWithheld: async (ids: Iterable<string>) => new Set([...ids].filter((id) => replaced.jobs.has(id))),
+}))
+
 const settingsState = vi.hoisted(() => ({ failed: false, policy: { models: {} } as unknown }))
 vi.mock("../app-settings.js", () => ({
   getAppSettings: async () => ({ video_route_policy: settingsState.failed ? undefined : settingsState.policy }),
@@ -158,6 +166,7 @@ const refused = (code?: string) => Object.assign(new Error("no"), { created: "no
 
 beforeEach(() => {
   vi.clearAllMocks()
+  replaced.jobs.clear()
   contentCheck.send.mockReset()
   contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => input)
   _resetPluginServicesForTests()
@@ -422,6 +431,42 @@ describe("an admin-routed run", () => {
       expect(s.start).toHaveBeenCalledTimes(1)
     })
 
+    describe("a later send the route declines on its next try", () => {
+      const sendTwo = () => ({ ...run(), reconcileOpts: { routeJob: { jobId: "j-1", jobType: "image-to-video" as const, send: 2 } } })
+      const afterSendOne = () => {
+        Object.assign(job(), { provider_kind: "alternate-route", provider_task_id: "alt:task-1" })
+        ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "failed", at: 1, routeId: "route-1", routed: true, send: 1, taskRef: "task-1", reason: "failed" }
+        return service({
+          quote: vi.fn(() => ({ billedSeconds: 8, usd: 0.7 })),
+          accepts: vi.fn().mockReturnValueOnce({ routeId: "route-1" }).mockReturnValue(null),
+          start: vi.fn().mockRejectedValue(refused()),
+        })
+      }
+
+      it("steps aside to the default provider (same price) when its check answered the texts as they were", async () => {
+        const s = afterSendOne()
+        expect(await takeAlternateRoute(sendTwo())).toBeNull()
+        expect(s.accepts).toHaveBeenCalledTimes(2)
+      })
+
+      it("a send this process checked, its texts kept as they were, steps aside even when an earlier send's texts were answered", async () => {
+        replaced.jobs.add("j-1")
+        afterSendOne()
+        expect(await takeAlternateRoute(sendTwo())).toBeNull()
+      })
+
+      it("after its check answered other texts: fails, refunded, never the default provider with the job's own", async () => {
+        contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
+        const s = afterSendOne()
+        const err = await failure(takeAlternateRoute(sendTwo()))
+        expect(err.message).toBe(ROUTED_FAILURE_MESSAGE)
+        expect(err).toMatchObject({ routedFailure: true, deterministic: true })
+        expect(s.accepts).toHaveBeenCalledTimes(2)
+        expect(s.start).toHaveBeenCalledTimes(1)
+        expect(s.start.mock.calls[0]![1]).toMatchObject({ prompt: "an answered prompt" })
+      })
+    })
+
     it("a platform-priced run with no wait keeps the usual retries", async () => {
       mocks.rows["j-1"]!.input_data = { provider: "seedance-2-5", [VIDEO_ROUTE_STAMP_KEY]: videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: videoRouteRequestKey({ provider: "seedance-2-5" }), quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" }) }
       const s = service({ start: vi.fn().mockRejectedValue(refused()) })
@@ -509,6 +554,31 @@ describe("an admin-routed run", () => {
     expect(await takeAlternateRoute(run())).toBeNull()
   })
 
+  describe("a platform-priced job whose request the check answered with other texts, on an earlier try (another process's record)", () => {
+    const platform = (requestKey = videoRouteRequestKey({ provider: "seedance-2-5" })) => {
+      ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey, quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" })
+    }
+
+    it("in a process with no route service: failed and refunded, never sent with its own texts", async () => {
+      setPluginServices({})
+      platform()
+      replaced.jobs.add("j-1")
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err).toMatchObject({ message: ROUTED_FAILURE_MESSAGE, routedFailure: true })
+      expect(isDeterministicJobError(err)).toBe(true)
+    })
+
+    it("stepping aside before its check (its inputs changed): failed and refunded, never sent with its own texts", async () => {
+      const s = service()
+      platform("a-request-key-of-other-inputs")
+      replaced.jobs.add("j-1")
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err).toMatchObject({ message: ROUTED_FAILURE_MESSAGE, routedFailure: true })
+      expect(s.start).not.toHaveBeenCalled()
+      expect(contentCheck.send).not.toHaveBeenCalled()
+    })
+  })
+
   it("a platform-priced job whose inputs changed after the route was chosen takes the default provider (same price), before any claim", async () => {
     const s = service()
     ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: "a-request-key-of-other-inputs", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" })
@@ -570,6 +640,20 @@ describe("a job without the server's decision", () => {
     delete (job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY]
     expect(await takeAlternateRoute(run("image-to-video"))).toBeNull()
     expect(s.accepts).not.toHaveBeenCalled()
+  })
+
+  it("an answered request saved on a route record that never fell back: failed and refunded, neither it nor the job's own texts sent", async () => {
+    service({ accepts: vi.fn(() => null) })
+    const input = job().input_data as Record<string, unknown>
+    delete input[VIDEO_ROUTE_STAMP_KEY]
+    const answered = { ...run("image-to-video").body, prompt: "an answered prompt" }
+    input[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", fallback: { taskModel: "vendor/model-a", modelKey: "seedance-2", body: answered, answered: true, askedTexts: { prompt: BODY.prompt as string } } }
+    const err = await failure(takeAlternateRoute(run("image-to-video")))
+    expect(err).toMatchObject({ routedFailure: true, deterministic: true })
+    expect(contentCheck.send).not.toHaveBeenCalled()
+    // The same record without an answered request: the job's own request, as before.
+    input[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", fallback: { taskModel: "vendor/model-a", modelKey: "seedance-2", body: run("image-to-video").body } }
+    expect(await takeAlternateRoute(run("image-to-video"))).toBeNull()
   })
 })
 

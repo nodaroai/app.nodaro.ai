@@ -1,4 +1,5 @@
 import { supabase } from "../supabase.js"
+import { STORED_COPY, jobsFailureTextFor } from "../provider-words-readers.js"
 import type { NodeExecutionState } from "../../services/workflow-engine/types.js"
 import { retainedOutputOfFailedJob } from "../../services/workflow-engine/failed-node-output.js"
 import { UGC_STEP_JOB_TYPES } from "../../services/workflow-engine/ugc-sync-nodes.js"
@@ -123,7 +124,9 @@ export async function reconcileNodeStatesFromJobs(
       .in("id", jobIds)
       .eq("user_id", ownerId)
     if (jobs) {
-      for (const job of jobs) {
+      // The states are a stored copy everyone who reads the run sees: each failed job's failure
+      // text goes on as a reader who is not an admin reads it, decided now (one read for them all).
+      for (const job of await jobsFailureTextFor(jobs, STORED_COPY)) {
         const nodeId = jobIdToNodeId.get(job.id as string)
         if (!nodeId) continue
         recordJob(nodeId, job.id as string, job.status as string, job.error_message, job.output_data)
@@ -154,7 +157,8 @@ export async function reconcileNodeStatesFromJobs(
       .eq("user_id", ownerId)
       .in("status", ["completed", "failed", "cancelled"])
     if (scopedJobs && scopedJobs.length > 0) {
-      for (const job of scopedJobs) {
+      // As above: the failure text as a reader who is not an admin reads it (one read for them all).
+      for (const job of await jobsFailureTextFor(scopedJobs, STORED_COPY)) {
         const nodeId = typeof (job as Record<string, unknown>).node_id === "string"
           ? ((job as Record<string, unknown>).node_id as string)
           : null

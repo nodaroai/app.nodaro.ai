@@ -8,6 +8,7 @@ import {
   completeTask,
   _resetRegistry,
 } from "../tasks.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../provider-words.js"
 
 const taskDb = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
@@ -48,6 +49,14 @@ vi.mock("../../concurrency-lanes/withdraw.js", () => lanes)
 vi.mock("../../video-route-schema.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../video-route-schema.js")>()),
   videoRouteSchemaReady: async () => taskDb.sendMarker,
+}))
+// The content check's mark and its record (lib/content-check-mark.ts, lib/content-check-audit.ts):
+// unset, and no job answered, unless a test says so; the read point itself runs for real.
+const check = vi.hoisted(() => ({ marked: false, unreadable: false, unknown: false, hang: false, answered: new Set<string>(), reads: [] as string[][] }))
+vi.mock("../../content-check-mark.js", () => ({ replacementsMark: async () => (check.unreadable ? "unreadable" : check.marked ? "set" : "unset") }))
+vi.mock("../../content-check-audit.js", async (orig) => ({
+  ...(await orig<typeof import("../../content-check-audit.js")>()),
+  jobsWithRequestTextReplaced: async (ids: readonly string[]) => (check.reads.push([...ids]), check.hang ? new Promise<null>(() => {}) : check.unknown ? null : new Set(ids.filter((id) => check.answered.has(id)))),
 }))
 // Mock supabase so cancelTask -> markJobCancelled is a no-op in unit tests.
 // The path is relative to tasks.ts, not to this test file.
@@ -111,6 +120,12 @@ describe("task lifecycle", () => {
     taskDb.sendMarker = true
     taskDb.cancelOwnedJob.mockReset().mockResolvedValue({ kind: "cancelled", analysisJobId: null })
     taskDb.cancelRunningChildJobs.mockReset().mockResolvedValue(0)
+    check.marked = false
+    check.unreadable = false
+    check.unknown = false
+    check.hang = false
+    check.answered.clear()
+    check.reads.length = 0
   })
 
   it("registers a task and retrieves it", () => {
@@ -232,6 +247,36 @@ describe("task lifecycle", () => {
     const result = await handlers.get(GetTaskPayloadRequestSchema)!({ params: { taskId: "j-trend" } })
     expect(JSON.stringify(result)).toContain("This run didn't finish.")
     expect(JSON.stringify(result)).not.toContain("hidden role")
+  })
+
+  describe("a failed job whose request the content check answered with other texts", () => {
+    const SENTENCE = "The provider refused the prompt 'a red fox at dawn'"
+    async function failureTexts(): Promise<{ statusMessage?: string; error?: unknown }> {
+      taskDb.row = { status: "failed", output_data: null, error_message: SENTENCE, user_id: "u1", job_type: "generate-image" }
+      registerTask({ taskId: "j-answered", userId: "u1", kind: "image" })
+      const handlers = handlersFor("u1")
+      const got = (await handlers.get(GetTaskRequestSchema)!({ params: { taskId: "j-answered" } })) as { statusMessage?: string }
+      const result = (await handlers.get(GetTaskPayloadRequestSchema)!({ params: { taskId: "j-answered" } })) as Record<string, unknown>
+      return { statusMessage: got.statusMessage, error: JSON.stringify(result).includes(SENTENCE) ? SENTENCE : JSON.stringify(result).includes(ANSWERED_REQUEST_FAILURE_MESSAGE) ? ANSWERED_REQUEST_FAILURE_MESSAGE : undefined }
+    }
+
+    it("tasks/get and tasks/result give the neutral sentence (an MCP session is never an admin one)", async () => {
+      check.marked = true
+      check.answered.add("j-answered")
+      expect(await failureTexts()).toEqual({ statusMessage: ANSWERED_REQUEST_FAILURE_MESSAGE, error: ANSWERED_REQUEST_FAILURE_MESSAGE })
+      expect(check.reads).toEqual([["j-answered"], ["j-answered"]])
+    })
+
+    it("a job the check never answered keeps its own sentence in both", async () => {
+      check.marked = true
+      expect(await failureTexts()).toEqual({ statusMessage: SENTENCE, error: SENTENCE })
+    })
+
+    it("the database's mark unset: its own sentence in both, and nothing asks the record", async () => {
+      check.answered.add("j-answered")
+      expect(await failureTexts()).toEqual({ statusMessage: SENTENCE, error: SENTENCE })
+      expect(check.reads).toEqual([])
+    })
   })
 
   it("tasks/get maps a pending_review job to input_required, not working", async () => {

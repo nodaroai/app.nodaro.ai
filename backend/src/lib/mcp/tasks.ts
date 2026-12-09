@@ -362,8 +362,12 @@ export function registerTaskHandlers(server: McpServer, getUserId: () => string)
       createdAt: created,
       lastUpdatedAt: updated,
     }
-    // A trend run's failure text is replaced (an MCP session is never an admin one).
-    const statusMessage = trendRunErrorText(data?.error_message, { trend: data?.trend_run_marker }, false)
+    // A failed job's failure text as a reader who is not an admin reads it (an MCP session is never
+    // an admin one): a job whose request the content check answered keeps it for admins
+    // (lib/provider-words-readers.ts), and a trend run's is replaced.
+    const { jobFailureTextFor } = await import("../provider-words-readers.js")
+    const judged = data ? await jobFailureTextFor(taskId, data, { isAdmin: false }) : data
+    const statusMessage = trendRunErrorText(judged?.error_message, { trend: judged?.trend_run_marker }, false)
     if (statusMessage) result.statusMessage = statusMessage
     return result
   })
@@ -424,6 +428,7 @@ async function waitForTerminal(jobId: string, signal: AbortSignal, reader: JobRe
   // Hoisted out of the loop — the dynamic import resolves the same cached
   // module every iteration; importing once avoids the repeated lookup.
   const { supabase } = await import("../supabase.js")
+  const { jobFailureTextFor } = await import("../provider-words-readers.js")
   while (Date.now() - start < TIMEOUT_MS && !signal.aborted) {
     const { data } = await supabase
       .from("jobs")
@@ -463,11 +468,13 @@ async function waitForTerminal(jobId: string, signal: AbortSignal, reader: JobRe
       data.status === "failed" ||
       data.status === "cancelled"
     ) {
+      // Its failure text as a reader who is not an admin reads it (lib/provider-words-readers.ts).
+      const judged = await jobFailureTextFor(jobId, data, { isAdmin: false })
       return {
         taskId: jobId,
         status: data.status,
         output: withOwnerOnlyOutputFields(redactPrivateJobOutput(withCollectionReadJobText({ job_type: data.job_type, output_data: data.output_data ?? null }).output_data), data.output_data, data.user_id, reader),
-        error: trendRunErrorText(data.error_message, { trend: data.trend_run_marker }, false),
+        error: trendRunErrorText(judged.error_message, { trend: judged.trend_run_marker }, false),
       }
     }
     await new Promise((r) => setTimeout(r, 1000))

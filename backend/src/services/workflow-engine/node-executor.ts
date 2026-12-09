@@ -83,6 +83,7 @@ import {
   type UgcDeps,
 } from "./ugc-sync-nodes.js"
 import { computeFingerprint } from "../../lib/dedup-fingerprint.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../lib/provider-words.js"
 import { loopbackFetch } from "./loopback-fetch.js"
 import { syncHttpCallError } from "./sync-http-failure.js"
 import { buildNodeRefMap, type WorkflowSettings } from "./payload-builder.js"
@@ -3732,7 +3733,10 @@ export async function cancelJobAndThrow(
   // Already failed (worker refunds failed jobs) or already cancelled — no
   // double-refund. Surface the job's own error if present, else the reason,
   // and the stable code a failed row recorded beside it (as the poll does).
-  const gapErr = new Error((jobRecord?.error_message as string) || reason) as Error & { errorCode?: string }
+  // A failed job's sentence goes on the run's copy as the poll's does: not for a
+  // job whose request the content check answered (lib/content-check-replaced.ts).
+  const gapWithheld = jobRecord?.status === "failed" && await failureTextWithheldFromRun(jobId)
+  const gapErr = new Error(gapWithheld ? ANSWERED_REQUEST_FAILURE_MESSAGE : (jobRecord?.error_message as string) || reason) as Error & { errorCode?: string }
   const gapCode = jobRecord?.status === "failed" ? failedJobErrorCode(jobRecord.output_data, nodeType) : undefined
   if (gapCode) gapErr.errorCode = gapCode
   throw gapErr
@@ -3951,7 +3955,11 @@ async function pollJobToCompletion(
     }
 
     if (status === "failed" || status === "cancelled") {
-      const errorMsg = (jobRecord.error_message as string) ?? `Job ${status}`
+      // A failed job whose request the content check answered with other texts: the run carries
+      // neither its sentence nor its words, which may quote them (lib/content-check-replaced.ts;
+      // the job keeps both, for admins).
+      const withheld = status === "failed" && await failureTextWithheldFromRun(jobId)
+      const errorMsg = withheld ? ANSWERED_REQUEST_FAILURE_MESSAGE : (jobRecord.error_message as string) ?? `Job ${status}`
       const err = new Error(errorMsg) as Error & { errorCode?: string; errorHint?: ErrorHint; errorDetail?: string; output?: NodeOutput }
       // Mirrors the mapped-billing-refusal errorCode precedent above:
       // the caller (orchestrator-worker.ts) copies this onto
@@ -3961,9 +3969,10 @@ async function pollJobToCompletion(
       if (hint) err.errorHint = hint
       // …and the provider's own words (`jobs.error_detail`, redacted at the
       // write): the owner reads them beside the sentence, in the editor's run
-      // history and over the API. Display only; never classified from.
+      // history and over the API. Display only; never classified from. Not
+      // for a job whose failure text is withheld (above).
       const detail = jobRecord.error_detail
-      if (typeof detail === "string" && detail !== "") err.errorDetail = detail
+      if (typeof detail === "string" && detail !== "" && !withheld) err.errorDetail = detail
       // …and so does what the refused run RETAINED. `failed` only: a CANCELLED
       // job never published a result, and a refund is in flight for it.
       if (status === "failed") {
@@ -4333,4 +4342,15 @@ async function dropRefusedStampedJob(jobId: string): Promise<void> {
     console.warn(`[orchestrator] Could not delete refused job ${jobId}'s placeholder row: ${err instanceof Error ? err.message : String(err)}`)
   }
   await discardDeletedJobScratch(jobId)
+}
+
+/**
+ * Whether a failed job's failure text stays off the run's copy of it: the
+ * content check answered its request with other texts, or its record could
+ * not be read (lib/content-check-replaced.ts; never asked until the database
+ * may hold such a request). The job keeps it, for admins. Loaded only here.
+ */
+async function failureTextWithheldFromRun(jobId: string): Promise<boolean> {
+  const { runCopyWithheld } = await import("../../lib/content-check-replaced.js")
+  return runCopyWithheld(jobId)
 }

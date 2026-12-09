@@ -65,7 +65,7 @@ import { accessAtLeast, canRunWorkflow, workflowAccessFromRow } from "../lib/wor
 import { toAccessRow } from "../lib/workflow-route-access.js"
 import { limitedKeyWorkflows, refuseLimitedKey } from "../middleware/token-workflow-scope.js"
 import { nodeStatesCarryProviderWords, providerWordsShown, runStatesNeedReaderRelation, runStatesProviderWords, type ProviderWordsReader } from "../lib/provider-words.js"
-import { readerCanOpenWorkflow, runStatesReader, runWordsReadable, workflowsReaderCanOpen } from "../lib/provider-words-readers.js"
+import { jobsFailureTextFor, readerCanOpenWorkflow, runStatesReader, runWordsReadable, workflowsReaderCanOpen } from "../lib/provider-words-readers.js"
 import { deriveRenderFinalRun, isRenderFinalRefusal, parseRenderFinalBody, renderFinalCredits, type ContinuationPricing } from "../lib/render-final-run.js"
 import {
   CONTINUATION_REFUSAL_MESSAGE,
@@ -1285,8 +1285,10 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
 
     // A standalone job waiting for a slot says where it stands, as on GET /v1/jobs/:id.
     const queues = await queueInfoFor(waitingRowsOf("job", [job]))
+    // Its failure text as this reader reads it (a job whose request the content check answered keeps it for admins).
+    const [judged] = await jobsFailureTextFor([job], { isAdmin })
     return {
-      data: { ...jobToExecutionResponse(job, isAdmin, await runCreditsFor([job], req.userId)), ...queueField(job.id, queues) },
+      data: { ...jobToExecutionResponse(judged!, isAdmin, await runCreditsFor([job], req.userId)), ...queueField(job.id, queues) },
     }
   })
 
@@ -1353,7 +1355,9 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
       }
 
       const sse = await createSSEStream(req, reply)
-      const jobAsExec = jobToExecutionResponse(job, isAdmin, await runCreditsFor([job], req.userId)) as unknown as Record<string, unknown>
+      // Its failure text as this reader reads it (a job whose request the content check answered keeps it for admins).
+      const [judged] = await jobsFailureTextFor([job], { isAdmin })
+      const jobAsExec = jobToExecutionResponse(judged!, isAdmin, await runCreditsFor([job], req.userId)) as unknown as Record<string, unknown>
       sse.sendEvent({ type: "metadata", data: jobAsExec })
       const jobTerminalStatuses = new Set(["completed", "failed", "cancelled"])
       if (jobTerminalStatuses.has(job.status as string)) {
@@ -1827,7 +1831,8 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     // listed here too, beside that run whose total already holds it, so its steps are not
     // added to its row again — the row keeps the run's own figure, as it always did.
     const jobCredits = await runCreditsFor(withoutRunInputs(jobsResult.data ?? []), req.userId)
-    const jobRows = (jobsResult.data ?? []).map((row) => jobToExecutionSummary(row, isAdmin, jobCredits))
+    // Their failure text as this reader reads it: one read for the page (lib/provider-words-readers.ts).
+    const jobRows = (await jobsFailureTextFor(jobsResult.data ?? [], { isAdmin })).map((row) => jobToExecutionSummary(row, isAdmin, jobCredits))
     const merged = [...execRows, ...jobRows]
       .sort((a, b) => new Date(b.createdAt as string).getTime() - new Date(a.createdAt as string).getTime())
 
@@ -1983,7 +1988,8 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     // Each standalone job as a run (its steps' charges included), in one read per table.
     // As the workflow list above: the listed rows keep their own figure (withoutRunInputs).
     const jobCredits = await runCreditsFor(withoutRunInputs(jobsResult.data ?? []), [...new Set((jobsResult.data ?? []).map((row) => row.user_id as string))])
-    const jobRows = (jobsResult.data ?? []).map((row) => ({ ...jobToExecutionSummary(row, isAdminViewAll, jobCredits), workflowId: row.workflow_id, userId: row.user_id, _source: "job" as const }))
+    // Their failure text as this reader reads it: one read for the page (lib/provider-words-readers.ts).
+    const jobRows = (await jobsFailureTextFor(jobsResult.data ?? [], { isAdmin: readerIsAdmin })).map((row) => ({ ...jobToExecutionSummary(row, isAdminViewAll, jobCredits), workflowId: row.workflow_id, userId: row.user_id, _source: "job" as const }))
     const merged = [...execRows, ...jobRows]
       .sort((a, b) => new Date(b.createdAt as string).getTime() - new Date(a.createdAt as string).getTime())
 

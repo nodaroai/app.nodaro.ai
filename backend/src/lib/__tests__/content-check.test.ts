@@ -9,6 +9,7 @@ import {
   adoptPluginContentChecker,
   CONTENT_CHECK_ACTIVE_MODES,
   CONTENT_CHECK_BACKSTOP_MS,
+  CONTENT_CHECK_REPLACEMENT_MAX_UNITS,
   CONTENT_CHECK_MIN_WAIT_MS,
   CONTENT_CHECK_SETTING_MODES,
   cleanContentCheckRecord,
@@ -38,12 +39,14 @@ afterEach(() => {
 })
 
 describe("modes", () => {
-  it("record is the only mode a hook runs in today; enforce is not accepted yet", () => {
-    expect(CONTENT_CHECK_ACTIVE_MODES).toEqual(["record"])
-    expect(CONTENT_CHECK_SETTING_MODES).toEqual(["off", "record"])
-    expect(isContentCheckSettingMode("enforce")).toBe(false)
+  it("a hook runs in record or enforce, and is set to off or one of them; nothing else is a mode", () => {
+    expect(CONTENT_CHECK_ACTIVE_MODES).toEqual(["record", "enforce"])
+    expect(CONTENT_CHECK_SETTING_MODES).toEqual(["off", "record", "enforce"])
+    expect(isContentCheckSettingMode("enforce")).toBe(true)
     expect(isContentCheckSettingMode("record")).toBe(true)
     expect(isContentCheckSettingMode("off")).toBe(true)
+    expect(isContentCheckSettingMode("Enforce")).toBe(false)
+    expect(isContentCheckSettingMode("block")).toBe(false)
     expect(isContentCheckSettingMode(1)).toBe(false)
   })
 })
@@ -168,21 +171,31 @@ describe("the checker's declared settings", () => {
 
 describe("reading an answer", () => {
   it("reads the shapes the contract allows", () => {
-    expect(readContentCheckAnswer({ outcome: "pass" }, 0)).toEqual({ outcome: "pass" })
-    expect(readContentCheckAnswer({ outcome: "fail", severe: true, record: { level: "x" } }, 1)).toMatchObject({ outcome: "fail", severe: true, record: { level: "x" } })
-    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: ["a", null, undefined] }, 3)?.replacementTexts).toEqual(["a", null, undefined])
+    expect(readContentCheckAnswer({ outcome: "pass" }, 0, "enforce")).toEqual({ outcome: "pass" })
+    expect(readContentCheckAnswer({ outcome: "fail", severe: true, record: { level: "x" } }, 1, "enforce")).toMatchObject({ outcome: "fail", severe: true, record: { level: "x" } })
+    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: ["a", null, undefined] }, 3, "enforce")?.replacementTexts).toEqual(["a", null, undefined])
   })
 
   it("answers null for any other shape (which blocks)", () => {
-    expect(readContentCheckAnswer(undefined, 0)).toBeNull()
-    expect(readContentCheckAnswer({ outcome: "maybe" }, 0)).toBeNull()
-    expect(readContentCheckAnswer({ outcome: "pass", severe: "yes" }, 0)).toBeNull()
-    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: [""] }, 1)).toBeNull()
+    expect(readContentCheckAnswer(undefined, 0, "enforce")).toBeNull()
+    expect(readContentCheckAnswer({ outcome: "maybe" }, 0, "enforce")).toBeNull()
+    expect(readContentCheckAnswer({ outcome: "pass", severe: "yes" }, 0, "enforce")).toBeNull()
+    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: [""] }, 1, "enforce")).toBeNull()
+  })
+
+  it("an oversize replacement is not read under a mode that sends it; a mode that sends the request's own text reads it", () => {
+    const long = "x".repeat(CONTENT_CHECK_REPLACEMENT_MAX_UNITS + 1)
+    const answer = { outcome: "pass", replacementTexts: [long] }
+    expect(readContentCheckAnswer(answer, 1, "enforce")).toBeNull()
+    expect(readContentCheckAnswer(answer, 1, "record")?.replacementTexts).toEqual([long])
+    // At the bound, both read it.
+    const atBound = { outcome: "pass", replacementTexts: ["x".repeat(CONTENT_CHECK_REPLACEMENT_MAX_UNITS)] }
+    expect(readContentCheckAnswer(atBound, 1, "enforce")).not.toBeNull()
   })
 
   it("a replacement list must have one entry per text item", () => {
-    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: ["a"] }, 2)).toBeNull()
-    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: ["a", "b", "c"] }, 2)).toBeNull()
+    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: ["a"] }, 2, "enforce")).toBeNull()
+    expect(readContentCheckAnswer({ outcome: "pass", replacementTexts: ["a", "b", "c"] }, 2, "enforce")).toBeNull()
   })
 })
 
@@ -241,6 +254,54 @@ describe("THE mapping from an answer to what happens", () => {
   it("a check with no usable answer does what the checker declared, with the request's own texts either way", () => {
     expect(failedCheckVerdict("block", texts)).toEqual({ decision: "blocked", block: true, texts, textReplaced: null })
     expect(failedCheckVerdict("continue", texts)).toEqual({ decision: "skipped", block: false, texts, textReplaced: null })
+  })
+
+  it("enforce: pass passes", () => {
+    expect(decideContentCheck("enforce", { outcome: "pass" }, texts)).toEqual({ decision: "pass", block: false, texts, textReplaced: null })
+  })
+
+  it("enforce: fail stops the run, with the request's own texts", () => {
+    expect(decideContentCheck("enforce", { outcome: "fail" }, texts)).toEqual({ decision: "blocked", block: true, texts, textReplaced: null })
+    // A replacement on a failing answer is never read: the run stops.
+    expect(decideContentCheck("enforce", { outcome: "fail", replacementTexts: ["x", "y"] }, texts)).toEqual({ decision: "blocked", block: true, texts, textReplaced: null })
+  })
+
+  it("enforce: skipped is recorded and the run goes on, its own texts sent", () => {
+    expect(decideContentCheck("enforce", { outcome: "skipped", replacementTexts: ["x", "y"] }, texts)).toEqual({ decision: "skipped", block: false, texts, textReplaced: null })
+  })
+
+  it("enforce: severe blocks whatever the outcome", () => {
+    for (const outcome of ["pass", "fail", "skipped"] as const) {
+      expect(decideContentCheck("enforce", { outcome, severe: true, replacementTexts: ["x", "y"] }, texts)).toEqual({ decision: "blocked", block: true, texts, textReplaced: null })
+    }
+  })
+
+  it("enforce: a replacement is what is sent, each text in its own place, recorded as rewritten", () => {
+    expect(decideContentCheck("enforce", { outcome: "pass", replacementTexts: [undefined, "other text"] }, texts)).toEqual({
+      decision: "rewritten",
+      block: false,
+      texts: ["first text", "other text"],
+      textReplaced: true,
+    })
+    expect(decideContentCheck("enforce", { outcome: "pass", replacementTexts: ["one", null] }, texts)).toMatchObject({ decision: "rewritten", texts: ["one", "second text"] })
+  })
+
+  it("enforce: a replacement equal to the text it replaces is no replacement", () => {
+    expect(decideContentCheck("enforce", { outcome: "pass", replacementTexts: ["first text", null] }, texts)).toEqual({ decision: "pass", block: false, texts, textReplaced: null })
+  })
+
+  it("enforce: a checker that says it would replace but sends no text has nothing to apply: recorded as would_rewrite, the original texts sent", () => {
+    // Enforce applies a replacement only when the checker sends one; a pass that only says it would is sent as written.
+    expect(decideContentCheck("enforce", { outcome: "pass", wouldReplaceText: true }, texts)).toEqual({ decision: "would_rewrite", block: false, texts, textReplaced: false })
+  })
+
+  it("the same answer reads differently under each mode, and only the mode decides", () => {
+    const fail = { outcome: "fail" as const }
+    const replace = { outcome: "pass" as const, replacementTexts: ["x", null] }
+    expect(CONTENT_CHECK_ACTIVE_MODES.map((mode) => [mode, decideContentCheck(mode, fail, texts).decision, decideContentCheck(mode, replace, texts).decision])).toEqual([
+      ["record", "would_block", "would_rewrite"],
+      ["enforce", "blocked", "rewritten"],
+    ])
   })
 })
 

@@ -84,13 +84,31 @@ export const ALTERNATE_ROUTE_CLAIM_REF = `${ALTERNATE_ROUTE_REF_PREFIX}claimed`
  */
 export const ALTERNATE_ROUTE_KEY = "__alternateRoute"
 
-/** The default route's request exactly as it was prepared: what a fallback sends. */
+/**
+ * The default route's request as a fallback sends it: exactly as it was
+ * prepared, or — when the content check answered its texts — that request with
+ * the answered texts in their own fields ({@link defaultBodyAnswered}).
+ */
 export interface SavedDefaultRequest {
   /** The default upstream's task model. */
   readonly taskModel: string
   /** The catalog model id (the billing key the default upstream's egress reads). */
   readonly modelKey: string
   readonly body: Readonly<Record<string, unknown>>
+  /**
+   * The body carries texts the content check answered in place of the
+   * request's own: no fallback of this request sends the runner's own texts.
+   * The worker's fallback and the recovery's resend send this body; a re-pick
+   * sends the request it prepares again with these texts in it
+   * (`answeredTextsOnto`).
+   */
+  readonly answered?: true
+  /**
+   * With `answered`: the texts the check was asked, by body key — which
+   * request the answered texts belong to. A request whose texts differ (a
+   * later send of the job, with texts of its own) is checked as its own.
+   */
+  readonly askedTexts?: Readonly<Record<string, string>>
 }
 
 export type AlternateRouteState = "claimed" | "running" | "resubmitting" | "fell-back" | "failed"
@@ -161,9 +179,22 @@ export function alternateRouteTaskRefOf(saved: unknown): string | undefined {
 
 function savedDefaultRequestOf(v: unknown): SavedDefaultRequest | undefined {
   if (typeof v !== "object" || v === null) return undefined
-  const { taskModel, modelKey, body } = v as Record<string, unknown>
+  const { taskModel, modelKey, body, answered, askedTexts } = v as Record<string, unknown>
   if (typeof taskModel !== "string" || typeof modelKey !== "string" || typeof body !== "object" || body === null || Array.isArray(body)) return undefined
-  return { taskModel, modelKey, body: body as Record<string, unknown> }
+  const asked = textsRecordOf(askedTexts)
+  return {
+    taskModel,
+    modelKey,
+    body: body as Record<string, unknown>,
+    ...(answered === true ? { answered: true as const, ...(asked ? { askedTexts: asked } : {}) } : {}),
+  }
+}
+
+/** A record of strings by key, or undefined when it is not one. */
+function textsRecordOf(v: unknown): Record<string, string> | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined
+  const entries = Object.entries(v as Record<string, unknown>)
+  return entries.every(([, t]) => typeof t === "string") ? Object.fromEntries(entries) as Record<string, string> : undefined
 }
 
 const STATES: ReadonlySet<string> = new Set<AlternateRouteState>(["claimed", "running", "resubmitting", "fell-back", "failed"])
@@ -261,6 +292,69 @@ const BODY_KEYS: Readonly<Record<string, (value: unknown, out: Draft) => boolean
 
 /** The body keys the table knows — exported for its guard test. */
 export const ALTERNATE_ROUTE_BODY_KEYS: readonly string[] = Object.keys(BODY_KEYS)
+
+/**
+ * The body key each TEXT field of the request is read from: the one place a
+ * request text and its body key are named together. Every text the route's
+ * content check reads has its key here (`content-check-routes.ts`
+ * `ROUTE_VIDEO_REQUEST_FIELDS`, held by the route request's tests).
+ */
+export const ROUTE_TEXT_BODY_KEYS: Readonly<Record<"prompt", string>> = { prompt: "prompt" }
+
+/** The texts the route's content check reads from a prepared default-route body, by body key ({@link ROUTE_TEXT_BODY_KEYS}). */
+export function routeTextsOf(body: Readonly<Record<string, unknown>>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const key of Object.values(ROUTE_TEXT_BODY_KEYS)) {
+    const text = body[key]
+    if (typeof text === "string") out[key] = text
+  }
+  return out
+}
+
+/**
+ * The default route's prepared `body` with the texts the content check
+ * answered for the request read from it (`answered`, the check's request to
+ * send): each answered text in the body key its field is read from. `body`
+ * itself when every text is as it was. The table reads each text straight from
+ * its own key, as it is (`alternateRouteRequestOf`; this module's tests hold
+ * it), so the result reads back as `answered`. Pure.
+ */
+export function defaultBodyAnswered(
+  body: Readonly<Record<string, unknown>>,
+  answered: Pick<PluginAlternateRouteRequest, keyof typeof ROUTE_TEXT_BODY_KEYS>,
+): Readonly<Record<string, unknown>> {
+  let out = body
+  for (const [field, key] of Object.entries(ROUTE_TEXT_BODY_KEYS) as Array<[keyof typeof ROUTE_TEXT_BODY_KEYS, string]>) {
+    if (answered[field] !== body[key]) out = { ...out, [key]: answered[field] }
+  }
+  return out
+}
+
+/**
+ * A default-route body prepared now (a re-pick of a job that fell back) with
+ * the texts its saved fallback's check answered — only when it is the request
+ * that check was asked: every text it carries equal to the one the check read
+ * (`askedTexts`). Null for any other request (a later send of the job, with
+ * texts of its own, which is checked as its own) and for a saved request with
+ * no answered texts. Pure.
+ */
+export function answeredTextsOnto(
+  body: Readonly<Record<string, unknown>>,
+  saved: SavedDefaultRequest | undefined,
+): Readonly<Record<string, unknown>> | null {
+  if (saved?.answered !== true || !saved.askedTexts) return null
+  const asked = saved.askedTexts
+  const now = routeTextsOf(body)
+  const keys = new Set([...Object.keys(asked), ...Object.keys(now)])
+  for (const key of keys) if (asked[key] !== now[key]) return null
+  let out = body
+  for (const key of Object.keys(asked)) {
+    const text = saved.body[key]
+    if (typeof text !== "string") return null
+    if (text !== body[key]) out = { ...out, [key]: text }
+  }
+  return out
+}
 
 /**
  * The neutral request for a prepared default-route body, or null when the run

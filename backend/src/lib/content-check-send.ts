@@ -84,6 +84,8 @@ export interface SendCheckContext {
   readonly jobId?: string | null
   readonly jobType?: string | null
   readonly model?: string | null
+  /** What the send makes, where the send point knows; else its model's kind in the catalog. An answered text is fitted and guarded as that kind's prompts are. */
+  readonly kind?: "image" | "video" | "audio" | null
 }
 
 /** One text item's place in the request: the field it came from. */
@@ -140,8 +142,10 @@ async function jobIdentity(jobId: string | null, known: { jobType?: string | nul
 /**
  * Checks a request about to be sent to `supplier` and answers the request to
  * send: `input` itself when nothing changes (exempt, the check off, or the
- * same texts), else a copy with the answered texts in their own fields.
- * Throws {@link ContentCheckBlockedError} when the check blocks the request.
+ * same texts), else a copy with the answered texts in their own fields, each
+ * fitted to the send as its own text is. Throws
+ * {@link ContentCheckBlockedError} when the check blocks the request, and the
+ * content guard's `JobBlockedError` when it refuses the answered texts.
  * Every items-and-texts send point (the supplier clients, the alternate
  * route's checked send) runs through here.
  */
@@ -165,6 +169,8 @@ export async function checkSupplierSend<T extends Record<string, unknown>>(
     model: declared.model ?? context.model ?? null,
     jobType,
     items,
+    kind: context.kind ?? null,
+    textFields: slots.map((slot) => slot.key),
   })
   if (outcome.block) throw new ContentCheckBlockedError(outcome.block.message)
   // A job that ended while its request was checked is not sent.

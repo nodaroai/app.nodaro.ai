@@ -1,7 +1,7 @@
 /**
  * The content check's settings (`lib/content-check-settings.ts`): one row per
- * environment, everything off by default, read field by field, and "enforce"
- * not accepted yet (decided 2026-12-08).
+ * environment, everything off by default, read field by field (decided
+ * 2026-12-08); each hook may be set to "enforce" too (decided 2026-12-09).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -18,6 +18,7 @@ vi.mock("@/lib/app-settings-version.js", () => ({
 }))
 
 import {
+  CONTENT_CHECK_REPLACEMENTS_KEY,
   contentCheckSettingsKey,
   contentCheckSettingsSchema,
   defaultContentCheckSettings,
@@ -72,7 +73,7 @@ describe("the tolerant read", () => {
   })
 
   it("each field that does not parse is its own default; the rest is kept", () => {
-    expect(parseContentCheckSettings({ request: "record", result: "sometimes", suppliers: { fal: true, replicate: "yes" }, checker: [1] })).toEqual({
+    expect(parseContentCheckSettings({ request: "record", result: 7, suppliers: { fal: true, replicate: "yes" }, checker: [1] })).toEqual({
       request: "record",
       result: "off",
       suppliers: { alternateRoute: false, fal: true, replicate: false },
@@ -80,8 +81,18 @@ describe("the tolerant read", () => {
     })
   })
 
-  it("'enforce' is not accepted yet: that hook reads as off, the other keeps its mode", () => {
-    expect(parseContentCheckSettings({ request: "enforce", result: "record" })).toMatchObject({ request: "off", result: "record" })
+  it("each hook reads its own mode, enforce included", () => {
+    expect(parseContentCheckSettings({ request: "enforce", result: "record" })).toMatchObject({ request: "enforce", result: "record" })
+    expect(parseContentCheckSettings({ request: "record", result: "enforce" })).toMatchObject({ request: "record", result: "enforce" })
+    expect(parseContentCheckSettings({ request: "off", result: "off" })).toMatchObject({ request: "off", result: "off" })
+  })
+
+  // A newer build's mode, saved where this build reads it: checked and recorded, never skipped.
+  it("a mode word this build does not know reads as record; anything that is not a mode word reads as off", () => {
+    expect(parseContentCheckSettings({ request: "enforcing", result: "review_first" })).toMatchObject({ request: "record", result: "record" })
+    for (const value of ["ENFORCE", "", " record", 1, true, null, { mode: "record" }, "x".repeat(41)]) {
+      expect(parseContentCheckSettings({ request: value, result: value }), JSON.stringify(value)).toMatchObject({ request: "off", result: "off" })
+    }
   })
 
   it("the checker's own settings are copied, never shared with the row", () => {
@@ -93,10 +104,13 @@ describe("the tolerant read", () => {
 })
 
 describe("the save shape", () => {
-  it("accepts off and record, refuses enforce", () => {
+  it("accepts off, record and enforce for each hook, and nothing else", () => {
     expect(contentCheckSettingsSchema.safeParse(OFF).success).toBe(true)
     expect(contentCheckSettingsSchema.safeParse({ ...OFF, request: "record" }).success).toBe(true)
-    expect(contentCheckSettingsSchema.safeParse({ ...OFF, request: "enforce" }).success).toBe(false)
+    expect(contentCheckSettingsSchema.safeParse({ ...OFF, request: "enforce" }).success).toBe(true)
+    expect(contentCheckSettingsSchema.safeParse({ ...OFF, result: "enforce" }).success).toBe(true)
+    expect(contentCheckSettingsSchema.safeParse({ ...OFF, request: "enforce", result: "enforce" }).success).toBe(true)
+    expect(contentCheckSettingsSchema.safeParse({ ...OFF, request: "block" }).success).toBe(false)
     expect(contentCheckSettingsSchema.safeParse({ ...OFF, suppliers: { fal: true } }).success).toBe(false)
   })
 })
@@ -147,5 +161,48 @@ describe("through getAppSettings", () => {
   it("only another environment's row: off here", async () => {
     mockSelect.mockResolvedValueOnce({ data: [{ key: "content_check_settings:other-env", value: { request: "record" } }], error: null })
     expect((await getAppSettings()).content_check_settings).toEqual(OFF)
+  })
+})
+
+describe("the database's mark that a hook was saved in a mode that sends answered texts, through getAppSettings", () => {
+  const saved = process.env.RUNTIME_ENV
+  beforeEach(() => {
+    vi.clearAllMocks()
+    invalidateSettingsCache()
+    process.env.RUNTIME_ENV = "example-env"
+  })
+  afterEach(() => {
+    if (saved === undefined) delete process.env.RUNTIME_ENV
+    else process.env.RUNTIME_ENV = saved
+    invalidateSettingsCache()
+  })
+
+  async function markWith(rows: Array<{ key: string; value: unknown }>): Promise<boolean | undefined> {
+    mockSelect.mockResolvedValueOnce({ data: rows, error: null })
+    return (await getAppSettings()).content_check_replacements_applied
+  }
+
+  it("absent with no row, with its row not true, and with every environment's hooks off or recording", async () => {
+    expect(await markWith([])).toBeUndefined()
+    invalidateSettingsCache()
+    expect(await markWith([{ key: CONTENT_CHECK_REPLACEMENTS_KEY, value: false }])).toBeUndefined()
+    invalidateSettingsCache()
+    expect(await markWith([
+      { key: "content_check_settings:example-env", value: { request: "record", result: "off" } },
+      { key: "content_check_settings:other-env", value: { request: "record", result: "record" } },
+    ])).toBeUndefined()
+  })
+
+  it("set by its row", async () => {
+    expect(await markWith([{ key: CONTENT_CHECK_REPLACEMENTS_KEY, value: true }])).toBe(true)
+  })
+
+  it("set by any environment's row that puts a hook in enforce, whatever order the rows come in", async () => {
+    expect(await markWith([
+      { key: "content_check_settings:other-env", value: { result: "enforce" } },
+      { key: CONTENT_CHECK_REPLACEMENTS_KEY, value: false },
+    ])).toBe(true)
+    invalidateSettingsCache()
+    expect(await markWith([{ key: "content_check_settings:example-env", value: { request: "enforce" } }])).toBe(true)
   })
 })

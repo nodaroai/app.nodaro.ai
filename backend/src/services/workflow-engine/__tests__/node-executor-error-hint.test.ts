@@ -46,6 +46,12 @@ vi.mock("../../../lib/app-settings.js", () => ({
   getAppSettings: vi.fn().mockResolvedValue({ cost_markup_percent: 0 }),
 }))
 vi.mock("../reference-sheet-stage-a.js", () => ({ ensureWorkflowSheetPanels: vi.fn() }))
+// The content check's record of a job whose request it answered with other texts (lib/content-check-replaced.ts).
+const replaced = vi.hoisted(() => ({ jobs: new Set<string>(), asked: [] as string[] }))
+vi.mock("../../../lib/content-check-replaced.js", () => ({
+  runCopyWithheld: async (id: string) => (replaced.asked.push(id), replaced.jobs.has(id)),
+  jobsWithWordsWithheld: async (ids: Iterable<string>) => new Set([...ids].filter((id) => replaced.jobs.has(id))),
+}))
 // Video Analysis reads a post link's length before it reserves (the network
 // lane in providers/video/social-post-video.ts). Here the post says no length,
 // so the node takes the ceiling path it always took.
@@ -55,6 +61,7 @@ vi.mock("../../../providers/video/social-post-video.js", async (importOriginal) 
 }))
 
 import { executeNode } from "../node-executor.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../../lib/provider-words.js"
 import type { SimpleNode, OrchestratorContext } from "../types.js"
 
 function vaNode(): SimpleNode {
@@ -76,6 +83,8 @@ function makeCtx(): OrchestratorContext {
 describe("pollJobToCompletion — error_hint propagation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    replaced.jobs.clear()
+    replaced.asked.length = 0
     mockCheckCredits.mockResolvedValue({ allowed: true, balance: 5000, watermark: false })
     mockReserveCredits.mockResolvedValue({ usageLogId: "usage-eh-1", creditsReserved: 3, watermark: false })
   })
@@ -131,6 +140,24 @@ describe("pollJobToCompletion — error_hint propagation", () => {
     expect((caught as { errorDetail?: unknown }).errorDetail).toBe(words)
   })
 
+  it("never copies the failure text of a job whose request the content check answered with other texts: a neutral sentence, no words", async () => {
+    replaced.jobs.add(JOB_ID)
+    jobRecord = {
+      status: "failed",
+      output_data: null,
+      error_message: "Generation failed",
+      error_detail: "provider said: the prompt 'an answered prompt' was refused",
+      progress: 0,
+    }
+
+    const node = vaNode()
+    const caught = await executeNode(node, {}, [], [node], {}, makeCtx()).then(() => null, (err: unknown) => err)
+
+    expect((caught as Error).message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(caught).not.toHaveProperty("errorDetail")
+    expect(replaced.asked).toEqual([JOB_ID])
+  })
+
   it("leaves errorHint and errorDetail undefined for a failed job with no classified hint and no provider words", async () => {
     jobRecord = {
       status: "failed",
@@ -152,5 +179,7 @@ describe("pollJobToCompletion — error_hint propagation", () => {
     expect((caught as Error).message).toBe("Provider timeout after 30s")
     expect((caught as { errorHint?: unknown }).errorHint).toBeUndefined()
     expect((caught as { errorDetail?: unknown }).errorDetail).toBeUndefined()
+    // A failed job's sentence is asked about too (the record is read only once the database may hold an answered request).
+    expect(replaced.asked).toEqual([JOB_ID])
   })
 })

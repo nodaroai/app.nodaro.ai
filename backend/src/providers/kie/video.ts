@@ -84,7 +84,7 @@ import { imageHasMetadata } from "../../lib/image-metadata.js"
 import { labelInputFailure, urlForLog, type InputStep } from "./input-label.js"
 import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
-import { takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
+import { isSendDefault, takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
 import { measuredReferenceSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
@@ -1625,17 +1625,18 @@ async function runGeminiOmni12(
 
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // in the route request's words (`geminiOmni12RoutedBody`: character ids or a seed
-  // keep the run off the route); null = send the default request, unchanged.
+  // keep the run off the route); else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
     routedBody: async () => geminiOmni12RoutedBody(input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, geminiOmni12RoutedBody(input))
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, geminiOmni12RoutedBody(sendBody))
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
@@ -1645,7 +1646,7 @@ async function runGeminiOmni12(
   }
   let run
   try {
-    run = await submit(input)
+    run = await submit(sendBody)
   } catch (err) {
     // As on 1.1: a CACHED id KIE rejects is forgotten, recreated ONCE and the
     // task resubmitted; a fresh id that is rejected is a real error.
@@ -1654,7 +1655,9 @@ async function runGeminiOmni12(
       // This model's own cache scope (`characterIdScope`): a recreate never touches another model's entry.
       await forgetOmniCharacters(characterRefs.filter((_, i) => characters!.fromCache[i]), modelKey)
       characters = await resolveOmniCharacterIds(characterRefs, characterMeta)
-      run = await submit(buildRequest(characters.ids).input)
+      const rebuilt = buildRequest(characters.ids).input
+      // The resubmit carries the prompt the first send carried (the content check's answer, when it gave one).
+      run = await submit(sendBody === input ? rebuilt : { ...rebuilt, prompt: sendBody.prompt })
     } else {
       throw err
     }
@@ -1744,20 +1747,21 @@ async function runWan3(
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
-  // in the route request's words; null = send the default request, unchanged.
+  // in the route request's words; else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
     routedBody: async () => wan3RoutedBody(input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, wan3RoutedBody(input), wan3Facts)
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, wan3RoutedBody(sendBody), wan3Facts)
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
+    modelConfig.model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -2026,21 +2030,22 @@ async function runKling4(
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // in the route request's words (`kling4RoutedBody`: a setting it cannot carry —
   // subjects, voices, HDR, a kept original sound — keeps the run off the route);
-  // null = send the default request, unchanged.
+  // else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: model,
     body: input,
     reconcileOpts,
     routedBody: async () => kling4RoutedBody(model, input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, input))
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
-    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input), ...videoInputOverride } },
+    model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody), ...videoInputOverride } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -2155,21 +2160,22 @@ async function runGrokVideo15(
   console.log(`[KIE.ai] ${logLabel} (${modelConfig.model}) input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // in the route request's words (`grokVideo15RoutedBody`: a loop as the same picture
-  // at both ends, the in-between frames as `keyframes`); null = send the default
-  // request, unchanged.
+  // at both ends, the in-between frames as `keyframes`); else the default request
+  // goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
     routedBody: async () => grokVideo15RoutedBody(input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(input))
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
+    modelConfig.model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -2393,6 +2399,14 @@ interface RoutedVideoRun extends AlternateRouteRun {
   readonly referenceVideoSources?: ReadonlyMap<string, string>
 }
 
+/**
+ * What {@link takeRoute} answers: the route's result, or the body the default
+ * send goes out with — the lane's own prepared request, or, after a fallback
+ * whose content check answered its texts, that request with the answered
+ * texts. A lane sends `body`, never its own prepared request.
+ */
+type RouteTake = { readonly result: ProviderResult } | { readonly body: Readonly<Record<string, unknown>> }
+
 /** The image formats a routed send gives every image (`routed-media.ts`). */
 const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
 
@@ -2410,11 +2424,12 @@ const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
  * the clip it prepared) — except a reference video larger than the route
  * takes, encoded again within its limit, and a reference audio clip larger
  * than the route takes, sent as an MP3 copy of its whole length. The default request — the
- * legacy consult and a fallback — is never changed.
+ * legacy consult and a fallback — is never changed, except that a fallback after the content
+ * check answered its texts goes out with them (`RouteTake.body`).
  */
-function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
+async function takeRoute(run: RoutedVideoRun): Promise<RouteTake> {
   const { routedBody, referenceVideoSources, ...rest } = run
-  return takeAlternateRoute({
+  const answer = await takeAlternateRoute({
     ...rest,
     routedBody: async () => routedMediaBody(routedBody ? await routedBody() : run.body, {
       image: (url, { label, reencode }) => ensureImageForProvider(url, run.provider, {
@@ -2436,6 +2451,9 @@ function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
       video: (url, { label, maxBytes }) => reencodeReferenceVideo(referenceVideoSources?.get(url) ?? url, run.provider, label, maxBytes),
     }),
   })
+  if (answer === null) return { body: run.body }
+  if (isSendDefault(answer)) return { body: answer.defaultBody }
+  return { result: answer }
 }
 
 /**
@@ -2522,22 +2540,23 @@ async function runMagi2(
   const tierCostUsd = magi2CostUsd(snapped)
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
-  // built as the route takes it (see above); null = send the default request, unchanged.
+  // built as the route takes it (see above); else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: model,
     body: input,
     reconcileOpts,
     routedBody: () => magi2RoutedBody(requestArgs, model, input),
   })
-  if (alternate) return alternate
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
   // (The default body: MAGI-2's routed body converts media, which a question must never do.)
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, input)
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, sendBody)
   // A long clip renders past the standard poll ceiling: polled for its length (long-render.ts).
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
+    model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -3241,12 +3260,13 @@ export class KieVideoProvider
       ? minimaxH3TaskModel(modelConfig.model, input)
       : modelConfig.model
     // A plugin's alternate route may run this prepared request instead
-    // (lib/alternate-route.ts); null = send it here, unchanged.
+    // (lib/alternate-route.ts); else it is sent here as `route.body`.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeRoute({ provider, taskModel, body: input, reconcileOpts, referenceVideoSources })
-    if (alternate) return alternate
+    const route = await takeRoute({ provider, taskModel, body: input, reconcileOpts, referenceVideoSources })
+    if ("result" in route) return route.result
+    const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
     const { resultJson, rawRecordInfo, taskId: kieTaskId, providerMs, sentInput } =
-      await runVideoTaskWithSeedanceEditRetry(provider, taskModel, input, options, reconcileOpts)
+      await runVideoTaskWithSeedanceEditRetry(provider, taskModel, sendBody, options, reconcileOpts)
 
     const videoUrl =
       resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -3614,10 +3634,11 @@ export class KieVideoProvider
       : modelConfig.model
     // See the image-to-video path: an alternate route may run it instead.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
-    if (alternate) return alternate
+    const route = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
+    if ("result" in route) return route.result
+    const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
     const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
-      await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, input, options, reconcileOpts)
+      await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, sendBody, options, reconcileOpts)
 
     const videoUrl =
       resultJson.resultUrls?.[0] ?? resultJson.videoUrl

@@ -18,13 +18,73 @@ vi.mock("../../../concurrency-lanes/queue-info.js", async (importOriginal) => ({
   queueInfoFor: mocks.queueInfoFor,
 }))
 
+// The content check's mark and its record (lib/content-check-mark.ts, lib/content-check-audit.ts):
+// unset, and no job answered, unless a test says so; the read point itself runs for real.
+const check = vi.hoisted(() => ({ marked: false, unreadable: false, unknown: false, hang: false, answered: new Set<string>(), reads: [] as string[][] }))
+vi.mock("../../../content-check-mark.js", () => ({ replacementsMark: async () => (check.unreadable ? "unreadable" : check.marked ? "set" : "unset") }))
+vi.mock("../../../content-check-audit.js", async (orig) => ({
+  ...(await orig<typeof import("../../../content-check-audit.js")>()),
+  jobsWithRequestTextReplaced: async (ids: readonly string[]) => (check.reads.push([...ids]), check.hang ? new Promise<null>(() => {}) : check.unknown ? null : new Set(ids.filter((id) => check.answered.has(id)))),
+}))
+
 import { waitForJob } from "../_wait-for-job.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../../provider-words.js"
 import type { ErrorHint } from "../../../safety-block.js"
 import type { PluginJobErrorHint, PluginWaitForJobResult } from "../../../private-plugins/types.js"
 
 describe("waitForJob", () => {
   beforeEach(() => {
     mocks.maybeSingle.mockReset()
+    check.marked = false
+    check.unreadable = false
+    check.unknown = false
+    check.hang = false
+    check.answered.clear()
+    check.reads.length = 0
+  })
+
+  describe("a failed job whose request the content check answered with other texts", () => {
+    const SENTENCE = "The provider refused the prompt 'a red fox at dawn'"
+    const failed = () => mocks.maybeSingle.mockResolvedValue({ data: { status: "failed", output_data: null, job_type: "generate-image", error_message: SENTENCE }, error: null })
+
+    it("is answered with the neutral sentence (every caller reads as one who is not an admin), in one read of the record", async () => {
+      check.marked = true
+      check.answered.add("job-1")
+      failed()
+      expect((await waitForJob({ jobId: "job-1", timeoutMs: 100 })).error).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+      expect(check.reads).toEqual([["job-1"]])
+    })
+
+    it("a job the check never answered keeps its own sentence", async () => {
+      check.marked = true
+      failed()
+      expect((await waitForJob({ jobId: "job-1", timeoutMs: 100 })).error).toBe(SENTENCE)
+    })
+
+    it("the database's mark unset: its own sentence, and nothing asks the record", async () => {
+      check.answered.add("job-1")
+      failed()
+      expect((await waitForJob({ jobId: "job-1", timeoutMs: 100 })).error).toBe(SENTENCE)
+      expect(check.reads).toEqual([])
+    })
+
+    it("a process that never read the mark, with the record unreadable too: the neutral sentence (a read withholds)", async () => {
+      check.unreadable = true
+      check.unknown = true
+      failed()
+      expect((await waitForJob({ jobId: "job-1", timeoutMs: 100 })).error).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    })
+
+    it("an abort while the record is asked ends the wait at once, as an abort does anywhere in it", async () => {
+      check.marked = true
+      check.hang = true
+      failed()
+      const controller = new AbortController()
+      const waiting = waitForJob({ jobId: "job-1", timeoutMs: 100, signal: controller.signal })
+      await vi.waitFor(() => expect(check.reads).toEqual([["job-1"]]))
+      controller.abort()
+      expect(await waiting).toMatchObject({ status: "aborted", error: "Wait for job job-1 was aborted", jobType: null })
+    })
   })
 
   it("redacts private Recast remux bases from terminal output data", async () => {

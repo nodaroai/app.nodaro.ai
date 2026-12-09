@@ -28,9 +28,11 @@ export type ContentCheckSupplier = "alternate-route" | "fal" | "replicate"
  * The mode the hook runs in when the checker is asked. `record`: the platform
  * records what the answer would have done and the run goes on (only a
  * `severe` answer stops it, or a check that cannot answer when the checker's
- * `onFailure` is `block`). `enforce` is not offered yet; a checker built on
- * this contract already handles it the same way it handles `record`, since
- * the platform, not the checker, decides what a mode does with an answer.
+ * `onFailure` is `block`). `enforce`: a `fail` stops the run (a request before
+ * it is sent, a result before it is delivered), and the replacement texts of
+ * a `pass` are sent in place of the request's own. The platform, not the
+ * checker, decides what a mode does with an answer: a checker may answer both
+ * modes the same way.
  */
 export type ContentCheckMode = "record" | "enforce"
 
@@ -117,7 +119,8 @@ export interface ContentCheckAnswer {
    * The checker may replace the text that is sent. One entry per TEXT item of
    * the request, in the same order; `null` or `undefined` keeps that text.
    * Read only with `outcome: "pass"`, and applied only in a mode that applies
-   * replacements (`record` does not: it records that one would have been made).
+   * replacements (`enforce` does; `record` does not: it records that one would
+   * have been made).
    */
   readonly replacementTexts?: readonly (string | null | undefined)[]
   /** The checker would replace text but sends none (in a mode that does not apply a replacement). */

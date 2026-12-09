@@ -49,7 +49,19 @@
  *     its rows through `runJobsProviderWords` (lib/provider-words-readers.ts),
  *     or is counted and classified (the jobs of one run, judged by that run's
  *     workflow; other users' jobs only; an admin route). The webhook body's
- *     reads are pinned by text.
+ *     reads are pinned by text;
+ *  9. A FAILED JOB'S SENTENCE (decided 2026-12-09): a job whose request went to
+ *     a supplier with texts the content check answered keeps its failure text,
+ *     its sentence (`error_message`) as well as its words, for admins. So every
+ *     `jobs` read whose column list names `error_message` is counted per file
+ *     and classified: it passes its rows through the one read point
+ *     (`jobsFailureTextFor` / `jobFailureTextFor` in
+ *     lib/provider-words-readers.ts, which `runJobsProviderWords` applies; a
+ *     run's copy asks `runCopyWithheld`) (verified), it is an admin route
+ *     (verified), or it is one of the reasoned exceptions that never reach a
+ *     reader with the stored sentence. A column list naming the sentence that
+ *     is spelled in one file and selected in another is held the same way: every
+ *     file that spells one is classified, and every shared one names its users.
  *
  * What the nets cannot see, stated: a column list built in one file and
  * selected in another (the file that spells the column is the one classified,
@@ -629,6 +641,454 @@ describe("whose words: a job's are its owner's", () => {
       }
       if (entry.kind === "admin") expect(ADMIN_ONLY.test(code), `${rel} is marked admin but has no requireAdmin`).toBe(true)
     }
+  })
+})
+
+/**
+ * 9. The one read point of a failed job's failure text, for the content check
+ * (lib/provider-words-readers.ts `jobsFailureTextFor`): a call of it, of the
+ * job reads' rule that applies it, or of the run copy's own question.
+ */
+const THROUGH_THE_READ_POINT = /\b(?:jobsFailureTextFor|jobFailureTextFor|runJobsProviderWords|runCopyWithheld|jobsWithWordsWithheldOf)\s*\(/
+
+/**
+ * Why a `jobs` read naming `error_message` may serve or copy it: `point` — its
+ * rows pass the read point (verified: the file calls it); `admin` — an admin
+ * route (verified: requireAdmin); `platform` — the stored sentence never
+ * reaches anyone as it is (compared with the platform's own sentence, or
+ * replaced by it for everyone but admins); `unchecked` — a job whose request
+ * never goes through a content-checked send (a language model's, an upload's;
+ * verified: the file names no checked send);
+ * `derived` — a wrapper job's own failure, written from its inner run's copy,
+ * which passed the run copy's question; `internal` — never shown to anyone.
+ */
+type SentenceKind = "point" | "admin" | "platform" | "unchecked" | "derived" | "internal"
+
+/** Every file with a `jobs` read whose column list names `error_message`: how many, and why each may. */
+const SENTENCE_READS: Readonly<Record<string, { readonly count: number; readonly kind: SentenceKind; readonly why: string }>> = {
+  "routes/jobs.ts": { count: 5, kind: "point", why: "the job reads (list, by id, both status polls, batch-status) pass their rows through runJobsProviderWords" },
+  "routes/workflow-execution.ts": { count: 4, kind: "point", why: "a standalone job read as a run (by id, the stream's snapshot, both run lists) passes jobsFailureTextFor before jobToExecutionSummary, one read per page" },
+  "lib/mcp/tools/jobs.ts": { count: 4, kind: "point", why: "list_jobs / get_job / wait_for_job pass every row through runJobsProviderWords" },
+  "lib/mcp/tools/diagnose.ts": { count: 2, kind: "point", why: "diagnose_run asks the record once for a run's failed jobs (jobsWithWordsWithheldOf), and a single job passes runJobsProviderWords" },
+  "lib/mcp/tools/gallery.ts": { count: 1, kind: "point", why: "get_asset passes the row through runJobsProviderWords" },
+  "lib/mcp/tools/_wait-for-job.ts": { count: 1, kind: "point", why: "the shared wait loop's terminal row passes jobFailureTextFor as a reader who is not an admin: its callers are MCP sessions, plugins and server-side runs that copy it" },
+  "lib/mcp/tasks.ts": { count: 2, kind: "point", why: "tasks/get's status message and tasks/result's error pass jobFailureTextFor (an MCP session is never an admin one)" },
+  "lib/mcp/flows/hydrate.ts": { count: 1, kind: "point", why: "the copy of an assistant-started job's outcome onto its conversation's stored graph passes jobsFailureTextFor as a reader who is not an admin, decided at write time" },
+  "lib/reconcile/node-states.ts": { count: 2, kind: "point", why: "the recovery's copy of a job's failure onto its run's states passes jobsFailureTextFor as a reader who is not an admin, decided at write time, one read per batch" },
+  "lib/private-plugins/toolkit.ts": { count: 4, kind: "point", why: "a plugin's job reads (by id, strict, owned list, idempotent replay) pass jobsFailureTextFor as a reader who is not an admin: a plugin shows its owner what it reads" },
+  "ee/pipelines/services/_poll.ts": { count: 1, kind: "point", why: "a pipeline stage's failure, kept where the pipeline's owner reads it, passes jobFailureTextFor as a reader who is not an admin" },
+  "services/workflow-engine/node-executor.ts": { count: 2, kind: "point", why: "a run's copy of a failed job asks runCopyWithheld: the poll's (its columns, POLL_COLUMNS, read through readPollJobRow) and the stop rule's gap read; the component wrapper's failure is its inner run's own, written from that run's copy" },
+  "ee/routes/admin-app-reports.ts": { count: 1, kind: "admin", why: "the app reports admin page, behind requireAdmin" },
+  "ee/routes/admin-trends-face-mask-variants.ts": { count: 1, kind: "admin", why: "an admin's trend face-mask variants, behind requireAdmin" },
+  "ee/lib/trends/run-helpers.ts": { count: 1, kind: "platform", why: "a trend run's stored sentence is never passed to a reader who is not an admin (runError answers the platform's own); admins read it" },
+  "lib/enqueue-route-job.ts": { count: 1, kind: "platform", why: "reads a row back to learn whether its own unqueued-job sentence landed; nothing is served" },
+  "lib/job-batch-holds.ts": { count: 1, kind: "platform", why: "reads a row back to learn whether its own refused-batch sentence landed; nothing is served" },
+  "lib/llm-chat-keyed.ts": { count: 2, kind: "unchecked", why: "a keyed language-model chat call answered from its own row: its request goes to a language model, never through a content-checked send" },
+  "routes/jobs-from-upload.ts": { count: 1, kind: "unchecked", why: "a job made from an upload, read back by the route that wrote it: never sent to a supplier" },
+  "workers/handlers/llm-structured.ts": { count: 1, kind: "point", why: "the video analysis a structured call waits on: its failure becomes the parent's, read through jobFailureTextFor as a reader who is not an admin" },
+  "workers/handlers/scene3d.ts": { count: 1, kind: "point", why: "the video analysis a scene render waits on: its failure becomes the parent's, read through jobFailureTextFor as a reader who is not an admin" },
+  "services/workflow-engine/use-case-node.ts": { count: 1, kind: "derived", why: "a use-case wrapper's failure, written from its inner run's state (the run copy's question already asked)" },
+  "ee/lib/trend-radar/run.ts": { count: 1, kind: "internal", why: "the trend radar's own social search job: its failure ends the radar's run report, an admin's" },
+  "lib/app-report-sweep.ts": { count: 1, kind: "internal", why: "copies failed jobs into app reports, which only admins read" },
+  "lib/private-plugins/scene3d-render-store.ts": { count: 1, kind: "internal", why: "a host-only queue lookup of a scene render child; the sentence is never read off it" },
+  "scripts/probe-stuck-pipeline.ts": { count: 1, kind: "internal", why: "an operator's probe script" },
+}
+
+/**
+ * The column lists that name `error_message` and are spelled in one file and
+ * selected in others, by the names they are imported under: who selects each,
+ * and why that may (`served-by`: the file hands the rows to the route named in
+ * `via`, which calls the read point).
+ */
+const SHARED_SENTENCE_LISTS: Readonly<Record<string, { readonly names: readonly string[]; readonly users: Readonly<Record<string, { readonly kind: SentenceKind | "served-by"; readonly why: string; readonly via?: string }>> }>> = {
+  "lib/generation-sessions.ts": {
+    names: ["SESSION_FEED_JOB_COLS", "sessionFeedJobCols"],
+    users: {
+      "routes/generation-session-items.ts": { kind: "point", why: "a session's feed passes its items' jobs through jobsFailureTextFor, one read per page" },
+      "lib/trash-listing.ts": { kind: "served-by", via: "routes/trash.ts", why: "the Trash listing hands its jobs to GET /v1/trash, which passes them through jobsFailureTextFor" },
+    },
+  },
+  "ee/lib/trends/run-helpers.ts": {
+    names: ["RUN_JOB_COLS"],
+    users: {
+      "ee/routes/trends.ts": { kind: "platform", why: "a trend's runs go through toTrendRuns with the public audience: the stored sentence is never passed on" },
+      "ee/routes/admin-trends.ts": { kind: "admin", why: "the admin trend runs, behind requireAdmin" },
+    },
+  },
+  "routes/jobs.ts": {
+    names: ["PUBLIC_JOB_KEYS"],
+    users: {
+      "lib/webhooks/event.ts": { kind: "point", why: "a job event's body is read over these keys and passes runJobsProviderWords" },
+    },
+  },
+  "lib/app-run-content.ts": {
+    names: ["JOB_REPORT_SOURCE_COLUMNS", "EXECUTION_REPORT_SOURCE_COLUMNS"],
+    users: {
+      "lib/app-report-sweep.ts": { kind: "internal", why: "copies failed jobs and runs into app reports, which only admins read" },
+    },
+  },
+  "lib/llm-chat-keyed.ts": {
+    names: ["KEYED_CHAT_COLUMNS"],
+    users: {
+      "routes/llm-chat.ts": { kind: "unchecked", why: "a language-model chat call: never a content-checked send" },
+    },
+  },
+}
+
+/**
+ * Files that spell a column list naming `error_message` (a string, a template,
+ * or an array of column names) without a `jobs` read of their own counted
+ * above: a run's own failure line (`workflow_executions`, written from its
+ * nodes' copies, which passed the read point), or a shared list classified in
+ * SHARED_SENTENCE_LISTS.
+ */
+const SENTENCE_LIST_FILES: Readonly<Record<string, { readonly kind: "runs" | "shared" | "admin" | "internal"; readonly why: string }>> = {
+  "ee/routes/admin-jobs.ts": { kind: "admin", why: "the admin job page's columns, behind requireAdmin" },
+  "ee/analytics/warehouse/data-map.ts": { kind: "internal", why: "the analytics warehouse derives a failure kind from the sentence; the sentence itself is never exported" },
+  "ee/analytics/warehouse/guard.ts": { kind: "internal", why: "the analytics warehouse's list of columns read only to derive a value" },
+  "lib/generation-sessions.ts": { kind: "shared", why: "spells the session feed's job columns, selected by the feed and the Trash" },
+  "lib/app-run-content.ts": { kind: "shared", why: "the app reports' source columns, which the report sweep copies for admins and the expunge clears" },
+  "ee/copilot/tools/run-and-execution.ts": { kind: "runs", why: "the Copilot's run read: a run's own failure line" },
+  "lib/app-run-final-column.ts": { kind: "runs", why: "a published app run's Render finals: their runs' own failure lines" },
+  "lib/enqueue-execution.ts": { kind: "runs", why: "reads a run back to learn whether its own unqueued sentence landed" },
+  "lib/execution-inline-graph.ts": { kind: "runs", why: "a use-case wrapper's inner run, read to finalize the wrapper" },
+  "lib/trigger-fire-refusal.ts": { kind: "runs", why: "a trigger's latest run, read to refuse a repeat" },
+  "routes/api-tokens.ts": { kind: "runs", why: "an API token's run status and result: the run's own failure line" },
+  "routes/app-runner.ts": { kind: "runs", why: "a published app's run: the run's own failure line" },
+  "routes/component-execute.ts": { kind: "runs", why: "a component's inner run, whose failure becomes the wrapper's" },
+  "routes/presentation.ts": { kind: "runs", why: "a share link's run status: the run's own failure line" },
+}
+
+const NAMES_THE_SENTENCE = /\berror_message\b/
+
+/** The table a query chain's `.from("…")` names, through casts too (`(supabase.from("jobs") as any)`). */
+function rootTableThroughCasts(call: ts.CallExpression): string | null {
+  let r: ts.Expression = (call.expression as ts.PropertyAccessExpression).expression
+  for (;;) {
+    if (ts.isCallExpression(r) && ts.isPropertyAccessExpression(r.expression)) {
+      if (r.expression.name.text === "from") {
+        const a = r.arguments[0]
+        return a && ts.isStringLiteralLike(a) ? a.text : null
+      }
+      r = r.expression.expression
+    } else if (ts.isPropertyAccessExpression(r) || ts.isNonNullExpression(r) || ts.isParenthesizedExpression(r) || ts.isAwaitExpression(r) || ts.isAsExpression(r) || ts.isSatisfiesExpression(r)) {
+      r = r.expression
+    } else {
+      return null
+    }
+  }
+}
+
+/**
+ * The column lists of the `jobs` embeds in a select's text (`jobs(...)`,
+ * `job:jobs!job_id!inner(...)`): what a read rooted at another table reads of
+ * each row's job.
+ */
+function embeddedJobsColumns(text: string): string[] {
+  const lists: string[] = []
+  for (const match of text.matchAll(/\bjobs(?:![\w]+)*\s*\(/g)) {
+    let depth = 0
+    const from = match.index! + match[0].length
+    for (let i = from - 1; i < text.length; i++) {
+      if (text[i] === "(") depth++
+      else if (text[i] === ")" && --depth === 0) {
+        lists.push(text.slice(from, i))
+        break
+      }
+    }
+  }
+  return lists
+}
+
+/** Every select of `jobs` columns naming `error_message` in a file: a read of `jobs`, or a `jobs` embed under another table. */
+function sentenceSelectsOf(sf: ts.SourceFile): ts.CallExpression[] {
+  const consts = constsOf(sf)
+  const found: ts.CallExpression[] = []
+  walk(sf, (node) => {
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== "select") return
+    const text = selectText(node.arguments[0], consts)
+    const reads = rootTableThroughCasts(node) === "jobs" ? NAMES_THE_SENTENCE.test(text) : embeddedJobsColumns(text).some((cols) => NAMES_THE_SENTENCE.test(cols))
+    if (reads) found.push(node)
+  })
+  return found
+}
+
+/** Per file, the `jobs` reads (and `jobs` embeds) whose column list names `error_message`. */
+function sentenceReadCounts(): Record<string, number> {
+  const counts: Record<string, number> = {}
+  eachSourceFile(["error_message"], (sf, rel) => {
+    const n = sentenceSelectsOf(sf).length
+    if (n > 0) counts[rel] = n
+  })
+  return counts
+}
+
+const isFunctionLike = (n: ts.Node): n is ts.FunctionLikeDeclaration =>
+  ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isMethodDeclaration(n)
+
+/**
+ * The function that decides what a select's rows become: the nearest function
+ * enclosing it, or, when that is an inline callback whose call's value the
+ * next function uses (`await readWithLaneStamp("job", (stamp) => …)`, a
+ * query built in a callback), that next function. A callback whose call is a
+ * statement of its own (`app.get(url, async (req) => …)`, a handler
+ * registered) is the deciding function itself.
+ */
+function decidingFunction(select: ts.Node, parents: ReadonlyMap<ts.Node, ts.Node>): ts.FunctionLikeDeclaration | null {
+  let fn: ts.FunctionLikeDeclaration | null = null
+  for (let at = parents.get(select); at; at = parents.get(at)) {
+    if (!isFunctionLike(at)) continue
+    fn = at
+    const call = parents.get(at)
+    if (!call || !ts.isCallExpression(call) || !call.arguments.includes(at as ts.Expression)) return fn
+    let use = parents.get(call)
+    while (use && (ts.isAwaitExpression(use) || ts.isParenthesizedExpression(use) || ts.isAsExpression(use))) use = parents.get(use)
+    if (!use || ts.isExpressionStatement(use)) return fn
+  }
+  return fn
+}
+
+/** The name a function is known by in its file (a declaration's, or the variable it is assigned to), or "callback". */
+function functionName(fn: ts.FunctionLikeDeclaration, parents: ReadonlyMap<ts.Node, ts.Node>, sf: ts.SourceFile): string {
+  if (fn.name && ts.isIdentifier(fn.name)) return fn.name.text
+  const parent = parents.get(fn)
+  if (parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text
+  return `callback@${lineOf(sf, fn)}`
+}
+
+/**
+ * Whether `fn` calls the read point, itself or through a function of the same
+ * file it calls by name (transitively).
+ */
+function callsTheReadPoint(fn: ts.Node, sf: ts.SourceFile, named: ReadonlyMap<string, ts.Node>, seen = new Set<string>()): boolean {
+  if (THROUGH_THE_READ_POINT.test(withoutComments(fn.getText(sf)))) return true
+  let found = false
+  walk(fn, (n) => {
+    if (found || !ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return
+    const callee = named.get(n.expression.text)
+    if (!callee || seen.has(n.expression.text)) return
+    seen.add(n.expression.text)
+    if (callsTheReadPoint(callee, sf, named, seen)) found = true
+  })
+  return found
+}
+
+/** The same-file functions, by name. */
+function namedFunctionsOf(sf: ts.SourceFile): Map<string, ts.Node> {
+  const named = new Map<string, ts.Node>()
+  walk(sf, (n) => {
+    if (ts.isFunctionDeclaration(n) && n.name) named.set(n.name.text, n)
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer))) named.set(n.name.text, n.initializer)
+  })
+  return named
+}
+
+/**
+ * Reads in a `point` file whose deciding function does not call the read
+ * point, each with its reason, by `file:function`.
+ */
+const POINT_FILE_EXCEPTIONS: Readonly<Record<string, string>> = {
+  "services/workflow-engine/node-executor.ts:executeComponentNode": "the component wrapper's own failure, written from its inner run's state, whose copy already asked runCopyWithheld",
+}
+
+/** Per `point` file, each select of the sentence whose deciding function calls no read point and is not an exception. */
+function pointReadsMissingTheCall(): string[] {
+  const points = Object.entries(SENTENCE_READS).filter(([, e]) => e.kind === "point").map(([rel]) => rel)
+  const missing: string[] = []
+  eachSourceFile(["error_message"], (sf, rel) => {
+    if (!points.includes(rel)) return
+    const parents = parentsOf(sf)
+    const named = namedFunctionsOf(sf)
+    for (const select of sentenceSelectsOf(sf)) {
+      const fn = decidingFunction(select, parents)
+      const name = fn ? functionName(fn, parents, sf) : "(top level)"
+      if (fn && callsTheReadPoint(fn, sf, named)) continue
+      if (`${rel}:${name}` in POINT_FILE_EXCEPTIONS) continue
+      missing.push(`${rel}:${lineOf(sf, select)} (${name})`)
+    }
+  })
+  return missing
+}
+
+/** The text of a string or template literal (a template's literal parts), or of an array literal's strings joined as a column list; null for any other node. */
+function literalText(node: ts.Node): string | null {
+  if (ts.isStringLiteralLike(node)) return node.text
+  if (ts.isTemplateExpression(node)) return node.head.text + node.templateSpans.map((span) => ` ${span.literal.text}`).join("")
+  if (ts.isArrayLiteralExpression(node)) return node.elements.flatMap((el) => (ts.isStringLiteralLike(el) ? [el.text] : [])).join(", ")
+  return null
+}
+
+/** Files whose code spells a column list naming `error_message` (a literal naming it beside a comma). */
+function filesSpellingSentenceLists(): string[] {
+  const found: string[] = []
+  eachSourceFile(["error_message"], (sf, rel) => {
+    let spells = false
+    walk(sf, (node) => {
+      const text = literalText(node)
+      if (text !== null && NAMES_THE_SENTENCE.test(text) && text.includes(",")) spells = true
+    })
+    if (spells) found.push(rel)
+  })
+  return found.sort()
+}
+
+/** Exported consts whose value is a column list naming `error_message`, and exported functions that return one, by file. */
+function exportedSentenceLists(): Array<{ rel: string; name: string }> {
+  const found: Array<{ rel: string; name: string }> = []
+  eachSourceFile(["error_message"], (sf, rel) => {
+    const consts = constsOf(sf)
+    const exported = (node: ts.Node) => ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+    const returnsAList = (fn: ts.FunctionLikeDeclaration): boolean => {
+      if (fn.body && !ts.isBlock(fn.body)) return NAMES_THE_SENTENCE.test(selectText(fn.body, consts))
+      let returns = false
+      if (fn.body) walk(fn.body, (n) => {
+        if (ts.isReturnStatement(n) && n.expression) {
+          const text = selectText(n.expression, consts)
+          if (NAMES_THE_SENTENCE.test(text) && text.includes(",")) returns = true
+        }
+      })
+      return returns
+    }
+    for (const statement of sf.statements) {
+      if (ts.isFunctionDeclaration(statement) && statement.name && exported(statement) && returnsAList(statement)) found.push({ rel, name: statement.name.text })
+      if (ts.isVariableStatement(statement) && exported(statement)) {
+        for (const decl of statement.declarationList.declarations) {
+          if (ts.isIdentifier(decl.name) && decl.initializer && (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer)) && returnsAList(decl.initializer)) found.push({ rel, name: decl.name.text })
+        }
+      }
+    }
+    for (const statement of sf.statements) {
+      if (!ts.isVariableStatement(statement) || !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue
+      for (const decl of statement.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+        let value: ts.Expression = decl.initializer
+        while (ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isParenthesizedExpression(value)) value = value.expression
+        const text = ts.isArrayLiteralExpression(value) ? literalText(value)! : selectText(value, consts)
+        if (NAMES_THE_SENTENCE.test(text) && text.includes(",")) found.push({ rel, name: decl.name.text })
+      }
+    }
+  })
+  return found
+}
+
+/** A send to a supplier the content check is asked at (lib/content-check-send.ts, the routes' sends). */
+const REACHES_A_CHECKED_SEND = /providers\/(?:fal|replicate)\/|content-check-send|content-check-routes|alternate-route|image-route/
+
+function verifySentenceKind(rel: string, kind: SentenceKind | "served-by", via?: string): void {
+  const code = codeOf(rel)
+  if (kind === "unchecked") expect(REACHES_A_CHECKED_SEND.test(code), `${rel} is marked unchecked but names a content-checked send`).toBe(false)
+  if (kind === "point") expect(THROUGH_THE_READ_POINT.test(code), `${rel} is marked point but never calls the read point (jobsFailureTextFor)`).toBe(true)
+  if (kind === "admin") expect(ADMIN_ONLY.test(code), `${rel} is marked admin but has no requireAdmin`).toBe(true)
+  if (kind === "served-by") {
+    expect(via, `${rel}: name the route that serves its rows`).toBeDefined()
+    expect(THROUGH_THE_READ_POINT.test(codeOf(via!)), `${via} serves ${rel}'s rows but never calls the read point`).toBe(true)
+  }
+}
+
+describe("a failed job's sentence is served only through the read point (9)", () => {
+  it("every jobs read naming error_message is counted and classified", () => {
+    expect(
+      sentenceReadCounts(),
+      "a jobs read names error_message: pass its rows through jobsFailureTextFor / jobFailureTextFor (lib/provider-words-readers.ts) " +
+        "and count it, or count it as a reasoned exception in SENTENCE_READS",
+    ).toEqual(Object.fromEntries(Object.entries(SENTENCE_READS).map(([rel, { count }]) => [rel, count])))
+    for (const [rel, entry] of Object.entries(SENTENCE_READS)) {
+      expect(entry.why.length, `${rel}: say why`).toBeGreaterThan(20)
+      verifySentenceKind(rel, entry.kind)
+    }
+  }, SCAN_TIMEOUT_MS)
+
+  it("every file that spells a column list naming error_message is classified", () => {
+    const spelling = filesSpellingSentenceLists()
+    const unclassified = spelling.filter((rel) => !(rel in SENTENCE_READS) && !(rel in SENTENCE_LIST_FILES))
+    expect(unclassified, "a file spells a column list naming error_message: classify it in SENTENCE_LIST_FILES (or count its jobs read in SENTENCE_READS)").toEqual([])
+    const stale = Object.keys(SENTENCE_LIST_FILES).filter((rel) => !spelling.includes(rel))
+    expect(stale, "SENTENCE_LIST_FILES lists files that no longer spell such a list: remove them").toEqual([])
+    for (const [rel, entry] of Object.entries(SENTENCE_LIST_FILES)) {
+      expect(entry.why.length, `${rel}: say why`).toBeGreaterThan(20)
+      if (entry.kind === "shared") expect(rel in SHARED_SENTENCE_LISTS, `${rel} is marked shared but SHARED_SENTENCE_LISTS does not name its users`).toBe(true)
+      if (entry.kind === "admin") expect(ADMIN_ONLY.test(codeOf(rel)), `${rel} is marked admin but has no requireAdmin`).toBe(true)
+    }
+  }, SCAN_TIMEOUT_MS)
+
+  it("in a file that passes the read point, every read of the sentence is decided by a function that calls it", () => {
+    expect(
+      pointReadsMissingTheCall(),
+      "a read of a failed job's sentence in a file marked point sits in a function that never calls the read point " +
+        "(jobsFailureTextFor / jobFailureTextFor, or a same-file function that does): pass its rows through it, or name it in POINT_FILE_EXCEPTIONS with its reason",
+    ).toEqual([])
+    for (const [key, why] of Object.entries(POINT_FILE_EXCEPTIONS)) expect(why.length, `${key}: say why`).toBeGreaterThan(20)
+  }, SCAN_TIMEOUT_MS)
+
+  it("every shared list names its users, and each user's classification holds", () => {
+    const exported = exportedSentenceLists()
+    const unlisted = exported.filter(({ rel, name }) => !SHARED_SENTENCE_LISTS[rel]?.names.includes(name))
+    expect(unlisted, "an exported column list names error_message: name its users in SHARED_SENTENCE_LISTS").toEqual([])
+    for (const [definer, list] of Object.entries(SHARED_SENTENCE_LISTS)) {
+      const named = new RegExp(`\\b(?:${list.names.join("|")})\\b`)
+      const users = shipped().filter((f) => f.rel !== definer && named.test(f.code)).map((f) => f.rel).sort()
+      expect(users, `the files that select ${list.names.join(" / ")}: name each in SHARED_SENTENCE_LISTS`).toEqual(Object.keys(list.users).sort())
+      for (const [rel, user] of Object.entries(list.users)) {
+        expect(user.why.length, `${rel}: say why`).toBeGreaterThan(20)
+        verifySentenceKind(rel, user.kind, user.via)
+      }
+    }
+  }, SCAN_TIMEOUT_MS)
+
+  it("the read point withholds through the one shape, asks once for the rows, and every job read's rule applies it", () => {
+    const readers = codeOf("lib/provider-words-readers.ts")
+    expect(bodyOf(readers, "jobsFailureTextFor")).toMatch(/jobRowFailureTextWithheld\(row\)/)
+    expect(bodyOf(readers, "jobFailureTextFor")).toMatch(/jobRowFailureTextWithheld\(row\)/)
+    expect(bodyOf(readers, "runJobsProviderWords")).toMatch(/await jobsFailureTextFor\(runJudged, reader\)/)
+    expect(readers).toMatch(/const replaced = await import\("\.\/content-check-replaced\.js"\)/)
+  })
+
+  it("the scan recognizes its shapes", () => {
+    const sf = ts.createSourceFile(
+      "probe.ts",
+      [
+        'const COLS = "id, status, error_message"',
+        "export const SHARED = `${COLS}, credits`",
+        'supabase.from("jobs").select(COLS)',
+        '(supabase.from("jobs") as any).select("id, error_message")',
+        'supabase.from("workflow_executions").select("id, error_message")',
+        'supabase.from("jobs").select("id, status")',
+      ].join(";\n"),
+      ts.ScriptTarget.Latest,
+      false,
+    )
+    const consts = constsOf(sf)
+    const jobsReads: string[] = []
+    walk(sf, (n) => {
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "select" && rootTableThroughCasts(n) === "jobs") jobsReads.push(selectText(n.arguments[0], consts))
+    })
+    expect(jobsReads.filter((t) => NAMES_THE_SENTENCE.test(t))).toEqual(["id, status, error_message", "id, error_message"])
+    expect(THROUGH_THE_READ_POINT.test("await jobsFailureTextFor(rows, { isAdmin })")).toBe(true)
+    expect(THROUGH_THE_READ_POINT.test("import { jobsFailureTextFor } from")).toBe(false)
+    // An embed of a job under another table is a read of the job's columns.
+    expect(embeddedJobsColumns("job_id, job:jobs!job_id!inner(id, status, error_message), x:other(y)")).toEqual(["id, status, error_message"])
+    expect(embeddedJobsColumns("id, jobs!usage_logs_job_id_fkey!inner(status)")).toEqual(["status"])
+  })
+
+  it("a read is decided by the function that uses its rows: a query built in a callback is its caller's, a registered handler is its own", () => {
+    const sf = ts.createSourceFile(
+      "probe.ts",
+      [
+        "export function cols() { return `${'id, error_message'}, credits` }",
+        "async function helper(id: string) { return jobsFailureTextFor([await read(id)], { isAdmin: false }) }",
+        "function routes(app: any) {",
+        '  app.get("/a", async (req: any) => { const rows = await withStamp((s: string) => supabase.from("jobs").select("id, error_message" + s)); return jobsFailureTextFor(rows, req) })',
+        '  app.get("/b", async () => { const { data } = await supabase.from("jobs").select("id, error_message"); return helper(data.id) })',
+        '  app.get("/c", async () => (await supabase.from("jobs").select("id, error_message")).data)',
+        "}",
+      ].join(";\n"),
+      ts.ScriptTarget.Latest,
+      false,
+    )
+    const parents = parentsOf(sf)
+    const named = namedFunctionsOf(sf)
+    const verdicts = sentenceSelectsOf(sf).map((select) => callsTheReadPoint(decidingFunction(select, parents)!, sf, named))
+    expect(verdicts).toEqual([true, true, false])
   })
 })
 

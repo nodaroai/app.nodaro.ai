@@ -37,6 +37,15 @@ vi.mock("@/lib/supabase.js", () => ({
   supabase: { from: vi.fn() },
 }))
 
+// The content check's mark and its record (lib/content-check-mark.ts, lib/content-check-audit.ts):
+// unset, and no job answered, unless a test says so; the read point itself runs for real.
+const check = vi.hoisted(() => ({ marked: false, unreadable: false, unknown: false, hang: false, answered: new Set<string>(), reads: [] as string[][] }))
+vi.mock("@/lib/content-check-mark.js", () => ({ replacementsMark: async () => (check.unreadable ? "unreadable" : check.marked ? "set" : "unset") }))
+vi.mock("@/lib/content-check-audit.js", async (orig) => ({
+  ...(await orig<typeof import("../../lib/content-check-audit.js")>()),
+  jobsWithRequestTextReplaced: async (ids: readonly string[]) => (check.reads.push([...ids]), check.hang ? new Promise<null>(() => {}) : check.unknown ? null : new Set(ids.filter((id) => check.answered.has(id)))),
+}))
+
 // A surface profile is honoured on this edition (surfaceGateOpen: cloud).
 vi.mock("@/lib/config.js", () => ({
   config: {
@@ -108,6 +117,7 @@ import { workflowExecutionRoutes, toExecutionSummary } from "../workflow-executi
 import { supabase } from "../../lib/supabase.js"
 import { executionEvents } from "../../lib/execution-events.js"
 import { __resetSurfaceProfileCacheForTests } from "../../lib/surface-profile.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../lib/provider-words.js"
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -196,6 +206,12 @@ let app: FastifyInstance
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  check.marked = false
+  check.unreadable = false
+  check.unknown = false
+  check.hang = false
+  check.answered.clear()
+  check.reads.length = 0
   sse.events.length = 0
   delete process.env.NODARO_SURFACE_PROFILE
   __resetSurfaceProfileCacheForTests()
@@ -439,6 +455,104 @@ describe("GET /v1/executions — a failed node's provider words in the list rows
     // No profile role on the request: the admin check of the view decides.
     expect(await list("?viewAll=true")).toEqual(nodeStates())
     expect(mockCheckIsAdmin).toHaveBeenCalledWith(TEST_USER_ID)
+  })
+})
+
+// ==========================================================================
+// A standalone job read as a run: its failure sentence (the content check)
+// ==========================================================================
+
+describe("a standalone job read as a run, whose request the content check answered with other texts", () => {
+  const JOB_ID = "00000000-0000-4000-8000-0000000000a1"
+  const SENTENCE = "The provider refused the prompt 'a red fox at dawn'"
+  const failedJob = () => ({
+    id: JOB_ID,
+    node_id: null,
+    workflow_id: TEST_WORKFLOW_ID,
+    user_id: TEST_USER_ID,
+    workflow_execution_id: null,
+    status: "failed",
+    progress: 0,
+    provider: "kie",
+    mcp_client: null,
+    input_data: { type: "generate-image" },
+    credits: 4,
+    usage_log_id: null,
+    error_message: SENTENCE,
+    started_at: "2026-01-01T00:01:00Z",
+    completed_at: "2026-01-01T00:02:00Z",
+    created_at: "2026-01-01T00:00:00Z",
+  })
+
+  /** No run by that id (or in any list); the jobs table holds the one failed job; the workflow is the reader's. */
+  function mockJobReads(): void {
+    const job = failedJob()
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      const list: Answer = table === "jobs" ? { data: [job], error: null } : { data: [], error: null }
+      const single: Answer = table === "jobs" ? { data: job, error: null } : table === "workflows" ? READERS_WORKFLOW : NOT_FOUND
+      const proxy: unknown = new Proxy(() => {}, {
+        get(_t, prop) {
+          if (prop === "then") return (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(list).then(ok, ko)
+          if (prop === "single" || prop === "maybeSingle") return async () => single
+          return () => proxy
+        },
+      })
+      return proxy as never
+    })
+  }
+
+  /** The job's sentence as each surface serves it: the row's own and its one node's. */
+  const surfaces: Array<[string, (role?: string) => Promise<{ errorMessage: unknown; nodeError: unknown }>]> = [
+    ["GET /v1/workflow-executions/:id", async (role) => {
+      const res = await get(`/v1/workflow-executions/${JOB_ID}`, role)
+      expect(res.statusCode).toBe(200)
+      return sentenceOf(res.json().data)
+    }],
+    ["its stream's snapshot", async (role) => {
+      await get(`/v1/workflow-executions/${JOB_ID}/stream`, role)
+      expect(sse.events.map((e) => e.type)).toEqual(["metadata", "done"])
+      return sentenceOf(sse.events[0]!.data)
+    }],
+    ["GET /v1/workflows/:id/executions", async (role) => {
+      const res = await get(`/v1/workflows/${TEST_WORKFLOW_ID}/executions`, role)
+      expect(res.statusCode).toBe(200)
+      return sentenceOf((res.json().data as Array<Record<string, unknown>>).find((r) => r.id === JOB_ID))
+    }],
+    ["GET /v1/executions", async (role) => {
+      const res = await get("/v1/executions", role)
+      expect(res.statusCode).toBe(200)
+      return sentenceOf((res.json().data as Array<Record<string, unknown>>).find((r) => r.id === JOB_ID))
+    }],
+  ]
+
+  function sentenceOf(row: Record<string, unknown> | undefined): { errorMessage: unknown; nodeError: unknown } {
+    expect(row).toBeDefined()
+    const states = Object.values(row!.nodeStates as States)
+    expect(states).toHaveLength(1)
+    return { errorMessage: row!.errorMessage, nodeError: states[0]!.error }
+  }
+
+  it.each(surfaces)("%s: its owner reads the neutral sentence, one read of the record", async (_name, read) => {
+    check.marked = true
+    check.answered.add(JOB_ID)
+    mockJobReads()
+    expect(await read()).toEqual({ errorMessage: ANSWERED_REQUEST_FAILURE_MESSAGE, nodeError: ANSWERED_REQUEST_FAILURE_MESSAGE })
+    expect(check.reads).toEqual([[JOB_ID]])
+  })
+
+  it.each(surfaces)("%s: an admin reads the job's own sentence, and the record is not asked", async (_name, read) => {
+    check.marked = true
+    check.answered.add(JOB_ID)
+    mockJobReads()
+    expect(await read("admin")).toEqual({ errorMessage: SENTENCE, nodeError: SENTENCE })
+    expect(check.reads).toEqual([])
+  })
+
+  it.each(surfaces)("%s: the database's mark unset, the owner reads the job's own sentence and nothing asks the record", async (_name, read) => {
+    check.answered.add(JOB_ID)
+    mockJobReads()
+    expect(await read()).toEqual({ errorMessage: SENTENCE, nodeError: SENTENCE })
+    expect(check.reads).toEqual([])
   })
 })
 

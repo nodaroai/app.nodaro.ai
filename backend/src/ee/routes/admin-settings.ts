@@ -20,7 +20,7 @@ import { MODEL_MAKER_LOGOS_KEY, modelMakerLogosError } from "../../lib/maker-log
 import { LANE_LIVE_WAIT_KEY, LANE_QUEUE_TIMEOUT_KEY, LANES_ENFORCED_KEY } from "../../lib/concurrency-lanes/settings-keys.js"
 import { REPEAT_INFRINGER_POLICY_KEY } from "../../lib/repeat-infringer-policy.js"
 import { PROVIDER_SAFETY_OVERRIDES_KEY } from "../../lib/provider-safety-settings.js"
-import { contentCheckSettingsKey } from "../../lib/content-check-settings.js"
+import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsKey } from "../../lib/content-check-settings.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { markupSettingError } from "../billing/service-margin.js"
@@ -36,6 +36,8 @@ const DEDICATED_SETTING_ROUTES: Readonly<Record<string, string>> = Object.freeze
   [LANE_LIVE_WAIT_KEY]: "PUT /v1/admin/lanes/settings",
   [REPEAT_INFRINGER_POLICY_KEY]: "PUT /v1/admin/repeat-infringer-policy",
   [PROVIDER_SAFETY_OVERRIDES_KEY]: "PUT /v1/admin/provider-safety",
+  // Set by the content check's save alone, and never cleared.
+  [CONTENT_CHECK_REPLACEMENTS_KEY]: "PUT /v1/admin/content-check/settings",
 })
 
 /**

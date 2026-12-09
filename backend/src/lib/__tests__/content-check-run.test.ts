@@ -6,25 +6,38 @@
  * the texts a send point sends.
  * Every fixture is invented.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 import type { ContentCheckSettings } from "../content-check-settings.js"
 
 const state = vi.hoisted(() => ({ settings: null as unknown }))
 const mockGetAppSettings = vi.hoisted(() => vi.fn(async () => ({ content_check_settings: state.settings })))
 const mockRecord = vi.hoisted(() => vi.fn(async (_row: unknown) => "check-row-id" as string | null))
 const mockBuildTools = vi.hoisted(() => vi.fn())
+const mockStoreSent = vi.hoisted(() => vi.fn(async (_row: unknown) => true))
+
 
 vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: mockGetAppSettings }))
 vi.mock("@/lib/content-check-audit.js", () => ({ recordContentCheck: mockRecord }))
+// The content guard's refusal record (a refusal is the only thing that writes it).
+vi.mock("@/lib/job-policy-audit.js", () => ({ recordJobPolicyDecision: vi.fn(async () => undefined), hashGateSubject: () => "hash" }))
+vi.mock("@/lib/content-check-sent-texts.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../content-check-sent-texts.js")>()),
+  storeSentTexts: mockStoreSent,
+}))
 vi.mock("@/lib/content-check-tools.js", () => ({ buildContentCheckTools: mockBuildTools }))
 vi.mock("@/lib/fetch-own-media.js", () => ({
   isOwnMediaUrl: (url: string) => url.startsWith("https://own.example.test/"),
   cacheBustedUrl: (url: string) => `${url}?fresh`,
 }))
 
-import { clearContentChecker, registerContentChecker, type ContentChecker, type ContentCheckItem, type ContentCheckRequest, type ContentCheckTools } from "../content-check.js"
+import { getMaxImagePromptChars, getMaxNegativePromptChars, getMaxVideoPromptChars, PROMPT_HARD_CEILING } from "@nodaro/shared/models"
+import { clearContentChecker, CONTENT_CHECK_REPLACEMENT_MAX_UNITS, registerContentChecker, type ContentChecker, type ContentCheckItem, type ContentCheckRequest, type ContentCheckTools } from "../content-check.js"
 import { cacheSafeUrl, checkSupplierRequest, runContentCheck, type ContentCheckInput, requestCheckedHere } from "../content-check-run.js"
 import { JobCancelledError } from "../job-cancellation.js"
+import { __flushContentGuardAuditForTests, clearContentGuard, registerContentGuard } from "../content-guard.js"
+import { JobBlockedError } from "../job-policy.js"
+import { isContentCheckBlocked } from "../content-check-send.js"
 
 const JOB = "00000000-0000-4000-8000-000000000001"
 const USER = "00000000-0000-4000-8000-000000000002"
@@ -56,11 +69,18 @@ function useChecker(
 
 const recorded = () => mockRecord.mock.calls.at(-1)![0] as Record<string, unknown>
 
+// The run loads what fits a replacement to its send (the model catalog among it) on its first
+// rewrite: loaded once here, so no single case pays for it.
+beforeAll(async () => {
+  await import("../content-check-fit.js")
+}, scaledTimeout(60_000))
+
 beforeEach(() => {
   state.settings = on()
   mockGetAppSettings.mockClear()
   mockRecord.mockClear()
   mockBuildTools.mockReset()
+  mockStoreSent.mockClear()
 })
 
 afterEach(() => {
@@ -166,6 +186,12 @@ describe("the platform's mapping, recorded", () => {
     expect(await runContentCheck(input)).toMatchObject({ decision: "pass", checkId: null })
   })
 
+  it("record: a replacement keeps no text anywhere", async () => {
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["other text", undefined] }))
+    await runContentCheck(input)
+    expect(mockStoreSent).not.toHaveBeenCalled()
+  })
+
   it("this process remembers whose request it checked (the result step reads it), never a result's", async () => {
     const other = "00000000-0000-4000-8000-0000000000aa"
     const result = "00000000-0000-4000-8000-0000000000ab"
@@ -175,6 +201,209 @@ describe("the platform's mapping, recorded", () => {
     await runContentCheck({ ...input, hook: "result", jobId: result })
     expect(requestCheckedHere(other)).toBe(true)
     expect(requestCheckedHere(result)).toBe(false)
+  })
+})
+
+describe("enforce", () => {
+  beforeEach(() => {
+    state.settings = on({ request: "enforce", result: "enforce" })
+  })
+
+  it("the checker is told the mode", async () => {
+    let asked: ContentCheckRequest | null = null
+    useChecker(async (request) => {
+      asked = request
+      return { outcome: "pass" }
+    })
+    await runContentCheck(input)
+    expect(asked).toMatchObject({ mode: "enforce" })
+  })
+
+  it("a fail stops a request with the request's sentence, recorded as blocked under enforce, keeping no text", async () => {
+    useChecker(async () => ({ outcome: "fail", record: { level: "level-a" } }))
+    const out = await runContentCheck(input)
+    expect(out).toEqual({
+      decision: "blocked",
+      texts: ["first text", "second text"],
+      block: { message: "This request isn't allowed under our content rules.", reason: "content-check" },
+      checkId: "check-row-id",
+    })
+    expect(recorded()).toMatchObject({ hook: "request", mode: "enforce", decision: "blocked", severe: false, textReplaced: null, checkError: null })
+    expect(mockStoreSent).not.toHaveBeenCalled()
+  })
+
+  it("a fail stops a result with the result's sentence", async () => {
+    useChecker(async () => ({ outcome: "fail" }))
+    const out = await runContentCheck({ ...input, hook: "result", items: [{ kind: "image", role: "imageUrl", url: "https://example.test/out.png" }] })
+    expect(out.block).toEqual({ message: "This result was blocked by our content rules.", reason: "content-check" })
+    expect(recorded()).toMatchObject({ hook: "result", mode: "enforce", decision: "blocked" })
+  })
+
+  it("a replacement is the texts the send point sends, recorded as rewritten, and what was sent is kept for admins under the check's record", async () => {
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["other text", undefined] }))
+    const out = await checkSupplierRequest({ supplier: "alternate-route", jobId: JOB, userId: USER, model: "model-a", jobType: "type-b", items })
+    expect(out).toEqual({ decision: "rewritten", texts: ["other text", "second text"], block: null, checkId: "check-row-id" })
+    expect(recorded()).toMatchObject({ hook: "request", supplier: "alternate-route", mode: "enforce", decision: "rewritten", textReplaced: true })
+    expect(mockStoreSent).toHaveBeenCalledOnce()
+    expect(mockStoreSent).toHaveBeenCalledWith({
+      checkId: "check-row-id",
+      jobId: JOB,
+      texts: [
+        { role: "prompt", text: "other text", replaced: true, cut: false },
+        { role: "extra", text: "second text", replaced: false, cut: false },
+      ],
+    })
+    // The items the send point passed are not changed: the job keeps its own text.
+    expect(items[0]).toEqual({ kind: "text", role: "prompt", text: "first text" })
+  })
+
+  it("the sent texts are kept after the record, so they name its row", async () => {
+    const order: string[] = []
+    mockRecord.mockImplementationOnce(async () => {
+      order.push("record")
+      return "check-row-id"
+    })
+    mockStoreSent.mockImplementationOnce(async () => {
+      order.push("store")
+      return true
+    })
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["other text", undefined] }))
+    await runContentCheck(input)
+    expect(order).toEqual(["record", "store"])
+  })
+
+  it("texts that could not be kept never stop the send: the decision and the texts stand", async () => {
+    mockStoreSent.mockResolvedValueOnce(false)
+    useChecker(async () => ({ outcome: "pass", replacementTexts: [undefined, "other second"] }))
+    expect(await runContentCheck(input)).toMatchObject({ decision: "rewritten", texts: ["first text", "other second"], block: null })
+  })
+
+  it("a pass, a skip, and a would-rewrite with no text keep nothing", async () => {
+    for (const answer of [{ outcome: "pass" as const }, { outcome: "skipped" as const }, { outcome: "pass" as const, wouldReplaceText: true }]) {
+      useChecker(async () => answer)
+      const out = await runContentCheck(input)
+      expect(out.block).toBeNull()
+      expect(out.texts).toEqual(["first text", "second text"])
+    }
+    expect(mockStoreSent).not.toHaveBeenCalled()
+  })
+
+  it("a check that cannot answer does what the checker declared, as in record", async () => {
+    useChecker(async () => {
+      throw new Error("checker down")
+    }, [], "continue")
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(await runContentCheck(input)).toMatchObject({ decision: "skipped", block: null, texts: ["first text", "second text"] })
+    expect(recorded()).toMatchObject({ mode: "enforce", decision: "skipped", checkError: "threw" })
+  })
+})
+
+/**
+ * A replacement text goes through what the request's own text goes through
+ * before it is sent: cut to the length the send's model takes, and asked of
+ * the content guard. A replacement longer than any prompt the platform takes
+ * is an answer the platform does not read.
+ */
+describe("enforce: a replacement is made what the request's own text is", () => {
+  const sendItems: ContentCheckItem[] = [
+    { kind: "text", role: "prompt", text: "first text" },
+    { kind: "text", role: "negative_prompt", text: "second text" },
+  ]
+  const send = (over: Partial<ContentCheckInput> = {}): ContentCheckInput => ({
+    ...input,
+    items: sendItems,
+    textFields: ["prompt", "negative_prompt"],
+    kind: "video",
+    ...over,
+  })
+
+  beforeEach(() => {
+    state.settings = on({ request: "enforce" })
+  })
+
+  afterEach(async () => {
+    await __flushContentGuardAuditForTests()
+    clearContentGuard()
+  })
+
+  it("a video send's replacement is cut where its model's prompt is cut, and a negative prompt's at the negative cap", async () => {
+    const cap = getMaxVideoPromptChars("model-a")
+    const negativeCap = getMaxNegativePromptChars("model-a")
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["y".repeat(cap + 50), "n".repeat(negativeCap + 9)] }))
+    const out = await runContentCheck(send())
+    expect(out.texts).toEqual(["y".repeat(cap), "n".repeat(negativeCap)])
+    expect(out.decision).toBe("rewritten")
+  })
+
+  it("an image send's replacement is cut as its own prompt is (ending in ...), never inside a pair", async () => {
+    const cap = getMaxImagePromptChars("model-a")
+    const long = `${"z".repeat(cap - 4)}\u{1F600}${"z".repeat(20)}`
+    useChecker(async () => ({ outcome: "pass", replacementTexts: [long, undefined] }))
+    const out = await runContentCheck(send({ kind: "image" }))
+    expect(out.texts[0]).toBe(`${"z".repeat(cap - 4)}...`)
+    expect(out.texts[0]!.length).toBeLessThanOrEqual(cap)
+  })
+
+  it("the kind is the model's in the catalog when the send does not say it", async () => {
+    const model = "seedance-2"
+    const cap = getMaxVideoPromptChars(model)
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["w".repeat(cap + 1), undefined] }))
+    expect((await runContentCheck(send({ kind: null, model }))).texts[0]).toHaveLength(cap)
+  })
+
+  it("a send of no known kind keeps the replacement as it came (within the answer's own bound)", async () => {
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["v".repeat(25_000), undefined] }))
+    expect((await runContentCheck(send({ kind: null, model: "model-a" }))).texts[0]).toHaveLength(25_000)
+  })
+
+  it("a replacement longer than any prompt the platform takes is a malformed answer: what the checker declared (here, a block)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(CONTENT_CHECK_REPLACEMENT_MAX_UNITS).toBe(PROMPT_HARD_CEILING)
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["x".repeat(CONTENT_CHECK_REPLACEMENT_MAX_UNITS + 1), undefined] }))
+    const out = await runContentCheck(send())
+    expect(out).toMatchObject({ decision: "blocked", block: { reason: "content-check" } })
+    expect(recorded()).toMatchObject({ checkError: "malformed", textReplaced: null })
+    expect(mockStoreSent).not.toHaveBeenCalled()
+  })
+
+  it("record: an oversize replacement is read as any other (recorded would_rewrite), and the run goes on with its own text", async () => {
+    state.settings = on({ request: "record" })
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["x".repeat(CONTENT_CHECK_REPLACEMENT_MAX_UNITS + 1), undefined] }))
+    const out = await runContentCheck(send())
+    expect(out).toMatchObject({ decision: "would_rewrite", block: null, texts: ["first text", "second text"] })
+    expect(recorded()).toMatchObject({ mode: "record", decision: "would_rewrite", checkError: null, textReplaced: false })
+    expect(mockStoreSent).not.toHaveBeenCalled()
+  })
+
+  it("the texts it would be sent with are asked of the content guard: a refusal is recorded as a block, stops the send, and keeps nothing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    registerContentGuard({
+      id: "example-guard",
+      proveReady: () => true,
+      check: (subject) => (subject.texts.some((t) => t.includes("forbidden-pair")) ? { refused: true, reason: "example-refusal" } : { refused: false }),
+    })
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["a forbidden-pair here", undefined] }))
+    const err = await runContentCheck(send()).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(JobBlockedError)
+    expect(isContentCheckBlocked(err)).toBe(false)
+    // Recorded as what happened to it: refused, never sent with the answered texts.
+    expect(recorded()).toMatchObject({ hook: "request", mode: "enforce", decision: "blocked", textReplaced: false })
+    expect(mockStoreSent).not.toHaveBeenCalled()
+  })
+
+  it("the guard passing the answered texts changes nothing", async () => {
+    registerContentGuard({ id: "example-guard", proveReady: () => true, check: () => ({ refused: false }) })
+    useChecker(async () => ({ outcome: "pass", replacementTexts: ["calm text", undefined] }))
+    expect((await runContentCheck(send())).texts).toEqual(["calm text", "second text"])
+    expect(mockStoreSent).toHaveBeenCalledOnce()
+  })
+
+  it("the guard is not asked when nothing was replaced", async () => {
+    const check = vi.fn(() => ({ refused: true as const, reason: "example-refusal" }))
+    registerContentGuard({ id: "example-guard", proveReady: () => true, check })
+    useChecker(async () => ({ outcome: "pass" }))
+    await runContentCheck(send())
+    expect(check).not.toHaveBeenCalled()
   })
 })
 

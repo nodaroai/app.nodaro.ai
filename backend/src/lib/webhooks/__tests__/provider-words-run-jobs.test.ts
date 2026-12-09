@@ -41,6 +41,11 @@ vi.mock("../../workflow-access.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../workflow-access.js")>()),
   workflowAccess: mockWorkflowAccess,
 }))
+// The jobs whose request the content check answered with other texts (lib/content-check-replaced.ts): none by default.
+const replaced = vi.hoisted(() => ({ jobs: new Set<string>() }))
+vi.mock("../../content-check-replaced.js", () => ({
+  jobsWithWordsWithheld: async (ids: Iterable<string>) => new Set([...ids].filter((id) => replaced.jobs.has(id))),
+}))
 
 import { eventBodyFor, type ClaimedDelivery } from "../event.js"
 import { toDeliveryResponse, type DeliveryRow } from "../endpoints.js"
@@ -48,6 +53,7 @@ import { webhookJobsWithheld } from "../../provider-words-readers.js"
 import { config } from "../../config.js"
 import { __resetSurfaceProfileCacheForTests } from "../../surface-profile.js"
 import { setTitleColumnPresentForTests } from "../../jobs-title-column.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../provider-words.js"
 
 const OWNER = "00000000-0000-4000-8000-000000000001"
 const JOB = "00000000-0000-4000-8000-0000000000b1"
@@ -162,6 +168,7 @@ beforeEach(() => {
   ]
   mockWorkflowAccess.mockImplementation(async (_user: string, workflowId: string) => ACCESS[workflowId] ?? "none")
   setTitleColumnPresentForTests(true)
+  replaced.jobs.clear()
   config.EDITION = "business"
   delete process.env.NODARO_SURFACE_PROFILE
   __resetSurfaceProfileCacheForTests()
@@ -252,5 +259,21 @@ describe("the endpoint's delivery log", () => {
     __resetSurfaceProfileCacheForTests()
     expect(await webhookJobsWithheld(OWNER, [deliveryRow(recordedWithWords())])).toEqual(new Set())
     expect(db.reads).toEqual({})
+  })
+})
+
+describe("a job whose request the content check answered with other texts", () => {
+  it("its first body is built with its failure text withheld (no words, the neutral sentence); a retry sends that same text, and the delivery log shows it", async () => {
+    replaced.jobs.add(JOB)
+    const first = await freshBody(failedJob(null))
+    const job = JSON.parse(first).data.job
+    expect(job.error_detail).toBeNull()
+    expect(job.error_message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(first).not.toContain("red fox")
+    expect(first).not.toContain("declined the prompt")
+    // A retry sends the kept text, whatever the record would answer now.
+    replaced.jobs.clear()
+    expect(await keptBody(first, failedJob(null))).toBe(first)
+    expect(toDeliveryResponse(deliveryRow(first), false, true).requestBody).toBe(first)
   })
 })

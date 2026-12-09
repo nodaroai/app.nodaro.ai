@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
+// The content check's mark (lib/content-check-mark.ts): unset, so a failed job's stage error is its
+// own and nothing reads the settings or the check's record here (once set: poll-job-failure-text.test.ts).
+vi.mock("../../../../lib/content-check-mark.js", () => ({ replacementsMark: async () => "unset" }))
+
 // Mocks must be declared before the import-under-test so the dynamic
 // imports inside pipeline-generate-image.ts pick them up. Mock paths match
 // what the SUT imports (relative to `services/pipeline-generate-image.ts`),

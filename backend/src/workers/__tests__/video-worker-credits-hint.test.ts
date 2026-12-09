@@ -365,6 +365,18 @@ describe("video worker — a policy block raised while the job runs", () => {
     expect(mocks.mockRefundJobCredits).toHaveBeenCalledTimes(1)
   })
 
+  it("a request the content check refused at its send ends the same way: its hint and sentence, one refund", async () => {
+    const { ContentCheckBlockedError } = await import("../../lib/content-check-send.js")
+    const err = new ContentCheckBlockedError("This request isn't allowed under our content rules.")
+    mocks.mockHandler.mockRejectedValueOnce(err)
+
+    await processor(makeBullJob("text-to-video", { provider: "seedance-2" })).catch(() => {})
+
+    expect(failedUpdate()).toEqual(expect.objectContaining({ status: "failed", error_hint: jobBlockHintOf(err) }))
+    expect(failedUpdate()?.error_hint).toMatchObject({ kind: "policy-block", policyId: "content-check", reason: "This request isn't allowed under our content rules." })
+    expect(mocks.mockRefundJobCredits).toHaveBeenCalledTimes(1)
+  })
+
   it("reads the block off a wrapper's cause chain", async () => {
     mocks.mockHandler.mockRejectedValueOnce(new Error("the run stopped", { cause: blockedError() }))
 

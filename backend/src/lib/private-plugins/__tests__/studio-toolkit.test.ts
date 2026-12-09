@@ -75,6 +75,9 @@ const { mockWorkflowAccessFromRow } = vi.hoisted(() => ({
   mockWorkflowAccessFromRow: vi.fn(),
 }))
 
+// The content check's mark (lib/content-check-mark.ts): unset, so a failed job's read asks no
+// settings and no record of it here (what the read does once it is set: toolkit-failure-text.test.ts).
+vi.mock("@/lib/content-check-mark.js", () => ({ replacementsMark: async () => "unset" }))
 vi.mock(import("@/lib/workflow-access.js"), async (importOriginal) => {
   const actual = await importOriginal()
   // `accessAtLeast` stays REAL — it is the ordering the 403 branch turns on.

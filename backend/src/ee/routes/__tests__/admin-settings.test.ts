@@ -339,6 +339,19 @@ describe("PUT /v1/admin/settings — the content check's settings have their own
   })
 })
 
+describe("PUT /v1/admin/settings — the database's mark of a hook saved in a mode that sends answered texts", () => {
+  // Written only by the content check's save, and never cleared: no generic write sets or unsets it.
+  it.each([true, false])("refuses it (value %s) and names the content check's route", async (value) => {
+    const res = await app.inject({
+      method: "PUT", url: "/v1/admin/settings/content_check_replacements_applied",
+      payload: { value, userId: "admin-1" },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toBe("content_check_replacements_applied is set through PUT /v1/admin/content-check/settings")
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})
+
 describe("PUT /v1/admin/settings — copilot tier controls", () => {
   it("rejects a default tier outside the ladder", async () => {
     const res = await app.inject({

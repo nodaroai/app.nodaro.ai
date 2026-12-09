@@ -9,7 +9,7 @@ import { sideHoldChargesFor, withSideCharge } from "../../job-step-charge.js"
 import { failureClassOf, type FailureClass } from "./_failure-class.js"
 import { resumeFailedRunHint } from "./_resume-hint.js"
 import { CHILD_JOB_COLUMN, maskTrendRunError, trendRunErrorText, TRASHED_JOB_COLUMN } from "../../public-job-data.js"
-import { providerWordsShownTo, type ProviderWordsReader } from "../../provider-words.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE, providerWordsShownTo, type ProviderWordsReader } from "../../provider-words.js"
 import { runJobsProviderWords, runWordsReadable } from "../../provider-words-readers.js"
 import { amountsNote, statedAmount, unitFields } from "../amounts.js"
 import { statedName } from "../deployment-name.js"
@@ -79,6 +79,8 @@ interface NodeState {
 
 interface JobRow {
   id?: string
+  /** Read so that only a failed job's failure text is withheld (a cancelled job's sentence is the platform's own). */
+  status?: string | null
   error_message?: string | null
   /** The provider's own words (`jobs.error_detail`, redacted at the write). */
   error_detail?: string | null
@@ -158,6 +160,26 @@ function providerReasonOf(detail: string | null | undefined, inputData: unknown,
   return words !== undefined && providerWordsShownTo(reader) ? words : undefined
 }
 
+/** The jobs whose words a reader who is not an admin is not shown in this read (lib/content-check-replaced.ts); loaded only when asked. */
+async function jobsWithWordsWithheldOf(jobIds: readonly string[]): Promise<Set<string>> {
+  if (jobIds.length === 0) return new Set()
+  const { jobsWithWordsWithheld } = await import("../../content-check-replaced.js")
+  return jobsWithWordsWithheld(jobIds)
+}
+
+/**
+ * The failed nodes' jobs whose failure text the reader is not shown: those the
+ * check's record names (or every one when it cannot be read), and, once the
+ * database may hold such a request, every job this read could not find.
+ */
+async function failedNodesWithheld(jobIds: readonly string[], jobMap: ReadonlyMap<string, unknown>): Promise<Set<string>> {
+  const withheld = await jobsWithWordsWithheldOf(jobIds)
+  const unread = jobIds.filter((id) => !jobMap.has(id) && !withheld.has(id))
+  if (unread.length === 0) return withheld
+  const { answeredTextsMayExist } = await import("../../content-check-replaced.js")
+  return (await answeredTextsMayExist()) ? new Set([...withheld, ...unread]) : withheld
+}
+
 export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): void {
   if (!passesGate(session, diagnoseGate)) return
 
@@ -211,7 +233,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
           // and never a child job (CHILD_JOB_COLUMN).
           const { data: jobs } = await supabase
             .from("jobs")
-            .select("id, error_message, error_detail, input_data, credits_actual, output_data")
+            .select("id, status, error_message, error_detail, input_data, credits_actual, output_data")
             .in("id", jobIds)
             .eq("user_id", session.userId)
             .is(CHILD_JOB_COLUMN, null)
@@ -239,11 +261,19 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
           isAdmin: false,
           canRead: anyWords ? await runWordsReadable(session.userId, execution) : true,
         }
+        // A job whose request the content check answered with other texts keeps its failure text
+        // for admins (lib/content-check-replaced.ts): asked once for every failed node's job. Its
+        // words are withheld whatever the job's status; its sentence only when the job failed (a
+        // cancelled job's sentence is the platform's own). A node whose job could not be read is
+        // withheld once the database may hold such a request (nothing says it was not answered).
+        const withheld = await failedNodesWithheld(failedEntries.flatMap(([, s]) => (s.jobId ? [s.jobId] : [])), jobMap)
 
         const failures: Failure[] = failedEntries.map(([nodeId, s]) => {
           const job = s.jobId ? jobMap.get(s.jobId) : undefined
+          const answered = s.jobId !== undefined && withheld.has(s.jobId)
+          const neutralSentence = answered && (job === undefined || job.status === "failed")
           // A trend run's failure text is replaced (an MCP session is never an admin one).
-          const error = trendRunErrorText(job?.error_message ?? s.error ?? null, job?.input_data, false)
+          const error = neutralSentence ? ANSWERED_REQUEST_FAILURE_MESSAGE : trendRunErrorText(job?.error_message ?? s.error ?? null, job?.input_data, false)
           return buildFailure(
             nodeId,
             s.nodeType ?? null,
@@ -253,7 +283,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
             // In the deployment's unit when it has one (lib/mcp/amounts.ts).
             statedAmount(withSideCharge(job?.credits_actual ?? null, job?.id, sideCharges)),
             s.errorCode ?? jobErrorCode(job),
-            providerReasonOf(job?.error_detail ?? s.errorDetail, job?.input_data, runReader),
+            answered ? undefined : providerReasonOf(job?.error_detail ?? s.errorDetail, job?.input_data, runReader),
           )
         })
 

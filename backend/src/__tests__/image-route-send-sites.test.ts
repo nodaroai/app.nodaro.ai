@@ -92,7 +92,16 @@ describe("every KIE image task send follows the image send hook", () => {
   const methods = [...src.matchAll(/^ {2}(?:private )?async (\w+)\(/gm)].map((m) => ({ name: m[1]!, at: m.index! }))
   const sends = [...src.matchAll(/\b(runKieTask|runFluxKontextTask)\(/g)].map((m) => {
     const method = methods.filter((x) => x.at < m.index!).at(-1)
-    return { method: method?.name ?? "(module)", hooked: method ? src.slice(method.at, m.index!).includes("takeImageRoute(") : false, line: src.slice(0, m.index!).split("\n").length }
+    // The hook is asked through the provider's one helper (`routeImage`), which asks takeImageRoute.
+    return { method: method?.name ?? "(module)", hooked: method ? /\b(takeImageRoute|routeImage)\(/.test(src.slice(method.at, m.index!)) : false, line: src.slice(0, m.index!).split("\n").length }
+  })
+
+  it("the provider's route helper asks the hook, and its sends take the body it answers", () => {
+    const at = src.indexOf("async function routeImage(")
+    expect(at).toBeGreaterThan(-1)
+    const helper = src.slice(at, src.indexOf("\n}\n", at))
+    expect(helper).toMatch(/await takeImageRoute\(run\)/)
+    expect(helper).toMatch(/isSendDefault\(answer\)/)
   })
 
   it("finds the sends (the scan itself works)", () => {
@@ -166,6 +175,55 @@ describe("the KIE image provider hands each prepared send to the hook first", ()
     await expect(new KieImageProvider().editImage("https://cdn.example/src.png", "remove the sign", "qwen-edit", undefined, edit)).resolves.toMatchObject(ROUTED)
     expect(send.takeImageRoute).toHaveBeenLastCalledWith(expect.objectContaining({ model: "qwen-edit", inputImageUrls: ["https://cdn.example/src.png"], reconcileOpts: edit }))
     expect(send.runKieTask).not.toHaveBeenCalled()
+  })
+
+  // What each send puts on the wire when the hook answers a default request (the route refused after
+  // its check answered the prompt): exactly that answer, never the request the method prepared.
+  describe("each send takes the default request the hook answers", () => {
+    const ANSWERED = "an answered prompt"
+    beforeEach(() => {
+      send.takeImageRoute.mockImplementation(async (run: { body: Record<string, unknown> }) => ({ defaultBody: { ...run.body, prompt: ANSWERED } }))
+      send.runKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://cdn.example/out.png"] }, providerMs: 1, taskId: "t-1" })
+      send.runFluxKontextTask.mockResolvedValue({ resultJson: { resultUrls: ["https://cdn.example/out.png"] }, providerMs: 1, taskId: "t-1" })
+    })
+    /** The body the hook was handed, and the one the upstream was sent. */
+    const hookBody = () => (send.takeImageRoute.mock.calls[0]![0] as { body: Record<string, unknown> }).body
+
+    it.each([
+      ["generateImage, a task model (nano-banana-pro)", "nano-banana-pro", () => send.runKieTask],
+      ["generateImage, the Kontext endpoint (flux-kontext)", "flux-kontext", () => send.runFluxKontextTask],
+    ] as const)("%s", async (_label, model, upstream) => {
+      await new KieImageProvider().generateImage("a cat", undefined, model, { resolution: "2K", aspect_ratio: "16:9" }, job).catch(() => {})
+      expect(send.takeImageRoute).toHaveBeenCalledOnce()
+      expect(upstream()).toHaveBeenCalledOnce()
+      expect(upstream().mock.calls[0]![1]).toEqual({ ...hookBody(), prompt: ANSWERED })
+      expect(hookBody().prompt).not.toBe(ANSWERED)
+    })
+
+    it("generateImage, Kling Image 4.0: through klingImage4Task, its own request's hook", async () => {
+      const kling = vi.spyOn(KieImageProvider.prototype as unknown as { klingImage4Task: (...a: unknown[]) => unknown }, "klingImage4Task")
+      await new KieImageProvider().generateImage("a cat", undefined, "kling-image-4", { resolution: "2K", aspect_ratio: "16:9" }, job).catch(() => {})
+      expect(kling).toHaveBeenCalledOnce()
+      expect(send.takeImageRoute).toHaveBeenCalledOnce()
+      expect(send.runKieTask).toHaveBeenCalledOnce()
+      expect(send.runKieTask.mock.calls[0]![1]).toEqual({ ...hookBody(), prompt: ANSWERED })
+      kling.mockRestore()
+    })
+
+    it("editImage", async () => {
+      const edit: ReconcileOpts = { imageRouteJob: { jobId: "11111111-1111-4111-8111-111111111111", jobType: "edit-image" } }
+      await new KieImageProvider().editImage("https://cdn.example/src.png", "remove the sign", "qwen-edit", undefined, edit).catch(() => {})
+      expect(send.takeImageRoute).toHaveBeenCalledOnce()
+      expect(send.runKieTask).toHaveBeenCalledOnce()
+      expect(send.runKieTask.mock.calls[0]![1]).toEqual({ ...hookBody(), prompt: ANSWERED })
+    })
+
+    it("the methods driven here are every hooked send the scan finds", () => {
+      const src = readFileSync(join(SRC, "providers/kie/image.ts"), "utf8")
+      const methods = [...src.matchAll(/^ {2}(?:private )?async (\w+)\(/gm)].map((m) => ({ name: m[1]!, at: m.index! }))
+      const sending = new Set([...src.matchAll(/\b(runKieTask|runFluxKontextTask)\(/g)].map((m) => methods.filter((x) => x.at < m.index!).at(-1)!.name))
+      expect([...sending].filter((m) => !(m in UNHOOKED_IMAGE_METHODS)).sort()).toEqual(["editImage", "generateImage", "klingImage4Task"])
+    })
   })
 
   it("with no route taken, the default request goes out unchanged, without the route's opt-in", async () => {

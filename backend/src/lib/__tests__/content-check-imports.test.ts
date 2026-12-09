@@ -11,10 +11,15 @@
  * checker calls one: `content-check-run.ts` reaches them by dynamic import
  * alone, so a process whose checks use no tool never loads them.
  */
-import { describe, expect, it } from "vitest"
-import { existsSync, readFileSync } from "node:fs"
+import { beforeAll, describe, expect, it, vi } from "vitest"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
+
+// The owner's read of a job is run in memory below: no database, no queue connection.
+vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
+vi.mock("@/lib/queue.js", () => ({ videoQueue: {}, tryRemoveFromQueue: vi.fn(), redis: {} }))
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
 const SEAM = [
@@ -22,10 +27,15 @@ const SEAM = [
   "lib/content-check-run.ts",
   "lib/content-check-settings.ts",
   "lib/content-check-audit.ts",
+  "lib/content-check-sent-texts.ts",
   // What the send points (the provider clients, the alternate route's sends) and the completion funnel import.
   "lib/content-check-send.ts",
   "lib/content-check-routes.ts",
   "lib/content-check-result.ts",
+  // What a job's reads (lazily) and the routes' default sends ask: whether a job's request went with the check's texts,
+  // once the database's mark says one may have.
+  "lib/content-check-replaced.ts",
+  "lib/content-check-mark.ts",
 ]
 const BANNED = /^workers\/|^lib\/queue\.ts$|(^|\/)ee\//
 
@@ -85,8 +95,82 @@ describe("the content check's seam stays light", () => {
     expect(readFileSync(join(SRC, "workers/shared.ts"), "utf8")).toMatch(/import\("\.\.\/lib\/content-check-result\.js"\)/)
   })
 
+  it("the run loads the store of a request's sent texts only when it keeps one", () => {
+    expect(staticSpecifiers(readFileSync(join(SRC, "lib/content-check-run.ts"), "utf8"))).not.toContain("./content-check-sent-texts.js")
+    expect(readFileSync(join(SRC, "lib/content-check-run.ts"), "utf8")).toMatch(/import\("\.\/content-check-sent-texts\.js"\)/)
+  })
+
+  it("a job's reads and a run's copy of a failure ask the check's record only by dynamic import, and the record is read only when asked", () => {
+    for (const [file, spec] of [
+      ["lib/provider-words-readers.ts", "./content-check-replaced.js"],
+      ["lib/mcp/tools/diagnose.ts", "../../content-check-replaced.js"],
+      ["services/workflow-engine/node-executor.ts", "../../lib/content-check-replaced.js"],
+    ] as const) {
+      const src = readFileSync(join(SRC, file), "utf8")
+      expect(staticSpecifiers(src)).not.toContain(spec)
+      expect(src).toContain(`import("${spec}")`)
+    }
+    // Only the mark's module, and it only the settings' own (both roots of the seam above): the record and the settings cache load when asked.
+    expect(staticSpecifiers(readFileSync(join(SRC, "lib/content-check-replaced.ts"), "utf8"))).toEqual(["./content-check-mark.js"])
+    expect(staticSpecifiers(readFileSync(join(SRC, "lib/content-check-mark.ts"), "utf8"))).toEqual(["./content-check-settings.js"])
+  })
+
   it("the host tools are reached only by dynamic import", () => {
     expect(graph.has(join(SRC, "lib/content-check-tools.ts"))).toBe(false)
     expect(readFileSync(join(SRC, "lib/content-check-run.ts"), "utf8")).toMatch(/import\("\.\/content-check-tools\.js"\)/)
+  })
+})
+
+/** Every non-test source file under `backend/src`, relative to it. */
+function sourceFiles(dir = SRC): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) return entry.name === "__tests__" || entry.name === "node_modules" ? [] : sourceFiles(path)
+    return /\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) ? [relative(SRC, path)] : []
+  })
+}
+
+// The texts a rewritten request sent are an admin's to read (decided 2026-12-09): kept in their own
+// store, and in the default request a fallback sends (server-only, on the job's input).
+describe("the texts as sent are read on the admin job page alone", () => {
+  const files = sourceFiles()
+  let sanitizeJobForPublic: typeof import("../../routes/jobs.js").sanitizeJobForPublic
+  let ALTERNATE_ROUTE_KEY: string
+  // The jobs route loads much of the app: loaded once, outside any one case's limit.
+  beforeAll(async () => {
+    ;({ sanitizeJobForPublic } = await import("../../routes/jobs.js"))
+    ;({ ALTERNATE_ROUTE_KEY } = await import("../alternate-route-request.js"))
+  }, scaledTimeout(120_000))
+
+  it("only their store names their table", () => {
+    expect(files.filter((f) => readFileSync(join(SRC, f), "utf8").includes("content_check_sent_texts"))).toEqual(["lib/content-check-sent-texts.ts"])
+  })
+
+  it("only the run writes them and only the admin job route reads them", () => {
+    const importers = files.filter((f) => /content-check-sent-texts\.js["']/.test(readFileSync(join(SRC, f), "utf8"))).sort()
+    expect(importers).toEqual(["ee/routes/admin-content-check.ts", "lib/content-check-run.ts"])
+    const route = readFileSync(join(SRC, "ee/routes/admin-content-check.ts"), "utf8")
+    expect(route).not.toMatch(/storeSentTexts/)
+    expect(route).toMatch(/app\.get\("\/v1\/admin\/content-check\/jobs\/:jobId", \{ preHandler: requireAdmin \}/)
+    expect(readFileSync(join(SRC, "lib/content-check-run.ts"), "utf8")).not.toMatch(/readSentTexts/)
+  })
+
+  it("a read of a job carries no answered text: the request saved for a fallback is server-only, and no other key leaves the job", () => {
+    const ANSWERED = "an-answered-text-only-the-admin-reads"
+    const row = {
+      id: "11111111-2222-4333-8444-555555555555", status: "processing", progress: 10, user_id: "u1", job_type: "image-to-video",
+      input_data: {
+        prompt: "the owner's own text",
+        [ALTERNATE_ROUTE_KEY]: { state: "fell-back", at: 1, reason: "start-refused", fallback: { taskModel: "vendor/m", modelKey: "m", body: { prompt: ANSWERED }, answered: true } },
+      },
+      output_data: null, error_message: null, created_at: "2026-12-09T10:00:00Z", started_at: null, completed_at: null, credits: 10,
+      // A column a later change might add beside the job: never read out unless a key list names it.
+      sent_texts: [{ text: ANSWERED }],
+    }
+    for (const isAdmin of [false, true]) {
+      const out = JSON.stringify(sanitizeJobForPublic(row as never, isAdmin))
+      expect(out, isAdmin ? "an admin's job read" : "an owner's job read").not.toContain(ANSWERED)
+      expect(out).toContain("the owner's own text")
+    }
   })
 })

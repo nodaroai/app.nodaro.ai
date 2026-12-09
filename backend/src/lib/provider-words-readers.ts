@@ -6,6 +6,8 @@ import { USE_CASE_MAX_DEPTH } from "./use-case/lanes.js"
 import {
   jobRowNeedsRunRelation,
   jobRowProviderWordsTo,
+  jobRowFailureTextReachesNonAdmin,
+  jobRowFailureTextWithheld,
   runIdOf,
   runStatesNeedReaderRelation,
   webhookBodyNeedsRunRelation,
@@ -223,6 +225,15 @@ export async function runsReaderMayRead(readerId: string, runIds: Iterable<strin
  * the read that returned it. The relation is looked up only for the rows that
  * need it (`jobRowNeedsRunRelation`), once per distinct run and workflow.
  *
+ * A job whose request the content check answered with other texts keeps its
+ * failure text for admins alone (`content-check-replaced.ts`: a supplier's
+ * words may quote the request it was sent): a reader who is not an admin reads
+ * no words and a neutral sentence. The check's record is asked for the rows
+ * that carry failure text such a reader would see, and only once the database
+ * may hold such a request; never otherwise. A record that cannot be read, or
+ * not in time, withholds the failure text of every such row from this read
+ * only; a database without the record's table withholds none.
+ *
  * The run id is read for this alone: it is taken off every row, so no answer
  * carries a key it did not carry before. A row that never had it is returned
  * as it came.
@@ -233,14 +244,93 @@ export async function runJobsProviderWords<T extends object>(
 ): Promise<T[]> {
   const needing = rows.filter((row) => jobRowNeedsRunRelation(row, reader.isAdmin))
   const openable = needing.length > 0 ? await runsReaderMayRead(reader.userId, needing.map((row) => runIdOf(row)!)) : new Set<string>()
-  return rows.map((row) => {
-    const judged = jobRowNeedsRunRelation(row, reader.isAdmin)
-      ? jobRowProviderWordsTo(row, { isAdmin: reader.isAdmin, canRead: openable.has(runIdOf(row)!) })
-      : row
+  const runJudged = rows.map((row) => jobRowNeedsRunRelation(row, reader.isAdmin)
+    ? jobRowProviderWordsTo(row, { isAdmin: reader.isAdmin, canRead: openable.has(runIdOf(row)!) })
+    : row)
+  // Asked only of the rows whose words are still served after the run's rule.
+  return (await jobsFailureTextFor(runJudged, reader)).map((judged) => {
     if (!("workflow_execution_id" in judged)) return judged
     const { workflow_execution_id: _run, ...rest } = judged as Record<string, unknown>
     return rest as T
   })
+}
+
+/**
+ * Who a failed job's failure text is read for at the read point: a reader
+ * (an admin or not), or a stored copy others read (`STORED_COPY`).
+ */
+export interface FailureTextReader {
+  readonly isAdmin: boolean
+  /** A copy kept where others read it, decided now: read as a reader who is not an admin, with the copy's own rule for a record that cannot be read. */
+  readonly storedCopy?: boolean
+}
+
+/**
+ * A stored copy of a job's failure this platform keeps: a run's state, a
+ * conversation's graph, a pipeline's stage, a parent job's failure. A read that
+ * hands rows to a caller (an API, a tool, a plugin) is a reader, never this.
+ */
+export const STORED_COPY: FailureTextReader = Object.freeze({ isAdmin: false, storedCopy: true })
+
+/**
+ * THE read point of a failed job's failure text (its sentence, `error_message`,
+ * and its provider words, `error_detail`) for the content check: every read of
+ * `jobs` that serves either to someone, or copies it where someone reads it,
+ * passes its rows here (provider-words-totality.test.ts holds it).
+ *
+ * A failed job whose request went to a supplier with texts the content check
+ * answered (lib/content-check-replaced.ts) keeps its failure text for admins: a
+ * reader who is not an admin gets no words and the neutral sentence
+ * (`jobRowFailureTextWithheld`), and so does every row of a read whose record
+ * cannot be read. One read of the check's record for the rows that carry
+ * failure text such a reader would see; none at all until the database may
+ * hold such a request, and none for an admin, whose rows come back as they are.
+ * A row with failure text but no id cannot be looked up: once the database may
+ * hold such a request it is withheld too.
+ *
+ * A stored copy of a job's failure is made with {@link STORED_COPY}: as a
+ * reader who is not an admin reads it (everyone reads the copy), except that a
+ * process that has never read the database's mark copies each job's own text
+ * when the record cannot be read (`jobsWithFailureCopyWithheld`): an outage
+ * never rewrites a copy on a database where nothing was ever answered.
+ * {@link jobFailureTextFor} takes a row read without its id.
+ */
+export async function jobsFailureTextFor<T extends object>(rows: readonly T[], reader: FailureTextReader): Promise<T[]> {
+  const withheld = await withheldRows(rows.map((row) => ({ id: jobIdOf(row), row })), reader)
+  return withheld.size === 0 ? [...rows] : rows.map((row, i) => (withheld.has(i) ? jobRowFailureTextWithheld(row) : row))
+}
+
+/** {@link jobsFailureTextFor} for one row of job `jobId`, read without its id. */
+export async function jobFailureTextFor<T extends object>(jobId: string, row: T, reader: FailureTextReader): Promise<T> {
+  const withheld = await withheldRows([{ id: jobId, row }], reader)
+  return withheld.has(0) ? jobRowFailureTextWithheld(row) : row
+}
+
+/** A job row's id, or null when it carries none. */
+function jobIdOf(row: object): string | null {
+  const id = (row as Record<string, unknown>).id
+  return typeof id === "string" && id !== "" ? id : null
+}
+
+/**
+ * The indexes of the rows whose failure text a reader who is not an admin is
+ * not shown in this read (or a stored copy does not carry): the content check
+ * answered their request with other texts, or its record could not be read
+ * (the copy's own rule for that, `jobsWithFailureCopyWithheld`), or the row
+ * names no job to look up. Asked only for rows that carry failure text such a
+ * reader would otherwise see: one read for them all.
+ */
+async function withheldRows(rows: ReadonlyArray<{ readonly id: string | null; readonly row: object }>, reader: FailureTextReader): Promise<Set<number>> {
+  const carrying = rows.flatMap(({ id, row }, i) => (jobRowFailureTextReachesNonAdmin(row, reader.isAdmin) ? [{ id, i }] : []))
+  if (carrying.length === 0) return new Set()
+  const replaced = await import("./content-check-replaced.js")
+  const ids = carrying.flatMap(({ id }) => (id === null ? [] : [id]))
+  const jobs = ids.length === 0 ? new Set<string>() : await (reader.storedCopy ? replaced.jobsWithFailureCopyWithheld(ids) : replaced.jobsWithWordsWithheld(ids))
+  // A row with no id cannot be asked about: withheld once the database may hold such a request
+  // (for a stored copy: once the mark is known set).
+  const idless = carrying.some(({ id }) => id === null) ? await replaced.replacementsMark() : "unset"
+  const withholdIdless = reader.storedCopy ? idless === "set" : idless !== "unset"
+  return new Set(carrying.flatMap(({ id, i }) => ((id === null ? withholdIdless : jobs.has(id)) ? [i] : [])))
 }
 
 /**

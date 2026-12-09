@@ -9,7 +9,7 @@ const insert = vi.hoisted(() => vi.fn())
 const from = vi.hoisted(() => vi.fn(() => ({ insert })))
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from } }))
 
-import { contentCheckInsert, recordContentCheck, type ContentCheckRow } from "../content-check-audit.js"
+import { REPLACED_TEXT_READ_CHUNK, REPLACED_TEXT_READ_TIMEOUT_MS, contentCheckInsert, jobsWithRequestTextReplaced, recordContentCheck, type ContentCheckRow } from "../content-check-audit.js"
 import { cleanContentCheckRecord } from "../content-check.js"
 
 const JOB = "00000000-0000-4000-8000-000000000001"
@@ -125,5 +125,87 @@ describe("recordContentCheck", () => {
     expect(error).toHaveBeenCalledTimes(2)
     expect(error.mock.calls.flat().join(" ")).not.toMatch(/quoted host|client broke/)
     error.mockRestore()
+  })
+})
+
+describe("jobsWithRequestTextReplaced (a job whose request went with the check's texts)", () => {
+  const OTHER = "00000000-0000-4000-8000-000000000003"
+  /** One read's answer (or one that never comes): its filters, and the signal it was given. */
+  function reads(result: { data: unknown; error: unknown } | Error | "never") {
+    const read = { asked: [] as unknown[][], signal: undefined as AbortSignal | undefined }
+    const chain = {
+      select: (...a: unknown[]) => (read.asked.push(["select", ...a]), chain),
+      in: (...a: unknown[]) => (read.asked.push(["in", ...a]), chain),
+      eq: (...a: unknown[]) => (read.asked.push(["eq", ...a]), chain),
+      abortSignal: (signal: AbortSignal) => {
+        read.signal = signal
+        if (result === "never") return new Promise(() => {})
+        return result instanceof Error ? Promise.reject(result) : Promise.resolve(result)
+      },
+    }
+    from.mockReturnValueOnce(chain as never)
+    return read
+  }
+
+  it("one read of the request checks recorded with replaced texts, for every job at once, given an abort signal", async () => {
+    const read = reads({ data: [{ job_id: JOB }], error: null })
+    expect(await jobsWithRequestTextReplaced([JOB, OTHER, JOB])).toEqual(new Set([JOB]))
+    expect(from).toHaveBeenCalledOnce()
+    expect(from).toHaveBeenCalledWith("content_checks")
+    expect(read.asked).toEqual([["select", "job_id"], ["in", "job_id", [JOB, OTHER]], ["eq", "hook", "request"], ["eq", "text_replaced", true]])
+    expect(read.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it("a supplier named: only that supplier's checks", async () => {
+    const read = reads({ data: [], error: null })
+    expect(await jobsWithRequestTextReplaced([JOB], "alternate-route")).toEqual(new Set())
+    expect(read.asked.at(-1)).toEqual(["eq", "supplier", "alternate-route"])
+  })
+
+  it(`more jobs than one read names: reads of at most ${REPLACED_TEXT_READ_CHUNK}, all answered together`, async () => {
+    const ids = Array.from({ length: REPLACED_TEXT_READ_CHUNK * 2 + 3 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`)
+    const parts = [reads({ data: [{ job_id: ids[0] }], error: null }), reads({ data: [], error: null }), reads({ data: [{ job_id: ids.at(-1) }], error: null })]
+    expect(await jobsWithRequestTextReplaced(ids)).toEqual(new Set([ids[0], ids.at(-1)]))
+    expect(parts.map((p) => (p.asked[1]![2] as string[]).length)).toEqual([REPLACED_TEXT_READ_CHUNK, REPLACED_TEXT_READ_CHUNK, 3])
+    // One part that cannot be read: the whole answer is unknown.
+    reads({ data: [], error: null })
+    reads({ data: null, error: { message: "connection reset", code: "08006" } })
+    reads({ data: [], error: null })
+    expect(await jobsWithRequestTextReplaced(ids)).toBeNull()
+  })
+
+  it("no id that names a job: nothing read", async () => {
+    expect(await jobsWithRequestTextReplaced([])).toEqual(new Set())
+    expect(await jobsWithRequestTextReplaced(["not-a-job"])).toEqual(new Set())
+    expect(from).not.toHaveBeenCalled()
+  })
+
+  it.each(["42P01", "PGRST205"])("a database without the table (%s) holds no record: none of them", async (code) => {
+    reads({ data: null, error: { message: "relation does not exist", code } })
+    expect(await jobsWithRequestTextReplaced([JOB])).toEqual(new Set())
+  })
+
+  it.each([
+    ["a read that fails", { data: null, error: { message: "connection reset", code: "08006" } }],
+    ["a read that fails with no code", { data: null, error: { message: "fetch failed" } }],
+    ["a read that throws", new Error("socket hang up")],
+  ] as const)("%s: unknown (null), never thrown", async (_label, result) => {
+    reads(result as { data: unknown; error: unknown } | Error)
+    expect(await jobsWithRequestTextReplaced([JOB])).toBeNull()
+  })
+
+  it("no answer in time: unknown (null), and the read is aborted at the limit", async () => {
+    vi.useFakeTimers()
+    try {
+      const read = reads("never")
+      const answer = jobsWithRequestTextReplaced([JOB])
+      await vi.advanceTimersByTimeAsync(REPLACED_TEXT_READ_TIMEOUT_MS - 1)
+      expect(read.signal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(read.signal?.aborted).toBe(true)
+      expect(await answer).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

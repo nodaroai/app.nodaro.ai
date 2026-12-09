@@ -58,8 +58,22 @@ function renderAt(url: string) {
 
 beforeEach(() => {
   vi.mocked(useAdminChildJobs).mockReturnValue({ data: undefined, isError: false } as unknown as ReturnType<typeof useAdminChildJobs>)
-  vi.mocked(useJobContentChecks).mockReturnValue({ data: [], isError: false } as unknown as ReturnType<typeof useJobContentChecks>)
+  vi.mocked(useJobContentChecks).mockReturnValue({ data: { rows: [], sentTexts: [] }, isError: false } as unknown as ReturnType<typeof useJobContentChecks>)
 })
+
+/** A job check row, as the admin job page reads it. */
+function checkRow(over: Record<string, unknown> = {}) {
+  return {
+    id: "c1", createdAt: "2026-11-01T12:00:05Z", hook: "request", supplier: "fal", model: "model-a", mode: "enforce",
+    decision: "rewritten", severe: false, checkError: null, level: null, checkerVerdict: null,
+    itemsChecked: 1, latencyMs: 900, skipReason: null, signals: null, review: null,
+    ...over,
+  }
+}
+
+function checksReturn(data: unknown) {
+  vi.mocked(useJobContentChecks).mockReturnValue({ data, isError: false } as unknown as ReturnType<typeof useJobContentChecks>)
+}
 
 afterEach(() => {
   cleanup()
@@ -121,15 +135,18 @@ describe("AdminJobPage", () => {
 
   it("shows the job's content checks right after its error, for the page's own job only", () => {
     vi.mocked(useJobContentChecks).mockReturnValue({
-      data: [{
-        id: "c1", createdAt: "2026-11-01T12:00:05Z", hook: "request", supplier: "fal", model: "model-a", mode: "record",
-        decision: "would_block", severe: false, checkError: null, level: "high", checkerVerdict: "block",
-        itemsChecked: 2, latencyMs: 1500, skipReason: null, signals: { score: 0.82, band: "high" }, review: null,
-      }, {
-        id: "c2", createdAt: "2026-11-01T12:00:09Z", hook: "result", supplier: "fal", model: "model-a", mode: "record",
-        decision: "skipped", severe: false, checkError: "timed_out", level: null, checkerVerdict: null,
-        itemsChecked: null, latencyMs: null, skipReason: null, signals: null, review: null,
-      }],
+      data: {
+        rows: [{
+          id: "c1", createdAt: "2026-11-01T12:00:05Z", hook: "request", supplier: "fal", model: "model-a", mode: "record",
+          decision: "would_block", severe: false, checkError: null, level: "high", checkerVerdict: "block",
+          itemsChecked: 2, latencyMs: 1500, skipReason: null, signals: { score: 0.82, band: "high" }, review: null,
+        }, {
+          id: "c2", createdAt: "2026-11-01T12:00:09Z", hook: "result", supplier: "fal", model: "model-a", mode: "record",
+          decision: "skipped", severe: false, checkError: "timed_out", level: null, checkerVerdict: null,
+          itemsChecked: null, latencyMs: null, skipReason: null, signals: null, review: null,
+        }],
+        sentTexts: [],
+      },
       isError: false,
     } as unknown as ReturnType<typeof useJobContentChecks>)
     pageReturns({ data: { kind: "found", job: job({ status: "failed", error_message: "provider said no" }) }, isError: false })
@@ -145,6 +162,46 @@ describe("AdminJobPage", () => {
     expect(error.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Input" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(vi.mocked(useJobContentChecks).mock.calls.every(([id]) => id === ID)).toBe(true)
+  })
+
+  it("shows the text a rewritten request sent beside the job's own, marking what the check changed", () => {
+    checksReturn({
+      rows: [checkRow()],
+      sentTexts: [{
+        checkId: "c1",
+        createdAt: "2026-11-01T12:00:05Z",
+        texts: [
+          { role: "prompt", text: "a calm fox in the snow", replaced: true, cut: false },
+          { role: "negative_prompt", text: "blur", replaced: false, cut: true },
+        ],
+      }],
+    })
+    pageReturns({ data: { kind: "found", job: job() }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    const sent = screen.getByRole("region", { name: "Text prepared to send" })
+    expect(within(sent).getByText("a calm fox in the snow")).toBeTruthy()
+    expect(within(sent).getByText("Adjusted by the check")).toBeTruthy()
+    expect(within(sent).getByText("Unchanged")).toBeTruthy()
+    expect(within(sent).getByText("Cut to fit before it was kept")).toBeTruthy()
+    expect(within(screen.getByRole("region", { name: "Content check" })).getByText("Rewritten")).toBeTruthy()
+    // The job keeps what its owner wrote: the Input shows the owner's own text.
+    expect(within(screen.getByRole("region", { name: "Input" })).getByText("a red fox in the snow")).toBeTruthy()
+  })
+
+  it("says when a rewritten request's text was not kept, or could not be read, and shows no box for a job with no rewrite", () => {
+    checksReturn({ rows: [checkRow()], sentTexts: [] })
+    pageReturns({ data: { kind: "found", job: job() }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    expect(within(screen.getByRole("region", { name: "Text prepared to send" })).getByText("A request was prepared with its text adjusted, and its text was not kept.")).toBeTruthy()
+    cleanup()
+    checksReturn({ rows: [checkRow()], sentTexts: null })
+    renderAt(`/admin/job/${ID}`)
+    expect(within(screen.getByRole("region", { name: "Text prepared to send" })).getByText("The text prepared to send could not be read.")).toBeTruthy()
+    cleanup()
+    checksReturn({ rows: [checkRow({ decision: "pass" })], sentTexts: [] })
+    renderAt(`/admin/job/${ID}`)
+    expect(screen.getByRole("region", { name: "Content check" })).toBeTruthy()
+    expect(screen.queryByRole("region", { name: "Text prepared to send" })).toBeNull()
   })
 
   it("has no content check section for a job that was never checked", () => {

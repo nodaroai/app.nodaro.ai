@@ -44,6 +44,7 @@ import {
   type WorkerLlmBilling,
 } from "../shared.js"
 import { waitForAnalysis, type AnalysisRow } from "./llm-structured.js"
+import { STORED_COPY, jobFailureTextFor } from "../../lib/provider-words-readers.js"
 
 /** Re-stamp the reconcile sentinel this often. The parent can wait 20 minutes
  *  on a video analysis and then hold a 240 s authoring window; the sweep fails
@@ -108,7 +109,10 @@ async function readAnalysisRow(id: string): Promise<AnalysisRow | null> {
     if (error.code === "PGRST116") return null
     throw new Error(`Failed to read analysis job ${id}: ${error.message}`, { cause: error })
   }
-  return (data as AnalysisRow | null) ?? null
+  if (!data) return null
+  // Its failure text as a reader who is not an admin reads it: a failure here becomes the
+  // parent's, which its owner reads (lib/provider-words-readers.ts).
+  return jobFailureTextFor(id, data as AnalysisRow, STORED_COPY)
 }
 
 async function awaitReferenceAnalysis(

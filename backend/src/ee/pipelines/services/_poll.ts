@@ -124,7 +124,12 @@ export async function pollJobUntilComplete(
       throw new JobHeldError(jobId)
     }
     if (r.status === "failed" || r.status === "cancelled") {
-      throw new Error(`Job ${r.status}: ${r.error_message ?? "unknown"}`)
+      // The stage keeps this failure where the pipeline's owner reads it: as a reader who is not an
+      // admin reads it (a job whose request the content check answered, or whose record cannot be
+      // read, leaves the neutral sentence; lib/provider-words-readers.ts).
+      const { STORED_COPY, jobFailureTextFor } = await import("../../../lib/provider-words-readers.js")
+      const judged = await jobFailureTextFor(jobId, r, STORED_COPY)
+      throw new Error(`Job ${r.status}: ${judged.error_message ?? "unknown"}`)
     }
     if (r.status === "completed") return r
   }

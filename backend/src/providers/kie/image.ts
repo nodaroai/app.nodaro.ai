@@ -27,7 +27,8 @@ import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { uploadJobScratchBuffer } from "../../lib/job-scratch.js"
 import { hasTransparentPixels } from "../../lib/image-transparency.js"
 import { safeFetch } from "../../lib/safe-fetch.js"
-import { takeImageRoute, withoutImageRouteJob } from "../../lib/image-route.js"
+import { takeImageRoute, withoutImageRouteJob, type ImageRouteRun } from "../../lib/image-route.js"
+import { isSendDefault } from "../../lib/alternate-route.js"
 
 /** How many reference images are prepared (fetched, converted) at once. */
 const REFERENCE_CONVERSION_CONCURRENCY = 4
@@ -211,6 +212,19 @@ async function transparentEditsMask(sized: sharp.Sharp, width: number, height: n
  * (`PromptLengthCounter`), so by this point the only alternative to a slightly
  * shortened prompt is no image at all.
  */
+/**
+ * The image route's send hook (lib/image-route.ts) for a prepared body: the
+ * routed result, or the body the default send goes out with — `run.body`
+ * itself, or, after a content check that answered its prompt, a copy carrying
+ * the answered prompt. A send sends `body`, never its own prepared one.
+ */
+async function routeImage(run: ImageRouteRun & { readonly body: Record<string, unknown> }): Promise<{ readonly result: ProviderResult } | { readonly body: Record<string, unknown> }> {
+  const answer = await takeImageRoute(run)
+  if (answer === null) return { body: run.body }
+  if (isSendDefault(answer)) return { body: { ...answer.defaultBody } }
+  return { result: answer }
+}
+
 function clampPromptForProvider(prompt: string, provider: string): string {
   const max = getMaxImagePromptChars(provider)
   if (prompt.length <= max) return prompt
@@ -664,14 +678,16 @@ export class KieImageProvider
 
     // The image route's send hook (lib/image-route.ts), with the request as
     // prepared here: a no-op unless this job carries a routed decision.
-    const routed = await takeImageRoute({
+    const route = await routeImage({
       model: provider,
       prompt: clampPromptForProvider(prompt, provider),
       inputImageUrls: referenceImageUrls ?? [],
       settings: extraParams,
       reconcileOpts,
+      body: input,
     })
-    if (routed) return { ...routed, ...(maskEditSourceUrl !== undefined && { maskEditSourceUrl }) }
+    if ("result" in route) return { ...route.result, ...(maskEditSourceUrl !== undefined && { maskEditSourceUrl }) }
+    const sendInput = route.body
 
     const resolution = wireResolution(modelConfig, input)
     const listedCost = kieImageCostUsd(provider, modelConfig, resolution, wireImageCount(modelConfig, input))
@@ -692,8 +708,8 @@ export class KieImageProvider
     // Flux Kontext uses a special endpoint (not standard createTask)
     const isKontext = provider === "flux-kontext" || provider === "flux-kontext-max"
     const result = await (isKontext
-      ? runFluxKontextTask(modelConfig.model, input, egressOpts)
-      : runKieTask(modelConfig.model, input, undefined, undefined, egressOpts)
+      ? runFluxKontextTask(modelConfig.model, sendInput, egressOpts)
+      : runKieTask(modelConfig.model, sendInput, undefined, undefined, egressOpts)
     ).catch((err) => {
       throw withIdeogramEditHint(provider, err)
     })
@@ -798,21 +814,22 @@ export class KieImageProvider
     await guardProviderWireText([request.input.prompt as string, ...elementTexts], "image", provider)
     console.log(`[KIE.ai] Request input:`, JSON.stringify(request.input, null, 2))
     // The image route's send hook (lib/image-route.ts): a no-op unless this job carries a routed decision.
-    const routed = await takeImageRoute({
+    const route = await routeImage({
       model: provider,
       prompt: request.input.prompt as string,
       inputImageUrls: referenceImageUrls,
       settings: extraParams,
       reconcileOpts,
+      body: request.input,
     })
-    if (routed) return routed
+    if ("result" in route) return route.result
     const resolution = request.input.resolution as string
     const egressOpts: ReconcileOpts = {
       ...withoutImageRouteJob(reconcileOpts),
       modelKey: provider,
       dimensions: { ...reconcileOpts?.dimensions, resolution },
     }
-    const result = await runKieTask(request.model, request.input, undefined, undefined, egressOpts)
+    const result = await runKieTask(request.model, route.body, undefined, undefined, egressOpts)
     const allUrls = result.resultJson.resultUrls ?? []
     const imageUrl = allUrls[0]
     if (!imageUrl) {
@@ -1043,20 +1060,21 @@ export class KieImageProvider
     )
 
     // The image route's send hook (lib/image-route.ts): a no-op unless this job carries a routed decision.
-    const routed = await takeImageRoute({
+    const route = await routeImage({
       model: provider,
       prompt: typeof input.prompt === "string" ? input.prompt : "",
       inputImageUrls: [effectiveImageUrl],
       settings: extraParams,
       reconcileOpts,
+      body: input,
     })
-    if (routed) return routed
+    if ("result" in route) return route.result
 
     const resolution = wireResolution(modelConfig, input)
     const cost = kieImageCostUsd(provider, modelConfig, resolution, wireImageCount(modelConfig, input))
     const { resultJson, providerMs, taskId } = await runKieTask(
       modelConfig.model,
-      input,
+      route.body,
       undefined,
       undefined,
       {

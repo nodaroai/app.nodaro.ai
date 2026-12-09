@@ -11,7 +11,7 @@
  *   GET  /v1/admin/content-check/models?from&to           the range's models (the model filter, read once per range)
  *   GET  /v1/admin/content-check/accounts?from&to&limit   the accounts with the most flagged checks
  *   POST /v1/admin/content-check/checks/:id/review        { review }: an admin's call on one check
- *   GET  /v1/admin/content-check/jobs/:jobId              one job's checks (the admin job page)
+ *   GET  /v1/admin/content-check/jobs/:jobId              one job's checks, and the texts a rewritten request sent (the admin job page)
  *
  * Settings belong to this environment (`content_check_settings:<env>`): a save
  * on staging never changes production. A save is a compare-and-set on the
@@ -28,12 +28,16 @@
  * ships them, and staging runs ahead of it: until then a report answers 503
  * `content_check_reports_unavailable` with a sentence the page shows, never a
  * 500. An argument a function refuses (SQLSTATE 22023) is a 400. A report
- * never carries a text or media: the table holds none.
+ * never carries a text or media: the table holds none. The one text served
+ * here is a job's, on its own read: the texts a rewritten request sent in
+ * place of its own (`lib/content-check-sent-texts.ts`, migration 933), for
+ * admins alone; a read that fails leaves the job's checks on the page.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { invalidateSettingsCache } from "../../lib/app-settings.js"
 import { getContentChecker } from "../../lib/content-check.js"
+import { readSentTexts, type StoredSentTexts } from "../../lib/content-check-sent-texts.js"
 import { contentCheckSettingsSchema, type ContentCheckSettings } from "../../lib/content-check-settings.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
@@ -336,6 +340,14 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
     const failed = "Failed to read the job's content checks"
     const res = await callReport(req, reply, "admin_content_check_job", { p_env: getRuntimeEnv(), p_job_id: params.data.jobId }, failed)
     if (!res) return reply
-    return reply.send({ data: { rows: contentCheckJobRowsOf(res.data) } })
+    // The texts a rewritten request sent: a read that fails leaves the checks on the page (null, logged).
+    let sentTexts: StoredSentTexts[] | null
+    try {
+      sentTexts = await readSentTexts(params.data.jobId)
+    } catch (e) {
+      req.log.error({ route: req.routeOptions.url, err: e }, "Content check: the texts sent could not be read")
+      sentTexts = null
+    }
+    return reply.send({ data: { rows: contentCheckJobRowsOf(res.data), sentTexts } })
   })
 }

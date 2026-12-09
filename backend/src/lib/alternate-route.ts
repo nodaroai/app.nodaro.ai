@@ -6,9 +6,13 @@
  *
  * `takeAlternateRoute` is called by the video provider once the default
  * route's request is fully prepared, right before it is sent. It answers null
- * — "send the default request, unchanged" — or the run's result:
+ * — "send the default request, unchanged" — the run's result, or a
+ * {@link SendDefault}: "send the default request, with this body", the request
+ * whose texts the content check answered (see the fallback below):
  *
- *   - No service registered ⇒ null at once: no read, no log, no write.
+ *   - No service registered ⇒ null: no job read, no log, no write (with a
+ *     content checker registered, a routable model's job is first looked up
+ *     in the check's record, `refuseIfTextReplaced`).
  *   - No `routeJob` on the call ⇒ null: the route is an explicit opt-in of the
  *     handler that owns the job, never read from ambient job context.
  *   - The body has a key the request table does not map, or the plugin's
@@ -25,7 +29,15 @@
  *     is content-checked once, BEFORE its claim (lib/content-check-routes.ts:
  *     a claim takes the check's answer as its proof): a blocked request is
  *     never claimed, so it leaves no saved default request to send, and the
- *     run fails with the block's sentence, refunded.
+ *     run fails with the block's sentence, refunded. When the check answered
+ *     the request's texts, the default request saved with the claim carries
+ *     them (`defaultBodyAnswered`, marked `answered`, with the texts it was
+ *     asked): the fallback here and the recovery's resend send that body; a
+ *     re-pick of the job sends the request it prepares again, with the
+ *     answered texts in it; a later send of the job (texts of its own) is
+ *     checked as its own request first. None of them sends the job's own
+ *     texts after the check answered others. Nor does a send with no route to
+ *     ask (`refuseIfTextReplaced`): such a run fails, refunded.
  *   - A task still running when the budget runs out, a status that cannot be
  *     read here, or a fallback write that did not land ⇒
  *     `AlternateRoutePendingError`: the run is checked again by the recovery,
@@ -55,6 +67,9 @@ import {
   alternateRouteReference,
   alternateRouteRequestOf,
   alternateRouteTaskRefOf,
+  answeredTextsOnto,
+  defaultBodyAnswered,
+  routeTextsOf,
   withAlternateRouteRecord,
   type AlternateRouteRecord,
   type SavedDefaultRequest,
@@ -69,6 +84,7 @@ import { noteRouteFailure } from "./video-route-failures.js"
 import { probeRefVideoDurations } from "./ref-video-probe.js"
 import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusalError } from "./routed-content-refusal.js"
 import { CheckedRouteSend, type RouteSendMemo } from "./content-check-routes.js"
+import { answeredTextsMayExist, jobRequestTextReplaced } from "./content-check-replaced.js"
 import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS, ROUTE_BUSY_CODE, ROUTE_BUSY_RESENDS, ROUTED_BUSY_MESSAGE, RouteBusyError } from "./routed-busy.js"
 
 /** How long the worker reads a running task before leaving it to the recovery. */
@@ -127,7 +143,11 @@ export class AlternateRouteJobEndedError extends Error {
  * price. Never escapes `takeAlternateRoute`.
  */
 class PlatformRouteStepsAside extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** This send was checked in this process (and its texts passed as they are): its own texts may go. */
+    readonly checkedHere: boolean,
+  ) {
     super(message)
     this.name = "PlatformRouteStepsAside"
     Object.setPrototypeOf(this, new.target.prototype)
@@ -157,6 +177,95 @@ export interface AlternateRouteRun {
 /** The body a routed send is built from (see `AlternateRouteRun.routedBody`). */
 async function routedBodyOf(run: AlternateRouteRun): Promise<Readonly<Record<string, unknown>>> {
   return run.routedBody ? run.routedBody() : run.body
+}
+
+/**
+ * "Send the default request, with this body": the answer of a fallback whose
+ * saved default request carries texts the content check answered
+ * (`SavedDefaultRequest.answered`). The runner sends `defaultBody`, never its
+ * own prepared request.
+ */
+export interface SendDefault {
+  readonly defaultBody: Readonly<Record<string, unknown>>
+}
+
+export function isSendDefault(v: ProviderResult | SendDefault | null): v is SendDefault {
+  return v !== null && "defaultBody" in v
+}
+
+/** What a fallback sends: the saved default request when it carries answered texts, else the runner's own (null). */
+function defaultAfter(saved: SavedDefaultRequest | undefined): SendDefault | null {
+  return saved?.answered === true ? { defaultBody: saved.body } : null
+}
+
+/**
+ * What a job that already fell back sends now (a re-pick of the job, or a
+ * later send of it) — the route is never tried again:
+ *
+ *  - its fallback carried no answered texts (its check passed the job's
+ *    texts, or none ran): the runner's own request (null), not checked here —
+ *    a later send with texts of its own included;
+ *  - the request the check answered (its texts the ones the check was asked):
+ *    the request prepared now — its media prepared by this process — with the
+ *    answered texts in it (`answeredTextsOnto`);
+ *  - any other request after an answered fallback (a later send, with texts
+ *    of its own): checked as its own request, once, and sent as the check
+ *    answers it. One that cannot be checked fails, refunded.
+ *
+ * A route record that never fell back but saved an answered request (its
+ * route send was answered, then the run lost its task) fails, refunded: the
+ * job's own texts never go in its place.
+ */
+async function fellBackSend(run: AlternateRouteRun, routeJob: NonNullable<ReconcileOpts["routeJob"]>, row: JobRead): Promise<SendDefault | null> {
+  const record = alternateRouteRecordOf(row.input_data)
+  if (record?.state !== "fell-back") {
+    if (answeredOnRecord(row)) throw answeredTextsUncarried(routeJob.jobId, "its route record saved an answered request that never fell back")
+    return null
+  }
+  const saved = record.fallback
+  if (saved?.answered !== true) return null
+  const carried = answeredTextsOnto(run.body, saved)
+  if (carried) return carried === run.body ? null : { defaultBody: carried }
+  const { jobId, jobType } = routeJob
+  const req = alternateRouteRequestOf(run.body, { jobId, jobType, model: run.provider, parent: await readParent(row.parent_job_id) })
+  if (!req) throw answeredTextsUncarried(jobId, "a later request of the job cannot be checked")
+  const sent = await CheckedRouteSend.video({}, req, { jobId })
+  await throwIfJobCancelled()
+  const body = defaultBodyAnswered(run.body, sent.request)
+  return body === run.body ? null : { defaultBody: body }
+}
+
+/** Whether the job's own route record saved a default request with the texts the check answered. */
+function answeredOnRecord(row: JobRead | null): boolean {
+  return alternateRouteRecordOf(row?.input_data)?.fallback?.answered === true
+}
+
+/**
+ * A send to the default provider with no route to ask (no route service in
+ * this process, or a platform-priced run that steps aside before its check):
+ * a job whose request the route's check answered with other texts is never
+ * sent with texts the check did not answer. Final and refunded. The job's own
+ * route record decides first (`row`, when the caller read it); only a job
+ * with no such evidence asks the check's record, which a send whose record
+ * cannot be read goes past. Nothing is read until the database may hold such
+ * a request (`content-check-replaced.ts`): then the row too, when the caller
+ * did not read it (docs/design/content-check.md, "Where a run goes on
+ * unchecked").
+ */
+async function refuseIfTextReplaced(jobId: string, where: string, row?: JobRead | null): Promise<void> {
+  if (row !== undefined && answeredOnRecord(row)) throw answeredTextsUncarried(jobId, where)
+  if (!(await answeredTextsMayExist())) return
+  const own = row === undefined ? await readJob(jobId) : row
+  if (answeredOnRecord(own) || await jobRequestTextReplaced(jobId, "alternate-route")) throw answeredTextsUncarried(jobId, where)
+}
+
+/**
+ * A run whose job's texts the content check answered, about to go to the
+ * default upstream with texts it did not answer: final and refunded instead.
+ */
+function answeredTextsUncarried(jobId: string, why: string): Error {
+  console.error(`[ALERT] job ${jobId}: the content check answered texts of this job and ${why}; failing the job (refunded) rather than sending texts it did not answer.`)
+  return Object.assign(new Error(ROUTED_FAILURE_MESSAGE), { deterministic: true as const, routedFailure: true as const })
 }
 
 function sleep(ms: number): Promise<void> {
@@ -314,7 +423,7 @@ async function saveReference(
  * the recovery, `DrainAbortError` on a drain once the reference is saved, and
  * the cancel path's error on a cancel.
  */
-export async function takeAlternateRoute(run: AlternateRouteRun): Promise<ProviderResult | null> {
+export async function takeAlternateRoute(run: AlternateRouteRun): Promise<ProviderResult | SendDefault | null> {
   const routeJob = run.reconcileOpts?.routeJob
   // A plugin's segment sent inside its parent, with its run's signed decision.
   if (!routeJob && run.reconcileOpts?.routeToken !== undefined && isRoutableVideoModel(run.provider)) {
@@ -339,6 +448,7 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
         // unless a task of the route's already exists (never a second run beside it).
         if (stamp.priceMode === "platform") {
           if (row.provider_task_id) throw new AlternateRoutePendingError(PENDING_MESSAGE)
+          await refuseIfTextReplaced(jobId, "this process has no route service to send it to", row)
           console.warn(`[alternate-route] job ${jobId}: no route service in this process; the platform-priced run takes the default provider`)
           return null
         }
@@ -349,31 +459,40 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
       } catch (err) {
         // A platform-priced later send the route will not take: the default provider runs it, same price.
         if (err instanceof PlatformRouteStepsAside) {
+          // A send this process did not check: an earlier check's answered texts are never dropped.
+          if (!err.checkedHere) await refuseIfTextReplaced(jobId, "a step aside to the default request is not checked", row)
           console.warn(`[alternate-route] job ${jobId}: ${err.message}; the platform-priced run takes the default provider`)
           return null
         }
         throw err
       }
     }
-    if (!row?.provider_task_id && await routingSettingSaved()) return null
+    if (!row?.provider_task_id && await routingSettingSaved()) return row ? fellBackSend(run, routeJob, row) : null
   }
   // A model only the admin's setting routes (MAGI-2, `routedOnlyByPolicy`) is never
   // offered to the legacy consult below: with no stored decision it takes the default route.
   if (routedOnlyByPolicy(run.provider)) return null
-  if (!service) return null
+  if (!service) {
+    if (isRoutableVideoModel(run.provider)) await refuseIfTextReplaced(jobId, "this process has no route service to send it to", routable ? row : undefined)
+    return null
+  }
 
   // The legacy consult: only the two lanes an older plugin knows, with
   // exactly the request it always saw (no service, no kind).
   if (jobType !== "image-to-video" && jobType !== "text-to-video") return null
 
-  // Not offered at all: nothing (more) read.
-  if (!alternateRouteRequestOf(run.body, { jobId, jobType, model: run.provider, parent: null })) return null
+  // Not offered at all: nothing (more) read — but a routable model's job whose texts the check
+  // answered on an earlier send never goes on with a request the check cannot read.
+  if (!alternateRouteRequestOf(run.body, { jobId, jobType, model: run.provider, parent: null })) {
+    if (isRoutableVideoModel(run.provider)) await refuseIfTextReplaced(jobId, "a later request of the job cannot be checked", routable ? row : undefined)
+    return null
+  }
 
   row ??= await readJob(jobId)
   if (!row) return null
   const record = alternateRouteRecordOf(row.input_data)
-  // A job that fell back never tries the route again.
-  if (record?.state === "fell-back") return null
+  // A job that fell back never tries the route again (and sends the request its check answered, when it did).
+  if (record?.state === "fell-back") return fellBackSend(run, routeJob, row)
   if (row.provider_task_id) return resumeHeld(service, jobId, row, record)
 
   const req = alternateRouteRequestOf(run.body, { jobId, jobType, model: run.provider, parent: await readParent(row.parent_job_id) })
@@ -391,13 +510,22 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
   const sent = await CheckedRouteSend.video({}, req, { jobId })
   // A job cancelled while it was checked is never started.
   await throwIfJobCancelled()
-  const fallback: SavedDefaultRequest = { taskModel: run.taskModel, modelKey: run.provider, body: run.body }
+  // The default request a fallback sends is the request the check answered: its texts in the
+  // default body (never the job's own texts after the check answered others), with the texts it was asked.
+  const defaultBody = defaultBodyAnswered(run.body, sent.request)
+  const fallback: SavedDefaultRequest = {
+    taskModel: run.taskModel,
+    modelKey: run.provider,
+    body: defaultBody,
+    ...(defaultBody !== run.body ? { answered: true as const, askedTexts: routeTextsOf(run.body) } : {}),
+  }
   const claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId, fallback })
   const claimed = await claim(jobId, claimedInput, sent)
-  if (claimed === "error") return null
+  // Nothing claimed (a write that failed, a row with no task that another run holds): the default request, as the check answered it.
+  if (claimed === "error") return defaultAfter(fallback)
   if (claimed === "lost") {
     const now = await readJob(jobId)
-    if (!now?.provider_task_id) return null
+    if (!now?.provider_task_id) return defaultAfter(fallback)
     return resumeHeld(service, jobId, now, alternateRouteRecordOf(now.input_data))
   }
 
@@ -516,7 +644,7 @@ async function resumeHeld(
   row: JobRead,
   record: AlternateRouteRecord | undefined,
   opts: { busyResendable?: true } = {},
-): Promise<ProviderResult | null> {
+): Promise<ProviderResult | SendDefault | null> {
   if (row.provider_kind !== ALTERNATE_ROUTE_PROVIDER_KIND) return null
   const taskRef = alternateRouteTaskRefOf(row.provider_task_id)
   // A routed record carries no saved default request (a routed run never falls back): only an
@@ -536,15 +664,20 @@ async function resumeHeld(
   })
 }
 
+/**
+ * The one way a run falls back: once the fallback is recorded, the default
+ * request saved with the claim — as the content check answered it, when it
+ * did (`defaultAfter`), else the runner's own (null).
+ */
 async function fallBack(
   jobId: string,
   held: string,
   inputData: Record<string, unknown> | null,
   record: AlternateRouteRecord,
-): Promise<null> {
+): Promise<SendDefault | null> {
   if (await recordFallback(jobId, held, inputData, record)) {
     console.warn(`[alternate-route] job ${jobId}: taking the default route (${record.reason ?? "fallback"})`)
-    return null
+    return defaultAfter(record.fallback)
   }
   // Not recorded: the row moved (a recovery, a cancel) or the write failed. The
   // default request must not go out beside whatever holds the row now.
@@ -579,7 +712,7 @@ function nextPollMs(polled: PluginAlternateRoutePoll | undefined): number {
   return Math.min(MAX_POLL_MS, Math.max(MIN_POLL_MS, asked))
 }
 
-async function pollToResult(service: PluginAlternateRoutesService, polling: Polling): Promise<ProviderResult | null> {
+async function pollToResult(service: PluginAlternateRoutesService, polling: Polling): Promise<ProviderResult | SendDefault | null> {
   let p = polling
   const deadline = Date.now() + ALTERNATE_ROUTE_BUDGET_MS
   let readFailures = 0
@@ -993,21 +1126,27 @@ async function runRoutedOnce(
   // default provider, at that same price (as a later send it declines does, below).
   const priorOfSend = alternateRouteRecordOf(row.input_data)
   const stepsAside = stamp.priceMode === "platform" && !row.provider_task_id && priorOfSend?.send !== sendOf.send
+  // A turn after the content check answered this send's texts (a start again after a wait for room)
+  // never steps aside: the default provider would be sent the job's own texts. It fails, refunded.
+  const stepAside = (why: string): Error => checked.last?.textsAnswered === true
+    ? answeredTextsUncarried(jobId, "a step aside to the default request cannot carry them")
+    : new PlatformRouteStepsAside(why, checked.last !== undefined)
   // The decision priced THESE inputs: a job whose priced inputs changed since
   // (an edit after admission) is not run against a hold made for others.
   if (videoRouteRequestKey(row.input_data) !== stamp.requestKey) {
-    if (stepsAside) throw new PlatformRouteStepsAside("its inputs changed after the route was chosen")
+    if (stepsAside) throw stepAside("its inputs changed after the route was chosen")
     throw routedFailure(jobId, stamp, "its priced inputs changed after admission")
   }
   if (row.provider_task_id) {
     if (row.provider_kind !== ALTERNATE_ROUTE_PROVIDER_KIND) throw routedFailure(jobId, stamp, `the job holds another kind's task (${row.provider_kind ?? "none"})`)
     const held = await resumeHeld(service, jobId, row, alternateRouteRecordOf(row.input_data), { busyResendable: true })
-    if (!held) throw routedFailure(jobId, stamp, "the held task could not be read")
+    // (A routed record saves no default request, so it never falls back.)
+    if (!held || isSendDefault(held)) throw routedFailure(jobId, stamp, "the held task could not be read")
     return held
   }
   const base = prepared ?? alternateRouteRequestOf(await routedBodyOf(run), { jobId, jobType, model: run.provider, parent: await readParent(row.parent_job_id) })
   if (!base) {
-    if (stepsAside) throw new PlatformRouteStepsAside("the prepared request has a setting the route cannot carry")
+    if (stepsAside) throw stepAside("the prepared request has a setting the route cannot carry")
     throw routedFailure(jobId, stamp, "the prepared request has a setting the route cannot carry")
   }
   // The lengths of the clips this run really sends: a finalize's are the
@@ -1042,7 +1181,7 @@ async function runRoutedOnce(
     const accepted = service.accepts(req)
     if (!accepted?.routeId) {
       // (Before any claim of this send: the job holds no task, so the default send can go.)
-      if (platformPriced) throw new PlatformRouteStepsAside("the route declined the next prepared send")
+      if (platformPriced) throw stepAside("the route declined the next prepared send")
       throw routedFailure(jobId, stamp, "the supplier declined the next prepared send")
     }
     let fresh: { billedSeconds: number; usd: number } | null = null
@@ -1150,7 +1289,7 @@ async function runRoutedOnce(
     ...(saved ? {} : { unsaved: { runningInput } }),
   })
   // A routed run never falls back, so a null here cannot happen; never send the default request.
-  if (!result) throw routedFailure(jobId, stamp, "the run ended without a result")
+  if (!result || isSendDefault(result)) throw routedFailure(jobId, stamp, "the run ended without a result")
   return result
 }
 

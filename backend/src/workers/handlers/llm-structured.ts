@@ -19,6 +19,7 @@ import { attachLlmSpend, markJobCompleted, setJobProgress, workerLlmBilling, typ
 import type { LlmRequest } from "../../lib/llm/types.js"
 import type { LlmStructuredBody } from "../../lib/llm-structured-request.js"
 import { jobCostColumns } from "../../lib/job-cost-columns.js"
+import { STORED_COPY, jobFailureTextFor } from "../../lib/provider-words-readers.js"
 
 /** The BullMQ `job.data` the route enqueues and this handler reads. The full
  *  `system` / `jsonSchema` ride HERE, not on the row (the row stores a digest
@@ -132,7 +133,10 @@ async function readAnalysisRow(id: string): Promise<AnalysisRow | null> {
     if (error.code === "PGRST116") return null
     throw new Error(`Failed to read analysis job ${id}: ${error.message}`, { cause: error })
   }
-  return (data as AnalysisRow | null) ?? null
+  if (!data) return null
+  // Its failure text as a reader who is not an admin reads it: a failure here becomes the
+  // parent's, which its owner reads (lib/provider-words-readers.ts).
+  return jobFailureTextFor(id, data as AnalysisRow, STORED_COPY)
 }
 
 export const handleLlmStructured: HandlerFn = async function handleLlmStructured(job: Job, ctx: JobContext) {
