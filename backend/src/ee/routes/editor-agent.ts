@@ -6,6 +6,7 @@ import { EDITOR_PANEL_HEADER } from "../../lib/editor-agent-headers.js"
 import { rateLimitKeyGenerator } from "../../lib/rate-limit-key.js"
 import { firstHeaderValue } from "../../lib/request-helpers.js"
 import { createSSEStream } from "../../lib/sse.js"
+import { crewFeed } from "../lib/editor-agent/crew-feed.js"
 import { EditorAgentRefusal, refusalOf, sendRefusal } from "../lib/editor-agent/errors.js"
 import { giveBackFrames } from "../lib/editor-agent/frame-budget.js"
 import { editorAgentFrames, FramesNotStoredError, storedImageCount, type FrameImages, type FrameStore } from "../lib/editor-agent/frames-store.js"
@@ -20,12 +21,21 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * with AI panel, signed in as the person (an app token, an API key or the
  * internal hop is refused: only the person's own tab may hold the session):
  *
- *   POST /v1/editor-agent/pair                  { token, projectId|null, editorReady }
- *        → { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt }
- *   POST /v1/editor-agent/sessions/:sid/rejoin  { rejoinToken, projectId|null, editorReady }
+ *   POST /v1/editor-agent/pair                  { token, projectId|null, editorReady, commandKinds?, drawsCrew? }
+ *        → { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt, crew }
+ *   POST /v1/editor-agent/sessions/:sid/rejoin  { rejoinToken, projectId|null, editorReady, commandKinds?, drawsCrew? }
  *        → the same, with a new panel secret and rejoin token (the old ones stop working)
- *   GET  /v1/editor-agent/sessions/:sid/stream  SSE: editor_ping, editor_command, editor_session_ended
- *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId? } → { state } | 410
+ *   GET  /v1/editor-agent/sessions/:sid/stream  SSE: editor_ping, editor_command, editor_crew, editor_session_ended
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId?, commandKinds?, drawsCrew? } → { state } | 410
+ *
+ * What the tab says of itself — the command kinds its panel runs, and whether
+ * it draws the crew in its view now — it says again with every heartbeat, and
+ * what it last said holds (absent means none: a panel older than the list, or
+ * than crews). So a tab that paired or rejoined through a server process older
+ * than the list is right again within one heartbeat, whichever way it was
+ * wrong. `clientName` is "" and `agentName` null when the name cannot be shown
+ * as it is (`builtin-agent-names.ts` `shownOutsideName`); the app's name may
+ * be a dotted name, shown as text and never as a link.
  *   POST /v1/editor-agent/sessions/:sid/replies { commandId, ok, result?, error?, images? } → 204 | 410 late
  *        (a frames answer's images are checked and stored here; the agent gets their addresses,
  *        or this server's refusal — 422 frames_refused, 403 upload_blocked — which the panel gets too;
@@ -72,10 +82,17 @@ export const REPLY_BODY_LIMIT = 4 * 1024 * 1024
 const END_REASONS = { disconnect: "disconnected_in_tab", project_changed: "project_changed" } as const satisfies Record<string, EndReason>
 
 const projectId = z.string().uuid().transform((id) => id.toLowerCase()).nullable()
-const pairBody = z.object({ token: z.string().regex(SECRET_PATTERN), projectId, editorReady: z.boolean() })
-const rejoinBody = z.object({ rejoinToken: z.string().regex(SECRET_PATTERN), projectId, editorReady: z.boolean() })
+/**
+ * What the tab says of itself: the command kinds its panel runs, so a command
+ * it would not know is refused before it is sent (`tab_outdated`; a kind this
+ * server does not know is dropped), and whether it draws the crew in its view
+ * now (the crew route's `shown`). Absent means none.
+ */
+const tabSays = { commandKinds: z.array(z.string().max(32)).max(32).optional(), drawsCrew: z.boolean().optional() }
+const pairBody = z.object({ token: z.string().regex(SECRET_PATTERN), projectId, editorReady: z.boolean(), ...tabSays })
+const rejoinBody = z.object({ rejoinToken: z.string().regex(SECRET_PATTERN), projectId, editorReady: z.boolean(), ...tabSays })
 /** `streamId`: the stream the tab is reading (from its pings), named live again only if it is still the session's. */
-const heartbeatBody = z.object({ projectId, streamId: z.string().uuid().nullish() })
+const heartbeatBody = z.object({ projectId, streamId: z.string().uuid().nullish(), ...tabSays })
 const replyBody = z
   .object({
     commandId: z.string().regex(COMMAND_ID_PATTERN),
@@ -263,7 +280,14 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       if (!userId) return reply
       const body = bodyOf(pairBody, req, reply)
       if (!body) return reply
-      const paired = await store().pair({ tokenHash: sha256Hex(body.token), userId, projectId: body.projectId, editorReady: body.editorReady })
+      const paired = await store().pair({
+        tokenHash: sha256Hex(body.token),
+        userId,
+        projectId: body.projectId,
+        editorReady: body.editorReady,
+        commandKinds: body.commandKinds,
+        drawsCrew: body.drawsCrew,
+      })
       if (!paired.ok) return sendRefusal(reply, paired.code)
       const { ok: _ok, ...answer } = paired
       return reply.header("cache-control", "no-store").send(answer)
@@ -278,7 +302,15 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       if (!userId) return reply
       const body = bodyOf(rejoinBody, req, reply)
       if (!body) return reply
-      const rejoined = await store().rejoin({ sessionId: req.params.sid, rejoinToken: body.rejoinToken, userId, projectId: body.projectId, editorReady: body.editorReady })
+      const rejoined = await store().rejoin({
+        sessionId: req.params.sid,
+        rejoinToken: body.rejoinToken,
+        userId,
+        projectId: body.projectId,
+        editorReady: body.editorReady,
+        commandKinds: body.commandKinds,
+        drawsCrew: body.drawsCrew,
+      })
       if (!rejoined.ok) return rejoined.code === "session_ended" ? sendEnded(reply, rejoined.reason, rejoined.by) : sendRefusal(reply, rejoined.code)
       const { ok: _ok, ...answer } = rejoined
       return reply.header("cache-control", "no-store").send(answer)
@@ -314,6 +346,12 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
         sse.sendEvent({ type: "editor_session_ended", data: { reason: ended?.endedReason ?? "ended", by: ended?.endedBy ?? "system" } })
         finish()
       }
+      // The session's crew: sent once the stream is attached, and again after every change.
+      const crew = crewFeed({
+        read: () => store().crewOf(record.sessionId),
+        send: (agents) => sse.sendEvent({ type: "editor_crew", data: { crew: agents } }),
+        isOpen: () => !finished,
+      })
       // The RESPONSE's close: the person's tab went away (or the stream was ended here).
       reply.raw.once("close", finish)
       liveStreams.add(finish)
@@ -325,6 +363,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
             finish()
           },
           onSuperseded: finish,
+          onCrewChanged: () => void crew.refresh(),
         })
       } catch (err) {
         req.log.warn({ err: (err as Error).message }, "editor agent stream could not attach")
@@ -348,7 +387,9 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
         tellEnded(now)
         return reply
       }
-      // The tab left while the end was read: `finish` has detached it, and nothing is pinged.
+      // The crew before the first ping, so the tab draws the session's agents before it hears from them.
+      await crew.refresh()
+      // The tab left while the end or the crew was read: `finish` has detached it, and nothing is pinged.
       if (finished) return reply
       // The pings the tab answers with heartbeats: the first at once, so the tab learns its stream id.
       let pings = 0
@@ -370,7 +411,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       if (!body) return reply
       const record = await panelSession(req, reply, userId)
       if (!record) return reply
-      const beat = await store().heartbeat(record, body.projectId, body.streamId ?? null)
+      const beat = await store().heartbeat(record, body.projectId, body.streamId ?? null, { commandKinds: body.commandKinds, drawsCrew: body.drawsCrew })
       if ("ended" in beat) return sendEnded(reply, beat.ended.reason, beat.ended.by)
       if ("missing" in beat) return sendRefusal(reply, "session_not_found")
       return reply.header("cache-control", "no-store").send(beat)

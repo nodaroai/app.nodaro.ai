@@ -1,5 +1,5 @@
 -- ============================================================================
--- Behavioral proof: the site steps' counts (migration 892).
+-- Behavioral proof: the site steps' counts (migrations 892 and 942).
 --
 -- Runs AFTER the whole migration chain, as `postgres`, in a transaction that
 -- rolls back. Its own uuid range (...-000000089001 upward).
@@ -21,7 +21,10 @@
 --   5. Only the service role can run the functions or read the table.
 --   6. The admin reads: site_step_sums sums an environment's every-site rows
 --      over a range of days (both ends included, staging and other days left
---      out) with each group's first day, and the per-site sign-in reasons;
+--      out) with each group's first day, the per-site sign-in reasons, and
+--      what followed a sign-in offer (a try, an error, the window closed
+--      with no try: migration 942) per reason, signed out, summed over the
+--      sites;
 --      site_step_first_days gives each mark's first day per environment
 --      through its own index; funnel_consented_visitor_days counts distinct
 --      visitor and UTC day of production's visits in [from, to).
@@ -188,6 +191,17 @@ SELECT pg_temp.put('2025-03-03', 'production', 'app.nodaro.ai', 'out', 'signin_s
 SELECT pg_temp.put('2025-03-03', 'production', 'app.nodaro.ai', 'out', 'signin_shown', '', '*', 'FR', 4);
 SELECT pg_temp.put('2025-03-03', 'production', 'app.nodaro.ai', 'in', 'signin_shown', '', 'gift', 'FR', 9);
 SELECT pg_temp.put('2025-03-03', 'staging', 'app.nodaro.ai', 'out', 'signin_shown', '', 'gift', 'FR', 9);
+-- What followed a sign-in offer (942): the table takes the three marks, and the read sums them per reason over the sites.
+SELECT pg_temp.put('2025-03-02', 'production', 'tools.nodaro.ai', 'out', 'signin_tried', '', 'google', 'DE', 3);
+SELECT pg_temp.put('2025-03-03', 'production', 'nodaro.ai', 'out', 'signin_tried', '', 'google', 'DE', 2);
+SELECT pg_temp.put('2025-03-03', 'production', 'app.nodaro.ai', 'out', 'signin_tried', '', 'password', 'FR', 1);
+SELECT pg_temp.put('2025-03-03', 'production', 'app.nodaro.ai', 'out', 'signin_error', '', 'wrong-password', 'FR', 1);
+SELECT pg_temp.put('2025-03-02', 'production', 'tools.nodaro.ai', 'out', 'signin_closed', '', 'product-action', 'DE', 6);
+-- Never the every-reason row, a signed-in page's, staging's or a day outside the range.
+SELECT pg_temp.put('2025-03-02', 'production', 'tools.nodaro.ai', 'out', 'signin_closed', '', '*', 'DE', 6);
+SELECT pg_temp.put('2025-03-02', 'production', 'tools.nodaro.ai', 'in', 'signin_tried', '', 'google', 'DE', 50);
+SELECT pg_temp.put('2025-03-02', 'staging', 'tools.nodaro.ai', 'out', 'signin_tried', '', 'google', 'DE', 50);
+SELECT pg_temp.put('2025-03-04', 'production', 'tools.nodaro.ai', 'out', 'signin_error', '', 'network', 'DE', 50);
 
 SELECT pg_temp.assert_eq('the every-site totals of production in the range, both ends included, with their first day',
   (public.site_step_sums('production', '2025-03-01', '2025-03-03') -> 'totals')::text,
@@ -197,12 +211,18 @@ SELECT pg_temp.assert_eq('the every-site totals of production in the range, both
 SELECT pg_temp.assert_eq('the sign-in reasons summed over the sites, signed out and production only',
   (public.site_step_sums('production', '2025-03-01', '2025-03-03') -> 'signin_reasons')::text,
   '[{"count": 4, "reason": "app-login-page"}, {"count": 3, "reason": "gift"}]');
+SELECT pg_temp.assert_eq('what followed a sign-in offer, per mark and reason, summed over the sites, signed out and production only',
+  (public.site_step_sums('production', '2025-03-01', '2025-03-03') -> 'signin_outcome_reasons')::text,
+  '[{"mark": "signin_closed", "count": 6, "reason": "product-action"}, '
+  || '{"mark": "signin_error", "count": 1, "reason": "wrong-password"}, '
+  || '{"mark": "signin_tried", "count": 5, "reason": "google"}, '
+  || '{"mark": "signin_tried", "count": 1, "reason": "password"}]');
 SELECT pg_temp.assert_eq('a range with nothing gives empty lists',
-  public.site_step_sums('production', '2024-01-01', '2024-01-02')::text, '{"totals": [], "signin_reasons": []}');
+  public.site_step_sums('production', '2024-01-01', '2024-01-02')::text, '{"totals": [], "signin_reasons": [], "signin_outcome_reasons": []}');
 
 SELECT pg_temp.assert_eq('each mark''s first day per environment',
   (public.site_step_first_days('staging'))::text,
-  '{"visit": "2025-03-02", "signin_shown": "2025-03-03"}');
+  '{"visit": "2025-03-02", "signin_shown": "2025-03-03", "signin_tried": "2025-03-02"}');
 SELECT pg_temp.assert_eq('production''s first visit is its earliest',
   public.site_step_first_days('production') ->> 'visit', '2025-02-28');
 SELECT pg_temp.assert_eq('the first days are read through (env, mark, day)',

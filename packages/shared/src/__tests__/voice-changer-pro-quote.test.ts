@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { parseVoiceChangerProQuoteCreditId, voiceChangerProQuoteCreditId } from "../credit-estimators/voice-changer-pro-quote.js"
+import { parseVoiceChangerProAnalyzeQuoteCreditId, parseVoiceChangerProQuoteCreditId, voiceChangerProAnalyzeQuoteCreditId, voiceChangerProQuoteCreditId } from "../credit-estimators/voice-changer-pro-quote.js"
 
 describe("the whole-convert quote id", () => {
   it("writes one slot per changed speaker, a missing measure as the bare kind", () => {
@@ -75,5 +75,42 @@ describe("the whole-convert quote id", () => {
     "voice-changer-pro:respeak-100-v4",
   ])("is not %s", (id) => {
     expect(parseVoiceChangerProQuoteCreditId(id)).toBeUndefined()
+  })
+})
+
+describe("the analyze quote id", () => {
+  it("names the clip's length in seconds, exactly as JavaScript prints it", () => {
+    expect(voiceChangerProAnalyzeQuoteCreditId(271.8)).toBe("voice-changer-pro-analyze:271.8s")
+    expect(voiceChangerProAnalyzeQuoteCreditId(30)).toBe("voice-changer-pro-analyze:30s")
+  })
+
+  it("names nothing for a length that is not a positive number", () => {
+    for (const sec of [0, -3, Number.NaN, Number.POSITIVE_INFINITY, null, undefined]) {
+      expect(voiceChangerProAnalyzeQuoteCreditId(sec)).toBeNull()
+    }
+  })
+
+  it("reads back the length it wrote", () => {
+    for (const sec of [11.12, 50, 2 + 1 / 3, 3599.999]) {
+      expect(parseVoiceChangerProAnalyzeQuoteCreditId(voiceChangerProAnalyzeQuoteCreditId(sec)!)).toBe(sec)
+    }
+  })
+
+  it.each([
+    "voice-changer-pro-analyze",
+    "voice-changer-pro-analyze:",
+    "voice-changer-pro-analyze:30",
+    "voice-changer-pro-analyze:0s",
+    "voice-changer-pro-analyze:1e3s",
+    "voice-changer-pro-analyze:-5s",
+    "voice-changer-pro-analyze:30s,30s",
+    "voice-changer-pro:30s",
+  ])("does not read %s", (id) => {
+    expect(parseVoiceChangerProAnalyzeQuoteCreditId(id)).toBeUndefined()
+  })
+
+  it("is not a convert quote, and a convert quote is not an analyze quote", () => {
+    expect(parseVoiceChangerProQuoteCreditId("voice-changer-pro-analyze:30s")).toBeUndefined()
+    expect(parseVoiceChangerProAnalyzeQuoteCreditId("voice-changer-pro:sts-30")).toBeUndefined()
   })
 })

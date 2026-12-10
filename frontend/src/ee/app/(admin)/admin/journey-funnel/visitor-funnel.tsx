@@ -4,7 +4,7 @@ import { useSiteSteps } from "@/ee/components/admin/journey/api"
 import { ratioSentence } from "@/ee/components/admin/journey/format"
 import type { CountryConsent, MarkCoverage, SiteMark, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
 import { BAR_TONES } from "./funnel-chart"
-import { barWidths, dayAfter, dayLabel, markNote } from "./funnel-copy"
+import { barWidths, dayAfter, dayLabel, markNote, SIGNIN_REASONS } from "./funnel-copy"
 import { Deltas, type EarlierCompare, type EarlierRate, type EarlierValue } from "./deltas"
 import type { EarlierSite } from "./references"
 import { ServiceTable } from "./service-table"
@@ -13,15 +13,6 @@ import { UniquePeople } from "./unique-people"
 const fmt = (n: number) => n.toLocaleString("en-US")
 
 /** Why a sign-in was offered, in words. */
-const SIGNIN_REASONS: Readonly<Record<string, string>> = {
-  gift: "Gift",
-  "login-button": "Log in button",
-  "signup-button": "Sign up button",
-  "product-action": "An action in a product",
-  header: "Header",
-  "app-login-page": "The app's login page",
-}
-
 /** A number of the earlier days, where its mark is counted over every one of them. */
 function earlierOf(earlier: readonly EarlierSite[], mark: SiteMark, pick: (view: SiteStepsView) => number): EarlierValue[] {
   return earlier.map((e) => ({ offset: e.offset, value: e.view && e.view.markCoverage[mark].coverage === "whole" ? pick(e.view) : null }))

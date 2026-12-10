@@ -14,12 +14,13 @@ import { isStagingPageOnProduction, siteOriginOf } from "../funnel/site.js"
 import { stepRedis } from "../funnel/redis.js"
 import { firstTodayFor, noteForJoin, rowsFor, type StepDims } from "../funnel/step-store.js"
 import { countUniqueVisitor, visitorTextOf } from "../funnel/unique.js"
-import { countedReason, countedService } from "../funnel/vocabulary.js"
+import { countedReason, countedService, SIGNIN_REASONS } from "../funnel/vocabulary.js"
 
 /**
  * POST /v1/site/step: one visitor step of a Nodaro site (a visit, a sign-in
  * offered, the pricing opened, a service opened or touched, a run blocked or
- * resumed), counted once a day per browser without knowing who it is
+ * resumed, and what followed a sign-in offer: a try, an error, or the window
+ * closed with no try), counted once a day per browser without knowing who it is
  * (migration 892, ee/funnel/). Sent by the shared header, Tools and the
  * marketing site, fire and forget.
  *
@@ -41,7 +42,9 @@ import { countedReason, countedService } from "../funnel/vocabulary.js"
  * (ee/funnel/unique.ts), under a key that lives for that period.
  *
  * A service outside the closed list is counted as `other`, and so is a
- * `generate_blocked` reason outside its list (ee/funnel/vocabulary.ts). A
+ * `generate_blocked` reason, or the reason of a sign-in outcome
+ * (`signin_tried`, `signin_error`, `signin_closed`), outside its list
+ * (ee/funnel/vocabulary.ts). A
  * signed-out step is admitted under the per-network cap (ee/funnel/network-cap.ts):
  * past 50 new visitor-days on one network in a day, a new one is held back.
  *
@@ -49,15 +52,25 @@ import { countedReason, countedService } from "../funnel/vocabulary.js"
  * client's address, and nothing of the counter keeps one.
  */
 
-export const SITE_STEP_MARKS = ["visit", "signin_shown", "pricing_open", "service_open", "service_touch", "generate_blocked", "resumed_run"] as const
+export const SITE_STEP_MARKS = [
+  "visit",
+  "signin_shown",
+  "signin_tried",
+  "signin_error",
+  "signin_closed",
+  "pricing_open",
+  "service_open",
+  "service_touch",
+  "generate_blocked",
+  "resumed_run",
+] as const
 
-/** Why a sign-in was offered: the only reasons a `signin_shown` may carry. */
-export const SIGNIN_REASONS = ["gift", "login-button", "signup-button", "product-action", "header", "app-login-page"] as const
+export { SIGNIN_REASONS }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/
 
 /** Marks counted with no service, whatever the body names: the funnel reads their totals from those rows only. */
-const SERVICELESS_MARKS: ReadonlySet<string> = new Set(["visit", "signin_shown", "pricing_open"])
+const SERVICELESS_MARKS: ReadonlySet<string> = new Set(["visit", "signin_shown", "signin_tried", "signin_error", "signin_closed", "pricing_open"])
 
 export const siteStepBody = z
   .object({

@@ -44,6 +44,9 @@ export type StreamEvent =
   // answers it with a heartbeat naming `streamId`, from the stream's own read.
   // An event, not a comment: the client drops comments.
   | { type: "editor_ping"; data: { streamId: string; seq: number } }
+  // The session's declared crew (its agents' names, colours, roles and home
+  // lanes), sent when the stream attaches and again after every change.
+  | { type: "editor_crew"; data: { crew: Array<{ agent: string; name: string; color: string; role: string | null; home: string }> } }
 
 /**
  * Thrown when the SSE endpoint responds with a non-2xx status. Carries the HTTP

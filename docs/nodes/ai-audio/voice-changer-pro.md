@@ -148,6 +148,14 @@ reservation is the price. When the length cannot be read up front, the step
 reserves the price of a 15-minute clip (198 credits<!-- credits: voice-changer-pro-analyze@15 -->), charges the length it
 measures, and returns the rest.
 
+> **Quoting an analyze:** the rate above is one minute's price, so a client
+> cannot reach the charge of a clip from it. Ask for the clip instead: the
+> identifier `voice-changer-pro-analyze:<seconds>s`, the clip's length in
+> seconds (for example `voice-changer-pro-analyze:271.8s`).
+> `POST /v1/credits/model-costs` and `GET /v1/credits/model-cost` answer it
+> with the credits the analyze reserves for a clip that long. A length past
+> four hours or a malformed length lands in `missing`.
+
 > **Quoting a whole convert:** the credits above are per voice in base
 > units; the run adds them up and applies your account's pricing once, so
 > adding up per-voice prices can land a credit off. Ask for the whole

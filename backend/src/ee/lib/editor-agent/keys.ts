@@ -69,7 +69,7 @@ export const INLINE_ANSWER_MAX_BYTES = 64 * 1024
 /** The largest answer passed on to an agent; a larger one is refused (`answer_too_large`). */
 export const MAX_ANSWER_BYTES = 2 * 1024 * 1024
 
-export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames"] as const
+export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show"] as const
 export type CommandKind = (typeof COMMAND_KINDS)[number]
 
 /** What a session may do: read the editor, or read and edit it. */
@@ -93,6 +93,9 @@ export const PROJECT_REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 export const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** An edit's label, shown in the editor's history. */
 export const LABEL_MAX = 80
+/** The longest app name (the OAuth app's registered name) and agent title (the client's own) a session keeps, after cleaning. */
+export const CLIENT_NAME_MAX = 100
+export const AGENT_TITLE_MAX = 60
 /** The operations one batch may carry. */
 export const MAX_OPS = 200
 /** The files one media add may carry. */
@@ -102,8 +105,20 @@ export const FRAME_WIDTHS = [320, 480, 640] as const
 /** How many frames commands an account may send a minute. */
 export const FRAMES_COMMANDS_PER_MINUTE = 10
 
-/** The kinds a read-only session may not send. */
+/** The kinds a read-only session may not send. A `show` is one of them only when it carries an edit (`isEditCommand`). */
 export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media"])
+
+/**
+ * Whether a command changes the project: an apply, an undo, a media add, or a
+ * show that carries an edit (its `edit`, or the batch id the server made for
+ * it). Asked of a command's args as sent, and of the details an outcome
+ * carries (its kind and ids), so a show with an edit is an edit everywhere:
+ * the grant check, a failed hand-over, and what a refusal says to look for.
+ */
+export function isEditCommand(kind: unknown, args: Readonly<Record<string, unknown>>): boolean {
+  if (EDIT_KINDS.has(kind as CommandKind)) return true
+  return kind === "show" && ((args.edit !== undefined && args.edit !== null) || typeof args.batchId === "string")
+}
 
 /** How long a relayed call of each kind waits for the tab, from just before it is published (the tab is given less: `tabBudgetMs`). */
 export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
@@ -112,9 +127,18 @@ export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
   undo: 15_000,
   add_media: 25_000,
   frames: 40_000,
+  // A show without an edit: the tab draws it at once.
+  show: 10_000,
 }
 /** No relayed call waits longer than this: MCP clients give up at about 60 s. */
 export const HARD_CAP_MS = 45_000
+/** The longest a show's gesture plays before the edit it carries is applied. */
+export const SHOW_DRAW_MAX_MS = 3_000
+/** A show with an edit waits as an apply does, plus its gesture (under `HARD_CAP_MS`). */
+export const SHOW_EDIT_BUDGET_MS = COMMAND_BUDGET_MS.apply + SHOW_DRAW_MAX_MS
+/** How often a session's crew may be declared, and how many shows it may send, a minute. */
+export const CREW_WRITES_PER_MINUTE = 10
+export const SHOWS_PER_MINUTE = 60
 /**
  * How much sooner than the server the tab gives up on a command. The server's
  * wait starts before it publishes the command; the tab counts its own budget
@@ -126,7 +150,7 @@ export const TAB_BUDGET_GRACE_MS = 5_000
 /**
  * The budget the tab is given for a command the server waits `budgetMs` for:
  * that wait less `TAB_BUDGET_GRACE_MS` (timeline 10 s, apply 25 s, undo 10 s,
- * add_media 20 s, frames 35 s). A wait shorter than twice the grace — only
+ * add_media 20 s, frames 35 s, show 5 s, or 28 s with an edit). A wait shorter than twice the grace — only
  * tests use one — gives the tab half of it.
  */
 export function tabBudgetMs(budgetMs: number): number {
@@ -177,6 +201,15 @@ export interface EditorAgentKeys {
   commands(sessionId: string): string
   /** Channel: answers for one process's waiting calls. */
   replies(processId: string): string
+  /** String → JSON: the session's declared crew, kept as long as the session. */
+  crew(sessionId: string): string
+  /**
+   * Channel: "the crew changed", for the session's streams. Its own channel, never
+   * the commands one: a process older than crews never hears of them.
+   */
+  crewChanges(sessionId: string): string
+  /** String → count: one session's calls of a kind (`shows`, `crew-writes`) in one clock minute (minutes since the epoch). */
+  perMinute(name: "shows" | "crew-writes", sessionId: string, minute: number): string
 }
 
 export function keysFor(namespace: string): EditorAgentKeys {
@@ -192,6 +225,9 @@ export function keysFor(namespace: string): EditorAgentKeys {
     answer: (cid) => `${namespace}answer:${cid}`,
     commands: (sid) => `${namespace}cmd:${sid}`,
     replies: (processId) => `${namespace}reply:${processId}`,
+    crew: (sid) => `${namespace}crew:${sid}`,
+    crewChanges: (sid) => `${namespace}crew:${sid}`,
+    perMinute: (name, sid, minute) => `${namespace}${name}:${sid}:${minute}`,
   }
 }
 

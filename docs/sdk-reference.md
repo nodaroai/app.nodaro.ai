@@ -9186,6 +9186,11 @@ with the credits the convert reserves (per-voice prices do not add up to it:
 the convert is charged the sum, rounded once). `@nodaro/shared` builds it:
 `voiceChangerProQuoteCreditId(slots)`, where a Re-speak slot takes an optional
 `engine` (`"v3"` | `"v4"`) and `translated` flag.
+A Voice Changer Pro analyze is `voice-changer-pro-analyze:<seconds>s`, the
+clip's length in seconds (`voice-changer-pro-analyze:271.8s`), answered with
+the credits the analyze reserves for a clip that long; a length past four
+hours lands in `missing`. `@nodaro/shared` builds it:
+`voiceChangerProAnalyzeQuoteCreditId(seconds)`.
 
 **`ModelCostsResult`:**
 

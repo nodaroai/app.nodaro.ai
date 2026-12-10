@@ -11,7 +11,8 @@ import { afterAll, describe, expect, it } from "vitest"
 import { randomUUID } from "node:crypto"
 import IORedis from "ioredis"
 import { createSessionStore, type EditorAgentRedis } from "../sessions.js"
-import { sessionStoreContract } from "./session-store-contract.js"
+import { crewStoreContract } from "./crew-store-contract.js"
+import { sessionStoreContract, type StoreEnv } from "./session-store-contract.js"
 
 const URL = process.env.FFMPEG_LEDGER_TEST_REDIS_URL ?? "redis://localhost:6379"
 const NAMESPACE = `editor-agent:test-${randomUUID()}:`
@@ -48,30 +49,36 @@ describe.runIf(process.env.FFMPEG_LEDGER_REQUIRE_REDIS === "1")("the real-Redis 
   })
 })
 
+function realEnv(): StoreEnv {
+  const clock = { now: Date.now() }
+  // A namespace per case, so one case's sessions never count toward another's cap.
+  const namespace = `${NAMESPACE}${randomUUID()}:`
+  return {
+    clock,
+    makeStore(opts: { broken?: boolean } = {}) {
+      const client = (opts.broken ? unreachable : redis!) as unknown as EditorAgentRedis
+      return createSessionStore({ redis: async () => client, namespace, now: () => clock.now })
+    },
+    async dump() {
+      const keys = await redis!.keys(`${namespace}*`)
+      const out: string[] = []
+      for (const key of keys) {
+        out.push(key)
+        const type = await redis!.type(key)
+        if (type === "string") out.push((await redis!.get(key)) ?? "")
+        if (type === "hash") out.push(...Object.entries(await redis!.hgetall(key)).flat())
+        if (type === "set") out.push(...(await redis!.smembers(key)))
+      }
+      return out
+    },
+    ttl: (key: string) => redis!.ttl(key),
+    async poison(key: string) {
+      await redis!.hset(key, "wrong", "type")
+    },
+  }
+}
+
 describe.skipIf(!redis)("the editor agent session store on a real Redis", () => {
-  sessionStoreContract(() => {
-    const clock = { now: Date.now() }
-    // A namespace per case, so one case's sessions never count toward another's cap.
-    const namespace = `${NAMESPACE}${randomUUID()}:`
-    return {
-      clock,
-      makeStore(opts: { broken?: boolean } = {}) {
-        const client = (opts.broken ? unreachable : redis!) as unknown as EditorAgentRedis
-        return createSessionStore({ redis: async () => client, namespace, now: () => clock.now })
-      },
-      async dump() {
-        const keys = await redis!.keys(`${namespace}*`)
-        const out: string[] = []
-        for (const key of keys) {
-          out.push(key)
-          const type = await redis!.type(key)
-          if (type === "string") out.push((await redis!.get(key)) ?? "")
-          if (type === "hash") out.push(...Object.entries(await redis!.hgetall(key)).flat())
-          if (type === "set") out.push(...(await redis!.smembers(key)))
-        }
-        return out
-      },
-      ttl: (key: string) => redis!.ttl(key),
-    }
-  })
+  sessionStoreContract(realEnv)
+  crewStoreContract(realEnv)
 })

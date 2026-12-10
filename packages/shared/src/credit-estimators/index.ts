@@ -73,6 +73,9 @@ export {
   type VoiceChangerProQuoteSlot,
   type VoiceChangerProQuoteCreditIdParts,
   type VoiceChangerProQuoteRespeakEngine,
+  VOICE_CHANGER_PRO_ANALYZE_QUOTE_RATE_ID,
+  voiceChangerProAnalyzeQuoteCreditId,
+  parseVoiceChangerProAnalyzeQuoteCreditId,
 } from "./voice-changer-pro-quote.js"
 
 export {

@@ -8,6 +8,7 @@
 import {
   ATTACH_SCRIPT,
   CREATE_SCRIPT,
+  CREW_SET_SCRIPT,
   DETACH_SCRIPT,
   END_SCRIPT,
   FRAME_BUDGET_SCRIPT,
@@ -162,7 +163,7 @@ export class FakeRedisServer {
     }
     if (script === HEARTBEAT_SCRIPT) {
       const [sessionKey, liveKey] = keys
-      const [projectId, streamId, nowArg, ttl, graceMs] = argv
+      const [projectId, streamId, nowArg, ttl, graceMs, panelKinds, drawsCrew] = argv
       const s = this.hash(sessionKey, false)
       if (s?.get("state") === "ended") return ["ended", s.get("endedReason") ?? "", s.get("endedBy") ?? ""]
       if (!s || s.get("state") !== "paired") return ["missing"]
@@ -172,7 +173,8 @@ export class FakeRedisServer {
       if (now - seen >= Number(graceMs)) return ["lapsed", "tab_closed"]
       const held = s.get("heldProjectId") ?? ""
       if (held !== "" && held !== projectId) return ["project_changed"]
-      this.hset(sessionKey, held === "" && projectId !== "" ? { lastSeenAt: nowArg, heldProjectId: projectId } : { lastSeenAt: nowArg })
+      const tab = { panelKinds, drawsCrew }
+      this.hset(sessionKey, held === "" && projectId !== "" ? { lastSeenAt: nowArg, heldProjectId: projectId, ...tab } : { lastSeenAt: nowArg, ...tab })
       if (streamId !== "" && (s.get("streamId") ?? "") === streamId) {
         this.del(liveKey)
         this.data.set(liveKey, { kind: "string", value: streamId })
@@ -204,14 +206,15 @@ export class FakeRedisServer {
       return back
     }
     if (script === PAIR_SCRIPT) {
-      const [pairKey, sessionKey] = keys
-      const [sid, userId, projectId, editorReady, secretHash, now, rejoinHash] = argv
+      const [pairKey, sessionKey, crewKey] = keys
+      const [sid, userId, projectId, editorReady, secretHash, now, rejoinHash, panelKinds, drawsCrew] = argv
       if (this.string(pairKey) !== sid) return ["gone"]
       const s = this.hash(sessionKey, false)
       if (!s || s.get("state") !== "waiting") return ["gone"]
       if (s.get("userId") !== userId) return ["wrong_account"]
       const asked = s.get("projectId") ?? ""
       if (asked !== "" && asked !== projectId) return ["project_mismatch"]
+      const crew = this.string(crewKey) ?? ""
       this.del(pairKey)
       this.hset(sessionKey, {
         state: "paired",
@@ -221,11 +224,13 @@ export class FakeRedisServer {
         rejoinHash,
         heldProjectId: asked === "" ? projectId : asked,
         editorReady,
+        panelKinds,
+        drawsCrew,
       })
-      return ["paired", s.get("clientName") ?? "", s.get("agentName") ?? "", s.get("grant") ?? "", s.get("expiresAt") ?? ""]
+      return ["paired", s.get("clientName") ?? "", s.get("agentName") ?? "", s.get("grant") ?? "", s.get("expiresAt") ?? "", crew]
     }
     if (script === END_SCRIPT) {
-      const [sessionKey, liveKey, addsKey] = keys
+      const [sessionKey, liveKey, addsKey, crewKey] = keys
       const [reason, by, now, keep] = argv
       const s = this.hash(sessionKey, false)
       if (!s || !s.get("state")) return ["missing"]
@@ -233,12 +238,12 @@ export class FakeRedisServer {
       this.hset(sessionKey, { state: "ended", endedReason: reason, endedBy: by, endedAt: now, streamId: "" })
       this.expireMs(sessionKey, Number(keep) * 1000)
       this.expireMs(addsKey, Number(keep) * 1000)
-      this.del(liveKey)
+      this.del(liveKey, crewKey)
       return ["ended", s.get("userId") ?? "", s.get("pairHash") ?? ""]
     }
     if (script === REJOIN_SCRIPT) {
-      const [sessionKey, liveKey] = keys
-      const [tokenHash, userId, projectId, editorReady, secretHash, rejoinHash, nowArg, graceMs] = argv
+      const [sessionKey, liveKey, crewKey] = keys
+      const [tokenHash, userId, projectId, editorReady, secretHash, rejoinHash, nowArg, graceMs, panelKinds, drawsCrew] = argv
       const s = this.hash(sessionKey, false)
       if (!s || !s.get("state")) return ["missing"]
       if (s.get("userId") !== userId) return ["missing"]
@@ -254,9 +259,25 @@ export class FakeRedisServer {
       if (held !== "" && projectId === "") return ["project_mismatch"]
       if (held !== "" && projectId !== held) return ["project_changed"]
       if (held === "") held = projectId
-      this.hset(sessionKey, { panelSecretHash: secretHash, rejoinHash, lastSeenAt: nowArg, editorReady, heldProjectId: held, streamId: "" })
+      const crew = this.string(crewKey) ?? ""
+      this.hset(sessionKey, { panelSecretHash: secretHash, rejoinHash, lastSeenAt: nowArg, editorReady, heldProjectId: held, streamId: "", panelKinds, drawsCrew })
       this.del(liveKey)
-      return ["rejoined", s.get("clientName") ?? "", s.get("agentName") ?? "", s.get("grant") ?? "", s.get("expiresAt") ?? ""]
+      return ["rejoined", s.get("clientName") ?? "", s.get("agentName") ?? "", s.get("grant") ?? "", s.get("expiresAt") ?? "", crew]
+    }
+    if (script === CREW_SET_SCRIPT) {
+      const [sessionKey, crewKey] = keys
+      const [crew, nowArg] = argv
+      const s = this.hash(sessionKey, false)
+      if (!s || !s.get("state")) return "missing"
+      if (s.get("state") !== "waiting" && s.get("state") !== "paired") return "ended"
+      const left = (Number(s.get("expiresAt") || NaN) || 0) - Number(nowArg)
+      if (left <= 0) return "ended"
+      this.del(crewKey)
+      if (crew !== "") {
+        this.data.set(crewKey, { kind: "string", value: crew })
+        this.expireMs(crewKey, left)
+      }
+      return "set"
     }
     if (script === DETACH_SCRIPT) {
       const [liveKey, sessionKey] = keys
@@ -284,7 +305,15 @@ export class FakeRedisServer {
         this.del(s[0])
         this.data.set(s[0], { kind: "string", value: s[1] })
         if (String(s[2]).toUpperCase() === "EX") this.expireMs(s[0], Number(s[3]) * 1000)
+        if (String(s[2]).toUpperCase() === "PX") this.expireMs(s[0], Number(s[3]))
         return "OK"
+      }
+      case "incr": {
+        const expiry = this.expiries.get(s[0])
+        const value = (Number(this.string(s[0]) ?? 0) || 0) + 1
+        this.data.set(s[0], { kind: "string", value: String(value) })
+        if (expiry !== undefined) this.expiries.set(s[0], expiry)
+        return value
       }
       case "del":
         return this.del(...s)
@@ -343,7 +372,7 @@ export class FakeRedisServer {
       if (this.broken) throw new Error("Connection is closed.")
       return this.run(command, args)
     }
-    const commands = ["get", "set", "del", "exists", "hgetall", "hget", "hset", "hdel", "hlen", "expire", "pexpire", "pttl", "ttl", "sadd", "srem", "smembers", "publish", "eval"]
+    const commands = ["get", "set", "del", "incr", "exists", "hgetall", "hget", "hset", "hdel", "hlen", "expire", "pexpire", "pttl", "ttl", "sadd", "srem", "smembers", "publish", "eval"]
     const client = Object.fromEntries(commands.map((c) => [c, call(c)])) as Record<string, unknown>
     client.multi = () => {
       const queued: Array<[string, unknown[]]> = []

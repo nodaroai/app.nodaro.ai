@@ -19,7 +19,7 @@ import { runtimeSupabaseAnonKey, runtimeSupabaseUrl } from "@/lib/runtime-config
 import { useT } from "@/lib/i18n"
 import { useDocumentTitle } from "@/components/layout/page-title"
 import { formatNumber } from "@/lib/i18n/format"
-import { isBlockedSignIn } from "@/lib/sign-in-error"
+import { isBlockedSignIn, signInErrorKind, type SignInWay } from "@/lib/sign-in-error"
 import { ssoEntryPath } from "@/lib/sibling-origin"
 import { whenActivated } from "@/lib/prerender"
 import { Check } from "lucide-react"
@@ -35,6 +35,20 @@ const PITCH_POINTS: readonly MessageKey[] = ["auth.pitchPointCanvas", "auth.pitc
 
 const noop = () => {}
 
+/** The funnel's sender, loaded once on demand (Cloud only), so no other edition ships it. */
+let stepSender: Promise<typeof import("@/ee/lib/site-step")> | undefined
+
+/** One step of the funnel's visitor counter. Fire and forget: a step that cannot be sent is not counted. */
+function sendStep(mark: "signin_shown" | "signin_tried" | "signin_error" | "signin_closed", reason: string): void {
+  if (!hasCredits()) return
+  stepSender ??= import("@/ee/lib/site-step")
+  stepSender
+    .then(({ sendSiteStep }) => sendSiteStep({ mark, reason, signedIn: false }))
+    .catch(() => {
+      stepSender = undefined
+    })
+}
+
 export default function LoginPage() {
   const t = useT()
   useDocumentTitle(t("page.login"))
@@ -47,6 +61,7 @@ export default function LoginPage() {
   )
   // GoTrue answers a blocked account's sign-in with `user_banned` and an
   // English sentence; say what it means, in the interface language.
+  const blockedAtLoad = useRef(searchParams.get("blocked") === "1")
   const signInErrorText = (err: unknown): string =>
     isBlockedSignIn(err)
       ? t("auth.accessBlocked")
@@ -260,11 +275,35 @@ export default function LoginPage() {
     return whenActivated(() => {
       if (signInShownSent.current) return
       signInShownSent.current = true
-      import("@/ee/lib/site-step")
-        .then(({ sendSiteStep }) => sendSiteStep({ mark: "signin_shown", reason: "app-login-page", signedIn: false }))
-        .catch(() => {})
+      sendStep("signin_shown", "app-login-page")
+      // ?blocked=1: the sign-in this page was returned from was refused.
+      if (blockedAtLoad.current) sendStep("signin_error", "blocked")
     })
   }, [authLoading, signedInUserId])
+
+  // What followed the offer (Cloud only, each counted once a day per browser):
+  // a try, with the way; an error, with its kind; or the page left with no
+  // try. Inside the header's sign-in popup the window that opened it counts
+  // the leaving: its visitor already pressed a way to sign in there.
+  const tried = useRef(false)
+  const markTried = (way: SignInWay) => {
+    tried.current = true
+    sendStep("signin_tried", way)
+  }
+  const signedInNow = useRef(false)
+  signedInNow.current = Boolean(signedInUserId)
+  useEffect(() => {
+    const onLeave = () => {
+      if (!signInShownSent.current || tried.current || signedInNow.current || window.opener) return
+      tried.current = true
+      sendStep("signin_closed", "app-login-page")
+    }
+    window.addEventListener("pagehide", onLeave)
+    return () => {
+      window.removeEventListener("pagehide", onLeave)
+      onLeave()
+    }
+  }, [])
 
   // ?failed=1: the last sign-in did not complete (a cancel at the provider, an
   // expired or replayed sign-in, a return with no session). Said only to a
@@ -310,10 +349,12 @@ export default function LoginPage() {
     setError(null)
 
     keepPendingPlan()
+    markTried("google")
 
     try {
       await signInWithGoogle()
     } catch (err) {
+      sendStep("signin_error", signInErrorKind(err, "google"))
       setError(signInErrorText(err))
       setPending(false)
       ownSignIn.current = false
@@ -326,10 +367,12 @@ export default function LoginPage() {
     setPending(true)
     ownSignIn.current = true
     setError(null)
+    markTried("password")
     try {
       await signInWithEmail(email, password)
       followSignInRedirect(navigate, takeSignInRedirect())
     } catch (err) {
+      sendStep("signin_error", signInErrorKind(err, "password"))
       setError(signInErrorText(err))
       setPending(false)
       ownSignIn.current = false
@@ -340,6 +383,7 @@ export default function LoginPage() {
     setPending(true)
     ownSignIn.current = true
     setError(null)
+    markTried("sso")
     try {
       if (p.kind === "assertion") {
         // The backend route 302s to the IdP; a full navigation (not fetch).
@@ -359,6 +403,7 @@ export default function LoginPage() {
           : await supabase.auth.signInWithOAuth({ provider: p.id as never, options: { redirectTo } })
       if (error) throw error
     } catch (err) {
+      sendStep("signin_error", signInErrorKind(err, "sso"))
       setError(signInErrorText(err))
       setPending(false)
       ownSignIn.current = false

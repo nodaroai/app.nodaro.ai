@@ -17,6 +17,8 @@ export interface StoreEnv {
   /** Every key under the env's namespace, with every value stored in it. */
   dump(): Promise<string[]>
   ttl(key: string): Promise<number>
+  /** Writes a value of the wrong type at a key, so any read of it fails (a store error mid-step). */
+  poison(key: string): Promise<void>
 }
 
 const ME = "00000000-0000-4000-8000-000000000001"

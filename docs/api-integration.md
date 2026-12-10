@@ -3327,6 +3327,9 @@ measure — for example `voice-changer-pro:sts-26.76,respeak-v4-1200`. Both endp
 the credits the convert reserves; more than 8 slots, a stem past an hour or
 a malformed slot lands in `missing`. See
 [Voice Changer Pro](./nodes/ai-audio/voice-changer-pro.md#credit-pricing).
+The analyze step (`POST /v1/voice-changer-pro/analyze`) is priced by the
+clip's length; its exact price is `voice-changer-pro-analyze:<seconds>s`
+(for example `voice-changer-pro-analyze:271.8s`), answered the same way.
 
 An LLM call is charged for the tokens it actually used, at the model's rate
 on the lane that served it ([LLM model rates](pricing/llm-models.md)), so it
@@ -5251,13 +5254,16 @@ that is not signed in sends plain text with `credentials: "omit"` and
 `keepalive: true`, so the browser sends it without asking the server first):
 
 - `mark`: `"visit"`, `"signin_shown"` (a sign-in was offered),
-  `"pricing_open"`, `"service_open"`, `"service_touch"` (something was picked,
+  `"signin_tried"` (the visitor pressed a way to sign in), `"signin_error"` (a
+  try came back with an error), `"signin_closed"` (the sign-in window was
+  closed, or its page left, with no try), `"pricing_open"`, `"service_open"`, `"service_touch"` (something was picked,
   typed or uploaded in a service), `"generate_blocked"` (a run was stopped to
   ask for a sign-in) or `"resumed_run"` (the run kept through the sign-in was
   started);
 - `service`: the service the step is about, such as `"create-video"`: lower-case
   letters, digits and dashes, at most 40, starting with a letter or digit. A
-  `"visit"`, a `"signin_shown"` and a `"pricing_open"` are counted without one,
+  `"visit"`, a `"signin_shown"`, a `"signin_tried"`, a `"signin_error"`, a
+  `"signin_closed"` and a `"pricing_open"` are counted without one,
   whatever is sent. The server keeps a closed list (the Tools job origins
   `create-image`, `create-video`, `create-music`, `create-speech`, `video-remake`,
   `video-dub`, `trends`, and the Tools page ids `explore`, `image`, `video`,
@@ -5265,8 +5271,13 @@ that is not signed in sends plain text with `credentials: "omit"` and
   `account`); any other is counted as `"other"`, not refused;
 - `reason`: the same shape; for a `"signin_shown"` it says why the sign-in was
   offered, one of `"gift"`, `"login-button"`, `"signup-button"`,
-  `"product-action"`, `"header"` or `"app-login-page"`. For a
-  `"generate_blocked"` it is one of `"generate"`, `"keep"`, `"keeper"`,
+  `"product-action"`, `"header"` or `"app-login-page"`, and a
+  `"signin_closed"` carries the reason its window was offered for. For a
+  `"signin_tried"` it is the way tried, one of `"google"`, `"password"` or
+  `"sso"`; for a `"signin_error"` the kind of error, one of `"wrong-password"`,
+  `"provider-refused"`, `"network"`, `"blocked"` or `"in-app-browser"`. A
+  reason of these three outside its list is counted as `"other"`, not refused.
+  For a `"generate_blocked"` it is one of `"generate"`, `"keep"`, `"keeper"`,
   `"cast-swap"`, `"sign-in"` or `"unknown"`, and any other is counted as
   `"other"`;
 - `signedIn`: `true` when the page knows its visitor is signed in.
@@ -5615,11 +5626,12 @@ Before the function reaches the database it answers `{ "unavailable": true }`.
 
 The answer:
 
-- `markCoverage`: one entry per mark (`visit`, `signin_shown`, `pricing_open`, `service_open`, `service_touch`, `generate_blocked`, `resumed_run`, `signup`, `held_back`), each `{ coverage, countedFrom }`. `coverage` is `"whole"` (counted from the range's first day or before), `"since"` (counted only from `countedFrom`, a later day in the range: the page says "counted since" that day beside the step or column), `"later"` (first counted after the range's last day: "not counted in this range"), `"none"` (not counted on production yet) or `"unknown"` (from when could not be read this time). `countedFrom` is the mark's first production day (`YYYY-MM-DD`), `null` for `none` and `unknown`.
+- `markCoverage`: one entry per mark (`visit`, `signin_shown`, `signin_tried`, `signin_error`, `signin_closed`, `pricing_open`, `service_open`, `service_touch`, `generate_blocked`, `resumed_run`, `signup`, `held_back`), each `{ coverage, countedFrom }`. `coverage` is `"whole"` (counted from the range's first day or before), `"since"` (counted only from `countedFrom`, a later day in the range: the page says "counted since" that day beside the step or column), `"later"` (first counted after the range's last day: "not counted in this range"), `"none"` (not counted on production yet) or `"unknown"` (from when could not be read this time). `countedFrom` is the mark's first production day (`YYYY-MM-DD`), `null` for `none` and `unknown`.
 - `visitors`: signed-out visitor-days; `returning.visitors`: signed-in ones.
 - `pricingOpened`: signed-out visitor-days that opened the pricing.
 - `heldBack`: visitor-days held back by the per-network cap: not counted because their network had already brought 50 new ones that day. Every request without a valid session is capped. `heldBackClaimedSignedIn`: how many of them came from a page that said its visitor was signed in, with no session.
 - `reachedSignIn`: signed-out visitor-days that were offered a sign-in. `signInReasons`: `[{ reason, count }]`, why (`gift`, `login-button`, `signup-button`, `product-action`, `header`, `app-login-page`), summed over the sites: a visitor offered a sign-in on two sites or for two reasons counts on each, so the reasons do not add up to `reachedSignIn`.
+- `signInOutcomes`: what those visitors did once the sign-in was offered, in signed-out visitor-days: `tried` (pressed a way to sign in), `errors` (a try came back with an error; also counted in `tried`) and `closed` (the window was closed, or its page left, with no try), with `triedBy`, `errorsBy` and `closedBy`, each `[{ reason, count }]` summed over the sites (the way tried, the kind of error, and why the closed window had been offered). A browser that closes its tab reports nothing, so the visitors who never tried are `reachedSignIn` less `tried`, and `closed` is the part of them a page saw.
 - `signups`: `total`, every new account met at its first signed-in request; `countedVisitor`, those whose browser was counted signed out the same day; `afterBlocked`: `[{ service, count }]`, those blocked on a service that day.
 - `services`: one row per Tools service a visitor step names (a job origin such as `create-video`, or the page's id where its runs carry none), most opened first; the runs only fill in these rows and never add one: `opened`, `touched` and `blocked` (asked to sign in for any gated action) in signed-out visitor-days; `signedUpAfterBlocked`; `ranAfterSignIn`, signed-in visitor-days that ran the draft kept while they signed in; `newAccountsRan`, accounts that signed up in the range (by UTC day) and ran the service within 7 days, the company's own left out; an account younger than 7 days can still add to it. It is `null` with `newAccountsRanMissing` saying why: `"counted-under"` with `ranCountedUnder` naming the service their runs are counted under (Remake's runs are Create Video's; `ranIncludes` lists, on the other row, the services whose runs it holds too), or `"not-a-run-origin"` for a service that is not a job origin (such as `apps`, `explore` or `other`), whose runs carry no origin of its own; `flagged` when visitors were blocked and none signed up after; and `biggestDrop`, `{ from, to, lost }` between those steps, or `null`.
 - `consentRate`: the distinct visitor-days recorded for visitors who allowed tracking in the range (one visitor on one UTC day, production's sites), divided by every visitor-day, `visitors` plus `returning.visitors`. An estimate (the two are counted apart), not capped, so it can pass 1. `null` with `consentRateMissing` saying why: `"too-few"` under 50 visitor-days, `"not-read"` when the consented visitor-days could not be counted; `consentRateMissing` is `null` when there is a rate.
@@ -9976,9 +9988,11 @@ A session joins one agent to one editor tab:
 
 **Command budgets.** Each kind of command has a wait on the server, counted
 from the moment the agent's call starts: `timeline` 15 s, `apply` 30 s,
-`undo` 15 s, `add_media` 25 s, `frames` 40 s. The tab is given 5 seconds less
-(`timeline` 10 s, `apply` 25 s, `undo` 10 s, `add_media` 20 s, `frames` 35 s),
-so it gives up before the server does. Each `editor_command` carries in
+`undo` 15 s, `add_media` 25 s, `frames` 40 s, `show` 10 s (33 s for a show
+that carries an edit: an apply's wait plus up to 3 s for its gesture). The tab
+is given 5 seconds less (`timeline` 10 s, `apply` 25 s, `undo` 10 s,
+`add_media` 20 s, `frames` 35 s, `show` 5 s, or 28 s with an edit), so it
+gives up before the server does. Each `editor_command` carries in
 `budgetMs` what is left of the tab's budget as the stream hands it on; the
 server does not hand on a command whose budget has already run out. The panel
 counts `budgetMs` from the moment it reads the command, must not start a
@@ -9993,7 +10007,8 @@ every 10 seconds after (`editor_ping { streamId, seq }`, `seq` counting from
 heartbeat that names it. The panel:
 
 - answers each ping (and each command) with
-  `POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId }`,
+  `POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId, commandKinds, drawsCrew }`
+  (what it runs and draws: see **Command kinds and the crew** below),
   sent from the callback that reads the stream (a browser slows a background
   tab's timers, but keeps reading a stream it holds), with one heartbeat in
   flight at a time and at most one every 8 seconds;
@@ -10046,10 +10061,10 @@ there, so ending tells nothing about a session to anyone without its secret.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName, grant: "read" \| "edit", expiresAt }` |
-| `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
-| `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }` |
-| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }`, or `410 session_ended` with `{ reason, by }` |
+| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**) |
+| `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
+| `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_crew { crew }` (first), `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }`, or `410 session_ended` with `{ reason, by }` |
 | `POST` | `/v1/editor-agent/sessions/:sid/replies` | `{ commandId, ok, result?, error?: { code, message, details? }, images?: { frames: string[], sheet?: string } }` (at most 4 MB) | `204`; `410 late_answer` when nobody waits for the answer any more; `413 answer_too_large` when the answer is over 2 MB (the agent is told the same) |
 | `POST` | `/v1/editor-agent/sessions/:sid/media` | `{ requestId, items: [{ assetId, ref, state, mediaId?, reason? }] }` | `204`, or `404 unknown_request` |
 | `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` (any signed-in person, with the session's `X-Editor-Panel` secret) | `204` (also for a session that already ended); `404 session_not_found` for an unknown session or a missing or wrong secret |
@@ -10078,6 +10093,57 @@ the agent is told the same. The server writes `urls`, `sheetUrl`, `expiresAt`
 and `image` into the agent's answer itself: the same keys in the tab's own
 `result` are dropped.
 
+**Command kinds and the crew.** The panel says what it runs and draws with
+its pairing, its rejoin and every heartbeat, and what it said last holds:
+
+- `commandKinds`: the command kinds the panel runs, for example
+  `["timeline", "apply", "undo", "add_media", "frames", "show"]`. Kinds the
+  server does not know are dropped. A panel that names none is taken to run
+  every kind but `show`: a `show` sent to it is refused `409 tab_outdated`
+  before it reaches the tab.
+- `drawsCrew`: whether the panel draws the crew in its view now. Leaving it
+  out means `false`. A panel that runs shows but whose view cannot draw the
+  crew at the moment says `false`, and `true` again once it can.
+
+Because every heartbeat says both again, a tab is right again within one
+heartbeat (about 10 seconds) whichever way it was wrong, with no reload: during
+an update a server process older than this list may take a tab's pairing or
+rejoin and store none of it, or take an older panel's rejoin and leave a newer
+page's kinds in place. A show that reaches a panel that does not know it is
+answered by the panel with `unknown_command` before it does anything, and the
+agent is told `409 tab_outdated` as well.
+
+Pairing and rejoining answer the session's **crew** (`[]` when none is
+declared), read in the same step: when it cannot be read, nothing is paired
+or rotated (`503 store_unavailable`). The stream sends `editor_crew { crew }`
+when it opens, before the first ping, and again every time the agent declares
+a new crew (a stream held by a server process older than crews never sends
+it). Each entry is `{ agent, name, color, role, home }`: `agent` its id,
+`name` up to 24 characters, `color` a `#rrggbb` colour, `role` up to 80
+characters or `null`, and `home` the lane it rests at (`lane.video`,
+`lane.audio`, `lane.subtitle`, `lane.text`, `lane.image` or
+`lane.adjustment`). Names and roles are plain text: the panel shows them as
+text, never as a link or as formatting. An entry's `agent` is never one of the
+editor's own agents' ids. Unknown events on the stream are ignored.
+
+**The names the tab is shown.** Pairing and rejoining hand the tab the
+session's `clientName` (the OAuth app's name, which the panel shows as where
+the agent comes from) and `agentName` (the agent's own title) only when they
+pass the same checks as a crew name (see **Declaring a crew**): one that is or
+imitates a name of the editor's own agents or holds the platform's name, mixes
+scripts, holds a letter drawn as nothing, holds a web address, or has no
+letter or digit is handed as `clientName: ""` (the panel shows its own words
+for an outside app) or `agentName: null`. One rule differs for the app's
+name: it may begin with ONE dotted word, alone or followed by plain words (an
+app whose name contains a dot, such as "Example.ai" or "Example.ai Studio",
+reaches the tab as it is). Only a full stop counts as that dot (a full-width
+or leader dot, or an ellipsis, does not), and the name is still withheld with
+a second dotted word, a dotted word after the first ("Get the fix at
+evil.com"), a scheme (`https:`, `javascript:` and the like), a path (`/` or
+`\`) or an `@` anywhere, `www.` or an IP address. The panel shows both names as
+plain text, never as a link. The agent's view of the session keeps both as
+they were given.
+
 Limits: pairing 20 a minute per person; rejoining 20 a minute per session;
 heartbeats 30 a minute per session; answers 600 a minute per person. A limit
 per session counts each account apart, so another account's requests never use
@@ -10098,9 +10164,10 @@ app (Nodaro's sign-in for apps). Every call is checked:
   `403 editor_not_granted`. A session is opened for editing only when the
   grant also holds `editor:write`: asked for `grant: "edit"` without it, the
   session is opened `read`, and the answer's `grant` says so. Every edit
-  (`apply`, `undo`, `add_media`) asks again: without `editor:write` it is
-  refused `403 editor_not_granted`, and in a session opened `read` it is
-  refused `403 read_only_session`. The two scopes are offered to OAuth apps
+  (`apply`, `undo`, `add_media`, and a `show` that carries an `edit`) asks
+  again: without `editor:write` it is refused `403 editor_not_granted`, and in
+  a session opened `read` it is refused `403 read_only_session`. Declaring a
+  crew, and a `show` without an edit, need only `editor:read`. The two scopes are offered to OAuth apps
   together with the editor tools.
 - **The app.** A session belongs to the account and to the OAuth app that
   opened it: to another app's connection it reads as
@@ -10109,9 +10176,10 @@ app (Nodaro's sign-in for apps). Every call is checked:
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `POST` | `/v1/editor-agent/internal/sessions` | `{ projectId?, clientName, agentName?, grant: "read" \| "edit" }` | `{ sessionId, link, expiresAt, sessionExpiresAt, projectId, grant }` |
-| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back) |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds, crew? }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back; `crew` while one is declared and the session has not ended) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/close` | — | `{ closed: true, alreadyEnded }` |
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId? }` |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId?, renamed? }` |
+| `PUT` | `/v1/editor-agent/internal/sessions/:sid/crew` | `{ agents: [{ agent, name, color?, role?, home? }] }` (at most 8; `[]` clears the crew) | `{ crew, shown, note? }` |
 
 Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
 expectRevision }` (`expectRevision` is required: the revision the batch was
@@ -10121,17 +10189,209 @@ the `batchId` the `apply` answered; the tab undoes that batch only while it is
 the newest change, refusing `409 not_newest` otherwise, and answers
 `409 batch_not_found` when the batch is no longer in the editor's history,
 which means it was undone already), `add_media { items: [{ assetId, url, name,
-mime }], place?, label, agent }` (the server adds the `requestId` the tab
-reports the import on; each `url` is an `https` file of the deployment's own
-storage), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
+mime, nameFrom?, madeName? }], place?, label, agent }` (the server adds the
+`requestId` the tab reports the import on, and answers `renamed` for files it
+added under their made name; each `url` is an `https` file of the deployment's
+own storage; see **An added file's name** below), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
 12 times; the answer adds `urls`, `sheetUrl`, `expiresAt` and the sheet, or
 the single frame, as `image: { mimeType, data }`). `agent` is a short id
-(lowercase letters, digits and dashes) and defaults to `agent`. A `label` is
-shown to the person: printable characters only, refused otherwise. The
-`clientName` and `agentName` a session is opened with are shown too: they are
-cleaned instead (each run of characters that are not printable becomes a
-space, and the name is cut to 100 and 60 characters), and refused only when
-nothing printable is left. Times are milliseconds since the epoch.
+(lowercase letters, digits and dashes) and defaults to `agent`. An `agent`
+follows the rule for names (see **Declaring a crew**): no command may be filed
+under one of the editor's own agents' ids (`lead`, `cutter`, `captions`,
+`sound`, `broll`, `picture`, `color`, `framer`, `director`) or a look-alike of
+one (`1ead`), under an id that folds, or reads by its look-alike skeleton, as
+one of their names in any of the editor's languages (`assistant`,
+`asistente`, `b-roll`, `d1rector`), or under an id holding the platform's
+name, however it is spelled (`n0daro`) (`400 reserved_agent`,
+`details.field: "agent"`): the person must always tell an outside agent from
+the editor's crew. An `undo` that names no `agent` is never refused for this,
+and undoes its batch whoever it was filed under. A
+`label`, and the `name` of each `add_media` item, are shown to the person (see
+**Text the person is shown** and **An added file's name** below). The
+`clientName` and
+`agentName` a session is opened with are cleaned instead: invisible characters
+(default-ignorable ones, such as a zero-width space) are removed, each run of
+other characters that are not printable becomes a space, more than 4
+combining marks on one character are cut to 4, and the name is cut to 100 and
+60 characters; it is refused only when nothing printable is left. A letter
+drawn as nothing (a Hangul filler or the braille blank) is kept, so the tab is
+handed neither name with one in it (see **The names the tab is shown**). Times are
+milliseconds since the epoch.
+
+**Text the person is shown.** Every text an agent sends for the editor to show
+— an edit's `label` (`apply`, `add_media`, and a show's `edit`), and a show's
+`note`, `say`, `type` text and `drag` or `progress` label — must be printable
+characters as sent (no control, format or line-separator character), with no
+letter that is drawn as nothing (a Hangul filler, U+115F, U+1160, U+3164 or
+U+FFA0, or the braille blank U+2800), at most 4 combining marks on one
+character, and no web address; otherwise the command is refused
+`400 validation_error`, naming the field. Text is read for a web address in a folded form: width and
+compatibility forms undone, accents and other combining marks and invisible
+characters dropped, and lowercased. A web address is anything with `://`;
+`javascript:` or `vbscript:`; `data:`, `file:`, `mailto:`, `tel:`, `sms:`,
+`ftp:`, `http:` or `https:` with no space after it; `www.`; four numbers joined
+by dots; and a dot between a letter or digit and two or more letters, which
+also refuses a name written with a dot, such as "Name.js" (write "Name JS";
+"Trim 2.5 s. Then fade" is fine). A character that only looks like a dot (`。`,
+`·`, `・`, the Syriac, stenographic, Vai and runic stops and the like) counts
+as one only before Latin, Cyrillic or Greek letters, so the punctuation of
+Japanese or Korean text is not read as an address.
+
+A text may name a media file: a word whose last extension is one of `mp4`,
+`m4v`, `mov`, `qt`, `webm`, `mkv`, `avi`, `mpeg`, `mpg`, `mp3`, `wav`, `wave`,
+`m4a`, `aac`, `adts`, `ogg`, `oga`, `opus`, `weba`, `flac`, `aiff`, `aif`,
+`png`, `jpg`, `jpeg`, `jpe`, `gif`, `webp`, `avif`, `heic`, `heif`, `tiff`,
+`tif`, `svg`, `srt` or `vtt` (any case) is not read as an address when it is
+a bare file name: taken as the whole word between spaces (a bracket, a quote
+or a stop of the sentence around it does not count), with a real dot before
+its extension, no `/`, `\`, `@`, `:`, `?`, `#` or look-alike dot in it, and a
+stem (everything before the extension) that is not itself an address. So
+"Trimmed intro.mov" and "Cut take.2.mov, then faded" pass, while "see
+evil.mov/login", "www.intro.mov", "https://a.b/intro.mov", "intro.mov:8080",
+"intro.mov.com", "secure.example.com.mov" and two words run together with
+something that is not a space ("evil.com—intro.mov") are refused. Names and
+roles in a crew, and the agent's own title, are not read this way: a dotted
+word is refused in them.
+
+Known limits of the rule, which refuse some ordinary text: an abbreviation run
+into the next word ("Dr.Smith", "St.Louis", "EE.UU."); a file name with an
+extension outside the list (".jfif", ".wma", ".bmp", ".json", ".pdf") or a
+dotted stem ("final.cut.mov"); four numbers joined by dots ("2.0.1.3"); and
+Japanese text with no space or bracket after a file name ("intro.movを…").
+Write such a word with a space ("Dr. Smith", "final cut.mov").
+
+**An added file's name.** Each `add_media` item's `name` is the name the
+editor shows in its media, and its `nameFrom` says whose it is. A name the
+agent gives (`nameFrom: "agent"`, the default) is shown only as written: it
+must pass every rule of a text above, hold a letter or digit, and have at most
+255 characters (counted as characters, not UTF-16 units); otherwise it is
+refused `400 validation_error` at `items.N.name`, saying which rule. The stored
+file's own name (`nameFrom: "stored"`) is untrusted text as well (an agent can
+choose it, by making a file from an address whose last part is the name), but
+it is never refused, since the person's own file is being added: it comes
+with `madeName`, a name made for the file from its kind (or the generation's
+type), its id and a media file's extension, which must itself pass every rule
+(`items.N.madeName` otherwise). The stored name is read as written, trimmed
+and cut to 255 characters, by the rule of a text with one difference: a
+dotted stem counts as an address only where a dot in it comes before a real
+top-level domain (on the public suffix list), so "interview.raw.mp4" and
+"clip.backup.mov" keep their names, while "examplebank.com.raw.mp4" does not,
+nor does a stem ending in a top-level domain that is also an ordinary word
+("interview.final.mp4", "my.video.mp4"). When the stored name fails any rule
+(an invisible or direction-changing character, a line separator, a letter
+drawn as nothing, a pile of marks, no letter or digit, an extension outside
+the list such as `.jfif`, or a downloaded file named after its site), the tab
+gets the file under `madeName`, and the answer lists it in
+`renamed: [{ assetId, name }]`. A name the agent gives keeps the strict rule:
+"interview.raw.mp4" is refused there.
+The MCP `editor_add_media` tool marks every name it sends `stored`: it
+resolves each file by its id and takes no name from the agent.
+
+**Not yet reachable through a tool.** The crew route and the `show` command
+are in place for the editor's panel to build on; no MCP tool calls them yet.
+
+A `show { agent, at?, gesture?, mood?, note?, say?, highlights?, edit? }`
+shows the person what an agent is doing, drawn in the editor as that agent's
+character; it must carry at least one of the fields after `agent`:
+
+- `at`: where the character stands: `{ target }` (a named place in the
+  editor, `area.word[.word…][:id]` with the area one of `lane`, `tool`,
+  `rail`, `panel`, `prop`, `workspace`, `tabs`, `timeline`, `transport`,
+  `preview` or `media`, for example `timeline.item:<id>`; never an address),
+  `{ itemId }`, `{ frame, trackId? }` or `{ preview: { x, y } }` (shares of
+  the picture, 0 to 1). Frames are the timeline's own, as the `timeline`
+  command gives them.
+- `gesture`: one of `click`, `drag { to, label? }`, `type { text }`,
+  `marquee { trackId, from, to }`, `lasso { points }` (2 to 200),
+  `slide { from, to }`, `cut { trackId, from, to }`, `frame { from, to }`
+  (rectangles `{ x, y, w, h }`) or `progress { value, label? }`, each with
+  `kind` and, where it moves, `durationMs` (at most 3000).
+- `mood`: `working`, `waiting`, `done` or `needs-you`.
+- `note` (up to 80 characters, a bubble over the character, never logged) and
+  `say` (up to 120, one line in the editor's log): text the person is shown
+  (above).
+- `highlights`: up to 8 of `{ itemId }` or `{ trackId, from, to }`; they
+  replace the agent's own, and `[]` clears them.
+- `edit`: `{ label, ops, expectRevision }`, an `apply`'s batch, applied after
+  the gesture under the same revision check. The server adds a `batchId` and
+  answers it, as for an `apply`.
+
+A show filed under an `agent` the rule above reserves (an id or a name of the
+editor's own agents, or an id holding the platform's name) is refused
+`400 reserved_agent`, as any command is. Shows are held to 60 a minute per
+session (`429 shows_rate_limited`, with `details.retryAfterSeconds`; a refused
+show is not counted).
+
+**Declaring a crew.** The crew route replaces the session's crew whole. An
+agent's `agent` is a short id as above, and follows the same rule: not one of
+the editor's own agents' ids or a look-alike of one, not one of their names
+(folded, or by its look-alike skeleton), and not holding the platform's name
+(`400 reserved_agent`, `details.field: "agent"`). A name or role with a letter
+drawn as nothing (a Hangul filler or the braille blank) is refused first,
+before it is cleaned. Names (1 to 24 characters) and roles are then cleaned as
+`clientName` is. A name is compared in one folded form: width and
+compatibility forms undone, accents and other combining marks and invisible
+characters dropped, lowercased, and everything but letters and digits
+dropped, so "Ｎｏｄａｒｏ", "Nödaro" and "Nodaro" with a zero-width space
+inside all read "nodaro"; and on a look-alike skeleton, where every character
+that reads as a Latin letter (a Cyrillic, Greek, Armenian, Cherokee, Lisu or
+Coptic look-alike, a small capital, "0" for "o", "1" or "I" for "l", "3" for
+"e", "5" for "s") is that letter, and "i" and "l" are one, so "Nоdaro" with a
+Cyrillic "о", "NODAR0", "D1rector" and "B-rolI" read as the names they
+imitate. In either form a name may not be one of the editor's own agents'
+names in any language of the editor, nor hold the platform's own name
+anywhere ("Nodaro Helper"): both `400 reserved_agent`. A role may name the
+editor's agents as ordinary words ("Sound editor", "Color"), but may not hold
+the platform's own name, read the same two ways (`400 reserved_agent`,
+`details.field: "role"`); since the folded form drops spaces, words that run
+into the platform's name across a space ("Piano da Rossi") are refused too.
+A name must keep a letter or digit, and be written in one script: one
+script, or Japanese and Korean as they are written (Han, Hiragana, Katakana,
+Hangul, with Latin letters: "AIアシスタント"), or, between words only, Latin
+beside ONE other script that cannot spell Latin words, such as Hebrew,
+Arabic, Thai or Devanagari ("עוזר AI", "דנה Cohen"). Latin beside Cyrillic,
+Greek, Armenian, Cherokee, Lisu or Coptic (the scripts whose look-alikes in
+the table read as six or more Latin letters) is refused. Every word, a run
+between spaces with punctuation-joined runs ("a-b", "a_b", "a·b", "a'b")
+counted as one word, is written in one script, and no one-letter word of the
+other script stands beside Latin words, so "Dוrector", "N-ו-daro" and "N ו
+daro" are refused, as is "עוזרAI" written as one word. The few Hebrew
+letters that look like Latin ones (vav, final nun, samekh, alef, yod) and the
+Arabic-Indic and Devanagari digits are read by the look-alike skeleton too,
+and in a name that mixes Latin with another script its Latin words alone are
+also compared with the reserved names ("Cutter" beside a Hebrew word is still
+reserved). The platform's name is looked for in a name, an id, a role, the
+app's name and the agent's title with spaces removed, with digits removed as
+well, and on the Latin words alone, so it is found split across words, by
+numbers, or by a word of another script ("Noda 123 ro", "Noda עוזר ro"). Neither a name nor a role may hold a web address (see **Text the
+person is shown**), and no word of a role may splice scripts as above. Each
+of these is `400 validation_error`, naming the entry and the field. A `color` is
+`#rrggbb`, and must read on the editor's dark surfaces (a contrast of at
+least 3:1, else `400 color_unreadable`) and stand apart from the colours of
+the editor's own agents and of the other agents declared (`400 color_taken`:
+`details.takenBy` names the agent whose colour it reads as, with
+`details.takenByEditor: true` when that is one of the editor's own, by its
+public id such as `cutter`); both refusals list the colours still free in
+`details.freeColors`. An agent declared without a colour gets one from the
+editor's palette (the one it had, while it is still free and clear of the
+editor's own agents' colours), never one that reads as an editor agent's, and
+one without a `home` rests at `lane.video`, `lane.audio`, `lane.subtitle` and
+`lane.text` in turn. A session's crew is kept no longer than the session, and
+goes when it ends. Declarations are held to 10 a minute per session
+(`429 crew_rate_limited`, with `details.retryAfterSeconds`; a refused one is
+not counted).
+
+`shown` says whether the tab draws the crew now. When it does not, `note`
+says when it will:
+
+- no tab has opened the link yet: once it does;
+- the tab is not connected (away, or reloading): when it comes back;
+- the tab has not said it draws crews (a panel older than crews): after a
+  reload;
+- the tab runs shows but cannot draw the crew in its current view: as soon as
+  it can (its next heartbeat says so);
+- the tab's stream is held by a server process that does not pass crews on (an
+  older one during an update): when its stream reconnects.
 
 Each item of a media request reads `requested` until the tab reports on it
 (`fetching`, `importing`, `added`, `placed` or `failed`); a request never
@@ -10155,10 +10415,11 @@ commands are also held to 10 a minute per account
 **When the outcome is not known.** A command the tab may have run without the
 agent hearing back (`504 tab_not_responding`, `502 outcome_unknown`, or a
 `413 answer_too_large` for an edit) carries `details.kind` and the ids it was
-sent with: `batchId` for `apply` and `undo`, `requestId` for `add_media`,
-`agent`. Its `recovery` says what to look at before sending it again:
+sent with: `batchId` for `apply`, `undo` and a `show` with an edit,
+`requestId` for `add_media`, `agent`. Its `recovery` says what to look at
+before sending it again:
 
-- `apply`: look for its batch in the timeline's recent batches, and send the
+- `apply`, and a `show` with an edit: look for its batch in the timeline's recent batches, and send the
   edit again only if it is not there, with `expectRevision` set to the
   revision that read returned, so it cannot land twice;
 - `undo`: look for the batch it named; if it is gone, the undo went through,
@@ -10185,6 +10446,9 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | Status | Code | Meaning |
 |---|---|---|
 | 400 | `validation_error` | A body that does not fit the route. |
+| 400 | `reserved_agent` | An agent id on any command or crew entry, or a crew name, that is one of the editor's own agents' ids (an id only) or one of their names (in any of the editor's languages), folded or by its look-alike skeleton, or that holds the platform's own name; or a crew role that holds the platform's own name; `details.agent` and `details.field` (`agent`, `name` or `role`). Its `recovery` adds that an `undo` may leave out `agent`. |
+| 400 | `color_unreadable` | A crew colour below 3:1 on the editor's surfaces; `details.freeColors` lists colours that may be used. |
+| 400 | `color_taken` | A crew colour too close to one of the editor's own agents' colours (`details.takenBy` its id, `details.takenByEditor: true`) or to another declared agent's (`details.takenBy`); `details.freeColors` lists colours that may be used. |
 | 403 | `forbidden` | Not the person's own signed-in session (the tab's routes). |
 | 403 | `wrong_account` | The link was made for another account. |
 | 403 | `not_this_panel` | The `X-Editor-Panel` secret is missing or wrong. |
@@ -10201,6 +10465,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 409 | `project_mismatch` | The tab has another project open than the one the session is for, or (on a rejoin) none yet. |
 | 409 | `tab_not_connected` | The tab is reloading, asleep, offline, closed, or in the background (bring it to the front); `details.rejoinableUntil` says when the session ends unless it comes back. Call again in a few seconds. |
 | 409 | `editor_too_old` | The editor in the tab cannot take agent commands yet: reload it. |
+| 409 | `tab_outdated` | The tab's panel does not run this command (a `show`), as it last said or as it answered (`unknown_command`). Nothing was done. Send it again in 15 seconds (a newer tab that connected through an older server says what it runs with its next heartbeat); if it is refused again, ask the person to reload the editor tab. |
 | 409 | `revision_changed`, `media_still_importing`, `nothing_to_undo`, `not_newest` | The editor refused the command (see `recovery`). |
 | 409 | `batch_not_found` | The batch an undo names is not in the editor's history: it was undone already. Nothing was undone now. |
 | 409 | `too_late` | The editor could not start an edit or undo in time (the person was in the middle of a change, such as a drag, or the tab was busy). Nothing was changed, so the same call is safe to send again: for an edit, with `expect_revision` from a fresh timeline read. Not look-first, unlike `outcome_unknown`. |
@@ -10220,6 +10485,8 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 429 | `too_many_sessions` | Five sessions are open for the account: close one first. |
 | 429 | `frames_budget_exhausted` | The account's frames for this hour are used up; `details.retryAt` says when more can be asked. |
 | 429 | `frames_rate_limited` | Frames were asked for too often: wait a minute. |
+| 429 | `crew_rate_limited` | The crew was declared too often (10 a minute per session); `details.retryAfterSeconds` says when to declare it again. |
+| 429 | `shows_rate_limited` | Too many shows (60 a minute per session); `details.retryAfterSeconds`. One show can move, gesture, highlight and say at once. |
 | 500 | `render_failed` | The editor could not render the frames. |
 | 502 | `outcome_unknown` | The server lost track of the command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again. |
 | 503 | `not_available` | Editor sessions are not available on this deployment. |

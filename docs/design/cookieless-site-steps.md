@@ -8,8 +8,9 @@ how long, and what goes wrong when part of it is lost.
 ## What a page sends
 
 Each site's pages send their steps to `POST /v1/site/step`
-([the route](../api-integration.md)): a visit, a sign-in offered (and why), the
-pricing opened, a service opened or used, a run stopped to ask for a sign-in, and
+([the route](../api-integration.md)): a visit, a sign-in offered (and why), what
+followed it (a try and the way, an error and its kind, or the window closed
+with no try), the pricing opened, a service opened or used, a run stopped to ask for a sign-in, and
 the run kept through the sign-in started. A body is `{ mark, service?, reason?,
 signedIn? }` and nothing else.
 

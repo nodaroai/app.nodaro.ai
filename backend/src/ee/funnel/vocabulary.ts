@@ -49,6 +49,30 @@ export const SITE_STEP_SERVICES: ReadonlySet<string> = new Set<string>([...JOB_O
  */
 export const GENERATE_BLOCKED_REASONS: ReadonlySet<string> = new Set(["generate", "keep", "keeper", "cast-swap", "sign-in", "unknown"])
 
+/** Why a sign-in was offered: the only reasons a `signin_shown` may carry, and the ones a `signin_closed` is counted under. */
+export const SIGNIN_REASONS = ["gift", "login-button", "signup-button", "product-action", "header", "app-login-page"] as const
+
+/** The way a visitor tried to sign in (`signin_tried`). */
+export const SIGNIN_TRIED_REASONS: ReadonlySet<string> = new Set(["google", "password", "sso"])
+
+/**
+ * The kind of error a try came back with (`signin_error`): the password or
+ * address was refused, the sign-in provider refused or did not complete, the
+ * request never arrived, the account or address is blocked, or the browser is
+ * one the provider will not sign in (an app's own browser).
+ */
+export const SIGNIN_ERROR_REASONS: ReadonlySet<string> = new Set(["wrong-password", "provider-refused", "network", "blocked", "in-app-browser"])
+
+const SIGNIN_REASON_SET: ReadonlySet<string> = new Set(SIGNIN_REASONS)
+
+/** The closed list of each mark whose unlisted reasons are counted as `other`. */
+const REASONS_OF: Readonly<Record<string, ReadonlySet<string>>> = {
+  generate_blocked: GENERATE_BLOCKED_REASONS,
+  signin_tried: SIGNIN_TRIED_REASONS,
+  signin_error: SIGNIN_ERROR_REASONS,
+  signin_closed: SIGNIN_REASON_SET,
+}
+
 const JOB_ORIGIN_SET: ReadonlySet<string> = new Set(JOB_ORIGINS)
 
 /** True for a service whose runs carry it as their origin. */
@@ -61,14 +85,16 @@ export function countedService(service: string): string {
 }
 
 /**
- * The reason a step is counted under. A `generate_blocked` reason outside its
- * list is `other`; a `signin_shown` reason is already one of its list (the
- * route refuses any other); every other mark carries none, so whatever a page
- * sends there is dropped: no mark keeps a word nobody chose from a list.
+ * The reason a step is counted under. A `signin_shown` reason is already one of
+ * its list (the route refuses any other). A `generate_blocked` reason, and the
+ * reason of a sign-in outcome (`signin_tried`, `signin_error`, `signin_closed`),
+ * outside its list is `other`. Every other mark carries none, so whatever a
+ * page sends there is dropped: no mark keeps a word nobody chose from a list.
  */
 export function countedReason(mark: string, reason: string): string {
   if (reason === "") return ""
   if (mark === "signin_shown") return reason
-  if (mark === "generate_blocked") return GENERATE_BLOCKED_REASONS.has(reason) ? reason : OTHER
-  return ""
+  const listed = REASONS_OF[mark]
+  if (!listed) return ""
+  return listed.has(reason) ? reason : OTHER
 }

@@ -216,6 +216,9 @@ export interface AccountChainFilters extends AccountFunnelFilters {
 export type SiteMark =
   | "visit"
   | "signin_shown"
+  | "signin_tried"
+  | "signin_error"
+  | "signin_closed"
   | "pricing_open"
   | "service_open"
   | "service_touch"
@@ -257,6 +260,23 @@ export interface ServiceRow {
   readonly biggestDrop: { readonly from: ServiceStep; readonly to: ServiceStep; readonly lost: number } | null
 }
 
+export type ReasonCounts = ReadonlyArray<{ readonly reason: string; readonly count: number }>
+
+/**
+ * What signed-out visitors did once a sign-in was offered, in visitor-days.
+ * The three overlap (an error is also a try); "never tried" is
+ * `reachedSignIn` less `tried`, and `closed` is what the pages saw themselves.
+ */
+export interface SignInOutcomes {
+  readonly tried: number
+  readonly errors: number
+  readonly closed: number
+  /** Each summed over the sites, so they overlap. */
+  readonly triedBy: ReasonCounts
+  readonly errorsBy: ReasonCounts
+  readonly closedBy: ReasonCounts
+}
+
 /** Every visitor's steps, counted once a day without knowing who: every number is of visitor-days. */
 export interface SiteStepsView {
   readonly unavailable: false
@@ -272,6 +292,8 @@ export interface SiteStepsView {
   readonly heldBackClaimedSignedIn: number
   /** Summed over the sites: they overlap and never add up to `reachedSignIn`. */
   readonly signInReasons: ReadonlyArray<{ readonly reason: string; readonly count: number }>
+  /** What signed-out visitors did once a sign-in was offered; absent from a server that does not count it yet. */
+  readonly signInOutcomes?: SignInOutcomes
   readonly signups: {
     readonly total: number
     readonly countedVisitor: number

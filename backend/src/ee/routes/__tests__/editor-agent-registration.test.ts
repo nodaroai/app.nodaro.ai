@@ -50,6 +50,7 @@ const PANEL_ROUTES = [
   ["GET", `/v1/editor-agent/internal/sessions/${SID}`],
   ["POST", `/v1/editor-agent/internal/sessions/${SID}/close`],
   ["POST", `/v1/editor-agent/internal/sessions/${SID}/commands`],
+  ["PUT", `/v1/editor-agent/internal/sessions/${SID}/crew`],
 ] as const
 
 async function boot(cloud: boolean): Promise<FastifyInstance> {

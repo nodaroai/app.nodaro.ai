@@ -202,3 +202,38 @@ export function markNote(m: MarkCoverage): string | null {
       return "since when is not known right now"
   }
 }
+
+/** Why a sign-in was offered. */
+export const SIGNIN_REASONS: Readonly<Record<string, string>> = {
+  gift: "Gift",
+  "login-button": "Log in button",
+  "signup-button": "Sign up button",
+  "product-action": "An action in a product",
+  header: "Header",
+  "app-login-page": "The app's login page",
+  other: "Other",
+}
+
+/** The way a visitor tried to sign in. */
+export const SIGNIN_WAYS: Readonly<Record<string, string>> = {
+  google: "Google",
+  password: "Email and password",
+  sso: "Company sign-in",
+  other: "Other",
+}
+
+/** The kind of error a try came back with. */
+export const SIGNIN_ERRORS: Readonly<Record<string, string>> = {
+  "wrong-password": "Wrong email or password",
+  "provider-refused": "The sign-in provider refused or did not finish",
+  network: "No connection",
+  blocked: "Blocked account",
+  "in-app-browser": "An app's own browser, which Google refuses",
+  other: "Other",
+}
+
+/** "Google 40 · Email and password 3", or null for none. */
+export function reasonList(rows: ReadonlyArray<{ readonly reason: string; readonly count: number }> | undefined, labels: Readonly<Record<string, string>>): string | null {
+  if (!rows || rows.length === 0) return null
+  return rows.map((r) => `${labels[r.reason] ?? r.reason} ${r.count.toLocaleString("en-US")}`).join(" · ")
+}

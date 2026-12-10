@@ -11,7 +11,7 @@
  * the caller's. A file in the Trash, or under a content restriction, is not
  * found either.
  */
-import { resolveUploadMime } from "../../utils/file-validation.js"
+import { getExtensionFromMime, resolveUploadMime } from "../../utils/file-validation.js"
 import { RESTRICTED_ASSET_COLUMN, RESTRICTED_JOB_COLUMN } from "../content-restrictions-column.js"
 import { TRASHED_JOB_COLUMN } from "../public-job-data.js"
 import { supabase } from "../supabase.js"
@@ -21,8 +21,16 @@ export interface EditorMediaItem {
   assetId: string
   /** The stored file's address. The server checks it is this deployment's own storage. */
   url: string
+  /** The file's own stored name, else `madeName`: never one the agent gives. */
   name: string
   mime: string
+  /**
+   * The name made for the file from its kind (or generation type) and id,
+   * always ending in a media file's extension. The editor session route hands
+   * the tab this one instead when the stored name reads as a web address, so a
+   * person's own file is never refused for the name they gave it.
+   */
+  madeName: string
 }
 
 /**
@@ -85,12 +93,31 @@ export function editorMimeOf(kind: AssetKind, stored: string | null | undefined,
   return DEFAULT_MIME[kind]
 }
 
-/** A name the editor can show: the file's own, else the generation's type and the id's first characters. */
-function nameOf(stored: string | null | undefined, fallbackStem: string, id: string, url: string, kind: AssetKind, mime: string): string {
+const MEDIA_TYPE = /^(image|video|audio)\//
+
+/**
+ * The extension a name made here ends in: the address's own when the uploads
+ * know it as a media file's, else the one of the file's type ("audio/mpeg" is
+ * "mp3", never "mpeg"), else the kind's usual one. Always a media file's
+ * extension, so the editor session route never reads the name as a web
+ * address (it lets a media file's name through, and nothing else dotted).
+ */
+function madeNameExtension(url: string, kind: AssetKind, mime: string): string {
+  const own = extensionOf(fileNameOf(url))
+  if (own && MEDIA_TYPE.test(resolveUploadMime("", `file.${own}`))) return own
+  const ofType = getExtensionFromMime(mime)
+  return ofType !== "bin" ? ofType : getExtensionFromMime(DEFAULT_MIME[kind])
+}
+
+/** A name made for a file: the generation's type (or the file's kind), the id's first characters, and a media file's extension. */
+function madeNameOf(stem: string, id: string, url: string, kind: AssetKind, mime: string): string {
+  return `${stem}-${id.slice(0, 8)}.${madeNameExtension(url, kind, mime)}`.slice(0, NAME_MAX)
+}
+
+/** The name the editor shows: the file's own as stored, else the one made for it. */
+function nameOf(stored: string | null | undefined, made: string): string {
   const own = (stored ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim()
-  if (own) return Array.from(own).slice(0, NAME_MAX).join("")
-  const ext = extensionOf(fileNameOf(url)) || (mime.split("/")[1] ?? kind)
-  return `${fallbackStem}-${id.slice(0, 8)}.${ext}`.slice(0, NAME_MAX)
+  return own ? Array.from(own).slice(0, NAME_MAX).join("") : made
 }
 
 interface JobRow {
@@ -115,7 +142,8 @@ function fromJob(row: JobRow, assetId: string): EditorMediaItem | EditorMediaRef
     const url = output[URL_FIELD[kind]]
     if (typeof url !== "string" || url.length === 0) continue
     const mime = editorMimeOf(kind, null, fileNameOf(url))
-    return { assetId, url, mime, name: nameOf(null, jobType || kind, row.id, url, kind, mime) }
+    const madeName = madeNameOf(jobType || kind, row.id, url, kind, mime)
+    return { assetId, url, mime, name: nameOf(null, madeName), madeName }
   }
   return "no_media_yet"
 }
@@ -125,7 +153,8 @@ function fromAsset(row: AssetRow, assetId: string): EditorMediaItem | EditorMedi
   if (!row.r2_url) return "not_found"
   const fileName = row.filename ?? fileNameOf(row.r2_url)
   const mime = editorMimeOf(row.type, row.mime_type, fileName)
-  return { assetId, url: row.r2_url, mime, name: nameOf(row.filename, row.type, row.id, row.r2_url, row.type, mime) }
+  const madeName = madeNameOf(row.type, row.id, row.r2_url, row.type, mime)
+  return { assetId, url: row.r2_url, mime, name: nameOf(row.filename, madeName), madeName }
 }
 
 /**

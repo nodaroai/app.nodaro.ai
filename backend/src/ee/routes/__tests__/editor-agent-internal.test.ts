@@ -394,10 +394,26 @@ describe("editor agent internal routes", () => {
     }
   })
 
+  it("a letter drawn as nothing is kept when the session is opened, so the tab is handed neither name (cleaning would drop it, and join the words it split)", async () => {
+    const t = await testApp()
+    for (const blank of ["\u115F", "\u1160", "\u3164", "\uFFA0", "\u2800"]) {
+      const opened = await openSession(t, { projectId: PROJECT, clientName: `evil.com${blank}intro`, agentName: `Helper${blank}Bot`, grant: "read" })
+      expect(await t.store.load(opened.sessionId), JSON.stringify(blank)).toMatchObject({ clientName: `evil.com${blank}intro`, agentName: `Helper${blank}Bot` })
+      const token = new URL(opened.link).hash.slice("#agent=".length)
+      const pair = await t.app.inject({ method: "POST", url: "/v1/editor-agent/pair", headers: jwt(), payload: { token, projectId: PROJECT, editorReady: true } })
+      expect(pair.statusCode, pair.body).toBe(200)
+      expect(pair.json(), JSON.stringify(blank)).toMatchObject({ clientName: "", agentName: null })
+      await t.store.end(opened.sessionId, "closed_by_agent", "agent")
+    }
+    // A name of such letters alone is kept, and withheld, rather than refused.
+    const only = await openSession(t, { projectId: PROJECT, clientName: "\u3164\u3164", grant: "read" })
+    expect(await t.store.load(only.sessionId)).toMatchObject({ clientName: "\u3164\u3164" })
+  })
+
   it("the client's and the agent's names are cleaned to printable characters, not refused", async () => {
     const t = await testApp()
-    const opened = await openSession(t, { clientName: "Claude\u202E Desktop\n\t(beta)\u0007", agentName: "  cut\u200Bter ", grant: "read" })
-    expect(await t.store.load(opened.sessionId)).toMatchObject({ clientName: "Claude Desktop (beta)", agentName: "cut ter" })
+    const opened = await openSession(t, { clientName: "Example\u202E Desktop\n\t(beta)\u0007", agentName: "  cut\u200Bter ", grant: "read" })
+    expect(await t.store.load(opened.sessionId)).toMatchObject({ clientName: "Example Desktop (beta)", agentName: "cutter" })
     const long = await openSession(t, { clientName: "a".repeat(150), grant: "read" })
     expect((await t.store.load(long.sessionId))?.clientName).toBe("a".repeat(100))
     // A character at the cut is never split in two.

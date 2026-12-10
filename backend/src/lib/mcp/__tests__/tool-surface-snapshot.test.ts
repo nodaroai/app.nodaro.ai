@@ -2417,12 +2417,13 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 // The eight editor-session tools are listed only for a connection granted the
 // editor scopes, so they are not in the cloud/all list the budget above
 // measures. They get a budget of their own: each tool under the per-tool cap,
-// and the family under its size as measured by this suite (2026-12-08:
-// 11_094 B, the largest editor_apply_edits at 2_394 B, after expect_revision
-// became required and the tool says where it comes from), with the same 85 B
-// of headroom the list above keeps, so a family that grows raises this on
-// purpose.
-const EDITOR_SESSION_TOOLS_BYTES = 11_094 + 85
+// and the family under its size as measured by this suite (2026-12-10:
+// 11_715 B, the largest editor_apply_edits at 2_630 B, after the edit tools'
+// `agent` said an id may not be one of the editor's own agents' names nor hold
+// the platform's name either, and their labels that a media file name is not a
+// web address, with a neutral example), with the same 85 B of headroom the
+// list above keeps, so a family that grows raises this on purpose.
+const EDITOR_SESSION_TOOLS_BYTES = 11_715 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it("keeps every editor-session tool and the family under budget", async () => {

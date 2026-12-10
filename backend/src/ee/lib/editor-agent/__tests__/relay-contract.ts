@@ -407,4 +407,36 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
       await env.close()
     }
   })
+
+  it("a crew change reaches a stream held by another process on its own channel, never as a command; a stream that does not listen for it subscribes to nothing more", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      let heard = 0
+      const commands: RelayCommand[] = []
+      const detach = await env.relay("b").attach(record.sessionId, "stream-1", {
+        onCommand: (command) => commands.push(command),
+        onEnded: () => undefined,
+        onSuperseded: () => undefined,
+        onCrewChanged: () => void heard++,
+      })
+      if (!detach) throw new Error("the stream did not attach")
+      const crewChannel = env.store.keys.crewChanges(record.sessionId)
+      expect(await env.receivers(crewChannel)).toBe(1)
+      const crew = [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: null, home: "lane.video" as const }]
+      expect(await env.store.setCrew(record.sessionId, crew)).toEqual({ state: "set", receivers: 1 })
+      await until(() => heard === 1)
+      expect(heard).toBe(1)
+      expect(commands).toEqual([])
+      await detach()
+      expect(await env.receivers(crewChannel)).toBe(0)
+      // A stream as a process older than crews holds it: only the commands channel.
+      const older = await env.relay("c").attach(record.sessionId, "stream-2", { onCommand: () => undefined, onEnded: () => undefined, onSuperseded: () => undefined })
+      expect(await env.receivers(crewChannel)).toBe(0)
+      expect(await env.store.setCrew(record.sessionId, [])).toEqual({ state: "set", receivers: 0 })
+      await older!()
+    } finally {
+      await env.close()
+    }
+  })
 }

@@ -9,7 +9,7 @@
  * with a refusal the server owns (`session_not_found`, `wrong_account`, …).
  */
 import type { FastifyReply } from "fastify"
-import { MAX_ANSWER_BYTES, MAX_OPEN_PER_USER } from "./keys.js"
+import { CREW_WRITES_PER_MINUTE, MAX_ANSWER_BYTES, MAX_OPEN_PER_USER, SHOWS_PER_MINUTE, isEditCommand } from "./keys.js"
 
 export type Details = Readonly<Record<string, unknown>>
 
@@ -36,9 +36,10 @@ export const editorWords = (value: unknown): string | null => {
 
 const NEW_SESSION = "Call open_editor_session and give the person the new link."
 
-const EDITS: ReadonlySet<unknown> = new Set(["apply", "undo", "add_media"])
+/** Whether the details are an edit's (its kind and ids): an apply, an undo, a media add, or a show with an edit's batch. */
+const isEdit = (d: Details): boolean => isEditCommand(d.kind, d)
 /** Said of a command whose outcome is not known, when it is an edit. */
-const maybeMade = (d: Details) => (EDITS.has(d.kind) ? " The edit may or may not have been made." : "")
+const maybeMade = (d: Details) => (isEdit(d) ? " The edit may or may not have been made." : "")
 
 /**
  * What to do when an edit's outcome is not known (the details carry its kind and
@@ -106,7 +107,7 @@ export const EDITOR_AGENT_ERRORS = {
     message: (d) =>
       `The editor answered, but its answer is larger than ${Math.round((num(d.limitBytes) ?? MAX_ANSWER_BYTES) / (1024 * 1024))} MiB and was not passed on.${maybeMade(d)}`,
     next: (d) =>
-      EDITS.has(d.kind)
+      isEdit(d)
         ? lookFirst(d)
         : d.kind === "timeline"
           ? "Call editor_get_timeline without operations."
@@ -170,6 +171,50 @@ export const EDITOR_AGENT_ERRORS = {
     message: fixed("Editor sessions cannot be reached right now."),
     next: fixed("Try again in a minute."),
   },
+  // ── The crew and shows (the agent's side) ───────────────────────────────
+  reserved_agent: {
+    status: 400,
+    message: (d) =>
+      d.field === "name"
+        ? `The name of agent "${text(d.agent) ?? "?"}" is the name of one of the editor's own agents (in one of its languages), or the platform's own.`
+        : d.field === "role"
+          ? `The role of agent "${text(d.agent) ?? "?"}" holds the platform's own name.`
+          : `Agent id "${text(d.agent) ?? "?"}" is the id or the name of one of the editor's own agents (in one of its languages), or holds the platform's own name.`,
+    next: fixed(
+      "Pick another id, name or role for this agent (the person must be able to tell it from the editor's own crew), then send it again. An undo may leave out agent: it undoes its batch by batch_id alone.",
+    ),
+  },
+  color_unreadable: {
+    status: 400,
+    message: (d) => `Color ${text(d.color) ?? "?"} of agent "${text(d.agent) ?? "?"}" cannot be read on the editor's dark surfaces (contrast below 3:1).`,
+    next: fixed("Use one of the colors in details.freeColors, or leave color out and one is assigned."),
+  },
+  color_taken: {
+    status: 400,
+    message: (d) =>
+      d.takenByEditor === true
+        ? `Color ${text(d.color) ?? "?"} of agent "${text(d.agent) ?? "?"}" is too close to the color of the editor's own agent "${text(d.takenBy) ?? "?"}".`
+        : `Color ${text(d.color) ?? "?"} of agent "${text(d.agent) ?? "?"}" is too close to the color of agent "${text(d.takenBy) ?? "?"}".`,
+    next: fixed("Use one of the colors in details.freeColors, or leave color out and one is assigned."),
+  },
+  crew_rate_limited: {
+    status: 429,
+    message: fixed(`The crew was declared too often (at most ${CREW_WRITES_PER_MINUTE} times a minute per session). Nothing was changed.`),
+    next: (d) => `Wait ${num(d.retryAfterSeconds) ?? 60} s, then declare the whole crew once.`,
+  },
+  shows_rate_limited: {
+    status: 429,
+    message: fixed(`Too many shows (at most ${SHOWS_PER_MINUTE} a minute per session). Nothing was shown.`),
+    next: (d) => `Wait ${num(d.retryAfterSeconds) ?? 60} s. One show can move an agent, play a gesture, set its mood, highlight and say a line at once: put several moves into one.`,
+  },
+  tab_outdated: {
+    status: 409,
+    message: fixed("The editor tab runs an older version of the panel, which does not run this command. Nothing was done."),
+    next: fixed(
+      "Send it again in 15 s: a newer tab that connected through an older server says what it runs with its next heartbeat. If it is refused again, ask the person to reload the editor tab (it rejoins the session by itself), then send it again.",
+    ),
+  },
+
   validation_error: {
     status: 400,
     message: (d) => `The request is not valid${text(d.issue) ? `: ${text(d.issue)}` : ""}.`,
@@ -300,10 +345,10 @@ export const EDITOR_AGENT_ERRORS = {
   // looked for before it is sent again: the tab's word is the only thing saying so.
   // 502 for an edit, like outcome_unknown: from these routes a 503 means "try again later", and an edit is looked for first.
   editor_unreachable: {
-    status: (d) => (EDITS.has(d.kind) ? 502 : 503),
-    message: (d) => `The editor in the tab could not be reached${EDITS.has(d.kind) ? "; the tab reports the edit was not made" : ""}.`,
+    status: (d) => (isEdit(d) ? 502 : 503),
+    message: (d) => `The editor in the tab could not be reached${isEdit(d) ? "; the tab reports the edit was not made" : ""}.`,
     next: (d) =>
-      EDITS.has(d.kind) ? lookFirst(d) : "Call again in a few seconds. If it keeps failing, ask the person to reload the editor tab, then open a new session if this one ends.",
+      isEdit(d) ? lookFirst(d) : "Call again in a few seconds. If it keeps failing, ask the person to reload the editor tab, then open a new session if this one ends.",
     fromTab: true,
     withCommand: true,
   },
@@ -404,12 +449,15 @@ export function refusalOf(code: EditorAgentErrorCode, details: Details = {}): { 
 }
 
 /**
- * A refusal for what the tab answered a command with: its own code when the tab may use it, else `editor_error`.
+ * A refusal for what the tab answered a command with: its own code when the tab may use it, `tab_outdated` for a
+ * command it does not know (`unknown_command`), else `editor_error`.
  * `command` is the command's kind and ids as the server made them; a code marked `withCommand` carries them
  * (over anything the tab said of them), so its recovery names the batch or request to look for.
  */
 export function tabErrorOf(error: { code?: unknown; message?: unknown; details?: unknown }, command: Details = {}): { status: number; body: RefusalBody } {
   const details = (typeof error.details === "object" && error.details !== null && !Array.isArray(error.details) ? error.details : {}) as Details
+  // A panel that does not know the command refused it before doing anything: what `tab_outdated` says.
+  if (error.code === "unknown_command") return refusalOf("tab_outdated")
   const code = isErrorCode(error.code) && (EDITOR_AGENT_ERRORS[error.code] as Entry).fromTab ? error.code : "editor_error"
   const withCommand = (EDITOR_AGENT_ERRORS[code] as Entry).withCommand === true
   return refusalOf(code, { ...details, ...(withCommand ? command : {}), editorMessage: error.message })

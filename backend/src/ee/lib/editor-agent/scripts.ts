@@ -54,13 +54,16 @@ return 1
 `
 
 /**
- * Pairs a tab with a waiting session, once.
- * KEYS: pair key, session key. ARGV: session id, the tab's user id, its
- * project id ('' for none), editorReady '1'/'0', the panel secret's hash, now
- * (ms), the rejoin token's hash.
- * Answers {'paired', clientName, agentName, grant, expiresAt}, or {'gone'}
- * (link used, expired or ended), {'wrong_account'} or {'project_mismatch'} —
- * the last two keep the link, so the right tab can still use it.
+ * Pairs a tab with a waiting session, once, and reads the session's crew in
+ * the same step (a pairing never answers without it).
+ * KEYS: pair key, session key, crew key. ARGV: session id, the tab's user id,
+ * its project id ('' for none), editorReady '1'/'0', the panel secret's hash,
+ * now (ms), the rejoin token's hash, the command kinds the tab runs (a comma
+ * list, '' when it named none), whether it draws the crew '1'/'0'.
+ * Answers {'paired', clientName, agentName, grant, expiresAt, crew ('' for
+ * none)}, or {'gone'} (link used, expired or ended), {'wrong_account'} or
+ * {'project_mismatch'} — the last two keep the link, so the right tab can
+ * still use it.
  */
 export const PAIR_SCRIPT = `
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return {'gone'} end
@@ -71,14 +74,16 @@ local asked = s[3] or ''
 if asked ~= '' and asked ~= ARGV[3] then return {'project_mismatch'} end
 local held = asked
 if asked == '' then held = ARGV[3] end
+-- Read before anything is written: a read that fails leaves the link unused.
+local crew = redis.call('GET', KEYS[3]) or ''
 redis.call('DEL', KEYS[1])
-redis.call('HSET', KEYS[2], 'state', 'paired', 'pairedAt', ARGV[6], 'lastSeenAt', ARGV[6], 'panelSecretHash', ARGV[5], 'rejoinHash', ARGV[7], 'heldProjectId', held, 'editorReady', ARGV[4])
-return {'paired', s[4] or '', s[5] or '', s[6] or '', s[7] or ''}
+redis.call('HSET', KEYS[2], 'state', 'paired', 'pairedAt', ARGV[6], 'lastSeenAt', ARGV[6], 'panelSecretHash', ARGV[5], 'rejoinHash', ARGV[7], 'heldProjectId', held, 'editorReady', ARGV[4], 'panelKinds', ARGV[8], 'drawsCrew', ARGV[9])
+return {'paired', s[4] or '', s[5] or '', s[6] or '', s[7] or '', crew}
 `
 
 /**
- * Ends a session, once.
- * KEYS: session key, live key, adds key. ARGV: reason, by, now (ms), seconds to keep it.
+ * Ends a session, once; its crew goes with it.
+ * KEYS: session key, live key, adds key, crew key. ARGV: reason, by, now (ms), seconds to keep it.
  * Answers {'ended', userId, pairHash}, {'already', reason, by} or {'missing'}.
  */
 export const END_SCRIPT = `
@@ -88,7 +93,7 @@ if s[1] == 'ended' then return {'already', s[2] or '', s[3] or ''} end
 redis.call('HSET', KEYS[1], 'state', 'ended', 'endedReason', ARGV[1], 'endedBy', ARGV[2], 'endedAt', ARGV[3], 'streamId', '')
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
 redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4]))
-redis.call('DEL', KEYS[2])
+redis.call('DEL', KEYS[2], KEYS[4])
 return {'ended', s[4] or '', s[5] or ''}
 `
 
@@ -127,13 +132,15 @@ return seq
 
 /**
  * The tab's heartbeat, in one step: the session is still there and paired, its
- * project is the one held (or a first one is adopted), it was seen now, and the
+ * project is the one held (or a first one is adopted), it was seen now, what
+ * the tab runs and whether it draws the crew are as it says now, and the
  * stream the heartbeat names is live again — only if it is still the session's
  * stream, so a heartbeat of a stream that left never names it live, nor takes a
  * newer stream's place.
  * KEYS: session key, live key. ARGV: the tab's project id ('' for none), the
  * stream it names ('' for none), now (ms), the live mark's lifetime (s), the
- * grace window (ms).
+ * grace window (ms), the command kinds the tab runs (a comma list, '' when it
+ * named none), whether it draws the crew '1'/'0'.
  * Answers {'connected'} or {'tab_away'} (no stream live), {'missing'} (no such
  * paired session: nothing written), {'ended', reason, by}, {'lapsed', reason}
  * (past its grace window or its lifetime: the caller ends it) or
@@ -150,9 +157,9 @@ if now - seen >= tonumber(ARGV[5]) then return {'lapsed', 'tab_closed'} end
 local held = s[2] or ''
 if held ~= '' and held ~= ARGV[1] then return {'project_changed'} end
 if held == '' and ARGV[1] ~= '' then
-  redis.call('HSET', KEYS[1], 'lastSeenAt', ARGV[3], 'heldProjectId', ARGV[1])
+  redis.call('HSET', KEYS[1], 'lastSeenAt', ARGV[3], 'heldProjectId', ARGV[1], 'panelKinds', ARGV[6], 'drawsCrew', ARGV[7])
 else
-  redis.call('HSET', KEYS[1], 'lastSeenAt', ARGV[3])
+  redis.call('HSET', KEYS[1], 'lastSeenAt', ARGV[3], 'panelKinds', ARGV[6], 'drawsCrew', ARGV[7])
 end
 if ARGV[2] ~= '' and (s[3] or '') == ARGV[2] then
   redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[4]))
@@ -193,17 +200,20 @@ return back
  * A reloaded tab rejoins its paired session: checks the rejoin token and
  * rotates it, with the panel secret, in one step — so of two tabs holding one
  * token (a duplicated tab), exactly one rejoins. The old stream is no longer
- * named live, and no command goes to it.
- * KEYS: session key, live key. ARGV: the rejoin token's hash, the tab's user id,
- * its project id ('' for none), editorReady '1'/'0', the new panel secret's
- * hash, the new rejoin token's hash, now (ms), the grace window (ms).
- * Answers {'rejoined', clientName, agentName, grant, expiresAt}, or {'missing'}
- * (no such session, or another account's: the two are answered alike, so a
- * session id's existence is never told to another account), {'refused'} (no
- * such token), {'ended', reason, by}, {'lapsed', reason} (past its grace window
- * or its lifetime: the caller ends it), {'project_changed'} (another project is
- * open: the caller ends it) or {'project_mismatch'} (no project open yet:
- * nothing changes).
+ * named live, and no command goes to it. The session's crew is read in the
+ * same step (a rejoin never answers without it).
+ * KEYS: session key, live key, crew key. ARGV: the rejoin token's hash, the
+ * tab's user id, its project id ('' for none), editorReady '1'/'0', the new
+ * panel secret's hash, the new rejoin token's hash, now (ms), the grace window
+ * (ms), the command kinds the tab runs (a comma list, '' when it named none),
+ * whether it draws the crew '1'/'0'.
+ * Answers {'rejoined', clientName, agentName, grant, expiresAt, crew ('' for
+ * none)}, or {'missing'} (no such session, or another account's: the two are
+ * answered alike, so a session id's existence is never told to another
+ * account), {'refused'} (no such token), {'ended', reason, by}, {'lapsed',
+ * reason} (past its grace window or its lifetime: the caller ends it),
+ * {'project_changed'} (another project is open: the caller ends it) or
+ * {'project_mismatch'} (no project open yet: nothing changes).
  */
 export const REJOIN_SCRIPT = `
 local s = redis.call('HMGET', KEYS[1], 'state', 'userId', 'rejoinHash', 'heldProjectId', 'clientName', 'agentName', 'grant', 'expiresAt', 'lastSeenAt', 'pairedAt', 'endedReason', 'endedBy')
@@ -221,7 +231,30 @@ local held = s[4] or ''
 if held ~= '' and ARGV[3] == '' then return {'project_mismatch'} end
 if held ~= '' and ARGV[3] ~= held then return {'project_changed'} end
 if held == '' then held = ARGV[3] end
-redis.call('HSET', KEYS[1], 'panelSecretHash', ARGV[5], 'rejoinHash', ARGV[6], 'lastSeenAt', ARGV[7], 'editorReady', ARGV[4], 'heldProjectId', held, 'streamId', '')
+-- Read before anything is written: a read that fails leaves the old token working.
+local crew = redis.call('GET', KEYS[3]) or ''
+redis.call('HSET', KEYS[1], 'panelSecretHash', ARGV[5], 'rejoinHash', ARGV[6], 'lastSeenAt', ARGV[7], 'editorReady', ARGV[4], 'heldProjectId', held, 'streamId', '', 'panelKinds', ARGV[9], 'drawsCrew', ARGV[10])
 redis.call('DEL', KEYS[2])
-return {'rejoined', s[5] or '', s[6] or '', s[7] or '', s[8] or ''}
+return {'rejoined', s[5] or '', s[6] or '', s[7] or '', s[8] or '', crew}
+`
+
+/**
+ * Declares a session's crew, replacing the one stored ('' clears it): only
+ * while the session is open, and kept no longer than the session, so a write
+ * racing the session's end never leaves a crew behind.
+ * KEYS: session key, crew key. ARGV: the crew as stored ('' to clear it), now (ms).
+ * Answers 'set', 'ended' (ended, or past its lifetime) or 'missing'.
+ */
+export const CREW_SET_SCRIPT = `
+local s = redis.call('HMGET', KEYS[1], 'state', 'expiresAt')
+if not s[1] then return 'missing' end
+if s[1] ~= 'waiting' and s[1] ~= 'paired' then return 'ended' end
+local left = (tonumber(s[2] or '') or 0) - tonumber(ARGV[2])
+if left <= 0 then return 'ended' end
+if ARGV[1] == '' then
+  redis.call('DEL', KEYS[2])
+else
+  redis.call('SET', KEYS[2], ARGV[1], 'PX', left)
+end
+return 'set'
 `
