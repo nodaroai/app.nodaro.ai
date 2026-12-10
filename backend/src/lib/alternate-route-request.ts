@@ -109,6 +109,15 @@ export interface SavedDefaultRequest {
    * later send of the job, with texts of its own) is checked as its own.
    */
   readonly askedTexts?: Readonly<Record<string, string>>
+  /**
+   * The mode the route's content check ran in when it was asked about this
+   * request before its claim (its switch was on; decided 2026-12-10). In
+   * `enforce` the recovery's resend of the body has its texts never asked
+   * again (its pictures and videos are declared); in `record` (which covers
+   * no send in `enforce`), or absent (a record written before it existed, or
+   * no check ran), that resend is checked whole as the default provider's own.
+   */
+  readonly checkedIn?: "record" | "enforce"
 }
 
 export type AlternateRouteState = "claimed" | "running" | "resubmitting" | "fell-back" | "failed"
@@ -179,7 +188,7 @@ export function alternateRouteTaskRefOf(saved: unknown): string | undefined {
 
 function savedDefaultRequestOf(v: unknown): SavedDefaultRequest | undefined {
   if (typeof v !== "object" || v === null) return undefined
-  const { taskModel, modelKey, body, answered, askedTexts } = v as Record<string, unknown>
+  const { taskModel, modelKey, body, answered, askedTexts, checkedIn } = v as Record<string, unknown>
   if (typeof taskModel !== "string" || typeof modelKey !== "string" || typeof body !== "object" || body === null || Array.isArray(body)) return undefined
   const asked = textsRecordOf(askedTexts)
   return {
@@ -187,6 +196,7 @@ function savedDefaultRequestOf(v: unknown): SavedDefaultRequest | undefined {
     modelKey,
     body: body as Record<string, unknown>,
     ...(answered === true ? { answered: true as const, ...(asked ? { askedTexts: asked } : {}) } : {}),
+    ...(checkedIn === "record" || checkedIn === "enforce" ? { checkedIn } : {}),
   }
 }
 

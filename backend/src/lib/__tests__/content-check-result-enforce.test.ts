@@ -36,6 +36,7 @@ vi.mock("@/lib/supabase.js", () => {
   const filters: Array<[string, string]> = []
   const filter = {
     eq: (column: string, value: string) => (filters.push([column, value]), filter),
+    in: () => filter,
     limit: async () => {
       const hook = [...filters].reverse().find(([column]) => column === "hook")?.[1]
       const rows = hook === "request" ? [{ hook: "request", supplier: "fal", model: "model-a", job_type: "generate-image", user_id: "00000000-0000-4000-8000-0000000000e5" }] : []

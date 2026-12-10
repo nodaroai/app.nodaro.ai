@@ -50,6 +50,9 @@ import {
 } from "../runway-client.js"
 import { KIE_API_BASE } from "../client.js"
 
+/** What these sends carry for the content check: no checker is installed here, so it is inert. */
+const TEST_SEND = { check: { texts: ["prompt"] } } as const
+
 let fetchMock: ReturnType<typeof vi.fn>
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -107,7 +110,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runFluxKontextTask("flux-kontext-pro", { prompt: "a dog" }),
+      runFluxKontextTask("flux-kontext-pro", { prompt: "a dog" }, TEST_SEND),
     )
 
     expect(result.resultJson.resultUrls).toEqual(["https://r2/result.png"])
@@ -137,7 +140,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runFluxKontextTask("m", { prompt: "p" }),
+      runFluxKontextTask("m", { prompt: "p" }, TEST_SEND),
     )
 
     expect(result.resultJson.resultUrls).toEqual(["https://r2/img.png"])
@@ -154,7 +157,7 @@ describe("runFluxKontextTask", () => {
     }))
     const mod = await import("../kontext-client.js")
     // Public-facing message is sanitized — match the user-visible text
-    await expect(mod.runFluxKontextTask("m", {})).rejects.toThrow(/Service is not properly configured/)
+    await expect(mod.runFluxKontextTask("m", {}, TEST_SEND)).rejects.toThrow(/Service is not properly configured/)
     vi.doUnmock("@/lib/config.js")
   })
 
@@ -162,7 +165,7 @@ describe("runFluxKontextTask", () => {
     fetchMock.mockResolvedValueOnce(textResponse("server error", 500))
 
     await expect(
-      withTimers(() => runFluxKontextTask("m", {})),
+      withTimers(() => runFluxKontextTask("m", {}, TEST_SEND)),
     ).rejects.toThrow(/Image generation/)
   })
 
@@ -170,7 +173,7 @@ describe("runFluxKontextTask", () => {
     fetchMock.mockResolvedValueOnce(textResponse("<html>error page</html>"))
 
     await expect(
-      withTimers(() => runFluxKontextTask("m", {})),
+      withTimers(() => runFluxKontextTask("m", {}, TEST_SEND)),
     ).rejects.toThrow(/Image generation/)
   })
 
@@ -178,7 +181,7 @@ describe("runFluxKontextTask", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 500, message: "internal error" }))
 
     await expect(
-      withTimers(() => runFluxKontextTask("m", {})),
+      withTimers(() => runFluxKontextTask("m", {}, TEST_SEND)),
     ).rejects.toThrow(/Image generation/)
   })
 
@@ -190,7 +193,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runFluxKontextTask("m", {}),
+      runFluxKontextTask("m", {}, TEST_SEND),
     )
     expect(result.resultJson.resultUrls).toEqual(["https://ok.png"])
   })
@@ -199,7 +202,7 @@ describe("runFluxKontextTask", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 0, data: {} }))
 
     await expect(
-      withTimers(() => runFluxKontextTask("m", {})),
+      withTimers(() => runFluxKontextTask("m", {}, TEST_SEND)),
     ).rejects.toThrow(/Image generation/)
   })
 
@@ -211,7 +214,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     await expect(
-      withTimers(() => runFluxKontextTask("m", {})),
+      withTimers(() => runFluxKontextTask("m", {}, TEST_SEND)),
     ).rejects.toThrow(/Image generation/)
   })
 
@@ -223,7 +226,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     await expect(
-      withTimers(() => runFluxKontextTask("m", {})),
+      withTimers(() => runFluxKontextTask("m", {}, TEST_SEND)),
     ).rejects.toThrow(/Image generation/)
   })
 
@@ -235,7 +238,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     await expect(
-      withTimers(() => runFluxKontextTask("m", {})),
+      withTimers(() => runFluxKontextTask("m", {}, TEST_SEND)),
     ).rejects.toThrow(/Image generation/)
   })
 
@@ -248,7 +251,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runFluxKontextTask("m", {}),
+      runFluxKontextTask("m", {}, TEST_SEND),
     )
     expect(result.resultJson.resultUrls).toEqual(["https://ok.png"])
   })
@@ -262,7 +265,7 @@ describe("runFluxKontextTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runFluxKontextTask("m", {}),
+      runFluxKontextTask("m", {}, TEST_SEND),
     )
     expect(result.resultJson.resultUrls).toEqual(["https://ok.png"])
   })
@@ -284,7 +287,7 @@ describe("runLumaModifyTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runLumaModifyTask({ prompt: "make it stylized", videoUrl: "https://in.mp4" }),
+      runLumaModifyTask({ prompt: "make it stylized", videoUrl: "https://in.mp4" }, TEST_SEND),
     )
 
     expect(result.resultJson.resultUrls).toEqual(["https://r2/v1.mp4"])
@@ -304,7 +307,7 @@ describe("runLumaModifyTask", () => {
       }))
 
     await withTimers(() =>
-      runLumaModifyTask({ prompt: "p", videoUrl: "v" }),
+      runLumaModifyTask({ prompt: "p", videoUrl: "v" }, TEST_SEND),
     )
 
     const init = fetchMock.mock.calls[0][1] as { body: string }
@@ -321,7 +324,7 @@ describe("runLumaModifyTask", () => {
         },
       }))
 
-    const result = await withTimers(() => runLumaModifyTask({}))
+    const result = await withTimers(() => runLumaModifyTask({}, TEST_SEND))
     expect(result.resultJson.resultUrls).toEqual(["https://recovered.mp4"])
   })
 
@@ -332,7 +335,7 @@ describe("runLumaModifyTask", () => {
         data: { successFlag: 4 },
       }))
 
-    await expect(withTimers(() => runLumaModifyTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runLumaModifyTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -344,7 +347,7 @@ describe("runLumaModifyTask", () => {
         data: { successFlag: 2, errorMessage: "bad video" },
       }))
 
-    await expect(withTimers(() => runLumaModifyTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runLumaModifyTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -356,7 +359,7 @@ describe("runLumaModifyTask", () => {
         data: { successFlag: 3, errorCode: 99 },
       }))
 
-    await expect(withTimers(() => runLumaModifyTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runLumaModifyTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -368,7 +371,7 @@ describe("runLumaModifyTask", () => {
         data: { successFlag: 1, response: { resultUrls: [] } },
       }))
 
-    await expect(withTimers(() => runLumaModifyTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runLumaModifyTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -381,14 +384,14 @@ describe("runLumaModifyTask", () => {
       isBusiness: () => false, hasAdmin: () => true,
     }))
     const mod = await import("../luma-client.js")
-    await expect(mod.runLumaModifyTask({})).rejects.toThrow(/Service is not properly configured/)
+    await expect(mod.runLumaModifyTask({}, TEST_SEND)).rejects.toThrow(/Service is not properly configured/)
     vi.doUnmock("@/lib/config.js")
   })
 
   it("uses code/msg fallback for error messages", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 500, msg: "alt-error-field" }))
 
-    await expect(withTimers(() => runLumaModifyTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runLumaModifyTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -410,7 +413,7 @@ describe("runRunwayTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runRunwayTask({ prompt: "a sunset" }),
+      runRunwayTask({ prompt: "a sunset" }, TEST_SEND),
     )
 
     expect(result.resultJson.videoUrl).toBe("https://r2/runway.mp4")
@@ -434,7 +437,7 @@ describe("runRunwayTask", () => {
         data: { state: "success", videoInfo: { videoUrl: "https://done.mp4" } },
       }))
 
-    const result = await withTimers(() => runRunwayTask({}))
+    const result = await withTimers(() => runRunwayTask({}, TEST_SEND))
     expect(result.resultJson.videoUrl).toBe("https://done.mp4")
     expect(fetchMock).toHaveBeenCalledTimes(4)
   })
@@ -446,7 +449,7 @@ describe("runRunwayTask", () => {
         data: { state: "fail", failCode: "ABC123", failMsg: "input rejected" },
       }))
 
-    await expect(withTimers(() => runRunwayTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runRunwayTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -458,7 +461,7 @@ describe("runRunwayTask", () => {
         data: { state: "success", videoInfo: {} },
       }))
 
-    await expect(withTimers(() => runRunwayTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runRunwayTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -471,7 +474,7 @@ describe("runRunwayTask", () => {
         data: { state: "success", videoInfo: { videoUrl: "https://ok.mp4" } },
       }))
 
-    const result = await withTimers(() => runRunwayTask({}))
+    const result = await withTimers(() => runRunwayTask({}, TEST_SEND))
     expect(result.resultJson.videoUrl).toBe("https://ok.mp4")
   })
 })
@@ -538,7 +541,7 @@ describe("runAlephTask", () => {
       }))
 
     const result = await withTimers(() =>
-      runAlephTask({ prompt: "stylize", videoUrl: "https://in.mp4" }),
+      runAlephTask({ prompt: "stylize", videoUrl: "https://in.mp4" }, TEST_SEND),
     )
 
     expect(result.resultJson.videoUrl).toBe("https://r2/aleph.mp4")
@@ -560,7 +563,7 @@ describe("runAlephTask", () => {
         data: { successFlag: 1, response: { resultVideoUrl: "https://done.mp4" } },
       }))
 
-    const result = await withTimers(() => runAlephTask({}))
+    const result = await withTimers(() => runAlephTask({}, TEST_SEND))
     expect(result.resultJson.videoUrl).toBe("https://done.mp4")
   })
 
@@ -574,7 +577,7 @@ describe("runAlephTask", () => {
         data: { successFlag: 0, errorCode: 42, errorMessage: "bad video" },
       }))
 
-    await expect(withTimers(() => runAlephTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runAlephTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -587,7 +590,7 @@ describe("runAlephTask", () => {
         data: { successFlag: 1, response: { resultVideoUrl: "u" } },
       }))
 
-    const result = await withTimers(() => runAlephTask({}))
+    const result = await withTimers(() => runAlephTask({}, TEST_SEND))
     expect(result.resultJson.videoUrl).toBe("u")
   })
 
@@ -599,7 +602,7 @@ describe("runAlephTask", () => {
         data: { successFlag: 1, response: { resultVideoUrl: "u" } },
       }))
 
-    const result = await withTimers(() => runAlephTask({}))
+    const result = await withTimers(() => runAlephTask({}, TEST_SEND))
     expect(result.resultJson.videoUrl).toBe("u")
   })
 
@@ -610,7 +613,7 @@ describe("runAlephTask", () => {
         data: { successFlag: 1, response: {} },
       }))
 
-    await expect(withTimers(() => runAlephTask({}))).rejects.toThrow(
+    await expect(withTimers(() => runAlephTask({}, TEST_SEND))).rejects.toThrow(
       /Video generation/,
     )
   })
@@ -622,10 +625,10 @@ describe("runAlephTask", () => {
 
 describe("create-task error paths", () => {
   it.each([
-    ["runFluxKontextTask", () => runFluxKontextTask("m", {})],
-    ["runLumaModifyTask", () => runLumaModifyTask({})],
-    ["runRunwayTask", () => runRunwayTask({})],
-    ["runAlephTask", () => runAlephTask({})],
+    ["runFluxKontextTask", () => runFluxKontextTask("m", {}, TEST_SEND)],
+    ["runLumaModifyTask", () => runLumaModifyTask({}, TEST_SEND)],
+    ["runRunwayTask", () => runRunwayTask({}, TEST_SEND)],
+    ["runAlephTask", () => runAlephTask({}, TEST_SEND)],
   ] as const)(
     "%s throws when create-task returns code: 500",
     async (_label, fn) => {
@@ -635,9 +638,9 @@ describe("create-task error paths", () => {
   )
 
   it.each([
-    ["runRunwayTask", () => runRunwayTask({})],
+    ["runRunwayTask", () => runRunwayTask({}, TEST_SEND)],
     ["runRunwayExtendTask", () => runRunwayExtendTask("t", "p")],
-    ["runAlephTask", () => runAlephTask({})],
+    ["runAlephTask", () => runAlephTask({}, TEST_SEND)],
   ] as const)(
     "%s throws when create response has no taskId",
     async (_label, fn) => {
@@ -653,10 +656,10 @@ describe("create-task error paths", () => {
 
 describe("auth headers", () => {
   it.each([
-    ["runFluxKontextTask", () => runFluxKontextTask("m", {})],
-    ["runLumaModifyTask", () => runLumaModifyTask({})],
-    ["runRunwayTask", () => runRunwayTask({})],
-    ["runAlephTask", () => runAlephTask({})],
+    ["runFluxKontextTask", () => runFluxKontextTask("m", {}, TEST_SEND)],
+    ["runLumaModifyTask", () => runLumaModifyTask({}, TEST_SEND)],
+    ["runRunwayTask", () => runRunwayTask({}, TEST_SEND)],
+    ["runAlephTask", () => runAlephTask({}, TEST_SEND)],
   ] as const)(
     "%s sends Bearer KIE_API_KEY on the create-task POST",
     async (_label, fn) => {
@@ -702,7 +705,7 @@ describe("onTaskCreated reconciliation hook", () => {
       throw new Error(`unexpected url ${url}`)
     })
 
-    await withTimers(() => runFluxKontextTask("m", { prompt: "p" }, {
+    await withTimers(() => runFluxKontextTask("m", { prompt: "p" }, TEST_SEND, {
       onTaskCreated: async (id) => { onTaskCreatedTaskId = id },
     }))
 
@@ -728,7 +731,7 @@ describe("onTaskCreated reconciliation hook", () => {
       throw new Error(`unexpected url ${url}`)
     })
 
-    await withTimers(() => runLumaModifyTask({ prompt: "p", videoUrl: "v" }, {
+    await withTimers(() => runLumaModifyTask({ prompt: "p", videoUrl: "v" }, TEST_SEND, {
       onTaskCreated: async (id) => { onTaskCreatedTaskId = id },
     }))
 
@@ -754,7 +757,7 @@ describe("onTaskCreated reconciliation hook", () => {
       throw new Error(`unexpected url ${url}`)
     })
 
-    await withTimers(() => runRunwayTask({ prompt: "p" }, {
+    await withTimers(() => runRunwayTask({ prompt: "p" }, TEST_SEND, {
       onTaskCreated: async (id) => { onTaskCreatedTaskId = id },
     }))
 
@@ -808,7 +811,7 @@ describe("onTaskCreated reconciliation hook", () => {
       throw new Error(`unexpected url ${url}`)
     })
 
-    await withTimers(() => runAlephTask({ prompt: "stylize", videoUrl: "in" }, {
+    await withTimers(() => runAlephTask({ prompt: "stylize", videoUrl: "in" }, TEST_SEND, {
       onTaskCreated: async (id) => { onTaskCreatedTaskId = id },
     }))
 
@@ -830,7 +833,7 @@ describe("onTaskCreated reconciliation hook", () => {
     })
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
 
-    const result = await withTimers(() => runFluxKontextTask("m", {}, {
+    const result = await withTimers(() => runFluxKontextTask("m", {}, TEST_SEND, {
       onTaskCreated: async () => { throw new Error("db down") },
     }))
 

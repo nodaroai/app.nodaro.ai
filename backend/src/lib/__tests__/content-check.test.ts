@@ -14,6 +14,8 @@ import {
   CONTENT_CHECK_SETTING_MODES,
   cleanContentCheckRecord,
   clearContentChecker,
+  CONTENT_CHECKER_DEFAULT_SUPPLIERS,
+  contentCheckerServes,
   contentCheckerProblem,
   contentCheckWaitMs,
   decideContentCheck,
@@ -122,6 +124,46 @@ describe("the registry", () => {
     expect(adoptPluginContentChecker({ id: "x" })).toBe(false)
     expect(hasContentChecker()).toBe(false)
     expect(warn).toHaveBeenCalled()
+  })
+})
+
+// The suppliers a checker judges (decided 2026-12-10): it is never asked about one it does not list.
+describe("the suppliers a checker judges", () => {
+  it("one that lists none judges the three it always has, never the default provider", () => {
+    registerContentChecker(checker())
+    expect(getContentChecker()!.suppliers).toEqual(CONTENT_CHECKER_DEFAULT_SUPPLIERS)
+    expect(CONTENT_CHECKER_DEFAULT_SUPPLIERS).toEqual(["alternate-route", "fal", "replicate"])
+    expect(contentCheckerServes("fal")).toBe(true)
+    expect(contentCheckerServes("kie")).toBe(false)
+  })
+
+  it("one that lists them judges those only, once each, in its order", () => {
+    registerContentChecker(checker({ suppliers: ["kie", "fal", "kie"] }))
+    expect(getContentChecker()!.suppliers).toEqual(["kie", "fal"])
+    expect(contentCheckerServes("kie")).toBe(true)
+    expect(contentCheckerServes("replicate")).toBe(false)
+    expect(contentCheckerServes("alternate-route")).toBe(false)
+  })
+
+  it("a supplier this build does not know is dropped with a log; a list in another shape is the default three", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    registerContentChecker(checker({ suppliers: ["kie", "elsewhere"] as never }))
+    expect(getContentChecker()!.suppliers).toEqual(["kie"])
+    registerContentChecker(checker({ suppliers: "kie" as never }))
+    expect(getContentChecker()!.suppliers).toEqual(CONTENT_CHECKER_DEFAULT_SUPPLIERS)
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it("an empty list reads as none listed (the default three); one of only unknown suppliers judges none; with no checker, nothing is judged", () => {
+    registerContentChecker(checker({ suppliers: [] }))
+    expect(getContentChecker()!.suppliers).toEqual(CONTENT_CHECKER_DEFAULT_SUPPLIERS)
+    expect(contentCheckerServes("fal")).toBe(true)
+    expect(contentCheckerServes("kie")).toBe(false)
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    registerContentChecker(checker({ suppliers: ["elsewhere"] as never }))
+    for (const s of ["alternate-route", "fal", "replicate", "kie"] as const) expect(contentCheckerServes(s)).toBe(false)
+    clearContentChecker()
+    expect(contentCheckerServes("fal")).toBe(false)
   })
 })
 

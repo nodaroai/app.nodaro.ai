@@ -13,9 +13,14 @@ import { supabase } from "../../lib/supabase.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { updateSettingsRowAt } from "../../lib/video-route-policy-store.js"
 import {
+  CONTENT_CHECK_RESULT_SUPPLIERS,
   CONTENT_CHECK_SETTING_MODES,
+  CONTENT_CHECK_SUPPLIERS as SUPPLIERS,
+  CONTENT_CHECKER_DEFAULT_SUPPLIERS,
+  contentCheckerServes,
   fitsSettingField,
   getContentChecker,
+  getContentCheckSupplierLabels,
   resolveCheckerSettings,
   type ContentCheckDecision,
   type ContentCheckFailureEffect,
@@ -49,8 +54,8 @@ export const FLAGGED_DECISIONS: readonly ContentCheckDecision[] = ["would_block"
 const HOOK_SET: Record<ContentCheckHook, true> = { request: true, result: true }
 export const CONTENT_CHECK_HOOKS = Object.keys(HOOK_SET) as [ContentCheckHook, ...ContentCheckHook[]]
 
-const SUPPLIER_SET: Record<ContentCheckSupplier, true> = { "alternate-route": true, fal: true, replicate: true }
-export const CONTENT_CHECK_SUPPLIERS = Object.keys(SUPPLIER_SET) as [ContentCheckSupplier, ...ContentCheckSupplier[]]
+/** Every supplier a check can be recorded for (the seam's own list, total over the contract's type). */
+export const CONTENT_CHECK_SUPPLIERS: [ContentCheckSupplier, ...ContentCheckSupplier[]] = SUPPLIERS
 
 /**
  * What the page says of each mode a hook can be set to. Total over the modes
@@ -108,14 +113,30 @@ export interface ContentCheckSettingsView {
   /**
    * The checker this deployment registered: the settings it declares, what a
    * check that cannot answer does to the run (`onFailure`), and the longest
-   * the platform waits for an answer (`maxWaitMs`, as registered); null when
-   * none is installed.
+   * the platform waits for an answer (`maxWaitMs`, as registered), and the
+   * suppliers it judges (`suppliers`: the page offers the default provider's
+   * mode only when it is one of them); null when none is installed.
    */
-  checker: { id: string; settingFields: ContentCheckSettingField[]; onFailure: ContentCheckFailureEffect; maxWaitMs: number } | null
+  checker: { id: string; settingFields: ContentCheckSettingField[]; onFailure: ContentCheckFailureEffect; maxWaitMs: number; suppliers: ContentCheckSupplier[] } | null
   /** The checker's settings as a run reads them: each declared field's saved value when it fits, else its default. */
   checkerSettings: Record<string, unknown>
   /** The modes a hook can be set to, with what each does. */
   modes: ContentCheckModeOption[]
+  /** Every supplier a check can be recorded for, in the page's order. */
+  suppliers: ContentCheckSupplier[]
+  /**
+   * The suppliers the installed checker does not judge (it is never asked
+   * about them, whatever their switch or mode): the page marks each and lets
+   * it be turned off only. Empty with no checker installed.
+   */
+  notJudged: ContentCheckSupplier[]
+  /** The suppliers whose results the result hook checks: never the default provider (`kie`), whose results are never checked. */
+  resultSuppliers: ContentCheckSupplier[]
+  /**
+   * The names the installed plugin gives the suppliers, by supplier id; a
+   * supplier it names none for keeps the page's neutral label.
+   */
+  supplierLabels: Partial<Record<ContentCheckSupplier, string>>
   /** Whether the caller may save (a platform operator). */
   canSave: boolean
 }
@@ -134,9 +155,15 @@ export function contentCheckSettingsViewOf(settings: ContentCheckSettings, updat
     settings,
     updatedAt,
     environment: getRuntimeEnv(),
-    checker: checker ? { id: checker.id, settingFields: fields, onFailure: checker.onFailure, maxWaitMs: checker.maxWaitMs } : null,
+    checker: checker
+      ? { id: checker.id, settingFields: fields, onFailure: checker.onFailure, maxWaitMs: checker.maxWaitMs, suppliers: [...(checker.suppliers ?? CONTENT_CHECKER_DEFAULT_SUPPLIERS)] }
+      : null,
     checkerSettings: resolveCheckerSettings(fields, settings.checker),
     modes: contentCheckModeOptions(),
+    suppliers: [...CONTENT_CHECK_SUPPLIERS],
+    notJudged: checker ? CONTENT_CHECK_SUPPLIERS.filter((s) => !contentCheckerServes(s)) : [],
+    resultSuppliers: [...CONTENT_CHECK_RESULT_SUPPLIERS],
+    supplierLabels: getContentCheckSupplierLabels(),
     canSave,
   }
 }
@@ -199,4 +226,62 @@ export async function recordContentCheckSettingsChange(
     payload: { key: contentCheckSettingsKey(), env: getRuntimeEnv(), ...payload },
   })
   if (error) throw new Error(`Could not write the audit row: ${error.message}`)
+}
+
+// ---------------------------------------------------------------------------
+// Whether the database takes the default provider as a supplier (migration 943)
+// ---------------------------------------------------------------------------
+
+/**
+ * How long a probe that found the database without the update is believed: a
+ * save after it asks again, so the page works the moment the update lands.
+ */
+export const KIE_SUPPLIER_PROBE_NEGATIVE_MS = 30_000
+
+/** What this process learned: `true` is kept for good (an update is never taken back); `false` for {@link KIE_SUPPLIER_PROBE_NEGATIVE_MS}. */
+let kieSupplierProbe: { readonly accepts: boolean; readonly at: number } | null = null
+
+/**
+ * Whether the database takes `kie` as a supplier of the check's record
+ * (migration 943): a save that sets the default provider's mode to anything
+ * but `off` is refused until it does (its checks could not be recorded).
+ *
+ * Asks the one function the same migration changes with the record's CHECK
+ * (one transaction: both or neither): the admin list of checks, filtered on
+ * `kie` over one second of the year 2000 in an environment no deployment
+ * names. Before the update it refuses the supplier (SQLSTATE 22023); after it,
+ * it answers an empty page. Cached: once yes, never asked again; a no is
+ * asked again after {@link KIE_SUPPLIER_PROBE_NEGATIVE_MS}. A probe that fails
+ * any other way throws: unknown is never read as yes or no.
+ */
+export async function databaseTakesKieSupplier(): Promise<boolean> {
+  if (kieSupplierProbe?.accepts === true) return true
+  if (kieSupplierProbe !== null && Date.now() - kieSupplierProbe.at < KIE_SUPPLIER_PROBE_NEGATIVE_MS) return false
+  const { error } = await supabase.rpc("admin_content_check_list", KIE_SUPPLIER_PROBE_ARGS)
+  if (error && error.code !== "22023") throw new Error(`Could not ask the database whether it takes the default provider: ${error.message}`)
+  kieSupplierProbe = { accepts: !error, at: Date.now() }
+  return !error
+}
+
+/** The probe's arguments (a list call no page makes). Exported for the signature guard. */
+export const KIE_SUPPLIER_PROBE_ARGS: Readonly<Record<string, unknown>> = {
+  p_env: "content-check-supplier-probe",
+  p_from: "2000-01-01T00:00:00.000Z",
+  p_to: "2000-01-01T00:00:01.000Z",
+  p_decisions: null,
+  p_hook: null,
+  p_supplier: "kie",
+  p_model: null,
+  p_user_id: null,
+  p_severe: null,
+  p_disagree: null,
+  p_unreviewed: null,
+  p_errored: null,
+  p_offset: 0,
+  p_limit: 1,
+}
+
+/** Test seam: forget what the probe learned. */
+export function _resetKieSupplierProbeForTests(): void {
+  kieSupplierProbe = null
 }

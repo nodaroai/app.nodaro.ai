@@ -49,7 +49,12 @@ vi.mock("../config.js", async (orig) => ({ ...(await orig<typeof import("../conf
 vi.mock("../job-cancellation.js", async (orig) => ({ ...(await orig<typeof import("../job-cancellation.js")>()), throwIfJobCancelled: async () => {} }))
 // The content check at the route's sends (lib/content-check-routes.ts): passes by default; a case sets its answer.
 const contentCheck = vi.hoisted(() => ({ send: vi.fn() }))
-vi.mock("../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../content-check-send.js")>()), checkSupplierSend: contentCheck.send }))
+vi.mock("../content-check-send.js", async (orig) => ({
+  ...(await orig<typeof import("../content-check-send.js")>()),
+  checkSupplierSend: contentCheck.send,
+  // The route's checked send asks the outcome (the request, and whether a check ran): answered from the same stub.
+  checkSupplierSendOutcome: async (...args: unknown[]) => ({ request: await (contentCheck.send as (...a: unknown[]) => Promise<unknown>)(...args), checked: true }),
+}))
 // The check's record of a job whose request it answered with other texts (lib/content-check-replaced.ts): none by default.
 const replaced = vi.hoisted(() => ({ jobs: new Set<string>() }))
 vi.mock("../content-check-replaced.js", () => ({

@@ -14,7 +14,7 @@ import { getAuthHeaders } from "@/lib/api"
  */
 
 export type ContentCheckHook = "request" | "result"
-export type ContentCheckSupplier = "alternate-route" | "fal" | "replicate"
+export type ContentCheckSupplier = "alternate-route" | "fal" | "replicate" | "kie"
 export type ContentCheckDecision = "pass" | "would_block" | "would_rewrite" | "rewritten" | "blocked" | "skipped"
 export type ContentCheckReviewValue = "correct" | "wrong"
 /** Why a check gave no usable answer (the record's `check_error`). */
@@ -26,7 +26,7 @@ export type ContentCheckFailureEffect = "block" | "continue"
 
 export const CONTENT_CHECK_DECISIONS: readonly ContentCheckDecision[] = ["pass", "would_block", "would_rewrite", "rewritten", "blocked", "skipped"]
 export const CONTENT_CHECK_HOOKS: readonly ContentCheckHook[] = ["request", "result"]
-export const CONTENT_CHECK_SUPPLIERS: readonly ContentCheckSupplier[] = ["alternate-route", "fal", "replicate"]
+export const CONTENT_CHECK_SUPPLIERS: readonly ContentCheckSupplier[] = ["alternate-route", "fal", "replicate", "kie"]
 
 export type ContentCheckSettingField =
   | { key: string; label: string; help?: string; kind: "number"; min?: number; max?: number; integer?: boolean; default: number }
@@ -37,6 +37,12 @@ export interface ContentCheckSupplierSwitches {
   alternateRoute: boolean
   fal: boolean
   replicate: boolean
+  /**
+   * The default provider's own request mode (a mode the server offers, `modes`),
+   * never the request hook's; its results are never checked. Off until an admin
+   * sets it. Absent from an older server: off.
+   */
+  kie?: string
 }
 
 export interface ContentCheckSettings {
@@ -60,10 +66,19 @@ export interface ContentCheckSettingsView {
   updatedAt: string | null
   environment: string
   /** The registered checker: its settings, what a check that cannot answer does, and the longest wait for an answer. */
-  checker: { id: string; settingFields: ContentCheckSettingField[]; onFailure: ContentCheckFailureEffect; maxWaitMs: number } | null
+  /** `suppliers`: the suppliers it judges (absent from an older server: every one but the default provider). */
+  checker: { id: string; settingFields: ContentCheckSettingField[]; onFailure: ContentCheckFailureEffect; maxWaitMs: number; suppliers?: ContentCheckSupplier[] } | null
   /** The checker's settings as a run reads them (saved when it fits, else the default). */
   checkerSettings: Record<string, unknown>
   modes: ContentCheckModeOption[]
+  /** Every supplier a check can be recorded for. Absent from an older server. */
+  suppliers?: ContentCheckSupplier[]
+  /** The suppliers the installed checker does not judge (never asked about them). Absent from an older server. */
+  notJudged?: ContentCheckSupplier[]
+  /** The suppliers whose results the result hook checks (never the default provider). Absent from an older server. */
+  resultSuppliers?: ContentCheckSupplier[]
+  /** The names the installed plugin gives the suppliers; a supplier without one keeps its neutral label. */
+  supplierLabels?: Partial<Record<ContentCheckSupplier, string>>
   /** Whether the caller may save (a platform operator). */
   canSave: boolean
 }

@@ -68,7 +68,10 @@ describe("runGeminiSpeech", () => {
     const input = geminiSpeechInput("gemini-3-8-flash-tts", [{ voice: "Fola" }], [{ speaker: 0, text: "Hello." }])
     const result = await runGeminiSpeech("gemini-3-8-flash-tts", input, { onTaskCreated })
     expect(result).toEqual({ url: "https://kie.example/a.wav", kieCredits: 0.42, providerMs: 9000 })
-    const [model, sent, , , opts] = runKieTask.mock.calls[0]!
+    const [model, sent, declared, , , opts] = runKieTask.mock.calls[0]!
+    // Each line's words (cut to the model's limit) and their direction go to the content check; never a voice.
+    // Sound only: never sent to the content check (decided 2026-12-10).
+    expect(declared).toEqual({ exempt: "sound only: not checked (decided 2026-12-10)" })
     expect(model).toBe("google/gemini-3-8-flash-tts")
     expect(sent).toBe(input)
     expect(opts).toMatchObject({ onTaskCreated, modelKey: "gemini-3-8-flash-tts", dimensions: { characters: 6 } })

@@ -34,6 +34,7 @@
 import type { VideoCharacterReference } from "@nodaro/shared/video"
 import { kling4KeyframeFrameCap, KLING_4_MAX_MIDDLE_FRAMES, normalizeKling4Resolution, KLING_4_FLASH_RESOLUTION, videoHdrResolutionProblem, videoRunsHdr } from "@nodaro/shared/models"
 import { placeFramesAfterReferences } from "@nodaro/prompts/assembly"
+import { KLING_4_SUBJECT_DESCRIPTION_MAX } from "./kling-limits.js"
 
 import {
   KLING_4_REFERENCE_MODEL,
@@ -48,7 +49,7 @@ const MAX_VIDEOS = 5
 const MAX_SUBJECTS = 7
 const MAX_VOICES = 3
 const MAX_SUBJECT_IMAGES = 4
-const SUBJECT_DESCRIPTION_MAX = 100
+const SUBJECT_DESCRIPTION_MAX = KLING_4_SUBJECT_DESCRIPTION_MAX
 const NAME_MAX = 20
 
 /** Kling 4.0 Flash's ratios. */

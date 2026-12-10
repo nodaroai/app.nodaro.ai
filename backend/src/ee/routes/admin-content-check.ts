@@ -55,9 +55,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { invalidateSettingsCache } from "../../lib/app-settings.js"
 import { hasCredits } from "../../lib/config.js"
-import { getContentChecker } from "../../lib/content-check.js"
+import { contentCheckerServes, getContentChecker } from "../../lib/content-check.js"
 import { readSentTexts, type StoredSentTexts } from "../../lib/content-check-sent-texts.js"
-import { contentCheckSettingsSchema, type ContentCheckSettings } from "../../lib/content-check-settings.js"
+import { contentCheckSettingsSchema, settingsOfSave, type ContentCheckSettings } from "../../lib/content-check-settings.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
@@ -72,6 +72,7 @@ import {
   checkerValuesProblem,
   contentCheckSettingsView,
   contentCheckSettingsViewOf,
+  databaseTakesKieSupplier,
   readContentCheckSettingsRow,
   recordContentCheckSettingsChange,
   sameRevision,
@@ -105,6 +106,16 @@ const STALE = {
   code: "stale_settings",
   message: "Someone else changed these settings. Reload.",
 } as const
+const SUPPLIER_NOT_JUDGED = {
+  code: "supplier_not_judged",
+  message: "The installed content checker does not check the default provider: its mode can only be set to off.",
+} as const
+
+const DATABASE_UPDATE_PENDING = {
+  code: "database_update_pending",
+  message: "The database does not take this supplier yet: apply the pending database update first.",
+} as const
+
 const NO_CHECKER = {
   code: "no_checker",
   message: "No content checker is installed on this deployment.",
@@ -255,8 +266,11 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
     if (!parsed.success) return badRequest(reply, parsed.error)
     const checker = getContentChecker()
     const asked = parsed.data.settings
-    // With no checker installed, the one save that means anything is turning the checks off.
-    if (!checker && !(asked.request === "off" && asked.result === "off")) return reply.status(409).send({ error: NO_CHECKER })
+    // With no checker installed, the one save that means anything is turning the checks off (the default
+    // provider's own mode included, when the page names it).
+    if (!checker && !(asked.request === "off" && asked.result === "off" && (asked.suppliers.kie ?? "off") === "off")) {
+      return reply.status(409).send({ error: NO_CHECKER })
+    }
     // No checker: no setting of its can be named (any key is refused).
     const problem = checkerValuesProblem(checker?.settingFields ?? [], asked.checker)
     if (problem) return reply.status(400).send({ error: { code: "validation_error", message: problem } })
@@ -266,8 +280,18 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       const current = await readContentCheckSettingsRow()
       if (!sameRevision(current.updatedAt, expected)) return reply.status(409).send({ error: STALE })
       const before = current.saved ? current.settings : null
+      // The default provider's mode, when the page leaves it out (one from before it existed), keeps what is stored.
+      const merged = settingsOfSave(asked, current.settings)
+      // A change to a mode that checks, for a provider the installed checker does not judge: it could never
+      // act (and would write the replacements mark for nothing). A stored mode left as it is never blocks a save.
+      if (merged.suppliers.kie !== "off" && merged.suppliers.kie !== current.settings.suppliers.kie && !contentCheckerServes("kie")) {
+        return reply.status(409).send({ error: SUPPLIER_NOT_JUDGED })
+      }
+      // Its checks are recorded under its own supplier: refused, before anything is written, until the
+      // database takes it (migration 943). A cached probe; off needs none.
+      if (merged.suppliers.kie !== "off" && !(await databaseTakesKieSupplier())) return reply.status(409).send({ error: DATABASE_UPDATE_PENDING })
       // With no checker installed, its saved settings stay as they are: nothing here can read them.
-      const after: ContentCheckSettings = checker ? asked : { ...asked, checker: current.settings.checker }
+      const after: ContentCheckSettings = checker ? merged : { ...merged, checker: current.settings.checker }
       // Written first and required, so a save can never stand unaudited.
       await recordContentCheckSettingsChange(req.userId!, "update_content_check_settings", { before, after })
       // A compare-and-set on the row's `updated_at`: another save landing between the read above and

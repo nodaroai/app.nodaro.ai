@@ -21,6 +21,9 @@ import {
 } from "../client.js"
 import { isRetryableFailure } from "../../../lib/mcp/tools/_job-error.js"
 
+/** What these sends carry for the content check: no checker is installed here, so it is inert. */
+const TEST_SEND = { check: { texts: ["prompt"] } } as const
+
 describe("createUpstreamFailureError + isUpstreamKieFailure", () => {
   it("flags the KieError as a terminal upstream failure (sanitized message preserved)", () => {
     const err = createUpstreamFailureError("task failed: [400] audio too long", "Generation")
@@ -369,7 +372,7 @@ describe("split tasks", () => {
     })
 
     const { runKieTask } = await import("../client.js")
-    await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, undefined, undefined, { onTaskCreated }))
+    await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, TEST_SEND, undefined, undefined, { onTaskCreated }))
 
     expect(onTaskCreated).toHaveBeenCalledWith("t1")
     expect(order[0]).toBe("onTaskCreated:t1")
@@ -382,7 +385,7 @@ describe("split tasks", () => {
       return new Response(JSON.stringify({ code: 0, data: { taskId: "t-create-only" } }), { status: 200 })
     })
     const { createKieTask } = await import("../client.js")
-    const { taskId } = await createKieTask("nano-banana", { prompt: "x" })
+    const { taskId } = await createKieTask("nano-banana", { prompt: "x" }, TEST_SEND)
     expect(taskId).toBe("t-create-only")
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
@@ -392,7 +395,7 @@ describe("split tasks", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
       const { createKieTask } = await import("../client.js")
-      const err = (await createKieTask("example/model", { prompt: "x" }, undefined, { omitResponseText: true }).catch((e: unknown) => e)) as Error & { internalDetails?: string }
+      const err = (await createKieTask("example/model", { prompt: "x" }, TEST_SEND, undefined, { omitResponseText: true }).catch((e: unknown) => e)) as Error & { internalDetails?: string }
       expect(err).toBeInstanceOf(Error)
       expect(`${err.message} ${err.internalDetails ?? ""}`).not.toContain("a quoted request text")
       expect(error.mock.calls.flat().join(" ")).not.toContain("a quoted request text")
@@ -411,7 +414,7 @@ describe("split tasks", () => {
     )
     const { createKieTask } = await import("../client.js")
     const controller = new AbortController()
-    const pending = createKieTask("example/model", { prompt: "x" }, undefined, { signal: controller.signal }).catch((e: unknown) => e)
+    const pending = createKieTask("example/model", { prompt: "x" }, TEST_SEND, undefined, { signal: controller.signal }).catch((e: unknown) => e)
     controller.abort(new Error("caller stopped"))
     expect(((await pending) as Error).message).toBe("caller stopped")
   })
@@ -427,7 +430,7 @@ describe("split tasks", () => {
   it("runKieTask: a task failed on its ratio names the ratio the request chose", async () => {
     failsLater("Invalid aspect ratio setting")
     const { runKieTask } = await import("../client.js")
-    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspect_ratio: "3:2" })).catch((e: unknown) => e)
+    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspect_ratio: "3:2" }, TEST_SEND)).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(KieError)
     expect((err as KieError).message).toBe("This model doesn't take 3:2. Pick another aspect ratio and run again.")
   })
@@ -435,21 +438,21 @@ describe("split tasks", () => {
   it("runKieTask: and the ratios the model takes, when its words name them", async () => {
     failsLater("aspect_ratio must be one of 16:9, 9:16")
     const { runKieTask } = await import("../client.js")
-    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspectRatio: "3:2" })).catch((e: unknown) => e)
+    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspectRatio: "3:2" }, TEST_SEND)).catch((e: unknown) => e)
     expect((err as KieError).message).toBe("This model doesn't take 3:2. It takes 16:9 and 9:16. Pick one of them and run again.")
   })
 
   it("runKieTask: a request refused on its ratio at creation names the ratio too", async () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ code: 422, message: "Invalid aspect_ratio" }), { status: 200 }))
     const { runKieTask } = await import("../client.js")
-    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspect_ratio: "3:2" })).catch((e: unknown) => e)
+    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspect_ratio: "3:2" }, TEST_SEND)).catch((e: unknown) => e)
     expect((err as KieError).message).toBe("This model doesn't take 3:2. Pick another aspect ratio and run again.")
   })
 
   it("runKieTask: a request refused on its ratio with an HTTP error at creation names the ratio too", async () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ code: 422, msg: "Invalid aspect_ratio" }), { status: 422 }))
     const { runKieTask } = await import("../client.js")
-    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspect_ratio: "3:2" })).catch((e: unknown) => e)
+    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x", aspect_ratio: "3:2" }, TEST_SEND)).catch((e: unknown) => e)
     expect((err as KieError).message).toBe("This model doesn't take 3:2. Pick another aspect ratio and run again.")
   })
 
@@ -475,7 +478,7 @@ describe("split tasks", () => {
     const created = tasksEnd("524", "ok")
     const onTaskCreated = vi.fn()
     const { runKieTask } = await import("../client.js")
-    const run = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, 3, undefined, { onTaskCreated }))
+    const run = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, TEST_SEND, 3, undefined, { onTaskCreated }))
     expect(created()).toBe(2)
     expect(run.taskId).toBe("t-2")
     expect(run.resultJson.resultUrls).toEqual(["https://x/t-2.mp4"])
@@ -485,7 +488,7 @@ describe("split tasks", () => {
   it("runKieTask: a second timeout fails the run, with no third task", async () => {
     const created = tasksEnd("524", "524", "ok")
     const { runKieTask, isProviderTaskTimeout } = await import("../client.js")
-    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, 3)).catch((e: unknown) => e)
+    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, TEST_SEND, 3)).catch((e: unknown) => e)
     expect(isProviderTaskTimeout(err)).toBe(true)
     expect(created()).toBe(2)
   })
@@ -493,7 +496,7 @@ describe("split tasks", () => {
   it("runKieTask: any other failed task is not sent again", async () => {
     const created = tasksEnd("400", "ok")
     const { runKieTask, isProviderTaskTimeout } = await import("../client.js")
-    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, 3)).catch((e: unknown) => e)
+    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, TEST_SEND, 3)).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(KieError)
     expect(isProviderTaskTimeout(err)).toBe(false)
     expect(created()).toBe(1)
@@ -503,7 +506,7 @@ describe("split tasks", () => {
     let calls = 0
     fetchMock.mockImplementation(async () => { calls++; return new Response("gateway timeout", { status: 524 }) })
     const { runKieTask, isProviderTaskTimeout } = await import("../client.js")
-    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, 3)).catch((e: unknown) => e)
+    const err = await withTimers(() => runKieTask("nano-banana", { prompt: "x" }, TEST_SEND, 3)).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(KieError)
     expect(isProviderTaskTimeout(err)).toBe(false)
     expect(calls).toBe(1)

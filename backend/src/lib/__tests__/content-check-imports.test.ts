@@ -36,6 +36,10 @@ const SEAM = [
   // once the database's mark says one may have.
   "lib/content-check-replaced.ts",
   "lib/content-check-mark.ts",
+  // One check per request (decided 2026-12-10): the requests this process prepared, memory only.
+  "lib/content-check-prepared.ts",
+  // What the default provider's sends declare, read by its clients and the recovery lanes.
+  "providers/kie/content-check-fields.ts",
 ]
 const BANNED = /^workers\/|^lib\/queue\.ts$|(^|\/)ee\//
 
@@ -88,6 +92,10 @@ describe("the content check's seam stays light", () => {
     expect(staticSpecifiers(readFileSync(join(SRC, "lib/content-check.ts"), "utf8"))).toEqual([])
   })
 
+  it("the prepared requests are memory only: their module imports no runtime module", () => {
+    expect(staticSpecifiers(readFileSync(join(SRC, "lib/content-check-prepared.ts"), "utf8"))).toEqual([])
+  })
+
   it("a send point loads the run, and the completion funnel the gate, only when a checker is registered", () => {
     expect(graph.has(join(SRC, "lib/job-policy-gate.ts"))).toBe(false)
     expect(readFileSync(join(SRC, "lib/content-check-result.ts"), "utf8")).toMatch(/import\("\.\/job-policy-gate\.js"\)/)
@@ -115,9 +123,11 @@ describe("the content check's seam stays light", () => {
     expect(staticSpecifiers(readFileSync(join(SRC, "lib/content-check-mark.ts"), "utf8"))).toEqual(["./content-check-settings.js"])
   })
 
-  it("the host tools are reached only by dynamic import", () => {
+  it("the host tools are never imported by the seam: the plugin loader registers them beside the checker, by dynamic import", () => {
     expect(graph.has(join(SRC, "lib/content-check-tools.ts"))).toBe(false)
-    expect(readFileSync(join(SRC, "lib/content-check-run.ts"), "utf8")).toMatch(/import\("\.\/content-check-tools\.js"\)/)
+    // The tools reach the default provider's client, whose sends ask the run: the run must not reach them back.
+    expect(readFileSync(join(SRC, "lib/content-check-run.ts"), "utf8")).not.toMatch(/content-check-tools\.js/)
+    expect(readFileSync(join(SRC, "lib/private-plugins/load.ts"), "utf8")).toMatch(/registerContentCheckTools\(async \(\) => \(await import\("\.\.\/content-check-tools\.js"\)\)\.buildContentCheckTools\)/)
   })
 
   it("a kept charge's settle (decided 2026-12-09) loads only by dynamic import: from the block that keeps one, and the reconcile pass", () => {

@@ -25,6 +25,8 @@
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { createKieTask, createSanitizedError, pollKieTask, retryOnProviderTaskTimeout } from "./client.js"
+import { CHECKED_BY_CALLER_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { LAYER_DECOMPOSITION_MODEL_KEY, LAYER_DECOMPOSITION_WIRE_MODEL } from "./models.js"
 
@@ -86,10 +88,16 @@ export function layerDecompositionInput(req: LayerDecompositionRequest): Record<
   }
 }
 
+/** What a decomposition sends: the picture it splits, and its prompt (the content check's request hook). */
+const LAYER_DECOMPOSITION_SEND: KieSendCheck = { check: { texts: ["prompt"], images: ["image_url"] } }
+
 /** Decompose one image and poll the task to its end. Every failure is the client's sanitized error (refunded by the worker's failure path). */
 export async function runLayerDecomposition(req: LayerDecompositionRequest, reconcileOpts?: ReconcileOpts): Promise<LayerDecompositionResult> {
+  const input = layerDecompositionInput(req)
+  // Checked once, before the first send: a resend after a task KIE timed out sends the same request.
+  const sendInput = kieSendInert(LAYER_DECOMPOSITION_SEND) ? input : await checkKieSend(input, LAYER_DECOMPOSITION_SEND, kieSendContext(LAYER_DECOMPOSITION_MODEL_KEY, LAYER_DECOMPOSITION_WIRE_MODEL, { reconcileOpts }))
   return retryOnProviderTaskTimeout("Layer decomposition", async () => {
-    const { taskId } = await createKieTask(LAYER_DECOMPOSITION_WIRE_MODEL, layerDecompositionInput(req), {
+    const { taskId } = await createKieTask(LAYER_DECOMPOSITION_WIRE_MODEL, sendInput, CHECKED_BY_CALLER_SEND, {
       modelKey: LAYER_DECOMPOSITION_MODEL_KEY,
       dimensions: { resolution: req.size, images: req.maxImages, ...reconcileOpts?.dimensions },
     })

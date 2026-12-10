@@ -114,6 +114,8 @@ describe("runNemotronTranscribe", () => {
     expect(kie.runKieTask).toHaveBeenCalledWith(
       NEMOTRON_KIE_MODEL,
       { audio_url: "https://x/es.mp3", target_language: "en" },
+      // A transcription sends sound and makes text: exempt from the content check.
+      { exempt: expect.any(String) },
       expect.any(Number),
       undefined,
       expect.objectContaining({ onTaskCreated, modelKey: NEMOTRON_TRANSCRIBE_ID }),
@@ -127,7 +129,7 @@ describe("runNemotronTranscribe — the billing dimension", () => {
     kie.runKieTask.mockResolvedValue({ resultJson: { resultObject: { text: "Hi.", duration: 125, url: RESULT_URL } } })
     fetchMock.safeFetch.mockResolvedValue(fileResponse({ text: "Hi.", duration: 125 }))
     await runNemotronTranscribe({ audioUrl: "https://x/a.mp3", fallbackDurationSec: 125 })
-    expect(kie.runKieTask.mock.calls[0]![4]).toMatchObject({ dimensions: { duration: 125, durationLabel: "125s" } })
+    expect(kie.runKieTask.mock.calls[0]![5]).toMatchObject({ dimensions: { duration: 125, durationLabel: "125s" } })
   })
 })
 

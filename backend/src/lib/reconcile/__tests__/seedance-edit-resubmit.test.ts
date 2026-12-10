@@ -82,9 +82,11 @@ describe("resubmitSeedanceEdit", () => {
     await expect(resubmitSeedanceEdit(snapshot, REJECTED)).resolves.toEqual({ outcome: "resent", taskId: "task-2" })
 
     expect(mocks.readKieTaskRequest).toHaveBeenCalledWith("task-1")
-    const [model, input, meta] = mocks.createKieTask.mock.calls[0]!
+    const [model, input, declared, meta] = mocks.createKieTask.mock.calls[0]!
     expect(model).toBe("bytedance/seedance-2-5")
     expect(input).toEqual({ ...SENT, aspect_ratio: "adaptive", duration: -1 })
+    // The request KIE recorded for the job's own task, sent again: not checked a second time.
+    expect(declared).toEqual({ exempt: expect.any(String) })
     expect(meta).toMatchObject({ modelKey: "seedance-2-5", dimensions: { resolution: "480p" } })
 
     expect(job()).toMatchObject({ provider_task_id: "task-2", reconcile_attempts: 0 })

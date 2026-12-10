@@ -249,7 +249,7 @@ describe("every routable model's runner hands its prepared request to the altern
     send.runKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://kie.example/out.mp4"] }, taskId: "kie-task" })
     for (const model of ["wan-3", "kling-4", "gemini-omni-flash-1-2"]) {
       await expect(new KieVideoProvider().textToVideo("a cat walks", model, 5, "16:9", undefined, t2vJob)).resolves.toMatchObject({ url: "https://kie.example/out.mp4" })
-      const meta = send.runKieTask.mock.calls.at(-1)![4] as Record<string, unknown>
+      const meta = send.runKieTask.mock.calls.at(-1)![5] as Record<string, unknown>
       expect(meta, model).not.toHaveProperty("routeJob")
       expect(meta.modelKey, model).toBe(model)
     }

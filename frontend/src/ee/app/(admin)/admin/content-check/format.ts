@@ -27,10 +27,18 @@ export const HOOK_LABELS: Readonly<Record<ContentCheckHook, string>> = {
   result: "Result",
 }
 
+/** Each supplier's neutral label: what the page shows when the installed plugin gives it no name of its own. */
 export const SUPPLIER_LABELS: Readonly<Record<ContentCheckSupplier, string>> = {
   "alternate-route": "Alternate route",
   fal: "fal",
   replicate: "Replicate",
+  kie: "KIE",
+}
+
+/** A supplier's label: the name the installed plugin gives it (`supplierLabels`), else its neutral one. */
+export function supplierLabelOf(supplier: ContentCheckSupplier, given: Partial<Record<ContentCheckSupplier, string>> | undefined): string {
+  const name = given?.[supplier]
+  return typeof name === "string" && name.trim() !== "" ? name : SUPPLIER_LABELS[supplier]
 }
 
 /** Why a check gave no usable answer, as the note under its decision says it. */

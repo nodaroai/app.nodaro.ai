@@ -133,7 +133,7 @@ describe("gemini-omni — characterReferences → character_ids", () => {
 
   it("reports the identity inputs on the egress dimensions (characterRefs), distinct from TTS `characters`", async () => {
     await provider.textToVideo("a prompt", "gemini-omni-video", 8, "16:9", { characterReferences: [A, B] })
-    const reconcile = mocks.mockRunKieTask.mock.calls[0]![4] as { dimensions?: Record<string, unknown> }
+    const reconcile = mocks.mockRunKieTask.mock.calls[0]![5] as { dimensions?: Record<string, unknown> }
     expect(reconcile.dimensions?.characterRefs).toBe(2)
     expect(reconcile.dimensions).not.toHaveProperty("characters")
   })
@@ -339,7 +339,7 @@ describe("gemini-omni-flash-1-2 — characterReferences → character_ids (decid
     expect(input.duration).toBe(8)
     expect(input).not.toHaveProperty("audio_ids")
     expect(input).not.toHaveProperty("first_frame_url")
-    const reconcile = mocks.mockRunKieTask.mock.calls[0]![4] as { dimensions?: Record<string, unknown> }
+    const reconcile = mocks.mockRunKieTask.mock.calls[0]![5] as { dimensions?: Record<string, unknown> }
     expect(reconcile.dimensions?.characterRefs).toBe(refs.length)
   })
 

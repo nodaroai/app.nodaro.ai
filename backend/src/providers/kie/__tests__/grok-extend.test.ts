@@ -105,7 +105,9 @@ describe("runGrokExtend — the task", () => {
     const onTaskCreated = vi.fn(async () => undefined)
     const onProgress = vi.fn()
     await runGrokExtend({ ...BASE, extendSec: 10 }, { onTaskCreated, dimensions: { resolution: "720p", userTier: "pro" } }, onProgress)
-    expect(create.mock.calls[0]![2]).toEqual({
+    // Checked once by the lane, before its resend loop (content-check-resend-once.test.ts).
+    expect(create.mock.calls[0]![2]).toEqual({ exempt: expect.stringMatching(/checked once by its caller/) })
+    expect(create.mock.calls[0]![3]).toEqual({
       modelKey: "grok-extend",
       dimensions: expect.objectContaining({ resolution: "720p", userTier: "pro", duration: 10, durationLabel: "10s" }),
     })

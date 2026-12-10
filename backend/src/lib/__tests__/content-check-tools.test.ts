@@ -190,7 +190,8 @@ describe("runKieMarketTask", () => {
     providerFetch.mockResolvedValueOnce(state({ state: "waiting" })).mockResolvedValueOnce(state({ state: "success", resultJson: '{"value":7}' }))
     const tools = buildContentCheckTools({ jobId: JOB, signal: live() })
     const out = await tools.runKieMarketTask({ model: "example/model", input: { a: 1 }, deadlineMs: 60_000 })
-    expect(createKieTask).toHaveBeenCalledWith("example/model", { a: 1 }, { modelKey: CONTENT_CHECK_MODEL_KEY }, { signal: expect.any(AbortSignal), omitResponseText: true })
+    // The check's own task is declared exempt: it is never itself checked (it would ask itself again).
+    expect(createKieTask).toHaveBeenCalledWith("example/model", { a: 1 }, { exempt: expect.any(String) }, { modelKey: CONTENT_CHECK_MODEL_KEY }, { signal: expect.any(AbortSignal), omitResponseText: true })
     expect(out).toEqual({ taskId: "task-1", result: { value: 7 }, record: { state: "success", resultJson: '{"value":7}' } })
     expect(providerFetch).toHaveBeenCalledTimes(2)
     const [call, url] = providerFetch.mock.calls[0] as [Record<string, unknown>, string]
@@ -240,7 +241,7 @@ describe("runKieMarketTask", () => {
 
   it("the create is given the task's own deadline, and its abort reads as the deadline", async () => {
     createKieTask.mockImplementation(
-      (_m: string, _i: unknown, _meta: unknown, opts: { signal: AbortSignal }) =>
+      (_m: string, _i: unknown, _declared: unknown, _meta: unknown, opts: { signal: AbortSignal }) =>
         new Promise((_, reject) => opts.signal.addEventListener("abort", () => reject(opts.signal.reason), { once: true })),
     )
     const tools = buildContentCheckTools({ jobId: JOB, signal: live() })

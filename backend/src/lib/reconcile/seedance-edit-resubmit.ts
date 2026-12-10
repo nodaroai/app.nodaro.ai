@@ -13,6 +13,14 @@ import {
 import type { KieJobRow } from "./kie.js"
 
 /**
+ * The resend sends the request KIE recorded for the job's own task (in the
+ * shape the provider asked for): the texts that task was sent with, checked
+ * when it was first sent. It is not checked again (the content check's request
+ * hook, decided 2026-12-10).
+ */
+const RESENT_AS_RECORDED = { exempt: "sends again the request this job's task was sent with, as the provider recorded it" } as const
+
+/**
  * The job's one resend, on its `input_data` (hidden: `__` keys are stripped from every job
  * read), where no sweep overwrites it. `task` is the task it replaced, `at` when it was claimed.
  */
@@ -107,7 +115,7 @@ export async function resubmitSeedanceEdit(row: KieJobRow, err: unknown): Promis
   }
   let newTaskId: string
   try {
-    newTaskId = (await createKieTask(request.model, input, {
+    newTaskId = (await createKieTask(request.model, input, RESENT_AS_RECORDED, {
       modelKey: provider,
       dimensions: deriveKieEgressDimensions(input),
     })).taskId

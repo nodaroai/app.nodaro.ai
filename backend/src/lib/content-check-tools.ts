@@ -207,6 +207,9 @@ function failCodeOf(v: unknown): string | null {
  * task or create can quote the request, and the checker's error reaches the
  * platform's logs.
  */
+/** The checker's own task: what the content check sends to be answered, never a request of a job's. */
+const CHECKER_TASK_SEND = { exempt: "the content check's own task: how a check is answered, never a job's request" } as const
+
 async function runKieMarketTask(task: ContentCheckKieTask, requestSignal: AbortSignal): Promise<ContentCheckKieTaskResult> {
   if (typeof task.model !== "string" || task.model.length === 0) throw new Error("a KIE task needs a model")
   if (typeof task.deadlineMs !== "number" || !Number.isInteger(task.deadlineMs) || task.deadlineMs <= 0) throw new Error("a KIE task needs a deadline in positive whole milliseconds")
@@ -218,7 +221,8 @@ async function runKieMarketTask(task: ContentCheckKieTask, requestSignal: AbortS
   let taskId: string
   try {
     // The create is given what is left of the deadline (and stops with the request).
-    ;({ taskId } = await createKieTask(task.model, { ...task.input }, { modelKey: CONTENT_CHECK_MODEL_KEY }, { signal, omitResponseText: true }))
+    // The check's own task is never itself checked: it is how a check is answered (and would ask itself again).
+    ;({ taskId } = await createKieTask(task.model, { ...task.input }, CHECKER_TASK_SEND, { modelKey: CONTENT_CHECK_MODEL_KEY }, { signal, omitResponseText: true }))
   } catch (err) {
     // The job's own end (a cancel, a stop) is not a failed create: it reaches the caller as itself.
     if (err instanceof JobCancelledError || err instanceof JobStopRequestedError) throw err

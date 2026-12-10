@@ -9,6 +9,8 @@ vi.mock("@/ee/hooks/queries/use-admin-job-page", () => ({
 }))
 vi.mock("@/ee/hooks/queries/use-content-check", () => ({
   useJobContentChecks: vi.fn(),
+  // The section's supplier names (the installed plugin's, else the neutral labels): none given here.
+  useContentCheckSettings: () => ({ data: undefined }),
 }))
 // The Cast Swap steps box reads its own route; nothing here is a Cast Swap run.
 vi.mock("../../jobs/job-generation-details", () => ({

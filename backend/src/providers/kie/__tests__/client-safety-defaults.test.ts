@@ -28,6 +28,9 @@ import { createKieTask } from "../client.js"
 import { runFluxKontextTask } from "../kontext-client.js"
 import { useProviderSafetySettings } from "../../../lib/provider-safety.js"
 
+/** What these sends carry for the content check: no checker is installed here, so it is inert. */
+const TEST_SEND = { check: { texts: ["prompt"] } } as const
+
 beforeEach(() => {
   useProviderSafetySettings()
   seen.calls.length = 0
@@ -39,14 +42,14 @@ beforeEach(() => {
 describe("createKieTask with nothing set", () => {
   it("sends exactly the input the caller built", async () => {
     const input = { prompt: "a cat", resolution: "720p", nsfw_checker: false }
-    await createKieTask("bytedance/seedance-2", input, { modelKey: "seedance-2", dimensions: {} })
+    await createKieTask("bytedance/seedance-2", input, TEST_SEND, { modelKey: "seedance-2", dimensions: {} })
     expect(seen.calls[0]!.body).toEqual({ model: "bytedance/seedance-2", input })
   })
 
   it("a model with no lever is untouched by any setting", async () => {
     seen.overrides = { veo3: { nsfw_checker: true } }
     const input = { prompt: "a cat" }
-    await createKieTask("google/nano-banana-edit", input, { modelKey: "nano-banana-edit", dimensions: {} })
+    await createKieTask("google/nano-banana-edit", input, TEST_SEND, { modelKey: "nano-banana-edit", dimensions: {} })
     expect(seen.calls[0]!.body).toEqual({ model: "google/nano-banana-edit", input })
   })
 })
@@ -54,26 +57,26 @@ describe("createKieTask with nothing set", () => {
 describe("createKieTask with a setting", () => {
   it("forces a filter on, even when the node asked for off", async () => {
     seen.overrides = { "seedance-2": { nsfw_checker: true } }
-    await createKieTask("bytedance/seedance-2", { prompt: "a cat", nsfw_checker: false }, { modelKey: "seedance-2", dimensions: {} })
+    await createKieTask("bytedance/seedance-2", { prompt: "a cat", nsfw_checker: false }, TEST_SEND, { modelKey: "seedance-2", dimensions: {} })
     expect(seen.calls[0]!.body.input).toEqual({ prompt: "a cat", nsfw_checker: true })
   })
 
   it("finds the lever by the wire model when no model key is threaded", async () => {
     seen.overrides = { qwen: { nsfw_checker: true } }
-    await createKieTask("qwen/text-to-image", { prompt: "a cat" }, { modelKey: null, dimensions: {} })
+    await createKieTask("qwen/text-to-image", { prompt: "a cat" }, TEST_SEND, { modelKey: null, dimensions: {} })
     expect(seen.calls[0]!.body.input).toEqual({ prompt: "a cat", nsfw_checker: true })
   })
 
   it("loosens only a text-only request, and only with a guard", async () => {
     seen.overrides = { qwen: { enable_safety_checker: false } }
-    await createKieTask("qwen/text-to-image", { prompt: "a cat" }, { modelKey: "qwen", dimensions: {} })
+    await createKieTask("qwen/text-to-image", { prompt: "a cat" }, TEST_SEND, { modelKey: "qwen", dimensions: {} })
     expect(seen.calls[0]!.body.input).toEqual({ prompt: "a cat", enable_safety_checker: false })
     seen.calls.length = 0
-    await createKieTask("qwen/image-to-image", { prompt: "a cat", image_url: "https://in.test/a.png" }, { modelKey: "qwen-i2i", dimensions: {} })
+    await createKieTask("qwen/image-to-image", { prompt: "a cat", image_url: "https://in.test/a.png" }, TEST_SEND, { modelKey: "qwen-i2i", dimensions: {} })
     expect(seen.calls[0]!.body.input).toEqual({ prompt: "a cat", image_url: "https://in.test/a.png" })
     seen.calls.length = 0
     seen.guard = false
-    await createKieTask("qwen/text-to-image", { prompt: "a cat" }, { modelKey: "qwen", dimensions: {} })
+    await createKieTask("qwen/text-to-image", { prompt: "a cat" }, TEST_SEND, { modelKey: "qwen", dimensions: {} })
     expect(seen.calls[0]!.body.input).toEqual({ prompt: "a cat" })
   })
 })

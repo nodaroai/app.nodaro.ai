@@ -5,8 +5,8 @@
  * other. Read through `getAppSettings()`, so every process sees a save within
  * about a second.
  *
- * Everything defaults to off. The platform's part is the hooks' modes and the
- * suppliers' switches; `checker` holds the checker's own settings, which the
+ * Everything defaults to off. The platform's part is the hooks' modes, the
+ * suppliers' switches and the default provider's own request mode; `checker` holds the checker's own settings, which the
  * platform reads only against the fields the checker declares
  * (`resolveCheckerSettings` in `content-check.ts`) and never interprets.
  *
@@ -15,7 +15,7 @@
  */
 import { z } from "zod"
 import { getRuntimeEnv } from "./runtime-env.js"
-import { contentCheckModeAppliesReplacement, isContentCheckSettingMode, type ContentCheckSettingMode, type ContentCheckSupplier } from "./content-check.js"
+import { contentCheckModeAppliesReplacement, isContentCheckSettingMode, type ContentCheckHook, type ContentCheckSettingMode, type ContentCheckSupplier } from "./content-check.js"
 
 const SETTINGS_KEY_PREFIX = "content_check_settings:"
 
@@ -41,11 +41,18 @@ export function isContentCheckSettingsKey(key: unknown): boolean {
  */
 export const CONTENT_CHECK_REPLACEMENTS_KEY = "content_check_replacements_applied"
 
-/** The suppliers' switches, keyed as stored. */
+/** The suppliers' settings, keyed as stored. */
 export interface ContentCheckSupplierSwitches {
   readonly alternateRoute: boolean
   readonly fal: boolean
   readonly replicate: boolean
+  /**
+   * The default provider's request mode (decided 2026-12-10), its own: the
+   * request hook's mode never applies to it. `off` on every deployment until
+   * an admin sets it, a stored row without it included. Its results are never
+   * checked, whatever the result hook's mode.
+   */
+  readonly kie: ContentCheckSettingMode
 }
 
 export interface ContentCheckSettings {
@@ -61,18 +68,30 @@ export interface ContentCheckSettings {
 
 /** A fresh default (everything off) each call: never a shared object a caller could change. */
 export function defaultContentCheckSettings(): ContentCheckSettings {
-  return { request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: {} }
+  return { request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "off" }, checker: {} }
 }
 
 const modeSchema = z.custom<ContentCheckSettingMode>(isContentCheckSettingMode)
 
-/** The shape a save must have (the admin route of a later change). */
+/**
+ * The shape a save must have (the admin route). `kie` may be left out: a page
+ * from before it existed saves without it, and the stored mode is kept
+ * ({@link settingsOfSave}).
+ */
 export const contentCheckSettingsSchema = z.object({
   request: modeSchema,
   result: modeSchema,
-  suppliers: z.object({ alternateRoute: z.boolean(), fal: z.boolean(), replicate: z.boolean() }),
+  suppliers: z.object({ alternateRoute: z.boolean(), fal: z.boolean(), replicate: z.boolean(), kie: modeSchema.optional() }),
   checker: z.record(z.string(), z.unknown()),
 })
+
+/** A save as the admin route reads it. */
+export type ContentCheckSettingsSave = z.infer<typeof contentCheckSettingsSchema>
+
+/** The settings a save writes: what it asks, with the default provider's mode, when it leaves it out, kept as `stored` has it. */
+export function settingsOfSave(asked: ContentCheckSettingsSave, stored: ContentCheckSettings): ContentCheckSettings {
+  return { ...asked, suppliers: { ...asked.suppliers, kie: asked.suppliers.kie ?? stored.suppliers.kie } }
+}
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v)
@@ -105,14 +124,53 @@ export function parseContentCheckSettings(raw: unknown): ContentCheckSettings {
       alternateRoute: flag(switches.alternateRoute, defaults.suppliers.alternateRoute),
       fal: flag(switches.fal, defaults.suppliers.fal),
       replicate: flag(switches.replicate, defaults.suppliers.replicate),
+      // A row saved before the mode existed reads it as off; so does any value that is not a mode word
+      // (a boolean form of it was never released: `true` reads off too, never a mode).
+      kie: storedMode(switches.kie, defaults.suppliers.kie),
     },
     checker: isPlainObject(raw.checker) ? { ...raw.checker } : defaults.checker,
   }
 }
 
-/** Whether these settings put either hook in a mode that sends the checker's answered texts. */
+/** Whether these settings put a hook (or the default provider's requests) in a mode that sends the checker's answered texts. */
 export function contentCheckSettingsApplyReplacement(settings: ContentCheckSettings): boolean {
-  return contentCheckModeAppliesReplacement(settings.request) || contentCheckModeAppliesReplacement(settings.result)
+  return (
+    contentCheckModeAppliesReplacement(settings.request) ||
+    contentCheckModeAppliesReplacement(settings.result) ||
+    contentCheckModeAppliesReplacement(settings.suppliers.kie)
+  )
+}
+
+/**
+ * The content check's settings as this process last read or confirmed them
+ * (`getAppSettings`), trusted for as long as a read would answer the same
+ * without asking the database again (the settings version's own window, about
+ * a second): what lets a send that is off skip the check with no `await`
+ * (`kieSendInert`, lib/content-check-send.ts). A save in this process forgets
+ * them at once; past the window, a send reads the settings as before.
+ */
+let current: { readonly settings: ContentCheckSettings; readonly until: number } | null = null
+
+/**
+ * How long settings read or confirmed current are trusted: the settings
+ * version's own window (`APP_SETTINGS_VERSION_MEMO_MS`, held equal by this
+ * module's tests), within which a read would answer from memory anyway.
+ */
+export const CURRENT_CONTENT_CHECK_SETTINGS_MS = 1_000
+
+/** Called by `getAppSettings` whenever it reads the settings or confirms its kept copy current. */
+export function noteCurrentContentCheckSettings(settings: ContentCheckSettings, forMs = CURRENT_CONTENT_CHECK_SETTINGS_MS): void {
+  current = { settings, until: Date.now() + forMs }
+}
+
+/** Called when this process saves a setting (`invalidateSettingsCache`). */
+export function forgetCurrentContentCheckSettings(): void {
+  current = null
+}
+
+/** The settings a read would answer now with no read of its own, or null when that is not known. */
+export function currentContentCheckSettings(): ContentCheckSettings | null {
+  return current !== null && Date.now() < current.until ? current.settings : null
 }
 
 /** Whether runs to `supplier` are checked at all. */
@@ -124,5 +182,19 @@ export function supplierChecked(settings: ContentCheckSettings, supplier: Conten
       return settings.suppliers.fal
     case "replicate":
       return settings.suppliers.replicate
+    case "kie":
+      return settings.suppliers.kie !== "off"
   }
+}
+
+/**
+ * The mode `hook` runs in for `supplier` (none named: the hook's own mode).
+ * The default provider's requests run in its own mode and its results never
+ * run (decided 2026-12-10); every other supplier runs in the hook's mode while
+ * its switch is on.
+ */
+export function hookModeFor(settings: ContentCheckSettings, hook: ContentCheckHook, supplier?: ContentCheckSupplier): ContentCheckSettingMode {
+  if (supplier === "kie") return hook === "request" ? settings.suppliers.kie : "off"
+  if (supplier !== undefined && !supplierChecked(settings, supplier)) return "off"
+  return settings[hook]
 }

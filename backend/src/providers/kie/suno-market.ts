@@ -32,6 +32,7 @@ import { sunoSpeechProviderInput, type SunoSpeechRun } from "@nodaro/render-rule
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { KieError, createKieTask, createSanitizedError, createUpstreamFailureError, pollKieTask, retryOnProviderTaskTimeout } from "./client.js"
+import { SOUND_ONLY_SEND } from "./content-check-fields.js"
 import { KIE_CREDIT_USD } from "./models.js"
 import { sunoCoverByIdInput, type SunoCoverByIdParams } from "./suno-cover-by-id.js"
 import {
@@ -161,7 +162,7 @@ export async function pollSunoMarketTracks(taskId: string, label: string): Promi
 /** Create a Suno Speech task for a run and poll it to its takes (two per run). */
 export async function sunoSpeech(run: SunoSpeechRun, reconcileOpts?: ReconcileOpts): Promise<SunoTaskResult> {
   return retryOnProviderTaskTimeout("Suno speech", async () => {
-    const { taskId } = await createKieTask(SUNO_SPEECH_MODEL, sunoSpeechProviderInput(run), {
+    const { taskId } = await createKieTask(SUNO_SPEECH_MODEL, sunoSpeechProviderInput(run), SOUND_ONLY_SEND, {
       modelKey: reconcileOpts?.modelKey ?? null,
       dimensions: reconcileOpts?.dimensions,
     })
@@ -228,7 +229,7 @@ export async function sunoCoverById(p: SunoCoverByIdParams, reconcileOpts?: Reco
     attempt++
     let taskId: string
     try {
-      ;({ taskId } = await createKieTask(SUNO_COVER_MARKET_MODEL, input, {
+      ;({ taskId } = await createKieTask(SUNO_COVER_MARKET_MODEL, input, SOUND_ONLY_SEND, {
         modelKey: reconcileOpts?.modelKey ?? null,
         dimensions: reconcileOpts?.dimensions,
       }))
@@ -254,7 +255,7 @@ export async function sunoConvertWavStem(
   reconcileOpts?: ReconcileOpts,
 ): Promise<SunoConvertWavResult> {
   return retryOnProviderTaskTimeout("Suno stem WAV convert", async () => {
-    const { taskId } = await createKieTask(SUNO_WAV_MARKET_MODEL, { task_id: p.taskId, audio_id: p.audioId }, {
+    const { taskId } = await createKieTask(SUNO_WAV_MARKET_MODEL, { task_id: p.taskId, audio_id: p.audioId }, SOUND_ONLY_SEND, {
       modelKey: reconcileOpts?.modelKey ?? null,
       dimensions: reconcileOpts?.dimensions,
     })
@@ -278,7 +279,7 @@ async function runSunoMarketMusic(
   reconcileOpts: ReconcileOpts | undefined,
 ): Promise<SunoTaskResult> {
   return retryOnProviderTaskTimeout(`Suno ${label.toLowerCase()}`, async () => {
-    const { taskId } = await createKieTask(marketModel, input, {
+    const { taskId } = await createKieTask(marketModel, input, SOUND_ONLY_SEND, {
       modelKey: reconcileOpts?.modelKey ?? null,
       dimensions: reconcileOpts?.dimensions,
     })

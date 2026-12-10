@@ -21,8 +21,13 @@
 /** Where the platform asks: before a request is sent, or before a result is delivered. */
 export type ContentCheckHook = "request" | "result"
 
-/** Which supplier the request goes to (or the result came from). */
-export type ContentCheckSupplier = "alternate-route" | "fal" | "replicate"
+/**
+ * Which supplier the request goes to (or the result came from). `kie`, the
+ * default provider, is asked at the request hook only: its results are never
+ * checked. A checker reads a supplier it does not know as one it does not
+ * judge (answer `skipped`), never as one of the others.
+ */
+export type ContentCheckSupplier = "alternate-route" | "fal" | "replicate" | "kie"
 
 /**
  * The mode the hook runs in when the checker is asked. `record`: the platform
@@ -253,6 +258,13 @@ export interface ContentChecker {
    * load); the platform keeps it between 1 000 and its backstop.
    */
   readonly maxWaitMs: number
+  /**
+   * The suppliers this checker judges. The platform never asks it about a
+   * supplier it does not list. Absent: the three it has always been asked
+   * about (`alternate-route`, `fal`, `replicate`), never `kie`. A supplier this
+   * build does not know is dropped with a log.
+   */
+  readonly suppliers?: readonly ContentCheckSupplier[]
   /** Judge one request. What a throw, a late answer or an unreadable one does is `onFailure`'s. */
   check(request: ContentCheckRequest, tools: ContentCheckTools): Promise<ContentCheckAnswer>
 }

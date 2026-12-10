@@ -18,7 +18,8 @@ import { Filter } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { ContentCheckListRow, ContentCheckReviewValue } from "@/ee/lib/content-check-api"
 import { JobPageLink } from "../jobs/job-detail-view"
-import { DECISION_LABELS, HOOK_LABELS, SUPPLIER_LABELS, checkErrorNote, decisionTone, formatCount, formatWhen } from "./format"
+import { DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatWhen } from "./format"
+import { useSupplierLabel } from "./supplier-labels"
 
 const CELL = "whitespace-nowrap p-2 align-top"
 const NONE = "—"
@@ -52,6 +53,7 @@ function CheckRow({
   onReview(review: ContentCheckReviewValue | null): void
   onOnlyAccount(user: { id: string; label: string }): void
 }) {
+  const supplierLabel = useSupplierLabel()
   return (
     <tr className="border-b border-border/50 last:border-0 hover:bg-muted/20" data-check-id={row.id}>
       <td className={`${CELL} tabular-nums`}>{formatWhen(row.createdAt)}</td>
@@ -66,7 +68,7 @@ function CheckRow({
       </td>
       <td className={CELL}>{row.level ?? NONE}</td>
       <td className={CELL}>{row.checkerVerdict ?? NONE}</td>
-      <td className={CELL}>{SUPPLIER_LABELS[row.supplier]}</td>
+      <td className={CELL}>{supplierLabel(row.supplier)}</td>
       <td className={CELL}>
         <span className="inline-block max-w-40 truncate align-bottom" title={row.model ?? undefined}>{row.model ?? NONE}</span>
       </td>

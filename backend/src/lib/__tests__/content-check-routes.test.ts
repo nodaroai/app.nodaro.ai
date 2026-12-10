@@ -8,10 +8,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const send = vi.hoisted(() => ({ check: vi.fn() }))
+const send = vi.hoisted(() => ({ check: vi.fn(), mode: undefined as "record" | "enforce" | undefined }))
 vi.mock("@/lib/content-check-send.js", async (orig) => ({
   ...(await orig<typeof import("../content-check-send.js")>()),
   checkSupplierSend: send.check,
+  // The route's checked send asks the outcome (the request, and whether a check ran): the stub answers it from `send.check`.
+  checkSupplierSendOutcome: async (...args: unknown[]) => ({ request: await send.check(...args), checked: true, ...(send.mode ? { mode: send.mode } : {}) }),
 }))
 
 import { ContentCheckBlockedError } from "../content-check-send.js"
@@ -78,6 +80,31 @@ describe("a video route send", () => {
     const boom = new Error("loading failed")
     send.check.mockRejectedValue(boom)
     await expect(CheckedRouteSend.video({}, videoReq, { jobId: JOB })).rejects.toBe(boom)
+  })
+})
+
+// The mode the route's check ran in (decided 2026-12-10): what a default send after it may skip depends on it.
+describe("the mode the route's check ran in", () => {
+  it("is the send's, and a later turn of the same send keeps it", async () => {
+    for (const mode of ["record", "enforce"] as const) {
+      send.check.mockReset()
+      send.check.mockImplementation(async (body: Record<string, unknown>) => body)
+      send.mode = mode
+      const memo: RouteSendMemo<PluginAlternateRouteRequest> = {}
+      expect((await CheckedRouteSend.video(memo, videoReq, { jobId: JOB })).checkedIn).toBe(mode)
+      expect((await CheckedRouteSend.video(memo, videoReq, { jobId: JOB })).checkedIn).toBe(mode)
+      expect(send.check).toHaveBeenCalledOnce()
+    }
+    send.mode = undefined
+  })
+
+  it("a check that does not say its mode reads as record (it covers no send in enforce)", async () => {
+    send.check.mockReset()
+    send.check.mockImplementation(async (body: Record<string, unknown>) => body)
+    send.mode = undefined
+    const sent = await CheckedRouteSend.image({}, imageReq, { jobId: JOB })
+    expect(sent.checkedIn).toBe("record")
+    expect(sent.checked).toBe(true)
   })
 })
 

@@ -15,7 +15,8 @@
  */
 import { useJobContentChecks } from "@/ee/hooks/queries/use-content-check"
 import type { ContentCheckJobRow, ContentCheckSentTexts } from "@/ee/lib/content-check-api"
-import { DECISION_LABELS, HOOK_LABELS, SUPPLIER_LABELS, checkErrorNote, decisionTone, formatCount, formatMs, formatWhen } from "./format"
+import { DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatMs, formatWhen } from "./format"
+import { useSupplierLabel } from "./supplier-labels"
 
 const CELL = "whitespace-nowrap p-2 align-top"
 const NONE = "—"
@@ -75,6 +76,7 @@ function SentTexts({ rows, sentTexts }: { rows: readonly ContentCheckJobRow[]; s
 
 export function ContentCheckJobSection({ jobId }: { jobId: string }) {
   const checks = useJobContentChecks(jobId)
+  const supplierLabel = useSupplierLabel()
   const rows = checks.data?.rows ?? []
   if (rows.length === 0) return null
   return (
@@ -94,7 +96,7 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
               <tr key={row.id} className="border-b border-border/50 last:border-0">
                 <td className={`${CELL} tabular-nums`}>{formatWhen(row.createdAt)}</td>
                 <td className={CELL}>{HOOK_LABELS[row.hook]}</td>
-                <td className={CELL}>{SUPPLIER_LABELS[row.supplier]}</td>
+                <td className={CELL}>{supplierLabel(row.supplier)}</td>
                 <td className={CELL}>
                   <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${decisionTone(row.decision)}`}>
                     {DECISION_LABELS[row.decision]}

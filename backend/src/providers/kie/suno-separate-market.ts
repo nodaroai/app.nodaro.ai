@@ -32,6 +32,7 @@ import {
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { createKieTask, createSanitizedError, pollKieTask, retryOnProviderTaskTimeout } from "./client.js"
+import { SOUND_ONLY_SEND } from "./content-check-fields.js"
 import type { SunoSeparateResult } from "./suno-client.js"
 import { separateFailure } from "./suno-separate-refusals.js"
 import { sunoStemFieldFor } from "./suno-stem-fields.js"
@@ -86,7 +87,7 @@ export async function sunoSeparateMarket(
   }
 
   return retryOnProviderTaskTimeout("Suno separate", async () => {
-    const { taskId } = await createKieTask(SEPARATE_VOCALS_MODEL, input, {
+    const { taskId } = await createKieTask(SEPARATE_VOCALS_MODEL, input, SOUND_ONLY_SEND, {
       modelKey: sunoSeparateCreditId(type),
       dimensions: reconcileOpts?.dimensions,
     })

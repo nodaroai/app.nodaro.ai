@@ -25,7 +25,7 @@ import { NODARO_MOTION_SHOT_LOCK_KEY, parseNodaroMotionShotLock, type NodaroMoti
 import { NODARO_MOTION_SHOT_LIST_FPS_KEY, parseNodaroMotionShotListFps, type NodaroMotionShotListFps } from "./nodaro-motion-shot-list-fps.js"
 import { NODARO_MOTION_FLASH_OFFER_KEY, parseNodaroMotionFlashOffer, type NodaroMotionFlashOffer } from "./nodaro-motion-flash-offer.js"
 import { videoRoutePolicyKey, videoRoutePriceFactorsKey, parseVideoRoutePolicy, parseVideoRoutePriceFactors, type VideoRoutePolicy, type VideoRoutePriceFactors } from "./video-route-policy.js"
-import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsApplyReplacement, contentCheckSettingsKey, defaultContentCheckSettings, isContentCheckSettingsKey, parseContentCheckSettings, type ContentCheckSettings } from "./content-check-settings.js"
+import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsApplyReplacement, contentCheckSettingsKey, defaultContentCheckSettings, forgetCurrentContentCheckSettings, isContentCheckSettingsKey, noteCurrentContentCheckSettings, parseContentCheckSettings, type ContentCheckSettings } from "./content-check-settings.js"
 import { NODARO_MOTION_FACE_GROW_KEY, parseNodaroMotionFaceGrow, type NodaroMotionFaceGrow } from "./nodaro-motion-face-grow-setting.js"
 import { NODARO_MOTION_STEPS_KEY, parseNodaroMotionSteps, type NodaroMotionSteps } from "./nodaro-motion-steps.js"
 import { NODARO_MOTION_PULSE_AUDIO_KEY, parseNodaroMotionPulseAudio, type CastSwapPulseAudio } from "./cast-swap-pulse-audio.js"
@@ -317,7 +317,11 @@ export async function getAppSettings(): Promise<AppSettings> {
   const cached = cachedSettings
   if (cached && Date.now() - cacheTimestamp < CACHE_TTL_MS && !(await appSettingsChangedSince(cachedVersion))) {
     // A save in this process while the version was checked dropped the copy.
-    if (cachedSettings === cached) return cached
+    if (cachedSettings === cached) {
+      // Confirmed current: a read in the version's own window would answer the same (content-check-settings.ts).
+      noteCurrentContentCheckSettings(cached.content_check_settings)
+      return cached
+    }
   }
 
   // If another call is already refreshing, await it
@@ -595,6 +599,7 @@ async function refreshSettings(): Promise<AppSettings> {
     cachedSettings = settings
     cacheTimestamp = Date.now()
     cachedVersion = version
+    noteCurrentContentCheckSettings(settings.content_check_settings)
   }
 
   return settings
@@ -623,6 +628,7 @@ export function invalidateSettingsCache(): void {
   cachedVersion = null
   inflight = null
   forgetAppSettingsVersion()
+  forgetCurrentContentCheckSettings()
 }
 
 /**

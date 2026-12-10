@@ -7,7 +7,11 @@
  * the request hook in `content_checks` for this install, read by job id (the
  * table's job index), names the supplier, model and job type the result is
  * checked under. A job whose request no supplier's check saw is not looked
- * at, and neither is a result with no picture or video in it. A job whose
+ * at, and neither is a result with no picture or video in it. Only the
+ * suppliers whose results are checked count (`CONTENT_CHECK_RESULT_SUPPLIERS`):
+ * the default provider's request checks (`kie`, decided 2026-12-10) are never
+ * read here, so a result of the default provider is never checked, blocked,
+ * kept or refunded by the check. A job whose
  * request this process checked but whose record is missing (its write failed)
  * is logged.
  *
@@ -27,7 +31,7 @@
  * past it. Never throws: a failure of its own (the lookup included) lets the
  * completion go on, logged; a checker that fails is the run's to decide.
  */
-import { getContentChecker, type ContentCheckItem, type ContentCheckSupplier } from "./content-check.js"
+import { CONTENT_CHECK_RESULT_SUPPLIERS, getContentChecker, isResultCheckedSupplier, type ContentCheckItem, type ContentCheckResultSupplier } from "./content-check.js"
 import type { HeldCommitReplay } from "./job-policy.js"
 import type { FinalizedSettle } from "./finalized-settle.js"
 
@@ -45,8 +49,6 @@ export interface ResultCheckContext {
   /** The completion funnel's own step-5 settle (handed in: this module never imports the funnel). Absent: nothing is kept. */
   readonly settle?: FinalizedSettle
 }
-
-const SUPPLIERS: readonly ContentCheckSupplier[] = ["alternate-route", "fal", "replicate"]
 
 const isUrl = (v: unknown): v is string => typeof v === "string" && /^https?:\/\//i.test(v.trim())
 
@@ -66,7 +68,7 @@ export function resultCheckItems(outputData: unknown): ContentCheckItem[] {
 
 /** What the job's checked request recorded: the supplier, model, type and owner its result is checked under. */
 interface CheckedRequest {
-  readonly supplier: ContentCheckSupplier
+  readonly supplier: ContentCheckResultSupplier
   readonly model: string | null
   readonly jobType: string | null
   readonly userId: string | null
@@ -74,6 +76,7 @@ interface CheckedRequest {
 
 interface RequestRowFilter {
   eq(column: string, value: string): RequestRowFilter
+  in(column: "supplier", values: readonly string[]): RequestRowFilter
   limit(n: number): PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
 }
 interface RequestRowTable {
@@ -94,21 +97,23 @@ const RESULT_ROWS_READ = 20
 async function checkedRequestOf(jobId: string): Promise<CheckedRequest | "none" | "unreadable" | "checked"> {
   const [{ supabase }, { getRuntimeEnv }] = await Promise.all([import("./supabase.js"), import("./runtime-env.js")])
   const table = supabase.from("content_checks" as "assets") as unknown as RequestRowTable
-  const read = (hook: "request" | "result", columns: string, rows: number) =>
-    table.select(columns).eq("job_id", jobId).eq("hook", hook).eq("runtime_env", getRuntimeEnv()).limit(rows)
-  const { data, error } = await read("request", "supplier, model, job_type, user_id", 1)
+  const rowsOf = (hook: "request" | "result", columns: string) =>
+    table.select(columns).eq("job_id", jobId).eq("hook", hook).eq("runtime_env", getRuntimeEnv())
+  // Only a request check of a supplier whose results are checked: the default provider's
+  // (`kie`, never result-checked) is never the row that stands for the job's request.
+  const { data, error } = await rowsOf("request", "supplier, model, job_type, user_id").in("supplier", CONTENT_CHECK_RESULT_SUPPLIERS).limit(1)
   if (error) {
     console.warn(`[content-check] the result check of job ${jobId} could not read its request's check: ${error.message}`)
     return "unreadable"
   }
   const row = (data?.[0] as { supplier?: unknown; model?: unknown; job_type?: unknown; user_id?: unknown } | undefined) ?? null
-  if (!row || !SUPPLIERS.includes(row.supplier as ContentCheckSupplier)) return "none"
+  if (!row || !isResultCheckedSupplier(row.supplier)) return "none"
   // Unreadable earlier results: the check runs (a second record is the lesser fault).
-  const earlier = await read("result", "decision, check_error", RESULT_ROWS_READ)
+  const earlier = await rowsOf("result", "decision, check_error").limit(RESULT_ROWS_READ)
   const results = (earlier.error ? [] : (earlier.data ?? [])) as Array<{ decision?: unknown; check_error?: unknown }>
   if (results.length > 0 && results.every((r) => r.decision !== "blocked" && r.check_error == null)) return "checked"
   return {
-    supplier: row.supplier as ContentCheckSupplier,
+    supplier: row.supplier,
     model: typeof row.model === "string" ? row.model : null,
     jobType: typeof row.job_type === "string" ? row.job_type : null,
     userId: typeof row.user_id === "string" ? row.user_id : null,

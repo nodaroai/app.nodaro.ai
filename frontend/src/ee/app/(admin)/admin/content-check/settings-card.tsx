@@ -13,6 +13,12 @@
  *   the form read-only, and why. With no checker installed, the one save
  *   offered turns both hooks off (the server refuses any other).
  * - A save over a newer one (409) asks for a reload, never overwrites it.
+ * - The default provider (`kie`, decided 2026-12-10) has a request mode of
+ *   its own, off until an admin sets it; its results are never checked, and
+ *   the Result check says which suppliers' results it reads (the server's
+ *   list).
+ * - Each supplier shows the name the installed plugin gives it, else its
+ *   neutral label.
  */
 import { useEffect, useId, useMemo, useState } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
@@ -21,28 +27,43 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { useContentCheckSettings, useSaveContentCheckSettings } from "@/ee/hooks/queries/use-content-check"
 import {
+  CONTENT_CHECK_SUPPLIERS,
   ContentCheckApiError,
   type ContentCheckModeOption,
   type ContentCheckSettingField,
   type ContentCheckSettingsView,
+  type ContentCheckSupplier,
   type ContentCheckSupplierSwitches,
 } from "@/ee/lib/content-check-api"
 import { CheckerFields, type CheckerFieldValue } from "./checker-fields"
-import { fitsField, formatSeconds, formatWhen } from "./format"
+import { fitsField, formatSeconds, formatWhen, supplierLabelOf } from "./format"
 
 interface Draft {
   request: string
   result: string
-  suppliers: ContentCheckSupplierSwitches
+  /** The three switches, and the default provider's own request mode. */
+  suppliers: Required<ContentCheckSupplierSwitches>
   /** The checker settings set here or saved (a number as its text): a field not in it follows the checker's default. */
   checker: Record<string, CheckerFieldValue>
 }
 
-const SUPPLIERS: ReadonlyArray<{ key: keyof ContentCheckSupplierSwitches; label: string }> = [
-  { key: "alternateRoute", label: "Alternate route" },
-  { key: "fal", label: "fal" },
-  { key: "replicate", label: "Replicate" },
+/** Each switch, by the supplier it turns on. The default provider has a mode of its own instead. */
+const SUPPLIERS: ReadonlyArray<{ key: "alternateRoute" | "fal" | "replicate"; supplier: ContentCheckSupplier }> = [
+  { key: "alternateRoute", supplier: "alternate-route" },
+  { key: "fal", supplier: "fal" },
+  { key: "replicate", supplier: "replicate" },
 ]
+
+/** The suppliers whose results are checked, when an older server does not say: every one but the default provider. */
+const RESULT_SUPPLIERS_BEFORE: readonly ContentCheckSupplier[] = ["alternate-route", "fal", "replicate"]
+
+/** The suppliers a checker that lists none judges (and what an older server's checker judges). */
+const JUDGED_WHEN_UNLISTED: readonly ContentCheckSupplier[] = ["alternate-route", "fal", "replicate"]
+
+/** "a, b and c". */
+function listed(words: readonly string[]): string {
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`
+}
 
 const SELECT =
   "flex h-10 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
@@ -62,7 +83,9 @@ export function draftOf(view: ContentCheckSettingsView): Draft {
     if (!fitsField(field, saved)) continue
     checker[field.key] = field.kind === "number" ? String(saved) : (saved as CheckerFieldValue)
   }
-  return { request: view.settings.request, result: view.settings.result, suppliers: { ...view.settings.suppliers }, checker }
+  // A row (or a server) from before the default provider's mode: it is off.
+  const kie = typeof view.settings.suppliers.kie === "string" ? view.settings.suppliers.kie : "off"
+  return { request: view.settings.request, result: view.settings.result, suppliers: { ...view.settings.suppliers, kie }, checker }
 }
 
 /** The checker settings a save sends (declared fields only, each read as its kind), and what is wrong with any. */
@@ -85,11 +108,22 @@ function sameDraft(a: Draft, b: Draft, fields: readonly ContentCheckSettingField
   return a.request === b.request
     && a.result === b.result
     && SUPPLIERS.every(({ key }) => a.suppliers[key] === b.suppliers[key])
+    && a.suppliers.kie === b.suppliers.kie
     && sorted(checkerPayloadOf(a, fields).values) === sorted(checkerPayloadOf(b, fields).values)
     && Object.keys(checkerPayloadOf(a, fields).errors).length === 0
 }
 
-function ModeSelect({ label, value, modes, disabled, onChange }: { label: string; value: string; modes: readonly ContentCheckModeOption[]; disabled: boolean; onChange(next: string): void }) {
+function ModeSelect({ label, value, modes, disabled, unavailable = [], note, onChange }: {
+  label: string
+  value: string
+  modes: readonly ContentCheckModeOption[]
+  disabled: boolean
+  /** Modes shown but not choosable (the rest, `off` among them, stay choosable). */
+  unavailable?: readonly string[]
+  /** A line under the mode's own consequence (what the select covers, or why it cannot be changed). */
+  note?: string
+  onChange(next: string): void
+}) {
   const id = useId()
   const chosen = modes.find((m) => m.value === value)
   return (
@@ -98,10 +132,13 @@ function ModeSelect({ label, value, modes, disabled, onChange }: { label: string
       <select id={id} className={`${SELECT} sm:w-56`} value={value} disabled={disabled} aria-describedby={`${id}-says`} onChange={(e) => onChange(e.target.value)}>
         {!chosen && <option value={value}>{value}</option>}
         {modes.map((m) => (
-          <option key={m.value} value={m.value}>{m.label}</option>
+          <option key={m.value} value={m.value} disabled={unavailable.includes(m.value)}>{m.label}</option>
         ))}
       </select>
-      <p id={`${id}-says`} className="text-xs text-muted-foreground">{chosen ? `${chosen.label}: ${chosen.consequence}` : ""}</p>
+      <p id={`${id}-says`} className="text-xs text-muted-foreground">
+        {chosen ? `${chosen.label}: ${chosen.consequence}` : ""}
+        {note ? <span className="block">{note}</span> : null}
+      </p>
     </div>
   )
 }
@@ -118,12 +155,14 @@ function CheckerBehaviour({ checker }: { checker: NonNullable<ContentCheckSettin
   )
 }
 
-function SupplierSwitch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled: boolean; onChange(next: boolean): void }) {
+function SupplierSwitch({ label, checked, disabled, notJudged, onChange }: { label: string; checked: boolean; disabled: boolean; notJudged: boolean; onChange(next: boolean): void }) {
   const id = useId()
   return (
     <div className="flex items-center gap-3">
-      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
+      {/* A supplier the installed checker does not judge can be turned off, never on. */}
+      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled || (notJudged && !checked)} aria-describedby={notJudged ? `${id}-not-judged` : undefined} />
       <label htmlFor={id} className="text-sm">{label}</label>
+      {notJudged && <span id={`${id}-not-judged`} className="text-xs text-muted-foreground">not checked by the installed checker</span>}
     </div>
   )
 }
@@ -160,8 +199,14 @@ export function SettingsCard() {
   const noChecker = data.checker === null
   const changed = !sameDraft(draft, draftOf(data), fields)
   const hasErrors = Object.keys(payload.errors).length > 0
-  // With no checker installed, a save may only turn both hooks off.
-  const blockedByNoChecker = noChecker && !(draft.request === "off" && draft.result === "off")
+  // With no checker installed, a save may only turn every check off.
+  const blockedByNoChecker = noChecker && !(draft.request === "off" && draft.result === "off" && draft.suppliers.kie === "off")
+  const kieLabel = supplierLabelOf("kie", data.supplierLabels)
+  // The suppliers the installed checker does not judge (an older server: derived from the list it serves,
+  // else every one but the original three).
+  const notJudged: readonly ContentCheckSupplier[] = data.notJudged
+    ?? (data.checker === null ? [] : CONTENT_CHECK_SUPPLIERS.filter((s) => !(data.checker!.suppliers ?? JUDGED_WHEN_UNLISTED).includes(s)))
+  const kieNotJudged = notJudged.includes("kie")
   const set = (patch: Partial<Draft>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev))
 
   async function onSave() {
@@ -194,7 +239,7 @@ export function SettingsCard() {
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
             No content checker is installed on this deployment.
-            {data.canSave ? " Until one is, a save can only turn both checks off." : ""}
+            {data.canSave ? " Until one is, a save can only turn every check off." : ""}
           </span>
         </p>
       )}
@@ -206,18 +251,36 @@ export function SettingsCard() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <ModeSelect label="Request check" value={draft.request} modes={data.modes} disabled={readOnly} onChange={(request) => set({ request })} />
-        <ModeSelect label="Result check" value={draft.result} modes={data.modes} disabled={readOnly} onChange={(result) => set({ result })} />
+        <div className="flex flex-col gap-1">
+          <ModeSelect label="Result check" value={draft.result} modes={data.modes} disabled={readOnly} onChange={(result) => set({ result })} />
+          <p className="text-xs text-muted-foreground" data-testid="result-suppliers">
+            {`Checks results from ${listed((data.resultSuppliers ?? RESULT_SUPPLIERS_BEFORE).map((s) => supplierLabelOf(s, data.supplierLabels)))} only.`}
+          </p>
+        </div>
+        <ModeSelect
+          label={`${kieLabel} requests`}
+          value={draft.suppliers.kie}
+          modes={data.modes}
+          disabled={readOnly}
+          // Off can always be chosen and saved; only the modes that check are out of reach.
+          unavailable={kieNotJudged ? data.modes.map((m) => m.value).filter((v) => v !== "off") : []}
+          note={kieNotJudged
+            ? `The installed checker does not check ${kieLabel}, so its requests are never checked here.`
+            : `Its own mode: the Request check does not apply to ${kieLabel}. Results from ${kieLabel} are never checked.`}
+          onChange={(kie) => set({ suppliers: { ...draft.suppliers, kie } })}
+        />
       </div>
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Suppliers checked</legend>
         <div className="flex flex-wrap gap-6">
-          {SUPPLIERS.map(({ key, label }) => (
+          {SUPPLIERS.map(({ key, supplier }) => (
             <SupplierSwitch
               key={key}
-              label={label}
+              label={supplierLabelOf(supplier, data.supplierLabels)}
               checked={draft.suppliers[key]}
               disabled={readOnly}
+              notJudged={notJudged.includes(supplier)}
               onChange={(next) => set({ suppliers: { ...draft.suppliers, [key]: next } })}
             />
           ))}
@@ -258,7 +321,7 @@ export function SettingsCard() {
         </Button>
         {!readOnly && !changed && <span className="text-xs text-muted-foreground">No changes</span>}
         {!readOnly && changed && blockedByNoChecker && (
-          <span className="text-xs text-muted-foreground">With no checker installed, set both checks to Off to save.</span>
+          <span className="text-xs text-muted-foreground">With no checker installed, set every check to Off to save.</span>
         )}
       </div>
     </section>

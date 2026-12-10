@@ -17,6 +17,7 @@
  *    and the speakers are only there.
  */
 import { createSanitizedError, runKieTask, sleep, MAX_POLL_ATTEMPTS_VIDEO } from "./client.js"
+import type { KieSendCheck } from "./content-check-fields.js"
 import { KIE_CREDIT_USD } from "./models.js"
 import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { safeFetch } from "../../lib/safe-fetch.js"
@@ -127,6 +128,9 @@ export async function nemotronOutputFromResult(
 }
 
 /** Run one transcription (or translation) on KIE and map its answer. */
+/** A transcription sends sound and makes text: no picture or video (the content check's request hook). */
+const NEMOTRON_TRANSCRIBE_SEND: KieSendCheck = { exempt: "writes down speech: sound in, text out, no picture or video" }
+
 export async function runNemotronTranscribe(
   req: NemotronTranscribeRequest & { readonly fallbackDurationSec?: number },
   reconcileOpts?: ReconcileOpts,
@@ -135,7 +139,7 @@ export async function runNemotronTranscribe(
   console.log(
     `[KIE.ai] Nemotron 3.5 Transcribe (${req.targetLanguage ? `translate → ${req.targetLanguage}` : req.wordTimestamps ? "word timings" : "transcript"})`,
   )
-  const { resultJson, rawRecordInfo } = await runKieTask(NEMOTRON_KIE_MODEL, input, MAX_POLL_ATTEMPTS_VIDEO, undefined, {
+  const { resultJson, rawRecordInfo } = await runKieTask(NEMOTRON_KIE_MODEL, input, NEMOTRON_TRANSCRIBE_SEND, MAX_POLL_ATTEMPTS_VIDEO, undefined, {
     ...reconcileOpts,
     modelKey: NEMOTRON_TRANSCRIBE_ID,
     // KIE bills this model per second of the audio: the measured length is the

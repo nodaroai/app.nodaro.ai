@@ -37,6 +37,8 @@ const UNVERSIONED: Readonly<Record<string, string>> = {
   "ee/lib/trends/catalog-stamp.ts": "is a stamp of its own (`trends_catalog_stamp`, trusted 2 s), read by the trend answers it keeps",
   "lib/provider-credentials.ts":
     "STILL ON ITS TTL (30 s): its snapshot is mostly the provider_credentials table, which the version does not cover; a route that finds no provider forces a re-read",
+  "ee/lib/content-check-admin.ts":
+    "no cache of the rows: its module state is whether the database takes the default provider as a supplier (a schema fact, from a probe of a function), and every read of the settings row goes to the database",
   "ee/concurrency-lanes/plan-sizes.ts":
     "STILL ON ITS TTL (60 s): it caches the lane plan and override tables beside its two app_settings rows, and the version covers only app_settings",
 }

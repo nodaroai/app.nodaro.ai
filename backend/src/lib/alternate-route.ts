@@ -518,6 +518,7 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
     modelKey: run.provider,
     body: defaultBody,
     ...(defaultBody !== run.body ? { answered: true as const, askedTexts: routeTextsOf(run.body) } : {}),
+    ...(sent.checkedIn ? { checkedIn: sent.checkedIn } : {}),
   }
   const claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId, fallback })
   const claimed = await claim(jobId, claimedInput, sent)

@@ -14,6 +14,8 @@ const db = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   error: null as { message: string } | null,
   filters: [] as Array<[string, string]>,
+  /** The suppliers the current read keeps (its `.in("supplier", …)`), cleared once it is answered. */
+  suppliers: null as string[] | null,
   reads: 0,
 }))
 
@@ -23,11 +25,15 @@ vi.mock("@/lib/runtime-env.js", () => ({ getRuntimeEnv: () => "env-a" }))
 vi.mock("@/lib/supabase.js", () => {
   const filter = {
     eq: (column: string, value: string) => (db.filters.push([column, value]), filter),
+    in: (column: string, values: readonly string[]) => (db.filters.push([column, values.join(",")]), (db.suppliers = [...values]), filter),
     limit: async () => {
       db.reads++
       // The hook this read filtered on is the newest ["hook", …] filter.
       const hook = [...db.filters].reverse().find(([column]) => column === "hook")?.[1]
-      return { data: db.error ? null : db.rows.filter((r) => (r.hook ?? "request") === hook), error: db.error }
+      const suppliers = db.suppliers
+      db.suppliers = null
+      const rows = db.rows.filter((r) => (r.hook ?? "request") === hook && (!suppliers || suppliers.includes(String(r.supplier))))
+      return { data: db.error ? null : rows, error: db.error }
     },
   }
   return { supabase: { from: () => ({ select: () => filter }) } }
@@ -84,9 +90,23 @@ describe("only a job whose request was checked", () => {
   it("reads this job's request row, then its result rows, in this install", async () => {
     await checkJobResult(JOB, fields)
     expect(db.filters).toEqual([
-      ["job_id", JOB], ["hook", "request"], ["runtime_env", "env-a"],
+      ["job_id", JOB], ["hook", "request"], ["runtime_env", "env-a"], ["supplier", "alternate-route,fal,replicate"],
       ["job_id", JOB], ["hook", "result"], ["runtime_env", "env-a"],
     ])
+  })
+
+  // The default provider's request check (decided 2026-12-10) is never what stands for the job's request.
+  it("a request check of the default provider (kie) is never read: its result is not checked, blocked, kept or refunded", async () => {
+    db.rows = [{ hook: "request", supplier: "kie", model: "model-k", job_type: "generate-image", user_id: USER }]
+    expect(await checkJobResult(JOB, fields)).toBe("continue")
+    expect(run.check).not.toHaveBeenCalled()
+    expect(gate.block).not.toHaveBeenCalled()
+  })
+
+  it("a job with a default provider's request check beside another supplier's is checked under the other's", async () => {
+    db.rows = [{ hook: "request", supplier: "kie", model: "model-k", job_type: "generate-image", user_id: USER }, requestRow]
+    await checkJobResult(JOB, fields)
+    expect(run.check).toHaveBeenCalledWith(expect.objectContaining({ hook: "result", supplier: "replicate", model: "model-x" }))
   })
 
   it("a result whose check already answered is not checked again", async () => {

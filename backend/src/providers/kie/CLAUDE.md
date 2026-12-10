@@ -65,6 +65,30 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
   into `SunoCoverByIdRefusedError`, so a refused resend never also starts the
   file lane (and that lane's own resend).
 
+### Every create declares what it sends to the content check
+- Every create of these clients (`createKieTask`, `runKieTask`, the VEO, Kling 3.0,
+  Kontext, Luma, Runway / Aleph, Omni and Suno creates) takes what its request
+  carries for the content check's request hook (decided 2026-12-10): the fields of
+  its texts, input pictures and input videos (`KieSendCheck`, the lane declarations
+  in `content-check-fields.ts`), or `{ exempt: "<why>" }`. The compiler holds every
+  caller to it; a new create checks with `kieSendInert(cc) ? input : await
+  checkKieSend(input, cc, ctx)` before its POST, outside its resend loop. A lane
+  that resends after a provider timeout (`retryOnProviderTaskTimeout`) checks once
+  before the loop and its create declares `CHECKED_BY_CALLER_SEND`. A send that makes
+  sound only declares `SOUND_ONLY_SEND` (pictures and video only, decided 2026-12-10).
+- A new field of a lane's body must be declared: `__tests__/content-check-field-coverage.test.ts`
+  builds every lane's real body for every model and fails an address not declared under its
+  kind, and any other string not declared as a text nor listed as never read (a setting from a
+  fixed list, a platform-set handle) with why. A subject's or element's name is a text the
+  check never replaces (`fixedTexts`: an answer that would replace it refuses the request).
+  `providers/__tests__/content-check-send-sites.test.ts` fails a POST that is not checked first,
+  and any `providerFetch` whose supplier, method or init it cannot read (or a bare `fetch` here);
+  `providers/__tests__/content-check-exempt-census.test.ts` lists every `exempt` declaration with
+  its reason and every file that sends under a named one. Sound and masks are never declared.
+- A send after the alternate route whose texts the route's check answered declares
+  `afterRouteSend(take, OWN_FIELDS)`: the lane's pictures and videos, never its texts
+  (`routeAnsweredSend`). Results of this provider are never checked.
+
 ### What a task cost is recorded from the task's own record
 - `jobs.provider_cost` on a KIE video or audio lane is `kieBilledCostUsd(rawRecordInfo, modelConfig.cost)`
   (`billed-cost.ts`): the record's `creditsConsumed` (in `data`) × `KIE_CREDIT_USD`, else the

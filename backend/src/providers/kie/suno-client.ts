@@ -12,7 +12,9 @@
 
 import { config } from "../../lib/config.js"
 import { KIE_API_BASE, createSanitizedError, createUpstreamFailureError, retryOnProviderTaskTimeout, sleep, pollDelay } from "./client.js"
+import { SOUND_ONLY_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import {
@@ -353,11 +355,17 @@ interface SunoRecordInfoResponse {
 // SHARED HELPERS
 // =============================================================================
 
+// Every Suno send makes sound only and is not checked (decided 2026-12-10), but the music video,
+// which works on a finished track of the job's own and sends no text, picture or video.
+const SUNO_TRACK_ONLY_SEND: KieSendCheck = { exempt: "works on a finished track of the job's own: no text, picture or video is sent" }
+
 interface CreateSunoTaskOpts {
   /** API path after KIE_API_BASE, e.g. "/api/v1/generate" */
   path: string
   /** Request body (already fully constructed by the caller) */
   body: Record<string, unknown>
+  /** What the request sends (the content check's request hook): checked before it goes, once per request. */
+  contentCheck: KieSendCheck
   /** Operation word used in failed/error/missing-taskId messages, e.g. "generate" */
   opName: string
   /** createSanitizedError 2nd arg, e.g. "Music generation" */
@@ -387,8 +395,10 @@ interface CreateSunoTaskOpts {
  * `debugLabel`.
  */
 async function createSunoTask(opts: CreateSunoTaskOpts): Promise<string> {
-  const { path, body, opName, label, reconcileOpts, debugLabel } = opts
+  const { path, opName, label, reconcileOpts, debugLabel, contentCheck } = opts
   const jsonOpName = opts.jsonOpName ?? opName
+  // A resend of the same request (a task KIE timed out) finds the texts it was prepared with.
+  const body = kieSendInert(contentCheck) ? opts.body : await checkKieSend(opts.body, contentCheck, kieSendContext(reconcileOpts?.modelKey, `suno.${opName}`, { reconcileOpts }))
 
   const apiKey = config.KIE_API_KEY
   if (!apiKey) {
@@ -676,6 +686,7 @@ export async function sunoGenerate(
     const taskId = await createSunoTask({
       path: "/api/v1/generate",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "generate",
       label: "Music generation",
       reconcileOpts,
@@ -726,6 +737,7 @@ export async function sunoCover(
     const taskId = await createSunoTask({
       path: "/api/v1/generate/upload-cover",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "cover",
       label: "Music generation",
       reconcileOpts,
@@ -789,6 +801,7 @@ export async function sunoExtend(
     const taskId = await createSunoTask({
       path: "/api/v1/generate/extend",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "extend",
       label: "Music generation",
       reconcileOpts,
@@ -818,6 +831,7 @@ export async function sunoLyrics(
     const taskId = await createSunoTask({
       path: "/api/v1/lyrics",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "lyrics",
       label: "Lyrics generation",
       reconcileOpts,
@@ -993,6 +1007,7 @@ export async function sunoSeparate(
     const taskId = await createSunoTask({
       path: "/api/v1/vocal-removal/generate",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "separate",
       label: "Stem separation",
       reconcileOpts,
@@ -1113,6 +1128,7 @@ export async function sunoMusicVideo(
     const taskId = await createSunoTask({
       path: "/api/v1/mp4/generate",
       body,
+      contentCheck: SUNO_TRACK_ONLY_SEND,
       opName: "music video",
       label: "Music video generation",
       reconcileOpts,
@@ -1260,6 +1276,7 @@ export async function sunoReplaceSection(
     const taskId = await createSunoTask({
       path: "/api/v1/generate/replace-section",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "replace section",
       label: "Replace section",
       reconcileOpts,
@@ -1290,9 +1307,10 @@ export async function sunoStyleBoost(
     )
   }
 
-  const body: Record<string, unknown> = {
+  const asked: Record<string, unknown> = {
     content: params.content,
   }
+  const body = kieSendInert(SOUND_ONLY_SEND) ? asked : await checkKieSend(asked, SOUND_ONLY_SEND)
 
   if (DEBUG) console.log(`[Suno] Style boost request`)
   if (DEBUG) console.log(`[Suno] Request:`, JSON.stringify(body, null, 2))
@@ -1390,6 +1408,7 @@ export async function sunoConvertWav(
     const taskId = await createSunoTask({
       path: "/api/v1/wav/generate",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "WAV convert",
       label: "WAV conversion",
       reconcileOpts,
@@ -1536,6 +1555,7 @@ export async function sunoUploadExtend(
     const taskId = await createSunoTask({
       path: "/api/v1/generate/upload-extend",
       body,
+      contentCheck: SOUND_ONLY_SEND,
       opName: "upload extend",
       label: "Upload extend",
       reconcileOpts,
@@ -1640,14 +1660,17 @@ interface VoiceRecordInfoResponse {
 
 async function postVoiceJson(
   path: string,
-  body: Record<string, unknown>,
+  asked: Record<string, unknown>,
   errLabel: string,
+  /** What the request sends (the content check's request hook): checked before it goes. */
+  contentCheck: KieSendCheck,
   meta?: EgressMeta,
 ): Promise<string> {
   const apiKey = config.KIE_API_KEY
   if (!apiKey) {
     throw createSanitizedError(`KIE_API_KEY is not configured`, errLabel)
   }
+  const body = kieSendInert(contentCheck) ? asked : await checkKieSend(asked, contentCheck, kieSendContext(meta?.modelKey, path))
 
   if (DEBUG) console.log(`[Suno Voice] POST ${path}`, JSON.stringify(body))
 
@@ -1771,7 +1794,7 @@ export async function sunoVoiceValidate(
 
   // OUR Nodaro key for the free validate task (ownership rows are tagged
   // "suno-voice-validate"); single-purpose funnel → hardcode the key.
-  const taskId = await postVoiceJson("/api/v1/voice/validate", body, "Suno voice validate", {
+  const taskId = await postVoiceJson("/api/v1/voice/validate", body, "Suno voice validate", SOUND_ONLY_SEND, {
     modelKey: "suno-voice-validate",
   })
   return { taskId }
@@ -1807,6 +1830,7 @@ export async function sunoVoiceRegenerate(taskId: string): Promise<{ taskId: str
     "/api/v1/voice/regenerate",
     { taskId, calBackUrl: "https://callback.placeholder" },
     "Suno voice regenerate",
+    SOUND_ONLY_SEND,
     // Free, same ownership tag as validate.
     { modelKey: "suno-voice-validate" },
   )
@@ -1831,7 +1855,7 @@ export async function sunoVoiceGenerate(
 
   // OUR Nodaro key for the billed persona create (reserved as
   // "suno-voice-create"); single-purpose funnel → hardcode the key.
-  const taskId = await postVoiceJson("/api/v1/voice/generate", body, "Suno voice generate", {
+  const taskId = await postVoiceJson("/api/v1/voice/generate", body, "Suno voice generate", SOUND_ONLY_SEND, {
     modelKey: "suno-voice-create",
   })
   return { taskId }
