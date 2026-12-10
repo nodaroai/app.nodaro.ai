@@ -1,6 +1,7 @@
 import { SITE_ASSET_ARCHIVE_PREFIX } from "./site-asset-keys.js"
 import { MAKER_LOGO_PREFIX } from "./maker-logo-keys.js"
 import { EVIDENCE_STORAGE_PREFIX } from "./evidence-keys.js"
+import { HELD_STORAGE_PREFIX } from "./held-keys.js"
 
 export interface KeptStoragePrefix {
   prefix: string
@@ -33,6 +34,10 @@ export const KEPT_STORAGE_PREFIXES: readonly KeptStoragePrefix[] = [
   {
     prefix: EVIDENCE_STORAGE_PREFIX,
     why: "a restricted file's bytes, kept as evidence of a complaint until its lift moves them back (lib/content-restriction-bytes.ts)",
+  },
+  {
+    prefix: HELD_STORAGE_PREFIX,
+    why: "a blocked result's files, held for an admin's review until they expire; only the hold's own clean-up deletes them (lib/held-objects.ts)",
   },
 ]
 

@@ -7,7 +7,7 @@
  *   PUT  /v1/admin/content-check/settings                 { settings, expectedUpdatedAt }: save (platform operators; audit-logged)
  *   GET  /v1/admin/content-check/summary?from&to          the range's counts
  *   GET  /v1/admin/content-check/daily?from&to&tz         per day of the range, per decision
- *   GET  /v1/admin/content-check/checks?from&to&…         the range's checks, newest first, filtered and paged
+ *   GET  /v1/admin/content-check/checks?from&to&…         the range's checks, newest first, filtered and paged (a blocked result with its hold's state)
  *   GET  /v1/admin/content-check/models?from&to           the range's models (the model filter, read once per range)
  *   GET  /v1/admin/content-check/accounts?from&to&limit   the accounts with the most flagged checks
  *   POST /v1/admin/content-check/checks/:id/review        { review }: an admin's call on one check
@@ -15,6 +15,19 @@
  *   GET  /v1/admin/content-check/stuck-charges?limit      kept charges whose settle has not landed (credits only)
  *   POST /v1/admin/content-check/stuck-charges/:checkId/settle   settle one now (platform operators; audit-logged first)
  *   POST /v1/admin/content-check/stuck-charges/:checkId/refund   refund one (platform operators; audit-logged first)
+ *   GET  /v1/admin/content-check/checks/:id/held          a blocked check's held files: count, kinds, sizes, state, expiry
+ *   GET  /v1/admin/content-check/checks/:id/held/:index   one held file's bytes (audit-logged first; Range)
+ *
+ * Held files (decided 2026-12-09) are a blocked result's files kept for 7
+ * days for review, with `CONTENT_CHECK_HOLD_FILES` on (lib/content-check-hold.ts).
+ * Any admin may view them, like the page's other reads. The manifest never
+ * names a key, a source or an address. Each view of a file writes its
+ * `admin_actions` row (`content_check_held_view`) before a byte is served,
+ * every request that streams included (a ranged one too); a row that cannot
+ * be written answers 503 and serves nothing. A file is served private and
+ * never cached, as one of a few media types inline, or else as a download,
+ * with `nosniff` and a sandboxing CSP. Nothing here is reachable by the job's
+ * owner, whose job and its error are exactly what they were.
  *
  * A stuck charge (decided 2026-12-10) is a result the check blocked under
  * `enforce` whose kept charge's settle has not landed: the sweep keeps trying
@@ -79,6 +92,7 @@ import {
   saveContentCheckSettingsRow,
 } from "../lib/content-check-admin.js"
 import { listStuckCharges, readStuckCharge, recordStuckChargeAction, recordStuckChargeOutcome, type StuckChargeAction } from "../lib/content-check-stuck-charges.js"
+import { heldManifestOf, recordHeldView, servedTypeOf, singleRangeOf, viewableHeldKey } from "../lib/content-check-held-admin.js"
 import {
   contentCheckAccountsOf,
   contentCheckDailyOf,
@@ -130,6 +144,10 @@ const AUDIT_UNAVAILABLE = {
 } as const
 /** An admin acts on one stuck charge at a time. */
 const CHARGE_ACTION_LIMIT = { rateLimit: { max: 60, timeWindow: "1 minute" } }
+/** An admin opens a blocked check's files a few at a time (a video seeks with ranged requests). */
+const HELD_VIEW_LIMIT = { rateLimit: { max: 120, timeWindow: "1 minute" } }
+const NOTHING_HELD = { code: "not_found", message: "No held files for that check in this environment." } as const
+const NOT_VIEWABLE = { code: "not_found", message: "That file is not held (it expired, was never copied, or does not exist)." } as const
 
 const instant = z.string().datetime({ offset: true })
 
@@ -192,6 +210,8 @@ export const contentCheckModelsQuery = contentCheckRangeQuery
 export const contentCheckAccountsQuery = z.object({ from: instant, to: instant, limit: limit.optional() }).superRefine(refineRange)
 
 const reviewParams = z.strictObject({ id: z.string().uuid() })
+const heldParams = z.strictObject({ id: z.string().uuid() })
+const heldFileParams = z.strictObject({ id: z.string().uuid(), index: z.coerce.number().int().min(0).max(9_999) })
 export const contentCheckReviewBody = z.strictObject({ review: z.enum(["correct", "wrong"]).nullable() })
 const jobParams = z.strictObject({ jobId: z.string().uuid() })
 export const stuckChargesQuery = z.strictObject({ limit: limit.optional() })
@@ -250,6 +270,32 @@ async function canSave(req: FastifyRequest): Promise<boolean> {
 /** Whether the caller may settle or refund a stuck charge (the action routes' gate), as the list shows it. */
 async function canActOnCharges(req: FastifyRequest): Promise<boolean> {
   return isPlatformOperator(req.userId ?? "", "/v1/admin/content-check/stuck-charges", { quiet: true }).catch(() => false)
+}
+
+/**
+ * The page's blocked results, each with its hold's state and how many of its
+ * copies are held (`heldState`, `heldCount`: the page offers its files only
+ * when `held` with a copy), read in one query by id, never a key. A read that
+ * fails leaves the list as it is (no state: no control), logged; a database
+ * without the hold has none to show.
+ */
+async function withHeldStates<T extends { rows: Array<{ id: string; hook: string; decision: string }> }>(req: FastifyRequest, list: T): Promise<T> {
+  const blocked = list.rows.filter((r) => r.hook === "result" && r.decision === "blocked").map((r) => r.id)
+  if (blocked.length === 0) return list
+  try {
+    const { readHoldStates } = await import("../../lib/content-check-hold.js")
+    const states = await readHoldStates(blocked)
+    return {
+      ...list,
+      rows: list.rows.map((r) => {
+        const hold = states.get(r.id)
+        return hold ? { ...r, heldState: hold.state, heldCount: hold.heldCount } : r
+      }),
+    }
+  } catch (e) {
+    req.log.warn({ route: req.routeOptions.url, err: e }, "Content check: the held files' states could not be read")
+    return list
+  }
 }
 
 export async function adminContentCheckRoutes(app: FastifyInstance): Promise<void> {
@@ -357,7 +403,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       p_limit: q.limit ?? 50,
     }, failed)
     if (!res) return reply
-    return reply.send({ data: contentCheckListOf(res.data) })
+    return reply.send({ data: await withHeldStates(req, contentCheckListOf(res.data)) })
   })
 
   app.get("/v1/admin/content-check/models", { preHandler: requireAdmin }, async (req, reply) => {
@@ -465,6 +511,55 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       const { refundKeptCharge } = await import("../../lib/content-check-charge.js")
       return refundKeptCharge(jobId, checkId)
     }))
+
+  app.get("/v1/admin/content-check/checks/:id/held", { preHandler: requireAdmin }, async (req, reply) => {
+    const params = heldParams.safeParse(req.params)
+    if (!params.success) return badRequest(reply, params.error)
+    try {
+      const { readHold } = await import("../../lib/content-check-hold.js")
+      const record = await readHold(params.data.id)
+      if (!record) return reply.status(404).send({ error: NOTHING_HELD })
+      return reply.send({ data: heldManifestOf(record) })
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to read the check's held files")
+    }
+  })
+
+  app.get("/v1/admin/content-check/checks/:id/held/:index", { preHandler: requireAdmin, config: HELD_VIEW_LIMIT }, async (req, reply) => {
+    const params = heldFileParams.safeParse(req.params)
+    if (!params.success) return badRequest(reply, params.error)
+    const { id, index } = params.data
+    try {
+      const [{ readHold }, { streamHeldR2Object }] = await Promise.all([import("../../lib/content-check-hold.js"), import("../../lib/storage.js")])
+      const record = await readHold(id)
+      const key = record ? viewableHeldKey(record, index) : null
+      if (!record || !key) return reply.status(404).send({ error: NOT_VIEWABLE })
+      const range = singleRangeOf(req.headers.range)
+      // Recorded before a byte is served; a view that cannot be recorded is not served.
+      try {
+        await recordHeldView(req.userId!, id, record.jobId, index, range)
+      } catch (e) {
+        req.log.error({ route: req.routeOptions.url, err: e }, "Content check: the audit row of a held file's view could not be written; nothing was served")
+        return reply.status(503).send({ error: AUDIT_UNAVAILABLE })
+      }
+      const object = await streamHeldR2Object(key, range ? { range } : {})
+      if (!object) return reply.status(404).send({ error: NOT_VIEWABLE })
+      const served = servedTypeOf(object.contentType)
+      reply
+        .header("Cache-Control", "private, no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "default-src 'none'; sandbox")
+        .header("Referrer-Policy", "no-referrer")
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Type", served.contentType)
+        .header("Content-Disposition", served.disposition)
+      if (object.contentLength !== null) reply.header("Content-Length", String(object.contentLength))
+      if (object.contentRange) reply.header("Content-Range", object.contentRange).status(206)
+      return reply.send(object.body)
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to serve the held file")
+    }
+  })
 
   app.get("/v1/admin/content-check/jobs/:jobId", { preHandler: requireAdmin }, async (req, reply) => {
     const params = jobParams.safeParse(req.params)

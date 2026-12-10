@@ -141,6 +141,16 @@ vi.mock("../llm-side-hold.js", () => sideHolds)
 // llm-platform-refund.test.ts.
 const platformRefund = vi.hoisted(() => ({ refundSettledLlmCharges: vi.fn(async (_id: string) => 0) }))
 vi.mock("../llm-platform-refund.js", () => platformRefund)
+// A content-check blocked result's files (lib/content-check-hold.ts, its own tests there): the real module,
+// its two steps spied on so a test can stand in for them.
+const hold = vi.hoisted(() => ({ begin: vi.fn(), finish: vi.fn(), purge: vi.fn() }))
+vi.mock("../content-check-hold.js", async (orig) => {
+  const real = await orig<typeof import("../content-check-hold.js")>()
+  hold.begin.mockImplementation(real.beginBlockedResultFiles)
+  hold.finish.mockImplementation(real.finishBlockedResultFiles)
+  hold.purge.mockImplementation(real.purgeBlockedResultAddresses)
+  return { ...real, beginBlockedResultFiles: hold.begin, finishBlockedResultFiles: hold.finish, purgeBlockedResultAddresses: hold.purge }
+})
 
 import { applyContentCheckResultBlock, applyResultGate, rejectHeldJobRow, withdrawHeldJob } from "../job-policy-gate.js"
 import {
@@ -150,6 +160,7 @@ import {
   type JobResultContext,
 } from "../job-policy.js"
 import { extractJobOutputs, ownedHeldObjects, isOwnedObjectKey, mediaKindOf, MAX_HELD_OBJECTS, deleteOwnedObjects } from "../job-policy-outputs.js"
+import { config } from "../config.js"
 
 const OUT = { imageUrl: "https://cdn.example.com/images/job-1.png" }
 
@@ -1329,3 +1340,129 @@ describe("a content check's result block that keeps its charge (decided 2026-12-
   })
 })
 
+
+describe("a content check's result block that holds the files for review (decided 2026-12-09)", () => {
+  const ENFORCE = { message: "This result was blocked by our content rules.", mode: "enforce", severe: false, fromCheckError: false } as const
+  const REPLAY = { metered: true, meteredCost: 0.4 }
+  const SETTLE = vi.fn(async () => {})
+  const CTX = { funnel: "finalize", commitReplay: REPLAY, checkId: "check-1", settle: SETTLE } as const
+  const settings = config as unknown as { CONTENT_CHECK_HOLD_FILES?: string; STORAGE_DELETES?: string }
+  const inputs = () => failure.markJobFailedDetailed.mock.calls.map((c) => c[1] as Record<string, unknown>)
+  const FAILED_ROW = { server_output: { stored: { "videos/job-1-master.mov": 9 } } }
+  const HOLD = { kind: "hold", input: {}, record: {}, extraOutputs: [] }
+  const FINISHED = { outcome: { status: "held", planned: 1, held: 1 }, purgeKeys: ["images/job-1.png"] }
+  const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0]!
+
+  beforeEach(() => {
+    edition.credits = true
+    settings.CONTENT_CHECK_HOLD_FILES = "on"
+    delete settings.STORAGE_DELETES
+    charge.planKeptCharge.mockReset().mockResolvedValue({ replay: REPLAY, holdId: "log-kept" })
+    charge.keepBlockedCharge.mockReset().mockResolvedValue("kept")
+    // A holding failure hands back the row it failed, as the funnel does.
+    failure.markJobFailedDetailed.mockImplementation(async (_id: string, input: Record<string, unknown>) => {
+      ;(input.keepStoredObjects as ((row: unknown) => void) | undefined)?.(FAILED_ROW)
+      return "flipped"
+    })
+  })
+  afterEach(() => {
+    delete settings.CONTENT_CHECK_HOLD_FILES
+    delete settings.STORAGE_DELETES
+  })
+
+  it("switched off: no key on the failure, nothing held or read, the files deleted at once, then the settle, then the edge asked last", async () => {
+    delete settings.CONTENT_CHECK_HOLD_FILES
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(order(charge.keepBlockedCharge)).toBeLessThan(order(hold.purge))
+    expect(hold.purge).toHaveBeenCalledWith("job-1", ["images/job-1.png"])
+    expect(inputs()).toHaveLength(1)
+    expect(inputs()[0]).not.toHaveProperty("keepStoredObjects")
+    expect(hold.begin).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1", checkId: null, keptStoredObjects: false, failedRow: null }))
+    expect(storage.batchDeleteFromR2).toHaveBeenCalledWith(["images/job-1.png"])
+    // No hold record read or written.
+    expect(db.updateArgs.some((u) => "held_state" in u)).toBe(false)
+    settings.CONTENT_CHECK_HOLD_FILES = "off"
+    charge.planKeptCharge.mockResolvedValue(null)
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, { ...ENFORCE, mode: "record", severe: true }, CTX)).toBe("blocked")
+    expect(inputs()[1]).not.toHaveProperty("keepStoredObjects")
+    expect(db.from.mock.calls.some((c) => c[0] === "content_checks")).toBe(false)
+    // A refunded block: the refund first, the edge purge last.
+    expect(credits.refundReservedCreditsForJob.mock.invocationCallOrder[0]!).toBeLessThan(hold.purge.mock.invocationCallOrder[1]!)
+  })
+
+  it("on, a kept charge: the hold's record right after the failure, then the files, then the settle", async () => {
+    hold.begin.mockResolvedValueOnce(HOLD)
+    hold.finish.mockResolvedValueOnce(FINISHED)
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(typeof inputs()[0]!.keepStoredObjects).toBe("function")
+    // The stored keys come from the failure's own row.
+    expect(hold.begin).toHaveBeenCalledWith({ jobId: "job-1", checkId: "check-1", keptStoredObjects: true, failedRow: FAILED_ROW, outputDatas: [OUT, null], set: null })
+    expect(hold.finish).toHaveBeenCalledWith(HOLD)
+    expect(order(failure.markJobFailedDetailed)).toBeLessThan(order(hold.begin))
+    expect(order(hold.begin)).toBeLessThan(order(hold.finish))
+    expect(order(hold.finish)).toBeLessThan(order(charge.keepBlockedCharge))
+    // The edge purge last, after the settle, with the files the finish handled.
+    expect(hold.purge).toHaveBeenCalledWith("job-1", ["images/job-1.png"])
+    expect(order(charge.keepBlockedCharge)).toBeLessThan(order(hold.purge))
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    // The hold runs the deleters itself: the gate deletes nothing on its own.
+    expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
+  })
+
+  it("on, a refunded block: the hold's record right after the failure and before the refunds, the files after them", async () => {
+    charge.planKeptCharge.mockResolvedValue(null)
+    db.jobRow.value = { ...LIVE_ROW, input_data: { setHoldCreditId: "kling-image-4:x3" } }
+    hold.begin.mockResolvedValueOnce(HOLD)
+    hold.finish.mockResolvedValueOnce(FINISHED)
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(hold.begin).toHaveBeenCalledWith(expect.objectContaining({ keptStoredObjects: true, set: { setCount: 3 } }))
+    expect(order(failure.markJobFailedDetailed)).toBeLessThan(order(hold.begin))
+    expect(order(hold.begin)).toBeLessThan(order(credits.refundReservedCreditsForJob))
+    expect(order(credits.refundReservedCreditsForJob)).toBeLessThan(order(hold.finish))
+    // The edge purge last, after the refund is recorded.
+    expect(order(hold.finish)).toBeLessThan(order(hold.purge))
+    const recorded = db.from.mock.calls.findIndex((c) => c[0] === "content_checks")
+    expect(recorded).toBeGreaterThan(-1)
+    expect(db.from.mock.invocationCallOrder[recorded]!).toBeLessThan(order(hold.purge))
+    expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
+  })
+
+  it("every write of the block carries it: a retry never discards the files before the copy", async () => {
+    failure.markJobFailedDetailed.mockResolvedValueOnce("error").mockResolvedValueOnce("error")
+    hold.begin.mockResolvedValueOnce(HOLD)
+    hold.finish.mockResolvedValueOnce(FINISHED)
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(inputs()).toHaveLength(3)
+    for (const input of inputs()) expect(typeof input.keepStoredObjects).toBe("function")
+    expect(hold.begin).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["a block the checker marked severe", { ...ENFORCE, severe: true }, CTX, {}],
+    ["no record of the check", ENFORCE, { ...CTX, checkId: null }, {}],
+    ["a deployment that deletes nothing", ENFORCE, CTX, { STORAGE_DELETES: "skip" }],
+  ] as const)("%s: never held, the files deleted at once as before", async (_name, block, ctx, extra) => {
+    Object.assign(settings, extra)
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, block, ctx)).toBe("blocked")
+    expect(inputs()[0]).not.toHaveProperty("keepStoredObjects")
+    expect(hold.begin).toHaveBeenCalledWith(expect.objectContaining({ checkId: null, keptStoredObjects: false }))
+    expect(db.updateArgs.some((u) => "held_state" in u)).toBe(false)
+  })
+
+  it("a cancel that won the row: nothing held, nothing deleted", async () => {
+    failure.markJobFailedDetailed.mockResolvedValue("missed")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(hold.begin).not.toHaveBeenCalled()
+    expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it("a policy's own block never holds, whatever the switch says", async () => {
+    registerJobPolicy({ id: "strict", checkResult: () => ({ verdict: "block", reason: "r", userMessage: "Refused." }) })
+    expect(await applyResultGate("job-1", { output_data: OUT }, "finalize")).toBe("blocked")
+    expect(inputs()[0]).not.toHaveProperty("keepStoredObjects")
+    expect(hold.begin).not.toHaveBeenCalled()
+    expect(storage.batchDeleteFromR2).toHaveBeenCalledWith(["images/job-1.png"])
+  })
+})

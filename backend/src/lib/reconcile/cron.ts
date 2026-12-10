@@ -319,6 +319,9 @@ export async function reconcileInflightJobs(): Promise<ReconcileResult> {
   await sweepRestrictionBytesLeft(result)
   // A blocked result's kept charge whose settle a crash interrupted (migration 940): settled, never refunded.
   await sweepKeptCharges(result)
+  // A blocked result's files held for review (migration 945): a hold a crash interrupted finished, an
+  // expired one deleted, and once a day the held files no record names.
+  await sweepHeldResultFiles(result)
   // A counter-notice's restore window opening or on its last day (migration 587): noted on its case.
   await noteCounterNoticeWindowsDue(result)
   // R38: a cancelled job's reserved metered LLM hold (kept by the cancel when
@@ -825,6 +828,27 @@ async function sweepKeptCharges(result: ReconcileResult): Promise<void> {
     result.errors += errors
   } catch (err) {
     console.error(`[reconcile/cron] kept-charge sweep failed:`, err)
+    result.errors++
+  }
+}
+
+/**
+ * The content check's held files (lib/content-check-hold.ts), on every tick,
+ * whatever `CONTENT_CHECK_HOLD_FILES` says and whether or not a checker is
+ * registered here (decided 2026-12-10): a hold a crash interrupted is finished
+ * and a hold past its 7 days is deleted even after the switch went off. Its
+ * own gates inside: nothing where storage deletes are off, and the daily
+ * bucket listing only with the switch on. Loaded lazily; a failure is this
+ * step's, never the tick's.
+ */
+async function sweepHeldResultFiles(result: ReconcileResult): Promise<void> {
+  try {
+    const { sweepHeldContentCheckFiles } = await import("../content-check-hold.js")
+    const { finished, purged, orphans, errors } = await sweepHeldContentCheckFiles()
+    result.swept += finished + purged + orphans
+    result.errors += errors
+  } catch (err) {
+    console.error(`[reconcile/cron] held-files sweep failed:`, err)
     result.errors++
   }
 }

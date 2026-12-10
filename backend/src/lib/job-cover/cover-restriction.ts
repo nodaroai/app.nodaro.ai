@@ -22,7 +22,7 @@
  */
 import { restrictedKeyOfAddress } from "../content-restriction-address.js"
 import { restrictedKeysNow } from "../content-restriction-set.js"
-import { isEvidenceKey } from "../evidence-keys.js"
+import { isReservedStoragePath } from "../reserved-storage-paths.js"
 import { coverStampOf, sourceStampOf } from "./cover-key.js"
 
 /** The stamps of one restricted set, computed once per set the server reads. */
@@ -44,7 +44,8 @@ function restrictedStamps(keys: ReadonlySet<string>): ReadonlySet<string> {
 export function isRestrictedCoverAddress(url: string, restrictedSet?: ReadonlySet<string>): boolean {
   const key = restrictedKeyOfAddress(url)
   if (!key) return false
-  if (isEvidenceKey(key)) return true
+  // Evidence (migration 583) and a blocked result's held file (lib/held-keys.ts): never served.
+  if (isReservedStoragePath(key)) return true
   const restricted = restrictedSet ?? restrictedKeysNow()
   if (restricted.has(key)) return true
   const stamp = coverStampOf(key)

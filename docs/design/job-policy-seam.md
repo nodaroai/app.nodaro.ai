@@ -137,6 +137,17 @@ compare-and-set that fails the job also writes a server-only mark (migration
 940), and the hint carries `creditsKept: true`. A policy's own `block`,
 `hold`, reject and expiry are not affected: they refund as described here.
 
+The same block may also keep the job's files for an admin's review before
+they are deleted, with `CONTENT_CHECK_HOLD_FILES` on (off by default; decided
+2026-12-09). The failure is then told to keep the job's stored files
+(`keepStoredObjects`, which only this block passes, and which hands back the
+row the failure wrote), the hold's record is written right after the failure,
+the files are copied privately under the `held/` prefix, and the same deleters
+run after the copy. A block the checker marked severe is never held. Every
+content-check blocked result, held or not, is also dropped from the edge
+cache where a purge is configured. The job, its error and what its owner can
+read do not change. See the content check's design note.
+
 `pending_review` is a job status in the **in-flight** set: waiters keep waiting,
 and it is exempt from the reconcile, timeout and cancel-in-flight sweeps. Its
 resolution is a decision — approve puts the job back on the normal completion

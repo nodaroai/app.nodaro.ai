@@ -30,7 +30,7 @@ import { r2KeyFromPublicUrl } from "./r2-public-key.js"
 import { extractJobOutputs, isOwnedObjectKey } from "./job-policy-outputs.js"
 import { restrictedKeyOfAddress } from "./content-restriction-address.js"
 import { invalidateRestrictedSet, restrictedKeys } from "./content-restriction-set.js"
-import { isEvidenceKey } from "./evidence-keys.js"
+import { isReservedStoragePath } from "./reserved-storage-paths.js"
 import { keptOriginalKeysOf, previewKeyOfKeptOriginal } from "./video-original-keys.js"
 import { isRestrictedCoverAddress } from "./job-cover/cover-restriction.js"
 import { keysUserMayDelete } from "./key-ownership.js"
@@ -381,8 +381,9 @@ export async function listRestrictions(opts: { active?: boolean; limit?: number;
 export async function isRestrictedAddress(url: string): Promise<boolean> {
   const key = restrictedKeyOfAddress(url)
   if (!key) return false
-  // The evidence copy of a restricted file (migration 583): refused here whatever the set says.
-  if (isEvidenceKey(key)) return true
+  // The evidence copy of a restricted file (migration 583), and a blocked result's file held for
+  // review (lib/held-keys.ts), in any spelling that reads as one: refused here whatever the set says.
+  if (isReservedStoragePath(key)) return true
   try {
     // A job's cover copy whose source is restricted counts too (lib/job-cover/cover-restriction.ts).
     return isRestrictedCoverAddress(url, await restrictedKeys())

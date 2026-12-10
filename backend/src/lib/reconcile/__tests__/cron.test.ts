@@ -177,6 +177,16 @@ vi.mock("../podcast-pack-sweep.js", () => ({
 vi.mock("../use-case-wrapper-sweep.js", () => ({
   sweepUseCaseWrappers: vi.fn().mockResolvedValue({ scanned: 0, swept: 0, recovered: 0, notStale: 0, errors: 0 }),
 }))
+// The kept-charge sweep runs only with a checker registered (none here); the held-files sweep runs on every
+// tick (decided 2026-12-10). Each has its own suite (content-check-charge.test.ts, content-check-hold.test.ts).
+const contentCheck = vi.hoisted(() => ({
+  checker: false,
+  sweepHeldContentCheckFiles: vi.fn(async () => ({ finished: 0, purged: 0, orphans: 0, errors: 0 })),
+}))
+vi.mock("../../content-check.js", () => ({ hasContentChecker: () => contentCheck.checker }))
+vi.mock("../../content-check-hold.js", () => ({ sweepHeldContentCheckFiles: contentCheck.sweepHeldContentCheckFiles }))
+vi.mock("../../content-check-charge.js", () => ({ sweepChargedBlocks: vi.fn(async () => ({ settled: 0, pending: 0, errors: 0 })) }))
+vi.mock("../../deferred-child-settlement.js", () => ({ settleFinalizedJobCredits: vi.fn(async () => {}) }))
 
 import { reconcileInflightJobs, STUCK_ORCHESTRATOR_JOB_TYPES, CHECKPOINT_RESUMABLE_JOB_TYPES } from "../cron.js"
 import { sweepStaleSyncJob } from "../sync-sweep.js"
@@ -884,6 +894,25 @@ describe("reconcileInflightJobs", () => {
       ;(sweepExpiredHolds as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("boom"))
       const result = await reconcileInflightJobs()
       expect(result.errors).toBe(1)
+    })
+  })
+
+  describe("a blocked result's held files (migration 945)", () => {
+    it("runs the held-files sweep on every tick, with no checker registered and the switch off (decided 2026-12-10), and folds its counts in", async () => {
+      contentCheck.sweepHeldContentCheckFiles.mockClear()
+      contentCheck.sweepHeldContentCheckFiles.mockResolvedValueOnce({ finished: 1, purged: 2, orphans: 3, errors: 1 })
+      const result = await reconcileInflightJobs()
+      expect(contentCheck.sweepHeldContentCheckFiles).toHaveBeenCalledTimes(1)
+      expect(result.swept).toBe(6)
+      expect(result.errors).toBe(1)
+    })
+
+    it("a throwing held-files sweep never takes the rest of the tick down with it", async () => {
+      contentCheck.sweepHeldContentCheckFiles.mockRejectedValueOnce(new Error("boom"))
+      const error = vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await reconcileInflightJobs()
+      expect(result.errors).toBe(1)
+      error.mockRestore()
     })
   })
 

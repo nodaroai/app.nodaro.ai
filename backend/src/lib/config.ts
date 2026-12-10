@@ -267,6 +267,27 @@ export const envSchema = z.object({
     z.enum(["on", "off"]).default("off"),
   ),
   /**
+   * Whether a result the content check blocks has its files held for an
+   * admin's review for 7 days (decided 2026-12-09) instead of deleted at once:
+   * copied privately under the `held/` prefix of the media bucket
+   * (lib/held-keys.ts), viewed from Admin → Content Check, and deleted when
+   * they expire (lib/content-check-hold.ts). A block the checker marked severe
+   * is never held.
+   *
+   * `off` (the default) holds and copies nothing: the files are deleted at
+   * once. Whatever it says, every blocked result's public addresses are
+   * dropped from the edge cache where a purge is configured, and the reconcile
+   * cron finishes and expires held files (decided 2026-12-10). Set it on every
+   * service of an install; turn it `on` only once every item of the held files
+   * checklist is done (docs/deployment.md). Blank = unset. Anything but `on` /
+   * `off` (any case) refuses to boot. Read through `contentCheckHoldFilesOn()`
+   * (lib/content-check-hold-setting.ts).
+   */
+  CONTENT_CHECK_HOLD_FILES: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
+    z.enum(["on", "off"]).default("off"),
+  ),
+  /**
    * Whether a followed Extend Video (a tail recipe on its model's own send:
    * Seedance 2.x, HappyWan, HappyWan Prime, Kling 4.0) stores its provider
    * task on the job before it waits for it, so a restarted worker or the

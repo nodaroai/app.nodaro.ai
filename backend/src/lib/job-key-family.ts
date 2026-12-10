@@ -1,3 +1,5 @@
+import { isHeldStoragePath } from "./reserved-storage-paths.js"
+
 /**
  * Ownership by KEY FAMILY. Every deliverable this platform writes is
  * `<prefix>/<jobId>.<ext>` — `images/`, `videos/`, `audios/` (mediaObjectKey),
@@ -15,9 +17,13 @@
  * `<parentJobId>-segN` stays the PARENT's object: a child's block must not
  * delete the deliverable of a job that completed. Job ids are UUIDs, so a
  * `<jobId>-` prefix cannot collide with another job's id.
+ *
+ * A key under the held prefix is never a job's own (lib/held-keys.ts): a held
+ * copy keeps its source's file name, so its stem is the job's, and without
+ * this it would pass every ownership fence (the deleters, the review preview).
  */
 export function isOwnedObjectKey(jobId: string, key: string): boolean {
-  if (!jobId) return false
+  if (!jobId || isHeldStoragePath(key)) return false
   const stem = keyStem(key)
   return stem === jobId || stem.startsWith(`${jobId}-`)
 }

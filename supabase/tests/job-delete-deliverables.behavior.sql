@@ -715,7 +715,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('competitor_card_actions', '{card,verdict,post_url}', 'cards about other accounts'' public posts, their addresses on other sites'),
   ('competitor_scans', '{cards,counts,posts}', 'scans of other accounts'' public posts, their addresses on other sites'),
   ('content_check_sent_texts', '{texts}', 'the texts a request was sent with in place of its own, kept for admins: shown as text on the admin job page, never loaded as media, and deleted with their job'),
-  ('content_checks', '{categories,held_keys,signals}', 'a content check''s record: the checker''s labels and named figures, short words and numbers the platform cleans before they are written; held_keys is reserved for the keys of copies a blocked result would keep for review, and nothing writes it today; none of them names a file'),
+  ('content_checks', '{categories,held_keys,held_sources,signals}', 'a content check''s record: the checker''s labels and named figures, short words and numbers the platform cleans before they are written; held_keys names the copies of a blocked result kept for review, under the held/ prefix, which no clean-up of a job''s files reaches (the hold deletes them when they expire), and held_sources the files they were copied from, which the same block deletes before the record says held; none of them names a file a deleted job''s clean-up must keep'),
   ('content_restrictions', '{asset_ids,bytes,content_hash,job_ids,prior,r2_keys,source_url}', 'a restriction: evidence, which the legal hold keeps (heldAmong)'),
   ('content_rights_confirmations', '{normalized_url,platform_video_id,source_url}', 'where an import came from, on another site'),
   ('creatures', '{image_provider}', 'a provider name'),

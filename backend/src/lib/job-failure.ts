@@ -85,6 +85,17 @@ export interface MarkJobFailedInput {
    *  claimed it, since the read makes the flip match no row
    *  (`lib/reconcile/extend-video.ts`, decided 2026-12-10). Absent: any. */
   readonly whileStampsAre?: { readonly providerCallStartedAt: string | null; readonly finalizeClaimedAt: string | null }
+  /**
+   * Leave the job's stored files where they are: neither what a video store
+   * kept beside its playable copy nor a set's pictures is discarded by this
+   * failure. Instead, once the row is flipped, the failed row is handed to
+   * this callback (its `server_output`: the stored keys, read by the flip
+   * itself). Passed only by the content check's result block when it holds
+   * the job's files for review (lib/content-check-hold.ts records them, copies
+   * them, then runs these same deleters itself);
+   * `job-policy-result-totality.test.ts` holds that.
+   */
+  readonly keepStoredObjects?: (failedRow: { readonly server_output?: unknown }) => void
 }
 
 /**
@@ -173,6 +184,17 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
   // Awaited, so a caller that deletes the job's other files next (a review
   // reject) finds these already handled; never throws; lazy like the two above.
   const failedRow = data[0] as { user_id?: unknown; server_output?: unknown }
+  // Both left to the caller when it keeps the job's stored files (a blocked
+  // result held for review records and copies them first, then deletes them
+  // itself), handed the row the flip returned. Never throws.
+  if (input.keepStoredObjects) {
+    try {
+      input.keepStoredObjects({ server_output: failedRow.server_output })
+    } catch {
+      // The caller reads the stored keys again itself.
+    }
+    return "flipped"
+  }
   if (failedRow.server_output) {
     await import("./job-server-output.js").then((m) => m.discardStoredObjectsOfFailedJob(jobId, failedRow)).catch(() => undefined)
   }

@@ -30,7 +30,7 @@ export function edgePurgeConfigured(): boolean {
   return edgeConfig() !== null
 }
 
-async function purgeOnce(body: Record<string, readonly string[]>): Promise<EdgePurgeOutcome> {
+async function purgeOnce(body: Record<string, readonly string[]>, signal?: AbortSignal): Promise<EdgePurgeOutcome> {
   const config = edgeConfig()
   if (!config) return { status: "not_configured" }
   try {
@@ -38,7 +38,8 @@ async function purgeOnce(body: Record<string, readonly string[]>): Promise<EdgeP
       method: "POST",
       headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(PURGE_TIMEOUT_MS),
+      // Each call's own bound, and the caller's overall one when it gives one.
+      signal: signal ? AbortSignal.any([AbortSignal.timeout(PURGE_TIMEOUT_MS), signal]) : AbortSignal.timeout(PURGE_TIMEOUT_MS),
     })
     if (!res.ok) return { status: "failed", error: `${res.status}: ${(await res.text()).slice(0, 300)}` }
     return { status: "done" }
@@ -56,14 +57,17 @@ export function purgeEdgeTags(tags: readonly string[]): Promise<EdgePurgeOutcome
  * Drop the copies of these addresses, `PURGE_URLS_PER_CALL` at a time. Every
  * call is made; the answer is the first failure, if any. The addresses must
  * be on hosts of the configured zone: the edge answers success for a host
- * it does not serve, and purges nothing.
+ * it does not serve, and purges nothing. `opts.signal` bounds the whole
+ * purge: once it aborts, the call under way stops and no other is made (the
+ * answer is then a failure).
  */
-export async function purgeEdgeUrls(urls: readonly string[]): Promise<EdgePurgeOutcome> {
+export async function purgeEdgeUrls(urls: readonly string[], opts: { readonly signal?: AbortSignal } = {}): Promise<EdgePurgeOutcome> {
   const unique = [...new Set(urls)]
   if (unique.length === 0) return edgePurgeConfigured() ? { status: "done" } : { status: "not_configured" }
   let failed: EdgePurgeOutcome | null = null
   for (let i = 0; i < unique.length; i += PURGE_URLS_PER_CALL) {
-    const outcome = await purgeOnce({ files: unique.slice(i, i + PURGE_URLS_PER_CALL) })
+    if (opts.signal?.aborted) return failed ?? { status: "failed", error: "the purge ran out of time" }
+    const outcome = await purgeOnce({ files: unique.slice(i, i + PURGE_URLS_PER_CALL) }, opts.signal)
     if (outcome.status === "not_configured") return outcome
     if (outcome.status === "failed" && !failed) failed = outcome
   }

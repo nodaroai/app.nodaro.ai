@@ -25,6 +25,8 @@
 import { setStoreLimit } from "./image-set-storage.js"
 import { supabase } from "./supabase.js"
 import { hasAdmin, hasCredits } from "./config.js"
+import { contentCheckHoldFilesOn } from "./content-check-hold-setting.js"
+import { storageDeletesSkipped } from "./storage-deletes-setting.js"
 import { markJobFailed, markJobFailedDetailed, type JobFailureOutcome } from "./job-failure.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
 import { refundReservedCreditsForJob } from "./credits-job-lifecycle.js"
@@ -358,11 +360,15 @@ function failBlockedJob(
   userMessage: string,
   rowOutputData: Record<string, unknown> | null,
   kept?: { readonly replay: HeldCommitReplay; readonly holdId: string },
+  /** The content check's result block holding the job's files (lib/content-check-hold.ts): the failure discards none of them, and hands back the row it failed. */
+  holdFiles?: (failedRow: { readonly server_output?: unknown }) => void,
 ): ReturnType<typeof markJobFailedDetailed> {
   const { output_data: _withheld, ...columns } = withoutChargedBlockMark(fields)
   return markJobFailedDetailed(jobId, {
     error_message: userMessage,
     error_hint: policyBlockHint(policyId, userMessage, "result", kept ? { creditsKept: true } : undefined),
+    // The key only when holding: every other block's failure input is exactly what it was.
+    ...(holdFiles ? { keepStoredObjects: holdFiles } : {}),
     extra: {
       ...columns,
       // D19's boundary is a NULL `output_data`, and STRIPPING the key is not
@@ -441,6 +447,20 @@ function blockMayKeepCharge(block: ContentCheckResultBlock, ctx: ContentCheckRes
 }
 
 /**
+ * Whether a result block holds the job's files for an admin's review
+ * (lib/content-check-hold.ts, decided 2026-12-09), decided BEFORE anything is
+ * written: the switch on (`CONTENT_CHECK_HOLD_FILES`, off by default), a block
+ * the checker did not mark severe (a severe block's files are deleted at once),
+ * a record of the check to keep the hold on, and a deployment that deletes
+ * (a file held there could never be deleted again). Anything else: the files
+ * are deleted at once, exactly as before.
+ */
+function blockHoldsFiles(block: ContentCheckResultBlock, ctx: ContentCheckResultBlockContext): { readonly checkId: string } | null {
+  if (!contentCheckHoldFilesOn() || block.severe || storageDeletesSkipped()) return null
+  return typeof ctx.checkId === "string" && ctx.checkId.length > 0 ? { checkId: ctx.checkId } : null
+}
+
+/**
  * The content check's result block (lib/content-check-result.ts): the gate's
  * own block action, with the check's sentence. The job fails and every file it
  * stored is deleted, exactly as a policy's result block. No decision row is
@@ -481,19 +501,25 @@ export async function applyContentCheckResultBlock(
   // The charge is kept only with the completion's own figures; a row that could not be read keeps nothing.
   const charge = row && blockMayKeepCharge(block, ctx) ? await import("./content-check-charge.js") : null
   const plan = charge && row ? await charge.planKeptCharge(jobId, row, ctx) : null
+  // Decided once, and passed to every write of this block alike: a retry that dropped it would discard the
+  // job's stored files before the hold copies them.
+  const hold = blockHoldsFiles(block, ctx)
+  // The row a holding failure hands back: the stored keys it read, so the hold never reads them again.
+  let failedRow: { readonly server_output?: unknown } | null = null
+  const holdFiles = hold ? (row: { readonly server_output?: unknown }) => { failedRow = row } : undefined
   // Whether a write of this block met an error: its answer may have been lost while the write landed.
   let erred = false
   let flipped: JobFailureOutcome = "error"
   if (plan) {
-    flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, CONTENT_CHECK_RESULT_KEPT_MESSAGE, rowOutput, plan)
+    flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, CONTENT_CHECK_RESULT_KEPT_MESSAGE, rowOutput, plan, holdFiles)
     if (flipped === "error") erred = true
   }
   let kept = plan !== null && flipped !== "error"
   if (!kept) {
-    flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, block.message, rowOutput)
+    flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, block.message, rowOutput, undefined, holdFiles)
     if (flipped === "error") {
       erred = true
-      flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, block.message, rowOutput)
+      flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, block.message, rowOutput, undefined, holdFiles)
     }
   }
   if (flipped === "error") {
@@ -517,19 +543,93 @@ export async function applyContentCheckResultBlock(
     }
     kept = own === "kept"
   }
+  // The files' fate is fixed first, right after the failure landed and before the refunds or the settle
+  // (lib/content-check-hold.ts): a hold's pending record is written now, so a process that dies from here
+  // on leaves it for the sweep, which deletes the public files and finishes the hold.
+  const files = await loadBlockedResultFiles()
+  const start = files
+    ? await files.beginBlockedResultFiles({
+        jobId,
+        checkId: hold?.checkId ?? null,
+        keptStoredObjects: hold !== null,
+        failedRow,
+        outputDatas: [fields.output_data as Record<string, unknown> | undefined, rowOutput],
+        ...setHintOf(row?.input_data ?? null),
+      })
+    : null
+  // Without the module (it could not be loaded): today's plain delete, with the deleters a holding failure skipped.
+  const removeFiles = async (): Promise<readonly string[]> =>
+    files && start
+      ? (await files.finishBlockedResultFiles(start)).purgeKeys
+      : (await deleteWithoutHoldModule(jobId, fields, rowOutput, row?.input_data ?? null, hold !== null ? failedRow : undefined), [])
   if (kept && charge && ctx.settle) {
-    // The files go first: a settle can be slow (a routed one reads its route), and a crash in it must not
-    // leave a blocked result at its public keys. The settle never reads them.
-    await deleteBlockedOutputs(jobId, fields, rowOutput, row?.input_data ?? null)
+    // The files go first (held for review first, when the block holds them): a settle can be slow (a routed
+    // one reads its route), and a crash in it must not leave a blocked result at its public keys. The settle
+    // never reads them.
+    const purgeKeys = await removeFiles()
     // Settled after the flip, never before: the compare-and-set decides once (a charge committed ahead of a
     // flip that then missed would charge a cancelled job), and a routed or managed settle needs an ended job.
     await charge.keepBlockedCharge(jobId, ctx.checkId, { settle: ctx.settle })
+    // The edge purge LAST, after the money: it never delays or fails the settle (bounded, never throws).
+    if (files) await files.purgeBlockedResultAddresses(jobId, purgeKeys)
     return "blocked"
   }
-  await undoBlockedJob(jobId, fields, rowOutput, row?.input_data ?? null)
+  // As a policy's block refunds (D19): the credits back, then the files.
+  await refundReservedCreditsForJob(jobId)
+  await refundSettledLlmChargesSafely(jobId)
+  const purgeKeys = await removeFiles()
   // Under enforce with credits, the record says the charge was given back (record mode writes nothing new).
   if (block.mode === "enforce" && hasCredits() && ctx.checkId) await recordChargeRefunded(jobId, ctx.checkId)
+  // The edge purge LAST, after the refund is recorded: it never delays or fails the block (bounded, never throws).
+  if (files) await files.purgeBlockedResultAddresses(jobId, purgeKeys)
   return "blocked"
+}
+
+/** Whether a failed load of the content check's files module was logged already (once per process). */
+let holdModuleFailureLogged = false
+
+/** The content check's files module (lib/content-check-hold.ts), or null when it cannot be loaded (logged once). */
+async function loadBlockedResultFiles(): Promise<typeof import("./content-check-hold.js") | null> {
+  try {
+    return await import("./content-check-hold.js")
+  } catch (err) {
+    if (!holdModuleFailureLogged) {
+      holdModuleFailureLogged = true
+      console.error(`[ALERT] [content-check] the blocked results' files module could not be loaded; their files are deleted without a hold or an edge purge: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    return null
+  }
+}
+
+/**
+ * Today's plain delete of a blocked result's files, when the content check's
+ * files module could not be loaded: the output files (their storage given
+ * back), and, where the failure kept the job's stored files for a hold
+ * (`failedRow` given), the stored-objects and set clean-ups it skipped. Never
+ * throws.
+ */
+async function deleteWithoutHoldModule(
+  jobId: string,
+  fields: Record<string, unknown>,
+  rowOutputData: Record<string, unknown> | null,
+  rowInputData: Record<string, unknown> | null | undefined,
+  failedRow: { readonly server_output?: unknown } | null | undefined,
+): Promise<void> {
+  if (failedRow !== undefined) {
+    try {
+      const [{ discardStoredObjectsOfFailedJob, readServerOutputChecked }, { discardEndedSetImages }] = await Promise.all([import("./job-server-output.js"), import("./image-set-storage.js")])
+      const record = failedRow ? { ok: true as const, serverOutput: failedRow.server_output ?? null } : await readServerOutputChecked(jobId)
+      if (record.ok) await discardStoredObjectsOfFailedJob(jobId, { server_output: record.serverOutput })
+      void discardEndedSetImages(jobId).catch(() => undefined)
+    } catch (err) {
+      console.error(`[content-check] job ${jobId}: its stored files could not be discarded: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  try {
+    await deleteBlockedOutputs(jobId, fields, rowOutputData, rowInputData)
+  } catch (err) {
+    console.error(`[content-check] job ${jobId}: its blocked result's files could not be deleted: ${err instanceof Error ? err.message : String(err)}`)
+  }
 }
 
 /**

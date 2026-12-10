@@ -1114,3 +1114,52 @@ describe("headR2Object (the failed-delete retry's still-the-same-object check)",
     expect(mocks.mockSend.mock.calls.at(-1)?.[1]).toEqual({ abortSignal: signal })
   })
 })
+
+describe("a blocked result's held files (lib/held-keys.ts): never written, copied, addressed or read here", () => {
+  const HELD = `held/content-check/11111111-2222-4333-8444-555555555555/${"0".repeat(32)}/a.mp4`
+  beforeEach(() => {
+    mocks.putCalls.length = 0
+    mocks.copyCalls.length = 0
+    mocks.mockSend.mockReset()
+    mocks.mockSend.mockResolvedValue({ ContentLength: 10 })
+  })
+
+  it("no writer writes under the held prefix, and no copy names one at either end", async () => {
+    const storage = await import("@/lib/storage.js")
+    await expect(uploadBufferToR2(Buffer.from("x"), HELD, "video/mp4")).rejects.toThrow("held prefix")
+    await expect(copyRecastObject("https://r2.test.com/videos/a.mp4", HELD)).rejects.toThrow("held prefix")
+    await expect(copyRecastObject(`https://r2.test.com/${HELD}`, "videos/fork-a.mp4")).rejects.toThrow("held prefix")
+    await expect(storage.copyOwnObjectToKey(HELD, "presets/p.png", "user-1")).rejects.toThrow("held prefix")
+    await expect(storage.copyOwnObjectToKey("images/a.png", HELD, "user-1")).rejects.toThrow("held prefix")
+    await expect(storage.copyToTemplateKept(`https://r2.test.com/${HELD}`, "t-1", "user-1")).rejects.toThrow("held prefix")
+    await expect(storage.copyR2ObjectToPrefix(`https://r2.test.com/${HELD}`, "clones/")).rejects.toThrow("held prefix")
+    await expect(storage.copyToTemplatePreview(`https://r2.test.com/${HELD}`, "t-1", "video", "user-1")).rejects.toThrow("held prefix")
+    expect(mocks.putCalls).toHaveLength(0)
+    expect(mocks.copyCalls).toHaveLength(0)
+  })
+
+  it("no public address is built for a held key", async () => {
+    const { r2Url } = await import("@/lib/storage.js")
+    expect(() => r2Url(HELD)).toThrow("held prefix")
+    expect(r2Url("videos/a.mp4")).toBe("https://r2.test.com/videos/a.mp4")
+  })
+
+  it("the readers answer a held key as not present, and only the admin's stream reads one", async () => {
+    const storage = await import("@/lib/storage.js")
+    expect(await storage.readR2Object(HELD)).toBeNull()
+    expect(await storage.streamR2Object(HELD)).toBeNull()
+    await expect(storage.downloadR2ObjectToFile(HELD, "/tmp/never")).rejects.toThrow("held prefix")
+    expect(mocks.mockSend).not.toHaveBeenCalled()
+    await expect(storage.streamHeldR2Object("videos/a.mp4")).rejects.toThrow("not a held file")
+    mocks.mockSend.mockResolvedValueOnce({ Body: Readable.from(["x"]), ContentType: "video/mp4", ContentLength: 1 })
+    const streamed = await storage.streamHeldR2Object(HELD, { range: "bytes=0-" })
+    expect(streamed).toMatchObject({ contentType: "video/mp4", contentLength: 1 })
+    expect(mocks.mockSend.mock.calls[0]?.[0]).toMatchObject({ Key: HELD, Range: "bytes=0-" })
+  })
+
+  it("the delete helpers skip a held key as a kept prefix's", async () => {
+    await expect(deleteFromR2(HELD)).resolves.toBeUndefined()
+    expect(await batchDeleteFromR2([HELD])).toEqual({ deleted: 0, errors: 0, notDeleted: [HELD], kept: [HELD] })
+    expect(mocks.mockSend).not.toHaveBeenCalled()
+  })
+})
