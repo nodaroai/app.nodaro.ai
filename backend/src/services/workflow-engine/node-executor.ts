@@ -72,7 +72,7 @@ import { buildLottieRequest, type MotionGraphicsLottiePayload } from "../../lib/
 import { buildScriptRequest, type ScriptProvider } from "../../providers/script/script-generator.js"
 import { settleMeteredHoldAfterFlip, settleMeteredHoldsBeforeCancel } from "../../lib/cancel-job.js"
 import { settleSideHoldsAfterFlip } from "../../lib/llm-side-hold.js"
-import { runCreditsFor, withRunCharges } from "../../lib/job-credit-status.js"
+import { runCreditsFor, runCreditsOf, withRunCharges } from "../../lib/job-credit-status.js"
 import { noteStepCharges } from "./run-step-charges.js"
 import type { LlmAdvancedInput } from "../../lib/llm-advanced-mode.js"
 import type { LlmPlannedCall, MeteredLlmFeature } from "../../lib/llm-billing.js"
@@ -95,7 +95,7 @@ import { assertNodeAvailableForUser, viewerForNode } from "../../lib/availabilit
 import { passThroughFor } from "./pass-through.js"
 import { ensureWorkflowSheetPanels } from "./reference-sheet-stage-a.js"
 import { buildNodeOutputFromJobData } from "./output-extractor.js"
-import { failedJobErrorCode, retainedOutputOfFailedJob } from "./failed-node-output.js"
+import { failedJobErrorCode, retainedOutputOfFailedJob, withChargedCredits } from "./failed-node-output.js"
 import { resolveFieldMappings, NODE_MAPPABLE_FIELDS } from "./resolve-field-mappings.js"
 import { videoAnalysisPostDuration } from "./video-analysis-post-probe.js"
 
@@ -188,7 +188,7 @@ import { DeadSendReplacedError, deadSendRunEndedError, deadSendStatusUnreadError
 import { withdrawFromLane } from "../../lib/concurrency-lanes/withdraw.js"
 import { refundReservedCreditsForJob } from "../../lib/credits-job-lifecycle.js"
 import { isWorkerDraining, DrainAbortError } from "../../lib/worker-drain.js"
-import type { ErrorHint } from "../../lib/safety-block.js"
+import { isKeptChargeHint, type ErrorHint } from "../../lib/safety-block.js"
 import { readPollJobRow } from "./poll-job-row.js"
 import { cappedQueuedMs } from "../../lib/concurrency-lanes/queued-clock.js"
 import { GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC } from "../../lib/generate-video-pro-length.js"
@@ -3917,6 +3917,8 @@ async function pollJobToCompletion(
   let childLaneWaitMs = 0
   let laneWaitAtStart: number | undefined = clocks ? 0 : undefined
   let lastReadMs = Date.now()
+  /** When this poll first found the job failed with a blocked result that keeps its charge, still unsettled. */
+  let keptChargeSeenMs: number | null = null
 
   while (true) {
     // Check cancellation (fast path — already flagged by orchestrator or sibling node)
@@ -4064,6 +4066,20 @@ async function pollJobToCompletion(
         // stays the error the canvas shows; the code is what clients branch on.
         const code = failedJobErrorCode(jobRecord.output_data, nodeType)
         if (code) err.errorCode = code
+      }
+      // A blocked result that keeps its charge (decided 2026-12-09): the node carries what its job was
+      // charged, so the run's total counts it. The charge is settled a moment after the job fails: the poll
+      // waits for it, bounded, and past the bound counts what has settled.
+      if (status === "failed" && isKeptChargeHint(hint)) {
+        const credits = await runCreditsFor([{ id: jobId }], ctx.userId)
+        const figures = runCreditsOf(jobId, credits)
+        if (figures?.status === "reserved" && Date.now() - (keptChargeSeenMs ??= Date.now()) < KEPT_CHARGE_SETTLE_WAIT_MS) {
+          if (isWorkerDraining()) throw new DrainAbortError()
+          await sleep(JOB_POLL_INTERVAL_MS)
+          continue
+        }
+        noteStepCharges(ctx, jobId, credits)
+        throw withChargedCredits(err, figures?.charged ?? 0)
       }
       throw err
     }
@@ -4376,6 +4392,9 @@ async function executeComponentNode(
 
   throw new Error(`Component execution timed out after ${Math.round(deadline.limitMs / 60000)} minutes`)
 }
+
+/** How long a poll waits for a blocked result's kept charge to settle before it counts what has (decided 2026-12-09). */
+export const KEPT_CHARGE_SETTLE_WAIT_MS = 60_000
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))

@@ -317,6 +317,8 @@ export async function reconcileInflightJobs(): Promise<ReconcileResult> {
   await sweepHeldJobsPastTtl(result)
   // A restriction's bytes not where its side says (migration 583): finished again.
   await sweepRestrictionBytesLeft(result)
+  // A blocked result's kept charge whose settle a crash interrupted (migration 940): settled, never refunded.
+  await sweepKeptCharges(result)
   // A counter-notice's restore window opening or on its last day (migration 587): noted on its case.
   await noteCounterNoticeWindowsDue(result)
   // R38: a cancelled job's reserved metered LLM hold (kept by the cancel when
@@ -801,6 +803,28 @@ async function sweepRestrictionBytesLeft(result: ReconcileResult): Promise<void>
     result.errors += errors
   } catch (err) {
     console.error(`[reconcile/cron] restriction-bytes sweep failed:`, err)
+    result.errors++
+  }
+}
+
+/**
+ * The content check's kept charges (lib/content-check-charge.ts), only with a
+ * checker registered (a process with none never blocked a result); loaded
+ * lazily so this module's graph stays light. A failure is this step's, never
+ * the tick's.
+ */
+async function sweepKeptCharges(result: ReconcileResult): Promise<void> {
+  try {
+    const { hasContentChecker } = await import("../content-check.js")
+    if (!hasContentChecker()) return
+    const { sweepChargedBlocks } = await import("../content-check-charge.js")
+    // Finalize's own step-5 settle (lib/deferred-child-settlement.ts, over lib/finalized-settle.ts).
+    const { settleFinalizedJobCredits } = await import("../deferred-child-settlement.js")
+    const { settled, errors } = await sweepChargedBlocks(settleFinalizedJobCredits)
+    result.swept += settled
+    result.errors += errors
+  } catch (err) {
+    console.error(`[reconcile/cron] kept-charge sweep failed:`, err)
     result.errors++
   }
 }

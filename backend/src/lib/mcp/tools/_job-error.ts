@@ -229,7 +229,7 @@ export function failureGuidance(job: {
 }): { retryable: boolean; suggestedProvider?: string; guidance: string } {
   const retryable = isRetryableFailure(job.error_message)
   const hint = job.error_hint as
-    | { kind?: unknown; suggestedProvider?: unknown; reason?: unknown; code?: unknown; subject?: unknown }
+    | { kind?: unknown; suggestedProvider?: unknown; reason?: unknown; code?: unknown; subject?: unknown; creditsKept?: unknown }
     | null
     | undefined
 
@@ -245,6 +245,8 @@ export function failureGuidance(job: {
         "This was blocked by THIS DEPLOYMENT's content policy — not by the model provider. " +
         "Retrying the identical request will be blocked again, and switching providers will not help. " +
         (reason ? `Reason given: ${reason}. ` : "") +
+        // A blocked result whose charge was kept (decided 2026-12-09): say so, so no one promises a refund.
+        (hint.creditsKept === true ? "The credits for this run were not returned. " : "") +
         "Change the prompt or inputs, or report the reason to the user.",
     }
   }

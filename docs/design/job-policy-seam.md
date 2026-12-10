@@ -122,8 +122,20 @@ policy — an audit wants each one's opinion — and combines by severity
 | `allow` | — | — | — | — |
 | `block` (request) | no row created | no reservation taken | nothing written | `422 { error: { code: "job_blocked", message } }`; an internal creator gets a typed error it must handle |
 | `flag` (result) | completes; nothing is written on the job row | commits | publishes | nothing withheld; the annotation lives only in the audit row |
-| `block` (result) | `failed`, `error_hint = { kind: "policy-block", policyId, reason, hookPoint }` | refunded in full | `output_data` is cleared (a checkpoint already on the row moves to `held_output_data`) and every object in the job's own key family is deleted | the failure, with a user-safe reason |
+| `block` (result) | `failed`, `error_hint = { kind: "policy-block", policyId, reason, hookPoint }` | refunded in full (one exception, below) | `output_data` is cleared (a checkpoint already on the row moves to `held_output_data`) and every object in the job's own key family is deleted | the failure, with a user-safe reason |
 | `hold` (result) | `pending_review` | stay reserved | written, not published | "awaiting review"; the job stays in flight |
+
+**The one exception: a content check's result block that keeps its charge.**
+The content check ([design note](./content-check.md)) applies its result block
+through this gate's own block action (`applyContentCheckResultBlock`). In
+`enforce`, on a deployment with credits, when the block is the check's own
+answer, that block keeps the job's charge instead of refunding it (decided
+2026-12-09). The rest of the block is unchanged: the job fails, its output is
+cleared and its objects are deleted. It is charged exactly what its completion
+would have been charged, through the completion's own settle and inputs. The
+compare-and-set that fails the job also writes a server-only mark (migration
+940), and the hint carries `creditsKept: true`. A policy's own `block`,
+`hold`, reject and expiry are not affected: they refund as described here.
 
 `pending_review` is a job status in the **in-flight** set: waiters keep waiting,
 and it is exempt from the reconcile, timeout and cancel-in-flight sweeps. Its
@@ -137,7 +149,7 @@ reviewer's response time.
 **Metered LLM jobs.** A job priced per token (metered LLM pricing) settles its
 calls at their actual cost *before* its completion is written, so when the gate
 speaks its credits are already charged rather than reserved. "Refunded in full"
-still holds: a result `block`, a reviewer's reject and the owner's cancel of a
+still holds (a content check's block that keeps its charge aside): a result `block`, a reviewer's reject and the owner's cancel of a
 held job also reverse that settled charge — and any metered calls the job made
 beside its own reservation — through the database's own reversal, per payer,
 for exactly what each charge moved. Nothing else ever refunds a metered call the

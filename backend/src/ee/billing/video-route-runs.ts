@@ -25,6 +25,8 @@ import { priceFactorKey } from "../../lib/video-route-policy.js"
 import { getVideoRouteSettings } from "./video-route-settings.js"
 import { deliveredTask, readRouteLedger, type RouteLedger } from "../../lib/video-route-ledger.js"
 import { resolveRouteLedger } from "../../lib/video-route-resolve.js"
+import { jobKeepsCharge } from "../../lib/charged-block.js"
+import { isKeptChargeHint } from "../../lib/safety-block.js"
 import { reserveCreditsForJob, type CreditReservation } from "../../middleware/credit-guard.js"
 import { commitRoutedCharge, deferRoutedSettlement, patchSettleOrAlert, releaseRejectedCharge, watchForLateBill, LATE_BILL_READ_MS } from "./video-route-receipt.js"
 import { ledgerBilledUsd, routeLossOf } from "./video-route-loss.js"
@@ -188,9 +190,13 @@ export async function settleRoutedRunJob(usageLogId: string, jobId: string, toke
   if (foreignRowlessRouteToken(token)) throw new Error("This routed reservation belongs to another environment")
   const run = rowlessRunTokenFor(token, jobId, 0)
   if (!run || !run.feeId || typeof run.feeChargedCredits !== "number") throw new Error(`job ${jobId}: its routed run token does not verify for this job`)
-  const { data, error } = await supabase.from("jobs").select("status, user_id, usage_log_id, run:metadata->videoRouteRun").eq("id", jobId).maybeSingle()
+  const { data, error } = await supabase.from("jobs").select("status, user_id, usage_log_id, error_hint, run:metadata->videoRouteRun").eq("id", jobId).maybeSingle()
   const job = z.object({ status: z.string(), user_id: z.string(), usage_log_id: z.string(), run: savedRoutedRunSchema }).safeParse(data).data
-  if (error || !job || job.status !== "completed" || job.user_id !== run.userId || job.usage_log_id !== usageLogId ||
+  // Delivered for billing: completed, or failed with a blocked result that keeps its charge (migration 940;
+  // its mark is read only for a failed job whose hint says so).
+  const delivered = job?.status === "completed" ||
+    (job?.status === "failed" && isKeptChargeHint((data as { error_hint?: unknown } | null)?.error_hint) && await jobKeepsCharge(jobId).catch(() => false))
+  if (error || !job || !delivered || job.user_id !== run.userId || job.usage_log_id !== usageLogId ||
       job.run?.token !== token || job.run.usageLogId !== usageLogId || !job.run.opts) {
     return deferRoutedSettlement(jobId, "Could not verify this run's delivered result and reservation")
   }

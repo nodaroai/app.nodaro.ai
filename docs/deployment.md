@@ -1922,7 +1922,21 @@ own switch, saved per environment (the `app_settings` row
 `content_check_settings:<environment>`). In `record` mode the platform records what each
 check would have done and the run goes on, unless the check stops it. In
 `enforce` mode a failing request is refused before it is sent and not charged,
-or sent with its text adjusted; a failing result is withheld and refunded. A
+or sent with its text adjusted; a failing result is withheld. With credits on,
+its charge is kept: it is charged what its completion would have been charged,
+and its owner is told the credits are not returned. A block from a check that
+could not answer is refunded, and so is any block outside `enforce`. A charge
+kept this way is written with a server-only mark on the job (migration 940),
+and the reconcile cron keeps trying one whose settle has not landed, each time
+later as it ages, never giving up. One still unsettled an hour later is
+reported as `content-check-charge-not-kept`, and the report comes back as new
+once a day while it stays open; it is left reserved, never refunded. Admin →
+Content Check lists such charges under **Stuck charges**, where a platform
+operator (the gate that saves the content check's settings) can settle one now
+or refund it, each action recorded in the admin log first.
+Apply migration 940 before switching a result hook to
+`enforce`: a database without it still blocks the result, but refunds it with
+the plain sentence. A
 request sent with its text adjusted keeps the text its owner wrote on the job;
 the text it was prepared with is kept for admins only (the table
 `content_check_sent_texts`, shown as "Text prepared to send" on the admin job

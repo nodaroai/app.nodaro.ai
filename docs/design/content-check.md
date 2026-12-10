@@ -30,8 +30,9 @@ decides what an answer does, from one table (`lib/content-check.ts`):
 | `enforce` | blocked | the replacement texts are sent, recorded as `rewritten` | blocked | recorded; the run goes on |
 
 In `enforce` a failing request is refused before it is sent and not charged,
-or sent with its text adjusted; a failing result is withheld and refunded. A
-checker that only says it would replace a text, giving none, has nothing to
+or sent with its text adjusted; a failing result is withheld, and on a
+deployment with credits its charge is kept ("A blocked result's charge",
+below). A checker that only says it would replace a text, giving none, has nothing to
 apply: the request's own texts are sent, recorded as `would_rewrite`. A check
 that cannot answer does what the checker declared, in either mode.
 
@@ -141,9 +142,166 @@ and the check's own sentence, its credits returned. It never moves to another
 supplier: on the alternate route a block ends the run where it is, and neither
 the default request nor another route is tried.
 
-A blocked result fails the job through the job-policy gate's own block: the
-credits are returned and the files the job stored are deleted. Every other
-answer lets the completion go on.
+A blocked result fails the job through the job-policy gate's own block: its
+output is withheld and the files the job stored are deleted. Its credits are
+returned, unless the block keeps its charge (below). Every other answer lets
+the completion go on.
+
+### A blocked result's charge
+
+A result the check blocks in `enforce`, on a deployment with credits, with the
+check's own answer, keeps its charge (decided 2026-12-09). A severe answer is
+included. The job still fails, its output is withheld and its files are
+deleted. It is charged exactly what its completion would have been charged,
+and never more. Its owner reads: "This result was blocked by our content
+rules. Credits for this run are not returned." The job's hint
+(`kind: "policy-block"`) carries `creditsKept: true`, so the editor, the API,
+the SDK and MCP all say the same.
+
+The charge is kept only where the platform can settle it exactly as the
+completion would have (`lib/content-check-charge.ts` `planKeptCharge`), and
+only on the job's own reservation (`jobs.usage_log_id`), reserved at the
+moment of the block:
+
+- a managed hold whose lane recorded its ready charge: charged that charge;
+- a job completing through the finalize funnel, with the settlement inputs of
+  its own commit: settled by that same commit, its routed settle and its
+  measured or metered charge included.
+
+That one hold, kept with the mark (`keptHoldId`), decides everything after:
+the settle, the sweep, an admin's refund and the admin list read what came of
+it, never the job's other logs (a separately settled metered call, a side
+hold). A job whose link is missing or names another log keeps nothing.
+
+Everything else is refunded, as before, with the plain sentence:
+
+- a block in `record`;
+- a block from a check that could not answer;
+- a block on a deployment without credits;
+- a direct completion with no completion figures;
+- a step a plugin settles later;
+- a job whose check could not be recorded;
+- a job a deliberate platform refund already covers;
+- a job whose own reservation is not linked, or is not the reserved hold;
+- a job whose hold was already committed before its completion (a metered
+  step settled early): nothing is left to keep, and its settled charge is
+  reversed as on every refunded block.
+
+A use-case run's fee is refunded as on any failed run, and no creator earnings
+are paid on a kept block. There is no action that releases a block judged
+wrong: an admin grants credits instead.
+
+The order is fixed:
+
+1. The job is failed first, in one compare-and-set that also writes the mark
+   (`jobs.billing_charged_block` and the completion's settlement inputs,
+   server-only, migration 940), the kept sentence and its hint. A charge is
+   never committed ahead of a failure that might then miss (a cancel that won
+   the row). A write that met an error but landed (its answer lost) is
+   recognised by the row's own hint, never taken for a lost race.
+2. The files the job stored are deleted, before the settle: a settle can be
+   slow, and a crash in it must not leave a blocked result at its addresses.
+3. The charge is settled (`keepBlockedCharge`), through the finalize step-5
+   settle itself (`lib/finalized-settle.ts`, handed in by the completion
+   funnel), with the completion's own settlement inputs and no other cost.
+   Every settle is a compare-and-set on the hold's `reserved` status, so a
+   second settle charges nothing again.
+4. The outcome is recorded on the check's row (`content_checks.charge_kept`).
+
+When the mark cannot be written (a database that does not have migration 940
+yet, or any other error), the block is written again without it, with the
+plain sentence and the refund. A blocked result is never delivered for it.
+
+A crash between the flip and the settle is finished by the reconcile cron's
+pass (`sweepChargedBlocks`), which reads this install's `enforce` blocks whose
+record is still open and due: never-tried first, then the longest overdue, at
+most `KEPT_CHARGE_SWEEP_LIMIT` a tick. A record whose job is gone is recorded
+as not kept. A routed run's open hold is left to its routed settlement, which
+reads the mark too; the sweep still keeps its record's tries and reports it
+past the hour like any other open kept charge (`routed_pending`). Nothing
+refunds a kept charge on a guess: the managed settle refuses to settle a
+marked failed job at anything but its ready charge, 0 included. A record is
+never closed while the job still holds something: a kept hold missing from
+the job's logs, with another of them still reserved, stays open (and is
+reported past the hour).
+
+On a database without migration 940 yet (staging shares production's
+database and runs ahead of its migrations), the sweep has nothing to do and
+the admin list is empty; neither logs an error per tick.
+
+The migration closes the history: every `enforce` result block recorded
+before the mark existed, whose record is still open and whose job carries no
+mark, is recorded as not kept (`content_check_close_unmarked_blocks`, a
+service-role function the migration runs once; it never closes the record of
+a job that carries the mark, refunded or not).
+
+What happens to a settle that never lands lives in one place
+(`lib/content-check-charge.ts`: `keptChargeStillOpen`, with
+`keptChargeRetryDelayMs`, `KEPT_CHARGE_REPORT_AFTER_MS` and
+`KEPT_CHARGE_REPORT_EVERY_MS`), decided 2026-12-10: keep retrying, and give
+admins an action.
+
+- The sweep never gives up. Each time a charge is still open, its record
+  (`content_checks`) notes when it is next tried (`charge_retry_at`), how many
+  times it was tried (`charge_attempts`, a compare-and-set on the count it
+  read, so two sweeps at once add one) and why it stayed open
+  (`charge_retry_reason`: `settle_not_landed`, `routed_pending`, `read_failed`
+  or `refund_not_landed`). The wait grows with the charge's age: 5 minutes in
+  its first hour, 30 minutes in its first day, 6 hours after that. A charge
+  that keeps failing therefore never crowds out a newer one.
+- One still open an hour after its block is reported
+  (`content-check-charge-not-kept`, severity error), and while it stays open
+  the report is brought back as new at most once a day, so an alert nobody
+  saw comes back. It is left reserved, never refunded. The report is resolved
+  when the charge closes.
+- Admin → Content Check lists these as **Stuck charges** (deployments with
+  credits only): the job, how long ago it was blocked, the hold, the tries,
+  the last reason and the next try; the hold is the kept hold's own size.
+  Never a prompt, a text or media. Any admin sees the list. Its two actions
+  per row move money, so they take the platform operator's gate, as saving
+  the settings does (on a deployment-payer instance, only a configured
+  operator). Only an open charge past its grace may be acted on: a closed one,
+  or one blocked less than five minutes ago, answers 409 with why. Each action
+  is written to `admin_actions` before it is taken; an audit row that cannot
+  be written refuses the action with 503. A second row after it names what
+  actually happened (`<action>_outcome`; audit rows are never edited):
+  - **Settle now** runs the same settle the block and the sweep run
+    (`keepBlockedCharge`). It is idempotent: the hold's own compare-and-set
+    decides once, whoever gets there first. On a run an earlier decision
+    refunded, it charges nothing and says so (`refunded-by-earlier-decision`).
+  - **Refund** (`refundKeptCharge`) first sets the deliberate-refund precedence
+    on the job (`billing_force_refund`, a compare-and-set on its failed row),
+    so no settle that starts after the refund can charge it. Then it gives the
+    kept hold back through the job's refund path (`refund_credits` releases a
+    routed hold directly; its routed settlement then closes it as
+    undelivered). Once that hold reads refunded, the job's settled metered
+    calls and side holds are reversed (each once, by the database), its
+    record says `charge_kept = false`, and the plain sentence goes back on the
+    job. It files no report, and neither does a sweep that settles in the same
+    moment. When a settle landed first, nothing is given back and the
+    precedence it set is taken back (`already_settled`): the admin grants
+    credits instead. A refund whose hold is not given back yet keeps its
+    precedence and answers `refund_pending`; the sweep finishes it (the hold,
+    then the metered calls), refunded and never charged.
+- A settle that read the mark before the refund asked and lands after it
+  (one already under way) leaves the run charged although a refund was asked.
+  That is never silent: whoever sees the committed hold beside the precedence
+  (the settle itself, or the sweep, including after a precedence that could
+  not be taken back) records the charge as kept and reports it
+  (`content-check-charge-kept-despite-refund`, severity error): the charge
+  stands, and an admin grants the credits if the refund should stand.
+
+The rare cases:
+
+- a deliberate platform refund (`billing_force_refund`) always wins over the
+  mark, in every reader. A run's release after a kept charge reverses that
+  charge, as it reverses every charge of the run;
+- a provider reconcile that fails and refunds the same job in the moment
+  between the flip and the settle wins: the user keeps the refund, the job's
+  sentence stops saying its credits are kept, and it is reported
+  (`content-check-charge-refunded`);
+- a managed hold whose ready charge was 0 charged nothing: it is recorded as
+  not kept and its sentence corrected, with no report.
 
 A failure of the hook's own (a record it cannot read) lets the run go on,
 logged. The checker declares whether a check that cannot answer stops the run:
@@ -281,7 +439,10 @@ the checker declares that such a check stops the run.
 ## Records
 
 Every check is one row of `content_checks` (server-only), with the
-environment, the job, the hook, the supplier, the model and the decision. What
+environment, the job, the hook, the supplier, the model and the decision. An
+`enforce` block of a result also records whether its charge was kept
+(`charge_kept`): `true` once the kept charge is settled, `false` when it was
+refunded, empty while the settle is still open. What
 the checker adds to the record is kept only as short words (a slug) and
 figures, a few named ones at most; anything else is dropped before the row is
 written, so no text or address can be stored there.
@@ -383,3 +544,22 @@ run, once the database may hold an answered request.
 - `lib/__tests__/provider-words-totality.test.ts` fails a new read of jobs
   that names the failure sentence until it is counted and passes the read
   point, or is classified with its reason.
+- `lib/__tests__/charged-block-census.test.ts` holds the kept-charge mark:
+  - only `lib/charged-block.ts` names its columns;
+  - only the gate's block writes it, in the compare-and-set that fails the
+    job;
+  - the completion funnel strips it from a caller's columns;
+  - every reader is listed with its reason;
+  - migration 940 keeps it server-only, and every settle it amends asks for
+    the mark and not a deliberate refund.
+
+  `lib/__tests__/content-check-charge.test.ts` and the gate's own tests hold
+  the rest:
+  - which blocks keep their charge;
+  - one settle, never a refund;
+  - a database without the mark still blocks, with the refund;
+  - a missed flip moves no money;
+  - the sweep.
+
+  `supabase/tests/content-check-charge-kept.behavior.sql` proves the settles
+  on the real schema.

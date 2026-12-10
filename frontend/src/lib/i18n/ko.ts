@@ -7221,6 +7221,7 @@ export const ko: ChromeDict = {
   "node.policyBlock.title": "콘텐츠 정책에 따라 차단되었습니다",
   "node.policyBlock.desc": "이 요청은 실행 전에 차단되었습니다.",
   "node.policyBlock.outputWithheld": "결과물이 차단되어 저장되지 않았습니다.",
+  "node.policyBlock.creditsKept": "이번 실행의 크레딧은 환불되지 않습니다.",
   "node.editPromptMode": "프롬프트 편집",
   "node.showFinalPromptMode": "조합된 최종 프롬프트 보기",
   "node.showEditAndFinalMode": "편집용과 최종 프롬프트 모두 보기",

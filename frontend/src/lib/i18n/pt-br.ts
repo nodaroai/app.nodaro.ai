@@ -7221,6 +7221,7 @@ export const ptBR: ChromeDict = {
   "node.policyBlock.title": "Bloqueado pela política de conteúdo",
   "node.policyBlock.desc": "Esta solicitação foi bloqueada antes de ser executada.",
   "node.policyBlock.outputWithheld": "O resultado foi bloqueado e não foi salvo.",
+  "node.policyBlock.creditsKept": "Os créditos desta execução não são devolvidos.",
   "node.editPromptMode": "Editar prompt",
   "node.showFinalPromptMode": "Mostrar o prompt final montado",
   "node.showEditAndFinalMode": "Mostrar edição + final",

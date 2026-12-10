@@ -70,7 +70,8 @@ const MODE_WORDS: { readonly [M in ContentCheckSettingMode]: { readonly label: s
     label: "Enforce",
     consequence:
       "A failing request is refused before it is sent and not charged, or sent with its text adjusted; "
-      + "a failing result is withheld and refunded. Every check is recorded, and a text sent adjusted "
+      + "a failing result is withheld, and on a deployment with credits its charge is kept (a check that "
+      + "could not answer is refunded). Every check is recorded, and a text sent adjusted "
       + "is shown to admins on the job's page.",
   },
 }

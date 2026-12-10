@@ -7221,6 +7221,7 @@ export const de: ChromeDict = {
   "node.policyBlock.title": "Durch Inhaltsrichtlinie blockiert",
   "node.policyBlock.desc": "Diese Anfrage wurde vor der Ausführung blockiert.",
   "node.policyBlock.outputWithheld": "Das Ergebnis wurde blockiert und nicht gespeichert.",
+  "node.policyBlock.creditsKept": "Die Credits für diesen Lauf werden nicht zurückerstattet.",
   "node.editPromptMode": "Prompt bearbeiten",
   "node.showFinalPromptMode": "Zusammengesetzten finalen Prompt anzeigen",
   "node.showEditAndFinalMode": "Bearbeitung + Final anzeigen",

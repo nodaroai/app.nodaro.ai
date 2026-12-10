@@ -9,9 +9,11 @@
  */
 import { useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { hasAdmin } from "@/lib/edition"
+import { hasAdmin, hasCredits } from "@/lib/edition"
 import { queryKeys } from "@/lib/query-keys"
 import {
+  actOnStuckCharge,
+  fetchStuckCharges,
   ContentCheckApiError,
   fetchContentCheckAccounts,
   fetchContentCheckDaily,
@@ -163,5 +165,27 @@ export function useJobContentChecks(jobId: string) {
     enabled: hasAdmin() && jobId !== "",
     retry: retryUnanswered,
     staleTime: 30_000,
+  })
+}
+
+/** The kept charges whose settle has not landed (only with credits: nothing is kept elsewhere). */
+export function useStuckCharges() {
+  return useQuery({
+    queryKey: queryKeys.admin.contentCheckStuckCharges,
+    queryFn: fetchStuckCharges,
+    enabled: hasAdmin() && hasCredits(),
+    staleTime: 30_000,
+    retry: retryUnanswered,
+  })
+}
+
+/** Settle one stuck charge now, or refund it; the list is read again after either. */
+export function useStuckChargeAction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ checkId, action }: { checkId: string; action: "settle" | "refund" }) => actOnStuckCharge(checkId, action),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.admin.contentCheckStuckCharges })
+    },
   })
 }

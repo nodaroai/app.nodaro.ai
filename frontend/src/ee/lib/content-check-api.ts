@@ -201,6 +201,31 @@ export interface ContentCheckListParams extends ContentCheckRange {
   limit: number
 }
 
+/** Why a kept charge stayed open the last time it was tried (a fixed code). */
+export type StuckChargeReason = "settle_not_landed" | "routed_pending" | "read_failed" | "refund_not_landed"
+
+/** A blocked result whose kept charge has not settled yet (decided 2026-12-10): ids, times, figures — never a text or media. */
+export interface StuckCharge {
+  checkId: string
+  jobId: string
+  blockedAt: string
+  ageMinutes: number
+  /** The credits its open hold holds; null when none is open (the next sweep records its outcome). */
+  holdCredits: number | null
+  attempts: number
+  lastReason: StuckChargeReason | null
+  nextRetryAt: string | null
+}
+
+/** The stuck charges, and whether the caller may act on them (a platform operator). */
+export interface StuckCharges {
+  rows: StuckCharge[]
+  canAct: boolean
+}
+
+/** What an admin's action on a stuck charge did. */
+export type StuckChargeOutcome = string
+
 /** A request the server answered with a failure: its code and sentence, and the HTTP status. */
 export class ContentCheckApiError extends Error {
   readonly code: string
@@ -303,4 +328,15 @@ export async function fetchJobContentChecks(jobId: string): Promise<ContentCheck
     rows: Array.isArray(data.rows) ? data.rows : [],
     sentTexts: data.sentTexts === null ? null : Array.isArray(data.sentTexts) ? data.sentTexts : [],
   }
+}
+
+/** The open kept charges, oldest first, and whether the caller may settle or refund them. */
+export async function fetchStuckCharges(): Promise<StuckCharges> {
+  const data = await getData<{ rows?: StuckCharge[]; canAct?: boolean }>("/stuck-charges")
+  return { rows: Array.isArray(data.rows) ? data.rows : [], canAct: data.canAct === true }
+}
+
+/** Settle one now (the same settle the sweep runs) or refund it; answers what it did. */
+export async function actOnStuckCharge(checkId: string, action: "settle" | "refund"): Promise<StuckChargeOutcome> {
+  return (await sendData<{ outcome: StuckChargeOutcome }>("POST", `/stuck-charges/${encodeURIComponent(checkId)}/${action}`, {})).outcome
 }

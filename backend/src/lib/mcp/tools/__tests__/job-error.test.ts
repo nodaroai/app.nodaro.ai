@@ -249,6 +249,20 @@ describe("failureGuidance (PR9 — offers the safety-block fallback)", () => {
     expect(result.guidance).toContain("Nudity")
   })
 
+  it("a blocked result that kept its charge says the credits were not returned; a refunded block never does", () => {
+    const kept = failureGuidance({
+      error_message: "This result was blocked by our content rules. Credits for this run are not returned.",
+      error_hint: { kind: "policy-block", policyId: "content-check", reason: "This result was blocked by our content rules. Credits for this run are not returned.", hookPoint: "result", creditsKept: true },
+    })
+    expect(kept.retryable).toBe(false)
+    expect(kept.guidance).toMatch(/credits for this run were not returned/i)
+    const refunded = failureGuidance({
+      error_message: "This result was blocked by our content rules.",
+      error_hint: { kind: "policy-block", policyId: "content-check", reason: "This result was blocked by our content rules.", hookPoint: "result" },
+    })
+    expect(refunded.guidance).not.toMatch(/not returned/i)
+  })
+
   it("policy-block guidance survives a hint with no reason string", () => {
     const result = failureGuidance({
       error_message: "Blocked.",

@@ -7419,6 +7419,7 @@ export const en = {
   "node.policyBlock.title": "Blocked by content policy",
   "node.policyBlock.desc": "This request was blocked before it ran.",
   "node.policyBlock.outputWithheld": "The result was blocked and wasn't saved.",
+  "node.policyBlock.creditsKept": "Credits for this run are not returned.",
   "node.editPromptMode": "Edit prompt",
   "node.showFinalPromptMode": "Show the assembled final prompt",
   "node.showEditAndFinalMode": "Show edit + final",

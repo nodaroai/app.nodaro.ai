@@ -555,6 +555,7 @@ export const queryKeys = {
     contentCheckModels: (range: object | null) => ["admin", "content-check", "models", range] as const,
     contentCheckAccounts: (range: object | null) => ["admin", "content-check", "accounts", range] as const,
     contentCheckJob: (jobId: string) => ["admin", "content-check", "job", jobId] as const,
+    contentCheckStuckCharges: ["admin", "content-check", "stuck-charges"] as const,
   },
 
   nodeDefaults: {

@@ -1695,6 +1695,8 @@ export type PluginJobErrorHint =
       /** User-safe by contract. */
       reason: string
       hookPoint: "request" | "result"
+      /** A withheld result whose charge was kept: its credits are not returned. ADDITIVE-OPTIONAL. */
+      creditsKept?: true
     }
   | {
       /** A credit reservation was refused partway (`insufficient_credits`, …). */

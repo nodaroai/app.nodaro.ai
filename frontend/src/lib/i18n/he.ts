@@ -7369,6 +7369,7 @@ export const he: ChromeDict = {
   "node.policyBlock.title": "נחסם בגלל מדיניות התוכן",
   "node.policyBlock.desc": "הבקשה נחסמה לפני שהופעלה.",
   "node.policyBlock.outputWithheld": "התוצאה נחסמה ולא נשמרה.",
+  "node.policyBlock.creditsKept": "הקרדיטים על ההרצה הזו לא מוחזרים.",
   "node.editPromptMode": "עריכת פרומפט",
   "node.showFinalPromptMode": "הצגת הפרומפט הסופי המורכב",
   "node.showEditAndFinalMode": "הצגת עריכה + סופי",

@@ -2227,7 +2227,7 @@ Treat a `subject` you do not know as absent.
 Or, on a deployment that registers a job policy, a rejection by that policy:
 
 ```json
-{ "kind": "policy-block", "policyId": string, "reason": string, "hookPoint": "request" | "result" }
+{ "kind": "policy-block", "policyId": string, "reason": string, "hookPoint": "request" | "result", "creditsKept"?: true }
 ```
 
 Or, when the job ran out of credits partway — a step that reserves its own
@@ -2309,7 +2309,11 @@ output was rejected after it was produced (including a reviewer rejecting a
 job that had been held in `pending_review`). The reservation is refunded. (The
 rare exception is a job whose credits were already settled before the gate
 spoke — there is then nothing left to return, and no platform message claims
-otherwise.) Unlike `safety-block`, the platform does not retry a policy rejection
+otherwise.) The other exception is a result blocked by the deployment's content
+check in `enforce` mode: its charge is kept. The job is charged what its
+completion would have been charged, `creditsKept` is `true`, and `reason` says
+the credits are not returned. `creditsKept` is absent on every block that was
+refunded. Unlike `safety-block`, the platform does not retry a policy rejection
 and offers no fallback model: whether the same request would be judged
 differently is the deployment's policy's business, not the platform's.
 
@@ -2484,8 +2488,10 @@ never a lower figure. A workflow run counts a node the same way: its credits
 monetized app) include the settled steps of the node's job — a failed node's
 too — and a step that settles after its node finished is counted when the run
 ends. A generation that ends in
-a safety-filter block or a policy block is always refunded — see
-[§12 Credits](#12-credits-cloud-edition). A job a deployment's policy has
+a safety-filter block or a policy block is refunded — see
+[§12 Credits](#12-credits-cloud-edition) — except a result blocked by a content
+check in `enforce` mode, which keeps its charge (`creditsKept: true` on its
+`policy-block` hint). A job a deployment's policy has
 **held** for human review reports `status: "pending_review"` — an in-flight
 status, not a terminal one; keep polling rather than treating it as a failure
 — with `credit_status: "reserved"` for the whole hold; it then resolves to

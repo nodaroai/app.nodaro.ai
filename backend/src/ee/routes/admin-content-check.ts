@@ -12,6 +12,24 @@
  *   GET  /v1/admin/content-check/accounts?from&to&limit   the accounts with the most flagged checks
  *   POST /v1/admin/content-check/checks/:id/review        { review }: an admin's call on one check
  *   GET  /v1/admin/content-check/jobs/:jobId              one job's checks, and the texts a rewritten request sent (the admin job page)
+ *   GET  /v1/admin/content-check/stuck-charges?limit      kept charges whose settle has not landed (credits only)
+ *   POST /v1/admin/content-check/stuck-charges/:checkId/settle   settle one now (platform operators; audit-logged first)
+ *   POST /v1/admin/content-check/stuck-charges/:checkId/refund   refund one (platform operators; audit-logged first)
+ *
+ * A stuck charge (decided 2026-12-10) is a result the check blocked under
+ * `enforce` whose kept charge's settle has not landed: the sweep keeps trying
+ * (lib/content-check-charge.ts). An admin may settle it now (the same settle,
+ * idempotent) or refund it (the deliberate-refund precedence first, so no
+ * settle that starts after the refund can charge it). Only an open charge past
+ * its grace: a closed one, or one blocked less than five minutes ago, answers
+ * 409. The `admin_actions` row is written before either acts; a row that
+ * cannot be written answers 503 and nothing is done. A second row after it
+ * names the outcome (`<action>_outcome`, best effort). Both move
+ * money, so they take the platform operator's gate (as saving the settings
+ * does); the list is read by any admin, like the page's other reads, and says
+ * whether the caller may act (`canAct`). Only on a deployment with credits
+ * (404 elsewhere). The list names ids, times, the hold's size and a reason
+ * code, never a text or media.
  *
  * Settings belong to this environment (`content_check_settings:<env>`): a save
  * on staging never changes production. A save is a compare-and-set on the
@@ -36,6 +54,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { invalidateSettingsCache } from "../../lib/app-settings.js"
+import { hasCredits } from "../../lib/config.js"
 import { getContentChecker } from "../../lib/content-check.js"
 import { readSentTexts, type StoredSentTexts } from "../../lib/content-check-sent-texts.js"
 import { contentCheckSettingsSchema, type ContentCheckSettings } from "../../lib/content-check-settings.js"
@@ -58,6 +77,7 @@ import {
   sameRevision,
   saveContentCheckSettingsRow,
 } from "../lib/content-check-admin.js"
+import { listStuckCharges, readStuckCharge, recordStuckChargeAction, recordStuckChargeOutcome, type StuckChargeAction } from "../lib/content-check-stuck-charges.js"
 import {
   contentCheckAccountsOf,
   contentCheckDailyOf,
@@ -89,6 +109,16 @@ const NO_CHECKER = {
   code: "no_checker",
   message: "No content checker is installed on this deployment.",
 } as const
+const NO_CREDITS = {
+  code: "not_available",
+  message: "Kept charges exist only on a deployment with credits.",
+} as const
+const AUDIT_UNAVAILABLE = {
+  code: "audit_unavailable",
+  message: "The action could not be recorded, so it was not taken. Try again.",
+} as const
+/** An admin acts on one stuck charge at a time. */
+const CHARGE_ACTION_LIMIT = { rateLimit: { max: 60, timeWindow: "1 minute" } }
 
 const instant = z.string().datetime({ offset: true })
 
@@ -153,6 +183,10 @@ export const contentCheckAccountsQuery = z.object({ from: instant, to: instant, 
 const reviewParams = z.strictObject({ id: z.string().uuid() })
 export const contentCheckReviewBody = z.strictObject({ review: z.enum(["correct", "wrong"]).nullable() })
 const jobParams = z.strictObject({ jobId: z.string().uuid() })
+export const stuckChargesQuery = z.strictObject({ limit: limit.optional() })
+const stuckChargeParams = z.strictObject({ checkId: z.string().uuid() })
+/** An action takes no fields. */
+export const stuckChargeActionBody = z.strictObject({})
 
 export const contentCheckSettingsBody = z.strictObject({
   settings: contentCheckSettingsSchema.strict(),
@@ -200,6 +234,11 @@ async function callReport(req: FastifyRequest, reply: FastifyReply, fn: string, 
 async function canSave(req: FastifyRequest): Promise<boolean> {
   // A read that only decides what is shown: quiet, and never a failure of the page.
   return isPlatformOperator(req.userId ?? "", "/v1/admin/content-check/settings", { quiet: true }).catch(() => false)
+}
+
+/** Whether the caller may settle or refund a stuck charge (the action routes' gate), as the list shows it. */
+async function canActOnCharges(req: FastifyRequest): Promise<boolean> {
+  return isPlatformOperator(req.userId ?? "", "/v1/admin/content-check/stuck-charges", { quiet: true }).catch(() => false)
 }
 
 export async function adminContentCheckRoutes(app: FastifyInstance): Promise<void> {
@@ -333,6 +372,75 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
     if (!saved) return reply.status(404).send({ error: { code: "not_found", message: "No check with that id in this environment." } })
     return reply.send({ data: saved })
   })
+
+  app.get("/v1/admin/content-check/stuck-charges", { preHandler: requireAdmin }, async (req, reply) => {
+    if (!hasCredits()) return reply.status(404).send({ error: NO_CREDITS })
+    const parsed = stuckChargesQuery.safeParse(req.query ?? {})
+    if (!parsed.success) return badRequest(reply, parsed.error)
+    try {
+      const [rows, canAct] = await Promise.all([listStuckCharges(parsed.data.limit ?? 100), canActOnCharges(req)])
+      return reply.send({ data: { rows, canAct } })
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to read the stuck charges")
+    }
+  })
+
+  /** One action on one stuck charge: the block found, its audit row written first (503 when it cannot be), then `act`. */
+  async function onStuckCharge(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    action: StuckChargeAction,
+    act: (jobId: string, checkId: string) => Promise<string>,
+  ): Promise<FastifyReply> {
+    if (!hasCredits()) return reply.status(404).send({ error: NO_CREDITS })
+    const params = stuckChargeParams.safeParse(req.params)
+    if (!params.success) return badRequest(reply, params.error)
+    const body = stuckChargeActionBody.safeParse(req.body ?? {})
+    if (!body.success) return badRequest(reply, body.error)
+    const checkId = params.data.checkId
+    try {
+      const charge = await readStuckCharge(checkId)
+      if (!charge) return reply.status(404).send({ error: { code: "not_found", message: "No blocked result with that check in this environment." } })
+      // Only an open charge past its grace: a closed one has its outcome, and a young one's own settle may still land.
+      if (charge.chargeKept !== null) {
+        return reply.status(409).send({
+          error: { code: "charge_closed", message: charge.chargeKept ? "This charge is already settled: it was kept." : "This charge is already closed: it was not kept." },
+        })
+      }
+      if (charge.inGrace) {
+        return reply.status(409).send({
+          error: { code: "charge_in_grace", message: "This result was blocked less than five minutes ago, and its own settle may still land. Try again in a few minutes." },
+        })
+      }
+      try {
+        await recordStuckChargeAction(req.userId!, action, charge.jobId, checkId)
+      } catch (e) {
+        req.log.error({ route: req.routeOptions.url, err: e, action }, "Content check: the audit row of a charge action could not be written; the action was not taken")
+        return reply.status(503).send({ error: AUDIT_UNAVAILABLE })
+      }
+      const outcome = await act(charge.jobId, checkId)
+      await recordStuckChargeOutcome(req.userId!, action, charge.jobId, checkId, outcome)
+      return reply.send({ data: { outcome } })
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to act on the stuck charge")
+    }
+  }
+
+  app.post("/v1/admin/content-check/stuck-charges/:checkId/settle", { preHandler: requirePlatformOperator, config: CHARGE_ACTION_LIMIT }, async (req, reply) =>
+    onStuckCharge(req, reply, "content_check_charge_settle", async (jobId, checkId) => {
+      // The same settle the block and the sweep run (idempotent: the hold's compare-and-set decides once).
+      const [{ keepBlockedCharge }, { settleFinalizedJobCredits }] = await Promise.all([
+        import("../../lib/content-check-charge.js"),
+        import("../../lib/deferred-child-settlement.js"),
+      ])
+      return keepBlockedCharge(jobId, checkId, { settle: settleFinalizedJobCredits })
+    }))
+
+  app.post("/v1/admin/content-check/stuck-charges/:checkId/refund", { preHandler: requirePlatformOperator, config: CHARGE_ACTION_LIMIT }, async (req, reply) =>
+    onStuckCharge(req, reply, "content_check_charge_refund", async (jobId, checkId) => {
+      const { refundKeptCharge } = await import("../../lib/content-check-charge.js")
+      return refundKeptCharge(jobId, checkId)
+    }))
 
   app.get("/v1/admin/content-check/jobs/:jobId", { preHandler: requireAdmin }, async (req, reply) => {
     const params = jobParams.safeParse(req.params)

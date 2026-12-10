@@ -7221,6 +7221,7 @@ export const ja: ChromeDict = {
   "node.policyBlock.title": "コンテンツポリシーによりブロックされました",
   "node.policyBlock.desc": "このリクエストは実行前にブロックされました。",
   "node.policyBlock.outputWithheld": "結果はブロックされ、保存されませんでした。",
+  "node.policyBlock.creditsKept": "この実行のクレジットは返還されません。",
   "node.editPromptMode": "プロンプトを編集",
   "node.showFinalPromptMode": "組み立てられた最終プロンプトを表示",
   "node.showEditAndFinalMode": "編集用と最終の両方を表示",

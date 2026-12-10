@@ -104,6 +104,10 @@ export type PolicyBlockHint = {
   policyId: string
   reason: string
   hookPoint: "request" | "result"
+  /** A blocked result whose charge was kept (the content check under
+   *  `enforce`, decided 2026-12-09): its credits are not returned. Absent on
+   *  every block that is refunded. */
+  creditsKept?: true
 }
 
 /** The run could not be paid for partway through: a handler's own credit
@@ -274,8 +278,18 @@ export function policyBlockHint(
   policyId: string,
   reason: string,
   hookPoint: "request" | "result",
+  opts?: { readonly creditsKept?: boolean },
 ): PolicyBlockHint {
-  return { kind: "policy-block", policyId, reason, hookPoint }
+  return { kind: "policy-block", policyId, reason, hookPoint, ...(opts?.creditsKept === true ? { creditsKept: true as const } : {}) }
+}
+
+/** Whether a job's hint says its blocked result kept its charge. */
+export function isKeptChargeHint(hint: unknown): boolean {
+  return (
+    typeof hint === "object" && hint !== null
+    && (hint as { kind?: unknown }).kind === "policy-block"
+    && (hint as { creditsKept?: unknown }).creditsKept === true
+  )
 }
 
 /** The hint of a thrown policy block (`JobBlockedError`) anywhere on the error's

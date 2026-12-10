@@ -71,6 +71,22 @@ describe("settleRoutedRunJob", () => {
     expect(h.commits).toEqual([])
   })
 
+  it("charges a failed run whose blocked result keeps its charge (migration 940) exactly as a delivered one; a deliberate refund still wins", async () => {
+    const token = delivered()
+    h.segments = [seg("take", CREDIT_BASE_USD * 75)]
+    await settleRoutedRunJob("log", "job-1", token)
+    const completed = h.commits
+    h.commits = []
+    h.job = { ...h.job, status: "failed", billing_charged_block: true, billing_force_refund: false, error_hint: { kind: "policy-block", policyId: "content-check", reason: "blocked", hookPoint: "result", creditsKept: true } }
+    await settleRoutedRunJob("log", "job-1", token)
+    expect(completed).toHaveLength(1)
+    expect(h.commits).toEqual(completed)
+    h.commits = []
+    h.job = { ...h.job, billing_force_refund: true }
+    await expect(settleRoutedRunJob("log", "job-1", token)).rejects.toThrow(/delivered result/)
+    expect(h.commits).toEqual([])
+  })
+
   it("preserves a zero UGC fee and caps delivered auxiliary work at the signed quote", async () => {
     h.segments = [seg("take", CREDIT_BASE_USD * 80)]
     const token = delivered({ feeId: "ugc-clip", feeChargedCredits: 0, nonVideoChargedCreditsMax: 25 }, { nonVideoChargedCredits: 100 })

@@ -328,6 +328,8 @@ export interface PolicyBlockHint {
   readonly policyId: string
   readonly reason: string
   readonly hookPoint: "request" | "result"
+  /** A blocked result whose charge was kept: its credits are not returned (absent on a refunded block). */
+  readonly creditsKept?: true
 }
 
 /**

@@ -1653,7 +1653,8 @@ Image](./nodes/ai-image/generate-image.md#when-the-providers-safety-filter-block
 for what it means and when a fallback model is offered) or that a job policy
 registered by the deployment rejected (`kind: "policy-block"`, carrying
 `policyId`, `hookPoint: "request" | "result"` and `reason` — user-safe text
-written by the deployment's policy, or by the platform when the policy supplies none; show it as-is),
+written by the deployment's policy, or by the platform when the policy supplies none; show it as-is;
+`creditsKept: true` on a blocked result whose charge was kept, its credits not returned),
 or that ran out of credits partway (`kind: "credits"`, carrying the refusal's
 `code` — `insufficient_credits`, or a plan or workspace cap such as
 `free_video_limit` or `budget_exceeded`; the job was refunded, so ask the

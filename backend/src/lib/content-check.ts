@@ -66,6 +66,12 @@ export type {
 export const CONTENT_CHECK_REQUEST_MESSAGE = "This request isn't allowed under our content rules."
 /** What a person is told when a result is stopped. */
 export const CONTENT_CHECK_RESULT_MESSAGE = "This result was blocked by our content rules."
+/**
+ * What a person is told when a result is stopped and its charge is kept
+ * (decided 2026-12-09): `enforce`, on a deployment with credits, a block that
+ * is the check's own answer (never a check that could not answer).
+ */
+export const CONTENT_CHECK_RESULT_KEPT_MESSAGE = "This result was blocked by our content rules. Credits for this run are not returned."
 /** The machine reason a stopped run carries. */
 export const CONTENT_CHECK_BLOCK_REASON = "content-check"
 

@@ -14,6 +14,14 @@ import { isPluginJobType } from "./concurrency-lanes/registry.js"
 /** The server-only `input_data` key that asks for the deferral (a top-level `__` key no job read returns). */
 export const DEFER_SETTLEMENT_INPUT_KEY = "__deferSettlement"
 
+/** Whether a job row asked for a deferred settlement (and can have one). */
+export function isDeferredSettlementJob(row: {
+  parent_job_id?: string | null
+  input_data: Record<string, unknown> | null
+}): boolean {
+  return hasCredits() && typeof row.parent_job_id === "string" && row.input_data?.[DEFER_SETTLEMENT_INPUT_KEY] === true
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }

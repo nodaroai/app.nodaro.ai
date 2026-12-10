@@ -34,6 +34,9 @@ import { ledgerLane, meteredSpendFromRow, rowBilling } from "../lib/llm-row-spen
 export { meteredSpendFromRow }
 import { hasJobPolicyFor, type HeldCommitReplay } from "../lib/job-policy.js"
 import { hasContentChecker } from "../lib/content-check.js"
+import { isReadyManagedReservation } from "../lib/managed-reservation.js"
+import { withoutChargedBlockMark } from "../lib/charged-block.js"
+import { settleFinalized, type FinalizedSettle } from "../lib/finalized-settle.js"
 import { routedSettleCandidate } from "../lib/video-route-policy.js"
 import { stampSettlesOnRoute } from "../lib/video-route-decision.js"
 import { imageRouteSettleListens } from "../lib/image-route-request.js"
@@ -337,14 +340,17 @@ export async function markJobCompletedDetailed(
 ): Promise<MarkJobCompletedOutcome> {
   // `display_cost` is derived here from the row's own `provider_cost`, before
   // the gate, so a held row parks the pair and approve writes it as it is.
-  const stamped = withSourceNotice(await withPairedDisplayCost(await withOutputImageDimensions(fields)))
+  // A caller's columns never carry the kept-charge mark (lib/charged-block.ts):
+  // only the content check's result block writes it.
+  const stamped = withoutChargedBlockMark(withSourceNotice(await withPairedDisplayCost(await withOutputImageDimensions(fields))))
 
   // The content check's result hook (lib/content-check-result.ts), ahead of the
   // policy gate: only with a checker registered, and then only for a job whose
-  // request a supplier's check saw. A block fails the job as the gate's does.
+  // request a supplier's check saw. A block fails the job as the gate's does;
+  // the funnel and the settlement inputs are what a kept charge is settled with.
   if (hasContentChecker()) {
     const { checkJobResult } = await import("../lib/content-check-result.js")
-    if ((await checkJobResult(jobId, stamped)) === "blocked") return "blocked"
+    if ((await checkJobResult(jobId, stamped, { funnel, commitReplay, settle: settleFinalizedHere })) === "blocked") return "blocked"
   }
 
   if (hasJobPolicyFor("result")) {
@@ -390,6 +396,13 @@ export async function markJobCompletedDetailed(
   await settleManagedJobOnCompletion(jobId, (data[0] as { usage_log_id?: string | null }).usage_log_id)
   return afterCompletion(jobId, "completed", fields.output_data)
 }
+
+/**
+ * Finalize's step-5 settle (lib/finalized-settle.ts) with this module's own
+ * money moves: what a blocked result's kept charge is settled with, handed to
+ * the result hook so the content check's modules never import this one.
+ */
+const settleFinalizedHere: FinalizedSettle = (args) => settleFinalized({ commitJobCredits, refundLoopTrimAddon }, args)
 
 /**
  * After a completion: an MCP conversation node waiting on this job gets its
@@ -566,16 +579,8 @@ async function replayManagedSettlement(jobId: string, usageLogId: string): Promi
   }
 }
 
-/**
- * A `job-once` reservation whose lane recorded its final (`ready`) charge.
- * Pinned to its SQL twin in `complete_job_and_settle` (migration 513) by
- * `workers/__tests__/complete-job-and-settle-migration.test.ts`.
- */
-export function isReadyManagedReservation(metadata: Record<string, unknown> | null): boolean {
-  if (metadata?.reservation_mode !== "job-once") return false
-  const checkpoint = metadata.job_settlement_checkpoint as { ready?: unknown } | null | undefined
-  return checkpoint?.ready === true || "job_settlement" in metadata
-}
+/** A `job-once` reservation whose lane recorded its final (`ready`) charge (lib/managed-reservation.ts). */
+export { isReadyManagedReservation }
 
 /**
  * GRACEFUL-STOP request (2026-07-21, gvp stop/continue): stamps

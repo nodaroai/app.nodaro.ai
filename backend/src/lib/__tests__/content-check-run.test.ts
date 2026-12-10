@@ -160,9 +160,9 @@ describe("the platform's mapping, recorded", () => {
   it("severe blocks, with the platform's words for the hook", async () => {
     useChecker(async () => ({ outcome: "fail", severe: true }))
     const request = await runContentCheck(input)
-    expect(request.block).toEqual({ message: "This request isn't allowed under our content rules.", reason: "content-check" })
+    expect(request.block).toEqual({ message: "This request isn't allowed under our content rules.", reason: "content-check", mode: "record", severe: true, fromCheckError: false })
     const result = await runContentCheck({ ...input, hook: "result" })
-    expect(result.block).toEqual({ message: "This result was blocked by our content rules.", reason: "content-check" })
+    expect(result.block).toEqual({ message: "This result was blocked by our content rules.", reason: "content-check", mode: "record", severe: true, fromCheckError: false })
     expect(recorded()).toMatchObject({ decision: "blocked", severe: true })
   })
 
@@ -225,7 +225,7 @@ describe("enforce", () => {
     expect(out).toEqual({
       decision: "blocked",
       texts: ["first text", "second text"],
-      block: { message: "This request isn't allowed under our content rules.", reason: "content-check" },
+      block: { message: "This request isn't allowed under our content rules.", reason: "content-check", mode: "enforce", severe: false, fromCheckError: false },
       checkId: "check-row-id",
     })
     expect(recorded()).toMatchObject({ hook: "request", mode: "enforce", decision: "blocked", severe: false, textReplaced: null, checkError: null })
@@ -235,7 +235,7 @@ describe("enforce", () => {
   it("a fail stops a result with the result's sentence", async () => {
     useChecker(async () => ({ outcome: "fail" }))
     const out = await runContentCheck({ ...input, hook: "result", items: [{ kind: "image", role: "imageUrl", url: "https://example.test/out.png" }] })
-    expect(out.block).toEqual({ message: "This result was blocked by our content rules.", reason: "content-check" })
+    expect(out.block).toEqual({ message: "This result was blocked by our content rules.", reason: "content-check", mode: "enforce", severe: false, fromCheckError: false })
     expect(recorded()).toMatchObject({ hook: "result", mode: "enforce", decision: "blocked" })
   })
 
@@ -361,7 +361,8 @@ describe("enforce: a replacement is made what the request's own text is", () => 
     expect(CONTENT_CHECK_REPLACEMENT_MAX_UNITS).toBe(PROMPT_HARD_CEILING)
     useChecker(async () => ({ outcome: "pass", replacementTexts: ["x".repeat(CONTENT_CHECK_REPLACEMENT_MAX_UNITS + 1), undefined] }))
     const out = await runContentCheck(send())
-    expect(out).toMatchObject({ decision: "blocked", block: { reason: "content-check" } })
+    // A block that is the check failing, never its answer: a result blocked so is refunded (content-check-charge.ts).
+    expect(out).toMatchObject({ decision: "blocked", block: { reason: "content-check", mode: "enforce", severe: false, fromCheckError: true } })
     expect(recorded()).toMatchObject({ checkError: "malformed", textReplaced: null })
     expect(mockStoreSent).not.toHaveBeenCalled()
   })

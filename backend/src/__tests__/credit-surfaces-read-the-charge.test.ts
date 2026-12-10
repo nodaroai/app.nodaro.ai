@@ -42,6 +42,8 @@ const HOLD_READERS: Record<string, string> = {
     "jobCreditHolds: a batch job's live holds — which one a job keeps after a race, and the job's credits column pointed back at that hold",
   "lib/reconcile/bump-attempts.ts": "an anomaly row records the reservation it is about",
   "ee/scripts/topaz-overcharge-refund.ts": "one-off repair script comparing holds to a corrected price",
+  "ee/lib/content-check-stuck-charges.ts":
+    "admin list of blocked results whose kept charge is still open: shows the size of each open hold, which is exactly what is still reserved (nothing has been charged yet)",
   "ee/notifications/credits-digest.ts":
     "admin digest: counts open holds as in-flight, and reads committed rows with the same rule inline over string-typed numeric columns (aggregateUsage is unit-tested)",
 }
