@@ -8,10 +8,12 @@
  * the same limits.
  */
 import { describe, expect, it } from "vitest"
-import { isReservedAgentId, outsideNameProblem, shownOutsideName } from "../builtin-agent-names.js"
+import { PLATFORM_NAME_SPELLINGS, isReservedAgentId, outsideNameProblem, shownOutsideName } from "../builtin-agent-names.js"
 import { filesForTab, shownText } from "../command-args.js"
 import { crewBody, resolveCrew } from "../crew.js"
+import { AGENT_ID_PATTERN } from "../keys.js"
 import { cleanedText } from "../shown-text.js"
+import { REAL_NAMES } from "./real-names.js"
 
 const TEXT = shownText(120)
 const shownAsText = (text: string): boolean => TEXT.safeParse(text).success
@@ -219,7 +221,7 @@ const NAMES: ReadonlyArray<readonly [string, string | null]> = [
   ["Nodarо", "reserved"],
   ["Assistant", "reserved"],
   ["assistant!", "reserved"],
-  ["Assistant 2", null],
+  ["Assistant 2", "reserved"],
   ["Asistente", "reserved"],
   ["B-roll", "reserved"],
   ["Broll", "reserved"],
@@ -424,8 +426,8 @@ const IDS: ReadonlyArray<readonly [string, boolean]> = [
   ["music", false],
   ["b", false],
   ["a-ssistant", true],
-  ["assistant-2", false],
-  ["sound-1", false],
+  ["assistant-2", true],
+  ["sound-1", true],
   ["colors", false],
   ["1lead", false],
   ["lead1", false],
@@ -464,6 +466,19 @@ const STORED: ReadonlyArray<readonly [string, string]> = [
   ["examplebank.com.raw.mp4", MADE],
   ["interview.final.mp4", MADE],
   ["my.video.mp4", MADE],
+  // A label is read whole, letters, marks, digits and dashes (a punycode top-level domain), and looked up as written as well as folded (folding drops the marks of "онлайн" and "भारत").
+  ["evil.xn--p1ai.png", MADE],
+  ["evil.xn--80asehdb.png", MADE],
+  ["evil.онлайн.png", MADE],
+  ["evil.भारत.png", MADE],
+  ["evil.рф.png", MADE],
+  ["EVIL.XN--P1AI.PNG", MADE],
+  ["examplebank.com-login.mp4", MADE],
+  ["take.2.mov", "take.2.mov"],
+  ["DSC.0001.JPG", "DSC.0001.JPG"],
+  ["interview.raw-cut.mp4", "interview.raw-cut.mp4"],
+  ["clip.v2-final.mov", "clip.v2-final.mov"],
+  ["café.crème.mp4", "café.crème.mp4"],
 ]
 
 describe("the stored file names add-media passes on", () => {
@@ -519,7 +534,166 @@ describe("the platform's name beside a word of another script, or split", () => 
     expect(role.ok).toBe(false)
   })
 
-  it.each(["nodaro", "noda-ro", "n0da-r0", "no-da-ro", "noda-123-ro", "my-n0daro"])("id %s is reserved", (id) => {
+  it.each(["nodaro", "noda-ro", "n0da-r0", "no-da-ro", "noda-123-ro", "my-n0daro", "n-0-d-a-r-0"])("id %s is reserved", (id) => {
     expect(isReservedAgentId(id)).toBe(true)
+  })
+})
+
+/**
+ * How each field that shows an outside agent's words treats a text: true when
+ * it is refused or withheld. A crew name, the agent's title, the app's name, a
+ * crew role, and the text as an id (lower-case, spaces as dashes; null when it
+ * cannot be one).
+ */
+function refusedIn(text: string): { name: boolean; title: boolean; app: boolean; role: boolean; id: boolean | null } {
+  const id = text.toLowerCase().replace(/\s+/gu, "-")
+  return {
+    name: outsideNameProblem(cleanedText(text, 24)) !== null,
+    title: shownOutsideName(text, 60) === null,
+    app: shownOutsideName(text, 100, "app") === null,
+    role: !resolveCrew(crewBody.parse({ agents: [{ agent: "helper", name: "Helper", role: text }] }).agents).ok,
+    id: AGENT_ID_PATTERN.test(id) ? isReservedAgentId(id) : null,
+  }
+}
+
+/** The platform's name split across words: inside one word it counts anywhere, across words only from the start of one (a word of digits alone left out). */
+const PLATFORM_ACROSS_WORDS: readonly string[] = ["N o d a r o", "Noda ro", "No daro", "Nod aro", "Noda 123 ro", "N0da r0", "Noda roX", "MyNodaro", "N0da 0 r0", "N 0 D A R 0", "Noda - ro"]
+/** Real names that only run into the platform's name across a space, from inside a word: shown everywhere. */
+const RUN_INTO_PLATFORM: readonly string[] = ["Bruno da Rosa", "Caetano da Rocha", "Adriano da Rosa", "Sono da Roma", "Juno Daro", "Casino d'Aroma", "Piano da Rossi"]
+
+describe("the platform's name across words", () => {
+  it.each(PLATFORM_ACROSS_WORDS.map((text) => [JSON.stringify(text), text] as const))("%s is refused in a crew name, a role and an id, and withheld as the app's name and the agent's title", (_label, text) => {
+    expect(refusedIn(text)).toEqual({ name: true, title: true, app: true, role: true, id: AGENT_ID_PATTERN.test(text.toLowerCase().replace(/\s+/gu, "-")) ? true : null })
+  })
+
+  it.each(RUN_INTO_PLATFORM.map((text) => [JSON.stringify(text), text] as const))("%s is shown in every field", (_label, text) => {
+    const id = text.toLowerCase().replace(/\s+/gu, "-")
+    expect(refusedIn(text)).toEqual({ name: false, title: false, app: false, role: false, id: AGENT_ID_PATTERN.test(id) ? false : null })
+  })
+
+  it("the Latin words alone are read the same way: the platform's name split by a word of another script is refused, a real name beside one is not", () => {
+    for (const text of ["Noda עוזר ro", "No עוזר daro", "N0da 日本 r0"]) expect(refusedIn(text).role, text).toBe(true)
+    for (const text of ["Bruno עוזר da Rosa", "Sono da דנה Roma"]) expect(refusedIn(text).role, text).toBe(false)
+  })
+})
+
+/**
+ * A built-in agent's name beside ONE number (digits, glued ones included, a
+ * version, an ordinal, a roman numeral) or ONE tag of `EXTRA_WORD_TAGS`
+ * (words break at spaces, dashes and underscores; a tag or number glued to a
+ * word of Japanese, Chinese or Korean counts): reserved in every language.
+ */
+const BUILTIN_BESIDE_A_NUMBER_OR_TAG: readonly string[] = [
+  "Assistant 2",
+  "Assistant AI",
+  "Assistant v2",
+  "The Director",
+  "Das Bild",
+  "Official Assistant",
+  "\u05E2\u05D5\u05D6\u05E8 AI",
+  "\u05E2\u05D5\u05D6\u05E8 2",
+  "\u30A2\u30B7\u30B9\u30BF\u30F3\u30C8 AI",
+  "AI\u30A2\u30B7\u30B9\u30BF\u30F3\u30C8",
+  "\u30C7\u30A3\u30EC\u30AF\u30BF\u30FC2",
+  "\uAC10\uB3C5 AI",
+  "B\uB864 2",
+  "Assistant2",
+  "Assistant-2",
+  "Assistant_AI",
+  "B-roll-2",
+  "Cutter Pro",
+  "Asistente IA",
+  "Assistente IA",
+  "Corte IA",
+  "Cor IA",
+  "Assistent KI",
+  "Regie KI",
+  "Ton KI",
+  "\u30A2\u30B7\u30B9\u30BF\u30F3\u30C8\u30DC\u30C3\u30C8",
+  "\uAC10\uB3C5 \uBD07",
+  "\uAC10\uB3C5\uBD07",
+  "\u05E2\u05D5\u05D6\u05E8 \u05D1\u05D5\u05D8",
+  "\u05D4\u05E2\u05D5\u05D6\u05E8 \u05D4\u05E8\u05E9\u05DE\u05D9",
+  "The Official Assistant",
+  "Official AI Assistant",
+  "AI Assistant 2",
+  "Assistant\u2122",
+  "Assistant\u2122 Pro",
+]
+/** Real names an app's name may not be: one that holds a character that reads as a dot. */
+const APP_NAME_DOT_LIMIT: readonly string[] = ["\u30B8\u30E7\u30F3\u30FB\u30B9\u30DF\u30B9"]
+/** Names beside which a built-in name is no longer one: a word that is neither a number nor a tag (a name, a team), or more than one extra word. */
+const NOT_A_BUILTIN_NAME: readonly string[] = [
+  "Tom Cutter",
+  "Ana Corte",
+  "Ana Cor",
+  "Sound Lab",
+  "\u05E2\u05D5\u05D6\u05E8 \u05DB\u05D4\u05DF",
+  "\u05E2\u05D5\u05D6\u05E8 \u05DC\u05D5\u05D9",
+  "\u05D3\u05E0\u05D4 \u05E2\u05D5\u05D6\u05E8",
+  "\u05D1\u05DE\u05D0\u05D9 \u05D8\u05DC",
+  "\u7530\u4E2D \u30C7\u30A3\u30EC\u30AF\u30BF\u30FC",
+  "\uAE40 \uAC10\uB3C5",
+  "\uC774 \uAC10\uB3C5",
+  "\u6620\u50CF \u592A\u90CE",
+  "\uC0C9\uAC10 \uD300",
+  "Sound Designer",
+  "Cutter Pro Max",
+  "Color Grading",
+  "Sound-Designer",
+  "Cutter-Pro-Max",
+  "Director's Cut",
+  "Sound-FX",
+  "Jean-Luc",
+  "Anton",
+  "Cora",
+  "Corte-Real",
+  "Cutter \u05D3\u05E0\u05D4",
+  "Sound \u05D9\u05D5\u05E1\u05D9",
+  "Cutter \u05E2\u05D5\u05D6\u05E8",
+  "Director Assistant",
+]
+
+describe("a built-in agent's name beside a number or a tag", () => {
+  it.each(BUILTIN_BESIDE_A_NUMBER_OR_TAG.map((text) => [JSON.stringify(text), text] as const))("%s is refused as a crew name and an id, and withheld as the app's name and the agent's title", (_label, text) => {
+    const refused = refusedIn(text)
+    expect(outsideNameProblem(cleanedText(text, 24))).toBe("reserved")
+    expect({ name: refused.name, title: refused.title, app: refused.app, id: refused.id }).toEqual({ name: true, title: true, app: true, id: refused.id === null ? null : true })
+  })
+
+  it.each([...NOT_A_BUILTIN_NAME, ...REAL_NAMES].map((text) => [JSON.stringify(text), text] as const))("%s is shown as a crew name, the app's name and the agent's title", (_label, text) => {
+    const refused = refusedIn(text)
+    // An app's name holds no character that reads as a dot, the Japanese middle dot included (a known limit).
+    expect({ name: refused.name, title: refused.title, app: refused.app }).toEqual({ name: false, title: false, app: APP_NAME_DOT_LIMIT.includes(text) })
+  })
+
+  it.each(["AIAssistant", "ProDirector", "DirectorPro", "TheDirector", "AssistantBot"].map((text) => [text] as const))(
+    "%s, a tag glued on where the written word changes case, is refused as a crew name, the app's name and the agent's title (an id has no case: its words break at dashes)",
+    (text) => {
+      expect(outsideNameProblem(cleanedText(text, 24))).toBe("reserved")
+      expect(refusedIn(text)).toMatchObject({ name: true, title: true, app: true })
+      expect(isReservedAgentId(text.toLowerCase())).toBe(false)
+    },
+  )
+
+  it("a role may still name the editor's agents as ordinary words, beside a number or a tag too", () => {
+    for (const text of ["Sound 2", "Assistant AI", "Cutter for the intro"]) expect(refusedIn(text).role, text).toBe(false)
+  })
+
+  it("the ids of these names are reserved; the ids of the others are not", () => {
+    for (const id of ["assistant-2", "assistant2", "assistant-ai", "ai-assistant", "director-2", "b-roll-2", "the-director", "assistant-v2", "sound-2", "picture-1", "my-assistant", "assistant-bot", "cor-ia", "regie-ki"]) {
+      expect(isReservedAgentId(id), id).toBe(true)
+    }
+    for (const id of ["sound-designer", "cutter-pro-max", "color-grading", "tom-cutter", "sound-lab", "sound-fx", "ai", "pro", "bot", "my-agent", "sound-team"]) expect(isReservedAgentId(id), id).toBe(false)
+  })
+})
+
+describe("the platform's name in other alphabets", () => {
+  it.each(PLATFORM_NAME_SPELLINGS.map((spelling) => [spelling] as const))("%s is refused in a crew name and a role, withheld as the app's name and the agent's title, and is no agent id", (spelling) => {
+    for (const text of [spelling, `${spelling} 2`, `Bob ${spelling}`]) {
+      expect(refusedIn(text), text).toMatchObject({ name: true, title: true, app: true, role: true })
+    }
+    expect(crewBody.safeParse({ agents: [{ agent: spelling, name: "Helper" }] }).success).toBe(false)
+    expect(isReservedAgentId(spelling)).toBe(true)
   })
 })

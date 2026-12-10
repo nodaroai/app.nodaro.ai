@@ -18,7 +18,8 @@
  *  - a colour is `#rrggbb` only, readable on every surface of the editor a
  *    character is drawn on (`color_unreadable` below 3:1, the floor for
  *    non-text marks), and not too close to one of the editor's own agents'
- *    colours or another declared agent's (`color_taken`); each refusal lists
+ *    colours (`BUILTIN_COLOR_MIN_DISTANCE`) or another declared agent's
+ *    (`COLOR_MIN_DISTANCE`) (`color_taken`); each refusal lists
  *    the palette colours still free. An agent declared without a colour gets
  *    one from the palette: the one it had before when that is still free,
  *    else the first free one, never one that reads as a built-in agent's.
@@ -69,26 +70,37 @@ export const EDITOR_SURFACES = [
 /** The contrast a mark that is not text needs to be seen (WCAG 2 non-text contrast). */
 export const CONTRAST_FLOOR = 3
 /**
- * Two colours closer than this (in the OKLab colour space) read as one. Half
- * the palette's smallest gap at most, so one declared colour blocks at most one
- * palette colour: a crew of `CREW_MAX` always leaves palette colours free.
+ * Two declared agents' colours closer than this (in the OKLab colour space)
+ * read as one. Half the palette's smallest gap at most, so one declared colour
+ * blocks at most one palette colour: a crew of `CREW_MAX` always leaves
+ * palette colours free.
  */
 export const COLOR_MIN_DISTANCE = 0.05
+/**
+ * A colour closer than this to one of the editor's own agents' colours reads
+ * as it: drawn as a small mark (a cursor, a dot, a highlight's edge), a colour
+ * 0.05 to 0.1 away looks the same. No declared colour, and no palette colour,
+ * is that close to one.
+ */
+export const BUILTIN_COLOR_MIN_DISTANCE = 0.1
 
-/** The colours an agent declared without one is given, most distinct first. Each reads on every surface. */
+/**
+ * The colours an agent declared without one is given, in this order. Each
+ * reads on every surface, stands at least `BUILTIN_COLOR_MIN_DISTANCE` from
+ * every built-in agent's colour, and twice `COLOR_MIN_DISTANCE` from every
+ * other palette colour.
+ */
 export const CREW_PALETTE = [
-  "#2dd4bf",
+  "#0d9488",
   "#a855f7",
   "#ec4899",
   "#3b82f6",
-  "#fca5a5",
-  "#eab308",
-  "#bef264",
+  "#aa7700",
   "#22c55e",
-  "#e879f9",
-  "#93c5fd",
+  "#fca5a5",
+  "#8877bb",
   "#ef4444",
-  "#f0abfc",
+  "#a8a29e",
 ] as const
 
 const rgbOf = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
@@ -176,9 +188,10 @@ const NAME_ISSUES: Record<Exclude<OutsideNameProblem, "reserved">, string> = {
 
 const BUILTIN_COLORS: ReadonlyArray<readonly [string, string]> = Object.entries(BUILTIN_AGENT_COLORS)
 
-/** The built-in agent whose colour a colour reads as, if any. */
+/** The built-in agent whose colour a colour reads as (closer than `BUILTIN_COLOR_MIN_DISTANCE`; the nearest, when it is close to two), if any. */
 export function builtinColorNear(color: string): string | undefined {
-  return BUILTIN_COLORS.find(([, builtin]) => tooClose(color, builtin))?.[0]
+  const [nearest] = BUILTIN_COLORS.map(([id, builtin]) => [id, colorDistance(color, builtin)] as const).sort((a, b) => a[1] - b[1])
+  return nearest !== undefined && nearest[1] < BUILTIN_COLOR_MIN_DISTANCE ? nearest[0] : undefined
 }
 
 /** The palette colours an agent may still take, given the colours the others declared: none that reads as another's, or as a built-in agent's. */

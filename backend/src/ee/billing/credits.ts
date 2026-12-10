@@ -635,6 +635,13 @@ export interface UserBalance {
    *  the account never paid and has not used the offer — the Video Remake
    *  page offers only the runs it covers (`allowed`) while it is present. */
   firstRemakeOffer?: FirstRemakeOfferBalanceField
+  /**
+   * When the account's first generation completed (its earliest completed job,
+   * `ee/lib/first-generation.ts`), ISO-8601 UTC. `null`: none yet. ABSENT: not
+   * known (the read failed) — never read absent as `null`, or a failed read
+   * followed by a good one looks like a first generation happening now.
+   */
+  firstGenerationAt?: string | null
   /** Per-user deployment allowance in RAW credits; null when no allowance applies
    *  (no payer, or the caller IS the payer — which holds the real credits, not
    *  an allocation — or the figure was unavailable). NOT null merely because

@@ -74,8 +74,11 @@ export const NO_BLANK_LETTER = "no blank characters (a Hangul filler or the brai
 /** Printable as sent: no control, format, private-use or unassigned character, and no line or paragraph separator. */
 export const PRINTABLE = /^[^\p{C}\p{Zl}\p{Zp}]+$/u
 
-/** Without default-ignorables and marks: compatibility-decomposed, stripped, recomposed. */
-export const bareText = (text: string): string => text.normalize("NFKD").replace(IGNORABLE_OR_MARK, "").normalize("NFKC")
+/** The trade mark signs, read as a space: compatibility folding would turn "™" and "℠" into the letters "TM" and "SM" ("Assistant™" read as "assistanttm"). */
+const TRADE_MARK_SIGNS = /[™℠®©]/gu
+
+/** Without default-ignorables and marks: trade mark signs as a space, compatibility-decomposed, stripped, recomposed. */
+export const bareText = (text: string): string => text.replace(TRADE_MARK_SIGNS, " ").normalize("NFKD").replace(IGNORABLE_OR_MARK, "").normalize("NFKC")
 /** Bare, lower-cased, and bare again (lower-casing may decompose a character back into a letter and a mark). */
 const folded = (text: string): string => bareText(bareText(text).toLowerCase())
 
@@ -211,31 +214,46 @@ function isMediaFileName(part: string): boolean {
   return dot > 0 && MEDIA_FILE_EXTENSION_SET.has(part.slice(dot + 1)) && !holdsHostName(part.slice(0, dot))
 }
 
-/** A dot after a letter or digit and the letters after it: each ending of a host name in turn (the letter before is not taken, so no dot is skipped). */
-const HOST_ENDINGS = /(?<=[\p{L}\p{N}])\.(\p{L}{2,})(?![\p{L}\p{N}])/gu
-const TOP_LEVEL_DOMAINS = new Map<string, boolean>()
-/** Whether a word is a top-level domain on the public suffix list (ICANN's part), as the server's other domain checks read it. */
-function isTopLevelDomain(label: string): boolean {
-  let known = TOP_LEVEL_DOMAINS.get(label)
-  if (known === undefined) {
-    known = parseDomain(`x.${label}`, { allowPrivateDomains: false }).isIcann === true
-    TOP_LEVEL_DOMAINS.set(label, known)
-  }
-  return known
+/**
+ * A dot after a letter, mark or digit and the label after it, read whole:
+ * letters, marks, digits and dashes, so a punycode top-level domain
+ * ("xn--p1ai") and one written with marks ("भारत") are one label. Each label
+ * in turn (the character before is not taken, so no dot is skipped).
+ */
+const HOST_LABELS = /(?<=[\p{L}\p{M}\p{N}])\.([\p{L}\p{M}\p{N}-]+)/gu
+
+/**
+ * Whether a word is a top-level domain on the public suffix list (ICANN's
+ * part), as the server's other domain checks read it. Asked each time, with
+ * nothing kept: a miss costs about 10 µs, and a stored name is cut to
+ * `FILE_NAME_MAX` characters before it is read.
+ */
+const isTopLevelDomain = (label: string): boolean => parseDomain(`x.${label}`, { allowPrivateDomains: false }).isIcann === true
+
+/**
+ * The ways a stem's label may be read as a top-level domain: whole, and up to
+ * its first dash ("com-login" reads "com"), each as written and folded.
+ */
+function labelReadings(label: string): Set<string> {
+  const head = label.split("-")[0]
+  return new Set([label, head, folded(label), folded(head)].filter((reading) => reading !== ""))
 }
 
 /**
  * A stored file's name, as `isMediaFileName` reads a media file's, except
  * that a dot in its stem counts as a host name only before a real top-level
  * domain: "interview.raw.mp4" and "clip.backup.mov" keep their names, while
- * "examplebank.com.raw.mp4" does not (every dot of the stem is read, not only
- * the last). A word that is a top-level domain too ("final", "video", "new")
- * still counts.
+ * "examplebank.com.raw.mp4", "evil.xn--p1ai.png" and "evil.онлайн.png" do not
+ * (every dot of the stem is read, not only the last; each label as
+ * `labelReadings` reads it). A word that is a top-level domain too ("final",
+ * "video", "new") still counts. Read on the folded text and on the text as
+ * written (`hasWebAddressInText`), so the extension is compared folded.
  */
 function isStoredMediaFileName(part: string): boolean {
   const dot = part.lastIndexOf(".")
-  if (dot <= 0 || !MEDIA_FILE_EXTENSION_SET.has(part.slice(dot + 1))) return false
-  return Array.from(part.slice(0, dot).matchAll(HOST_ENDINGS), (match) => match[1]).every((label) => !isTopLevelDomain(label))
+  if (dot <= 0 || !MEDIA_FILE_EXTENSION_SET.has(folded(part.slice(dot + 1)))) return false
+  const readings = new Set(Array.from(part.slice(0, dot).matchAll(HOST_LABELS), (match) => [...labelReadings(match[1])]).flat())
+  return [...readings].every((reading) => !isTopLevelDomain(reading))
 }
 
 /**
@@ -257,11 +275,17 @@ export function hasWebAddress(text: string): boolean {
  * while "evil.mov/login", "www.intro.mov", "intro.mov:8080",
  * "intro.mov.com" and "secure.example.com.mov" are addresses. With
  * `storedFileName` (a stored file's own name, never an agent's text) a dotted
- * stem counts only before a real top-level domain (`isStoredMediaFileName`).
+ * stem counts only before a real top-level domain (`isStoredMediaFileName`),
+ * whose words are let through twice: from the folded text, and from the text
+ * as written (NFC, lower-case), since folding drops the marks some top-level
+ * domains are written with ("онлайн" folds to "онлаин", "भारत" to "भरत").
+ * What either leaves is folded and read for a host name; one found is enough.
  */
 export function hasWebAddressInText(text: string, opts: { storedFileName?: boolean } = {}): boolean {
   const plain = folded(text)
-  return holdsAddress(plain) || holdsHostName(withBareWordsLetThrough(plain, opts.storedFileName ? isStoredMediaFileName : isMediaFileName))
+  if (holdsAddress(plain)) return true
+  if (!opts.storedFileName) return holdsHostName(withBareWordsLetThrough(plain, isMediaFileName))
+  return [plain, text.normalize("NFC").toLowerCase()].some((form) => holdsHostName(folded(withBareWordsLetThrough(form, isStoredMediaFileName))))
 }
 
 /** A dotted word an app's name may begin with: letters, digits, "-" and "_", joined by full stops. */

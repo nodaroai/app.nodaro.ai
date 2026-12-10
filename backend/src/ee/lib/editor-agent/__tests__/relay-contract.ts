@@ -423,7 +423,7 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
       if (!detach) throw new Error("the stream did not attach")
       const crewChannel = env.store.keys.crewChanges(record.sessionId)
       expect(await env.receivers(crewChannel)).toBe(1)
-      const crew = [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: null, home: "lane.video" as const }]
+      const crew = [{ agent: "researcher", name: "Researcher", color: "#0d9488", role: null, home: "lane.video" as const }]
       expect(await env.store.setCrew(record.sessionId, crew)).toEqual({ state: "set", receivers: 1 })
       await until(() => heard === 1)
       expect(heard).toBe(1)

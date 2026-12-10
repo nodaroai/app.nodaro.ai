@@ -1,5 +1,25 @@
 # @nodaro/prompts
 
+## 1.64.0
+
+### Minor Changes
+
+- 0dfee2b: HappyWan's prompt doctrine covers editing a clip (one 2–45 s clip, kept in its own shape at a length the model picks, with image and audio references cited beside it; extending is not offered), and the prompt wizard lists HappyWan and HappyWan Prime as Video to Video edit models.
+- feb592c: Prompt guidance for HappyWan and HappyWan Prime (`happywan`, `happywan-prime`): a provider doctrine (modes, reference tokens, limits, length and audio) and prompt-wizard capability entries.
+
+### Patch Changes
+
+- 072ec41: Prompt-wizard capability entries for Extend Video on HappyWan and HappyWan Prime (`happywan-extend`, `happywan-prime-extend`), and the HappyWan doctrine now points at Extend Video for continuing a clip.
+- 072ec41: The prompt wizard describes Nano Banana 3 (`nano-banana-3`).
+- Updated dependencies [0dfee2b]
+- Updated dependencies [072ec41]
+- Updated dependencies [072ec41]
+- Updated dependencies [feb592c]
+- Updated dependencies [072ec41]
+- Updated dependencies [072ec41]
+- Updated dependencies [51cb332]
+  - @nodaro/shared@3.84.0
+
 ## 1.63.2
 
 ### Patch Changes

@@ -1004,6 +1004,74 @@ describe("/v1/video-to-video with a HappyWan model (decided 2026-12-09)", () => 
 })
 
 /**
+ * What a quote says beside its reserve (decided 2026-12-10): a run with an
+ * automatic length is warned `settles_to_actual` wherever its charge settles
+ * to what it delivers (HappyWan as Seedance), and a HappyWan edit's `expected`
+ * is the charge of a result as long as its source, read from the rows the hold
+ * and the charge read.
+ */
+describe("what a video quote says beside its reserve (decided 2026-12-10)", () => {
+  beforeAll(storeHappyWanRows)
+  // A case that moves a stored row or the clip's length puts them back, and
+  // the price cache forgets the rows it read.
+  afterEach(async () => {
+    await storeHappyWanRows()
+    const { invalidateModelPricingCache } = await import("../../billing/credits.js")
+    invalidateModelPricingCache()
+    probe.probeMediaDuration.mockImplementation(async () => 10)
+  })
+
+  it.each([
+    ["text-to-video", "happywan"],
+    ["generate-video", "happywan"],
+    ["text-to-video", "happywan-prime"],
+    ["generate-video", "happywan-prime"],
+    ["text-to-video", "seedance-2-5"],
+    ["generate-video", "seedance-2-5"],
+  ] as const)("%s %s: an Auto run with no clip is held at the model's longest clip and warned settles_to_actual", async (type, provider) => {
+    // /v1/generate-video is the image-to-video lane: it takes a start frame.
+    const frame = type === "generate-video" ? { imageUrl: "https://cdn.example.com/start.png" } : {}
+    const { quote, identifier, reserved } = await quoteThenRun(type, { prompt: "a fox runs through snow", provider, resolution: "480p", duration: -1, ...frame })
+    expect(quote.identifier).toBe(identifier)
+    expect(quote.reserve).toBe(reserved)
+    expect(quote.adjustments.map((a) => a.code)).toContain("auto_duration")
+    expect(quote.warnings.map((w) => w.code)).toContain("settles_to_actual")
+  })
+
+  it("a HappyWan run of a length it asks for is charged what it holds: no settles_to_actual", async () => {
+    const { quote, reserved } = await quoteThenRun("text-to-video", { prompt: "a fox runs through snow", provider: "happywan", resolution: "480p", duration: 10 })
+    expect(quote.reserve).toBe(reserved)
+    expect(quote.warnings.map((w) => w.code)).not.toContain("settles_to_actual")
+  })
+
+  it("an edit's expected reads the stored rows the hold reads, not the code's", async () => {
+    probe.probeMediaDuration.mockImplementation(async () => 3)
+    // Stored below the code's prices, as an admin's reprice leaves them.
+    for (const id of ["happywan:3s:480p", "happywan:4s:480p"]) storedRows.set(id, (await happyWanRow(id)) - 5)
+    const row = (sec: number) => storedRows.get(`happywan:${sec}s:480p`)!
+    const { quote, reserved } = await quoteThenRun("video-to-video", { videoUrl: CLIP, prompt: "make it winter", provider: "happywan", resolution: "480p" })
+    // Held at 4 s out + the clip's 3 s; expected at 3 s out + 3 s (HappyWan's clips read its own rows).
+    expect(reserved).toBe(mk(row(4) + row(3)))
+    expect(quote.reserve).toBe(reserved)
+    expect(quote.expected).toBe(mk(row(3) + row(3)))
+    // Charged what it delivers, never more than the hold.
+    expect(quote.warnings.map((w) => w.code)).toContain("settles_to_actual")
+  })
+
+  it.each([
+    // A clip a fraction over a second: charged that second once delivered (a container's overhang), its input rounded up.
+    [3.04, 3, 4],
+    // A clip well past a second: its output rounds up as the settlement rounds it, not to the nearest row.
+    [3.4, 4, 4],
+    [2.96, 3, 3],
+  ])("a %s s source is expected at %s s out + %s s in, the seconds the settlement charges a result that long", async (clipSec, outSec, inSec) => {
+    probe.probeMediaDuration.mockImplementation(async () => clipSec)
+    const { quote } = await quoteThenRun("video-to-video", { videoUrl: CLIP, prompt: "make it winter", provider: "happywan", resolution: "480p" })
+    expect(quote.expected).toBe(mk((await happyWanRow(`happywan:${outSec}s:480p`)) + (await happyWanRow(`happywan:${inSec}s:480p`))))
+  })
+})
+
+/**
  * An edit runs on the default provider only, whatever the model's saved
  * routing says (decided 2026-12-10): with HappyWan and Prime routed
  * exclusively and the route hiding the edit, the edit is quoted, held and

@@ -9,6 +9,7 @@ import { shotsSchema, elementsSchema } from "../lib/video-schemas.js"
 import { effectiveVideoPromptCeiling } from "../lib/video-prompt-ceiling.js"
 import { creditGuard, reserveCreditsForJob, type RoutePricing } from "../middleware/credit-guard.js"
 import { noteAutoDurationSettles, noteExtraReferenceImages, noteRefVideoPricing } from "../lib/video-price-notes.js"
+import { autoDurationRunSettles } from "../lib/seedance2-ref-video-settle.js"
 import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia } from "../lib/video-request-norm.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
@@ -17,7 +18,7 @@ import { probeRefVideoDurations } from "../lib/ref-video-probe.js"
 import { insertJobIdempotent } from "../lib/insert-job.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { TEXT_TO_VIDEO_PROVIDERS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoProviderRequiresImage, isSeedance2Provider, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, applyDefaultVideoSelection, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { TEXT_TO_VIDEO_PROVIDERS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoProviderRequiresImage, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, applyDefaultVideoSelection, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem } from "@nodaro/shared/video"
@@ -340,7 +341,7 @@ export const textToVideoPricing: RoutePricing = {
         normResolution,
         hasVideoRef,
       )
-      if (isSeedance2Provider(bSel.provider) && !hasVideoRef && isAutoVideoDuration(req.videoNorm?.duration ?? bSel.duration)) {
+      if (autoDurationRunSettles(bSel.provider) && !hasVideoRef && isAutoVideoDuration(req.videoNorm?.duration ?? bSel.duration)) {
         noteAutoDurationSettles(req)
       }
       const { getModelCreditBaseCost } = await import("../ee/billing/credits.js")

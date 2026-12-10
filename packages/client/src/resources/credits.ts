@@ -66,6 +66,16 @@ export interface UserBalance {
    */
   firstRemakeOffer?: FirstRemakeOfferState
   /**
+   * When the account's first generation completed: the `completed_at` of its
+   * earliest completed job, as an ISO-8601 UTC string (`"2026-12-10T09:14:03.120Z"`).
+   * It never changes once set. `null`: the account has no completed generation
+   * yet. ABSENT: not known — the server could not read it this time, or
+   * predates the field. Treat only a string as a fact: never read absent as
+   * `null`, or a failed read followed by a good one looks like a first
+   * generation that just happened.
+   */
+  firstGenerationAt?: string | null
+  /**
    * A deployment with a single payer only: the caller's own allowance, in
    * credits — the figure to show there, since `total` is the personal balance,
    * which does not fund runs on such a deployment. `null` for the billing

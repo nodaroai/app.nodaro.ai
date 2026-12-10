@@ -15,7 +15,7 @@ const ME = "00000000-0000-4000-8000-000000000001"
 const PROJECT = "00000000-0000-4000-8000-0000000000a1"
 
 const CREW: CrewEntry[] = [
-  { agent: "researcher", name: "Researcher", color: "#2dd4bf", role: "Finds the best takes", home: "lane.video" },
+  { agent: "researcher", name: "Researcher", color: "#0d9488", role: "Finds the best takes", home: "lane.video" },
   { agent: "trimmer", name: "Trimmer", color: "#a855f7", role: null, home: "lane.audio" },
 ]
 

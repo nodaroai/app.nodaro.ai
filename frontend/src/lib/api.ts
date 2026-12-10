@@ -8094,6 +8094,12 @@ export interface UserBalance {
    */
   welcomeOffer?: { popupDue?: boolean; popupSeen: boolean; consentPending: boolean; credits: number }
   /**
+   * When the account's first generation completed (its earliest completed
+   * job), ISO-8601 UTC. `null`: none yet. Absent: not known (the read failed,
+   * or an older server) — never read absent as `null`.
+   */
+  firstGenerationAt?: string | null
+  /**
    * Track A — the requester's per-user allowance on a deployment-payer
    * instance, in RAW Nodaro credits. `total` is deliberately NOT overloaded
    * to carry it: three unrelated surfaces read that field and mean the

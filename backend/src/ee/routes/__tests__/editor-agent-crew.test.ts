@@ -26,7 +26,7 @@ async function testApp(opts: { logStream?: PassThrough } = {}): Promise<TestApp>
 }
 
 const KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show"]
-const RESEARCHER = { agent: "researcher", name: "Researcher", color: "#2dd4bf", role: "Finds the best takes", home: "lane.video" }
+const RESEARCHER = { agent: "researcher", name: "Researcher", color: "#0d9488", role: "Finds the best takes", home: "lane.video" }
 const TRIMMER = { agent: "trimmer", name: "Trimmer" }
 
 const declare = (t: TestApp, sessionId: string, agents: unknown[], who: Who = {}) =>
@@ -73,7 +73,7 @@ describe("an agent's crew", () => {
       [[{ agent: "helper", name: "See example.com" }], 400, { code: "validation_error" }],
       [[{ agent: "helper", name: "Helper", role: "Visit https://x.test" }], 400, { code: "validation_error" }],
       [[{ agent: "helper", name: "Helper", color: "#101010" }], 400, { code: "color_unreadable", details: { agent: "helper", color: "#101010", freeColors: expect.any(Array) } }],
-      [[RESEARCHER, { agent: "helper", name: "Helper", color: "#2dd4c0" }], 400, { code: "color_taken", details: { agent: "helper", takenBy: "researcher" } }],
+      [[RESEARCHER, { agent: "helper", name: "Helper", color: "#0e9589" }], 400, { code: "color_taken", details: { agent: "helper", takenBy: "researcher" } }],
       [[{ agent: "helper", name: "Helper", color: "red" }], 400, { code: "validation_error" }],
       [Array.from({ length: 9 }, (_, n) => ({ agent: `a${n}`, name: `Agent ${n}` })), 400, { code: "validation_error" }],
     ]

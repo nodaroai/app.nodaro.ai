@@ -370,9 +370,10 @@ export function seedance2RefVideoBaseCreditsFromDurations(args: {
  *    (`@video_1`); any extra clips are references, even a longer one (the
  *    reservation holds the LONGEST clip, rounded up, plus a second, since the
  *    model may edit another clip);
- *    A HappyWan run reads the same only when it declares an edit; any other
- *    HappyWan run renders a length the model picks, expected at the priced
- *    output;
+ *    A HappyWan run reads the same only when it declares an edit, and is
+ *    expected at the seconds the settlement charges a result as long as its
+ *    source ({@link inputPartAutoChargedOutputSec}); any other HappyWan run
+ *    renders a length the model picks, expected at the priced output;
  *  - a fixed duration: the requested seconds (a style run).
  * The settlement still measures what was delivered, so this is an estimate a
  * client can show, not a price. Undefined when a clip could not be measured:
@@ -393,8 +394,35 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
   if (durationsSec.length === 0 || !durationsSec.every(isUsableDuration)) return undefined
   const { perClip, totalSec } = billedInputSeconds(provider, durationsSec)
   const followsClip = isGeminiOmniPerSecondProvider(provider) || (autoDuration && outputFollowsReferenceClip(provider, args.referenceTaskType))
-  const renderedSec = followsClip ? perClip[0]! : outputDurationSec
+  const clipSec = perClip[0]!
+  // HappyWan / Prime are charged the delivered clip's whole seconds, so a
+  // result as long as its source is expected at what the settlement charges
+  // for that length, capped at the same hold (decided 2026-12-10), never at
+  // the row the clip's length rounds to.
+  const renderedSec = !followsClip
+    ? outputDurationSec
+    : billsReferenceVideoInputPart(provider)
+      ? inputPartAutoChargedOutputSec(clipSec, seedance2RefVideoHeldOutputSec({
+        provider,
+        outputDurationSec: pricedOutputDurationSec(provider, VIDEO_DURATION_AUTO),
+        requestedDuration: VIDEO_DURATION_AUTO,
+        referenceTaskType: args.referenceTaskType,
+        durationsSec,
+      }))
+      : clipSec
   return seedance2RefVideoBaseCredits({ provider, resolution, outputDurationSec: renderedSec, inputVideoDurationSec: totalSec, rowBase: args.rowBase })
+}
+
+/**
+ * The output seconds a HappyWan / Prime run with an automatic length is
+ * charged for a clip measured at `measuredSec`: its whole seconds, rounded up
+ * past a container's overhang, never under one and never above the hold.
+ * ONE rule: the settlement ({@link seedance2RefVideoActualSeconds}) charges by
+ * it, and a quote's expected charge reads it for a result as long as the
+ * source clip.
+ */
+function inputPartAutoChargedOutputSec(measuredSec: number, heldOutputSec: number): number {
+  return Math.min(Math.max(1, Math.ceil(measuredSec - CONTAINER_OVERHANG_SEC)), heldOutputSec)
 }
 
 /**
@@ -578,7 +606,7 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
   if (billsReferenceVideoInputPart(provider)) {
     const heldOutputSec = worstCaseHeldOutputSec(args, heldClipsSec)
     chargedOutputSec = isAutoVideoDuration(requestedDuration) && supportsAutoVideoDuration(provider)
-      ? Math.min(Math.max(1, Math.ceil(measuredOutputSec - CONTAINER_OVERHANG_SEC)), heldOutputSec)
+      ? inputPartAutoChargedOutputSec(measuredOutputSec, heldOutputSec)
       : heldOutputSec
   }
   return { deliveredSec, chargedOutputSec, inputSec: billedInputSeconds(provider, durationsSec).totalSec, measuredSec: measuredOutputSec }

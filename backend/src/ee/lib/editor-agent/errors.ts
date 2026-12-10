@@ -176,10 +176,10 @@ export const EDITOR_AGENT_ERRORS = {
     status: 400,
     message: (d) =>
       d.field === "name"
-        ? `The name of agent "${text(d.agent) ?? "?"}" is the name of one of the editor's own agents (in one of its languages), or the platform's own.`
+        ? `The name of agent "${text(d.agent) ?? "?"}" is the name of one of the editor's own agents (in one of its languages, alone or beside numbers and generic tags only, such as "2", "v2", "AI" or "The"), or holds the platform's own.`
         : d.field === "role"
           ? `The role of agent "${text(d.agent) ?? "?"}" holds the platform's own name.`
-          : `Agent id "${text(d.agent) ?? "?"}" is the id or the name of one of the editor's own agents (in one of its languages), or holds the platform's own name.`,
+          : `Agent id "${text(d.agent) ?? "?"}" is the id or the name of one of the editor's own agents (in one of its languages, alone or beside numbers and generic tags only, such as "2", "v2", "ai" or "my"), or holds the platform's own name.`,
     next: fixed(
       "Pick another id, name or role for this agent (the person must be able to tell it from the editor's own crew), then send it again. An undo may leave out agent: it undoes its batch by batch_id alone.",
     ),

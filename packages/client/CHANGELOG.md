@@ -1,5 +1,30 @@
 # @nodaro/sdk
 
+## 2.91.0
+
+### Minor Changes
+
+- d45df70: `PolicyBlockHint` gains an optional `creditsKept: true`, set on a blocked result whose charge was kept. The run was charged as if it had completed and its credits are not returned. The field is absent on every block that was refunded.
+- 0dfee2b: `nodes.run("video-to-video", …)`: `VideoToVideoParams.provider` takes `happywan` and `happywan-prime`, which edit one 2–45 s clip by instruction (the result keeps the clip's ratio, and the model picks the length). They take `referenceImageUrls` and `referenceAudioUrls` like a Seedance edit, and no `referenceVideoUrls`.
+- c8f4697: `SurfaceAvailability.models` gains the optional `ugcClipCeilingSec`. It is the longest clip, in seconds, that the video models the deployment renders UGC Clip with can make, and it is the length an estimate made before a run plans each UGC clip at. It is present only where the deployment names those models. When it is absent, plan each clip at the longest clip any video model can make.
+
+### Patch Changes
+
+- 343e50f: A session that vanished from storage with no event no longer leaves the app looking signed in while every request is refused. A sign-out on another origin of the same site (staging beside production, sharing the session cookie) removes the cookie, and no `onAuthStateChange` listener hears of it. `supabaseAuth` now notices, the next time a token is asked for, that a session it read before is gone: it reads once more 50 ms later (another tab rewriting a chunked cookie is not a sign-out) and, still gone, signs the client out locally, so listeners see `SIGNED_OUT`. Nothing is asked of the auth server. A read that failed keeps its session, a sign-out the client was told of is never acted on twice, and a client without `onAuthStateChange` is left as it was.
+- Updated dependencies [0dfee2b]
+- Updated dependencies [0dfee2b]
+- Updated dependencies [072ec41]
+- Updated dependencies [072ec41]
+- Updated dependencies [feb592c]
+- Updated dependencies [072ec41]
+- Updated dependencies [feb592c]
+- Updated dependencies [072ec41]
+- Updated dependencies [072ec41]
+- Updated dependencies [072ec41]
+- Updated dependencies [51cb332]
+  - @nodaro/prompts@1.64.0
+  - @nodaro/shared@3.84.0
+
 ## 2.90.0
 
 ### Minor Changes

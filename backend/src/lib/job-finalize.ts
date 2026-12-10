@@ -13,6 +13,7 @@ import {
   uploadImageVariantsMaybeWatermark,
   uploadVideoMaybeWatermark,
   buildImageOutputData,
+  generateAndUploadThumbnail,
   markJobCompletedDetailed,
   createAssetFromJob,
 } from "../workers/shared.js"
@@ -473,6 +474,13 @@ export interface FinalizeInput {
    *  run (`recordedLengthBoundSec`), which records its length; without it that
    *  run's stored file is probed once. Every other job ignores it. */
   deliveredVideoSec?: number
+  /** A VIDEO job's still: made from the stored video once it is stored, as a
+   *  worker makes it (`generateAndUploadThumbnail`), and written as
+   *  `output_data.thumbnailUrl`. Best effort: a still that cannot be made is
+   *  left out and never holds the completion back. Passed by the recovery
+   *  (`finalizeRecoveredMedia`), whose provider file is stored here; a worker
+   *  that stores its own video makes its own still. Absent: no still. */
+  videoThumbnail?: true
 }
 
 /**
@@ -646,6 +654,15 @@ export async function finalizeJobWithMedia(
       if (input.video === undefined) ledger.add(...uploadChargedVideoUrls(stored))
       videoR2Url = stored.videoUrl
       outputData = storedVideoFields(stored)
+      if (input.videoThumbnail === true) {
+        // Charged on upload like the video, so it joins this finalize's ledger:
+        // a finalize that does not complete deletes it and gives its bytes back.
+        const thumbnailUrl = await generateAndUploadThumbnail(stored.videoUrl, jobId, job.user_id ?? undefined)
+        if (thumbnailUrl !== null) {
+          ledger.add(thumbnailUrl)
+          outputData = { ...outputData, thumbnailUrl }
+        }
+      }
     } else if (AUDIO_TYPES.has(jobType)) {
       // Audio is never watermarked. Callers with a pre-uploaded R2 URL pass it
       // through `input.mediaUrl`; otherwise finalize uploads via `uploadToR2`.
@@ -727,8 +744,9 @@ export async function finalizeJobWithMedia(
   outputData = { ...outputData, ...grokSourceOutputFields({ video: videoR2Url !== undefined, inputData: job.input_data, output: outputData, row: job }) }
 
   // 4. CAS-guarded markJobCompleted (live statuses only). Null provider /
-  //    cost fields are OMITTED, not written: the reconcile path passes
-  //    providerUsed:null, and cost:null when the saved task's record carries
+  //    cost fields are OMITTED, not written: a caller that cannot name the
+  //    provider passes providerUsed:null, and the reconcile path passes
+  //    cost:null when the saved task's record carries
   //    no bill (`kieRecoveredCostUsd`), and writing those NULLs clobbered whatever the worker/route had
   //    already recorded — every cron-completed job lost its provider
   //    metadata (admin data-quality residual from the 2026-06-10 audit).

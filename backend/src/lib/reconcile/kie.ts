@@ -45,7 +45,7 @@ import {
   type FinalizeClaimant,
   type FinalizeJobType,
 } from "../job-finalize.js"
-import { markJobCompleted } from "../../workers/shared.js"
+import { buildProviderMeta, markJobCompleted } from "../../workers/shared.js"
 import { nemotronOutputFromResult } from "../../providers/kie/nemotron-transcribe.js"
 import { settleNemotronTranscribe } from "../nemotron-transcribe-settle.js"
 import { loopTrimAddonForReconcile } from "./loop-trim-refund.js"
@@ -712,7 +712,10 @@ export async function reconcileKieJob(row: KieJobRow, opts?: ReconcileOpts): Pro
     cost: kieRecoveredCostUsd(result.kieCredits),
     // A recovered cost is only ever the task's own bill.
     ...(result.kieCredits !== undefined && { costBasis: "provider_bill" as const }),
-    providerUsed: null,
+    // Every kind this lane recovers is a KIE task, so the job records the
+    // provider its worker would have (the router's id), and the saved task.
+    providerUsed: "kie",
+    ...(row.provider_task_id ? { providerTaskId: row.provider_task_id } : {}),
     providerMs: result.providerMs,
     autoQualityKieCredits: autoQualityCreditsOf(row, result.kieCredits),
   }, opts)
@@ -731,6 +734,9 @@ export interface RecoveredDelivery {
   /** Where `cost` came from (`ProviderResult.costBasis`); absent: not stated. */
   costBasis?: ProviderCostBasis
   providerUsed: string | null
+  /** The recovered task's id, recorded in `output_data` as the worker records
+   *  its task (`providerTaskId` + `kieTaskId`, `buildProviderMeta`); absent: none. */
+  providerTaskId?: string
   providerMs?: number
   /** GPT Image 2.6 at quality Auto: the credits the task really used. */
   autoQualityKieCredits?: number
@@ -818,6 +824,21 @@ export async function finalizeRecoveredMedia(
 
     // The measured clip is the one stored, unless a draft finalize re-muxed it.
     const deliveredVideoSec = video === undefined && drivingAudioMedia === undefined ? settle?.deliveredSec : undefined
+    // Every field the recovery records beside the result, in ONE object, so no
+    // part of it replaces another: the task and its time as the worker records
+    // them (`buildProviderMeta`), then what each step above found.
+    const extraOutputData: Record<string, unknown> = {
+      ...buildProviderMeta({ kieTaskId: result.providerTaskId, providerMs: result.providerMs }),
+      ...composite?.extraOutputData,
+      ...(finalizeMedia?.warning ? draftAudioWarningOutputData(finalizeMedia) : {}),
+      ...voiceLineData,
+      // A recovered draft is the RAW clip: no audio merge / voice mux ran, so
+      // it records the take length and `draftAudioMux: null` — what the stored
+      // clip actually got (never left to the legacy inference).
+      ...(isDraftGeneration(input)
+        ? { ...draftRenderOutputData(draftRenderSec), ...draftAudioMuxOutputData(input.draft, input.provider as string, undefined) }
+        : {}),
+    }
     await finalizeJobWithMedia({
       jobId: row.id,
       jobType,
@@ -827,6 +848,8 @@ export async function finalizeRecoveredMedia(
       ...(loopTrimAddon > 0 && { loopTrimAddonRefundCredits: loopTrimAddon }),
       ...(meteredBaseCredits !== undefined && { meteredBaseCredits }),
       ...(deliveredVideoSec !== undefined && { deliveredVideoSec }),
+      // A video job gets the still its worker would have made.
+      videoThumbnail: true,
       result: {
         url: composite?.url ?? result.url,
         ...(composite ? {} : { extraUrls: result.extraUrls }),
@@ -837,18 +860,7 @@ export async function finalizeRecoveredMedia(
         providerUsed: result.providerUsed,
         providerMs: result.providerMs,
       },
-      ...(composite?.extraOutputData && { extraOutputData: composite.extraOutputData }),
-      ...(finalizeMedia?.warning && { extraOutputData: draftAudioWarningOutputData(finalizeMedia) }),
-      ...(Object.keys(voiceLineData).length > 0 && { extraOutputData: voiceLineData }),
-      // A recovered draft is the RAW clip: no audio merge / voice mux ran, so
-      // it records the take length and `draftAudioMux: null` — what the stored
-      // clip actually got (never left to the legacy inference).
-      ...(isDraftGeneration(input) && {
-        extraOutputData: {
-          ...draftRenderOutputData(draftRenderSec),
-          ...draftAudioMuxOutputData(input.draft, input.provider as string, undefined),
-        },
-      }),
+      ...(Object.keys(extraOutputData).length > 0 && { extraOutputData }),
     })
   } catch (err) {
     await bumpAttemptsOrExhaust(row.id, err)

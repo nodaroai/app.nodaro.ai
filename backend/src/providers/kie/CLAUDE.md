@@ -30,7 +30,8 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
   covered runs are recorded as `kie-long-video` (`longKind`). `longRenderPollAttempts` /
   `isLongKieVideoRender` (long-render.ts) read it for every image- and text-to-video send
   and the reconcile kind. Declare it only from a measured render (`measured`). Today:
-  Seedance 2.5 at 4K, Kling 4.0 at 4K / HDR, MAGI-2; every other model keeps the default.
+  Seedance 2.5 at 4K, Kling 4.0 at 4K / HDR, MAGI-2, HappyWan and HappyWan Prime; every
+  other model keeps the default.
 - 10s timeout per poll request; 30s timeout for task creation
 
 ### A task KIE times out is sent once more
@@ -631,10 +632,15 @@ holds except:
   body is `happywanRoutedBody` (`routed-bodies.ts`: `reference_task_type` →
   `omni_reference_task_type`), built by admission from the same builder; the
   default send's gate reads the edit's type from that same form.
-- **Unmeasured:** render time (no `renderBudget`: a 45 s 1080p render runs on
-  the default video poll budget, `MAX_POLL_ATTEMPTS_VIDEO`, ~19 min, and may
-  outlast it), the output's codec and frame rate, and the delivered length of
-  an Auto run.
+- **Render time** (decided 2026-12-10): a 45 s 1080p text-to-video run took
+  885 s from its creation to its completion on staging, so both tiers declare
+  `HAPPYWAN_RENDER_BUDGET` (20 s per output second, × 2): a 45 s run is polled
+  for 30 min, and a run longer than 28 s, an Auto run (`-1`, sized at 45 s)
+  and an edit (sized at 45 s) are recorded as `kie-long-video` (75 min). Prime
+  is not measured and takes the same budget. Extend Video's generation runs
+  through `runWan3` too, so its poll reads the same budget on its own length.
+- **Unmeasured:** Prime's render time, the output's codec and frame rate, and
+  the delivered length of an Auto run.
 
 ### Vidu Q4 wire notes (`vidu-q4`, bespoke `runViduQ4`)
 

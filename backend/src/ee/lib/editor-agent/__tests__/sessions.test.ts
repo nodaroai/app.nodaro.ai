@@ -89,7 +89,7 @@ describe("the editor agent session store (in-memory twin)", () => {
     const heard: Array<[string, string]> = []
     listener.on("message", ((channel: string, message: string) => heard.push([channel, message])) as never)
     await listener.subscribe(store.keys.commands(created.sessionId), store.keys.crewChanges(created.sessionId))
-    const crew = [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: null, home: "lane.video" as const }]
+    const crew = [{ agent: "researcher", name: "Researcher", color: "#0d9488", role: null, home: "lane.video" as const }]
     expect(await store.setCrew(created.sessionId, crew)).toEqual({ state: "set", receivers: 1 })
     await new Promise((r) => setTimeout(r, 0))
     expect(heard).toEqual([[store.keys.crewChanges(created.sessionId), "changed"]])
@@ -102,7 +102,7 @@ describe("the editor agent session store (in-memory twin)", () => {
     const env = fakeEnv()
     const store = env.makeStore()
     const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Example App", agentName: null, grant: "edit", projectId: null })
-    await store.setCrew(created.sessionId, [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: null, home: "lane.video" }])
+    await store.setCrew(created.sessionId, [{ agent: "researcher", name: "Researcher", color: "#0d9488", role: null, home: "lane.video" }])
     // What an older process's end leaves: the session ended, the crew value still there.
     env.server.run("hset", [store.keys.session(created.sessionId), "state", "ended", "endedReason", "closed_by_agent", "endedBy", "agent"])
     expect(env.server.keys()).toContain(store.keys.crew(created.sessionId))

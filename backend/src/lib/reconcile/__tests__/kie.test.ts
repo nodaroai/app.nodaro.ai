@@ -247,6 +247,9 @@ import { DrainAbortError } from "../../worker-drain.js"
 import { reconcileKieJob, type KieJobRow } from "../kie.js"
 import { KIE_CREDIT_USD } from "../../../providers/kie/models.js"
 
+/** What a recovery records of its saved task beside the result, as the worker does (`buildProviderMeta`). */
+const taskMeta = (task: string, providerMs = 1) => ({ providerTaskId: task, kieTaskId: task, providerMs })
+
 describe("reconcileKieJob", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -277,13 +280,29 @@ describe("reconcileKieJob", () => {
       // stall re-pick (inline reconcile, claimant "worker") can immediately
       // re-claim its own crashed predecessor's claim.
       claimant: "cron",
+      videoThumbnail: true,
       result: expect.objectContaining({
         url: "https://kie.example/result.png",
         extraUrls: [],
+        providerUsed: "kie",
         providerMs: 1234,
       }),
+      // The saved task and its time, as the worker records them.
+      extraOutputData: { providerTaskId: "t1", kieTaskId: "t1", providerMs: 1234 },
     })
     expect(mocks.refundMock).not.toHaveBeenCalled()
+  })
+
+  it("a recovered job records its provider, its task and a video still as its worker would", async () => {
+    mocks.pollKieTaskMock.mockResolvedValueOnce({ resultJson: { resultUrls: ["https://kie.example/clip.mp4"] }, providerMs: 885000, taskId: "t-hw" })
+    await reconcileKieJob({
+      id: "j-hw", provider_kind: "kie-long-video", provider_task_id: "t-hw", reconcile_attempts: 0,
+      job_type: "text-to-video", input_data: { provider: "happywan", duration: 45, resolution: "1080p" },
+    })
+    const input = mocks.finalizeMock.mock.calls[0]![0]
+    expect(input.result.providerUsed).toBe("kie")
+    expect(input.videoThumbnail).toBe(true)
+    expect(input.extraOutputData).toEqual({ providerTaskId: "t-hw", kieTaskId: "t-hw", providerMs: 885000 })
   })
 
   it("a Seedance reference-video run recovered by the cron settles to the DELIVERED clip, from the row's own inputs, like the worker would", async () => {
@@ -485,7 +504,7 @@ describe("reconcileKieJob", () => {
     expect(draft.apply).not.toHaveBeenCalled()
     const arg = mocks.finalizeMock.mock.calls[0]![0] as Record<string, unknown>
     expect(arg).not.toHaveProperty("video")
-    expect(arg).not.toHaveProperty("extraOutputData")
+    expect(arg.extraOutputData).toEqual(taskMeta("t-hd2"))
   })
 
   describe("a recovered Lip Sync sent its voice as reference audio (decided 2026-11-17)", () => {
@@ -514,7 +533,7 @@ describe("reconcileKieJob", () => {
       expect(voiceLine.add).toHaveBeenCalledTimes(1)
       const arg = mocks.finalizeMock.mock.calls[0]![0] as Record<string, unknown>
       expect(arg).not.toHaveProperty("video")
-      expect(arg).not.toHaveProperty("extraOutputData")
+      expect(arg.extraOutputData).toEqual(taskMeta("t-ls"))
     })
 
     it.each([
@@ -526,7 +545,7 @@ describe("reconcileKieJob", () => {
       await reconcileKieJob(lipSyncRow("seedance-2-5-flash"))
       const arg = mocks.finalizeMock.mock.calls[0]![0] as Record<string, unknown>
       expect(arg).not.toHaveProperty("video")
-      expect(arg.extraOutputData).toEqual(flag)
+      expect(arg.extraOutputData).toEqual({ ...taskMeta("t-ls"), ...flag })
       expect(mocks.jobsUpdateMock).not.toHaveBeenCalledWith(expect.objectContaining({ reconcile_attempts: expect.any(Number) }))
     })
 
@@ -536,7 +555,7 @@ describe("reconcileKieJob", () => {
       expect(voiceLine.add).toHaveBeenCalledWith(expect.objectContaining({ videoUrl: "https://kie.example/talk.mp4", voiceUrl: undefined }))
       const arg = mocks.finalizeMock.mock.calls[0]![0] as Record<string, unknown>
       expect(arg).not.toHaveProperty("video")
-      expect(arg).not.toHaveProperty("extraOutputData")
+      expect(arg.extraOutputData).toEqual(taskMeta("t-ls"))
     })
 
     it("when the voice cannot be added (a retryable failure) the silent clip is never finalized: the row bumps", async () => {
@@ -1479,7 +1498,7 @@ describe("reconcileKieJob: a recovered mask job is pasted back before it is fina
     const input = mocks.finalizeMock.mock.calls[0]![0]
     expect(input.result.url).toBe("https://scratch/mask-composite.png")
     expect(input.result).not.toHaveProperty("extraUrls")
-    expect(input.extraOutputData).toEqual({ maskComposited: true })
+    expect(input.extraOutputData).toEqual({ ...taskMeta("t", 10), maskComposited: true })
   })
 
   it("a recovered mask edit that asked for a transparent background keeps it in the paste-back", async () => {
@@ -1674,7 +1693,7 @@ describe("a recovered job records what KIE billed for its saved task", () => {
         job_type: jobType, input_data: { provider },
       })
       expect(lastResult().cost).toBeCloseTo(84 * KIE_CREDIT_USD, 10)
-      expect(lastResult().providerUsed).toBeNull()
+      expect(lastResult().providerUsed).toBe("kie")
       expectSettlementUnchanged()
     })
   }

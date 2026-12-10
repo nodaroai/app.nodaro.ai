@@ -194,9 +194,15 @@ price.
 Since the model picks the length, the run is **held for the clip's length
 rounded up to a whole second, plus one second** (never above 45 s), and
 **charged for the seconds it delivers** (rounded up; a container overhang under
-a quarter second is ignored), never more than it held. A clip that cannot be
-measured is held at 45 s out and 45 s in, and measured again when the run
-ends.
+a quarter second is ignored), never more than it held. The result usually
+comes out as long as its source, or a fraction of a second shorter (a 3 s clip
+can come back 2.96 s long); it is charged for its seconds rounded up, so that
+one is charged as 3 s out. A clip that cannot be measured is held at 45 s out
+and 45 s in, and measured again when the run ends.
+
+`POST /v1/quote` gives the hold as `reserve` and, as `expected`, the charge of
+a result as long as the source clip: its seconds rounded up as above, plus the
+clip's own input seconds. The quote carries the `settles_to_actual` warning.
 
 Worked examples at 720p with a 10.0 s clip:
 
