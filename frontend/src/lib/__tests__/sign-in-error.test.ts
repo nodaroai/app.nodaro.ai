@@ -37,3 +37,18 @@ describe("isBlockedCallback", () => {
     expect(isBlockedCallback("", "")).toBe(false)
   })
 })
+
+describe("signInErrorKind", () => {
+  it("names the kind of a failed try, never its words", async () => {
+    const { signInErrorKind } = await import("../sign-in-error")
+    expect(signInErrorKind({ code: "user_banned" }, "password")).toBe("blocked")
+    expect(signInErrorKind({ code: "user_banned" }, "google")).toBe("blocked")
+    expect(signInErrorKind(new TypeError("Failed to fetch"), "password")).toBe("network")
+    expect(signInErrorKind({ name: "AuthRetryableFetchError", status: 0 }, "google")).toBe("network")
+    expect(signInErrorKind({ code: "invalid_credentials" }, "password")).toBe("wrong-password")
+    expect(signInErrorKind(new Error("anything"), "password")).toBe("other")
+    expect(signInErrorKind(new Error("anything"), "google")).toBe("provider-refused")
+    expect(signInErrorKind(null, "sso")).toBe("provider-refused")
+  })
+})
+

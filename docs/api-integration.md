@@ -5254,13 +5254,16 @@ that is not signed in sends plain text with `credentials: "omit"` and
 `keepalive: true`, so the browser sends it without asking the server first):
 
 - `mark`: `"visit"`, `"signin_shown"` (a sign-in was offered),
-  `"pricing_open"`, `"service_open"`, `"service_touch"` (something was picked,
+  `"signin_tried"` (the visitor pressed a way to sign in), `"signin_error"` (a
+  try came back with an error), `"signin_closed"` (the sign-in window was
+  closed, or its page left, with no try), `"pricing_open"`, `"service_open"`, `"service_touch"` (something was picked,
   typed or uploaded in a service), `"generate_blocked"` (a run was stopped to
   ask for a sign-in) or `"resumed_run"` (the run kept through the sign-in was
   started);
 - `service`: the service the step is about, such as `"create-video"`: lower-case
   letters, digits and dashes, at most 40, starting with a letter or digit. A
-  `"visit"`, a `"signin_shown"` and a `"pricing_open"` are counted without one,
+  `"visit"`, a `"signin_shown"`, a `"signin_tried"`, a `"signin_error"`, a
+  `"signin_closed"` and a `"pricing_open"` are counted without one,
   whatever is sent. The server keeps a closed list (the Tools job origins
   `create-image`, `create-video`, `create-music`, `create-speech`, `video-remake`,
   `video-dub`, `trends`, and the Tools page ids `explore`, `image`, `video`,
@@ -5268,8 +5271,13 @@ that is not signed in sends plain text with `credentials: "omit"` and
   `account`); any other is counted as `"other"`, not refused;
 - `reason`: the same shape; for a `"signin_shown"` it says why the sign-in was
   offered, one of `"gift"`, `"login-button"`, `"signup-button"`,
-  `"product-action"`, `"header"` or `"app-login-page"`. For a
-  `"generate_blocked"` it is one of `"generate"`, `"keep"`, `"keeper"`,
+  `"product-action"`, `"header"` or `"app-login-page"`, and a
+  `"signin_closed"` carries the reason its window was offered for. For a
+  `"signin_tried"` it is the way tried, one of `"google"`, `"password"` or
+  `"sso"`; for a `"signin_error"` the kind of error, one of `"wrong-password"`,
+  `"provider-refused"`, `"network"`, `"blocked"` or `"in-app-browser"`. A
+  reason of these three outside its list is counted as `"other"`, not refused.
+  For a `"generate_blocked"` it is one of `"generate"`, `"keep"`, `"keeper"`,
   `"cast-swap"`, `"sign-in"` or `"unknown"`, and any other is counted as
   `"other"`;
 - `signedIn`: `true` when the page knows its visitor is signed in.
@@ -5618,11 +5626,12 @@ Before the function reaches the database it answers `{ "unavailable": true }`.
 
 The answer:
 
-- `markCoverage`: one entry per mark (`visit`, `signin_shown`, `pricing_open`, `service_open`, `service_touch`, `generate_blocked`, `resumed_run`, `signup`, `held_back`), each `{ coverage, countedFrom }`. `coverage` is `"whole"` (counted from the range's first day or before), `"since"` (counted only from `countedFrom`, a later day in the range: the page says "counted since" that day beside the step or column), `"later"` (first counted after the range's last day: "not counted in this range"), `"none"` (not counted on production yet) or `"unknown"` (from when could not be read this time). `countedFrom` is the mark's first production day (`YYYY-MM-DD`), `null` for `none` and `unknown`.
+- `markCoverage`: one entry per mark (`visit`, `signin_shown`, `signin_tried`, `signin_error`, `signin_closed`, `pricing_open`, `service_open`, `service_touch`, `generate_blocked`, `resumed_run`, `signup`, `held_back`), each `{ coverage, countedFrom }`. `coverage` is `"whole"` (counted from the range's first day or before), `"since"` (counted only from `countedFrom`, a later day in the range: the page says "counted since" that day beside the step or column), `"later"` (first counted after the range's last day: "not counted in this range"), `"none"` (not counted on production yet) or `"unknown"` (from when could not be read this time). `countedFrom` is the mark's first production day (`YYYY-MM-DD`), `null` for `none` and `unknown`.
 - `visitors`: signed-out visitor-days; `returning.visitors`: signed-in ones.
 - `pricingOpened`: signed-out visitor-days that opened the pricing.
 - `heldBack`: visitor-days held back by the per-network cap: not counted because their network had already brought 50 new ones that day. Every request without a valid session is capped. `heldBackClaimedSignedIn`: how many of them came from a page that said its visitor was signed in, with no session.
 - `reachedSignIn`: signed-out visitor-days that were offered a sign-in. `signInReasons`: `[{ reason, count }]`, why (`gift`, `login-button`, `signup-button`, `product-action`, `header`, `app-login-page`), summed over the sites: a visitor offered a sign-in on two sites or for two reasons counts on each, so the reasons do not add up to `reachedSignIn`.
+- `signInOutcomes`: what those visitors did once the sign-in was offered, in signed-out visitor-days: `tried` (pressed a way to sign in), `errors` (a try came back with an error; also counted in `tried`) and `closed` (the window was closed, or its page left, with no try), with `triedBy`, `errorsBy` and `closedBy`, each `[{ reason, count }]` summed over the sites (the way tried, the kind of error, and why the closed window had been offered). A browser that closes its tab reports nothing, so the visitors who never tried are `reachedSignIn` less `tried`, and `closed` is the part of them a page saw.
 - `signups`: `total`, every new account met at its first signed-in request; `countedVisitor`, those whose browser was counted signed out the same day; `afterBlocked`: `[{ service, count }]`, those blocked on a service that day.
 - `services`: one row per Tools service a visitor step names (a job origin such as `create-video`, or the page's id where its runs carry none), most opened first; the runs only fill in these rows and never add one: `opened`, `touched` and `blocked` (asked to sign in for any gated action) in signed-out visitor-days; `signedUpAfterBlocked`; `ranAfterSignIn`, signed-in visitor-days that ran the draft kept while they signed in; `newAccountsRan`, accounts that signed up in the range (by UTC day) and ran the service within 7 days, the company's own left out; an account younger than 7 days can still add to it. It is `null` with `newAccountsRanMissing` saying why: `"counted-under"` with `ranCountedUnder` naming the service their runs are counted under (Remake's runs are Create Video's; `ranIncludes` lists, on the other row, the services whose runs it holds too), or `"not-a-run-origin"` for a service that is not a job origin (such as `apps`, `explore` or `other`), whose runs carry no origin of its own; `flagged` when visitors were blocked and none signed up after; and `biggestDrop`, `{ from, to, lost }` between those steps, or `null`.
 - `consentRate`: the distinct visitor-days recorded for visitors who allowed tracking in the range (one visitor on one UTC day, production's sites), divided by every visitor-day, `visitors` plus `returning.visitors`. An estimate (the two are counted apart), not capped, so it can pass 1. `null` with `consentRateMissing` saying why: `"too-few"` under 50 visitor-days, `"not-read"` when the consented visitor-days could not be counted; `consentRateMissing` is `null` when there is a rate.

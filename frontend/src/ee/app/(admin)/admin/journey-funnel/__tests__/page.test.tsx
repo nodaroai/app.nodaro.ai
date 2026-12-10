@@ -88,6 +88,9 @@ const SITE_STEPS: SiteStepsView = {
   markCoverage: {
     visit: { coverage: "whole", countedFrom: "2026-10-01" },
     signin_shown: { coverage: "whole", countedFrom: "2026-10-01" },
+    signin_tried: { coverage: "none", countedFrom: null },
+    signin_error: { coverage: "none", countedFrom: null },
+    signin_closed: { coverage: "none", countedFrom: null },
     pricing_open: { coverage: "whole", countedFrom: "2026-10-01" },
     service_open: { coverage: "whole", countedFrom: "2026-10-01" },
     service_touch: { coverage: "since", countedFrom: "2026-11-12" },

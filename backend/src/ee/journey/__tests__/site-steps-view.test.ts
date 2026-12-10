@@ -56,10 +56,11 @@ const RUNS = [
 const FIRST_DAYS = { visit: "2026-10-01", signin_shown: "2026-10-01", service_open: "2026-11-10", signup: "2026-11-30", pricing_open: null }
 
 type Input = Parameters<typeof buildSiteStepsView>[0]
-const build = (over: Partial<Omit<Input, "sums">> & { rows?: SiteStepSum[]; reasons?: typeof REASONS } = {}) => {
-  const { rows = ROWS, reasons = REASONS, ...rest } = over
+type Outcomes = NonNullable<Input["sums"]["signInOutcomeReasons"]>
+const build = (over: Partial<Omit<Input, "sums">> & { rows?: SiteStepSum[]; reasons?: typeof REASONS; outcomes?: Outcomes } = {}) => {
+  const { rows = ROWS, reasons = REASONS, outcomes, ...rest } = over
   return buildSiteStepsView({
-    sums: { totals: rows, signInReasons: reasons },
+    sums: { totals: rows, signInReasons: reasons, signInOutcomeReasons: outcomes },
     runs: RUNS,
     fromDay: "2026-11-01",
     toDay: "2026-11-30",
@@ -89,6 +90,41 @@ describe("buildSiteStepsView", () => {
       { reason: "gift", count: 15 },
       { reason: "product-action", count: 9 },
     ])
+  })
+
+  it("says what followed a sign-in offer: the tries, the errors and the windows closed with no try", () => {
+    const view = build({
+      rows: [
+        ...ROWS,
+        row({ mark: "signin_tried", count: 18 }),
+        row({ mark: "signin_error", count: 3 }),
+        row({ mark: "signin_closed", count: 5 }),
+        // A signed-in page's is not the sign-in window's.
+        row({ mark: "signin_tried", audience: "in", count: 40 }),
+      ],
+      outcomes: [
+        { mark: "signin_tried", reason: "password", count: 2 },
+        { mark: "signin_tried", reason: "google", count: 17 },
+        // One reason on two sites is one line.
+        { mark: "signin_error", reason: "wrong-password", count: 1 },
+        { mark: "signin_error", reason: "wrong-password", count: 1 },
+        { mark: "signin_error", reason: "network", count: 1 },
+        { mark: "signin_closed", reason: "product-action", count: 5 },
+        { mark: "signin_closed", reason: "*", count: 9 },
+        { mark: "visit", reason: "gift", count: 9 },
+      ],
+    })
+    expect(view.signInOutcomes).toEqual({
+      tried: 18,
+      errors: 3,
+      closed: 5,
+      triedBy: [{ reason: "google", count: 17 }, { reason: "password", count: 2 }],
+      errorsBy: [{ reason: "wrong-password", count: 2 }, { reason: "network", count: 1 }],
+      closedBy: [{ reason: "product-action", count: 5 }],
+    })
+    // Nothing counted, or a database whose read does not answer them yet: zeros, never missing.
+    expect(build().signInOutcomes).toEqual({ tried: 0, errors: 0, closed: 0, triedBy: [], errorsBy: [], closedBy: [] })
+    expect(build().markCoverage.signin_tried).toEqual({ coverage: "none", countedFrom: null })
   })
 
   it("counts the sign-ups: every new account, those whose visit was counted, and where they were blocked", () => {
@@ -176,6 +212,7 @@ describe("buildSiteStepsView", () => {
       heldBack: 0,
       heldBackClaimedSignedIn: 0,
       signInReasons: [],
+      signInOutcomes: { tried: 0, errors: 0, closed: 0, triedBy: [], errorsBy: [], closedBy: [] },
       signups: { total: 0, countedVisitor: 0, afterBlocked: [] },
       services: [],
       returning: { visitors: 0 },
@@ -216,7 +253,11 @@ describe("buildSiteStepsView", () => {
     })
     expect(sums.totals[0]).toEqual({ audience: "out", mark: "visit", service: "", reason: "*", count: 12, firstDay: "2026-11-03" })
     expect(sums.signInReasons).toEqual([{ reason: "gift", count: 4 }])
-    for (const junk of [null, [], "x", { totals: "x" }]) expect(siteStepSumsOf(junk)).toEqual({ totals: expect.any(Array), signInReasons: [] })
+    expect(sums.signInOutcomeReasons).toEqual([])
+    expect(
+      siteStepSumsOf({ signin_outcome_reasons: [{ mark: "signin_tried", reason: "google", count: "7" }, { mark: "signin_tried", reason: "*", count: 9 }, "junk"] }).signInOutcomeReasons,
+    ).toEqual([{ mark: "signin_tried", reason: "google", count: 7 }])
+    for (const junk of [null, [], "x", { totals: "x" }]) expect(siteStepSumsOf(junk)).toEqual({ totals: expect.any(Array), signInReasons: [], signInOutcomeReasons: [] })
   })
 
   it("leaves out a visit filed with a service, which no sender writes", () => {

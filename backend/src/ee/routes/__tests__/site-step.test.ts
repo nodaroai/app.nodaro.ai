@@ -74,6 +74,7 @@ import { getSiteStepConfig } from "../../lib/site-step-config.js"
 import { trackJourneyStep } from "../../journey/track.js"
 import { stepRedis } from "../../funnel/redis.js"
 import { __isPublicRouteForTest, isAnonymousRoute } from "../../../middleware/auth.js"
+import { countedReason, SIGNIN_REASONS } from "../../funnel/vocabulary.js"
 
 const rpc = vi.mocked(supabase.rpc)
 
@@ -198,6 +199,44 @@ describe("POST /v1/site/step", () => {
     }
     expect((await step("mark=visit", {}, true)).statusCode).toBe(400)
     expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it("counts what followed a sign-in offer: a try, an error, and the window closed with no try", async () => {
+    const base = { p_day: "2026-12-01", p_env: "production", p_audience: "out", p_service: "", p_country: "DE", p_device: "desktop" }
+    // Never with a service, whatever the page names: the funnel reads their totals from the service-less rows.
+    expect((await step({ mark: "signin_tried", reason: "google", service: "create-video" })).statusCode).toBe(204)
+    expect((await step({ mark: "signin_error", reason: "wrong-password" })).statusCode).toBe(204)
+    expect((await step({ mark: "signin_closed", reason: "product-action" })).statusCode).toBe(204)
+    expect(bumps()).toEqual(
+      [
+        ["signin_tried", "google"],
+        ["signin_error", "wrong-password"],
+        ["signin_closed", "product-action"],
+      ].flatMap(([p_mark, reason]) => [
+        { ...base, p_mark, p_site: "tools.nodaro.ai", p_reason: reason },
+        { ...base, p_mark, p_site: "tools.nodaro.ai", p_reason: "*" },
+        { ...base, p_mark, p_site: "*", p_reason: "*" },
+      ]),
+    )
+  })
+
+  it("counts a browser's tries once a day, however often it tries", async () => {
+    await step({ mark: "signin_tried", reason: "google" })
+    await step({ mark: "signin_tried", reason: "google" })
+    expect(bumps()).toHaveLength(3)
+    // Another way is a row of its own; the every-way and every-site rows were counted already.
+    await step({ mark: "signin_tried", reason: "password" })
+    expect(bumps()).toHaveLength(4)
+  })
+
+  it("counts a sign-in outcome's unlisted reason as other, never refusing it", async () => {
+    for (const [mark, reason] of [["signin_tried", "passkey"], ["signin_error", "something-new"], ["signin_closed", "somewhere-else"]] as const) {
+      expect((await step({ mark, reason })).statusCode, mark).toBe(204)
+      expect(bumps().find((b) => b.p_mark === mark), mark).toMatchObject({ p_reason: "other" })
+    }
+    for (const reason of ["google", "password", "sso"]) expect(countedReason("signin_tried", reason)).toBe(reason)
+    for (const reason of ["wrong-password", "provider-refused", "network", "blocked", "in-app-browser"]) expect(countedReason("signin_error", reason)).toBe(reason)
+    for (const reason of SIGNIN_REASONS) expect(countedReason("signin_closed", reason)).toBe(reason)
   })
 
   it("takes every contract reason of a sign-in offer, and any slug as another mark's reason", async () => {

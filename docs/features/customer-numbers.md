@@ -172,6 +172,27 @@ other:
    calendar month, and only where the count is switched on (see "Different people",
    below); otherwise the row says why it has none.
 3. **Saw the sign-in window**: the signed-out visitor-days offered a sign-in.
+
+   Under it, three rows numbered 3a, 3b and 3c say what those people did there, in
+   visitor-days like the window itself (a browser once a day, however often it opened
+   the window):
+
+   - **3a. Did not try to sign in**: the window less the tries. The note says how many
+     of them were seen closing the window, by what had opened it (a product action, the
+     Sign up button, …); the rest left the page, which no page can report.
+   - **3b. Tried to sign in**: pressed a way to sign in, with the way (Google, email and
+     password, a company sign-in). A visitor who presses Continue with Google and then
+     closes Google's window counts here, and not as an error.
+   - **3c. Tried and got an error**: a try that came back with an error, by its kind
+     (wrong email or password, the sign-in provider refused or did not finish, no
+     connection, a blocked account, an app's own browser that Google refuses). They are
+     also counted in 3b, also when a later try worked.
+
+   3a and 3b add up to the window; 3c is part of 3b. Each is a percentage of the window,
+   and no step is a percentage of them. They are counted from the day the pages started
+   to send them: a range that starts earlier shows the tries with "counted since" and no
+   percentage, and no "did not try" (the window of the earlier days has no tries to take
+   off).
 4. **Signed in to an account they had**: the accounts that signed up before these days
    and used a site signed in on them. The new accounts are the next row, so the two do
    not overlap and can be added.

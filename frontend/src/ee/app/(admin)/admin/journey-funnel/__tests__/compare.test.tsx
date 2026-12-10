@@ -174,9 +174,11 @@ const accountsOf = (counts: readonly number[]): AccountFunnelView => ({
   biggestDrop: null,
 })
 const mark = { coverage: "whole", countedFrom: "2026-10-01" } as const
+/** The sign-in outcomes, not sent by any page in these days. */
+const NOT_YET = { coverage: "none", countedFrom: null } as const
 const siteOf = (visitors: number, reachedSignIn: number, opened: number): SiteStepsView => ({
   unavailable: false,
-  markCoverage: { visit: mark, signin_shown: mark, pricing_open: mark, service_open: mark, service_touch: mark, generate_blocked: mark, resumed_run: mark, signup: mark, held_back: mark },
+  markCoverage: { visit: mark, signin_shown: mark, signin_tried: NOT_YET, signin_error: NOT_YET, signin_closed: NOT_YET, pricing_open: mark, service_open: mark, service_touch: mark, generate_blocked: mark, resumed_run: mark, signup: mark, held_back: mark },
   visitors,
   reachedSignIn,
   pricingOpened: 0,

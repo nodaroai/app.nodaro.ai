@@ -1,12 +1,13 @@
 import type { AccountChainView, AccountStepKey, SiteStepsDays, SiteStepsView, UniquePeriod } from "@/ee/components/admin/journey/types"
-import { ACCOUNT_STEP_LABELS, coverageText, dayAfter, dayLabel, markNote } from "./funnel-copy"
+import type { MarkCoverage } from "@/ee/components/admin/journey/types"
+import { ACCOUNT_STEP_LABELS, coverageText, dayAfter, dayLabel, markNote, reasonList, SIGNIN_ERRORS, SIGNIN_REASONS, SIGNIN_WAYS } from "./funnel-copy"
 
 /**
  * The gates of the whole path, in order: the visitors counted without cookies,
  * the accounts that signed in, and the account chain from sign-up to payment.
  * Pure: what each gate counts, in which unit, and what share it is of another.
  */
-export type GateKey = "visitors" | "different_visitors" | "signin_shown" | "signed_in" | AccountStepKey
+export type GateKey = "visitors" | "different_visitors" | "signin_shown" | "signin_not_tried" | "signin_tried" | "signin_error" | "signed_in" | AccountStepKey
 
 /** What a gate counts. Two gates of different units have no exact share of each other. */
 export type GateUnit = "visitor-days" | "browsers" | "accounts"
@@ -30,12 +31,21 @@ export interface Gate {
   readonly aside?: boolean
   /** A gate beside the path that still has a share of the step before it. */
   readonly sharesStepBefore?: boolean
+  /**
+   * A part of the step before it, in that step's own unit (what the people who
+   * saw the sign-in window did there): numbered under that step ("3a"), a
+   * share of it, and never taken off it for the step after.
+   */
+  readonly detail?: boolean
 }
 
 export const GATE_ORDER: readonly GateKey[] = [
   "visitors",
   "different_visitors",
   "signin_shown",
+  "signin_not_tried",
+  "signin_tried",
+  "signin_error",
   "signed_in",
   "signed_up",
   "credits_granted",
@@ -93,6 +103,54 @@ function signedIn(site: SiteStepsView | null, days: SiteStepsDays): Pick<Gate, "
   return { count: unique.range.returning, note: whole ? what : `${what}; recorded since ${dayLabel(unique.accountsFrom)}`, whole }
 }
 
+const joined = (...parts: ReadonlyArray<string | null>): string | null => parts.filter((p): p is string => Boolean(p)).join("; ") || null
+
+/**
+ * What the people who saw the sign-in window did there, in the window's own
+ * unit: did not try (the window less the tries: a browser that closed its tab
+ * says nothing, so the subtraction is the solid number and what the pages saw
+ * closing is beside it), tried, and tried and got an error. Counted only since
+ * the pages send it; before that day there is no number.
+ */
+function signInOutcomeGates(site: SiteStepsView | null, c: Readonly<Record<string, MarkCoverage>> | undefined): Gate[] {
+  const base = { unit: "visitor-days", aside: true, sharesStepBefore: true, detail: true } as const
+  const outcomes = site?.signInOutcomes
+  const triedCoverage = c?.signin_tried
+  if (!site || !outcomes || !triedCoverage) {
+    const note = site ? "not counted yet" : "cannot be read right now"
+    return [
+      { ...base, key: "signin_not_tried", label: "Did not try to sign in", count: null, note, whole: false },
+      { ...base, key: "signin_tried", label: "Tried to sign in", count: null, note, whole: false },
+      { ...base, key: "signin_error", label: "Tried and got an error", count: null, note, whole: false },
+    ]
+  }
+  const counted = triedCoverage.coverage === "whole" || triedCoverage.coverage === "since"
+  const whole = triedCoverage.coverage === "whole" && c?.signin_shown?.coverage === "whole"
+  const since = markNote(triedCoverage)
+  const closedBy = reasonList(outcomes.closedBy, SIGNIN_REASONS)
+  const seenClosing = outcomes.closed > 0 ? `${outcomes.closed.toLocaleString("en-US")} of them were seen closing the window${closedBy ? ` (offered by: ${closedBy})` : ""}; the rest left the page` : null
+  return [
+    {
+      ...base,
+      key: "signin_not_tried",
+      label: "Did not try to sign in",
+      // Only over days the tries are counted on every one of: the window of an earlier day has no tries to take off.
+      count: triedCoverage.coverage === "whole" ? Math.max(0, site.reachedSignIn - outcomes.tried) : null,
+      note: joined(triedCoverage.coverage === "whole" ? "the window less the tries" : null, counted ? seenClosing : null, since),
+      whole,
+    },
+    { ...base, key: "signin_tried", label: "Tried to sign in", count: counted ? outcomes.tried : null, note: joined(counted ? reasonList(outcomes.triedBy, SIGNIN_WAYS) : null, since), whole },
+    {
+      ...base,
+      key: "signin_error",
+      label: "Tried and got an error",
+      count: counted ? outcomes.errors : null,
+      note: joined(counted ? "also counted in the tries, also when a later try worked" : null, counted ? reasonList(outcomes.errorsBy, SIGNIN_ERRORS) : null, since),
+      whole,
+    },
+  ]
+}
+
 /** Every gate of the path for the days picked. `site` is null while the visitor counts cannot be read. */
 export function gatesOf(site: SiteStepsView | null, chain: AccountChainView, days: SiteStepsDays): Gate[] {
   const c = site?.markCoverage
@@ -115,6 +173,7 @@ export function gatesOf(site: SiteStepsView | null, chain: AccountChainView, day
       note: c ? markNote(c.signin_shown) : unread,
       whole: c?.signin_shown.coverage === "whole",
     },
+    ...signInOutcomeGates(site, c),
     { key: "signed_in", label: "Signed in to an account they had", unit: "accounts", aside: true, sharesStepBefore: true, ...signedIn(site, days) },
   ]
   const accountGates = chain.steps.map((step): Gate => ({
@@ -145,6 +204,19 @@ export interface GateRow {
 
 const comparable = (g: Gate): g is Gate & { count: number } => g.whole && g.count !== null
 
+/** Each gate's number as shown: the steps count up, and a part of a step takes its step's number and a letter ("3a"). */
+export function gateNumbers(gates: readonly Gate[]): string[] {
+  let step = 0
+  let part = 0
+  return gates.map((gate) => {
+    if (gate.detail && step > 0) return `${step}${String.fromCharCode(97 + part++)}`
+    step += 1
+    part = 0
+    return String(step)
+  })
+}
+
+
 /**
  * Each gate with its share. In `step` mode a gate is set against the last step
  * of the path before it that is counted over every day picked. A gate beside
@@ -154,8 +226,10 @@ const comparable = (g: Gate): g is Gate & { count: number } => g.whole && g.coun
  * people who saw the window and did not sign in to an account they had. In
  * `pivot` mode every gate from the pivot down is set against the pivot. A gate
  * with no number, or one not counted over every day, gets no share, is never a
- * base and is never taken off one.
+ * base and is never taken off one. A part of a step (`detail`) is a share of
+ * it and nothing more.
  */
+
 export function gateRows(gates: readonly Gate[], mode: PercentMode): GateRow[] {
   type Counted = Gate & { count: number }
   const pivotAt = mode.kind === "pivot" ? gates.findIndex((g) => g.key === mode.pivot) : -1
@@ -175,7 +249,7 @@ export function gateRows(gates: readonly Gate[], mode: PercentMode): GateRow[] {
       const counted = comparable(gate) && gate.count > 0
       if (!gate.aside) return { rows: [...rows, row], before: counted ? gate : before, beside: counted ? null : beside, lastStep: gate }
       // Taken off the step before only when that step is the one this gate is a share of.
-      const takenOff = gate.sharesStepBefore && counted && before !== null && before === lastStep
+      const takenOff = gate.sharesStepBefore && !gate.detail && counted && before !== null && before === lastStep
       return { rows: [...rows, row], before, beside: takenOff ? gate : beside, lastStep }
     },
     { rows: [], before: null, beside: null, lastStep: null },

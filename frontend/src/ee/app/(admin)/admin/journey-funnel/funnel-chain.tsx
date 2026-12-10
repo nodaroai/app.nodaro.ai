@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAccountChain, useSiteSteps } from "@/ee/components/admin/journey/api"
 import type { AccountChainView, AccountWindow, SiteStepsDays } from "@/ee/components/admin/journey/types"
-import { gateRows, gatesOf, shareText, type Gate, type GateKey, type GateRow, type PercentMode } from "./chain-gates"
+import { gateNumbers, gateRows, gatesOf, shareText, type Gate, type GateKey, type GateRow, type PercentMode } from "./chain-gates"
 import { changeOf, changeText, offsetLabel, type Reference } from "./compare"
 import { changeTone, type EarlierCompare } from "./deltas"
 import { ACCOUNT_STEP_LABELS } from "./funnel-copy"
@@ -33,7 +33,7 @@ function ModeControls({
   readonly onChange: (mode: PercentMode) => void
 }) {
   const pivotId = useId()
-  const pivots = gates.filter((g) => g.whole && g.count !== null && g.count > 0)
+  const pivots = gates.filter((g) => !g.detail && g.whole && g.count !== null && g.count > 0)
   const pivot = mode.kind === "pivot" ? mode.pivot : (pivots[0]?.key ?? "visitors")
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Percentages">
@@ -123,7 +123,8 @@ function GateTable({
   readonly compare: EarlierCompare
 }) {
   const top = Math.max(0, ...rows.map((r) => r.gate.count ?? 0))
-  const stepOf = (gate: Gate) => rows.findIndex((r) => r.gate.key === gate.key) + 1
+  const numbers = gateNumbers(rows.map((r) => r.gate))
+  const stepOf = (gate: Gate) => numbers[rows.findIndex((r) => r.gate.key === gate.key)] ?? ""
   return (
     <div className="overflow-x-auto rounded-lg border bg-card">
       <table className="w-full text-sm">
@@ -145,8 +146,8 @@ function GateTable({
           {rows.map((row, i) => (
             <tr key={row.gate.key} className="border-b last:border-b-0" data-testid={`gate-${row.gate.key}`}>
               <th scope="row" className="px-3 py-2 text-start font-medium">
-                <span className="text-muted-foreground tabular-nums">{i + 1}. </span>
-                {row.gate.label} <span className="font-normal text-muted-foreground">({row.gate.unit}{row.gate.aside ? ", beside the path" : ""})</span>
+                <span className={`text-muted-foreground tabular-nums ${row.gate.detail ? "ps-4" : ""}`}>{numbers[i]}. </span>
+                {row.gate.label} <span className="font-normal text-muted-foreground">({row.gate.unit}{row.gate.detail ? ", part of the step above" : row.gate.aside ? ", beside the path" : ""})</span>
                 {row.gate.note && <span className="block text-xs font-normal text-muted-foreground">{row.gate.note}</span>}
               </th>
               <td className="px-3 py-2 text-end text-base font-semibold tabular-nums">{row.gate.count === null ? "—" : fmt(row.gate.count)}</td>
@@ -267,7 +268,7 @@ export function FunnelChainSection({
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Different visitors&rdquo; and &ldquo;Signed in to an account they had&rdquo; stand beside the path: no step is a percentage of them. The accounts that came back are set against the people who saw the sign-in window, and the new accounts against the rest of them: that step less the accounts that came back. The two do not overlap, so they can be added. Each earlier column sets the same days then against the days picked. Comparing percentages, it gives the percentage then and its change as a share of what it was (40% after 50% is −20%, even when the count doubled), with the count below; a step with no percentage of the same step on both sides gives its count instead. Comparing counts, it gives the count then, its change, and the percentage&rsquo;s change below.
+            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Different visitors&rdquo; and &ldquo;Signed in to an account they had&rdquo; stand beside the path: no step is a percentage of them. The accounts that came back are set against the people who saw the sign-in window, and the new accounts against the rest of them: that step less the accounts that came back. The two do not overlap, so they can be added. The rows numbered with a letter are what the people who saw the sign-in window did there, in visitor-days like the window: those who did not try and those who tried add up to the window, and those who got an error are among those who tried. Each earlier column sets the same days then against the days picked. Comparing percentages, it gives the percentage then and its change as a share of what it was (40% after 50% is −20%, even when the count doubled), with the count below; a step with no percentage of the same step on both sides gives its count instead. Comparing counts, it gives the count then, its change, and the percentage&rsquo;s change below.
           </p>
           <ChainDrop chain={chainView} />
         </div>

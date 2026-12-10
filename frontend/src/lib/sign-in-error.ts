@@ -36,3 +36,20 @@ export function isFailedCallback(search: string, hash: string): boolean {
     (params) => params.has("error") || params.has("error_code") || params.has("error_description"),
   )
 }
+
+/** The way a sign-in was tried on the sign-in page. */
+export type SignInWay = "google" | "password" | "sso"
+
+/**
+ * The kind of error a sign-in try came back with, for the count of them (no
+ * word of the error itself is kept): the account is blocked, the request never
+ * arrived, the address or password was refused, the sign-in provider refused,
+ * or anything else.
+ */
+export function signInErrorKind(err: unknown, way: SignInWay): "blocked" | "network" | "wrong-password" | "provider-refused" | "other" {
+  if (isBlockedSignIn(err)) return "blocked"
+  const e = (typeof err === "object" && err !== null ? err : {}) as { code?: unknown; name?: unknown; status?: unknown }
+  if (err instanceof TypeError || e.name === "AuthRetryableFetchError" || e.status === 0) return "network"
+  if (e.code === "invalid_credentials") return "wrong-password"
+  return way === "password" ? "other" : "provider-refused"
+}

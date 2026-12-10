@@ -13,6 +13,9 @@ import { runtimeApiUrl } from "@/lib/runtime-config"
 export type SiteStepMark =
   | "visit"
   | "signin_shown"
+  | "signin_tried"
+  | "signin_error"
+  | "signin_closed"
   | "pricing_open"
   | "service_open"
   | "service_touch"
@@ -23,7 +26,12 @@ export interface SiteStep {
   readonly mark: SiteStepMark
   /** The service the step is about, a slug such as `create-video`. */
   readonly service?: string
-  /** Why a sign-in was offered (`signin_shown` only), such as `app-login-page`. */
+  /**
+   * Why a sign-in was offered (`signin_shown`, and `signin_closed` when it was
+   * closed with no try), such as `app-login-page`; the way tried
+   * (`signin_tried`: `google`, `password`, `sso`); the kind of error
+   * (`signin_error`: `wrong-password`, `provider-refused`, `network`, `blocked`).
+   */
   readonly reason?: string
   /** The page knows its visitor is signed in. */
   readonly signedIn?: boolean

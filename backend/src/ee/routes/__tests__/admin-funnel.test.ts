@@ -44,6 +44,14 @@ describe("admin funnel routes", () => {
       row({ mark: "signin_shown", site: "nodaro.ai", reason: "gift", count: 8 }),
       row({ mark: "signin_shown", site: "tools.nodaro.ai", reason: "product-action", count: 5 }),
       row({ mark: "signin_shown", env: "staging", site: "nodaro.ai", reason: "gift", count: 40 }),
+      row({ mark: "signin_tried", count: 7 }),
+      row({ mark: "signin_tried", site: "nodaro.ai", reason: "google", count: 6 }),
+      row({ mark: "signin_tried", site: "tools.nodaro.ai", reason: "google", count: 1 }),
+      row({ mark: "signin_error", count: 2 }),
+      row({ mark: "signin_error", site: "nodaro.ai", reason: "network", count: 2 }),
+      row({ mark: "signin_closed", count: 4 }),
+      row({ mark: "signin_closed", site: "nodaro.ai", reason: "gift", count: 4 }),
+      row({ mark: "signin_closed", env: "staging", site: "nodaro.ai", reason: "gift", count: 90 }),
       row({ mark: "service_open", service: "create-video", count: 33 }),
       row({ mark: "generate_blocked", service: "create-video", count: 7 }),
       row({ mark: "signup", audience: "in", count: 6 }),
@@ -66,6 +74,10 @@ describe("admin funnel routes", () => {
         })),
         signin_reasons: group((r) => r.site !== "*" && r.audience === "out" && r.mark === "signin_shown" && r.reason !== "" && r.reason !== "*", (r) => r.reason)
           .map(({ r, count }) => ({ reason: r.reason, count })),
+        signin_outcome_reasons: group(
+          (r) => r.site !== "*" && r.audience === "out" && ["signin_tried", "signin_error", "signin_closed"].includes(r.mark) && r.reason !== "" && r.reason !== "*",
+          (r) => `${r.mark}|${r.reason}`,
+        ).map(({ r, count }) => ({ mark: r.mark, reason: r.reason, count })),
       }
     }
     const firstDaysOf = (rows: readonly Row[], env: unknown) =>
@@ -118,6 +130,14 @@ describe("admin funnel routes", () => {
         pricingOpened: 9,
         heldBack: 2,
         signInReasons: [{ reason: "gift", count: 8 }, { reason: "product-action", count: 5 }],
+        signInOutcomes: {
+          tried: 7,
+          errors: 2,
+          closed: 4,
+          triedBy: [{ reason: "google", count: 7 }],
+          errorsBy: [{ reason: "network", count: 2 }],
+          closedBy: [{ reason: "gift", count: 4 }],
+        },
         signups: { total: 6, countedVisitor: 4, afterBlocked: [{ service: "create-video", count: 2 }] },
         returning: { visitors: 0 },
         consentRate: 0.5,

@@ -22,6 +22,9 @@ import { isJobOrigin } from "../funnel/vocabulary.js"
 export const SITE_MARKS = [
   "visit",
   "signin_shown",
+  "signin_tried",
+  "signin_error",
+  "signin_closed",
   "pricing_open",
   "service_open",
   "service_touch",
@@ -47,6 +50,8 @@ export interface SiteStepSum {
 export interface SiteStepSums {
   readonly totals: readonly SiteStepSum[]
   readonly signInReasons: ReadonlyArray<{ readonly reason: string; readonly count: number | string }>
+  /** What followed a sign-in offer (`signin_tried`, `signin_error`, `signin_closed`), per reason, summed over the sites. */
+  readonly signInOutcomeReasons?: ReadonlyArray<{ readonly mark: string; readonly reason: string; readonly count: number | string }>
 }
 
 /**
@@ -125,6 +130,8 @@ export interface SiteStepsView {
   readonly heldBackClaimedSignedIn: number
   /** Why the sign-in was offered, summed over the sites: they overlap and never add up to `reachedSignIn`. */
   readonly signInReasons: ReadonlyArray<{ readonly reason: string; readonly count: number }>
+  /** What signed-out visitors did once a sign-in was offered. */
+  readonly signInOutcomes: SignInOutcomes
   readonly signups: {
     /** Every new account met at its first signed-in request. */
     readonly total: number
@@ -156,6 +163,29 @@ export interface SiteStepsView {
   readonly consentByCountry: readonly CountryConsent[] | null
   /** The different people of the range's weeks and months; null when they could not be read. */
   readonly unique: UniqueView | null
+}
+
+export type ReasonCounts = ReadonlyArray<{ readonly reason: string; readonly count: number }>
+
+/**
+ * What signed-out visitors did once a sign-in was offered, in visitor-days
+ * like `reachedSignIn` (a browser once a day, however often it opened the
+ * window). The three overlap: a visitor who got an error also tried, and one
+ * who closed the window in the morning may have tried in the evening. The
+ * solid "never tried" is `reachedSignIn` less `tried`; `closed` is what the
+ * pages saw themselves, and misses a tab that was simply closed.
+ */
+export interface SignInOutcomes {
+  /** …that pressed a way to sign in. */
+  readonly tried: number
+  /** …whose try came back with an error (also counted in `tried`). */
+  readonly errors: number
+  /** …that closed the window, or left the page, with no try. */
+  readonly closed: number
+  /** The way tried, the kind of error and why the closed window had been offered: each summed over the sites, so they overlap. */
+  readonly triedBy: ReasonCounts
+  readonly errorsBy: ReasonCounts
+  readonly closedBy: ReasonCounts
 }
 
 /** One UTC week (from its Monday) or month the range touches. */
@@ -256,6 +286,9 @@ export function siteStepSumsOf(value: unknown): SiteStepSums {
     })),
     signInReasons: list(r.signin_reasons)
       .map((t) => ({ reason: textOf(t.reason), count: countOf(t.count) }))
+      .filter((t) => t.reason !== "" && t.reason !== ALL),
+    signInOutcomeReasons: list(r.signin_outcome_reasons)
+      .map((t) => ({ mark: textOf(t.mark), reason: textOf(t.reason), count: countOf(t.count) }))
       .filter((t) => t.reason !== "" && t.reason !== ALL),
   }
 }
@@ -371,6 +404,15 @@ export function buildSiteStepsView(input: {
     .filter((r) => r.reason !== ALL && r.reason !== "")
     .reduce<Map<string, number>>((acc, r) => plus(acc, r.reason, countOf(r.count)), new Map())
 
+  const outcomeBy = (mark: string): ReasonCounts =>
+    [
+      ...(input.sums.signInOutcomeReasons ?? [])
+        .filter((r) => r.mark === mark && r.reason !== ALL && r.reason !== "")
+        .reduce<Map<string, number>>((acc, r) => plus(acc, r.reason, countOf(r.count)), new Map()),
+    ]
+      .map(([reason, count]) => ({ reason, count }))
+      .sort(byCountThenName((r) => r.reason))
+
   const afterBlocked = totals
     .filter((r) => r.mark === "signup" && r.reason === "after-blocked" && r.service !== "")
     .reduce<Map<string, number>>((acc, r) => plus(acc, r.service, countOf(r.count)), new Map())
@@ -431,6 +473,14 @@ export function buildSiteStepsView(input: {
     heldBack: total("out", "held_back", "") + total("in", "held_back", ""),
     heldBackClaimedSignedIn: total("in", "held_back", ""),
     signInReasons: [...reasons].map(([reason, count]) => ({ reason, count })).sort(byCountThenName((r) => r.reason)),
+    signInOutcomes: {
+      tried: total("out", "signin_tried", ""),
+      errors: total("out", "signin_error", ""),
+      closed: total("out", "signin_closed", ""),
+      triedBy: outcomeBy("signin_tried"),
+      errorsBy: outcomeBy("signin_error"),
+      closedBy: outcomeBy("signin_closed"),
+    },
     signups: {
       total: total("in", "signup", ""),
       countedVisitor: total("in", "signup", "", "counted-visitor"),
