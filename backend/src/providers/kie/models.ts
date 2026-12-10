@@ -368,6 +368,21 @@ export const MAGI_2_RENDER_BUDGET: KieRenderBudget = {
 }
 
 /**
+ * HappyWan and HappyWan Prime at every size (decided 2026-12-10). Up to 45 s
+ * of output, so a long run passes the standard ceiling: a 45 s run is polled
+ * for 30 minutes (2 × the measured run), and a run whose budget passes the
+ * standard ceiling (longer than 28 s, an Auto run or an edit) is recorded as
+ * `kie-long-video`. Measured on HappyWan only; Prime's render time is not
+ * measured and is given the same budget.
+ */
+export const HAPPYWAN_RENDER_BUDGET: KieRenderBudget = {
+  secPerOutputSec: 20,
+  margin: 2,
+  longKind: "past-standard-ceiling",
+  measured: "a 45 s 1080p HappyWan text-to-video run took 885 s from its creation to its completion on staging (2026-12-10)",
+}
+
+/**
  * Grok Imagine Image 2.0's TASK-CHAINED edit: `{ prompt, task_id, mask_indexs? }`,
  * where `task_id` is a prior grok-2 t2i or segment-map task. Both entries that
  * call it (`grok-2-edit`, and `grok-2-i2i`'s second step) read this one id.
@@ -2003,7 +2018,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // as on wan-3. Against Wan 3.0: 2-45s or a length the model picks
   // (`duration: -1`), a lone last frame, 50 images / 10 videos / 10 audio
   // clips, `reference_task_type: "reference"` on a reference run, and NO seed.
-  // KIE's edit / extend task types are not offered.
+  // An edit (`edit`) and Extend Video's extension (`extend`) send their own
+  // task type (`buildWan3Request`; see the KIE CLAUDE.md HappyWan notes).
   //
   // Per-second billing (KIE): HappyWan 10 / 20 / 40 cr/s at 480P / 720P /
   // 1080P (its reference clips at the same rate); Prime 13.6 / 28 / 56 cr/s
@@ -2013,6 +2029,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai/market/happywan/video and /video-prime (read 2026-12-09).
   "happywan": {
     model: "happywan/video",
+    renderBudget: HAPPYWAN_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 100,            // KIE: 20 cr/s × 5 (5s @720P default tier)
     cost: 0.50,
@@ -2025,6 +2042,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
   "happywan-prime": {
     model: "happywan/video-prime",
+    renderBudget: HAPPYWAN_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 140,            // KIE: 28 cr/s × 5 (5s @720P default tier)
     cost: 0.70,
@@ -2446,6 +2464,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // in both maps like wan-3 (see the i2v entries above).
   "happywan": {
     model: "happywan/video",
+    renderBudget: HAPPYWAN_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 100,            // KIE: 20 cr/s × 5 (5s @720P default tier)
     cost: 0.50,
@@ -2455,6 +2474,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
   "happywan-prime": {
     model: "happywan/video-prime",
+    renderBudget: HAPPYWAN_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 140,            // KIE: 28 cr/s × 5 (5s @720P default tier)
     cost: 0.70,

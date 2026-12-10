@@ -54,15 +54,19 @@ export async function noteRefVideoPricing(req: FastifyRequest, args: {
     })
   }
   if (!args.settlesToActual || (sourceClipOnly && measured.length === args.durationsSec.length)) return
-  const { seedance2RefVideoExpectedBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
-  const expected = seedance2RefVideoExpectedBaseCredits({
+  const { pricedWithStoredRows, seedance2RefVideoExpectedBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
+  // Read from the rows the hold and the charge read (the admin's
+  // `model_pricing`, else the code's table), so the expected charge is priced
+  // from the same source as the reserve beside it.
+  const expected = await pricedWithStoredRows((rowBase) => seedance2RefVideoExpectedBaseCredits({
     provider: args.provider,
     resolution: args.resolution,
     outputDurationSec: args.outputDurationSec,
     autoDuration: isAutoVideoDuration(args.rawDuration),
     referenceTaskType: args.referenceTaskType,
     durationsSec: args.durationsSec,
-  })
+    rowBase,
+  }))
   if (expected !== undefined) noteExpectedBase(req, expected)
   noteWarning(req, SETTLES_TO_ACTUAL)
 }
@@ -76,8 +80,9 @@ export function noteExtraReferenceImages(req: FastifyRequest, args: { count: num
   })
 }
 
-/** An Auto-duration run with no reference clip (Seedance 2.x): reserved at the
- *  model's longest clip, settled to the length it picked. */
+/** An Auto-duration run with no reference clip, on a model that offers an
+ *  automatic length (`supportsAutoVideoDuration`: Seedance 2.x, HappyWan):
+ *  reserved at the model's longest clip, settled to the length it picked. */
 export function noteAutoDurationSettles(req: FastifyRequest): void {
   noteAdjustment(req, {
     code: "auto_duration",

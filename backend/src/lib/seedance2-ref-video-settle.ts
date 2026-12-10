@@ -1,4 +1,4 @@
-import { billsReferenceVideoInputPart, billsReferenceVideoSeconds, isGeminiOmniPerSecondProvider, isHappyWanProvider, isSeedance2Provider } from "@nodaro/shared/models"
+import { billsReferenceVideoInputPart, billsReferenceVideoSeconds, isGeminiOmniPerSecondProvider, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { isAutoVideoDuration } from "@nodaro/shared/model-catalog"
 import { hasCredits } from "./config.js"
 import { pricedRefVideoInput } from "./ref-video-probe.js"
@@ -30,6 +30,19 @@ import { videoHdrAddonBaseCredits } from "./video-hdr-addon.js"
  */
 export async function measureSeedance2RefVideoBaseCredits(args: Seedance2SettleArgs): Promise<number | undefined> {
   return (await measureSeedance2Settle(args)).baseCredits
+}
+
+/**
+ * Whether a run of `provider` with an automatic length and no reference clip
+ * is held at the model's longest clip and settled to the length it delivered
+ * ({@link measureSeedance2Settle}): a model that takes an automatic length
+ * (`supportsAutoVideoDuration`, the catalog's `autoDuration`) and settles on
+ * its delivered seconds. The ONE test the settlement and the quotes'
+ * `settles_to_actual` note read, so a quote warns exactly where the charge
+ * settles (decided 2026-12-10).
+ */
+export function autoDurationRunSettles(provider: string | undefined): boolean {
+  return provider !== undefined && billsReferenceVideoSeconds(provider) && supportsAutoVideoDuration(provider)
 }
 
 /** What a lane completing a Seedance run hands the settlement (see {@link measureSeedance2RefVideoBaseCredits}). */
@@ -145,11 +158,10 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
   if (isGeminiOmniPerSecondProvider(provider) && everyClipMeasured(refVideoDurationsSec)) return NOT_MEASURED
   const hasVideoRef = Array.isArray(referenceVideoUrls) && referenceVideoUrls.length > 0
   if (!hasVideoRef) {
-    if (!isSeedance2Provider(provider) && !isHappyWanProvider(provider)) return NOT_MEASURED
     // AUTO duration, nothing wired: reserved at the model's longest clip, so
     // settle to the tier of the length the model actually chose (Seedance 2,
     // HappyWan).
-    if (!isAutoVideoDuration(args.duration)) return NOT_MEASURED
+    if (!autoDurationRunSettles(provider) || !isAutoVideoDuration(args.duration)) return NOT_MEASURED
     try {
       const { seedance2AutoDurationMeasure, seedance2AutoDurationActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
       const { outputSec, measuredSec } = await seedance2AutoDurationMeasure({ outputUrl: args.outputUrl })

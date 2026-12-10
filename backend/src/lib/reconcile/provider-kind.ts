@@ -53,8 +53,9 @@ const VIDEO_REPLICATE_MODELS: ReadonlySet<string> = new Set([
  * (`renderBudget` on the KIE model config, long-render.ts) is polled past the
  * standard ceiling, so it is `kie-long-video`, whose threshold is past that
  * budget: Kling 4.0 at 4K or in HDR (up to ~45 min), Seedance 2.5 at 4K (about
- * 56 min for a 30 s clip), and a MAGI-2 run longer than 12 s. Every other run
- * keeps its model's own kind.
+ * 56 min for a 30 s clip), a MAGI-2 run longer than 12 s, and a HappyWan or
+ * HappyWan Prime run longer than 28 s or of a length the model picks (Auto,
+ * an edit: up to 30 min for 45 s). Every other run keeps its model's own kind.
  */
 export function providerKindForVideoModel(model: string, run?: { resolution?: unknown; dynamicRange?: unknown; duration?: unknown }): ProviderKind {
   if (run && isLongKieVideoRender(model, run.resolution, run.duration, run.dynamicRange)) return "kie-long-video"

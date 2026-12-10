@@ -6,8 +6,9 @@
  *
  * Each model declares its own rate as data, `renderBudget` on its
  * `KieModelConfig` (models.ts), from a measured render: Seedance 2.5 at 4K,
- * Kling 4.0 at 4K or in HDR, and MAGI-2 at every size. A model with none keeps
- * the standard ceiling and the `kie-standard` reconcile kind.
+ * Kling 4.0 at 4K or in HDR, and MAGI-2, HappyWan and HappyWan Prime at every
+ * size. A model with none keeps the standard ceiling and the `kie-standard`
+ * reconcile kind.
  *
  * A covered run is recorded under the reconcile kind `kie-long-video` (75
  * minutes, above the longest budget and the stored preview's encode) as its

@@ -120,6 +120,7 @@ const sharedMocks = vi.hoisted(() => ({
     .fn<(urls: readonly string[], jobId: string) => Promise<readonly string[]>>()
     .mockResolvedValue(["https://r2.example/img-j1.png"]),
   uploadVideoMaybeWatermark: vi.fn().mockResolvedValue({ videoUrl: "https://r2.example/vid-j1.mp4" }),
+  generateAndUploadThumbnail: vi.fn<(videoUrl: string, jobId: string, userId: string | undefined) => Promise<string | null>>().mockResolvedValue("https://r2.example/thumbnails/j-vid.png"),
   buildImageOutputData: vi.fn((result: unknown, urls: readonly string[]) => ({
     imageUrl: urls[0],
     ...(urls.length > 1 ? { imageUrls: urls } : {}),
@@ -605,6 +606,37 @@ describe("finalizeJobWithMedia", () => {
       false,
     )
     expect(sharedMocks.uploadImageVariantsMaybeWatermark).not.toHaveBeenCalled()
+  })
+
+  describe("videoThumbnail: the still a recovered video gets, as its worker would make it", () => {
+    const videoRow = () => mocks.jobsSingleMock.mockResolvedValueOnce({
+      data: { id: "j-vid", user_id: "u1", should_watermark: false, is_public: true, job_type: "text-to-video", workflow_execution_id: null, status: "processing" },
+      error: null,
+    })
+    const completedOutput = () => sharedMocks.markJobCompletedDetailed.mock.calls.at(-1)![1].output_data as Record<string, unknown>
+
+    it("is made from the STORED video and written beside it", async () => {
+      videoRow()
+      await finalizeJobWithMedia({ jobId: "j-vid", jobType: "text-to-video", claimant: "cron", videoThumbnail: true, result: { url: "https://kie.example/clip.mp4", cost: null, providerUsed: "kie" } })
+      expect(sharedMocks.generateAndUploadThumbnail).toHaveBeenCalledWith("https://r2.example/vid-j1.mp4", "j-vid", "u1")
+      expect(completedOutput()).toMatchObject({ videoUrl: "https://r2.example/vid-j1.mp4", thumbnailUrl: "https://r2.example/thumbnails/j-vid.png" })
+    })
+
+    it("a still that cannot be made is left out; the job still completes", async () => {
+      videoRow()
+      sharedMocks.generateAndUploadThumbnail.mockResolvedValueOnce(null)
+      const outcome = await finalizeJobWithMedia({ jobId: "j-vid", jobType: "text-to-video", claimant: "cron", videoThumbnail: true, result: { url: "https://kie.example/clip.mp4", cost: null, providerUsed: "kie" } })
+      expect(outcome.ok).toBe(true)
+      expect(completedOutput()).not.toHaveProperty("thumbnailUrl")
+    })
+
+    it("absent: no still is made", async () => {
+      videoRow()
+      sharedMocks.generateAndUploadThumbnail.mockClear()
+      await finalizeJobWithMedia({ jobId: "j-vid", jobType: "text-to-video", result: { url: "https://kie.example/clip.mp4", cost: null, providerUsed: "kie" } })
+      expect(sharedMocks.generateAndUploadThumbnail).not.toHaveBeenCalled()
+      expect(completedOutput()).not.toHaveProperty("thumbnailUrl")
+    })
   })
 
   // -------------------------------------------------------------------------

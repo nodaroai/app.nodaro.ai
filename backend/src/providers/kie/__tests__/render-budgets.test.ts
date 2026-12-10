@@ -26,7 +26,7 @@ const OWN_POLLER = (key: string) => key === "kling-3.0" || isVeoProvider(key) ||
 
 describe("KIE video render budgets (renderBudget)", () => {
   it("are declared on the models with a measured render, and no other", () => {
-    expect(videoKeys.filter((k) => kieRenderBudget(k))).toEqual(["kling-4", "kling-4-keyframes", "magi-2", "seedance-2-5"])
+    expect(videoKeys.filter((k) => kieRenderBudget(k))).toEqual(["happywan", "happywan-prime", "kling-4", "kling-4-keyframes", "magi-2", "seedance-2-5"])
   })
 
   it("a model in both video maps declares the same budget in each", () => {
@@ -90,6 +90,44 @@ describe("KIE video render budgets (renderBudget)", () => {
       expect(providerKindForVideoModel(model, { resolution: "2160p" })).toBe("kie-standard")
       expect(providerKindForVideoModel(model)).toBe("kie-standard")
     }
+  })
+})
+
+/**
+ * HappyWan and HappyWan Prime (decided 2026-12-10): a 45 s 1080p run took 885 s
+ * from its creation to its completion on staging, past the standard ceiling.
+ */
+describe("HappyWan's render budget", () => {
+  const MEASURED_45S_MS = 885_000
+  const polledMs = (model: string, input: Record<string, unknown>) => waitedMs(longRenderPollAttempts(model, input, MAX_POLL_ATTEMPTS_VIDEO))
+
+  it.each(["happywan", "happywan-prime"])("%s: a 45 s run is polled for at least twice the measured render, at every size", (model) => {
+    for (const resolution of ["480P", "720P", "1080P"]) {
+      expect(polledMs(model, { resolution, duration: 45 }), resolution).toBeGreaterThanOrEqual(2 * MEASURED_45S_MS)
+    }
+  })
+
+  it.each(["happywan", "happywan-prime"])("%s: an Auto run and an edit (duration -1) are polled as the model's longest clip, 45 s", (model) => {
+    const longest = polledMs(model, { resolution: "1080P", duration: 45 })
+    expect(polledMs(model, { resolution: "1080P", duration: -1 })).toBe(longest)
+    expect(polledMs(model, { resolution: "1080P", duration: -1, aspect_ratio: "adaptive", reference_task_type: "edit" })).toBe(longest)
+  })
+
+  it.each(["happywan", "happywan-prime"])("%s: a short run keeps the standard ceiling and kind", (model) => {
+    expect(longRenderPollAttempts(model, { resolution: "1080P", duration: 5 }, MAX_POLL_ATTEMPTS_VIDEO)).toBe(MAX_POLL_ATTEMPTS_VIDEO)
+    expect(longRenderPollAttempts(model, {}, MAX_POLL_ATTEMPTS_VIDEO)).toBe(MAX_POLL_ATTEMPTS_VIDEO)
+    expect(providerKindForVideoModel(model, { resolution: "1080p", duration: 28 })).toBe("kie-standard")
+    expect(providerKindForVideoModel(model, { resolution: "1080p" })).toBe("kie-standard")
+  })
+
+  it.each(["happywan", "happywan-prime"])("%s: a run past the standard ceiling, an Auto run and an edit are recorded as long renders", (model) => {
+    for (const duration of [29, 45, -1]) {
+      expect(providerKindForVideoModel(model, { resolution: "480p", duration }), String(duration)).toBe("kie-long-video")
+    }
+  })
+
+  it("the reconcile threshold of a long render is past the longest poll plus a stored preview's encode", () => {
+    expect(STALE_THRESHOLD_MS["kie-long-video"] - polledMs("happywan", { resolution: "1080P", duration: 45 })).toBeGreaterThanOrEqual(30 * 60_000)
   })
 })
 
