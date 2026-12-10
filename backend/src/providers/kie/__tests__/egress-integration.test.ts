@@ -458,10 +458,12 @@ describe("KIE-family egress coverage — every create-family routes through the 
     try {
       await sunoVoiceGenerate({ taskId: "t-1", verifyUrl: "https://x/read.mp3" } as never)
       expect(seen.some((c) => c.operation === "suno.voice.generate" && c.modelKey === "suno-voice-create")).toBe(true)
-      // Free validate carries the ownership-tag key, not the billed one.
+      // The billed persona create is paid work (the default for a POST).
+      expect(seen.find((c) => c.operation === "suno.voice.generate")?.startsPaidWork).toBeUndefined()
+      // Free validate carries the ownership-tag key, not the billed one, and says it starts no paid work.
       seen.length = 0
       await sunoVoiceValidate({ voiceUrl: "https://x/v.mp3", vocalStartS: 0, vocalEndS: 5 } as never)
-      expect(seen.some((c) => c.operation === "suno.voice.validate" && c.modelKey === "suno-voice-validate")).toBe(true)
+      expect(seen.some((c) => c.operation === "suno.voice.validate" && c.modelKey === "suno-voice-validate" && c.startsPaidWork === false)).toBe(true)
     } finally {
       clearEgressDecorator()
       await srv.close()

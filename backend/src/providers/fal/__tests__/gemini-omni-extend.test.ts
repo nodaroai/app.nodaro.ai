@@ -36,6 +36,8 @@ import {
 } from "../gemini-omni-extend.js"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
 import { providerDetailOf } from "../../../lib/provider-error-detail.js"
+import { mayHaveStartedProviderWork } from "../../../lib/network-errors.js"
+import { userFacingMessage } from "../../../lib/user-facing-error.js"
 import { falGeminiOmniExtendCostUsd } from "../pricing.js"
 
 const REQ = { prompt: "she turns and runs", videoUrl: "https://scratch.example.com/tail.mp4", durationSec: 5, resolution: "1080p" }
@@ -133,16 +135,38 @@ describe("falGeminiOmniExtend — failures", () => {
     expect(mockStatus).not.toHaveBeenCalled()
   })
 
-  it("a submit whose outcome is not known fails the attempt with no request id: retried, nothing kept", async () => {
+  // Decided 2026-12-10: a submit fal may have taken, with no request id read,
+  // is never submitted a second time. The failure carries the may-have-started
+  // mark, so the worker ends the job once, refunded once, with no re-run while
+  // the job holds no request id and no output (workers/ambiguous-send.ts; the
+  // worker side is held in workers/__tests__/video-worker.test.ts).
+  it("a submit whose outcome is not known fails with no request id kept, marked so the job ends instead of submitting again, in our words only", async () => {
     const { FalSubmitAmbiguousError } = await import("../client.js")
-    mockSubmit.mockRejectedValue(new FalSubmitAmbiguousError("HTTP 502", 502))
+    mockSubmit.mockRejectedValue(FalSubmitAmbiguousError.answered(502))
     const onSubmitted = vi.fn(async () => {})
     const err = await falGeminiOmniExtend(REQ, { onSubmitted }).catch((e: unknown) => e)
     expect(isDeterministicJobError(err)).toBe(false)
+    expect(mayHaveStartedProviderWork(err)).toBe(true)
     expect((err as Error).message).toBe(GEMINI_OMNI_EXTEND_FAILED_MESSAGE)
     expect((err as { requestEnded?: boolean }).requestEnded).toBe(false)
     expect(onSubmitted).not.toHaveBeenCalled()
     expect(mockStatus).not.toHaveBeenCalled()
+    // What the job shows its owner names no provider: the sentence and the stored detail.
+    expect(userFacingMessage(err, "")).toBe(GEMINI_OMNI_EXTEND_FAILED_MESSAGE)
+    expect(providerDetailOf(err)).toBe("submit outcome unknown: HTTP 502")
+    expect(`${userFacingMessage(err, "")} ${providerDetailOf(err)}`).not.toMatch(/fal/i)
+  })
+
+  it("a submit that never left carries no mark: the job keeps its retry", async () => {
+    const { FalSubmitAmbiguousError } = await import("../client.js")
+    const refused = Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED", syscall: "connect" }),
+    })
+    mockSubmit.mockRejectedValue(FalSubmitAmbiguousError.failed(refused))
+    const err = await falGeminiOmniExtend(REQ).catch((e: unknown) => e)
+    expect(isDeterministicJobError(err)).toBe(false)
+    expect(mayHaveStartedProviderWork(err)).toBe(false)
+    expect((err as Error).message).toBe(GEMINI_OMNI_EXTEND_FAILED_MESSAGE)
   })
 
   it("a transient status read is tried again (bounded), then the request completes", async () => {

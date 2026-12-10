@@ -254,14 +254,27 @@ function providerTransportLinkOf(err: unknown): Record<string, unknown> | undefi
 
 /**
  * True when `err` (or its `cause` chain) is a provider call that starts paid
- * work and failed in the network after it may have reached the provider
- * (`ProviderTransportError.mayHaveStartedWork`): sending it again could start
- * a second paid task. A mark of its own, never `deterministic`: the job is not
- * a refusal of its inputs, and the worker decides from the job's own state
- * whether it can be run again (`workers/video-worker.ts`).
+ * work and failed after it may have reached the provider: sending it again
+ * could start a second paid task. The failure says so with an own boolean
+ * property, `mayHaveStartedWork`, and the first link of the chain that carries
+ * one decides: the provider's typed network failure
+ * (`ProviderTransportError.mayHaveStartedWork`), or a failure an SDK's
+ * transport threw in its place with no `cause` chain for the SDK's own retry to
+ * read (fal's send-once submit, `FalSubmitAmbiguousError`). A mark of its own,
+ * never `deterministic`: the job is not a refusal of its inputs, and the
+ * worker decides from the job's own state whether it can be run again
+ * (`workers/video-worker.ts`).
  */
 export function mayHaveStartedProviderWork(err: unknown): boolean {
-  return providerTransportLinkOf(err)?.mayHaveStartedWork === true
+  let cur: unknown = err
+  for (let depth = 0; depth < 8 && typeof cur === "object" && cur !== null; depth++) {
+    const record = cur as Record<string, unknown>
+    if (Object.hasOwn(record, "mayHaveStartedWork") && typeof record.mayHaveStartedWork === "boolean") {
+      return record.mayHaveStartedWork
+    }
+    cur = record.cause
+  }
+  return false
 }
 
 /**

@@ -1669,6 +1669,8 @@ async function postVoiceJson(
   /** What the request sends (the content check's request hook): checked before it goes. */
   contentCheck: KieSendCheck,
   meta?: EgressMeta,
+  /** `EgressCall.startsPaidWork`: `false` for a free task (the validation steps); absent, a POST is paid work. */
+  startsPaidWork?: boolean,
 ): Promise<string> {
   const apiKey = config.KIE_API_KEY
   if (!apiKey) {
@@ -1685,6 +1687,7 @@ async function postVoiceJson(
       modelKey: meta?.modelKey ?? null,
       body,
       dimensions: meta?.dimensions ?? {},
+      startsPaidWork,
     },
     `${KIE_API_BASE}${path}`,
     {
@@ -1698,7 +1701,7 @@ async function postVoiceJson(
     },
   )
 
-  const responseText = await readProviderAnswer({ provider: "kie", operation: `suno.voice.${path.split("/").pop() ?? "post"}` }, response)
+  const responseText = await readProviderAnswer({ provider: "kie", operation: `suno.voice.${path.split("/").pop() ?? "post"}` }, response, startsPaidWork ?? true)
   if (DEBUG) console.log(`[Suno Voice] ${path} status=${response.status} body=${responseText.substring(0, 300)}`)
 
   if (!response.ok) {
@@ -1798,9 +1801,10 @@ export async function sunoVoiceValidate(
 
   // OUR Nodaro key for the free validate task (ownership rows are tagged
   // "suno-voice-validate"); single-purpose funnel → hardcode the key.
+  // A free task: a dropped connection reads as one, not as a paid run stopped.
   const taskId = await postVoiceJson("/api/v1/voice/validate", body, "Suno voice validate", SOUND_ONLY_SEND, {
     modelKey: "suno-voice-validate",
-  })
+  }, false)
   return { taskId }
 }
 
@@ -1837,6 +1841,7 @@ export async function sunoVoiceRegenerate(taskId: string): Promise<{ taskId: str
     SOUND_ONLY_SEND,
     // Free, same ownership tag as validate.
     { modelKey: "suno-voice-validate" },
+    false,
   )
   return { taskId: newTaskId }
 }

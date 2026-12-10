@@ -267,7 +267,8 @@ import { KieError } from "../../providers/kie/client.js"
 // on isPostProcessingError, so tests must throw the genuine type.
 import { PostProcessingError } from "../../lib/post-processing-error.js"
 import { HouseModelRunPendingError } from "../../lib/house-model-failure.js"
-import { ProviderTransportError } from "../../providers/transport-error.js"
+import { PROVIDER_SEND_UNCONFIRMED_MESSAGE, ProviderTransportError } from "../../providers/transport-error.js"
+import { FalSubmitAmbiguousError } from "../../providers/fal/client.js"
 import { AlternateRoutePendingError } from "../../lib/alternate-route.js"
 // Real class (module not mocked) — the drain branch discriminates on
 // instanceof DrainAbortError, so tests must throw the genuine type.
@@ -1214,6 +1215,54 @@ describe("video worker processor", () => {
       await expect(processor(makeBullJob("generate-image"))).rejects.toBeInstanceOf(UnrecoverableError)
       expect(failedWrites()).toHaveLength(1)
       expect(mocks.mockRefundJobCredits).toHaveBeenCalledTimes(1)
+    })
+
+    // fal's send-once submits (decided 2026-12-10): the SDK's transport throws
+    // `FalSubmitAmbiguousError` with no cause chain, its mark an own property.
+    // Topaz Rhea throws it as it is; Gemini Omni Flash 1.2 Extend wraps it.
+    describe("a fal send-once submit with no request id read", () => {
+      const geminiWrapped = (inner: FalSubmitAmbiguousError) =>
+        Object.assign(new Error("Gemini Omni Flash 1.2 could not generate the extension. Please try again."), {
+          cause: inner,
+          internalDetails: inner.internalDetails,
+          requestEnded: false,
+        })
+
+      it.each([
+        ["as the upscale throws it", () => FalSubmitAmbiguousError.answered(502), PROVIDER_SEND_UNCONFIRMED_MESSAGE],
+        ["wrapped, as the extend throws it", () => geminiWrapped(FalSubmitAmbiguousError.answered(502)), "Gemini Omni Flash 1.2 could not generate the extension. Please try again."],
+      ])("%s: the job ends on this attempt, failed and refunded exactly once, never run again", async (_shape, make, shown) => {
+        mocks.mockIsFinalJobAttempt.mockReturnValue(false)
+        mocks.mockSingle
+          .mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+          .mockResolvedValueOnce({ data: { provider_task_id: null, output_data: null }, error: null })
+        const err = make()
+        mocks.mockHandler.mockRejectedValueOnce(err)
+
+        await expect(processor(makeBullJob("extend-video"))).rejects.toBeInstanceOf(UnrecoverableError)
+
+        expect(failedWrites()).toHaveLength(1)
+        const row = failedWrites()[0]![0] as { error_message?: string; error_detail?: string | null }
+        expect(row.error_message).toBe(shown)
+        expect(row.error_detail).toBe("submit outcome unknown: HTTP 502")
+        expect(`${row.error_message} ${row.error_detail}`).not.toMatch(/fal/i)
+        expect(mocks.mockRefundJobCredits).toHaveBeenCalledTimes(1)
+      })
+
+      it("a submit that never left keeps the queue's retries: not failed, not refunded", async () => {
+        mocks.mockIsFinalJobAttempt.mockReturnValueOnce(false)
+        mocks.mockSingle.mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+        const err = geminiWrapped(FalSubmitAmbiguousError.failed(Object.assign(new TypeError("fetch failed"), {
+          cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED", syscall: "connect" }),
+        })))
+        mocks.mockHandler.mockRejectedValueOnce(err)
+
+        const thrown = await processor(makeBullJob("extend-video")).catch((e: unknown) => e)
+        expect(thrown).toBe(err)
+        expect(thrown).not.toBeInstanceOf(UnrecoverableError)
+        expect(failedWrites()).toHaveLength(0)
+        expect(mocks.mockRefundJobCredits).not.toHaveBeenCalled()
+      })
     })
   })
 

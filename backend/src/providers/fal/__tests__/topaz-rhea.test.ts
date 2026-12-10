@@ -123,3 +123,24 @@ describe("a wait that gives up leaves the run to the recovery", () => {
     expect(isProviderRunPending(await run().catch((e: unknown) => e))).toBe(false)
   })
 })
+
+describe("a submit whose outcome is not known (decided 2026-12-10)", () => {
+  it("fails, marked as a send that may have started paid work (the worker ends the job), in a sentence that names no provider", async () => {
+    const { isProviderRunPending } = await import("../../../lib/provider-run-pending.js")
+    const { FalSubmitAmbiguousError } = await import("../client.js")
+    const { mayHaveStartedProviderWork } = await import("../../../lib/network-errors.js")
+    const { userFacingMessage } = await import("../../../lib/user-facing-error.js")
+    const { providerDetailOf } = await import("../../../lib/provider-error-detail.js")
+    const { PROVIDER_SEND_UNCONFIRMED_MESSAGE } = await import("../../transport-error.js")
+    seen.fail = { submit: false, err: FalSubmitAmbiguousError.answered(503) }
+    const err = await run().catch((e: unknown) => e)
+    expect(isProviderRunPending(err)).toBe(false)
+    expect(mayHaveStartedProviderWork(err)).toBe(true)
+    // What the job's owner reads: error_message and the stored error_detail.
+    const shown = userFacingMessage(err, "")
+    const detail = providerDetailOf(err)
+    expect(shown).toBe(PROVIDER_SEND_UNCONFIRMED_MESSAGE)
+    expect(detail).toBe("submit outcome unknown: HTTP 503")
+    expect(`${shown} ${detail}`).not.toMatch(/fal/i)
+  })
+})

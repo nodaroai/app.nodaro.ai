@@ -27,6 +27,13 @@ export const PROVIDER_UNREACHABLE_MESSAGE =
 /** What a person reads when a call that starts work may have reached the provider before the connection dropped. */
 export const PROVIDER_SEND_DROPPED_MESSAGE =
   "The connection to the model's service dropped while this run was starting, so it was stopped. Please run it again."
+/**
+ * What a person reads when a call that starts work was answered with a gateway
+ * error (502 / 503 / 504): it reached the provider, which may have started the
+ * run without saying so.
+ */
+export const PROVIDER_SEND_UNCONFIRMED_MESSAGE =
+  "The model's service did not confirm that this run started, so it was stopped. Please run it again."
 /** What a person reads when a read (a status check, a download) dropped. */
 export const PROVIDER_READ_DROPPED_MESSAGE =
   "The connection to the model's service dropped. Please try again in a moment."
