@@ -426,6 +426,7 @@
         "backend/src/ee/lib/editor-agent/sessions.ts",
         "backend/src/ee/lib/editor-agent/shown-text.ts",
         "backend/src/ee/lib/editor-agent/store-client.ts",
+        "backend/src/ee/lib/first-generation.ts",
         "backend/src/ee/lib/first-remake-offer.ts",
         "backend/src/ee/lib/free-plan-video-limits.ts",
         "backend/src/ee/lib/free-video-config.ts",

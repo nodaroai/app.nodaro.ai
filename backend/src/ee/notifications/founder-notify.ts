@@ -10,6 +10,7 @@ import { maybeSendCreditsDigest } from "./credits-digest.js"
 import { sectionBlocks } from "./slack-blocks.js"
 import { PAYMENT_IMAGES, paymentBlocks } from "./payment-images.js"
 import { sourceLineFor } from "./journey-source.js"
+import { completedGenerations } from "../lib/first-generation.js"
 import type { SecondSubscriptionAction } from "../billing/second-subscription.js"
 
 export { israelParts, startOfIsraelDayUtc }
@@ -223,7 +224,9 @@ async function pollEverySignup(now: Date, enabled: boolean): Promise<void> {
 }
 
 // B (part). First generation — a user whose earliest completed job lands in the
-// window. Keyed on completed_at (the completion event), non-null filtered.
+// window. Keyed on completed_at (the completion event); what counts as a
+// generation is `completedGenerations` (ee/lib/first-generation.ts), the same
+// rule `GET /v1/user/credits` → `firstGenerationAt` reads.
 async function pollFirstGenerations(now: Date, enabled: boolean): Promise<void> {
   try {
     const cursor = await readNotifyState("notify_firstgen_cursor")
@@ -233,21 +236,16 @@ async function pollFirstGenerations(now: Date, enabled: boolean): Promise<void> 
       return
     }
     if (enabled) {
-      const { data: recent } = await supabase
-        .from("jobs")
-        .select("user_id")
-        .eq("status", "completed")
-        .not("completed_at", "is", null)
+      const { data: recent } = await completedGenerations(
+        supabase.from("jobs").select("user_id"),
+      )
         .gt("completed_at", cursor)
         .lte("completed_at", nowIso)
       const candidates = Array.from(new Set(((recent ?? []) as Array<{ user_id: string }>).map((r) => r.user_id)))
       for (const userId of candidates) {
-        const { data: prior } = await supabase
-          .from("jobs")
-          .select("id")
-          .eq("user_id", userId)
-          .eq("status", "completed")
-          .not("completed_at", "is", null)
+        const { data: prior } = await completedGenerations(
+          supabase.from("jobs").select("id").eq("user_id", userId),
+        )
           .lte("completed_at", cursor)
           .limit(1)
         if (prior && prior.length > 0) continue // had an earlier completion — not their first

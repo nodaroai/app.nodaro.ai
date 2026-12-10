@@ -48,6 +48,7 @@ import { refusePayerBalanceToProgrammaticCaller } from "../lib/payer-balance-gua
 import { getFreeVideoLimits } from "../lib/free-video-config.js"
 import { freeVideoLimitsApply } from "../lib/free-video-limits-for.js"
 import { firstRemakeOfferForBalance } from "../lib/first-remake-offer.js"
+import { readFirstGenerationAt } from "../lib/first-generation.js"
 import { clientAddress } from "../../lib/client-address.js"
 
 /**
@@ -345,6 +346,10 @@ export async function creditsRoutes(app: FastifyInstance) {
       const videoLimits = videoLimitsApply ? await getFreeVideoLimits() : null
       // "First Remake on us": present only while the account may still take it.
       const firstRemakeOffer = dep ? null : await firstRemakeOfferForBalance(userId, req.billingContext)
+      // When the account's first generation completed (null: none yet). Left
+      // out when it could not be read: a client tells "unknown" from "none".
+      // Not a balance figure, so it travels on every deployment.
+      const firstGenerationAt = await readFirstGenerationAt(userId)
       const data: UserBalance = {
         ...balance,
         ...(videoLimits?.enabled ? { freeVideoLimits: videoLimits } : {}),
@@ -352,6 +357,7 @@ export async function creditsRoutes(app: FastifyInstance) {
         ...(freeGrantNotice ? { freeGrantNotice } : {}),
         ...(welcomeOffer ? { welcomeOffer } : {}),
         ...(firstRemakeOffer ? { firstRemakeOffer } : {}),
+        ...(firstGenerationAt !== undefined ? { firstGenerationAt } : {}),
       }
 
       // The deployment's own figures (an external wallet's amount, or the
