@@ -14,7 +14,7 @@ import {
   uiMeta,
 } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
-import { SUNO_MODELS, SUNO_LEGACY_MODELS, DEFAULT_SUNO_MODEL, SUNO_TITLE_MAX, SUNO_MASHUP_VOCALS, SUNO_MASHUP_LINES_PER_TURN, DEFAULT_SUNO_MASHUP_LINES_PER_TURN, SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, SUNO_TEXT_MAX, DEFAULT_TEXT_TO_AUDIO_PROVIDER, TTS_PROVIDERS, TTS_OUTPUT_FORMATS, DEFAULT_TTS_PROVIDER, getMaxTtsChars, DIALOGUE_PROVIDERS, dialogueProviderOf, dialogueStabilityAccepted, getDialogueCapabilities, dialogueProblem, SUNO_SEPARATE_TYPES, SUNO_SEPARATE_RESULT_FIELDS, sunoSeparateHandleIds, TRANSCRIBE_PROVIDERS, TRANSCRIBE_TARGET_LANGUAGES, type TranscribeProvider, GEMINI_3_1_TTS_ACCENTS, GEMINI_3_1_TTS_PACES, GEMINI_3_1_TTS_STYLES, TTS_DIRECTION_MAX_CHARS, REPLICA_CONSENT_SENTENCE, REPLICA_CONSENT_ATTESTATION } from "@nodaro/shared/models"
+import { SUNO_MODELS, SUNO_LEGACY_MODELS, DEFAULT_SUNO_MODEL, SUNO_TITLE_MAX, SUNO_MASHUP_VOCALS, SUNO_MASHUP_LINES_PER_TURN, DEFAULT_SUNO_MASHUP_LINES_PER_TURN, SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, SUNO_TEXT_MAX, DEFAULT_TEXT_TO_AUDIO_PROVIDER, TTS_PROVIDERS, TTS_OUTPUT_FORMATS, DEFAULT_TTS_PROVIDER, getMaxTtsChars, DIALOGUE_PROVIDERS, dialogueProviderOf, dialogueStabilityAccepted, getDialogueCapabilities, dialogueProblem, SUNO_SEPARATE_TYPES, SUNO_SEPARATE_RESULT_FIELDS, sunoSeparateHandleIds, TRANSCRIBE_PROVIDERS, TRANSCRIBE_TARGET_LANGUAGES, type TranscribeProvider, GEMINI_3_1_TTS_ACCENTS, GEMINI_3_1_TTS_PACES, GEMINI_3_1_TTS_STYLES, TTS_DIRECTION_MAX_CHARS, REPLICA_CONSENT_SENTENCE, REPLICA_CONSENT_ATTESTATION, AUDIO_SEPARATION_PROVIDERS, SEED_AUDIO_SEPARATION_ID, DUBBING_PROVIDERS, SEED_AUDIO_DUBBING_ID, SEED_AUDIO_DUBBING_LANGUAGE_CODES, SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_LIMITS, SEED_AUDIO_OUTPUT_FORMATS, SEED_AUDIO_V2A_ID, VIDEO_SFX_PROVIDERS, DEFAULT_VIDEO_SFX_PROVIDER } from "@nodaro/shared/models"
 import { MCP_TRANSCRIBE_PROVIDER } from "./_transcribe-provider.js"
 import { AUDIO_FX_PRESETS } from "@nodaro/shared/media"
 import { PITCH_TEMPO_LIMITS, sunoMashupCreditId } from "@nodaro/shared/credits"
@@ -741,11 +741,12 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         "voice its style, pace, accent and audio profile. stability, similarity, language and seed are ElevenLabs'.",
       inputSchema: {
         model: z
-          .enum(DIALOGUE_PROVIDERS)
+          .enum([...DIALOGUE_PROVIDERS, SEED_AUDIO_DIALOGUE_ID])
           .optional()
           .describe(
             "Dialogue model. Default `elevenlabs-dialogue` (v3). `elevenlabs-dialogue-v4` is newer: " +
-            "the same [audio tags], any stability from 0 to 1, and a similarity setting. The `gemini-*` models: two named voices at most.",
+            "the same [audio tags], any stability from 0 to 1, and a similarity setting. The `gemini-*` models: two named voices at most. " +
+            "`seed-audio-1-5`: Seed Audio 1.5, the whole scene from `prompt` (no `dialogue`), priced per second made.",
           ),
         dialogue: z
           .array(
@@ -767,7 +768,19 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           )
           .min(1)
           .max(200)
-          .describe("The script, in speaking order. Reuse voice_ids across lines for the same character."),
+          .optional()
+          .describe("The script, in speaking order (required but on seed-audio-1-5). Reuse voice_ids across lines for the same character."),
+        prompt: z
+          .string()
+          .max(SEED_AUDIO_LIMITS.PROMPT_MAX_CHARS)
+          .optional()
+          .describe("seed-audio-1-5: the scene, each spoken line in double quotes, the sounds and music around them."),
+        reference_audio_urls: z
+          .array(z.string().url())
+          .max(SEED_AUDIO_LIMITS.VOICE_REFS_MAX)
+          .optional()
+          .describe("seed-audio-1-5: reference voices (2-30s each), named in the prompt in this order."),
+        reference_image_url: z.string().url().optional().describe("seed-audio-1-5: one scene image, never with reference_audio_urls."),
         stability: z
           .number()
           .min(0)
@@ -804,7 +817,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           .optional()
           .describe("Gemini: each voice's direction (3.1 / 2.5) or a one-off clone (3.8 Flash)."),
         filler_words: z.boolean().optional().describe("Gemini 3.8, two voices: natural filler words between them."),
-        output_format: z.enum(TTS_OUTPUT_FORMATS).optional().describe("The file: mp3_44100_128 (default), mp3_44100_192 or wav_24000, same credits. ElevenLabs dialogue: the default MP3 only."),
+        output_format: z.enum([...TTS_OUTPUT_FORMATS, ...SEED_AUDIO_OUTPUT_FORMATS]).optional().describe("The file: mp3_44100_128 (default), mp3_44100_192 or wav_24000, same credits. ElevenLabs dialogue: the default MP3 only. seed-audio-1-5: mp3 (default) or wav."),
       },
       outputSchema: JOB_OUTPUT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -814,6 +827,15 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       },
     },
     async (args) => {
+      if (args.model === SEED_AUDIO_DIALOGUE_ID) return dispatchSeedAudioDialogue(args)
+      if (!args.dialogue) return { content: [{ type: "text" as const, text: "Pass the script as dialogue." }], isError: true as const }
+      if (args.prompt !== undefined || args.reference_audio_urls !== undefined || args.reference_image_url !== undefined) {
+        return { content: [{ type: "text" as const, text: `prompt and the reference_* fields are Seed Audio 1.5's (model "${SEED_AUDIO_DIALOGUE_ID}").` }], isError: true as const }
+      }
+      const outputFormat = args.output_format as (typeof TTS_OUTPUT_FORMATS)[number] | undefined
+      if (outputFormat !== undefined && !(TTS_OUTPUT_FORMATS as readonly string[]).includes(outputFormat)) {
+        return { content: [{ type: "text" as const, text: `output_format takes ${TTS_OUTPUT_FORMATS.join(", ")} on a script model.` }], isError: true as const }
+      }
       // Refuse with the NUMBERS before the route, so nothing is reserved: a
       // stability the chosen model does not take (v3's steps are the route's
       // contract, read from the model's sheet), or a script over its total cap.
@@ -844,7 +866,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         ...(sp.replica ? { replica: { sourceAudioUrl: sp.replica.source_audio_url, consentAudioUrl: sp.replica.consent_audio_url, consent: sp.replica.consent } } : {}),
       }))
       // The route's own check (speaker limit, the model's voices, the direction it takes), answered with its sentence before the route.
-      const problem = dialogueProblem(provider, { dialogue, speakers, outputFormat: args.output_format })
+      const problem = dialogueProblem(provider, { dialogue, speakers, outputFormat })
       if (problem) return { content: [{ type: "text" as const, text: problem.message }], isError: true as const }
       // A cloned speaker must carry the user's consent (decided 2026-11-13), refused before the route.
       const consentProblem = (speakers ?? []).map((sp) => replicaConsentProblem(sp.replica)).find((m) => m !== undefined)
@@ -853,7 +875,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         dialogue,
         ...(speakers ? { speakers } : {}),
         ...(args.filler_words !== undefined ? { fillerWords: args.filler_words } : {}),
-        ...(args.output_format !== undefined ? { outputFormat: args.output_format } : {}),
+        ...(outputFormat !== undefined ? { outputFormat } : {}),
         provider,
         stability: args.stability,
         similarityBoost: args.similarity_boost,
@@ -875,6 +897,36 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       })
     },
   )
+
+  /** generate_dialogue on Seed Audio 1.5: one scene prompt, checked by the route (spoken line, voices, image). */
+  function dispatchSeedAudioDialogue(args: {
+    prompt?: string
+    dialogue?: unknown
+    reference_audio_urls?: string[]
+    reference_image_url?: string
+    output_format?: string
+  }) {
+    if (!args.prompt) return { content: [{ type: "text" as const, text: `${SEED_AUDIO_DIALOGUE_ID} makes the scene from prompt: put each spoken line in double quotes.` }], isError: true as const }
+    if (args.dialogue !== undefined) return { content: [{ type: "text" as const, text: `${SEED_AUDIO_DIALOGUE_ID} takes no dialogue: write the lines into prompt.` }], isError: true as const }
+    if (args.output_format !== undefined && !(SEED_AUDIO_OUTPUT_FORMATS as readonly string[]).includes(args.output_format)) {
+      return { content: [{ type: "text" as const, text: `${SEED_AUDIO_DIALOGUE_ID} returns ${SEED_AUDIO_OUTPUT_FORMATS.join(" or ")}.` }], isError: true as const }
+    }
+    return dispatchJob(fastify, session, {
+      url: "/v1/text-to-dialogue",
+      payload: {
+        provider: SEED_AUDIO_DIALOGUE_ID,
+        prompt: args.prompt,
+        ...(args.reference_audio_urls ? { referenceAudioUrls: args.reference_audio_urls } : {}),
+        ...(args.reference_image_url ? { referenceImageUrl: args.reference_image_url } : {}),
+        ...(args.output_format ? { outputFormat: args.output_format } : {}),
+        mcp_client: session.clientName,
+        userId: session.userId,
+      },
+      label: "text-to-dialogue",
+      widgetKind: "audio",
+      widgetData: { prompt: args.prompt, model: SEED_AUDIO_DIALOGUE_ID },
+    })
+  }
 
   // ── download_youtube_audio ──
   server.registerTool(
@@ -1538,6 +1590,11 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         use_profanity_filter: z.boolean().optional(),
         target_accent: z.string().max(50).optional().describe("Experimental: steer dubbed voices toward an accent."),
         watermark: z.boolean().optional().describe("Apply ElevenLabs' own watermark to video dubs."),
+        model: z
+          .enum(DUBBING_PROVIDERS)
+          .optional()
+          .describe("Default elevenlabs. seed-audio-1-5-dubbing: Seed Audio 1.5 dubs a 4-360s video (Chinese or English speech), priced per second; reads only the video, target_language and output_format."),
+        output_format: z.enum(SEED_AUDIO_OUTPUT_FORMATS).optional().describe("Seed Audio 1.5: mp3 (default) or wav."),
       },
       outputSchema: {
         jobId: z.string(),
@@ -1577,6 +1634,23 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
               expectedKind: "video",
             })
           : null)
+      if (args.model === SEED_AUDIO_DUBBING_ID) {
+        // Seed Audio 1.5 dubs a video alone, into its own language list.
+        if (!videoUrl) return { content: [{ type: "text", text: `${SEED_AUDIO_DUBBING_ID} dubs a video: pass video_url or video_asset_id.` }], isError: true }
+        if (!(SEED_AUDIO_DUBBING_LANGUAGE_CODES as readonly string[]).includes(args.target_language)) {
+          return { content: [{ type: "text", text: `${SEED_AUDIO_DUBBING_ID} dubs into ${SEED_AUDIO_DUBBING_LANGUAGE_CODES.join(", ")}.` }], isError: true }
+        }
+        return dispatchJob(fastify, session, {
+          url: "/v1/dubbing",
+          payload: { provider: SEED_AUDIO_DUBBING_ID, videoUrl, targetLanguage: args.target_language, outputFormat: args.output_format, mcp_client: session.clientName, userId: session.userId },
+          label: "dubbing",
+          widgetKind: "audio",
+          widgetData: { prompt: `dub → ${args.target_language}`, model: SEED_AUDIO_DUBBING_ID },
+        })
+      }
+      if (args.output_format !== undefined) {
+        return { content: [{ type: "text", text: `output_format is Seed Audio 1.5's (model "${SEED_AUDIO_DUBBING_ID}").` }], isError: true }
+      }
       // Same precedence as the node: source_url wins, then video, then audio
       // (the route enforces exactly-one; resolve it here so an over-specified
       // call still does the obvious thing instead of 400ing).
@@ -2343,7 +2417,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
   server.registerTool(
     "separate_audio",
     {
-      title: "Separate Audio (Demucs)",
+      title: "Separate Audio",
       description:
         "Separate ANY audio into vocals + instrumental, or full stems (drums, " +
         "bass, other, guitar, piano), using Demucs. Works on uploaded or " +
@@ -2363,6 +2437,12 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           .enum(["auto", "fast", "best"])
           .optional()
           .describe("`auto` (default) picks the model per mode; `fast` = quickest; `best` = highest quality."),
+        model: z
+          .enum(AUDIO_SEPARATION_PROVIDERS)
+          .optional()
+          .describe("Default demucs. seed-audio-1-5-separation: Seed Audio 1.5, 2-360s audio, splits dialogue, effects and music or the tracks `prompt` names; ignores mode/quality."),
+        prompt: z.string().max(SEED_AUDIO_LIMITS.PROMPT_MAX_CHARS).optional().describe("Seed Audio 1.5: the tracks wanted."),
+        output_format: z.enum(SEED_AUDIO_OUTPUT_FORMATS).optional().describe("Seed Audio 1.5: mp3 (default) or wav."),
       },
       // Superset schema — separate_audio emits prompt+model in structuredContent
       // (via jobResultWithWidget), so a narrow {jobId,outputUrl} schema would be
@@ -2381,12 +2461,82 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           ? await resolveAssetId({ assetId: args.audio_asset_id, userId: session.userId, expectedKind: "audio" })
           : null)
       if (!audioUrl) return { content: [{ type: "text" as const, text: "Pass audio_url or audio_asset_id." }], isError: true }
+      const seed = args.model === SEED_AUDIO_SEPARATION_ID
+      if (!seed && (args.prompt !== undefined || args.output_format !== undefined)) {
+        return { content: [{ type: "text" as const, text: `prompt and output_format are Seed Audio 1.5's (model "${SEED_AUDIO_SEPARATION_ID}").` }], isError: true }
+      }
       return dispatchJob(fastify, session, {
         url: "/v1/audio-separation",
-        payload: { audioUrl, mode: args.mode, quality: args.quality, mcp_client: session.clientName, userId: session.userId },
+        payload: seed
+          ? { audioUrl, provider: SEED_AUDIO_SEPARATION_ID, prompt: args.prompt, outputFormat: args.output_format, mcp_client: session.clientName, userId: session.userId }
+          : { audioUrl, mode: args.mode, quality: args.quality, mcp_client: session.clientName, userId: session.userId },
         label: "audio separation",
         widgetKind: "audio",
-        widgetData: { prompt: "(separate audio)", model: "audio-separation" },
+        widgetData: { prompt: args.prompt ?? "(separate audio)", model: seed ? SEED_AUDIO_SEPARATION_ID : "audio-separation" },
+      })
+    },
+  )
+
+  // ── video_sfx ──
+  // A soundtrack for a video: MMAudio sound effects, or Seed Audio 1.5 with speech.
+  server.registerTool(
+    "video_sfx",
+    {
+      title: "Video Sound Effects",
+      description:
+        "Make a soundtrack for a video, as long as the video. Default MMAudio: sound effects matched to " +
+        "what is on screen, `prompt` optional. `seed-audio-1-5-v2a` (Seed Audio 1.5): a soundtrack with " +
+        "speech for a 4-360s video, `prompt` required with every spoken line in double quotes, priced per " +
+        "second of the video. Returns a job_id; the audio is `audioUrl` via get_job.",
+      inputSchema: {
+        video_url: z.string().url().optional(),
+        video_asset_id: z.string().optional().describe("A video job id."),
+        model: z.enum(VIDEO_SFX_PROVIDERS).optional().describe("Default replicate-mmaudio."),
+        prompt: z.string().max(SEED_AUDIO_LIMITS.PROMPT_MAX_CHARS).optional().describe("What to hear (MMAudio: 2,000 characters at most)."),
+        negative_prompt: z.string().max(500).optional().describe("MMAudio: what to keep out. Default music."),
+        reference_audio_urls: z
+          .array(z.string().url())
+          .max(SEED_AUDIO_LIMITS.VOICE_REFS_MAX)
+          .optional()
+          .describe("Seed Audio 1.5: reference voices (2-30s each), named in the prompt in this order."),
+        output_format: z.enum(SEED_AUDIO_OUTPUT_FORMATS).optional().describe("Seed Audio 1.5: mp3 (default) or wav."),
+      },
+      outputSchema: JOB_OUTPUT_SCHEMA,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      _meta: {
+        "ui/resourceUri": "ui://nodaro/widget/v6/job-audio",
+        ui: { resourceUri: "ui://nodaro/widget/v6/job-audio", visibility: ["model", "app"] },
+      },
+    },
+    async (args) => {
+      const videoUrl =
+        args.video_url ??
+        (args.video_asset_id
+          ? await resolveAssetId({ assetId: args.video_asset_id, userId: session.userId, expectedKind: "video" })
+          : null)
+      if (!videoUrl) return { content: [{ type: "text" as const, text: "Pass video_url or video_asset_id." }], isError: true }
+      const seed = args.model === SEED_AUDIO_V2A_ID
+      if (seed && !args.prompt) {
+        return { content: [{ type: "text" as const, text: `${SEED_AUDIO_V2A_ID} needs a prompt with every spoken line in double quotes.` }], isError: true }
+      }
+      if (!seed && (args.reference_audio_urls !== undefined || args.output_format !== undefined)) {
+        return { content: [{ type: "text" as const, text: `reference_audio_urls and output_format are Seed Audio 1.5's (model "${SEED_AUDIO_V2A_ID}").` }], isError: true }
+      }
+      return dispatchJob(fastify, session, {
+        url: "/v1/video-sfx",
+        payload: {
+          videoUrl,
+          ...(args.model ? { provider: args.model } : {}),
+          ...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
+          ...(args.negative_prompt !== undefined ? { negativePrompt: args.negative_prompt } : {}),
+          ...(args.reference_audio_urls ? { referenceAudioUrls: args.reference_audio_urls } : {}),
+          ...(args.output_format ? { outputFormat: args.output_format } : {}),
+          mcp_client: session.clientName,
+          userId: session.userId,
+        },
+        label: "video sfx",
+        widgetKind: "audio",
+        widgetData: { prompt: args.prompt ?? "(video soundtrack)", model: args.model ?? DEFAULT_VIDEO_SFX_PROVIDER },
       })
     },
   )

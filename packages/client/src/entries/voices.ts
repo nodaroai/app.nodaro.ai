@@ -34,5 +34,8 @@ export type {
   VoiceDesignInput,
   VoiceRemixInput,
   DubbingInput,
+  TextToDialogueInput,
+  TextToDialogueScriptInput,
+  TextToDialogueSeedAudioInput,
   AudioFxPreset,
 } from "../resources/voices.js"

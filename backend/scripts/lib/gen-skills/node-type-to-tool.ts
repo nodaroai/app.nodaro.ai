@@ -53,6 +53,7 @@ const LEGACY_NODE_TYPE_TO_TOOL: Readonly<Record<string, string>> = {
   "transcribe": "transcribe",
   "dubbing": "dubbing",
   "audio-isolation": "audio_isolation",
+  "video-sfx": "video_sfx",
   "trim-audio": "trim_audio",
   "split-media": "split_media",
   "add-captions": "add_captions",

@@ -4,6 +4,12 @@ import { warn, type OutputOpts } from "../output.js"
 import { collectVariadic, reportQueuedJob } from "../util.js"
 import type { AudioFxPreset } from "@nodaro/sdk/voices"
 import {
+  AUDIO_SEPARATION_PROVIDERS,
+  DEFAULT_AUDIO_SEPARATION_PROVIDER,
+  SEED_AUDIO_OUTPUT_FORMATS,
+  SEED_AUDIO_SEPARATION_ID,
+  type AudioSeparationProvider,
+  type SeedAudioOutputFormat,
   TRANSCRIBE_PROVIDERS,
   TRANSCRIBE_TARGET_LANGUAGES,
   DEFAULT_TRANSCRIBE_PROVIDER,
@@ -52,17 +58,33 @@ export function audioCommand(): Command {
 
   cmd
     .command("separate")
-    .description("separate an audio track into stems (Demucs) — voice vs music/SFX, or the full stem breakdown")
+    .description("separate an audio track into stems (Demucs, or Seed Audio 1.5 with --provider) — voice vs music/SFX, or the full stem breakdown")
     .requiredOption("--audio <url>", "audio URL to separate")
-    .option("--mode <mode>", "vocal_instrumental (default) or stems (drums/bass/other/…)")
-    .option("--quality <q>", "separation quality: auto (default), fast, or best")
+    .option("--provider <id>", `separation model: ${AUDIO_SEPARATION_PROVIDERS.join(" | ")} (default ${DEFAULT_AUDIO_SEPARATION_PROVIDER})`)
+    .option("--mode <mode>", "Demucs: vocal_instrumental (default) or stems (drums/bass/other/…)")
+    .option("--quality <q>", "Demucs: separation quality: auto (default), fast, or best")
+    .option("--prompt <text>", "Seed Audio 1.5: the tracks wanted, in words (default: dialogue, sound effects and music)")
+    .option("--output-format <f>", `Seed Audio 1.5: ${SEED_AUDIO_OUTPUT_FORMATS.join(" | ")} (default mp3)`)
     .option("--watch", "poll until the job completes")
     .option("--poll-interval <ms>", "watch poll interval in ms", (v) => parseInt(v, 10), 2000)
     .option("--profile <name>")
     .option("--json")
     .action(
-      async (opts: { audio: string; mode?: string; quality?: string } & WatchOpts) => {
+      async (opts: { audio: string; provider?: string; mode?: string; quality?: string; prompt?: string; outputFormat?: string } & WatchOpts) => {
         try {
+          if (opts.provider && !(AUDIO_SEPARATION_PROVIDERS as readonly string[]).includes(opts.provider)) {
+            warn(`--provider must be one of ${AUDIO_SEPARATION_PROVIDERS.join(", ")} (got "${opts.provider}")`)
+            process.exit(1)
+          }
+          const seed = opts.provider === SEED_AUDIO_SEPARATION_ID
+          if (!seed && (opts.prompt !== undefined || opts.outputFormat !== undefined)) {
+            warn(`--prompt and --output-format are Seed Audio 1.5's (--provider ${SEED_AUDIO_SEPARATION_ID})`)
+            process.exit(1)
+          }
+          if (opts.outputFormat && !(SEED_AUDIO_OUTPUT_FORMATS as readonly string[]).includes(opts.outputFormat)) {
+            warn(`--output-format must be one of ${SEED_AUDIO_OUTPUT_FORMATS.join(", ")} (got "${opts.outputFormat}")`)
+            process.exit(1)
+          }
           if (opts.mode && !["vocal_instrumental", "stems"].includes(opts.mode)) {
             warn(`--mode must be vocal_instrumental or stems (got "${opts.mode}")`)
             process.exit(1)
@@ -74,10 +96,13 @@ export function audioCommand(): Command {
           const client = buildClient(opts.profile)
           const result = await client.audio.separate({
             audioUrl: opts.audio,
+            ...(opts.provider ? { provider: opts.provider as AudioSeparationProvider } : {}),
             ...(opts.mode ? { mode: opts.mode as "vocal_instrumental" | "stems" } : {}),
             ...(opts.quality ? { quality: opts.quality as "auto" | "fast" | "best" } : {}),
+            ...(opts.prompt !== undefined ? { prompt: opts.prompt } : {}),
+            ...(opts.outputFormat ? { outputFormat: opts.outputFormat as SeedAudioOutputFormat } : {}),
           })
-          await reportQueuedJob(result, () => client.jobs.get(result.jobId), { ...opts, note: opts.mode ?? "vocal_instrumental" })
+          await reportQueuedJob(result, () => client.jobs.get(result.jobId), { ...opts, note: seed ? "seed audio 1.5" : (opts.mode ?? "vocal_instrumental") })
         } catch (err) {
           handleError(err)
         }

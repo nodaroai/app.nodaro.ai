@@ -4518,6 +4518,25 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > })
 > ```
 
+> **Video SFX.** `run("video-sfx", …)` / `runAndWait("video-sfx", …)` have a
+> typed overload — `VideoSfxParams` (`POST /v1/video-sfx`): a soundtrack for a
+> video, as long as the video. The completed job writes `audioUrl`.
+>
+> | Field | Type | Default | Notes |
+> |---|---|---|---|
+> | `videoUrl` | `string` | — | Required. A public http(s) URL. |
+> | `provider` | `VideoSfxProvider` | `"replicate-mmaudio"` | `replicate-mmaudio` (MMAudio: sound effects matched to the picture) or `seed-audio-1-5-v2a` (Seed Audio 1.5: a soundtrack with speech, for a 4–360 s MP4 or MOV). |
+> | `prompt` | `string` | — | What to hear. MMAudio: optional, up to 2,000 characters. Seed Audio 1.5: required, up to 10,000, with every spoken line in double quotes. |
+> | `negativePrompt` | `string` | `"music"` | MMAudio: what to keep out (up to 500 characters). |
+> | `cfgStrength` / `numSteps` | `number` | `4.5` / `25` | MMAudio: prompt adherence (1–10) and sampling steps (10–50). |
+> | `seed` | `number` | — | With `versions`, version i gets `seed + i`. |
+> | `versions` | `number` | `1` | MMAudio: 1–4, each its own job (`run` answers `{ jobIds }`; `runAndWait` waits for one version only). Seed Audio 1.5 makes one. |
+> | `referenceAudioUrls` | `string[]` | — | Seed Audio 1.5: up to 6 reference voices (MP3 or WAV, 2–30 s each, 180 s together), named in the prompt in this order. |
+> | `outputFormat` | `SeedAudioOutputFormat` | `"mp3"` | Seed Audio 1.5: `"mp3"` or `"wav"`. |
+>
+> Seed Audio 1.5 is priced per second of the input video, measured before
+> anything is held; see [Video SFX → Seed Audio 1.5](nodes/ai-video/video-sfx.md#seed-audio-15).
+
 > **Relight & Switch.** `run("switchx", …)` / `runAndWait("switchx", …)` /
 > `quote("switchx", …)` have a typed overload — `RelightSwitchParams`
 > (`POST /v1/switchx`): relight a subject, restyle or swap a background, or
@@ -7675,6 +7694,8 @@ dub(input: {
   useProfanityFilter?: boolean
   targetAccent?: string      // experimental
   watermark?: boolean        // ElevenLabs' own watermark on video dubs
+  provider?: DubbingProvider // "elevenlabs" (default) | "seed-audio-1-5-dubbing"
+  outputFormat?: SeedAudioOutputFormat // Seed Audio 1.5 only: "mp3" (default) | "wav"
 }): Promise<{ jobId: string }>
 ```
 
@@ -7692,6 +7713,13 @@ requires a confirmation refuses the dub with `403` before the job is created,
 unless the request comes through a key or an agent whose account holds a
 standing authorization (`contentRights.authorize()`).
 
+**Seed Audio 1.5** (`provider: "seed-audio-1-5-dubbing"`) dubs a `videoUrl`
+alone (MP4 or MOV, 4–360 s, its speech Chinese or English) into one of the 30
+languages of `SEED_AUDIO_DUBBING_LANGUAGES` (`@nodaro/shared`), and lays the
+dubbed speech over the video in place of its sound. It reads only
+`targetLanguage` and `outputFormat` besides, and is priced per second of the
+video, not per minute ([Dubbing → Seed Audio 1.5](nodes/ai-audio/dubbing.md#seed-audio-15)).
+
 `client.dubbing.create()` is the same call. Once the dub completes, read it
 back with `client.dubbing.get()` (its lines, languages and speakers) and
 `client.dubbing.captions()` (a caption file per language).
@@ -7699,7 +7727,10 @@ back with `client.dubbing.get()` (its lines, languages and speakers) and
 #### `textToDialogue(input)`
 
 ```ts
-textToDialogue(input: {
+textToDialogue(input: TextToDialogueScriptInput | TextToDialogueSeedAudioInput): Promise<{ jobId: string }>
+
+// TextToDialogueScriptInput — a script on a dialogue model:
+{
   dialogue: Array<{ text: string; voice: string; styleDirection?: string }>  // in speaking order; styleDirection: Gemini 3.8
   provider?: DialogueProvider                        // v3 (default), "elevenlabs-dialogue-v4", or a Gemini model
   speakers?: Array<{ voice: string; styleDirection?: string; pace?: string; accent?: string; audioProfile?: string }>  // Gemini 3.1 / 2.5
@@ -7710,7 +7741,16 @@ textToDialogue(input: {
   languageCode?: string                              // ISO 639-1 hint, auto-detected when omitted
   seed?: number                                      // 0–4294967295; omit for random
   applyTextNormalization?: "auto" | "on" | "off"
-}): Promise<{ jobId: string }>
+}
+
+// TextToDialogueSeedAudioInput — Seed Audio 1.5, one prompt for the whole scene:
+{
+  provider: "seed-audio-1-5"
+  prompt: string                // up to 10,000 characters; every spoken line in double quotes
+  referenceAudioUrls?: string[] // up to 6 voices (MP3/WAV, 2–30 s each, 180 s together), named in the prompt in this order
+  referenceImageUrl?: string    // one scene image; never with referenceAudioUrls
+  outputFormat?: SeedAudioOutputFormat // "mp3" (default) | "wav"
+}
 ```
 
 Voice a multi-speaker script as ONE audio file (`POST /v1/text-to-dialogue`)
@@ -7741,6 +7781,14 @@ caption the dialogue without a second transcription.
 > per-character rate for one speaker, over every line; no `transcript`.
 > `outputFormat` picks the file as on `textToSpeech` (the WAV as rendered, or MP3
 > encoded from it); the ElevenLabs dialogue models deliver the default MP3 only.
+
+> **Seed Audio 1.5.** `provider: "seed-audio-1-5"` takes no script: it makes a
+> whole scene — the spoken lines, the sound effects and music around them —
+> from one `prompt`, with every spoken line in double quotes (a prompt with no
+> quoted line is a `400`). Up to 6 `referenceAudioUrls` lend it voices, named in
+> the prompt in that order, OR one `referenceImageUrl` sets the scene, never
+> both. Held at 60 seconds and charged for the seconds it delivers, at most 180;
+> no `transcript` ([Text to Dialogue → Seed Audio 1.5](nodes/ai-audio/text-to-dialogue.md#seed-audio-15)).
 
 ---
 
@@ -8848,8 +8896,11 @@ Every method returns a job id to poll with `client.jobs.get(jobId)`.
 ```ts
 separate(input: {
   audioUrl: string
-  mode?: "vocal_instrumental" | "stems"
-  quality?: "auto" | "fast" | "best"
+  provider?: AudioSeparationProvider   // "demucs" (default) | "seed-audio-1-5-separation"
+  mode?: "vocal_instrumental" | "stems" // Demucs
+  quality?: "auto" | "fast" | "best"    // Demucs
+  prompt?: string                       // Seed Audio 1.5: the tracks wanted, in words
+  outputFormat?: SeedAudioOutputFormat  // Seed Audio 1.5: "mp3" (default) | "wav"
 }): Promise<{ jobId: string }>
 ```
 
@@ -8858,6 +8909,11 @@ Separate an audio track into stems (`POST /v1/audio-separation`, Demucs).
 returns the full drums/bass/other/… breakdown. `audioUrl` may also link a
 video (up to 500 MB): its sound is separated, at the same price. A larger
 video, a video without sound, or an image fails and is refunded.
+
+With `provider: "seed-audio-1-5-separation"` (Seed Audio 1.5, MP3 or WAV audio
+of 2–360 s) the split is dialogue, sound effects and music, or the tracks
+`prompt` names; `mode` and `quality` are not read. Priced per second of every
+track it returns ([Audio Separation → Seed Audio 1.5](nodes/ai-audio/audio-separation.md#seed-audio-15)).
 
 #### `isolate(input)`
 
@@ -12003,6 +12059,7 @@ not two.
 - `NodeJobOutput` — typed `output_data` shape: `{ audioUrl?, videoUrl?, imageUrl?, thumbnailUrl?, [k]: unknown }`
 - `RunAndWaitOptions` — `{ signal?, onProgress?, pollMs?, maxMs? }`
 - `RunManyResult` — `{ jobId: string; output: NodeJobOutput }`
+- `VideoSfxParams` — the `nodes.run("video-sfx", …)` body: `{ videoUrl, provider?, prompt?, negativePrompt?, cfgStrength?, numSteps?, seed?, versions?, referenceAudioUrls?, outputFormat? }`
 - `VideoDepthParams` — the `nodes.run("video-depth", …)` body: `{ videoUrl, provider?, modelSize?, colormap?, resolution?, sideBySide? }`; its vocabularies `VideoDepthProvider` / `VideoDepthModelSize` / `VideoDepthColormap` / `VideoDepthResolution` are re-exported from `@nodaro/shared`
 
 ### Characters
@@ -12105,6 +12162,7 @@ not two.
 - `VcpAnalysis` / `VcpAnalysisSpeaker` — an analyze result, reshaped for `recast({ analysis })`
 - `VcpExportInput` / `VcpExportTrack` — `exportMix()` input / one mix lane
 - `VoiceDesignInput`, `VoiceRemixInput`, `DubbingInput` — inputs for `design()` / `remix()` / `dub()`
+- `TextToDialogueInput` — `textToDialogue()` input: `TextToDialogueScriptInput` (a script on a dialogue model) or `TextToDialogueSeedAudioInput` (Seed Audio 1.5's scene prompt)
 - `VoiceClone` — one of the account's own voices (`source`: `"design"` for a saved designed voice, `"clone"` for an earlier clone); `VoiceCloneSource`, `SaveDesignedVoiceInput` and `SavedVoicesStatus` — its kinds, `saveDesign()`'s input and `savedVoicesStatus()`'s answer, re-exported from `@nodaro/shared`
 - `DubbingCreateInput` — `dubbing.create()` input (the same type as `DubbingInput`)
 - `DubbingStructure`, `DubbingLanguage`, `DubbingLanguageStatus`, `DubbingSegment`, `DubbingSourceSegment`, `DubbingSpeaker`, `DubbingSpeakerVoice`, `DubbingCapabilities`, `DubbingAddLanguagePrice` — what `dubbing.get()` answers, re-exported from `@nodaro/shared`

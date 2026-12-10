@@ -4,7 +4,21 @@ import { buildClient, handleError } from "../client.js"
 import { emit, success, dim, info, warn, table, type OutputOpts } from "../output.js"
 import { reportQueuedJob } from "../util.js"
 import type { VcpAnalysis, VcpExportInput, VcpExportTrack, VoiceChangerProInput } from "@nodaro/sdk/voices"
-import { DIALOGUE_PROVIDERS, dialogueProviderOf, dialogueStabilityAccepted, getDialogueCapabilities, type DialogueProvider } from "@nodaro/shared/models"
+import {
+  DEFAULT_DUBBING_PROVIDER,
+  DIALOGUE_PROVIDERS,
+  DUBBING_PROVIDERS,
+  SEED_AUDIO_DIALOGUE_ID,
+  SEED_AUDIO_DUBBING_ID,
+  SEED_AUDIO_DUBBING_LANGUAGE_CODES,
+  SEED_AUDIO_OUTPUT_FORMATS,
+  dialogueProviderOf,
+  dialogueStabilityAccepted,
+  getDialogueCapabilities,
+  isSeedAudioDubbingLanguage,
+  type DialogueProvider,
+  type SeedAudioOutputFormat,
+} from "@nodaro/shared/models"
 import { VOICE_FAVORITE_TYPES, type VoiceFavoriteType } from "@nodaro/shared/pipeline"
 
 interface GlobalOpts extends OutputOpts {
@@ -648,17 +662,21 @@ Example:
     .option("--profanity-filter", "apply ElevenLabs' profanity filter to the dubbed speech")
     .option("--target-accent <accent>", "experimental: steer dubbed voices toward an accent")
     .option("--el-watermark", "apply ElevenLabs' own watermark to video dubs")
+    .option("--provider <id>", `dubbing model: ${DUBBING_PROVIDERS.join(" | ")} (default ${DEFAULT_DUBBING_PROVIDER}); seed-audio-1-5-dubbing dubs a --video (4-360 s, Chinese or English speech) and reads only --target-language and --output-format`)
+    .option("--output-format <f>", `seed-audio-1-5-dubbing: the dubbed audio's file, ${SEED_AUDIO_OUTPUT_FORMATS.join(" | ")} (default mp3)`)
     .option("--watch", "poll until the job completes")
     .option("--poll-interval <ms>", "watch poll interval in ms", (v) => parseInt(v, 10), 2000)
     .option("--profile <name>")
     .option("--json")
     .addHelpText("after", `
 Priced per minute of the dubbed span; max 30 minutes — use --start-time/--end-time for longer sources.
+Seed Audio 1.5 (--provider seed-audio-1-5-dubbing) is priced per second of the video instead.
 
 Examples:
   $ nodaro voice dub --audio https://.../interview.mp3 --target-language es --num-speakers 2 --watch
   $ nodaro voice dub --video https://.../talk.mp4 --target-language fr --highest-resolution --watch
-  $ nodaro voice dub --source-url https://youtube.com/watch?v=... --target-language he --watch`)
+  $ nodaro voice dub --source-url https://youtube.com/watch?v=... --target-language he --watch
+  $ nodaro voice dub --provider seed-audio-1-5-dubbing --video https://.../clip.mp4 --target-language ja --watch`)
     .action(
       async (
         opts: {
@@ -676,6 +694,8 @@ Examples:
           profanityFilter?: boolean
           targetAccent?: string
           elWatermark?: boolean
+          provider?: string
+          outputFormat?: string
         } & WatchOpts,
       ) => {
         try {
@@ -683,6 +703,28 @@ Examples:
           if (sources.length !== 1) {
             throw new Error("provide exactly one source: --audio, --video, or --source-url")
           }
+          if (opts.provider !== undefined && !(DUBBING_PROVIDERS as readonly string[]).includes(opts.provider)) {
+            throw new Error(`--provider must be one of ${DUBBING_PROVIDERS.join(", ")}`)
+          }
+          if (opts.outputFormat !== undefined && !(SEED_AUDIO_OUTPUT_FORMATS as readonly string[]).includes(opts.outputFormat)) {
+            throw new Error(`--output-format must be one of ${SEED_AUDIO_OUTPUT_FORMATS.join(", ")}`)
+          }
+          if (opts.provider === SEED_AUDIO_DUBBING_ID) {
+            if (!opts.video) throw new Error(`${SEED_AUDIO_DUBBING_ID} dubs a video: pass --video`)
+            if (!isSeedAudioDubbingLanguage(opts.targetLanguage)) {
+              throw new Error(`${SEED_AUDIO_DUBBING_ID} dubs into ${SEED_AUDIO_DUBBING_LANGUAGE_CODES.join(", ")}`)
+            }
+            const client = buildClient(opts.profile)
+            const result = await client.voices.dub({
+              provider: SEED_AUDIO_DUBBING_ID,
+              videoUrl: opts.video,
+              targetLanguage: opts.targetLanguage,
+              ...(opts.outputFormat ? { outputFormat: opts.outputFormat as SeedAudioOutputFormat } : {}),
+            })
+            await reportQueuedJob(result, () => client.jobs.get(result.jobId), { ...opts, note: `dub → ${opts.targetLanguage}` })
+            return
+          }
+          if (opts.outputFormat !== undefined) throw new Error(`--output-format is Seed Audio 1.5's (--provider ${SEED_AUDIO_DUBBING_ID})`)
           const client = buildClient(opts.profile)
           const result = await client.voices.dub({
             ...(opts.audio ? { audioUrl: opts.audio } : {}),
@@ -712,19 +754,28 @@ Examples:
 
   cmd
     .command("dialogue")
-    .description("voice a multi-speaker script as one audio file (ElevenLabs Dialogue v3 by default, v4 with --model) — each --line is \"Voice: text\"")
+    .description("voice a multi-speaker script as one audio file (ElevenLabs Dialogue v3 by default, another model with --model) — each --line is \"Voice: text\"; Seed Audio 1.5 takes one --prompt instead")
     .requiredOption(
       "--line <line>",
       'one script line as "Voice: text" (e.g. "Rachel: Hello there") — repeat in speaking order; the voice is a premade name or an ElevenLabs voice UUID',
       (v: string, prev: string[]) => [...prev, v],
       [] as string[],
     )
-    .option("--model <id>", `dialogue model: ${DIALOGUE_PROVIDERS.join(" | ")} (default elevenlabs-dialogue, v3)`)
+    .option("--model <id>", `dialogue model: ${[...DIALOGUE_PROVIDERS, SEED_AUDIO_DIALOGUE_ID].join(" | ")} (default elevenlabs-dialogue, v3)`)
     .option("--stability <n>", "v3: 0 (most variable) | 0.5 (balanced) | 1 (most stable); v4: any value 0..1", (v) => parseFloat(v))
     .option("--similarity <n>", "v4 only (v3 ignores it): how closely each line keeps its voice's character, 0..1", (v) => parseFloat(v))
     .option("--language <code>", 'ISO 639-1 language hint, e.g. "en" (auto-detected when omitted)')
     .option("--seed <n>", "deterministic sampling seed (0-4294967295); omit for random", (v) => parseInt(v, 10))
     .option("--text-normalization <mode>", "spell out numbers/dates: auto | on | off")
+    .option("--prompt <text>", `${SEED_AUDIO_DIALOGUE_ID}: the whole scene in place of --line — every spoken line in double quotes, the sounds and music around them`)
+    .option(
+      "--reference-audio <url>",
+      `${SEED_AUDIO_DIALOGUE_ID}: a reference voice (MP3/WAV, 2-30 s) — repeat up to 6, named in the prompt in this order`,
+      (v: string, prev: string[]) => [...prev, v],
+      [] as string[],
+    )
+    .option("--reference-image <url>", `${SEED_AUDIO_DIALOGUE_ID}: one image of the scene (never with --reference-audio)`)
+    .option("--output-format <f>", `${SEED_AUDIO_DIALOGUE_ID}: ${SEED_AUDIO_OUTPUT_FORMATS.join(" | ")} (default mp3)`)
     .option("--watch", "poll until the job completes")
     .option("--poll-interval <ms>", "watch poll interval in ms", (v) => parseInt(v, 10), 2000)
     .option("--profile <name>")
@@ -732,10 +783,12 @@ Examples:
     .addHelpText("after", `
 Limits: 5,000 characters total on Dialogue v3, 10,000 on Dialogue v4 (under 2,000 recommended), up to 10 unique voices.
 Line text may carry [audio tags] like [laughs].
+Seed Audio 1.5 (--model ${SEED_AUDIO_DIALOGUE_ID}) takes --prompt instead of --line, and is priced per second of the audio it makes.
 
 Examples:
   $ nodaro voice dialogue --line "Rachel: [excited] We did it!" --line "Daniel: I never doubted us." --watch
-  $ nodaro voice dialogue --model elevenlabs-dialogue-v4 --stability 0.3 --similarity 0.8 --line "Rachel: Hello there"`)
+  $ nodaro voice dialogue --model elevenlabs-dialogue-v4 --stability 0.3 --similarity 0.8 --line "Rachel: Hello there"
+  $ nodaro voice dialogue --model ${SEED_AUDIO_DIALOGUE_ID} --prompt 'Rain on a tin roof. A man whispers: "Did you hear that?"' --watch`)
     .action(
       async (
         opts: {
@@ -746,9 +799,33 @@ Examples:
           language?: string
           seed?: number
           textNormalization?: string
+          prompt?: string
+          referenceAudio: string[]
+          referenceImage?: string
+          outputFormat?: string
         } & WatchOpts,
       ) => {
         try {
+          if (opts.model === SEED_AUDIO_DIALOGUE_ID) {
+            if (!opts.prompt) throw new Error(`${SEED_AUDIO_DIALOGUE_ID} takes --prompt (the whole scene), not --line`)
+            if (opts.line.length > 0) throw new Error(`${SEED_AUDIO_DIALOGUE_ID} takes no --line: put each spoken line in --prompt, in double quotes`)
+            if (opts.outputFormat !== undefined && !(SEED_AUDIO_OUTPUT_FORMATS as readonly string[]).includes(opts.outputFormat)) {
+              throw new Error(`--output-format must be one of ${SEED_AUDIO_OUTPUT_FORMATS.join(", ")}`)
+            }
+            const client = buildClient(opts.profile)
+            const result = await client.voices.textToDialogue({
+              provider: SEED_AUDIO_DIALOGUE_ID,
+              prompt: opts.prompt,
+              ...(opts.referenceAudio.length > 0 ? { referenceAudioUrls: opts.referenceAudio } : {}),
+              ...(opts.referenceImage ? { referenceImageUrl: opts.referenceImage } : {}),
+              ...(opts.outputFormat ? { outputFormat: opts.outputFormat as SeedAudioOutputFormat } : {}),
+            })
+            await reportQueuedJob(result, () => client.jobs.get(result.jobId), { ...opts, note: "dialogue (seed audio 1.5)" })
+            return
+          }
+          if (opts.prompt !== undefined || opts.referenceAudio.length > 0 || opts.referenceImage !== undefined || opts.outputFormat !== undefined) {
+            throw new Error(`--prompt, --reference-audio, --reference-image and --output-format are ${SEED_AUDIO_DIALOGUE_ID}'s (--model ${SEED_AUDIO_DIALOGUE_ID})`)
+          }
           // requiredOption is inert here: the collecting default ([]) satisfies
           // commander's "has a value" check, so a bare `nodaro voice dialogue`
           // reaches the action with zero lines — guard explicitly or the user
@@ -766,7 +843,7 @@ Examples:
           // The model's own rule (its capability sheet in @nodaro/shared): v3
           // dialogue takes three steps, v4 any 0..1 — never a hand-kept list.
           if (opts.model !== undefined && !(DIALOGUE_PROVIDERS as readonly string[]).includes(opts.model)) {
-            throw new Error(`--model must be one of ${DIALOGUE_PROVIDERS.join(", ")}`)
+            throw new Error(`--model must be one of ${[...DIALOGUE_PROVIDERS, SEED_AUDIO_DIALOGUE_ID].join(", ")}`)
           }
           const model = opts.model as DialogueProvider | undefined
           if (opts.stability !== undefined && !dialogueStabilityAccepted(dialogueProviderOf(model), opts.stability)) {

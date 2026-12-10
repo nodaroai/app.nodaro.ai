@@ -1,5 +1,5 @@
 import type { AudioFxPreset } from "@nodaro/shared/media"
-import type { TranscribeProvider, TranscribeTargetLanguage } from "@nodaro/shared/models"
+import type { AudioSeparationProvider, SeedAudioOutputFormat, TranscribeProvider, TranscribeTargetLanguage } from "@nodaro/shared/models"
 import type { Transcript } from "@nodaro/shared/edl"
 export type { TranscribeProvider, TranscribeTargetLanguage } from "@nodaro/shared/models"
 import type { NodaroClientCore } from "../core.js"
@@ -49,12 +49,27 @@ export class AudioResource {
   constructor(private client: NodaroClientCore) {}
 
   /**
-   * Separate an audio track into stems (`POST /v1/audio-separation`, Demucs).
-   * `mode` `"vocal_instrumental"` (default) splits voice from music/SFX;
-   * `"stems"` returns the full drums/bass/other/… breakdown. `quality`
-   * `auto` (default) / `fast` / `best`.
+   * Separate an audio track into stems (`POST /v1/audio-separation`), on
+   * Demucs (the default) or Seed Audio 1.5 (`provider: "seed-audio-1-5-separation"`).
+   * Demucs: `mode` `"vocal_instrumental"` (default) splits voice from
+   * music/SFX; `"stems"` returns the full drums/bass/other/… breakdown.
+   * `quality` `auto` (default) / `fast` / `best`.
+   * Seed Audio 1.5 (MP3 or WAV, 2–360 s): `prompt` names the tracks wanted
+   * (omitted: dialogue, sound effects and music) and `outputFormat` is each
+   * track's file; `mode` and `quality` are Demucs' and not read. Priced per
+   * second of every track it returns.
    */
-  separate(input: { audioUrl: string; mode?: "vocal_instrumental" | "stems"; quality?: "auto" | "fast" | "best" }): Promise<{ jobId: string }> {
+  separate(input: {
+    audioUrl: string
+    /** `"demucs"` (the default) or `"seed-audio-1-5-separation"`. */
+    provider?: AudioSeparationProvider
+    mode?: "vocal_instrumental" | "stems"
+    quality?: "auto" | "fast" | "best"
+    /** Seed Audio 1.5 only: the tracks wanted, in words (up to 10,000 characters). */
+    prompt?: string
+    /** Seed Audio 1.5 only: `"mp3"` (the default) or `"wav"`. */
+    outputFormat?: SeedAudioOutputFormat
+  }): Promise<{ jobId: string }> {
     return this.client.request<{ jobId: string }>("POST", "/v1/audio-separation", { body: input })
   }
 

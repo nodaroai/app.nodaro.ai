@@ -1,4 +1,4 @@
-import type { VideoToVideoNodeProvider } from "@nodaro/shared/models"
+import type { SeedAudioOutputFormat, VideoSfxProvider, VideoToVideoNodeProvider } from "@nodaro/shared/models"
 import type { GenerationSessionParams } from "./nodes.js"
 import type { VideoRemakeEngine, VideoRemakeEstimate, VideoRemakeParams, VideoRemakeResolution } from "./cast-swap.js"
 
@@ -184,4 +184,39 @@ export interface NodeQuote {
   readonly expected?: number
   readonly adjustments: readonly QuoteAdjustment[]
   readonly warnings: readonly QuoteWarning[]
+}
+
+/**
+ * Typed request body for `nodes.run("video-sfx", …)` / `runAndWait` —
+ * `POST /v1/video-sfx`: make a soundtrack for a video. MMAudio
+ * (`replicate-mmaudio`, the default) adds sound effects; Seed Audio 1.5
+ * (`seed-audio-1-5-v2a`) makes a soundtrack with speech, as long as the video
+ * (MP4 or MOV, 4–360 s). The completed job writes `audioUrl`.
+ */
+export interface VideoSfxParams extends GenerationSessionParams {
+  /** The video — a public http(s) URL. */
+  videoUrl: string
+  /**
+   * What to hear. MMAudio: optional, up to 2,000 characters. Seed Audio 1.5:
+   * required, up to 10,000 characters, with every spoken line in double
+   * quotes (a prompt with no quoted line is a `400`).
+   */
+  prompt?: string
+  /** `"replicate-mmaudio"` (the default) or `"seed-audio-1-5-v2a"`. */
+  provider?: VideoSfxProvider
+  /** MMAudio: what to keep out (up to 500 characters, default `"music"`). */
+  negativePrompt?: string
+  /** MMAudio: prompt adherence, 1–10 (default 4.5). */
+  cfgStrength?: number
+  /** MMAudio: sampling steps, 10–50 (default 25). */
+  numSteps?: number
+  /** A whole number; with `versions`, version i gets `seed + i`. */
+  seed?: number
+  /** MMAudio: how many versions to make, 1–4 (default 1), each its own job. Seed Audio 1.5 makes one. */
+  versions?: number
+  /** Seed Audio 1.5 only: up to 6 reference voices (MP3 or WAV, 2–30 s each, 180 s together), named in the prompt in this order. */
+  referenceAudioUrls?: string[]
+  /** Seed Audio 1.5 only: `"mp3"` (the default) or `"wav"`. */
+  outputFormat?: SeedAudioOutputFormat
+  [k: string]: unknown
 }
