@@ -6,7 +6,7 @@ import { money } from "@/ee/components/admin/journey/format"
 import type { AccountFunnelView, AccountStep, AccountWindow } from "@/ee/components/admin/journey/types"
 import { AccountWeeks } from "./account-weeks"
 import type { Reference } from "./compare"
-import { Deltas, type EarlierValue } from "./deltas"
+import { Deltas, type EarlierCompare, type EarlierValue } from "./deltas"
 import { useEarlierChains, type EarlierChain } from "./references"
 import { BAR_TONES } from "./funnel-chart"
 import { ACCOUNT_DROP_AFTER, ACCOUNT_STEP_LABELS, accountStepRows, barWidths, coverageText, rateText } from "./funnel-copy"
@@ -46,7 +46,15 @@ function earlierOf(chains: readonly EarlierChain[], key: AccountStep["key"]): Ea
   })
 }
 
-function AccountSteps({ view, earlier }: { readonly view: AccountFunnelView; readonly earlier: readonly EarlierChain[] }) {
+/** A step's rate on the earlier days, each step on its own; null where it was a share of another step, or of none. */
+function earlierRatesOf(chains: readonly EarlierChain[], key: AccountStep["key"], of: AccountStep["key"] | null): EarlierValue[] {
+  return chains.map((c) => {
+    const row = c.view ? accountStepRows(c.view.own).find((r) => r.step.key === key) : undefined
+    return { offset: c.offset, value: row && of !== null && row.of === of ? row.rate : null }
+  })
+}
+
+function AccountSteps({ view, earlier, compare }: { readonly view: AccountFunnelView; readonly earlier: readonly EarlierChain[]; readonly compare: EarlierCompare }) {
   const rows = accountStepRows(view.steps)
   const widths = barWidths(
     rows.map((r) => r.barCount),
@@ -55,7 +63,7 @@ function AccountSteps({ view, earlier }: { readonly view: AccountFunnelView; rea
   )
   return (
     <div className="rounded-lg border bg-card p-6 flex flex-col items-center gap-3" role="list" aria-label="Account steps">
-      {rows.map(({ step, coverage, rate }, i) => {
+      {rows.map(({ step, coverage, rate, of }, i) => {
         const ever = view.ever.find((e) => e.key === step.key)
         const note = coverageText(step)
         const whole = coverage === "whole"
@@ -78,7 +86,13 @@ function AccountSteps({ view, earlier }: { readonly view: AccountFunnelView; rea
                 {ever && <span className="text-xs">ever: {fmt(ever.count)}</span>}
               </p>
             )}
-            <Deltas current={whole ? step.count : null} earlier={earlierOf(earlier, step.key)} className="justify-center" />
+            <Deltas
+              current={whole ? step.count : null}
+              earlier={earlierOf(earlier, step.key)}
+              rate={{ current: rate, earlier: earlierRatesOf(earlier, step.key, of) }}
+              compare={compare}
+              className="justify-center"
+            />
             {step.key === "credits_granted" && <CreditsSide step={step} days={view.window} />}
           </div>
         )
@@ -161,12 +175,15 @@ export function AccountFunnelSection({
   range,
   days,
   references = [],
+  compare = "share",
 }: {
   readonly range: { from: string; to: string } | null
   /** The days after sign-up the steps are counted within: one choice for the whole page. */
   readonly days: AccountWindow
   /** The same days earlier, which each step is set against. */
   readonly references?: readonly Reference[]
+  /** What each step's line compares with the earlier days: the page's one choice. */
+  readonly compare?: EarlierCompare
 }) {
   const [product, setProduct] = useState("")
   const { data, isLoading, isFetching, isPlaceholderData, error } = useAccountFunnel(range ? { ...range, window: days, product } : null)
@@ -200,7 +217,7 @@ export function AccountFunnelSection({
       ) : view ? (
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={isPlaceholderData} className={`space-y-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
-          <AccountSteps view={view} earlier={earlier} />
+          <AccountSteps view={view} earlier={earlier} compare={compare} />
           <Unfinished view={view} />
           <p className="text-xs text-muted-foreground">
             The two numbers under the free credits can overlap, so they are never added up. A step recorded only from some day on says so, &ldquo;counted since&rdquo; that day or &ldquo;not measured yet&rdquo;; it gets no rate, and the step after it is compared with the last step counted over the whole range.

@@ -5,7 +5,7 @@ import { useAccountChain, useSiteSteps } from "@/ee/components/admin/journey/api
 import type { AccountChainView, AccountWindow, SiteStepsDays } from "@/ee/components/admin/journey/types"
 import { gateRows, gatesOf, shareText, type Gate, type GateKey, type GateRow, type PercentMode } from "./chain-gates"
 import { changeOf, changeText, offsetLabel, type Reference } from "./compare"
-import { changeTone } from "./deltas"
+import { changeTone, type EarlierCompare } from "./deltas"
 import { ACCOUNT_STEP_LABELS } from "./funnel-copy"
 import { useEarlierChains, type EarlierSite } from "./references"
 
@@ -72,23 +72,6 @@ interface EarlierRows {
 
 /** A gate's number where it is counted over every day of its range. */
 const comparableCount = (gate: Gate | undefined): number | null => (gate && gate.whole ? gate.count : null)
-
-/** What an earlier column sets against the days picked: each gate's percentage, or its count. */
-export type EarlierCompare = "share" | "count"
-
-function CompareControls({ compare, onChange }: { readonly compare: EarlierCompare; readonly onChange: (compare: EarlierCompare) => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Earlier days">
-      <span className="text-sm text-muted-foreground me-1">Against earlier days, compare:</span>
-      <Button size="sm" variant={compare === "share" ? "default" : "outline"} className="rounded-full" aria-pressed={compare === "share"} onClick={() => onChange("share")}>
-        Percentages
-      </Button>
-      <Button size="sm" variant={compare === "count" ? "default" : "outline"} className="rounded-full" aria-pressed={compare === "count"} onClick={() => onChange("count")}>
-        Counts
-      </Button>
-    </div>
-  )
-}
 
 /**
  * One earlier period's cell of a gate. Comparing percentages: the percentage
@@ -223,6 +206,7 @@ export function FunnelChainSection({
   window,
   references = [],
   earlierSites = [],
+  compare = "share",
 }: {
   readonly days: SiteStepsDays | null
   readonly range: { readonly from: string; readonly to: string } | null
@@ -231,11 +215,12 @@ export function FunnelChainSection({
   readonly references?: readonly Reference[]
   /** The visitor steps of those earlier days. */
   readonly earlierSites?: readonly EarlierSite[]
+  /** What each earlier column compares: the page's one choice. */
+  readonly compare?: EarlierCompare
 }) {
   const site = useSiteSteps(days)
   const chain = useAccountChain(range ? { ...range, window, product: "" } : null)
   const [mode, setMode] = useState<PercentMode>({ kind: "step" })
-  const [compare, setCompare] = useState<EarlierCompare>("share")
   const headingId = useId()
   const chainView = chain.data && !chain.data.unavailable ? chain.data : null
   const siteView = site.data && !site.data.unavailable ? site.data : null
@@ -273,10 +258,7 @@ export function FunnelChainSection({
       ) : chainView ? (
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={stale} className={`space-y-4 transition-opacity ${stale ? "opacity-60" : ""}`}>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <ModeControls mode={mode} gates={gates} onChange={setMode} />
-            {earlier.length > 0 && <CompareControls compare={compare} onChange={setCompare} />}
-          </div>
+          <ModeControls mode={mode} gates={gates} onChange={setMode} />
           <GateTable rows={gateRows(gates, mode)} mode={mode} earlier={earlier} compare={compare} />
           <OutOfOrder chain={chainView} />
           {chainView.unfinished > 0 && (
