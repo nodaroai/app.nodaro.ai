@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import { VIDEO_OVERLAY_HANDLE_IDS, VIDEO_OVERLAY_LAYER_PLAN_HANDLE } from "@nodaro/shared/video"
 import { bypassTeleports, isTeleportNodeType } from "@nodaro/render-rules"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { extractNodeOutput } from "@/components/editor/workflow-editor/execution-graph"
+import { wiredItemUrl } from "@/components/editor/workflow-editor/wired-item-url"
 import { videoOverlayWireKindOf } from "@/lib/video-overlay-wire-kind"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
@@ -40,7 +40,7 @@ function videoOverlayWiresKey(nodes: ReadonlyArray<WorkflowNode>, edges: Readonl
     const src = byId.get(edge.source)
     if (!src) continue
     const handle = edge.targetHandle ?? ""
-    const url = extractNodeOutput(src, edge.sourceHandle ?? undefined) ?? ""
+    const url = wiredItemUrl(src, edge.sourceHandle ?? undefined, edge.data as Record<string, unknown> | undefined) ?? ""
     const layer = url !== "" && (VIDEO_OVERLAY_HANDLE_IDS as readonly string[]).includes(handle)
     wires.push(layer && videoOverlayWireKindOf(src, edge.sourceHandle, url) === "video" ? [handle, url, 1] : [handle, url])
   }
