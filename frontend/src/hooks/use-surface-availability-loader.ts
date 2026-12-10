@@ -36,22 +36,26 @@ export const SURFACE_AVAILABILITY_FOCUS_GAP_MS = 30_000
 
 export function useSurfaceAvailabilityLoader(): void {
   const { user, loading: authLoading } = useAuth()
-  // Keyed on the user: the answer is per viewer (an admin's includes nodes
-  // their users must not be offered), so it is dropped on sign-out and on a
-  // change of account instead of lingering until — or unless — the next fetch lands.
+  // Keyed on who the viewer is: the answer is per viewer (an admin's includes
+  // nodes their users must not be offered), so it is dropped on sign-out and
+  // on a change of account instead of lingering until — or unless — the next
+  // fetch lands. Never on the user object: every auth event hands a new one
+  // for the same account, and each used to ask again (a burst of events on a
+  // session the server had ended asked about 50 times in 2 seconds).
+  const userId = user?.id
   useEffect(() => {
     if (authLoading) return
-    if (user) void loadSurfaceAvailability(getAuthHeaders, user.id)
+    if (userId) void loadSurfaceAvailability(getAuthHeaders, userId)
     else resetSurfaceAvailability()
-  }, [authLoading, user])
+  }, [authLoading, userId])
   useEffect(() => {
-    if (authLoading || !user) return
+    if (authLoading || !userId) return
     let readAt = Date.now()
     const readAgain = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return
       if (Date.now() - readAt < SURFACE_AVAILABILITY_FOCUS_GAP_MS) return
       readAt = Date.now()
-      void loadSurfaceAvailability(getAuthHeaders, user.id)
+      void loadSurfaceAvailability(getAuthHeaders, userId)
     }
     const onFocus = () => readAgain()
     const onVisible = () => readAgain()
@@ -63,5 +67,5 @@ export function useSurfaceAvailabilityLoader(): void {
       document.removeEventListener("visibilitychange", onVisible)
       window.clearInterval(timer)
     }
-  }, [authLoading, user])
+  }, [authLoading, userId])
 }

@@ -60,6 +60,26 @@ describe("useSurfaceAvailabilityLoader", () => {
   })
 })
 
+describe("an auth event for the same account", () => {
+  it("does not ask again: a new user object with the same id is the same viewer (a refused session's burst of events asked about 50 times in 2 seconds)", async () => {
+    auth.current = { user: { id: "u1" }, loading: false }
+    const { rerender } = renderHook(() => useSurfaceAvailabilityLoader())
+    await waitFor(() => expect(surfaceAvailabilityLoaded()).toBe(true))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    for (let event = 0; event < 20; event += 1) {
+      auth.current = { user: { id: "u1" }, loading: false }
+      rerender()
+      await Promise.resolve()
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    auth.current = { user: { id: "u2" }, loading: false }
+    rerender()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+})
+
 describe("a page that stays open reads the answer again (the hidden choices change while it is open)", () => {
   const answer = (hidden?: Record<string, unknown>) =>
     new Response(JSON.stringify({ nodes: { denied: [] }, models: { denied: [], ...(hidden ? { hiddenChoices: hidden } : {}) } }), { status: 200 })
