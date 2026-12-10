@@ -180,10 +180,22 @@ Whether a routed run is billed on its reference videos' seconds is stated per
 model on the same list (`routedRunBillsReferenceVideoSeconds`): the Seedance
 2.x family's are; MAGI-2's are not, so a MAGI-2 run is priced, held and
 corrected on its output seconds alone, and an estimate reads none of its clips.
-Whether a stopped run whose video already started is finished and charged
-(the stop rule, `lib/stop-rule.ts`) is stated per model on the same list too
-(`stopFinishesStartedRun`): a model added to the list later keeps its stop as
-it was until that is decided for it.
+A stopped run whose video already started is finished and charged (the stop
+rule, `lib/stop-rule.ts`) for every model on the same list
+(`stopFinishesStartedRun`, always true, decided 2026-12-09): its send is
+marked before its task exists, and a resumed run adopts the started job (the
+node or fan-out item it belongs to waits for it instead of starting a second
+one, `lib/reconcile/cancel-inflight-jobs.ts`); a send whose worker died before
+its task id came back is failed and refunded, and its step runs again unless
+the run was stopped. An Extend Video provider is followed the same way when
+its recipe's generation model (`TAIL_RECIPES[id].genModel`,
+`lib/extend-recipe.ts`) is on the list and generates through the default
+send (no `transport` of its own), whose mark the extend job then carries:
+`followsStartedRunToEnd` reads that from the recipe table, not a list of ids
+(decided 2026-12-09). Every Seedance 2.x extend, HappyWan's, HappyWan
+Prime's and Kling 4.0's are followed. The Gemini Omni Flash 1.2 extend generates on a provider lane of its
+own, where nothing marks the send, so it is not: a Stop there still cancels
+and refunds it.
 
 Models sent by a bespoke runner (Wan 3.0, HappyWan, Kling 4.0, Gemini Omni Flash 1.2,
 Grok Imagine Video 1.5) hand the route their runner's own prepared body in the

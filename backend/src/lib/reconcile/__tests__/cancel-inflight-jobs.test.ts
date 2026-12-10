@@ -92,7 +92,9 @@ vi.mock("@nodaro/render-rules", async (importOriginal) => {
   return { ...real, stopFinishesStartedRun: (model: unknown) => routable.alsoFollowed.has(model as string) || real.stopFinishesStartedRun(model) }
 })
 
+import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
 import { cancelInFlightChildJobs } from "../cancel-inflight-jobs.js"
+import { TAIL_RECIPES } from "../../extend-recipe.js"
 import { declaredJobBudgetMs } from "../../job-budget.js"
 import { adoptionSlot } from "../../../services/workflow-engine/adopted-jobs.js"
 
@@ -735,22 +737,25 @@ describe("cancelInFlightChildJobs — the resume adopts what the stop rule leave
     expect(mocks.updateMock).not.toHaveBeenCalled()
   })
 
+  // Every model on the routable list has the flag on (its type admits only
+  // `true`), so the "off" half uses a model the list does not hold, turned on
+  // through the flag alone.
   it("model-agnostic: the routable list's flag decides — the same started run is cancelled for its re-run while its model's flag is off, and adopted once it is on", async () => {
-    const wan = () => video("j-wan", { node_id: "fan", iterationIndex: 1, provider: "wan-3" }, { provider_task_id: "task-wan" })
+    const other = () => video("j-other", { node_id: "fan", iterationIndex: 1, provider: "kling-3.0" }, { provider_task_id: "task-other" })
 
-    mocks.rows.push(wan())
+    mocks.rows.push(other())
     const off = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
     expect(off.adoptableIterations.size).toBe(0)
     expect(off.cancelled).toBe(1)
-    expect(mocks.refundMock).toHaveBeenCalledWith("j-wan")
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-other")
 
     vi.clearAllMocks()
     mocks.rows.length = 0
     mocks.flipCalls.length = 0
-    mocks.rows.push(wan())
-    routable.alsoFollowed.add("wan-3")
+    mocks.rows.push(other())
+    routable.alsoFollowed.add("kling-3.0")
     const on = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
-    expect(on.adoptableIterations.get("fan")?.get(1)?.jobId).toBe("j-wan")
+    expect(on.adoptableIterations.get("fan")?.get(1)?.jobId).toBe("j-other")
     expect(on.cancelled).toBe(0)
     expect(mocks.refundMock).not.toHaveBeenCalled()
   })
@@ -854,6 +859,185 @@ describe("cancelInFlightChildJobs — the resume adopts what the stop rule leave
         expect(row.provider_task_id).toBeFalsy()
       }
     }
+  })
+})
+
+// Every model the alternate route may take, read from the shared list and on
+// its REAL flag — no `alsoFollowed` — on both lanes (decided 2026-12-09), so a
+// model added to the list is covered here by default. This is the model's half
+// of a resume: which of its started videos are adopted, left to finish, or
+// failed and refunded. What the node then does with an adoption (polls it, and
+// starts nothing new for a dead send when the run was stopped) is the same for
+// every model: node-executor-adopted-iteration.test.ts and
+// fan-out-adopted-items-orchestrator.test.ts.
+describe("cancelInFlightChildJobs — a started video of every routable model, on its own flag", () => {
+  const RESUME = { adoptLiveBudgetedRenders: true } as const
+  const SENT_AT = "2026-12-09T10:00:00Z"
+  const STALE_BEAT = "2026-01-01T00:00:00Z"
+  const CASES = ROUTABLE_VIDEO_MODELS.flatMap((model) => (["image-to-video", "text-to-video"] as const).map((lane) => [model, lane] as const))
+  const job = (id: string, model: string, lane: string, owner: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    id, input_data: { type: lane, provider: model, subWorkflowScope: [], ...owner }, job_type: lane,
+    provider_task_id: null, usage_log_id: `ul-${id}`, credits: 40, ...over,
+  })
+  /** One of each started kind — a task id back, the route's claim, a send whose task id is not back yet (its worker
+   *  beating) — and one run never sent. */
+  const runs = (model: string, lane: string) => [
+    job("j-task", model, lane, { node_id: "fan", iterationIndex: 0 }, { provider_task_id: "task-1", provider_kind: "kie-video" }),
+    job("j-routed", model, lane, { node_id: "fan", iterationIndex: 1 }, { provider_task_id: "alt:ref-1", provider_kind: "alternate-route" }),
+    job("j-sent", model, lane, { node_id: "one" }, { status: "processing", video_send_started_at: SENT_AT, provider_kind: "pre-task", provider_call_started_at: new Date().toISOString() }),
+    job("j-unsent", model, lane, { node_id: "fan", iterationIndex: 2 }, { status: "pending" }),
+  ]
+  /** The job each write was issued for (its `.eq("id", …)`). */
+  const writtenIds = () => mocks.flipCalls.map((calls) => calls.find(([m, a]) => m === "eq" && a[0] === "id")?.[1][1])
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.rows.length = 0
+    mocks.updateCalls.length = 0
+    mocks.flipCalls.length = 0
+    schema.ready = true
+    routable.alsoFollowed.clear()
+    mocks.refundMock.mockResolvedValue(1)
+    owned.meteredVerdict.mockResolvedValue("not-metered")
+  })
+
+  it("covers every model on the list, the seven that took the rule on 2026-12-09 among them", () => {
+    expect(ROUTABLE_VIDEO_MODELS).toEqual(expect.arrayContaining([
+      "wan-3", "wan-3-prime", "minimax-h3", "kling-4", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5",
+    ]))
+    expect(CASES).toHaveLength(ROUTABLE_VIDEO_MODELS.length * 2)
+  })
+
+  it.each(CASES)("%s, %s: the resume adopts each started run for its own node or item — none is cancelled, refunded or sent again; only the run never sent is", async (model, lane) => {
+    mocks.rows.push(...runs(model, lane))
+
+    const { cancelled, adoptable, adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+
+    expect(adoptableIterations.get("fan")?.get(0)?.jobId).toBe("j-task")
+    expect(adoptableIterations.get("fan")?.get(1)?.jobId).toBe("j-routed")
+    expect(adoptableIterations.get("fan")?.has(2)).toBe(false)
+    // Its task id not back yet: adopted while its worker beats, and watched for dying.
+    expect(adoptable.get("one")).toMatchObject({ jobId: "j-sent", watchDeadSend: true })
+    expect(writtenIds()).toEqual(["j-unsent"])
+    expect(cancelled).toBe(1)
+    expect(mocks.refundMock.mock.calls).toEqual([["j-unsent"]])
+  })
+
+  it.each(CASES)("%s, %s: a cancel that ends the run leaves each started run to finish — not cancelled, not refunded, so its own end charges it once", async (model, lane) => {
+    mocks.rows.push(...runs(model, lane))
+
+    const { cancelled, adoptable, adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1")
+
+    expect(writtenIds()).toEqual(["j-unsent"])
+    expect(cancelled).toBe(1)
+    expect(mocks.refundMock.mock.calls).toEqual([["j-unsent"]])
+    expect(adoptable.size + adoptableIterations.size).toBe(0)
+  })
+
+  it.each(CASES)("%s, %s: a send whose worker died before its task id came back is failed and refunded, released from its node or item, and never adopted", async (model, lane) => {
+    const dead = { status: "processing", video_send_started_at: SENT_AT, provider_kind: "pre-task", provider_call_started_at: STALE_BEAT }
+    mocks.rows.push(
+      job("j-dead", model, lane, { node_id: "one" }, dead),
+      job("j-dead-item", model, lane, { node_id: "fan", iterationIndex: 3 }, dead),
+    )
+
+    const { cancelled, adoptable, adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+
+    expect(adoptable.size + adoptableIterations.size).toBe(0)
+    expect(cancelled).toBe(0)
+    expect(writtenIds()).toEqual(["j-dead", "j-dead-item"])
+    expect(mocks.updateCalls.map((u) => u.status)).toEqual(["failed", "failed"])
+    for (const u of mocks.updateCalls) expect(u.input_data).not.toHaveProperty("node_id")
+    expect(mocks.refundMock.mock.calls.map((c) => c[0]).sort()).toEqual(["j-dead", "j-dead-item"])
+  })
+})
+
+// An Extend Video whose continuation a routable model makes (decided 2026-12-09):
+// its recipe's generation model sends through the default send, which marks it,
+// so the resume follows it like that model's own runs. Every recipe whose
+// generation model is on the routable list, read from the recipe table: one on
+// the default route is followed; one on a lane of its own (`transport`) is not,
+// and is cancelled and refunded for its re-run as before. The extend never
+// stores a task id: its worker's heartbeat is all that tells a live send from a
+// dead one.
+describe("cancelInFlightChildJobs — a started Extend Video whose generation model is routable", () => {
+  const RESUME = { adoptLiveBudgetedRenders: true } as const
+  const SENT_AT = "2026-12-10T10:00:00Z"
+  const STALE_BEAT = "2026-01-01T00:00:00Z"
+  const ROUTABLE_RECIPES = Object.entries(TAIL_RECIPES).filter(([, r]) => ROUTABLE_VIDEO_MODELS.includes(r.genModel))
+  const FOLLOWED = ROUTABLE_RECIPES.filter(([, r]) => r.transport === undefined).map(([p]) => [p] as const)
+  const OWN_LANE = ROUTABLE_RECIPES.filter(([, r]) => r.transport !== undefined).map(([p]) => [p] as const)
+  const extend = (id: string, provider: string, owner: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    id, input_data: { type: "extend-video", provider, subWorkflowScope: [], ...owner }, job_type: "extend-video",
+    provider_task_id: null, usage_log_id: `ul-${id}`, credits: 40, ...over,
+  })
+  /** A send its worker is still making (sent, no task id ever stored, the heartbeat fresh). */
+  const liveSend = () => ({ status: "processing", video_send_started_at: SENT_AT, provider_kind: "pre-task", provider_call_started_at: new Date().toISOString() })
+  const writtenIds = () => mocks.flipCalls.map((calls) => calls.find(([m, a]) => m === "eq" && a[0] === "id")?.[1][1])
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.rows.length = 0
+    mocks.updateCalls.length = 0
+    mocks.flipCalls.length = 0
+    schema.ready = true
+    routable.alsoFollowed.clear()
+    mocks.refundMock.mockResolvedValue(1)
+    owned.meteredVerdict.mockResolvedValue("not-metered")
+  })
+
+  it("finds both kinds in the recipe table: Kling 4.0's and HappyWan's extends among the followed, Gemini Omni Flash 1.2's on its own lane", () => {
+    expect(FOLLOWED.map(([p]) => p)).toEqual(expect.arrayContaining(["kling-4-extend", "happywan-extend", "happywan-prime-extend"]))
+    expect(OWN_LANE.map(([p]) => p)).toContain("gemini-omni-flash-1-2-extend")
+  })
+
+  it.each(FOLLOWED)("%s: a cancel that ends the run leaves its marked send to finish — not cancelled, not refunded", async (provider) => {
+    mocks.rows.push(extend("j-sent", provider, { node_id: "ext" }, liveSend()), extend("j-unsent", provider, { node_id: "other" }, { status: "pending" }))
+
+    const { cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1")
+
+    expect(writtenIds()).toEqual(["j-unsent"])
+    expect(cancelled).toBe(1)
+    expect(mocks.refundMock.mock.calls).toEqual([["j-unsent"]])
+  })
+
+  it.each(FOLLOWED)("%s: the resume adopts a send its worker is still making, for its node or list item, and watches it", async (provider) => {
+    mocks.rows.push(
+      extend("j-sent", provider, { node_id: "ext" }, liveSend()),
+      extend("j-item", provider, { node_id: "fan", iterationIndex: 1 }, liveSend()),
+    )
+
+    const { cancelled, adoptable, adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+
+    expect(adoptable.get("ext")).toMatchObject({ jobId: "j-sent", watchDeadSend: true })
+    expect(adoptableIterations.get("fan")?.get(1)).toMatchObject({ jobId: "j-item", watchDeadSend: true })
+    expect(cancelled).toBe(0)
+    expect(mocks.updateMock).not.toHaveBeenCalled()
+    expect(mocks.refundMock).not.toHaveBeenCalled()
+  })
+
+  it.each(FOLLOWED)("%s: a send whose worker died (a stale heartbeat, no task id) is failed and refunded, released from its node, never adopted", async (provider) => {
+    mocks.rows.push(extend("j-dead", provider, { node_id: "ext" }, { ...liveSend(), provider_call_started_at: STALE_BEAT }))
+
+    const { cancelled, adoptable, adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+
+    expect(adoptable.size + adoptableIterations.size).toBe(0)
+    expect(cancelled).toBe(0)
+    expect(mocks.updateCalls.map((u) => u.status)).toEqual(["failed"])
+    expect(mocks.updateCalls[0]!.input_data).not.toHaveProperty("node_id")
+    expect(mocks.refundMock.mock.calls).toEqual([["j-dead"]])
+  })
+
+  it.each(OWN_LANE)("%s: on its own lane nothing marks the send — the resume cancels and refunds its run for the re-run, as before", async (provider) => {
+    const { video_send_started_at: _unmarked, ...unmarked } = liveSend()
+    mocks.rows.push(extend("j-own", provider, { node_id: "ext" }, unmarked))
+
+    const { cancelled, adoptable, adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+
+    expect(adoptable.size + adoptableIterations.size).toBe(0)
+    expect(cancelled).toBe(1)
+    expect(mocks.updateCalls.map((u) => u.status)).toEqual(["cancelled"])
+    expect(mocks.refundMock.mock.calls).toEqual([["j-own"]])
   })
 })
 

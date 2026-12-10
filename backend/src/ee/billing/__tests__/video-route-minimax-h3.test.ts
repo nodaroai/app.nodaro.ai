@@ -92,11 +92,11 @@ function shapeOf(req: PluginAlternateRouteRequest | null) {
 }
 
 describe("MiniMax H3 on the routable list", () => {
-  it("is routable, by an admin's setting only, its generations at its own price ids, its reference clips billed, its stop unchanged", () => {
+  it("is routable, by an admin's setting only, its generations at its own price ids, its reference clips billed, a started run finished when stopped", () => {
     expect(isRoutableVideoModel(MODEL)).toBe(true)
     expect(routedOnlyByPolicy(MODEL)).toBe(true)
     expect(routedRunBillsReferenceVideoSeconds(MODEL)).toBe(true)
-    expect(stopFinishesStartedRun(MODEL)).toBe(false)
+    expect(stopFinishesStartedRun(MODEL)).toBe(true)
     expect(routedPriceHeadOf("minimax-h3:8s")).toEqual({ model: MODEL, kind: "generate" })
     expect(routedPriceHeadOf("minimax-h3:8s:768p")).toEqual({ model: MODEL, kind: "generate" })
   })

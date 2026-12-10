@@ -153,14 +153,25 @@ request is decided, priced and sent the same way:
 
 ## Stopping a run
 
-For the Seedance 2.x models, MAGI-2 and HappyWan (both tiers; on either provider), a run whose
+For every routable model (on either provider), a run whose
 video has already started is not cancelled by **Stop**, by stopping an app
 run, or by a node that timed out. The provider is already making it, so it finishes, lands
 in **My Library**, and is charged like any finished run. The node shows that
 it stopped and that the video finishes in the library; nodes after it do not
 get it. A run stopped before its video started is cancelled and its credits
-are returned, as before. The other routable models keep their stop as it was:
-a stopped run is cancelled and its credits returned.
+are returned, as before.
+
+The same holds for an **Extend Video** run whose new seconds are made by one
+of those models through its usual send: today Seedance 2.5, Seedance 2.5
+Flash, Seedance 2.0, HappyWan, HappyWan Prime and Kling 4.0. The Gemini Omni
+Flash 1.2 extend is made on a separate provider service that this rule does
+not cover: **Stop** still cancels it and returns its credits.
+
+If the workflow is picked up again after a restart while such a video is
+being made, the run waits for that video instead of asking for it again, so
+it is charged once. A video whose request went out but was never confirmed by
+the provider, because the worker sending it stopped, is failed and its
+credits are returned; its step runs again unless the run was stopped.
 
 ## Alerts and checks
 
