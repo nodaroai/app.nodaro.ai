@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { CrewEntry } from "../crew.js"
 import { crewFeed } from "../crew-feed.js"
 
-const entry = (agent: string): CrewEntry => ({ agent, name: agent, color: "#2dd4bf", role: null, home: "lane.video" })
+const entry = (agent: string): CrewEntry => ({ agent, name: agent, color: "#0d9488", role: null, home: "lane.video" })
 
 /** A store whose reads the test answers one at a time. */
 function slowStore() {

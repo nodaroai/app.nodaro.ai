@@ -67,12 +67,18 @@ const WRITTEN_TOGETHER: ReadonlyArray<ReadonlySet<string>> = [
   new Set(["Latin", "Han", "Bopomofo"]),
 ]
 
+/** The scripts of the editor's languages (and the alphabets beside them), tested first so the whole list is walked only for the others: the same answer, found sooner. */
+const FIRST_SCRIPTS: ReadonlyArray<readonly [string, RegExp]> = ["Latin", "Han", "Hiragana", "Katakana", "Hangul", "Hebrew", "Arabic", "Cyrillic", "Greek"].flatMap(
+  (name) => KNOWN_SCRIPTS.filter(([known]) => known === name),
+)
+
 /** The scripts of a name's letters and digits, read on its folded form (so a full-width or mathematical letter is Latin). */
 export function scriptsOf(name: string): Set<string> {
   const scripts = new Set<string>()
   for (const char of foldedName(name)) {
     if (SHARED.test(char)) continue
-    scripts.add(KNOWN_SCRIPTS.find(([, test]) => test.test(char))?.[0] ?? OTHER_SCRIPT)
+    const test = ([, script]: readonly [string, RegExp]) => script.test(char)
+    scripts.add((FIRST_SCRIPTS.find(test) ?? KNOWN_SCRIPTS.find(test))?.[0] ?? OTHER_SCRIPT)
   }
   return scripts
 }

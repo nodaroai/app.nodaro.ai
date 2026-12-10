@@ -487,9 +487,10 @@ timeline again), `agent` (optional: the name your edits are kept under,
 lowercase letters, digits and dashes; default `agent`; not one of the editor's
 own agents' ids, `lead`, `cutter`, `captions`, `sound`, `broll`, `picture`,
 `color`, `framer` or `director`, nor one of their names in any of the
-editor's languages, such as `assistant` or `asistente`, nor a look-alike of
-either (`1ead`, `d1rector`), nor an id holding the platform's name however it
-is spelled: each is refused `400 reserved_agent`).
+editor's languages, such as `assistant` or `asistente`, alone or beside
+numbers and tags only (`assistant-2`, `my-assistant`), nor a look-alike of either (`1ead`,
+`d1rector`), nor an id holding the platform's name however it is spelled:
+each is refused `400 reserved_agent`).
 
 **Response shape:**
 ```json

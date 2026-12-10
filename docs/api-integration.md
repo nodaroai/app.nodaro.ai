@@ -10200,9 +10200,11 @@ follows the rule for names (see **Declaring a crew**): no command may be filed
 under one of the editor's own agents' ids (`lead`, `cutter`, `captions`,
 `sound`, `broll`, `picture`, `color`, `framer`, `director`) or a look-alike of
 one (`1ead`), under an id that folds, or reads by its look-alike skeleton, as
-one of their names in any of the editor's languages (`assistant`,
-`asistente`, `b-roll`, `d1rector`), or under an id holding the platform's
-name, however it is spelled (`n0daro`) (`400 reserved_agent`,
+one of their names in any of the editor's languages, alone or beside
+numbers and tags only, with a dash where an id's words break (`assistant`,
+`asistente`, `b-roll`, `d1rector`, `assistant-2`, `assistant-ai`), or under an id holding the
+platform's name, however it is spelled (`n0daro`, `noda-ro`)
+(`400 reserved_agent`,
 `details.field: "agent"`): the person must always tell an outside agent from
 the editor's crew. An `undo` that names no `agent` is never refused for this,
 and undoes its batch whoever it was filed under. A
@@ -10277,7 +10279,11 @@ dotted stem counts as an address only where a dot in it comes before a real
 top-level domain (on the public suffix list), so "interview.raw.mp4" and
 "clip.backup.mov" keep their names, while "examplebank.com.raw.mp4" does not,
 nor does a stem ending in a top-level domain that is also an ordinary word
-("interview.final.mp4", "my.video.mp4"). When the stored name fails any rule
+("interview.final.mp4", "my.video.mp4"). Each part after a dot is read whole,
+letters, marks, digits and dashes, and also up to its first dash, and looked
+up as written as well as folded, so a punycode or accented top-level domain
+counts too ("evil.xn--p1ai.png", "evil.онлайн.png", "examplebank.com-login.mp4"),
+while "clip.v2-final.mov" keeps its name. When the stored name fails any rule
 (an invisible or direction-changing character, a line separator, a letter
 drawn as nothing, a pile of marks, no letter or digit, an extension outside
 the list such as `.jfif`, or a downloaded file named after its site), the tab
@@ -10340,16 +10346,38 @@ Coptic look-alike, a small capital, "0" for "o", "1" or "I" for "l", "3" for
 Cyrillic "о", "NODAR0", "D1rector" and "B-rolI" read as the names they
 imitate. In either form a name may not be one of the editor's own agents'
 names in any language of the editor, nor hold the platform's own name
-anywhere ("Nodaro Helper"): both `400 reserved_agent`. A role may name the
-editor's agents as ordinary words ("Sound editor", "Color"), but may not hold
-the platform's own name, read the same two ways (`400 reserved_agent`,
-`details.field: "role"`); since the folded form drops spaces, words that run
-into the platform's name across a space ("Piano da Rossi") are refused too.
+("Nodaro Helper"): both `400 reserved_agent`. A built-in agent's name beside
+numbers and generic tags only is reserved as well, by one rule for every
+language: every word that is a number or a tag is left out, words breaking at
+spaces, dashes, underscores and trade mark signs, and a name is refused when
+what is left is one of their names ("The Official Assistant", "AI Assistant
+2"). A number is digits, glued to the name or not ("Assistant 2",
+"Assistant2", "ディレクター2"), a version ("Assistant v2", "2.0"), an ordinal
+("2nd", "2º") or a roman numeral up to XX ("II"); a tag is one of `ai`, `bot`, `pro`, `app`, `the`, `a`, `an`, `my`, `your`, `new`, `official`, `ki`, `der`, `die`, `das`, `ein`, `eine`, `mein`, `meine`, `neu`, `neue`, `offiziell`, `ia`, `el`, `la`, `los`, `las`, `un`, `mi`, `nuevo`, `nueva`, `oficial`, `o`, `os`, `as`, `um`, `uma`, `meu`, `minha`, `novo`, `בוט`, `שלי`, `חדש`, `חדשה`, `רשמי`, `ボット`, `公式`, `新`, `さん`, `くん`, `봇`, `공식`, `새` or `님`
+(compared folded). So "Assistant AI", "The Director", "Official Assistant",
+"Das Bild", "Cutter Pro", "Asistente IA", "Regie KI", "עוזר AI", "עוזר בוט",
+"감독 AI" and "B롤 2" are refused. A Latin tag glued to the name counts where
+the written word changes case ("AIAssistant", "DirectorPro"; "Anton" and
+"Cora" pass); in a word of Japanese, Chinese or Korean written without a
+space, a number or tag at its start or end counts ("AIアシスタント",
+"公式アシスタント", "アシスタントボット", "감독님"); and the Hebrew article,
+written as a word's first letter, is read off a name and a tag alike
+("העוזר הרשמי"). A trade mark sign reads as a space ("Assistant™"). Beside
+any other word, a name or a team, in any script, a built-in name is not
+reserved: "Tom Cutter", "Ana Cor", "Sound Lab", "Sound FX", "Cutter דנה",
+"עוזר כהן", "דנה עוזר", "田中 ディレクター", "김 감독" and "색감 팀" pass, and
+so do two built-in names together ("Director Assistant", "Cutter עוזר") and a
+name with a word beside its tag ("Cutter Pro Max"). The same holds for the
+app's name, the agent's title and an id (whose words break at dashes; an id
+has no case, so a tag glued to it is not read apart: `aiassistant` passes). A role may name the editor's agents as ordinary
+words ("Sound editor", "Color", "Sound 2"), but may not hold the platform's
+own name, read the same two ways (`400 reserved_agent`,
+`details.field: "role"`).
 A name must keep a letter or digit, and be written in one script: one
 script, or Japanese and Korean as they are written (Han, Hiragana, Katakana,
-Hangul, with Latin letters: "AIアシスタント"), or, between words only, Latin
+Hangul, with Latin letters: "AIガイド"), or, between words only, Latin
 beside ONE other script that cannot spell Latin words, such as Hebrew,
-Arabic, Thai or Devanagari ("עוזר AI", "דנה Cohen"). Latin beside Cyrillic,
+Arabic, Thai or Devanagari ("מיכל AI", "דנה Cohen"). Latin beside Cyrillic,
 Greek, Armenian, Cherokee, Lisu or Coptic (the scripts whose look-alikes in
 the table read as six or more Latin letters) is refused. Every word, a run
 between spaces with punctuation-joined runs ("a-b", "a_b", "a·b", "a'b")
@@ -10357,18 +10385,27 @@ counted as one word, is written in one script, and no one-letter word of the
 other script stands beside Latin words, so "Dוrector", "N-ו-daro" and "N ו
 daro" are refused, as is "עוזרAI" written as one word. The few Hebrew
 letters that look like Latin ones (vav, final nun, samekh, alef, yod) and the
-Arabic-Indic and Devanagari digits are read by the look-alike skeleton too,
-and in a name that mixes Latin with another script its Latin words alone are
-also compared with the reserved names ("Cutter" beside a Hebrew word is still
-reserved). The platform's name is looked for in a name, an id, a role, the
-app's name and the agent's title with spaces removed, with digits removed as
-well, and on the Latin words alone, so it is found split across words, by
-numbers, or by a word of another script ("Noda 123 ro", "Noda עוזר ro"). Neither a name nor a role may hold a web address (see **Text the
+Arabic-Indic and Devanagari digits are read by the look-alike skeleton too.
+The platform's name is looked for in a name, an id, a role,
+the app's name and the agent's title, word by word, each word without its
+digits and a word of digits alone left out: inside one word it counts
+anywhere ("MyNodaro"), and across words only where it starts at a word's
+start, so it is found split across words or by numbers ("N o d a r o", "Noda
+ro", "Noda 123 ro", "N0da r0"), while words that only run into it from inside
+a word ("Piano da Rossi", "Bruno da Rosa", "Juno Daro") are not refused. It
+is looked for on the text, and in a text that mixes Latin with another script
+on each script's words alone, so a word of another script set between its
+parts ("Noda עוזר ro") does not hide it. Its spellings in other alphabets are
+reserved the same way: ノダロ, 노다로, נודארו, נודרו, нодаро, νονταρο, νοδαρο
+and نودارو, compared folded (case, accents and the katakana voicing mark
+dropped). Neither a name nor a role may hold a web address (see **Text the
 person is shown**), and no word of a role may splice scripts as above. Each
 of these is `400 validation_error`, naming the entry and the field. A `color` is
 `#rrggbb`, and must read on the editor's dark surfaces (a contrast of at
 least 3:1, else `400 color_unreadable`) and stand apart from the colours of
-the editor's own agents and of the other agents declared (`400 color_taken`:
+the editor's own agents (0.1 apart in the OKLab colour space: closer, a small
+mark reads as their colour) and of the other agents declared (0.05 apart)
+(`400 color_taken`:
 `details.takenBy` names the agent whose colour it reads as, with
 `details.takenByEditor: true` when that is one of the editor's own, by its
 public id such as `cutter`); both refusals list the colours still free in
@@ -10446,7 +10483,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | Status | Code | Meaning |
 |---|---|---|
 | 400 | `validation_error` | A body that does not fit the route. |
-| 400 | `reserved_agent` | An agent id on any command or crew entry, or a crew name, that is one of the editor's own agents' ids (an id only) or one of their names (in any of the editor's languages), folded or by its look-alike skeleton, or that holds the platform's own name; or a crew role that holds the platform's own name; `details.agent` and `details.field` (`agent`, `name` or `role`). Its `recovery` adds that an `undo` may leave out `agent`. |
+| 400 | `reserved_agent` | An agent id on any command or crew entry, or a crew name, that is one of the editor's own agents' ids (an id only) or one of their names (in any of the editor's languages, alone or beside numbers and generic tags only), folded or by its look-alike skeleton, or that holds the platform's own name (in any of its spellings); or a crew role that holds the platform's own name; `details.agent` and `details.field` (`agent`, `name` or `role`). Its `recovery` adds that an `undo` may leave out `agent`. |
 | 400 | `color_unreadable` | A crew colour below 3:1 on the editor's surfaces; `details.freeColors` lists colours that may be used. |
 | 400 | `color_taken` | A crew colour too close to one of the editor's own agents' colours (`details.takenBy` its id, `details.takenByEditor: true`) or to another declared agent's (`details.takenBy`); `details.freeColors` lists colours that may be used. |
 | 403 | `forbidden` | Not the person's own signed-in session (the tab's routes). |
