@@ -109,10 +109,11 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
   "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
   // HappyWan (and Prime): the same request shape and defaults as Wan 3.0, its
-  // generation head only. A stopped started run is finished, delivered and
-  // charged (decided 2026-12-09).
-  "happywan": { priceHeads: { "happywan": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
-  "happywan-prime": { priceHeads: { "happywan-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  // generation head and its Extend Video head (decided 2026-12-10: the route
+  // takes a declared extension). A stopped started run is finished, delivered
+  // and charged (decided 2026-12-09).
+  "happywan": { priceHeads: { "happywan": "generate", "happywan-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
   // Text, first and last frame, and references: one generation head, its 2K
   // and 768P rows both under it.
   "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: MINIMAX_H3_ASKS },

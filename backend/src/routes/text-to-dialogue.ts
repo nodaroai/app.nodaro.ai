@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
-import { DIALOGUE_PROVIDERS, TTS_OUTPUT_FORMATS, dialogueProblem, dialogueProviderOf, dialogueReplicaOf, dialogueReplicaVoices, dialogueStabilityAccepted, getDialogueCapabilities } from "@nodaro/shared/models"
+import { DIALOGUE_PROVIDERS, SEED_AUDIO_DIALOGUE_ID, TTS_OUTPUT_FORMATS, dialogueProblem, dialogueProviderOf, dialogueReplicaOf, dialogueReplicaVoices, dialogueStabilityAccepted, getDialogueCapabilities } from "@nodaro/shared/models"
 import { dialogueTextBeforeCap } from "@nodaro/prompts/prompt-fields"
 import { replicaConsentProblem } from "@nodaro/shared/model-catalog"
 import { supabase } from "../lib/supabase.js"
@@ -17,6 +17,13 @@ import { judgeVoices, voiceNotAvailableBody } from "../lib/voice-gender.js"
 import { judgeNamedVoiceModel } from "../lib/voice-lock.js"
 import { readReplica, ReplicaRecordingError, withoutReplicaLinks } from "../lib/voice-replica.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
+import { baseCreditCostFor } from "../lib/credit-base-cost.js"
+import {
+  SEED_AUDIO_DIALOGUE_HOLD_ID,
+  checkSeedAudioDialogue,
+  isSeedAudioDialogue,
+  submitSeedAudioDialogue,
+} from "./text-to-dialogue-seed-audio.js"
 
 /** "0, 0.5, or 1" — the message v3 dialogue has always answered with. */
 function stepsPhrase(steps: readonly number[]): string {
@@ -95,8 +102,14 @@ export async function textToDialogueRoutes(app: FastifyInstance) {
     // is refused by the schema right after — never priced as another lane's row.
     // `denyResolvedModel`: that same resolved id is what the surface deny reads, so a
     // deployment that denies the default is not bypassed by omitting the field.
-    preHandler: creditGuard(
-      (req) => dialogueProviderOf((req.body as Record<string, unknown> | undefined)?.provider),
+    // Seed Audio 1.5 (routes/text-to-dialogue-seed-audio.ts) is checked first and
+    // held at its own 60-second row; every other request is a dialogue model's.
+    // Seed Audio 1.5 resolves to its model id, the one the deny judges; its
+    // 60-second hold is priced by `computeCredits` whatever the flag.
+    preHandler: [checkSeedAudioDialogue, creditGuard(
+      (req) => isSeedAudioDialogue(req.body)
+        ? SEED_AUDIO_DIALOGUE_ID
+        : dialogueProviderOf((req.body as Record<string, unknown> | undefined)?.provider),
       // Length-based pricing (decided 2026-10-06): the lines as they are sent
       // (`dialogueBaseCredits`: on Gemini 3.8 each line's tags rewritten — the
       // texts as written on any other model), every started 100 characters, on
@@ -108,13 +121,18 @@ export async function textToDialogueRoutes(app: FastifyInstance) {
         ? {
             denyResolvedModel: true,
             computeCredits: (body) => {
+              if (isSeedAudioDialogue(body)) return baseCreditCostFor(SEED_AUDIO_DIALOGUE_HOLD_ID)
               const raw = body as { dialogue?: unknown; provider?: unknown } | undefined
               return dialogueBaseCredits(raw?.dialogue, raw?.provider)
             },
           }
-        : { denyResolvedModel: true },
-    ),
+        : {
+            denyResolvedModel: true,
+            computeCredits: (body) => (isSeedAudioDialogue(body) ? baseCreditCostFor(SEED_AUDIO_DIALOGUE_HOLD_ID) : undefined),
+          },
+    )],
   }, async (req, reply) => {
+    if (isSeedAudioDialogue(req.body)) return submitSeedAudioDialogue(req, reply)
     const parsed = textToDialogueBody.safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({

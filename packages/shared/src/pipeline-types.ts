@@ -52,6 +52,7 @@ export const PIPELINE_PINNABLE_IMAGE_MODELS = [
   "nano-banana",
   "nano-banana-pro",
   "nano-banana-2-1",
+  "nano-banana-3",
   "flux",
   "gpt-image",
   "gpt-image-2",

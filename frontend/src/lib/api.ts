@@ -19,6 +19,9 @@ import {
   type TtsReplica,
   type SunoMashupVocals,
   type SunoMashupLinesPerTurn,
+  type VideoSfxProvider,
+  type DubbingProvider,
+  type SeedAudioOutputFormat,
 } from "@nodaro/shared/models"
 import { isKineticCaptionStyle, KINETIC_ONLY_CAPTION_LEVER_KEYS } from "@nodaro/shared/captions"
 import { ugcFailure } from "@nodaro/shared/ugc"
@@ -5324,6 +5327,9 @@ export interface DubbingApiOptions {
   watermark?: boolean
   /** The content rights confirmation for `source.sourceUrl` (the dubbing service fetches that link). */
   confirmationId?: string
+  /** Omitted: ElevenLabs. Seed Audio 1.5 dubs a video only and takes its own output format. */
+  provider?: DubbingProvider
+  outputFormat?: SeedAudioOutputFormat
 }
 
 /** Exactly one of source.audioUrl / source.videoUrl / source.sourceUrl. */
@@ -5351,6 +5357,13 @@ export async function dubbingApi(
   if (options?.targetAccent) body.targetAccent = options.targetAccent
   if (options?.watermark != null) body.watermark = options.watermark
   if (source.sourceUrl && options?.confirmationId) body.confirmationId = options.confirmationId
+  if (options?.provider === "seed-audio-1-5-dubbing") {
+    // Seed Audio 1.5 takes the video, the language and the format, nothing else.
+    const seed: Record<string, unknown> = { provider: options.provider, videoUrl: source.videoUrl, targetLanguage }
+    if (options.outputFormat) seed.outputFormat = options.outputFormat
+    if (userId) seed.userId = userId
+    return apiJson("/v1/dubbing", { body: seed, workflowId: true, label: "apiErr.startDubbing" })
+  }
   return apiJson("/v1/dubbing", {
     body,
     workflowId: true,
@@ -6126,13 +6139,24 @@ export async function sunoSeparateApi(params: {
 
 export async function audioSeparationApi(params: {
   audioUrl: string
+  /** Absent: Demucs. */
+  provider?: "demucs" | "seed-audio-1-5-separation"
   mode?: "vocal_instrumental" | "stems"
   quality?: "auto" | "fast" | "best"
+  /** Seed Audio 1.5: the tracks wanted. */
+  prompt?: string
+  outputFormat?: "mp3" | "wav"
   userId?: string
 }): Promise<{ jobId: string }> {
   const body: Record<string, unknown> = { audioUrl: params.audioUrl }
-  if (params.mode) body.mode = params.mode
-  if (params.quality) body.quality = params.quality
+  if (params.provider === "seed-audio-1-5-separation") {
+    body.provider = params.provider
+    if (params.prompt?.trim()) body.prompt = params.prompt
+    if (params.outputFormat) body.outputFormat = params.outputFormat
+  } else {
+    if (params.mode) body.mode = params.mode
+    if (params.quality) body.quality = params.quality
+  }
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/audio-separation", {
     body,
@@ -7087,6 +7111,20 @@ export async function faceSwapApi(params: {
   })
 }
 
+/** Text to Dialogue on Seed Audio 1.5 — POST /v1/text-to-dialogue with `provider: "seed-audio-1-5"`: one prompt for the scene. */
+export async function seedAudioDialogueApi(params: {
+  prompt: string
+  referenceAudioUrls?: string[]
+  referenceImageUrl?: string
+  outputFormat?: SeedAudioOutputFormat
+}): Promise<{ jobId: string }> {
+  return apiJson("/v1/text-to-dialogue", {
+    body: { provider: "seed-audio-1-5", ...params },
+    workflowId: true,
+    label: "apiErr.startDialogueGeneration",
+  })
+}
+
 // --- Video SFX (Replicate MMAudio) ---
 
 /**
@@ -7117,6 +7155,10 @@ export async function videoSfx(payload: {
   numSteps?: number
   seed?: number
   versions?: number
+  /** Omitted: MMAudio. Seed Audio 1.5 also takes reference voices and the output format. */
+  provider?: VideoSfxProvider
+  referenceAudioUrls?: string[]
+  outputFormat?: SeedAudioOutputFormat
 }): Promise<{ jobId: string; jobIds?: string[]; deduped?: boolean }> {
   return apiJson("/v1/video-sfx", {
     body: payload,

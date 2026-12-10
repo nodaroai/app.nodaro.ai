@@ -14,6 +14,9 @@ export async function baseCreditCostFor(modelIdentifier: string): Promise<number
   return (await getModelCreditBaseCost(modelIdentifier)).creditCost
 }
 
+/** Below any real fraction of a credit, above a product's binary noise. */
+const FLOAT_NOISE_CREDITS = 1e-9
+
 /**
  * The base of `units` of a rate whose row is `unitBase`: rounded up once, as a
  * route reserves it. `rowUnits` is how many units one row prices — 10 for a
@@ -21,7 +24,10 @@ export async function baseCreditCostFor(modelIdentifier: string): Promise<number
  * (`speechRowUnits`, @nodaro/shared) — computed in whole numbers then.
  */
 export function quoteBaseCredits(unitBase: number, units: number, rowUnits: number = 1): number {
-  return rowUnits === 1 ? Math.ceil(unitBase * units) : Math.ceil((unitBase * units) / rowUnits)
+  const exact = rowUnits === 1 ? unitBase * units : (unitBase * units) / rowUnits
+  // Binary noise (100 × 2.2 = 220.00000000000003) must not round up a whole
+  // credit: the product is ceiled as written, as docs-pricing.ts ceils it.
+  return Math.ceil(exact - FLOAT_NOISE_CREDITS)
 }
 
 /**

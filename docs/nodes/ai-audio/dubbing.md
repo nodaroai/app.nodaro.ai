@@ -50,6 +50,29 @@ When a wired source's length cannot be known before the run — a VEO extension,
 
 The price a published app, component or template lists counts a Dubbing by the same span, and never quotes less than a run is charged: on the episode recording the app's or template's user replaces (the one Edit Plan or Transcribe reads, or the only one), per minute of the recording; on any other recording the user replaces (a second one such as an intro card), at the 30-minute price, the most a dub is charged; on a recording the app's user cannot replace, at that recording's length. A Start/End window caps each of these, as it caps the run.
 
+## Seed Audio 1.5
+
+Pick **Seed Audio 1.5** in the **Model** select (API and MCP: `provider: "seed-audio-1-5-dubbing"`) to dub with ByteDance's Seed Audio 1.5 instead of ElevenLabs. It dubs a **video** (MP4 or MOV, **4 to 360 seconds**) whose speech is **Chinese or English**, and lays the dubbed speech over the video in place of its sound. It takes no audio-only source and no Source link, and none of the ElevenLabs settings (source language, speakers, window, voice cloning).
+
+- **Target language**: one of 30: Chinese (`zh`), English (`en`), Japanese (`ja`), Korean (`ko`), German (`de`), French (`fr`), Portuguese Brazil (`pt-BR`) and Portugal (`pt-PT`), Spanish Spain (`es-ES`) and Mexico (`es-MX`), Italian (`it`), Russian (`ru`), Dutch (`nl`), Polish (`pl`), Turkish (`tr`), Swedish (`sv`), Finnish (`fi`), Danish (`da`), Norwegian (`no`), Czech (`cs`), Hungarian (`hu`), Greek (`el`), Romanian (`ro`), Arabic (`ar`), Hindi (`hi`), Thai (`th`), Indonesian (`id`), Vietnamese (`vi`), Malay (`ms`), Filipino (`fil`). Switching the model moves a language the new model does not dub into onto one it does.
+- **Output format**: MP3 (the default) or WAV (`outputFormat`).
+
+The node outputs the dubbed video on `video` and the dubbed speech on `audio`. A language outside the list, a missing video, or a video outside 4 to 360 seconds is refused before anything is charged. A voice lock on the deployment refuses it like any dub.
+
+### Credits on Seed Audio 1.5
+
+Priced per second of the video, not per minute: the video is measured before the run and charged at its length's row (`seed-audio-1-5-dubbing:<n>s`, the seconds rounded up, a hair over a whole second forgiven). If the video's length cannot be read, the run is refused rather than guessed.
+
+| Video | Credits |
+|-------|---------|
+| 4 s | **20**<!-- credits: seed-audio-1-5-dubbing:4s --> |
+| 10 s | **50**<!-- credits: seed-audio-1-5-dubbing:10s --> |
+| 60 s | **297**<!-- credits: seed-audio-1-5-dubbing:60s --> |
+| 180 s | **891**<!-- credits: seed-audio-1-5-dubbing:180s --> |
+| 360 s | **1782**<!-- credits: seed-audio-1-5-dubbing:360s --> |
+
+Before a run, while the video's length is not known, the estimate shows the 360-second row (**1782**<!-- credits: seed-audio-1-5-dubbing:360s --> credits), the most a run can be charged.
+
 ## Hebrew dubbing
 
 Hebrew (`he`, also accepted as `heb`) uses ElevenLabs' project API with Dubbing v2, priced separately at **1,375 credits<!-- credits-rate: elevenlabs-dubbing-v2 --> per started minute**. Upload/import the source first and pass it as `audioUrl` or `videoUrl`; provider-fetched `sourceUrl` links are not supported for this target. The source video is retained and combined with the translated soundtrack so the result can be previewed and compared normally.

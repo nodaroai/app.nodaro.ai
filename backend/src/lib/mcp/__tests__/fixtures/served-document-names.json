@@ -218,7 +218,7 @@
  "get_node_skill video-mask": "tools: list_models | models: -",
  "get_node_skill video-overlay": "tools: list_models overlay_images | models: -",
  "get_node_skill video-retake": "tools: list_models replace_audio | models: ltx-2.3-pro",
- "get_node_skill video-sfx": "tools: list_models | models: -",
+ "get_node_skill video-sfx": "tools: list_models | models: replicate-mmaudio",
  "get_node_skill video-to-video": "tools: list_models modify_video | models: -",
  "get_node_skill video-upscale": "tools: list_models video_upscale | models: -",
  "get_node_skill voice-changer": "tools: list_models voice_changer | models: -",

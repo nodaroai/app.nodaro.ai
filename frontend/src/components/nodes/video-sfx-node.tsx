@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Loader2,
   Minus,
+  Music,
   Music2,
   Settings,
   Type,
@@ -33,6 +34,7 @@ import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
 import { videoNodeSizing } from "./video-node-defaults"
 import { useVideoSfxClipSec } from "@/hooks/use-video-sfx-clip-sec"
 import { videoSfxQuoteCreditId } from "@nodaro/shared/credits"
+import { SEED_AUDIO_V2A_ID, seedAudioQuoteCreditId } from "@nodaro/shared/models"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { isValidVideoSfxConnection } from "@/lib/video-sfx-handles"
 import { VISUAL_PARAMETER_PICKER_NODE_TYPES } from "@/lib/parameter-picker-types"
@@ -48,6 +50,7 @@ const isPickerType = (s: string) => VISUAL_PARAMETER_PICKER_NODE_TYPES.has(s)
 const ACCEPTS_PROMPT   = (t: string) => isValidVideoSfxConnection("prompt",   t, isPickerType)
 const ACCEPTS_NEGATIVE = (t: string) => isValidVideoSfxConnection("negative", t, isPickerType)
 const ACCEPTS_VIDEO    = (t: string) => isValidVideoSfxConnection("video",    t, isPickerType)
+const ACCEPTS_AUDIO_REFS = (t: string) => isValidVideoSfxConnection("audioReferences", t, isPickerType)
 
 // Vertical pip positions, anchored 24px from the BOTTOM of the node.
 // Three input clusters intentionally separated by 40px gaps so that adding
@@ -55,10 +58,12 @@ const ACCEPTS_VIDEO    = (t: string) => isValidVideoSfxConnection("video",    t,
 //
 //   Text:  prompt(24) → negative(52)
 //   Video: video(92)                                (gap 40 → 92)
+//   Audio: audioReferences(132) — Seed Audio 1.5's reference voices (gap 40 → 132)
 const HANDLE_TOP = {
   prompt:   "calc(100% - 24px)",
   negative: "calc(100% - 52px)",
   video:    "calc(100% - 92px)",
+  audioReferences: "calc(100% - 132px)",
 } as const
 
 function VideoSfxNodeComponent({ id, data, selected }: NodeProps) {
@@ -94,8 +99,10 @@ function VideoSfxNodeComponent({ id, data, selected }: NodeProps) {
   // BaseNode header is hidden so this number isn't user-visible in the body
   // (the quick toolbar shows it via RunNodeButton), but we still compute
   // and pass it for forward-compat with any future header reveal.
-  const baseCredits = useModelCredits(videoSfxQuoteCreditId(useVideoSfxClipSec(id)), 1)
-  const versions = Math.min(Math.max(1, nodeData.versions ?? 1), 4)
+  const clipSec = useVideoSfxClipSec(id)
+  const seedAudio = nodeData.provider === SEED_AUDIO_V2A_ID
+  const baseCredits = useModelCredits(seedAudio ? seedAudioQuoteCreditId(SEED_AUDIO_V2A_ID, clipSec) : videoSfxQuoteCreditId(clipSec), 1)
+  const versions = seedAudio ? 1 : Math.min(Math.max(1, nodeData.versions ?? 1), 4)
   const credits = baseCredits * versions
 
   // Result-aspect-ratio for the BaseNode minHeight calc + video-element sizing.
@@ -132,6 +139,7 @@ function VideoSfxNodeComponent({ id, data, selected }: NodeProps) {
       { id: "prompt",   type: "target" as const, position: Position.Left,  customStyle: { top: HANDLE_TOP.prompt,   left: "-29px" }, external: true },
       { id: "negative", type: "target" as const, position: Position.Left,  customStyle: { top: HANDLE_TOP.negative, left: "-29px" }, external: true },
       { id: "video",    type: "target" as const, position: Position.Left,  customStyle: { top: HANDLE_TOP.video,    left: "-29px" }, external: true },
+      { id: "audioReferences", type: "target" as const, position: Position.Left, customStyle: { top: HANDLE_TOP.audioReferences, left: "-29px" }, external: true },
       { id: "video",    type: "source" as const, position: Position.Right, customStyle: { top: "24px",              right: "-29px" }, external: true },
     ],
     [],
@@ -360,6 +368,8 @@ function VideoSfxNodeComponent({ id, data, selected }: NodeProps) {
       <HandleWithPopover nodeId={id} nodeType="video-sfx" handleId="prompt"   type="target" position={Position.Left}  label="Prompt"   color={TEXT_HANDLE_COLOR} icon={<Type />}    side="left"  top={HANDLE_TOP.prompt}   accepts={ACCEPTS_PROMPT} />
       <HandleWithPopover nodeId={id} nodeType="video-sfx" handleId="negative" type="target" position={Position.Left}  label="Negative" color={HANDLE_COLORS.negative} icon={<Minus />}   side="left"  top={HANDLE_TOP.negative} accepts={ACCEPTS_NEGATIVE} />
       <HandleWithPopover nodeId={id} nodeType="video-sfx" handleId="video"    type="target" position={Position.Left}  label="Video"    color={HANDLE_COLORS.video} icon={<Film />}    side="left"  top={HANDLE_TOP.video}    accepts={ACCEPTS_VIDEO} />
+      {/* Reference voices (Seed Audio 1.5, up to 6, in the order the prompt names them); MMAudio takes none. */}
+      <HandleWithPopover nodeId={id} nodeType="video-sfx" handleId="audioReferences" type="target" position={Position.Left} label="Audio Refs" color={HANDLE_COLORS.audioRef} icon={<Music />} side="left" top={HANDLE_TOP.audioReferences} orderMatters accepts={ACCEPTS_AUDIO_REFS} disabled={!seedAudio} />
       {/* Output pip — video. Shares Film + purple (video category color) for type identification. */}
       <HandleWithPopover nodeId={id} nodeType="video-sfx" handleId="video"    type="source" position={Position.Right} label="Video"    color={HANDLE_COLORS.video} icon={<Film />}    side="right" top="24px" />
 

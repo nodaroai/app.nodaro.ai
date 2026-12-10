@@ -49,6 +49,7 @@ const EXEMPT_FIELDS: Readonly<Record<string, string>> = {
   "generate-music.provider": `${RAW_VALUES} (\`minimax\` is the MiniMax music engine, not the catalog's MiniMax video model)`,
   "text-to-audio.provider": UNFILTERED,
   "transcribe.provider": UNFILTERED,
+  "video-sfx.provider": `${UNFILTERED} (MMAudio and Seed Audio 1.5)`,
   "suno-generate.model": `${RAW_VALUES} (Suno's \`V6\` is the catalog's \`suno-v6\`)`,
   "suno-cover.model": RAW_VALUES,
   "suno-extend.model": RAW_VALUES,

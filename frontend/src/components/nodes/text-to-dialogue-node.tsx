@@ -3,7 +3,7 @@
 import { useT } from "@/lib/i18n"
 import { memo, useState } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
-import { Users, Loader2, AlertCircle, Volume2, Type, LayoutGrid, Braces } from "lucide-react"
+import { Users, Loader2, AlertCircle, Volume2, Type, LayoutGrid, Braces, Music, Image as ImageIcon } from "lucide-react"
 import { BaseNode } from "./base-node"
 import { NodeJobProgress } from "./node-job-progress"
 import { NodeQuickStrip } from "./node-quick-strip"
@@ -19,9 +19,15 @@ import { useSpeechPricing } from "@/ee/hooks/use-speech-pricing"
 import { AudioResultOverlay } from "./audio-result-overlay"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import type { TextToDialogueData } from "@/types/nodes"
+import { useModelCredits } from "@/ee/hooks/use-model-credits"
+import { SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_LADDERS, seedAudioCreditId } from "@nodaro/shared/models"
 
 const isVisualPicker = (s: string) => VISUAL_PARAMETER_PICKER_NODE_TYPES.has(s)
 const ACCEPTS_PROMPT = (t: string) => isValidTextToDialogueConnection("prompt", t, isVisualPicker)
+const ACCEPTS_AUDIO_REFS = (t: string) => isValidTextToDialogueConnection("audioReferences", t, isVisualPicker)
+const ACCEPTS_IMAGE_REFS = (t: string) => isValidTextToDialogueConnection("imageReferences", t, isVisualPicker)
+/** The row a Seed Audio 1.5 scene holds: 60 seconds (charged for what it delivers). */
+const SEED_AUDIO_HOLD_ID = seedAudioCreditId(SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_LADDERS[SEED_AUDIO_DIALOGUE_ID].defaultSec)
 
 function TextToDialogueNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
@@ -40,11 +46,15 @@ function TextToDialogueNodeComponent({ id, data, selected }: NodeProps) {
   // when unset) — flat, or by the script's length when the server serves that
   // model's per-100-characters row. A script that arrives at run time shows a
   // range and runs at its ceiling.
-  const price = useSpeechPricing(id, "text-to-dialogue", nodeData as unknown as Record<string, unknown>)
+  const speechPrice = useSpeechPricing(id, "text-to-dialogue", nodeData as unknown as Record<string, unknown>)
+  // Seed Audio 1.5: one prompt for the scene, held at its 60-second row.
+  const seedAudio = nodeData.provider === SEED_AUDIO_DIALOGUE_ID
+  const seedCredits = useModelCredits(SEED_AUDIO_HOLD_ID, 1)
+  const price = seedAudio ? { credits: seedCredits, range: undefined } : speechPrice
 
   const dialogue = nodeData.dialogue ?? []
   const uniqueVoices = new Set(dialogue.map((l) => l.voice))
-  const summary = `${t(dialogue.length === 1 ? "node.lineCountOne" : "node.lineCountMany", { n: dialogue.length })}${t("common.listComma")}${t(uniqueVoices.size === 1 ? "node.speakerCountOne" : "node.speakerCountMany", { n: uniqueVoices.size })}`
+  const summary = seedAudio ? "Seed Audio 1.5" : `${t(dialogue.length === 1 ? "node.lineCountOne" : "node.lineCountMany", { n: dialogue.length })}${t("common.listComma")}${t(uniqueVoices.size === 1 ? "node.speakerCountOne" : "node.speakerCountMany", { n: uniqueVoices.size })}`
 
   function handleDeleteResult(indexToDelete: number) {
     const updates = computeDeleteResultUpdates(results, activeIndex, indexToDelete, "generatedAudioUrl")
@@ -102,6 +112,8 @@ function TextToDialogueNodeComponent({ id, data, selected }: NodeProps) {
       }
       handles={[
         { id: "prompt", type: "target", position: Position.Left,  customStyle: { top: 'calc(100% - 24px)', left: '-29px' }, external: true },
+        { id: "audioReferences", type: "target", position: Position.Left, customStyle: { top: 'calc(100% - 64px)', left: '-29px' }, external: true },
+        { id: "imageReferences", type: "target", position: Position.Left, customStyle: { top: 'calc(100% - 92px)', left: '-29px' }, external: true },
         { id: "audio",  type: "source", position: Position.Right, customStyle: { top: '24px',              right: '-29px' }, external: true },
         { id: "json",   type: "source", position: Position.Right, customStyle: { top: '52px',              right: '-29px' }, external: true },
       ]}
@@ -163,6 +175,9 @@ function TextToDialogueNodeComponent({ id, data, selected }: NodeProps) {
       </div>
     </BaseNode>
     <HandleWithPopover nodeId={id} nodeType="text-to-dialogue" handleId="prompt" type="target" position={Position.Left}  label="Prompt" color={TEXT_HANDLE_COLOR} icon={<Type />}  side="left"  top="calc(100% - 24px)" accepts={ACCEPTS_PROMPT} />
+    {/* Seed Audio 1.5 only: up to 6 reference voices OR one scene image (never both); the dialogue models take neither. */}
+    <HandleWithPopover nodeId={id} nodeType="text-to-dialogue" handleId="audioReferences" type="target" position={Position.Left} label="Audio Refs" color={HANDLE_COLORS.audioRef} icon={<Music />} side="left" top="calc(100% - 64px)" orderMatters accepts={ACCEPTS_AUDIO_REFS} disabled={!seedAudio} />
+    <HandleWithPopover nodeId={id} nodeType="text-to-dialogue" handleId="imageReferences" type="target" position={Position.Left} label="Scene Image" color={HANDLE_COLORS.image} icon={<ImageIcon />} side="left" top="calc(100% - 92px)" accepts={ACCEPTS_IMAGE_REFS} disabled={!seedAudio} />
     <HandleWithPopover nodeId={id} nodeType="text-to-dialogue" handleId="audio"  type="source" position={Position.Right} label="Audio"  color={HANDLE_COLORS.audio} icon={<Users />} side="right" top="24px" />
     <HandleWithPopover nodeId={id} nodeType="text-to-dialogue" handleId="json"   type="source" position={Position.Right} label={t("audiocfg.transcript")} color={DATA_HANDLE_COLORS.json} icon={<Braces />} side="right" top="52px" />
     <DeleteConfirmationDialog

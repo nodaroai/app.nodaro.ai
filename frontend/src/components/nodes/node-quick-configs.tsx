@@ -81,6 +81,10 @@ import {
   NODARO_VIDEO_UPSCALE_PROVIDER,
   RETIRED_LIP_SYNC_PROVIDERS,
   videoTakesHdr,
+  SEED_AUDIO_DIALOGUE_ID,
+  SEED_AUDIO_DUBBING_ID,
+  SEED_AUDIO_DUBBING_LANGUAGES,
+  SEED_AUDIO_SEPARATION_ID,
 } from "@nodaro/shared/models"
 import { nodaroVideoUpscaleModeTierOf } from "@nodaro/render-rules"
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
@@ -770,10 +774,16 @@ const videoDepthSideBySideControl = (): QuickConfigControl => ({
 const targetLanguageControl = (): QuickConfigControl => ({
   field: "targetLanguage", ariaLabel: tx("field.language"), icon: Languages, options: ALL_LANGUAGES,
 })
+/** Dubbing's language: Seed Audio 1.5 dubs into its own 30 (regional variants included), ElevenLabs into ALL_LANGUAGES. */
+const SEED_AUDIO_DUBBING_OPTIONS = SEED_AUDIO_DUBBING_LANGUAGES.map((l) => ({ value: l.code, label: l.label }))
+const dubbingLanguageControl = (): QuickConfigControl => ({
+  ...targetLanguageControl(),
+  options: (data) => (data.provider === SEED_AUDIO_DUBBING_ID ? SEED_AUDIO_DUBBING_OPTIONS : ALL_LANGUAGES),
+})
 /** Only on a dialogue model offered in a language (its sheet's `languageCode`): none on Gemini, whose language follows the text. */
 const dialogueLanguageControl = (): QuickConfigControl => ({
   field: "languageCode", ariaLabel: tx("field.language"), icon: Languages,
-  options: (data) => (getDialogueCapabilities(data.provider).languageCode ? ALL_LANGUAGES : []),
+  options: (data) => (data.provider !== SEED_AUDIO_DIALOGUE_ID && getDialogueCapabilities(data.provider).languageCode ? ALL_LANGUAGES : []),
 })
 /** Text to Dialogue model dropdown. The user's choice also snaps / clears what
  *  the new model does not take (levers, language, the lines' voices and styles,
@@ -785,9 +795,13 @@ const dialogueProviderControl = (): QuickConfigControl => ({
   field: "provider",
   ariaLabel: tx("field.model"),
   icon: Sparkles,
-  options: toOptions(DIALOGUE_MODELS),
+  // Seed Audio 1.5 sits beside the dialogue models (one prompt for the scene, no script):
+  // listed, so the fail-safe never snaps a Seed Audio node back to a dialogue model.
+  options: [...toOptions(DIALOGUE_MODELS), { value: SEED_AUDIO_DIALOGUE_ID, label: "Seed Audio 1.5" }],
   defaultValue: DEFAULT_DIALOGUE_PROVIDER,
-  write: (value, data) => ({ provider: value, ...dialogueModelSwitchPatch(value, (data ?? {}) as DialogueSwitchFields) }),
+  write: (value, data) => (value === SEED_AUDIO_DIALOGUE_ID
+    ? { provider: value }
+    : { provider: value, ...dialogueModelSwitchPatch(value, (data ?? {}) as DialogueSwitchFields) }),
 })
 /** speech-to-video resolution — mirrors video-configs.tsx (dynamic credit labels there). */
 const speechVideoResControl = (): QuickConfigControl => ({
@@ -904,21 +918,24 @@ const voiceChangerModelControl = (): QuickConfigControl => ({
   defaultValue: DEFAULT_VOICE_CHANGER_MODEL,
 })
 /** Audio Separation: mode + quality, exactly the panel's two selects. */
+/** Demucs' levers; Seed Audio 1.5 has neither (its tracks follow the prompt), so both hide on it. */
+const demucsOnly = (options: ReadonlyArray<{ value: string; label: string }>) =>
+  (data: Record<string, unknown>) => (data.provider === SEED_AUDIO_SEPARATION_ID ? [] : options)
 const audioSeparationQuickConfigs = (): ReadonlyArray<QuickConfigControl> => [
   {
     field: "mode", ariaLabel: tx("field.mode"), icon: Layers,
-    options: [
+    options: demucsOnly([
       { value: "vocal_instrumental", label: tx("audiocfg.vocalInstrumental") },
       { value: "stems", label: tx("audiocfg.fullStems") },
-    ],
+    ]),
   },
   {
     field: "quality", ariaLabel: tx("field.quality"), icon: Gauge,
-    options: [
+    options: demucsOnly([
       { value: "auto", label: tx("audiocfg.phAuto") },
       { value: "fast", label: tx("audiocfg.fast") },
       { value: "best", label: tx("audiocfg.bestSlower") },
-    ],
+    ]),
   },
 ]
 /** Content Recipe / Content Ideas model — every LLM, as the panel's model
@@ -1476,7 +1493,7 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
   "video-upscale": [videoUpscaleProviderControl(), videoUpscaleModeControl(), videoUpscaleResolutionControl()],
   "video-depth": [providerControl(VIDEO_DEPTH_MODELS), videoDepthSizeControl(), videoDepthColormapControl(), videoDepthResolutionControl(), videoDepthSideBySideControl()],
   // ── Language / resolution (other dropdown configs) ──
-  "dubbing": [targetLanguageControl()],
+  "dubbing": [dubbingLanguageControl()],
   // The speech-to-speech model (the run sends `model`); its old Language
   // dropdown wrote `targetLanguage`, which speech-to-speech does not take.
   "voice-changer": [voiceChangerModelControl()],

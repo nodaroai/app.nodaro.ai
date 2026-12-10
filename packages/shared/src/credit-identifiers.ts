@@ -7,6 +7,7 @@ import {
   HIGH_QUALITY_PROVIDERS,
   TWO_K_RESOLUTION_PROVIDERS,
   RESOLUTION_2K_4K_TIERED_PROVIDERS,
+  RESOLUTION_8K_TIERED_PROVIDERS,
   IDEOGRAM_PROVIDERS,
   DURATION_PRICED_PROVIDERS,
   AUDIO_ADDON_PROVIDERS,
@@ -267,6 +268,9 @@ export function buildCreditModelIdentifier(
   }
   if (RESOLUTION_2K_4K_TIERED_PROVIDERS.has(provider) && (resolution === "2K" || resolution === "4K")) {
     return `${provider}:${resolution}`
+  }
+  if (RESOLUTION_8K_TIERED_PROVIDERS.has(provider) && resolution === "8K") {
+    return `${provider}:8K`
   }
   // Topaz Image Upscale: 2K is default (no suffix), 4K/8K get composite identifiers
   if (provider === "topaz-image-upscale" && targetResolution && targetResolution !== "2K") {
@@ -982,7 +986,7 @@ function seedanceExtendWholeRunCreditId(
   duration: number | string | undefined,
   resolution: unknown,
 ): string {
-  const units = seedanceExtendUnits(sentSec, seedanceExtendAddedSec(provider, duration))
+  const units = seedanceExtendUnits(sentSec, seedanceExtendAddedSec(provider, duration), provider)
   return unitQuoteCreditId(seedanceExtendRateCreditId(resolution, provider), units)
 }
 

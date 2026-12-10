@@ -1,7 +1,7 @@
 ---
 node_type: video-sfx
-generated_at: 2026-11-30T19:42:22.236Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-09T23:38:05.527Z
+generated_from: 68f659bdf2
 ---
 
 # Video SFX
@@ -9,13 +9,13 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `video-sfx`
 **Category:** ai
-**Credit cost:** `11-121` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
-**Inputs (target handles):** `prompt`, `negative`, `video`
+**Credit cost:** `8-2673` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Inputs (target handles):** `prompt`, `negative`, `video`, `audioReferences`
 **Outputs (source handles):** `video`
 
 **Required data fields:**
 - `label: string`
-- `provider: "replicate-mmaudio"`
+- `provider: VideoSfxProvider`
 - `versions: number`
 - `prompt: string`
 - `negativePrompt: string`
@@ -24,6 +24,7 @@ generated_from: 9dca9b9df6
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `outputFormat?: SeedAudioOutputFormat`
 - `seed?: number`
 - `videoUrl?: string`
 - `activeResultIndex?: number`

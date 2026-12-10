@@ -30,15 +30,15 @@ const DECLARING = [...MINIMAX, ...SEEDREAM_5_5, ...KLING_IMAGE_4]
 // so a client reads it from the catalog, not from the order of the sizes.
 // Nothing an editor surface shows for it moves.
 const FLUX_3_KLEIN = ["flux-3-klein", "flux-3-klein-i2i"]
-// Nano Banana 2 and 2.1 and GPT Image 2 and 2.5 declare the 1K their runs are
+// Nano Banana 2, 2.1 and 3 and GPT Image 2 and 2.5 declare the 1K their runs are
 // sent at when they name no size, also their first listed size: nothing an
 // editor surface shows for them moves either.
-const NANO_BANANA_2 = ["nano-banana-2", "nano-banana-2-1"]
+const NANO_BANANA_2 = ["nano-banana-2", "nano-banana-2-1", "nano-banana-3"]
 const GPT_IMAGE_2 = ["gpt-image-2", "gpt-image-2-i2i", "gpt-image-2-5-flare", "gpt-image-2-5-flare-i2i", "gpt-image-2-5-sunburst", "gpt-image-2-5-sunburst-i2i"]
 const ONE_K_FIRST = [...FLUX_3_KLEIN, ...NANO_BANANA_2, ...GPT_IMAGE_2]
 
 describe("the declared default size", () => {
-  it("is declared by MiniMax H3 Image's, Seedream 5.5's and Kling Image 4.0's two ids each, at 1K by FLUX 3 Klein, Nano Banana 2 and 2.1 and GPT Image 2 and 2.5, and by video models only", () => {
+  it("is declared by MiniMax H3 Image's, Seedream 5.5's and Kling Image 4.0's two ids each, at 1K by FLUX 3 Klein, Nano Banana 2, 2.1 and 3 and GPT Image 2 and 2.5, and by video models only", () => {
     const declaring = Object.values(MODEL_CATALOG).filter((m) => m.defaultResolution).map((m) => m.id).sort()
     expect(declaring).toEqual([...ONE_K_FIRST, ...DECLARING, "gemini-omni-flash-1-2", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "nodaro-video-upscale", "pixverse-v6-max", "topaz-rhea", "wan-animate-move", "wan-animate-replace"].sort())
     for (const id of ONE_K_FIRST) {

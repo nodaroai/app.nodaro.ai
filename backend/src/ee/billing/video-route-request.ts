@@ -1,6 +1,6 @@
 import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
-import { isSeedanceExtendProvider } from "@nodaro/shared/models"
+import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { routeRequestSettings, routeRequestVoiced } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
@@ -28,6 +28,19 @@ export const num = (v: unknown): number | undefined => {
 }
 
 /**
+ * The Extend Video providers whose run a route may take: the tail recipes
+ * generated on a routable model (Seedance's, and HappyWan's since
+ * 2026-12-10), each listed as an `extend` price head of its model
+ * (`ROUTABLE_VIDEO_MODELS`, @nodaro/render-rules).
+ */
+export type RoutableExtendProvider = SeedanceExtendProvider | HappyWanExtendProvider
+
+/** Whether `provider` is an Extend Video provider a route may take ({@link RoutableExtendProvider}). */
+export function isRoutableExtendProvider(provider: unknown): provider is RoutableExtendProvider {
+  return isSeedanceExtendProvider(provider) || isHappyWanExtendProvider(provider)
+}
+
+/**
  * The request as it is known at admission, from the job's input (the request
  * body as the route stored it). Media URLs are the person's, before any
  * re-encoding; reference lengths are the measured ones when the route
@@ -46,7 +59,7 @@ export function admissionRouteRequest(args: {
   const i = args.input
   const lipSync = args.jobType === "lip-sync"
   const provider = str(i.provider) ?? (args.jobType === "extend-video" ? args.model + "-extend" : args.model)
-  const extend = args.jobType === "extend-video" && isSeedanceExtendProvider(provider) ? provider : undefined
+  const extend = args.jobType === "extend-video" && isRoutableExtendProvider(provider) ? provider : undefined
   const recipe = extend ? TAIL_RECIPES[extend] : undefined
   const source = str(i.videoUrl) ?? str(i.video)
   const referenceVideoUrls = strList(i.referenceVideoUrls)
@@ -275,6 +288,8 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
         ...refs,
         ...(req.generateAudio !== undefined ? { audio: { sound: req.generateAudio } } : {}),
         omitSeed: true,
+        // HappyWan's edit is sent as one (`runWan3` passes the same value).
+        ...(req.referenceTaskType ? { referenceTaskType: req.referenceTaskType } : {}),
       })
       return isHappyWanProvider(req.model) ? happywanRoutedBody(input) : wan3RoutedBody(input)
     }

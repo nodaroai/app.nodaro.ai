@@ -106,7 +106,7 @@ import { motionTransferRateBaseCredits } from "../../../lib/motion-transfer-inpu
 import { videoToVideoClipBaseCredits } from "../../../lib/video-to-video-clip-input.js"
 import { audioIsolationStampedBaseCredits } from "../../../lib/audio-isolation-input.js"
 import { voiceChangerStampedBaseCredits } from "../../../lib/voice-changer-input.js"
-import { LIP_SYNC_AUDIO_RATES, MOTION_TRANSFER_RATE_IDS, OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID } from "@nodaro/shared/credits"
+import { LIP_SYNC_AUDIO_RATES, MOTION_TRANSFER_RATE_IDS, OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID, SEEDANCE_EXTEND_SENT_SECOND_WEIGHT } from "@nodaro/shared/credits"
 import { buildToolkit } from "../../../lib/private-plugins/toolkit.js"
 import { SCAN_PAGE_CREDIT_COSTS } from "@nodaro/shared/social"
 import { SRC, parseText, walk } from "../../../lib/__tests__/source-ast.js"
@@ -254,12 +254,13 @@ const CHARGES: Readonly<Record<string, Charge>> = {
   ),
   // routes/extend-video.ts (computeCredits), the workflow run's computeSeedanceExtendCreditOverride
   // and the worker's settlement: Seedance 2.5 (and 2.5 Flash, on its own rows) on a 4.5 s source
-  // with 8 s added — (4.5 + 8) ÷ 2 = 6.25 units of its resolution's two-second row.
+  // with 8 s added — (4.5 × the provider's sent-second weight + 8) ÷ 2 units of its resolution's
+  // two-second row (6.25 for every provider but HappyWan Prime, whose sent second counts 0.6).
   ...Object.fromEntries(
     SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS.flatMap((provider) =>
       Object.entries(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider]).map(([resolution, id]): [string, Charge] => [
         id,
-        { units: 6.25, charge: async () => markedUp(id, await seedanceExtendBaseCredits({ provider, duration: 8, resolution, sourcePictureSec: 4.5 })) },
+        { units: (4.5 * SEEDANCE_EXTEND_SENT_SECOND_WEIGHT[provider] + 8) / 2, charge: async () => markedUp(id, await seedanceExtendBaseCredits({ provider, duration: 8, resolution, sourcePictureSec: 4.5 })) },
       ]),
     ),
   ),

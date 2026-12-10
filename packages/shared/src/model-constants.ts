@@ -151,6 +151,7 @@ export const MAX_IMAGE_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   "nano-banana-2": 20000,      // docs.kie.ai/market/google/nano-banana-2
   "nano-banana-2-lite": 20000, // docs.kie.ai/market/google/nano-banana-2-lite
   "nano-banana-2-1": 20000,    // docs.kie.ai/market/google/nanobanana-2-1
+  "nano-banana-3": 20000,      // docs.kie.ai/market/google/nano-banana-3
   "nano-banana-pro": 20000,    // docs.kie.ai/market/google/pro-image-to-image
   "gpt-image-2-i2i": 20000,    // docs.kie.ai/market/gpt/gpt-image-2-image-to-image
   // GPT Image 2.5 — all four lanes document a 20000-char prompt ceiling.
@@ -352,6 +353,10 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   // Gemini Omni Flash 1.2 Extend (fal) — 20000 chars, the endpoint's own cap;
   // its prompt is sent as written, so the whole cap is the user's.
   "gemini-omni-flash-1-2-extend": 20000,
+  // HappyWan Extend (and Prime): under HappyWan's own 20000, with room for
+  // the recipe's wrapper ("Continue Video1 forward by N seconds: ").
+  "happywan-extend": 19900,
+  "happywan-prime-extend": 19900,
   // Seedance 2.5 raises the prompt ceiling to 30000
   // (docs.kie.ai/market/bytedance/seedance-2-5).
   "seedance-2-5": 30000,
@@ -672,6 +677,7 @@ export const MODELS_WITH_REFERENCE_IMAGE_SUPPORT = new Set([
   "nano-banana-2",
   "nano-banana-2-lite",
   "nano-banana-2-1",
+  "nano-banana-3",
   // T2I providers that auto-route to their i2i sibling when refs are attached
   "gpt-image",
   "gpt-image-2",
@@ -791,6 +797,8 @@ export const REF_IMAGE_MAX_LIMITS: Record<string, number> = {
   "nano-banana-2": 4,
   "nano-banana-2-lite": 10,
   "nano-banana-2-1": 10,
+  // 14 input images (docs.kie.ai/market/google/nano-banana-3).
+  "nano-banana-3": 14,
   "wan-2.7": 9,
   // grok-2 reference chain consumes exactly one image (segment-map input).
   "grok-2-i2i": 1,
@@ -899,6 +907,8 @@ const REQUEST_IMAGE_LIMITS: Record<string, number> = {
   "seedream-5-5-i2i": 10,
   "kling-image-4-i2i": 10,
   "flux-3-klein-i2i": 10,
+  // 14 input images in all, a source or base image counted (one image_input list).
+  "nano-banana-3": 14,
 }
 
 /** The largest per-model limit: the outer bound of the routes' array schemas. */
@@ -982,6 +992,7 @@ export const VARIABLE_PRICING_MODELS: Record<string, "quality" | "resolution" | 
   "nano-banana-pro": "resolution",
   "nano-banana-2": "resolution",
   "nano-banana-2-1": "resolution",
+  "nano-banana-3": "resolution",
   "flux": "resolution",
   "flux-flex": "resolution",
   "flux-i2i": "resolution",
@@ -1018,10 +1029,14 @@ export const HIGH_QUALITY_PROVIDERS = new Set(["gpt-image", "gpt-image-i2i", "se
 // Models where resolution=2K triggers composite credit identifier
 export const TWO_K_RESOLUTION_PROVIDERS = new Set(["flux", "flux-pro-i2i", "flux-flex", "flux-i2i"])
 
+// Models of RESOLUTION_2K_4K_TIERED_PROVIDERS whose 8K is priced too, as its own composite (`<id>:8K`).
+export const RESOLUTION_8K_TIERED_PROVIDERS = new Set(["nano-banana-3"])
+
 // Models where both 2K and 4K resolutions trigger composite credit identifiers (1K is base)
 export const RESOLUTION_2K_4K_TIERED_PROVIDERS = new Set([
   "nano-banana-2",
   "nano-banana-2-1",
+  "nano-banana-3",
   "gpt-image-2",
   "gpt-image-2-i2i",
   "gpt-image-2-5-flare",
@@ -1052,6 +1067,7 @@ export const IMAGE_GEN_PROVIDERS = [
   "nano-banana-2",
   "nano-banana-2-lite",
   "nano-banana-2-1",
+  "nano-banana-3",
   "grok",
   "grok-2",
   "gpt-image",
@@ -1092,6 +1108,7 @@ export const IMAGE_I2I_PROVIDERS = [
   "nano-banana-2",
   "nano-banana-2-lite",
   "nano-banana-2-1",
+  "nano-banana-3",
   "nano-banana-pro",
   "grok-i2i",
   "flux-i2i",
@@ -1701,6 +1718,12 @@ export const EXTEND_VIDEO_PROVIDERS = [
   // back with the new seconds joined on, of which only the new ones are kept.
   // Priced on its own rows, per second sent and added.
   "gemini-omni-flash-1-2-extend",
+  // HappyWan (and Prime) extend ANY video the way Seedance 2.5 does: the
+  // source's last 10 s declared as an extension (2–45 s added, 480p–1080p, a
+  // sound switch), generated on HappyWan or HappyWan Prime and charged per
+  // second sent and added on their own rows (decided 2026-12-10).
+  "happywan-extend",
+  "happywan-prime-extend",
   // PixVerse V6 extends ANY video natively (1–15 s added, 360p–1080p, a sound
   // switch): the whole source goes in and comes back with the new seconds
   // joined on, of which only the new ones are kept. Priced on its own rows.
@@ -1727,14 +1750,27 @@ export function isSeedanceExtendProvider(p: unknown): p is SeedanceExtendProvide
 }
 
 /**
+ * The Extend Video providers that run on HappyWan, one per model (HappyWan,
+ * HappyWan Prime): the source's last seconds declared as an extension
+ * (`reference_task_type: "extend"`), as Seedance 2.5's recipe sends them.
+ */
+export type HappyWanExtendProvider = Extract<ExtendVideoProvider, "happywan-extend" | "happywan-prime-extend">
+const HAPPYWAN_EXTEND_PROVIDERS: readonly HappyWanExtendProvider[] = ["happywan-extend", "happywan-prime-extend"]
+
+/** Whether a value is one of the HappyWan Extend Video providers. */
+export function isHappyWanExtendProvider(p: unknown): p is HappyWanExtendProvider {
+  return typeof p === "string" && (HAPPYWAN_EXTEND_PROVIDERS as readonly string[]).includes(p)
+}
+
+/**
  * The Extend Video providers that continue a video from its tail: the
  * source's last frame opens the new footage and its last seconds ride as the
  * `@video_1` reference, then the two are stitched into one clip. Each has its
  * own catalog entry (its seconds added and resolutions) and price rows, one
  * per second and resolution (`tailExtendCreditId`).
  */
-export type TailExtendProvider = SeedanceExtendProvider | Extract<ExtendVideoProvider, "kling-4-extend" | "gemini-omni-flash-1-2-extend">
-const TAIL_EXTEND_PROVIDERS: readonly TailExtendProvider[] = [...SEEDANCE_EXTEND_PROVIDERS, "kling-4-extend", "gemini-omni-flash-1-2-extend"]
+export type TailExtendProvider = SeedanceExtendProvider | HappyWanExtendProvider | Extract<ExtendVideoProvider, "kling-4-extend" | "gemini-omni-flash-1-2-extend">
+const TAIL_EXTEND_PROVIDERS: readonly TailExtendProvider[] = [...SEEDANCE_EXTEND_PROVIDERS, ...HAPPYWAN_EXTEND_PROVIDERS, "kling-4-extend", "gemini-omni-flash-1-2-extend"]
 
 /**
  * Whether a value is one of the tail-recipe Extend Video providers
@@ -1775,11 +1811,12 @@ export function isCatalogExtendProvider(p: unknown): p is CatalogExtendProvider 
 
 /**
  * Whether an Extend Video provider has a sound switch (`generateAudio`, on
- * unless turned off): Seedance's, which continue the soundtrack, and PixVerse
- * V6's, whose sound is priced on its own rows. Kling 4's sound is always on.
+ * unless turned off): Seedance's and HappyWan's, which continue the
+ * soundtrack, and PixVerse V6's, whose sound is priced on its own rows.
+ * Kling 4's sound is always on.
  */
 export function extendHasSoundSwitch(p: unknown): boolean {
-  return isSeedanceExtendProvider(p) || isPixverseExtendProvider(p)
+  return isSeedanceExtendProvider(p) || isHappyWanExtendProvider(p) || isPixverseExtendProvider(p)
 }
 
 /**
@@ -1972,6 +2009,33 @@ export const DIALOGUE_PROVIDERS = [
   "gemini-2-5-pro-tts",
 ] as const
 export type DialogueProvider = typeof DIALOGUE_PROVIDERS[number]
+
+/**
+ * Audio Separation's engines: Demucs (the default, the node's own split by mode
+ * and quality) and Seed Audio 1.5 (dialogue / sound effects / music, or the
+ * tracks its prompt describes; priced by the seconds of the tracks it returns).
+ */
+export const AUDIO_SEPARATION_PROVIDERS = ["demucs", "seed-audio-1-5-separation"] as const
+export type AudioSeparationProvider = typeof AUDIO_SEPARATION_PROVIDERS[number]
+export const DEFAULT_AUDIO_SEPARATION_PROVIDER: AudioSeparationProvider = "demucs"
+
+/**
+ * Video SFX's engines: MMAudio (the default) and Seed Audio 1.5 video to audio
+ * (a soundtrack with speech: its prompt must quote a line to speak).
+ */
+export const VIDEO_SFX_PROVIDERS = ["replicate-mmaudio", "seed-audio-1-5-v2a"] as const
+export type VideoSfxProvider = typeof VIDEO_SFX_PROVIDERS[number]
+export const DEFAULT_VIDEO_SFX_PROVIDER: VideoSfxProvider = "replicate-mmaudio"
+
+/**
+ * Dubbing's engines: ElevenLabs (the default, the node's own projects and
+ * languages) and Seed Audio 1.5 video dubbing (a video whose speech is Chinese
+ * or English, into one of its 30 languages; it returns the dubbed audio, laid
+ * over the video by the worker).
+ */
+export const DUBBING_PROVIDERS = ["elevenlabs", "seed-audio-1-5-dubbing"] as const
+export type DubbingProvider = typeof DUBBING_PROVIDERS[number]
+export const DEFAULT_DUBBING_PROVIDER: DubbingProvider = "elevenlabs"
 
 /** The model a dialogue request runs on when its provider is missing or unknown: v3 dialogue (decided 2026-10-04 — v3 stays the default). */
 export const DEFAULT_DIALOGUE_PROVIDER: DialogueProvider = "elevenlabs-dialogue"
@@ -2430,6 +2494,7 @@ export const IMAGE_MASK_MODE: Record<ImageGenProvider, ImageMaskMode> = {
   "nano-banana-2": "prompt",
   "nano-banana-2-lite": "prompt",
   "nano-banana-2-1": "prompt",
+  "nano-banana-3": "prompt",
   "gpt-image": "prompt",
   "gpt-image-2": "prompt",
   "gpt-image-2-5-flare": "prompt",
@@ -3568,6 +3633,12 @@ export const VIDEO_REF_AUDIO_RULES: Record<string, RefAudioRule | undefined> = {
   // Another format is converted to MP3 before it is sent, as on MAGI-2.
   "happywan": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 45, maxTotalSec: 45 },
   "happywan-prime": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 45, maxTotalSec: 45 },
+  // Seed Audio 1.5 dialogue and video to audio: "up to 6 reference voice URLs
+  // (MP3 / WAV, 2-30 s and up to 15 MB each, 180 s in total)"
+  // (docs.kie.ai/market/bytedance/seed-audio-1-5-text-to-audio and
+  // -video-to-audio). Another format is converted to MP3 before it is sent.
+  "seed-audio-1-5": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 30, maxTotalSec: 180 },
+  "seed-audio-1-5-v2a": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 30, maxTotalSec: 180 },
 }
 
 /** One probed reference-audio clip. A field the probe could not read is absent. */
@@ -5228,6 +5299,12 @@ export interface SeedanceTaskTypeFacts {
   referenceVideoSec: ReadonlyArray<number | undefined>
   aspectRatio: string | undefined
   duration: number | undefined
+  /**
+   * Extend Video's recipe declares the type: the model's `recipeTaskTypes`
+   * count beside its `referenceTaskTypes` ({@link listedSeedanceTaskType}).
+   * Never set for a generation request.
+   */
+  recipe?: boolean
 }
 
 /** The declaration a request sends (if any), and the ratio and length it runs at. */
@@ -5247,10 +5324,19 @@ const SEEDANCE_EXTEND_ASPECT = "adaptive"
 /**
  * `requested` when the model's catalog `referenceTaskTypes` lists it (strict
  * match), else `undefined`. The one membership test: the resolver below and the
- * provider adapter that writes the value both ask it.
+ * provider adapter that writes the value both ask it. `recipe`: Extend Video's
+ * recipe asks, and the model's `recipeTaskTypes` count too — a type only the
+ * recipe may declare is never honoured from a generation request.
  */
-export function listedSeedanceTaskType(provider: string | undefined, requested: unknown): DeclaredSeedanceTaskType | undefined {
-  return provider ? MODEL_CATALOG[provider]?.referenceTaskTypes?.find((t) => t === requested) : undefined
+export function listedSeedanceTaskType(
+  provider: string | undefined,
+  requested: unknown,
+  options: { readonly recipe?: boolean } = {},
+): DeclaredSeedanceTaskType | undefined {
+  if (!provider) return undefined
+  const entry = MODEL_CATALOG[provider]
+  return entry?.referenceTaskTypes?.find((t) => t === requested)
+    ?? (options.recipe ? entry?.recipeTaskTypes?.find((t) => t === requested) : undefined)
 }
 
 /** How many of each kind of reference media a request carries. A start or end frame is not reference media. */
@@ -5311,7 +5397,7 @@ function editReferenceVideosFit(referenceVideoSec: ReadonlyArray<number | undefi
 export function resolveSeedanceTaskType(facts: SeedanceTaskTypeFacts): SeedanceTaskTypeResolution {
   const { provider, aspectRatio, duration, referenceVideoSec } = facts
   const unchanged: SeedanceTaskTypeResolution = { taskType: undefined, aspectRatio, duration, adjustments: [] }
-  const taskType = listedSeedanceTaskType(provider, facts.requested)
+  const taskType = listedSeedanceTaskType(provider, facts.requested, { recipe: facts.recipe === true })
   if (!taskType || !provider) return unchanged
   const media = {
     imageCount: facts.referenceImageCount,

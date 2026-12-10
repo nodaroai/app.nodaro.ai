@@ -546,12 +546,12 @@ describe("extend_video verb", () => {
     const properties = schema.properties
     // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend, which the
     // catalog hides from the docs (`docsHidden`); still a required argument.
-    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "pixverse-v6-extend", "grok-extend"])
+    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend", "grok-extend"])
     expect(schema.required).toEqual(expect.arrayContaining(["prompt", "model"]))
     // The retired id is accepted, never offered or named.
     expect(JSON.stringify(tool)).not.toContain("seedance-2-extend")
-    // Seconds to add: the URL models' windows, 4–30 on Seedance 2.5, 4–15 on Seedance 2.0, 3–30 on Kling 4, 1–15 on PixVerse V6.
-    expect([properties.duration.minimum, properties.duration.maximum]).toEqual([1, 30])
+    // Seconds to add: the URL models' windows, 4–30 on Seedance 2.5, 4–15 on Seedance 2.0, 3–30 on Kling 4, 2–45 on HappyWan, 1–15 on PixVerse V6.
+    expect([properties.duration.minimum, properties.duration.maximum]).toEqual([1, 45])
     expect(tool.description).toContain("seedance-2-5-extend")
     expect(tool.description).toContain("seedance-2-0-extend")
     expect(tool.description).toContain("seedance-2-5-flash-extend")
@@ -565,6 +565,8 @@ describe("extend_video verb", () => {
       ["seedance-2-5-extend", "seedance-2-5-extend"],
       ["seedance-2-0-extend", "seedance-2-0-extend"],
       ["seedance-2-5-flash-extend", "seedance-2-5-flash-extend"],
+      ["happywan-extend", "happywan-extend"],
+      ["happywan-prime-extend", "happywan-prime-extend"],
     ] as const) {
       const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
       const calling = buildServer()
@@ -576,9 +578,9 @@ describe("extend_video verb", () => {
   })
 
   // Each lever names the providers it applies to by the rule the route
-  // enforces: reference images and the sound switch are Seedance's (the route
-  // refuses reference images on any other provider; Kling 4's sound is always
-  // on), the resolutions each model's own.
+  // enforces: reference images are Seedance's (the route refuses them on any
+  // other provider), the sound switch Seedance's, HappyWan's and PixVerse V6's
+  // (Kling 4's sound is always on), the resolutions each model's own.
   it("extend_video's levers name exactly the providers each applies to", async () => {
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify: Fastify() })
@@ -588,11 +590,11 @@ describe("extend_video verb", () => {
     expect(seedance).toBe("seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend")
     expect(properties.reference_image_urls.description).toContain(`(${seedance} only`)
     expect(properties.reference_image_urls.description).not.toContain("kling-4-extend")
-    expect(properties.generate_audio.description).toContain(`(${seedance} / pixverse-v6-extend only`)
+    expect(properties.generate_audio.description).toContain(`(${seedance} / happywan-extend / happywan-prime-extend / pixverse-v6-extend only`)
     expect(properties.generate_audio.description).not.toContain("kling-4-extend")
     // Seedance 2.5 Extend also renders 4k on a 4K source (decided 2026-11-25).
     expect(properties.resolution.description).toContain("seedance-2-5-extend: 480p, 720p, 1080p or 4k")
-    expect(properties.resolution.description).toContain("seedance-2-0-extend: 480p, 720p or 1080p")
+    expect(properties.resolution.description).toContain("seedance-2-0-extend / happywan-extend / happywan-prime-extend: 480p, 720p or 1080p")
     expect(properties.resolution.description).toContain("seedance-2-5-flash-extend: 480p or 720p")
     expect(properties.duration.description).toContain("seedance-2-5-flash-extend 4–30 seconds (default 8)")
     expect(properties.resolution.description).toContain("kling-4-extend: 720p or 1080p")

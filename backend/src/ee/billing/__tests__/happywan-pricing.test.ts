@@ -42,18 +42,18 @@ import {
 import { refVideoInputPartBilledSec } from "../../../lib/ref-video-ladder-seconds.js"
 
 /**
- * HappyWan / HappyWan Prime (decided 2026-12-09): KIE credits per second × 2.5,
- * each row rounded up. A reference-video run is charged the output's own row
+ * HappyWan / HappyWan Prime (decided 2026-12-09, repriced 2026-12-10): a rate per
+ * second × seconds, each row rounded up. A reference-video run is charged the output's own row
  * plus a row for the clips' seconds (rounded up, at most 45): HappyWan's clips
  * on its own rows, Prime's on its `happywan-prime-ref-video` input ladder.
  */
 const IDS = ["happywan", "happywan-prime"] as const
 const RESOLUTIONS = ["480p", "720p", "1080p"] as const
-// Credits per second in TENTHS (integers, so no float lands a row one credit up).
-const TENTHS_PER_SEC: Record<string, Record<string, number>> = {
-  "happywan": { "480p": 250, "720p": 500, "1080p": 1000 },
-  "happywan-prime": { "480p": 340, "720p": 700, "1080p": 1400 },
-  "happywan-prime-ref-video": { "480p": 204, "720p": 420, "1080p": 840 },
+// Credits per second in HUNDREDTHS (integers, so no float lands a row one credit up).
+const HUNDREDTHS_PER_SEC: Record<string, Record<string, number>> = {
+  "happywan": { "480p": 2660, "720p": 5560, "1080p": 12500 },
+  "happywan-prime": { "480p": 4980, "720p": 10360, "1080p": 23300 },
+  "happywan-prime-ref-video": { "480p": 2988, "720p": 6216, "1080p": 13980 },
 }
 const row = (head: string, sec: number, res = "720p") => {
   const v = STATIC_CREDIT_COSTS[`${head}:${sec}s:${res}`]
@@ -64,11 +64,11 @@ const held = (provider: string, outputSec: number, durationsSec: number[], resol
   seedance2RefVideoBaseCreditsFromDurations({ provider, resolution, outputDurationSec: outputSec, requestedDuration, referenceTaskType: undefined, durationsSec })
 
 describe("the price ladder", () => {
-  it("every row is ceil(KIE credits per second × 2.5 × seconds), 2-45 s at each resolution", () => {
-    for (const [head, rates] of Object.entries(TENTHS_PER_SEC)) {
+  it("every row is ceil(rate per second × seconds), 2-45 s at each resolution", () => {
+    for (const [head, rates] of Object.entries(HUNDREDTHS_PER_SEC)) {
       for (const res of RESOLUTIONS) {
         for (let s = 2; s <= 45; s++) {
-          expect(row(head, s, res), `${head}:${s}s:${res}`).toBe(Math.ceil((rates[res]! * s) / 10))
+          expect(row(head, s, res), `${head}:${s}s:${res}`).toBe(Math.ceil((rates[res]! * s) / 100))
         }
       }
     }
@@ -76,9 +76,9 @@ describe("the price ladder", () => {
 
   it("the bare ids are the default render, 5 s at 720p", () => {
     expect(STATIC_CREDIT_COSTS["happywan"]).toBe(row("happywan", 5))
-    expect(STATIC_CREDIT_COSTS["happywan"]).toBe(250)
+    expect(STATIC_CREDIT_COSTS["happywan"]).toBe(278)
     expect(STATIC_CREDIT_COSTS["happywan-prime"]).toBe(row("happywan-prime", 5))
-    expect(STATIC_CREDIT_COSTS["happywan-prime"]).toBe(350)
+    expect(STATIC_CREDIT_COSTS["happywan-prime"]).toBe(518)
   })
 
   it("no row past 45 s and no -ref dimension", () => {

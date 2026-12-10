@@ -20,6 +20,27 @@ import { tickNodeLinkRights, untickNodeLinkRights, useNodeLinkRightsTicked } fro
 import { RightsDeclarationBox } from "@/components/content-rights/rights-declaration-box"
 import type { DubbingData } from "@/types/nodes"
 import type { ConfigProps } from "./types"
+import { isSeedAudioDubbingLanguage, type DubbingProvider } from "@nodaro/shared/models"
+import { EngineSelect, SeedAudioDubbingLanguageSelect, SeedAudioOutputFormatSelect } from "./seed-audio-fields"
+
+/** The engines Dubbing runs on (product names, never translated). */
+const DUBBING_ENGINES = [
+  { value: "elevenlabs", label: "ElevenLabs" },
+  { value: "seed-audio-1-5-dubbing", label: "Seed Audio 1.5" },
+] as const
+
+/**
+ * The settings a switch of engine writes: the language snapped to one the new
+ * engine dubs into (the two lists differ: Seed Audio names regional variants,
+ * `pt-BR`, `es-MX`), so a node never carries a language its engine refuses.
+ */
+function engineSwitch(provider: DubbingProvider, targetLanguage: string | undefined): Partial<DubbingData> {
+  if (provider === "seed-audio-1-5-dubbing") {
+    return { provider, targetLanguage: isSeedAudioDubbingLanguage(targetLanguage) ? targetLanguage : "en" }
+  }
+  const known = ALL_LANGUAGES.some((l) => l.value === targetLanguage)
+  return { provider: undefined, targetLanguage: known ? targetLanguage : "es" }
+}
 
 export function DubbingConfig({ data, onUpdate, nodeId }: ConfigProps<DubbingData> & { readonly nodeId?: string | null }) {
   const localizeOption = useLocalizeOptionLabel()
@@ -28,8 +49,22 @@ export function DubbingConfig({ data, onUpdate, nodeId }: ConfigProps<DubbingDat
   // link, confirmed under this box (session state, `node-link-rights.ts`).
   const sourceLink = data.sourceUrl?.trim() ?? ""
   const rightsTicked = useNodeLinkRightsTicked(nodeId ?? "", sourceLink)
+  const engine: DubbingProvider = data.provider ?? "elevenlabs"
+  const engineSelect = (
+    <EngineSelect value={engine} choices={DUBBING_ENGINES} onChange={(v) => onUpdate(engineSwitch(v, data.targetLanguage))} />
+  )
+  if (engine === "seed-audio-1-5-dubbing") {
+    return (
+      <div className="flex flex-col gap-3">
+        {engineSelect}
+        <SeedAudioDubbingLanguageSelect value={data.targetLanguage} onChange={(targetLanguage) => onUpdate({ targetLanguage })} />
+        <SeedAudioOutputFormatSelect value={data.outputFormat} onChange={(outputFormat) => onUpdate({ outputFormat })} />
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-3">
+      {engineSelect}
       <div>
         <Label>{t("field.targetLanguage")}</Label>
         <Select

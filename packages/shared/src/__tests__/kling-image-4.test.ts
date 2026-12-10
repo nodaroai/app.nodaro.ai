@@ -44,11 +44,11 @@ describe("Kling Image 4.0 in the catalog", () => {
     expect(normalizeModelInput(T2I, { aspectRatio: "auto" }).aspectRatio).toBe("auto")
   })
 
-  it("is the only image model that lists 8K, and every other model still moves an 8K to a size it lists", () => {
+  it("Kling Image 4.0 and Nano Banana 3 are the only image models that list 8K, and every other model still moves an 8K to a size it lists", () => {
     expect(IMAGE_K_RESOLUTION_VALUES).toContain("8K")
     expect(IMAGE_RESOLUTION_VALUES).toContain("8K")
     for (const [id, m] of Object.entries(MODEL_CATALOG)) {
-      if (m.kind !== "image" || isKlingImage4(id)) continue
+      if (m.kind !== "image" || isKlingImage4(id) || id === "nano-banana-3") continue
       expect(m.resolutions ?? [], id).not.toContain("8K")
       const n = normalizeModelInput(id, { resolution: "8K" })
       expect(n.resolution === undefined || (m.resolutions ?? []).includes(n.resolution), id).toBe(true)

@@ -9,7 +9,8 @@
  *     (`videoProviderTakesLoneEndFrame`), not folded into a reference image;
  *   - a run with references declares `reference_task_type: "reference"`
  *     (`REFERENCE_TASK_TYPE_PROVIDERS`), so the model never reads it as an
- *     edit or an extension, which are not offered.
+ *     edit or an extension it was not asked for; Extend Video's run declares
+ *     `extend` instead.
  *
  * One KIE id per model serves every mode, so the mode is expressed purely by
  * which input keys the body carries. The generic createTask builder cannot
@@ -28,7 +29,7 @@
  * alternate route is asked about and what it is sent come from this one
  * builder.
  */
-import { applyVideoAudioToggle, isHappyWanProvider, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
+import { applyVideoAudioToggle, isHappyWanProvider, listedSeedanceTaskType, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
 import { getModel } from "@nodaro/shared/model-catalog"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
@@ -42,8 +43,9 @@ export const WAN_3_AUTO_DURATION = -1
 /**
  * The models whose run with references declares `reference_task_type:
  * "reference"`. HappyWan's own default (`auto`) lets the model read a run as an
- * edit or an extension of a reference video, which are not offered (decided
- * 2026-12-09); Wan 3.0 has no such field.
+ * edit or an extension of a reference video it was not asked for (decided
+ * 2026-12-09; a declared `extend` replaces it, 2026-12-10); Wan 3.0 has no
+ * such field.
  */
 const REFERENCE_TASK_TYPE_PROVIDERS: (modelKey: string) => boolean = isHappyWanProvider
 
@@ -87,6 +89,14 @@ export interface Wan3RequestArgs {
   /** Forwarded only when it is a real seed (0 or more) and the model takes one. */
   seed?: number
   omitSeed?: boolean
+  /**
+   * The task type the run declares, as the caller resolved it
+   * (`resolveSeedanceTaskType`). An `extend` the model's catalog lists (its
+   * `recipeTaskTypes`: only Extend Video's recipe resolves one), on a run that
+   * sends a reference video, is sent as HappyWan's `extend`
+   * (`happywan-extend`, decided 2026-12-10).
+   */
+  referenceTaskType?: string
 }
 
 export interface Wan3Request {
@@ -171,9 +181,31 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
     input.seed = args.seed
   }
 
+  // A declared extension (Extend Video on HappyWan, decided 2026-12-10): the
+  // run continues the one reference video it is sent, so the body says so and
+  // takes the clip's own shape (the schema: `extend` runs at `adaptive`
+  // only). Its set length is kept. Only where the catalog lists it and the run
+  // carries a reference video and no frame (`resolved.mode === "reference"`).
+  if (declaresExtend(args.modelKey, args.referenceTaskType, resolved.mode, resolved.referenceVideoUrls.length)) {
+    input.reference_task_type = "extend"
+    input.aspect_ratio = WAN_3_EXTEND_ASPECT
+  }
+
   // `reference_file_urls`, `reference_link_urls` and `nsfw_checker` are
   // deliberately never emitted (declared out of scope for this launch); nor
-  // HappyWan's `output_format`, `return_last_frame` or an edit / extend
-  // `reference_task_type` (not offered).
+  // HappyWan's `output_format` or `return_last_frame`.
   return { input, droppedRefImages: resolved.droppedRefImages, imageCap: limits.images }
+}
+
+/** The only aspect ratio HappyWan's `extend` takes: the clip's own. */
+const WAN_3_EXTEND_ASPECT = "adaptive"
+
+/**
+ * Whether a run declares HappyWan's `extend`: listed by the catalog, asked for,
+ * on a reference run with a reference video. The catalog lists it for Extend
+ * Video's recipe (`recipeTaskTypes`), which alone resolves it upstream: a
+ * generation request's `extend` is dropped by the routes before it gets here.
+ */
+function declaresExtend(modelKey: string, requested: string | undefined, mode: string, referenceVideoCount: number): boolean {
+  return mode === "reference" && referenceVideoCount > 0 && listedSeedanceTaskType(modelKey, requested, { recipe: true }) === "extend"
 }

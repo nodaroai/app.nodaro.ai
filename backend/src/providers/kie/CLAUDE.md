@@ -98,6 +98,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `nano-banana` | `nano-banana-pro` | [nano-banana](https://docs.kie.ai/market/google/nano-banana.md) |
 | `nano-banana-pro` | `nano-banana-pro` | [nano-banana-pro](https://docs.kie.ai/market/google/pro-image-to-image.md) |
 | `nano-banana-2-1` | `nano-banana-2-1` | [nanobanana-2-1](https://docs.kie.ai/market/google/nanobanana-2-1.md) |
+| `nano-banana-3` | `nano-banana-3` | [nano-banana-3](https://docs.kie.ai/market/google/nano-banana-3.md) — one id for t2i and edit; `image_input` up to 14; `resolution` 1K/2K/4K/8K; `background` auto/opaque/transparent (transparent writes a PNG); no seed, no `output_format` (held to its `inputFields`) |
 | `nano-banana-2-lite` | `nano-banana-2-lite` | [nano-banana-2-lite](https://docs.kie.ai/market/google/nano-banana-2-lite.md) |
 | `nano-banana-edit` | `google/nano-banana-edit` | [nano-banana-edit](https://docs.kie.ai/market/google/nano-banana-edit.md) |
 | `flux` | `flux-2/pro-text-to-image` | [flux-2 pro t2i](https://docs.kie.ai/market/flux2/pro-text-to-image.md) |
@@ -565,7 +566,17 @@ holds except:
 - A run with any reference list sends `reference_task_type: "reference"`
   (KIE's default `auto` could read it as an edit or an extension, not
   offered); a frame run, a lone last frame or a text run sends none. Never
-  `edit` / `extend`, `output_format` or `return_last_frame`.
+  `output_format` or `return_last_frame`.
+- **Extend Video** (`happywan-extend` / `happywan-prime-extend`, decided
+  2026-12-10): Seedance 2.5's tail recipe (`TAIL_RECIPES`): the source's last
+  10 s as Video1, `reference_task_type: "extend"` with `aspect_ratio:
+  "adaptive"` (the only ratio KIE's extend takes; `buildWan3Request` sends it
+  only when the catalog lists `extend` and the run carries a reference video),
+  no start image, a hard cut with the extends' sound crossfade. Priced by
+  Seedance 2.5 Extend's sent-and-added rule on its own `<id>:<res>:per-2s`
+  rows (two seconds of the model's output rate); Prime's sent seconds count
+  0.6 of an added one (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`, its clip rate
+  over its output rate). The route carries it (an `extend` price head).
 - No `seed` in the schema (catalog `noSeed`, both configs `omitSeed`).
 - Aspect ratios add `21:9` (`VIDEO_RATIOS_HAPPYWAN`). Prompt cap 20,000.
 - References 50 images / 10 videos / 10 audio clips (the schema's `maxItems`;
@@ -584,8 +595,8 @@ holds except:
   fit one 2–45 row. `happywanSendCostUsd` (`default-send-cost.ts`) is THE
   provider cost the runner, the worker's re-pricing and the default send's
   check read.
-- **Alternate route:** routable like Wan 3.0 (`video-routes.ts`, generation
-  head only, clips billed by the route, `stopFinishesStartedRun`). The routed
+- **Alternate route:** routable like Wan 3.0 (`video-routes.ts`, a generation
+  head and an `extend` head, clips billed by the route, `stopFinishesStartedRun`). The routed
   body is `happywanRoutedBody` (`routed-bodies.ts`: `reference_task_type` →
   `omni_reference_task_type`), built by admission from the same builder.
 - **Unmeasured:** render time (no `renderBudget`: a 45 s 1080p render runs on
@@ -1305,7 +1316,7 @@ Not all models use `aspect_ratio` — getting this wrong causes silent failures 
 | Param Name | Models | Values | Notes |
 |------------|--------|--------|-------|
 | `image_size` (ratio) | nano-banana, nano-banana-edit | `"1:1"`, `"16:9"`, etc. | Nano Banana base uses ratio strings as `image_size` |
-| `aspect_ratio` (ratio) | nano-banana-pro, flux, grok, gpt-image, imagen4, seedream, z-image, nano-banana-2-lite and nano-banana-2-1 (both also `auto` + banner ratios 8:1/1:8/4:1/1:4) | `"1:1"`, `"16:9"`, etc. — **per model, NOT a shared set** | Standard param name |
+| `aspect_ratio` (ratio) | nano-banana-pro, flux, grok, gpt-image, imagen4, seedream, z-image, nano-banana-2-lite, nano-banana-2-1 and nano-banana-3 (all three also `auto` + banner ratios 8:1/1:8/4:1/1:4) | `"1:1"`, `"16:9"`, etc. — **per model, NOT a shared set** | Standard param name |
 
 **The allowed ratios differ sharply per model — read `MODEL_CATALOG[...].aspectRatios`, never assume 16:9 exists.** `gpt-image` (GPT Image 1.5) accepts only `1:1 / 3:2 / 2:3` and has NO `resolution` lever at all, while its `gpt-image-2` sibling accepts `auto / 1:1 / 16:9 / 9:16 / 4:3 / 3:4` plus 1K–4K. Sending a ratio the model doesn't list returns a KIE error that `client.ts` surfaces as "Invalid aspect ratio setting" — and inside a workflow run that aborts every sibling node's results too. `normalizeModelInput` (`@nodaro/shared`) coerces a stale pair at the write and run boundaries; it derives entirely from the catalog, so a new model is covered by declaring `aspectRatios` honestly and nothing else.
 | `image_size` (named) | ideogram, qwen | `"square"`, `"landscape_16_9"`, etc. | Named values, NOT ratios! `image.ts` converts at runtime |
@@ -1768,6 +1779,15 @@ the text-to-image schema has no image field at all.
   runs (face, object, creature, scene, surround, a workflow Character or
   Location node) send no size, so they are priced at 1K
   (`plainEntityCreditIdentifier`, `workflowEntityCreditIdentifier`).
+
+### Seed Audio 1.5 wire notes (`seed-audio-1-5`, `-v2a`, `-dubbing`, `-separation`)
+
+Four market models (`bytedance/seed-audio-1-5-text-to-audio`, `-video-to-audio`, `-video-dubbing`, `-audio-separation`), each a provider on an existing node; ids, limits and prices in `@nodaro/shared` `seed-audio.ts`, the request bodies in `seed-audio.ts` here, the checks before the hold in `lib/seed-audio-checks.ts` (routes) and `lib/seed-audio-input.ts` (the workflow run), the jobs in `workers/handlers/seed-audio.ts`.
+- **Every input is allow-listed per model**: a field the model does not use is a 422, an empty string included. Each body names only its own fields and leaves out an empty one; `output_format` is sent only as `wav` (`mp3` is the default).
+- **Text to audio (dialogue)**: `prompt` must quote at least one spoken line (a prompt of music or sound effects alone is refused); `reference_audio_urls` (up to 6, MP3 / WAV, 2-30 s and 15 MB each, 180 s together) OR one `reference_image_url` (under 10 MB, 300-6000 px a side, aspect 0.4-2.5), never both. Output up to 180 s: held at 60 s, charged for the delivered file's measured length.
+- **Video to audio / dubbing**: `video_url` MP4 / MOV, 4-360 s, 200 MB, 12-60 fps, about 480p-1080p. Both return AUDIO ONLY; the worker lays it over the video (`mergeVideoAudio`, original sound dropped). Dubbing's source speech must be Chinese or English; `target_language` is one of 30 codes (`SEED_AUDIO_DUBBING_LANGUAGES`).
+- **Separation**: `audio_url` MP3 / WAV, 2-360 s, 90 MB; optional `prompt` describes the tracks. One URL per track in `resultUrls`, named in order by `resultObject.layers_data` (`speaker`, `sfx`, `bgm`). Charged per started 10 track-seconds of every returned track.
+- No reconcile recovery: a worker crash fails and refunds the run (a separation's tracks and a laid-over video are not one deliverable URL).
 
 ### seed type
 

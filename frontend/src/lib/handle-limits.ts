@@ -1,3 +1,4 @@
+import { SEED_AUDIO_LIMITS, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
 import { imageReferenceLimit, VIDEO_REF_LIMITS_BY_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, videoProviderAppendsFrames, videoKeyframesMiddleCap } from "@nodaro/shared/models"
 import { getModel, hasFeature, IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 import { isAnalyzablePicker } from "@nodaro/prompts/picker-catalogs"
@@ -351,8 +352,15 @@ export function getHandleConnectionLimit(
   // are concatenated upstream), so they are NOT capped here. MMAudio is the
   // only provider today; if more providers are added, switch to a per-
   // provider table the same way generate-video does above.
+  const sfxSeed = (node.data as { provider?: string } | undefined)?.provider === SEED_AUDIO_V2A_ID
   if (node.type === "video-sfx" && handleId === "video") {
-    return { limit: 1, providerLabel: "MMAudio", isMultiProviderMin: false }
+    return { limit: 1, providerLabel: sfxSeed ? "Seed Audio 1.5" : "MMAudio", isMultiProviderMin: false }
+  }
+  // Video SFX's reference voices: Seed Audio 1.5 takes up to 6, MMAudio none (the pip dims).
+  if (node.type === "video-sfx" && handleId === "audioReferences") {
+    return sfxSeed
+      ? { limit: SEED_AUDIO_LIMITS.VOICE_REFS_MAX, providerLabel: "Seed Audio 1.5", isMultiProviderMin: false }
+      : { limit: 0, providerLabel: "MMAudio", isMultiProviderMin: false }
   }
 
   // Video Mask — segments exactly one clip (the route takes one videoUrl).

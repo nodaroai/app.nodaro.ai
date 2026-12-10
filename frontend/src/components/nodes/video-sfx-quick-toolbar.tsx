@@ -10,6 +10,7 @@ import { PromptEditButton } from "./prompt-edit-button"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useVideoSfxClipSec } from "@/hooks/use-video-sfx-clip-sec"
 import { videoSfxQuoteCreditId } from "@nodaro/shared/credits"
+import { SEED_AUDIO_V2A_ID, seedAudioQuoteCreditId } from "@nodaro/shared/models"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { NODE_VISUAL_SCALE_FLOOR } from "@/lib/zoom-floor"
 import type { VideoSfxNodeData } from "@/types/nodes"
@@ -61,9 +62,11 @@ export function VideoSfxQuickToolbar({
   // null when neither is known, in which case the bucket key is `:300s` and
   // the Run button shows the most the run can cost.
   const clipSec = useVideoSfxClipSec(nodeId)
-  const creditModelId = videoSfxQuoteCreditId(clipSec)
+  // Seed Audio 1.5: its per-second row for the clip (the 360 s row when unknown), one take a run.
+  const seedAudio = data.provider === SEED_AUDIO_V2A_ID
+  const creditModelId = seedAudio ? seedAudioQuoteCreditId(SEED_AUDIO_V2A_ID, clipSec) : videoSfxQuoteCreditId(clipSec)
   const baseCredits = useModelCredits(creditModelId, 1)
-  const versions = Math.min(Math.max(1, data.versions ?? 1), 4)
+  const versions = seedAudio ? 1 : Math.min(Math.max(1, data.versions ?? 1), 4)
   const credits = baseCredits * versions
 
   // NodeToolbar renders at fixed DOM scale (its portal sits outside the
@@ -161,14 +164,14 @@ export function VideoSfxQuickToolbar({
         title={t("node.mmaudioReplicate")}
       >
         <Music2 className="w-3 h-3 opacity-70" />
-        MMAudio
+        {seedAudio ? "Seed Audio 1.5" : "MMAudio"}
       </span>
 
       {/* Versions (×1–×4): how many distinct SFX takes to generate per run.
           Linear credit multiplier — applied client-side here, mirrored by
           `creditGuard.computeCredits` on the route (the clip's row ×
           versions). */}
-      <Select disabled={isRunning} value={String(versions)} onValueChange={handleVersionsChange} onOpenChange={handleOpenChange}>
+      {!seedAudio && <Select disabled={isRunning} value={String(versions)} onValueChange={handleVersionsChange} onOpenChange={handleOpenChange}>
         <SelectTrigger className={ghostTriggerClass} title={t("node.versionsPerRun")}>
           <Copy className="opacity-70" />
           <SelectValue>× {versions}</SelectValue>
@@ -180,7 +183,7 @@ export function VideoSfxQuickToolbar({
             </SelectItem>
           ))}
         </SelectContent>
-      </Select>
+      </Select>}
 
 
       {/* Run button — credits already include the upstream-duration bucket

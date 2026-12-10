@@ -207,8 +207,8 @@ describe("a model that refuses images over its limit (`refusesImagesOverLimit`)"
   const flagged = Object.values(MODEL_CATALOG).filter((m) => m.refusesImagesOverLimit === true)
   const t2iOf = (i2i: string) => Object.keys(T2I_TO_I2I_VARIANT).filter((t2i) => T2I_TO_I2I_VARIANT[t2i] === i2i)
 
-  it("is FLUX 3 Klein and Kling Image 4.0 today: every other model keeps its trim", () => {
-    expect(flagged.map((m) => m.id).sort()).toEqual([T2I, I2I, "kling-image-4", "kling-image-4-i2i"].sort())
+  it("is FLUX 3 Klein, Kling Image 4.0 and Nano Banana 3 today: every other model keeps its trim", () => {
+    expect(flagged.map((m) => m.id).sort()).toEqual([T2I, I2I, "kling-image-4", "kling-image-4-i2i", "nano-banana-3"].sort())
   })
 
   it("is an image model that takes reference images", () => {

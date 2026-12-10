@@ -1810,6 +1810,7 @@ export const en = {
   "vidcfg.resWithCredits": "{res} ({credits} credits)",
   "vidcfg.descSeedanceExtend": "Extends ANY connected video: Seedance 2 generates what happens next (sound included) and the result is stitched into one seamless clip.",
   "vidcfg.descKlingExtend": "Extends ANY connected video: Kling 4 generates what happens next (sound included) and the result is stitched into one seamless clip.",
+  "vidcfg.descHappyWanExtend": "Extends ANY connected video: HappyWan generates what happens next (sound on unless turned off) and the result is stitched into one seamless clip.",
   "vidcfg.descPixverseExtend": "Extends ANY connected video: PixVerse V6 generates what happens next (with sound, unless you turn it off), and only the new footage is joined onto your original video in one seamless clip.",
   "vidcfg.descGeminiOmniExtend": "Extends a connected 16:9 or 9:16 video: Gemini Omni Flash 1.2 generates what happens next (with sound) from its last 10 seconds, and only the new footage is joined onto your original video. It does not continue dialogue.",
   "vidcfg.descGrokExtend": "Extends a Grok Imagine video you made here (from text or an image): connect the Grok Imagine node that made it. Grok adds 6 or 10 seconds at that video's own resolution and returns the whole video with the new seconds joined on. It can't extend uploaded videos or videos from other models.",
@@ -14253,6 +14254,16 @@ export const en = {
   "proccfg.tightenTightnessStandard": "Standard — pauses over {min} ms kept at {kept} ms",
   "proccfg.tightenTightnessTight": "Tight — pauses over {min} ms kept at {kept} ms",
   // gen:units end
+  // Seed Audio 1.5 on the audio nodes
+  "audiocfg.seedTracksPrompt": "Tracks to separate (optional)",
+  "audiocfg.seedTracksPh": "e.g. the narrator's voice; the rain; the piano",
+  "audiocfg.seedTracksHint": "Empty: dialogue or vocals, sound effects and music. Charged per second of every track returned.",
+  "audiocfg.seedDubSource": "The video's speech must be Chinese or English.",
+  "audiocfg.seedV2aPh": "A rainy street at night. The guard shouts “Stop right there!”",
+  "audiocfg.seedV2aHint": "Put every spoken line in quotes. Connect up to 6 reference voices (2–30 s each).",
+  "audiocfg.seedScenePh": "A busy café. Anna: “You're late again.” Ben laughs: “Traffic.” Soft jazz plays.",
+  "audiocfg.seedSceneHint": "One prompt for the whole scene: put every spoken line in quotes; describe the sounds and music around them.",
+  "audiocfg.seedSceneRefsHint": "Connect up to 6 reference voices (2–30 s each) or one scene image, not both.",
 } as const
 
 export type MessageKey = keyof typeof en

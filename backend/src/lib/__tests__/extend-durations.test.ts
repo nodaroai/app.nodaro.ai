@@ -56,8 +56,10 @@ describe("EXTEND_DURATION_SECONDS", () => {
     expect(EXTEND_DURATION_SECONDS["runway-extend"]).toEqual(range(1, 20))
   })
 
-  it("the schema's ceiling is the longest any provider adds", () => {
-    expect(EXTEND_DURATION_MAX_SEC).toBe(30)
+  it("the schema's ceiling is the longest any provider adds: HappyWan's 45 s", () => {
+    expect(EXTEND_DURATION_MAX_SEC).toBe(45)
+    expect(EXTEND_DURATION_SECONDS["happywan-extend"]).toEqual(range(2, 45))
+    expect(EXTEND_DURATION_SECONDS["happywan-prime-extend"]).toEqual(range(2, 45))
   })
 })
 

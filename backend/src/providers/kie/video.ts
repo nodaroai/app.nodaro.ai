@@ -1764,6 +1764,7 @@ async function runWan3(
     audio: { sound: options?.sound, generateAudio: options?.generateAudio },
     seed: options?.seed,
     omitSeed: modelConfig.omitSeed,
+    referenceTaskType: options?.referenceTaskType,
   })
   if (droppedRefImages > 0) {
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the ${imageCap}-image cap`)

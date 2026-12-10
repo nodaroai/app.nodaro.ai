@@ -538,3 +538,61 @@ describe("Gemini Omni Flash 1.2 Extend's rows", () => {
     }
   })
 })
+
+// Decided 2026-12-10: HappyWan Extend and HappyWan Prime Extend, charged per
+// second sent and added on rows of their own, each two seconds of the model's
+// own output rate; Prime's seconds sent count 0.6 of an added one.
+describe("happywan-extend and happywan-prime-extend: charged per second sent and added, on their own rows", () => {
+  const MODELS = [["happywan-extend", "happywan"], ["happywan-prime-extend", "happywan-prime"]] as const
+
+  const EXTEND_ROWS: Record<string, Record<string, number>> = {
+    "happywan-extend": { "480p": 50, "720p": 100, "1080p": 200 },
+    "happywan-prime-extend": { "480p": 100, "720p": 201, "1080p": 402 },
+  }
+
+  for (const [provider, model] of MODELS) {
+    // Priced on their own since 2026-12-10, not two seconds of the generation rows
+    // (a pricing decision, not drift): HappyWan Extend was decided to keep its
+    // first prices when HappyWan's own generation was repriced, and HappyWan
+    // Prime Extend was raised on its own.
+    it(`${provider}: one row per resolution, at its own price (${model}'s generation rows are not its source)`, () => {
+      for (const resolution of ["480p", "720p", "1080p"] as const) {
+        const row = STATIC_CREDIT_COSTS[`${provider}:${resolution}:per-2s`]
+        expect(row, resolution).toBe(EXTEND_ROWS[provider]![resolution])
+        expect(seedanceExtendRateCreditId(resolution, provider)).toBe(`${provider}:${resolution}:per-2s`)
+      }
+      expect(seedanceExtendRateCreditId(undefined, provider)).toBe(`${provider}:720p:per-2s`)
+    })
+
+    it(`${provider}: its catalog figures are the default run's charge at each resolution`, () => {
+      for (const row of MODEL_CATALOG[provider]!.pricing) {
+        const parts = parseRateQuoteCreditId(row.identifier)
+        expect(parts, row.identifier).toBeDefined()
+        expect(quoteBaseCredits(STATIC_CREDIT_COSTS[parts!.rateId]!, parts!.units), row.identifier).toBe(row.credits)
+      }
+    })
+
+    it(`${provider}: every whole-run quote parses, from its shortest source and length to the whole window and 45 s`, () => {
+      for (const duration of [2, 5, 45]) {
+        for (const sourcePictureSec of [2, 4, 10, 60, undefined]) {
+          const price = seedanceExtendPrice({ provider, duration, resolution: "720p", sourcePictureSec })
+          expect(parseRateQuoteCreditId(unitQuoteCreditId(price.rateId, price.units)), `${duration} ${sourcePictureSec}`).toEqual({ rateId: price.rateId, units: price.units })
+        }
+      }
+    })
+  }
+
+  it("prices the default run (5 s added to a 10 s source) at 720p: HappyWan 750, Prime 1106 before settings", () => {
+    const base = (provider: "happywan-extend" | "happywan-prime-extend", sourcePictureSec: number | undefined, duration?: number): number => {
+      const price = seedanceExtendPrice({ provider, duration, resolution: "720p", sourcePictureSec })
+      return quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)
+    }
+    expect(base("happywan-extend", 25)).toBe(750)
+    expect(base("happywan-prime-extend", 25)).toBe(1106)
+    expect(base("happywan-extend", 2)).toBe(350)
+    expect(base("happywan-prime-extend", 2)).toBe(624)
+    // An unknown source holds the whole 10 s window.
+    expect(base("happywan-prime-extend", undefined)).toBe(base("happywan-prime-extend", 10))
+    expect(base("happywan-extend", 10, 45)).toBe(2750)
+  })
+})

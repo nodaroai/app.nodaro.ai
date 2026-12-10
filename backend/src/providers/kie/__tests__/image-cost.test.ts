@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { GPT_IMAGE_2_KIE_CREDITS, KIE_CREDIT_USD, KIE_IMAGE_MODELS, MINIMAX_H3_IMAGE_KIE_HUNDREDTHS, MINIMAX_H3_IMAGE_REFERENCE_KIE_HUNDREDTHS } from "../models.js"
+import { GPT_IMAGE_2_KIE_CREDITS, KIE_CREDIT_USD, KIE_IMAGE_MODELS, MINIMAX_H3_IMAGE_KIE_HUNDREDTHS, MINIMAX_H3_IMAGE_REFERENCE_KIE_HUNDREDTHS, NANO_BANANA_KIE_CREDITS } from "../models.js"
 import { expectedKieCreditsFor, kieImageCostUsd, kieTaskCreditsConsumed } from "../image-cost.js"
 
 const GPT_IMAGE_2_IDS = ["gpt-image-2", "gpt-image-2-i2i"]
@@ -118,6 +118,32 @@ describe("kieImageCostUsd: MiniMax H3 Image", () => {
     expect(t2i.cost).toBeCloseTo(1.8 * KIE_CREDIT_USD, 10)
     expect(i2i.credits).toBe(2.3)
     expect(i2i.cost).toBeCloseTo(2.3 * KIE_CREDIT_USD, 10)
+  })
+})
+
+describe("kieImageCostUsd: Nano Banana 2.1 and Nano Banana 3", () => {
+  it("is KIE's figure per picture by the size sent: 4, 6, 9 and (Nano Banana 3) 18 KIE credits", () => {
+    expect(NANO_BANANA_KIE_CREDITS).toEqual({
+      "nano-banana-2-1": { "1K": 4, "2K": 6, "4K": 9 },
+      "nano-banana-3": { "1K": 4, "2K": 6, "4K": 9, "8K": 18 },
+    })
+    for (const [id, sizes] of Object.entries(NANO_BANANA_KIE_CREDITS)) {
+      const config = KIE_IMAGE_MODELS[id]!
+      for (const [size, credits] of Object.entries(sizes)) {
+        expect(kieImageCostUsd(id, config, size), `${id} ${size}`).toBe(credits * KIE_CREDIT_USD)
+      }
+    }
+  })
+
+  it("no size sent, or one the table does not name, keeps the entry's 1K figure, never NaN", () => {
+    for (const id of Object.keys(NANO_BANANA_KIE_CREDITS)) {
+      const config = KIE_IMAGE_MODELS[id]!
+      expect(config.cost, id).toBe(NANO_BANANA_KIE_CREDITS[id as keyof typeof NANO_BANANA_KIE_CREDITS]["1K"] * KIE_CREDIT_USD)
+      for (const resolution of [undefined, "1 MP", "constructor", 4]) {
+        expect(kieImageCostUsd(id, config, resolution), String(resolution)).toBe(config.cost)
+      }
+    }
+    expect(kieImageCostUsd("nano-banana-2-1", KIE_IMAGE_MODELS["nano-banana-2-1"]!, "8K")).toBe(KIE_IMAGE_MODELS["nano-banana-2-1"]!.cost)
   })
 })
 

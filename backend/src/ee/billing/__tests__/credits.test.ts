@@ -767,6 +767,17 @@ describe("CreditsService", () => {
       }
     })
 
+    it("resolves nano-banana-3 at 1K / 2K / 4K / 8K (t2i and i2i)", () => {
+      for (const [resolution, credits] of [["1K", 20], ["2K", 22], ["4K", 31], ["8K", 61]] as const) {
+        expect(CreditsService.estimateWorkflowBaseCredits([
+          { type: "generate-image", data: { provider: "nano-banana-3", resolution } },
+        ])).toBe(credits)
+        expect(CreditsService.estimateWorkflowBaseCredits([
+          { type: "image-to-image", data: { provider: "nano-banana-3", resolution } },
+        ])).toBe(credits)
+      }
+    })
+
     it("resolves seedream-5-flash flat at 1K / 2K (t2i and i2i)", () => {
       for (const resolution of ["1K", "2K"] as const) {
         expect(CreditsService.estimateWorkflowBaseCredits([

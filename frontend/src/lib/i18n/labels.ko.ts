@@ -277,6 +277,8 @@ const HANDLE_LABELS_KO: Record<string, string> = {
   "Analysis": "분석",
   "Audio": "오디오",
   "Audio Refs": "오디오 레퍼런스",
+
+  "Scene Image": "장면 이미지",
   "Voice Refs": "음성 레퍼런스",
   "Clips": "클립",
   "End Frame": "종료 프레임",
@@ -650,6 +652,8 @@ const MODEL_DESCRIPTIONS_KO: Record<string, string> = {
   "Extended duration support": "더 긴 길이 지원",
   "Sharper quality, text and character consistency, up to 4K": "더 선명한 품질, 텍스트와 캐릭터 일관성, 최대 4K",
   "Consistent edits, up to 10 references and 4K output": "일관된 편집, 레퍼런스 최대 10장, 4K 출력",
+  "Newest Nano Banana — transparent backgrounds, up to 8K": "최신 Nano Banana — 투명 배경, 최대 8K",
+  "Newest Nano Banana edits — up to 14 references and 8K output": "최신 Nano Banana 편집 — 레퍼런스 최대 14장, 8K 출력",
   "Fast 1K edits, up to 10 reference images": "빠른 1K 편집, 레퍼런스 이미지 최대 10장",
   "Fast, low-cost Seedream at 1K or 2K": "빠르고 저렴한 Seedream, 1K 또는 2K",
   "Fast, low-cost Seedream edits, up to 10 input images": "빠르고 저렴한 Seedream 편집, 입력 이미지 최대 10장",
@@ -1020,6 +1024,14 @@ const OPTION_LABELS_KO: Record<string, string> = {
   "Quality (best)": "품질 우선(최고 품질)",
   "English": "영어",
   "Japanese": "일본어",
+
+  "Portuguese (Brazil)": "포르투갈어(브라질)",
+
+  "Portuguese (Portugal)": "포르투갈어(포르투갈)",
+
+  "Spanish (Spain)": "스페인어(스페인)",
+
+  "Spanish (Mexico)": "스페인어(멕시코)",
   "Chinese": "중국어",
   "German": "독일어",
   "Hindi": "힌디어",

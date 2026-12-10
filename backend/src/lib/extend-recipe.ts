@@ -20,6 +20,12 @@
  * - Kling 4: the last 3 seconds and the source's last frame as the opening
  *   image, with its own prompt, and the same stitch as Seedance 2.0. Priced on
  *   its per-length rows.
+ * - HappyWan and HappyWan Prime (decided 2026-12-10): Seedance 2.5's recipe on
+ *   HappyWan — the source's last 10 seconds declared as an extension
+ *   (`reference_task_type: "extend"`), no start image, the same hard cut —
+ *   from a source of at least 2 s (HappyWan's shortest reference video).
+ *   Charged per second sent and added on their own rows; Prime's seconds sent
+ *   at its lower reference-video rate (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`).
  * - Gemini Omni Flash 1.2 (decided 2026-11-17, on fal): the last 10 seconds
  *   (all of a shorter source) as the clip to continue, the user's prompt as
  *   written. The model returns the clip it was sent, its last frames
@@ -66,7 +72,7 @@ export interface TailRecipeStitch {
 
 export interface TailRecipe {
   /** The video model that generates the continuation. */
-  genModel: "seedance-2-5" | "seedance-2-5-flash" | "seedance-2" | "kling-4" | "gemini-omni-flash-1-2"
+  genModel: "seedance-2-5" | "seedance-2-5-flash" | "seedance-2" | "kling-4" | "gemini-omni-flash-1-2" | "happywan" | "happywan-prime"
   /**
    * Where the continuation is generated: KIE through the capability router
    * (absent, every Seedance and Kling recipe), or fal's extend endpoint called
@@ -123,6 +129,10 @@ const seedance20Prompt = (userPrompt: string | null | undefined): string =>
 /** Seedance 2.5's prompt: the provider guide's extension trigger, then what happens next. */
 const seedance25Prompt = (userPrompt: string | null | undefined, addedSec: number): string =>
   `Extend @video_1 forward by ${addedSec} seconds: ${userText(userPrompt)}`
+
+/** HappyWan's prompt: its own reference token (Video1, no space), then what happens next. */
+const happywanPrompt = (userPrompt: string | null | undefined, addedSec: number): string =>
+  `Continue Video1 forward by ${addedSec} seconds: ${userText(userPrompt)}`
 
 /** Kling 4's prompt. */
 const klingPrompt = (userPrompt: string | null | undefined): string =>
@@ -226,6 +236,38 @@ export const TAIL_RECIPES: Record<TailExtendProvider, TailRecipe> = {
       fallbackTrims: { trimEndFrames: 0, trimStartFrames: 0 },
       audioFadeSec: SEEDANCE_2_EXTEND_STITCH.audioFadeSec,
       dropLeadingRepeats: true,
+    },
+  },
+  // Seedance 2.5's recipe on HappyWan (decided 2026-12-10): the same 10 s
+  // window declared as an extension (HappyWan's `reference_task_type:
+  // "extend"`, `buildWan3Request`; the catalog's `recipeTaskTypes`, so only
+  // this recipe declares it), no start image, the same hard cut. MP4 only. Its
+  // shortest source is HappyWan's shortest reference video, 2 s. Prime's below
+  // is the same recipe.
+  "happywan-extend": {
+    genModel: "happywan",
+    tailSec: SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
+    minSourceSec: SEEDANCE_EXTEND_MIN_SOURCE_SEC["happywan-extend"],
+    window: TAIL_RECIPE_WINDOWS["happywan-extend"],
+    startImage: false,
+    referenceTaskType: "extend",
+    prompt: happywanPrompt,
+    stitch: {
+      fallbackTrims: { trimEndFrames: 0, trimStartFrames: 0 },
+      audioFadeSec: SEEDANCE_2_EXTEND_STITCH.audioFadeSec,
+    },
+  },
+  "happywan-prime-extend": {
+    genModel: "happywan-prime",
+    tailSec: SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
+    minSourceSec: SEEDANCE_EXTEND_MIN_SOURCE_SEC["happywan-prime-extend"],
+    window: TAIL_RECIPE_WINDOWS["happywan-prime-extend"],
+    startImage: false,
+    referenceTaskType: "extend",
+    prompt: happywanPrompt,
+    stitch: {
+      fallbackTrims: { trimEndFrames: 0, trimStartFrames: 0 },
+      audioFadeSec: SEEDANCE_2_EXTEND_STITCH.audioFadeSec,
     },
   },
 }

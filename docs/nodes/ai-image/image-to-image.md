@@ -54,6 +54,7 @@ A mask limits the edit to the area painted white; black is kept. Four models tak
 |----------|-------|-------------|----------------|
 | nano-banana | Nano Banana | Fast iteration, quick transforms | General I2I |
 | nano-banana-2 | Nano Banana 2 | Updated Nano Banana; 1K/2K/4K resolution. Superseded by Nano Banana 2.1 (`nano-banana-2-1`); still available. | General I2I, resolution options |
+| nano-banana-3 | Nano Banana 3 | Google's newest Nano Banana for edits; 1K / 2K / 4K / 8K at **22<!-- credits: nano-banana-3 --> / 25<!-- credits: nano-banana-3:2K --> / 35<!-- credits: nano-banana-3:4K --> / 68 credits**<!-- credits: nano-banana-3:8K -->, a transparent or opaque background | Up to 14 input images, resolution and background options |
 | nano-banana-2-1 | Nano Banana 2.1 | Consistent edits with strong character consistency and text rendering; 1K / 2K / 4K at **11<!-- credits: nano-banana-2-1 --> / 22<!-- credits: nano-banana-2-1:2K --> / 33 credits**<!-- credits: nano-banana-2-1:4K --> | Up to 10 input images, resolution options |
 | nano-banana-2-lite | Nano Banana 2 Lite | Fast, low-cost 1K edits (Gemini 3.1 Flash-Lite); flat 11 credits<!-- credits: nano-banana-2-lite --> | Up to 10 input images |
 | nano-banana-pro | Nano Banana Pro | Higher detail, production images | General I2I, resolution options |

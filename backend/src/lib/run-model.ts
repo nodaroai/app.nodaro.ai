@@ -151,9 +151,11 @@ export function judgesJobRunModel(jobName: string): boolean {
  * The model a job built for a workflow node RUNS on, as a model restriction
  * judges it — the workflow lane's counterpart of `CreditGuardOpts.runModel`,
  * read off the BUILT job: its payload, with every default the build filled in,
- * and the id it reserves under. A job the resolved-model registry knows answers
- * through `judgedModelOfJob` (as its handler decides, before generate-image's
- * image-to-image swap); a fixed-model job answers its reserved id; a job judged
+ * and the id it reserves under. A fixed-model job answers its reserved id (a
+ * dub's row is the model it runs, the project API's stamp included, even though
+ * the resolved-model registry also knows the job, to stamp its row); a job the
+ * resolved-model registry knows answers through `judgedModelOfJob` (as its
+ * handler decides, before generate-image's image-to-image swap); a job judged
  * on its payload's model answers it (`PAYLOAD_MODEL_OF_JOB`); any other job
  * answers undefined.
  */
@@ -162,7 +164,8 @@ export function jobRunModelOfBuild(
   payload: Readonly<Record<string, unknown>>,
   modelIdentifier: string,
 ): string | undefined {
+  if (FIXED_MODEL_JOBS.has(jobName)) return textField(modelIdentifier)
   if (Object.hasOwn(RESOLVED_MODEL_OF_JOB, jobName)) return judgedModelOfJob(jobName, payload)
   if (Object.hasOwn(PAYLOAD_MODEL_OF_JOB, jobName)) return PAYLOAD_MODEL_OF_JOB[jobName]!(payload)
-  return FIXED_MODEL_JOBS.has(jobName) ? textField(modelIdentifier) : undefined
+  return undefined
 }

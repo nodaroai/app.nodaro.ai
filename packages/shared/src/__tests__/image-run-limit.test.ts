@@ -34,7 +34,7 @@ const TRIMMED_IN_WORKFLOWS = [
   "minimax-h3-image",
   "minimax-h3-image-i2i",
 ]
-const REFUSED_EVERYWHERE = ["flux-3-klein", "flux-3-klein-i2i"]
+const REFUSED_EVERYWHERE = ["flux-3-klein", "flux-3-klein-i2i", "nano-banana-3"]
 /** Held to the default request limit: trimmed at their reference limit on every run. */
 const UNCHANGED = ["nano-banana-pro", "flux-2-pro", "gpt-image-2-6-economy-i2i", "seedream-5-flash-i2i"]
 

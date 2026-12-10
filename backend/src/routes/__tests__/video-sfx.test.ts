@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify from "fastify"
 import * as clipProbe from "../../lib/video-utility-probe.js"
+import * as ffmpegUtils from "../../providers/video/ffmpeg-utils.js"
 
 // The base price of each bucket row, as the static table lists it (the
 // mapping from a length to its row is tested in @nodaro/shared).
@@ -102,6 +103,59 @@ describe("probeDurationPreHandler", () => {
     expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({
       error: "video_duration_exceeds_limit",
     }))
+  })
+})
+
+describe("probeDurationPreHandler — Seed Audio 1.5", () => {
+  const MP4 = JSON.stringify({
+    format: { format_name: "mov,mp4,m4a,3gp,3g2,mj2", duration: "20", size: "1000" },
+    streams: [{ width: 1280, height: 720, avg_frame_rate: "30/1" }],
+  })
+  const VOICE = JSON.stringify({ format: { format_name: "mp3", duration: "10", size: "1000" } })
+  const makeReq = (body: Record<string, unknown>) => ({
+    body: { provider: "seed-audio-1-5-v2a", videoUrl: "https://example.com/v.mp4", prompt: '"Run!"', ...body },
+    log: { warn: vi.fn() },
+  } as any)
+  const makeReply = () => ({ code: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() } as any)
+
+  beforeEach(() => vi.restoreAllMocks())
+
+  it("holds the measured video's row", async () => {
+    vi.spyOn(clipProbe, "probeClipLengthSec").mockResolvedValue(20)
+    const read = vi.spyOn(ffmpegUtils, "readProbeSource").mockImplementation(async (src: string) => (src.endsWith(".mp3") ? VOICE : MP4) as never)
+    const { probeDurationPreHandler } = await import("../video-sfx.js")
+    const req = makeReq({ referenceAudioUrls: ["https://example.com/a.mp3"] })
+    const reply = makeReply()
+    await probeDurationPreHandler(req, reply)
+    expect(reply.code).not.toHaveBeenCalled()
+    expect(req.probedCreditId).toBe("seed-audio-1-5-v2a:20s")
+    expect(read).toHaveBeenCalledWith("https://example.com/a.mp3", expect.any(Function), expect.anything())
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a voice that is a local path", { referenceAudioUrls: ["/etc/passwd"] }],
+    ["a voice on a private address", { referenceAudioUrls: ["http://127.0.0.1/a.mp3"] }],
+    ["more than 6 voices", { referenceAudioUrls: Array.from({ length: 7 }, (_, i) => `https://example.com/${i}.mp3`) }],
+    ["a prompt with no quoted line", { prompt: "rain on a roof" }],
+  ])("refuses %s before any probe, in the route's refusal shape", async (_what, body) => {
+    const clip = vi.spyOn(clipProbe, "probeClipLengthSec")
+    const read = vi.spyOn(ffmpegUtils, "readProbeSource")
+    const { probeDurationPreHandler } = await import("../video-sfx.js")
+    const reply = makeReply()
+    await probeDurationPreHandler(makeReq(body), reply)
+    expect(reply.code).toHaveBeenCalledWith(400)
+    expect(reply.send).toHaveBeenCalledWith({ error: "validation_error", message: expect.any(String) })
+    expect(read).not.toHaveBeenCalled()
+    expect(clip).not.toHaveBeenCalled()
+  })
+
+  it("a video outside 4-360 s is refused", async () => {
+    vi.spyOn(clipProbe, "probeClipLengthSec").mockResolvedValue(400)
+    const { probeDurationPreHandler } = await import("../video-sfx.js")
+    const reply = makeReply()
+    await probeDurationPreHandler(makeReq({}), reply)
+    expect(reply.code).toHaveBeenCalledWith(400)
+    expect(reply.send).toHaveBeenCalledWith(expect.objectContaining({ error: "media_duration_out_of_range" }))
   })
 })
 

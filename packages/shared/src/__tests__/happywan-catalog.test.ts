@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { MODEL_CATALOG } from "../model-catalog.js"
+import { listedSeedanceTaskType, resolveSeedanceTaskType, supportsReferenceTaskType } from "../model-constants.js"
 import {
   IMAGE_TO_VIDEO_PROVIDERS,
   TEXT_TO_VIDEO_PROVIDERS,
@@ -230,5 +231,38 @@ describe("happywan credit identifiers — totality over (duration × resolution)
         expect(built).toBe(row.identifier)
       }
     }
+  })
+})
+
+// Decided 2026-12-10: HappyWan's `extend` is declared by Extend Video's recipe
+// alone. A generation request (the generate-video route, a workflow node, MCP)
+// asking for it runs undeclared, and the model offers no task type there.
+describe("happywan extend: the recipe's task type only", () => {
+  const facts = (provider: string, recipe: boolean) => ({
+    provider, requested: "extend", referenceImageCount: 0, referenceAudioCount: 0,
+    referenceVideoSec: [6], aspectRatio: "16:9", duration: 5, recipe,
+  })
+
+  it("lists no generation task type, and extend only for the recipe", () => {
+    for (const id of IDS) {
+      expect(MODEL_CATALOG[id]!.referenceTaskTypes, id).toBeUndefined()
+      expect(supportsReferenceTaskType(id), id).toBe(false)
+      expect(listedSeedanceTaskType(id, "extend"), id).toBeUndefined()
+      expect(listedSeedanceTaskType(id, "extend", { recipe: true }), id).toBe("extend")
+      expect(listedSeedanceTaskType(id, "edit", { recipe: true }), id).toBeUndefined()
+    }
+  })
+
+  it("a generation request's extend is not declared; the recipe's is, at adaptive", () => {
+    for (const id of IDS) {
+      expect(resolveSeedanceTaskType(facts(id, false)).taskType, id).toBeUndefined()
+      const run = resolveSeedanceTaskType(facts(id, true))
+      expect(run.taskType, id).toBe("extend")
+      expect(run.aspectRatio, id).toBe("adaptive")
+    }
+  })
+
+  it("Seedance 2.5 still declares extend from a generation request", () => {
+    expect(resolveSeedanceTaskType(facts("seedance-2-5", false)).taskType).toBe("extend")
   })
 })

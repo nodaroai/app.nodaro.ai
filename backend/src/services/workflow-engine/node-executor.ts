@@ -125,6 +125,7 @@ import { isImageRouteJobType } from "../../lib/image-route-request.js"
 import { videoUtilityChargeBaseCredits } from "../../lib/video-utility-credits.js"
 import { stampVideoUtilityLength, videoUtilityMeasuredBaseCredits, videoUtilityReserveUnits } from "../../lib/video-utility-length.js"
 import { stampVideoSfxDuration, videoSfxReserveId } from "../../lib/video-sfx-duration.js"
+import { seedAudioReserveId, stampSeedAudioInput } from "../../lib/seed-audio-input.js"
 import { aiAvatarReserveId, stampAiAvatarAudioLength } from "../../lib/ai-avatar-audio-length.js"
 import { stampVideoDepthInput, videoDepthReserveId } from "../../lib/video-depth-input.js"
 import { motionTransferReserveId, motionTransferStampedBaseCredits, stampMotionTransferInput } from "../../lib/motion-transfer-input.js"
@@ -2774,6 +2775,17 @@ async function executeWorkerNode(
     err.errorCode = sfxRefusal.code
     throw err
   }
+  // Seed Audio 1.5 (dialogue, video to audio, dubbing, separation): the routes'
+  // own checks — the spoken line, the voices, the video's or the audio's length
+  // — and the row the run holds, stamped before input_data is written and
+  // before anything is reserved. A refusal leaves no jobs row.
+  const seedAudioRefusal = await stampSeedAudioInput(jobName, payload)
+  if (seedAudioRefusal) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    const err = new Error(seedAudioRefusal.message) as Error & { errorCode?: string }
+    err.errorCode = seedAudioRefusal.code
+    throw err
+  }
   // AI Avatar in audio mode: the route's own rule — measure the audio through
   // the probe guard and stamp the duration bucket it holds — before input_data
   // is written and before anything is reserved. Every edition, as the route's
@@ -3252,6 +3264,8 @@ async function executeWorkerNode(
       const reserveModelIdentifier =
         meteredHold?.chargeId ??
         (await computeEditPlanReserveId(jobName, payload, editPlanPerMinute)) ??
+        // Seed Audio 1.5: the row `stampSeedAudioInput` stamped above.
+        seedAudioReserveId(jobName, payload) ??
         videoSfxReserveId(jobName, payload) ??
         // AI Avatar in audio mode: the bucket of the audio `stampAiAvatarAudioLength` measured above.
         aiAvatarReserveId(jobName, payload) ??

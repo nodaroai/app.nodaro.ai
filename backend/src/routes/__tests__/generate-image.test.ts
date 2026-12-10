@@ -953,6 +953,15 @@ describe("POST /v1/generate-image", () => {
         expect(withBase.json().error.message).toContain("would send 11: remove 1")
       })
 
+      it("Nano Banana 3 takes 14 and says how many to remove", async () => {
+        setupSupabaseMock({})
+        expect((await post("nano-banana-3", 14)).statusCode).toBe(200)
+        const fifteen = await post("nano-banana-3", 15)
+        expect(fifteen.statusCode).toBe(400)
+        expect(fifteen.json().error.code).toBe("validation_error")
+        expect(fifteen.json().error.message).toContain("Nano Banana 3 takes at most 14 input images, the source or base image included, and this run would send 15: remove 1.")
+      })
+
       it("Seedream 5.5 refuses a prompt shorter than 5 characters, before any job row", async () => {
         setupSupabaseMock({})
         const res = await app.inject({

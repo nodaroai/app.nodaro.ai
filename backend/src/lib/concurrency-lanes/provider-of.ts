@@ -73,6 +73,7 @@ import { laneClassOf } from "./registry.js"
 import { HOUSE_MODELS_PROVIDER, isOwnLabelModel } from "../house-models-served.js"
 import { canonicalTtsProvider } from "@nodaro/shared/model-catalog"
 import { isGeminiTtsModel } from "../../providers/kie/gemini-tts-models.js"
+import { SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_DUBBING_ID, SEED_AUDIO_SEPARATION_ID, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
 
 /**
  * Core handlers that call one provider client whatever the payload (each
@@ -82,15 +83,12 @@ const CORE_HANDLER_PROVIDERS: Readonly<Record<string, string>> = Object.freeze({
   "voice-changer": "elevenlabs", // directVoiceChanger
   "voice-design": "elevenlabs", // designVoice
   "voice-remix": "elevenlabs", // remixVoice
-  "dubbing": "elevenlabs", // startDubbing
   "forced-alignment": "elevenlabs", // forcedAlignment / forcedAlignmentFromBuffer
   "audio-isolation": "elevenlabs", // directAudioIsolation (ElevenLabs' own API)
-  "audio-separation": "replicate", // ReplicateAudioSeparationProvider (Demucs)
   "generate-music": "replicate", // providers/audio/generate-music.ts: every engine is a replicate.run
   "video-retake": "replicate", // runLtxRetake (LTX on Replicate)
   "face-swap": "replicate", // replicateFaceSwap
   "generate-mask": "replicate", // runGroundedSam
-  "video-sfx": "replicate", // generateVideoSfx (MMAudio)
   "video-mask": "fal", // runSam3Video — every VIDEO_MASK_PROVIDERS model is a fal model
   "ai-avatar": "heygen", // generateAvatarVideo
   "cinematic-avatar": "heygen", // generateCinematicAvatar
@@ -240,7 +238,13 @@ export const ROUTED_JOBS: Readonly<Record<string, (d: Data) => string | null>> =
   // A Gemini speech model runs as a KIE task (workers/handlers/audio-ai.ts); every other is directElevenLabsTTS.
   "text-to-speech": (d) => (isGeminiTtsModel(canonicalTtsProvider(str(d.provider) ?? "")) ? "kie" : "elevenlabs"),
   // A Gemini dialogue model runs as a KIE task too; every other is directElevenLabsDialogue.
-  "text-to-dialogue": (d) => (isGeminiTtsModel(str(d.provider)) ? "kie" : "elevenlabs"),
+  // Seed Audio 1.5 runs as a KIE task on each node it joined (workers/handlers/seed-audio.ts);
+  // otherwise startDubbing (ElevenLabs), Demucs and MMAudio (Replicate).
+  "dubbing": (d) => (str(d.provider) === SEED_AUDIO_DUBBING_ID ? "kie" : "elevenlabs"),
+  "audio-separation": (d) => (str(d.provider) === SEED_AUDIO_SEPARATION_ID ? "kie" : "replicate"),
+  "video-sfx": (d) => (str(d.provider) === SEED_AUDIO_V2A_ID ? "kie" : "replicate"),
+  // Seed Audio 1.5 is a KIE task as well.
+  "text-to-dialogue": (d) => (isGeminiTtsModel(str(d.provider)) || str(d.provider) === SEED_AUDIO_DIALOGUE_ID ? "kie" : "elevenlabs"),
   // tangoflux (Replicate) is reachable only from a stale payload; elevenlabs-sfx is the default.
   "text-to-audio": (d) => (str(d.provider) === "tangoflux" ? "replicate" : "elevenlabs"),
   "transcribe": (d) => {

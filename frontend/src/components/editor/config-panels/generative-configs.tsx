@@ -75,6 +75,7 @@ function IMAGE_MODEL_LABELS(): Record<string, string> {
     "nano-banana-pro": tx("cfgext.genImgNanoBananaPro"),
     "nano-banana-2": tx("cfgext.genImgNanoBanana2"),
     "nano-banana-2-1": "Nano Banana 2.1",
+    "nano-banana-3": "Nano Banana 3",
     flux: "Flux Pro",
     "gpt-image": "GPT Image",
     "gpt-image-2": "GPT Image 2",

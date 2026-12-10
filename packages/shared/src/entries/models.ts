@@ -94,6 +94,7 @@ export {
   VIDEO_UPSCALE_PROVIDERS,
   EXTEND_VIDEO_PROVIDERS,
   isSeedanceExtendProvider,
+  isHappyWanExtendProvider,
   isTailExtendProvider,
   PIXVERSE_V6_EXTEND_PROVIDER,
   isPixverseExtendProvider,
@@ -127,6 +128,12 @@ export {
   TTS_OUTPUT_FORMAT_FILES,
   DIALOGUE_PROVIDERS,
   DEFAULT_DIALOGUE_PROVIDER,
+  AUDIO_SEPARATION_PROVIDERS,
+  DEFAULT_AUDIO_SEPARATION_PROVIDER,
+  VIDEO_SFX_PROVIDERS,
+  DEFAULT_VIDEO_SFX_PROVIDER,
+  DUBBING_PROVIDERS,
+  DEFAULT_DUBBING_PROVIDER,
   TEXT_TO_AUDIO_PROVIDERS,
   DEFAULT_TEXT_TO_AUDIO_PROVIDER,
   MUSIC_PROVIDERS,
@@ -408,6 +415,7 @@ export type {
   VideoUpscaleProvider,
   ExtendVideoProvider,
   SeedanceExtendProvider,
+  HappyWanExtendProvider,
   TailExtendProvider,
   PixverseExtendProvider,
   CatalogExtendProvider,
@@ -418,6 +426,9 @@ export type {
   TtsProvider,
   TtsOutputFormat,
   DialogueProvider,
+  AudioSeparationProvider,
+  VideoSfxProvider,
+  DubbingProvider,
   TextToAudioProvider,
   MusicProvider,
   TranscribeProvider,
@@ -525,6 +536,8 @@ export {
 } from "../dialogue-capabilities.js"
 export * from "../provider-directive-defaults.js"
 export * from "../lora-routing.js"
+// Seed Audio 1.5: four models on four audio nodes — ids, limits, languages and per-second price rows.
+export * from "../seed-audio.js"
 export { SUNO_TRACK_SOURCE_TYPES } from "../suno-track-sources.js"
 // Suno Separate's public contract: modes, stem names, each mode's credit id, result + handle fields.
 export {

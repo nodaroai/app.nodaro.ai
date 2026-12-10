@@ -1846,6 +1846,7 @@ export const ja: ChromeDict = {
   "vidcfg.resWithCredits": "{res}（{credits} クレジット）",
   "vidcfg.descSeedanceExtend": "接続したどの動画でも延長できます。Seedance 2 が続きを生成し（サウンドを含む）、その結果を 1 本のシームレスなクリップにつなぎ合わせます。",
   "vidcfg.descKlingExtend": "接続したどの動画でも延長できます。Kling 4 が続きを生成し（サウンドを含む）、その結果を 1 本のシームレスなクリップにつなぎ合わせます。",
+  "vidcfg.descHappyWanExtend": "接続したどの動画でも延長できます。HappyWan が続きを生成し（オフにしない限りサウンド付き）、その結果を 1 本のシームレスなクリップにつなぎ合わせます。",
   "vidcfg.descPixverseExtend": "接続したどの動画でも延長できます。PixVerse V6 が続きを生成し（オフにしない限りサウンド付き）、新しい部分だけを元の動画につなぎ合わせて 1 本のシームレスなクリップにします。",
   "vidcfg.descGeminiOmniExtend": "接続された16:9または9:16の動画を延長します。Gemini Omni Flash 1.2が最後の10秒から続きの場面を（音声付きで）生成し、新しい部分だけを元の動画につなげます。会話の続きは生成しません。",
   "vidcfg.descGrokExtend": "ここで作成した Grok Imagine の動画（テキストまたは画像から生成）を延長します。その動画を作成した Grok Imagine ノードを接続してください。Grok は動画と同じ解像度で 6 秒または 10 秒を追加し、新しい部分をつなげた動画全体を返します。アップロードした動画や他のモデルの動画は延長できません。",
@@ -13944,4 +13945,14 @@ export const ja: ChromeDict = {
   "proccfg.tightenTightnessStandard": "標準 — {min} ms を超えるポーズを {kept} ms に",
   "proccfg.tightenTightnessTight": "詰める — {min} ms を超えるポーズを {kept} ms に",
   // gen:units end
+  // Seed Audio 1.5 on the audio nodes
+  "audiocfg.seedTracksPrompt": "分離するトラック（任意）",
+  "audiocfg.seedTracksPh": "例：ナレーターの声、雨音、ピアノ",
+  "audiocfg.seedTracksHint": "空欄：会話またはボーカル、効果音、音楽。返されたすべてのトラックの秒数で課金されます。",
+  "audiocfg.seedDubSource": "動画の音声は中国語か英語である必要があります。",
+  "audiocfg.seedV2aPh": "夜の雨の通り。警備員が「止まれ！」と叫ぶ。",
+  "audiocfg.seedV2aHint": "話すセリフはすべて引用符で囲んでください。参照音声を最大6つ（各2〜30秒）接続できます。",
+  "audiocfg.seedScenePh": "にぎやかなカフェ。アンナ：「また遅刻ね。」ベンが笑う：「渋滞でさ。」静かなジャズが流れる。",
+  "audiocfg.seedSceneHint": "シーン全体を1つのプロンプトで：話すセリフは引用符で囲み、周りの音や音楽を書きます。",
+  "audiocfg.seedSceneRefsHint": "参照音声を最大6つ（各2〜30秒）またはシーン画像を1枚接続できます。両方は使えません。",
 }

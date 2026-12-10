@@ -17,6 +17,13 @@
  * Callers: the routes that enqueue these jobs (at insert) and the workflow
  * engine's orchestrator rows (`node-executor.ts`, from the built payload).
  */
+import {
+  DEFAULT_VIDEO_SFX_PROVIDER,
+  SEED_AUDIO_DIALOGUE_ID,
+  SEED_AUDIO_DUBBING_ID,
+  SEED_AUDIO_SEPARATION_ID,
+  SEED_AUDIO_V2A_ID,
+} from "@nodaro/shared/models"
 import { motionTransferModelOf, videoUpscaleModelOf } from "@nodaro/render-rules"
 import { LLM_FEATURE_DEFAULTS, resolveScriptModelId } from "@nodaro/shared/llm-models"
 import { defaultImageModel, IMAGE_MODEL_ROLE_DEFAULTS, MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -35,6 +42,7 @@ import {
   OBJECT_MOTION_DEFAULT_PROVIDER, TEXT_TO_VIDEO_DEFAULT_PROVIDER, VIDEO_DEPTH_DEFAULT_PROVIDER, VIDEO_RETAKE_MODEL, QUEUED_VIDEO_TO_VIDEO_PROVIDER,
   VIDEO_UPSCALE_DEFAULT_PROVIDER, VOICED_VIDEO_DEFAULT_PROVIDER, type GenerateImageModelInput,
 } from "../workers/handlers/default-models.js"
+import { dubbingModelIdentifier } from "./dubbing-model.js"
 import { lottieModelId } from "./lottie-request.js"
 import { ttsModelOf } from "./omitted-tts-provider.js"
 
@@ -104,7 +112,7 @@ export const RESOLVED_MODEL_OF_JOB: Readonly<Record<string, (d: Data) => string 
   "generate-location-motion": withDefault(LOCATION_MOTION_DEFAULT_PROVIDER),
   "generate-object-motion": withDefault(OBJECT_MOTION_DEFAULT_PROVIDER),
   "generate-creature-motion": withDefault(CREATURE_MOTION_DEFAULT_PROVIDER),
-  // The extensions (veo-extend, runway-extend, ltx-2.3-pro, seedance-2-5-extend, seedance-2-5-flash-extend, seedance-2-0-extend, kling-4-extend, gemini-omni-flash-1-2-extend, pixverse-v6-extend, grok-extend) are catalog ids; `model` is a tier.
+  // The extensions (veo-extend, runway-extend, ltx-2.3-pro, seedance-2-5-extend, seedance-2-5-flash-extend, seedance-2-0-extend, kling-4-extend, gemini-omni-flash-1-2-extend, happywan-extend, happywan-prime-extend, pixverse-v6-extend, grok-extend) are catalog ids; `model` is a tier.
   "extend-video": (d) => str(d.provider),
   "video-depth": withDefault(VIDEO_DEPTH_DEFAULT_PROVIDER),
   // A retake runs LTX 2.3 Pro's retake task, whatever its payload says (it is priced on its own retake row).
@@ -112,8 +120,14 @@ export const RESOLVED_MODEL_OF_JOB: Readonly<Record<string, (d: Data) => string 
   "video-mask": withDefault(DEFAULT_VIDEO_MASK_PROVIDER),
   // Audio
   "text-to-speech": (d) => ttsModelOf(str(d.provider), typeof d.text === "string" ? d.text : ""),
-  "text-to-dialogue": (d) => dialogueProviderOf(d.provider),
+  // Seed Audio 1.5 is not a dialogue model: the job ran as itself.
+  "text-to-dialogue": (d) => (d.provider === SEED_AUDIO_DIALOGUE_ID ? SEED_AUDIO_DIALOGUE_ID : dialogueProviderOf(d.provider)),
   "text-to-audio": withDefault(DEFAULT_TEXT_TO_AUDIO_PROVIDER),
+  // Seed Audio 1.5 runs as itself; otherwise ElevenLabs's dubbing model for the language,
+  // Demucs (priced and named `audio-separation`) and MMAudio.
+  "dubbing": (d) => (d.provider === SEED_AUDIO_DUBBING_ID ? SEED_AUDIO_DUBBING_ID : dubbingModelIdentifier(d.targetLanguage)),
+  "audio-separation": (d) => (d.provider === SEED_AUDIO_SEPARATION_ID ? SEED_AUDIO_SEPARATION_ID : "audio-separation"),
+  "video-sfx": (d) => (d.provider === SEED_AUDIO_V2A_ID ? SEED_AUDIO_V2A_ID : DEFAULT_VIDEO_SFX_PROVIDER),
   "transcribe": withDefault(DEFAULT_TRANSCRIBE_PROVIDER),
   "suno-generate": sunoModel,
   "suno-cover": sunoModel,

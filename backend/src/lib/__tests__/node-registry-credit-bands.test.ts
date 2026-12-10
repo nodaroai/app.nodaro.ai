@@ -215,8 +215,9 @@ describe("node-registry credit bands are derived from the price table", () => {
     expect(NODE_REGISTRY.find((d) => d.type === "text-to-speech")!.creditCost).toBe(deriveBand("text-to-speech"))
     // Gemini 3.8 Flash-Lite's flat row (4, the price of 1,000 characters) up to v3 / v4's 30.
     expect(deriveBand("text-to-speech")).toBe("4-30")
-    // The Gemini models voice two speakers too (decided 2026-11-12): from Flash-Lite's 4 up to ElevenLabs dialogue's 25.
-    expect(deriveBand("text-to-dialogue")).toBe("4-25")
+    // The Gemini models voice two speakers too (decided 2026-11-12); Seed Audio 1.5 is per second
+    // delivered, from its 1-second row (2) up to its 180-second row (203).
+    expect(deriveBand("text-to-dialogue")).toBe("2-203")
   })
 
   it("describe-to-picker advertises its whole ladder, premium-direct included", () => {
@@ -259,15 +260,16 @@ describe("with SPEECH_LENGTH_PRICING_ENABLED on, the speech bands state the leng
     expect(tts.creditCost).toBe("4-800")
     // Each dialogue model on its own row (per 100 characters, or per 1,000 on a Gemini model — the one-speaker row).
     const atCap = (id: string, units: number) => speechRowCredits(units, table[speechUnitCreditId(id)]!, speechRowUnits(id))
-    const dialogueLow = Math.min(...DIALOGUE_PROVIDERS.map((id) => atCap(id, SPEECH_FLOOR_UNITS)))
-    const dialogueHigh = Math.max(...DIALOGUE_PROVIDERS.map((id) => atCap(id, speechPriceUnits(getDialogueCapabilities(id).maxChars))))
+    // Seed Audio 1.5 is not priced by characters: its per-second rows join as they are.
+    const dialogueLow = Math.min(table["seed-audio-1-5:1s"]!, ...DIALOGUE_PROVIDERS.map((id) => atCap(id, SPEECH_FLOOR_UNITS)))
+    const dialogueHigh = Math.max(table["seed-audio-1-5:180s"]!, ...DIALOGUE_PROVIDERS.map((id) => atCap(id, speechPriceUnits(getDialogueCapabilities(id).maxChars))))
     expect(dialogue.creditCost).toBe(`${dialogueLow}-${dialogueHigh}`)
-    // 8 units at Gemini 3.8 Flash-Lite's 4 per 1,000 … 100 units × 4 at Dialogue v4's 10,000-character cap.
-    expect(dialogue.creditCost).toBe("4-400")
+    // Seed Audio 1.5's 1-second row (2) … 100 units × 4 at Dialogue v4's 10,000-character cap.
+    expect(dialogue.creditCost).toBe("2-400")
     // The flag-on computer is what `deriveBand` would read too — the sources agree with the registry.
     const lookup = (id: string, units = 1) => (typeof table[id] === "number" ? Math.ceil(table[id]! * units) : undefined)
     expect(sources["text-to-speech"]!.band!(lookup)).toEqual([4, 800])
-    expect(sources["text-to-dialogue"]!.band!(lookup)).toEqual([4, 400])
+    expect(sources["text-to-dialogue"]!.band!(lookup)).toEqual([2, 400])
   })
 
   it("the charged descriptor (GET /v1/nodes) states the same range at the charged prices", async () => {

@@ -47,6 +47,8 @@ vi.mock("../models.js", async (importOriginal) => {
       "seedream-5-5-i2i": actual.KIE_IMAGE_MODELS["seedream-5-5-i2i"],
       "nano-banana": { model: "nano-banana-pro", cost: 0.02, inputType: "text-to-image", extraParams: { output_format: "png" } },
       "nano-banana-pro": actual.KIE_IMAGE_MODELS["nano-banana-pro"],
+      // Nano Banana 3 — the REAL config: its field list, 8K and the background.
+      "nano-banana-3": actual.KIE_IMAGE_MODELS["nano-banana-3"],
       "flux": { model: "flux-2/pro-text-to-image", cost: 0.05, inputType: "text-to-image", extraParams: {} },
       // Flux Kontext — the REAL configs: their camelCase `extraParams`
       // (`aspectRatio`, `outputFormat`) are what the aspect-ratio rename is tested against.
@@ -617,6 +619,31 @@ describe("Seedream 5.5 — the exact body, input images and what each picture co
     expect(lastModel()).toBe("seedream/5-5-image-to-image")
     expect(lastInput()).toEqual({ prompt: "make it winter", image_urls: ["https://src.png"], aspect_ratio: "auto", size: "1.5K" })
     expect(result.cost).toBeCloseTo(5.04 * KIE_CREDIT_USD, 10)
+  })
+})
+
+describe("Nano Banana 3 — the exact body", () => {
+  const lastModel = () => mocks.mockRunKieTask.mock.calls.at(-1)?.[0] as string
+  const lastInput = () => mocks.mockRunKieTask.mock.calls.at(-1)?.[1] as Record<string, unknown>
+  const urls = (n: number) => Array.from({ length: n }, (_, i) => `https://cdn.example.com/${i}.png`)
+  // What a worker may pass along from a node that once ran another model.
+  const STRAYS = { seed: 7, strength: 0.4, guidance_scale: 6, quality: "high", negative_prompt: "blur", output_format: "jpg" }
+
+  it("text to image: KIE's model id, the default ratio and 1K, and nothing else", async () => {
+    await provider.generateImage("a glass serum bottle", undefined, "nano-banana-3")
+    expect(lastModel()).toBe("nano-banana-3")
+    expect(lastInput()).toEqual({ prompt: "a glass serum bottle", aspect_ratio: "16:9", resolution: "1K" })
+  })
+
+  it("8K with a transparent background, strays dropped (no seed, no output format in its schema)", async () => {
+    await provider.generateImage("a sticker", undefined, "nano-banana-3", { ...STRAYS, resolution: "8K", aspect_ratio: "1:1", background: "transparent" })
+    expect(lastInput()).toEqual({ prompt: "a sticker", aspect_ratio: "1:1", resolution: "8K", background: "transparent" })
+  })
+
+  it("references go as image_input on the one endpoint", async () => {
+    await provider.generateImage("the same bottle, at night", urls(3), "nano-banana-3", { resolution: "2K", aspect_ratio: "auto" })
+    expect(lastModel()).toBe("nano-banana-3")
+    expect(lastInput()).toEqual({ prompt: "the same bottle, at night", image_input: urls(3), aspect_ratio: "auto", resolution: "2K" })
   })
 })
 

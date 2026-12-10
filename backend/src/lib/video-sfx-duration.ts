@@ -1,4 +1,5 @@
 import { VIDEO_SFX_PRICING, videoSfxHeldCreditId } from "@nodaro/shared/credits"
+import { SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
 import { CLIP_PRICE_GRACE_SEC } from "@nodaro/shared/media"
 import { withinCapGrace } from "./measured-cap-grace.js"
 import { DOWNLOAD_TIMEOUT_MS } from "../providers/video/ffmpeg-timeouts.js"
@@ -105,6 +106,8 @@ export async function stampVideoSfxDuration(
   payload: Record<string, unknown>,
 ): Promise<{ readonly code: string; readonly message: string } | undefined> {
   if (jobName !== "video-sfx") return undefined
+  // Seed Audio 1.5 measures its video by its own rule (4–360 s): `stampSeedAudioInput`.
+  if (payload.provider === SEED_AUDIO_V2A_ID) return undefined
   const videoUrl = typeof payload.videoUrl === "string" ? payload.videoUrl : ""
   // Raw workflow JSON reaches here without the route's Zod: only an http(s) link to a public host is probed.
   if (!safeUrlSchema.safeParse(videoUrl).success) {

@@ -32,6 +32,8 @@ describe("payload-builder-media-required.test.ts", () => {
   const FRONTEND_MEDIA_REFUSAL_COUNT = 95 // -3 edit-image / image-to-image: their executor branches deleted (retired types, loaded as Modify / Upscale Image / Remove Background): two "no input image" and Image to Image's "no prompt" (its words name an image); +1 split-into-layers: no source image (its unit's execution.requires row); +1 shot-cuts: no video input (its unit's execution.requires row); +1 video-upscale seedance-2-5-hd: no Seedance draft task upstream ("Connect a Seedance 2.5 node with Draft on" — the server refuses the same build-time, table row video-upscale already covers it via kieTaskId); +1 video-depth: no video input found (table row video-depth); +1 pitch-tempo (no audio or video input; table row pitch-tempo); +4 video-mask (no video) and mask-composite (no foreground / background / mask video) — table rows video-mask + mask-composite; +1 video-analysis: a Social Search post with no video ("this post has no video to analyze" — the server refuses it too, before any reserve: video-analysis-post-probe post_has_no_video; table row video-analysis); +2 camera-switch ("connect an edit" / "connect a transcript" — JSON-input guards over-matching "connect a", exempt below); recounted, same guards: the refusals moved into the i18n dictionary and are now read from there, not from a 3-line source window (which over-matched 2 neighbouring lines); +1 video-overlay: base video (table row); +2 image-overlay: base image (table row) + overlay layers (the case throws its own); +1 silence-detect (audio/video source, table row); +1 apply-edl (the "connect an EDL" guard over-matches "connect a"; JSON-input guard, exempt below); +1 edit-plan (the "connect a transcript" guard over-matches "connect a"; JSON-input guard, exempt below); +1 audio-sync ("connect at least 2 recordings" — a source-COUNT guard, exempt below); +2 content-recipe / content-ideas ("connect a Video Analysis, a post or some text" / "connect at least one Content Recipe" — text-input guards over-matching "connect a", exempt below)
   /** +1 video-upscale on Nodaro Video Upscale: no video input found (table row video-upscale). */
   const NODARO_VIDEO_UPSCALE_MEDIA_REFUSALS = 1
+  /** +1 dubbing on Seed Audio 1.5: no video connected (it dubs a video only; the payload builder's Seed Audio dubbing case throws its own video_required). */
+  const SEED_AUDIO_DUBBING_VIDEO_REFUSALS = 1
   /** +1 suno-convert-wav: a wired stem with no Suno ids (its sentence names the stem's audio; PARITY_EXEMPT entry suno-convert-wav). */
   const SUNO_WAV_STEM_ID_REFUSALS = 1
   /** +1 suno-add-vocals / suno-add-instrumental: no song connected (one shared guard; PARITY_EXEMPT entries, the case throws its own audio_required). */
@@ -47,6 +49,12 @@ describe("payload-builder-media-required.test.ts", () => {
   describe("required media inputs", () => {
     it("refuses merge-video-audio with no video upstream", () => {
       const n = node("merge-video-audio")
+      expect(() => buildPayload(n, JOB, { audioUrl: "https://cdn.example/a.mp3" }, undefined, ctx(n)))
+        .toThrow(/video_required/)
+    })
+
+    it("refuses a Seed Audio 1.5 dub with audio but no video (it dubs a video only)", () => {
+      const n = node("dubbing", { provider: "seed-audio-1-5-dubbing", targetLanguage: "en" })
       expect(() => buildPayload(n, JOB, { audioUrl: "https://cdn.example/a.mp3" }, undefined, ctx(n)))
         .toThrow(/video_required/)
     })
@@ -514,7 +522,7 @@ describe("payload-builder-media-required.test.ts", () => {
       expect(
         count,
         "a new frontend media guard appeared — add a REQUIRED_MEDIA_INPUTS row or a PARITY_EXEMPT entry",
-      ).toBe(FRONTEND_MEDIA_REFUSAL_COUNT + NODARO_VIDEO_UPSCALE_MEDIA_REFUSALS + SUNO_WAV_STEM_ID_REFUSALS + SUNO_ADD_TRACK_SONG_REFUSALS + SUNO_MASHUP_LYRICS_TEXT_REFUSALS)
+      ).toBe(FRONTEND_MEDIA_REFUSAL_COUNT + NODARO_VIDEO_UPSCALE_MEDIA_REFUSALS + SUNO_WAV_STEM_ID_REFUSALS + SUNO_ADD_TRACK_SONG_REFUSALS + SUNO_MASHUP_LYRICS_TEXT_REFUSALS + SEED_AUDIO_DUBBING_VIDEO_REFUSALS)
     })
   })
 })

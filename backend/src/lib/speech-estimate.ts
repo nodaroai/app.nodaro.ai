@@ -21,6 +21,7 @@
  * import graph (payload-builder.ts imports it): the override reads
  * `getAppSettings`, which reaches the database client.
  */
+import { SEED_AUDIO_DIALOGUE_ID } from "@nodaro/shared/models"
 import {
   DEFAULT_TTS_PROVIDER,
   dialogueProviderOf,
@@ -250,6 +251,8 @@ export interface SpeechEstimate extends SpeechEstimateChars {
 /** The (unit row, units) pair for a speech node, and the id of its whole price; undefined for any other node and for every node while the flag is off. */
 export function speechEstimate(nodeType: string, data: Record<string, unknown>, ctx?: SpeechEstimateContext): SpeechEstimate | undefined {
   if (!SPEECH_NODE_TYPES.has(nodeType) || !speechLengthPricingEnabled()) return undefined
+  // Seed Audio 1.5 on Text to Dialogue is priced by the seconds it delivers, never by characters.
+  if (nodeType === "text-to-dialogue" && data.provider === SEED_AUDIO_DIALOGUE_ID) return undefined
   const chars = speechPriceChars(nodeType, data, ctx)
   const units = speechPriceUnits(chars.chars)
   return { ...chars, id: speechUnitCreditId(chars.runsAs), units, quoteId: speechQuoteCreditId(chars.runsAs, units) }
@@ -358,6 +361,8 @@ export function upstreamSpeechText(node: GraphNode, nodes: ReadonlyArray<GraphNo
  */
 export async function speechChargeOverride(jobName: string, payload: Record<string, unknown>, modelIdentifier: string): Promise<number | undefined> {
   if (jobName !== "text-to-speech" && jobName !== "text-to-dialogue") return undefined
+  // Seed Audio 1.5 on Text to Dialogue holds its own 60-second row (lib/seed-audio-input.ts).
+  if (jobName === "text-to-dialogue" && payload.provider === SEED_AUDIO_DIALOGUE_ID) return undefined
   if (!speechLengthPricingEnabled()) return undefined
   const isSpeech = jobName === "text-to-speech"
   const base = isSpeech ? await speechBaseCredits(payload.provider, payload.text) : await dialogueBaseCredits(payload.dialogue, payload.provider)

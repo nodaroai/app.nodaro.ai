@@ -225,6 +225,10 @@ import {
   sunoMashupVocalsRefusal,
   sunoMashupLinesPerTurnOf,
   sunoMashupLinesPerTurnRefusal,
+  SEED_AUDIO_DIALOGUE_ID,
+  SEED_AUDIO_DUBBING_ID,
+  SEED_AUDIO_SEPARATION_ID,
+  SEED_AUDIO_V2A_ID,
 } from "@nodaro/shared/models"
 import {
   isRenderNodeType,
@@ -384,6 +388,12 @@ import { captionsNeedWordTimings, dropNullCaptionLevers } from "../../providers/
 import { editPlanModeRefusal } from "../../lib/private-plugins/edit-plan-mode-gate.js"
 import { withoutServerOnlyKeys } from "../../lib/server-only-keys.js"
 import { sunoAddTrackPayload, sunoAddTrackPayloadProblem } from "./payload-suno-add-track.js"
+
+/** A Seed Audio 1.5 prompt under the deployment prompt policy (kind "audio"), as its routes apply it. */
+function seedAudioPolicedPrompt<T extends string | undefined>(prompt: T): T {
+  if (typeof prompt !== "string" || prompt.length === 0) return prompt
+  return applyPromptPolicies({ prompt, negativePrompt: "", kind: "audio" }).prompt as T
+}
 
 /**
  * Throw when the prompt an entity or Scene job sends is shorter than its model
@@ -2842,7 +2852,8 @@ export function effectiveDispatchProvider(
     return resolvedInputs?.provider || dataProvider
   }
   if (nodeType === "text-to-dialogue") {
-    return dialogueProviderOf(dataProvider)
+    // Seed Audio 1.5 is not a dialogue model: it is dispatched (and denied) as itself.
+    return dataProvider === SEED_AUDIO_DIALOGUE_ID ? dataProvider : dialogueProviderOf(dataProvider)
   }
   // Video Depth runs (and bills) an unset or unknown provider as the default,
   // so the deny must judge that resolved id — never undefined.
@@ -4703,6 +4714,28 @@ function buildPayloadOf(
     // re-reads `input_data` from the row, so writing `versions` into the
     // payload propagates it via the input_data backfill in node-executor.
     case "video-sfx": {
+      // Seed Audio 1.5: a soundtrack with speech, one take a run, its voices
+      // from the Audio Refs handle. The executor checks and measures it
+      // (lib/seed-audio-input.ts) and reserves the measured video's row.
+      if (data.provider === SEED_AUDIO_V2A_ID) {
+        const voices = resolvedInputs.referenceAudioUrls ?? []
+        return {
+          jobName: "video-sfx",
+          queueName: "video-generation",
+          modelIdentifier: SEED_AUDIO_V2A_ID,
+          payload: {
+            jobId,
+            provider: SEED_AUDIO_V2A_ID,
+            videoUrl: resolvedInputs.videoUrl ?? (data.videoUrl as string | undefined),
+            // The deployment prompt policy, as the route applies it (kind "audio").
+            prompt: seedAudioPolicedPrompt(applyPromptAffixes(resolvedInputs.prompt ?? (data.prompt as string | undefined), readPromptAffixes(data), refMap)),
+            ...(voices.length > 0 ? { referenceAudioUrls: voices } : {}),
+            ...(data.outputFormat === "wav" ? { outputFormat: "wav" } : {}),
+            versions: 1,
+            usageLogId,
+          },
+        }
+      }
       return {
         jobName: "video-sfx",
         queueName: "video-generation",
@@ -6306,6 +6339,20 @@ function buildPayloadOf(
       })
 
     case "audio-separation": {
+      // Seed Audio 1.5: the tracks its prompt describes (none: dialogue, sound
+      // effects and music). Its row is stamped by `stampSeedAudioInput` once
+      // the audio is measured; the bare id is the identifier until then.
+      if (data.provider === SEED_AUDIO_SEPARATION_ID) {
+        const sepPrompt = data.prompt as string | undefined
+        return simpleResult("audio-separation", SEED_AUDIO_SEPARATION_ID, {
+          jobId,
+          provider: SEED_AUDIO_SEPARATION_ID,
+          audioUrl: resolvedInputs.audioUrl || data.audioUrl,
+          ...(sepPrompt && sepPrompt.trim() ? { prompt: seedAudioPolicedPrompt(sepPrompt) } : {}),
+          ...(data.outputFormat === "wav" ? { outputFormat: "wav" } : {}),
+          usageLogId,
+        })
+      }
       // Mirror the route's creditGuard (audioSeparationCreditId) so orchestrated
       // runs don't under-charge: full-stems (auto/best) → htdemucs_6s tier,
       // "best" vocal/instrumental → htdemucs_ft tier, else base.
@@ -6327,6 +6374,28 @@ function buildPayloadOf(
     }
 
     case "text-to-dialogue": {
+      // Seed Audio 1.5: one prompt for the whole scene (the wired text, else the
+      // node's scene prompt), its voices from Audio Refs or one scene image from
+      // Image Refs. Not a dialogue model: no script, no voices per line. The
+      // executor checks it before the 60-second hold (lib/seed-audio-input.ts).
+      if (effectiveDispatchProvider(type, data, resolvedInputs) === SEED_AUDIO_DIALOGUE_ID) {
+        const prompt = applyPromptAffixes(
+          resolvedInputs.prompt ?? resolveRefs(data.scenePrompt as string | undefined, refMap),
+          readPromptAffixes(data),
+          refMap,
+        )
+        const voices = resolvedInputs.referenceAudioUrls ?? []
+        const image = resolvedInputs.referenceImageUrls?.[0]
+        return simpleResult("text-to-dialogue", SEED_AUDIO_DIALOGUE_ID, {
+          jobId,
+          provider: SEED_AUDIO_DIALOGUE_ID,
+          prompt: seedAudioPolicedPrompt(prompt),
+          ...(voices.length > 0 ? { referenceAudioUrls: voices } : {}),
+          ...(image ? { referenceImageUrl: image } : {}),
+          ...(data.seedOutputFormat === "wav" ? { outputFormat: "wav" } : {}),
+          usageLogId,
+        })
+      }
       // Filter empty dialogue lines (matches frontend behavior)
       const filteredDialogue = dialogueLinesOf(data.dialogue ?? data.script)
       // Fail HONESTLY before dispatch when nothing is left to voice. The route
@@ -6688,6 +6757,24 @@ function buildPayloadOf(
       // service picks, so a voice lock refuses it (the route does the same), here
       // before the reservation, the source's import check and dispatch.
       refuseUnnamedVoicesTheLockRefuses(DUBBING_VOICE_LOCK_MESSAGE)
+      // Seed Audio 1.5: the wired video, dubbed into one of its 30 languages.
+      // The executor checks the language and measures the video before the hold
+      // (lib/seed-audio-input.ts) and reserves the measured row.
+      if (data.provider === SEED_AUDIO_DUBBING_ID) {
+        // It dubs a video only: wired audio or a source link is not one.
+        const seedDubVideo = resolvedInputs.videoUrl || (data.videoUrl as string | undefined)
+        if (!seedDubVideo) {
+          throw codedMediaRefusal("video_required", `Node "${(data.label as string | undefined) || "Dubbing"}": Seed Audio 1.5 dubs a video — connect one.`)
+        }
+        return simpleResult("dubbing", SEED_AUDIO_DUBBING_ID, {
+          jobId,
+          provider: SEED_AUDIO_DUBBING_ID,
+          videoUrl: seedDubVideo,
+          targetLanguage: data.targetLanguage,
+          ...(data.outputFormat === "wav" ? { outputFormat: "wav" } : {}),
+          usageLogId,
+        })
+      }
       // Source precedence mirrors the frontend engine: a panel sourceUrl
       // (ElevenLabs fetches the link) wins over wired inputs; among wired
       // inputs video wins over audio. Exactly one source reaches the worker.

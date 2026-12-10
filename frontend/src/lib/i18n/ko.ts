@@ -1742,6 +1742,7 @@ export const ko: ChromeDict = {
   "vidcfg.resWithCredits": "{res}({credits}크레딧)",
   "vidcfg.descSeedanceExtend": "연결된 동영상이면 무엇이든 연장합니다. Seedance 2가 이어지는 장면을 생성하고(사운드 포함), 결과를 하나의 매끄러운 클립으로 이어 붙입니다.",
   "vidcfg.descKlingExtend": "연결된 동영상이면 무엇이든 연장합니다. Kling 4가 이어지는 장면을 생성하고(사운드 포함), 결과를 하나의 매끄러운 클립으로 이어 붙입니다.",
+  "vidcfg.descHappyWanExtend": "연결된 동영상이면 무엇이든 연장합니다. HappyWan이 이어지는 장면을 생성하고(끄지 않으면 사운드 포함), 결과를 하나의 매끄러운 클립으로 이어 붙입니다.",
   "vidcfg.descPixverseExtend": "연결된 동영상이면 무엇이든 연장합니다. PixVerse V6가 이어지는 장면을 생성하고(끄지 않으면 사운드 포함), 새로 생성된 부분만 원본 동영상에 이어 붙여 하나의 매끄러운 클립으로 만듭니다.",
   "vidcfg.descGeminiOmniExtend": "연결된 16:9 또는 9:16 동영상을 연장합니다. Gemini Omni Flash 1.2가 마지막 10초를 바탕으로 이어지는 장면을(사운드 포함) 생성하고, 새로 생성된 부분만 원본 동영상에 이어 붙입니다. 대사는 이어서 만들지 않습니다.",
   "vidcfg.descGrokExtend": "여기에서 만든 Grok Imagine 동영상(텍스트 또는 이미지로 생성)을 연장합니다. 그 동영상을 만든 Grok Imagine 노드를 연결하세요. Grok은 동영상과 같은 해상도로 6초 또는 10초를 추가하고, 새 부분이 이어진 전체 동영상을 돌려줍니다. 업로드한 동영상이나 다른 모델의 동영상은 연장할 수 없습니다.",
@@ -13944,4 +13945,14 @@ export const ko: ChromeDict = {
   "proccfg.tightenTightnessStandard": "표준 — {min}ms 넘는 쉼을 {kept}ms로",
   "proccfg.tightenTightnessTight": "촘촘하게 — {min}ms 넘는 쉼을 {kept}ms로",
   // gen:units end
+  // Seed Audio 1.5 on the audio nodes
+  "audiocfg.seedTracksPrompt": "분리할 트랙 (선택)",
+  "audiocfg.seedTracksPh": "예: 내레이터 목소리, 빗소리, 피아노",
+  "audiocfg.seedTracksHint": "비워 두면: 대화 또는 보컬, 효과음, 음악. 반환된 모든 트랙의 초 단위로 청구됩니다.",
+  "audiocfg.seedDubSource": "영상의 음성은 중국어 또는 영어여야 합니다.",
+  "audiocfg.seedV2aPh": "비 오는 밤거리. 경비원이 “거기 서!” 하고 외친다.",
+  "audiocfg.seedV2aHint": "말하는 대사는 모두 따옴표로 감싸세요. 참조 음성을 최대 6개(각 2–30초) 연결할 수 있습니다.",
+  "audiocfg.seedScenePh": "붐비는 카페. 안나: “또 늦었네.” 벤이 웃는다: “차가 막혀서.” 잔잔한 재즈가 흐른다.",
+  "audiocfg.seedSceneHint": "장면 전체를 프롬프트 하나로: 말하는 대사는 따옴표로 감싸고, 주변 소리와 음악을 묘사하세요.",
+  "audiocfg.seedSceneRefsHint": "참조 음성 최대 6개(각 2–30초) 또는 장면 이미지 1장을 연결하세요. 둘 다는 안 됩니다.",
 }

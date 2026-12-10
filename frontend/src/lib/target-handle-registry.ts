@@ -508,6 +508,8 @@ const BASE_TARGET_HANDLE_ACCEPTS: Record<string, ReadonlyArray<TargetHandleEntry
   ],
   "text-to-dialogue": [
     { handleId: "prompt", label: AUDIO_TEXT_HANDLE_LABELS["text-to-dialogue"].prompt, accepts: (s) => isValidTextToDialogueConnection("prompt", s, isVisualPickerType) },
+    { handleId: "audioReferences", label: AUDIO_TEXT_HANDLE_LABELS["text-to-dialogue"].audioReferences, accepts: (s) => isValidTextToDialogueConnection("audioReferences", s, isVisualPickerType) },
+    { handleId: "imageReferences", label: AUDIO_TEXT_HANDLE_LABELS["text-to-dialogue"].imageReferences, accepts: (s) => isValidTextToDialogueConnection("imageReferences", s, isVisualPickerType) },
   ],
   // voice-changer / voice-changer-pro are dual-mode: an `audio` input revoices
   // audio→audio; a `video` input revoices the talking clip (backend demuxes,
@@ -858,6 +860,7 @@ const BASE_TARGET_HANDLE_ACCEPTS: Record<string, ReadonlyArray<TargetHandleEntry
     { handleId: "prompt",   label: "Prompt",   accepts: (s) => isValidVideoSfxConnection("prompt",   s, isVisualPickerType) },
     { handleId: "negative", label: "Negative", accepts: (s) => isValidVideoSfxConnection("negative", s, isVisualPickerType) },
     { handleId: "video",    label: "Video",    accepts: (s) => isValidVideoSfxConnection("video",    s, isVisualPickerType) },
+    { handleId: "audioReferences", label: "Audio Refs", accepts: (s) => isValidVideoSfxConnection("audioReferences", s, isVisualPickerType) },
   ],
 
   // ─── Identity nodes (Phase 23 of typed-handles migration) ────────────

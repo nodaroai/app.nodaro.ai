@@ -436,7 +436,7 @@ const HAPPYWAN_DOCTRINE: ProviderPromptDoctrine = {
     "Reference caps: 50 images / 10 videos / 10 audio clips; each video and each audio clip 2-45s, with ≤45s combined per array. With reference videos, input seconds + output duration ≤ 90.",
     "2-45 seconds (default 5), or Auto: the model picks the length. 480p/720p/1080p; aspect adaptive (default, follows the input media and prompt) or 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16. Prompt cap 20,000 chars.",
     "`audio` is a boolean, ON by default: the clip comes back with a sound track. Cue the sound you want in the prompt, or state the exclusion (\"no music\").",
-    "A reference run here generates FROM the references: editing or extending a reference video is not offered.",
+    "A reference run here generates FROM the references. Extending a video runs through the Extend Video node (HappyWan / HappyWan Prime), which sends the clip's last seconds as Video1: write what happens next.",
   ],
   doctrine: `Prompt structure (no public HappyWan prompt guide exists — the KIE API contract is the
 doctrine source, like Wan 3.0; platform-standard structure applies):

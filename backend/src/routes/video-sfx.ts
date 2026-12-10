@@ -20,7 +20,23 @@ import { hasCredits } from "../lib/config.js"
 import { extractWorkflowId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { formatZodError } from "../lib/zod-error.js"
+import {
+  SEED_AUDIO_LIMITS,
+  SEED_AUDIO_OUTPUT_FORMATS,
+  SEED_AUDIO_V2A_ID,
+  VIDEO_SFX_PROVIDERS,
+} from "@nodaro/shared/models"
+import {
+  checkSeedAudioVoices,
+  measureSeedAudioVideo,
+  seedAudioPromptProblem,
+  seedAudioReferenceProblem,
+  seedAudioVoiceLockProblem,
+} from "../lib/seed-audio-checks.js"
+import { voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { sendInternalError } from "../lib/http-errors.js"
+import { resolvedModelOfJob } from "../lib/job-resolved-model.js"
+import { rawBodyRecord } from "../lib/run-model.js"
 
 const SEED_MAX = 2 ** 31 - 1
 
@@ -30,12 +46,29 @@ export const VideoSfxBody = z.object({
   // one and DNS rebinding are closed at the ffprobe sink by the probe guard
   // (providers/video/probe-guard.ts).
   videoUrl: safeUrlSchema,
-  prompt: z.string().max(2000).optional(),
+  // MMAudio takes 2000 characters, Seed Audio 1.5 10000 (checked per provider below).
+  prompt: z.string().max(SEED_AUDIO_LIMITS.PROMPT_MAX_CHARS).optional(),
   negativePrompt: z.string().max(500).optional().default("music"),
   cfgStrength: z.number().min(1).max(10).optional().default(4.5),
   numSteps: z.number().int().min(10).max(50).optional().default(25),
   seed: z.number().int().optional(),
   versions: z.number().int().min(1).max(4).optional().default(1),
+  // Omitted: MMAudio, as before Seed Audio 1.5 joined the node.
+  provider: z.enum(VIDEO_SFX_PROVIDERS).optional(),
+  // Seed Audio 1.5 only: up to 6 reference voices (2-30 s each, 180 s together) and the file it returns.
+  referenceAudioUrls: z.array(safeUrlSchema).max(SEED_AUDIO_LIMITS.VOICE_REFS_MAX).optional(),
+  outputFormat: z.enum(SEED_AUDIO_OUTPUT_FORMATS).optional(),
+}).superRefine((body, ctx) => {
+  if (body.provider === SEED_AUDIO_V2A_ID) {
+    if (body.versions > 1) ctx.addIssue({ code: "custom", path: ["versions"], message: "Seed Audio 1.5 makes one version a run." })
+    return
+  }
+  if (body.prompt !== undefined && body.prompt.length > 2000) {
+    ctx.addIssue({ code: "custom", path: ["prompt"], message: "MMAudio takes a prompt of at most 2000 characters." })
+  }
+  if (body.referenceAudioUrls?.length || body.outputFormat) {
+    ctx.addIssue({ code: "custom", path: ["provider"], message: "Reference voices and the output format are Seed Audio 1.5's (provider \"seed-audio-1-5-v2a\")." })
+  }
 })
 export type VideoSfxBody = z.infer<typeof VideoSfxBody>
 
@@ -53,6 +86,7 @@ export async function probeDurationPreHandler(req: FastifyRequest, reply: Fastif
   const body = req.body as VideoSfxBody | undefined
   // Only a link the route's schema takes is probed; anything else is the handler's validation_error.
   if (!safeUrlSchema.safeParse(body?.videoUrl).success) return
+  if (body?.provider === SEED_AUDIO_V2A_ID) return seedAudioPreHandler(req, reply, body)
   const measured = await measureVideoSfxDuration(body!.videoUrl, (err) => {
     req.log.warn({ err }, "video-sfx: ffprobe failed; refusing the run")
   }, { deadlineAt: Date.now() + ROUTE_MEASURE_DEADLINE_MS })
@@ -61,6 +95,37 @@ export async function probeDurationPreHandler(req: FastifyRequest, reply: Fastif
   }
   req.probedDuration = measured.durationSec
   // The row the run holds: the measured length's, a hair past a row forgiven (`videoSfxHeldCreditId`).
+  req.probedCreditId = measured.creditId
+}
+
+/**
+ * Seed Audio 1.5: everything the model refuses is refused here, before the
+ * hold — a prompt with no quoted line, more than 6 voices, a voice outside
+ * 2-30 s (or 180 s together), a video outside 4-360 s — and the run is held
+ * and charged at the measured video's per-second row.
+ */
+async function seedAudioPreHandler(req: FastifyRequest, reply: FastifyReply, body: VideoSfxBody): Promise<void> {
+  // The same body shape as the route's other measure refusals (`{ error: code, message }`).
+  const refuse = (status: number, code: string, message: string) => void reply.code(status).send({ error: code, message })
+  const locked = seedAudioVoiceLockProblem()
+  if (locked) return void reply.code(400).send(voiceNotAvailableBody(locked))
+  const promptProblem = seedAudioPromptProblem(body.prompt, true)
+  if (promptProblem) return refuse(400, "validation_error", promptProblem)
+  // Only links the route's schema takes are probed (never a local path or a private address).
+  const parsedVoices = z.array(safeUrlSchema).max(SEED_AUDIO_LIMITS.VOICE_REFS_MAX).optional().safeParse(body.referenceAudioUrls)
+  if (!parsedVoices.success) {
+    return refuse(400, "validation_error", `Reference voices must be up to ${SEED_AUDIO_LIMITS.VOICE_REFS_MAX} links Seed Audio 1.5 can read.`)
+  }
+  const voices = parsedVoices.data ?? []
+  const refProblem = seedAudioReferenceProblem(SEED_AUDIO_V2A_ID, voices, undefined)
+  if (refProblem) return refuse(400, "validation_error", refProblem)
+  // One deadline for every read of the request: the voices and the video together.
+  const bounds = { deadlineAt: Date.now() + ROUTE_MEASURE_DEADLINE_MS }
+  const voiceRefusal = await checkSeedAudioVoices(SEED_AUDIO_V2A_ID, voices, bounds)
+  if (voiceRefusal) return refuse(probeRefusalStatus(voiceRefusal.code), voiceRefusal.code, voiceRefusal.message)
+  const measured = await measureSeedAudioVideo(SEED_AUDIO_V2A_ID, body.videoUrl, bounds)
+  if (!measured.ok) return refuse(probeRefusalStatus(measured.code), measured.code, measured.message)
+  req.probedDuration = measured.durationSec
   req.probedCreditId = measured.creditId
 }
 
@@ -106,6 +171,8 @@ export default async function videoSfxRoutes(app: FastifyInstance): Promise<void
       creditGuard(
         (req) => probedCreditId(req),
         {
+          // MMAudio, or Seed Audio 1.5 when the body names it: both catalog models.
+          runModel: (req) => resolvedModelOfJob("video-sfx", rawBodyRecord(req)),
           computeCredits: async (parsedBody, req) => {
             const versions = keyedBatchJobsToPrice(req) ?? requestedVersions(parsedBody)
             return (await baseCreditCostFor(probedCreditId(req))) * versions
@@ -193,8 +260,17 @@ export default async function videoSfxRoutes(app: FastifyInstance): Promise<void
       const seedForVersion = (body.seed !== undefined && body.seed >= 0)
         ? (body.seed + i) % SEED_MAX
         : -1
+      const seedAudio = body.provider === SEED_AUDIO_V2A_ID
+        ? {
+            provider: SEED_AUDIO_V2A_ID,
+            ...(body.referenceAudioUrls?.length ? { referenceAudioUrls: body.referenceAudioUrls } : {}),
+            ...(body.outputFormat ? { outputFormat: body.outputFormat } : {}),
+          }
+        : {}
       const inputData = {
         type: "video-sfx",
+        ...seedAudio,
+        resolvedModel: resolvedModelOfJob("video-sfx", seedAudio),
         videoUrl: body.videoUrl,
         prompt: body.prompt,
         negativePrompt: body.negativePrompt,
@@ -215,7 +291,7 @@ export default async function videoSfxRoutes(app: FastifyInstance): Promise<void
           ...(forcePrivate !== undefined ? { force_private: forcePrivate } : {}),
           ...(mcpClient ? { mcp_client: mcpClient } : {}),
         },
-        queueData: { userId, model: "replicate-mmaudio", ...inputData },
+        queueData: { userId, model: body.provider ?? "replicate-mmaudio", ...inputData },
       }
     })
     // The payload carries the input's fields but not its `type` (the job name says it).

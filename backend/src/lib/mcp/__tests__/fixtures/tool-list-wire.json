@@ -1,13 +1,13 @@
 {
   "cloud/every-scope": {
     "tools": 278,
-    "bytes": 597979,
-    "sha256": "601f85325fa481ced66791b3972588b36d1320aac470991b88664ad708436c1c"
+    "bytes": 598318,
+    "sha256": "f4bf20422b947106aa55badf4666a450426ca6aed556ab8c7cc1e0683aa1ca32"
   },
   "cloud/all": {
     "tools": 261,
-    "bytes": 577349,
-    "sha256": "be331fafc58c9d6ed3136f1ec3a24cc3d13a59fe36a94cbffad6f9e4fca609eb"
+    "bytes": 577688,
+    "sha256": "8f911930438625d9236019103811c3db1d0fdd792bfdccef9d1f5fee2eb95774"
   },
   "cloud/jobs": {
     "tools": 28,
@@ -21,13 +21,13 @@
   },
   "community/every-scope": {
     "tools": 203,
-    "bytes": 461965,
-    "sha256": "b9ee9d0d7f8a76829d65b43ab8b3f069362d222263574beeb760269cfa937c4e"
+    "bytes": 462304,
+    "sha256": "adbf1ef81eb36062be23a24b526811994a98a198d79834c19803d592eb9c6422"
   },
   "community/all": {
     "tools": 201,
-    "bytes": 459660,
-    "sha256": "91939891525eab38ff5af0e8bb03e951b4805fba0ffbd8d5b58c09fcb8639a30"
+    "bytes": 459999,
+    "sha256": "b8c5b7980873526b6f1279fc89d03d9faeb1fad25ccb41ca1fd8763f6a1473d2"
   },
   "community/none": {
     "tools": 10,

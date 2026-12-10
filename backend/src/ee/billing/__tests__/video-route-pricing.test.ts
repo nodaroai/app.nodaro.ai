@@ -125,6 +125,9 @@ describe("routed price ids", () => {
     expect(routedPriceIdOf("seedance-2-5:8s:720p-ref")).toEqual({ model: "seedance-2-5", kind: "generate", resolution: "720p", hasRefVideo: true, seconds: 8 })
     expect(routedPriceIdOf("seedance-2-5-hd:8s-ref")).toEqual({ model: "seedance-2-5", kind: "draft-finalize", resolution: undefined, hasRefVideo: true, seconds: 8 })
     expect(routedPriceIdOf("seedance-2-5-flash-extend:720p:per-1s")).toMatchObject({ model: "seedance-2-5-flash", kind: "extend", resolution: "720p" })
+    // HappyWan's extends ride the route as their model's `extend` head (decided 2026-12-10).
+    expect(routedPriceIdOf("happywan-extend:720p:per-2s")).toMatchObject({ model: "happywan", kind: "extend", resolution: "720p" })
+    expect(routedPriceIdOf("happywan-prime-extend:1080p:per-2s")).toMatchObject({ model: "happywan-prime", kind: "extend", resolution: "1080p" })
     expect(routedPriceIdOf("magi-2:5s:1080p")).toEqual({ model: "magi-2", kind: "generate", resolution: "1080p", hasRefVideo: false, seconds: 5 })
     expect(routedPriceIdOf("magi-2")).toEqual({ model: "magi-2", kind: "generate", resolution: undefined, hasRefVideo: false })
     expect(routedPriceIdOf("kling-4:8s:720p-ref")).toEqual({ model: "kling-4", kind: "generate", resolution: "720p", hasRefVideo: true, seconds: 8 })

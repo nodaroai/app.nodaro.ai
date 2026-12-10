@@ -93,6 +93,9 @@ import {
   sunoMashupVocalsRefusal,
   sunoMashupLinesPerTurnOf,
   sunoMashupLinesPerTurnRefusal,
+  SEED_AUDIO_DIALOGUE_ID,
+  SEED_AUDIO_DUBBING_ID,
+  SEED_AUDIO_V2A_ID,
 } from "@nodaro/shared/models";
 import { dialogueFillerWordsFor, dialogueHoldsReplica, dialogueLineStyleFor, dialogueSpeakersFor, dialogueTakesReplica } from "@/lib/dialogue-direction";
 import { dialogueCloneRunProblem, ttsCloneRunProblem } from "@/lib/voice-clone";
@@ -156,6 +159,7 @@ import {
   audioIsolationApi,
   audioSeparationApi,
   textToDialogueApi,
+  seedAudioDialogueApi,
   sunoGenerateApi,
   sunoCoverApi,
   sunoExtendApi,
@@ -3644,8 +3648,11 @@ function executeNodeCore(
       () =>
         audioSeparationApi({
           audioUrl,
+          provider: d.provider,
           mode: d.mode || "vocal_instrumental",
           quality: d.quality || "auto",
+          prompt: d.prompt,
+          outputFormat: d.outputFormat,
           userId: ctx.userId,
         }),
       "generatedAudioUrl",
@@ -3665,6 +3672,34 @@ function executeNodeCore(
 
   if (runType === "text-to-dialogue") {
     const d = expectNodeOf(node, "text-to-dialogue").data;
+    // Seed Audio 1.5: one prompt for the whole scene (a wired Prompt wins), its
+    // voices from Audio Refs or one scene image from Scene Image — no script.
+    if (d.provider === SEED_AUDIO_DIALOGUE_ID) {
+      const scene = applyPromptAffixes(
+        (inputs.prompt as string | undefined)?.trim() || (d.scenePrompt ?? "").trim(),
+        readPromptAffixes(d),
+        refMap,
+      );
+      if (!scene) {
+        toast.error(nodeRunError(d.label, "nodeRun.noDialogueLines"));
+        return Promise.reject(new Error("No prompt"));
+      }
+      setUserPromptTemplate(d.scenePrompt?.trim() || undefined);
+      const referenceAudioUrls = inputs.referenceAudioUrls?.length ? inputs.referenceAudioUrls : undefined;
+      const referenceImageUrl = inputs.referenceImageUrls?.[0];
+      return pollJobWithNodeUpdate(
+        node.id,
+        () => seedAudioDialogueApi({
+          prompt: scene,
+          ...(referenceAudioUrls ? { referenceAudioUrls } : {}),
+          ...(referenceImageUrl ? { referenceImageUrl } : {}),
+          ...(d.seedOutputFormat ? { outputFormat: d.seedOutputFormat } : {}),
+        }),
+        "generatedAudioUrl",
+        "Text to Dialogue",
+        ctx,
+      );
+    }
     let dialogue = d.dialogue?.filter((l) => l.text.trim());
 
     // Auto-fill from connected generate-script if dialogue is empty
@@ -3941,9 +3976,15 @@ function executeNodeCore(
     // Source precedence: a panel sourceUrl (ElevenLabs fetches the link) wins
     // over wired inputs; among wired inputs video wins over audio (matches
     // the backend + node UI, mirroring voice-changer).
-    const sourceUrl = d.sourceUrl?.trim() || undefined;
+    // Seed Audio 1.5 dubs a wired video only (no page link, no audio-only source).
+    const seedAudio = d.provider === SEED_AUDIO_DUBBING_ID;
+    const sourceUrl = seedAudio ? undefined : d.sourceUrl?.trim() || undefined;
     const videoUrl = sourceUrl ? undefined : inputs.videoUrl;
-    const audioUrl = sourceUrl || videoUrl ? undefined : inputs.audioUrl;
+    const audioUrl = seedAudio || sourceUrl || videoUrl ? undefined : inputs.audioUrl;
+    if (seedAudio && !videoUrl) {
+      toast.error(nodeRunError(d.label, "nodeRun.noVideoConnectedUseThe"));
+      return Promise.reject(new Error("No video"));
+    }
     if (!sourceUrl && !videoUrl && !audioUrl) {
       toast.error(nodeRunError(d.label, "nodeRun.noAudioOrVideoInput3"));
       return Promise.reject(new Error("No input"));
@@ -4004,6 +4045,7 @@ function executeNodeCore(
           targetAccent: d.targetAccent,
           watermark: d.watermark,
           ...(confirmationId ? { confirmationId } : {}),
+          ...(seedAudio ? { provider: SEED_AUDIO_DUBBING_ID, ...(d.outputFormat ? { outputFormat: d.outputFormat } : {}) } : {}),
         },
       );
     };
@@ -7014,7 +7056,9 @@ function executeNodeCore(
       (inputs.negativePrompt as string | undefined)?.trim()
       || (sfxData.negativePrompt ?? "").trim()
       || undefined;
-    const versions = Math.max(1, Math.min(4, sfxData.versions ?? 1));
+    // Seed Audio 1.5 makes one soundtrack a run, with up to 6 voices from the Audio Refs handle.
+    const seedAudio = sfxData.provider === SEED_AUDIO_V2A_ID;
+    const versions = seedAudio ? 1 : Math.max(1, Math.min(4, sfxData.versions ?? 1));
     setUserPromptTemplate(sfxData.prompt?.trim() || undefined);
 
     const { updateNodeData } = useWorkflowStore.getState();
@@ -7032,6 +7076,13 @@ function executeNodeCore(
         numSteps: sfxData.numSteps,
         seed: sfxData.seed,
         versions,
+        ...(seedAudio
+          ? {
+              provider: SEED_AUDIO_V2A_ID,
+              ...(inputs.referenceAudioUrls?.length ? { referenceAudioUrls: inputs.referenceAudioUrls } : {}),
+              ...(sfxData.outputFormat ? { outputFormat: sfxData.outputFormat } : {}),
+            }
+          : {}),
       })
         .then((res) => {
           // Three response shapes (see videoSfx() docstring in lib/api.ts):

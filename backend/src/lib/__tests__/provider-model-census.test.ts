@@ -56,7 +56,6 @@ const PROVIDER_IS_ITS_MODEL: Readonly<Record<string, string>> = {
   "video-retake": "it runs LTX 2.3 Pro's retake task, the catalog's `ltx-2.3-pro`",
   "video-to-video": "each value is the catalog model it runs: Wan 2.6 and Wan 2.6 Flash make a new clip from the input video's subject, so the catalog lists neither under the edit mode (`v2v`) its other models carry",
   "face-swap": "its engine is its own model outside the catalog: only an explicit `models.deny` names it",
-  "video-sfx": "its engine is its own model outside the catalog: only an explicit `models.deny` names it",
   "switchx": "its engine is its own model outside the catalog: only an explicit `models.deny` names it",
   "ai-avatar": "its vendor is its own model outside the catalog: only an explicit `models.deny` names it",
   "cinematic-avatar": "its vendor is its own model outside the catalog: only an explicit `models.deny` names it",

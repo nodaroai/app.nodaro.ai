@@ -66,8 +66,8 @@ import {
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER,
   SEEDANCE_EXTEND_MIN_SOURCE_SEC,
-  SEEDANCE_EXTEND_RATE_SECONDS,
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS,
+  seedanceExtendUnits as seedanceExtendUnitsOf,
   type SentPricedSeedanceExtendProvider,
   SPEAKER_FRAMES_CREDIT_ID,
   TOPAZ_VIDEO_UNIT_CREDIT_ID,
@@ -105,17 +105,19 @@ const FRAME_BLOCKS: UnitQuoteRule = { maxUnits: UNIT_QUOTE_MAX_UNITS, wholeUnits
  */
 const SCAN_PAGES: UnitQuoteRule = { maxUnits: 300, minUnits: 1, wholeUnits: true }
 /**
- * A sent-priced extend (Seedance 2.5 / 2.5 Flash Extend): half a unit per
- * second sent and added. The fewest a run has is the shortest source it takes
+ * A sent-priced extend (Seedance 2.5 / 2.5 Flash Extend, HappyWan / HappyWan
+ * Prime Extend): half a unit per second sent (at the provider's sent-second
+ * weight) and added. The fewest a run has is the shortest source it takes
  * (`SEEDANCE_EXTEND_MIN_SOURCE_SEC`, the floor the route and the worker
- * refuse under: 1.8 s, 2 s on Flash) plus the fewest seconds it adds (its catalog window); the
- * most, the whole 10-second window plus the most it adds.
+ * refuse under: 1.8 s, 2 s on Flash and HappyWan) plus the fewest seconds it
+ * adds (its catalog window); the most, the whole 10-second window plus the
+ * most it adds. Counted by the units rule itself (`seedanceExtendUnitsOf`).
  */
-function seedanceExtendUnits(provider: SentPricedSeedanceExtendProvider): UnitQuoteRule {
+function seedanceExtendUnitRule(provider: SentPricedSeedanceExtendProvider): UnitQuoteRule {
   const added: readonly number[] = MODEL_CATALOG[provider]?.durations ?? []
   return {
-    minUnits: (SEEDANCE_EXTEND_MIN_SOURCE_SEC[provider] + Math.min(...added)) / SEEDANCE_EXTEND_RATE_SECONDS,
-    maxUnits: (SEEDANCE_EXTEND_CONTEXT_MAX_SEC + Math.max(...added)) / SEEDANCE_EXTEND_RATE_SECONDS,
+    minUnits: seedanceExtendUnitsOf(SEEDANCE_EXTEND_MIN_SOURCE_SEC[provider], Math.min(...added), provider),
+    maxUnits: seedanceExtendUnitsOf(SEEDANCE_EXTEND_CONTEXT_MAX_SEC, Math.max(...added), provider),
     wholeUnits: false,
   }
 }
@@ -165,7 +167,7 @@ export const UNIT_QUOTE_RATES: ReadonlyMap<string, UnitQuoteRule> = new Map([
   // are measured), from the shortest source a run takes plus the fewest
   // seconds it adds, up to the 10-second window plus the most it adds.
   ...SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS.flatMap((provider) =>
-    Object.values(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider]).map((id) => [id, seedanceExtendUnits(provider)] as const),
+    Object.values(SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER[provider]).map((id) => [id, seedanceExtendUnitRule(provider)] as const),
   ),
   ...DUBBING_MODEL_IDENTIFIERS.map((id) => [id, DUB_MINUTES] as const),
   [SPEAKER_FRAMES_CREDIT_ID, FRAME_BLOCKS] as const,

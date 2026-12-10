@@ -113,6 +113,21 @@ describe("buildCreditModelIdentifier", () => {
       expect(buildCreditModelIdentifier("nano-banana-2-1", undefined, "4K")).toBe("nano-banana-2-1:4K")
       expect(buildCreditModelIdentifier("nano-banana-2-1", undefined, "1K")).toBe("nano-banana-2-1")
     })
+
+    it("has no 8K tier", () => {
+      expect(buildCreditModelIdentifier("nano-banana-2-1", undefined, "8K")).toBe("nano-banana-2-1")
+    })
+  })
+
+  // --- nano-banana-3 ---
+  describe("nano-banana-3", () => {
+    it("2K, 4K and 8K return composite identifiers; 1K is the bare id", () => {
+      expect(buildCreditModelIdentifier("nano-banana-3", undefined, "2K")).toBe("nano-banana-3:2K")
+      expect(buildCreditModelIdentifier("nano-banana-3", undefined, "4K")).toBe("nano-banana-3:4K")
+      expect(buildCreditModelIdentifier("nano-banana-3", undefined, "8K")).toBe("nano-banana-3:8K")
+      expect(buildCreditModelIdentifier("nano-banana-3", undefined, "1K")).toBe("nano-banana-3")
+      expect(buildCreditModelIdentifier("nano-banana-3")).toBe("nano-banana-3")
+    })
   })
 
   // --- seedream-5-flash ---

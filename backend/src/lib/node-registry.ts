@@ -21,7 +21,14 @@ import {
   hasContiguousSegmentDurations,
   isMinimaxH3Provider,
   getDialogueCapabilities,
-  getMaxTtsChars
+  getMaxTtsChars,
+  SEED_AUDIO_DIALOGUE_ID,
+  SEED_AUDIO_SEPARATION_ID,
+  SEED_AUDIO_V2A_ID,
+  SEED_AUDIO_OUTPUT_FORMATS,
+  VIDEO_SFX_PROVIDERS,
+  AUDIO_SEPARATION_PROVIDERS,
+  DUBBING_PROVIDERS,
 } from "@nodaro/shared/models"
 import { VIDEO_ANALYSIS_TIER_ORDER, llmTierCreditIds } from "@nodaro/shared/llm-models"
 import { REFERENCE_BOARD_PROVIDERS } from "@nodaro/shared/entities"
@@ -61,6 +68,7 @@ import { SPEAKER_FRAMES_CREDIT_ID, gvpRendersResolutionAsNamed, isUseCaseNodeTyp
 import { STATIC_CREDIT_COSTS, meteredLlmDefaultKeyOfType, meteredLlmOptionKeyOfType } from "../ee/billing/credits.js"
 import { parseMeteredLlmId } from "../ee/billing/metered-llm-id.js"
 import { FIXED_ROW_CREDIT_IDS } from "./fixed-row-credit-ids.js"
+import { quoteBaseCredits } from "./credit-base-cost.js"
 import { hasCredits, speechLengthPricingEnabled } from "./config.js"
 import type { ChargedPrices, LlmKeyQuote } from "./pricing/charged-prices.js"
 import type { UnitDescriptor } from "../nodes/kit.js"
@@ -214,7 +222,10 @@ export const CREDIT_BAND_SOURCES: Readonly<Record<string, CreditBandSource>> = {
     ids: familyIds(...VIDEO_GEN_PROVIDERS),
     note: "Inherits the i2v/t2v span — payload-builder routes to the same worker handlers and the same rows based on mode.",
   },
-  "video-sfx": { ids: familyIds("replicate-mmaudio") },
+  "video-sfx": {
+    ids: familyIds("replicate-mmaudio", SEED_AUDIO_V2A_ID),
+    note: "One row per clip length on each engine: MMAudio's bucketed rows, Seed Audio 1.5's per second of the video (`seed-audio-1-5-v2a:<n>s`, 4-360 s).",
+  },
   "video-depth": {
     ids: familyIds(...VIDEO_DEPTH_PROVIDERS),
     note: "One row per whole second of the input clip per provider (`<provider>:<n>s`: 1–300 s on video-depth-anything, 1–80 s on depth-anything-frames; each bare id is the provider's longest clip) — the clip is measured before anything is reserved.",
@@ -245,11 +256,15 @@ export const CREDIT_BAND_SOURCES: Readonly<Record<string, CreditBandSource>> = {
     note: "Priced per whole second of audio asked for (`elevenlabs-sfx:<n>s`, 1–30 s, rounded up); a request with no duration is billed as 5 s.",
   },
   "text-to-dialogue": {
-    ids: [...DIALOGUE_PROVIDERS],
-    band: speechLengthBand(DIALOGUE_PROVIDERS, (model) => getDialogueCapabilities(model).maxChars),
+    // Seed Audio 1.5 (one prompt for the scene) holds its 60-second row and is charged per second delivered.
+    ids: [...DIALOGUE_PROVIDERS, ...familyIds(SEED_AUDIO_DIALOGUE_ID)],
+    band: speechLengthBand(DIALOGUE_PROVIDERS, (model) => getDialogueCapabilities(model).maxChars, familyIds(SEED_AUDIO_DIALOGUE_ID)),
     note: "Reserves on the dialogue model's row (elevenlabs-dialogue, …) — never the node-type row. Flat per request with length pricing off; by length (its :per-100-chars row) with it on.",
   },
-  "audio-separation": { ids: familyIds("audio-separation") },
+  "audio-separation": {
+    ids: familyIds("audio-separation", SEED_AUDIO_SEPARATION_ID),
+    note: "Demucs: a flat row per quality. Seed Audio 1.5: per started 10 seconds of every returned track, added up (`seed-audio-1-5-separation:<n>s`), held at three tracks of the measured audio.",
+  },
   // One fixed row each (`fixed-row-credit-ids.ts`): never the node-type alias
   // row, which nothing charges.
   // Per started ten seconds of the audio (decided 2026-11-18): 1 to the 30-minute cap's 180 units.
@@ -514,7 +529,7 @@ function formatBand(min: number, max: number): number | string {
 /** `STATIC_CREDIT_COSTS` as the price lookup a `band` computer takes: the base price × units, rounded up like a charge. */
 function staticCredits(id: string, units = 1): number | undefined {
   const base = STATIC_CREDIT_COSTS[id]
-  return typeof base === "number" ? Math.ceil(base * units) : undefined
+  return typeof base === "number" ? quoteBaseCredits(base, units) : undefined
 }
 
 /**
@@ -525,11 +540,20 @@ function staticCredits(id: string, units = 1): number | undefined {
  * the same unit count, and v4's row at turbo's 400 units is a ceiling no v4 run
  * can reach. Undefined while the flag is off: the flat per-request rows.
  */
-function speechLengthBand(models: readonly string[], capOf: (model: string) => number): CreditBandSource["band"] {
+function speechLengthBand(
+  models: readonly string[],
+  capOf: (model: string) => number,
+  /** Whole-charge rows of another engine on the same node (never priced by characters), folded in as they are. */
+  alsoIds: readonly string[] = [],
+): CreditBandSource["band"] {
   return (credits) => {
     if (!speechLengthPricingEnabled()) return undefined
     const lows: number[] = []
     const highs: number[] = []
+    for (const id of alsoIds) {
+      const c = credits(id)
+      if (c !== undefined) { lows.push(c); highs.push(c) }
+    }
     for (const model of models) {
       // A model quoted per 1,000 characters reads its row as 10 units (speechRowUnits): N hundreds = N ÷ 10 rows.
       const unitId = speechUnitCreditId(model)
@@ -1217,19 +1241,22 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
     label: "Video SFX",
     category: "ai-video",
     description:
-      "Generate synchronized SFX / foley / ambient audio for a video clip using Replicate's mmaudio. Credit cost scales with input clip duration — one bucketed row per clip length (`replicate-mmaudio:<bucket>s`), spanning the advertised band pre-markup.",
+      "Generate synchronized SFX / foley / ambient audio for a video clip using Replicate's mmaudio, or (`provider` seed-audio-1-5-v2a) a soundtrack with speech from Seed Audio 1.5: the prompt quotes every spoken line, up to 6 `referenceAudioUrls` voices, 4-360 s videos, one take a run, MP3 or WAV (`outputFormat`). Credit cost scales with input clip duration — one row per clip length (`replicate-mmaudio:<bucket>s`, `seed-audio-1-5-v2a:<n>s`), spanning the advertised band pre-markup.",
     outputType: "video",
     // Duration-bucketed pricing — see `STATIC_CREDIT_COSTS["replicate-mmaudio:*"]`
     // in `ee/billing/credits.ts` and `videoSfxCreditId` in `@nodaro/shared`,
     // which picks the row for a clip's length on every path a run takes.
     creditCost: creditBandFor("video-sfx"),
-    providers: ["replicate-mmaudio"],
+    providers: [...VIDEO_SFX_PROVIDERS],
     capabilities: ["sound-effect"],
     inputSchema: {
       fields: [
         { key: "videoUrl", type: "video-url", required: true },
         { key: "prompt", type: "text" },
         { key: "negativePrompt", type: "text" },
+        { key: "provider", type: "select", options: [...VIDEO_SFX_PROVIDERS] },
+        { key: "referenceAudioUrls", type: "json" },
+        { key: "outputFormat", type: "select", options: [...SEED_AUDIO_OUTPUT_FORMATS] },
       ],
     },
   },
@@ -1326,13 +1353,16 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
     type: "text-to-dialogue",
     label: "Text to Dialogue",
     category: "ai-audio",
-    description: "Generate multi-speaker dialogue audio where each line is spoken by a different voice (ElevenLabs Dialogue v3 by default or Dialogue v4 via `provider`, direct API — any voice: premade, library, or cloned). `stability` is 0–1: v3 takes exactly 0, 0.5 or 1, v4 any value; `similarityBoost` (0–1) is v4 only. Priced under the chosen model's identifier: where length pricing is on, per started 100 characters of the script, at least 8 units (32 credits on either ElevenLabs dialogue model); otherwise flat per request. Its `json` output carries the timings (one segment per line, per-word timings) on both ElevenLabs models. Google's Gemini speech models (`provider` gemini-3-8-flash-lite-tts, gemini-3-8-flash-tts, gemini-3-1-flash-tts, gemini-2-5-pro-tts) voice one or two of their own named voices at their one-speaker rate per character, with no timings: a line's `styleDirection` and `fillerWords` on 3.8, `speakers` (each voice's styleDirection, pace, accent, audioProfile) on 3.1 / 2.5, and `outputFormat` (MP3 or the WAV as rendered) on each.",
+    description: "Generate multi-speaker dialogue audio where each line is spoken by a different voice (ElevenLabs Dialogue v3 by default or Dialogue v4 via `provider`, direct API — any voice: premade, library, or cloned). `stability` is 0–1: v3 takes exactly 0, 0.5 or 1, v4 any value; `similarityBoost` (0–1) is v4 only. Priced under the chosen model's identifier: where length pricing is on, per started 100 characters of the script, at least 8 units (32 credits on either ElevenLabs dialogue model); otherwise flat per request. Its `json` output carries the timings (one segment per line, per-word timings) on both ElevenLabs models. Google's Gemini speech models (`provider` gemini-3-8-flash-lite-tts, gemini-3-8-flash-tts, gemini-3-1-flash-tts, gemini-2-5-pro-tts) voice one or two of their own named voices at their one-speaker rate per character, with no timings: a line's `styleDirection` and `fillerWords` on 3.8, `speakers` (each voice's styleDirection, pace, accent, audioProfile) on 3.1 / 2.5, and `outputFormat` (MP3 or the WAV as rendered) on each. Seed Audio 1.5 (`provider` seed-audio-1-5) takes no script: one `prompt` for the whole scene (every spoken line in double quotes, the sounds and music around them), up to 6 `referenceAudioUrls` voices OR one `referenceImageUrl` scene image, `outputFormat` mp3 or wav; held at 60 s and charged per second delivered (up to 180 s).",
     outputType: "audio",
     creditCost: creditBandFor("text-to-dialogue"),
     inputSchema: {
       fields: [
         { key: "dialogue", type: "json", required: true },
-        { key: "provider", type: "select", options: [...DIALOGUE_PROVIDERS] },
+        { key: "provider", type: "select", options: [...DIALOGUE_PROVIDERS, SEED_AUDIO_DIALOGUE_ID] },
+        { key: "prompt", type: "text" },
+        { key: "referenceAudioUrls", type: "json" },
+        { key: "referenceImageUrl", type: "image-url" },
         { key: "stability", type: "number" },
         { key: "similarityBoost", type: "number" },
         { key: "languageCode", type: "text" },
@@ -1349,15 +1379,18 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
     type: "audio-separation",
     label: "Audio Separation",
     category: "ai-audio",
-    description: "Separate ANY audio into vocals + instrumental, or full stems (drums, bass, other, guitar, piano), using Demucs on Replicate. Works on any uploaded or upstream audio, including commercially released recordings that Suno Separate refuses.",
+    description: "Separate ANY audio into vocals + instrumental, or full stems (drums, bass, other, guitar, piano), using Demucs on Replicate. Works on any uploaded or upstream audio, including commercially released recordings that Suno Separate refuses. Seed Audio 1.5 (`provider` seed-audio-1-5-separation) splits 2-360 s of MP3 or WAV into dialogue or vocals (vocals), music (instrumental) and sound effects (other), or into the tracks a `prompt` describes, MP3 or WAV.",
     outputType: "audio",
     creditCost: creditBandFor("audio-separation"),
     capabilities: ["audio-to-audio", "multi-stem-output"],
     inputSchema: {
       fields: [
         { key: "audioUrl", type: "audio-url", required: true },
+        { key: "provider", type: "select", options: [...AUDIO_SEPARATION_PROVIDERS] },
         { key: "mode", type: "string" },
         { key: "quality", type: "string" },
+        { key: "prompt", type: "text" },
+        { key: "outputFormat", type: "select", options: [...SEED_AUDIO_OUTPUT_FORMATS] },
       ],
     },
   },
@@ -1408,7 +1441,7 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
     type: "dubbing",
     label: "Dubbing",
     category: "ai-audio",
-    description: "Translate spoken audio OR video into another language while preserving each speaker's voice. Video in (or a public source link) delivers the dubbed VIDEO plus the dubbed audio track; priced per minute of the dubbed span (max 30 minutes — use the start/end window for longer sources).",
+    description: "Translate spoken audio OR video into another language while preserving each speaker's voice. Video in (or a public source link) delivers the dubbed VIDEO plus the dubbed audio track; priced per minute of the dubbed span (max 30 minutes — use the start/end window for longer sources). Seed Audio 1.5 (`provider` seed-audio-1-5-dubbing) dubs a 4-360 s `videoUrl` whose speech is Chinese or English into one of 30 languages, priced per second of the video, MP3 or WAV (`outputFormat`).",
     outputType: "audio",
     inputSchema: {
       fields: [
@@ -1416,6 +1449,8 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
         { key: "videoUrl", type: "video-url" },
         { key: "sourceUrl", type: "text" },
         { key: "targetLanguage", type: "text", required: true },
+        { key: "provider", type: "select", options: [...DUBBING_PROVIDERS] },
+        { key: "outputFormat", type: "select", options: [...SEED_AUDIO_OUTPUT_FORMATS] },
         { key: "sourceLanguage", type: "text" },
         { key: "numSpeakers", type: "number" },
         { key: "disableVoiceCloning", type: "boolean" },

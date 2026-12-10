@@ -285,6 +285,8 @@ const HANDLE_LABELS_HE: Record<string, string> = {
   "Analysis": "ניתוח",
   "Audio": "אודיו",
   "Audio Refs": "אודיו רפרנס",
+
+  "Scene Image": "תמונת סצנה",
   "Voice Refs": "קולות רפרנס",
   "Clips": "קליפים",
   "End Frame": "פריים סיום",
@@ -666,6 +668,8 @@ const MODEL_DESCRIPTIONS_HE: Record<string, string> = {
   "Extended duration support": "תמיכה במשך מוארך",
   "Sharper quality, text and character consistency, up to 4K": "שיפור באיכות, בטקסט ובעקביות הדמויות, עד 4K",
   "Consistent edits, up to 10 references and 4K output": "עריכות עקביות, עד 10 תמונות רפרנס ופלט 4K",
+  "Newest Nano Banana — transparent backgrounds, up to 8K": "הגרסה החדשה ביותר של Nano Banana — רקע שקוף, עד 8K",
+  "Newest Nano Banana edits — up to 14 references and 8K output": "עריכות בגרסה החדשה ביותר של Nano Banana — עד 14 תמונות רפרנס ופלט 8K",
   "Fast 1K edits, up to 10 reference images": "עריכות 1K מהירות, עד 10 תמונות רפרנס",
   "Fast, low-cost Seedream at 1K or 2K": "Seedream מהיר וזול ב־1K או 2K",
   "Fast, low-cost Seedream edits, up to 10 input images": "עריכות Seedream מהירות וזולות, עד 10 תמונות קלט",
@@ -1041,6 +1045,14 @@ const OPTION_LABELS_HE: Record<string, string> = {
   // and the Video Analysis quality tiers (VIDEO_ANALYSIS_TIER_LABELS).
   "English": "אנגלית",
   "Japanese": "יפנית",
+
+  "Portuguese (Brazil)": "פורטוגזית (ברזיל)",
+
+  "Portuguese (Portugal)": "פורטוגזית (פורטוגל)",
+
+  "Spanish (Spain)": "ספרדית (ספרד)",
+
+  "Spanish (Mexico)": "ספרדית (מקסיקו)",
   "Chinese": "סינית",
   "German": "גרמנית",
   "Hindi": "הינדי",

@@ -73,6 +73,32 @@ If no length is known yet (nothing wired, a VEO extension, a video link, a Libra
 
 In the price a published app or template lists, a Video SFX node on any recording the app's or template's user replaces (the episode, or a second recording such as an intro card), or on the output of a Trim, Loop or Combine Videos node whose length follows one, is listed at the fixed 300-second price (121 credits<!-- credits: replicate-mmaudio:300s --> per version), whatever the recording's length: a longer video is refused, so no run is charged more. On a rendered video it is listed at the render's estimated length: the 300-second price when that length follows the recording (a Tighten's render), the render's own bucket when it does not (a Trailer's 40 seconds, the `:60s` bucket). On the output of a Trim, Loop or Combine Videos node of a known length (a fixed 20-second trim window, say) it is listed at that length's bucket. On a video another node makes (a generation, an extension, a lip sync or an avatar, a step that keeps its input whole, …) it is listed at the length it is quoted at before a run — the length that node will produce, about a tenth of a second added for each clip made on the way and a quarter second for a Dubbing, an Audio Isolation, a PixVerse V6 extension, a UGC Clip or a UGC Finish (a 30-second generation is the `:60s` bucket, 33 credits<!-- credits: replicate-mmaudio:60s --> per version; a length the app's user types freely, the longest the model renders) — at most the 300-second price. On a video whose length is not known before the run (a YouTube or other video link the user cannot replace, a GIF to Video, the output of Render Video or Manual Edit, a VEO extension, a Suno music video, a narrated step whose audio is wired in or is a generated voice whose script comes from a source the listing cannot bound (not a literal text, an input with a character limit, or a Prompt or AI Writer node), or a list or sub-workflow), it is listed at the 300-second price, the most a run accepts. On a recording the user cannot replace, it is listed at that recording's bucket.
 
+## Seed Audio 1.5
+
+Pick **Seed Audio 1.5** in the **Model** select (API and MCP: `provider: "seed-audio-1-5-v2a"`) to make the video's soundtrack with ByteDance's Seed Audio 1.5 instead of MMAudio. It writes speech, sound effects and music together, timed to the picture, and lays the new sound over the video in place of its own.
+
+- **Prompt** (required, up to 10,000 characters): describe the scene and put **every spoken line in double quotes**, for example `A rainy street at night. The guard shouts "Stop right there!"`. A prompt with no quoted line is refused: Seed Audio 1.5 does not make a soundtrack of music or sound effects alone (use MMAudio for that).
+- **Audio Refs** (optional): up to **6 reference voices** wired into the node's Audio Refs input (API: `referenceAudioUrls`), MP3 or WAV, **2 to 30 seconds** each and **180 seconds** together. Other audio formats are converted to MP3 first. Refer to them in the prompt in the order they are wired. MMAudio takes no voices, so the input is dimmed on it.
+- **Output format**: MP3 (the default) or WAV (`outputFormat`).
+- The video must be **4 to 360 seconds** long (MP4 or MOV, 12 to 60 frames a second, about 480p to 1080p).
+- One take a run: the versions, negative prompt and advanced settings are MMAudio's and are hidden.
+
+A prompt with no quoted line, more than 6 voices, a voice outside its length limits, or a video outside 4 to 360 seconds is refused before anything is charged.
+
+### Credits on Seed Audio 1.5
+
+Priced per second of the input video (the soundtrack is as long as the video): the video is measured before the run and charged at its length's row (`seed-audio-1-5-v2a:<n>s`, the seconds rounded up, a hair over a whole second forgiven). If the video's length cannot be read, the run is refused rather than guessed.
+
+| Video | Credits |
+|-------|---------|
+| 4 s | **30**<!-- credits: seed-audio-1-5-v2a:4s --> |
+| 10 s | **75**<!-- credits: seed-audio-1-5-v2a:10s --> |
+| 30 s | **224**<!-- credits: seed-audio-1-5-v2a:30s --> |
+| 60 s | **446**<!-- credits: seed-audio-1-5-v2a:60s --> |
+| 360 s | **2673**<!-- credits: seed-audio-1-5-v2a:360s --> |
+
+Before a run, while the video's length is not known, the estimate shows the most a run can be charged, the 360-second row (**2673**<!-- credits: seed-audio-1-5-v2a:360s --> credits).
+
 ## Constraints
 
 - Supported input formats: MP4 (H.264), MOV, WebM.

@@ -753,6 +753,10 @@ export {
 } from "./speaker-layout-graph"
 export {
   DUBBING_MAX_SPAN_MINUTES,
+  DUBBING_MODEL_IDENTIFIERS,
+  PROJECT_DUBBING_LANGUAGES,
+  PROJECT_DUBBING_MODEL_ID,
+  dubbingModelIdentifier,
   dubbingHeldMinutes,
   dubbingMinutes,
   dubbingQuotedMinutes,

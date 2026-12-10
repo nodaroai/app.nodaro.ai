@@ -217,3 +217,15 @@ describe("primaryProviderOfLlm", () => {
     expect(primaryProviderOfLlm(call({ modelId: "gemini-4-argon" }))).toBeNull()
   })
 })
+
+describe("Seed Audio 1.5 runs count against KIE", () => {
+  it.each([
+    ["dubbing", "seed-audio-1-5-dubbing", "elevenlabs"],
+    ["audio-separation", "seed-audio-1-5-separation", "replicate"],
+    ["video-sfx", "seed-audio-1-5-v2a", "replicate"],
+    ["text-to-dialogue", "seed-audio-1-5", "elevenlabs"],
+  ])("%s on %s is KIE's; on its default it is %s's", (job, provider, otherwise) => {
+    expect(primaryProviderOfJob(job, { provider })).toBe("kie")
+    expect(primaryProviderOfJob(job, {})).toBe(otherwise)
+  })
+})

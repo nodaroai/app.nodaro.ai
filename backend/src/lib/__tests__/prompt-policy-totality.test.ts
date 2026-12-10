@@ -81,6 +81,9 @@ const HOOKED_ROUTES: readonly string[] = [
   // prompts by design; the hook is the totality guarantee for future policies)
   "text-to-audio.ts",
   "video-sfx.ts",
+  // Seed Audio 1.5: the dialogue scene prompt and the separation's track description.
+  "text-to-dialogue-seed-audio.ts",
+  "audio-separation.ts",
   "voice-design.ts",
   "voice-remix.ts",
 ]

@@ -1,7 +1,7 @@
 ---
 node_type: audio-separation
-generated_at: 2026-11-30T19:42:28.122Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-09T23:38:05.566Z
+generated_from: 68f659bdf2
 ---
 
 # Audio Separation
@@ -9,7 +9,7 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `audio-separation`
 **Category:** ai
-**Credit cost:** `33-88` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Credit cost:** `5-891` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
 **Inputs (target handles):** `audio`
 **Outputs (source handles):** `vocals`, `instrumental`, `drums`, `bass`, `guitar`, `piano`, `other`
 
@@ -19,6 +19,9 @@ generated_from: 9dca9b9df6
 - `quality: "auto" | "fast" | "best"`
 
 **Optional data fields:**
+- `provider?: AudioSeparationProvider`
+- `prompt?: string`
+- `outputFormat?: SeedAudioOutputFormat`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`

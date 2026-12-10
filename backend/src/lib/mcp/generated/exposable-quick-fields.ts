@@ -34,8 +34,8 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
     "voiceVolume": { valueType: "number", fixed: true, values: [0,25,50,75,100,125,150,200] },
   },
   "audio-separation": {
-    "mode": { valueType: "string", fixed: true, values: ["stems","vocal_instrumental"] },
-    "quality": { valueType: "string", fixed: true, values: ["auto","best","fast"] },
+    "mode": { valueType: "string", fixed: false, values: ["stems","vocal_instrumental"] },
+    "quality": { valueType: "string", fixed: false, values: ["auto","best","fast"] },
   },
   "cinematic-avatar": {
     "duration": { valueType: "number", fixed: false, values: [4,5,6,7,8,9,10,11,12,13,14,15] },
@@ -51,7 +51,7 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
     "reasoningEffort": { valueType: "string", fixed: false, values: ["high","low","max","medium","none","xhigh"] },
   },
   "dubbing": {
-    "targetLanguage": { valueType: "string", fixed: true, values: ["af","ar","bg","bn","ca","cs","da","de","el","en","es","et","fa","fi","fil","fr","he","hi","hr","hu","id","is","it","ja","ka","ko","lt","lv","ms","nl","no","pl","pt","ro","ru","sk","sr","sv","sw","ta","th","tr","uk","ur","vi","zh"] },
+    "targetLanguage": { valueType: "string", fixed: false, values: ["af","ar","bg","bn","ca","cs","da","de","el","en","es","et","fa","fi","fil","fr","he","hi","hr","hu","id","is","it","ja","ka","ko","lt","lv","ms","nl","no","pl","pt","ro","ru","sk","sr","sv","sw","ta","th","tr","uk","ur","vi","zh"] },
   },
   "edit-3d-scene": {
     "llmModel": { valueType: "string", fixed: true, values: ["claude-fable-5","claude-haiku-4.5","claude-haiku-5.5","claude-opus-4.7","claude-opus-4.8","claude-opus-5","claude-opus-5.5","claude-sonnet-4.6","claude-sonnet-5","claude-sonnet-5.5","deepseek-v4.1-flash","gemini-3-flash","gemini-3.1-pro","gemini-3.6-flash","gemini-3.8-flash","gemini-4-argon","gemini-4-carbon","gemini-4-hydrogen","gemini-4-neon","gpt-5.2","gpt-5.4","gpt-5.5","gpt-5.6-luna","gpt-5.6-sol","gpt-5.6-terra","gpt-6-astra","gpt-6-luna","gpt-6-sol","gpt-6.1-sol","gpt-6.1-terra","gpt-6.2-astra","gpt-6.2-sol","grok-4.6","grok-4.7","kimi-k3","kimi-k3.1-pro"], retained: ["gemini-3.7-flash"] },
@@ -162,7 +162,7 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
   },
   "text-to-dialogue": {
     "languageCode": { valueType: "string", fixed: false, values: ["af","ar","bg","bn","ca","cs","da","de","el","en","es","et","fa","fi","fil","fr","he","hi","hr","hu","id","is","it","ja","ka","ko","lt","lv","ms","nl","no","pl","pt","ro","ru","sk","sr","sv","sw","ta","th","tr","uk","ur","vi","zh"] },
-    "provider": { valueType: "string", fixed: true, values: ["elevenlabs-dialogue","elevenlabs-dialogue-v4","gemini-2-5-pro-tts","gemini-3-1-flash-tts","gemini-3-8-flash-lite-tts","gemini-3-8-flash-tts"] },
+    "provider": { valueType: "string", fixed: true, values: ["elevenlabs-dialogue","elevenlabs-dialogue-v4","gemini-2-5-pro-tts","gemini-3-1-flash-tts","gemini-3-8-flash-lite-tts","gemini-3-8-flash-tts","seed-audio-1-5"] },
   },
   "transcribe": {
     "provider": { valueType: "string", fixed: true, values: ["elevenlabs-stt","nemotron-3-5-transcribe"] },

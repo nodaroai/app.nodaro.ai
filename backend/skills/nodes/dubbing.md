@@ -1,7 +1,7 @@
 ---
 node_type: dubbing
-generated_at: 2026-11-30T19:42:28.913Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-09T23:38:05.572Z
+generated_from: 68f659bdf2
 ---
 
 # Dubbing
@@ -19,6 +19,8 @@ generated_from: 9dca9b9df6
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `provider?: DubbingProvider`
+- `outputFormat?: SeedAudioOutputFormat`
 - `sourceLanguage?: string`
 - `numSpeakers?: number`
 - `disableVoiceCloning?: boolean`

@@ -20,10 +20,10 @@ import { supabase } from "../../lib/supabase.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { probeRefVideoDurations } from "../../lib/ref-video-probe.js"
 import { probeMagi2FrameAspect } from "../../providers/kie/magi-2-frame-aspect.js"
-import { admissionRouteRequest, routedRunCannotCarry, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
+import { admissionRouteRequest, isRoutableExtendProvider, routedRunCannotCarry, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { isMagi2Provider, isSeedanceExtendProvider, SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { isMagi2Provider, SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
 import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
@@ -103,7 +103,7 @@ async function recordOutcome(jobId: string, input: Record<string, unknown>, outc
 }
 
 function extendSentSeconds(provider: unknown, seconds: number): number {
-  return typeof provider === "string" && isSeedanceExtendProvider(provider) ? tailCutSec(provider, seconds) : seedanceExtendSentSec(seconds)
+  return isRoutableExtendProvider(provider) ? tailCutSec(provider, seconds) : seedanceExtendSentSec(seconds)
 }
 
 /** A request setting the host never sends to a route (a seed where the route ignores none, web search): its code, else undefined. */

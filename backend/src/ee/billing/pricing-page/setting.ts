@@ -79,6 +79,10 @@ export const RESULT_KIND_OF_MODE: Readonly<Record<ModelMode, PricingPageResultKi
   isolation: "audio",
   dubbing: "audio",
   dialogue: "audio",
+  "scene-audio": "audio",
+  // Laid over the video on the Video SFX node, which outputs the video.
+  "video-to-audio": "video",
+  separation: "audio",
   stt: null,
   "forced-alignment": null,
   "video-analysis": null,

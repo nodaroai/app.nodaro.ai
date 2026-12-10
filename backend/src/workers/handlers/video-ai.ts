@@ -2227,6 +2227,9 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
           const task = resolveSeedanceTaskType({
             provider: genModel,
             requested: recipe.referenceTaskType,
+            // The recipe declares it: a type the model takes only from Extend
+            // Video (HappyWan's `extend`, its catalog `recipeTaskTypes`) counts.
+            recipe: true,
             referenceImageCount: referenceImageUrls?.length ?? 0,
             referenceAudioCount: 0,
             referenceVideoSec: [sentSec],
