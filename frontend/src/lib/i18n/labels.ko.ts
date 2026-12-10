@@ -776,6 +776,8 @@ const MODEL_DESCRIPTIONS_KO: Record<string, string> = {
   "Lightricks LTX 2.5 Pro — finer detail, picture and sound in one pass, 6–10s, 720p/1080p": "Lightricks LTX 2.5 Pro — 더 섬세한 디테일, 영상과 소리를 한 번에, 6–10초, 720p/1080p",
   "Edit the clip by instruction — keeps its length and ratio; add image references": "지시문으로 클립 편집 — 길이와 비율 유지, 이미지 레퍼런스 추가 가능",
   "Faster, lower-cost edit by instruction — keeps its length and ratio; 480p/720p; add image references": "더 빠르고 저렴한 지시문 편집 — 길이와 비율 유지, 480p/720p, 이미지 레퍼런스 추가 가능",
+  "Edit a 2–45s clip by instruction — keeps its ratio, the model picks the length; 480p/720p/1080p; add image or audio references": "2–45초 클립을 지시문으로 편집 — 비율 유지, 길이는 모델이 결정, 480p/720p/1080p, 이미지·오디오 레퍼런스 추가 가능",
+  "The higher HappyWan tier: edit a 2–45s clip by instruction — keeps its ratio, the model picks the length; 480p/720p/1080p; add image or audio references": "HappyWan 상위 등급: 2–45초 클립을 지시문으로 편집 — 비율 유지, 길이는 모델이 결정, 480p/720p/1080p, 이미지·오디오 레퍼런스 추가 가능",
   "Luma video modification": "Luma 동영상 수정",
   "MiniMax premium, 4-15s, 2K or 768P, multimodal references, native audio": "MiniMax 프리미엄, 4-15초, 2K 또는 768P, 멀티모달 레퍼런스, 네이티브 오디오",
   "Move subjects within scene": "장면 안에서 피사체 이동",

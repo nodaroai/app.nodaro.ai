@@ -1464,7 +1464,7 @@ Needs `workflows:execute`.
 | `negative_prompt` | string |  | At most 8000 characters. |
 | `seed` | integer |  | From 0 to 2147483647. |
 | `draft` | boolean |  | seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd. |
-| `reference_task_type` | string |  | seedance-2-5: what the references are for (auto: model guesses). edit: the reference video's own ratio+length (each 4-30s); extend: adaptive, set length. One of `auto`, `reference`, `edit`, `extend`. |
+| `reference_task_type` | string |  | seedance-2-5: what the references are for (auto: model guesses). edit: the reference video's own ratio+length (each 4-30s); extend: adaptive, set length. happywan(-prime): edit only, one clip (2-45s). One of `auto`, `reference`, `edit`, `extend`. |
 | `structured` | object |  |  |
 | `structured.person` | object |  |  |
 | `structured.person.age` | integer |  | From 0 to 120. |
@@ -2450,16 +2450,16 @@ Needs `workflows:execute`.
 | `prompt` | string | yes | From 1 to 8000 characters. |
 | `video_url` | string (URL) |  |  |
 | `video_asset_id` | string |  |  |
-| `model` | string |  | No model: a Video Remake quote on `nodaro-prism` (nothing runs); name `seedance-2-5` for an edit that runs at once. Options: nodaro-prism, nodaro-pulse, wan, wan-flash, wan-videoedit, luma-modify, happyhorse-edit, seedance-2-5, seedance-2-5-flash. An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping length and ratio (clip 4-30s; billed input + output seconds, settled to the delivered length). `wan`/`wan-flash` make a new clip featuring the input video's subject; they do not edit or restyle the clip. `happyhorse-edit` (3-60s clip; 720p default) and `wan-videoedit` (2-10s) bill per clip second, else refused uncharged (per 10 s: happyhorse-edit 720p 1540<!-- credits: happyhorse-edit:720p:per-4s@2.5 --> cr, wan-videoedit 660<!-- credits: wan-videoedit:1080p:per-4s@2.5 -->, min 352<!-- credits: wan-videoedit -->). |
+| `model` | string |  | No model: a Video Remake quote on `nodaro-prism` (nothing runs); name `seedance-2-5` for an edit that runs at once. Options: nodaro-prism, nodaro-pulse, wan, wan-flash, wan-videoedit, luma-modify, happyhorse-edit, seedance-2-5, seedance-2-5-flash, happywan, happywan-prime. An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping length and ratio (clip 4-30s; billed input + output seconds, settled to the delivered length). `happywan`/`happywan-prime`: one 2-45s clip, no reference_video_urls. `wan`/`wan-flash` make a new clip featuring the input video's subject; they do not edit or restyle the clip. `happyhorse-edit` (3-60s clip; 720p default) and `wan-videoedit` (2-10s) bill per clip second, else refused uncharged (per 10 s: happyhorse-edit 720p 1540<!-- credits: happyhorse-edit:720p:per-4s@2.5 --> cr, wan-videoedit 660<!-- credits: wan-videoedit:1080p:per-4s@2.5 -->, min 352<!-- credits: wan-videoedit -->). |
 | `duration` | string |  | Wan / Wan Flash only — 5s or 10s output. One of `5`, `10`. |
-| `resolution` | string |  | seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), Wan / Wan Flash / happyhorse-edit (720p/1080p); delivered: nodaro-prism and nodaro-pulse 720p/1080p/4k (deployment default if omitted). One of `480p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
+| `resolution` | string |  | seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), happywan(-prime) (480p-1080p), Wan / Wan Flash / happyhorse-edit (720p/1080p); delivered: nodaro-prism and nodaro-pulse 720p/1080p/4k (deployment default if omitted). One of `480p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
 | `aspect_ratio` | string |  | wan-videoedit only. One of `16:9`, `9:16`, `4:3`, `3:4`, `1:1`, `21:9`. |
 | `audio` | boolean |  | Wan Flash only — generate the clip with audio. |
 | `multi_shots` | boolean |  | Wan Flash only — several shots with transitions instead of one continuous shot. |
 | `reference_image_url` | string (URL) |  | A reference image: happyhorse-edit, wan-videoedit; seedance-2-5 cites it as {image:1}. |
-| `reference_image_urls` | string (URL)[] |  | seedance-2-5 only — cite as {image:N} in the prompt. At most 30 items. |
+| `reference_image_urls` | string (URL)[] |  | seedance-2-5 / happywan(-prime) — cite as {image:N} in the prompt. At most 30 items. |
 | `reference_video_urls` | string (URL)[] |  | seedance-2-5 only — extra clips: the source is {video:1}, these are {video:2}, {video:3}, … (all clips billed by length). At most 9 items. |
-| `reference_audio_urls` | string (URL)[] |  | seedance-2-5 only — cite as {audio:N} in the prompt. At most 10 items. |
+| `reference_audio_urls` | string (URL)[] |  | seedance-2-5 / happywan(-prime) — cite as {audio:N} in the prompt. At most 10 items. |
 | `seed` | integer |  | At least 0. |
 | `draft` | boolean |  | seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd. |
 | `user_request` | string |  | The user's latest message to you, word for word. At most 4000 characters. |

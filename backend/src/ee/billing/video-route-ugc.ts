@@ -19,7 +19,8 @@ export async function quoteUgcRoutedClip(args: {
   const model = typeof input.model === "string" ? input.model : ""
   if (!isRoutableVideoModel(model)) return undefined
   const settings = await getVideoRouteSettings(model)
-  if (videoRouteChoiceFor(settings.video_route_policy, model, "ugc-clip") !== "alternate") return undefined
+  // A UGC clip is a generation: it declares no reference task type.
+  if (videoRouteChoiceFor(settings.video_route_policy, model, "ugc-clip", undefined) !== "alternate") return undefined
   const outputSec = Number(input.duration)
   const resolution = typeof input.resolution === "string" ? input.resolution : "720p"
   const references = input.reference_video_urls

@@ -36,7 +36,7 @@ import { judgeVoicesUnderLock } from "../lib/voice-lock.js"
 import { voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { videoReferencesOverLimitProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, isSeedance2Provider, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { videoReferencesOverLimitProblem, editSourceProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, isSeedance2Provider, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable, hasFeature, ttsNamedVoices } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem, FRAME_FITS, FRAME_DELIVERIES } from "@nodaro/shared/video"
@@ -767,6 +767,30 @@ export async function refuseVideoReferencesOverLimitPreHandler(
 }
 
 /**
+ * An edit takes the one clip it edits on a model whose edit says so
+ * (`editSource.oneVideo`: HappyWan, decided 2026-12-09): a request that
+ * declares an edit and sends several reference videos is refused before
+ * anything is held, rather than run as a reference run with the edit dropped.
+ * After the soundtrack and character seats, so the videos are counted as
+ * sent. A declared edit with no video is not an edit (dropped, as on every
+ * model).
+ */
+export async function refuseEditSourceVideosPreHandler(
+  req: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const provider = typeof body.provider === "string" ? body.provider : undefined
+  const videos = Array.isArray(body.referenceVideoUrls)
+    ? body.referenceVideoUrls.filter((u) => typeof u === "string" && u.trim().length > 0).length
+    : 0
+  const problem = editSourceProblem(provider, body.referenceTaskType, videos)
+  if (problem) {
+    return reply.status(400).send({ error: { code: "too_many_references", message: problem } })
+  }
+}
+
+/**
  * The references a video request SENDS, counted the way they are sent: the
  * image list as the reference assembly builds it (a connected reference can
  * expand to several images; duplicates and blank entries are dropped), the
@@ -976,7 +1000,7 @@ export async function validateRefVideoDurationPreHandler(
  * is what the run reserves).
  */
 export const generateVideoPricing: RoutePricing = {
-  prechecks: [imageToVideoModelPreHandler, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
+  prechecks: [imageToVideoModelPreHandler, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
   modelResolver: (req) => {
     const body = req.body as Record<string, unknown>
     const sel = applyDefaultVideoSelection({ provider: body?.provider as string | undefined, duration: body?.duration as number | string | undefined })
@@ -1087,6 +1111,7 @@ export const generateVideoPricing: RoutePricing = {
         await noteRefVideoPricing(req, {
           ...priceArgs,
           rawDuration: b.duration,
+          referenceTaskType: req.videoNorm?.referenceTaskType,
           durationsSec: videoRefBilledDurations(priceArgs.provider, durationsSec, videoTrim),
           settlesToActual: true,
         })
@@ -1168,6 +1193,7 @@ export const generateVideoPricing: RoutePricing = {
               resolution: normResolution ?? "",
               outputDurationSec: h3PriceArgs.outputDurationSec,
               rawDuration: b.duration,
+              referenceTaskType: req.videoNorm?.referenceTaskType,
               durationsSec: stashed,
               settlesToActual: false,
             })

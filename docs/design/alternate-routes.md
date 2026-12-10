@@ -197,6 +197,20 @@ Prime's and Kling 4.0's are followed. The Gemini Omni Flash 1.2 extend generates
 own, where nothing marks the send, so it is not: a Stop there still cancels
 and refunds it.
 
+An entry may also name the reference task types its route takes
+(`routeTakesReferenceTaskTypes`; an entry that names none takes every type). A
+request that declares a type its entry does not name runs on the default
+provider at the model's own price, whatever the model's routing says, and is
+never refused for the route: its admission, its quote, the estimates and the
+choices the route hides all read the same entry, and the default send's check
+does not ask the route about it. They read the type the run declares, as the
+run resolves it on its media, never the one a node asks for: an Edit with no
+clip to edit declares nothing, so that run is the route's like any generation,
+and the workflow estimates ask admission's own gate of the input the run will
+write. HappyWan and HappyWan Prime name `reference` and Extend Video's
+`extend`, never `edit`, so an edit on either runs on the default provider
+while their generations and extensions route (decided 2026-12-10).
+
 Models sent by a bespoke runner (Wan 3.0, HappyWan, Kling 4.0, Gemini Omni Flash 1.2,
 Grok Imagine Video 1.5) hand the route their runner's own prepared body in the
 route request's words (`providers/kie/routed-bodies.ts`): a key with a plain

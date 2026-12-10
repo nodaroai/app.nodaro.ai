@@ -24,6 +24,7 @@ vi.mock("@/hooks/use-model-credit-cost", () => ({
   },
 }))
 
+import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { parseSeedanceRefQuoteKey, seedanceRefQuoteKey } from "@/lib/seedance-ref-quote"
 import { useNodeVideoPrice } from "../use-seedance-ref-price"
@@ -141,5 +142,25 @@ describe("useNodeVideoPrice", () => {
     const fallbackKey = quote.keys.filter((k): k is string => k !== undefined && k !== runKey)[0]!
     expect(parseSeedanceRefQuoteKey(fallbackKey)).toMatchObject({ provider: "seedance-2-5", referenceTaskType: "edit", referenceVideoUrls: ["https://cdn.example/clip.mp4"] })
     expect(parseSeedanceRefQuoteKey(fallbackKey)?.runQuote).toBeUndefined()
+  })
+
+  // A HappyWan edit runs on the default provider whatever the routing says (decided 2026-12-10). Before its
+  // clip is wired the node shows that edit's range, from the shortest clip to the worst case; a failure of a
+  // moment shows no figure, never the row (the route's 45 s generation listing, below the hold of a long clip).
+  it.each(["happywan", "happywan-prime"])("%s Video to Video with no clip wired: the edit's range, and no figure after a failure of a moment", (provider) => {
+    const v2v = { id: "gv", type: "video-to-video", position: { x: 0, y: 0 }, data: { label: "v2v", provider, v2vResolution: "720p", prompt: "make it winter" } }
+    useWorkflowStore.setState({ nodes: [v2v] as never, edges: [] as never })
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    const key = lastKey()
+    expect(parseSeedanceRefQuoteKey(key)).toEqual({ provider, resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", referenceVideoUrls: [], unknownReferenceVideos: 1 })
+    answer(key, { quote: { credits: 2178, min: 330, exact: false }, failure: undefined })
+    const { result: ranged } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(ranged.current).toEqual({ credits: undefined, creditsRange: { min: 330, max: 2178 }, runCredits: 2178, quoted: true })
+    answer(key, { quote: undefined, failure: "transient" })
+    quote.keys = []
+    const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(result.current).toEqual({ credits: undefined, creditsRange: undefined, runCredits: 0, quoted: true })
+    // No other request stands in for it.
+    expect(quote.keys.filter((k) => k !== undefined && k !== key)).toEqual([])
   })
 })

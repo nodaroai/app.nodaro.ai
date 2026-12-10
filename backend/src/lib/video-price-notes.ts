@@ -29,6 +29,9 @@ export async function noteRefVideoPricing(req: FastifyRequest, args: {
   outputDurationSec: number
   /** The request's own duration (Auto = the edit shape). */
   rawDuration: unknown
+  /** The run's RESOLVED reference task type (`req.videoNorm?.referenceTaskType`; `undefined`: none).
+   *  Required: a declared HappyWan edit is expected at its source clip's length. */
+  referenceTaskType: unknown
   durationsSec: readonly number[]
   /** The run settles to what it rendered (Seedance 2.x). */
   settlesToActual: boolean
@@ -57,6 +60,7 @@ export async function noteRefVideoPricing(req: FastifyRequest, args: {
     resolution: args.resolution,
     outputDurationSec: args.outputDurationSec,
     autoDuration: isAutoVideoDuration(args.rawDuration),
+    referenceTaskType: args.referenceTaskType,
     durationsSec: args.durationsSec,
   })
   if (expected !== undefined) noteExpectedBase(req, expected)

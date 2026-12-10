@@ -263,15 +263,17 @@ export const EVP_PROVIDERS: readonly { value: VideoGenProvider; label: string; d
 
 /**
  * Every model the Video to Video NODE offers — typed `VideoToVideoNodeProvider`,
- * NOT `VideoToVideoProvider`: the Seedance entry is deliberately not a
- * `/v1/video-to-video` route provider. Seedance has no v2v endpoint, so that
- * lane dispatches as a text-to-video job in edit shape (see
+ * NOT `VideoToVideoProvider`: the Seedance and HappyWan entries are
+ * deliberately not `/v1/video-to-video` route providers. Neither has a v2v
+ * endpoint, so that lane dispatches as a text-to-video job in edit shape (see
  * SEEDANCE_VIDEO_EDIT_PROVIDERS in @nodaro/shared). `route-enum-sync.test.ts`
  * pins the split.
  */
 export const VIDEO_V2V_MODELS: readonly { value: VideoToVideoNodeProvider; label: string; desc: string }[] = [
   { value: "seedance-2-5", label: "Seedance 2.5 Edit", desc: "Edit the clip by instruction — keeps its length and ratio; add image references" },
   { value: "seedance-2-5-flash", label: "Seedance 2.5 Flash Edit", desc: "Faster, lower-cost edit by instruction — keeps its length and ratio; 480p/720p; add image references" },
+  { value: "happywan", label: "HappyWan Edit", desc: "Edit a 2–45s clip by instruction — keeps its ratio, the model picks the length; 480p/720p/1080p; add image or audio references" },
+  { value: "happywan-prime", label: "HappyWan Prime Edit", desc: "The higher HappyWan tier: edit a 2–45s clip by instruction — keeps its ratio, the model picks the length; 480p/720p/1080p; add image or audio references" },
   { value: "luma-modify", label: "Luma Modify", desc: "Luma video modification" },
   { value: "runway-aleph", label: "Runway Aleph", desc: "Runway AI video-to-video conversion" },
   { value: "happyhorse-edit", label: "HappyHorse Edit", desc: "Video-to-video editing, up to 60s input" },

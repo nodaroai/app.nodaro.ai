@@ -28,6 +28,7 @@ import { ugcFailure } from "@nodaro/shared/ugc"
 import { CONTINUATION_SETTLING, CONTINUATION_SUPERSEDED, RENDER_FINAL_ALREADY_RENDERED } from "@nodaro/shared/nodes"
 import { clearActiveWorkspaceAfterRefusal, getActiveWorkspaceId } from "@/lib/workspace-context"
 import { nodaroClient } from "@/lib/nodaro-client"
+import { sessionToken } from "@/lib/session-auth"
 import { noteRouteChoiceRefused } from "@/lib/surface-availability"
 import type { SubWorkflowRouteSnapshot, SocialConnection, CharacterVoice, JobErrorHint, WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import type { PresentationSettings } from "@/hooks/use-workflow-store"
@@ -86,15 +87,11 @@ export const API_BASE_URL = ''
  */
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {}
-  try {
-    const supabase = createClient()
-    const { data: { session } } = await supabase.auth.getSession()
-    if (session?.access_token) {
-      headers.Authorization = `Bearer ${session.access_token}`
-    }
-  } catch {
-    // Silently fall back to no auth header
-  }
+  // From the SDK's session auth (lib/session-auth.ts), so a session that
+  // vanished from storage signs this browser out here, and a 401 to a request
+  // carrying this token is confirmed with the auth server.
+  const token = await sessionToken()
+  if (token) headers.Authorization = `Bearer ${token}`
   const workspaceId = getActiveWorkspaceId()
   if (workspaceId) headers[WORKSPACE_HEADER] = workspaceId
   return headers

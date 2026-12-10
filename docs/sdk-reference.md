@@ -4686,13 +4686,17 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 
 `video-to-video` takes `VideoToVideoParams`: `videoUrl` (required), `prompt`,
 `provider` (`wan`, `wan-flash`, `wan-videoedit`, `luma-modify`,
-`happyhorse-edit` or a Seedance edit model, `seedance-2-5` or `seedance-2-5-flash`), `duration`
+`happyhorse-edit`, a Seedance edit model, `seedance-2-5` or `seedance-2-5-flash`, or a
+HappyWan edit model, `happywan` or `happywan-prime`), `duration`
 (`"5"` | `"10"`), `resolution`, `audio`, `multiShots`, `aspectRatio`, `seed`,
 `referenceImageUrl`, `negativePrompt`, `videoEditDuration`, `audioSetting`,
 `promptExtend`, `draft`, plus `sessionId` / `origin`. A `seedance-2-5` edit also takes
 `referenceImageUrls`, `referenceVideoUrls` (extra clips; the source `videoUrl` is
 `{video:1}`, these are `{video:2}`, …) and `referenceAudioUrls` — refused on any
 other model; numbering and caps in [Video to Video → Seedance 2.5 Edit](nodes/ai-video/video-to-video.md#seedance-25-edit).
+A HappyWan edit takes `referenceImageUrls` and `referenceAudioUrls` the same way, but
+edits `videoUrl` alone: a `referenceVideoUrls` list is a `400 too_many_references`
+([Video to Video → HappyWan Edit](nodes/ai-video/video-to-video.md#happywan-edit)).
 The edit is built server-side (see [Video to Video → Seedance 2.5 Edit](nodes/ai-video/video-to-video.md#seedance-25-edit)),
 so you send the same body as for any other edit model.
 

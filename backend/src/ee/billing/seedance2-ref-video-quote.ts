@@ -1,4 +1,4 @@
-import { SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS, pricedOutputDurationSec } from "@nodaro/shared/models"
+import { editSourceVideoSecFor, VIDEO_REF_VIDEO_DURATION_LIMITS, pricedOutputDurationSec } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { isAutoVideoDuration, seedanceDraftFinalizeBillableSec, seedanceDraftFinalizeCreditId } from "@nodaro/shared/model-catalog"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
@@ -118,7 +118,8 @@ export function seedance2RefVideoQuote(
   // is the cheaper of those two runs, each declared (or not) and priced at its
   // own length by `seedance2RefVideoQuoteBasis`. A request that declares nothing has only the first.
   const shortest = VIDEO_REF_VIDEO_DURATION_LIMITS[provider]?.minSec ?? 1
-  const editFrom = SEEDANCE_EDIT_REF_VIDEO_SEC.min
+  // The edit window is the model's own (its catalog `editSource`); a model with none declares no edit.
+  const editFrom = editSourceVideoSecFor(provider)?.min ?? shortest
   const floorLengths = args.referenceTaskType !== undefined && editFrom > shortest && editFrom <= refVideoWorstCaseSecFor(provider)
     ? [shortest, editFrom]
     : [shortest]
@@ -212,6 +213,7 @@ export async function seedance2RefVideoChargedHoldQuote(args: {
       resolution: priceArgs.resolution,
       outputDurationSec: priceArgs.outputDurationSec,
       autoDuration: isAutoVideoDuration(runDuration),
+      referenceTaskType: priceArgs.referenceTaskType,
       durationsSec: known,
       rowBase,
     })

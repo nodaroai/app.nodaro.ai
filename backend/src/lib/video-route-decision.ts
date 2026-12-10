@@ -75,7 +75,7 @@ export function decideVideoRoute(
   ask: VideoRouteAsk,
 ): VideoRouteDecision {
   if (!isRoutableVideoModel(ask.model)) return { route: "default", why: "not-routable" }
-  if (videoRouteChoiceFor(policy, ask.model, ask.service) !== "alternate") return { route: "default", why: "setting" }
+  if (videoRouteChoiceFor(policy, ask.model, ask.service, ask.request.referenceTaskType) !== "alternate") return { route: "default", why: "setting" }
   if (!view) return { route: "refused", why: "no-route" }
   if (!view.v2) return { route: "refused", why: "route-v1" }
   if (!view.capable(ask.model)) return { route: "refused", why: "not-capable" }

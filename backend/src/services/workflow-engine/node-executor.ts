@@ -109,7 +109,7 @@ import {
   type ComponentMetadata,
 } from "@nodaro/shared/apps"
 import { resolveNodeRefs } from "@nodaro/shared/workflow"
-import { billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider } from "@nodaro/shared/models"
+import { billsReferenceVideoSeconds, editSourceProblem, pricedOutputDurationSec, isMinimaxH3Provider } from "@nodaro/shared/models"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { ugcFailure, ugcKeptOutputs } from "@nodaro/shared/ugc"
 import { computeAiWriterInput, computeLlmChatFields, computeNodePrompt, applyPromptAffixes } from "@nodaro/prompts/prompt-fields"
@@ -2645,6 +2645,23 @@ async function executeWorkerNode(
     throw err
   }
   if (soundtrack.applied) payload = soundtrack.request
+
+  // 2a'. An edit takes the one clip it edits (HappyWan, decided 2026-12-09):
+  // the DAG twin of the routes' `refuseEditSourceVideosPreHandler`, asked on
+  // the payload as sent, before any clip is probed or anything is reserved.
+  const editProblem = editSourceProblem(
+    payload.provider as string | undefined,
+    payload.referenceTaskType,
+    Array.isArray(payload.referenceVideoUrls)
+      ? payload.referenceVideoUrls.filter((u) => typeof u === "string" && u.trim().length > 0).length
+      : 0,
+  )
+  if (editProblem) {
+    await supabase.from("jobs").delete().eq("id", jobId)
+    const err = new Error(editProblem) as Error & { errorCode?: string }
+    err.errorCode = "too_many_references"
+    throw err
+  }
 
   // 2b. Reference-video duration gate — the DAG twin of the routes'
   // `validateRefVideoDurationPreHandler`, through the SAME core helper.

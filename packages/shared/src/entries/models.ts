@@ -344,6 +344,9 @@ export {
   listedSeedanceTaskType,
   seedanceTaskTypeFitsMedia,
   resolveSeedanceTaskType,
+  editSourceVideoSecFor,
+  editTakesOneSourceVideo,
+  editSourceProblem,
   maxVideoDurationSec,
   PRICING_DEFAULT_RESOLUTION,
 } from "../model-constants.js"

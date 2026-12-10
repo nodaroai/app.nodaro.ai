@@ -38,6 +38,7 @@ import {
   seedance2RefVideoActualSeconds,
   seedance2RefVideoBaseCredits,
   seedance2RefVideoBaseCreditsFromDurations,
+  seedance2RefVideoExpectedBaseCredits,
 } from "../seedance2-ref-video-credits.js"
 import { refVideoInputPartBilledSec } from "../../../lib/ref-video-ladder-seconds.js"
 
@@ -60,8 +61,10 @@ const row = (head: string, sec: number, res = "720p") => {
   if (v === undefined) throw new Error(`no row ${head}:${sec}s:${res}`)
   return v
 }
-const held = (provider: string, outputSec: number, durationsSec: number[], resolution = "720p", requestedDuration: number = outputSec) =>
-  seedance2RefVideoBaseCreditsFromDurations({ provider, resolution, outputDurationSec: outputSec, requestedDuration, referenceTaskType: undefined, durationsSec })
+const held = (provider: string, outputSec: number, durationsSec: number[], resolution = "720p", requestedDuration: number = outputSec, referenceTaskType?: string) =>
+  seedance2RefVideoBaseCreditsFromDurations({ provider, resolution, outputDurationSec: outputSec, requestedDuration, referenceTaskType, durationsSec })
+/** An edit as the routes price it: Auto (-1), priced at the model's longest output (45 s), the edit declared. */
+const heldEdit = (provider: string, durationsSec: number[], resolution = "720p") => held(provider, 45, durationsSec, resolution, -1, "edit")
 
 describe("the price ladder", () => {
   it("every row is ceil(rate per second × seconds), 2-45 s at each resolution", () => {
@@ -96,7 +99,7 @@ describe("the gate: HappyWan prices its clips as a part of their own", () => {
       expect(billsReferenceVideoSeconds(p), p).toBe(true)
       expect(billsReferenceVideoInputPart(p), p).toBe(true)
       expect(billsReferenceVideoOnOutputLadder(p), p).toBe(false)
-      expect(refVideoRunRendersRequestedLength(p), p).toBe(true)
+      expect(refVideoRunRendersRequestedLength(p, undefined), p).toBe(true)
     }
     // Wan 3.0 keeps its own rule, untouched.
     expect(billsReferenceVideoInputPart("wan-3")).toBe(false)
@@ -241,5 +244,114 @@ describe("the settlement", () => {
     const r = run({ provider: "happywan-prime", durationsSec: [Number.NaN] })
     const charged = await seedance2RefVideoActualBaseCredits(r)
     expect(charged).toBe(row("happywan-prime", 10) + row("happywan-prime-ref-video", 5))
+  })
+})
+
+describe("an edit (decided 2026-12-09): held at the source + 1 s, charged what is delivered, both tiers", () => {
+  const OUT = "https://cdn.example/edit-out.mp4"
+  const SRC = "https://r2.example.com/videos/source.mp4"
+  beforeEach(() => {
+    probe.durations.clear()
+    probe.probeMediaDuration.mockClear()
+  })
+  const settleArgs = (provider: string, durationsSec: number[]) => ({
+    provider, resolution: "720p", outputUrl: OUT, referenceVideoUrls: [SRC],
+    requestedDuration: -1, referenceTaskType: "edit", durationsSec,
+  })
+
+  it("only a declared edit follows its clip; every other HappyWan run renders the length asked", () => {
+    for (const p of IDS) {
+      expect(refVideoRunRendersRequestedLength(p, "edit"), p).toBe(false)
+      expect(refVideoRunRendersRequestedLength(p, "reference"), p).toBe(true)
+      expect(refVideoRunRendersRequestedLength(p, "extend"), p).toBe(true)
+      expect(refVideoRunRendersRequestedLength(p, undefined), p).toBe(true)
+    }
+    // Wan 3.0 lists no task type: an edit declaration changes nothing.
+    expect(refVideoRunRendersRequestedLength("wan-3", "edit")).toBe(true)
+  })
+
+  it("HappyWan 720p, a 10 s source: held 11 s out + the 10 s clip, both on its own ladder", () => {
+    expect(heldEdit("happywan", [10])).toBe(row("happywan", 11) + row("happywan", 10))
+  })
+
+  it("Prime 720p, a 10 s source: held 11 s out + the clip on its input ladder", () => {
+    expect(heldEdit("happywan-prime", [10])).toBe(row("happywan-prime", 11) + row("happywan-prime-ref-video", 10))
+  })
+
+  it("the output held never passes the model's 45 s; an unmeasured source holds the worst case on both parts", () => {
+    expect(heldEdit("happywan", [44.5])).toBe(row("happywan", 45) + row("happywan", 45))
+    expect(heldEdit("happywan", [Number.NaN])).toBe(row("happywan", 45) + row("happywan", 45))
+    expect(heldEdit("happywan-prime", [Number.NaN], "1080p")).toBe(row("happywan-prime", 45, "1080p") + row("happywan-prime-ref-video", 45, "1080p"))
+  })
+
+  it("the quote's expected price: the output as long as the source", () => {
+    const expected = (provider: string) =>
+      seedance2RefVideoExpectedBaseCredits({ provider, resolution: "720p", outputDurationSec: 45, autoDuration: true, referenceTaskType: "edit", durationsSec: [10] })
+    expect(expected("happywan")).toBe(row("happywan", 10) + row("happywan", 10))
+    expect(expected("happywan-prime")).toBe(row("happywan-prime", 10) + row("happywan-prime-ref-video", 10))
+    // Undeclared, an Auto run renders a length the model picks: expected at the priced output.
+    expect(seedance2RefVideoExpectedBaseCredits({ provider: "happywan", resolution: "720p", outputDurationSec: 45, autoDuration: true, referenceTaskType: undefined, durationsSec: [10] }))
+      .toBe(row("happywan", 45) + row("happywan", 10))
+  })
+
+  it("HappyWan: 10.0 s delivered is charged 10 s out + the 10 s clip (the hold's extra second refunded)", async () => {
+    probe.durations.set(OUT, 10.0)
+    const r = settleArgs("happywan", [10])
+    const seconds = await seedance2RefVideoActualSeconds(r)
+    expect(seconds).toMatchObject({ chargedOutputSec: 10, inputSec: 10 })
+    await expect(seedance2RefVideoActualBaseCredits(r, seconds)).resolves.toBe(row("happywan", 10) + row("happywan", 10))
+  })
+
+  it("Prime: 10.1 s delivered (a container overhang) is charged 10 s out + the clip", async () => {
+    probe.durations.set(OUT, 10.1)
+    const r = settleArgs("happywan-prime", [10])
+    const seconds = await seedance2RefVideoActualSeconds(r)
+    expect(seconds.chargedOutputSec).toBe(10)
+    await expect(seedance2RefVideoActualBaseCredits(r, seconds)).resolves.toBe(row("happywan-prime", 10) + row("happywan-prime-ref-video", 10))
+  })
+
+  it("delivered past the hold: charged the hold, and an alert names the job", async () => {
+    const alert = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      probe.durations.set(OUT, 13)
+      const seconds = await seedance2RefVideoActualSeconds({ ...settleArgs("happywan", [10]), jobId: "job-edit" })
+      expect(seconds.chargedOutputSec).toBe(11)
+      expect(alert).toHaveBeenCalledWith(expect.stringContaining("Auto edit delivered more than it held"))
+      expect(alert).toHaveBeenCalledWith(expect.stringContaining("job=job-edit"))
+    } finally {
+      alert.mockRestore()
+    }
+  })
+
+  it("within a container's overhang of the hold: charged the hold, no alert; one past it alerts (both tiers)", async () => {
+    const alert = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      for (const provider of IDS) {
+        // Held 11 s out for a 10 s source; the charge is ceil(delivered − 0.25), capped at 11.
+        for (const delivered of [11.01, 11.1, 11.25]) {
+          alert.mockClear()
+          probe.durations.set(OUT, delivered)
+          const seconds = await seedance2RefVideoActualSeconds({ ...settleArgs(provider, [10]), jobId: "job-edit" })
+          expect(seconds.chargedOutputSec, `${provider} ${delivered}`).toBe(11)
+          expect(alert, `${provider} ${delivered}`).not.toHaveBeenCalled()
+        }
+        alert.mockClear()
+        probe.durations.set(OUT, 11.26)
+        const past = await seedance2RefVideoActualSeconds({ ...settleArgs(provider, [10]), jobId: "job-edit" })
+        expect(past.chargedOutputSec, provider).toBe(11)
+        expect(alert, provider).toHaveBeenCalledWith(expect.stringContaining("Auto edit delivered more than it held"))
+      }
+    } finally {
+      alert.mockRestore()
+    }
+  })
+
+  it("a source the hold could not read: held 45 + 45, charged the length delivered and the clip measured now", async () => {
+    probe.durations.set(OUT, 12.2)
+    probe.durations.set(SRC, 12)
+    const r = settleArgs("happywan", [Number.NaN])
+    const seconds = await seedance2RefVideoActualSeconds(r)
+    expect(seconds).toMatchObject({ chargedOutputSec: 12, inputSec: 12 })
+    await expect(seedance2RefVideoActualBaseCredits(r, seconds)).resolves.toBe(row("happywan", 12) + row("happywan", 12))
   })
 })

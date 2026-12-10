@@ -1921,6 +1921,46 @@ describe("modify_video verb", () => {
     expect(received.body?.referenceImageUrls).toEqual(["https://a/hat.jpg", "https://a/coat.jpg"])
   })
 
+  it("happywan dispatches through the reference-video lane in edit shape, with its image and audio references (decided 2026-12-09)", async () => {
+    for (const model of ["happywan", "happywan-prime"]) {
+      const { fastify, received } = stubRoute("POST", "/v1/text-to-video", { jobId: "j-edit" })
+      const server = buildServer()
+      registerVerbs({ server, session: executeSession(), fastify })
+      const result = await callTool(server, "modify_video", {
+        prompt: "make it winter, to {audio:1}",
+        video_url: "https://a/v.mp4",
+        model,
+        resolution: "1080p",
+        reference_image_urls: ["https://a/coat.jpg"],
+        reference_audio_urls: ["https://a/song.mp3"],
+      })
+      expect(result.isError, model).toBeUndefined()
+      expect(received.body, model).toMatchObject({
+        provider: model,
+        prompt: "edit {video:1} as follows:\nmake it winter, to {audio:1}",
+        aspectRatio: "adaptive",
+        duration: -1,
+        resolution: "1080p",
+        referenceVideoUrls: ["https://a/v.mp4"],
+        referenceImageUrls: ["https://a/coat.jpg"],
+        referenceAudioUrls: ["https://a/song.mp3"],
+        referenceTaskType: "edit",
+      })
+    }
+  })
+
+  it("happywan edits the one clip: reference_video_urls is refused before anything is sent", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/text-to-video", { jobId: "j" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "modify_video", {
+      prompt: "x", video_url: "https://a/v.mp4", model: "happywan", reference_video_urls: ["https://a/sky.mp4"],
+    })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain("takes no reference_video_urls")
+    expect(received.body).toBeUndefined()
+  })
+
   it("returns isError without video", async () => {
     const { fastify } = stubRoute("POST", "/v1/video-to-video", { jobId: "j" })
     const server = buildServer()

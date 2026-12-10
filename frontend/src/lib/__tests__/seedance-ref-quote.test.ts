@@ -297,6 +297,54 @@ describe("seedanceRefQuoteRequest — Video to Video's Seedance edit lane", () =
     const v = node("v2v", "video-to-video", { provider: "wan" })
     expect(seedanceRefQuoteRequest(v, [upload, v], [edge("clip", "v2v", "video")])).toBeUndefined()
   })
+
+  // An edit on HappyWan runs on the default provider only, whatever the model's saved routing
+  // says (decided 2026-12-10): the Run's estimate is its own price (the reference-video estimate
+  // of the declared edit), never a route quote.
+  it.each(["happywan", "happywan-prime"])("%s: the Run's estimate of an edit is the declared edit at its own price, no route quote", (provider) => {
+    const v = node("v2v", "video-to-video", { provider, v2vResolution: "720p", prompt: "make it winter" })
+    expect(seedanceRefQuoteRequest(v, [upload, v], [edge("clip", "v2v", "video")], undefined, true)).toEqual({
+      provider, resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", referenceVideoUrls: [CLIP],
+    })
+    // A clip not produced yet: the edit's worst case, still no route quote.
+    const req = seedanceRefQuoteRequest(v, [empty, v], [edge("empty", "v2v", "video")], undefined, true)
+    expect(req).toMatchObject({ provider, referenceTaskType: "edit", referenceVideoUrls: [], unknownReferenceVideos: 1 })
+    expect(req).not.toHaveProperty("runQuote")
+    expect(req).not.toHaveProperty("routeService")
+    // A Generate Video node set to edit is the same default-only request: no route quote.
+    const ge = node("ge", "generate-video", { provider, duration: 10, resolution: "720p", referenceTaskType: "edit" })
+    const edited = seedanceRefQuoteRequest(ge, [upload, ge], [edge("clip", "ge", "videoReferences")], undefined, true)
+    expect(edited).toMatchObject({ provider, referenceTaskType: "edit", referenceVideoUrls: [CLIP] })
+    expect(edited).not.toHaveProperty("runQuote")
+    expect(edited).not.toHaveProperty("routeService")
+    // A Generate Video run of the same model still asks the server for the run's own price (its route may take it).
+    const g = node("gv", "generate-video", { provider, duration: 10, resolution: "720p" })
+    const gen = seedanceRefQuoteRequest(g, [upload, g], [edge("clip", "gv", "videoReferences")], undefined, true)
+    expect(gen?.runQuote).toMatchObject({ type: "text-to-video", params: { provider, referenceVideoUrls: [CLIP] } })
+    expect(gen?.routeService).toBe("text-to-video")
+    // A Generate Video node set to Edit with no clip to edit: its run drops the type (an edit needs its clip),
+    // so it is a generation, asked of the server like the one above.
+    const noClip = node("ge", "generate-video", { provider, duration: 10, resolution: "720p", referenceTaskType: "edit" })
+    const asked = seedanceRefQuoteRequest(noClip, [noClip], [], undefined, true)
+    expect(asked?.runQuote).toMatchObject({ type: "text-to-video", params: { provider, referenceVideoUrls: [] } })
+    expect(asked?.routeService).toBe("text-to-video")
+  })
+
+  // Before its clip is wired, a HappyWan edit's Run is the default provider's edit of one clip not known yet
+  // (decided 2026-12-10): the range from its shortest clip to its worst case, never the route's listing.
+  it.each(["happywan", "happywan-prime"])("%s: no clip wired yet, the Run's estimate is the edit of one clip not produced yet", (provider) => {
+    const v = node("v2v", "video-to-video", { provider, v2vResolution: "720p", prompt: "make it winter" })
+    expect(seedanceRefQuoteRequest(v, [v], [], undefined, true)).toEqual({
+      provider, resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", referenceVideoUrls: [], unknownReferenceVideos: 1,
+    })
+    // Outside a Run's estimate, nothing is asked, as before.
+    expect(seedanceRefQuoteRequest(v, [v], [], undefined, false)).toBeUndefined()
+  })
+
+  it("Seedance's edit lane with no clip wired asks nothing, as before (its route takes the edit)", () => {
+    const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "720p" })
+    expect(seedanceRefQuoteRequest(v, [v], [], undefined, true)).toBeUndefined()
+  })
 })
 
 describe("quote keys", () => {

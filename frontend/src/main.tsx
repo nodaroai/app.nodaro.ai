@@ -17,6 +17,7 @@ import { rememberSiblingOrigin } from "@/lib/sibling-origin"
 // A deployment that gives the app's pages a host of their own carries a
 // browser's saved settings over to it, once. Inert anywhere else. See lib/storage-bridge-import.ts.
 import { importLegacyStorage } from "@/lib/storage-bridge-import"
+import { installRefusedSessionCheck } from "@/lib/session-auth"
 
 rememberSiblingOrigin()
 
@@ -80,6 +81,8 @@ const ReactQueryDevtools = lazy(() =>
 
 void bootstrapCatalogs()
 importLegacyStorage()
+// A 401 to a plain fetch that carried the session's token is confirmed with the auth server (lib/session-auth.ts).
+installRefusedSessionCheck()
 bootstrapLookPreviews()
 // The viewer's accessibility choices apply before the first paint (the shared
 // choices on a shared-header build, this browser's elsewhere).

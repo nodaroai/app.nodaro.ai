@@ -198,3 +198,16 @@ export function videoRequestAsRun<T extends Record<string, unknown>>(body: T, no
   if (!shape) return body
   return { ...body, aspectRatio: shape.aspectRatio, duration: shape.duration }
 }
+
+/**
+ * `body` with the reference task type its job records: the RESOLVED one
+ * (`norm.referenceTaskType`), never the one requested, and none when none is
+ * declared — what the run's admission reads, so a quote of the request is
+ * routed (or kept on the default provider, decided 2026-12-10) as its run is.
+ * Without a norm (a lane that resolves none) `body` is returned as sent.
+ */
+export function withRecordedTaskType(body: Record<string, unknown>, norm: VideoRequestNorm | undefined): Record<string, unknown> {
+  if (!norm) return body
+  const { referenceTaskType: _requested, ...rest } = body
+  return norm.referenceTaskType ? { ...rest, referenceTaskType: norm.referenceTaskType } : rest
+}

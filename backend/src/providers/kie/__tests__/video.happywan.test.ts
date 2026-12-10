@@ -80,6 +80,7 @@ vi.mock("sharp", () => {
 })
 
 import { KieVideoProvider } from "../video.js"
+import { buildWan3Request } from "../wan-3.js"
 
 let provider: KieVideoProvider
 
@@ -256,6 +257,79 @@ describe("HappyWan — frames and references", () => {
     expect((input.reference_image_urls as string[]).length).toBe(50)
     expect((input.reference_video_urls as string[]).length).toBe(10)
     expect((input.reference_audio_urls as string[]).length).toBe(10)
+  })
+})
+
+describe("HappyWan — editing a clip (decided 2026-12-09)", () => {
+  const SOURCE = "https://example.com/input-video.mp4"
+  const PROMPT = "Change the season in Video1 to winter: snow on the ground and falling snowflakes, keep the people and camera movement the same."
+
+  it("the builder sends the schema's edit example exactly", () => {
+    const { input } = buildWan3Request({
+      modelKey: "happywan", prompt: PROMPT, durationSec: -1, resolution: "720p", aspectRatio: "adaptive",
+      referenceVideoUrls: [SOURCE], referenceTaskType: "edit",
+    })
+    // The schema's edit example, key for key.
+    expect(input).toEqual({
+      prompt: PROMPT,
+      reference_video_urls: [SOURCE],
+      reference_task_type: "edit",
+      resolution: "720P",
+      aspect_ratio: "adaptive",
+      duration: -1,
+      audio: true,
+    })
+  })
+
+  it("an edit asked with a length and a ratio is sent in the clip's own shape (adaptive, -1)", () => {
+    const { input } = buildWan3Request({
+      modelKey: "happywan-prime", prompt: "make it night", durationSec: 10, resolution: "1080p", aspectRatio: "16:9",
+      referenceVideoUrls: [SOURCE], referenceTaskType: "edit",
+    })
+    expect(input).toMatchObject({ reference_task_type: "edit", aspect_ratio: "adaptive", duration: -1, resolution: "1080P" })
+  })
+
+  it("an edit keeps its reference images and sound beside the clip", () => {
+    const { input } = buildWan3Request({
+      modelKey: "happywan", prompt: "p", durationSec: -1, referenceVideoUrls: [SOURCE], referenceTaskType: "edit",
+      referenceImageUrls: ["https://x/ref1.png"], referenceAudioUrls: ["https://x/a1.mp3"],
+    })
+    expect(input).toMatchObject({
+      reference_task_type: "edit",
+      reference_video_urls: [SOURCE],
+      reference_image_urls: ["https://x/ref1.png"],
+      reference_audio_urls: ["https://x/a1.mp3"],
+    })
+  })
+
+  it("an edit with no clip, or with two, is not sent as an edit by the builder", () => {
+    const none = buildWan3Request({ modelKey: "happywan", prompt: "p", durationSec: 5, referenceImageUrls: ["https://x/ref1.png"], referenceTaskType: "edit" }).input
+    expect(none.reference_task_type).toBe("reference")
+    expect(none.duration).toBe(5)
+    const two = buildWan3Request({ modelKey: "happywan", prompt: "p", durationSec: 5, referenceVideoUrls: [SOURCE, "https://x/v2.mp4"], referenceTaskType: "edit" }).input
+    expect(two.reference_task_type).toBe("reference")
+  })
+
+  // Extend Video's `extend` is the model's recipe type (decided 2026-12-10), sent as declared: see
+  // "a declared extend" below. Every other request with a clip and no listed type is a reference run.
+  it("a clip with no type, or Auto, is sent as reference; an edit is never inferred; Wan 3.0 never sends a type", () => {
+    for (const referenceTaskType of [undefined, "auto"] as const) {
+      const run = buildWan3Request({ modelKey: "happywan", prompt: "p", durationSec: 5, referenceVideoUrls: [SOURCE], referenceTaskType }).input
+      expect(run.reference_task_type, String(referenceTaskType)).toBe("reference")
+      expect(run.duration).toBe(5)
+    }
+    const wan3 = buildWan3Request({ modelKey: "wan-3", prompt: "p", durationSec: 5, referenceVideoUrls: [SOURCE], referenceTaskType: "edit" }).input
+    expect(wan3.reference_task_type).toBeUndefined()
+  })
+
+  it("the provider sends the edit as built, and refuses two clips before anything is sent", async () => {
+    await provider.textToVideo(PROMPT, "happywan", -1, "adaptive", { referenceVideoUrls: [SOURCE], referenceTaskType: "edit" })
+    expect(captured()).toMatchObject({ reference_task_type: "edit", aspect_ratio: "adaptive", duration: -1, reference_video_urls: [SOURCE] })
+    again()
+    await expect(provider.textToVideo("p", "happywan-prime", -1, "adaptive", {
+      referenceVideoUrls: [SOURCE, "https://x/v2.mp4"], referenceTaskType: "edit",
+    })).rejects.toThrow(/at most 1 reference video for an edit/)
+    expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
   })
 })
 

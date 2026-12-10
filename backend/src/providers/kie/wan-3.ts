@@ -7,10 +7,13 @@
  *     asked where the catalog offers one (`supportsAutoVideoDuration`);
  *   - a lone last frame is sent as `last_frame_url` where the model takes one
  *     (`videoProviderTakesLoneEndFrame`), not folded into a reference image;
- *   - a run with references declares `reference_task_type: "reference"`
- *     (`REFERENCE_TASK_TYPE_PROVIDERS`), so the model never reads it as an
- *     edit or an extension it was not asked for; Extend Video's run declares
- *     `extend` instead.
+ *   - a run with references declares its task type (`REFERENCE_TASK_TYPE_PROVIDERS`):
+ *     `"edit"` when the request declares an edit the catalog lists and it
+ *     sends exactly one reference video — the clip it edits, at `adaptive`
+ *     and `-1`, so the output keeps the clip's shape and length (decided
+ *     2026-12-09); `"extend"` on Extend Video's run (its recipe's type, at
+ *     `adaptive`, decided 2026-12-10); and `"reference"` otherwise, so the
+ *     model never reads a run as an edit or an extension it was not asked for.
  *
  * One KIE id per model serves every mode, so the mode is expressed purely by
  * which input keys the body carries. The generic createTask builder cannot
@@ -29,7 +32,7 @@
  * alternate route is asked about and what it is sent come from this one
  * builder.
  */
-import { applyVideoAudioToggle, isHappyWanProvider, listedSeedanceTaskType, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
+import { applyVideoAudioToggle, editTakesOneSourceVideo, isHappyWanProvider, listedSeedanceTaskType, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
 import { getModel } from "@nodaro/shared/model-catalog"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
@@ -41,10 +44,11 @@ export const WAN_3_DEFAULT_DURATION_SEC = 5
 export const WAN_3_AUTO_DURATION = -1
 
 /**
- * The models whose run with references declares `reference_task_type:
- * "reference"`. HappyWan's own default (`auto`) lets the model read a run as an
- * edit or an extension of a reference video it was not asked for (decided
- * 2026-12-09; a declared `extend` replaces it, 2026-12-10); Wan 3.0 has no
+ * The models whose run with references declares its `reference_task_type`.
+ * HappyWan's own default (`auto`) lets the model read a run as an edit or an
+ * extension of a reference video; a run declares `"edit"` only when it asks
+ * for one (decided 2026-12-09), `"extend"` only on Extend Video's run
+ * (decided 2026-12-10), and `"reference"` otherwise. Wan 3.0 has no
  * such field.
  */
 const REFERENCE_TASK_TYPE_PROVIDERS: (modelKey: string) => boolean = isHappyWanProvider
@@ -91,10 +95,12 @@ export interface Wan3RequestArgs {
   omitSeed?: boolean
   /**
    * The task type the run declares, as the caller resolved it
-   * (`resolveSeedanceTaskType`). An `extend` the model's catalog lists (its
-   * `recipeTaskTypes`: only Extend Video's recipe resolves one), on a run that
-   * sends a reference video, is sent as HappyWan's `extend`
-   * (`happywan-extend`, decided 2026-12-10).
+   * (`resolveSeedanceTaskType`). An `edit` the model's catalog lists, on a run
+   * that sends the one clip it edits, is sent as HappyWan's `edit`; an
+   * `extend` the catalog lists for a recipe (`recipeTaskTypes`: only Extend
+   * Video's recipe resolves one), on a run that sends a reference video, as
+   * its `extend` (`happywan-extend`, decided 2026-12-10). Any other value sends
+   * `"reference"` on a run with references.
    */
   referenceTaskType?: string
 }
@@ -173,7 +179,15 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
   }
   if (resolved.mode === "reference" && REFERENCE_TASK_TYPE_PROVIDERS(args.modelKey)
     && (resolved.referenceImageUrls.length > 0 || resolved.referenceVideoUrls.length > 0 || resolved.referenceAudioUrls.length > 0)) {
-    input.reference_task_type = "reference"
+    if (declaresEdit(args.modelKey, args.referenceTaskType, resolved.referenceVideoUrls.length)) {
+      // The edit's own shape (the schema: `adaptive` and `-1` only): the
+      // output follows the clip it edits (decided 2026-12-09).
+      input.reference_task_type = "edit"
+      input.aspect_ratio = "adaptive"
+      input.duration = WAN_3_AUTO_DURATION
+    } else {
+      input.reference_task_type = "reference"
+    }
   }
 
   // Omit the -1 "random" sentinel (and any negative); only forward real seeds.
@@ -195,6 +209,17 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
   // deliberately never emitted (declared out of scope for this launch); nor
   // HappyWan's `output_format` or `return_last_frame`.
   return { input, droppedRefImages: resolved.droppedRefImages, imageCap: limits.images }
+}
+
+/**
+ * Whether a run declares HappyWan's `edit`: the catalog lists it, the request
+ * asks for it, and the run sends the one reference video it edits (a model
+ * whose edit takes one source video — every route and the workflow run refuse
+ * several before the hold, so none is guessed here).
+ */
+function declaresEdit(modelKey: string, requested: string | undefined, referenceVideoCount: number): boolean {
+  if (listedSeedanceTaskType(modelKey, requested) !== "edit" || referenceVideoCount === 0) return false
+  return !editTakesOneSourceVideo(modelKey) || referenceVideoCount === 1
 }
 
 /** The only aspect ratio HappyWan's `extend` takes: the clip's own. */

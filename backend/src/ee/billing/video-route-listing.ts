@@ -130,7 +130,8 @@ export function routedListedPrice(listing: RoutedListing | undefined, priceId: s
   if (!listing) return { routed: false }
   const parsed = routedPriceIdOf(priceId)
   if (!parsed) return { routed: false }
-  if (videoRouteChoiceFor(listing.policy, parsed.model, undefined) !== "alternate") return { routed: false }
+  // A listing prices the model's generation: it knows no service and no reference task type.
+  if (videoRouteChoiceFor(listing.policy, parsed.model, undefined, undefined) !== "alternate") return { routed: false }
   const view = listing.view
   if (!view || !view.v2 || !view.capable(parsed.model)) return { routed: true, base: undefined }
   const factor = priceFactorOf(listing.factors, priceFactorKey(parsed))

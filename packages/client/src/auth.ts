@@ -22,6 +22,9 @@ export interface Auth {
 /** The longest a request waits on {@link Auth.tokenRejected} before its 401 is thrown. */
 export const TOKEN_REJECTED_WAIT_MS = 5_000
 
+/** How long a stored session that reads as gone is given before it is read again and, still gone, signed out. */
+export const VANISHED_RECHECK_MS = 50
+
 export class StaticTokenAuth implements Auth {
   constructor(private token: string) {}
   async getToken() {
@@ -38,7 +41,9 @@ export class CallbackAuth implements Auth {
 
 interface SupabaseLikeClient {
   auth: {
-    getSession(): Promise<{ data: { session: { access_token: string } | null } }>
+    getSession(): Promise<{ data: { session: { access_token: string } | null }; error?: unknown }>
+    /** Tells a sign-out this client was told of. Absent on a client that cannot tell: a session that vanished is then not noticed. */
+    onAuthStateChange?(callback: (event: string) => void): unknown
     /** Asks the auth server who the stored session is. Absent on a client that cannot ask: nothing is confirmed then. */
     getUser?(): Promise<{ error?: unknown } | null | undefined>
     signOut?(options: { scope: "local" }): Promise<unknown>
@@ -90,13 +95,49 @@ export async function confirmSupabaseSession(supabase: SupabaseLikeClient, token
  * A token the platform refuses is confirmed with the auth server, once per
  * token ({@link confirmSupabaseSession}): a session that ended elsewhere signs
  * this browser out instead of failing every request until a manual sign-out.
+ *
+ * A session that vanished from storage with no event to say so (the shared
+ * cookie removed by a sign-out on another origin of the same site, which no
+ * `onAuthStateChange` listener hears) is noticed the next time a token is
+ * asked for: the client is signed out locally, so its listeners are told
+ * `SIGNED_OUT` and the app stops looking signed in while every request is
+ * refused. Only when a second read, {@link VANISHED_RECHECK_MS} later, still
+ * finds none, when the read itself did not fail (a refresh that could not
+ * reach the server keeps its session), and only on a client that tells its
+ * sign-outs, so one this client was told of is never acted on twice.
  */
 export function supabaseAuth(supabase: SupabaseLikeClient): Auth {
   let checked: { readonly token: string; readonly done: Promise<void> } | undefined
+  // A session was read here, and no sign-out was told since.
+  let held = false
+  const listens = typeof supabase.auth.onAuthStateChange === "function"
+  if (listens) {
+    try {
+      supabase.auth.onAuthStateChange?.((event) => {
+        if (event === "SIGNED_OUT") held = false
+      })
+    } catch {
+      // No listener: a vanished session is still noticed, at worst once more after a sign-out.
+    }
+  }
   return {
     async getToken() {
-      const { data } = await supabase.auth.getSession()
-      return data.session?.access_token ?? null
+      const { data, error } = await supabase.auth.getSession()
+      const token = data.session?.access_token ?? null
+      if (token) held = listens
+      else if (held && !error) {
+        held = false
+        try {
+          // Read once more first: another tab rewriting a chunked cookie can be caught between two chunks.
+          await new Promise((resolve) => setTimeout(resolve, VANISHED_RECHECK_MS))
+          const again = await supabase.auth.getSession()
+          if (again.data.session) return again.data.session.access_token
+          if (!again.error) await supabase.auth.signOut?.({ scope: "local" })
+        } catch {
+          // Nothing to remove, or it could not be removed: the caller is a guest either way.
+        }
+      }
+      return token
     },
     tokenRejected(token) {
       if (checked?.token !== token) checked = { token, done: confirmSupabaseSession(supabase, token) }

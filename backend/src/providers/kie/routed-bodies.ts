@@ -49,6 +49,13 @@ export function wan3RoutedBody(body: Body): Record<string, unknown> {
  * is built by the same builder), plus its declared reference task type under
  * the route request's name for it. An automatic length (`duration: -1`) is
  * carried as it is.
+ *
+ * Only a generation (`reference`, or no type) and Extend Video's `extend` are
+ * ever sent on the route: an edit runs on the default provider whatever the
+ * routing says (decided 2026-12-10, `routeTakesReferenceTaskTypes`). The
+ * edit's type is still carried here, because the default send's gate
+ * (lib/default-run-gate.ts) reads the routed form of the body it is about to
+ * send, and an edit there is never asked about the route.
  */
 export function happywanRoutedBody(body: Body): Record<string, unknown> {
   const out = without(wan3RoutedBody(body), "reference_task_type")

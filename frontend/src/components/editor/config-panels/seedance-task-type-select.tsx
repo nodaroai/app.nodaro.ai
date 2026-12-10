@@ -1,4 +1,4 @@
-import { listedSeedanceTaskType, supportsReferenceTaskType, SEEDANCE_EDIT_REF_VIDEO_SEC, type DeclaredSeedanceTaskType } from "@nodaro/shared/models"
+import { editSourceVideoSecFor, editTakesOneSourceVideo, listedSeedanceTaskType, supportsReferenceTaskType, SEEDANCE_EDIT_REF_VIDEO_SEC, type DeclaredSeedanceTaskType } from "@nodaro/shared/models"
 import type { SeedanceTaskTypeAsRun } from "@/lib/seedance-task-type"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -8,8 +8,10 @@ import { routeChoiceRowLock, type RouteChoiceNode } from "@/lib/route-choice-opt
 import { LockableSelectItem } from "./lockable-select-item"
 
 /**
- * Seedance 2.5 "Use the reference video as" — what a wired reference video is
- * FOR (`referenceTaskType`), on the Generate Video panel only.
+ * "Use the reference video as" (Seedance 2.5 and Flash; HappyWan and Prime,
+ * which list Edit only) — what a wired reference video is FOR
+ * (`referenceTaskType`), on the Generate Video panel only. The choices are the
+ * model's catalog `referenceTaskTypes`.
  *
  * The node stores the person's choice and nothing else: Auto removes the key
  * (it is never stored as a string), and choosing Edit or Extend never rewrites
@@ -41,8 +43,12 @@ const CHOICES: ReadonlyArray<{ value: typeof AUTO | DeclaredSeedanceTaskType; la
 /** The provider-change fail-safe lives with the editor's other task-type rules (src/lib may not import a component). */
 export { hasStaleSeedanceTaskType } from "@/lib/seedance-task-type"
 
-/** The one line under the select: what the declaration keeps, or why Edit does not apply. */
-export type SeedanceTaskTypeNote = "edit" | "extend" | "edit-not-applied"
+/**
+ * The one line under the select: what the declaration keeps, why Edit does not
+ * apply, or (a model that edits one clip, HappyWan) that a second clip makes
+ * the run refused (decided 2026-12-09).
+ */
+export type SeedanceTaskTypeNote = "edit" | "extend" | "edit-not-applied" | "edit-one-clip"
 
 /** What the panel locks and says for the node's task type. */
 export interface SeedanceTaskTypePanelState {
@@ -65,10 +71,15 @@ export function seedanceTaskTypePanelState(args: {
   readonly provider: string | undefined
   readonly value: unknown
   readonly hasReferenceVideo: boolean
+  /** How many reference videos are wired: an edit on a one-clip model with more is refused, not run as Auto. */
+  readonly referenceVideoCount: number
   readonly asRun: SeedanceTaskTypeAsRun
 }): SeedanceTaskTypePanelState {
   const { provider, asRun } = args
   if (!args.hasReferenceVideo) return { lock: undefined, note: undefined }
+  if (args.referenceVideoCount > 1 && editTakesOneSourceVideo(provider) && listedSeedanceTaskType(provider, args.value) === "edit") {
+    return { lock: undefined, note: "edit-one-clip" }
+  }
   if (asRun.taskType === "edit" || asRun.taskType === "extend") return { lock: asRun.taskType, note: asRun.taskType }
   const editNotApplied = listedSeedanceTaskType(provider, args.value) === "edit"
   return { lock: undefined, note: editNotApplied ? "edit-not-applied" : undefined }
@@ -112,15 +123,18 @@ export function SeedanceTaskTypeSelect({
           ))}
         </SelectContent>
       </Select>
-      {note && <p className="text-[11px] text-muted-foreground px-1">{noteText(note, t)}</p>}
+      {note && <p className="text-[11px] text-muted-foreground px-1">{noteText(note, t, provider)}</p>}
     </div>
   )
 }
 
-function noteText(note: SeedanceTaskTypeNote, t: ReturnType<typeof useT>): string {
+function noteText(note: SeedanceTaskTypeNote, t: ReturnType<typeof useT>, provider: string | undefined): string {
   if (note === "edit") return t("vidcfg.seedanceTaskTypeEditLocked")
   if (note === "extend") return t("vidcfg.seedanceTaskTypeExtendLocked")
-  return t("vidcfg.seedanceTaskTypeEditNotApplied", { min: SEEDANCE_EDIT_REF_VIDEO_SEC.min, max: SEEDANCE_EDIT_REF_VIDEO_SEC.max })
+  if (note === "edit-one-clip") return t("vidcfg.seedanceTaskTypeEditOneClip")
+  // The model's own edit window (its catalog `editSource`; decided 2026-12-09).
+  const window = editSourceVideoSecFor(provider) ?? SEEDANCE_EDIT_REF_VIDEO_SEC
+  return t("vidcfg.seedanceTaskTypeEditNotApplied", { min: window.min, max: window.max })
 }
 
 /**

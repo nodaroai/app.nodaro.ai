@@ -12,7 +12,7 @@ import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
 import { withResolvedModel } from "../lib/job-resolved-model.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
-import { VIDEO_TO_VIDEO_NODE_PROVIDERS, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, isSeedanceVideoEditProvider, videoToVideoProviderOf } from "@nodaro/shared/models"
+import { VIDEO_TO_VIDEO_NODE_PROVIDERS, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, isHappyWanProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { buildSeedanceVideoEditPrompt } from "@nodaro/prompts/assembly"
 import { handleTextToVideoRequest, textToVideoBody, textToVideoPricing } from "./text-to-video.js"
@@ -50,8 +50,9 @@ export const videoToVideoBody = z.object({
   videoUrl: safeUrlSchema,
   prompt: z.string().max(5000).optional(),
   userPrompt: z.string().max(8000).optional(),
-  // The route's own models, plus the Seedance edit models (SEEDANCE_VIDEO_EDIT_PROVIDERS),
-  // which run through the Seedance reference-video lane (see seedanceEditRunBody).
+  // The route's own models, plus the reference-video edit models (SEEDANCE_VIDEO_EDIT_PROVIDERS:
+  // Seedance 2.5 and Flash, HappyWan and Prime), which run through the reference-video lane
+  // (see seedanceEditRunBody).
   provider: z.enum(VIDEO_TO_VIDEO_NODE_PROVIDERS).optional(),
   // Wan / Wan Flash params
   duration: z.enum(["5", "10"]).optional(),
@@ -71,7 +72,8 @@ export const videoToVideoBody = z.object({
   promptExtend: z.boolean().optional(),
   // Seedance 2.5 Draft (480p, finalized later with video-upscale).
   draft: z.boolean().optional(),
-  // Seedance edit models only (checked below): more references for the edit,
+  // The reference-lane edit models only (Seedance 2.5 / Flash, HappyWan / Prime;
+  // checked below): more references for the edit,
   // passed to the reference lane, whose own caps apply (the source clip counts
   // as one of the videos). Numbering: {video:1} is the source, these clips are
   // {video:2}, {video:3}, …; images follow `referenceImageUrl` when it is sent.
@@ -87,11 +89,11 @@ export const videoToVideoBody = z.object({
   // A body naming no model is the default's (a Seedance edit).
   if (isSeedanceVideoEditProvider(videoToVideoProviderOf(b.provider))) return
   if (b.resolution === "480p") {
-    ctx.addIssue({ code: "custom", path: ["resolution"], message: "480p is available on the Seedance edit models only" })
+    ctx.addIssue({ code: "custom", path: ["resolution"], message: "480p is available on the Seedance and HappyWan edit models only" })
   }
   for (const field of SEEDANCE_EDIT_ONLY_LISTS) {
     if (b[field] !== undefined) {
-      ctx.addIssue({ code: "custom", path: [field], message: `${field} is available on the Seedance edit models only` })
+      ctx.addIssue({ code: "custom", path: [field], message: `${field} is available on the Seedance and HappyWan edit models only` })
     }
   }
 })
@@ -286,7 +288,8 @@ async function rewriteSeedanceEdit(req: FastifyRequest, reply: FastifyReply): Pr
   // An edit needs an instruction: the bare "edit @video_1 as follows:" frame
   // would run (and charge for) an edit of nothing.
   if (!parsed.data.prompt?.trim()) {
-    return reply.status(400).send({ error: { code: "validation_error", message: "prompt is required for a Seedance edit: say what to change in the clip" } })
+    const family = isHappyWanProvider(parsed.data.provider) ? "HappyWan" : "Seedance"
+    return reply.status(400).send({ error: { code: "validation_error", message: `prompt is required for a ${family} edit: say what to change in the clip` } })
   }
   const runBody = seedanceEditRunBody(req.body as Record<string, unknown>)
   // The rewritten body is the reference lane's: its own rules (the reference

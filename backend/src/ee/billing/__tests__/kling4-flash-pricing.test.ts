@@ -152,7 +152,7 @@ describe("kling-4-flash reference-video billing (output + max(output, input))", 
   })
 
   it("the quote's expected cost is the requested output even with an auto-duration flag", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ provider: ID, resolution: "720p", outputDurationSec: 6, autoDuration: true, durationsSec: [12] })).toBe(Math.ceil(28.75 * 18))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, provider: ID, resolution: "720p", outputDurationSec: 6, autoDuration: true, durationsSec: [12] })).toBe(Math.ceil(28.75 * 18))
   })
 
   it("refuses reference videos outside 2-20s each or 20s together, before anything is reserved", () => {

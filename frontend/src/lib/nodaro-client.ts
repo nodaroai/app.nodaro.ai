@@ -1,5 +1,5 @@
 import type { ClientOptions } from "@nodaro/sdk/client"
-import { NodaroClientCore, supabaseAuth, type Auth } from "@nodaro/sdk/core"
+import { NodaroClientCore } from "@nodaro/sdk/core"
 import { ContentRightsResource } from "@nodaro/sdk/content-rights"
 import { DeveloperAppsResource } from "@nodaro/sdk/developer-apps"
 import { ExecutionsResource } from "@nodaro/sdk/executions"
@@ -8,7 +8,7 @@ import { NodesResource } from "@nodaro/sdk/nodes"
 import { ProjectsResource } from "@nodaro/sdk/projects"
 import { Scene3DResource } from "@nodaro/sdk/scene3d"
 import { WorkflowsResource } from "@nodaro/sdk/workflows"
-import { createClient as createSupabaseClient } from "./supabase"
+import { sessionAuth } from "./session-auth"
 
 /**
  * The SDK client this app uses: the SDK's core (config, auth, transport)
@@ -34,18 +34,6 @@ export class AppNodaroClient extends NodaroClientCore {
   readonly workflows = new WorkflowsResource(this)
   /** The declaration a person confirms before a link is imported, and the confirmation a download carries. */
   readonly contentRights = new ContentRightsResource(this)
-}
-
-/** The SDK's session auth for the Supabase client in use now, one per client (it remembers the token it last confirmed). */
-const sessionAuths = new WeakMap<object, Auth>()
-function sessionAuth(): Auth {
-  const supabase = createSupabaseClient()
-  let auth = sessionAuths.get(supabase)
-  if (!auth) {
-    auth = supabaseAuth(supabase)
-    sessionAuths.set(supabase, auth)
-  }
-  return auth
 }
 
 /**

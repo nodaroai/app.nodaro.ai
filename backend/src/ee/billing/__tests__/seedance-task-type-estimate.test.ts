@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
-import { SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS, checkRefVideoDurations, pricedOutputDurationSec } from "@nodaro/shared/models"
+import { editSourceVideoSecFor, VIDEO_REF_VIDEO_DURATION_LIMITS, checkRefVideoDurations, pricedOutputDurationSec } from "@nodaro/shared/models"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 
 /**
@@ -168,8 +168,9 @@ describe("a clip whose length is not known yet is quoted as if the declaration h
     expect(editModels.length).toBeGreaterThan(0)
     for (const id of editModels) {
       const worst = refVideoWorstCaseSecFor(id)
-      expect(worst, id).toBeGreaterThanOrEqual(SEEDANCE_EDIT_REF_VIDEO_SEC.min)
-      expect(worst, id).toBeLessThanOrEqual(SEEDANCE_EDIT_REF_VIDEO_SEC.max)
+      const window = editSourceVideoSecFor(id)!
+      expect(worst, id).toBeGreaterThanOrEqual(window.min)
+      expect(worst, id).toBeLessThanOrEqual(window.max)
     }
   })
 

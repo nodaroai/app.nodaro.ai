@@ -564,19 +564,48 @@ holds except:
   workflow run keeps it in the end slot (the DAG's lone-end-frame swap skips a
   model that takes one).
 - A run with any reference list sends `reference_task_type: "reference"`
-  (KIE's default `auto` could read it as an edit or an extension, not
-  offered); a frame run, a lone last frame or a text run sends none. Never
-  `output_format` or `return_last_frame`.
+  (KIE's default `auto` could read it as an edit or an extension); a frame
+  run, a lone last frame or a text run sends none. Never `output_format` or
+  `return_last_frame`.
+- **Edit** (decided 2026-12-09): the catalog lists `v2v` and
+  `referenceTaskTypes: ["edit"]`, so both tiers are reference-lane edit
+  models (`SEEDANCE_VIDEO_EDIT_PROVIDERS`): the Video to Video node,
+  `/v1/video-to-video` (rewritten into the t2v edit shape) and MCP
+  `modify_video`. The body is the reference body with
+  `reference_task_type: "edit"`, `aspect_ratio: "adaptive"` and
+  `duration: -1` (`buildWan3Request`'s `referenceTaskType`; KIE takes only
+  those for an edit), image and audio references kept. Declared only for ONE
+  source clip of 2–45 s (`editSource`, `oneVideo`; an unmeasured clip is
+  declared): two clips with an edit are refused before the hold
+  (`editSourceProblem`, `too_many_references`) on the routes, the quote, the
+  workflow run and `runWan3`; no clip drops the declaration. Billing: the
+  output is held at `min(ceil(clip) + 1, 45)` s plus the clip's input row and
+  charged at the delivered whole seconds (capped at the hold, an `[ALERT]`
+  past it) plus the same input row (`refVideoRunRendersRequestedLength` is
+  false for a listed edit). **An edit runs on the default provider only,
+  whatever the model's saved routing says** (decided 2026-12-10, until an
+  edit has been measured on the alternate route): the routable entry lists
+  `reference` and `extend` in `routeTakesReferenceTaskTypes`, never `edit`
+  (`video-routes.ts`, `routeTakesReferenceTaskType`), so the run's
+  admission, the platform's price, `/v1/quote`, the reference-video
+  estimates, the workflow estimates and the route's hidden choices all treat
+  it as the default's — exclusive or supplier-following routing included,
+  never a refusal — and the default send's gate never asks the route about it
+  (`askedVerdict`). It is held and charged at its own rows as above, and a
+  source that cannot be read takes the worst-case default hold. Taking edits
+  on the route later is one entry in that list.
 - **Extend Video** (`happywan-extend` / `happywan-prime-extend`, decided
   2026-12-10): Seedance 2.5's tail recipe (`TAIL_RECIPES`): the source's last
   10 s as Video1, `reference_task_type: "extend"` with `aspect_ratio:
   "adaptive"` (the only ratio KIE's extend takes; `buildWan3Request` sends it
-  only when the catalog lists `extend` and the run carries a reference video),
-  no start image, a hard cut with the extends' sound crossfade. Priced by
-  Seedance 2.5 Extend's sent-and-added rule on its own `<id>:<res>:per-2s`
-  rows (two seconds of the model's output rate); Prime's sent seconds count
-  0.6 of an added one (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`, its clip rate
-  over its output rate). The route carries it (an `extend` price head).
+  only when the catalog lists `extend` for the recipe, `recipeTaskTypes`, and
+  the run carries a reference video), no start image, a hard cut with the
+  extends' sound crossfade. Priced by Seedance 2.5 Extend's sent-and-added
+  rule on its own `<id>:<res>:per-2s` rows (two seconds of the model's output
+  rate); Prime's sent seconds count 0.6 of an added one
+  (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`, its clip rate over its output rate).
+  The route carries it (an `extend` price head; `extend-video` jobs read the
+  recipe's type through `routedRequestTaskType`).
 - No `seed` in the schema (catalog `noSeed`, both configs `omitSeed`).
 - Aspect ratios add `21:9` (`VIDEO_RATIOS_HAPPYWAN`). Prompt cap 20,000.
 - References 50 images / 10 videos / 10 audio clips (the schema's `maxItems`;
@@ -596,9 +625,12 @@ holds except:
   provider cost the runner, the worker's re-pricing and the default send's
   check read.
 - **Alternate route:** routable like Wan 3.0 (`video-routes.ts`, a generation
-  head and an `extend` head, clips billed by the route, `stopFinishesStartedRun`). The routed
+  head and an `extend` head, clips billed by the route, `stopFinishesStartedRun`),
+  for generations and Extend Video's extensions (an edit stays on the default
+  provider, above). The routed
   body is `happywanRoutedBody` (`routed-bodies.ts`: `reference_task_type` →
-  `omni_reference_task_type`), built by admission from the same builder.
+  `omni_reference_task_type`), built by admission from the same builder; the
+  default send's gate reads the edit's type from that same form.
 - **Unmeasured:** render time (no `renderBudget`: a 45 s 1080p render runs on
   the default video poll budget, `MAX_POLL_ATTEMPTS_VIDEO`, ~19 min, and may
   outlast it), the output's codec and frame rate, and the delivered length of
@@ -1118,8 +1150,8 @@ resolved value; the i2v, t2v and voiced-video handlers pass it on as
 `ProviderOptions.referenceTaskType`. `applySeedance2Params` writes it AFTER
 `resolveSeedance2Inputs`, on the body as it will be sent, only when ALL hold:
 the model's catalog `referenceTaskTypes` lists the value
-(`listedSeedanceTaskType` — `seedance-2-5` and `seedance-2-5-flash` today; never a hand-written model
-id), the body's `reference_*_urls` are the media the
+(`listedSeedanceTaskType` — `seedance-2-5` and `seedance-2-5-flash` today; HappyWan's
+`edit` is written by `buildWan3Request`; never a hand-written model id), the body's `reference_*_urls` are the media the
 type needs (`seedanceTaskTypeFitsMedia`, the resolver's own rule: `edit` and
 `extend` need `reference_video_urls`, since both act on a reference video,
 while `reference` takes any reference media), `first_frame_url` is not on the

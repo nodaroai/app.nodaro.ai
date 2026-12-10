@@ -52,6 +52,17 @@ interface RoutableVideoModel {
    */
   readonly policyOnly?: true
   /**
+   * The reference task types a request of the model may declare and still be
+   * offered to the route (decided 2026-12-10). A request that declares a type
+   * not listed here (HappyWan's `edit`) runs on the default provider at its
+   * own price, whatever the model's saved routing says: it is never offered
+   * to the route, never priced on it and never refused for it
+   * ({@link routeTakesReferenceTaskType}). A request that declares none (a
+   * text, frame or reference run with no type, or `auto`) is always offered.
+   * Absent: every type is offered (the Seedance 2.x family, as before).
+   */
+  readonly routeTakesReferenceTaskTypes?: readonly string[]
+  /**
    * A started run of the model is finished, delivered and charged when it is
    * stopped (backend `lib/stop-rule.ts`), on either route: its send is marked
    * before the task exists, and a resumed run adopts it — the node or fan-out
@@ -112,9 +123,11 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
   // HappyWan (and Prime): the same request shape and defaults as Wan 3.0, its
   // generation head and its Extend Video head (decided 2026-12-10: the route
-  // takes a declared extension).
-  "happywan": { priceHeads: { "happywan": "generate", "happywan-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
-  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  // takes a declared extension). An edit (`edit`) runs on the default provider
+  // only until one has been measured on the route (decided 2026-12-10): the
+  // route takes a reference run and Extend Video's extension, never an edit.
+  "happywan": { priceHeads: { "happywan": "generate", "happywan-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
   // Text, first and last frame, and references: one generation head, its 2K
   // and 768P rows both under it.
   "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: MINIMAX_H3_ASKS },
@@ -158,6 +171,21 @@ export function routeIgnoresSeed(model: unknown): boolean {
 /** Whether only the admin's setting ever routes `model` (see `RoutableVideoModel.policyOnly`). */
 export function routedOnlyByPolicy(model: unknown): boolean {
   return typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.policyOnly === true
+}
+
+/**
+ * Whether a request of `model` that declares `taskType` may be offered to the
+ * route (see `RoutableVideoModel.routeTakesReferenceTaskTypes`, decided
+ * 2026-12-10): true for a request that declares no type (unset, empty or
+ * `auto`) and for every type of a model that lists none; else whether the
+ * model lists it. The type is the request's own, as declared — never one
+ * narrowed to what the catalog lists. False means the request runs on the
+ * default provider at its own price, whatever the saved routing says.
+ */
+export function routeTakesReferenceTaskType(model: unknown, taskType: unknown): boolean {
+  if (taskType === undefined || taskType === null || taskType === "" || taskType === "auto") return true
+  const listed = typeof model === "string" ? ROUTABLE_VIDEO_MODEL_TABLE[model]?.routeTakesReferenceTaskTypes : undefined
+  return listed === undefined || (typeof taskType === "string" && listed.includes(taskType))
 }
 
 /** Whether a stopped run of `model` whose task started is finished and charged (see `RoutableVideoModel.stopFinishesStartedRun`). */

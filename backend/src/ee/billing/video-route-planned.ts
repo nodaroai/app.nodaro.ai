@@ -73,7 +73,8 @@ export interface PlannedRun {
 export async function routedRunPricingAnywhere(args: PlannedRun): Promise<Awaited<ReturnType<typeof routedRunPricing>>> {
   if (!isRoutableVideoModel(args.provider)) return undefined
   if (pluginServicesLoaded()) return routedRunPricing(args)
-  if (videoRouteChoiceFor((await getVideoRouteSettings(args.provider)).video_route_policy, args.provider, args.service) !== "alternate") return undefined
+  // A plugin plan's segments are generations: they declare no reference task type.
+  if (videoRouteChoiceFor((await getVideoRouteSettings(args.provider)).video_route_policy, args.provider, args.service, undefined) !== "alternate") return undefined
   const port = process.env.BACKEND_PORT || process.env.PORT || "8000"
   const res = await loopbackFetch(`http://localhost:${port}/v1/video-route/internal/plan`, {
     method: "POST",
@@ -93,7 +94,7 @@ export async function routedRunPricingAnywhere(args: PlannedRun): Promise<Awaite
 export async function routedRunPricing(args: PlannedRun, originalRoute?: "alternate"): Promise<{ quote: string; segmentChargedCredits: number[]; feeChargedCredits: number; anchorChargedCredits?: number; reserveChargedCredits: number } | undefined> {
   if (!isRoutableVideoModel(args.provider)) return undefined
   const settings = await getVideoRouteSettings(args.provider)
-  if (!originalRoute && videoRouteChoiceFor(settings.video_route_policy, args.provider, args.service) !== "alternate") return undefined
+  if (!originalRoute && videoRouteChoiceFor(settings.video_route_policy, args.provider, args.service, undefined) !== "alternate") return undefined
   // A plan the route declines, on a model it says it does not take exclusively and does take at all
   // (lib/route-choices.ts), is priced as the default run, as each of its segments' admission falls
   // back: undefined, the default pricing. A run already on the route (a continuation) never falls back.

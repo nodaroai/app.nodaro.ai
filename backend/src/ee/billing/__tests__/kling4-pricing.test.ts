@@ -157,7 +157,7 @@ describe("kling-4 reference-video billing (output + max(output, input))", () => 
   })
 
   it("the quote's expected cost is the requested output even with an auto-duration flag", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ provider: "kling-4", resolution: "720p", outputDurationSec: 6, autoDuration: true, durationsSec: [12] })).toBe(Math.ceil(42.5 * 18))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, provider: "kling-4", resolution: "720p", outputDurationSec: 6, autoDuration: true, durationsSec: [12] })).toBe(Math.ceil(42.5 * 18))
   })
 
   describe("the settlement", () => {

@@ -1824,7 +1824,7 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               />
             </MappableField>
           )}
-          <p className="px-1 text-[11px] leading-snug text-muted-foreground">{t("vidcfg.v2vSeedanceEditHint")}</p>
+          <p className="px-1 text-[11px] leading-snug text-muted-foreground">{t(isHappyWanProvider(provider) ? "vidcfg.v2vHappyWanEditHint" : "vidcfg.v2vSeedanceEditHint")}</p>
         </>
       )}
 
@@ -3443,6 +3443,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
     provider: currentProvider,
     value: data.referenceTaskType,
     hasReferenceVideo: connectedRefVideos.length > 0,
+    referenceVideoCount: connectedRefVideos.length,
     asRun: taskTypeAsRun,
   })
   const taskTypeLock = taskTypeState.lock

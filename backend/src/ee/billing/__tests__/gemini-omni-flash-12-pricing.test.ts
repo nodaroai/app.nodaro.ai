@@ -140,7 +140,7 @@ describe("gemini-omni-flash-1-2 video edit", () => {
   })
 
   it("states the clip's length as the expected cost", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ provider: ID, resolution: "720p", outputDurationSec: 8, autoDuration: false, durationsSec: [5] }))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, provider: ID, resolution: "720p", outputDurationSec: 8, autoDuration: false, durationsSec: [5] }))
       .toBe(STATIC_CREDIT_COSTS[`${ID}:5s:720p`])
   })
 

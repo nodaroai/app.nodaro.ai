@@ -23,6 +23,7 @@ import { isEditorPath, loginPathFor } from "./dashboard-paths"
 
 export default function DashboardLayout() {
   const { user, loading: authLoading } = useAuth()
+  const userId = user?.id
   const location = useLocation()
   const navigate = useNavigate()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -71,18 +72,22 @@ export default function DashboardLayout() {
   // Engine readiness for 3D Render Pro — the picker hides the node until the
   // install answers "yes". Same authenticated, once-per-session shape as the
   // availability fetch above.
+  // Keyed on WHO is signed in, never the user object: every auth event hands a
+  // new object for the same account, and with a session the server had ended
+  // those events came in a burst, each one asking again (about 50 refused
+  // reads in 2 seconds, production 2026-12-08).
   useEffect(() => {
-    if (!authLoading && user) void loadScene3DProAvailability(getAuthHeaders)
-  }, [authLoading, user])
+    if (!authLoading && userId) void loadScene3DProAvailability(getAuthHeaders)
+  }, [authLoading, userId])
 
   // Which Edit Plan modes the server plans — the panel greys out Trailer until
   // the answer says so. Unlike the fetches above, this answer can change
   // mid-session (a connected self-host follows nodaro.ai's), so the watcher
   // also refreshes a stale answer when the window regains focus.
   useEffect(() => {
-    if (authLoading || !user) return
+    if (authLoading || !userId) return
     return watchEditPlanModes(getAuthHeaders)
-  }, [authLoading, user])
+  }, [authLoading, userId])
 
   // After OAuth login, check for a pending plan selection and redirect to pricing.
   // Not from a prerendered page nobody has seen yet: it would spend the key.

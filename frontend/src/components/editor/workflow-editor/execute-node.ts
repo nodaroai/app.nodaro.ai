@@ -3128,8 +3128,9 @@ function executeNodeCore(
           referenceImageUrls: editSent.images?.length ? editSent.images : undefined,
           referenceAudioUrls: editSent.audio?.length ? editSent.audio : undefined,
           // Requested as the route and the workflow run request it: the server
-          // declares it once it has measured the clip (4–30 s), and it moves
-          // nothing priced here (the edit shape is already its own).
+          // declares it once it has measured the clip (the model's edit window:
+          // Seedance 4–30 s, HappyWan 2–45 s), and it moves nothing priced here
+          // (the edit shape is already its own).
           referenceTaskType: SEEDANCE_VIDEO_EDIT_TASK_TYPE,
         },
         idempotencyKey,

@@ -434,3 +434,52 @@ describe("the default provider's send of a routable model asks the route service
     await expect(defaultRunVerdict(send)).resolves.toBe("allowed")
   })
 })
+
+describe("a HappyWan edit runs on the default provider whatever the saved routing (decided 2026-12-10)", () => {
+  const CLIP = "https://cdn.example/clip.mp4"
+  /** The body the runner hands the gate: its default request in the route request's words (`happywanRoutedBody`). */
+  const bodyOf = async (referenceTaskType: "edit" | undefined) => {
+    const { buildWan3Request } = await import("../../providers/kie/wan-3.js")
+    const { happywanRoutedBody } = await import("../../providers/kie/routed-bodies.js")
+    const built = buildWan3Request({
+      modelKey: "happywan-prime", prompt: "make it winter", durationSec: referenceTaskType === "edit" ? -1 : 5, resolution: "720p",
+      aspectRatio: "adaptive", referenceVideoUrls: [CLIP], ...(referenceTaskType ? { referenceTaskType } : {}),
+    })
+    return happywanRoutedBody(built.input)
+  }
+  const sendOf = (body: Record<string, unknown>) => ({ provider: "happywan-prime", body, reconcileOpts: { routeJob: { jobId: JOB, jobType: "text-to-video" as const } } })
+
+  beforeEach(() => {
+    h.rows.set(JOB, { job_type: "text-to-video", parent_job_id: null })
+  })
+
+  it("the route service is never asked about an edit: its run goes on under a routing that keeps the model off the default provider", async () => {
+    const ask = vi.fn(() => false)
+    h.service = { defaultRunAllowed: ask }
+    h.charge = { priceId: "happywan-prime:45s:720p", chargedCredits: 1_000_000 }
+    const send = sendOf(await bodyOf("edit"))
+    expect(send.body.omni_reference_task_type).toBe("edit")
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+    await expect(defaultRunVerdict(send)).resolves.toBe("allowed")
+    expect(ask).not.toHaveBeenCalled()
+    // The send's own cost check is still made, at the default provider's price.
+    expect(h.chargeArgs).toBeDefined()
+  })
+
+  it("the cost check still stops an edit the hold does not cover", async () => {
+    h.service = { defaultRunAllowed: () => false }
+    h.charge = { priceId: "happywan-prime:45s:720p", chargedCredits: 1 }
+    const err = await assertDefaultRunAllowed(sendOf(await bodyOf("edit"))).catch((e: unknown) => e)
+    expect(isDefaultSendUncoveredError(err)).toBe(true)
+  })
+
+  it("a generation of the same model under the same routing is still held back", async () => {
+    const ask = vi.fn(() => false)
+    h.service = { defaultRunAllowed: ask }
+    h.charge = { priceId: "happywan-prime:5s:720p", chargedCredits: 1_000_000 }
+    const send = sendOf(await bodyOf(undefined))
+    expect(send.body.omni_reference_task_type).toBe("reference")
+    await expect(defaultRunVerdict(send)).resolves.toBe("closed")
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+})

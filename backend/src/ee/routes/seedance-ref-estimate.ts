@@ -1,7 +1,7 @@
 // @registry-lookup prices the one routed reference-video request it is asked about
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
-import { audioSoundtrackClipSec, billsReferenceVideoSeconds, pricedOutputDurationSec, SEEDANCE_REFERENCE_TASK_TYPES, VIDEO_DYNAMIC_RANGES, VIDEO_REF_WIRE_MAX, videoHdrResolutionProblem } from "@nodaro/shared/models"
+import { audioSoundtrackClipSec, billsReferenceVideoSeconds, editSourceProblem, pricedOutputDurationSec, SEEDANCE_REFERENCE_TASK_TYPES, VIDEO_DYNAMIC_RANGES, VIDEO_REF_WIRE_MAX, videoHdrResolutionProblem } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
 import { openApiRegistry } from "../../lib/openapi-registry.js"
@@ -147,6 +147,11 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     const soundtrack = parsed.data.soundtrackAudioUrl !== undefined || parsed.data.unknownSoundtrack === true
     if (referenceVideoUrls.length + unknownClips === 0 && !soundtrack) {
       return reply.status(400).send({ error: { code: "validation_error", message: "Name at least one reference video (referenceVideoUrls or unknownReferenceVideos)." } })
+    }
+    // An edit of one clip (HappyWan) sent several is refused, as the run and the quote refuse it (decided 2026-12-09).
+    const editProblem = editSourceProblem(provider, referenceTaskType, referenceVideoUrls.length + unknownClips)
+    if (editProblem) {
+      return reply.status(400).send({ error: { code: "too_many_references", message: editProblem } })
     }
 
     try {

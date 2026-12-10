@@ -50,6 +50,10 @@ const fakeProfile = {
   storage_used_bytes: 0, storage_limit_bytes: 1e10,
 }
 const DB_PRICE = 19
+// Stored rows a case sets for the ids it names (the HappyWan ladder rows); every other id reads DB_PRICE.
+const storedRows = vi.hoisted(() => new Map<string, number>())
+// The job the run route inserted last, as an admission that reads it sees it (a routed model's run reads its row).
+const insertedJob = vi.hoisted(() => ({ row: null as Record<string, unknown> | null }))
 vi.mock("../../../lib/supabase.js", () => ({
   supabase: {
     from: vi.fn((table: string) => {
@@ -58,7 +62,18 @@ vi.mock("../../../lib/supabase.js", () => ({
       }
       if (table === "jobs") {
         return {
-          insert: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: "job-1" }, error: null }) }) }),
+          insert: (row: Record<string, unknown>) => {
+            insertedJob.row = row
+            return { select: () => ({ single: () => Promise.resolve({ data: { id: "job-1" }, error: null }) }) }
+          },
+          select: () => ({
+            eq: () => ({
+              maybeSingle: () => Promise.resolve({
+                data: insertedJob.row ? { job_type: insertedJob.row.job_type ?? null, parent_job_id: insertedJob.row.parent_job_id ?? null, input_data: insertedJob.row.input_data ?? null } : null,
+                error: null,
+              }),
+            }),
+          }),
           upsert: () => ({ select: () => Promise.resolve({ data: [{ id: "job-1" }], error: null }) }),
           update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
           // A job whose admission is refused is removed before anything is held.
@@ -66,7 +81,7 @@ vi.mock("../../../lib/supabase.js", () => ({
         }
       }
       if (table === "model_pricing") {
-        return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { credit_cost: DB_PRICE, is_enabled: true, tier_restriction: null }, error: null }) }) }) }
+        return { select: () => ({ eq: (_col: string, id: string) => ({ single: () => Promise.resolve({ data: { credit_cost: storedRows.get(id) ?? DB_PRICE, is_enabled: true, tier_restriction: null }, error: null }) }) }) }
       }
       return {}
     }),
@@ -907,5 +922,212 @@ describe("a request the model's selected route cannot take: the quote and the ru
     for (const answer of [q.body, run.body]) expect(answer).not.toMatch(/price_not_configured|operator|model_pricing|some-route-code/)
     expect(reserveSpy).not.toHaveBeenCalled()
     expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * HappyWan / HappyWan Prime edit a clip on the Video to Video node's reference
+ * lane, like the Seedance edits (decided 2026-12-09): one source clip, the
+ * clip's own shape and length. Held at the source + 1 s of output plus the
+ * clip's own seconds (HappyWan: on its output rows; Prime: on its input
+ * ladder), and the quote equals the reservation. A 10 s clip at 720p is held
+ * at 11 s out + 10 s in and expected at 10 s out + 10 s in, every figure read
+ * off the model's own rows ({@link editBases}).
+ */
+/** The HappyWan rows stored at the code's own prices, so a hold that reads its ladder rows sums the real rows. */
+async function storeHappyWanRows(): Promise<void> {
+  const { STATIC_CREDIT_COSTS } = await import("../../billing/credits.js")
+  for (const [id, credits] of Object.entries(STATIC_CREDIT_COSTS)) if (id.startsWith("happywan")) storedRows.set(id, credits)
+}
+/** One HappyWan row at the code's own price. */
+async function happyWanRow(id: string): Promise<number> {
+  const { STATIC_CREDIT_COSTS } = await import("../../billing/credits.js")
+  const credits = STATIC_CREDIT_COSTS[id]
+  if (credits === undefined) throw new Error(`no row ${id}`)
+  return credits
+}
+/**
+ * The base figures of an edit of a 10 s clip at 720p, from the model's rows:
+ * held at 11 s out, expected at 10 s out, each plus the clip's 10 s on its
+ * input row (`happywan` itself; Prime's `happywan-prime-ref-video`).
+ */
+async function editBases(provider: "happywan" | "happywan-prime"): Promise<{ heldBase: number; expectedBase: number }> {
+  const input = provider === "happywan" ? "happywan" : "happywan-prime-ref-video"
+  const clip = await happyWanRow(`${input}:10s:720p`)
+  return {
+    heldBase: (await happyWanRow(`${provider}:11s:720p`)) + clip,
+    expectedBase: (await happyWanRow(`${provider}:10s:720p`)) + clip,
+  }
+}
+
+describe("/v1/video-to-video with a HappyWan model (decided 2026-12-09)", () => {
+  beforeAll(storeHappyWanRows)
+  const EDIT = { videoUrl: CLIP, prompt: "make it winter", provider: "happywan", resolution: "720p" }
+
+  it.each(["happywan", "happywan-prime"] as const)("%s: a 10 s clip is held at its own length + 1 s, the quote equals the reservation, the edit is declared", async (provider) => {
+    const { heldBase, expectedBase } = await editBases(provider)
+    const { quote, identifier, reserved } = await quoteThenRun("video-to-video", { ...EDIT, provider })
+    expect(quote.identifier).toBe(identifier)
+    expect(reserved).toBe(mk(heldBase))
+    expect(quote.reserve).toBe(reserved)
+    expect(quote.expected).toBe(mk(expectedBase))
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const [name, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
+    expect(name).toBe("text-to-video")
+    expect(queued).toMatchObject({ provider, referenceTaskType: "edit", aspectRatio: "adaptive", duration: -1, referenceVideoUrls: [CLIP], refVideoDurationsSec: [10] })
+  })
+
+  it("a second clip is refused before anything is held, by the quote and by the run", async () => {
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const app = await buildApp()
+    const params = { ...EDIT, referenceVideoUrls: ["https://cdn.example.com/sky.mp4"] }
+    for (const [url, payload] of [
+      ["/v1/quote", { type: "video-to-video", params }],
+      ["/v1/video-to-video", params],
+    ] as const) {
+      const res = await app.inject({ method: "POST", url, payload })
+      expect(res.statusCode, `${url}: ${res.body}`).toBe(400)
+      expect(res.json().error.code, url).toBe("too_many_references")
+      expect(res.json().error.message, url).toBe("happywan takes at most 1 reference video for an edit (the clip it edits); this request sends 2. Remove 1.")
+    }
+    expect(reserveSpy).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it("is refused without a prompt, naming the HappyWan edit", async () => {
+    const app = await buildApp()
+    const res = await app.inject({ method: "POST", url: "/v1/video-to-video", payload: { videoUrl: CLIP, provider: "happywan-prime" } })
+    expect(res.statusCode, res.body).toBe(400)
+    expect(res.json().error.message).toContain("prompt is required for a HappyWan edit")
+    expect(reserveSpy).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * An edit runs on the default provider only, whatever the model's saved
+ * routing says (decided 2026-12-10): with HappyWan and Prime routed
+ * exclusively and the route hiding the edit, the edit is quoted, held and
+ * queued exactly as with nothing routed (the figures above), the route never
+ * asked. A generation of the same model with the same routing still takes it.
+ */
+describe("a HappyWan edit with the model routed (decided 2026-12-10)", () => {
+  beforeAll(storeHappyWanRows)
+  const EDIT = { videoUrl: CLIP, prompt: "make it winter", resolution: "720p" }
+  const routeQuote = vi.fn((req: { outputSec?: number; durationSec?: number }) => {
+    const sec = req.outputSec ?? req.durationSec ?? 0
+    return { billedSeconds: sec, usd: 0.012 * sec }
+  })
+
+  beforeEach(async () => {
+    insertedJob.row = null
+    const { getAppSettings } = await import("../../../lib/app-settings.js")
+    const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
+    const exclusive = { route: "alternate", exclusive: true }
+    vi.mocked(getAppSettings).mockImplementation(() => Promise.resolve({
+      cost_markup_percent: 10,
+      video_route_policy: { ...defaultVideoRoutePolicy(), models: { happywan: exclusive, "happywan-prime": exclusive } },
+    } as never))
+    const { setPluginServices } = await import("../../../lib/private-plugins/services-registry.js")
+    setPluginServices({
+      alternateRoutes: {
+        accepts: () => ({ routeId: "r1" }),
+        capable: (model: string) => model.startsWith("happywan"),
+        start: async () => ({ taskRef: "t" }),
+        poll: async () => ({ state: "running" as const }),
+        prices: () => ["happywan", "happywan-prime"].flatMap((m) => [5, 10].map((sec) => ({ id: `${m}:${sec}s:720p`, usd: 0.012 * sec }))),
+        quote: routeQuote,
+        quotePlan: (plan: { outputSec: number }) => ({ routeId: "r1", billedSeconds: plan.outputSec, usd: 0.012 * plan.outputSec }),
+        routeChoices: (model: string) => (model.startsWith("happywan") ? { exclusive: true, cannotServe: { referenceTaskType: ["edit"], mode: ["v2v"] } } : null),
+      },
+    } as never)
+  })
+
+  afterEach(async () => {
+    const { getAppSettings } = await import("../../../lib/app-settings.js")
+    vi.mocked(getAppSettings).mockImplementation(() => Promise.resolve({ cost_markup_percent: 10 } as never))
+    const { _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
+    const { _resetRouteChoicesForTests } = await import("../../../lib/route-choices.js")
+    const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
+    _resetPluginServicesForTests()
+    _resetRouteChoicesForTests()
+    _resetAlternateRoutePricesForTests()
+  })
+
+  it.each(["happywan", "happywan-prime"] as const)("%s: quoted, held and queued at its own price, as with nothing routed; the route never asked", async (provider) => {
+    const { heldBase, expectedBase } = await editBases(provider)
+    const { quote, reserved } = await quoteThenRun("video-to-video", { ...EDIT, provider })
+    expect(reserved).toBe(mk(heldBase))
+    expect(quote.reserve).toBe(reserved)
+    expect(quote.expected).toBe(mk(expectedBase))
+    // The run's admission read the routed model's edit and kept it on the default provider: no route hold, no stamp.
+    const { admitRoutedVideo } = await import("../../billing/video-route-admission.js")
+    expect(vi.mocked(admitRoutedVideo)).toHaveBeenCalledTimes(1)
+    expect(await vi.mocked(admitRoutedVideo).mock.results[0]!.value).toBeNull()
+    expect(routeQuote).not.toHaveBeenCalled()
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const [, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
+    expect(queued).toMatchObject({ provider, referenceTaskType: "edit" })
+    expect(queued).not.toHaveProperty("__videoRoute")
+  })
+
+  it("a generation of the same model with the same routing is quoted at the route's price", async () => {
+    const app = await buildApp()
+    const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "text-to-video", params: { prompt: "a cat walks", provider: "happywan", resolution: "720p", duration: 10 } } })
+    expect(q.statusCode, q.body).toBe(200)
+    expect(routeQuote).toHaveBeenCalled()
+    // The route's 10 s at its rate, marked up as the hold is: not the model's own 10 s row.
+    expect((q.json() as { data: Quote }).data.reserve).not.toBe(mk(await happyWanRow("happywan:10s:720p")))
+  })
+
+  // An Edit asked with no clip to edit declares nothing (an edit needs its clip): the run is a generation,
+  // quoted on the route like the one above — the quote the editor asks for such a Generate Video node.
+  it("a quote asking for Edit with no clip is the generation's: the route's price", async () => {
+    const app = await buildApp()
+    const ask = (params: Record<string, unknown>) => app.inject({ method: "POST", url: "/v1/quote", payload: { type: "text-to-video", params } })
+    const generation = { prompt: "a cat walks", provider: "happywan", resolution: "720p", duration: 10 }
+    const plain = await ask(generation)
+    expect(plain.statusCode, plain.body).toBe(200)
+    routeQuote.mockClear()
+    const edit = await ask({ ...generation, referenceTaskType: "edit" })
+    expect(edit.statusCode, edit.body).toBe(200)
+    expect(routeQuote).toHaveBeenCalled()
+    expect((edit.json() as { data: Quote }).data.reserve).toBe((plain.json() as { data: Quote }).data.reserve)
+  })
+})
+
+describe("a declared HappyWan edit on the generation routes (decided 2026-12-09)", () => {
+  beforeAll(storeHappyWanRows)
+  const TWO = ["https://cdn.example.com/a.mp4", "https://cdn.example.com/b.mp4"]
+
+  it.each(["text-to-video", "generate-video"] as const)("/v1/%s: two clips with an edit are refused before anything is held", async (type) => {
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const app = await buildApp()
+    const params = { prompt: "make it winter", provider: "happywan-prime", resolution: "720p", duration: -1, referenceVideoUrls: TWO, referenceTaskType: "edit" }
+    for (const [url, payload] of [
+      ["/v1/quote", { type, params }],
+      [`/v1/${type}`, params],
+    ] as const) {
+      const res = await app.inject({ method: "POST", url, payload })
+      expect(res.statusCode, `${url}: ${res.body}`).toBe(400)
+      expect(res.json().error.code, url).toBe("too_many_references")
+    }
+    expect(reserveSpy).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it("two clips with no edit declared run as a reference run, as before", async () => {
+    const { quote, reserved } = await quoteThenRun("text-to-video", { prompt: "these two meet", provider: "happywan", resolution: "720p", duration: 5, referenceVideoUrls: TWO })
+    expect(quote.reserve).toBe(reserved)
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const [, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
+    expect(queued).not.toHaveProperty("referenceTaskType")
+  })
+
+  it("one clip with an edit and a set length: the clip's own shape, held as the Video to Video edit", async () => {
+    const { reserved } = await quoteThenRun("text-to-video", { prompt: "make it winter", provider: "happywan", resolution: "720p", duration: 8, aspectRatio: "16:9", referenceVideoUrls: [CLIP], referenceTaskType: "edit" })
+    const { videoQueue } = await import("../../../lib/queue.js")
+    const [, queued] = vi.mocked(videoQueue.add).mock.calls.at(-1)! as [string, Record<string, unknown>]
+    expect(queued).toMatchObject({ referenceTaskType: "edit", aspectRatio: "adaptive", duration: -1 })
+    expect(reserved).toBe(mk((await editBases("happywan")).heldBase))
   })
 })

@@ -31,7 +31,7 @@ import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
 import { MODEL_CATALOG, modelIdsByKindMode, SEEDANCE_DRAFT_FINALIZE_PROVIDER, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
 import { EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
-import { VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
 import { type VideoAnalysisTier, VIDEO_ANALYSIS_TIER_LABELS, resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -295,7 +295,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         seed: z.number().int().min(0).max(2147483647).optional(),
         draft: z.boolean().optional().describe("seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd."),
         reference_task_type: z.enum(SEEDANCE_REFERENCE_TASK_TYPES).optional()
-          .describe("seedance-2-5: what the references are for (auto: model guesses). edit: the reference video's own ratio+length (each 4-30s); extend: adaptive, set length."),
+          .describe("seedance-2-5: what the references are for (auto: model guesses). edit: the reference video's own ratio+length (each 4-30s); extend: adaptive, set length. happywan(-prime): edit only, one clip (2-45s)."),
         structured: StructuredFields.optional(),
         connected_references: z.array(connectedReferenceSchema).max(14).optional()
           .describe(
@@ -1738,6 +1738,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           : "**Models**:\n") +
         `  • **\`seedance-2-5\`**${remakeEngines.length ? "" : " (default)"} / \`seedance-2-5-flash\` — edit the clip ` +
         "by instruction; the result keeps its length and ratio (clip 4-30s).\n" +
+        "  • `happywan` / `happywan-prime` — edit one 2-45s clip; its ratio kept, length the model's.\n" +
         "  • `wan-videoedit` (guided edit) and `happyhorse-edit` (edit by " +
         "instruction) also edit the clip itself.\n" +
         "  • `wan` / `wan-flash` — NOT an edit or a restyle: a NEW 5s or 10s clip " +
@@ -1758,12 +1759,13 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             `Options: ${[...remakeEngines, ...V2V_LISTED_MODELS].join(", ")}. ` +
             "An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping " +
             "length and ratio (clip 4-30s; billed input + output seconds, settled to the delivered length). " +
+            "`happywan`/`happywan-prime`: one 2-45s clip, no reference_video_urls. " +
             "`wan`/`wan-flash` make a new clip featuring the input video's subject; they do not edit or restyle the clip. " +
             "`happyhorse-edit` (3-60s clip; 720p default) and `wan-videoedit` (2-10s) bill per clip second, else refused uncharged " +
             `(${videoToVideoClipPriceHint()}).`,
           ),
         duration: z.enum(["5", "10"]).optional().describe("Wan / Wan Flash only — 5s or 10s output."),
-        resolution: z.enum(remakeEngines.length ? VIDEO_REMAKE_SIZES_AND_4K_SPELLINGS : V2V_OWN_RESOLUTIONS).optional().describe(`seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), Wan / Wan Flash / happyhorse-edit (720p/1080p)${remakeEngines.length ? `; ${videoRemakeEnginesSizes(videoRemakeSizes)}` : ""}.`),
+        resolution: z.enum(remakeEngines.length ? VIDEO_REMAKE_SIZES_AND_4K_SPELLINGS : V2V_OWN_RESOLUTIONS).optional().describe(`seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), happywan(-prime) (480p-1080p), Wan / Wan Flash / happyhorse-edit (720p/1080p)${remakeEngines.length ? `; ${videoRemakeEnginesSizes(videoRemakeSizes)}` : ""}.`),
         aspect_ratio: z
           .enum(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"])
           .optional()
@@ -1771,9 +1773,9 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         audio: z.boolean().optional().describe("Wan Flash only — generate the clip with audio."),
         multi_shots: z.boolean().optional().describe("Wan Flash only — several shots with transitions instead of one continuous shot."),
         reference_image_url: z.string().url().optional().describe("A reference image: happyhorse-edit, wan-videoedit; seedance-2-5 cites it as {image:1}."),
-        reference_image_urls: z.array(z.string().url()).max(30).optional().describe("seedance-2-5 only — cite as {image:N} in the prompt."),
+        reference_image_urls: z.array(z.string().url()).max(30).optional().describe("seedance-2-5 / happywan(-prime) — cite as {image:N} in the prompt."),
         reference_video_urls: z.array(z.string().url()).max(9).optional().describe("seedance-2-5 only — extra clips: the source is {video:1}, these are {video:2}, {video:3}, … (all clips billed by length)."),
-        reference_audio_urls: z.array(z.string().url()).max(10).optional().describe("seedance-2-5 only — cite as {audio:N} in the prompt."),
+        reference_audio_urls: z.array(z.string().url()).max(10).optional().describe("seedance-2-5 / happywan(-prime) — cite as {audio:N} in the prompt."),
         seed: z.number().int().min(0).optional(),
         draft: z.boolean().optional().describe("seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd."),
       },
@@ -1881,7 +1883,14 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       // one Seedance reference-video lane, in edit shape, the clip as {video:1}.
       if (!isSeedanceVideoEditProvider(provider) && (args.reference_image_urls || args.reference_video_urls || args.reference_audio_urls)) {
         return {
-          content: [{ type: "text", text: "reference_image_urls, reference_video_urls and reference_audio_urls work with model seedance-2-5 only." }],
+          content: [{ type: "text", text: `reference_image_urls, reference_video_urls and reference_audio_urls work with models ${SEEDANCE_VIDEO_EDIT_PROVIDERS.join(", ")} only.` }],
+          isError: true,
+        }
+      }
+      // HappyWan edits the one clip it is given (decided 2026-12-09): an extra clip is refused here, before anything is sent.
+      if (editTakesOneSourceVideo(provider) && args.reference_video_urls?.length) {
+        return {
+          content: [{ type: "text", text: `Model ${provider} edits the one clip in video_url / video_asset_id; it takes no reference_video_urls.` }],
           isError: true,
         }
       }

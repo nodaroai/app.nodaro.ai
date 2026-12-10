@@ -40,6 +40,8 @@ import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import type { PluginAlternateRoutesService, PluginAlternateRouteRequest, PluginPlatformSettledReport } from "../../lib/private-plugins/types.js"
 import { ALTERNATE_ROUTE_JOB_TYPES, type AlternateRouteJobType } from "../../lib/alternate-route-request.js"
 import { priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
+import { routeTakesReferenceTaskType } from "@nodaro/render-rules"
+import { routedRequestTaskType } from "./video-route-request.js"
 import { markJobFailedDetailed } from "../../lib/job-failure.js"
 import { refundJobHoldsConfirmed } from "../../lib/credits-job-lifecycle.js"
 import { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES, isRouteCannotTakeRequestError, routeRefusalFromBody } from "../../lib/video-route-refusal.js"
@@ -183,7 +185,11 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
   const input = row.input_data ?? {}
   // A draft's full render follows its draft, whatever the policy says now.
   if (parsed.kind === "draft-finalize") return decidePlatformFinalize(service, args, parsed, held, { input, parent, jobType, userId: row.user_id ?? null, settings })
-  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc) === "alternate") return null
+  // A request whose reference task type the route does not take (HappyWan's edit) runs on the default
+  // provider whatever the routing says: the platform route is never asked for it (decided 2026-12-10).
+  const taskType = routedRequestTaskType({ jobType, model: parsed.model, input })
+  if (!routeTakesReferenceTaskType(parsed.model, taskType)) return null
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc, taskType) === "alternate") return null
   // A draft is taken at the platform's price only by a service that binds its full render to the
   // supplier that made it (`platformRouteDrafts`): a route draft can then always be rendered at the
   // platform's price, or is refused, never stranded. Any other service never gets a draft, as before.

@@ -30,8 +30,11 @@ export type SeedanceReferenceTaskType = typeof SEEDANCE_REFERENCE_TASK_TYPES[num
 export type DeclaredSeedanceTaskType = Exclude<SeedanceReferenceTaskType, "auto">
 
 /**
- * The reference-video length (seconds, inclusive) an `edit` declaration
- * accepts. Every reference video must be measured and inside it; otherwise
- * nothing is declared.
+ * The reference-video length (seconds, inclusive) a Seedance 2.5 `edit`
+ * declaration accepts. Each model's own window is its catalog `editSource`
+ * (read through `editSourceVideoSecFor`): Seedance 2.5 and Flash carry this
+ * one; HappyWan its own clip limits, 2–45 s. Every reference video must be
+ * inside it (an unmeasured one only where the window is the model's own clip
+ * limits); otherwise nothing is declared.
  */
 export const SEEDANCE_EDIT_REF_VIDEO_SEC = { min: 4, max: 30 } as const

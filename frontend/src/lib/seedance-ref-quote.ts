@@ -39,6 +39,7 @@ import {
   isHappyWanExtendProvider,
   videoToVideoProviderOf,
   listedSeedanceTaskType,
+  SEEDANCE_VIDEO_EDIT_TASK_TYPE,
   videoRunsHdr,
 } from "@nodaro/shared/models"
 import {
@@ -59,7 +60,7 @@ import {
 } from "@nodaro/shared/video"
 import { wiredCharacterVideoUrls } from "@nodaro/shared/entities"
 import { hasFeature } from "@nodaro/shared/model-catalog"
-import { bypassTeleports, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
+import { bypassTeleports, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, seedanceTaskTypeAsRun, wiredReferenceVideoSec } from "@nodaro/render-rules"
 import { computeNodePrompt } from "@nodaro/prompts/prompt-fields"
 import { buildNodeRefMap } from "@/lib/node-refs"
 import { expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
@@ -93,6 +94,19 @@ export const QUOTE_PROMPT_STAND_IN = "A video."
  */
 function asksServerWithoutClips(provider: string | undefined): boolean {
   return isSeedance2Provider(provider) || isRoutableVideoModel(provider)
+}
+
+/**
+ * The Video to Video edit lane's model (a node that stores none runs the
+ * default) when the route takes no edit of it (`routeTakesReferenceTaskType`:
+ * HappyWan, HappyWan Prime), so its edit runs on the default provider whatever
+ * the routing says (decided 2026-12-10); undefined for any other model.
+ */
+function editOnDefaultProvider(stored: unknown): string | undefined {
+  const provider = videoToVideoProviderOf(stored)
+  return isSeedanceVideoEditProvider(provider) && isRoutableVideoModel(provider) && !routeTakesReferenceTaskType(provider, SEEDANCE_VIDEO_EDIT_TASK_TYPE)
+    ? provider
+    : undefined
 }
 
 /**
@@ -142,6 +156,23 @@ export function seedanceRefQuoteRequest(
   // wired as a reference video (the run sends it as the character only).
   const subjectsPriced = !!soundtrackProvider && videoCharacterClipsBilledAsReferenceVideo(soundtrackProvider)
   const subjectClips = subjectsPriced ? runSubjectClips : []
+  // A Video to Video edit the route never takes (HappyWan) with no clip wired yet: its Run is asked as
+  // the default provider's edit of one clip not known yet — the range from the shortest clip the model
+  // takes to its worst case — never left to the model's listing, a 45 s generation on the route, which
+  // can be below what the edit of a long clip holds (decided 2026-12-10). Seedance asks nothing until a
+  // clip is wired, as before.
+  const editOnDefault = !isGeneration && forRun && clipEdges.length === 0 ? editOnDefaultProvider(data.provider) : undefined
+  if (editOnDefault) {
+    return {
+      provider: editOnDefault,
+      ...(data.v2vResolution !== undefined ? { resolution: data.v2vResolution as string } : {}),
+      duration: VIDEO_DURATION_AUTO,
+      ...(data.draft === true ? { draft: true } : {}),
+      referenceTaskType: SEEDANCE_VIDEO_EDIT_TASK_TYPE,
+      referenceVideoUrls: [],
+      unknownReferenceVideos: 1,
+    }
+  }
   if (clipEdges.length === 0 && !soundtrack && subjectClips.length === 0 && !(forRun && asksServerWithoutClips(soundtrackProvider))) return undefined
 
   let provider: string
@@ -162,8 +193,26 @@ export function seedanceRefQuoteRequest(
   // Whether the price follows the clips: on the default route, or on the
   // alternate route (`routedRunBillsReferenceVideoSeconds`, the shared list).
   const billsClips = billsReferenceVideoSeconds(provider) || routedRunBillsReferenceVideoSeconds(provider)
-  // A routable model's Run is priced by the server whatever its clips (only it knows the route).
-  const routable = isRoutableVideoModel(provider)
+  // Seedance 2.5's reference task type: the server resolves it by the run's
+  // own rule (it measures the clips, an unknown one at the worst case), so the
+  // request carries only the node's value — and only one the model takes.
+  // Video to Video's edit lane has no type of its own to send: its run always
+  // declares `edit` (`seedanceEditRunBody`), so a run's estimate requests
+  // `edit` too (below). The declaration moves the price on HappyWan (an edit
+  // is held at the source + 1 s; undeclared, Auto is held at the model's
+  // longest), not on Seedance, which prices an Auto run on an edit-length clip
+  // as an edit either way (decided 2026-12-09).
+  const taskType = isGeneration ? listedSeedanceTaskType(provider, data.referenceTaskType) : undefined
+  // A routable model's Run is priced by the server whatever its clips (only it knows the route),
+  // except a request whose task type its route does not take (HappyWan's edit, which the edit lane
+  // always declares): that one runs on the default provider whatever the routing says, so it is
+  // priced at its own price, never quoted on the route (decided 2026-12-10). A generation node's type
+  // is read as its run resolves it on the wired clips (`seedanceTaskTypeAsRun`): an Edit with no clip
+  // to edit declares nothing, and that run is the route's like any generation.
+  const runTaskType = isGeneration
+    ? seedanceTaskTypeAsRun({ provider, duration, data, referenceVideoSec: wiredReferenceVideoSec(node.id, nodes, rawEdges, rerunIds) }).taskType
+    : SEEDANCE_VIDEO_EDIT_TASK_TYPE
+  const routable = isRoutableVideoModel(provider) && routeTakesReferenceTaskType(provider, runTaskType)
   if (!billsClips && !(forRun && routable)) return undefined
 
   // Resolve only the wires whose clip is already what the run will send.
@@ -181,14 +230,6 @@ export function seedanceRefQuoteRequest(
   const soundtrackAudioUrl = soundtrack
     ? (inputs.referenceAudioUrls ?? []).find((u): u is string => typeof u === "string" && u.length > 0)
     : undefined
-
-  // Seedance 2.5's reference task type: the server resolves it by the run's
-  // own rule (it measures the clips, an unknown one at the worst case), so the
-  // request carries only the node's value — and only one the model takes.
-  // Video to Video's edit lane sends none: its request is already the edit's
-  // shape, so a declaration moves nothing priced (the server's estimate of
-  // that lane requests `edit`, as its run does, and prices the same).
-  const taskType = isGeneration ? listedSeedanceTaskType(provider, data.referenceTaskType) : undefined
 
   let runQuote: SeedanceRefEstimateRequest["runQuote"]
   const start = inputs.startFrameUrl ?? inputs.imageUrl

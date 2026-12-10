@@ -5,7 +5,7 @@
 import { z } from "zod"
 import { MODEL_CATALOG, isVideoAutoAspectToken, videoAutoAspectRunsAt, videoDurationsAt, type ModelInputAdjustment } from "./model-catalog.js"
 import { isAutoVideoDuration, VIDEO_DURATION_AUTO } from "./video-duration-auto.js"
-import { SEEDANCE_EDIT_REF_VIDEO_SEC, type DeclaredSeedanceTaskType } from "./seedance-task-type.js"
+import type { DeclaredSeedanceTaskType } from "./seedance-task-type.js"
 
 /** Base USD value of 1 Nodaro credit. Used for cost→credit conversion. */
 export const CREDIT_BASE_USD = 0.002
@@ -1599,20 +1599,25 @@ export const VIDEO_TO_VIDEO_PROVIDERS = [
 export type VideoToVideoProvider = typeof VIDEO_TO_VIDEO_PROVIDERS[number]
 
 /**
- * Seedance models the Video to Video NODE offers as a whole-clip, prompt-driven
- * EDIT ("make it black and white", "she wears @image_1").
+ * Models the Video to Video NODE offers as a whole-clip, prompt-driven EDIT
+ * ("make it black and white", "she wears @image_1") of a reference video:
+ * Seedance 2.5 and Flash, and HappyWan and Prime (decided 2026-12-09). Each
+ * lists `v2v` in its catalog `modes` and `edit` in its `referenceTaskTypes`
+ * (`edit-source.test.ts` holds this list to those two).
  *
  * These are deliberately NOT members of {@link VIDEO_TO_VIDEO_PROVIDERS} (the
- * `/v1/video-to-video` route's own enum): Seedance has no separate edit
- * endpoint — it edits a REFERENCE video when the prompt reads as an edit. So
- * every surface (single-node run, DAG payload builder, MCP `modify_video`)
- * dispatches these through the ONE existing Seedance reference-video lane
- * (`text-to-video`), with the source clip as `@video_1` and the edit shape
- * below. Reference-clip bounds, the unit×(input+output) reservation, the
+ * `/v1/video-to-video` route's own enum): neither model has a separate edit
+ * endpoint — its one generation endpoint edits a REFERENCE video when the run
+ * declares an edit (or, on Seedance, when the prompt reads as one). So every
+ * surface (single-node run, DAG payload builder, MCP `modify_video`)
+ * dispatches these through the ONE existing reference-video lane
+ * (`text-to-video`), with the source clip as reference video 1 and the edit
+ * shape below. Reference-clip bounds, the unit×(input+output) reservation, the
  * measured settlement, the edit-mode retry and the reconcile recovery are that
- * lane's — there is no second copy to keep in step.
+ * lane's — there is no second copy to keep in step. (The `SEEDANCE_` names
+ * predate HappyWan; renaming them is churn across every surface.)
  */
-export const SEEDANCE_VIDEO_EDIT_PROVIDERS = ["seedance-2-5", "seedance-2-5-flash"] as const
+export const SEEDANCE_VIDEO_EDIT_PROVIDERS = ["seedance-2-5", "seedance-2-5-flash", "happywan", "happywan-prime"] as const
 export type SeedanceVideoEditProvider = typeof SEEDANCE_VIDEO_EDIT_PROVIDERS[number]
 
 export function isSeedanceVideoEditProvider(provider: string | undefined): provider is SeedanceVideoEditProvider {
@@ -1620,7 +1625,7 @@ export function isSeedanceVideoEditProvider(provider: string | undefined): provi
 }
 
 /** Every model the Video to Video node can be set to: the route's own providers
- *  plus the Seedance edit models dispatched through the text-to-video lane. */
+ *  plus the edit models dispatched through the text-to-video lane. */
 export const VIDEO_TO_VIDEO_NODE_PROVIDERS = [...VIDEO_TO_VIDEO_PROVIDERS, ...SEEDANCE_VIDEO_EDIT_PROVIDERS] as const
 export type VideoToVideoNodeProvider = typeof VIDEO_TO_VIDEO_NODE_PROVIDERS[number]
 
@@ -4428,12 +4433,22 @@ export function billsReferenceVideoOnOutputLadder(provider: string | undefined):
  * the {@link billsReferenceVideoOnOutputLadder} models and the
  * {@link billsReferenceVideoInputPart} models (HappyWan: an automatic length is
  * the model's pick within its range, never a clip's, so it is held at the
- * longest like any automatic length). False for a model whose output may
+ * longest like any automatic length) — except a run that DECLARES an `edit`
+ * its model lists (HappyWan, decided 2026-12-09): an edit renders its source
+ * clip's own length, like a Seedance edit. False for a model whose output may
  * follow its clip (Seedance 2: an edit renders the clip's own length). The
  * reservation's hold, the settlement and the length estimate all read it.
+ *
+ * @param referenceTaskType the run's declared reference task type, as resolved
+ *   (`resolveSeedanceTaskType`; `undefined` when none is declared). Optional
+ *   only so a caller of the published one-argument form keeps compiling: every
+ *   reader in this repository passes it, and one that omits it reads the run
+ *   as declaring nothing.
  */
-export function refVideoRunRendersRequestedLength(provider: string | undefined): boolean {
-  return !!provider && (VIDEO_REF_RATE_PROVIDERS.has(provider) || billsReferenceVideoOnOutputLadder(provider) || billsReferenceVideoInputPart(provider))
+export function refVideoRunRendersRequestedLength(provider: string | undefined, referenceTaskType?: unknown): boolean {
+  if (!provider) return false
+  if (listedSeedanceTaskType(provider, referenceTaskType) === "edit") return false
+  return VIDEO_REF_RATE_PROVIDERS.has(provider) || billsReferenceVideoOnOutputLadder(provider) || billsReferenceVideoInputPart(provider)
 }
 
 /**
@@ -5356,9 +5371,54 @@ export function seedanceTaskTypeFitsMedia(type: DeclaredSeedanceTaskType, media:
   return type === "reference" ? media.imageCount + media.videoCount + media.audioCount > 0 : media.videoCount > 0
 }
 
-function editReferenceVideosFit(referenceVideoSec: ReadonlyArray<number | undefined>): boolean {
-  const { min, max } = SEEDANCE_EDIT_REF_VIDEO_SEC
-  return referenceVideoSec.every((sec) => typeof sec === "number" && sec >= min && sec <= max)
+/**
+ * The source clip lengths (seconds, inclusive) an `edit` declaration accepts on
+ * `provider` — its catalog `editSource` — or `undefined` for a model that lists
+ * no edit. Seedance 2.5 and Flash: `SEEDANCE_EDIT_REF_VIDEO_SEC` (4–30 s);
+ * HappyWan and Prime: 2–45 s, the model's own clip limits.
+ */
+export function editSourceVideoSecFor(provider: string | undefined): { min: number; max: number } | undefined {
+  const source = provider ? MODEL_CATALOG[provider]?.editSource : undefined
+  return source ? { min: source.minSec, max: source.maxSec } : undefined
+}
+
+/** Whether `provider`'s edit takes exactly one reference video, the clip it edits (catalog `editSource.oneVideo`). */
+export function editTakesOneSourceVideo(provider: string | undefined): boolean {
+  return !!provider && MODEL_CATALOG[provider]?.editSource?.oneVideo === true
+}
+
+/**
+ * Why a request that asks `provider` for an `edit` cannot run as one, or
+ * `undefined` when it can (or asks for no edit). Only a model whose edit takes
+ * ONE source video (`editSource.oneVideo`: HappyWan) is judged: an edit sent
+ * several reference videos is refused before anything is held — the model is
+ * told to edit "the input video", so a second clip would leave which one it
+ * edits to chance. A request with none is not an edit (the declaration is
+ * dropped, as on every model). The routes, the workflow run and the provider
+ * all ask it.
+ */
+export function editSourceProblem(provider: string | undefined, requested: unknown, referenceVideoCount: number): string | undefined {
+  if (listedSeedanceTaskType(provider, requested) !== "edit" || !editTakesOneSourceVideo(provider)) return undefined
+  if (referenceVideoCount <= 1) return undefined
+  return `${provider} takes at most 1 reference video for an edit (the clip it edits); this request sends ${referenceVideoCount}. Remove ${referenceVideoCount - 1}.`
+}
+
+/**
+ * Whether every reference video fits `provider`'s edit window
+ * ({@link editSourceVideoSecFor}). A clip whose length is unknown fits only
+ * where the window IS the model's own clip limits (HappyWan): the model itself
+ * refuses a clip outside them, uncharged, so nothing is lost by declaring the
+ * edit asked for. Where the window is narrower than what the model takes
+ * (Seedance 2.5: 4–30 s against 2–30 s) an unknown clip runs undeclared.
+ */
+function editReferenceVideosFit(provider: string, referenceVideoSec: ReadonlyArray<number | undefined>): boolean {
+  const window = editSourceVideoSecFor(provider)
+  if (!window) return false
+  const limits = VIDEO_REF_VIDEO_DURATION_LIMITS[provider]
+  const unknownFits = !!limits && limits.minSec >= window.min && limits.maxSec <= window.max
+  return referenceVideoSec.every((sec) => typeof sec === "number" && Number.isFinite(sec) && sec > 0
+    ? sec >= window.min && sec <= window.max
+    : unknownFits)
 }
 
 /**
@@ -5374,8 +5434,11 @@ function editReferenceVideosFit(referenceVideoSec: ReadonlyArray<number | undefi
  *   - it has the reference media the type needs
  *     ({@link seedanceTaskTypeFitsMedia}): `edit` and `extend` need a
  *     reference video;
- *   - for `edit`, every reference video is measured and between
- *     `SEEDANCE_EDIT_REF_VIDEO_SEC.min` and `.max` seconds inclusive.
+ *   - for `edit`, every reference video is inside the model's edit window
+ *     (`editSourceVideoSecFor`, its catalog `editSource`: Seedance 2.5 4–30 s,
+ *     HappyWan 2–45 s), measured — an unmeasured clip fits only where that
+ *     window is the model's own clip limits; and on a model whose edit takes
+ *     one source video (`editSource.oneVideo`), exactly one is sent.
  *
  * What a declaration forces:
  *   - `reference` — nothing;
@@ -5405,7 +5468,10 @@ export function resolveSeedanceTaskType(facts: SeedanceTaskTypeFacts): SeedanceT
     audioCount: facts.referenceAudioCount,
   }
   if (!seedanceTaskTypeFitsMedia(taskType, media)) return unchanged
-  if (taskType === "edit" && !editReferenceVideosFit(referenceVideoSec)) return unchanged
+  if (taskType === "edit" && !editReferenceVideosFit(provider, referenceVideoSec)) return unchanged
+  // An edit that takes one source video is not declared with several (refused
+  // before the hold where a request asks for it, `editSourceProblem`).
+  if (taskType === "edit" && editTakesOneSourceVideo(provider) && media.videoCount !== 1) return unchanged
   if (taskType === "reference") return { ...unchanged, taskType }
 
   const verb = taskType === "edit" ? "Edit" : "Extend"

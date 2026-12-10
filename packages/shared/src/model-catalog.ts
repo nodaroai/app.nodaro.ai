@@ -34,7 +34,7 @@ import { isFlux2Model } from "./flux2-pricing.js"
 import { MINIMAX_H3_IMAGE_DEFAULT_RESOLUTION, MINIMAX_H3_IMAGE_RESOLUTIONS } from "./minimax-h3-image.js"
 import { isAutoVideoDuration } from "./video-duration-auto.js"
 import { LIP_SYNC_PROVIDERS } from "./lip-sync-providers.js"
-import type { DeclaredSeedanceTaskType } from "./seedance-task-type.js"
+import { SEEDANCE_EDIT_REF_VIDEO_SEC, type DeclaredSeedanceTaskType } from "./seedance-task-type.js"
 import { SEEDREAM_5_5_DEFAULT_RESOLUTION, SEEDREAM_5_5_RESOLUTIONS } from "./seedream-5-5.js"
 import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, FLUX_3_KLEIN_RESOLUTIONS } from "./flux-3-klein.js"
 import { KLING_IMAGE_4_ASPECT_RATIOS, KLING_IMAGE_4_DEFAULT_RESOLUTION, KLING_IMAGE_4_RESOLUTIONS, KLING_IMAGE_4_SET_MAX, KLING_IMAGE_4_SET_MIN } from "./kling-image-4.js"
@@ -692,6 +692,19 @@ export interface ModelCatalogEntryFields {
    * `supportsReferenceTaskType` says whether the list is non-empty.
    */
   referenceTaskTypes?: readonly DeclaredSeedanceTaskType[]
+  /**
+   * What an `edit` declaration takes as its source, on a model whose
+   * `referenceTaskTypes` lists `edit` (required there, and only there —
+   * `edit-source.test.ts`): `minSec` / `maxSec`, the source clip lengths in
+   * seconds (inclusive) the edit accepts — a clip outside them, or one that
+   * could not be measured, runs undeclared — and `oneVideo`, set when the edit
+   * takes exactly ONE reference video, the clip it edits (HappyWan, decided
+   * 2026-12-09): a request that asks for the edit with more is refused before
+   * anything is held. Without `oneVideo` the edit may be handed more clips and
+   * edits one of them (Seedance 2.5). Read through `editSourceVideoSecFor` /
+   * `editSourceProblem`.
+   */
+  editSource?: { readonly minSec: number; readonly maxSec: number; readonly oneVideo?: true }
   /**
    * Reference task types only Extend Video's recipe declares on this model
    * (`resolveSeedanceTaskType` with `recipe: true`, lib/extend-recipe.ts):
@@ -3282,6 +3295,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 8,
     autoDuration: true,
     referenceTaskTypes: ["reference", "edit", "extend"],
+    editSource: { minSec: SEEDANCE_EDIT_REF_VIDEO_SEC.min, maxSec: SEEDANCE_EDIT_REF_VIDEO_SEC.max },
     resolutions: ["480p", "720p", "1080p", "4k"],
     // KIE refuses a seed on Seedance 2.5 (422) — the provider config omits it.
     noSeed: true,
@@ -3324,6 +3338,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 8,
     autoDuration: true,
     referenceTaskTypes: ["reference", "edit", "extend"],
+    editSource: { minSec: SEEDANCE_EDIT_REF_VIDEO_SEC.min, maxSec: SEEDANCE_EDIT_REF_VIDEO_SEC.max },
     resolutions: ["480p", "720p"],
     // No seed in KIE's schema for Flash either — the provider config omits it.
     noSeed: true,
@@ -3412,7 +3427,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // (bound in the prompt as Image1 / Video1 / Audio1); frames and reference
   // lists are never combined. Native sound behind a boolean `audio` lever, no
   // seed, 2-45 s or a length the model picks (`autoDuration`: KIE `-1`), at
-  // 480p/720p/1080p. KIE's edit and extend task types are not offered here.
+  // 480p/720p/1080p. KIE's edit task type is offered as a video edit
+  // (decided 2026-12-09): `v2v` and `referenceTaskTypes: ["edit"]`, the edit
+  // models' lane (SEEDANCE_VIDEO_EDIT_PROVIDERS): one source clip of 2-45 s
+  // (`editSource`), the output in the clip's own shape and a length the model
+  // picks. Only `edit` is listed: a run with references and nothing declared
+  // still sends `reference` (providers/kie/wan-3.ts). Extend runs only through
+  // Extend Video (`recipeTaskTypes` below), never as a generation task type.
   // A reference-video run also bills its clips' seconds (KIE): HappyWan at its
   // output rate (its own rows), Prime at an input rate of its own
   // (`happywan-prime-ref-video:<N>s:<res>`), see REF_VIDEO_INPUT_PRICE_HEAD.
@@ -3420,18 +3441,24 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     id: "happywan",
     unlistedResolutionRendersAs: "720p",
     kind: "video",
-    modes: ["i2v", "t2v"] as const,
+    // `v2v`: it edits a clip by instruction on the edit models' route
+    // (/v1/video-to-video, through its reference lane, in the clip's own ratio
+    // and a length the model picks). It still makes a clip from words, frames
+    // or references.
+    modes: ["i2v", "t2v", "v2v"] as const,
     family: "Alibaba",
     maker: "alibaba",
     label: "HappyWan",
     series: "HappyWan",
-    description: "HappyWan — multimodal: first and/or last frame or up to 50 image / 10 video / 10 audio references, native sound, 2-45s or a length the model picks, at 480p/720p/1080p.",
+    description: "HappyWan — multimodal: first and/or last frame or up to 50 image / 10 video / 10 audio references, native sound, 2-45s or a length the model picks, at 480p/720p/1080p; and video edits by instruction.",
     useCases: ["motion", "narrative", "long-form"],
     features: ["end-frame", "audio", "reference-image", "reference-to-video"],
     aspectRatios: VIDEO_RATIOS_HAPPYWAN,
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
     autoDuration: true,
+    referenceTaskTypes: ["edit"],
+    editSource: { minSec: 2, maxSec: 45, oneVideo: true },
     // Extend Video continues a clip on it (`happywan-extend`, `happywan-prime-extend`,
     // decided 2026-12-10): the declared `extend` only its recipe sends.
     recipeTaskTypes: ["extend"],
@@ -3452,18 +3479,24 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     id: "happywan-prime",
     unlistedResolutionRendersAs: "720p",
     kind: "video",
-    modes: ["i2v", "t2v"] as const,
+    // `v2v`: it edits a clip by instruction on the edit models' route
+    // (/v1/video-to-video, through its reference lane, in the clip's own ratio
+    // and a length the model picks). It still makes a clip from words, frames
+    // or references.
+    modes: ["i2v", "t2v", "v2v"] as const,
     family: "Alibaba",
     maker: "alibaba",
     label: "HappyWan Prime",
     series: "HappyWan",
-    description: "HappyWan Prime — the higher HappyWan tier: the same inputs, sound and 2-45s range at a higher per-second rate; reference videos are billed at a lower input rate.",
+    description: "HappyWan Prime — the higher HappyWan tier: the same inputs, sound, 2-45s range and video edits at a higher per-second rate; reference videos are billed at a lower input rate.",
     useCases: ["motion", "narrative", "long-form"],
     features: ["end-frame", "audio", "reference-image", "reference-to-video"],
     aspectRatios: VIDEO_RATIOS_HAPPYWAN,
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
     autoDuration: true,
+    referenceTaskTypes: ["edit"],
+    editSource: { minSec: 2, maxSec: 45, oneVideo: true },
     // Extend Video continues a clip on it (`happywan-extend`, `happywan-prime-extend`,
     // decided 2026-12-10): the declared `extend` only its recipe sends.
     recipeTaskTypes: ["extend"],

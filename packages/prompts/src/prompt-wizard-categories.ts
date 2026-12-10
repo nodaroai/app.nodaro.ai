@@ -354,6 +354,8 @@ export const PROVIDER_CAPABILITIES: Record<string, Record<string, string>> = {
     "luma-modify": "Video modification preserving structure",
     "runway-aleph": "Advanced video transformation",
     "happyhorse-edit": "HappyHorse video-to-video editing",
+    "happywan": "HappyWan Edit — edits one 2–45s clip by instruction, keeps its shape at a length the model picks; image and audio refs may join; 480p/720p/1080p",
+    "happywan-prime": "HappyWan Prime Edit — the higher HappyWan tier, the same edit at a higher per-second rate",
   },
   "motion-transfer": {
     "kling": "Motion transfer with camera control",

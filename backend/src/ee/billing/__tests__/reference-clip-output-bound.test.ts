@@ -20,7 +20,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
-import { billsReferenceVideoSeconds, isSeedanceVideoEditProvider, listedSeedanceTaskType, pricedOutputDurationSec, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE } from "@nodaro/shared/models"
+import { billsReferenceVideoSeconds, editSourceVideoSecFor, isSeedanceVideoEditProvider, listedSeedanceTaskType, pricedOutputDurationSec, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE } from "@nodaro/shared/models"
 import { AUTO_EDIT_MARGIN_SEC, plannedVideoLengthSec, referenceClipOutputSec, referenceClipWorstCaseSec, seedanceTaskTypeAsRun } from "@nodaro/render-rules"
 import { refVideoWorstCaseSecFor, SEEDANCE_AUTO_EDIT_HOLD_MARGIN_SEC, seedance2RefVideoHeldOutputSec } from "../seedance2-ref-video-credits.js"
 
@@ -105,7 +105,11 @@ describe("Video to Video's Seedance edit shares the bound", () => {
         expect(planned, `${provider} with ${String(clip)}, undeclared`).toBe(Math.max(atLeast, longest))
       }
     }
-    // The 2.4 s clip is shorter than an edit takes.
-    expect(undeclared).toBeGreaterThan(0)
+    // The 2.4 s clip is shorter than a Seedance edit takes (4–30 s); HappyWan's
+    // edit takes every clip here, an unmeasured one too (2–45 s, its own clip
+    // limits — decided 2026-12-09).
+    const window = editSourceVideoSecFor(provider)!
+    if (window.min > 2.4) expect(undeclared).toBeGreaterThan(0)
+    else expect(undeclared).toBe(0)
   })
 })

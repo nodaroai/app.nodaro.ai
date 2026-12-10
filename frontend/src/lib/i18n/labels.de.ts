@@ -773,6 +773,8 @@ const MODEL_DESCRIPTIONS_DE: Record<string, string> = {
   "Lightricks LTX 2.5 Pro — finer detail, picture and sound in one pass, 6–10s, 720p/1080p": "Lightricks LTX 2.5 Pro – feinere Details, Bild und Ton in einem Durchgang, 6–10 s, 720p/1080p",
   "Edit the clip by instruction — keeps its length and ratio; add image references": "Bearbeitet den Clip per Anweisung – behält Länge und Seitenverhältnis; Bildreferenzen möglich",
   "Faster, lower-cost edit by instruction — keeps its length and ratio; 480p/720p; add image references": "Schnellere, günstigere Bearbeitung per Anweisung – behält Länge und Seitenverhältnis; 480p/720p; Bildreferenzen möglich",
+  "Edit a 2–45s clip by instruction — keeps its ratio, the model picks the length; 480p/720p/1080p; add image or audio references": "Bearbeitet einen 2–45-s-Clip per Anweisung – behält sein Seitenverhältnis, die Länge wählt das Modell; 480p/720p/1080p; Bild- oder Audioreferenzen möglich",
+  "The higher HappyWan tier: edit a 2–45s clip by instruction — keeps its ratio, the model picks the length; 480p/720p/1080p; add image or audio references": "Die höhere HappyWan-Stufe: bearbeitet einen 2–45-s-Clip per Anweisung – behält sein Seitenverhältnis, die Länge wählt das Modell; 480p/720p/1080p; Bild- oder Audioreferenzen möglich",
   "Luma video modification": "Videoänderung mit Luma",
   "MiniMax premium, 4-15s, 2K or 768P, multimodal references, native audio": "MiniMax Premium, 4-15 s, 2K oder 768P, multimodale Referenzen, natives Audio",
   "Move subjects within scene": "Motive innerhalb der Szene bewegen",

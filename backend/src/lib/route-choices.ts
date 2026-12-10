@@ -32,7 +32,7 @@
  * service, or one without `routeChoices`, nothing is read and nothing is hidden;
  * a member that throws or answers anything else says nothing of that model.
  */
-import { parseRouteHiddenChoices, type RouteHiddenChoices } from "@nodaro/render-rules"
+import { parseRouteHiddenChoices, routeTakesReferenceTaskType, type RouteChoiceSetting, type RouteHiddenChoices } from "@nodaro/render-rules"
 import { hasCredits } from "./config.js"
 import { getPluginServices, pluginServicesLoaded } from "./private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "./private-plugins/types.js"
@@ -121,17 +121,39 @@ export function publishedRouteChoices(raw: unknown, env = getRuntimeEnv()): Read
   return out
 }
 
+/**
+ * `hidden` without what a request the route never takes asks (decided
+ * 2026-12-10): a reference task type the model's route does not take
+ * (`routeTakesReferenceTaskType`, @nodaro/render-rules — HappyWan's `edit`)
+ * runs on the default provider whatever the routing says, so the route's
+ * answer cannot hide it, nor the mode it makes (`v2v`, an edit's mode,
+ * `routeChoiceMode`). Null when nothing is left. Pure.
+ */
+function withoutDefaultOnlyRequests(model: string, hidden: RouteHiddenChoices | null): RouteHiddenChoices | null {
+  if (!hidden) return null
+  const out: Partial<Record<RouteChoiceSetting, readonly string[]>> = {}
+  for (const setting of Object.keys(hidden) as RouteChoiceSetting[]) {
+    const values = (hidden[setting] ?? []).filter((v) => {
+      if (setting === "referenceTaskType") return routeTakesReferenceTaskType(model, v)
+      if (setting === "mode" && v === "v2v") return routeTakesReferenceTaskType(model, "edit")
+      return true
+    })
+    if (values.length > 0) out[setting] = values
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
 /** The view over a set of answers. Pure. */
 export function routeChoicesFrom(answers: Readonly<Record<string, RouteModelChoices>>): RouteChoicesNow {
   if (Object.keys(answers).length === 0) return NOTHING_SAID
   const answerOf = (model: string) => (Object.hasOwn(answers, model) ? answers[model] : undefined)
   // Hidden whenever the model is answered for: the answer names only what no path can serve.
-  const hiddenFor = (model: string): RouteHiddenChoices | null => answerOf(model)?.cannotServe ?? null
   const byModel: Record<string, RouteHiddenChoices> = {}
   for (const model of Object.keys(answers)) {
-    const hidden = hiddenFor(model)
+    const hidden = withoutDefaultOnlyRequests(model, answers[model]!.cannotServe)
     if (hidden) byModel[model] = hidden
   }
+  const hiddenFor = (model: string): RouteHiddenChoices | null => (Object.hasOwn(byModel, model) ? byModel[model]! : null)
   return {
     hiddenFor,
     mayHide: (model) => hiddenFor(model) !== null,

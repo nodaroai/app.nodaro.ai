@@ -15,7 +15,7 @@
  * reverse.
  */
 import { z } from "zod"
-import { isRoutablePriceId, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, type RoutedPriceKind } from "@nodaro/render-rules"
+import { isRoutablePriceId, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, type RoutedPriceKind } from "@nodaro/render-rules"
 import { getRuntimeEnv } from "./runtime-env.js"
 
 /**
@@ -179,8 +179,17 @@ export function parseVideoRoutePolicy(value: unknown): VideoRoutePolicy | null {
   return out
 }
 
-/** The route `model` takes for `service`: the service's own choice, else the model's, else "default". */
-export function videoRouteChoiceFor(policy: VideoRoutePolicy | null | undefined, model: string, service: string | undefined): VideoRouteChoice {
+/**
+ * The route `model` takes for `service`: the service's own choice, else the
+ * model's, else "default". `taskType` is the reference task type the request
+ * declares (undefined where none is known, or for a choice that is not one
+ * request's): a request that declares a type the route does not take
+ * (`routeTakesReferenceTaskType`, @nodaro/render-rules — HappyWan's `edit`)
+ * is "default" whatever the policy says (decided 2026-12-10). Required, so a
+ * new caller says which request it decides for.
+ */
+export function videoRouteChoiceFor(policy: VideoRoutePolicy | null | undefined, model: string, service: string | undefined, taskType: unknown): VideoRouteChoice {
+  if (!routeTakesReferenceTaskType(model, taskType)) return "default"
   const entry = policy?.models[model]
   if (!entry) return "default"
   const own = service !== undefined ? entry.services?.[service] : undefined
@@ -206,7 +215,7 @@ export function routingWidens(before: VideoRoutePolicy | null | undefined, after
   if (!after) return false
   return Object.entries(after.models).some(([model, entry]) => {
     const services = new Set<string | undefined>([undefined, ...Object.keys(entry.services ?? {}), ...Object.keys(before?.models[model]?.services ?? {})])
-    return [...services].some((service) => videoRouteChoiceFor(after, model, service) === "alternate" && videoRouteChoiceFor(before, model, service) !== "alternate")
+    return [...services].some((service) => videoRouteChoiceFor(after, model, service, undefined) === "alternate" && videoRouteChoiceFor(before, model, service, undefined) !== "alternate")
   })
 }
 
