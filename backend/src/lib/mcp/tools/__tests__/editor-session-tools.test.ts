@@ -340,7 +340,9 @@ describe("refusals pass through as the server wrote them", () => {
 })
 
 describe("editor_add_media", () => {
-  const stored = (assetId: string, n: number) => ({ assetId, url: `https://media.example/uploads/${n}.mp4`, name: `clip-${n}.mp4`, mime: "video/mp4" })
+  const stored = (assetId: string, n: number) => ({ assetId, url: `https://media.example/uploads/${n}.mp4`, name: `clip-${n}.mp4`, mime: "video/mp4", madeName: `video-${assetId.slice(0, 8)}.mp4` })
+  /** An item as the tool sends it: its name marked as the stored file's, with the name made for it beside it. */
+  const sent = (assetId: string, n: number) => ({ ...stored(assetId, n), nameFrom: "stored" })
 
   it("resolves each id as the caller and sends the stored addresses, never one from the agent", async () => {
     resolveEditorMedia.mockResolvedValue({ items: [stored(ASSET, 1), stored(ASSET_2, 2)], refused: [] })
@@ -354,9 +356,45 @@ describe("editor_add_media", () => {
     expect(resolveEditorMedia).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111", [ASSET, ASSET_2])
     expect(calls[0]!.body).toEqual({
       kind: "add_media",
-      args: { items: [stored(ASSET, 1), stored(ASSET_2, 2)], place: { atSeconds: 12, trackId: "t1", newTrack: "above" }, label: "B-roll" },
+      args: { items: [sent(ASSET, 1), sent(ASSET_2, 2)], place: { atSeconds: 12, trackId: "t1", newTrack: "above" }, label: "B-roll" },
     })
     expect(jsonOf(res)).toEqual({ items: [{ asset_id: ASSET, ref: "r1", state: "requested" }], request_id: "add_1" })
+  })
+
+  it("a name refused for anything but a web address gets no note about a web address", async () => {
+    resolveEditorMedia.mockResolvedValue({ items: [stored(ASSET, 1)], refused: [] })
+    for (const issue of ["args.items.0.name: at most 255 characters", "args.items.0.name: printable characters only", "args.items.0.madeName: a name with letters or digits"]) {
+      const { fastify } = editorRoutes(() => ({ status: 400, body: { error: { code: "validation_error", message: `The request is not valid: ${issue}.`, recovery: "Fix the request and send it again.", details: { issue } } } }))
+      const refusal = refusalOf(await callTool(serverWith(BOTH, fastify), "editor_add_media", { session_id: SID, items: [{ asset_id: ASSET }] }))
+      expect(refusal, issue).toMatchObject({ code: "validation_error", details: { issue } })
+      expect(refusal.note, issue).toBeUndefined()
+    }
+  })
+
+  it("every name it sends is marked as the stored file's, never as the agent's: the agent gives no names", async () => {
+    resolveEditorMedia.mockResolvedValue({ items: [{ ...stored(ASSET, 1), name: "site.com - clip.mp4" }], refused: [] })
+    const { fastify, calls } = editorRoutes(() => ({ status: 200, body: { result: {}, requestId: "add_1" } }))
+    await callTool(serverWith(BOTH, fastify), "editor_add_media", { session_id: SID, items: [{ asset_id: ASSET }] })
+    const items = (calls[0]!.body as { args: { items: Array<Record<string, unknown>> } }).args.items
+    expect(items).toEqual([{ ...sent(ASSET, 1), name: "site.com - clip.mp4" }])
+  })
+
+  it("a file the editor added under the name made for it, its own reading as a web address, is said so in the answer", async () => {
+    resolveEditorMedia.mockResolvedValue({ items: [{ ...stored(ASSET, 1), name: "site.com - clip.mp4" }, stored(ASSET_2, 2)], refused: [] })
+    const made = stored(ASSET, 1).madeName
+    const { fastify } = editorRoutes(() => ({ status: 200, body: { result: { items: [] }, requestId: "add_1", renamed: [{ assetId: ASSET, name: made }] } }))
+    const res = await callTool(serverWith(BOTH, fastify), "editor_add_media", { session_id: SID, items: [{ asset_id: ASSET }, { asset_id: ASSET_2 }] })
+    const answer = jsonOf(res) as { renamed?: unknown; note?: string }
+    expect(answer.renamed).toEqual([{ asset_id: ASSET, name: made }])
+    expect(answer.note).toContain(`${ASSET} was added under the name ${made}`)
+    expect(answer.note).toContain("web address")
+  })
+
+  it("an answer with no renamed file carries no note", async () => {
+    resolveEditorMedia.mockResolvedValue({ items: [stored(ASSET, 1)], refused: [] })
+    const { fastify } = editorRoutes(() => ({ status: 200, body: { result: {}, requestId: "add_1" } }))
+    const res = await callTool(serverWith(BOTH, fastify), "editor_add_media", { session_id: SID, items: [{ asset_id: ASSET }] })
+    expect(jsonOf(res)).toEqual({ request_id: "add_1" })
   })
 
   it("an id that is not the caller's file sends nothing", async () => {
@@ -401,6 +439,19 @@ describe("editor_add_media", () => {
     expect(refusal).toMatchObject({ status: 400, code: "validation_error", recovery: "Fix the request and send it again.", details: { issue } })
     expect(refusal.note).toContain(ASSET_2)
     expect(refusal.note).toContain("own storage")
+  })
+
+  it("a file whose name the server reads as a web address is named by the agent's own id", async () => {
+    resolveEditorMedia.mockResolvedValue({ items: [stored(ASSET, 1), stored(ASSET_2, 2)], refused: [] })
+    const issue = 'args.items.0.name: no web address (a dot between two words reads as one: write a name such as "Name.js" as "Name JS"; a media file name such as "intro.mov" is fine)'
+    const { fastify } = editorRoutes(() => ({ status: 400, body: { error: { code: "validation_error", message: `The request is not valid: ${issue}.`, recovery: "Fix the request and send it again.", details: { issue } } } }))
+    const res = await callTool(serverWith(BOTH, fastify), "editor_add_media", { session_id: SID, items: [{ asset_id: ASSET }, { asset_id: ASSET_2 }] })
+    const refusal = refusalOf(res)
+    expect(refusal).toMatchObject({ status: 400, code: "validation_error", details: { issue } })
+    expect(refusal.note).toContain(ASSET)
+    expect(refusal.note).not.toContain(ASSET_2)
+    expect(refusal.note).toContain("web address")
+    expect(refusal.note).toContain("Nothing was added")
   })
 
   it("the files that cannot be read refuse without sending", async () => {

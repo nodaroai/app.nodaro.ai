@@ -241,6 +241,7 @@ import { editorProjectRoutes } from "./ee/routes/editor-projects.js"
 import { editorProjectsStore } from "./ee/lib/editor-projects/bucket.js"
 import { editorAgentRoutes } from "./ee/routes/editor-agent.js"
 import { editorAgentInternalRoutes } from "./ee/routes/editor-agent-internal.js"
+import { editorAgentInternalCrewRoutes } from "./ee/routes/editor-agent-internal-crew.js"
 import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
 import { consentRegionRoutes } from "./ee/routes/consent-region.js"
@@ -1045,9 +1046,10 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
     editorProjectsStore(app.log)
     await app.register(editorProjectRoutes)
     // An MCP client working in the person's open editor tab (ee/routes/editor-agent.ts, the tab's
-    // side; ee/routes/editor-agent-internal.ts, the agent's, reached only by the MCP hop); Redis only.
+    // side; ee/routes/editor-agent-internal.ts and -crew.ts, the agent's, reached only by the MCP hop); Redis only.
     await app.register(editorAgentRoutes)
     await app.register(editorAgentInternalRoutes)
+    await app.register(editorAgentInternalCrewRoutes)
   }
   await app.register(aiWriterRoutes)
   await app.register(llmChatRoutes)

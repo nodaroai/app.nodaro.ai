@@ -50,6 +50,12 @@ describe("the editor agent error catalogue", () => {
       batch_already_sent: 409,
       out_of_range: 422,
       render_failed: 500,
+      reserved_agent: 400,
+      color_unreadable: 400,
+      color_taken: 400,
+      crew_rate_limited: 429,
+      shows_rate_limited: 429,
+      tab_outdated: 409,
     }
     for (const [code, status] of Object.entries(expected)) {
       expect(EDITOR_AGENT_ERRORS[code as EditorAgentErrorCode].status, code).toBe(status)
@@ -60,6 +66,9 @@ describe("the editor agent error catalogue", () => {
     // From these routes a 503 means "try again later": an answer that says to look first is never one.
     for (const kind of ["timeline", "frames"]) expect(refusalOf("editor_unreachable", { kind }).status, kind).toBe(503)
     for (const kind of ["apply", "undo", "add_media"]) expect(refusalOf("editor_unreachable", { kind }).status, kind).toBe(502)
+    // A show is an edit only when it carries one (the batch id the server made for it).
+    expect(refusalOf("editor_unreachable", { kind: "show" }).status).toBe(503)
+    expect(refusalOf("editor_unreachable", { kind: "show", batchId: "b_1" }).status).toBe(502)
     expect(tabErrorOf({ code: "editor_unreachable" }, { kind: "apply", batchId: "b_1" }).status).toBe(502)
     expect(tabErrorOf({ code: "editor_unreachable" }, { kind: "timeline" }).status).toBe(503)
   })
@@ -67,7 +76,7 @@ describe("the editor agent error catalogue", () => {
   it("no refusal whose recovery says to look first is a 503", () => {
     const codes = Object.keys(EDITOR_AGENT_ERRORS) as EditorAgentErrorCode[]
     for (const code of codes) {
-      for (const kind of ["apply", "undo", "add_media", "timeline", "frames"]) {
+      for (const kind of ["apply", "undo", "add_media", "timeline", "frames", "show"]) {
         const { status, body } = refusalOf(code, { kind, batchId: "b_1", requestId: "add_1" })
         if (/^First call/.test(body.error.recovery)) expect(status, `${code} ${kind}`).not.toBe(503)
       }
@@ -106,6 +115,11 @@ describe("the editor agent error catalogue", () => {
       expect(m.recovery, code).toMatch(/no longer listed.*newest 20.*do not send it again/)
       // A read is simply asked again.
       expect(refusalOf(code, { kind: "timeline" }).body.error.message, code).not.toMatch(/edit may/)
+      // A show with an edit is looked for as an apply is; one without is not an edit.
+      const show = refusalOf(code, { kind: "show", batchId: "b_5", agent: "bot" }).body.error
+      expect(show.recovery, code).toMatch(/look for batch b_5 in recent_batches; send the edit again only if it is not there/)
+      expect(show.message, code).toMatch(/edit may/)
+      expect(refusalOf(code, { kind: "show", agent: "bot" }).body.error.message, code).not.toMatch(/edit may/)
     }
     expect(refusalOf("outcome_unknown").status).toBe(502)
     expect(refusalOf("answer_too_large").status).toBe(413)

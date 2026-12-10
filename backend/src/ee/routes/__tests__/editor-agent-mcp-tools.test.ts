@@ -109,7 +109,7 @@ describe("the editor-session tools on the real routes", () => {
   it("every tool's request is one the routes take: with no tab yet, each in-session command is refused for that alone", async () => {
     const t = await testApp()
     const call = toolsOn(t)
-    resolveEditorMedia.mockResolvedValue({ items: [{ assetId: ASSET, url: "https://cdn.example.com/uploads/a.mp4", name: "a.mp4", mime: "video/mp4" }], refused: [] })
+    resolveEditorMedia.mockResolvedValue({ items: [{ assetId: ASSET, url: "https://cdn.example.com/uploads/a.mp4", name: "a.mp4", mime: "video/mp4", madeName: "video-asset.mp4" }], refused: [] })
 
     const opened = await call("open_editor_session", { project_id: PROJECT })
     expect(opened.isError, textOf(opened)).toBeFalsy()
@@ -124,9 +124,9 @@ describe("the editor-session tools on the real routes", () => {
     const commands: Array<[string, Record<string, unknown>]> = [
       ["editor_get_timeline", { session_id: sid, with_operations: true }],
       ["editor_get_frames", { session_id: sid, at_seconds: [1, 2.5], width: 320, sheet: true }],
-      ["editor_apply_edits", { session_id: sid, label: "Trim intro", ops: [{ op: "trimItem", id: "i1" }], expect_revision: 3, agent: "cutter" }],
-      ["editor_undo", { session_id: sid, batch_id: newBatchId(), agent: "cutter" }],
-      ["editor_add_media", { session_id: sid, items: [{ asset_id: ASSET }], place: { at_seconds: 2, track_id: "t1", new_track: "above" }, label: "B-roll", agent: "cutter" }],
+      ["editor_apply_edits", { session_id: sid, label: "Trim intro", ops: [{ op: "trimItem", id: "i1" }], expect_revision: 3, agent: "trimmer" }],
+      ["editor_undo", { session_id: sid, batch_id: newBatchId(), agent: "trimmer" }],
+      ["editor_add_media", { session_id: sid, items: [{ asset_id: ASSET }], place: { at_seconds: 2, track_id: "t1", new_track: "above" }, label: "B-roll", agent: "trimmer" }],
     ]
     for (const [tool, args] of commands) {
       const res = await call(tool, args)
@@ -176,23 +176,30 @@ describe("the editor-session tools on the real routes", () => {
 
     const applied = await asTab(
       "editor_apply_edits",
-      { label: "Trim intro", ops: [{ op: "trimItem", itemId: "i1", toFrame: 30 }], expect_revision: 3, agent: "cutter" },
+      { label: "Trim intro", ops: [{ op: "trimItem", itemId: "i1", toFrame: 30 }], expect_revision: 3, agent: "trimmer" },
       { ok: true, result: { revision: 4, results: [{ itemId: "i1" }] } },
     )
     expect(applied.command.kind).toBe("apply")
-    expect(applied.command.args).toMatchObject({ label: "Trim intro", ops: [{ op: "trimItem", itemId: "i1", toFrame: 30 }], expectRevision: 3, agent: "cutter" })
+    expect(applied.command.args).toMatchObject({ label: "Trim intro", ops: [{ op: "trimItem", itemId: "i1", toFrame: 30 }], expectRevision: 3, agent: "trimmer" })
     const batchId = applied.command.args.batchId as string
     expect(jsonOf(applied.res)).toMatchObject({ batch_id: batchId, revision: 4, results: [{ itemId: "i1" }] })
 
-    const undone = await asTab("editor_undo", { batch_id: batchId, agent: "cutter" }, { ok: true, result: { revision: 5 } })
-    expect(undone.command).toMatchObject({ kind: "undo", args: { batchId, agent: "cutter" } })
+    const undone = await asTab("editor_undo", { batch_id: batchId, agent: "trimmer" }, { ok: true, result: { revision: 5 } })
+    expect(undone.command).toMatchObject({ kind: "undo", args: { batchId, agent: "trimmer" } })
     expect(jsonOf(undone.res)).toMatchObject({ revision: 5 })
 
-    resolveEditorMedia.mockResolvedValue({ items: [{ assetId: ASSET, url: "https://cdn.example.com/uploads/a.mp4", name: "a.mp4", mime: "video/mp4" }], refused: [] })
+    resolveEditorMedia.mockResolvedValue({ items: [{ assetId: ASSET, url: "https://cdn.example.com/uploads/a.mp4", name: "a.mp4", mime: "video/mp4", madeName: "video-asset.mp4" }], refused: [] })
     const added = await asTab("editor_add_media", { items: [{ asset_id: ASSET }], place: { at_seconds: 2, new_track: "below" } }, { ok: true, result: { items: [{ assetId: ASSET, state: "added", mediaId: "m1" }] } })
     expect(added.command.kind).toBe("add_media")
     expect(added.command.args).toMatchObject({ items: [{ assetId: ASSET, url: "https://cdn.example.com/uploads/a.mp4", name: "a.mp4", mime: "video/mp4" }], place: { atSeconds: 2, newTrack: "below" } })
     expect(jsonOf(added.res)).toMatchObject({ items: [{ asset_id: ASSET, state: "added", media_id: "m1" }], request_id: expect.any(String) })
+    expect(jsonOf(added.res).renamed).toBeUndefined()
+
+    // A file stored under a name that reads as a web address is added all the same, under the name made for it.
+    resolveEditorMedia.mockResolvedValue({ items: [{ assetId: ASSET, url: "https://cdn.example.com/uploads/a.mp4", name: "site.com - a.mp4", mime: "video/mp4", madeName: "video-asset.mp4" }], refused: [] })
+    const renamed = await asTab("editor_add_media", { items: [{ asset_id: ASSET }] }, { ok: true, result: { items: [{ assetId: ASSET, state: "added", mediaId: "m2" }] } })
+    expect(renamed.command.args.items).toEqual([{ assetId: ASSET, url: "https://cdn.example.com/uploads/a.mp4", name: "video-asset.mp4", mime: "video/mp4" }])
+    expect(jsonOf(renamed.res)).toMatchObject({ renamed: [{ asset_id: ASSET, name: "video-asset.mp4" }], note: expect.stringContaining(`${ASSET} was added under the name video-asset.mp4`) })
 
     const framed = await asTab("editor_get_frames", { at_seconds: [1, 2.5] }, { ok: true, result: { revision: 5 }, images: { frames: [JPEG, JPEG], sheet: JPEG } })
     expect(framed.command).toMatchObject({ kind: "frames", args: { seconds: [1, 2.5], width: 640, sheet: true } })
@@ -208,7 +215,7 @@ describe("the editor-session tools on the real routes", () => {
     const t = await testApp()
     const call = toolsOn(t)
     const sid = jsonOf(await call("open_editor_session", { project_id: PROJECT })).session_id as string
-    resolveEditorMedia.mockResolvedValue({ items: [{ assetId: ASSET, url: "https://elsewhere.example.org/a.mp4", name: "a.mp4", mime: "video/mp4" }], refused: [] })
+    resolveEditorMedia.mockResolvedValue({ items: [{ assetId: ASSET, url: "https://elsewhere.example.org/a.mp4", name: "a.mp4", mime: "video/mp4", madeName: "video-asset.mp4" }], refused: [] })
     const res = await call("editor_add_media", { session_id: sid, items: [{ asset_id: ASSET }] })
     expect(res.isError).toBe(true)
     const error = jsonOf(res).error as Record<string, unknown>

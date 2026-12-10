@@ -15,26 +15,53 @@ import { BATCH_ID_PATTERN, LABEL_MAX, MAX_ADD_ITEMS, MAX_OPS } from "../editor-s
 import { resolveEditorMedia, type EditorMediaRefusal } from "../editor-media.js"
 import type { RegisterOpts } from "./verbs-image.js"
 import { EDITOR_EDIT_GATE, agentShape, callEditor, commandsUrl, jsonResult, refusalResult, toolRefusal, type EditorRefusal, type EditorToolResult } from "./editor-call.js"
-import { PRINTABLE_LABEL, editorAgentArgs, editorSessionArgs } from "./_editor-args.js"
-
-/** The server's validation issue for one item's address: its place in the items sent is its place in the agent's. */
-const ITEM_URL_ISSUE = /^args\.items\.(\d+)\.url:/
+import { LABEL_RULE, PRINTABLE_LABEL, editorAgentArgs, editorSessionArgs } from "./_editor-args.js"
 
 /**
- * The server refuses an address that is not this deployment's own storage.
- * The agent never sees the address, so the refusal also says which of ITS ids
- * that was.
+ * The server's validation issue for one item's address, or for its name read
+ * as a web address (and only that: a name refused for anything else gets no
+ * note). Its place in the items sent is its place in the agent's.
+ */
+const ITEM_ISSUE = /^args\.items\.(\d+)\.(url:|name: no web address)/
+
+/** Why the server refused an item the agent named only by its id. */
+const ITEM_NOTE: Readonly<Record<string, (assetId: string) => string>> = {
+  "url:": (assetId) => `Asset ${assetId} is not stored in this deployment's own storage, so the editor cannot fetch it.`,
+  "name: no web address": (assetId) => `The file name of asset ${assetId} reads as a web address, and the editor shows none.`,
+}
+
+/**
+ * The server refuses an address that is not this deployment's own storage, and
+ * a file name that reads as a web address. The agent sees neither, so the
+ * refusal also says which of ITS ids that was.
  */
 function withAssetNote(refusal: EditorRefusal, assetIds: readonly string[]): EditorRefusal {
   if (refusal.code !== "validation_error") return refusal
   const issue = (refusal.details as { issue?: unknown } | undefined)?.issue
-  const at = typeof issue === "string" ? ITEM_URL_ISSUE.exec(issue) : null
+  const at = typeof issue === "string" ? ITEM_ISSUE.exec(issue) : null
   const assetId = at ? assetIds[Number(at[1])] : undefined
-  if (!assetId) return refusal
+  if (!at || !assetId) return refusal
   return {
     ...refusal,
-    note: `Asset ${assetId} is not stored in this deployment's own storage, so the editor cannot fetch it. Nothing was added. Add the other files without it, or ask the person to add this one in the editor.`,
+    note: `${ITEM_NOTE[at[2]](assetId)} Nothing was added. Add the other files without it, or ask the person to add this one in the editor.`,
   }
+}
+
+interface Renamed {
+  assetId: string
+  name: string
+}
+
+/** The files the route added under the name made for them, their own reading as a web address (its `renamed`). */
+function renamedOf(value: unknown): Renamed[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((entry): entry is Renamed => typeof entry?.assetId === "string" && typeof entry?.name === "string")
+}
+
+/** The answer's word on them: which file went in under which name, and why. */
+function renamedNote(renamed: readonly Renamed[]): string {
+  const each = renamed.map(({ assetId, name }) => `${assetId} was added under the name ${name}`).join("; ")
+  return `${each}. ${renamed.length === 1 ? "Its" : "Each one's"} own file name reads as a web address, which the editor does not show.`
 }
 
 const REASON_TEXT: Readonly<Record<EditorMediaRefusal["reason"], string>> = {
@@ -66,7 +93,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
           .min(1)
           .max(LABEL_MAX)
           .regex(PRINTABLE_LABEL, "printable characters only")
-          .describe("A short name for the batch, shown in the editor's history."),
+          .describe(`A short name for the batch, shown in the editor's history. ${LABEL_RULE}`),
         ops: z
           .array(z.looseObject({ op: z.string().min(1).max(64) }))
           .min(1)
@@ -158,7 +185,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
           .max(LABEL_MAX)
           .regex(PRINTABLE_LABEL, "printable characters only")
           .optional()
-          .describe('The name of the step in the editor\'s history. Default "Add media".'),
+          .describe(`The name of the step in the editor's history. Default "Add media". ${LABEL_RULE}`),
         ...editorAgentArgs,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -188,7 +215,9 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
         payload: {
           kind: "add_media",
           args: {
-            items: resolved.items.map(({ assetId, url, name, mime }) => ({ assetId, url, name, mime })),
+            // Every name is the stored file's own (or one made for it), never the agent's: the route then hands the tab
+            // `madeName` instead of a stored name it cannot show, rather than refusing the person's file for its name.
+            items: resolved.items.map(({ assetId, url, name, mime, madeName }) => ({ assetId, url, name, mime, nameFrom: "stored", madeName })),
             ...(args.place
               ? {
                   place: {
@@ -205,7 +234,14 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
       })
       if (!out.ok) return refusalResult(withAssetNote(out.refusal, assetIds))
       const result = (out.body.result && typeof out.body.result === "object" ? out.body.result : {}) as Record<string, unknown>
-      return jsonResult(agentShape({ ...result, ...(out.body.requestId !== undefined ? { requestId: out.body.requestId } : {}) }))
+      const renamed = renamedOf(out.body.renamed)
+      return jsonResult(
+        agentShape({
+          ...result,
+          ...(out.body.requestId !== undefined ? { requestId: out.body.requestId } : {}),
+          ...(renamed.length > 0 ? { renamed, note: renamedNote(renamed) } : {}),
+        }),
+      )
     },
   )
 }

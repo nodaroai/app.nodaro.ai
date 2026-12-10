@@ -784,8 +784,8 @@ Needs `editor:read` and `editor:write` · Nodaro Cloud only.
 | `place.at_seconds` | number | yes | Where on the timeline, in seconds. At least 0. |
 | `place.track_id` | string |  | The track to put them on, as editor_get_timeline names it. From 1 to 64 characters. |
 | `place.new_track` | string |  | Put them on a new track above or below that track. One of `above`, `below`. |
-| `label` | string |  | The name of the step in the editor's history. Default "Add media". From 1 to 80 characters. |
-| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes. Default "agent". |
+| `label` | string |  | The name of the step in the editor's history. Default "Add media". No web address (word.word reads as one unless a media file name: write "word word"). From 1 to 80 characters. |
+| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes; not an id or name of the editor's own agents (lead, cutter, captions, sound, broll, picture, color, framer, director), nor hold the platform's name. Default "agent". |
 
 ## `editor_apply_edits`
 
@@ -794,11 +794,11 @@ Needs `editor:read` and `editor:write` · Nodaro Cloud only.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `session_id` | string | yes | The session_id open_editor_session returned. |
-| `label` | string | yes | A short name for the batch, shown in the editor's history. From 1 to 80 characters. |
+| `label` | string | yes | A short name for the batch, shown in the editor's history. No web address (word.word reads as one unless a media file name: write "word word"). From 1 to 80 characters. |
 | `ops` | object[] | yes | The editor's operations, each { op, ...its fields }, as editor_get_timeline's operations list them. From 1 to 200 items. |
 | `ops[].op` | string | yes | From 1 to 64 characters. |
 | `expect_revision` | integer | yes | The revision the batch is built on: from editor_get_timeline, or your last successful edit or undo. At least 0. |
-| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes. Default "agent". |
+| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes; not an id or name of the editor's own agents (lead, cutter, captions, sound, broll, picture, color, framer, director), nor hold the platform's name. Default "agent". |
 
 ## `editor_get_frames`
 
@@ -828,7 +828,7 @@ Needs `editor:read` and `editor:write` · Nodaro Cloud only.
 |---|---|---|---|
 | `session_id` | string | yes | The session_id open_editor_session returned. |
 | `batch_id` | string | yes | The batch to undo, as editor_apply_edits returned it. |
-| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes. Default "agent". |
+| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes; not an id or name of the editor's own agents (lead, cutter, captions, sound, broll, picture, color, framer, director), nor hold the platform's name. Default "agent". |
 
 ## `enhance_prompt`
 

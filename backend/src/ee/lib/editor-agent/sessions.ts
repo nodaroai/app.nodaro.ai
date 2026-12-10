@@ -17,8 +17,14 @@
  * a reloaded page (its panel secret gone with it) trades for a new pair of both.
  */
 import type { Redis } from "ioredis"
+import { shownOutsideName } from "./builtin-agent-names.js"
+import { crewFromJson, type CrewEntry } from "./crew.js"
+import { crewOps, type CrewOps } from "./crew-store.js"
 import {
+  AGENT_TITLE_MAX,
   AWAY_END_S,
+  CLIENT_NAME_MAX,
+  COMMAND_KINDS,
   ENDED_KEEP_S,
   FRAME_BUDGET_PER_HOUR,
   LINK_TTL_S,
@@ -43,7 +49,7 @@ import { editorAgentRedis } from "./store-client.js"
 
 export type EditorAgentRedis = Pick<
   Redis,
-  "get" | "set" | "del" | "hgetall" | "hget" | "hset" | "hdel" | "hlen" | "expire" | "sadd" | "srem" | "smembers" | "publish" | "eval" | "multi"
+  "get" | "set" | "del" | "incr" | "hgetall" | "hget" | "hset" | "hdel" | "hlen" | "expire" | "sadd" | "srem" | "smembers" | "publish" | "eval" | "multi"
 >
 
 export type SessionState = "waiting" | "paired" | "ended"
@@ -74,6 +80,14 @@ export interface SessionRecord {
   editorReady: boolean
   lastSeenAt: number | null
   streamId: string | null
+  /**
+   * The command kinds the paired tab says it runs, as known to this server
+   * ([] when it named none: a panel older than the list). Said again by every
+   * heartbeat.
+   */
+  panelKinds: string[]
+  /** Whether the paired tab says it draws the crew now (false when it does not say: a panel older than crews). Said again by every heartbeat. */
+  drawsCrew: boolean
 }
 
 export interface MediaItem {
@@ -100,6 +114,8 @@ export interface SessionView {
   endedBy?: EndedBy
   expiresAt: number
   mediaAdds: Array<{ requestId: string; items: MediaItem[] }>
+  /** The declared crew, while the session is open and one is declared. */
+  crew?: CrewEntry[]
 }
 
 /** What a paired (or rejoined) tab is handed: the session, and its two new secrets. */
@@ -108,10 +124,19 @@ export interface PanelGrant {
   sessionId: string
   panelSecret: string
   rejoinToken: string
+  /**
+   * The OAuth app's registered name, the panel's "from <app>", shown as text
+   * and never as a link: it may be a dotted name ("an app whose name contains
+   * a dot"), and is "" when it cannot be shown as it is (`shownOutsideName`
+   * with `"app"`) — the panel then shows its own words for an outside app.
+   */
   clientName: string
+  /** The agent's own title, or null for none or one that cannot be shown as it is. */
   agentName: string | null
   grant: Grant
   expiresAt: number
+  /** The session's declared crew ([] for none), read in the same step as the pairing. */
+  crew: CrewEntry[]
 }
 
 export type PairResult = PanelGrant | { ok: false; code: "link_used_or_expired" | "wrong_account" | "project_mismatch" }
@@ -161,12 +186,19 @@ export interface CreateInput {
   projectId: string | null
 }
 
-export interface SessionStore {
+/**
+ * What a tab says of itself, with its pairing, its rejoin and every heartbeat:
+ * the command kinds it runs, and whether it draws the crew now. Absent means
+ * none: a panel older than the list, or than crews.
+ */
+export type TabSays = { commandKinds?: readonly string[] | null; drawsCrew?: boolean | null }
+
+export interface SessionStore extends CrewOps {
   readonly keys: EditorAgentKeys
   create(input: CreateInput): Promise<{ sessionId: string; token: string; linkExpiresAt: number; expiresAt: number }>
-  pair(input: { tokenHash: string; userId: string; projectId: string | null; editorReady: boolean }): Promise<PairResult>
+  pair(input: { tokenHash: string; userId: string; projectId: string | null; editorReady: boolean } & TabSays): Promise<PairResult>
   /** A reloaded tab trades its rejoin token for new secrets; the old ones stop working. */
-  rejoin(input: { sessionId: string; rejoinToken: string; userId: string; projectId: string | null; editorReady: boolean }): Promise<RejoinResult>
+  rejoin(input: { sessionId: string; rejoinToken: string; userId: string; projectId: string | null; editorReady: boolean } & TabSays): Promise<RejoinResult>
   load(sessionId: string): Promise<SessionRecord | null>
   checkPanel(sessionId: string, userId: string, panelSecret: string | undefined): Promise<PanelCheck>
   /**
@@ -179,10 +211,11 @@ export interface SessionStore {
   end(sessionId: string, reason: EndReason, by: EndedBy): Promise<EndResult>
   /**
    * The tab is still there: its project is the one held (or a first one is
-   * adopted), it was seen now, and the stream it names is live again — only if
-   * that stream is still the session's.
+   * adopted), it was seen now, what it runs and whether it draws the crew are
+   * as it says now (`tab`; absent means none), and the stream it names is live
+   * again — only if that stream is still the session's.
    */
-  heartbeat(record: SessionRecord, projectId: string | null, streamId?: string | null): Promise<HeartbeatResult>
+  heartbeat(record: SessionRecord, projectId: string | null, streamId?: string | null, tab?: TabSays): Promise<HeartbeatResult>
   /** Names a stream the session's, and live; answers its attach count (higher is newer), or null when the session is not paired. */
   attachStream(sessionId: string, streamId: string): Promise<number | null>
   detachStream(sessionId: string, streamId: string): Promise<void>
@@ -217,6 +250,14 @@ function repliesOf(results: Array<[Error | null, unknown]> | null): unknown[] {
   return results.map(([, reply]) => reply)
 }
 
+const KNOWN_KINDS: ReadonlySet<string> = new Set(COMMAND_KINDS)
+
+/** The kinds a tab named that this server knows, each once, as stored (a comma list). */
+const storedKinds = (kinds: readonly string[] | null | undefined): string =>
+  [...new Set((kinds ?? []).filter((kind) => KNOWN_KINDS.has(kind)))].join(",")
+/** What a tab says of itself, as the scripts store it: its kinds, and '1'/'0' for drawing the crew. */
+const storedTab = (tab: TabSays | undefined): [string, string] => [storedKinds(tab?.commandKinds), tab?.drawsCrew === true ? "1" : "0"]
+
 const num = (value: string | undefined): number | null => {
   const n = Number(value)
   return value && Number.isFinite(n) ? n : null
@@ -244,6 +285,8 @@ function recordOf(sessionId: string, h: Record<string, string>): SessionRecord {
     editorReady: h.editorReady === "1",
     lastSeenAt: num(h.lastSeenAt),
     streamId: h.streamId ? h.streamId : null,
+    panelKinds: (h.panelKinds ?? "").split(",").filter((kind) => KNOWN_KINDS.has(kind)),
+    drawsCrew: h.drawsCrew === "1",
   }
 }
 
@@ -293,16 +336,18 @@ function panelGrant(
   agentName: string | undefined,
   grant: string | undefined,
   expiresAt: string | undefined,
+  crew: string | undefined,
 ): PanelGrant {
   return {
     ok: true,
     sessionId,
     panelSecret,
     rejoinToken,
-    clientName: clientName ?? "",
-    agentName: agentName ? agentName : null,
+    clientName: shownOutsideName(clientName, CLIENT_NAME_MAX, "app") ?? "",
+    agentName: shownOutsideName(agentName, AGENT_TITLE_MAX),
     grant: grant === "edit" ? "edit" : "read",
     expiresAt: Number(expiresAt),
+    crew: crewFromJson(crew),
   }
 }
 
@@ -313,6 +358,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
 
   const store: SessionStore = {
     keys,
+    ...crewOps({ client, keys, now }),
 
     async create(input) {
       const r = await client()
@@ -361,7 +407,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       return { sessionId, token, linkExpiresAt, expiresAt }
     },
 
-    async pair({ tokenHash, userId, projectId, editorReady }) {
+    async pair({ tokenHash, userId, projectId, editorReady, ...tab }) {
       const r = await client()
       const sessionId = await io(() => r.get(keys.pair(tokenHash)))
       if (!sessionId || !SESSION_ID_PATTERN.test(sessionId)) return { ok: false, code: "link_used_or_expired" }
@@ -370,9 +416,10 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       const reply = (await io(() =>
         r.eval(
           PAIR_SCRIPT,
-          2,
+          3,
           keys.pair(tokenHash),
           keys.session(sessionId),
+          keys.crew(sessionId),
           sessionId,
           userId,
           projectId ?? "",
@@ -380,15 +427,16 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
           sha256Hex(panelSecret),
           String(now()),
           sha256Hex(rejoinToken),
+          ...storedTab(tab),
         ),
       )) as string[]
-      const [outcome, clientName, agentName, grant, expiresAt] = reply
+      const [outcome, clientName, agentName, grant, expiresAt, crew] = reply
       if (outcome === "wrong_account" || outcome === "project_mismatch") return { ok: false, code: outcome }
       if (outcome !== "paired") return { ok: false, code: "link_used_or_expired" }
-      return panelGrant(sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt)
+      return panelGrant(sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt, crew)
     },
 
-    async rejoin({ sessionId, rejoinToken, userId, projectId, editorReady }) {
+    async rejoin({ sessionId, rejoinToken, userId, projectId, editorReady, ...tab }) {
       if (!SESSION_ID_PATTERN.test(sessionId)) return { ok: false, code: "session_not_found" }
       if (!SECRET_PATTERN.test(rejoinToken)) return { ok: false, code: "rejoin_refused" }
       const r = await client()
@@ -397,9 +445,10 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       const reply = (await io(() =>
         r.eval(
           REJOIN_SCRIPT,
-          2,
+          3,
           keys.session(sessionId),
           keys.live(sessionId),
+          keys.crew(sessionId),
           sha256Hex(rejoinToken),
           userId,
           projectId ?? "",
@@ -408,14 +457,15 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
           sha256Hex(nextToken),
           String(now()),
           String(AWAY_END_S * 1000),
+          ...storedTab(tab),
         ),
       )) as string[]
-      const [outcome, a, b, grant, expiresAt] = reply
+      const [outcome, a, b, grant, expiresAt, crew] = reply
       switch (outcome) {
         case "rejoined":
           // Any stream of the old page still open closes (best effort: no command reaches it either way).
           await Promise.allSettled([r.publish(keys.commands(sessionId), JSON.stringify({ type: "superseded" }))])
-          return panelGrant(sessionId, panelSecret, nextToken, a, b, grant, expiresAt)
+          return panelGrant(sessionId, panelSecret, nextToken, a, b, grant, expiresAt, crew)
         case "missing":
           return { ok: false, code: "session_not_found" }
         case "project_mismatch":
@@ -471,7 +521,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       if (!SESSION_ID_PATTERN.test(sessionId)) return { found: false, alreadyEnded: false, reason: null, by: null }
       const r = await client()
       const reply = (await io(() =>
-        r.eval(END_SCRIPT, 3, keys.session(sessionId), keys.live(sessionId), keys.adds(sessionId), reason, by, String(now()), String(ENDED_KEEP_S)),
+        r.eval(END_SCRIPT, 4, keys.session(sessionId), keys.live(sessionId), keys.adds(sessionId), keys.crew(sessionId), reason, by, String(now()), String(ENDED_KEEP_S)),
       )) as string[]
       if (reply[0] === "missing") return { found: false, alreadyEnded: false, reason: null, by: null }
       if (reply[0] === "already") {
@@ -491,7 +541,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       return { found: true, alreadyEnded: false, reason, by }
     },
 
-    async heartbeat(record, projectId, streamId) {
+    async heartbeat(record, projectId, streamId, tab) {
       const r = await client()
       const reply = (await io(() =>
         r.eval(
@@ -504,6 +554,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
           String(now()),
           String(LIVE_TTL_S),
           String(AWAY_END_S * 1000),
+          ...storedTab(tab),
         ),
       )) as string[]
       const [outcome, a, b] = reply
@@ -578,6 +629,8 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
         record.state === "waiting" ? "waiting_for_tab" : record.state === "ended" ? "ended" : live ? "connected" : "tab_away"
       const adds = addsOf(await io(() => r.hgetall(keys.adds(record.sessionId))))
       const projectId = record.state === "waiting" ? record.projectId : record.heldProjectId || record.projectId
+      // Only a declared crew is listed: a session without one reads as it always did.
+      const crew = state === "ended" ? [] : await store.crewOf(record.sessionId)
       return {
         sessionId: record.sessionId,
         state,
@@ -593,6 +646,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
         ...(state === "ended" && record.endedBy ? { endedBy: record.endedBy } : {}),
         expiresAt: record.expiresAt,
         mediaAdds: adds.map(({ requestId, items }) => ({ requestId, items })),
+        ...(crew.length > 0 ? { crew } : {}),
       }
     },
 

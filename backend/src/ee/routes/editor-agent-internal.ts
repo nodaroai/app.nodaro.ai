@@ -1,28 +1,27 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
+import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { hasUrlParserHazard } from "@nodaro/shared/video"
 import { isOurCdnUrl } from "../../lib/cdn-host.js"
-import { importViaOf } from "../../lib/import-via.js"
-import { callerGrantOf } from "../../lib/job-submission-context.js"
-import { mcpCallerAppOf, mcpCallerAuthKindOf } from "../../lib/mcp-caller-auth.js"
 import { isMissingTableError } from "../../lib/postgrest-errors.js"
 import { readProject } from "../lib/editor-projects/rows.js"
 import { sendRefusal, tabErrorOf } from "../lib/editor-agent/errors.js"
 import { framesAskedCount, giveBackFrames } from "../lib/editor-agent/frame-budget.js"
+import { agentOf, onlyTheMcpHop, ownSessionOf, perUser, UUID, type SessionRequest } from "../lib/editor-agent/agent-gate.js"
+import { isReservedAgentId } from "../lib/editor-agent/builtin-agent-names.js"
+import { addedFileNaming, agentArg, applyArgs, checkAddedFileNaming, cleanedName, filesForTab, labelArg } from "../lib/editor-agent/command-args.js"
 import {
-  AGENT_ID_PATTERN,
+  AGENT_TITLE_MAX,
   BATCH_ID_PATTERN,
+  CLIENT_NAME_MAX,
   COMMAND_BUDGET_MS,
-  EDIT_KINDS,
-  EDITOR_READ_SCOPE,
   EDITOR_WRITE_SCOPE,
   FRAME_WIDTHS,
   FRAMES_COMMANDS_PER_MINUTE,
-  LABEL_MAX,
   MAX_ADD_ITEMS,
   MAX_FRAMES,
-  MAX_OPS,
   PROJECT_REF_PATTERN,
+  SHOWS_PER_MINUTE,
+  isEditCommand,
   newAddRequestId,
   newBatchId,
   type CommandKind,
@@ -30,7 +29,8 @@ import {
 } from "../lib/editor-agent/keys.js"
 import { commandIdsOf, editorAgentRelay, type FramesAsked, type Relay } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
-import { editorAgentSessions, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
+import { editorAgentSessions, type SessionStore } from "../lib/editor-agent/sessions.js"
+import { showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
 
 /**
@@ -39,33 +39,48 @@ import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
  * `lib/mcp/internal-request.ts` sends): anything else — a person's sign-in,
  * an API key, an app token, another internal caller — is answered 404.
  *
- * Who may use it, all checked on every call, in each route's first preHandler:
- *  - the MCP session was opened with an OAuth app's token, and names that app
- *    (`lib/mcp-caller-auth.ts`, on every MCP request): one opened with an API
- *    key (personal or billing) is refused (`personal_key_refused`); one opened
- *    with the person's sign-in, or naming no credential or no app, is a 404;
- *  - the MCP session's own grant (`callerGrantOf`, carried into every request
- *    `mcpInject` makes) holds `editor:read`, else `editor_not_granted`; an
- *    unknown grant (none carried) is refused the same way.
- * A session belongs to the account AND the OAuth app that opened it: another
- * account's session, or one another app opened, reads as not found.
+ * Who may call, and whose sessions it may use, is checked on every call, in
+ * each route's first preHandler (`ee/lib/editor-agent/agent-gate.ts`): only
+ * an MCP session opened with an OAuth app's token (an API key is refused
+ * `personal_key_refused`), whose grant holds `editor:read`; a session belongs
+ * to the account AND the OAuth app that opened it.
  *
  * What a session may do is the lesser of what was asked and what the grant
  * holds: `grant: "edit"` is kept only when the grant holds `editor:write`,
  * else the session is opened `read` (the answer says which). Every edit
- * (apply, undo, add_media) asks again: the caller's grant must still hold
- * `editor:write` (`editor_not_granted`), and the session must be an edit one
- * (`read_only_session`).
+ * (apply, undo, add_media, and a show that carries an edit) asks again: the
+ * caller's grant must still hold `editor:write` (`editor_not_granted`), and
+ * the session must be an edit one (`read_only_session`).
+ *
+ * No command is filed under an id the name rule reserves (`reserved_agent`,
+ * `isReservedAgentId`): one of the editor's own agents' ids or names, in any
+ * of its languages, or an id holding the platform's name. The person must
+ * always tell an outside agent from the editor's crew. An undo names its
+ * batch, so one sent by batch id alone still undoes any batch.
+ *
+ * A `show` (`ee/lib/editor-agent/show.ts`) is drawn by a tab that says it runs
+ * shows (when it pairs or rejoins, and with every heartbeat; `tab_outdated`
+ * otherwise), at most `SHOWS_PER_MINUTE` a minute per session
+ * (`shows_rate_limited`). One that carries an edit gets a batch id, as an
+ * apply does, and waits as an apply does plus its gesture.
  *
  *   POST /v1/editor-agent/internal/sessions               { projectId?, clientName, agentName?, grant }
  *        → { sessionId, link, expiresAt, sessionExpiresAt, projectId, grant }
  *   GET  /v1/editor-agent/internal/sessions/:sid          → the session view
  *   POST /v1/editor-agent/internal/sessions/:sid/close    → { closed: true, alreadyEnded }
- *   POST /v1/editor-agent/internal/sessions/:sid/commands { kind, args } → { result, batchId?, requestId? }
+ *   POST /v1/editor-agent/internal/sessions/:sid/commands { kind, args } → { result, batchId?, requestId?, renamed? }
+ *   PUT  /v1/editor-agent/internal/sessions/:sid/crew     (`editor-agent-internal-crew.ts`)
  *
- * `clientName` and `agentName` are cleaned to printable characters (a name
- * with nothing printable left is a 400); an edit's `label` must be printable
- * as sent.
+ * `clientName` and `agentName` are cleaned (`shown-text.ts`; a name with
+ * nothing printable left is a 400), and kept as given: the tab is handed them
+ * only when they can be shown as they are (`shownOutsideName`). An edit's
+ * `label`, and every text a show carries, must be printable as sent and hold
+ * no web address, though they may name a media file ("intro.mov"). So must an
+ * added file's `name` when the agent gives it (`fileNameProblem`); the stored
+ * file's own name (`nameFrom: "stored"`, as the MCP tool marks every name it
+ * sends) is untrusted text too, but never refused: when it cannot be shown as
+ * written the tab gets `madeName` instead, and the answer lists the file in
+ * `renamed`.
  *
  * A frames command is held to 10 a minute per account, and its images (one per
  * second asked, plus the sheet) to `FRAME_BUDGET_PER_HOUR` per account and
@@ -79,27 +94,10 @@ import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
  * reaches the rate limiter or counts against the person's budget.
  */
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-/** Every character that is not printable: controls, format characters (bidi overrides, zero-width), and the rest of `\p{C}`. */
-const NOT_PRINTABLE = /\p{C}+/gu
-/** Shown to the person in the panel, as the agent wrote it: printable characters only, or refused. */
-const shownText = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{C}]+$/u, "printable characters only")
-/**
- * A name shown to the person in the panel, from a client that names itself:
- * cleaned rather than refused — every run of characters that are not printable
- * becomes one space, then spaces are collapsed — and refused only when nothing
- * printable is left. Cut to `max` after cleaning.
- */
-const cleanedName = (max: number) =>
-  z
-    .string()
-    .max(max * 4)
-    // Cut by code point, so no character is split in two.
-    .transform((value) => Array.from(value.replace(NOT_PRINTABLE, " ").replace(/\s+/gu, " ").trim()).slice(0, max).join("").trim())
-    .pipe(z.string().min(1, "a name with printable characters"))
-
+/** The names a session is opened with are held to the rule as the tab is handed them: their letters drawn as nothing are kept for it to see. */
+const KEPT_FOR_LATER = { keepBlankLetters: true }
 const createBody = z
-  .object({ projectId: z.string().regex(PROJECT_REF_PATTERN).optional(), clientName: cleanedName(100), agentName: cleanedName(60).optional(), grant: z.enum(["read", "edit"]) })
+  .object({ projectId: z.string().regex(PROJECT_REF_PATTERN).optional(), clientName: cleanedName(CLIENT_NAME_MAX, KEPT_FOR_LATER), agentName: cleanedName(AGENT_TITLE_MAX, KEPT_FOR_LATER).optional(), grant: z.enum(["read", "edit"]) })
   .strict()
 const closeBody = z.object({}).strict()
 
@@ -123,25 +121,11 @@ function isOwnStorageAddress(url: string): boolean {
   return isOurCdnUrl(url, process.env.R2_PUBLIC_URL ?? "", process.env.R2_PUBLIC_FALLBACK_DOMAIN ?? "")
 }
 
-const agent = z.string().regex(AGENT_ID_PATTERN).default("agent")
-const label = shownText(LABEL_MAX)
+const agent = agentArg
+const label = labelArg
 const commandBody = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("timeline"), args: z.object({ withOperations: z.boolean().default(false) }).strict() }).strict(),
-  z
-    .object({
-      kind: z.literal("apply"),
-      args: z
-        .object({
-          label,
-          agent,
-          // The editor's own operations, checked by the editor; media reach them only as refs of imports.
-          ops: z.array(z.looseObject({ op: z.string().min(1).max(64) })).min(1).max(MAX_OPS),
-          // The revision the batch was built on: the tab applies it only on that revision, so a batch sent twice cannot land twice.
-          expectRevision: z.number().int().min(0),
-        })
-        .strict(),
-    })
-    .strict(),
+  z.object({ kind: z.literal("apply"), args: applyArgs }).strict(),
   // The batch it undoes, as the apply that made it answered: the tab undoes it only while it is the newest change.
   z.object({ kind: z.literal("undo"), args: z.object({ batchId: z.string().regex(BATCH_ID_PATTERN), agent }).strict() }).strict(),
   z
@@ -156,10 +140,12 @@ const commandBody = z.discriminatedUnion("kind", [
                 .object({
                   assetId: z.string().min(1).max(64),
                   url: z.string().url().max(2_048).refine(isOwnStorageAddress, "a file of this deployment's own storage, over https"),
-                  name: z.string().min(1).max(255),
                   mime: z.string().regex(/^(image|video|audio)\/[A-Za-z0-9.+-]{1,100}$/),
+                  // A name the agent gives is refused unless it can be shown as written; the stored file's own never is (`filesForTab`).
+                  ...addedFileNaming,
                 })
-                .strict(),
+                .strict()
+                .superRefine(checkAddedFileNaming),
             )
             .min(1)
             .max(MAX_ADD_ITEMS),
@@ -185,71 +171,8 @@ const commandBody = z.discriminatedUnion("kind", [
         .strict(),
     })
     .strict(),
+  z.object({ kind: z.literal("show"), args: showArgs }).strict(),
 ])
-
-type SessionRequest = FastifyRequest<{ Params: { sid: string } }>
-
-/** The agent a call comes from: the MCP session's user, the OAuth app it was opened with, and whether its grant may edit. */
-interface Agent {
-  userId: string
-  appId: string
-  mayEdit: boolean
-}
-
-/**
- * Who may call: the MCP hop, for an MCP session opened with an OAuth app's
- * token that names its app. One opened with an API key is refused (no API key
- * ever gets the editor tools); anything else — the person's own sign-in, no
- * credential or app named — is not found.
- */
-function callerOf(req: FastifyRequest): { userId: string; appId: string } | "not_found" | "api_key" {
-  if (req.authKind !== "internal" || importViaOf(req) !== "mcp" || typeof req.userId !== "string" || !UUID.test(req.userId)) return "not_found"
-  const credential = mcpCallerAuthKindOf(req)
-  if (credential === "api_token" || credential === "billing_key") return "api_key"
-  if (credential !== "app_token") return "not_found"
-  const appId = mcpCallerAppOf(req)
-  if (!appId) return "not_found"
-  return { userId: req.userId, appId }
-}
-
-/**
- * What the MCP session's own grant allows in the editor. Only a grant this
- * request carries counts: an unknown one (`undefined`) or a first-party one
- * (`null`, which an OAuth app's session never has) allows nothing.
- */
-function editorScopesOf(req: FastifyRequest): { read: boolean; write: boolean } {
-  const grant = callerGrantOf(req)
-  if (!Array.isArray(grant)) return { read: false, write: false }
-  return { read: grant.includes(EDITOR_READ_SCOPE), write: grant.includes(EDITOR_WRITE_SCOPE) }
-}
-
-/** The agent behind the call, or null when it is refused (answered here). */
-function agentOf(req: FastifyRequest, reply: FastifyReply): Agent | null {
-  const caller = callerOf(req)
-  if (caller === "api_key") {
-    void sendRefusal(reply, "personal_key_refused")
-    return null
-  }
-  if (caller === "not_found") {
-    reply.callNotFound()
-    return null
-  }
-  const scopes = editorScopesOf(req)
-  if (!scopes.read) {
-    void sendRefusal(reply, "editor_not_granted", { scope: EDITOR_READ_SCOPE })
-    return null
-  }
-  return { ...caller, mayEdit: scopes.write }
-}
-
-/** Each route's first preHandler: a refused caller is answered before the rate limiter counts it. */
-async function onlyTheMcpHop(req: FastifyRequest, reply: FastifyReply) {
-  if (!agentOf(req, reply)) return reply
-}
-
-const perUser = (name: string, max: number) => ({
-  rateLimit: { max, timeWindow: "1 minute", hook: "preHandler" as const, keyGenerator: (req: FastifyRequest) => `editor-agent-internal-${name}:${req.userId ?? ""}` },
-})
 
 export interface EditorAgentInternalRouteDeps {
   store?: SessionStore
@@ -267,18 +190,7 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
   })
 
   /** The caller's own session — its account's, opened by its app — or null when refused (not found, or ended — with why). */
-  const ownSession = async (req: SessionRequest, reply: FastifyReply, agent: Agent, { live }: { live: boolean }): Promise<SessionRecord | null> => {
-    const record = await store().load(req.params.sid)
-    if (!record || record.userId !== agent.userId || record.appId !== agent.appId) {
-      await sendRefusal(reply, "session_not_found")
-      return null
-    }
-    if (live && record.state === "ended") {
-      await sendRefusal(reply, "session_ended", { reason: record.endedReason ?? "ended", by: record.endedBy ?? "system" })
-      return null
-    }
-    return record
-  }
+  const ownSession = ownSessionOf(store)
 
   app.post(
     "/v1/editor-agent/internal/sessions",
@@ -356,13 +268,24 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       const record = await ownSession(req, reply, agent, { live: true })
       if (!record) return reply
       const kind: CommandKind = body.kind
-      if (EDIT_KINDS.has(kind)) {
+      // The person must always tell an outside agent from the editor's own crew: whatever the command, it is never filed under one of its ids.
+      const filedUnder = "agent" in body.args ? body.args.agent : undefined
+      if (filedUnder !== undefined && isReservedAgentId(filedUnder)) return sendRefusal(reply, "reserved_agent", { agent: filedUnder, field: "agent" })
+      const isEdit = isEditCommand(kind, body.args)
+      if (isEdit) {
         // The connection asking now must still be granted editing, whatever the session was opened with.
         if (!agent.mayEdit) return sendRefusal(reply, "editor_not_granted", { scope: EDITOR_WRITE_SCOPE })
         if (record.grant !== "edit") return sendRefusal(reply, "read_only_session")
       }
       if (record.state !== "paired") return sendRefusal(reply, "not_paired_yet", { linkExpiresAt: record.linkExpiresAt })
       if (!record.editorReady) return sendRefusal(reply, "editor_too_old")
+      if (body.kind === "show") {
+        // A tab that did not say it runs shows (a panel older than them) would refuse one it does not know.
+        if (!record.panelKinds.includes("show")) return sendRefusal(reply, "tab_outdated")
+        // Counted last, so a show refused above costs the session none of its allowance.
+        const counted = await store().countPerMinute("shows", record.sessionId, SHOWS_PER_MINUTE)
+        if (!counted.ok) return sendRefusal(reply, "shows_rate_limited", { retryAfterSeconds: counted.retryAfterSeconds })
+      }
 
       let frames: FramesAsked | undefined
       if (body.kind === "frames") {
@@ -376,13 +299,15 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       }
 
       // Ids the server makes: the batch an edit is undone and found by, and the media request the tab reports on.
-      const batchId = body.kind === "apply" ? newBatchId() : undefined
+      const batchId = body.kind === "apply" || (body.kind === "show" && isEdit) ? newBatchId() : undefined
       const requestId = body.kind === "add_media" ? newAddRequestId() : undefined
+      // The files under names the tab may show: a stored name that cannot be shown goes as the name made for the file.
+      const files = body.kind === "add_media" ? filesForTab(body.args.items) : undefined
       const args: Record<string, unknown> =
-        body.kind === "apply"
+        batchId !== undefined
           ? { ...body.args, batchId }
           : body.kind === "add_media"
-            ? { ...body.args, requestId }
+            ? { ...body.args, items: files!.items, requestId }
             : body.kind === "frames"
               ? { ...body.args, sheet: frames!.sheet }
               : { ...body.args }
@@ -394,7 +319,8 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       // a frames command's ask travels on its waiting entry, for the process that takes the answer.
       let outcome: Awaited<ReturnType<Relay["send"]>>
       try {
-        outcome = await relay().send(record, kind, args, { budgetMs: COMMAND_BUDGET_MS[kind], ...(frames ? { frames } : {}) })
+        const budgetMs = body.kind === "show" ? showBudgetMs(body.args) : COMMAND_BUDGET_MS[kind]
+        outcome = await relay().send(record, kind, args, { budgetMs, ...(frames ? { frames } : {}) })
       } catch (err) {
         // Thrown only before anything was published: never asked of a tab, so its frames are given back.
         if (frames) await giveBackFrames(req, store(), userId, frames, 0)
@@ -425,6 +351,7 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
         result: answer.result ?? null,
         ...(batchId ? { batchId } : {}),
         ...(requestId ? { requestId } : {}),
+        ...(files && files.renamed.length > 0 ? { renamed: files.renamed } : {}),
       })
     }),
   )

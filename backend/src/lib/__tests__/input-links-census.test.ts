@@ -126,6 +126,12 @@ const SUBTREES: Readonly<Record<string, string>> = {
   "ee/routes/editor-agent.ts result": EXEMPT_BODY,
   "ee/routes/editor-agent.ts error.details": EXEMPT_BODY,
   "ee/routes/editor-agent.ts details": EXEMPT_BODY,
+  // An edit's operations, taken only by the agent's side of an editor agent session (reached only by the MCP hop,
+  // exempt): relayed as they are to the person's editor tab, whose editor checks them; nothing is fetched here.
+  "ee/lib/editor-agent/command-args.ts ": EXEMPT_BODY,
+  "ee/lib/editor-agent/command-args.ts ops[]": EXEMPT_BODY,
+  "ee/lib/editor-agent/show.ts ops[]": EXEMPT_BODY,
+  "ee/lib/editor-agent/show.ts edit.ops[]": EXEMPT_BODY,
   "ee/routes/credits.ts nodes[].data": EXEMPT_BODY,
   "routes/published-apps.ts allowedValues[]": EXEMPT_BODY,
   "routes/published-apps.ts defaultValue": EXEMPT_BODY,

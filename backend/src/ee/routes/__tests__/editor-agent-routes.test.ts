@@ -51,6 +51,8 @@ describe("editor agent panel routes", () => {
       agentName: "editor-bot",
       grant: "edit",
       expiresAt: created.expiresAt,
+      // The session's declared crew: none yet.
+      crew: [],
     })
     const again = await t.app.inject({ method: "POST", url: "/v1/editor-agent/pair", headers: jwt(), payload: { token: created.token, projectId: PROJECT, editorReady: true } })
     expect(again.statusCode).toBe(410)
@@ -294,6 +296,7 @@ describe("editor agent panel routes", () => {
       agentName: "editor-bot",
       grant: "edit",
       expiresAt: expect.any(Number),
+      crew: [],
     })
     expect(fresh.panelSecret).not.toBe(panelSecret)
     expect(fresh.rejoinToken).not.toBe(rejoinToken)
@@ -462,8 +465,9 @@ describe("editor agent panel routes", () => {
     const pings = s.events.filter((e) => e.type === "editor_ping").map((e) => e.data as { streamId: string; seq: number })
     expect(pings.map((p) => p.seq)).toEqual(pings.map((_, n) => n + 1))
     expect(new Set(pings.map((p) => p.streamId))).toEqual(new Set([await t.store.liveStream(sessionId)]))
-    // The first ping comes before any wait.
-    expect(s.events[0]).toMatchObject({ type: "editor_ping", data: { seq: 1 } })
+    // The first ping comes before any wait: only the session's crew is sent before it.
+    expect(s.events[0]).toMatchObject({ type: "editor_crew", data: { crew: [] } })
+    expect(s.events[1]).toMatchObject({ type: "editor_ping", data: { seq: 1 } })
     const pingTimers = intervals.mock.results.filter((_, n) => intervals.mock.calls[n]![1] === TEST_PING_MS).map((r) => r.value as unknown)
     expect(pingTimers).toHaveLength(1)
 

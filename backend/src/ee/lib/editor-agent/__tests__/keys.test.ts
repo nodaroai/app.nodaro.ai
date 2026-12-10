@@ -3,8 +3,11 @@ import {
   BATCH_ID_PATTERN,
   COMMAND_BUDGET_MS,
   COMMAND_KINDS,
+  HARD_CAP_MS,
   SESSION_ID_PATTERN,
+  SHOW_EDIT_BUDGET_MS,
   TAB_BUDGET_GRACE_MS,
+  isEditCommand,
   keysFor,
   tabBudgetMs,
   namespaceFor,
@@ -37,6 +40,10 @@ describe("editor agent keys", () => {
       keys.answer("cmd_x"),
       keys.commands(sid),
       keys.replies("p"),
+      keys.crew(sid),
+      keys.crewChanges(sid),
+      keys.perMinute("shows", sid, 1),
+      keys.perMinute("crew-writes", sid, 1),
     ]) {
       expect(key.startsWith(staging), key).toBe(true)
       expect(key.startsWith(production)).toBe(false)
@@ -65,10 +72,23 @@ describe("editor agent keys", () => {
       undo: 10_000,
       add_media: 20_000,
       frames: 35_000,
+      show: 5_000,
     })
+    // A show with an edit waits as an apply does plus its gesture, under the hard cap.
+    expect(SHOW_EDIT_BUDGET_MS).toBe(33_000)
+    expect(SHOW_EDIT_BUDGET_MS).toBeLessThanOrEqual(HARD_CAP_MS)
+    expect(tabBudgetMs(SHOW_EDIT_BUDGET_MS)).toBe(28_000)
     // A wait shorter than twice the grace (only tests use one) gives the tab half of it.
     expect(tabBudgetMs(150)).toBe(75)
     expect(tabBudgetMs(1)).toBe(1)
+  })
+
+  it("a show is an edit only when it carries one", () => {
+    for (const kind of ["apply", "undo", "add_media"]) expect(isEditCommand(kind, {}), kind).toBe(true)
+    for (const kind of ["timeline", "frames", "show"]) expect(isEditCommand(kind, {}), kind).toBe(false)
+    expect(isEditCommand("show", { edit: { label: "Trim", ops: [], expectRevision: 1 } })).toBe(true)
+    expect(isEditCommand("show", { batchId: "b_1" })).toBe(true)
+    expect(isEditCommand("show", { agent: "bot", note: "Looking" })).toBe(false)
   })
 
   it("compares a secret with a stored hash, and nothing else matches", () => {

@@ -5,6 +5,7 @@
  * internal) — so a test can be any caller without a real sign-in. The store
  * and relays run on the in-memory twin, or on a real Redis when one is given.
  */
+import type { Writable } from "node:stream"
 import Fastify, { type FastifyInstance } from "fastify"
 import rateLimit from "@fastify/rate-limit"
 import { rateLimitKeyGenerator } from "../../../lib/rate-limit-key.js"
@@ -44,7 +45,7 @@ export function jwt(userId = ME): Record<string, string> {
 
 export async function buildTestApp(
   register: (app: FastifyInstance, deps: { store: SessionStore; relay: Relay }) => Promise<void>,
-  opts: { forceCloseConnections?: boolean; redis?: TestRedis } = {},
+  opts: { forceCloseConnections?: boolean; redis?: TestRedis; logStream?: Writable } = {},
 ): Promise<TestApp> {
   const server = new FakeRedisServer()
   const real = opts.redis
@@ -64,7 +65,11 @@ export async function buildTestApp(
 
   // Open streams are cut on close, so a test that failed midway still ends (a test of the
   // routes' own shutdown turns it off: the production app leaves open requests to finish).
-  const app = Fastify({ forceCloseConnections: opts.forceCloseConnections ?? true })
+  const app = Fastify({
+    forceCloseConnections: opts.forceCloseConnections ?? true,
+    // Every line the app logs, at every level, for a test of what is logged.
+    ...(opts.logStream ? { logger: { level: "trace", stream: opts.logStream } } : {}),
+  })
   await app.register(rateLimit, {
     global: false,
     keyGenerator: rateLimitKeyGenerator,

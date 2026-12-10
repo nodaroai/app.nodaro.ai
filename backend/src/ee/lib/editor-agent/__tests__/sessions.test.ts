@@ -12,6 +12,7 @@ const { createSessionStore } = await import("../sessions.js")
 const { namespaceFor, sha256Hex } = await import("../keys.js")
 const { FakeRedisServer } = await import("./fake-editor-agent-redis.js")
 const { sessionStoreContract } = await import("./session-store-contract.js")
+const { crewStoreContract } = await import("./crew-store-contract.js")
 
 const NAMESPACE = namespaceFor("https://app.test.example")
 
@@ -33,16 +34,20 @@ function fakeEnv() {
     async ttl(key: string) {
       return server.ttlSeconds(key)
     },
+    async poison(key: string) {
+      server.run("hset", [key, "wrong", "type"])
+    },
   }
 }
 
 describe("the editor agent session store (in-memory twin)", () => {
   sessionStoreContract(fakeEnv)
+  crewStoreContract(fakeEnv)
 
   it("ending is idempotent and never touches the project claim", async () => {
     const env = fakeEnv()
     const store = env.makeStore()
-    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Example App", agentName: null, grant: "edit", projectId: null })
     await store.pair({ tokenHash: sha256Hex(created.token), userId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-0000000000a1", editorReady: true })
     await store.end(created.sessionId, "disconnected_in_tab", "person")
     await store.end(created.sessionId, "closed_by_agent", "agent")
@@ -54,7 +59,7 @@ describe("the editor agent session store (in-memory twin)", () => {
   it("every key it writes is under the deployment's namespace", async () => {
     const env = fakeEnv()
     const store = env.makeStore()
-    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Example App", agentName: null, grant: "edit", projectId: null })
     await store.pair({ tokenHash: sha256Hex(created.token), userId: "00000000-0000-4000-8000-000000000001", projectId: null, editorReady: false })
     await store.attachStream(created.sessionId, "s")
     await store.registerAdd(created.sessionId, "add_1", ["a"])
@@ -65,7 +70,7 @@ describe("the editor agent session store (in-memory twin)", () => {
   it("ending publishes the end on the session's command channel", async () => {
     const env = fakeEnv()
     const store = env.makeStore()
-    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Example App", agentName: null, grant: "edit", projectId: null })
     const listener = env.server.subscriber()
     const messages: string[] = []
     listener.on("message", ((_channel: string, message: string) => messages.push(message)) as never)
@@ -74,5 +79,34 @@ describe("the editor agent session store (in-memory twin)", () => {
     await store.end(created.sessionId, "closed_by_agent", "agent")
     await new Promise((r) => setTimeout(r, 0))
     expect(messages.map((m) => JSON.parse(m))).toEqual([{ type: "ended", reason: "closed_by_agent", by: "agent" }])
+  })
+
+  it("a crew change is published on its own channel, never on the command channel", async () => {
+    const env = fakeEnv()
+    const store = env.makeStore()
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Example App", agentName: null, grant: "edit", projectId: null })
+    const listener = env.server.subscriber()
+    const heard: Array<[string, string]> = []
+    listener.on("message", ((channel: string, message: string) => heard.push([channel, message])) as never)
+    await listener.subscribe(store.keys.commands(created.sessionId), store.keys.crewChanges(created.sessionId))
+    const crew = [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: null, home: "lane.video" as const }]
+    expect(await store.setCrew(created.sessionId, crew)).toEqual({ state: "set", receivers: 1 })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(heard).toEqual([[store.keys.crewChanges(created.sessionId), "changed"]])
+    // The announcement names nothing of the crew: each stream reads it again from the store.
+    expect(heard.some(([, message]) => message.includes("Researcher"))).toBe(false)
+    expect(store.keys.crewChanges(created.sessionId)).not.toBe(store.keys.commands(created.sessionId))
+  })
+
+  it("an ended session reads no crew, even where a process older than crews ended it and left the value", async () => {
+    const env = fakeEnv()
+    const store = env.makeStore()
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Example App", agentName: null, grant: "edit", projectId: null })
+    await store.setCrew(created.sessionId, [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: null, home: "lane.video" }])
+    // What an older process's end leaves: the session ended, the crew value still there.
+    env.server.run("hset", [store.keys.session(created.sessionId), "state", "ended", "endedReason", "closed_by_agent", "endedBy", "agent"])
+    expect(env.server.keys()).toContain(store.keys.crew(created.sessionId))
+    expect(await store.crewOf(created.sessionId)).toEqual([])
+    expect(await store.view((await store.load(created.sessionId))!)).not.toHaveProperty("crew")
   })
 })

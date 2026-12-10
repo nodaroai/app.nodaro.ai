@@ -167,8 +167,12 @@ const UNINFORMATIVE_MIME_TYPES: ReadonlySet<string> = new Set([
   "*/*",
 ])
 
-/** Extension → canonical accepted type. Only extensions we already accept. */
-const EXTENSION_MIME: Readonly<Record<string, string>> = {
+/**
+ * Extension → canonical accepted type. Only extensions we already accept.
+ * The editor agent's text rule lets a media file name of each of these through
+ * (`ee/lib/editor-agent/shown-text.ts` `MEDIA_FILE_EXTENSIONS`, held to it).
+ */
+export const EXTENSION_MIME: Readonly<Record<string, string>> = {
   png: "image/png",
   jpg: "image/jpeg", jpeg: "image/jpeg", jpe: "image/jpeg",
   webp: "image/webp",

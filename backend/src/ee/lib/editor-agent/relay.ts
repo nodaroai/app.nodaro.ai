@@ -48,13 +48,13 @@ import { createChannelSubscriber, type ChannelSubscriber } from "./channel-subsc
 import { EditorAgentStoreError, type Details, type EditorAgentErrorCode } from "./errors.js"
 import {
   AWAY_END_S,
-  EDIT_KINDS,
   HARD_CAP_MS,
   INLINE_ANSWER_MAX_BYTES,
   MAX_ANSWER_BYTES,
   PENDING_TTL_S,
   editorAgentNamespace,
   keysFor,
+  isEditCommand,
   newCommandId,
   tabBudgetMs,
   type CommandKind,
@@ -133,6 +133,8 @@ export interface StreamHandlers {
   onEnded(reason: string, by: EndedBy): void
   /** A newer stream of the same session attached, or the tab rejoined from a reloaded page: this one should close. */
   onSuperseded(): void
+  /** The session's crew changed (read it again): heard on the session's crew channel, listened to before the stream attaches. */
+  onCrewChanged?(): void
 }
 
 export interface Relay {
@@ -303,7 +305,7 @@ export function createRelay(deps: {
           ),
         )
       } catch {
-        if (EDIT_KINDS.has(kind)) {
+        if (isEditCommand(kind, args)) {
           // Redis may have delivered it all the same, and the tab may still apply it within its budget:
           // the call waits its budget out, and only then answers "not known", with what to look for.
           unknownIfUnanswered = true
@@ -396,8 +398,23 @@ export function createRelay(deps: {
           else if (seq > ownSeq) supersede()
         }
       }
-      // Subscribed before the stream is named live, so no command is published to nobody.
-      const stop = await deps.subscriber.listen(keys.commands(sessionId), onMessage)
+      // Subscribed before the stream is named live, so no command is published to nobody;
+      // the crew channel too, so a change made while the stream attaches is heard.
+      const stopCommands = await deps.subscriber.listen(keys.commands(sessionId), onMessage)
+      const onCrewChanged = handlers.onCrewChanged
+      let stopCrew: (() => Promise<void>) | null = null
+      if (onCrewChanged) {
+        try {
+          stopCrew = await deps.subscriber.listen(keys.crewChanges(sessionId), () => onCrewChanged())
+        } catch (err) {
+          await stopCommands()
+          throw err
+        }
+      }
+      const stop = async () => {
+        await stopCommands()
+        if (stopCrew) await stopCrew()
+      }
       try {
         const seq = await deps.store.attachStream(sessionId, streamId)
         if (seq === null) {

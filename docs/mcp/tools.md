@@ -476,13 +476,20 @@ Change the timeline with one batch of the editor's operations.
 
 **Scope:** `editor:read` + `editor:write`
 **Input:** `session_id`, `label` (1–80 printable characters, shown in the
-editor's history), `ops` (1–200 operations, each `{ "op": "…", …its fields }`
+editor's history; no web address: a dot between two words reads as one, so
+write a name such as "Name.js" as "Name JS", but a media file's name such as
+"intro.mov" is not one), `ops` (1–200 operations, each `{ "op": "…", …its fields }`
 as `editor_get_timeline` with `with_operations` lists them), `expect_revision`
 (required: the revision the batch is built on, which is the `revision` of your
 last `editor_get_timeline`, or the `revision` your last successful
 `editor_apply_edits` or `editor_undo` returned; when that was `null`, read the
 timeline again), `agent` (optional: the name your edits are kept under,
-lowercase letters, digits and dashes; default `agent`).
+lowercase letters, digits and dashes; default `agent`; not one of the editor's
+own agents' ids, `lead`, `cutter`, `captions`, `sound`, `broll`, `picture`,
+`color`, `framer` or `director`, nor one of their names in any of the
+editor's languages, such as `assistant` or `asistente`, nor a look-alike of
+either (`1ead`, `d1rector`), nor an id holding the platform's name however it
+is spelled: each is refused `400 reserved_agent`).
 
 **Response shape:**
 ```json
@@ -509,7 +516,8 @@ Undo one of your batches.
 
 **Scope:** `editor:read` + `editor:write`
 **Input:** `session_id`, `batch_id` (from `editor_apply_edits` or
-`recent_batches`), `agent` (optional).
+`recent_batches`), `agent` (optional, as for `editor_apply_edits`; without it,
+the batch is undone whoever it was kept under).
 
 **Response shape:** `{ "revision": 9, … }` (the tab's answer: `revision` is
 the timeline's revision after the undo, which the next `editor_apply_edits`
@@ -532,7 +540,8 @@ them on the timeline.
 **Input:** `session_id`, `items` (1–10 `{ "asset_id": "…" }`: an upload's id
 from `browse_uploads`, or a finished generation's job id), `place` (optional:
 `at_seconds`, and `track_id` or `new_track: "above" | "below"`), `label`
-(optional, default `Add media`), `agent` (optional).
+(optional, default `Add media`; as for `editor_apply_edits`), `agent`
+(optional, as for `editor_apply_edits`).
 
 Only files of your own account, named by id: the tool looks each one up and
 hands the editor its stored address; it never takes an address from you. An
@@ -542,12 +551,22 @@ which and why) and nothing is added. When every refused id is a file of yours
 that cannot go on a timeline (not an image, video or audio, such as a
 document), the refusal is `422 unsupported_media` instead. A file kept outside
 this deployment's own storage is refused by the server
-(`400 validation_error`); the refusal's `note` names the id.
+(`400 validation_error`); the refusal's `note` names the id, and nothing is
+added. A file is never refused for its own name: when the name it was stored
+under reads as a web address (by the rule `label` follows: a media file name
+such as `take.2.mov` is fine, while an extension such as `.jfif` or a
+downloaded file named after its site is not), the editor gets it under a name
+made from its kind and id (`video-1a2b3c4d.mp4`), and the answer says so in
+`renamed` and `note`.
 
 **Response shape:**
 ```json
 { "items": [{ "asset_id": "uuid", "ref": "…", "state": "requested" }], "request_id": "…" }
 ```
+
+With a file added under a made name, the answer also carries
+`"renamed": [{ "asset_id": "uuid", "name": "video-1a2b3c4d.mp4" }]` and a
+`note` saying which file went in under which name, and why.
 
 The tab adds the files in the background. Follow `request_id` in
 `get_editor_session`'s `media_adds` until each item is `added`, `placed` or

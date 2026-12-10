@@ -57,13 +57,43 @@ describe("resolveEditorMedia", () => {
   it("resolves an upload to its stored address, name and type", async () => {
     tables.assets = [{ id: id(1), user_id: ME, type: "video", filename: "interview.mov", mime_type: "video/quicktime", r2_url: `${CDN}/uploads/video/x.mov` }]
     const out = await resolveEditorMedia(ME, [id(1)])
-    expect(out).toEqual({ items: [{ assetId: id(1), url: `${CDN}/uploads/video/x.mov`, name: "interview.mov", mime: "video/quicktime" }], refused: [] })
+    expect(out).toEqual({ items: [{ assetId: id(1), url: `${CDN}/uploads/video/x.mov`, name: "interview.mov", mime: "video/quicktime", madeName: "video-aaaaaaa1.mov" }], refused: [] })
   })
 
   it("resolves a finished generation to its result, named by its type", async () => {
     tables.jobs = [{ id: id(2), user_id: ME, job_type: "generate-image", output_data: { imageUrl: `${CDN}/images/${id(2)}.webp` } }]
     const out = await resolveEditorMedia(ME, [id(2)])
-    expect(out.items).toEqual([{ assetId: id(2), url: `${CDN}/images/${id(2)}.webp`, name: `generate-image-aaaaaaa2.webp`, mime: "image/webp" }])
+    expect(out.items).toEqual([{ assetId: id(2), url: `${CDN}/images/${id(2)}.webp`, name: `generate-image-aaaaaaa2.webp`, mime: "image/webp", madeName: `generate-image-aaaaaaa2.webp` }])
+  })
+
+  it("a name it makes ends in a media file's extension, never a type's own word, so the editor's text rule takes it", async () => {
+    tables.jobs = [
+      { id: id(1), user_id: ME, job_type: "text-to-audio", output_data: { audioUrl: `${CDN}/audios/a1` } },
+      { id: id(2), user_id: ME, job_type: "generate-video", output_data: { videoUrl: `${CDN}/videos/v2` } },
+      { id: id(3), user_id: ME, job_type: "generate-image", output_data: { imageUrl: `${CDN}/images/i3.bin` } },
+      { id: id(4), user_id: ME, job_type: "generate-video", output_data: { videoUrl: `${CDN}/videos/v4.mov` } },
+    ]
+    tables.assets = [{ id: id(5), user_id: ME, type: "video", filename: null, mime_type: "video/quicktime", r2_url: `${CDN}/uploads/video/x5` }]
+    const out = await resolveEditorMedia(ME, [id(1), id(2), id(3), id(4), id(5)])
+    expect(out.items.map((item) => item.name)).toEqual([
+      "text-to-audio-aaaaaaa1.mp3",
+      "generate-video-aaaaaaa2.mp4",
+      "generate-image-aaaaaaa3.png",
+      "generate-video-aaaaaaa4.mov",
+      "video-aaaaaaa5.mov",
+    ])
+  })
+
+  it("keeps the person's own file name as stored, whatever it reads as, and makes a name beside it for the route to use instead", async () => {
+    tables.assets = [
+      { id: id(1), user_id: ME, type: "video", filename: "site.com - clip.mp4", mime_type: "video/mp4", r2_url: `${CDN}/uploads/video/x1.mp4` },
+      { id: id(2), user_id: ME, type: "image", filename: "photo.jfif", mime_type: "image/jpeg", r2_url: `${CDN}/uploads/image/x2.jfif` },
+    ]
+    const out = await resolveEditorMedia(ME, [id(1), id(2)])
+    expect(out.items.map(({ name, madeName }) => ({ name, madeName }))).toEqual([
+      { name: "site.com - clip.mp4", madeName: "video-aaaaaaa1.mp4" },
+      { name: "photo.jfif", madeName: "image-aaaaaaa2.jpg" },
+    ])
   })
 
   it("a generation with a video and its sound goes in as the video", async () => {
