@@ -58,11 +58,11 @@ vi.mock("@/lib/supabase.js", () => ({
 }))
 vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: async () => settings.current }))
 
-import { voiceChangerProQuoteCreditId, type VoiceChangerProQuoteSlot } from "@nodaro/shared/credits"
+import { voiceChangerProAnalyzeQuoteCreditId, voiceChangerProQuoteCreditId, type VoiceChangerProQuoteSlot } from "@nodaro/shared/credits"
 import { CreditsService, PriceNotConfiguredError, chargedCredits, getChargedPriceTable, getModelCreditBaseCost, invalidateModelPricingCache } from "../credits.js"
 import { applyServiceMarkup } from "../service-margin.js"
-import { computeVoiceChangerProPricing } from "../voice-changer-pro-credits.js"
-import { VOICE_CHANGER_PRO_QUOTE_MAX_SLOTS } from "../whole-request-quotes.js"
+import { computeVoiceChangerProAnalyzePricing, computeVoiceChangerProPricing } from "../voice-changer-pro-credits.js"
+import { VOICE_CHANGER_PRO_ANALYZE_QUOTE_MAX_SECONDS, VOICE_CHANGER_PRO_QUOTE_MAX_SLOTS } from "../whole-request-quotes.js"
 import { priceMarginKey } from "../../../lib/speech-credits.js"
 import { dubbingBaseCredits } from "../../../lib/dubbing-span.js"
 import { dubbingModelIdentifier } from "../../../lib/dubbing-model.js"
@@ -71,6 +71,7 @@ import { dubbingModelIdentifier } from "../../../lib/dubbing-model.js"
 const ADMIN_ROWS = {
   "voice-changer-pro": 37,
   "voice-changer-pro-respeak": 26,
+  "voice-changer-pro-analyze": 13,
   "elevenlabs-v3:per-100-chars": 3,
   "elevenlabs-v4:per-100-chars": 5,
   "elevenlabs-dubbing": 41,
@@ -79,7 +80,7 @@ const ADMIN_ROWS = {
 /** A distinct margin on every row the prices read, and a global one beside them. */
 const MARGINS = {
   cost_markup_percent: 15,
-  service_margin_percent: { "voice-changer-pro": 23, "voice-changer-pro-respeak": 41, "elevenlabs-v3": 9, "elevenlabs-dubbing": 17, "elevenlabs-dubbing-v2": 31 },
+  service_margin_percent: { "voice-changer-pro": 23, "voice-changer-pro-respeak": 41, "voice-changer-pro-analyze": 27, "elevenlabs-v3": 9, "elevenlabs-dubbing": 17, "elevenlabs-dubbing-v2": 31 },
 }
 
 beforeEach(() => {
@@ -220,6 +221,63 @@ describe("a whole Voice Changer Pro convert — the quote is the reservation", (
     ["more characters than any speaker, translated", "voice-changer-pro:respeak-v4t-200001"],
     ["a translated v3 slot (only v4 speaks a translation)", "voice-changer-pro:respeak-v3t-100"],
     ["an engine the convert has not", "voice-changer-pro:respeak-v5-100"],
+  ])("refuses %s — priced nowhere", async (_label, id) => {
+    expect(chargedCredits(await getChargedPriceTable(), id)).toBeUndefined()
+    await expect(CreditsService.getModelCreditCost(id)).rejects.toBeInstanceOf(PriceNotConfiguredError)
+  })
+})
+
+describe("a Voice Changer Pro analyze of a clip — the quote is the reservation", () => {
+  /** What the analyze route reserves for a clip whose length it read: the toolkit's pricing, marked up by its guard at the analyze row. */
+  async function analyzeCharge(sourceSec: number): Promise<number> {
+    const { reserveBase } = await computeVoiceChangerProAnalyzePricing({ sourceSec })
+    return applyServiceMarkup(reserveBase, settings.current as never, "voice-changer-pro-analyze")
+  }
+
+  it.each([
+    ["a clip under the minimum", 11.12],
+    ["exactly the minimum", 50],
+    ["a fractional length", 271.8],
+    ["a whole minute", 60],
+    ["just past a minute", 60.01],
+    ["a long clip", 3599 + 1 / 3],
+    ["the longest a quote prices", VOICE_CHANGER_PRO_ANALYZE_QUOTE_MAX_SECONDS],
+  ])("%s", async (_name, sec) => {
+    const id = voiceChangerProAnalyzeQuoteCreditId(sec)!
+    const charge = await analyzeCharge(sec)
+    expect(chargedCredits(await getChargedPriceTable(), id)).toBe(charge)
+    invalidateModelPricingCache()
+    expect(await CreditsService.getModelCreditCost(id)).toBe(charge)
+  })
+
+  it("is not the served per-minute row (the reason the id exists)", async () => {
+    const table = await getChargedPriceTable()
+    expect(chargedCredits(table, voiceChangerProAnalyzeQuoteCreditId(271.8)!)).not.toBe(chargedCredits(table, "voice-changer-pro-analyze"))
+  })
+
+  it("is marked up at voice-changer-pro-analyze, the id the analyze's guard marks up at", () => {
+    expect(priceMarginKey(voiceChangerProAnalyzeQuoteCreditId(271.8)!)).toBe("voice-changer-pro-analyze")
+  })
+
+  it("carries the analyze row's switch: a disabled analyze quotes as disabled", async () => {
+    rows.current["voice-changer-pro-analyze"] = { credit_cost: 13, is_enabled: false }
+    invalidateModelPricingCache()
+    expect((await getModelCreditBaseCost(voiceChangerProAnalyzeQuoteCreditId(30)!)).isEnabled).toBe(false)
+  })
+
+  it("reads the documented example, and names no id for an unknown length", () => {
+    expect(voiceChangerProAnalyzeQuoteCreditId(271.8)).toBe("voice-changer-pro-analyze:271.8s")
+    expect(voiceChangerProAnalyzeQuoteCreditId(0)).toBeNull()
+    expect(voiceChangerProAnalyzeQuoteCreditId(null)).toBeNull()
+    expect(voiceChangerProAnalyzeQuoteCreditId(Number.NaN)).toBeNull()
+  })
+
+  it.each([
+    ["no length", "voice-changer-pro-analyze:s"],
+    ["a zero length", "voice-changer-pro-analyze:0s"],
+    ["an exponent", "voice-changer-pro-analyze:1e3s"],
+    ["no unit", "voice-changer-pro-analyze:30"],
+    ["a clip past the longest priced", `voice-changer-pro-analyze:${VOICE_CHANGER_PRO_ANALYZE_QUOTE_MAX_SECONDS + 0.5}s`],
   ])("refuses %s — priced nowhere", async (_label, id) => {
     expect(chargedCredits(await getChargedPriceTable(), id)).toBeUndefined()
     await expect(CreditsService.getModelCreditCost(id)).rejects.toBeInstanceOf(PriceNotConfiguredError)

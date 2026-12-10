@@ -3327,6 +3327,9 @@ measure — for example `voice-changer-pro:sts-26.76,respeak-v4-1200`. Both endp
 the credits the convert reserves; more than 8 slots, a stem past an hour or
 a malformed slot lands in `missing`. See
 [Voice Changer Pro](./nodes/ai-audio/voice-changer-pro.md#credit-pricing).
+The analyze step (`POST /v1/voice-changer-pro/analyze`) is priced by the
+clip's length; its exact price is `voice-changer-pro-analyze:<seconds>s`
+(for example `voice-changer-pro-analyze:271.8s`), answered the same way.
 
 An LLM call is charged for the tokens it actually used, at the model's rate
 on the lane that served it ([LLM model rates](pricing/llm-models.md)), so it

@@ -10,13 +10,17 @@
  * `getModelCreditBaseCost` (the single GET, `CreditsService.getModelCreditCost`)
  * and `getChargedPriceTable().base` (the batch endpoint, the run estimates) —
  * answer these ids through this ONE registry, with the route's own pricing
- * function. Two kinds today:
+ * function. The kinds today:
  *
  *   - `<rateId>:<units>u`: N units of a per-unit rate, a speech request's
  *     quote included — lib/unit-quote-rates.ts;
  *   - `voice-changer-pro:<slots>`: a whole Voice Changer Pro convert, priced by
  *     `priceVoiceChangerProFromUnits` — the function the convert route's
  *     reservation prices through (`computeVoiceChangerProPricing`);
+ *   - `voice-changer-pro-analyze:<seconds>s`: a Voice Changer Pro analyze of a
+ *     clip that long, priced by `priceVoiceChangerProAnalyze` — the function
+ *     the analyze route's reservation prices through
+ *     (`computeVoiceChangerProAnalyzePricing`);
  *   - `gemini-omni-flash-1-2-extend:<res>:sent-<S>s:added-<A>s`: a whole
  *     Gemini Omni Flash 1.2 Extend run, priced from its two rows by
  *     `geminiOmniExtendQuoteBase` — the rule its hold reads (decided 2026-11-17).
@@ -24,7 +28,7 @@
  * The id is marked up at `priceMarginKey(id)` (lib/speech-credits.ts): the id
  * the request's guard marks up at.
  */
-import { parseVoiceChangerProQuoteCreditId, type VoiceChangerProQuoteCreditIdParts } from "@nodaro/shared/credits"
+import { parseVoiceChangerProAnalyzeQuoteCreditId, parseVoiceChangerProQuoteCreditId, type VoiceChangerProQuoteCreditIdParts } from "@nodaro/shared/credits"
 import { speechLengthPricingEnabled } from "../../lib/config.js"
 import { parseQuoteCreditId, quoteBaseCredits } from "../../lib/unit-quote-rates.js"
 import {
@@ -34,8 +38,10 @@ import {
   pricedGeminiOmniExtendQuote,
 } from "@nodaro/render-rules"
 import {
+  VOICE_CHANGER_PRO_ANALYZE_MODEL,
   VOICE_CHANGER_PRO_MINUTE_MODEL,
   VOICE_CHANGER_PRO_UNIT_ROWS,
+  priceVoiceChangerProAnalyze,
   priceVoiceChangerProFromUnits,
   voiceChangerProUnitKeys,
   type VoiceChangerProUnits,
@@ -103,6 +109,15 @@ function voiceChangerProQuote(parts: VoiceChangerProQuoteCreditIdParts): WholeRe
   }
 }
 
+/** The longest clip an analyze quote prices: four hours, far past any clip sent for detection. */
+export const VOICE_CHANGER_PRO_ANALYZE_QUOTE_MAX_SECONDS = 14_400
+
+/** The clip's seconds of a `voice-changer-pro-analyze:<seconds>s` id the server prices, or undefined (out of range). */
+export function parsePricedVoiceChangerProAnalyzeQuote(id: string): number | undefined {
+  const seconds = parseVoiceChangerProAnalyzeQuoteCreditId(id)
+  return seconds !== undefined && seconds <= VOICE_CHANGER_PRO_ANALYZE_QUOTE_MAX_SECONDS ? seconds : undefined
+}
+
 /** The whole-request quote `id` names, or undefined for every other id. */
 export function wholeRequestQuoteOf(id: string): WholeRequestQuote | undefined {
   const rate = parseQuoteCreditId(id)
@@ -118,6 +133,18 @@ export function wholeRequestQuoteOf(id: string): WholeRequestQuote | undefined {
   }
   const convert = parsePricedVoiceChangerProQuote(id)
   if (convert) return voiceChangerProQuote(convert)
+  const analyzeSec = parsePricedVoiceChangerProAnalyzeQuote(id)
+  if (analyzeSec !== undefined) {
+    return {
+      rows: [VOICE_CHANGER_PRO_ANALYZE_MODEL],
+      gateRow: VOICE_CHANGER_PRO_ANALYZE_MODEL,
+      // The reservation of a clip whose length was read: the measured length at the per-minute row, never below the minimum.
+      base: (rowOf) => {
+        const unit = rowOf(VOICE_CHANGER_PRO_ANALYZE_MODEL)
+        return unit === undefined ? undefined : priceVoiceChangerProAnalyze(unit, analyzeSec).reserveBase
+      },
+    }
+  }
   const extend = pricedGeminiOmniExtendQuote(id)
   if (extend) {
     const added = geminiOmniExtendAddedCreditId(extend.resolution)

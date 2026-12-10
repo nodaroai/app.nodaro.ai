@@ -136,3 +136,36 @@ export function parseVoiceChangerProQuoteCreditId(id: string): VoiceChangerProQu
   }
   return { stsSlotSeconds, respeakChars, respeakEngines, respeakTranslated }
 }
+
+/**
+ * The price of a Voice Changer Pro analyze (speaker detection) of a clip, as
+ * ONE id: `voice-changer-pro-analyze:<seconds>s`, the clip's length in seconds
+ * (`voice-changer-pro-analyze:271.8s`).
+ *
+ * An analyze is charged by the clip's length: the per-minute row prorated per
+ * second, with a minimum, rounded up and marked up ONCE at
+ * `voice-changer-pro-analyze`. The served row is one minute's price, so a
+ * client cannot reach the charge from it; the price lookups answer this id
+ * with the figure the analyze reserves for a clip of that length. A length the
+ * server does not price lands in `missing`.
+ */
+
+/** The id an analyze is reserved (and marked up) at. */
+export const VOICE_CHANGER_PRO_ANALYZE_QUOTE_RATE_ID = "voice-changer-pro-analyze"
+
+const ANALYZE_QUOTE = new RegExp(`^${VOICE_CHANGER_PRO_ANALYZE_QUOTE_RATE_ID}:(${NUMBER})s$`)
+
+/** `voice-changer-pro-analyze:<seconds>s`, or null when the length is not a positive number (nothing to quote). */
+export function voiceChangerProAnalyzeQuoteCreditId(seconds: number | null | undefined): string | null {
+  if (typeof seconds !== "number" || !known(seconds)) return null
+  return `${VOICE_CHANGER_PRO_ANALYZE_QUOTE_RATE_ID}:${String(seconds)}s`
+}
+
+/** The clip's seconds of a `voice-changer-pro-analyze:<seconds>s` id by its shape alone, or undefined. */
+export function parseVoiceChangerProAnalyzeQuoteCreditId(id: string): number | undefined {
+  if (typeof id !== "string") return undefined
+  const match = ANALYZE_QUOTE.exec(id)
+  if (!match) return undefined
+  const seconds = Number(match[1])
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined
+}
