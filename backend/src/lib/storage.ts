@@ -23,6 +23,7 @@ import type { TransferRateLimits } from "./transfer-watchdog.js"
 import { writeDownloadToFile } from "./download-incomplete.js"
 import {
   STORAGE_DOWNLOAD_LIMITS,
+  STORAGE_LINK_COPY_FETCH_MS,
   boundedStorageClientConfig,
   guardStorageReadBody,
   storageTransferOptions,
@@ -586,7 +587,7 @@ export async function uploadToR2(
   // internal IP (cloud metadata, admin service, 127.0.0.1) would stream that
   // response into R2 and return the public URL — a read-oracle for internal
   // HTTP. See backend/src/lib/safe-fetch.ts.
-  const response = await safeFetch(sourceUrl, { timeoutMs: 120_000 })
+  const response = await safeFetch(sourceUrl, { timeoutMs: STORAGE_LINK_COPY_FETCH_MS })
   if (!response.ok) {
     throw new Error(`Failed to download ${type}: ${response.status}`)
   }

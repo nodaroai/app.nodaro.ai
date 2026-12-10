@@ -84,7 +84,7 @@ import { providerKindForVideoModel } from "./provider-kind.js"
 import { STALE_THRESHOLD_MS } from "./types.js"
 import { jobCostColumns } from "../job-cost-columns.js"
 import { recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd } from "../video-route-ledger.js"
-import { readBullEntry } from "../concurrency-lanes/columns.js"
+import { stillQueued } from "./queue-entry.js"
 import { ROUTED_WAIT_JOB_TYPES, ROUTED_WAIT_MS, routedWaitEnded } from "../routed-wait.js"
 
 /** A row left alone (no service here, unreadable here) this long past its stamp is failed and refunded. */
@@ -573,6 +573,14 @@ async function resendDefault(
   // The cron reads a row once it is past its kind's threshold: a resend the
   // cron made is stamped just past it, so the next tick reads the new task.
   const stampedAt = opts?.pollToEnd ? Date.now() : Date.now() - STALE_THRESHOLD_MS[kind] - 1_000
+  const movedInput = withAlternateRouteRecord(current.input_data, {
+    state: "fell-back",
+    at: Date.now(),
+    reason,
+    fallback,
+    ...(record.routeId ? { routeId: record.routeId } : {}),
+    ...(record.taskRef ? { taskRef: record.taskRef } : {}),
+  })
   const { data: moved, error: moveError } = await supabase
     .from("jobs")
     .update({
@@ -582,14 +590,7 @@ async function resendDefault(
       reconcile_attempts: 0,
       // A planned figure saved with the route's reference is not the default route's.
       ...(await jobCostColumns(null)),
-      input_data: withAlternateRouteRecord(current.input_data, {
-        state: "fell-back",
-        at: Date.now(),
-        reason,
-        fallback,
-        ...(record.routeId ? { routeId: record.routeId } : {}),
-        ...(record.taskRef ? { taskRef: record.taskRef } : {}),
-      }),
+      input_data: movedInput,
     })
     .eq("id", jobId)
     .eq("provider_task_id", token)
@@ -601,32 +602,11 @@ async function resendDefault(
   }
   console.warn(`[reconcile/alternate-route] job ${jobId}: alternate route ended (${reason}); sent the default request as task ${newTaskId}`)
   if (opts?.pollToEnd) {
+    // The row as just written (its fall-back record included), not the copy
+    // read before the move: a reader that writes its input back keeps it.
     await reconcileKieJob(
-      { id: jobId, provider_kind: kind, provider_task_id: newTaskId, reconcile_attempts: 0, job_type: current.job_type, input_data: current.input_data },
+      { id: jobId, provider_kind: kind, provider_task_id: newTaskId, reconcile_attempts: 0, job_type: current.job_type, input_data: movedInput },
       { claimant: opts.claimant ?? "worker", pollAttempts: MAX_POLL_ATTEMPTS },
     )
-  }
-}
-
-/** The queue states in which an entry will still run the job's handler. */
-const LIVE_QUEUE_STATES: ReadonlySet<string> = new Set(["active", "waiting", "delayed", "prioritized", "waiting-children"])
-
-/**
- * Whether a video-queue entry still holds `jobId` (its stamped entry, else a
- * scan of the live states). A read that fails answers true: the row is looked
- * at again next tick, never failed on a Redis hiccup.
- */
-async function stillQueued(jobId: string): Promise<boolean> {
-  try {
-    const { videoQueue } = await import("../queue.js")
-    const stored = await readBullEntry(jobId)
-    if (stored?.queue === "video-generation") {
-      const entry = await videoQueue.getJob(stored.bullJobId)
-      if (entry && LIVE_QUEUE_STATES.has(await entry.getState())) return true
-    }
-    const live = await videoQueue.getJobs(["active", "prioritized", "waiting", "delayed"], 0, 500)
-    return live.some((j) => (j?.data as { jobId?: string } | undefined)?.jobId === jobId)
-  } catch {
-    return true
   }
 }

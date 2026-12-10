@@ -266,6 +266,26 @@ export const envSchema = z.object({
     (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
     z.enum(["on", "off"]).default("off"),
   ),
+  /**
+   * Whether a followed Extend Video (a tail recipe on its model's own send:
+   * Seedance 2.x, HappyWan, HappyWan Prime, Kling 4.0) stores its provider
+   * task on the job before it waits for it, so a restarted worker or the
+   * reconcile finishes that task instead of sending again
+   * (lib/extend-sent-task.ts, decided 2026-12-10).
+   *
+   * `off` (the default): the send is exactly as before this setting — no
+   * record is written and no task id is saved — while every reader of a
+   * stored task (the worker's resume, the reconcile's branch, the job
+   * budget) is in place, so a release with readers everywhere comes first
+   * and the writers are turned on after it, staging before production.
+   *
+   * Blank = unset. Anything but `on` / `off` (any case) refuses to boot. Read
+   * through `extendVideoStoresTaskOn()` (lib/extend-video-stores-task-setting.ts).
+   */
+  EXTEND_VIDEO_STORES_TASK: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
+    z.enum(["on", "off"]).default("off"),
+  ),
   REPLICATE_API_TOKEN: z.string().default(""),
   /** Replicate Standard Webhooks signing secret. Required in Cloud edition for character LoRA training callbacks. */
   REPLICATE_WEBHOOK_SECRET: z.string().default(""),

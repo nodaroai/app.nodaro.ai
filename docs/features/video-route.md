@@ -169,9 +169,23 @@ not cover: **Stop** still cancels it and returns its credits.
 
 If the workflow is picked up again after a restart while such a video is
 being made, the run waits for that video instead of asking for it again, so
-it is charged once. A video whose request went out but was never confirmed by
-the provider, because the worker sending it stopped, is failed and its
-credits are returned; its step runs again unless the run was stopped.
+it is charged once.
+
+Where the deployment setting `EXTEND_VIDEO_STORES_TASK` is on (it is off by
+default; see [the deployment guide](../deployment.md)), an **Extend Video**
+run of those models saves the provider's answer to its request on its job as
+soon as it arrives. If the worker making it stops after that, the job is
+picked up again, by its queue or later by the background check: it waits for
+the new seconds, joins them onto the source and delivers the extended video,
+charged once, without asking for them again. That holds for a run on the
+default provider. A run on the alternate route is finished the same way when
+its queue picks it up again; one the background check finds with no worker
+left is failed and its credits are returned. A job that is still not finished
+when its own time limit has passed is failed and its credits are returned.
+
+A video whose request went out but whose answer from the provider was never
+saved, because the worker sending it stopped, is failed and its credits are
+returned; its step runs again unless the run was stopped.
 
 ## Alerts and checks
 

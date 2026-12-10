@@ -32,6 +32,7 @@ const NOT_A_TASK_POLL = new Set(["pollDelay"])
 /** Files that poll a task from its SAVED id, with no request in hand to send again. */
 const RESUMES_A_SAVED_TASK: Record<string, string> = {
   "lib/reconcile/kie.ts": "the recovery lane reads a task a worker already created",
+  "lib/extend-provider-task.ts": "a followed Extend Video's resume reads the task its sent run saved: a task the provider failed (its timeout included) is taken off the job, so a retry of the sent run sends afresh, and a job queued only to finish it fails",
   "lib/private-plugins/toolkit.ts": "a plugin asks once for the state of a task it holds the id of",
 }
 

@@ -15,6 +15,13 @@ import { FINALIZE_CLAIM_TTL_MS } from "./reconcile/types.js"
  *  reconcile cron's `hasFreshFinalizeClaim` measures the claim's age against. */
 export const CLAIM_REFRESH_MS = Math.floor(FINALIZE_CLAIM_TTL_MS / 3)
 
+/** Whether a `finalize_claimed_at` value is a claim younger than its TTL
+ *  (none, or one past it: false), for a caller that read the column itself. */
+export function finalizeClaimIsFresh(claimedAt: unknown, now: number = Date.now()): boolean {
+  if (typeof claimedAt !== "string") return false
+  return now - new Date(claimedAt).getTime() < FINALIZE_CLAIM_TTL_MS
+}
+
 /** True when the row holds a finalize claim younger than its TTL, read now
  *  (not from the cron's scan). A failed read answers false: the claim RPC
  *  still guards against another claimant. */
@@ -22,9 +29,7 @@ export async function hasFreshFinalizeClaimNow(jobId: string): Promise<boolean> 
   // trash-read: a job's own finalize lifecycle; it is delivered and settled whether or not it was deleted
   const { data, error } = await supabase.from("jobs").select("finalize_claimed_at").eq("id", jobId).maybeSingle()
   if (error) return false
-  const at = (data as { finalize_claimed_at?: string | null } | null)?.finalize_claimed_at
-  if (typeof at !== "string") return false
-  return Date.now() - new Date(at).getTime() < FINALIZE_CLAIM_TTL_MS
+  return finalizeClaimIsFresh((data as { finalize_claimed_at?: string | null } | null)?.finalize_claimed_at)
 }
 
 /** The claim was taken over by another finalizer while this one worked: it must not store or finalize. */

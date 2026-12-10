@@ -211,6 +211,33 @@ write. HappyWan and HappyWan Prime name `reference` and Extend Video's
 `extend`, never `edit`, so an edit on either runs on the default provider
 while their generations and extensions route (decided 2026-12-10).
 
+A followed extend also stores its provider task (decided 2026-12-10), where
+the deployment setting `EXTEND_VIDEO_STORES_TASK` is on (off by default: the
+release that reads a stored task ships first, and the writers are turned on
+after it, staging before production). Before its send it keeps on the job
+what the rest of its run needs (the source, the seconds it cut and adds, the
+resolution, the environment that sent it and when;
+`lib/extend-sent-task.ts`), and the task id is written as soon as the
+provider answers, through the generate lane's own writer. That task is the
+raw extension, never the deliverable, so no generic delivery may take the
+row: a re-pick hands it to the extend's handler, which polls, stitches and
+delivers it without sending again, and the KIE reconcile leaves another
+environment's job (production's, when the job names none), or one a queue
+entry still holds, alone until the job's declared budget has passed since
+its newest stamp, then fails and refunds it (read afresh on every look, never
+while a finalizer holds a fresh claim on it, and pinned to the stamps it was
+judged on); it fails and refunds a task the provider failed, and otherwise
+queues the job once more for its handler, the entry carrying the job's own
+input, the prompt text its first pickup judged for privacy (which the stored
+input lacks: the effective prompt, its negative included), and its id stamped
+on the row (`lib/reconcile/extend-video.ts`; a second look, or an add the
+queue keeps refusing, counts toward the exhaustion). Every reader is active whatever the
+setting says. A resumed run adopts a stored task under the extend's declared
+job budget (`providers/video/extend-video-budget.ts`). A send whose answer
+was never saved (its worker died first, the record could not be kept, or the
+setting is off) is still a dead send: failed, refunded, and run again unless
+stopped.
+
 Models sent by a bespoke runner (Wan 3.0, HappyWan, Kling 4.0, Gemini Omni Flash 1.2,
 Grok Imagine Video 1.5) hand the route their runner's own prepared body in the
 route request's words (`providers/kie/routed-bodies.ts`): a key with a plain

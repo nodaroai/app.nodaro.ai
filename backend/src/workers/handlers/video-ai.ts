@@ -21,7 +21,7 @@ import {
 } from "../../providers/index.js"
 import { KIE_LIP_SYNC_MODELS } from "../../providers/kie/models.js"
 import type { ProgressCallback, ProviderResult } from "../../providers/provider.interface.js"
-import { runVeoExtendTask, runVeo1080pTask, runVeo4kTask, KieError } from "../../providers/kie/client.js"
+import { runVeoExtendTask, runVeo1080pTask, runVeo4kTask, KieError, isUpstreamKieFailure } from "../../providers/kie/client.js"
 
 import { runRunwayExtendTask } from "../../providers/kie/runway-client.js"
 import { replicateLipSync } from "../../providers/replicate/lip-sync.js"
@@ -91,6 +91,10 @@ import {
   TAIL_RECIPES,
 } from "../../lib/extend-recipe.js"
 import { isExtendChargedBySecondsSent, seedanceExtendHeldSourceSec, sentChargedExtendBaseCredits } from "../../lib/seedance-extend-credits.js"
+import { EXTEND_TASK_KINDS, extendResumeOnly, extendResumesProviderTask } from "../../lib/extend-sent-task.js"
+import { extendTaskHook, forgetExtendTask, keepExtendSentRecord, pollExtendTask, resumeExtendTask } from "../../lib/extend-provider-task.js"
+import { extendVideoStoresTaskOn } from "../../lib/extend-video-stores-task-setting.js"
+import { declaredJobBudgetMs } from "../../lib/job-budget.js"
 import { creditIdBaseCredits } from "../../lib/credit-id-base.js"
 import { pixverseExtendSeconds } from "../../lib/extend-native.js"
 import { cutChainedMovTail, findChainedMovReference, isMovUrl } from "../../lib/seedance-extend-mov-chain.js"
@@ -134,6 +138,8 @@ import { rewriteForContentPolicy } from "../../lib/content-policy-rewrite.js"
 import { extractAudioTrack } from "../../providers/video/extract-audio-track.js"
 import { tenBitJoinSource } from "../../providers/video/editing-source.js"
 import { probeVideoSource } from "../../providers/video/ffmpeg-utils.js"
+import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "../../providers/video/ffmpeg-timeouts.js"
+import { queuedPromptText } from "../../lib/queued-prompt-text.js"
 import { directVoiceChanger } from "../../providers/elevenlabs/voice-changer.js"
 import { directElevenLabsTTS, stripAudioTags } from "../../providers/elevenlabs/direct-tts.js"
 import { directElevenLabsDialogue } from "../../providers/elevenlabs/direct-dialogue.js"
@@ -1884,6 +1890,350 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
   console.log(`[worker] Job ${ctx.jobId} completed: ${r2Url} (provider: ${upscaleProvider})`)
 }
 
+type ExtendJob = Parameters<HandlerFn>[0]
+type ExtendCtx = Parameters<HandlerFn>[1]
+type TailProvider = keyof typeof TAIL_RECIPES
+
+/** What a tail-recipe run's last steps read of the run that made its extension. */
+interface TailExtensionRun {
+  readonly provider: TailProvider
+  /** The model the continuation was generated on. */
+  readonly genModel: string
+  /** The source the run continues: the url the run named. */
+  readonly sourceUrl: string
+  /** The source's local copy, the stitch's source. */
+  readonly srcLocal: string
+  /** The sent tail's local copy, when this attempt cut it (Gemini Omni Flash 1.2 measures it). */
+  readonly tailPath?: string
+  /** The seconds the run adds, its billed seconds. */
+  readonly extSeconds: number
+  /** The seconds of the source's end that were sent. */
+  readonly sentSec: number
+  /** The resolution the continuation was asked at. */
+  readonly genResolution: string
+  /** The sent tail's picture, when measured (Gemini Omni Flash 1.2). */
+  readonly sentPictureSec?: number
+  /** What the run that made the clip was sent: its resolution, added seconds and source length. */
+  readonly ranResolution: string
+  readonly ranAddedSec: number
+  readonly ranSourcePictureSec: number
+}
+
+/** The generated extension: its url and what the provider reported for it. */
+interface TailExtensionClip {
+  readonly url: string
+  readonly cost?: number | null
+  readonly relayJobId?: string
+  readonly relayCredits?: number | null
+}
+
+/**
+ * A tail-recipe run's steps after its extension exists, the same whether this
+ * attempt sent it or picked up the task an earlier attempt stored
+ * (`resumeTailExtension`): the raw MOV kept for the chain, the stitch onto the
+ * source, the settlement and the delivery. `copies` names what this run
+ * stored that its caller discards if the run fails after.
+ */
+async function finishTailExtension(
+  job: ExtendJob,
+  ctx: ExtendCtx,
+  run: TailExtensionRun,
+  gen: TailExtensionClip,
+  copies: { rawCopyUrl?: string },
+): Promise<void> {
+  const { provider, genModel, sourceUrl, srcLocal, tailPath, extSeconds, sentSec, genResolution, ranResolution, ranAddedSec, ranSourcePictureSec } = run
+  const recipe = TAIL_RECIPES[provider]
+  let sentPictureSec = run.sentPictureSec
+  // A mov extension is worth keeping: it is the next extension's reference,
+  // and KIE's own URL expires long before then. Stored as `<jobId>-raw`
+  // (`rawExtensionObjectId`): in the job's own family, so the job's expiry
+  // deletes it with the job (a later extend cuts what it sends from it
+  // into its own scratch folder before it generates) —
+  // but never the job's bare key, which stays reserved for the stitched
+  // deliverable (an object sitting there could be mistaken for the result).
+  // A stored provider task is only ever finished through these steps, never
+  // delivered raw (lib/extend-sent-task.ts).
+  // A copy failure only breaks the chain (the next extend falls back to the
+  // tail) — it must not fail a job whose deliverable is the stitch.
+  //
+  // A WATERMARKED run (decided 2026-11-22): the extension is the
+  // unwatermarked picture, so nothing the owner can read may name it —
+  // not output_data, which the owner reads directly (PostgREST, Realtime).
+  // The mov is kept at an unguessable key in the job's family
+  // (`jobFileObjectId`) and recorded only in `jobs.server_output`
+  // (lib/job-server-output.ts, granted to no browser role), with its bytes,
+  // so the chain still reads it, the sweeps find it and its charge is
+  // given back when it goes; the provider's temporary url is never
+  // recorded at all. The clean clip stays the next extension's reference,
+  // so a chain carries no logo (decided 2026-11-24).
+  const serverOnly = ctx.shouldWatermark
+  let rawExtensionUrl: string | undefined = serverOnly ? undefined : gen.url
+  // This attempt's raw clip is the only one the record may name (decided
+  // 2026-11-23): an earlier attempt's reference is cleared before this
+  // attempt copies its own (or keeps none), so a completed job never
+  // chains from another attempt's clip.
+  // A clear that does not land (after its retries) would leave the earlier
+  // clip named if this attempt keeps none: the attempt is retried instead,
+  // except on its last, where it goes on (and says so).
+  if (serverOnly && !(await clearRawExtensionUrl(ctx.jobId))) {
+    if (!(await isLastAttempt(ctx.jobId, isFinalAttemptOfRunningJob()))) {
+      throw new PostProcessingError(`job ${ctx.jobId}: an earlier attempt's raw clip reference could not be cleared`)
+    }
+    console.warn(`[worker] Job ${ctx.jobId}: an earlier attempt's raw clip reference could not be cleared on the last attempt; going on`)
+  }
+  // When this store began, by the database's clock (a server-only copy's record needs it).
+  const rawBegunAt = isMovUrl(gen.url) && serverOnly ? await storeBeginTime() : undefined
+  if (isMovUrl(gen.url) && (!serverOnly || rawBegunAt !== undefined)) {
+    try {
+      const rawId = serverOnly ? jobFileObjectId(ctx.jobId, "raw") : rawExtensionObjectId(ctx.jobId)
+      const stored = await storeVideoAsIs({ url: gen.url }, {
+        jobId: rawId,
+        // A server-only copy is charged once, on its record, below.
+        userId: serverOnly ? undefined : ctx.jobUserId,
+        ext: "mov",
+      })
+      if (serverOnly) {
+        const key = mediaObjectKey(rawId, "video", "mov")
+        const recorded = await recordStoredObjectAndCharge({
+          jobId: ctx.jobId, key, bytes: await getR2ObjectSize(key), begunAt: rawBegunAt!, patch: { rawExtensionUrl: stored.videoUrl },
+        })
+        if (recorded.outcome === "ended" || recorded.outcome === "unrecorded") {
+          // Cancelled or failed meanwhile, or its record did not land: the copy must not exist.
+          await discardJustStored(ctx.jobId, key, recorded.outcome)
+          if (recorded.outcome === "ended") throw new JobCancelledError(ctx.jobId)
+        } else if (recorded.outcome === "unknown") {
+          // Whether it was recorded cannot be told: discarded unless a record names it.
+          await discardIfNeverRecorded(ctx.jobId, key)
+        } else if (recorded.outcome === "delivered" && (await deliveredKeepsKey(ctx.jobId, key)) !== "named") {
+          // The job is already delivered (or its row is gone) without this
+          // copy, whose key no one can guess: deleted (decided 2026-11-23).
+          await deleteUnnamedDeliveredObject(ctx.jobId, key)
+        }
+        // A recorded copy is the record's: its delete on a failure is the
+        // failure funnel's, never this run's own discard below.
+      } else {
+        if (stored.videoUrl !== gen.url) copies.rawCopyUrl = stored.videoUrl
+        rawExtensionUrl = stored.videoUrl
+      }
+    } catch (err) {
+      if (err instanceof JobCancelledError) throw err
+      console.warn(`[worker] Job ${ctx.jobId}: raw mov copy failed, chain not extended:`, err)
+    }
+  }
+
+  // The stitch (`stitchExtension`, the recipe's boundary options). Seedance
+  // 2.0's extension was generated FROM the source's last frame, so this is
+  // exactly the continuation case the smart cut solves — PSNR-match the
+  // source's last frames against the extension's first frames and cut at
+  // the closest pair (duplicate plays once, motion continues); the fixed
+  // SEEDANCE_2_EXTEND_STITCH trims remain the FALLBACK for boundaries where
+  // no genuine match is found (or the search fails). Seedance 2.5's
+  // declared extension is new footage only: no search, nothing trimmed.
+  // Hard cut + a sound crossfade at the join; the result has the source's
+  // size, frame rate and picture quality. It reads the source's prep copy
+  // and the extension, downloaded into the stitch's own folder, removed
+  // once the result is uploaded, on success and failure. A stitch failure
+  // fails the job (full refund) — never deliver the bare extension (or the
+  // bare source) as the result.
+  const stitchDir = await createWorkDir("extend-stitch")
+  let stitchedVideo: StoredVideo
+  let stitchBoundary: ExtendStitchResult["boundary"]
+  try {
+    const generatedPath = join(stitchDir, isMovUrl(gen.url) ? "extension.mov" : "extension.mp4")
+    // A followed recipe's extension is fetched under the short-clip ceiling its
+    // job budget counts (`EXTEND_CLIP_DOWNLOAD_MAX_MS`); any other recipe's as before.
+    if (extendResumesProviderTask(provider)) await downloadFile(gen.url, generatedPath, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
+    else await downloadFile(gen.url, generatedPath)
+    // An extension with less than half the seconds the run is billed for
+    // (`extensionTooShort`), no picture included, fails the run before
+    // anything is encoded: final on this attempt and refunded in full, so
+    // neither the source alone nor the source with the short extension is
+    // delivered, and no retry generates (and pays for) another
+    // (deterministic-job-error.ts). Only a file the probe READ is judged
+    // so: a probe that failed throws a plain error, which is retried
+    // (`extensionPictureSeconds`).
+    // A model that returns the clip it was sent with the new seconds
+    // after it (`returnsSentClip`, Gemini Omni Flash 1.2): its new seconds
+    // are its picture less the sent tail's, cut from where the tail's
+    // picture ends on its timeline (`nativeExtensionCutStartSec`, as
+    // PixVerse V6's are cut at the source's), the sound kept.
+    let extensionPath = generatedPath
+    let extensionSec = await extensionPictureSeconds(generatedPath)
+    if (recipe.returnsSentClip === true) {
+      // Gemini Omni Flash 1.2 read it before the request was sent (or
+      // kept it with the request a retry picked up).
+      if (sentPictureSec === undefined && tailPath === undefined) throw new Error(`Extend: job ${ctx.jobId} has no sent tail to measure`)
+      sentPictureSec ??= pictureSecondsOf(await probeMatchedOrThrow(tailPath!))
+      if (!sentPictureSec) throw new Error(`Extend: the sent tail of job ${ctx.jobId} has no picture`)
+      const generatedProbe = await probeMatched(generatedPath)
+      const cutStartSec = nativeExtensionCutStartSec(generatedProbe, sentPictureSec)
+      const newSec = extensionSec === undefined ? undefined : extensionSec - sentPictureSec
+      const secs = (n: number | undefined): string => (n === undefined ? "none" : `${n.toFixed(3)}s`)
+      console.log(
+        `[worker] extend-video ${ctx.jobId} ${provider} cut: sent ${secs(sentPictureSec)}, returned ${secs(extensionSec)} ` +
+          `(sound: ${generatedProbe.audioCodec ? "yes" : "no"}), new ${secs(newSec)}, cut from ${secs(cutStartSec)}, billed ${ranAddedSec}s`,
+      )
+      if (extensionTooShort(newSec, ranAddedSec)) {
+        throw new DeterministicJobError(extensionTooShortMessage(newSec, ranAddedSec))
+      }
+      extensionPath = await cutNativeExtension(generatedPath, cutStartSec, stitchDir, { sound: true })
+      extensionSec = newSec
+    }
+    if (extensionTooShort(extensionSec, extSeconds)) {
+      throw new DeterministicJobError(extensionTooShortMessage(extensionSec, extSeconds))
+    }
+    const stitched = await stitchExtension({
+      // The preview as before, or its kept original when both clips are 10-bit (decided 2026-11-22).
+      sourcePath: await tenBitJoinSource({ sourceUrl, givenPath: srcLocal, extensionPath, dir: stitchDir, keep: !ctx.shouldWatermark }),
+      extensionPath,
+      workDir: stitchDir,
+      ...recipe.stitch,
+      // Two 10-bit clips are joined in 10-bit HEVC on an unwatermarked run (decided 2026-11-22).
+      keepTenBit: !ctx.shouldWatermark,
+    })
+    stitchBoundary = stitched.boundary
+    await setJobProgress(job, ctx.jobId, 85)
+
+    stitchedVideo = await watermarkLocalVideoAndUpload(
+      stitched.outputPath,
+      ctx.jobId,
+      ctx.jobUserId,
+      ctx.shouldWatermark,
+    )
+  } finally {
+    await cleanupWorkDir(stitchDir)
+  }
+  await setJobProgress(job, ctx.jobId, 100)
+  const stitchedR2Url = stitchedVideo.videoUrl
+
+  const stitchedThumbUrl = await generateAndUploadThumbnail(stitchedR2Url, ctx.jobId, ctx.jobUserId)
+  // Seedance 2.5 is charged per second sent and added, on the source
+  // measured here: a hold made without the source's length (the route's
+  // probe failed, so it held the whole 10 s window) settles down to it.
+  // Never above the hold. Seedance 2.0 commits its row. A price that cannot
+  // be read here (the price table unreachable) commits the hold as made,
+  // rather than failing a run whose deliverable is already stored.
+  let meteredBaseCredits: number | undefined
+  if (isExtendChargedBySecondsSent(provider)) {
+    try {
+      meteredBaseCredits = await sentChargedExtendBaseCredits({ provider, duration: ranAddedSec, resolution: ranResolution, sourcePictureSec: ranSourcePictureSec })
+    } catch (err) {
+      console.warn(`[worker] Job ${ctx.jobId}: ${provider} price not read, committing the hold as made:`, err)
+    }
+  }
+  // What KIE bills a Seedance 2.5 Flash extension, recorded as the job's
+  // provider cost: Flash's reference-video rate over the seconds sent and
+  // the seconds added. A result with no cost of its own (a relayed run)
+  // keeps it. Seedance 2.5 Extend still records the adapter's figure.
+  // Gemini Omni Flash 1.2's fal bill, by the rates measured on its
+  // endpoint (the queue client does not surface fal's billable units):
+  // the seconds added at its resolution, the clip sent, its thinking.
+  const providerCost = laneProviderCost(gen, () => genModel === "seedance-2-5-flash" && typeof gen.cost === "number"
+    ? seedance25FlashCostUsd({ resolution: genResolution, hasVideoRef: true, inputSec: sentSec, outputSec: extSeconds })
+    : recipe.transport === "fal"
+      ? falGeminiOmniExtendCostUsd({ resolution: ranResolution, sentSec: sentPictureSec ?? sentSec, addedSec: ranAddedSec })
+      : gen.cost ?? null)
+  const { ok: seedanceOk } = await finalizeJobWithMedia({
+    jobId: ctx.jobId,
+    jobType: "extend-video",
+    ...(meteredBaseCredits !== undefined ? { meteredBaseCredits } : {}),
+    result: {
+      url: stitchedR2Url,
+      cost: providerCost,
+      providerUsed: provider,
+      // Same rebuilt-literal carry as lip-sync (:868) and video-upscale
+      // (:1060), same reason: `gen` IS the RouteResult from the capability
+      // router, and on a keyless connected install the chain is
+      // [nodaro] — both seedance-2 models are in the cloud provider's
+      // image-to-video list. Dropping the pair here left jobs.relay_job_id /
+      // relay_credits NULL for a generation the far end really reserved
+      // credits for: a self-host settling on relay_credits billed it at zero,
+      // and the row carried no provenance for support to follow.
+      ...(gen.relayJobId && { relayJobId: gen.relayJobId, relayCredits: gen.relayCredits ?? null }),
+    },
+    video: stitchedVideo,
+    extraOutputData: {
+      thumbnailUrl: stitchedThumbUrl,
+      // Gemini Omni Flash 1.2: the tier the new seconds were generated and
+      // charged at (never above the source's, decided 2026-11-17).
+      ...(isGeminiOmniExtendProvider(provider) ? { resolution: ranResolution } : {}),
+      // Raw (unstitched) extension clip — provenance/debug, AND the mov
+      // the next extension in this chain cuts its reference from (on a
+      // watermarked run in jobs.server_output only, above).
+      ...(rawExtensionUrl !== undefined ? { rawExtensionUrl } : {}),
+      // Where the stitch actually cut (smart-cut decision + PSNR), in the
+      // shape combineVideos reported it: one boundary, its fields in its order.
+      smartCuts: [{
+        boundary: 0,
+        prevClipEndTrimFrames: stitchBoundary.trimEndFrames,
+        nextClipStartTrimFrames: stitchBoundary.trimStartFrames,
+        psnrDb: stitchBoundary.psnrDb,
+        matched: stitchBoundary.matched,
+        searchedPrevFrames: stitchBoundary.searchedPrevFrames,
+        searchedNextFrames: stitchBoundary.searchedNextFrames,
+      }],
+    },
+  })
+  if (seedanceOk) {
+    console.log(
+      `[worker] Job ${ctx.jobId} completed: ${stitchedR2Url} (provider: ${provider}, cost: $${gen.cost?.toFixed(6) ?? "N/A"})`,
+    )
+  }
+}
+
+/**
+ * A followed tail recipe picked again with the provider task an earlier
+ * attempt stored (decided 2026-12-10): never sent again. The task is polled
+ * for the run's own budget, then the source is fetched again and the run
+ * finishes as a sent one does (`finishTailExtension`), from what the run kept
+ * on its job before the send (`lib/extend-sent-task.ts`). A task the provider
+ * failed is taken off the job, so the retry sends afresh, as a failed send's
+ * retry does, except on a job the reconcile queued again only to finish its
+ * task, which has nothing to send from: its retries read the same failure and
+ * it fails, refunded.
+ */
+async function resumeTailExtension(job: ExtendJob, ctx: ExtendCtx, provider: TailProvider, taskId: string): Promise<void> {
+  const record = await resumeExtendTask(ctx.jobId, taskId)
+  // Written before the send, so never missing beside a stored task: a job
+  // that holds one without it is not finished from a guess.
+  if (!record || record.provider !== provider) throw new DeterministicJobError(`Extend: job ${ctx.jobId} holds task ${taskId} without what its run needs to finish it`)
+  console.log(`[worker] extend-video ${ctx.jobId} (provider: ${provider}) resumes task ${taskId}`)
+  await setJobProgress(job, ctx.jobId, 10)
+  const ramp = startProgressRamp(job, ctx.jobId, { start: 10, cap: 75 })
+  let polled: { url: string; cost: number | null }
+  try {
+    polled = await pollExtendTask(taskId, record)
+  } catch (err) {
+    if (isUpstreamKieFailure(err) && !extendResumeOnly(job.data)) await forgetExtendTask(ctx.jobId, taskId)
+    throw err
+  } finally {
+    ramp.stop()
+  }
+  const prepDir = await createWorkDir("extend-prep")
+  const copies: { rawCopyUrl?: string } = {}
+  try {
+    const srcLocal = join(prepDir, "source.mp4")
+    await downloadFile(record.sourceUrl, srcLocal)
+    await finishTailExtension(job, ctx, {
+      provider,
+      genModel: record.genModel,
+      sourceUrl: record.sourceUrl,
+      srcLocal,
+      extSeconds: record.addedSec,
+      sentSec: record.sentSec,
+      genResolution: record.resolution,
+      ranResolution: record.resolution,
+      ranAddedSec: record.addedSec,
+      ranSourcePictureSec: record.pictureSec,
+    }, polled, copies)
+  } catch (err) {
+    await discardFailedRunCopies(ctx.jobId, ctx.jobUserId, [copies.rawCopyUrl])
+    throw err
+  } finally {
+    await cleanupWorkDir(prepDir)
+  }
+}
+
 const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) {
   const d = job.data as Record<string, unknown>
   // A retired id runs as the provider it became (`seedance-2-extend` → `seedance-2-5-extend`).
@@ -1959,6 +2309,17 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
   // prompt, then a smart stitch (PSNR boundary matching; the fixed trims are
   // the no-match fallback).
   if (isTailRecipeProvider(provider)) {
+    // A followed recipe picked again with the provider task it stored (the
+    // worker hands it over, `isFollowedExtendTaskRow`): resumed from that task
+    // — polled, stitched and delivered — and never sent again (decided
+    // 2026-12-10). A routed run's task (the route's kind) re-attaches through
+    // its send below instead, as before.
+    if (ctx.providerTask && EXTEND_TASK_KINDS.has(ctx.providerTask.kind ?? "") && extendResumesProviderTask(provider)) {
+      return resumeTailExtension(job, ctx, provider, ctx.providerTask.id)
+    }
+    // A job queued again only to finish its task carries no request to send:
+    // final, refunded in full (the same on every attempt).
+    if (extendResumeOnly(job.data)) throw new DeterministicJobError(`Extend: job ${ctx.jobId} was queued to finish its task, and holds none`)
     const recipe = TAIL_RECIPES[provider]
     const { video: sourceUrl, prompt: userPrompt, duration, resolution, generateAudio, referenceImageUrls } = job.data as {
       jobId: string
@@ -2031,7 +2392,7 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
     // how expiry finds a job's files: a run that fails after it discards it
     // on the way out (`discardFailedRunCopies`), or it would stay in storage,
     // on the user's quota, for good.
-    let rawCopyUrl: string | undefined
+    const copies: { rawCopyUrl?: string } = {}
     try {
       const srcLocal = join(prepDir, "source.mp4")
       // The url the run named, as it always was: the tail sent to the model and
@@ -2136,16 +2497,41 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
       let ranAddedSec = extSeconds
       let ranSourcePictureSec = pictureSec
 
+      // A recipe generated through its model's own send stores the provider's
+      // task on the job as soon as the provider returns it (decided
+      // 2026-12-10), so a worker that dies after the send leaves a job its
+      // re-pick finishes from that task (`resumeTailExtension`: polled,
+      // stitched, delivered), never sent again. The task's result is the RAW
+      // extension, not the deliverable, so what the rest of the run needs is
+      // kept on the job first (`keepExtendSentRecord`), and every reader of
+      // the task finishes it through this handler, never through a generic
+      // recovery that would deliver it unstitched (lib/extend-sent-task.ts).
+      // A record that could not be kept passes no hook: the run goes on as
+      // before, and a re-pick sends again. Gemini Omni Flash 1.2 (fal) keeps
+      // its request on the queue entry instead (below).
+      // The task is stored under its model's own kind at the resolution and
+      // seconds sent (the extend recipe keeps the set length), the kind its
+      // poll and the reconcile's thresholds read; a kind the extend's readers
+      // do not know (`EXTEND_TASK_KINDS`) stores nothing, so no task of this
+      // lane can reach a recovery that would deliver it unstitched.
+      // Only where `EXTEND_VIDEO_STORES_TASK` is on (off by default: the
+      // readers ship first, the writers are turned on after them): off, no
+      // record is read or written and the send passes no hook, as before.
+      let sentTaskId: string | undefined
+      const taskKind = providerKindForVideoModel(genModel, { resolution: genResolution, duration: extSeconds })
+      // The record keeps the text this job's pickup judged (`queuedPromptText`), for a requeue's pickup to judge the same.
+      const queuedPrompt = queuedPromptText(job.data as Record<string, unknown>)
+      const storesTask = extendVideoStoresTaskOn() && extendResumesProviderTask(provider) && EXTEND_TASK_KINDS.has(taskKind) && await keepExtendSentRecord(ctx.jobId, {
+        provider, genModel, sourceUrl, pictureSec, sentSec, addedSec: extSeconds, resolution: genResolution,
+        ...(typeof queuedPrompt === "string" && queuedPrompt.length > 0 ? { prompt: queuedPrompt } : {}),
+      })
+      const taskHook = storesTask ? { onTaskCreated: extendTaskHook(ctx.jobId, taskKind, (id) => { sentTaskId = id }) } : {}
+
       const seedanceRamp = startProgressRamp(job, ctx.jobId, { start: 10, cap: 75 })
       let gen: { url: string; cost?: number | null; relayJobId?: string; relayCredits?: number | null }
       try {
-        // NO onTaskCreated on purpose: the KIE task's result is the raw
-        // extension clip, NOT the deliverable. Persisting it would let the
-        // reconcile cron finalize this extend-video job with the unstitched
-        // extension (silent wrong output). If the worker dies mid-wait,
-        // BullMQ's stalled-job recovery re-runs the whole handler instead.
         if (recipe.transport === "fal") {
-          // Gemini Omni Flash 1.2 on fal (no reconcile hook, as above): the
+          // Gemini Omni Flash 1.2 on fal (no reconcile hook: its result is the raw clip too): the
           // tail as the clip to continue, the prompt as written, the seconds
           // and the resolution the run is priced at. fal returns the tail with
           // the new seconds after it; the cut below keeps the new seconds.
@@ -2218,7 +2604,7 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
             referenceVideoUrls: [referenceVideoUrl],
             aspectRatio,
             ...(outputFormat === "mov" ? { outputFormat } : {}),
-          }, { routeJob: { jobId: ctx.jobId, jobType: "extend-video" } })
+          }, { ...taskHook, routeJob: { jobId: ctx.jobId, jobType: "extend-video" } })
         } else {
           // No start image: the reference task type the recipe declares, through
           // the platform's one resolver — `extend` keeps the set length and
@@ -2245,246 +2631,25 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
             aspectRatio: task.aspectRatio,
             ...(task.taskType ? { referenceTaskType: task.taskType } : {}),
             ...(outputFormat === "mov" ? { outputFormat } : {}),
-          }, { routeJob: { jobId: ctx.jobId, jobType: "extend-video" } })
+          }, { ...taskHook, routeJob: { jobId: ctx.jobId, jobType: "extend-video" } })
         }
+      } catch (err) {
+        // A task the provider failed is taken off the job, so the retry sends
+        // afresh, as before (a failed task is not billed). A task still
+        // running, or a send that never answered, stays for the re-pick.
+        if (sentTaskId !== undefined && isUpstreamKieFailure(err)) await forgetExtendTask(ctx.jobId, sentTaskId)
+        throw err
       } finally {
         seedanceRamp.stop()
       }
 
-      // A mov extension is worth keeping: it is the next extension's reference,
-      // and KIE's own URL expires long before then. Stored as `<jobId>-raw`
-      // (`rawExtensionObjectId`): in the job's own family, so the job's expiry
-      // deletes it with the job (a later extend cuts what it sends from it
-      // into its own scratch folder, above, before it generates) —
-      // but never the job's bare key, which stays reserved for the stitched
-      // deliverable (an object sitting there could be mistaken for the result).
-      // No KIE task is persisted either way (see the onTaskCreated note above),
-      // so the reconcile cron can never finalize this job with the raw extension.
-      // A copy failure only breaks the chain (the next extend falls back to the
-      // tail) — it must not fail a job whose deliverable is the stitch.
-      //
-      // A WATERMARKED run (decided 2026-11-22): the extension is the
-      // unwatermarked picture, so nothing the owner can read may name it —
-      // not output_data, which the owner reads directly (PostgREST, Realtime).
-      // The mov is kept at an unguessable key in the job's family
-      // (`jobFileObjectId`) and recorded only in `jobs.server_output`
-      // (lib/job-server-output.ts, granted to no browser role), with its bytes,
-      // so the chain still reads it, the sweeps find it and its charge is
-      // given back when it goes; the provider's temporary url is never
-      // recorded at all. The clean clip stays the next extension's reference,
-      // so a chain carries no logo (decided 2026-11-24).
-      const serverOnly = ctx.shouldWatermark
-      let rawExtensionUrl: string | undefined = serverOnly ? undefined : gen.url
-      // This attempt's raw clip is the only one the record may name (decided
-      // 2026-11-23): an earlier attempt's reference is cleared before this
-      // attempt copies its own (or keeps none), so a completed job never
-      // chains from another attempt's clip.
-      // A clear that does not land (after its retries) would leave the earlier
-      // clip named if this attempt keeps none: the attempt is retried instead,
-      // except on its last, where it goes on (and says so).
-      if (serverOnly && !(await clearRawExtensionUrl(ctx.jobId))) {
-        if (!(await isLastAttempt(ctx.jobId, isFinalAttemptOfRunningJob()))) {
-          throw new PostProcessingError(`job ${ctx.jobId}: an earlier attempt's raw clip reference could not be cleared`)
-        }
-        console.warn(`[worker] Job ${ctx.jobId}: an earlier attempt's raw clip reference could not be cleared on the last attempt; going on`)
-      }
-      // When this store began, by the database's clock (a server-only copy's record needs it).
-      const rawBegunAt = isMovUrl(gen.url) && serverOnly ? await storeBeginTime() : undefined
-      if (isMovUrl(gen.url) && (!serverOnly || rawBegunAt !== undefined)) {
-        try {
-          const rawId = serverOnly ? jobFileObjectId(ctx.jobId, "raw") : rawExtensionObjectId(ctx.jobId)
-          const stored = await storeVideoAsIs({ url: gen.url }, {
-            jobId: rawId,
-            // A server-only copy is charged once, on its record, below.
-            userId: serverOnly ? undefined : ctx.jobUserId,
-            ext: "mov",
-          })
-          if (serverOnly) {
-            const key = mediaObjectKey(rawId, "video", "mov")
-            const recorded = await recordStoredObjectAndCharge({
-              jobId: ctx.jobId, key, bytes: await getR2ObjectSize(key), begunAt: rawBegunAt!, patch: { rawExtensionUrl: stored.videoUrl },
-            })
-            if (recorded.outcome === "ended" || recorded.outcome === "unrecorded") {
-              // Cancelled or failed meanwhile, or its record did not land: the copy must not exist.
-              await discardJustStored(ctx.jobId, key, recorded.outcome)
-              if (recorded.outcome === "ended") throw new JobCancelledError(ctx.jobId)
-            } else if (recorded.outcome === "unknown") {
-              // Whether it was recorded cannot be told: discarded unless a record names it.
-              await discardIfNeverRecorded(ctx.jobId, key)
-            } else if (recorded.outcome === "delivered" && (await deliveredKeepsKey(ctx.jobId, key)) !== "named") {
-              // The job is already delivered (or its row is gone) without this
-              // copy, whose key no one can guess: deleted (decided 2026-11-23).
-              await deleteUnnamedDeliveredObject(ctx.jobId, key)
-            }
-            // A recorded copy is the record's: its delete on a failure is the
-            // failure funnel's, never this run's own discard below.
-          } else {
-            if (stored.videoUrl !== gen.url) rawCopyUrl = stored.videoUrl
-            rawExtensionUrl = stored.videoUrl
-          }
-        } catch (err) {
-          if (err instanceof JobCancelledError) throw err
-          console.warn(`[worker] Job ${ctx.jobId}: raw mov copy failed, chain not extended:`, err)
-        }
-      }
-
-      // The stitch (`stitchExtension`, the recipe's boundary options). Seedance
-      // 2.0's extension was generated FROM the source's last frame, so this is
-      // exactly the continuation case the smart cut solves — PSNR-match the
-      // source's last frames against the extension's first frames and cut at
-      // the closest pair (duplicate plays once, motion continues); the fixed
-      // SEEDANCE_2_EXTEND_STITCH trims remain the FALLBACK for boundaries where
-      // no genuine match is found (or the search fails). Seedance 2.5's
-      // declared extension is new footage only: no search, nothing trimmed.
-      // Hard cut + a sound crossfade at the join; the result has the source's
-      // size, frame rate and picture quality. It reads the source's prep copy
-      // and the extension, downloaded into the stitch's own folder, removed
-      // once the result is uploaded, on success and failure. A stitch failure
-      // fails the job (full refund) — never deliver the bare extension (or the
-      // bare source) as the result.
-      const stitchDir = await createWorkDir("extend-stitch")
-      let stitchedVideo: StoredVideo
-      let stitchBoundary: ExtendStitchResult["boundary"]
-      try {
-        const generatedPath = join(stitchDir, isMovUrl(gen.url) ? "extension.mov" : "extension.mp4")
-        await downloadFile(gen.url, generatedPath)
-        // An extension with less than half the seconds the run is billed for
-        // (`extensionTooShort`), no picture included, fails the run before
-        // anything is encoded: final on this attempt and refunded in full, so
-        // neither the source alone nor the source with the short extension is
-        // delivered, and no retry generates (and pays for) another
-        // (deterministic-job-error.ts). Only a file the probe READ is judged
-        // so: a probe that failed throws a plain error, which is retried
-        // (`extensionPictureSeconds`).
-        // A model that returns the clip it was sent with the new seconds
-        // after it (`returnsSentClip`, Gemini Omni Flash 1.2): its new seconds
-        // are its picture less the sent tail's, cut from where the tail's
-        // picture ends on its timeline (`nativeExtensionCutStartSec`, as
-        // PixVerse V6's are cut at the source's), the sound kept.
-        let extensionPath = generatedPath
-        let extensionSec = await extensionPictureSeconds(generatedPath)
-        if (recipe.returnsSentClip === true) {
-          // Gemini Omni Flash 1.2 read it before the request was sent (or
-          // kept it with the request a retry picked up).
-          sentPictureSec ??= pictureSecondsOf(await probeMatchedOrThrow(tailPath))
-          if (!sentPictureSec) throw new Error(`Extend: the sent tail of job ${ctx.jobId} has no picture`)
-          const generatedProbe = await probeMatched(generatedPath)
-          const cutStartSec = nativeExtensionCutStartSec(generatedProbe, sentPictureSec)
-          const newSec = extensionSec === undefined ? undefined : extensionSec - sentPictureSec
-          const secs = (n: number | undefined): string => (n === undefined ? "none" : `${n.toFixed(3)}s`)
-          console.log(
-            `[worker] extend-video ${ctx.jobId} ${provider} cut: sent ${secs(sentPictureSec)}, returned ${secs(extensionSec)} ` +
-              `(sound: ${generatedProbe.audioCodec ? "yes" : "no"}), new ${secs(newSec)}, cut from ${secs(cutStartSec)}, billed ${ranAddedSec}s`,
-          )
-          if (extensionTooShort(newSec, ranAddedSec)) {
-            throw new DeterministicJobError(extensionTooShortMessage(newSec, ranAddedSec))
-          }
-          extensionPath = await cutNativeExtension(generatedPath, cutStartSec, stitchDir, { sound: true })
-          extensionSec = newSec
-        }
-        if (extensionTooShort(extensionSec, extSeconds)) {
-          throw new DeterministicJobError(extensionTooShortMessage(extensionSec, extSeconds))
-        }
-        const stitched = await stitchExtension({
-          // The preview as before, or its kept original when both clips are 10-bit (decided 2026-11-22).
-          sourcePath: await tenBitJoinSource({ sourceUrl, givenPath: srcLocal, extensionPath, dir: stitchDir, keep: !ctx.shouldWatermark }),
-          extensionPath,
-          workDir: stitchDir,
-          ...recipe.stitch,
-          // Two 10-bit clips are joined in 10-bit HEVC on an unwatermarked run (decided 2026-11-22).
-          keepTenBit: !ctx.shouldWatermark,
-        })
-        stitchBoundary = stitched.boundary
-        await setJobProgress(job, ctx.jobId, 85)
-
-        stitchedVideo = await watermarkLocalVideoAndUpload(
-          stitched.outputPath,
-          ctx.jobId,
-          ctx.jobUserId,
-          ctx.shouldWatermark,
-        )
-      } finally {
-        await cleanupWorkDir(stitchDir)
-      }
-      await setJobProgress(job, ctx.jobId, 100)
-      const stitchedR2Url = stitchedVideo.videoUrl
-
-      const stitchedThumbUrl = await generateAndUploadThumbnail(stitchedR2Url, ctx.jobId, ctx.jobUserId)
-      // Seedance 2.5 is charged per second sent and added, on the source
-      // measured here: a hold made without the source's length (the route's
-      // probe failed, so it held the whole 10 s window) settles down to it.
-      // Never above the hold. Seedance 2.0 commits its row. A price that cannot
-      // be read here (the price table unreachable) commits the hold as made,
-      // rather than failing a run whose deliverable is already stored.
-      let meteredBaseCredits: number | undefined
-      if (isExtendChargedBySecondsSent(provider)) {
-        try {
-          meteredBaseCredits = await sentChargedExtendBaseCredits({ provider, duration: ranAddedSec, resolution: ranResolution, sourcePictureSec: ranSourcePictureSec })
-        } catch (err) {
-          console.warn(`[worker] Job ${ctx.jobId}: ${provider} price not read, committing the hold as made:`, err)
-        }
-      }
-      // What KIE bills a Seedance 2.5 Flash extension, recorded as the job's
-      // provider cost: Flash's reference-video rate over the seconds sent and
-      // the seconds added. A result with no cost of its own (a relayed run)
-      // keeps it. Seedance 2.5 Extend still records the adapter's figure.
-      // Gemini Omni Flash 1.2's fal bill, by the rates measured on its
-      // endpoint (the queue client does not surface fal's billable units):
-      // the seconds added at its resolution, the clip sent, its thinking.
-      const providerCost = laneProviderCost(gen, () => genModel === "seedance-2-5-flash" && typeof gen.cost === "number"
-        ? seedance25FlashCostUsd({ resolution: genResolution, hasVideoRef: true, inputSec: sentSec, outputSec: extSeconds })
-        : recipe.transport === "fal"
-          ? falGeminiOmniExtendCostUsd({ resolution: ranResolution, sentSec: sentPictureSec ?? sentSec, addedSec: ranAddedSec })
-          : gen.cost ?? null)
-      const { ok: seedanceOk } = await finalizeJobWithMedia({
-        jobId: ctx.jobId,
-        jobType: "extend-video",
-        ...(meteredBaseCredits !== undefined ? { meteredBaseCredits } : {}),
-        result: {
-          url: stitchedR2Url,
-          cost: providerCost,
-          providerUsed: provider,
-          // Same rebuilt-literal carry as lip-sync (:868) and video-upscale
-          // (:1060), same reason: `gen` IS the RouteResult from the capability
-          // router above, and on a keyless connected install the chain is
-          // [nodaro] — both seedance-2 models are in the cloud provider's
-          // image-to-video list. Dropping the pair here left jobs.relay_job_id /
-          // relay_credits NULL for a generation the far end really reserved
-          // credits for: a self-host settling on relay_credits billed it at zero,
-          // and the row carried no provenance for support to follow.
-          ...(gen.relayJobId && { relayJobId: gen.relayJobId, relayCredits: gen.relayCredits ?? null }),
-        },
-        video: stitchedVideo,
-        extraOutputData: {
-          thumbnailUrl: stitchedThumbUrl,
-          // Gemini Omni Flash 1.2: the tier the new seconds were generated and
-          // charged at (never above the source's, decided 2026-11-17).
-          ...(isGeminiOmniExtendProvider(provider) ? { resolution: ranResolution } : {}),
-          // Raw (unstitched) extension clip — provenance/debug, AND the mov
-          // the next extension in this chain cuts its reference from (on a
-          // watermarked run in jobs.server_output only, above).
-          ...(rawExtensionUrl !== undefined ? { rawExtensionUrl } : {}),
-          // Where the stitch actually cut (smart-cut decision + PSNR), in the
-          // shape combineVideos reported it: one boundary, its fields in its order.
-          smartCuts: [{
-            boundary: 0,
-            prevClipEndTrimFrames: stitchBoundary.trimEndFrames,
-            nextClipStartTrimFrames: stitchBoundary.trimStartFrames,
-            psnrDb: stitchBoundary.psnrDb,
-            matched: stitchBoundary.matched,
-            searchedPrevFrames: stitchBoundary.searchedPrevFrames,
-            searchedNextFrames: stitchBoundary.searchedNextFrames,
-          }],
-        },
-      })
-      if (seedanceOk) {
-        console.log(
-          `[worker] Job ${ctx.jobId} completed: ${stitchedR2Url} (provider: ${provider}, cost: $${gen.cost?.toFixed(6) ?? "N/A"})`,
-        )
-      }
+      await finishTailExtension(job, ctx, {
+        provider, genModel, sourceUrl, srcLocal, tailPath, extSeconds, sentSec, genResolution,
+        sentPictureSec, ranResolution, ranAddedSec, ranSourcePictureSec,
+      }, gen, copies)
       return
     } catch (err) {
-      await discardFailedRunCopies(ctx.jobId, ctx.jobUserId, [rawCopyUrl])
+      await discardFailedRunCopies(ctx.jobId, ctx.jobUserId, [copies.rawCopyUrl])
       throw err
     } finally {
       await cleanupWorkDir(prepDir)
@@ -2540,10 +2705,12 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
       const pixverseRamp = startProgressRamp(job, ctx.jobId, { start: 10, cap: 75 })
       let gen
       try {
-        // NO onTaskCreated on purpose (as the tail recipes): the KIE task's
-        // result is PixVerse's whole clip, NOT the deliverable. Persisting it
-        // would let the reconcile cron finalize this job with that clip. If the
-        // worker dies mid-wait, BullMQ's stalled-job recovery re-runs the handler.
+        // NO onTaskCreated on purpose: the KIE task's result is PixVerse's
+        // whole clip, NOT the deliverable. Persisting it would let the
+        // reconcile cron finalize this job with that clip (the tail recipes
+        // store theirs with a reader of their own, lib/extend-sent-task.ts).
+        // If the worker dies mid-wait, BullMQ's stalled-job recovery re-runs
+        // the handler.
         gen = await runPixverseExtend({ videoUrl: sourceUrl, prompt: userPrompt, durationSec: extSeconds, quality, sound })
       } finally {
         pixverseRamp.stop()
@@ -3301,6 +3468,12 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
   if (!ok) return
   console.log(`[worker] voiced-video ${ctx.jobId} completed (voiceApplied=${voiceApplied}${voiceWarning ? `, warning=${voiceWarning}` : ""}): ${finalVideo.videoUrl}`)
 }
+
+// A followed recipe's run may outlast the default ceilings (decided
+// 2026-12-10): declared THROUGH the job-budget registry (`lib/job-budget.ts`),
+// never computed here, so the heartbeat and the workflow's node agree on how
+// long it may run; every other provider declares none.
+handleExtendVideo.livenessBudgetMs = (job) => declaredJobBudgetMs("extend-video", job.data)
 
 export const videoAIHandlers: Record<string, HandlerFn> = {
   "image-to-video": handleImageToVideo,

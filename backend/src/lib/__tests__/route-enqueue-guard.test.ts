@@ -731,6 +731,12 @@ const QUEUE_ADDS_OUTSIDE_A_HELPER: Readonly<Record<string, { readonly adds: numb
     adds: 1,
     reason: "the reconcile cron re-queueing a job it claimed for a resume: a refusal leaves the row for the next tick.",
   },
+  "backend/src/lib/reconcile/extend-video.ts": {
+    adds: 1,
+    reason:
+      "the reconcile queueing a followed Extend Video whose worker is gone once more, to finish its stored task: " +
+      "a refused add gives the claim back, so the next look tries again.",
+  },
   "backend/src/lib/schedule-fire.ts": {
     adds: 1,
     reason:

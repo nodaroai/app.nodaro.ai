@@ -47,6 +47,7 @@ import {
 import { resolveIsPublicOutput, mcpClientForcesPrivate } from "./output-visibility.js"
 import { isPreviewRender } from "../lib/preview-render.js"
 import { isPromptBlocked } from "../config/content-filter.js"
+import { queuedPromptText } from "../lib/queued-prompt-text.js"
 import { isLoosenedRun } from "../lib/provider-safety.js"
 import { providerSafetyEntriesForJob } from "../providers/safety-entries.js"
 import { discardEndedJobStores, refundJobCredits, settleCancelledMeteredJob, settleDiscardedCancelledMeteredHold, LLM_PRODUCT_JOB_TYPES, createAssetFromJob, isFinalJobAttempt, type HandlerFn, type JobContext } from "./shared.js"
@@ -87,6 +88,7 @@ import { runWithVideoSourceContext, VIDEO_SOURCE_JOB_NAMES } from "../lib/video-
 import { VIDEO_WORKER_LOCK_DURATION_MS, VIDEO_WORKER_MAX_STALLED_COUNT, VIDEO_WORKER_STALLED_INTERVAL_MS } from "@nodaro/render-rules"
 import { runWithinCapacity } from "./worker-capacity.js"
 import { savedProviderTaskOf, videoHandlerFlags } from "./video-handler-flags.js"
+import { isFollowedExtendTaskRow } from "../lib/extend-sent-task.js"
 import type { ReleaseOutcome } from "../lib/concurrency-lanes/gate.js"
 
 /** How far back into the queue a drain-interrupted job is moved (ms) — a
@@ -258,8 +260,10 @@ export function createVideoWorker() {
     // old lease simply expires. Accepted on purpose.
     // A handler that re-attaches to its saved task itself (the background
     // scrapes: the plan to settle with is in its payload, which the inline
-    // reconcile never sees) is run instead, below — never a second task.
-    const resumesTask = HANDLER_FLAGS.resuming.has(job.name) || resumesRoutedTask(jobRecord, job.name)
+    // reconcile never sees) is run instead, below — never a second task. So is
+    // a followed Extend Video's (decided 2026-12-10): its task is the raw
+    // extension, which only its handler stitches (lib/extend-sent-task.ts).
+    const resumesTask = HANDLER_FLAGS.resuming.has(job.name) || resumesRoutedTask(jobRecord, job.name) || isFollowedExtendTaskRow(jobRecord, job.name)
     if (jobRecord?.provider_task_id && !resumesTask) {
       await tryInlineReconcile({
         id: jobId,
@@ -306,7 +310,7 @@ export function createVideoWorker() {
       publicPref = profile?.public_outputs ?? true
     }
     const jobData = job.data as Record<string, unknown>
-    const promptText = (jobData.prompt as string) ?? (jobData.text as string) ?? null
+    const promptText = queuedPromptText(jobData)
     // Anything made on a model whose filter an admin loosened stays out of the
     // public gallery (lib/provider-safety.ts).
     const loosenedRun = await isLoosenedRun(

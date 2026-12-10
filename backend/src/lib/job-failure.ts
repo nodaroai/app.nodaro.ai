@@ -76,6 +76,12 @@ export interface MarkJobFailedInput {
    *  or a task id since rewrites the stamp, and the flip matches no row
    *  (`lib/reconcile/dead-send.ts`, decided 2026-12-09). Absent: any. */
   readonly whilePreTaskStampIs?: string | null
+  /** Flip only while the row's call stamp (`provider_call_started_at`) and
+   *  finalize claim (`finalize_claimed_at`) are exactly what the caller read
+   *  (`null`: none): a resume that restamped the job, or a finalizer that
+   *  claimed it, since the read makes the flip match no row
+   *  (`lib/reconcile/extend-video.ts`, decided 2026-12-10). Absent: any. */
+  readonly whileStampsAre?: { readonly providerCallStartedAt: string | null; readonly finalizeClaimedAt: string | null }
 }
 
 /**
@@ -121,9 +127,16 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
       : input.whilePreTaskStampIs === null
         ? claimed.eq("provider_kind", "pre-task").is("provider_task_id", null).is("provider_call_started_at", null)
         : claimed.eq("provider_kind", "pre-task").is("provider_task_id", null).eq("provider_call_started_at", input.whilePreTaskStampIs)
+    const stamps = input.whileStampsAre
+    const atCall = stamps === undefined
+      ? pinned
+      : stamps.providerCallStartedAt === null ? pinned.is("provider_call_started_at", null) : pinned.eq("provider_call_started_at", stamps.providerCallStartedAt)
+    const atClaim = stamps === undefined
+      ? atCall
+      : stamps.finalizeClaimedAt === null ? atCall.is("finalize_claimed_at", null) : atCall.eq("finalize_claimed_at", stamps.finalizeClaimedAt)
     // user_id + server_output (695): what a video store kept beside its
     // playable copy, discarded below.
-    return pinned.select(cols)
+    return atClaim.select(cols)
   })
 
   if (error) {

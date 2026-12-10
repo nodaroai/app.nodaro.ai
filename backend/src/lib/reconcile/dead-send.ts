@@ -46,8 +46,11 @@ export const DEAD_SEND_MARKER = "dead_send_rerun"
 const SWEPT_MARKER = "reconcile_no_recovery"
 
 /** What the user reads on the failed job. Neutral on purpose: whether its step
- *  runs again is decided later, and the node's own state says which. */
-const DEAD_SEND_MESSAGE = "This video's request was sent, but its worker stopped before the provider confirmed it, so no result can arrive. Its credits were returned."
+ *  runs again is decided later, and the node's own state says which. "Saved",
+ *  not "confirmed": the provider may have answered a send whose answer was
+ *  never written (a best-effort write lost, or an Extend Video whose record
+ *  could not be kept and so stores no task — `lib/extend-sent-task.ts`). */
+const DEAD_SEND_MESSAGE = "This video's request was sent, but its worker stopped before the provider's answer was saved, so no result can arrive. Its credits were returned."
 
 /** The node's error when a dead send is not run again because the run is stopping. */
 export const DEAD_SEND_STOPPED_CODE = "stopped_not_rerun"

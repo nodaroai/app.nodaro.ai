@@ -177,6 +177,7 @@ vi.mock("../handlers/video-ai.js", () => ({
   videoAIHandlers: {
     "image-to-video": mocks.mockHandler,
     "text-to-video": mocks.mockHandler,
+    "extend-video": mocks.mockHandler,
   },
 }))
 vi.mock("../handlers/ffmpeg.js", () => ({
@@ -1737,6 +1738,30 @@ describe("video worker — background scrapes (web-scrape, site-capture, meta-ad
     expect(claim).toMatchObject({ status: "processing", job_type: "web-scrape" })
     expect(claim).not.toHaveProperty("provider_kind")
     expect(claim).not.toHaveProperty("provider_call_started_at")
+  })
+
+  it("a re-picked followed Extend Video whose row stored its task runs its handler with that task — never the inline reconcile, which would deliver the raw extension", async () => {
+    mocks.mockSingle.mockResolvedValue({
+      data: mockJobRecord({ job_type: "extend-video", status: "processing", provider_task_id: "task-7", provider_kind: "kie-standard", input_data: { provider: "seedance-2-5-extend" } }),
+      error: null,
+    })
+    await processor(makeBullJob("extend-video", { userId: "user-1", provider: "seedance-2-5-extend" }))
+    expect(mocks.mockTryInlineReconcile).not.toHaveBeenCalled()
+    expect(mocks.mockHandler).toHaveBeenCalledTimes(1)
+    expect((mocks.mockHandler.mock.calls[0]![1] as { providerTask?: unknown }).providerTask).toEqual({ kind: "kie-standard", id: "task-7" })
+    const claim = claimOf()!
+    expect(claim).not.toHaveProperty("provider_kind")
+    expect(claim).not.toHaveProperty("provider_call_started_at")
+  })
+
+  it("an Extend Video whose provider stores no task, holding one, still goes to the inline reconcile", async () => {
+    mocks.mockSingle.mockResolvedValue({
+      data: mockJobRecord({ job_type: "extend-video", status: "processing", provider_task_id: "task-8", provider_kind: "kie-standard", input_data: { provider: "ltx-2.3-pro" } }),
+      error: null,
+    })
+    await processor(makeBullJob("extend-video", { userId: "user-1", provider: "ltx-2.3-pro" }))
+    expect(mocks.mockTryInlineReconcile).toHaveBeenCalledTimes(1)
+    expect(mocks.mockHandler).not.toHaveBeenCalled()
   })
 
   it("a re-picked job of any other type with a provider task still goes to the inline reconcile", async () => {

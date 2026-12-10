@@ -5,7 +5,15 @@
 // orchestrator's ceilings, the row sweeps. A unit's BullMQ job name is its type,
 // so its key is its type, and a type lives in exactly one place: a unit that
 // also has a legacy row fails at load.
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
+
+// The registry's leaves read the model tables (Extend Video's reads its
+// recipes' render budgets), whose first transform takes seconds: paid once
+// here, so every fresh import below (`vi.resetModules`) is quick.
+beforeAll(async () => {
+  await import("../job-budget.js")
+}, scaledTimeout(30_000))
 
 afterEach(() => {
   vi.doUnmock("../../nodes/_generated/budgets.js")
@@ -44,6 +52,6 @@ describe("a unit's budget.ts in the job-budget registry", () => {
 
   it("with no unit budget, the registry is the legacy table alone", async () => {
     const { BUDGETED_JOB_NAMES } = await registryWith({})
-    expect([...BUDGETED_JOB_NAMES].sort()).toEqual(["apply-edl", "audio-sync", "cast-swap", "cast-swap-full-quality", "silence-detect", "speaker-frames", "speaker-view", "split-media"])
+    expect([...BUDGETED_JOB_NAMES].sort()).toEqual(["apply-edl", "audio-sync", "cast-swap", "cast-swap-full-quality", "extend-video", "silence-detect", "speaker-frames", "speaker-view", "split-media"])
   })
 })

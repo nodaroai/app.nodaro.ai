@@ -91,6 +91,27 @@ describe("markJobFailed", () => {
     expect(await markJobFailed("j4", { error_message: "x" })).toBe(false)
   })
 
+  it("pins the flip to the call stamp and finalize claim the caller read, when it gives them (null: none)", async () => {
+    const pins = (): { calls: Array<[string, string, unknown]>; chain: Record<string, unknown> } => {
+      const calls: Array<[string, string, unknown]> = []
+      const chain: Record<string, unknown> = {
+        eq: (c: string, v: unknown) => { calls.push(["eq", c, v]); return chain },
+        is: (c: string, v: unknown) => { calls.push(["is", c, v]); return chain },
+        select: selectMock,
+      }
+      return { calls, chain }
+    }
+    const a = pins()
+    inMock.mockImplementationOnce(() => a.chain)
+    await markJobFailed("j10", { error_message: "x", whileTaskIdIs: "t1", whileStampsAre: { providerCallStartedAt: "2026-12-10T10:00:00.000Z", finalizeClaimedAt: null } })
+    expect(a.calls).toEqual([["eq", "provider_task_id", "t1"], ["eq", "provider_call_started_at", "2026-12-10T10:00:00.000Z"], ["is", "finalize_claimed_at", null]])
+
+    const b = pins()
+    inMock.mockImplementationOnce(() => b.chain)
+    await markJobFailed("j11", { error_message: "x", whileStampsAre: { providerCallStartedAt: null, finalizeClaimedAt: "2026-12-10T09:00:00.000Z" } })
+    expect(b.calls).toEqual([["is", "provider_call_started_at", null], ["eq", "finalize_claimed_at", "2026-12-10T09:00:00.000Z"]])
+  })
+
   it("slices error_message to 500 chars", async () => {
     await markJobFailed("j5", { error_message: "a".repeat(900) })
     expect(String(updateMock.mock.calls[0]![0].error_message)).toHaveLength(500)

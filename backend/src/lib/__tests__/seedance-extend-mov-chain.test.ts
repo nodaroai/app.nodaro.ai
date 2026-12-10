@@ -51,6 +51,7 @@ vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => {
 })
 
 import { cutChainedMovTail, findChainedMovReference, isMovUrl } from "@/lib/seedance-extend-mov-chain.js"
+import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "@/providers/video/ffmpeg-timeouts.js"
 
 const actualFfmpeg = await vi.importActual<typeof import("@/providers/video/ffmpeg-utils.js")>("@/providers/video/ffmpeg-utils.js")
 
@@ -177,7 +178,8 @@ describe("cutChainedMovTail", () => {
     expect(out.endsWith(".mov")).toBe(true)
     expect(out.startsWith("/tmp/wd/")).toBe(true)
     // Downloaded into the work dir and measured there, never over the network.
-    expect(mocks.downloadFile).toHaveBeenCalledWith(MOV_URL, expect.stringMatching(/^\/tmp\/wd\//))
+    // A short clip, under the extend's clip ceiling.
+    expect(mocks.downloadFile).toHaveBeenCalledWith(MOV_URL, expect.stringMatching(/^\/tmp\/wd\//), { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
     const local = mocks.downloadFile.mock.calls[0]![1] as string
     expect(mocks.getVideoStreamDuration).toHaveBeenCalledWith(local)
 

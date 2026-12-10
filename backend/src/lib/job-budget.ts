@@ -79,6 +79,11 @@
  * clip or preview (`providers/video/cast-swap-budget.ts`). Until its node
  * exists only the worker reads it; it waits in `AWAITING_NODE` in
  * `node-executor-budget-ceilings.test.ts` until then.
+ * extend-video joins with its followed tail recipes' stored task (decided
+ * 2026-12-10): a Seedance 2.5 render at 4K alone runs close to an hour, and the
+ * stitch follows it. Its leaf sums the run's steps' kill ceilings around the
+ * run's own poll budget, for a followed recipe only
+ * (`providers/video/extend-video-budget.ts`); every other extend declares none.
  * Pure: imports only the budget leaves, the units' budget leaves (the
  * aggregate imports each unit's budget.ts and nothing else), the pure compose
  * helper and the engine's constants.
@@ -86,6 +91,7 @@
 import { applyEdlJobBudgetMs } from "../providers/video/apply-edl-budget.js"
 import { audioSyncJobBudgetMs } from "../providers/audio/audio-sync-budget.js"
 import { castSwapJobBudgetMs } from "../providers/video/cast-swap-budget.js"
+import { extendVideoJobBudgetMs } from "../providers/video/extend-video-budget.js"
 import { silenceDetectJobBudgetMs } from "../providers/audio/silence-detect-budget.js"
 import { speakerFramesJobBudgetMs } from "../providers/video/speaker-frames-budget.js"
 import { speakerViewJobBudgetMs } from "../providers/video/speaker-view-budget.js"
@@ -109,6 +115,7 @@ const LEGACY_JOB_BUDGETS: Record<string, JobBudgetFn> = {
   // Cast Swap's Full Quality redo of a draft: the same handler family and the
   // same full-clip provider edit, so the same bound.
   "cast-swap-full-quality": castSwapJobBudgetMs,
+  "extend-video": extendVideoJobBudgetMs,
   "silence-detect": silenceDetectJobBudgetMs,
   "speaker-frames": speakerFramesJobBudgetMs,
   "speaker-view": speakerViewJobBudgetMs,
