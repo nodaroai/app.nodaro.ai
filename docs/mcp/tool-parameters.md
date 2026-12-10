@@ -3229,6 +3229,8 @@ Needs `workflows:execute`.
 | `max_layers` | integer |  | The most layers to make. Default 9. From 1 to 99. |
 | `size` | string |  | Each image's pixel budget. Default 1K. One of `1K`, `1.5K`, `2K`, `auto`. |
 | `prompt` | string |  | What to separate. At most 2000 characters. |
+| `model` | string |  | Default seedream-5.5. One of `seedream-5.5`, `nano-banana-3`. |
+| `resolution` | string |  | nano-banana-3 only. Default 1K. One of `1K`, `2K`, `4K`, `8K`. |
 
 ## `split_media`
 

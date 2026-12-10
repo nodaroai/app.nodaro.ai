@@ -16,6 +16,11 @@ describe("splitIntoLayersApi", () => {
     expect(m.apiJson).toHaveBeenCalledWith(...call({ imageUrl: "https://media.test/a.png", maxLayers: 12, size: "2K", prompt: "the logo", userId: "user-1" }))
   })
 
+  it("Nano Banana 3: POSTs its provider and resolution with the image", async () => {
+    await splitIntoLayersApi({ imageUrl: "https://media.test/a.png", provider: "nano-banana-3", resolution: "2K", prompt: "the logo" })
+    expect(m.apiJson).toHaveBeenLastCalledWith(...call({ imageUrl: "https://media.test/a.png", provider: "nano-banana-3", resolution: "2K", prompt: "the logo" }))
+  })
+
   it("leaves out an empty description (the main elements are found without one) and the user when there is none", async () => {
     await splitIntoLayersApi({ imageUrl: "https://media.test/a.png", maxLayers: 9, size: "1K" })
     expect(m.apiJson).toHaveBeenLastCalledWith(...call({ imageUrl: "https://media.test/a.png", maxLayers: 9, size: "1K" }))

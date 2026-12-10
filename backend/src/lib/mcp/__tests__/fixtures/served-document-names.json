@@ -152,7 +152,7 @@
  "get_node_skill speaker-view": "tools: list_models | models: -",
  "get_node_skill speech-to-video": "tools: list_models speech_to_video | models: -",
  "get_node_skill speed-ramp": "tools: list_models | models: -",
- "get_node_skill split-into-layers": "tools: list_models split_into_layers | models: -",
+ "get_node_skill split-into-layers": "tools: list_models split_into_layers | models: nano-banana-3",
  "get_node_skill split-media": "tools: list_models split_media update_workflow_json | models: -",
  "get_node_skill split-text": "tools: list_models | models: -",
  "get_node_skill sticky-note": "tools: list_models | models: -",

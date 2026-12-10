@@ -788,6 +788,10 @@ export interface ShotCutsOutput {
 
 /** A layer split's pixel budget per image: about one megapixel at `1K`; `auto` keeps the picture's own size (between 1K and 2K). */
 export type SplitIntoLayersSize = "1K" | "1.5K" | "2K" | "auto"
+/** Split into Layers' models: Seedream 5.5 (the default) or Nano Banana 3. */
+export type SplitIntoLayersModel = "seedream-5.5" | "nano-banana-3"
+/** Nano Banana 3's resolution, for every image it returns. */
+export type SplitIntoLayersResolution = "1K" | "2K" | "4K" | "8K"
 
 /** Per-call options of a media request that starts a job ({@link MediaResource.splitIntoLayers}). */
 export interface MediaRunOptions extends RunNodeOptions {
@@ -856,9 +860,17 @@ export interface MediaJobStarted {
 export interface SplitIntoLayersInput extends GenerationSessionParams {
   /** The picture to split (an http or https URL). */
   imageUrl: string
-  /** "Max layers", 1–99 (default 9): more elements than this merge into fewer layers; none is dropped. */
+  /**
+   * The model, default `seedream-5.5`. `nano-banana-3` takes `resolution` instead of
+   * `maxLayers` and `size`, decides the layer count itself (each layer covers the
+   * whole picture) and is charged per image returned, held for 10.
+   */
+  provider?: SplitIntoLayersModel
+  /** Nano Banana 3 only: `1K` (default), `2K`, `4K` or `8K`. */
+  resolution?: SplitIntoLayersResolution
+  /** Seedream 5.5 only. "Max layers", 1–99 (default 9): more elements than this merge into fewer layers; none is dropped. */
   maxLayers?: number
-  /** Default `1K`. `1K` and `1.5K` are priced alike, as are `2K` and `auto`. */
+  /** Seedream 5.5 only. Default `1K`. `1K` and `1.5K` are priced alike, as are `2K` and `auto`. */
   size?: SplitIntoLayersSize
   /** What to separate (up to 2,000 characters): the elements to split out; `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000) may be typed in it. Empty: the main elements are found automatically. */
   prompt?: string

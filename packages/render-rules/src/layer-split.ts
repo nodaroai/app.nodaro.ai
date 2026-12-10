@@ -9,6 +9,10 @@
  * its model_pricing seed. A run holds the row for the most images it may return
  * (the layers it may make, plus the base) and settles on the row for the images
  * it really returned.
+ *
+ * Two models (the node's `provider`): Seedream 5.5, the default, with a size
+ * and Max layers; and Nano Banana 3, with a resolution, deciding the layer
+ * count itself (held for LAYER_SPLIT_NB3_HOLD_IMAGES images).
  */
 
 /** The sizes a run may ask for: a pixel budget per image (each layer is cropped to its element at about that many pixels), or `auto` — the picture's own size, between 1K and 2K. */
@@ -60,8 +64,13 @@ export function layerSplitCreditId(type: string, tier: LayerSplitTier, images: n
   return `${type}:${tier}:${k}`
 }
 
-/** The credit id a run of `data` holds: its size's tier, at the most images it may return. */
+/**
+ * The credit id a run of `data` holds: Seedream's size tier at the most images
+ * it may return, or Nano Banana 3's resolution at its hold
+ * (`LAYER_SPLIT_NB3_HOLD_IMAGES`).
+ */
 export function layerSplitHoldCreditId(type: string, data: Readonly<Record<string, unknown>> | null | undefined): string {
+  if (layerSplitModel(data?.provider) === "nano-banana-3") return layerSplitNb3CreditId(data?.resolution, LAYER_SPLIT_NB3_HOLD_IMAGES)
   return layerSplitCreditId(type, layerSplitTier(data?.size), layerSplitImagesHeld(data?.maxLayers))
 }
 
@@ -75,4 +84,100 @@ export function layerSplitPrompt(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined
   const s = v.trim()
   return s === "" ? undefined : s.slice(0, LAYER_SPLIT_PROMPT_MAX)
+}
+
+// =============================================================================
+// THE MODEL — Seedream 5.5 (the default) or Nano Banana 3
+// =============================================================================
+
+/**
+ * The models a run may split with (the node data's `provider`). Seedream 5.5 is the default and takes the
+ * size and Max layers above; Nano Banana 3 takes a resolution instead and
+ * decides how many layers it returns (it has no layer-count parameter).
+ */
+export const LAYER_SPLIT_MODELS = ["seedream-5.5", "nano-banana-3"] as const
+export type LayerSplitModel = (typeof LAYER_SPLIT_MODELS)[number]
+/** The model a run uses when none is set (every node saved before the choice existed). */
+export const LAYER_SPLIT_DEFAULT_MODEL: LayerSplitModel = "seedream-5.5"
+
+/** The model a node's data names: one of LAYER_SPLIT_MODELS, else the default. */
+export function layerSplitModel(v: unknown): LayerSplitModel {
+  return typeof v === "string" && (LAYER_SPLIT_MODELS as readonly string[]).includes(v) ? (v as LayerSplitModel) : LAYER_SPLIT_DEFAULT_MODEL
+}
+
+/** Nano Banana 3's resolutions: each output image (the background and every layer) is made at it. */
+export const LAYER_SPLIT_NB3_RESOLUTIONS = ["1K", "2K", "4K", "8K"] as const
+export type LayerSplitNb3Resolution = (typeof LAYER_SPLIT_NB3_RESOLUTIONS)[number]
+export const LAYER_SPLIT_NB3_DEFAULT_RESOLUTION: LayerSplitNb3Resolution = "1K"
+
+/** The resolution a node's data asks Nano Banana 3 for: one of LAYER_SPLIT_NB3_RESOLUTIONS (any case), else the default. */
+export function layerSplitNb3Resolution(v: unknown): LayerSplitNb3Resolution {
+  const s = typeof v === "string" ? v.trim().toUpperCase() : ""
+  return LAYER_SPLIT_NB3_RESOLUTIONS.find((r) => r === s) ?? LAYER_SPLIT_NB3_DEFAULT_RESOLUTION
+}
+
+/**
+ * The images a Nano Banana 3 run holds for — the background plus 9 layers —
+ * and the most it is charged for. The model decides the count; a run that
+ * returns fewer is charged for what it returned, and one that returns more
+ * gets every image but is charged no more than this.
+ */
+export const LAYER_SPLIT_NB3_HOLD_IMAGES = 10
+
+/** The price ids' stem: `nano-banana-3-layers:<resolution>` prices ONE image; `…:x<N>` prices N. */
+export const LAYER_SPLIT_NB3_PRICE_STEM = "nano-banana-3-layers"
+
+/**
+ * The credit id of `images` Nano Banana 3 images (1 to LAYER_SPLIT_NB3_HOLD_IMAGES:
+ * fewer is 1, more is the hold) at `resolution`: the per-image row for one,
+ * `:x<N>` for N (the Kling Image 4.0 set convention).
+ */
+export function layerSplitNb3CreditId(resolution: unknown, images: number): string {
+  const n = Number.isFinite(images) ? Math.min(LAYER_SPLIT_NB3_HOLD_IMAGES, Math.max(1, Math.floor(images))) : LAYER_SPLIT_NB3_HOLD_IMAGES
+  const base = `${LAYER_SPLIT_NB3_PRICE_STEM}:${layerSplitNb3Resolution(resolution)}`
+  return n === 1 ? base : `${base}:x${n}`
+}
+
+/** Every Nano Banana 3 credit id (4 resolutions × 1 to 10 images), in order — what price.ee.ts and its seed list. */
+export function layerSplitNb3CreditIds(): string[] {
+  return LAYER_SPLIT_NB3_RESOLUTIONS.flatMap((r) => Array.from({ length: LAYER_SPLIT_NB3_HOLD_IMAGES }, (_, i) => layerSplitNb3CreditId(r, i + 1)))
+}
+
+/**
+ * The images a run of `data` may be charged for: Seedream's Max layers plus
+ * the base, or Nano Banana 3's hold. What the worker asks Seedream for, and
+ * what the delivery never charges above.
+ */
+export function layerSplitRunImagesHeld(data: Readonly<Record<string, unknown>> | null | undefined): number {
+  return layerSplitModel(data?.provider) === "nano-banana-3" ? LAYER_SPLIT_NB3_HOLD_IMAGES : layerSplitImagesHeld(data?.maxLayers)
+}
+
+/**
+ * The credit id a run of `data` settles on when `images` images were stored
+ * (the base included): the same model and size or resolution as its hold, at
+ * the images stored — never above the hold.
+ */
+export function layerSplitSettledCreditId(type: string, data: Readonly<Record<string, unknown>> | null | undefined, images: number): string {
+  const n = Math.min(Math.max(1, Math.floor(images)), layerSplitRunImagesHeld(data))
+  return layerSplitModel(data?.provider) === "nano-banana-3"
+    ? layerSplitNb3CreditId(data?.resolution, n)
+    : layerSplitCreditId(type, layerSplitTier(data?.size), n)
+}
+
+/** A run's settings as the route and the workflow payload send them (beside its image). */
+export type LayerSplitRunSettings =
+  | { readonly maxLayers: number; readonly size: LayerSplitSize; readonly prompt?: string }
+  | { readonly provider: "nano-banana-3"; readonly resolution: LayerSplitNb3Resolution; readonly prompt?: string }
+
+/**
+ * The settings a run of `data` sends, normalized: Seedream's Max layers and
+ * size (no `provider`: a Seedream run's job reads as it always did), or Nano
+ * Banana 3's `provider` and resolution. The prompt only when there is one.
+ */
+export function layerSplitRunSettings(data: Readonly<Record<string, unknown>> | null | undefined): LayerSplitRunSettings {
+  const prompt = layerSplitPrompt(data?.prompt)
+  if (layerSplitModel(data?.provider) === "nano-banana-3") {
+    return { provider: "nano-banana-3", resolution: layerSplitNb3Resolution(data?.resolution), ...(prompt ? { prompt } : {}) }
+  }
+  return { maxLayers: layerSplitMaxLayers(data?.maxLayers), size: layerSplitSize(data?.size), ...(prompt ? { prompt } : {}) }
 }

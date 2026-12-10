@@ -9,7 +9,16 @@
  * route's own (`@nodaro/render-rules` layer-split).
  */
 import { z } from "zod"
-import { LAYER_SPLIT_DEFAULT_SIZE, LAYER_SPLIT_MAX_LAYERS, LAYER_SPLIT_PROMPT_MAX, LAYER_SPLIT_SIZES } from "@nodaro/render-rules"
+import {
+  LAYER_SPLIT_DEFAULT_SIZE,
+  LAYER_SPLIT_MAX_LAYERS,
+  LAYER_SPLIT_MODELS,
+  LAYER_SPLIT_NB3_DEFAULT_RESOLUTION,
+  LAYER_SPLIT_NB3_HOLD_IMAGES,
+  LAYER_SPLIT_NB3_RESOLUTIONS,
+  LAYER_SPLIT_PROMPT_MAX,
+  LAYER_SPLIT_SIZES,
+} from "@nodaro/render-rules"
 import { resolveAssetId } from "../asset-resolver.js"
 import { widgetModelOf } from "../widget-models.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
@@ -37,7 +46,8 @@ export function splitIntoLayersDescription(nodeType: string): string {
     "`box` `{ x1, y1, x2, y2 }` is where the layer sits on the base, in the BASE's pixels (`boxNormalized`: the same on a 0–1000 scale); " +
     "`width`/`height` are the layer file's own pixels — a layer is cropped to its element, so scale it to its `box` to put it back. No element found: the base only. " +
     `Price (default run, ${layers.default} layers at ${LAYER_SPLIT_DEFAULT_SIZE}): ${creditHint(nodeType)}. ` +
-    "A run holds the price of max_layers + 1 images at its size (2K and auto above 1K and 1.5K) and is charged only for the images it returns."
+    "A run holds the price of max_layers + 1 images at its size (2K and auto above 1K and 1.5K) and is charged only for the images it returns. " +
+    `\`model\` nano-banana-3 (default seedream-5.5, all above): \`resolution\` replaces max_layers and size; it picks the layer count, every layer is full-canvas (\`box\` the whole picture, no name), charged per image returned, at most ${LAYER_SPLIT_NB3_HOLD_IMAGES}.`
   )
 }
 
@@ -55,6 +65,8 @@ export function registerSplitIntoLayersVerb({ server, session, fastify }: Regist
         max_layers: z.number().int().min(LAYER_SPLIT_MAX_LAYERS.min).max(LAYER_SPLIT_MAX_LAYERS.max).optional().describe(`The most layers to make. Default ${LAYER_SPLIT_MAX_LAYERS.default}.`),
         size: z.enum(LAYER_SPLIT_SIZES).optional().describe(`Each image's pixel budget. Default ${LAYER_SPLIT_DEFAULT_SIZE}.`),
         prompt: z.string().max(LAYER_SPLIT_PROMPT_MAX).optional().describe("What to separate."),
+        model: z.enum(LAYER_SPLIT_MODELS).optional().describe("Default seedream-5.5."),
+        resolution: z.enum(LAYER_SPLIT_NB3_RESOLUTIONS).optional().describe(`nano-banana-3 only. Default ${LAYER_SPLIT_NB3_DEFAULT_RESOLUTION}.`),
       },
       outputSchema: JOB_OUTPUT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -76,6 +88,8 @@ export function registerSplitIntoLayersVerb({ server, session, fastify }: Regist
         imageUrl,
         ...(args.max_layers !== undefined ? { maxLayers: args.max_layers } : {}),
         ...(args.size ? { size: args.size } : {}),
+        ...(args.model ? { provider: args.model } : {}),
+        ...(args.resolution ? { resolution: args.resolution } : {}),
         ...(prompt ? { prompt } : {}),
         mcp_client: session.clientName,
         userId: session.userId,

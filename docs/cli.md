@@ -550,7 +550,7 @@ nodaro media generate-mask <imageUrl> <prompt> [--threshold <n>] [--watch] [--po
                                                          # mask image (white = the subject). --threshold 0-1 (default 0.3; lower selects more). The job's
                                                          # output carries maskUrl (the mask) and imageUrl (the source, passed through) — feed both to an
                                                          # inpainting edit. Price: GET /v1/credits/model-cost?model=generate-mask. See docs/nodes/ai-image/generate-mask.md.
-nodaro media split-layers <imageUrl> [--max-layers <1-99>] [--size 1K|1.5K|2K|auto] [--prompt <text>] [--session <id>] [--idempotency-key <key>] [--watch] [--poll-interval <ms>] [--json]
+nodaro media split-layers <imageUrl> [--model seedream-5.5|nano-banana-3] [--resolution 1K|2K|4K|8K] [--max-layers <1-99>] [--size 1K|1.5K|2K|auto] [--prompt <text>] [--session <id>] [--idempotency-key <key>] [--watch] [--poll-interval <ms>] [--json]
                                                          # splits one image into a base picture and separate layers, each element on its own
                                                          # transparent PNG. --max-layers (default 9) caps the layers: more elements merge into fewer
                                                          # layers, none is dropped. --size is each image's pixel budget (1K, the default, is about one
@@ -565,6 +565,9 @@ nodaro media split-layers <imageUrl> [--max-layers <1-99>] [--size 1K|1.5K|2K|au
                                                          # nodes.quote states a run's hold before it starts. --session files the job in one of your
                                                          # generation sessions; --idempotency-key (8+ characters) makes a retry answer the job the
                                                          # first request started instead of starting a second one.
+                                                         # --model nano-banana-3 (default seedream-5.5) takes --resolution (each image's size, default 1K)
+                                                         # instead of --max-layers and --size, decides the layer count itself (each layer covers the
+                                                         # whole picture) and is charged per image returned, held for 10 images.
 nodaro media video-overlay <videoUrl> [layerUrls...] [--at <start[-end]>...] [--preset card|corner-badge|full-frame] [--corner top-left|top-right|bottom-left|bottom-right] [--layers-file <path>] [--aspect 16:9|9:16|1:1|4:5] [--base-fit cover|contain] [--background-color <hex>] [--layout video-bottom|video-top|stack-whole|stack-filled|pip] [--base-box <json>] [--watch] [--poll-interval <ms>] [--json]
                                                          # 1-20 timed image or video layers over a video in one local FFmpeg render (no AI). Positional
                                                          # URLs are IMAGE layers: one --at per URL, in order ("3" = from 3 s to the end, "1.2-2.6");

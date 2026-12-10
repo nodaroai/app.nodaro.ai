@@ -73,6 +73,8 @@ const LATIN_OK: ReadonlySet<string> = new Set<string>([
   "proccfg.overlay.formatJpg",
   "proccfg.overlay.formatWebp",
   "scene.gifLabel",
+  "splitIntoLayers.modelNb3", // Split into Layers' model choice: the model's own name
+  "splitIntoLayers.modelSeedream",
   "studioNav.lora",
   "tgacct.apiHash",
   "tgacct.apiId",

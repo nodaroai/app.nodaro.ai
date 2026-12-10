@@ -8275,8 +8275,10 @@ Full reference: [Shot Cuts](./nodes/processing-video/shot-cuts.md).
 splitIntoLayers(
   input: {
     imageUrl: string
-    maxLayers?: number                       // 1–99, default 9
-    size?: "1K" | "1.5K" | "2K" | "auto"     // default "1K"
+    provider?: "seedream-5.5" | "nano-banana-3"  // default "seedream-5.5"
+    resolution?: "1K" | "2K" | "4K" | "8K"   // nano-banana-3 only, default "1K"
+    maxLayers?: number                       // seedream-5.5 only: 1–99, default 9
+    size?: "1K" | "1.5K" | "2K" | "auto"     // seedream-5.5 only: default "1K"
     prompt?: string                          // what to separate, up to 2,000 characters
     sessionId?: string                       // one of your sessions: the job is filed in it
     origin?: string                          // your app's slug, stored on the job
@@ -8300,6 +8302,11 @@ name, description, stacking order and the box it sits in on the base.
 - `prompt` names which elements to split out, and may carry
   `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000) to point at a region. Left empty,
   the main elements are found automatically.
+- `provider: "nano-banana-3"` splits with Nano Banana 3: `resolution` sets the
+  size of every image it returns, `maxLayers` and `size` do not apply, and the
+  model decides how many layers to make. `imageUrl` is the background with the
+  elements removed, and every layer covers the whole picture with its element in
+  place (its `box` is the whole picture; no `name` or `description`).
 - A malformed body is a `400 validation_error` before any credits are held.
 - `sessionId` and `origin` work as on every job-creating route (a session that
   is not yours is a `404`, before anything is created or charged).
@@ -8315,8 +8322,11 @@ one that returns 3 layers at 1K is charged 44 credits<!-- credits: split-into-la
 (74 credits<!-- credits: split-into-layers:2k:4 --> at 2K or `auto`); `maxLayers: 5`
 at 1K holds 64 credits<!-- credits: split-into-layers:1k:6 -->. A run that finds no
 element completes with the base picture only (`layers` empty) and is charged the
-one-image price. `client.nodes.quote("split-into-layers", input)` states a run's
-hold before it starts, and starts nothing.
+one-image price. A Nano Banana 3 run is charged per image it returns: it holds
+10 images at its resolution (220 credits<!-- credits: nano-banana-3-layers:1K:x10 --> at 1K) and is charged for
+the images it returns, never more than the hold (4 images at 1K: 88 credits<!-- credits: nano-banana-3-layers:1K:x4 -->).
+`client.nodes.quote("split-into-layers", input)` states a run's hold before it
+starts, and starts nothing.
 
 Poll `jobs.get(jobId)`; the completed job's `output_data` is a
 `SplitIntoLayersOutput`:

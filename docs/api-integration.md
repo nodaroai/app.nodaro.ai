@@ -6296,7 +6296,7 @@ answers
 {"data":{"identifier":"split-into-layers:1k:6","reserve":<credits>,"adjustments":[{"code":"max_images","message":"Priced as the most images the run can return: 6 (5 layers and the base), at the price 1K and 1.5K share."}],"warnings":[{"code":"settles_to_actual","message":"This is the most the run can cost: it is charged only for the images it returns, and the difference is refunded when it finishes."}]}}
 ```
 
-with `reserve` 64<!-- credits: split-into-layers:1k:6 --> credits; a run that returns 3 layers is charged 44<!-- credits: split-into-layers:1k:4 --> and the rest is refunded. With no `maxLayers` the hold is 104<!-- credits: split-into-layers:1k:10 --> credits at 1K, and 179<!-- credits: split-into-layers:2k:10 --> credits at 2K or `auto`.
+with `reserve` 64<!-- credits: split-into-layers:1k:6 --> credits; a run that returns 3 layers is charged 44<!-- credits: split-into-layers:1k:4 --> and the rest is refunded. With no `maxLayers` the hold is 104<!-- credits: split-into-layers:1k:10 --> credits at 1K, and 179<!-- credits: split-into-layers:2k:10 --> credits at 2K or `auto`. With `"provider": "nano-banana-3"` the hold is 10 images at its `resolution` (`identifier` `nano-banana-3-layers:<resolution>:x10`, 220<!-- credits: nano-banana-3-layers:1K:x10 --> credits at 1K): Nano Banana 3 decides how many layers it returns, and a run is charged per image returned, never more than the hold.
 
 ## 13a. Favorites and ratings
 

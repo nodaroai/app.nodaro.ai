@@ -2097,6 +2097,13 @@ const HAPPYWAN_EXTEND_BYTES = 294
 // `generate_video`, so the headroom before it is kept. No tool reaches the per-tool budget.
 const HAPPYWAN_EDIT_BYTES = 300
 
+// RAISED by Split into Layers on Nano Banana 3 (decided 2026-12-10): `split_into_layers` gains `model`
+// (seedream-5.5 or nano-banana-3) and `resolution` (1K-8K), and its description says what Nano Banana 3 changes
+// (the resolution in place of max_layers and size, its own layer count, full-canvas layers, a per-image charge held
+// for 10). No tool was added, so the membership fixtures do NOT move (tool-list-wire.json does). Measured by this
+// suite on the same tree before and after: 576_330 B, then 576_771 B, 441 B more, all of it `split_into_layers`,
+// with 4 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
+const SPLIT_INTO_LAYERS_NB3_BYTES = 441
 // RAISED by Seed Audio 1.5 on the MCP tools (decided 2026-12-10): `generate_dialogue` takes `model: "seed-audio-1-5"`
 // with a scene `prompt`, reference voices or a scene image (its script becomes optional); `dubbing` and `separate_audio`
 // gain a `model` and an `output_format`; and the new `video_sfx` tool runs the Video SFX node (MMAudio or Seed Audio
@@ -2370,6 +2377,7 @@ export const TOOL_WIRE_BUDGET = {
     NANO_BANANA_3_MODEL_BYTES +
     HAPPYWAN_EXTEND_BYTES +
     HAPPYWAN_EDIT_BYTES +
+    SPLIT_INTO_LAYERS_NB3_BYTES +
     SEED_AUDIO_SURFACES_BYTES,
 }
 

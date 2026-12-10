@@ -9,6 +9,13 @@
 // row to it). The bare row is the default hold (9 layers at 1K: 10 images).
 // The model_pricing seed (supabase/migrations) carries the same values
 // (static-costs-match-migrations.test.ts holds the two together).
+//
+// Nano Banana 3 (the node's second model) is priced per image returned:
+// `nano-banana-3-layers:<resolution>` is ONE image and `…:x<N>` is N times it.
+// A run holds `:x10` (LAYER_SPLIT_NB3_HOLD_IMAGES) and settles on the images it
+// stored, never above the hold. To reprice: change a resolution's ten rows
+// here (each N × the one-image row; price.test.ts holds them to it), the seed
+// in a new migration (`seed_model_price`), and the docs page's figures.
 import { layerSplitHoldCreditId } from "@nodaro/render-rules"
 import type { UnitPrice } from "../kit.js"
 import { descriptor } from "./descriptor.generated.js"
@@ -215,6 +222,46 @@ export const staticCosts = {
   "split-into-layers:2k:98": 1548,
   "split-into-layers:2k:99": 1563,
   "split-into-layers:2k:100": 1579,
+  "nano-banana-3-layers:1K": 20,
+  "nano-banana-3-layers:1K:x2": 40,
+  "nano-banana-3-layers:1K:x3": 60,
+  "nano-banana-3-layers:1K:x4": 80,
+  "nano-banana-3-layers:1K:x5": 100,
+  "nano-banana-3-layers:1K:x6": 120,
+  "nano-banana-3-layers:1K:x7": 140,
+  "nano-banana-3-layers:1K:x8": 160,
+  "nano-banana-3-layers:1K:x9": 180,
+  "nano-banana-3-layers:1K:x10": 200,
+  "nano-banana-3-layers:2K": 22,
+  "nano-banana-3-layers:2K:x2": 44,
+  "nano-banana-3-layers:2K:x3": 66,
+  "nano-banana-3-layers:2K:x4": 88,
+  "nano-banana-3-layers:2K:x5": 110,
+  "nano-banana-3-layers:2K:x6": 132,
+  "nano-banana-3-layers:2K:x7": 154,
+  "nano-banana-3-layers:2K:x8": 176,
+  "nano-banana-3-layers:2K:x9": 198,
+  "nano-banana-3-layers:2K:x10": 220,
+  "nano-banana-3-layers:4K": 31,
+  "nano-banana-3-layers:4K:x2": 62,
+  "nano-banana-3-layers:4K:x3": 93,
+  "nano-banana-3-layers:4K:x4": 124,
+  "nano-banana-3-layers:4K:x5": 155,
+  "nano-banana-3-layers:4K:x6": 186,
+  "nano-banana-3-layers:4K:x7": 217,
+  "nano-banana-3-layers:4K:x8": 248,
+  "nano-banana-3-layers:4K:x9": 279,
+  "nano-banana-3-layers:4K:x10": 310,
+  "nano-banana-3-layers:8K": 61,
+  "nano-banana-3-layers:8K:x2": 122,
+  "nano-banana-3-layers:8K:x3": 183,
+  "nano-banana-3-layers:8K:x4": 244,
+  "nano-banana-3-layers:8K:x5": 305,
+  "nano-banana-3-layers:8K:x6": 366,
+  "nano-banana-3-layers:8K:x7": 427,
+  "nano-banana-3-layers:8K:x8": 488,
+  "nano-banana-3-layers:8K:x9": 549,
+  "nano-banana-3-layers:8K:x10": 610,
 } as const
 
 export const price: UnitPrice = {

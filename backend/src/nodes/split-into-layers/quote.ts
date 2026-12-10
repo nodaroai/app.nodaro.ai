@@ -5,7 +5,19 @@
 // layers plus the base) at its size's tier (layerSplitHoldCreditId).
 import type { FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { LAYER_SPLIT_MAX_LAYERS, LAYER_SPLIT_PROMPT_MAX, layerSplitHoldCreditId, layerSplitImagesHeld, layerSplitMaxLayers, layerSplitTier } from "@nodaro/render-rules"
+import {
+  LAYER_SPLIT_MAX_LAYERS,
+  LAYER_SPLIT_MODELS,
+  LAYER_SPLIT_NB3_HOLD_IMAGES,
+  LAYER_SPLIT_NB3_RESOLUTIONS,
+  LAYER_SPLIT_PROMPT_MAX,
+  layerSplitHoldCreditId,
+  layerSplitImagesHeld,
+  layerSplitMaxLayers,
+  layerSplitModel,
+  layerSplitNb3Resolution,
+  layerSplitTier,
+} from "@nodaro/render-rules"
 import type { UnitQuote } from "../kit.js"
 import { findJobByIdempotencyKey } from "../../lib/dedup-fingerprint.js"
 import { safeUrlSchema } from "../../lib/url-validator.js"
@@ -21,8 +33,9 @@ function declaredSizes(): [string, ...string[]] {
   return values as [string, ...string[]]
 }
 
-// One image, how many layers at most, the size and an optional "what to
-// separate" description. The caller is req.userId (auth), never the body.
+// One image, the model (`provider`: Seedream 5.5 by default, or Nano Banana
+// 3), how many layers at most and the size (Seedream), the resolution (Nano
+// Banana 3) and an optional "what to separate" description. The caller is req.userId (auth), never the body.
 // The size enum is the node's declared one (its app field). Max layers keeps
 // the node's own 1-99 here on purpose: the 1-20 slider is the app's.
 // `sessionId` and `origin` are not declared: the job funnel (insertJob) reads
@@ -30,6 +43,8 @@ function declaredSizes(): [string, ...string[]] {
 function buildBody() {
   return z.object({
     imageUrl: safeUrlSchema,
+    provider: z.enum(LAYER_SPLIT_MODELS).optional(),
+    resolution: z.enum(LAYER_SPLIT_NB3_RESOLUTIONS).optional(),
     maxLayers: z.number().int().min(LAYER_SPLIT_MAX_LAYERS.min).max(LAYER_SPLIT_MAX_LAYERS.max).optional(),
     size: z.enum(declaredSizes()).optional(),
     prompt: z.string().max(LAYER_SPLIT_PROMPT_MAX).optional(),
@@ -54,6 +69,17 @@ async function validateSplitIntoLayers(req: FastifyRequest, reply: FastifyReply)
   const parsed = splitIntoLayersBody().safeParse(req.body)
   if (!parsed.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
   if (!isQuoting(req)) return undefined
+  if (layerSplitModel(parsed.data.provider) === "nano-banana-3") {
+    noteAdjustment(req, {
+      code: "max_images",
+      message: `Priced as ${LAYER_SPLIT_NB3_HOLD_IMAGES} images (the background and 9 layers) at ${layerSplitNb3Resolution(parsed.data.resolution)}: Nano Banana 3 decides how many layers it returns, and a run is never charged for more than this.`,
+    })
+    noteWarning(req, {
+      code: "settles_to_actual",
+      message: "This is the most the run can cost: it is charged per image it returns, and the difference is refunded when it finishes.",
+    })
+    return undefined
+  }
   const maxLayers = layerSplitMaxLayers(parsed.data.maxLayers)
   const sizes = layerSplitTier(parsed.data.size) === "2k" ? "2K and auto" : "1K and 1.5K"
   noteAdjustment(req, {

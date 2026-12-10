@@ -75,6 +75,12 @@ describe("split_into_layers", () => {
     })
   })
 
+  it("model nano-banana-3: posts the route's `provider` and the resolution", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "j-nb3" })
+    await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", model: "nano-banana-3", resolution: "4K" })
+    expect(received.body).toEqual({ imageUrl: "https://cdn.example/poster.png", provider: "nano-banana-3", resolution: "4K", mcp_client: "Claude", userId: "u1" })
+  })
+
   it("sends no lever it was not given (the route's defaults apply), and no blank prompt", async () => {
     const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "j-sil2" })
     await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", prompt: "   " })
@@ -105,6 +111,8 @@ describe("split_into_layers", () => {
     ["max_layers 100", { max_layers: 100 }],
     ["a size the route does not take", { size: "4K" }],
     ["a prompt past 2,000 characters", { prompt: "x".repeat(2001) }],
+    ["an unknown model", { model: "nano-banana-2" }],
+    ["a resolution the model does not take", { model: "nano-banana-3", resolution: "3K" }],
   ])("refuses %s at the schema, before any request", async (_name, extra) => {
     const { fastify, received } = stubRoute("POST", "/v1/split-into-layers", { jobId: "never" })
     const result = await callTool(serverWith(fastify), "split_into_layers", { image_url: "https://cdn.example/poster.png", ...extra })
@@ -118,7 +126,9 @@ describe("split_into_layers", () => {
       "image_asset_id",
       "image_url",
       "max_layers",
+      "model",
       "prompt",
+      "resolution",
       "size",
     ])
     const description = tool?.description ?? ""

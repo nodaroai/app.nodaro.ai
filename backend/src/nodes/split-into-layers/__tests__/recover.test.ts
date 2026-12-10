@@ -58,6 +58,8 @@ vi.mock("@/workers/shared.js", () => ({
   startProgressRamp: () => ({ stop: () => {} }),
 }))
 vi.mock("@/lib/storage.js", () => ({ uploadToR2: vi.fn() }))
+// The Nano Banana 3 background's size, read from its header (fail-open in production).
+vi.mock("@/lib/image-source-size.js", () => ({ probeImageDisplaySize: async () => ({ width: 1200, height: 800 }) }))
 vi.mock("@/lib/gpt-image-2-6-settle.js", () => ({ gptImage26AutoSettledBase: async () => undefined }))
 
 const kie = vi.hoisted(() => ({
@@ -80,7 +82,7 @@ vi.mock("@/lib/reconcile/persistence.js", async (importOriginal) => ({
 }))
 
 const lane = vi.hoisted(() => ({
-  base: vi.fn(async (id: string) => ({ "split-into-layers:1k:4": 40, "split-into-layers:1k:3": 31, "split-into-layers:1k:1": 13 } as Record<string, number>)[id]),
+  base: vi.fn(async (id: string) => ({ "split-into-layers:1k:4": 40, "split-into-layers:1k:3": 31, "split-into-layers:1k:1": 13, "nano-banana-3-layers:2K:x3": 66 } as Record<string, number>)[id]),
   markFailed: vi.fn(async (_id: string, _input: Record<string, unknown>) => true),
   refund: vi.fn(async (_id: string) => 1),
   bump: vi.fn(async (..._args: unknown[]) => undefined),
@@ -285,6 +287,23 @@ describe("split-into-layers: the reconcile finishes the job from its saved task"
     storage({ failing: ["job-1-layers-2"] })
     await tryInlineReconcile(savedRow())
     expect(effects()).toEqual(byWorker)
+  })
+
+  it("a Nano Banana 3 job is recovered on its own lane: the background first, full-canvas layers in list order, settled per image stored", async () => {
+    const nb3Input = buildJobInputData({ imageUrl: "https://r2/in.png", provider: "nano-banana-3", resolution: "2K" }, descriptor.type)
+    db.state.inputData = nb3Input
+    kie.poll.mockResolvedValue({ ...RECORD, resultJson: JSON.stringify({ resultUrls: ["https://kie/bg.jpg", "https://kie/a.png", "https://kie/b.png"] }), rawRecordInfo: { code: 200, data: {} } })
+    await reconcileKieJob({ ...savedRow(), input_data: nb3Input })
+    const fields = completedFields()
+    expect(fields.output_data.imageUrl).toBe("https://r2/job-1.png")
+    expect(fields.output_data.layers).toEqual(["https://r2/job-1-layers-1.png", "https://r2/job-1-layers-2.png"])
+    expect((fields.output_data.layerData as Array<Record<string, unknown>>).map((l) => [l.zIndex, l.box, l.name])).toEqual([
+      [1, { x1: 0, y1: 0, x2: 1200, y2: 800 }, undefined],
+      [2, { x1: 0, y1: 0, x2: 1200, y2: 800 }, undefined],
+    ])
+    expect(lane.base).toHaveBeenCalledWith("nano-banana-3-layers:2K:x3")
+    expect(committedCredits()).toBe(66)
+    expect(lane.refund).not.toHaveBeenCalled()
   })
 
   it("the delivery is one function: the unit's one finalize call is in it, and the worker and the recovery both call it", () => {

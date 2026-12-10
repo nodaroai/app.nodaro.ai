@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { layerSplitCreditIds } from "@nodaro/render-rules"
+import { LAYER_SPLIT_NB3_HOLD_IMAGES, layerSplitCreditIds, layerSplitNb3CreditIds, layerSplitSettledCreditId } from "@nodaro/render-rules"
 import { price } from "../price.ee.js"
 
 /**
@@ -18,7 +18,7 @@ describe("split-into-layers price", () => {
   it("one row per tier and image count (1–100), each the formula, plus the bare row at the default hold", () => {
     const ids = layerSplitCreditIds("split-into-layers")
     expect(ids).toHaveLength(200)
-    expect(Object.keys(price.staticCosts).sort()).toEqual(["split-into-layers", ...ids].sort())
+    expect(Object.keys(price.staticCosts).sort()).toEqual(["split-into-layers", ...ids, ...layerSplitNb3CreditIds()].sort())
     for (const tier of ["1k", "2k"] as const) {
       for (let k = 1; k <= 100; k++) expect(price.staticCosts[`split-into-layers:${tier}:${k}` as keyof typeof price.staticCosts], `${tier}:${k}`).toBe(base(tier, k))
     }
@@ -53,5 +53,42 @@ describe("split-into-layers price", () => {
     expect(id({ size: "4K", maxLayers: 500 })).toBe("split-into-layers:1k:100")
     expect(id({ maxLayers: 0 })).toBe("split-into-layers:1k:2")
     expect(id({ maxLayers: "7" })).toBe("split-into-layers:1k:8")
+  })
+})
+
+describe("split-into-layers price — Nano Banana 3 (per image returned)", () => {
+  const row = (id: string) => price.staticCosts[id as keyof typeof price.staticCosts]
+  /** The one-image rows (placeholder prices: Nano Banana 3's own image prices). */
+  const PER_IMAGE = { "1K": 20, "2K": 22, "4K": 31, "8K": 61 } as const
+
+  it("one row per resolution and image count (1–10): N times the one-image row", () => {
+    const ids = layerSplitNb3CreditIds()
+    expect(ids).toHaveLength(40)
+    for (const [res, per] of Object.entries(PER_IMAGE)) {
+      expect(row(`nano-banana-3-layers:${res}`)).toBe(per)
+      for (let n = 2; n <= LAYER_SPLIT_NB3_HOLD_IMAGES; n++) expect(row(`nano-banana-3-layers:${res}:x${n}`), `${res}:x${n}`).toBe(per * n)
+    }
+  })
+
+  it("a run holds 10 images at its resolution, whatever Max layers or size it carries", () => {
+    const id = price.creditId!
+    expect(LAYER_SPLIT_NB3_HOLD_IMAGES).toBe(10)
+    expect(id({ provider: "nano-banana-3" })).toBe("nano-banana-3-layers:1K:x10")
+    expect(id({ provider: "nano-banana-3", resolution: "8K", maxLayers: 2, size: "2K" })).toBe("nano-banana-3-layers:8K:x10")
+    expect(row(id({ provider: "nano-banana-3", resolution: "2K" }))).toBe(220)
+    // An unknown model is Seedream's default.
+    expect(id({ provider: "something-else" })).toBe("split-into-layers:1k:10")
+  })
+
+  it("settles on the images stored: fewer than the hold, at it, above it (capped) and the background alone", () => {
+    const settled = (images: number) => layerSplitSettledCreditId("split-into-layers", { provider: "nano-banana-3", resolution: "4K" }, images)
+    expect(settled(4)).toBe("nano-banana-3-layers:4K:x4")
+    expect(row(settled(4))).toBe(124)
+    expect(settled(10)).toBe("nano-banana-3-layers:4K:x10")
+    expect(settled(15)).toBe("nano-banana-3-layers:4K:x10")
+    expect(settled(1)).toBe("nano-banana-3-layers:4K")
+    expect(row(settled(1))).toBe(31)
+    // Seedream's settle never moves above its own hold either.
+    expect(layerSplitSettledCreditId("split-into-layers", { maxLayers: 3 }, 9)).toBe("split-into-layers:1k:4")
   })
 })

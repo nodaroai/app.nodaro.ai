@@ -1,5 +1,7 @@
-// Split into Layers' panel: Max layers held to 1–99, the four sizes in order,
-// the description with its live counter, and the hold line (credits on only).
+// Split into Layers' panel: the model (Seedream 5.5 by default, or Nano
+// Banana 3), Max layers held to 1–99 and the four sizes in order (Seedream),
+// the four resolutions (Nano Banana 3), the description with its live counter,
+// and the hold line (credits on only).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { layerSplitHoldCreditId } from "@nodaro/render-rules"
@@ -74,7 +76,7 @@ describe("split-into-layers config panel", () => {
 
   it("Size: 1K, 1.5K, 2K and Auto, in that order, 1K by default; picking one writes it", () => {
     const onUpdate = renderPanel()
-    const select = screen.getByRole("combobox") as HTMLSelectElement
+    const select = screen.getAllByRole("combobox")[1] as HTMLSelectElement
     expect([...select.options].map((o) => o.value)).toEqual(["1K", "1.5K", "2K", "auto"])
     expect([...select.options].map((o) => o.textContent)).toEqual(["1K", "1.5K", "2K", t("splitIntoLayers.sizeAuto")])
     expect(select.value).toBe("1K")
@@ -102,6 +104,31 @@ describe("split-into-layers config panel", () => {
     expect(m.useModelCredits).toHaveBeenCalledWith(id, (definition.priceRows as Record<string, number>)[id])
     const held = (definition.priceRows as Record<string, number>)[id]!
     expect(screen.getByText(t("splitIntoLayers.hold", { credits: held, layers: 20 }))).toBeTruthy()
+  })
+
+  it("Model: Seedream 5.5 by default, then Nano Banana 3; picking one writes `provider`", () => {
+    const onUpdate = renderPanel()
+    const model = screen.getAllByRole("combobox")[0] as HTMLSelectElement
+    expect([...model.options].map((o) => o.value)).toEqual(["seedream-5.5", "nano-banana-3"])
+    expect(model.value).toBe("seedream-5.5")
+    fireEvent.change(model, { target: { value: "nano-banana-3" } })
+    expect(onUpdate).toHaveBeenLastCalledWith({ provider: "nano-banana-3" })
+  })
+
+  it("Nano Banana 3: the resolution instead of Max layers and the size; 1K by default; the hold is 10 images at the resolution", () => {
+    const onUpdate = renderPanel({ provider: "nano-banana-3", resolution: "4K" })
+    expect(screen.queryByRole("spinbutton")).toBeNull()
+    const selects = screen.getAllByRole("combobox") as HTMLSelectElement[]
+    expect(selects).toHaveLength(2)
+    expect([...selects[1]!.options].map((o) => o.value)).toEqual(["1K", "2K", "4K", "8K"])
+    expect(selects[1]!.value).toBe("4K")
+    fireEvent.change(selects[1]!, { target: { value: "8K" } })
+    expect(onUpdate).toHaveBeenLastCalledWith({ resolution: "8K" })
+    const id = layerSplitHoldCreditId(definition.type, { provider: "nano-banana-3", resolution: "4K" })
+    expect(id).toBe("nano-banana-3-layers:4K:x10")
+    const held = (definition.priceRows as Record<string, number>)[id]!
+    expect(screen.getByText(t("splitIntoLayers.holdNb3", { credits: held, images: 10 }))).toBeTruthy()
+    expect(screen.getByText(t("splitIntoLayers.promptHintNb3"))).toBeTruthy()
   })
 
   it("no hold line when credits are off", () => {
