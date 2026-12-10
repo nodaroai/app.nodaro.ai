@@ -24,6 +24,8 @@ import {
 } from "./client.js"
 import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { providerFetch } from "../egress.js"
+import { providerDeadline, readProviderAnswer } from "../transport-error.js"
+import { POLL_MISSED, pollDrops, pollReadText } from "../poll-read.js"
 import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
@@ -71,11 +73,11 @@ async function postKieEndpoint(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(input),
-      signal: AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000).signal,
     }
   )
 
-  const responseText = await createResponse.text()
+  const responseText = await readProviderAnswer({ provider: "kie", operation }, createResponse)
   if (DEBUG) {
     console.log(`[KIE.ai ${label}] Response status: ${createResponse.status}`)
     console.log(`[KIE.ai ${label}] Response body: ${responseText.substring(0, 500)}`)
@@ -163,31 +165,32 @@ async function pollRunwayRecordDetail(
   apiKey: string,
 ): Promise<string> {
   let attempts = 0
+  const drops = pollDrops()
   while (attempts < MAX_POLL_ATTEMPTS_VIDEO) {
     attempts++
     await sleep(pollDelay(attempts))
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "runway.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/runway/record-detail?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "runway.recordInfo" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "runway.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/runway/record-detail?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => {
         if (DEBUG) console.log(`[KIE.ai ${label}] Poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+      },
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       if (DEBUG) console.warn(`[KIE.ai ${label}] Poll attempt ${attempts} failed: ${detailResponse.status}`)
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     if (DEBUG) {
       console.log(`[KIE.ai ${label}] Poll attempt ${attempts} response: ${detailText.substring(0, 300)}`)
     }
@@ -314,31 +317,32 @@ async function pollAlephRecordInfo(
   apiKey: string,
 ): Promise<string> {
   let attempts = 0
+  const drops = pollDrops()
   while (attempts < MAX_POLL_ATTEMPTS_VIDEO) {
     attempts++
     await sleep(pollDelay(attempts))
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "runway.aleph.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/aleph/record-info?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "runway.aleph.recordInfo" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "runway.aleph.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/aleph/record-info?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => {
         if (DEBUG) console.log(`[KIE.ai Aleph] Poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+      },
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       if (DEBUG) console.warn(`[KIE.ai Aleph] Poll attempt ${attempts} failed: ${detailResponse.status}`)
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     if (DEBUG) {
       console.log(`[KIE.ai Aleph] Poll attempt ${attempts} response: ${detailText.substring(0, 300)}`)
     }

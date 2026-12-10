@@ -36,60 +36,17 @@ import { createRequire } from "node:module"
 import { Agent } from "undici"
 import { LLM_ROUTE_REQUEST_TIMEOUT_MS } from "../../lib/llm-route-timeout.js"
 import { DrainAbortError, isWorkerDraining } from "../../lib/worker-drain.js"
-
-/**
- * Transport codes that mean "no connection was ever established", so the
- * request cannot have been seen by the API. Anything else — including every
- * mid-flight socket error — is NOT in this set, on purpose (see the header).
- */
-const NEVER_DELIVERED_CODES = new Set([
-  "ECONNREFUSED",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "UND_ERR_CONNECT_TIMEOUT",
-])
+import { describeFetchError, isNeverDeliveredTransportError } from "../../lib/network-errors.js"
 
 /** ~1.75s total across three attempts — long enough to ride out a listener
  *  that is restarting, short enough that a real outage still fails the node
  *  rather than parking the execution. */
 const RETRY_DELAYS_MS: readonly number[] = [250, 1_500]
 
-/** Every `{ code, message }` in the cause chain, outermost first. */
-function causeChain(err: unknown): Array<{ code?: string; message?: string }> {
-  const out: Array<{ code?: string; message?: string }> = []
-  let cursor: unknown = err
-  // Bounded: a malformed cause cycle must not spin.
-  for (let depth = 0; cursor && typeof cursor === "object" && depth < 8; depth++) {
-    const record = cursor as { code?: unknown; message?: unknown; cause?: unknown }
-    out.push({
-      code: typeof record.code === "string" ? record.code : undefined,
-      message: typeof record.message === "string" ? record.message : undefined,
-    })
-    if (record.cause === cursor) break
-    cursor = record.cause
-  }
-  return out
-}
-
-/** True when the failure proves the API never received the request. */
-export function isNeverDeliveredTransportError(err: unknown): boolean {
-  return causeChain(err).some((link) => link.code !== undefined && NEVER_DELIVERED_CODES.has(link.code))
-}
-
-/**
- * `TypeError: fetch failed` → `fetch failed (ECONNREFUSED: connect ECONNREFUSED
- * 127.0.0.1:9000)`. The outer message stays first so existing log greps still
- * match; everything the cause chain knows follows it.
- */
-export function describeFetchError(err: unknown): string {
-  const chain = causeChain(err)
-  const head = chain[0]?.message ?? String(err)
-  const detail = chain
-    .slice(1)
-    .map((link) => [link.code, link.message].filter(Boolean).join(": "))
-    .filter((text) => text.length > 0)
-  return detail.length > 0 ? `${head} (${detail.join(" ← ")})` : head
-}
+// The classifier is the shared one (lib/network-errors.ts): the same "never
+// delivered" rule the provider egress sends again on. Re-exported for this
+// module's callers and its test.
+export { describeFetchError, isNeverDeliveredTransportError }
 
 export interface LoopbackFetchOptions {
   /** Label used in the thrown message, e.g. the route path. */

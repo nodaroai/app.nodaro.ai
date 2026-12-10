@@ -21,6 +21,8 @@ import {
 } from "./client.js"
 import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { providerFetch } from "../egress.js"
+import { providerDeadline, readProviderAnswer } from "../transport-error.js"
+import { POLL_MISSED, pollDrops, pollReadText } from "../poll-read.js"
 import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { applyProviderSafety, kieSafetyEntry } from "../../lib/provider-safety.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
@@ -72,11 +74,11 @@ export async function runFluxKontextTask(
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(30_000),
+        signal: providerDeadline(30_000).signal,
       }
     )
 
-    const responseText = await createResponse.text()
+    const responseText = await readProviderAnswer({ provider: "kie", operation: "kontext.generate" }, createResponse)
     if (DEBUG) {
       console.log(`[KIE.ai Kontext] Response status: ${createResponse.status}`)
       console.log(`[KIE.ai Kontext] Response body: ${responseText.substring(0, 500)}`)
@@ -141,24 +143,25 @@ export async function pollKontextTask(
   }
 
   let attempts = 0
+  const drops = pollDrops()
   while (attempts < maxAttempts) {
     attempts++
     await sleep(pollDelay(attempts))
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "kontext.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/flux/kontext/record-info?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "kontext.recordInfo" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "kontext.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/flux/kontext/record-info?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => {
         if (DEBUG) console.log(`[KIE.ai Kontext] Poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+      },
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       console.warn(
@@ -167,7 +170,7 @@ export async function pollKontextTask(
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     if (DEBUG) {
       console.log(`[KIE.ai Kontext] Poll attempt ${attempts} response: ${detailText.substring(0, 300)}`)
     }

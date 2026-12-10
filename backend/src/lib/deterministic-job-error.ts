@@ -39,6 +39,17 @@
  *   retry to the reconcile, which does not recover them), so waiting for one
  *   only delays the failure and the refund.
  *
+ * NOT this mark: a provider call that starts paid work and failed in the
+ * network after it may have reached the provider. That failure says nothing
+ * about the job's inputs, so it carries a mark of its own
+ * (`mayHaveStartedWork`, read by `lib/network-errors.ts ::
+ * mayHaveStartedProviderWork`), and the video worker decides from the job's
+ * own state whether it ends now: a job holding nothing to resume from (no
+ * saved provider task, no checkpoint) is failed and refunded on that attempt,
+ * so the send is not repeated; any other job keeps its retries and resumes.
+ * Readers of this mark (private plugins included) must never see it on a
+ * network failure.
+ *
  * WHY A MARKER PROPERTY (not just `instanceof`): same reason as
  * `PostProcessingError` — a re-thrown or wrapped error can lose its prototype
  * but keep own properties; `isDeterministicJobError` also walks the `cause`

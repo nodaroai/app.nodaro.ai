@@ -1,6 +1,7 @@
 import { config } from "../../lib/config.js"
 import { requireProviderKey } from "../provider-keys.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { providerDeadline } from "../transport-error.js"
 import { ELEVENLABS_BASE_URL } from "./client.js"
 import { defaultAllowedVoiceId } from "../../lib/voice-policy.js"
 import { FALLBACK_VOICES, PREMADE_VOICE_IDS } from "../../lib/premade-voices.js"
@@ -137,15 +138,14 @@ async function fetchStoredVoiceSettings(voiceId: string, apiKey: string): Promis
   const cached = storedSettingsCache.get(voiceId)
   if (cached && Date.now() < cached.expiresAt) return cached.value
   let value: StoredVoiceSettings | null = null
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), VOICE_SETTINGS_TIMEOUT_MS)
+  const deadline = providerDeadline(VOICE_SETTINGS_TIMEOUT_MS)
   try {
     const res = await providerFetch(
       { provider: "elevenlabs", operation: "tts.voiceSettings", modelKey: null, body: undefined, dimensions: {} },
       `${ELEVENLABS_BASE_URL}/v1/voices/${voiceId}/settings`,
       {
         headers: { "xi-api-key": apiKey },
-        signal: controller.signal,
+        signal: deadline.signal,
       },
     )
     if (res.ok) value = (await res.json()) as StoredVoiceSettings
@@ -153,7 +153,7 @@ async function fetchStoredVoiceSettings(voiceId: string, apiKey: string): Promis
     // Network failure OR timeout → fall back to API defaults below; never fail the job
     // over a fidelity lookup.
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
   if (storedSettingsCache.size >= SETTINGS_CACHE_MAX) storedSettingsCache.clear()
   storedSettingsCache.set(voiceId, { value, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS })
@@ -258,8 +258,7 @@ async function renderElevenLabsTTS(
     // Hard timeout so a stalled connection can never idle a worker slot until undici's
     // ~300s implicit bound — this makes that bound explicit and attributable. Generous
     // because 40k-char turbo narrations legitimately take minutes to synthesize.
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), TTS_GENERATION_TIMEOUT_MS)
+    const deadline = providerDeadline(TTS_GENERATION_TIMEOUT_MS)
     try {
       return await providerFetch(
         {
@@ -280,16 +279,18 @@ async function renderElevenLabsTTS(
             Accept: withTimestamps ? "application/json" : acceptMime,
           },
           body: JSON.stringify(body),
-          signal: controller.signal,
+          signal: deadline.signal,
         },
       )
     } catch (err) {
-      if (controller.signal.aborted) {
-        throw new Error(`ElevenLabs TTS timed out after ${TTS_GENERATION_TIMEOUT_MS / 1000}s`)
+      if (deadline.timedOut()) {
+        // The egress's failure stays the cause: a timed-out send may have
+        // reached the provider, and its mark ends the job rather than send it again.
+        throw new Error(`ElevenLabs TTS timed out after ${TTS_GENERATION_TIMEOUT_MS / 1000}s`, { cause: err })
       }
       throw err
     } finally {
-      clearTimeout(timer)
+      deadline.clear()
     }
   }
 

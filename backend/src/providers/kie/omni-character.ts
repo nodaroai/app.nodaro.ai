@@ -37,6 +37,7 @@ import { createHash } from "node:crypto"
 import { config } from "../../lib/config.js"
 import { throwIfJobCancelled } from "../../lib/job-cancellation.js"
 import { providerFetch, readUserSafeMessage, type EgressMeta } from "../egress.js"
+import { providerDeadline, readProviderAnswer } from "../transport-error.js"
 import { requireKieKey, createSanitizedError, KIE_API_BASE, type KieError } from "./client.js"
 import { SOUND_ONLY_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { checkKieSend, kieRequestMode, kieSendInert } from "../../lib/content-check-send.js"
@@ -269,11 +270,11 @@ async function postOmniCreate(args: {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
+      signal: providerDeadline(60_000).signal,
     },
   )
 
-  const text = await response.text()
+  const text = await readProviderAnswer({ provider: "kie", operation }, response)
   if (!response.ok) {
     throw createSanitizedError(
       `${label} failed: ${response.status} - ${text}`,

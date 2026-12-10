@@ -1,6 +1,7 @@
 import { config } from "../../lib/config.js"
 import { requireProviderKey } from "../provider-keys.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { providerDeadline } from "../transport-error.js"
 import { ELEVENLABS_BASE_URL } from "./client.js"
 import { resolveDirectVoiceId } from "./direct-tts.js"
 import { normalizeElevenLabsLanguageCode } from "./language-code.js"
@@ -105,8 +106,7 @@ export async function directElevenLabsDialogue(
   const withTimestamps = dialogueSupportsTimestamps(provider)
   const url = `${ELEVENLABS_BASE_URL}/v1/text-to-dialogue${withTimestamps ? "/with-timestamps" : ""}`
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), DIALOGUE_GENERATION_TIMEOUT_MS)
+  const deadline = providerDeadline(DIALOGUE_GENERATION_TIMEOUT_MS)
   let response: Response
   try {
     response = await providerFetch(
@@ -129,16 +129,18 @@ export async function directElevenLabsDialogue(
           Accept: withTimestamps ? "application/json" : "audio/mpeg",
         },
         body: JSON.stringify(body),
-        signal: controller.signal,
+        signal: deadline.signal,
       },
     )
   } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(`ElevenLabs dialogue timed out after ${DIALOGUE_GENERATION_TIMEOUT_MS / 1000}s`)
+    if (deadline.timedOut()) {
+      // The egress's failure stays the cause: a timed-out send may have
+      // reached the provider, and its mark ends the job rather than send it again.
+      throw new Error(`ElevenLabs dialogue timed out after ${DIALOGUE_GENERATION_TIMEOUT_MS / 1000}s`, { cause: err })
     }
     throw err
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
 
   if (!response.ok) {

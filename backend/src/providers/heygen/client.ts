@@ -12,6 +12,7 @@
 import { config } from "../../lib/config.js"
 import { requireProviderKey } from "../provider-keys.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { callCreatesWork, readProviderAnswer } from "../transport-error.js"
 import type { RawHeygenErrorBody } from "./types.js"
 
 export const HEYGEN_BASE_URL = "https://api.heygen.com"
@@ -84,10 +85,11 @@ export async function heygenFetch<T>(path: string, init?: RequestInit, meta?: He
     ...(init?.headers as Record<string, string> | undefined),
   }
 
+  const operation = meta?.operation ?? `heygen${new URL(url).pathname}`
   const response = await providerFetch(
     {
       provider: "heygen",
-      operation: meta?.operation ?? `heygen${new URL(url).pathname}`,
+      operation,
       modelKey: meta?.modelKey ?? null,
       body: init?.body,
       dimensions: meta?.dimensions ?? {},
@@ -96,10 +98,14 @@ export async function heygenFetch<T>(path: string, init?: RequestInit, meta?: He
     { ...init, headers },
   )
 
+  // The body, read whole. A connection cut while it arrives is a network
+  // failure, typed like one: a render's create may then exist (never sent
+  // again), and a status read polls again (`poll-read.ts`).
+  const text = await readProviderAnswer({ provider: "heygen", operation }, response, callCreatesWork(init?.method))
   // Parse JSON regardless of status — the body may contain useful error info
   let body: T & RawHeygenErrorBody
   try {
-    body = (await response.json()) as T & RawHeygenErrorBody
+    body = JSON.parse(text) as T & RawHeygenErrorBody
   } catch {
     // Non-JSON body on an error status
     throw new HeygenError(

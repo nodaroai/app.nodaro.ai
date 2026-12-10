@@ -14,7 +14,9 @@ import { isAlternateRoutePending } from "../lib/alternate-route.js"
 import { ALTERNATE_ROUTE_PROVIDER_KIND, alternateRouteRecordOf } from "../lib/alternate-route-request.js"
 import { isDeterministicJobError } from "../lib/deterministic-job-error.js"
 import { declaredJobBudgetMs } from "../lib/job-budget.js"
-import { providerDetailOf } from "../lib/provider-error-detail.js"
+import { providerDetailOf, redactDetailText } from "../lib/provider-error-detail.js"
+import { transportDetailsOf } from "../lib/network-errors.js"
+import { endsOnAmbiguousSend } from "./ambiguous-send.js"
 import { ffmpegFailureLogOf } from "../providers/video/ffmpeg-failure-detail.js"
 import { userFacingMessage } from "../lib/user-facing-error.js"
 import { markJobFailed } from "../lib/job-failure.js"
@@ -669,7 +671,11 @@ export function createVideoWorker() {
       } else {
         // Any other provider's raw reply (a Replicate refusal, wrapped or
         // not) on the same one line — redacted, as `error_detail` stores it.
-        const detail = providerDetailOf(err)
+        // A provider network failure's own detail (the call, the codes and
+        // words of its cause chain) is for this line only: it can name a host
+        // or an address, and `error_detail` is returned to the job's owner.
+        const transportDetails = transportDetailsOf(err)
+        const detail = providerDetailOf(err) ?? (transportDetails ? redactDetailText(transportDetails) : null)
         console.error(`[worker] Job ${jobId} failed:`, detail ? `${message} | provider: ${detail}` : message)
       }
       // An ffmpeg failure's whole detail (how it ended, every error line, with
@@ -695,7 +701,12 @@ export function createVideoWorker() {
       // The provider refused the INPUT VIDEO of a job that sent one: the
       // same clip is refused again, so it is final now too.
       const inputVideoRefused = inputVideoRefusedOf(err) && sentVideoInput(job.data)
-      const finalAttempt = block || deterministic || inputVideoRefused ? true : isFinalJobAttempt(job)
+      // A send that may have started paid work at the provider, on a job that
+      // holds no saved task and no checkpoint: a retry would send it again
+      // (workers/ambiguous-send.ts). Final now, like the cases above.
+      const ambiguousSend = !block && !deterministic && !inputVideoRefused &&
+        (await endsOnAmbiguousSend(jobId, err, Object.hasOwn(privatePluginHandlers, job.name)))
+      const finalAttempt = block || deterministic || inputVideoRefused || ambiguousSend ? true : isFinalJobAttempt(job)
 
       // Post-provider self-heal (audit spec, worker branch). On the FINAL
       // attempt, a PostProcessingError means the provider already delivered
@@ -848,8 +859,9 @@ export function createVideoWorker() {
         // machinery (precedent: social-publish-worker.ts's `definitive`
         // branch). A deterministic refusal is the same case: the row is
         // already failed + refunded above, and a retry would re-download
-        // every input to fail the same way. A refused input video, likewise.
-        if (block || deterministic || inputVideoRefused) {
+        // every input to fail the same way. A refused input video, likewise,
+        // and a send that may have started paid work (a retry re-sends it).
+        if (block || deterministic || inputVideoRefused || ambiguousSend) {
           throw new UnrecoverableError(errorMessage)
         }
       }

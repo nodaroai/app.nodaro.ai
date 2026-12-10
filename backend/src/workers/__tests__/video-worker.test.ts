@@ -104,7 +104,11 @@ vi.mock("bullmq", () => {
   class DelayedError extends Error {
     constructor(message = "Delayed") { super(message); this.name = "DelayedError" }
   }
-  return { Worker: MockWorker, DelayedError }
+  // A final failure ends the job with no BullMQ retry; the tests assert `instanceof`.
+  class UnrecoverableError extends Error {
+    constructor(message?: string) { super(message); this.name = "UnrecoverableError" }
+  }
+  return { Worker: MockWorker, DelayedError, UnrecoverableError }
 })
 
 // IORedis mock — must be a class (called with `new`)
@@ -263,6 +267,7 @@ import { KieError } from "../../providers/kie/client.js"
 // on isPostProcessingError, so tests must throw the genuine type.
 import { PostProcessingError } from "../../lib/post-processing-error.js"
 import { HouseModelRunPendingError } from "../../lib/house-model-failure.js"
+import { ProviderTransportError } from "../../providers/transport-error.js"
 import { AlternateRoutePendingError } from "../../lib/alternate-route.js"
 // Real class (module not mocked) — the drain branch discriminates on
 // instanceof DrainAbortError, so tests must throw the genuine type.
@@ -271,7 +276,7 @@ import { DrainAbortError, beginWorkerDrain, _resetWorkerDrainForTests } from "..
 // drive the actual claim-time refusal, not a stand-in for it.
 import { createStageJournal } from "../../lib/private-plugins/stage-journal.js"
 import type { PluginStageKey, PluginStageToolkit } from "../../lib/private-plugins/scene3d-contract.js"
-import { DelayedError } from "bullmq"
+import { DelayedError, UnrecoverableError } from "bullmq"
 import { ConcurrencyGate, type LaneClient, type WakeTarget } from "../../lib/concurrency-lanes/gate.js"
 import { makeFakeLaneClient, makeFakeLaneStore } from "../../lib/concurrency-lanes/__tests__/fake-lane-redis.js"
 import { registerWakeTargetsHandler, resetWorkerAdmitHooksForTests } from "../../lib/concurrency-lanes/worker-admit.js"
@@ -1085,6 +1090,131 @@ describe("video worker processor", () => {
     expect(mocks.mockUpdate).not.toHaveBeenCalledWith(
       expect.objectContaining({ status: "failed" }),
     )
+  })
+
+  // -------------------------------------------------------------------------
+  // A send that may have started paid work (decided 2026-12-10,
+  // workers/ambiguous-send.ts): a create whose connection dropped after it
+  // left. A retry would send it again, so a job holding nothing to resume
+  // from ends now — failed and refunded ONCE, no BullMQ retry. A job holding
+  // a saved task or a checkpoint keeps its retries (they resume, never
+  // re-send), and so does a job type a private plugin serves.
+  // -------------------------------------------------------------------------
+  describe("a send that may have started paid work", () => {
+    const dropped = () =>
+      new ProviderTransportError(
+        { provider: "kie", operation: "jobs.createTask" },
+        Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET", syscall: "read" }) }),
+        { createsWork: true },
+      )
+    const neverLeft = () =>
+      new ProviderTransportError(
+        { provider: "kie", operation: "jobs.createTask" },
+        Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED", syscall: "connect" }) }),
+        { createsWork: true },
+      )
+    const failedWrites = () => mocks.mockUpdate.mock.calls.filter(([row]) => (row as { status?: string }).status === "failed")
+    // `clearAllMocks` keeps values queued with `…Once`: a value an earlier case
+    // left unread would answer these cases' reads, and one left here would
+    // answer the next block's. Start and end with empty queues.
+    const emptyQueues = () => {
+      mocks.mockIsFinalJobAttempt.mockReset()
+      mocks.mockIsFinalJobAttempt.mockReturnValue(true)
+      mocks.mockSingle.mockReset()
+      mocks.mockSingle.mockResolvedValue({ data: mockJobRecord(), error: null })
+    }
+    beforeEach(emptyQueues)
+    afterEach(emptyQueues)
+
+    it("a job with no saved task and no checkpoint ends now, on a non-final attempt: failed, refunded exactly once, no retry", async () => {
+      // Every attempt reads as non-final (the mark decides before the attempt is asked).
+      mocks.mockIsFinalJobAttempt.mockReturnValue(false)
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+        .mockResolvedValueOnce({ data: { provider_task_id: null, output_data: null }, error: null })
+      const err = dropped()
+      mocks.mockHandler.mockRejectedValueOnce(err)
+
+      await expect(processor(makeBullJob("generate-image"))).rejects.toBeInstanceOf(UnrecoverableError)
+
+      expect(failedWrites()).toHaveLength(1)
+      expect(failedWrites()[0]![0]).toMatchObject({ error_message: err.userMessage })
+      expect(mocks.mockRefundJobCredits).toHaveBeenCalledTimes(1)
+      expect(mocks.mockRefundJobCredits).toHaveBeenCalledWith("usage-1", "job-1", err, { chargeBilledRefusal: false })
+    })
+
+    it("a job whose row holds a checkpoint keeps its retries: not failed, not refunded", async () => {
+      mocks.mockIsFinalJobAttempt.mockReturnValueOnce(false)
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+        .mockResolvedValueOnce({ data: { provider_task_id: null, output_data: { pro: { segments: [{ done: true }] } } }, error: null })
+      const err = dropped()
+      mocks.mockHandler.mockRejectedValueOnce(err)
+
+      const thrown = await processor(makeBullJob("generate-image")).catch((e: unknown) => e)
+      expect(thrown).toBe(err)
+      expect(thrown).not.toBeInstanceOf(UnrecoverableError)
+      expect(failedWrites()).toHaveLength(0)
+      expect(mocks.mockRefundJobCredits).not.toHaveBeenCalled()
+    })
+
+    it("a job whose row holds a saved provider task keeps its retries (they resume the task)", async () => {
+      mocks.mockIsFinalJobAttempt.mockReturnValueOnce(false)
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+        .mockResolvedValueOnce({ data: { provider_task_id: "task-1", output_data: null }, error: null })
+      const err = dropped()
+      mocks.mockHandler.mockRejectedValueOnce(err)
+
+      await expect(processor(makeBullJob("generate-image"))).rejects.toBe(err)
+      expect(failedWrites()).toHaveLength(0)
+      expect(mocks.mockRefundJobCredits).not.toHaveBeenCalled()
+    })
+
+    it("a row that cannot be read counts as holding progress: the job keeps its retries", async () => {
+      mocks.mockIsFinalJobAttempt.mockReturnValueOnce(false)
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+        .mockResolvedValueOnce({ data: null, error: { message: "timeout" } })
+      mocks.mockHandler.mockRejectedValueOnce(dropped())
+
+      await expect(processor(makeBullJob("generate-image"))).rejects.not.toBeInstanceOf(UnrecoverableError)
+      expect(failedWrites()).toHaveLength(0)
+      expect(mocks.mockRefundJobCredits).not.toHaveBeenCalled()
+    })
+
+    it("a job type a private plugin serves is never ended by the mark (its progress lives outside this row)", async () => {
+      mocks.mockIsFinalJobAttempt.mockReturnValueOnce(false)
+      mocks.mockSingle.mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+      const err = dropped()
+      mocks.mockPluginHandler.mockRejectedValueOnce(err)
+
+      await expect(processor(makeBullJob("pro-3d-render"))).rejects.toBe(err)
+      expect(failedWrites()).toHaveLength(0)
+      expect(mocks.mockRefundJobCredits).not.toHaveBeenCalled()
+    })
+
+    it("a request that never left keeps the queue's retries", async () => {
+      mocks.mockIsFinalJobAttempt.mockReturnValueOnce(false)
+      mocks.mockSingle.mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+      const err = neverLeft()
+      mocks.mockHandler.mockRejectedValueOnce(err)
+
+      await expect(processor(makeBullJob("generate-image"))).rejects.toBe(err)
+      expect(failedWrites()).toHaveLength(0)
+      expect(mocks.mockRefundJobCredits).not.toHaveBeenCalled()
+    })
+
+    it("on the final attempt the job is refunded exactly once either way", async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+        .mockResolvedValueOnce({ data: { provider_task_id: null, output_data: null }, error: null })
+      mocks.mockHandler.mockRejectedValueOnce(dropped())
+
+      await expect(processor(makeBullJob("generate-image"))).rejects.toBeInstanceOf(UnrecoverableError)
+      expect(failedWrites()).toHaveLength(1)
+      expect(mocks.mockRefundJobCredits).toHaveBeenCalledTimes(1)
+    })
   })
 
   // -------------------------------------------------------------------------

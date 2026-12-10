@@ -2,6 +2,7 @@ import { openAsBlob } from "node:fs"
 import { basename } from "node:path"
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { providerDeadline } from "../transport-error.js"
 import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 
 /**
@@ -118,8 +119,7 @@ export async function directAudioIsolation(
   form.append("file_format", "other")
 
   const timeoutMs = options.timeoutMs ?? audioIsolationTimeoutMs(options.audioSec)
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const deadline = providerDeadline(timeoutMs)
   let response: Response
   try {
     response = await providerFetch(
@@ -131,18 +131,20 @@ export async function directAudioIsolation(
         // xi-api-key only — NO Content-Type, so fetch sets the multipart boundary.
         headers,
         body: form,
-        signal: controller.signal,
+        signal: deadline.signal,
       },
     )
   } catch (err) {
-    if (controller.signal.aborted) {
-      throw Object.assign(new Error("Audio Isolation took too long and was stopped. Try again, or split the audio into shorter parts."), {
+    if (deadline.timedOut()) {
+      // The egress's failure stays the cause: a timed-out send may have
+      // reached the provider, and its mark ends the job rather than send it again.
+      throw Object.assign(new Error("Audio Isolation took too long and was stopped. Try again, or split the audio into shorter parts.", { cause: err }), {
         internalDetails: `ElevenLabs audio isolation timed out after ${timeoutMs}ms`,
       })
     }
     throw err
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
 
   if (!response.ok) {

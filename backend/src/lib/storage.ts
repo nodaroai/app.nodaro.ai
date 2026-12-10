@@ -9,6 +9,9 @@ import { extname } from "node:path"
 import { Readable, Transform } from "node:stream"
 import { config } from "./config.js"
 import { safeFetch } from "./safe-fetch.js"
+import { causeChain, describeFetchError, isTransportError } from "./network-errors.js"
+import { isWorkerDraining } from "./worker-drain.js"
+import { sleep } from "./sleep.js"
 import { assertOrdinaryMediaKey } from "./retained-image-keys.js"
 import { keptStoragePrefix, type KeptStoragePrefix } from "./kept-storage-prefixes.js"
 import { heldAmong, LegalHoldUnavailableError } from "./legal-hold.js"
@@ -532,6 +535,40 @@ class SizeLimitedStream extends Transform {
 }
 
 /**
+ * The pauses before each re-send of a store's source download after a network
+ * failure (2 re-sends, ~4 s). The download is a GET of a file the provider has
+ * already made, so sending it again is safe; only the request itself is
+ * re-sent (a body cut mid-stream fails the store, as before).
+ */
+const SOURCE_FETCH_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000]
+
+/** The least time a re-send of the source download must have left after its pause, or it is not made. */
+const SOURCE_FETCH_RESEND_ROOM_MS = 10_000
+
+/**
+ * `safeFetch` of a store's source, sent again on a network failure (never on
+ * a refusal of its own). Every attempt, and the body the upload then streams,
+ * share the link copy's ONE time limit (`STORAGE_LINK_COPY_FETCH_MS`), which a
+ * budget that counts a link copy reads: a re-send takes only what is left of
+ * it, and none is made when too little is left.
+ */
+async function fetchSourceForStore(sourceUrl: string): Promise<Response> {
+  const endsAt = Date.now() + STORAGE_LINK_COPY_FETCH_MS
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await safeFetch(sourceUrl, { timeoutMs: Math.max(1, endsAt - Date.now()) })
+    } catch (err) {
+      const refusedHere = causeChain(err).some((link) => link.message?.startsWith("safeFetch:") === true)
+      if (refusedHere || !isTransportError(err) || attempt >= SOURCE_FETCH_RETRY_DELAYS_MS.length || isWorkerDraining()) throw err
+      const delay = SOURCE_FETCH_RETRY_DELAYS_MS[attempt]!
+      if (endsAt - Date.now() < delay + SOURCE_FETCH_RESEND_ROOM_MS) throw err
+      console.warn(`[uploadToR2] source download failed (${describeFetchError(err)}) — sending again (${attempt + 1}/${SOURCE_FETCH_RETRY_DELAYS_MS.length}) in ${delay}ms`)
+      await sleep(delay)
+    }
+  }
+}
+
+/**
  * Stream a remote URL directly to R2, bounded by
  * `min(getSizeLimit(type), opts.remainingQuotaBytes ?? ∞)` via
  * SizeLimitedStream. Content-Length is an advisory early-reject only.
@@ -587,7 +624,7 @@ export async function uploadToR2(
   // internal IP (cloud metadata, admin service, 127.0.0.1) would stream that
   // response into R2 and return the public URL — a read-oracle for internal
   // HTTP. See backend/src/lib/safe-fetch.ts.
-  const response = await safeFetch(sourceUrl, { timeoutMs: STORAGE_LINK_COPY_FETCH_MS })
+  const response = await fetchSourceForStore(sourceUrl)
   if (!response.ok) {
     throw new Error(`Failed to download ${type}: ${response.status}`)
   }

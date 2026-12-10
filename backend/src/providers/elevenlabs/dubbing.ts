@@ -4,6 +4,7 @@ import type { ReconcileOpts } from "../provider.interface.js"
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders, fetchMediaFromUrl } from "./client.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import { providerFetch } from "../egress.js"
+import { POLL_MISSED, pollDrops, pollPause, pollRead } from "../poll-read.js"
 
 /**
  * Byte cap for sources this server buffers into memory before re-uploading to
@@ -258,17 +259,21 @@ export async function waitForDubbing(
   const start = Date.now()
 
   let last: DubbingStatus | undefined
+  const drops = pollDrops()
   while (Date.now() - start < maxWaitMs) {
-    const status = await pollDubbingStatus(dubbingId)
-    last = status
-    onProgress?.(status.status)
+    // A status read is idempotent: a short network drop is ridden out (poll-read.ts).
+    const status = await pollRead(drops, { provider: "elevenlabs", operation: "dubbing.status" }, () => pollDubbingStatus(dubbingId))
+    if (status !== POLL_MISSED) {
+      last = status
+      onProgress?.(status.status)
 
-    if (status.status === "dubbed") return status
-    if (status.status === "failed") {
-      throw new Error(`Dubbing failed: ${status.error ?? "Unknown error"}`)
+      if (status.status === "dubbed") return status
+      if (status.status === "failed") {
+        throw new Error(`Dubbing failed: ${status.error ?? "Unknown error"}`)
+      }
     }
 
-    await new Promise((r) => setTimeout(r, intervalMs))
+    await pollPause(intervalMs)
   }
 
   if (opts?.throwOnTimeout === false && last) return last

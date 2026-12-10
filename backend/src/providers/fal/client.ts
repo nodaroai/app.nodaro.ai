@@ -28,6 +28,7 @@ import { config } from "../../lib/config.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { egressSdkFetch } from "../egress.js"
+import { POLL_MISSED, pollDrops, pollPause, pollRead } from "../poll-read.js"
 import { checkSupplierSend, sendJobIdOf, type SupplierSendCheck } from "../../lib/content-check-send.js"
 
 /** Default poll cadence (ms). fal's own SDK defaults to 500ms; 3s keeps our
@@ -139,9 +140,6 @@ function ensureConfigured(coverage?: ProviderKeyCoverage): void {
 export function __resetFalConfiguredForTests(): void {
   configured = false
 }
-
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * Normalize ANY fal failure signal into a single non-empty, informative reason
@@ -305,22 +303,22 @@ export async function runFalRequest(opts: {
   const maxPolls = opts.maxPolls ?? MAX_POLLS
   const waitStarted = Date.now()
   const pastDeadline = (): boolean => opts.maxWaitMs !== undefined && Date.now() - waitStarted >= opts.maxWaitMs
+  const drops = pollDrops()
   for (let i = 0; i < maxPolls && !pastDeadline(); i++) {
-    let statusResp: { status: string; error?: unknown }
+    let statusResp: { status: string; error?: unknown } | undefined
     try {
-      statusResp = (await fal.queue.status(opts.endpoint, { requestId })) as {
-        status: string
-        error?: unknown
+      // A status read is idempotent: a short network drop is ridden out
+      // (poll-read.ts), on top of the SDK's own retries of it.
+      const read = await pollRead(drops, { provider: "fal", operation: "queue.status" }, () => fal.queue.status(opts.endpoint, { requestId }))
+      if (read !== POLL_MISSED) {
+        statusResp = read as { status: string; error?: unknown }
+        statusErrors = 0
       }
     } catch (err) {
       if (++statusErrors > statusErrorRetries) throw err
-      await sleep(interval)
-      continue
     }
-    statusErrors = 0
-    const status = statusResp.status
 
-    if (status === "COMPLETED") {
+    if (statusResp?.status === "COMPLETED") {
       try {
         const result = (await fal.queue.result(opts.endpoint, { requestId })) as {
           data: unknown
@@ -334,11 +332,11 @@ export async function runFalRequest(opts: {
     // Defensive: the published types only cover IN_QUEUE/IN_PROGRESS/COMPLETED,
     // but the REST queue can surface a terminal error status. Treat anything
     // that isn't a known in-flight status as a failure.
-    if (status === "ERROR" || status === "FAILED") {
-      throw new FalRequestError(requestId, falFailureReason(statusResp.error, status), statusResp.error, true)
+    if (statusResp?.status === "ERROR" || statusResp?.status === "FAILED") {
+      throw new FalRequestError(requestId, falFailureReason(statusResp.error, statusResp.status), statusResp.error, true)
     }
 
-    await sleep(interval)
+    await pollPause(interval)
   }
 
   throw new Error(

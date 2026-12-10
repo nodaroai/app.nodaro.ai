@@ -18,6 +18,8 @@ import { sleep as delay } from "../../lib/sleep.js"
 import { throwIfJobCancelled } from "../../lib/job-cancellation.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import { providerFetch, readUserSafeMessage, type EgressMeta } from "../egress.js"
+import { providerDeadline, readProviderAnswer } from "../transport-error.js"
+import { POLL_MISSED, pollDrops, pollRead, pollReadText } from "../poll-read.js"
 import { applyProviderSafety, kieSafetyEntry } from "../../lib/provider-safety.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { aspectRatioRefusalSentence, requestedAspectRatioOf } from "./aspect-ratio-sentence.js"
@@ -1052,11 +1054,12 @@ async function postKieCreateTask(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(requestBody),
-      signal: opts?.signal ? AbortSignal.any([AbortSignal.timeout(30_000), opts.signal]) : AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000, opts?.signal).signal,
     }
   )
 
-  const responseText = await createResponse.text()
+  // A connection cut while the answer arrives may leave a task behind: typed, never sent again.
+  const responseText = await readProviderAnswer({ provider: "kie", operation: "jobs.createTask" }, createResponse)
   const quiet = opts?.omitResponseText === true
   /** KIE's answer as a log line or an error may carry it: itself, or nothing when the caller keeps it out. */
   const said = (text: string): string => (quiet ? "(answer withheld)" : text)
@@ -1160,24 +1163,25 @@ export async function pollKieTask(
   }
 
   let attempts = 0
+  const drops = pollDrops()
   while (attempts < maxAttempts) {
     attempts++
     await sleep(pollDelay(attempts))
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "jobs.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/jobs/recordInfo?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "jobs.recordInfo" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "jobs.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/jobs/recordInfo?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => {
         if (DEBUG) console.log(`[KIE.ai] Poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+      },
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       console.warn(
@@ -1186,7 +1190,7 @@ export async function pollKieTask(
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     let detailData: KieRecordInfoResponse
     try {
       detailData = JSON.parse(detailText) as KieRecordInfoResponse
@@ -1486,11 +1490,11 @@ async function runVeoTaskOnce(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000).signal,
     }
   )
 
-  const responseText = await createResponse.text()
+  const responseText = await readProviderAnswer({ provider: "kie", operation: "veo.generate" }, createResponse)
   if (DEBUG) {
     console.log(`[KIE.ai VEO] Response status: ${createResponse.status}`)
     console.log(`[KIE.ai VEO] Response body: ${responseText.substring(0, 500)}`)
@@ -1593,31 +1597,30 @@ async function pollVeoRecordInfo(
   requestedAspectRatio?: string | null,
 ): Promise<VeoPollResult> {
   let attempts = 0
+  const drops = pollDrops()
   while (attempts < MAX_POLL_ATTEMPTS_VIDEO) {
     attempts++
     await sleep(pollDelay(attempts))
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "veo.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/veo/record-info?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
-        console.warn(`[KIE.ai ${label}] Poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "veo.recordInfo" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "veo.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/veo/record-info?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => console.warn(`[KIE.ai ${label}] Poll attempt ${attempts} timeout, retrying...`),
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       console.warn(`[KIE.ai ${label}] Poll attempt ${attempts} HTTP ${detailResponse.status} for taskId=${taskId}`)
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     if (DEBUG) {
       console.log(`[KIE.ai ${label}] Poll attempt ${attempts} response: ${detailText.substring(0, 300)}`)
     }
@@ -1754,11 +1757,11 @@ async function runVeoExtendTaskOnce(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000).signal,
     }
   )
 
-  const responseText = await createResponse.text()
+  const responseText = await readProviderAnswer({ provider: "kie", operation: "veo.extend" }, createResponse)
   if (!createResponse.ok) {
     throw createSanitizedError(
       `VEO extend failed: ${createResponse.status} - ${responseText}`,
@@ -1826,31 +1829,35 @@ export async function runVeo1080pTask(
 
   // Retry loop — 1080p takes 1-3 min to process
   let attempts = 0
+  const drops = pollDrops()
   while (attempts < MAX_POLL_ATTEMPTS_VIDEO) {
     attempts++
     if (attempts > 1) await sleep(pollDelay(attempts))
 
-    let response: Response
-    try {
-      response = await providerFetch(
-        {
-          provider: "kie",
-          operation: "veo.get1080p",
-          modelKey: reconcileOpts?.modelKey ?? null,
-          body: undefined,
-          dimensions: reconcileOpts?.dimensions ?? {},
-        },
-        `${KIE_API_BASE}/api/v1/veo/get-1080p-video?taskId=${taskId}&index=${index}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(30_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") continue
-      throw err
-    }
+    // This endpoint's body is read whatever its status (not ready is a code in the body).
+    const responseText = await pollRead(
+      drops,
+      { provider: "kie", operation: "veo.get1080p" },
+      async () => {
+        const res = await providerFetch(
+          {
+            provider: "kie",
+            operation: "veo.get1080p",
+            modelKey: reconcileOpts?.modelKey ?? null,
+            body: undefined,
+            dimensions: reconcileOpts?.dimensions ?? {},
+          },
+          `${KIE_API_BASE}/api/v1/veo/get-1080p-video?taskId=${taskId}&index=${index}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(30_000) }
+        )
+        return res.text()
+      },
+    )
+    if (responseText === POLL_MISSED) continue
 
     let data: { code?: number; msg?: string; data?: { resultUrl?: string } }
     try {
-      data = JSON.parse(await response.text())
+      data = JSON.parse(responseText)
     } catch { continue }
 
     if (data.code === 200 && data.data?.resultUrl) {
@@ -1910,11 +1917,11 @@ async function runVeo4kTaskOnce(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000).signal,
     }
   )
 
-  const responseText = await createResponse.text()
+  const responseText = await readProviderAnswer({ provider: "kie", operation: "veo.get4k" }, createResponse)
   if (!createResponse.ok) {
     throw createSanitizedError(
       `VEO 4K failed: ${createResponse.status} - ${responseText}`,

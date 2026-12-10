@@ -14,6 +14,8 @@ import { config } from "../../lib/config.js"
 import { KIE_API_BASE, createSanitizedError, createUpstreamFailureError, retryOnProviderTaskTimeout, sleep, pollDelay } from "./client.js"
 import { SOUND_ONLY_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { providerDeadline, readProviderAnswer } from "../transport-error.js"
+import { POLL_MISSED, pollDrops, pollRead, pollReadText } from "../poll-read.js"
 import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
@@ -424,11 +426,12 @@ async function createSunoTask(opts: CreateSunoTaskOpts): Promise<string> {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000).signal,
     }
   )
 
-  const responseText = await response.text()
+  // A connection cut while the answer arrives may leave a task behind: typed, never sent again.
+  const responseText = await readProviderAnswer({ provider: "kie", operation: `suno.${opName}` }, response)
   if (DEBUG) console.log(
     debugLabel === ""
       ? `[Suno] Response status: ${response.status}`
@@ -523,24 +526,23 @@ export async function pollSunoEndpoint<T>(
   const { path, warnPrefix, onSuccess } = opts
 
   let attempts = 0
+  const drops = pollDrops()
   while (attempts < SUNO_MAX_POLL_ATTEMPTS) {
     await sleep(pollDelay(attempts))
     attempts++
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "suno.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}${path}?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
-        console.warn(`[Suno] ${warnPrefix} ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "suno.recordInfo" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "suno.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}${path}?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => console.warn(`[Suno] ${warnPrefix} ${attempts} timeout, retrying...`),
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       console.warn(
@@ -549,7 +551,7 @@ export async function pollSunoEndpoint<T>(
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     let detailData: Record<string, unknown>
     try {
       detailData = JSON.parse(detailText) as Record<string, unknown>
@@ -1147,30 +1149,29 @@ export async function sunoMusicVideo(
 async function pollSunoMusicVideoTask(taskId: string): Promise<SunoMusicVideoResult> {
   const apiKey = config.KIE_API_KEY!
 
+  const drops = pollDrops()
   for (let attempts = 1; attempts <= SUNO_MAX_POLL_ATTEMPTS; attempts++) {
     await sleep(pollDelay(attempts))
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "suno.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/mp4/record-info?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
-        console.warn(`[Suno] Music video poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "suno.recordInfo" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "suno.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/mp4/record-info?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => console.warn(`[Suno] Music video poll attempt ${attempts} timeout, retrying...`),
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       console.warn(`[Suno] Music video poll attempt ${attempts} HTTP ${detailResponse.status} for taskId=${taskId}`)
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     let detailData: Record<string, unknown>
     try {
       detailData = JSON.parse(detailText) as Record<string, unknown>
@@ -1333,11 +1334,11 @@ export async function sunoStyleBoost(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000).signal,
     }
   )
 
-  const responseText = await response.text()
+  const responseText = await readProviderAnswer({ provider: "kie", operation: "suno.styleBoost" }, response)
   if (DEBUG) console.log(`[Suno] Style boost response status: ${response.status}`)
   if (DEBUG) console.log(`[Suno] Style boost response: ${responseText.substring(0, 500)}`)
 
@@ -1428,25 +1429,28 @@ export async function sunoConvertWav(
 async function pollSunoWavTask(taskId: string): Promise<SunoConvertWavResult> {
   const apiKey = config.KIE_API_KEY!
 
+  const drops = pollDrops()
   for (let attempts = 1; attempts <= SUNO_MAX_POLL_ATTEMPTS; attempts++) {
     await sleep(pollDelay(attempts))
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "suno.recordInfo", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/wav/record-info?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
+    // This endpoint's body is read whatever its status, as before.
+    const detailText = await pollRead(
+      drops,
+      { provider: "kie", operation: "suno.recordInfo" },
+      async () => {
+        const res = await providerFetch(
+          { provider: "kie", operation: "suno.recordInfo", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/wav/record-info?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) }
+        )
+        return res.text()
+      },
+      () => {
         if (DEBUG) console.log(`[Suno] WAV poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+      },
+    )
+    if (detailText === POLL_MISSED) continue
 
-    const detailText = await detailResponse.text()
     let detailData: Record<string, unknown>
     try {
       detailData = JSON.parse(detailText) as Record<string, unknown>
@@ -1690,11 +1694,11 @@ async function postVoiceJson(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      signal: providerDeadline(30_000).signal,
     },
   )
 
-  const responseText = await response.text()
+  const responseText = await readProviderAnswer({ provider: "kie", operation: `suno.voice.${path.split("/").pop() ?? "post"}` }, response)
   if (DEBUG) console.log(`[Suno Voice] ${path} status=${response.status} body=${responseText.substring(0, 300)}`)
 
   if (!response.ok) {

@@ -25,6 +25,7 @@
  */
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch } from "../egress.js"
+import { providerDeadline, providerTransportErrorIn, sendFailureLogOf } from "../transport-error.js"
 import { isVoiceNotFoundResponse } from "./voice-not-found.js"
 
 /** Enough for the provider to build a voice; a hung connection must not hold a request open. */
@@ -154,8 +155,7 @@ export async function createVoiceFromPreview(input: VoiceFromPreviewInput): Prom
     voice_description: input.description,
     generated_voice_id: input.generatedVoiceId,
   }
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), SAVE_TIMEOUT_MS)
+  const deadline = providerDeadline(SAVE_TIMEOUT_MS)
   let response: Response
   try {
     response = await providerFetch(
@@ -165,17 +165,21 @@ export async function createVoiceFromPreview(input: VoiceFromPreviewInput): Prom
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        signal: controller.signal,
+        signal: deadline.signal,
       },
     )
   } catch (err) {
     // A call that gave up waiting may still be carried out by the provider; one
     // that never connected made nothing.
-    const timedOut = controller.signal.aborted
-    const reason = timedOut ? `timed out after ${SAVE_TIMEOUT_MS / 1000}s` : err instanceof Error ? err.message : String(err)
-    throw new VoiceSaveFailedError(undefined, `[text-to-voice] ${reason}`.slice(0, 2000), timedOut)
+    const timedOut = deadline.timedOut()
+    // So may one whose connection dropped after the request left (the egress's mark).
+    const mayHaveReached = providerTransportErrorIn(err)?.neverDelivered === false
+    // The detail goes to an admin's report and the log, never to the caller:
+    // it may keep the whole cause chain.
+    const reason = timedOut ? `timed out after ${SAVE_TIMEOUT_MS / 1000}s` : sendFailureLogOf(err)
+    throw new VoiceSaveFailedError(undefined, `[text-to-voice] ${reason}`.slice(0, 2000), timedOut || mayHaveReached)
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
 
   if (!response.ok) {
@@ -197,20 +201,19 @@ export async function createVoiceFromPreview(input: VoiceFromPreviewInput): Prom
  * undefined when the provider could not say (refused, unreachable). Never throws.
  */
 export async function providerVoiceExists(voiceId: string): Promise<boolean | undefined> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS)
+  const deadline = providerDeadline(LOOKUP_TIMEOUT_MS)
   try {
     const response = await providerFetch(
       { provider: "elevenlabs", operation: "voices.get", modelKey: null, body: undefined, dimensions: {} },
       `${ELEVENLABS_BASE_URL}/v1/voices/${encodeURIComponent(voiceId)}`,
-      { method: "GET", headers: getElevenLabsHeaders(), signal: controller.signal },
+      { method: "GET", headers: getElevenLabsHeaders(), signal: deadline.signal },
     )
     if (response.ok) return true
     return isVoiceNotFoundResponse(response.status, await response.text().catch(() => "")) ? false : undefined
   } catch {
     return undefined
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
 }
 
@@ -221,19 +224,18 @@ export async function providerVoiceExists(voiceId: string): Promise<boolean | un
  * decides for itself what a voice that could not be removed means.
  */
 export async function deleteProviderVoice(voiceId: string): Promise<boolean> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), DELETE_TIMEOUT_MS)
+  const deadline = providerDeadline(DELETE_TIMEOUT_MS)
   try {
     const response = await providerFetch(
       { provider: "elevenlabs", operation: "voices.delete", modelKey: null, body: undefined, dimensions: {} },
       `${ELEVENLABS_BASE_URL}/v1/voices/${encodeURIComponent(voiceId)}`,
-      { method: "DELETE", headers: getElevenLabsHeaders(), signal: controller.signal },
+      { method: "DELETE", headers: getElevenLabsHeaders(), signal: deadline.signal },
     )
     if (response.ok) return true
     return isVoiceNotFoundResponse(response.status, await response.text().catch(() => ""))
   } catch {
     return false
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
 }

@@ -166,3 +166,44 @@ describe("markJobFailed", () => {
     await new Promise((r) => setTimeout(r, 10))
   })
 })
+
+// Provider network failures (decided 2026-12-10): a raw transport word never
+// reaches the person, whichever writer failed the job.
+describe("markJobFailed — raw network words never reach error_message", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    selectMock.mockResolvedValue({ data: [{ id: "j1" }], error: null })
+  })
+
+  it.each(["fetch failed", "TypeError: fetch failed", "terminated", "read ECONNRESET", "other side closed", "The operation was aborted due to timeout"])(
+    "%s is written as a sentence; the raw words are kept for an operator in the log, never in error_detail",
+    async (raw) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+      await markJobFailed("j-net", { error_message: raw })
+      const arg = updateMock.mock.calls[0]![0]
+      expect(arg.error_message).not.toBe(raw)
+      expect(String(arg.error_message)).not.toMatch(/fetch failed|terminated|ECONNRESET|other side closed|aborted due to timeout/i)
+      expect(String(arg.error_message)).toMatch(/try again/)
+      // `error_detail` is returned to the job's owner: raw network words can name a host or an address.
+      expect(arg).not.toHaveProperty("error_detail")
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("j-net") && String(c[0]).includes(raw))).toBe(true)
+      warn.mockRestore()
+    },
+  )
+
+  it("a caller's own error_detail is kept as it gave it, and the raw words still reach the log", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    await markJobFailed("j-net2", { error_message: "fetch failed", error_detail: "network failure" })
+    const arg = updateMock.mock.calls[0]![0]
+    expect(arg.error_detail).toBe("network failure")
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("j-net2") && String(c[0]).includes("fetch failed"))).toBe(true)
+    warn.mockRestore()
+  })
+
+  it("any other message is written as it is, with no detail added", async () => {
+    await markJobFailed("j-other", { error_message: "Your prompt was refused." })
+    const arg = updateMock.mock.calls[0]![0]
+    expect(arg.error_message).toBe("Your prompt was refused.")
+    expect(arg).not.toHaveProperty("error_detail")
+  })
+})

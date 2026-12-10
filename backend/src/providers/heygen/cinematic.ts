@@ -44,7 +44,8 @@ import { heygenFetch, HeygenError } from "./client.js"
 import { cinematicUsdCost } from "../../lib/pricing/cinematic-avatar-cost.js"
 import type { CinematicResolution } from "@nodaro/shared/credits"
 import type { RawCreateVideoResponse } from "./types.js"
-import { getVideoStatus } from "./video-status.js"
+import { VIDEO_STATUS_OPERATION, getVideoStatus } from "./video-status.js"
+import { POLL_MISSED, pollDrops, pollPause, pollRead } from "../poll-read.js"
 
 // ---------------------------------------------------------------------------
 // Options
@@ -95,15 +96,6 @@ export interface CinematicAvatarResult {
   durationSec: number
   cost: number
   meteredCost: true
-}
-
-// ---------------------------------------------------------------------------
-// Sleep helper (testable — callers can pass pollIntervalMs: 0)
-// ---------------------------------------------------------------------------
-
-function sleep(ms: number): Promise<void> {
-  if (ms <= 0) return Promise.resolve()
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 // ---------------------------------------------------------------------------
@@ -192,10 +184,19 @@ export async function generateCinematicAvatar(
   // ── Poll GET /v3/videos/{video_id} until completed or failed ─────────────
   const deadline = Date.now() + MAX_POLL_DURATION_MS
 
+  const pollTimedOut = () =>
+    new HeygenError(`HeyGen cinematic-avatar generation timed out after ${MAX_POLL_DURATION_MS / 1000}s`, { code: "timeout" })
+  const drops = pollDrops()
   while (true) {
-    await sleep(pollIntervalMs)
+    await pollPause(pollIntervalMs)
 
-    const { status, videoUrl, durationSec: resultDuration, error } = await getVideoStatus(videoId)
+    // A status read is idempotent: a short network drop is ridden out (poll-read.ts).
+    const read = await pollRead(drops, { provider: "heygen", operation: VIDEO_STATUS_OPERATION }, () => getVideoStatus(videoId))
+    if (read === POLL_MISSED) {
+      if (Date.now() >= deadline) throw pollTimedOut()
+      continue
+    }
+    const { status, videoUrl, durationSec: resultDuration, error } = read
 
     if (status === "completed") {
       if (!videoUrl) {
@@ -226,11 +227,6 @@ export async function generateCinematicAvatar(
       })
     }
 
-    if (Date.now() >= deadline) {
-      throw new HeygenError(
-        `HeyGen cinematic-avatar generation timed out after ${MAX_POLL_DURATION_MS / 1000}s`,
-        { code: "timeout" },
-      )
-    }
+    if (Date.now() >= deadline) throw pollTimedOut()
   }
 }
