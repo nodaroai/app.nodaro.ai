@@ -18,7 +18,7 @@
  *   proves nothing: the person may have redone it since.
  */
 import {
-  agentOf,
+  filedAgentOf,
   commitByOf,
   fail,
   isRecord,
@@ -55,7 +55,7 @@ async function listedHistory(ctx: CommandContext, deadline: Deadline): Promise<{
 }
 
 export async function undo(args: Readonly<Record<string, unknown>>, ctx: CommandContext, deadline: Deadline): Promise<Outcome> {
-  const agent = agentOf(args)
+  const agent = filedAgentOf(args)
   const batchId = text(args.batchId)
   if (!batchId) return fail("invalid_command", "The undo came without the batch id it means to undo.")
   const owner = ctx.stacks.ownerOf(batchId)

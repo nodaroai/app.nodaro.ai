@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils"
 import { ABILITY_NAME, ABILITY_OF } from "@/ee/lib/freecut-ai/abilities"
 import type { EditPlan, EditStep } from "@/ee/lib/freecut-ai/edit-plan"
 import type { StepOutcomes } from "@/ee/lib/freecut-ai/panel-model"
-import { AGENT_COLORS } from "@/ee/lib/freecut-ai/run-ai-edit"
-import { AGENT_NAME, type FeedLine } from "./use-edit-session"
+import { builtinLook } from "@/ee/lib/freecut-ai/crew/crew-looks"
+import type { FeedLine } from "./use-edit-session"
 
 /** A step as the plan has it: what is changed in the picture, how many clips, which look. */
 function stepTitle(step: EditStep, plan: EditPlan, t: ReturnType<typeof useT>): string {
@@ -72,7 +72,7 @@ export function RunList({ plan, outcomes }: { readonly plan: EditPlan; readonly 
       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">{t("freecutAi.thisRun")}</p>
       {plan.steps.map((step) => {
         const o = outcomes[step]
-        const agent = ABILITY_OF[step].agent
+        const look = builtinLook(ABILITY_OF[step].agent, t)
         const working = o?.state === "working"
         const state: RowState = o?.state === "done" || o?.state === "working" || o?.state === "failed" ? o.state : "waiting"
         return (
@@ -86,7 +86,7 @@ export function RunList({ plan, outcomes }: { readonly plan: EditPlan; readonly 
             <div className="flex items-center gap-2">
               <StateDisc state={state} />
               <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-white" dir="auto">{stepTitle(step, plan, t)}</span>
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: AGENT_COLORS[agent] }} aria-hidden />
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: look.color }} aria-hidden />
               <span className={cn("shrink-0 font-mono text-[11px] font-semibold uppercase tracking-[0.08em]", STATE_INK[state])}>{t(STATE_WORD[state])}</span>
             </div>
             <p className={cn("truncate ps-6 text-[11px]", o?.state === "failed" ? "text-amber-200" : "text-white/60")} dir="auto" title={o?.detail}>
@@ -94,7 +94,7 @@ export function RunList({ plan, outcomes }: { readonly plan: EditPlan; readonly 
             </p>
             {working ? (
               <span className="h-0.5 overflow-hidden rounded bg-white/10">
-                <span className="block h-full transition-[width] duration-300" style={{ width: `${Math.round((o?.progress ?? 0) * 100)}%`, background: AGENT_COLORS[agent] }} />
+                <span className="block h-full transition-[width] duration-300" style={{ width: `${Math.round((o?.progress ?? 0) * 100)}%`, background: look.color }} />
               </span>
             ) : null}
           </div>
@@ -111,12 +111,15 @@ export function Narration({ lines }: { readonly lines: readonly FeedLine[] }) {
   if (last.length === 0) return null
   return (
     <ol className="flex flex-col gap-0.5 text-[11px]" aria-live="polite">
-      {last.map((line) => (
-        <li key={line.id} className="flex gap-1.5 leading-snug">
-          <span className="shrink-0 font-semibold" style={{ color: AGENT_COLORS[line.agent] }}>{t(AGENT_NAME[line.agent])}</span>
-          <span className="min-w-0 truncate text-white/70" dir="auto">{t(line.key, line.vars)}</span>
-        </li>
-      ))}
+      {last.map((line) => {
+        const look = builtinLook(line.agent, t)
+        return (
+          <li key={line.id} className="flex gap-1.5 leading-snug">
+            <span className="shrink-0 font-semibold" style={{ color: look.color }}>{look.name}</span>
+            <span className="min-w-0 truncate text-white/70" dir="auto">{t(line.key, line.vars)}</span>
+          </li>
+        )
+      })}
     </ol>
   )
 }

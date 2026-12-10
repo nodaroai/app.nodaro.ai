@@ -10144,6 +10144,85 @@ evil.com"), a scheme (`https:`, `javascript:` and the like), a path (`/` or
 plain text, never as a link. The agent's view of the session keeps both as
 they were given.
 
+**How the panel draws a crew and a show.** The editor's Edit with AI panel
+says it runs `timeline`, `apply`, `undo`, `add_media`, `frames` and `show`,
+and draws the crew like the editor's own agents:
+
+- Each declared agent is a character in its own colour, resting at its
+  `home` lane while it has nothing to show, and walking to what a show points
+  at. Its cursor id is `agent:<id>` (its highlights `agent:<id>:h<n>`), so the
+  editor never takes it for one of its own agents. An agent that shows
+  something without being declared is drawn under the panel's own words for
+  an outside agent and a neutral colour, never under its id or in one of the
+  editor's own agents' colours; nothing is drawn for an agent that never
+  shows anything. At most the 4 undeclared agents that showed something last
+  are drawn (an older one goes when a fifth shows something), so a session
+  draws at most 12 characters, and at most 24 highlights, shared out so each
+  agent keeps its newest ones.
+- While a crew is declared and the panel's own Edit with AI run is idle, the
+  panel's own agents resting at their lanes step aside; they come back when a
+  run starts, when the crew is cleared (`[]`) and when the session ends. A run
+  and an agent session never wipe out each other's picture.
+- An agent's mood is `working` while one of its commands runs or its gesture
+  plays, `done` for a few seconds after one of its edits lands, else
+  `waiting`; a `mood` given in a show holds until the agent's next show, or
+  until its next other command ends.
+- A show without an edit says its `say` line first, then draws. A show with
+  an edit draws first, waits while its gesture plays (at most 3 s, and never
+  so long that the edit could no longer be applied in time), then applies the
+  batch exactly as an `apply` (the same revision check and batch id); its
+  line is said only once the edit landed. A batch that would never reach the
+  editor (no `expectRevision`, sent already) is refused before anything is
+  drawn, a show that comes too late draws nothing and answers `too_late`, and
+  a named place or a gesture in an editor that cannot draw them answers
+  `editor_too_old` with nothing drawn. A show answers `{ shown: true }` (with
+  an edit, the apply's `applied`, `batchId`, `revision` and `results` too),
+  and `noteHeld: true` as well when its `note` is not drawn yet (see the notes
+  below).
+- Every command's `agent` is checked again in the panel, with the server's own
+  pattern; a command whose `agent` is not an agent id is refused before
+  anything is done. One that names none is filed under `agent`.
+- Under the badge, the panel shows a card for each declared agent: its colour,
+  name, role, mood in words, the last line it said, the last thing it did,
+  and the app it comes from (`clientName`, or the panel's own words for an
+  outside app). Every name and text is plain text, never a link; a colour is
+  used only as `#rrggbb`.
+- A note is never written into the editor's log. The editor has the
+  `presence-notes-unlogged` capability: it is sent `notesUnlogged: true` on
+  every presence post from the first one an agent session draws into, for the
+  rest of the page (the editor keeps it once sent), and draws notes without
+  logging them; a page that never had an agent session drawing is never sent
+  it. As a fallback for an older or cached editor without the capability,
+  which logs notes until its parent first writes a line there, the panel
+  holds a note back until a line has been written to the log (by the panel's
+  own run or by a show's `say`), draws it as soon as one is, and answers the
+  show that brought it with `noteHeld: true` meanwhile. Once an agent session
+  has drawn on the page, the editor no longer logs the notes of the panel's
+  own run either; its own lines are logged as before.
+- Every name and text is cleaned again before it is drawn, as the server
+  cleans names (invisible and direction characters and letters drawn as
+  nothing dropped, other unprintable characters made a space, combining marks
+  capped at 4, cut by character).
+- Disconnect, and any end of the session, takes the crew off the editor at
+  once, and nothing is drawn or said for the session after it, even for an
+  edit the editor finishes later.
+
+The page that frames the panel may say what is on screen, in the panel's
+INIT: `pageLayout { device: "desktop" | "phone", panelShown, editorCrewShown }`,
+sent again whenever it changes. While it does, the panel reports
+`drawsCrew: true` exactly when the editor's crew bar is on screen (with an
+editor that draws agents at their homes, `presence-targets`) or the panel is
+on screen showing its cards. A page that says nothing (or a malformed
+`pageLayout`) leaves the panel to read it for itself: `true` while its own view
+is on screen, and while the editor keeps the crew on screen itself (an editor
+with the studio layout and named places, on a screen that is not a phone's),
+so the person sees the crew even with the panel hidden; on a phone the editor
+draws no crew bar, so with the panel hidden there it reports `false`. When
+the value changes (a new `pageLayout`, the panel's frame shown or hidden), a
+heartbeat carries it at the earliest moment one may go (8 seconds after the
+last one at most), not at the next regular one; however often it changes in
+between, one heartbeat waits, carrying the newest value.
+
 Limits: pairing 20 a minute per person; rejoining 20 a minute per session;
 heartbeats 30 a minute per session; answers 600 a minute per person. A limit
 per session counts each account apart, so another account's requests never use
@@ -10294,7 +10373,8 @@ The MCP `editor_add_media` tool marks every name it sends `stored`: it
 resolves each file by its id and takes no name from the agent.
 
 **Not yet reachable through a tool.** The crew route and the `show` command
-are in place for the editor's panel to build on; no MCP tool calls them yet.
+are in place, and the editor's panel draws them (see **How the panel draws a
+crew and a show**); no MCP tool calls them yet.
 
 A `show { agent, at?, gesture?, mood?, note?, say?, highlights?, edit? }`
 shows the person what an agent is doing, drawn in the editor as that agent's
@@ -10313,7 +10393,8 @@ character; it must carry at least one of the fields after `agent`:
   (rectangles `{ x, y, w, h }`) or `progress { value, label? }`, each with
   `kind` and, where it moves, `durationMs` (at most 3000).
 - `mood`: `working`, `waiting`, `done` or `needs-you`.
-- `note` (up to 80 characters, a bubble over the character, never logged) and
+- `note` (up to 80 characters, a bubble over the character, never written
+  into the editor's log: see **How the panel draws a crew and a show**) and
   `say` (up to 120, one line in the editor's log): text the person is shown
   (above).
 - `highlights`: up to 8 of `{ itemId }` or `{ trackId, from, to }`; they

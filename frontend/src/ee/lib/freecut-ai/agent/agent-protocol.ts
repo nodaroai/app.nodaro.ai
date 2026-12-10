@@ -4,11 +4,13 @@
  * with the editor (FreeCut). Every message is `{ type, payload }`.
  *
  * Page → panel:
- * - INIT (`NODARO_AI_PANEL_INIT`) may carry three more fields (`FramedInit`):
+ * - INIT (`NODARO_AI_PANEL_INIT`) may carry four more fields (`FramedInit`):
  *   `agentLink`, an agent's single-use pairing token; `agentRejoin`
  *   `{ sessionId, credential }`, the session a reloaded tab was in and the
- *   credential to rejoin it with; and `cloudProjectId`, the account project
- *   the tab saves to (null: none yet, or a saved version is being looked at).
+ *   credential to rejoin it with; `cloudProjectId`, the account project the
+ *   tab saves to (null: none yet, or a saved version is being looked at); and
+ *   `pageLayout` `{ device, panelShown, editorCrewShown }`, the page's own
+ *   word on what is on screen (sent again when it changes; none: unknown).
  *   Without the first two the panel does nothing of an agent session's.
  * - NODARO_AGENT_DISCONNECT `{}`: the person ended the session from the page.
  *
@@ -48,11 +50,22 @@ export interface AgentRejoinGrant {
   readonly credential: string
 }
 
+/** What the page that frames the panel says is on screen. */
+export interface PageLayout {
+  /** The page's own layout: a phone's, or the wide one. */
+  readonly device: "desktop" | "phone"
+  /** The panel's frame is on screen (open, placed, not under the page's cover). */
+  readonly panelShown: boolean
+  /** The editor's crew bar is on screen. */
+  readonly editorCrewShown: boolean
+}
+
 /** INIT as a page with an agent session sends it. */
 export type FramedInit = AiPanelInitPayload & {
   readonly agentLink?: string
   readonly agentRejoin?: AgentRejoinGrant
   readonly cloudProjectId?: string | null
+  readonly pageLayout?: PageLayout
 }
 
 export type AgentStateWord = "connecting" | "connected" | "refused" | "ended"
@@ -65,8 +78,16 @@ const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
+/** The page's layout, only when each of its fields is of its own type (anything else: unknown). */
+function readPageLayout(value: unknown): PageLayout | undefined {
+  if (!isRecord(value)) return undefined
+  const { device, panelShown, editorCrewShown } = value
+  if ((device !== "desktop" && device !== "phone") || typeof panelShown !== "boolean" || typeof editorCrewShown !== "boolean") return undefined
+  return { device, panelShown, editorCrewShown }
+}
+
 /** The agent fields of an INIT payload, each only when well formed (anything else is left out). */
-export function readAgentFields(value: Record<string, unknown>): Pick<FramedInit, "agentLink" | "agentRejoin" | "cloudProjectId"> {
+export function readAgentFields(value: Record<string, unknown>): Pick<FramedInit, "agentLink" | "agentRejoin" | "cloudProjectId" | "pageLayout"> {
   const link = typeof value.agentLink === "string" && TOKEN.test(value.agentLink) ? value.agentLink : undefined
   const rejoin = isRecord(value.agentRejoin) ? value.agentRejoin : null
   const grant =
@@ -75,9 +96,11 @@ export function readAgentFields(value: Record<string, unknown>): Pick<FramedInit
       : undefined
   const project =
     value.cloudProjectId === null ? null : typeof value.cloudProjectId === "string" && PROJECT_ID.test(value.cloudProjectId) ? value.cloudProjectId.toLowerCase() : undefined
+  const layout = readPageLayout(value.pageLayout)
   return {
     ...(link ? { agentLink: link } : {}),
     ...(grant ? { agentRejoin: grant } : {}),
     ...(project !== undefined ? { cloudProjectId: project } : {}),
+    ...(layout ? { pageLayout: layout } : {}),
   }
 }

@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils"
 import { ConfettiBurst } from "@/components/ui/confetti-burst"
 import { creditUnitLabel, creditUnits } from "@/lib/credit-units"
 import { createEditorLink, type CompareMode, type EditorLink } from "@/ee/lib/freecut-ai/editor-link"
+import { withPresenceLayer, type PresenceBoard } from "@/ee/lib/freecut-ai/presence-board"
 import { ABILITIES, ABILITY_NAME, ABILITY_OF, cardPhraseKeys, requestSteps } from "@/ee/lib/freecut-ai/abilities"
 import { EDIT_STEPS, readTimelineView, timelineSeconds, type EditStep } from "@/ee/lib/freecut-ai/edit-plan"
 import { costOf, lockedSteps, statusOf } from "@/ee/lib/freecut-ai/panel-model"
@@ -72,6 +73,8 @@ export interface AiEditPanelProps {
   readonly className?: string
   /** Shown on top while there is no video to edit: which videos the panel works on. */
   readonly noVideoNote?: string
+  /** The frame's one writer of the editor's presence, shared with an agent session (`/embed/edit-with-ai`); without it the panel posts its own. */
+  readonly presenceBoard?: PresenceBoard
 }
 
 const clock = (ms: number) => {
@@ -124,7 +127,7 @@ function useTimelineFacts(link: () => EditorLink | null, key: string): { readonl
   return facts
 }
 
-export default function AiEditPanel({ editorWindow, editorOrigin, videos, openedVideoUrl, matchByName = false, capabilities = [], onClose, onLayout, project = 0, className, noVideoNote }: AiEditPanelProps) {
+export default function AiEditPanel({ editorWindow, editorOrigin, videos, openedVideoUrl, matchByName = false, capabilities = [], onClose, onLayout, project = 0, className, noVideoNote, presenceBoard }: AiEditPanelProps) {
   const t = useT()
   const linkRef = useRef<EditorLink | null>(null)
   const [view, setView] = useState<"edited" | "original">("edited")
@@ -160,13 +163,14 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos, opened
   }, [project, forget])
 
   useEffect(() => {
-    const link = createEditorLink(editorWindow, editorOrigin)
+    const own = createEditorLink(editorWindow, editorOrigin)
+    const link = presenceBoard ? withPresenceLayer(own, presenceBoard) : own
     linkRef.current = link
     return () => {
       link.dispose()
       linkRef.current = null
     }
-  }, [editorWindow, editorOrigin])
+  }, [editorWindow, editorOrigin, presenceBoard])
 
   // The crew is there from the start, asleep at its lanes, in an editor that keeps it on screen.
   const restsCrew = capabilities.includes("studio-layout") && capabilities.includes("presence-targets")

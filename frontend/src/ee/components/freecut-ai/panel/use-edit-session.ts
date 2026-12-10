@@ -40,20 +40,12 @@ import type { LayoutRow } from "@/ee/lib/freecut-ai/layout-rows"
 import type { ShotTrackSet } from "@/ee/lib/freecut-ai/shot-layout"
 import type { SpeakerLayout } from "@/ee/lib/freecut-ai/speaker-layout"
 import { SKIP_PACE } from "@/ee/lib/freecut-ai/run/show"
+import { BUILTIN_AGENT_NAME } from "@/ee/lib/freecut-ai/crew/crew-looks"
 
 export const AGENTS: readonly AgentId[] = ["lead", "cutter", "captions", "sound", "broll", "picture", "color", "framer", "director"]
 
-export const AGENT_NAME: Record<AgentId, MessageKey> = {
-  lead: "freecutAi.agent.lead",
-  cutter: "freecutAi.agent.cutter",
-  captions: "freecutAi.agent.captions",
-  sound: "freecutAi.agent.sound",
-  broll: "freecutAi.agent.broll",
-  picture: "freecutAi.agent.picture",
-  color: "freecutAi.agent.color",
-  framer: "freecutAi.agent.framer",
-  director: "freecutAi.agent.director",
-}
+/** The crew's names, from the one look registry every drawing of an agent reads (`crew-looks.ts`). */
+export const AGENT_NAME = BUILTIN_AGENT_NAME
 
 export interface FeedLine {
   readonly id: number

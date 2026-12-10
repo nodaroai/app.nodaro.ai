@@ -1,0 +1,700 @@
+[
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "lead#station",
+      "name": "Name of lead",
+      "color": "#f08c3a",
+      "target": "lane.video",
+      "mood": "waiting"
+     },
+     {
+      "id": "cutter#station",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "target": "lane.video",
+      "mood": "waiting"
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "waiting"
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     },
+     {
+      "id": "broll#station",
+      "name": "Name of broll",
+      "color": "#8fdc5c",
+      "target": "lane.image",
+      "mood": "waiting"
+     },
+     {
+      "id": "picture#station",
+      "name": "Name of picture",
+      "color": "#c39bff",
+      "target": "lane.image",
+      "mood": "waiting"
+     },
+     {
+      "id": "color#station",
+      "name": "Name of color",
+      "color": "#8fa2ff",
+      "target": "lane.adjustment",
+      "mood": "waiting"
+     },
+     {
+      "id": "framer#station",
+      "name": "Name of framer",
+      "color": "#5ccfe0",
+      "target": "lane.video",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter#station",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "target": "lane.video",
+      "mood": "waiting"
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "waiting"
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "waiting"
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "waiting"
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": [
+     {
+      "id": "cut-1",
+      "color": "#ff7a5c",
+      "trackId": "t1",
+      "from": 30,
+      "to": 60
+     }
+    ]
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "captions",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "panel.media",
+      "gesture": {
+       "kind": "type",
+       "text": "Hello",
+       "durationMs": 500
+      }
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": [
+     {
+      "id": "cut-1",
+      "color": "#ff7a5c",
+      "trackId": "t1",
+      "from": 30,
+      "to": 60
+     }
+    ]
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses",
+      "mood": "needs-you"
+     },
+     {
+      "id": "captions",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "panel.media",
+      "gesture": {
+       "kind": "type",
+       "text": "Hello",
+       "durationMs": 500
+      }
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": [
+     {
+      "id": "cut-1",
+      "color": "#ff7a5c",
+      "trackId": "t1",
+      "from": 30,
+      "to": 60
+     }
+    ]
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses",
+      "mood": "needs-you"
+     },
+     {
+      "id": "captions",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "panel.media",
+      "gesture": {
+       "kind": "type",
+       "text": "Hello",
+       "durationMs": 500
+      }
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": [
+     {
+      "id": "cut-1",
+      "color": "#ff7a5c",
+      "trackId": "t1",
+      "from": 30,
+      "to": 60
+     }
+    ]
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "captions",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "panel.media",
+      "gesture": {
+       "kind": "type",
+       "text": "Hello",
+       "durationMs": 500
+      }
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": [
+     {
+      "id": "cut-1",
+      "color": "#ff7a5c",
+      "trackId": "t1",
+      "from": 30,
+      "to": 60
+     }
+    ]
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "captions",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "panel.media",
+      "gesture": {
+       "kind": "type",
+       "text": "Hello",
+       "durationMs": 500
+      }
+     },
+     {
+      "id": "sound",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "prop.gain",
+      "gesture": {
+       "kind": "progress",
+       "value": 0.4,
+       "label": "Levels"
+      }
+     }
+    ],
+    "highlights": [
+     {
+      "id": "cut-1",
+      "color": "#ff7a5c",
+      "trackId": "t1",
+      "from": 30,
+      "to": 60
+     }
+    ]
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "captions",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "panel.media",
+      "gesture": {
+       "kind": "type",
+       "text": "Hello",
+       "durationMs": 500
+      }
+     },
+     {
+      "id": "sound",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "prop.gain",
+      "gesture": {
+       "kind": "progress",
+       "value": 0.4,
+       "label": "Levels"
+      }
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "sound",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "prop.gain",
+      "gesture": {
+       "kind": "progress",
+       "value": 0.4,
+       "label": "Levels"
+      }
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "cutter",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "item": "v1",
+      "gesture": {
+       "kind": "click"
+      },
+      "note": "Cutting the pauses"
+     },
+     {
+      "id": "sound",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "prop.gain",
+      "gesture": {
+       "kind": "progress",
+       "value": 0.4,
+       "label": "Levels"
+      }
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "done"
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "lead#station",
+      "name": "Name of lead",
+      "color": "#f08c3a",
+      "target": "lane.video",
+      "mood": "waiting"
+     },
+     {
+      "id": "cutter#station",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "target": "lane.video",
+      "mood": "waiting"
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "waiting"
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     },
+     {
+      "id": "broll#station",
+      "name": "Name of broll",
+      "color": "#8fdc5c",
+      "target": "lane.image",
+      "mood": "waiting"
+     },
+     {
+      "id": "picture#station",
+      "name": "Name of picture",
+      "color": "#c39bff",
+      "target": "lane.image",
+      "mood": "waiting"
+     },
+     {
+      "id": "color#station",
+      "name": "Name of color",
+      "color": "#8fa2ff",
+      "target": "lane.adjustment",
+      "mood": "waiting"
+     },
+     {
+      "id": "framer#station",
+      "name": "Name of framer",
+      "color": "#5ccfe0",
+      "target": "lane.video",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ],
+ [
+  {
+   "type": "NODARO_PRESENCE",
+   "payload": {
+    "cursors": [
+     {
+      "id": "lead#station",
+      "name": "Name of lead",
+      "color": "#f08c3a",
+      "target": "lane.video",
+      "mood": "waiting"
+     },
+     {
+      "id": "cutter#station",
+      "name": "Name of cutter",
+      "color": "#ff7a5c",
+      "target": "lane.video",
+      "mood": "waiting"
+     },
+     {
+      "id": "captions#station",
+      "name": "Name of captions",
+      "color": "#f2d64b",
+      "target": "lane.subtitle",
+      "mood": "waiting"
+     },
+     {
+      "id": "sound#station",
+      "name": "Name of sound",
+      "color": "#f28ad0",
+      "target": "lane.audio",
+      "mood": "waiting"
+     },
+     {
+      "id": "broll#station",
+      "name": "Name of broll",
+      "color": "#8fdc5c",
+      "target": "lane.image",
+      "mood": "waiting"
+     },
+     {
+      "id": "picture#station",
+      "name": "Name of picture",
+      "color": "#c39bff",
+      "target": "lane.image",
+      "mood": "waiting"
+     },
+     {
+      "id": "color#station",
+      "name": "Name of color",
+      "color": "#8fa2ff",
+      "target": "lane.adjustment",
+      "mood": "waiting"
+     },
+     {
+      "id": "framer#station",
+      "name": "Name of framer",
+      "color": "#5ccfe0",
+      "target": "lane.video",
+      "mood": "waiting"
+     }
+    ],
+    "highlights": []
+   }
+  },
+  "https://tools.example",
+  []
+ ]
+]

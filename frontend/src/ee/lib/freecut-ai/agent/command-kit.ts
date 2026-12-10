@@ -11,11 +11,13 @@
  */
 import { EditorLinkError, type EditorAnswer, type ImportedFile, type OpsResult } from "../editor-link"
 import type { ApiResult, MediaItemState } from "./agent-api"
+import type { SessionCrew } from "./agent-crew"
 import { AGENT_DEADLINE_CAPABILITY } from "./agent-protocol"
 import type { BatchStacks } from "./batch-stacks"
 import type { Clock } from "./agent-stream"
 import type { composeSheet } from "./contact-sheet"
 import type { fetchMedia } from "./media-fetch"
+import { isAgentId } from "../crew/crew-looks"
 
 export type Outcome =
   | { readonly kind: "ok"; readonly result: Readonly<Record<string, unknown>>; readonly images?: { readonly frames: readonly string[]; readonly sheet?: string } }
@@ -27,6 +29,13 @@ export const ok = (result: Readonly<Record<string, unknown>>, images?: { readonl
   images ? { kind: "ok", result, images } : { kind: "ok", result }
 export const fail = (code: string, message: string, details?: Readonly<Record<string, unknown>>): Outcome =>
   details ? { kind: "error", code, message, details } : { kind: "error", code, message }
+
+/** A command the editor carried out, as the badge and the crew cards name it. */
+export interface AgentActivity {
+  readonly kind: string
+  readonly label?: string
+  readonly agent?: string
+}
 
 /** The editor requests an agent's commands use. */
 export interface AgentEditorLink {
@@ -57,6 +66,8 @@ export interface CommandContext {
   readonly composeSheet: typeof composeSheet
   /** A fresh unique id (a UUID). */
   readonly newId: () => string
+  /** The session's crew, drawn in the editor (`agent-crew.ts`); a runner without one draws nothing. */
+  readonly crew?: SessionCrew
 }
 
 /** Kept back from the agent's budget, so the answer reaches the server before the agent stops waiting. */
@@ -128,8 +139,24 @@ export const lateAnswerTimeout = (deadline: Deadline) => Math.max(0, deadline.le
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 export const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined)
-/** The agent a command's edit is kept for (`args.agent`, else "agent"). */
-export const agentOf = (args: Readonly<Record<string, unknown>>) => text(args.agent) ?? "agent"
+/** The agent a command files its work under when it names none. */
+export const DEFAULT_AGENT = "agent"
+/**
+ * The agent a command files its work under: the one it names, which must be an
+ * outside agent's id (`isAgentId`, the server's own pattern), or the default
+ * one when it names none; null when the one it names is not an id. The runner
+ * refuses such a command (`invalid_command`) before anything is done, so a
+ * handler only ever meets an id or the default.
+ */
+export const agentOf = (args: Readonly<Record<string, unknown>>): string | null =>
+  args.agent === undefined ? DEFAULT_AGENT : isAgentId(args.agent) ? args.agent : null
+/** The agent of a command the runner let through (`agentOf`). */
+export const filedAgentOf = (args: Readonly<Record<string, unknown>>): string => agentOf(args) ?? DEFAULT_AGENT
+/** The kinds that change the project; a `show` is one only when it carries an edit. */
+const EDIT_KINDS: ReadonlySet<string> = new Set(["apply", "undo", "add_media"])
+/** Whether a command changes the project: it needs an edit grant, and keeps an edit's deadline. */
+export const isEditCommand = (kind: string, args: Readonly<Record<string, unknown>>): boolean =>
+  EDIT_KINDS.has(kind) || (kind === "show" && (isRecord(args.edit) || typeof args.batchId === "string"))
 /** The editor did not answer within the wait (as opposed to not being reachable at all). */
 export const noAnswer = (error: unknown) => error instanceof EditorLinkError && error.reason === "no-answer"
 export const num = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined)

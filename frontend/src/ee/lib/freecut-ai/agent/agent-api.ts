@@ -2,13 +2,18 @@
  * The Edit with AI panel's calls to the editor agent routes
  * (`backend/src/ee/routes/editor-agent.ts`), as the signed-in person:
  *
- *   POST /v1/editor-agent/pair                    { token, projectId, editorReady } → grant
- *   POST /v1/editor-agent/sessions/:sid/rejoin    { rejoinToken, projectId, editorReady } → grant
- *   GET  /v1/editor-agent/sessions/:sid/stream    SSE (editor_ping, editor_command, editor_session_ended)
- *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId? } → { state }
+ *   POST /v1/editor-agent/pair                    { token, projectId, editorReady, commandKinds, drawsCrew } → grant
+ *   POST /v1/editor-agent/sessions/:sid/rejoin    { rejoinToken, projectId, editorReady, commandKinds, drawsCrew } → grant
+ *   GET  /v1/editor-agent/sessions/:sid/stream    SSE (editor_crew, editor_ping, editor_command, editor_session_ended)
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId?, commandKinds, drawsCrew } → { state }
  *   POST /v1/editor-agent/sessions/:sid/replies   { commandId, ok, result?, error?, images? }
  *   POST /v1/editor-agent/sessions/:sid/media     { requestId, items }
  *   POST /v1/editor-agent/sessions/:sid/end       { reason: disconnect | project_changed }
+ *
+ * Pairing, rejoining and every heartbeat say what this panel does: the
+ * command kinds it runs and whether its view draws the crew now (`TabSays`).
+ * A grant's `crew` is read again here (`readCrew`); an older server's grant
+ * without one has none.
  *
  * The panel secret travels only in the `X-Editor-Panel` header, and no secret
  * ever goes in an address or a log. A refusal is read as the server sent it
@@ -25,6 +30,8 @@
 import { getAuthHeaders } from "@/lib/api"
 import { runtimeApiUrl } from "@/lib/runtime-config"
 import { streamGet } from "@/lib/sse-client"
+import { readCrew, type CrewEntry } from "../crew/crew-looks"
+import { shownText } from "../crew/shown-text"
 
 export const EDITOR_PANEL_HEADER = "X-Editor-Panel"
 
@@ -37,6 +44,16 @@ export interface PanelGrant {
   readonly agentName: string | null
   readonly grant: "read" | "edit"
   readonly expiresAt: number
+  /** The session's declared crew (none from an older server). */
+  readonly crew: readonly CrewEntry[]
+}
+
+/** What the panel says of itself with its pairing, its rejoin and every heartbeat; what it said last holds. */
+export interface TabSays {
+  /** The command kinds this panel runs. */
+  readonly commandKinds: readonly string[]
+  /** Whether the panel's view draws the session's crew now. */
+  readonly drawsCrew: boolean
 }
 
 export interface Refusal {
@@ -72,9 +89,9 @@ export interface MediaItemState {
 }
 
 export interface AgentApi {
-  pair(input: { readonly token: string; readonly projectId: string | null; readonly editorReady: boolean }): Promise<ApiResult<PanelGrant>>
-  rejoin(sessionId: string, input: { readonly rejoinToken: string; readonly projectId: string | null; readonly editorReady: boolean }): Promise<ApiResult<PanelGrant>>
-  heartbeat(sessionId: string, secret: string, input: { readonly projectId: string | null; readonly streamId: string | null }): Promise<ApiResult<{ readonly state: string }>>
+  pair(input: { readonly token: string; readonly projectId: string | null; readonly editorReady: boolean } & TabSays): Promise<ApiResult<PanelGrant>>
+  rejoin(sessionId: string, input: { readonly rejoinToken: string; readonly projectId: string | null; readonly editorReady: boolean } & TabSays): Promise<ApiResult<PanelGrant>>
+  heartbeat(sessionId: string, secret: string, input: { readonly projectId: string | null; readonly streamId: string | null } & TabSays): Promise<ApiResult<{ readonly state: string }>>
   reply(sessionId: string, secret: string, body: ReplyBody, options?: { readonly timeoutMs?: number }): Promise<ApiResult<null>>
   media(sessionId: string, secret: string, body: { readonly requestId: string; readonly items: readonly MediaItemState[] }): Promise<ApiResult<null>>
   end(sessionId: string, secret: string, reason: "disconnect" | "project_changed"): Promise<ApiResult<null>>
@@ -89,6 +106,9 @@ const TRANSIENT = new Set([401, 408, 425, 429, 500, 502, 503, 504])
 export const CALL_TIMEOUT_MS = { short: 8_000, pairing: 15_000 } as const
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+/** The longest app name and agent title the server hands over. */
+const CLIENT_NAME_MAX = 100
+const AGENT_TITLE_MAX = 60
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null)
 
 /** A refusal read from a response body as the server sends it. */
@@ -109,10 +129,11 @@ export function refusalOf(status: number, body: unknown, retryAfter?: string | n
 
 function grantOf(value: unknown): PanelGrant | null {
   if (!isRecord(value)) return null
-  const { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt } = value
+  const { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt, crew } = value
   if (typeof sessionId !== "string" || typeof panelSecret !== "string" || typeof rejoinToken !== "string") return null
   if (typeof clientName !== "string" || (grant !== "read" && grant !== "edit") || typeof expiresAt !== "number") return null
-  return { sessionId, panelSecret, rejoinToken, clientName, agentName: typeof agentName === "string" && agentName ? agentName : null, grant, expiresAt }
+  // The app's name and the agent's title are shown to the person: cleaned again here, as the server cleans them.
+  return { sessionId, panelSecret, rejoinToken, clientName: shownText(clientName, CLIENT_NAME_MAX) ?? "", agentName: shownText(agentName, AGENT_TITLE_MAX), grant, expiresAt, crew: readCrew(crew) }
 }
 
 export interface AgentApiDeps {
@@ -165,10 +186,10 @@ export function createAgentApi(deps: AgentApiDeps = {}): AgentApi {
   return {
     pair: (input) => call("/v1/editor-agent/pair", input, null, grantOf, CALL_TIMEOUT_MS.pairing),
     rejoin: (sessionId, input) => call(sessionPath(sessionId, "rejoin"), input, null, grantOf, CALL_TIMEOUT_MS.pairing),
-    heartbeat: (sessionId, secret, { projectId, streamId }) =>
+    heartbeat: (sessionId, secret, { projectId, streamId, commandKinds, drawsCrew }) =>
       call(
         sessionPath(sessionId, "heartbeat"),
-        { projectId, ...(streamId ? { streamId } : {}) },
+        { projectId, ...(streamId ? { streamId } : {}), commandKinds, drawsCrew },
         secret,
         (value) => (isRecord(value) && typeof value.state === "string" ? { state: value.state } : null),
         CALL_TIMEOUT_MS.short,

@@ -31,9 +31,9 @@ const NODARO_ACTIVITY = "NODARO_ACTIVITY"
  * A move a cursor makes, drawn by the editor over its own interface (capability
  * `presence-targets`): the edit itself always comes as an op.
  */
-export type PresenceGesture =
+export type PresenceGesture = (
   | { readonly kind: "click" }
-  | { readonly kind: "drag"; readonly to: string | { readonly frame: number; readonly trackId: string }; readonly label?: string; readonly durationMs?: number }
+  | { readonly kind: "drag"; readonly to: string | { readonly frame: number; readonly trackId?: string }; readonly label?: string; readonly durationMs?: number }
   | { readonly kind: "type"; readonly text: string; readonly durationMs?: number }
   | { readonly kind: "marquee"; readonly trackId: string; readonly from: number; readonly to: number }
   | { readonly kind: "lasso"; readonly points: ReadonlyArray<{ readonly x: number; readonly y: number }>; readonly durationMs?: number }
@@ -43,6 +43,13 @@ export type PresenceGesture =
   | { readonly kind: "cut"; readonly trackId: string; readonly from: number; readonly to: number; readonly durationMs?: number }
   /** A frame on the video that moves from one rectangle to another (fractions of the picture). */
   | { readonly kind: "frame"; readonly from: PresenceRect; readonly to: PresenceRect; readonly durationMs?: number }
+) & {
+  /**
+   * The editor keys a gesture by this id and its content: a gesture it is sent
+   * again unchanged goes on playing, one with a new id plays again.
+   */
+  readonly id?: string
+}
 
 /** A rectangle on the video, in fractions of the picture. */
 export interface PresenceRect {
@@ -203,6 +210,7 @@ export function createEditorLink(frame: () => Window | null | undefined, origin:
     if (!target) throw new EditorLinkError("closed")
     target.postMessage({ type, payload }, origin, transfer)
   }
+  const postPresence = presencePoster(frame, origin)
 
   const ask = (
     type: string,
@@ -277,7 +285,7 @@ export function createEditorLink(frame: () => Window | null | undefined, origin:
     playback: (action, frame) => post(NODARO_PLAYBACK, { action, ...(frame === undefined ? {} : { frame }) }),
     compare: (mode, split) => post(NODARO_PLAYBACK, { action: "compare", mode, ...(split === undefined ? {} : { split }) }),
     openSequence: (sequenceId) => post(NODARO_PLAYBACK, { action: "open-sequence", sequenceId }),
-    presence: (cursors, highlights = []) => post(NODARO_PRESENCE, { cursors, highlights }),
+    presence: (cursors, highlights = []) => postPresence(cursors, highlights),
     activity: (lines) => post(NODARO_ACTIVITY, { lines }),
     dispose: () => {
       window.removeEventListener("message", onMessage)
@@ -287,6 +295,34 @@ export function createEditorLink(frame: () => Window | null | undefined, origin:
       }
       waiting.clear()
     },
+  }
+}
+
+/**
+ * The editor's capability that takes `notesUnlogged: true` on NODARO_PRESENCE:
+ * from that message on, it never writes a cursor's note into its activity log
+ * (for the rest of the page's life), though it still draws the note.
+ */
+export const PRESENCE_NOTES_UNLOGGED_CAPABILITY = "presence-notes-unlogged"
+
+/** Posts one whole presence picture: what the editor draws over itself, replacing the last one. */
+export type PresencePoster = (
+  cursors: readonly PresenceCursor[],
+  highlights: readonly PresenceHighlight[],
+  options?: { readonly notesUnlogged?: boolean },
+) => void
+
+/**
+ * How a link posts NODARO_PRESENCE to the editor framed in `frame`: also the
+ * presence board's one way out (`presence-board.ts`), so the board's posts are
+ * the very messages a link would send. Throws when the editor is not open.
+ */
+export function presencePoster(frame: () => Window | null | undefined, origin: string): PresencePoster {
+  return (cursors, highlights, options) => {
+    const target = frame()
+    if (!target) throw new EditorLinkError("closed")
+    const payload = options?.notesUnlogged ? { cursors, highlights, notesUnlogged: true } : { cursors, highlights }
+    target.postMessage({ type: NODARO_PRESENCE, payload }, origin, [])
   }
 }
 
