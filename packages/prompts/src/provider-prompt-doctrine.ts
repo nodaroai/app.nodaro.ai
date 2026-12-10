@@ -436,6 +436,7 @@ const HAPPYWAN_DOCTRINE: ProviderPromptDoctrine = {
     "Reference caps: 50 images / 10 videos / 10 audio clips; each video and each audio clip 2-45s, with ≤45s combined per array. With reference videos, input seconds + output duration ≤ 90.",
     "2-45 seconds (default 5), or Auto: the model picks the length. 480p/720p/1080p; aspect adaptive (default, follows the input media and prompt) or 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16. Prompt cap 20,000 chars.",
     "`audio` is a boolean, ON by default: the clip comes back with a sound track. Cue the sound you want in the prompt, or state the exclusion (\"no music\").",
+    "Edit a clip (Video to Video, modify_video): ONE 2-45s clip as Video1; say what to change and keep. Ratio kept, the model picks the length; image/audio refs may join.",
     "A reference run here generates FROM the references. Extending a video runs through the Extend Video node (HappyWan / HappyWan Prime), which sends the clip's last seconds as Video1: write what happens next.",
   ],
   doctrine: `Prompt structure (no public HappyWan prompt guide exists — the KIE API contract is the
@@ -451,6 +452,11 @@ subject → action → scene/environment → lighting → camera movement → st
 - Assets bind by ORDINAL TOKEN in array order: Image1, Image2, …, Video1, …, Audio1, …, with no space.
 - Write the binding into the prompt explicitly ("the woman in Image1 walks into the cafe in Image2"); an unnamed reference may simply be ignored.
 - Caps: up to 50 images, 10 videos, 10 audio clips. Each video and each audio clip must be 2-45s, with ≤45s combined per array. Videos are MP4 or MOV; audio MP3 or WAV.
+
+**Editing a clip**
+- The Video to Video node and \`modify_video\` send ONE source clip (2-45s) as Video1 with the edit declared. Say what to change and what to keep ("Change the season in Video1 to winter: snow on the ground and falling snowflakes, keep the people and camera movement the same").
+- An edit runs in the clip's own shape (aspect "adaptive") at a length the model picks; a set length or ratio is replaced. Image and audio references may be wired beside the clip (Image1, Audio1). A second clip is refused.
+- Extending a clip runs through the Extend Video node (HappyWan / HappyWan Prime): it sends the clip's last seconds as Video1 with the extension declared. Write what happens next.
 
 **Duration, resolution, aspect**
 - 2-45 seconds (default 5), or Auto, where the model picks the length from the prompt and inputs. With reference videos there is an extra ceiling: input video duration + output duration ≤ 90 seconds.

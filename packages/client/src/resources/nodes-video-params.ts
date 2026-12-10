@@ -25,7 +25,10 @@ export interface VideoToVideoParams extends GenerationSessionParams {
    *  (see `nodes.quote`). `wan` / `wan-flash` do not edit the clip: they make a
    *  new clip featuring its subject. The platform tells Seedance the run is
    *  an edit when every clip (`videoUrl` and `referenceVideoUrls`) is 4–30 s
-   *  long (a draft included), so this lane takes no `referenceTaskType` of its own. */
+   *  long (a draft included), so this lane takes no `referenceTaskType` of its own.
+   *  `happywan` / `happywan-prime` edit ONE 2–45 s clip by instruction the same
+   *  way (the result keeps its ratio; the model picks the length) and take no
+   *  `referenceVideoUrls`. */
   provider?: VideoToVideoNodeProvider
   /** Wan / Wan Flash. A Seedance edit ignores it: the result keeps the source
    *  clip's own length. */
@@ -52,22 +55,22 @@ export interface VideoToVideoParams extends GenerationSessionParams {
   /** Seedance 2.5 only: a 480p draft, finalized later with `video-upscale`. */
   draft?: boolean
   /**
-   * Seedance edit only (refused on other models): more images the edit can use.
+   * Seedance or HappyWan edit only (refused on other models): more images the edit can use.
    * They follow `referenceImageUrl` when it is sent, so with it they are
    * `{image:2}`, `{image:3}`, …, without it `{image:1}`, `{image:2}`, ….
-   * The model's cap applies (30 images on `seedance-2-5`, 10 on `seedance-2-5-flash`, where a request over the cap is refused).
+   * The model's cap applies (30 images on `seedance-2-5`, 10 on `seedance-2-5-flash`, 50 on HappyWan, where a request over the cap is refused).
    */
   referenceImageUrls?: string[]
   /**
-   * Seedance edit only (refused on other models): extra clips the edit can use.
+   * Seedance edit only (refused on other models, HappyWan included: it edits `videoUrl` alone): extra clips the edit can use.
    * Do not repeat `videoUrl` here: the source clip is `{video:1}`, these are
    * `{video:2}`, `{video:3}`, …. The source counts toward the model's cap
    * (10 clips on `seedance-2-5`, 5 on `seedance-2-5-flash`), and every clip's length is priced.
    */
   referenceVideoUrls?: string[]
   /**
-   * Seedance edit only (refused on other models): audio the edit can use,
-   * `{audio:1}`, `{audio:2}`, …. The model's cap applies (10 on `seedance-2-5`, 5 on `seedance-2-5-flash`).
+   * Seedance or HappyWan edit only (refused on other models): audio the edit can use,
+   * `{audio:1}`, `{audio:2}`, …. The model's cap applies (10 on `seedance-2-5`, 5 on `seedance-2-5-flash`, 10 on HappyWan).
    */
   referenceAudioUrls?: string[]
   [k: string]: unknown

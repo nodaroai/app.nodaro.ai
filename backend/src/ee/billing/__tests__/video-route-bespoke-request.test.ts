@@ -5,6 +5,7 @@ import type { PluginAlternateRouteRequest } from "../../../lib/private-plugins/t
 import { alternateRouteRequestOf } from "../../../lib/alternate-route-request.js"
 import { admissionRouteRequest, routedRunCannotCarry, seatedLikeTheProvider } from "../video-route-request.js"
 import { adjustedRouteRequest, unsupportedSetting } from "../video-route-admission.js"
+import { _resetPluginServicesForTests, setPluginServices } from "../../../lib/private-plugins/services-registry.js"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
 /**
@@ -151,6 +152,27 @@ describe("the request admission asks about is the request the runner sends", () 
     expect(shapeOf(asked("text-to-video", "happywan", input))).toEqual(shapeOf(fromRun))
     expect(fromRun?.durationSec).toBe(-1)
   })
+
+  it("HappyWan Prime editing a clip goes to the default provider, the edit declared, even where the route would close it (decided 2026-12-10)", async () => {
+    // An edit is never admitted to the route, so the route sends nothing for it (the job carries no
+    // route stamp) and the run goes to the default provider. The route's own word on whether the
+    // default provider may run the model is not asked for an edit: it runs there whatever the routing.
+    const defaultRunAllowed = vi.fn(() => false)
+    setPluginServices({ alternateRoutes: { capable: () => true, start: async () => ({ taskRef: "t" }), poll: async () => ({ state: "running" }), defaultRunAllowed } } as never)
+    send.takeAlternateRoute.mockResolvedValue(null)
+    try {
+      await expect(new KieVideoProvider().textToVideo("make it winter", "happywan-prime", -1, "adaptive", { referenceVideoUrls: [CLIP], referenceTaskType: "edit", resolution: "1080p" }, job("text-to-video")))
+        .rejects.toThrow("the default upstream was reached")
+    } finally {
+      _resetPluginServicesForTests()
+    }
+    expect(defaultRunAllowed).not.toHaveBeenCalled()
+    const body = send.runKieTask.mock.calls.at(-1)![1] as Record<string, unknown>
+    expect(body).toMatchObject({ reference_task_type: "edit", duration: -1, aspect_ratio: "adaptive", resolution: "1080P" })
+    expect(body.reference_video_urls).toEqual([CLIP])
+    // A generation with the same routing is still asked (lib/__tests__/default-run-gate.test.ts).
+  })
+
 
   it("Kling 4.0: the frame among the reference images, `auto` as `adaptive`, 4K asked as 4K", async () => {
     const input = { provider: "kling-4", prompt: "a cat walks", imageUrl: FRAME, duration: 10, resolution: "4k", aspectRatio: "auto" }

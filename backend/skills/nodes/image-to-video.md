@@ -1,7 +1,7 @@
 ---
 node_type: image-to-video
-generated_at: 2026-12-09T14:11:24.623Z
-generated_from: d7a5cf5b7b
+generated_at: 2026-12-10T06:15:49.070Z
+generated_from: af295614e7
 ---
 
 # image-to-video
@@ -480,6 +480,11 @@ subject → action → scene/environment → lighting → camera movement → st
 - Assets bind by ORDINAL TOKEN in array order: Image1, Image2, …, Video1, …, Audio1, …, with no space.
 - Write the binding into the prompt explicitly ("the woman in Image1 walks into the cafe in Image2"); an unnamed reference may simply be ignored.
 - Caps: up to 50 images, 10 videos, 10 audio clips. Each video and each audio clip must be 2-45s, with ≤45s combined per array. Videos are MP4 or MOV; audio MP3 or WAV.
+
+**Editing a clip**
+- The Video to Video node and `modify_video` send ONE source clip (2-45s) as Video1 with the edit declared. Say what to change and what to keep ("Change the season in Video1 to winter: snow on the ground and falling snowflakes, keep the people and camera movement the same").
+- An edit runs in the clip's own shape (aspect "adaptive") at a length the model picks; a set length or ratio is replaced. Image and audio references may be wired beside the clip (Image1, Audio1). A second clip is refused.
+- Extending a clip runs through the Extend Video node (HappyWan / HappyWan Prime): it sends the clip's last seconds as Video1 with the extension declared. Write what happens next.
 
 **Duration, resolution, aspect**
 - 2-45 seconds (default 5), or Auto, where the model picks the length from the prompt and inputs. With reference videos there is an extra ceiling: input video duration + output duration ≤ 90 seconds.

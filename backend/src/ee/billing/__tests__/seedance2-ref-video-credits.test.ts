@@ -213,7 +213,7 @@ describe("the Auto-duration edit hold", () => {
 
   it("every model whose output follows its reference clip and that takes Auto holds the (longest) clip + margin", () => {
     const models = Object.keys(MODEL_CATALOG).filter(
-      (id) => billsReferenceVideoSeconds(id) && supportsAutoVideoDuration(id) && !refVideoRunRendersRequestedLength(id),
+      (id) => billsReferenceVideoSeconds(id) && supportsAutoVideoDuration(id) && !refVideoRunRendersRequestedLength(id, undefined),
     )
     expect(models).toEqual(expect.arrayContaining(["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"]))
     // HappyWan takes Auto but renders a length of its own pick, never a clip's (decided 2026-12-09): held at its longest.
@@ -437,6 +437,13 @@ describe("seedance2RefVideoActualBaseCredits (the settlement)", () => {
       expect(line).toContain("deliveredSec=9.5")
     })
 
+    it("Seedance keeps the strict bound: a delivery 0.1 s past the hold is charged the hold and alerts (no overhang slack, unlike HappyWan)", async () => {
+      probe.durations.set(OUT, 6.1)
+      await expect(seedance2RefVideoActualSeconds(auto)).resolves.toMatchObject({ deliveredSec: 6.1, chargedOutputSec: 6 })
+      expect(alert).toHaveBeenCalledTimes(1)
+      expect(String(alert.mock.calls[0]?.[0])).toContain("heldSec=6")
+    })
+
     it("a fixed-duration run is not this rule: a hair over its held seconds raises no alert (the commit's own clamp still applies)", async () => {
       probe.durations.set(OUT, 8.04)
       await expect(seedance2RefVideoActualBaseCredits({ ...auto, requestedDuration: 8, referenceTaskType: undefined })).resolves.toBe(Math.ceil(S25_720P_PER_SEC * (4.1 + 8.04)))
@@ -629,29 +636,29 @@ describe("seedance2RefVideoExpectedBaseCredits", () => {
   const base = { provider: "seedance-2-5", resolution: "480p" }
 
   it("an Auto (edit-shape) run renders the clip's own length: input + that clip", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ ...base, outputDurationSec: 15, autoDuration: true, durationsSec: [10] }))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, ...base, outputDurationSec: 15, autoDuration: true, durationsSec: [10] }))
       .toBe(Math.ceil(42.5 * (10 + 10)))
   })
 
   it("an Auto run with extra clips renders the SOURCE clip (the first), even when an extra one is longer", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ ...base, outputDurationSec: 15, autoDuration: true, durationsSec: [5, 12] }))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, ...base, outputDurationSec: 15, autoDuration: true, durationsSec: [5, 12] }))
       .toBe(Math.ceil(42.5 * (5 + 12 + 5)))
   })
 
   it("a fixed-duration run renders what was asked: input + the requested seconds", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ ...base, outputDurationSec: 5, autoDuration: false, durationsSec: [10] }))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, ...base, outputDurationSec: 5, autoDuration: false, durationsSec: [10] }))
       .toBe(Math.ceil(42.5 * (10 + 5)))
   })
 
   it("is never above what the reservation holds", () => {
     const durationsSec = [12, 4]
-    const expected = seedance2RefVideoExpectedBaseCredits({ ...base, outputDurationSec: 15, autoDuration: true, durationsSec })!
+    const expected = seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, ...base, outputDurationSec: 15, autoDuration: true, durationsSec })!
     const reserved = seedance2RefVideoBaseCreditsFromDurations({ ...base, outputDurationSec: 15, requestedDuration: -1, referenceTaskType: undefined, durationsSec })
     expect(expected).toBeLessThanOrEqual(reserved)
   })
 
   it("has no answer when a clip could not be measured", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ ...base, outputDurationSec: 5, autoDuration: false, durationsSec: [Number.NaN] }))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, ...base, outputDurationSec: 5, autoDuration: false, durationsSec: [Number.NaN] }))
       .toBeUndefined()
   })
 })

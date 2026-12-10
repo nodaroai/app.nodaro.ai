@@ -51,10 +51,11 @@ describe("happywan / happywan-prime catalog", () => {
     describe(id, () => {
       const entry = MODEL_CATALOG[id]
 
-      it("exists with both video modes under ONE id, made by Alibaba, its own series", () => {
+      it("exists with both video modes and the edit under ONE id, made by Alibaba, its own series", () => {
         expect(entry).toBeDefined()
         expect(entry.kind).toBe("video")
-        expect([...entry.modes].sort()).toEqual(["i2v", "t2v"])
+        // `v2v`: it edits one clip on the edit models' lane (decided 2026-12-09).
+        expect([...entry.modes].sort()).toEqual(["i2v", "t2v", "v2v"])
         expect(entry.series).toBe("HappyWan")
         expect(entry.family).toBe("Alibaba")
         expect(entry.maker).toBe("alibaba")
@@ -243,13 +244,17 @@ describe("happywan extend: the recipe's task type only", () => {
     referenceVideoSec: [6], aspectRatio: "16:9", duration: 5, recipe,
   })
 
-  it("lists no generation task type, and extend only for the recipe", () => {
+  // Its one generation task type is Edit (decided 2026-12-09, a clip edited on the
+  // reference lane); extend is never one of them, only the recipe's.
+  it("lists edit as its one generation task type, and extend only for the recipe", () => {
     for (const id of IDS) {
-      expect(MODEL_CATALOG[id]!.referenceTaskTypes, id).toBeUndefined()
-      expect(supportsReferenceTaskType(id), id).toBe(false)
+      expect(MODEL_CATALOG[id]!.referenceTaskTypes, id).toEqual(["edit"])
+      expect(supportsReferenceTaskType(id), id).toBe(true)
       expect(listedSeedanceTaskType(id, "extend"), id).toBeUndefined()
       expect(listedSeedanceTaskType(id, "extend", { recipe: true }), id).toBe("extend")
-      expect(listedSeedanceTaskType(id, "edit", { recipe: true }), id).toBeUndefined()
+      // The recipe adds extend and nothing else: an edit is listed with or without it.
+      expect(listedSeedanceTaskType(id, "edit", { recipe: true }), id).toBe("edit")
+      expect(listedSeedanceTaskType(id, "edit"), id).toBe("edit")
     }
   })
 

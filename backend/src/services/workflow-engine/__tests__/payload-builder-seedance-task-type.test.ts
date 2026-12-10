@@ -176,6 +176,13 @@ describe("guard: no lane requests a task type without its price arguments", () =
     expect(result).not.toHaveProperty("videoCreditIdArgs")
   })
 
+  // The run's admission reads the declared type off the job's input, which is this payload: a
+  // HappyWan edit must carry it, or the route would take it (decided 2026-12-10: the default only).
+  it.each(["happywan", "happywan-prime"])("%s: the Video to Video node's edit carries `edit` on its payload", (provider) => {
+    const result = buildPayload(node("video-to-video", { provider, v2vResolution: "720p" }), jobId, { videoUrl: CLIP, prompt: "make it winter" })
+    expect(result.payload).toMatchObject({ provider, referenceTaskType: "edit", aspectRatio: "adaptive", duration: -1 })
+  })
+
   it("the source has exactly the known places that put the key on a payload", () => {
     const sites = writtenKeySites(readFileSync(join(HERE, "..", "payload-builder.ts"), "utf8"))
     // The lanes' levers are shaped by one builder the run and its estimates share (lib/video-run-levers.ts).

@@ -3528,7 +3528,8 @@ so a value the model doesn't support is ignored, never a 400:
   is a valid request. A
   start frame forces `adaptive` as on `seedance-2-5`, and `referenceTaskType`
   works the same. It has no `draft` (ignored) and takes no seed. On
-  `POST /v1/video-to-video` it is the edit model beside `seedance-2-5`.
+  `POST /v1/video-to-video` it is an edit model beside `seedance-2-5`,
+  `happywan` and `happywan-prime`.
 - **`minimax-h3`** (MiniMax H3) takes the same reference fields with the
   same 9 / 3 / 3 caps and renders at `resolution: "2K"` (default) or `"768P"`
   (the cheaper per-second rate) — any other resolution value renders and bills
@@ -3581,8 +3582,17 @@ so a value the model doesn't support is ignored, never a 400:
   off; no seed; prompt up to 20,000 characters. A run with reference videos
   is billed the output's row plus a row for the reference clips' whole
   seconds (at most 45) at the run's resolution — on `happywan-prime` at a
-  lower per-second input rate. Editing or extending a reference video is
-  not offered. Prime is the higher tier on an identical schema.
+  lower per-second input rate. `referenceTaskType: "edit"` with ONE
+  reference video edits that clip (decided 2026-12-09; see
+  [Seedance 2.5 reference task type](#seedance-25-reference-task-type)); with
+  two or more it is a `400 too_many_references` before anything is held. It is
+  also an edit model of `POST /v1/video-to-video` (see
+  [Video to Video → HappyWan Edit](nodes/ai-video/video-to-video.md#happywan-edit)).
+  These routes do not extend a clip: a `referenceTaskType: "extend"` is
+  dropped and the run declares nothing. Extending runs through Extend Video
+  (`happywan-extend` / `happywan-prime-extend`, see
+  [Extend Video](nodes/ai-video/extend-video.md)). Prime is the higher tier on
+  an identical schema.
 - **`vidu-q4`** (Vidu Q4) has **no text-to-video mode**: it needs an
   `imageUrl` (start frame) or at least one `referenceImageUrls` entry, and
   `POST /v1/text-to-video` answers `image_required`. One id serves two
@@ -3819,6 +3829,20 @@ for, instead of leaving the model to guess it from the prompt:
 | `edit` | The clip is an edit of the reference video, in the video's own shape and length: `aspectRatio` becomes `adaptive` and `duration` becomes Auto (`-1`). Needs at least one reference video, and **every** reference video 4–30 s long as the platform measures it (a clip whose length cannot be read does not qualify). Otherwise nothing is declared and the request goes out with the ratio and length it was sent with. |
 | `extend` | The clip continues the reference video, in the video's own shape (`aspectRatio` becomes `adaptive`), at a set length: an Auto or missing `duration` becomes the model's default length (`defaultDuration` in `GET /v1/models`, 8 s on Seedance 2.5). The platform returns the model's clip as delivered and does not join the source clip to it, so expect the continuation only; for the source and the continuation as one video, use [Extend Video](nodes/ai-video/extend-video.md). Needs at least one reference video; otherwise nothing is declared. |
 
+- **HappyWan and HappyWan Prime** (`happywan`, `happywan-prime`) take `edit`
+  only (`auto` declares nothing, as everywhere; `reference` is ignored: a
+  HappyWan run with references is sent as a reference generation anyway). An
+  `edit` needs exactly ONE reference video, 2–45 s (a clip whose length cannot
+  be read is declared, and held at the worst case): the run goes out at
+  `adaptive` and Auto, and is held for the clip's length rounded up plus one
+  second of output (at most 45) and the clip's seconds of input, and charged
+  the output seconds it delivers (see
+  [Video to Video → HappyWan Edit — credits](nodes/ai-video/video-to-video.md#happywan-edit--credits)).
+  With two or more reference videos an `edit` is refused before anything is
+  held (`400 too_many_references`: "happywan takes at most 1 reference video
+  for an edit (the clip it edits); this request sends 2. Remove 1."), on the
+  run routes, on `POST /v1/quote` and on `POST /v1/credits/seedance-ref-estimate`;
+  with none it declares nothing.
 - **Ignored, never an error,** on any other model (the models that take it
   list the values they take in `referenceTaskTypes` in
   [`GET /v1/models`](#model-catalog)) and on a request with no reference
@@ -3844,11 +3868,16 @@ for, instead of leaving the model to guess it from the prompt:
   `edit`) answers like any other, so a response with no adjustment does
   not mean the type was declared. The job's `input_data.referenceTaskType` is
   set only when one was.
-- **`POST /v1/video-to-video`** with `provider: "seedance-2-5"` asks for `edit`
-  itself, whatever `referenceTaskType` the body carries. The edit is declared
-  when every clip, the source `videoUrl` and any `referenceVideoUrls`, is
-  4–30 s long (a draft included); otherwise it goes out undeclared and the
-  model reads the prompt.
+- **`POST /v1/video-to-video`** with `provider: "seedance-2-5"` (or another
+  reference-lane edit model: `seedance-2-5-flash`, `happywan`,
+  `happywan-prime`) asks for `edit` itself, whatever `referenceTaskType` the
+  body carries. On HappyWan the clip is `videoUrl` alone: a
+  `referenceVideoUrls` list beside it is the `400 too_many_references` above.
+  On Seedance the edit is declared when every clip, the source `videoUrl` and
+  any `referenceVideoUrls`, is 4–30 s long (a draft included); otherwise it
+  goes out undeclared and the model reads the prompt. On HappyWan the clip is
+  2–45 s, as every HappyWan reference video must be, and the edit is always
+  declared.
 - **Stored on a workflow node, it is kept only where a model takes it.** Every
   write that stores a workflow graph keeps a Generate Video, Image to Video,
   Text to Video or Video to Video node's `referenceTaskType` only while a model
@@ -6200,7 +6229,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 | `resolution` | string? | As the run sends it; omitted = the model's default. |
 | `duration` | number? | Output seconds; `-1` = Auto, priced as the run reserves it: the longest clip's length rounded up to a whole second plus one second (never above the model's longest clip), or the model's longest clip while a clip is unmeasured or unknown, or when `referenceTaskType` is `reference`. Omitted = the model's default. |
 | `draft` | boolean? | Seedance 2.5 Draft: priced at 480p. |
-| `referenceTaskType` | string? | Seedance 2.5: the [reference task type](#seedance-25-reference-task-type) the run will send — `auto` (the default), `reference`, `edit` or `extend` — decided as the run decides it. `reference` with an Auto `duration` is priced at the model's longest output; `edit` and `extend` at the length they run at: an `edit` whose clips are all 4–30 s runs at Auto, and an `extend` at Auto runs at the model's default length. A clip not produced yet counts as the model's longest clip. A draft is quoted as the same request at 480p without `draft`. Ignored by other models; an unknown value is ignored, not refused. |
+| `referenceTaskType` | string? | Seedance 2.5: the [reference task type](#seedance-25-reference-task-type) the run will send — `auto` (the default), `reference`, `edit` or `extend` — decided as the run decides it. `reference` with an Auto `duration` is priced at the model's longest output; `edit` and `extend` at the length they run at: an `edit` whose clips are all 4–30 s runs at Auto, and an `extend` at Auto runs at the model's default length. HappyWan and Prime take `edit` for ONE clip (2–45 s), priced as their edit is held; with two or more clips (counting `unknownReferenceVideos`) the estimate refuses it as the run and `POST /v1/quote` do (`400 too_many_references`). A clip not produced yet counts as the model's longest clip. A draft is quoted as the same request at 480p without `draft`. Ignored by other models; an unknown value is ignored, not refused. |
 | `referenceVideoUrls` | string[] | The reference clips the run will send, in order. |
 | `unknownReferenceVideos` | number? | Wired clips whose file does not exist yet (their upstream node has not produced them). |
 

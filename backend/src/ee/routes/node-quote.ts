@@ -1,4 +1,4 @@
-import { videoRequestAsRun } from "../../lib/video-request-norm.js"
+import { videoRequestAsRun, withRecordedTaskType } from "../../lib/video-request-norm.js"
 // @registry-enumerates lists every quotable node unit (unitQuotableTypes) in the 400 for an unknown type and in the route's OpenAPI description
 import { adjustmentsForRun } from "../../lib/driving-audio-measure.js"
 import type { AlternateRouteJobType } from "../../lib/alternate-route-request.js"
@@ -287,7 +287,9 @@ export function registerNodeQuote(app: FastifyInstance): void {
         ? await import("../billing/video-route-admission.js")
         : { quoteRoutedVideo: async () => null, routedFinalizeCredits: async () => null }
       const routed = routedJobType
-        ? await quoteRoutedVideo({ priceId: identifier, jobType: routedJobType, input: { ...runInput, ...(req.videoNorm?.duration !== undefined ? { duration: req.videoNorm.duration } : {}), ...(req.videoNorm?.resolution ? { resolution: req.videoNorm.resolution } : {}), ...(req.refVideoDurationsSec ? { refVideoDurationsSec: req.refVideoDurationsSec } : {}) } })
+        // The reference task type the job records (the resolved one): an edit the route does not take is
+        // quoted at the default price, as its admission holds it (decided 2026-12-10).
+        ? await quoteRoutedVideo({ priceId: identifier, jobType: routedJobType, input: { ...withRecordedTaskType(runInput, req.videoNorm), ...(req.videoNorm?.duration !== undefined ? { duration: req.videoNorm.duration } : {}), ...(req.videoNorm?.resolution ? { resolution: req.videoNorm.resolution } : {}), ...(req.refVideoDurationsSec ? { refVideoDurationsSec: req.refVideoDurationsSec } : {}) } })
         : null
       // The run's own pricing step runs first either way, as the run's guard runs it (it notes the add-ons).
       const defaultReserve = await reservedCreditsFor(req, identifier, entry.pricing.opts)

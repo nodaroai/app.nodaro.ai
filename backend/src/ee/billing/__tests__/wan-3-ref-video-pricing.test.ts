@@ -61,13 +61,13 @@ describe("the gate: Wan 3.0 joins the reference-seconds mechanism", () => {
     for (const p of ["wan-3", "wan-3-prime"]) {
       expect(billsReferenceVideoSeconds(p), p).toBe(true)
       expect(billsReferenceVideoOnOutputLadder(p), p).toBe(true)
-      expect(refVideoRunRendersRequestedLength(p), p).toBe(true)
+      expect(refVideoRunRendersRequestedLength(p, undefined), p).toBe(true)
     }
     // Every other member keeps its own rule.
     expect(billsReferenceVideoOnOutputLadder("seedance-2-5")).toBe(false)
     expect(billsReferenceVideoOnOutputLadder("kling-4")).toBe(false)
-    expect(refVideoRunRendersRequestedLength("seedance-2-5")).toBe(false)
-    expect(refVideoRunRendersRequestedLength("kling-4")).toBe(true)
+    expect(refVideoRunRendersRequestedLength("seedance-2-5", undefined)).toBe(false)
+    expect(refVideoRunRendersRequestedLength("kling-4", undefined)).toBe(true)
   })
 
   it("a run WITHOUT a reference video names the same plain row as before", () => {
@@ -127,7 +127,7 @@ describe("the hold (every reservation lane prices through this)", () => {
   })
 
   it("the quote's expected figure is the same row", () => {
-    expect(seedance2RefVideoExpectedBaseCredits({ provider: "wan-3", resolution: "720p", outputDurationSec: 10, autoDuration: false, durationsSec: [5] })).toBe(row("wan-3", 15))
+    expect(seedance2RefVideoExpectedBaseCredits({ referenceTaskType: undefined, provider: "wan-3", resolution: "720p", outputDurationSec: 10, autoDuration: false, durationsSec: [5] })).toBe(row("wan-3", 15))
   })
 
   it("the quote: exact with every clip known; a clip not produced yet at the worst case, `min` at the shortest clip (1 s)", () => {

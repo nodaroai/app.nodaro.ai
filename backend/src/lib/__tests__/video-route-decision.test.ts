@@ -156,7 +156,7 @@ describe("the policy", () => {
     const r = revertedVideoRoutePolicy(p)
     expect(r.models).toEqual({})
     expect(r.routeBalanceAlertUsd).toBe(10)
-    expect(videoRouteChoiceFor(r, "seedance-2", "image-to-video")).toBe("default")
+    expect(videoRouteChoiceFor(r, "seedance-2", "image-to-video", undefined)).toBe("default")
   })
 
   it("raises a factor only up, at most one step at a time", () => {

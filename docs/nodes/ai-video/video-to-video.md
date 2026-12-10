@@ -6,7 +6,7 @@
 
 The Video to Video node edits an existing video from a text instruction: change the weather, the time of day, an object, a colour grade.
 
-What happens to your clip depends on the model. The edit models (**Seedance 2.5 Edit**, the default, Seedance 2.5 Flash Edit, Wan 2.7 VideoEdit, HappyHorse Edit) change the clip itself. **Wan 2.6** and **Wan 2.6 Flash** do not: they take the subject of your clip and make a new clip of the scene your prompt describes — see [Supported Providers](#supported-providers).
+What happens to your clip depends on the model. The edit models (**Seedance 2.5 Edit**, the default, Seedance 2.5 Flash Edit, HappyWan Edit, HappyWan Prime Edit, Wan 2.7 VideoEdit, HappyHorse Edit) change the clip itself. **Wan 2.6** and **Wan 2.6 Flash** do not: they take the subject of your clip and make a new clip of the scene your prompt describes — see [Supported Providers](#supported-providers).
 
 **Video Remake is the recommended way to edit, modify, restyle or transfer the motion of a clip.** It keeps the clip's motion, camera and timing and changes what you ask: the cast, a prop, the place, the look (on Nodaro Cloud; elsewhere, where it is offered). Use MCP `video_remake`, the API's `POST /v1/video-remake`, or the SDK's `client.videoRemake.run(…)`. For a restyle (anime, claymation, watercolor, …) give it an art style: `art_style` on MCP, `direction: { "style": "<style id>" }` on the API and the SDK; the style is an id of the `style` picker catalog, on the Nodaro Prism engine. The edit models of this node are for edits by instruction. Over the API, Video Remake's two engines are also named providers of this node's route, which answer its price quote: see [Video Remake's engines as providers](#video-remakes-engines-as-providers-api).
 
@@ -36,6 +36,19 @@ Multi-shot, Expand-prompt or Negative Prompt field on this node — see
 takes no seed, so repeat runs of the same edit vary. A seed already saved on the
 node is cleared once the node is set to Seedance 2.5 in the editor.
 
+### HappyWan Edit — additional fields
+
+These fields apply to **HappyWan Edit** (`happywan`) and **HappyWan Prime Edit** (`happywan-prime`, the higher tier).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| Resolution (`v2vResolution`) | Select | 720p | 480p / 720p / 1080p output |
+| Generate Audio (`generateAudio`) | Checkbox | on | A sound track on the edited clip |
+
+As on Seedance 2.5 there is no Duration, Aspect Ratio, Draft, Seed or Negative
+Prompt field: the edit keeps the clip's own shape and the model picks its
+length (see *HappyWan Edit* below).
+
 ### Wan 2.7 VideoEdit — additional fields
 
 | Field | Type | Default | Description |
@@ -54,8 +67,8 @@ node is cleared once the node is set to Seedance 2.5 in the editor.
 - Cinematography (optional) — parameter pickers whose hints join the prompt
 - Text Prompt (optional) — from upstream node
 - Negative (optional) — text-only; ignored on the Seedance 2.5 Edit lane
-- Image Refs (optional) — **Seedance 2.5 Edit / Flash Edit only**; up to 30 reference images (Flash: 10)
-- Audio Refs (optional) — **Seedance 2.5 Edit / Flash Edit only**; up to 10 reference audio clips (Flash: 5, WAV or MP3)
+- Image Refs (optional) — **Seedance 2.5 Edit / Flash Edit and HappyWan Edit / Prime Edit only**; up to 30 reference images (Flash: 10; HappyWan: 50)
+- Audio Refs (optional) — **Seedance 2.5 Edit / Flash Edit and HappyWan Edit / Prime Edit only**; up to 10 reference audio clips (Flash: 5, WAV or MP3; HappyWan: 10, each 2–45 s and 45 s in total)
 
 The two reference handles are always visible but dimmed on every other model —
 those endpoints take at most one reference image and no reference audio, so the
@@ -136,6 +149,69 @@ the woman wears {image:1} and stands in {image:2}
 negative field, and Seedance has no native `negative_prompt`. Put what you want
 avoided into the instruction itself.
 
+## HappyWan Edit
+
+HappyWan edits a clip on the same lane as Seedance 2.5 Edit (decided
+2026-12-09): the run is a HappyWan generation in edit shape, so the clip, the
+prompt and the price follow the rules below.
+
+- The source clip is sent as **reference video 1**, with the edit declared:
+  the model is told outright that the clip is the video to edit. Its prompt is
+  prefixed with `edit @video_1 as follows:` and a newline, as on Seedance.
+- Aspect ratio is `adaptive` and duration is `Auto`: the result **keeps the
+  source clip's shape, and the model picks its length** (usually the clip's
+  own). That is why the node offers no Duration and no Aspect Ratio field for
+  these two models.
+- **One clip.** HappyWan edits the one clip it is given. Over the API, a
+  `referenceVideoUrls` list beside `videoUrl` is refused with `400
+  too_many_references` before anything is held ("happywan takes at most 1
+  reference video for an edit (the clip it edits); this request sends 2.
+  Remove 1."), and `POST /v1/quote` answers it the same way. The editor sends
+  only the clip.
+- **The source clip must be 2–45 seconds, MP4 or MOV.** A clip outside that
+  range is refused before anything is held (`400 video_too_long`, the message
+  naming the range), and so is another container (`video_format_unsupported`).
+- **Reference images and audio** may join the edit: wire them into **Image
+  Refs** / **Audio Refs** and cite them as `{image:1}`, `{audio:1}`, … in the
+  prompt (on the wire `@image_1`, `@audio_1`). Audio that is not MP3 or WAV is
+  converted to MP3; each audio clip is 2–45 seconds, 45 seconds in total.
+- No seed, no draft and no 4K.
+
+**From the API or SDK**, send it to `POST /v1/video-to-video` with
+`provider: "happywan"` or `"happywan-prime"` — `{ videoUrl, prompt, provider,
+resolution?, audio?, referenceImageUrl?, referenceImageUrls?,
+referenceAudioUrls? }`. A prompt is required. MCP: `modify_video` with
+`model: "happywan"` or `"happywan-prime"`.
+
+### HappyWan Edit — credits
+
+An edit is billed like a HappyWan run with a reference video: the output
+seconds on the model's `<id>:<N>s:<resolution>` row, plus the clip's seconds
+(rounded up) on its input row — `happywan` itself for HappyWan, and
+`happywan-prime-ref-video` for HappyWan Prime — added and charged as one
+price.
+
+Since the model picks the length, the run is **held for the clip's length
+rounded up to a whole second, plus one second** (never above 45 s), and
+**charged for the seconds it delivers** (rounded up; a container overhang under
+a quarter second is ignored), never more than it held. A clip that cannot be
+measured is held at 45 s out and 45 s in, and measured again when the run
+ends.
+
+Worked examples at 720p with a 10.0 s clip:
+
+| Model | Held | Charged for a 10 s result |
+|-------|------|---------------------------|
+| HappyWan Edit | 11 s out + 10 s in = **1285**<!-- credits: (happywan:11s:720p + happywan:10s:720p) --> | 10 s out + 10 s in = **1224**<!-- credits: (happywan:10s:720p + happywan:10s:720p) --> |
+| HappyWan Prime Edit | 11 s out + 10 s in = **1939**<!-- credits: (happywan-prime:11s:720p + happywan-prime-ref-video:10s:720p) --> | 10 s out + 10 s in = **1824**<!-- credits: (happywan-prime:10s:720p + happywan-prime-ref-video:10s:720p) --> |
+
+The node's price, the Run button, `POST /v1/credits/seedance-ref-estimate` and
+`POST /v1/quote` show the hold. Before a clip is connected, the node shows the
+range an edit can cost, from a 2 s clip to a 45 s one, and the Run button the
+most it can hold. On free credits an edit is refused, as a
+Seedance 2.5 Flash edit is: it runs at a length the model picks, and free
+credits take no automatic length (see [Free credits](../../features/free-credits.md)).
+
 ## Video Remake's engines as providers (API)
 
 `POST /v1/video-to-video` (SDK: `client.nodes.run("video-to-video", …)`) also takes Video Remake's two engines as named providers: `"nodaro-prism"` (Nodaro Prism) and `"nodaro-pulse"` (Nodaro Pulse). They are additions: a request that names no provider still runs Seedance 2.5 Edit, and every other provider runs as before. Where Nodaro offers them, Video Remake's Flash choices are named providers too: `"nodaro-prism-flash"` (Nodaro Prism Flash) and `"nodaro-pulse-flash"` (Nodaro Pulse Flash), each its engine's run on the faster, lower-cost model, answered the same way (the quote and the request that runs it, naming the choice). Where a Flash choice is not offered the request is refused `409 flash_not_offered`. A workflow node runs none of these providers (see [Video Remake](../../api-integration.md#13f-video-remake-cloud-edition)).
@@ -185,6 +261,8 @@ Only these two ids are taken. They are choices of the API route alone: the Video
 |----------|---------|-------|
 | **Seedance 2.5 Edit** (`seedance-2-5`) | dynamic — see below | Whole-clip prompt-driven edit; keeps source length + ratio; 30 image / 10 audio references; native audio |
 | **Seedance 2.5 Flash Edit** (`seedance-2-5-flash`) | dynamic — see below | The same edit, faster and lower-cost: 480p / 720p, 10 image / 5 audio references (WAV or MP3), no draft; native audio |
+| **HappyWan Edit** (`happywan`) | dynamic — see [HappyWan Edit — credits](#happywan-edit--credits) | Edits one 2–45 s clip by instruction; keeps its shape, the model picks the length; 480p / 720p / 1080p; 50 image / 10 audio references; sound on by default |
+| **HappyWan Prime Edit** (`happywan-prime`) | dynamic — see [HappyWan Edit — credits](#happywan-edit--credits) | The higher HappyWan tier, the same edit at a higher per-second rate (the clip's seconds at a lower input rate) |
 | **Wan 2.6** (`wan`) | 193 cr<!-- credits: wan --> | Makes a **new** clip featuring the subject of your video, in the scene your prompt describes — it does not edit or restyle the clip; 5 s or 10 s |
 | **Wan 2.6 Flash** (`wan-flash`) | 110 cr<!-- credits: wan-flash --> | The same as Wan 2.6, faster: a new clip featuring your video's subject, with optional audio & multi-shot — not an edit of the clip |
 | **Wan 2.7 VideoEdit** (`wan-videoedit`) | by the clip's length, at least 352 cr<!-- credits: wan-videoedit --> — see below | Guided editing with reference image, audio control, prompt extend; clip 2–10 s |
@@ -304,7 +382,7 @@ measured are all one place — see Generate Video →
 - For Seedance 2.5 Edit: write the prompt as an instruction about the clip ("make it black and white", "the woman wears {image:1}") — it is read as one. Start at 480p while iterating; the reservation scales with resolution
 - For Wan 2.7 VideoEdit: connect a reference image to guide the visual style of the output
 - Use **Expand prompt** when your prompt is very brief — the AI fills in cinematic details
-- **Wan 2.6** and **Wan 2.6 Flash** do not edit your clip: they take its subject and make a new 5 s or 10 s clip of the scene your prompt describes. To edit the clip itself, pick **Seedance 2.5 Edit** (the default), **Wan 2.7 VideoEdit** or **HappyHorse Edit**. A restyle is best done with Video Remake and an art style
+- **Wan 2.6** and **Wan 2.6 Flash** do not edit your clip: they take its subject and make a new 5 s or 10 s clip of the scene your prompt describes. To edit the clip itself, pick **Seedance 2.5 Edit** (the default), **HappyWan Edit**, **Wan 2.7 VideoEdit** or **HappyHorse Edit**. A restyle is best done with Video Remake and an art style
 
 ## Common Use Cases
 

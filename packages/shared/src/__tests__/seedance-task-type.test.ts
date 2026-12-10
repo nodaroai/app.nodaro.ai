@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest"
 import {
+  editSourceProblem,
+  editSourceVideoSecFor,
+  editTakesOneSourceVideo,
   listedSeedanceTaskType,
   resolveSeedanceTaskType,
   seedanceTaskTypeFitsMedia,
@@ -184,5 +187,64 @@ describe("seedanceTaskTypeFitsMedia — the media each declared type needs", () 
     expect(seedanceTaskTypeFitsMedia(type, { ...none, videoCount: 1 })).toBe(true)
     expect(seedanceTaskTypeFitsMedia(type, { imageCount: 3, videoCount: 0, audioCount: 2 })).toBe(false)
     expect(seedanceTaskTypeFitsMedia(type, none)).toBe(false)
+  })
+})
+
+describe("HappyWan's edit (decided 2026-12-09): one source clip of 2–45 s, the clip's own shape", () => {
+  const hw: Omit<SeedanceTaskTypeFacts, "requested"> = { ...base, provider: "happywan", referenceVideoSec: [10] }
+
+  it("declares the edit and forces adaptive + Auto, on both tiers", () => {
+    for (const provider of ["happywan", "happywan-prime"]) {
+      const r = resolveSeedanceTaskType({ ...hw, provider, requested: "edit" })
+      expect(r, provider).toMatchObject({ taskType: "edit", aspectRatio: "adaptive", duration: -1 })
+      expect(r.adjustments.map((a) => a.field).sort(), provider).toEqual(["aspectRatio", "duration"])
+    }
+  })
+
+  it("the window is the model's own clip limits: 2–45 s, and an unmeasured clip is declared", () => {
+    expect(editSourceVideoSecFor("happywan")).toEqual({ min: 2, max: 45 })
+    expect(editSourceVideoSecFor("happywan-prime")).toEqual({ min: 2, max: 45 })
+    expect(resolveSeedanceTaskType({ ...hw, requested: "edit", referenceVideoSec: [2] }).taskType).toBe("edit")
+    expect(resolveSeedanceTaskType({ ...hw, requested: "edit", referenceVideoSec: [45] }).taskType).toBe("edit")
+    expect(resolveSeedanceTaskType({ ...hw, requested: "edit", referenceVideoSec: [undefined] }).taskType).toBe("edit")
+    expectUnchanged({ ...hw, requested: "edit", referenceVideoSec: [1.5] })
+    expectUnchanged({ ...hw, requested: "edit", referenceVideoSec: [46] })
+  })
+
+  it("Seedance's window is unchanged: 4–30 s, an unmeasured clip undeclared", () => {
+    expect(editSourceVideoSecFor("seedance-2-5")).toEqual({ min: 4, max: 30 })
+    expect(editSourceVideoSecFor("seedance-2-5-flash")).toEqual({ min: 4, max: 30 })
+    expectUnchanged({ ...base, requested: "edit", referenceVideoSec: [undefined] })
+    expectUnchanged({ ...base, requested: "edit", referenceVideoSec: [3] })
+    expect(editSourceVideoSecFor("wan-3")).toBeUndefined()
+  })
+
+  it("exactly one source clip: none or two leave the run undeclared", () => {
+    expectUnchanged({ ...hw, requested: "edit", referenceVideoSec: [], referenceImageCount: 1 })
+    expectUnchanged({ ...hw, requested: "edit", referenceVideoSec: [10, 12] })
+    // Seedance's edit still takes several clips (the model may edit any of them).
+    expect(resolveSeedanceTaskType({ ...base, requested: "edit", referenceVideoSec: [6, 8] }).taskType).toBe("edit")
+  })
+
+  it("only edit is listed: reference and extend are not declared on HappyWan", () => {
+    expect(listedSeedanceTaskType("happywan", "edit")).toBe("edit")
+    expect(listedSeedanceTaskType("happywan", "reference")).toBeUndefined()
+    expect(listedSeedanceTaskType("happywan-prime", "extend")).toBeUndefined()
+    expect(listedSeedanceTaskType("wan-3", "edit")).toBeUndefined()
+  })
+
+  it("editSourceProblem refuses several clips on a one-clip edit, with the sibling's wording", () => {
+    expect(editTakesOneSourceVideo("happywan")).toBe(true)
+    expect(editTakesOneSourceVideo("seedance-2-5")).toBe(false)
+    expect(editSourceProblem("happywan", "edit", 2)).toBe(
+      "happywan takes at most 1 reference video for an edit (the clip it edits); this request sends 2. Remove 1.",
+    )
+    expect(editSourceProblem("happywan-prime", "edit", 3)).toContain("Remove 2.")
+    for (const [provider, requested, n] of [
+      ["happywan", "edit", 1], ["happywan", "edit", 0], ["happywan", "reference", 3], ["happywan", undefined, 3],
+      ["seedance-2-5", "edit", 3], ["wan-3", "edit", 3], [undefined, "edit", 3],
+    ] as const) {
+      expect(editSourceProblem(provider, requested, n), `${provider} ${requested} ${n}`).toBeUndefined()
+    }
   })
 })

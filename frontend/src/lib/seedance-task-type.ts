@@ -26,7 +26,7 @@
  * which measures the clips itself; the id built from this length is what the
  * editor prices with until that quote is in.
  */
-import { listedSeedanceTaskType, supportsReferenceTaskType } from "@nodaro/shared/models"
+import { listedSeedanceTaskType } from "@nodaro/shared/models"
 import { seedanceTaskTypeAsRun, wiredReferenceVideoSec } from "@nodaro/render-rules"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
@@ -42,11 +42,14 @@ export { seedanceTaskTypeAsRun, wiredReferenceVideoSec, type SeedanceTaskTypeAsR
 
 /**
  * Fail-safe for the provider-change snap (Provider Enum Sync 12b): true when
- * the node carries a task type on a model that takes none — the snap then
- * clears it, so a stale Edit never rides a later switch back unnoticed.
+ * the node carries a task type its model does not list — a model that takes
+ * none, or one that takes others (HappyWan lists `edit` only, decided
+ * 2026-12-09, so a Seedance node's Extend or Reference is stale there) — the
+ * snap then clears it, so a stale value never rides a later switch back
+ * unnoticed. The rule the server's workflow writes keep.
  */
 export function hasStaleSeedanceTaskType(provider: string | undefined, value: unknown): boolean {
-  return value !== undefined && !supportsReferenceTaskType(provider)
+  return value !== undefined && listedSeedanceTaskType(provider, value) === undefined
 }
 
 /**

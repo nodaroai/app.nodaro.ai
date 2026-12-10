@@ -49,6 +49,8 @@ import { generateOpenApiDoc } from "../../../lib/openapi-registry.js"
 const URL_ = "/v1/credits/seedance-ref-estimate"
 const CLIP_10 = "https://cdn.example/clip-10.mp4"
 const CLIP_4 = "https://cdn.example/clip-4.mp4"
+const CLIP_2 = "https://cdn.example/clip-2.mp4"
+const CLIP_45 = "https://cdn.example/clip-45.mp4"
 const perSec = (res: string) => STATIC_CREDIT_COSTS[`seedance-2-5:8s:${res}-ref`]! / 8
 
 describe("POST /v1/credits/seedance-ref-estimate", () => {
@@ -137,6 +139,19 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     const res = await post({ provider: "seedance-2-5", duration: 8, referenceVideoUrls: [CLIP_10] })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe("video_too_long")
+  })
+
+  it("refuses a HappyWan edit of two clips (one known, one not produced yet) before probing, as the run does (decided 2026-12-09)", async () => {
+    const res = await post({ provider: "happywan", resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", referenceVideoUrls: [CLIP_10], unknownReferenceVideos: 1 })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toEqual({
+      code: "too_many_references",
+      message: "happywan takes at most 1 reference video for an edit (the clip it edits); this request sends 2. Remove 1.",
+    })
+    expect(probe.calls).toEqual([])
+    // One clip is quoted; so are two clips declaring no edit.
+    expect((await post({ provider: "happywan", resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", referenceVideoUrls: [CLIP_10] })).statusCode).toBe(200)
+    expect((await post({ provider: "happywan", resolution: "720p", duration: 5, referenceVideoUrls: [CLIP_10, CLIP_4] })).statusCode).toBe(200)
   })
 
   // Seedance 2.5 `referenceTaskType` (optional): the quote prices the run the
@@ -232,6 +247,87 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     } finally {
       _resetPluginServicesForTests()
       _resetAlternateRoutePricesForTests()
+    }
+  })
+
+  // An edit on HappyWan / HappyWan Prime runs on the default provider only,
+  // whatever the model's saved routing says (decided 2026-12-10): routed
+  // exclusively, the route hiding the edit, its estimate is the one with
+  // nothing routed — a measured clip, a clip the probe cannot read (the worst
+  // case, never the routed refusal) and a clip not produced yet alike.
+  it("a HappyWan edit with the model routed: exactly the estimate with nothing routed, the route never asked (decided 2026-12-10)", async () => {
+    const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
+    const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
+    const { _resetRouteChoicesForTests } = await import("../../../lib/route-choices.js")
+    const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
+    const { creditsToUsd } = await import("@nodaro/shared/credits")
+    const asked: number[] = []
+    _resetPluginServicesForTests()
+    _resetAlternateRoutePricesForTests()
+    _resetRouteChoicesForTests()
+    setPluginServices({
+      alternateRoutes: {
+        accepts: () => ({ routeId: "r1" }),
+        capable: (model) => model.startsWith("happywan"),
+        start: async () => ({ taskRef: "t" }),
+        poll: async () => ({ state: "running" }),
+        prices: () => ["happywan", "happywan-prime"].map((m) => ({ id: `${m}:10s:720p`, usd: creditsToUsd(600) })),
+        quote: () => null,
+        quotePlan: (plan) => {
+          const billed = plan.outputSec + plan.referenceVideoDurationsSec.reduce((a, b) => a + Math.ceil(b), 0)
+          asked.push(billed)
+          return { routeId: "r1", billedSeconds: billed, usd: creditsToUsd(60) * billed }
+        },
+        routeChoices: (model) => (model.startsWith("happywan") ? { exclusive: true, cannotServe: { referenceTaskType: ["edit"], mode: ["v2v"] } } : null),
+      },
+    })
+    const exclusive = { route: "alternate", exclusive: true }
+    const routed = { cost_markup_percent: 10, video_route_policy: { ...defaultVideoRoutePolicy(), models: { happywan: exclusive, "happywan-prime": exclusive } } }
+    try {
+      for (const provider of ["happywan", "happywan-prime"]) {
+        const edit = { provider, resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", routeService: "text-to-video" }
+        for (const body of [
+          { ...edit, referenceVideoUrls: [CLIP_10] },
+          { ...edit, referenceVideoUrls: ["https://cdn.example/broken.mp4"] },
+          { ...edit, referenceVideoUrls: [], unknownReferenceVideos: 1 },
+        ]) {
+          settings.value = { cost_markup_percent: 10 }
+          const plain = await post(body)
+          expect(plain.statusCode, plain.body).toBe(200)
+          settings.value = routed
+          const res = await post(body)
+          expect(res.statusCode, `${provider} ${JSON.stringify(body)}: ${res.body}`).toBe(200)
+          expect(res.json()).toStrictEqual(plain.json())
+        }
+        // What the editor asks before the edit's clip is wired (no route service): the edit's range, from
+        // the shortest clip to the worst case, exactly as with nothing routed.
+        const unwired = { provider, resolution: "720p", duration: VIDEO_DURATION_AUTO, referenceTaskType: "edit", referenceVideoUrls: [], unknownReferenceVideos: 1 }
+        settings.value = { cost_markup_percent: 10 }
+        const unwiredPlain = await post(unwired)
+        expect(unwiredPlain.statusCode, unwiredPlain.body).toBe(200)
+        settings.value = routed
+        const range = (await post(unwired)).json()
+        expect(range).toStrictEqual(unwiredPlain.json())
+        expect(range.data.exact).toBe(false)
+        // The range is a 2 s clip's edit to a 45 s clip's (the docs page states both ends).
+        probe.durations.set(CLIP_2, 2)
+        probe.durations.set(CLIP_45, 45)
+        expect(range.data.min).toBe((await post({ ...unwired, unknownReferenceVideos: 0, referenceVideoUrls: [CLIP_2] })).json().data.credits)
+        expect(range.data.credits).toBe((await post({ ...unwired, unknownReferenceVideos: 0, referenceVideoUrls: [CLIP_45] })).json().data.credits)
+        // The clip the probe cannot read is the edit's worst case, as its run holds it: above the measured clip's figure.
+        settings.value = routed
+        const measured = (await post({ ...edit, referenceVideoUrls: [CLIP_10] })).json().data.credits as number
+        expect((await post({ ...edit, referenceVideoUrls: ["https://cdn.example/broken.mp4"] })).json().data.credits).toBeGreaterThan(measured)
+      }
+      expect(asked).toEqual([])
+      // A reference generation of the same model with the same routing is priced on the route.
+      const generation = await post({ provider: "happywan", resolution: "720p", duration: 10, referenceTaskType: "reference", referenceVideoUrls: [CLIP_10], routeService: "text-to-video" })
+      expect(generation.statusCode, generation.body).toBe(200)
+      expect(asked.length).toBeGreaterThan(0)
+    } finally {
+      _resetPluginServicesForTests()
+      _resetAlternateRoutePricesForTests()
+      _resetRouteChoicesForTests()
     }
   })
 

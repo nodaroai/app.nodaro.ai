@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { SEEDANCE_VIDEO_EDIT_PROVIDERS, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
+import { billsReferenceVideoInputPart, SEEDANCE_VIDEO_EDIT_PROVIDERS, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
 import { isClipPricedV2vProvider, seedanceVideoEditCreditId } from "@nodaro/shared/credits"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { CreditsService, STATIC_CREDIT_COSTS } from "../credits.js"
@@ -32,7 +32,11 @@ describe("video-to-video — Seedance edit lane credit identifier", () => {
       // …plus the unset case, which prices the model's own UI fill.
       for (const resolution of [...resolutions, undefined]) {
         const id = seedanceVideoEditCreditId(provider, resolution)
-        expect(id).toMatch(/-ref$/) // the reference-video ladder, always
+        // Seedance: the reference-video ladder, always. HappyWan prices its clip
+        // as a part of its own, so its edit names the plain output ladder
+        // (decided 2026-12-09).
+        if (billsReferenceVideoInputPart(provider)) expect(id).toMatch(/^happywan(-prime)?:45s:(480p|720p|1080p)$/)
+        else expect(id).toMatch(/-ref$/)
         expect(
           STATIC_CREDIT_COSTS[id],
           `${id} has no price — the pre-run estimate would 503 price_not_configured`,

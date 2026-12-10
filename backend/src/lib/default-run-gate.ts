@@ -42,6 +42,7 @@ import { supabase } from "./supabase.js"
 import { insertAppReport } from "./app-reports.js"
 import { alternateRouteRequestOf, type AlternateRouteJobType } from "./alternate-route-request.js"
 import { isRoutableVideoModel } from "./video-route-policy.js"
+import { routeTakesReferenceTaskType } from "@nodaro/render-rules"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
 
 /** What the person reads when the send is stopped: nothing ran, and the credits are back. */
@@ -105,6 +106,11 @@ export async function defaultRunVerdict(send: DefaultRunSend): Promise<DefaultRu
 /** {@link defaultRunVerdict}, and whether the route service was asked (false: nothing asks, "allowed"). */
 async function askedVerdict(send: DefaultRunSend): Promise<{ readonly verdict: DefaultRunVerdict; readonly asked: boolean }> {
   if (!isRoutableVideoModel(send.provider) || !hasCredits()) return { verdict: "allowed", asked: false }
+  // A send whose reference task type the route does not take (HappyWan's edit) runs on the default
+  // provider whatever the routing says (decided 2026-12-10): the route is not asked whether it may.
+  // `omni_reference_task_type` is the routed body's field for the request's `referenceTaskType`
+  // (lib/alternate-route-request.ts). The cost check below still holds it to what it was charged.
+  if (!routeTakesReferenceTaskType(send.provider, send.body.omni_reference_task_type)) return { verdict: "allowed", asked: false }
   const service = getPluginServices().alternateRoutes
   if (typeof service?.defaultRunAllowed !== "function") return { verdict: "allowed", asked: false }
   const run = await runContextOf(send.reconcileOpts).catch(() => null)

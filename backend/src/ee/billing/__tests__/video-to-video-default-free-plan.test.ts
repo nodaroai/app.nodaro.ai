@@ -13,6 +13,7 @@ vi.mock("../../../lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 
 import { nameDefaultVideoToVideoModel, seedanceEditRunBody } from "../../../routes/video-to-video.js"
 import { FREE_VIDEO_LIMITS_DEFAULTS, freeVideoModelRefusal, freeVideoRefusal, freeVideoRequestOf } from "../free-video-limits.js"
+import { freeVideoLock } from "@nodaro/shared/free-video-limits"
 
 const CLIP = "https://cdn.example.com/clip.mp4"
 
@@ -38,5 +39,17 @@ describe("a Video to Video request with no model, on free credits", () => {
   it("is not limited where the free limits are switched off", async () => {
     const body = await guardBody({ videoUrl: CLIP, prompt: "make it night" })
     expect(freeVideoRefusal(freeVideoRequestOf(body)!, { ...FREE_VIDEO_LIMITS_DEFAULTS, enabled: false })).toBeNull()
+  })
+})
+
+describe("an edit on free credits (decided 2026-12-09: HappyWan follows the Seedance edits)", () => {
+  it("is refused for its automatic length on HappyWan, HappyWan Prime and Seedance 2.5 Flash alike", async () => {
+    for (const provider of ["happywan", "happywan-prime", "seedance-2-5-flash"]) {
+      const body = await guardBody({ videoUrl: CLIP, prompt: "make it night", provider, resolution: "480p" })
+      expect(body.duration, provider).toBe(-1)
+      const req = freeVideoRequestOf(body)!
+      expect(freeVideoLock(req, FREE_VIDEO_LIMITS_DEFAULTS)?.kind, provider).toBe("auto")
+      expect(freeVideoRefusal(req, FREE_VIDEO_LIMITS_DEFAULTS), provider).not.toBeNull()
+    }
   })
 })

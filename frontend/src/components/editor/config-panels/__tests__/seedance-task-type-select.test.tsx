@@ -96,12 +96,18 @@ describe("task type predicates", () => {
     expect(hasStaleSeedanceTaskType("kling-3.0", "edit")).toBe(true)
     expect(hasStaleSeedanceTaskType("seedance-2-5", "edit")).toBe(false)
     expect(hasStaleSeedanceTaskType("kling-3.0", undefined)).toBe(false)
+    // A model that lists some types: the others are stale (HappyWan lists Edit only).
+    expect(hasStaleSeedanceTaskType("happywan", "extend")).toBe(true)
+    expect(hasStaleSeedanceTaskType("happywan-prime", "reference")).toBe(true)
+    expect(hasStaleSeedanceTaskType("happywan", "edit")).toBe(false)
+    expect(hasStaleSeedanceTaskType("seedance-2-5", "extend")).toBe(false)
   })
 
   it("locks what the RUN declares: Edit locks, Extend locks; the note follows", () => {
-    const state = (value: unknown, asRun: { taskType?: "reference" | "edit" | "extend"; duration?: number }, opts: { hasReferenceVideo?: boolean; provider?: string } = {}) =>
+    const state = (value: unknown, asRun: { taskType?: "reference" | "edit" | "extend"; duration?: number }, opts: { hasReferenceVideo?: boolean; provider?: string; referenceVideoCount?: number } = {}) =>
       seedanceTaskTypePanelState({
         provider: opts.provider ?? "seedance-2-5", value, hasReferenceVideo: opts.hasReferenceVideo ?? true,
+        referenceVideoCount: opts.referenceVideoCount ?? (opts.hasReferenceVideo === false ? 0 : 1),
         asRun: { taskType: asRun.taskType, duration: asRun.duration ?? 5 },
       })
     expect(state("edit", { taskType: "edit", duration: -1 })).toStrictEqual({ lock: "edit", note: "edit" })
@@ -115,5 +121,12 @@ describe("task type predicates", () => {
     // No reference video: the run uses the stored values and nothing is said.
     expect(state("edit", {}, { hasReferenceVideo: false })).toStrictEqual({ lock: undefined, note: undefined })
     expect(state("edit", {}, { provider: "kling-3.0" })).toStrictEqual({ lock: undefined, note: undefined })
+    // A model that edits one clip (HappyWan, decided 2026-12-09): with two clips
+    // the run is refused, so the line says so instead of "runs as with Auto";
+    // one clip declares as any edit, and Seedance with two keeps its own rule.
+    expect(state("edit", {}, { provider: "happywan", referenceVideoCount: 2 })).toStrictEqual({ lock: undefined, note: "edit-one-clip" })
+    expect(state("edit", { taskType: "edit", duration: -1 }, { provider: "happywan-prime", referenceVideoCount: 1 })).toStrictEqual({ lock: "edit", note: "edit" })
+    expect(state(undefined, {}, { provider: "happywan", referenceVideoCount: 2 })).toStrictEqual({ lock: undefined, note: undefined })
+    expect(state("edit", { taskType: "edit", duration: -1 }, { referenceVideoCount: 2 })).toStrictEqual({ lock: "edit", note: "edit" })
   })
 })

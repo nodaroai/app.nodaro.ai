@@ -133,7 +133,11 @@ vi.mock("@/ee/billing/minimax-h3-credits.js", () => ({
 }))
 
 // ffmpeg probe (also referenced by the shared helper; mocked for safety).
-vi.mock("@/providers/video/ffmpeg-utils.js", () => ({ probeMediaDuration: mockProbeMediaDuration }))
+vi.mock("@/providers/video/ffmpeg-utils.js", () => ({
+  probeMediaDuration: mockProbeMediaDuration,
+  // A model that names its reference containers (HappyWan) reads the clip's format too: an mp4.
+  probeMediaFormatAndDuration: vi.fn(async () => ({ formatNames: ["mov", "mp4", "m4a", "3gp", "3g2", "mj2"], durationSec: 6 })),
+}))
 
 // payload-builder stub: a Seedance 2 i2v node with a connected reference video.
 // The orchestrator reads provider/resolution/duration/referenceVideoUrls from
@@ -591,5 +595,42 @@ describe("node-executor — a request the model's selected route cannot take", (
     expect(mockCheckCredits).not.toHaveBeenCalled()
     expect(mockReserveCredits).not.toHaveBeenCalled()
     expect(mockJobDelete).toHaveBeenCalledWith("id", "test-job-id")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// A HappyWan edit takes the one clip it edits (decided 2026-12-09): the DAG
+// twin of the routes' refusal, before any clip is probed or anything is held.
+// ---------------------------------------------------------------------------
+
+describe("node-executor — a HappyWan edit takes one source clip", () => {
+  beforeEach(() => {
+    resetHarness()
+  })
+
+  it("two clips with an edit declared: refused with the routes' sentence and code, nothing probed or held, no jobs row", async () => {
+    setBuiltPayload(
+      { provider: "happywan-prime", resolution: "720p", duration: -1, referenceTaskType: "edit", referenceVideoUrls: ["https://a.mp4", "https://b.mp4"] },
+      "happywan-prime:45s:720p",
+    )
+    const err = (await executeNode(makeNode(), {}, [], [], {}, makeCtx()).catch((e: unknown) => e)) as Error & { errorCode?: string }
+    expect(err.message).toBe("happywan-prime takes at most 1 reference video for an edit (the clip it edits); this request sends 2. Remove 1.")
+    expect(err.errorCode).toBe("too_many_references")
+    expect(mockProbeMediaDuration).not.toHaveBeenCalled()
+    expect(mockCheckCredits).not.toHaveBeenCalled()
+    expect(mockReserveCredits).not.toHaveBeenCalled()
+    expect(mockJobDelete).toHaveBeenCalledWith("id", "test-job-id")
+  })
+
+  it("one clip goes on to the reservation; two clips with no edit declared too", async () => {
+    for (const payload of [
+      { referenceTaskType: "edit", referenceVideoUrls: ["https://a.mp4"] },
+      { referenceVideoUrls: ["https://a.mp4", "https://b.mp4"] },
+    ]) {
+      resetHarness()
+      setBuiltPayload({ provider: "happywan", resolution: "720p", duration: -1, ...payload }, "happywan:45s:720p")
+      await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(/reservation-sentinel|Credit reservation failed/)
+      expect(mockReserveCredits).toHaveBeenCalledTimes(1)
+    }
   })
 })

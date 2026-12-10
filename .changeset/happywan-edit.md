@@ -1,0 +1,5 @@
+---
+"@nodaro/shared": minor
+---
+
+HappyWan and HappyWan Prime edit a video (`happywan`, `happywan-prime`): their catalog entries list the `v2v` mode and the `edit` reference task type, and both join `SEEDANCE_VIDEO_EDIT_PROVIDERS` (and so `VIDEO_TO_VIDEO_NODE_PROVIDERS`). A catalog entry that lists `edit` now carries `editSource`: the source clip lengths its edit accepts (Seedance 2.5 and Flash 4–30 s, HappyWan 2–45 s) and, on HappyWan, `oneVideo`, an edit of exactly one clip. New exports: `editSourceVideoSecFor()` (that window), `editTakesOneSourceVideo()` and `editSourceProblem()` (the sentence that refuses an edit sent several reference videos on such a model). `resolveSeedanceTaskType()` reads each model's own window, declares a HappyWan edit only with one reference video, and declares it for a clip of unknown length there (HappyWan's window is its own clip limits). `refVideoRunRendersRequestedLength()` takes an optional second argument, the run's reference task type: a declared edit renders its source clip's own length, so it answers `false` then.

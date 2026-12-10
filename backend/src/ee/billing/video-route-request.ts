@@ -2,7 +2,7 @@ import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvide
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
-import { routeRequestSettings, routeRequestVoiced } from "@nodaro/render-rules"
+import { routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
 import { buildKling4Request } from "../../providers/kie/kling4.js"
@@ -41,6 +41,37 @@ export function isRoutableExtendProvider(provider: unknown): provider is Routabl
 }
 
 /**
+ * The reference task type a job's request declares, as admission reads it: a
+ * routable extension's recipe type (Seedance's and HappyWan's `extend`), else
+ * the input's own `referenceTaskType` (the type the run route resolved and
+ * stored). Undefined: none declared.
+ * Every gate that keeps a request off the route by its type
+ * (`routeTakesReferenceTaskType`, decided 2026-12-10) reads it here, so the
+ * gate and the request admission builds read one type.
+ */
+export function routedRequestTaskType(args: { jobType: string; model: string; input: Record<string, unknown> }): string | undefined {
+  const i = args.input
+  const provider = str(i.provider) ?? (args.jobType === "extend-video" ? args.model + "-extend" : args.model)
+  const extend = args.jobType === "extend-video" && isRoutableExtendProvider(provider) ? provider : undefined
+  const recipe = extend ? TAIL_RECIPES[extend] : undefined
+  return recipe?.referenceTaskType ?? str(i.referenceTaskType)
+}
+
+/**
+ * Whether the route takes a request by the reference task type its input
+ * declares (`routedRequestTaskType`, `routeTakesReferenceTaskType`): a type
+ * it does not take (HappyWan's edit) runs on the default provider whatever
+ * the routing says (decided 2026-12-10). The ONE gate admission and its quote
+ * ask of a job's stored input, and the workflow estimates ask of the input the
+ * run will write (the executor's own stamp on the clips they enumerate), so a
+ * type the run drops for its media (an Edit with no clip wired) is routed on
+ * all of them alike.
+ */
+export function routeTakesRequestTaskType(args: { jobType: string; model: string; input: Record<string, unknown> }): boolean {
+  return routeTakesReferenceTaskType(args.model, routedRequestTaskType(args))
+}
+
+/**
  * The request as it is known at admission, from the job's input (the request
  * body as the route stored it). Media URLs are the person's, before any
  * re-encoding; reference lengths are the measured ones when the route
@@ -66,7 +97,7 @@ export function admissionRouteRequest(args: {
     .concat(str(i.referenceVideoUrl) ? [str(i.referenceVideoUrl)!] : [])
     .concat(extend && source ? [source] : [])
   const voiced = routeRequestVoiced(i)
-  const taskType = recipe?.referenceTaskType ?? str(i.referenceTaskType)
+  const taskType = routedRequestTaskType({ jobType: args.jobType, model: args.model, input: i })
   // The request's settings with every unset one filled by the ONE rule every
   // check before the run reads too (`routeRequestSettings`, @nodaro/render-rules):
   // a draft's size; a model that renders one size (MAGI-2: 1080p) at it; a 4K
@@ -288,7 +319,9 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
         ...refs,
         ...(req.generateAudio !== undefined ? { audio: { sound: req.generateAudio } } : {}),
         omitSeed: true,
-        // HappyWan's edit is sent as one (`runWan3` passes the same value).
+        // A declared task type is built as `runWan3` builds it: HappyWan's extension is
+        // sent as one. An edit is never admitted to the route: it runs on the default
+        // provider only (decided 2026-12-10).
         ...(req.referenceTaskType ? { referenceTaskType: req.referenceTaskType } : {}),
       })
       return isHappyWanProvider(req.model) ? happywanRoutedBody(input) : wan3RoutedBody(input)

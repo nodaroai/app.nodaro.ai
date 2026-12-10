@@ -1,0 +1,65 @@
+/**
+ * A HappyWan edit edits ONE clip (catalog `editSource.oneVideo`, decided
+ * 2026-12-09): a request that declares an edit and sends several reference
+ * videos is refused before anything is held, with the sentence that names the
+ * extra clips, on both generation routes and on the Video to Video edit lane
+ * (which runs /v1/text-to-video's pre-checks on the rewritten body, the source
+ * clip first). Seedance keeps its own rule: an edit may be handed more clips.
+ */
+import { describe, it, expect } from "vitest"
+import type { FastifyReply, FastifyRequest } from "fastify"
+import { refuseEditSourceVideosPreHandler, generateVideoPricing } from "../generate-video.js"
+import { textToVideoPricing } from "../text-to-video.js"
+import { seedanceEditRunBody } from "../video-to-video.js"
+
+function run(body: Record<string, unknown>) {
+  const sent: { status?: number; body?: unknown } = {}
+  const reply = {
+    status(code: number) { sent.status = code; return reply },
+    send(payload: unknown) { sent.body = payload; return reply },
+  } as unknown as FastifyReply
+  return refuseEditSourceVideosPreHandler({ body } as FastifyRequest, reply).then(() => sent)
+}
+
+const CLIP = "https://cdn.example.com/source.mp4"
+const OTHER = "https://cdn.example.com/other.mp4"
+
+describe("refuseEditSourceVideosPreHandler", () => {
+  it("refuses a HappyWan edit sent two clips, on both tiers, naming the extra clip", async () => {
+    for (const provider of ["happywan", "happywan-prime"]) {
+      const r = await run({ provider, referenceTaskType: "edit", referenceVideoUrls: [CLIP, OTHER] })
+      expect(r.status, provider).toBe(400)
+      expect(r.body, provider).toEqual({ error: {
+        code: "too_many_references",
+        message: `${provider} takes at most 1 reference video for an edit (the clip it edits); this request sends 2. Remove 1.`,
+      } })
+    }
+  })
+
+  it("lets one clip through, and never judges a request that declares no edit, sends no clip or runs on Seedance", async () => {
+    expect((await run({ provider: "happywan", referenceTaskType: "edit", referenceVideoUrls: [CLIP] })).status).toBeUndefined()
+    expect((await run({ provider: "happywan", referenceVideoUrls: [CLIP, OTHER] })).status).toBeUndefined()
+    expect((await run({ provider: "happywan", referenceTaskType: "reference", referenceVideoUrls: [CLIP, OTHER] })).status).toBeUndefined()
+    expect((await run({ provider: "happywan", referenceTaskType: "edit", referenceImageUrls: ["https://cdn.example.com/i.png"] })).status).toBeUndefined()
+    expect((await run({ provider: "seedance-2-5", referenceTaskType: "edit", referenceVideoUrls: [CLIP, OTHER] })).status).toBeUndefined()
+    // A blank entry is not a clip sent.
+    expect((await run({ provider: "happywan", referenceTaskType: "edit", referenceVideoUrls: [CLIP, " "] })).status).toBeUndefined()
+  })
+
+  it("refuses the Video to Video edit lane's body when extra clips ride beside the source", async () => {
+    const body = seedanceEditRunBody({ provider: "happywan", videoUrl: CLIP, referenceVideoUrls: [OTHER], prompt: "make it winter" })
+    expect(body).toMatchObject({ referenceTaskType: "edit", referenceVideoUrls: [CLIP, OTHER] })
+    expect((await run(body)).status).toBe(400)
+    const alone = seedanceEditRunBody({ provider: "happywan-prime", videoUrl: CLIP, prompt: "make it winter" })
+    expect((await run(alone)).status).toBeUndefined()
+  })
+
+  it("runs in both generation routes' pre-checks, after the reference caps and before the clip-length probe", () => {
+    for (const chain of [generateVideoPricing.prechecks, textToVideoPricing.prechecks]) {
+      const names = chain.map((f) => f.name)
+      expect(names).toContain("refuseEditSourceVideosPreHandler")
+      expect(names.indexOf("refuseVideoReferencesOverLimitPreHandler")).toBeLessThan(names.indexOf("refuseEditSourceVideosPreHandler"))
+      expect(names.indexOf("refuseEditSourceVideosPreHandler")).toBeLessThan(names.indexOf("validateRefVideoDurationPreHandler"))
+    }
+  })
+})

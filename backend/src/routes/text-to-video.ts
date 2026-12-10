@@ -34,7 +34,7 @@ import { userDirectionNotSupported } from "../lib/user-direction.js"
 import { characterReferencesSchema } from "../lib/character-reference-schema.js"
 import { applyPromptPoliciesToCharacterReferences } from "../lib/character-reference-policy.js"
 import { subjectSchema } from "../lib/subject-schema.js"
-import { assembleVideoConnectedReferences, hasVideoReferenceChannels, REFERENCE_TOKEN_PROBE, validateRefVideoDurationPreHandler, validateSeedance2AudioPreHandler, refuseVideoReferencesOverLimitPreHandler, applyAudioSoundtrackPreHandler, drivingAudioPreHandler, pricedReferenceVideoCount, pricedRefVideoDurations } from "./generate-video.js"
+import { assembleVideoConnectedReferences, hasVideoReferenceChannels, REFERENCE_TOKEN_PROBE, validateRefVideoDurationPreHandler, validateSeedance2AudioPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, applyAudioSoundtrackPreHandler, drivingAudioPreHandler, pricedReferenceVideoCount, pricedRefVideoDurations } from "./generate-video.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { refineVideoReferenceListsToModel } from "../lib/video-ref-wire-caps.js"
 import { videoRunModel } from "../lib/run-model.js"
@@ -153,7 +153,7 @@ export const textToVideoBody = z.object({
 export const textToVideoPricing: RoutePricing = {
   // Reference audio the provider would refuse (format, length) is refused here,
   // before the reservation — the same check /v1/generate-video runs.
-  prechecks: [dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
+  prechecks: [dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
   modelResolver: (req) => {
     const body = req.body as Record<string, unknown>
     const sel = applyDefaultVideoSelection({ provider: body?.provider as string | undefined, duration: body?.duration as number | string | undefined })
@@ -249,7 +249,7 @@ export const textToVideoPricing: RoutePricing = {
         // Priced on the clips the provider bills as reference video: on Kling
         // 4.0 or Flash a character's video subject is not one (decided 2026-11-14).
         const durationsSec = await pricedRefVideoDurations(priceArgs.provider, b, sentDurationsSec)
-        await noteRefVideoPricing(req, { ...priceArgs, rawDuration: b.duration, durationsSec, settlesToActual: true })
+        await noteRefVideoPricing(req, { ...priceArgs, rawDuration: b.duration, referenceTaskType: req.videoNorm?.referenceTaskType, durationsSec, settlesToActual: true })
         // A model priced on its own ladder (Wan 3.0) reads the admin's rows.
         return pricedWithStoredRows((rowBase) => seedance2RefVideoBaseCreditsFromDurations({
           ...priceArgs,
@@ -306,6 +306,7 @@ export const textToVideoPricing: RoutePricing = {
               resolution: normResolution ?? "",
               outputDurationSec: pricedOutputDurationSec(b.provider as string, b.duration as number | string | undefined),
               rawDuration: b.duration,
+              referenceTaskType: req.videoNorm?.referenceTaskType,
               durationsSec: req.refVideoDurationsSec,
               settlesToActual: false,
             })

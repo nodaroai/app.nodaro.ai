@@ -211,13 +211,14 @@ export function billedRefVideoSeconds(provider: string, outputDurationSec: numbe
 }
 
 /**
- * Whether the provider may render LONGER than the requested duration because
- * of its reference clip. Only Seedance does (an edit renders the clip's own
- * length); Kling 4.0 and Wan 3.0 always render the requested duration
+ * Whether the run may render LONGER than the requested duration because of its
+ * reference clip. Seedance may (an edit renders the clip's own length), and so
+ * does a HappyWan run that DECLARES an edit (decided 2026-12-09); Kling 4.0,
+ * Wan 3.0 and any other HappyWan run render the requested duration
  * (`refVideoRunRendersRequestedLength`).
  */
-function outputFollowsReferenceClip(provider: string): boolean {
-  return !refVideoRunRendersRequestedLength(provider)
+function outputFollowsReferenceClip(provider: string, referenceTaskType: unknown): boolean {
+  return !refVideoRunRendersRequestedLength(provider, referenceTaskType)
 }
 
 /**
@@ -287,7 +288,7 @@ export function seedance2RefVideoHeldOutputSec(args: {
     const clipSec = billedInputSeconds(provider, durationsSec).perClip[0] ?? refVideoWorstCaseSecFor(provider)
     return Math.ceil(clipSec - 0.05)
   }
-  if (!outputFollowsReferenceClip(provider)) return outputDurationSec
+  if (!outputFollowsReferenceClip(provider, referenceTaskType)) return outputDurationSec
   const autoEdit = autoEditHeldOutputSec(provider, requestedDuration, referenceTaskType, durationsSec)
   if (autoEdit !== undefined) return autoEdit
   return Math.max(outputDurationSec, ...billedInputSeconds(provider, durationsSec).perClip)
@@ -307,7 +308,7 @@ function declaresAutoReference(provider: string, requestedDuration: unknown, ref
 
 /** The Auto-edit hold of {@link seedance2RefVideoHeldOutputSec}, or undefined when the run is not that shape. */
 function autoEditHeldOutputSec(provider: string, requestedDuration: unknown, referenceTaskType: unknown, durationsSec: readonly unknown[]): number | undefined {
-  if (!outputFollowsReferenceClip(provider)) return undefined
+  if (!outputFollowsReferenceClip(provider, referenceTaskType)) return undefined
   if (!isAutoVideoDuration(requestedDuration) || !supportsAutoVideoDuration(provider)) return undefined
   // A declared reference is no edit: it takes the worst case.
   if (declaresAutoReference(provider, requestedDuration, referenceTaskType)) return undefined
@@ -369,6 +370,9 @@ export function seedance2RefVideoBaseCreditsFromDurations(args: {
  *    (`@video_1`); any extra clips are references, even a longer one (the
  *    reservation holds the LONGEST clip, rounded up, plus a second, since the
  *    model may edit another clip);
+ *    A HappyWan run reads the same only when it declares an edit; any other
+ *    HappyWan run renders a length the model picks, expected at the priced
+ *    output;
  *  - a fixed duration: the requested seconds (a style run).
  * The settlement still measures what was delivered, so this is an estimate a
  * client can show, not a price. Undefined when a clip could not be measured:
@@ -379,6 +383,8 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
   resolution: string
   outputDurationSec: number
   autoDuration: boolean
+  /** The run's declared reference task type, resolved (`undefined`: none). Required so no quote can skip it. */
+  referenceTaskType: unknown
   durationsSec: readonly number[]
   /** Where a ladder-priced model's rows are read ({@link seedance2RefVideoBaseCredits}). */
   rowBase?: RefVideoRowBase
@@ -386,7 +392,7 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
   const { provider, resolution, outputDurationSec, autoDuration, durationsSec } = args
   if (durationsSec.length === 0 || !durationsSec.every(isUsableDuration)) return undefined
   const { perClip, totalSec } = billedInputSeconds(provider, durationsSec)
-  const followsClip = isGeminiOmniPerSecondProvider(provider) || (autoDuration && outputFollowsReferenceClip(provider))
+  const followsClip = isGeminiOmniPerSecondProvider(provider) || (autoDuration && outputFollowsReferenceClip(provider, args.referenceTaskType))
   const renderedSec = followsClip ? perClip[0]! : outputDurationSec
   return seedance2RefVideoBaseCredits({ provider, resolution, outputDurationSec: renderedSec, inputVideoDurationSec: totalSec, rowBase: args.rowBase })
 }
@@ -511,7 +517,8 @@ export interface Seedance2RefVideoActualSeconds {
  *
  * A delivered clip longer than an Auto edit's hold is charged at the hold
  * (`chargedOutputSec`) and logs the `[ALERT]` naming the job, the held and the
- * delivered seconds; `deliveredSec` stays what was rendered. A run that
+ * delivered seconds (on HappyWan only once it is past the hold by more than a
+ * container's overhang); `deliveredSec` stays what was rendered. A run that
  * declared `reference` with an automatic length is held at the worst case and
  * charged what it delivered, never above that hold
  * ({@link chargedWithinWorstCaseHold}). Any other run delivered past its hold
@@ -529,7 +536,7 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
   ])
   // Kling 4.0 renders whole seconds (a 3s clip measures 3.04s — live
   // 2026-10-23), so the measured length rounds to the second it was billed at.
-  const deliveredSec = outputFollowsReferenceClip(provider)
+  const deliveredSec = outputFollowsReferenceClip(provider, referenceTaskType)
     ? measuredOutputSec
     : Math.max(1, Math.round(measuredOutputSec))
   if (!isUsableDuration(deliveredSec)) throw new Error(`unusable output duration: ${measuredOutputSec}`)
@@ -541,11 +548,19 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
   const heldSec = autoEditHeldOutputSec(provider, requestedDuration, referenceTaskType, heldClipsSec)
   let chargedOutputSec = deliveredSec
   if (heldSec !== undefined && deliveredSec > heldSec) {
-    console.error(
-      `[ALERT] [billing] Seedance Auto edit delivered more than it held; charging the hold: job=${args.jobId ?? "unknown"} provider=${provider} heldSec=${heldSec} deliveredSec=${deliveredSec}`,
-    )
+    // A model that bills its clips as a part of their own (HappyWan) is charged
+    // whole seconds rounded up past a container's overhang (below), so a
+    // delivery within that overhang of the hold is charged the hold exactly:
+    // only one past it costs more than was held (decided 2026-12-09). Seedance
+    // keeps the strict comparison.
+    const overrunSlackSec = billsReferenceVideoInputPart(provider) ? CONTAINER_OVERHANG_SEC : 0
+    if (deliveredSec > heldSec + overrunSlackSec) {
+      console.error(
+        `[ALERT] [billing] Auto edit delivered more than it held; charging the hold: job=${args.jobId ?? "unknown"} provider=${provider} heldSec=${heldSec} deliveredSec=${deliveredSec}`,
+      )
+    }
     chargedOutputSec = heldSec
-  } else if (heldSec === undefined && outputFollowsReferenceClip(provider) && declaresAutoReference(provider, requestedDuration, referenceTaskType)) {
+  } else if (heldSec === undefined && outputFollowsReferenceClip(provider, referenceTaskType) && declaresAutoReference(provider, requestedDuration, referenceTaskType)) {
     chargedOutputSec = chargedWithinWorstCaseHold(args, deliveredSec, heldClipsSec)
   } else if (heldSec === undefined) {
     alertOverrunPastHold(args, deliveredSec, heldClipsSec)
@@ -558,7 +573,8 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
   // HappyWan / Prime are billed the length the run asked for, like Wan 3.0; an
   // automatic length (the model picks it) is charged the whole seconds it
   // delivered (rounded up past a container's overhang), never above the hold
-  // (the model's longest, 45 s).
+  // (the model's longest, 45 s; a declared edit's, its source clip rounded up
+  // plus a second, decided 2026-12-09).
   if (billsReferenceVideoInputPart(provider)) {
     const heldOutputSec = worstCaseHeldOutputSec(args, heldClipsSec)
     chargedOutputSec = isAutoVideoDuration(requestedDuration) && supportsAutoVideoDuration(provider)
@@ -616,7 +632,7 @@ function chargedWithinWorstCaseHold(args: Seedance2RefVideoActualArgs, delivered
  */
 function alertOverrunPastHold(args: Seedance2RefVideoActualArgs, deliveredSec: number, durationsSec: readonly unknown[]): void {
   const { provider } = args
-  if (!outputFollowsReferenceClip(provider) || isGeminiOmniPerSecondProvider(provider)) return
+  if (!outputFollowsReferenceClip(provider, args.referenceTaskType) || isGeminiOmniPerSecondProvider(provider)) return
   const heldSec = worstCaseHeldOutputSec(args, durationsSec)
   if (deliveredSec <= heldSec + CONTAINER_OVERHANG_SEC) return
   console.error(

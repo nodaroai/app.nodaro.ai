@@ -226,12 +226,14 @@ export interface ProviderOptions {
   // text-to-video CHILD job whose parent re-encodes it (the route's
   // `seedance25OutputFormatFor`), stored with `{ ext: "mov" }`.
   outputFormat?: "mp4" | "mov"
-  // Seedance 2.5 ONLY: what the reference media is for, as the route resolved
-  // it (`resolveSeedanceTaskType`) — sent as KIE's `omni_reference_task_type`.
-  // The KIE adapter writes it only on a body the provider takes it on (a model
-  // whose catalog lists the value, reference media on the body —
-  // a reference video for `edit`/`extend` — and no start frame); absent = no
-  // field, today's request. The Nodaro cloud relay forwards it as
+  // What the reference media is for, as the route resolved it
+  // (`resolveSeedanceTaskType`), on a model whose catalog lists task types:
+  // Seedance 2.5 / 2.5 Flash send it as KIE's `omni_reference_task_type`, and
+  // HappyWan sends an `edit` as its `reference_task_type` (`buildWan3Request`,
+  // decided 2026-12-09). The KIE adapter writes it only on a body the provider
+  // takes it on (a model whose catalog lists the value, reference media on the
+  // body — a reference video for `edit`/`extend` — and no start frame); absent
+  // = no field, today's request. The Nodaro cloud relay forwards it as
   // `referenceTaskType`. Other models ignore it.
   referenceTaskType?: DeclaredSeedanceTaskType
   webSearch?: boolean      // Enable online search capability (Seedance 2, required field)

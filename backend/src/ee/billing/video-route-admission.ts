@@ -20,10 +20,10 @@ import { supabase } from "../../lib/supabase.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { probeRefVideoDurations } from "../../lib/ref-video-probe.js"
 import { probeMagi2FrameAspect } from "../../providers/kie/magi-2-frame-aspect.js"
-import { admissionRouteRequest, isRoutableExtendProvider, routedRunCannotCarry, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
+import { admissionRouteRequest, isRoutableExtendProvider, routedRequestTaskType, routedRunCannotCarry, routeTakesRequestTaskType, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { isMagi2Provider, SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { editSourceVideoSecFor, isMagi2Provider, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
 import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
@@ -353,8 +353,13 @@ export async function admitRoutedVideo(args: {
   if (!JOB_TYPES.has(jobType)) return null
   const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
   const service = videoRouteServiceOf({ jobType, parentJobType: parent?.jobType })
+  // A request whose reference task type the route does not take (HappyWan's edit) runs on the
+  // default provider at its own price whatever the routing says, and nothing it asks is refused
+  // for the route (decided 2026-12-10).
+  if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input: row.input_data ?? {} })) return null
+  const taskType = routedRequestTaskType({ jobType, model: parsed.model, input: row.input_data ?? {} })
   if (mayHide) refuseHiddenChoice({ jobId: args.jobId, priceId: args.priceId, parsed, jobType: jobType as AlternateRouteJobType, parent, service, input: row.input_data ?? {}, choices })
-  if (videoRouteChoiceFor(policy, parsed.model, service) !== "alternate") return null
+  if (videoRouteChoiceFor(policy, parsed.model, service, taskType) !== "alternate") return null
 
   // Never a decision already on the row: whatever is there (a replay's, or a
   // value that reached the input some other way) is replaced by this one,
@@ -621,8 +626,11 @@ export async function quoteRoutedVideo(args: {
   // job, and its job type is the one its run route stores (`ROUTED_QUOTE_JOB_TYPES`, node-quote.ts).
   const parent = args.parentJobId ? await readParent(args.parentJobId) : null
   const service = videoRouteServiceOf({ jobType: args.jobType, parentJobType: parent?.jobType })
+  // Quoted at the default price, as its admission holds it (decided 2026-12-10).
+  if (!routeTakesRequestTaskType({ jobType: args.jobType, model: parsed.model, input: args.input })) return null
+  const taskType = routedRequestTaskType({ jobType: args.jobType, model: parsed.model, input: args.input })
   if (mayHide) refuseHiddenChoice({ jobId: "quote", priceId: args.priceId, parsed, jobType: args.jobType, parent, service, input: args.input, choices })
-  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, service) !== "alternate") return null
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, service, taskType) !== "alternate") return null
   const consult = await consultRoute({
     jobId: "quote", jobType: args.jobType, parent, service, input: args.input, priceId: args.priceId, parsed, settings, view: currentRouteView(modelOfPriceId),
   })
@@ -753,7 +761,9 @@ function estimateClipCandidates(args: RoutedNodeEstimateArgs, model: string, pri
   const longest = refVideoWorstCaseSecFor(model)
   const available = (limits?.maxTotalSec ?? Infinity) - known.reduce((sum, d) => sum + d, 0)
   if (unknown * shortest > available) throw new RouteCannotTakeRequestError(priceId, "size_or_length", "reference-videos-too-long")
-  const sizes = new Set([shortest, ...(args.run.levers.referenceTaskType === "edit" ? [SEEDANCE_EDIT_REF_VIDEO_SEC.min] : []), longest])
+  // The edit's lower bound is the model's own (its catalog `editSource`).
+  const editFrom = args.run.levers.referenceTaskType === "edit" ? editSourceVideoSecFor(model)?.min : undefined
+  const sizes = new Set([shortest, ...(editFrom !== undefined ? [editFrom] : []), longest])
   return [...sizes].map((size) => {
     let remaining = available
     const clips = [...known]
@@ -807,9 +817,10 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || parsed.kind === "draft-finalize") return null
   const { jobType } = args.run
-  // A node's own run has no parent: its service is its job type.
+  // A node's own run has no parent: its service is its job type. The service's choice comes first,
+  // for no one request (a model kept on the default route is the default's whatever it declares).
   const service = jobType
-  if (videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, service) !== "alternate") return { kind: "default" }
+  if (videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, service, undefined) !== "alternate") return { kind: "default" }
   let credits: number | undefined
   let refusal: RouteCannotTakeRequestError | undefined
   // A request the route declines runs on the default provider where it falls back: priced at the default price.
@@ -817,6 +828,13 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
   let defaultToo = false
   for (const clips of estimateClipCandidates(args, parsed.model, args.priceId)) {
     const { input, lengthOf } = estimateRunInput(args, clips)
+    // The reference task type the run declares with these clips, as admission reads it: one the route
+    // does not take (HappyWan's edit, declared only with its one clip) runs on the default provider at
+    // the default price; a type the run drops (an Edit with no clip wired) is the route's (decided 2026-12-10).
+    if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input })) {
+      defaultToo = true
+      continue
+    }
     const seated = seatedLikeTheProvider(admissionRouteRequest({ jobId: "estimate", jobType, model: parsed.model, parent: null, service, input, ...(parsed.seconds !== undefined ? { pricedSec: parsed.seconds } : {}) }))
     // Each clip the request sends, at its length (admission's probe).
     const lengths = seated.referenceVideoUrls.map((url) => lengthOf.get(url))
@@ -841,7 +859,8 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
     else refusal = refused
   }
   if (credits === undefined) {
-    // Every request the estimate asked was declined by a route that falls back: the default price.
+    // Every request the estimate asked runs on the default provider (a type the route does not take, or
+    // a decline by a route that falls back): the default price.
     if (defaultToo && !refusal) return { kind: "default" }
     // A clip the estimate has not measured yet (not produced, or an upload it could not read) is never called unreadable.
     const unmeasured = args.unknownClips > 0 || args.clipsSec.some((d) => !(Number.isFinite(d) && d > 0))
@@ -863,7 +882,21 @@ export function listedRoutedNode(args: RoutedNodeEstimateArgs & {
 }): { kind: "default" } | { kind: "listed" } | null {
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || parsed.kind === "draft-finalize") return null
-  return videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, args.run.jobType) !== "alternate" ? { kind: "default" } : { kind: "listed" }
+  const { jobType } = args.run
+  if (videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, jobType, undefined) !== "alternate") return { kind: "default" }
+  // The reference task type the run declares, as `estimateRoutedNode` reads it at each length its clips
+  // may have: a run the route takes at none of them runs on the default provider (decided 2026-12-10).
+  let candidates: number[][]
+  try {
+    candidates = estimateClipCandidates(args, parsed.model, args.priceId)
+  } catch (err) {
+    // Clips longer than the model takes: the listing, as before (no route here to give the refusal).
+    if (err instanceof RouteCannotTakeRequestError) return { kind: "listed" }
+    throw err
+  }
+  return candidates.some((clips) => routeTakesRequestTaskType({ jobType, model: parsed.model, input: estimateRunInput(args, clips).input }))
+    ? { kind: "listed" }
+    : { kind: "default" }
 }
 
 /**
@@ -886,7 +919,9 @@ export async function routedRefVideoHoldQuote(args: {
   if (!anyModelRouted(settings.video_route_policy)) return null
   const service = args.routeService ?? (await ambientJobType())
   if (!service) return null
-  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service) !== "alternate") return null
+  // A request whose task type the route does not take (HappyWan's edit) is the default's, an
+  // unreadable clip included: held at its own worst case, never refused here (decided 2026-12-10).
+  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service, args.referenceTaskType) !== "alternate") return null
   const secs = args.durationsSec.map((d) => (typeof d === "number" && Number.isFinite(d) && d > 0 ? d : Number.NaN))
   // A clip whose length could not be read (a file that is gone, or not a video): refused, never priced on a guess.
   if (secs.some(Number.isNaN)) throw new RouteCannotTakeRequestError(args.provider, "reference_unreadable", "reference-length-unread")
@@ -939,7 +974,8 @@ export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promi
   if (!isRoutableVideoModel(args.provider)) return null
   const settings = await getVideoRouteSettings(args.provider)
   const service = args.routeService ?? "image-to-video"
-  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service) !== "alternate") return null
+  // A request whose task type the route does not take (HappyWan's edit): the default estimate (decided 2026-12-10).
+  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service, args.referenceTaskType) !== "alternate") return null
   // A request the route declines, on a model it does not take exclusively, runs on the default
   // provider (lib/route-choices.ts): the default estimate stands (null).
   const fallsBack = (await routeChoicesNow()).fallsBackToDefault(args.provider)
@@ -971,7 +1007,8 @@ function plannedReferenceRange(args: ReferencePriceRequest, service: string, set
   // The range is over feasible runs. Compare the shortest clips, the boundary
   // where an edit can be declared, and the largest permitted total. At that
   // total keep one clip as long as possible since it can also size the output.
-  const candidates = [shortest, ...(args.referenceTaskType === "edit" ? [SEEDANCE_EDIT_REF_VIDEO_SEC.min] : []), longest]
+  const editFrom = args.referenceTaskType === "edit" ? editSourceVideoSecFor(args.provider)?.min : undefined
+  const candidates = [shortest, ...(editFrom !== undefined ? [editFrom] : []), longest]
   const prices: number[] = []
   for (const size of new Set(unknown ? candidates : [0])) {
     let remaining = available

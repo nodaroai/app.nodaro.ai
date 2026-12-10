@@ -78,6 +78,13 @@ describe("generateVideoProviderSnap — every model ends on values it accepts", 
   it("keeps a reference task type on a model that takes it", () => {
     expect(generateVideoProviderSnap({ resolution: "720p", aspectRatio: "16:9", duration: 8, referenceTaskType: "edit" }, "seedance-2-5")).toEqual({})
   })
+
+  it("clears a reference task type the new model does not list, and keeps one it does (HappyWan lists Edit only)", () => {
+    const extend = generateVideoProviderSnap({ resolution: "720p", aspectRatio: "16:9", duration: 8, referenceTaskType: "extend" }, "happywan")
+    expect(extend).toHaveProperty("referenceTaskType")
+    expect(extend.referenceTaskType).toBeUndefined()
+    expect(generateVideoProviderSnap({ resolution: "720p", aspectRatio: "16:9", duration: 8, referenceTaskType: "edit" }, "happywan-prime")).not.toHaveProperty("referenceTaskType")
+  })
 })
 
 /**
