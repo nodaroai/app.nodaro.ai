@@ -269,6 +269,8 @@ export const TAIL_RECIPE_WINDOWS: Readonly<Record<TailExtendProvider, { readonly
   "seedance-2-0-extend": catalogWindow("seedance-2-0-extend"),
   "kling-4-extend": catalogWindow("kling-4-extend"),
   "gemini-omni-flash-1-2-extend": catalogWindow("gemini-omni-flash-1-2-extend"),
+  "happywan-extend": catalogWindow("happywan-extend"),
+  "happywan-prime-extend": catalogWindow("happywan-prime-extend"),
 }
 
 /** Whether an Extend Video provider runs a tail recipe. Own keys only, so `"toString"` answers false. */

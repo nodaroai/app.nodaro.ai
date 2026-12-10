@@ -3,6 +3,7 @@ import { STORED_COPY, jobsFailureTextFor } from "../provider-words-readers.js"
 import type { NodeExecutionState } from "../../services/workflow-engine/types.js"
 import { retainedOutputOfFailedJob } from "../../services/workflow-engine/failed-node-output.js"
 import { UGC_STEP_JOB_TYPES } from "../../services/workflow-engine/ugc-sync-nodes.js"
+import { SUB_WORKFLOW_SCOPE_FIELD, isSubWorkflowScope } from "../../services/workflow-engine/adopted-jobs.js"
 
 /**
  * Reconcile a workflow_executions.node_states map against the actual `jobs`
@@ -152,7 +153,7 @@ export async function reconcileNodeStatesFromJobs(
   if (executionId) {
     const { data: scopedJobs } = await supabase
       .from("jobs")
-      .select("id, status, error_message, output_data, node_id:input_data->>node_id")
+      .select(`id, status, error_message, output_data, node_id:input_data->>node_id, sub_workflow_scope:input_data->${SUB_WORKFLOW_SCOPE_FIELD}`)
       .eq("workflow_execution_id", executionId)
       .eq("user_id", ownerId)
       .in("status", ["completed", "failed", "cancelled"])
@@ -163,6 +164,12 @@ export async function reconcileNodeStatesFromJobs(
           ? ((job as Record<string, unknown>).node_id as string)
           : null
         if (!nodeId) continue
+        // A job a node INSIDE a sub-workflow made names that inner node, whose
+        // id can equal a top-level node's (decided 2026-12-09): it is never
+        // read into the top-level node. A row stamped with the empty path is a
+        // top-level node's; a row with no stamp is read as before.
+        const scope = (job as Record<string, unknown>).sub_workflow_scope
+        if (isSubWorkflowScope(scope)) continue
         if (!stillActive.has(nodeId)) continue
         recordJob(
           nodeId,

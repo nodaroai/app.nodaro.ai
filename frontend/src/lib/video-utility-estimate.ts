@@ -43,7 +43,7 @@ import { referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { withWiredSettings } from "@nodaro/shared/nodes"
 import { aiAvatarAudioSourceId, aiAvatarPlaysAudio, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuotedAudioSec, NEMOTRON_WIRE_READ_OPTIONS, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleDecidedMode, NODARO_VIDEO_UPSCALE_TRANSPARENT_MODE_ID, nodaroVideoUpscaleRefusesLength, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, type TopazWiredSource } from "@nodaro/render-rules"
 import { readPlan } from "@/lib/apply-edl-estimate"
-import { isModelModeUnavailable } from "@/lib/surface-availability"
+import { isModelModeUnavailable, servedUgcClipCeilingSec } from "@/lib/surface-availability"
 import { getCombineUpstreamDurations, getUpstreamDuration, type WireDurationReader } from "@/lib/upstream-duration"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
@@ -57,7 +57,10 @@ import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
  * (or that holds no take) at the length it will produce at its settings, plus
  * the step's slack once on each clip a node makes on the way. Frozen nodes never count as
  * running. Unknown stays `undefined`: the step's cap. The editor knows no
- * deployment's Generate Video Pro cap, so it reads the default one.
+ * deployment's Generate Video Pro cap, so it reads the default one. A UGC Clip
+ * is planned at the longest clip of the models this deployment renders it
+ * with, as the server's answer gives it (`servedUgcClipCeilingSec`); until
+ * that answer is in, or where it names none, at the catalog's longest clip.
  *
  * A take a generation that does not run hands on may carry the length its run
  * recorded (an automatic length, a Seedance Edit / Extend): the walk reads it
@@ -79,6 +82,7 @@ function measuredWireReader(
     measuredWireLengthSec(sourceId, nodes, edges, rerunIds, {
       planOutputOf: readPlan,
       generateVideoProCapSec: GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC,
+      ugcClipCeilingSec: servedUgcClipCeilingSec(),
       ...extra,
       // The step's row last: nothing a caller passes sets a slack or a reading.
       ...measuringStepReadOptions(step),

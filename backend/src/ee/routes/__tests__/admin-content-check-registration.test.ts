@@ -42,6 +42,9 @@ const ROUTES = [
   ["GET", "/v1/admin/content-check/accounts"],
   ["POST", "/v1/admin/content-check/checks/:id/review"],
   ["GET", "/v1/admin/content-check/jobs/:jobId"],
+  ["GET", "/v1/admin/content-check/stuck-charges"],
+  ["POST", "/v1/admin/content-check/stuck-charges/:checkId/settle"],
+  ["POST", "/v1/admin/content-check/stuck-charges/:checkId/refund"],
 ] as const
 
 async function build(admin: boolean): Promise<FastifyInstance> {
@@ -62,7 +65,7 @@ describe("Admin → Content Check's routes are the admin panel's", () => {
     const a = await build(true)
     expect(registered(a)).toEqual(ROUTES.map(() => true))
     for (const [method, url] of ROUTES) {
-      const concrete = url.replace(":id", "00000000-0000-4000-8000-0000000000c1").replace(":jobId", "00000000-0000-4000-8000-0000000000a1")
+      const concrete = url.replace(":id", "00000000-0000-4000-8000-0000000000c1").replace(":jobId", "00000000-0000-4000-8000-0000000000a1").replace(":checkId", "00000000-0000-4000-8000-0000000000c1")
       expect((await a.inject({ method, url: concrete })).statusCode, `${method} ${url}`).toBe(401)
     }
   }, scaledTimeout(120_000))

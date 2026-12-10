@@ -1,7 +1,7 @@
 ---
 node_type: text-to-dialogue
-generated_at: 2026-11-30T19:42:28.275Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-09T23:38:05.569Z
+generated_from: 68f659bdf2
 ---
 
 # Text to Dialogue
@@ -9,8 +9,8 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `text-to-dialogue`
 **Category:** ai
-**Credit cost:** `5-28` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
-**Inputs (target handles):** `prompt`
+**Credit cost:** `3-224` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Inputs (target handles):** `prompt`, `audioReferences`, `imageReferences`
 **Outputs (source handles):** `audio`, `json`
 
 **Required data fields:**
@@ -21,7 +21,9 @@ generated_from: 9dca9b9df6
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
-- `provider?: DialogueProvider`
+- `provider?: DialogueProvider | typeof SEED_AUDIO_DIALOGUE_ID`
+- `scenePrompt?: string`
+- `seedOutputFormat?: SeedAudioOutputFormat`
 - `similarityBoost?: number`
 - `seed?: number`
 - `applyTextNormalization?: "auto" | "on" | "off"`

@@ -1,22 +1,17 @@
-import { DUBBING_MAX_SPAN_MINUTES } from "@nodaro/render-rules"
+import {
+  DUBBING_MAX_SPAN_MINUTES,
+  DUBBING_MODEL_IDENTIFIERS,
+  PROJECT_DUBBING_LANGUAGES,
+  PROJECT_DUBBING_MODEL_ID,
+  dubbingModelIdentifier,
+} from "@nodaro/render-rules"
 
-/** Every per-minute row a dub is charged on: the dubbing API's, and the separately priced project API's. */
-export const DUBBING_MODEL_IDENTIFIERS = ["elevenlabs-dubbing", "elevenlabs-dubbing-v2"] as const
-
-/** The row of a dub made on the project API, whatever language it speaks. */
-export const PROJECT_DUBBING_MODEL_ID: string = DUBBING_MODEL_IDENTIFIERS[1]
-
-/** The target languages only the project API dubs into (lowercase). */
-export const PROJECT_DUBBING_LANGUAGES: readonly string[] = ["he", "heb"]
+// The language rule lives in @nodaro/render-rules, so a model restriction
+// judges the Dubbing node with the rule dispatch and billing apply.
+export { DUBBING_MODEL_IDENTIFIERS, PROJECT_DUBBING_LANGUAGES, PROJECT_DUBBING_MODEL_ID, dubbingModelIdentifier }
 
 /** The longest span a dub may cover, in whole minutes (the route refuses longer). */
 export const DUBBING_MAX_MINUTES = DUBBING_MAX_SPAN_MINUTES
-
-/** Hebrew requires the separately priced project API. Keep dispatch and billing aligned. */
-export function dubbingModelIdentifier(targetLanguage: unknown): string {
-  return typeof targetLanguage === "string" && PROJECT_DUBBING_LANGUAGES.includes(targetLanguage.toLowerCase())
-    ? PROJECT_DUBBING_MODEL_ID : DUBBING_MODEL_IDENTIFIERS[0]
-}
 
 /** True when a dub into this language runs on the project API (Hebrew). */
 export function dubsAsProject(targetLanguage: unknown): boolean {

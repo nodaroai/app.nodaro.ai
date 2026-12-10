@@ -9,6 +9,8 @@ import { updateVideoRoutePriceFactor } from "../../lib/video-route-policy-store.
 import { deliveredTask, markRouteSettleUnbilled, markRouteTaskOwnLoss, noteRouteSettleAttempt, readRouteLedger, recordRouteSettle, type RouteLedger } from "../../lib/video-route-ledger.js"
 import { closeUnresolvedStarts, resolveRouteLedger } from "../../lib/video-route-resolve.js"
 import { DEFER_SETTLEMENT_INPUT_KEY } from "../../lib/deferred-child-request.js"
+import { jobKeepsCharge } from "../../lib/charged-block.js"
+import { isKeptChargeHint } from "../../lib/safety-block.js"
 import { CreditsService } from "./credits.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { routedPriceIdOf, routedSettlementCredits } from "./video-route-pricing.js"
@@ -123,14 +125,14 @@ export async function settleRoutedJob(args: { usageLogId: string; jobId: string;
   let jobError: { message: string } | null = null
   for (let attempt = 0; attempt < ROUTED_JOB_READ_ATTEMPTS; attempt++) {
     const read = await supabase.from("jobs")
-      .select(`status, usage_log_id, input_data->${VIDEO_ROUTE_STAMP_KEY}, run:metadata->videoRouteRun`).eq("id", args.jobId).maybeSingle()
+      .select(`status, usage_log_id, error_hint, input_data->${VIDEO_ROUTE_STAMP_KEY}, run:metadata->videoRouteRun`).eq("id", args.jobId).maybeSingle()
     jobError = read.error
     job = read.data as Record<string, unknown> | null
     if (!jobError) break
   }
   if (jobError) throw new Error(`job ${args.jobId}: reading its routing decision failed: ${jobError.message}`)
   if (!job) throw new Error("Cannot verify the owner of a missing routed job")
-  const row = job as { status?: unknown; usage_log_id?: unknown; run?: unknown }
+  const row = job as { status?: unknown; usage_log_id?: unknown; error_hint?: unknown; run?: unknown }
   const raw = (job as Record<string, unknown> | null)?.[VIDEO_ROUTE_STAMP_KEY]
   // Another environment's job (staging and production share one database) is refused BEFORE
   // anything is read from or written to the ledger for it: its decision, or its run's token.
@@ -148,7 +150,11 @@ export async function settleRoutedJob(args: { usageLogId: string; jobId: string;
   // Priced at the platform's own price: held and charged as an ordinary job. The route's
   // bill stays on its ledger as a cost of ours; nothing here charges, settles or reprices.
   if (stamp.priceMode === "platform") return false
-  if (row?.status !== "completed" || row.usage_log_id !== args.usageLogId || args.log.job_id !== args.jobId) return retry("Could not verify its delivered result and reservation")
+  // Delivered for billing: completed, or failed with a blocked result that keeps its charge (migration 940;
+  // its mark is read only for a failed job whose hint says so, and a read that fails is retried like any
+  // unverified settle).
+  const delivered = row?.status === "completed" || (row?.status === "failed" && isKeptChargeHint(row.error_hint) && await jobKeepsCharge(args.jobId).catch(() => false))
+  if (!delivered || row?.usage_log_id !== args.usageLogId || args.log.job_id !== args.jobId) return retry("Could not verify its delivered result and reservation")
   if (!settings || settingsReadFailed(settings)) return retry("the settings could not be read to price its settlement")
   // (Reached with no policy row only through the reservation's own routed mark.)
   if (!settings.video_route_policy) console.error(`[ALERT] job ${args.jobId}: a routed ${stamp.model} job is settling with no routing policy saved in this environment; it is settled on the route that ran it.`)
@@ -595,16 +601,19 @@ export async function recoverRoutedSettlement(jobId: string): Promise<boolean> {
 export async function recoverRoutedSettlementOutcome(jobId: string): Promise<"settled" | "in-flight" | "parent-settles"> {
   // trash-read: a terminal job's reservation needs its receipt even after trashing.
   const { data: job, error } = await supabase.from("jobs")
-    .select(`status, usage_log_id, parent_job_id, defer:input_data->${DEFER_SETTLEMENT_INPUT_KEY}, run:metadata->videoRouteRun, stamp:input_data->${VIDEO_ROUTE_STAMP_KEY}`).eq("id", jobId).maybeSingle()
+    .select(`status, usage_log_id, parent_job_id, error_hint, defer:input_data->${DEFER_SETTLEMENT_INPUT_KEY}, run:metadata->videoRouteRun, stamp:input_data->${VIDEO_ROUTE_STAMP_KEY}`).eq("id", jobId).maybeSingle()
   if (error || !job) throw new Error(error?.message ?? "No job for routed reservation")
   const j = job
   // Another environment's job is never released, recorded or charged from here.
   const stampEnv = (j as { stamp?: unknown }).stamp && typeof (j as { stamp?: unknown }).stamp === "object" ? ((j as { stamp: { env?: unknown } }).stamp.env) : undefined
   if ((typeof stampEnv === "string" && stampEnv !== getRuntimeEnv()) || foreignRowlessRouteToken((j.run as { token?: unknown } | null)?.token)) throw new Error(FOREIGN_ROUTED_RESERVATION)
-  const failed = j.status === "failed" || j.status === "cancelled"
-  const terminal = failed || j.status === "completed"
+  const ended = j.status === "failed" || j.status === "cancelled"
+  const terminal = ended || j.status === "completed"
   if (j.parent_job_id && j.defer === true) return terminal ? "parent-settles" : "in-flight"
   if (!terminal) return "in-flight"
+  // A failed job whose blocked result keeps its charge (migration 940) is billed as a delivered one. Its mark
+  // is read only for a failed job whose hint says so; a read that fails throws, and the sweep comes back.
+  const kept = j.status === "failed" && isKeptChargeHint((j as { error_hint?: unknown }).error_hint) && await jobKeepsCharge(jobId)
   // Priced at the platform's own price: charged, or refunded, as an ordinary job by the
   // ordinary paths. The route's bill stays on its ledger as a cost of ours; nothing here
   // charges, refunds or re-reads it. Its settle row (queued with every routed job) is closed.
@@ -613,7 +622,7 @@ export async function recoverRoutedSettlementOutcome(jobId: string): Promise<"se
     // The row is closed only once the hold is: a hold the ordinary paths never settled (a
     // commit that failed, an older build's settle) is settled here as theirs would be —
     // the held price for a delivered run, a refund for one that ended undelivered.
-    if (j.usage_log_id) await settlePlatformHold(jobId, j.usage_log_id, failed)
+    if (j.usage_log_id) await settlePlatformHold(jobId, j.usage_log_id, ended && !kept)
     await recordRouteSettle(jobId, "done", { credits: 0, note: "priced at the platform's own price: settled as an ordinary job" })
     return "settled"
   }
@@ -623,6 +632,8 @@ export async function recoverRoutedSettlementOutcome(jobId: string): Promise<"se
   if (logError || !log || log.job_id !== jobId) throw new Error(logError?.message ?? "Routed job has no matching reservation")
   // The reservation's own routed mark, as the worker's settle reads it: it settles here whatever this process sees of the policy row.
   const routed = (log as { mode?: unknown }).mode === "video-route" || (log as { mark?: unknown }).mark === true
+  // Undelivered: ended without a result, or a kept charge whose hold another path already refunded (it stays refunded).
+  const failed = ended && !(kept && log.status !== "refunded")
   if (failed) {
     // Before the hold is released: every send that started is read to its end once more, and
     // what still cannot be read is recorded `unresolved`. Nothing is charged for an undelivered

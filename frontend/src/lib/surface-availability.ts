@@ -69,6 +69,8 @@ let fetched: {
   modelModes: ReadonlySet<string>
   /** Per model, the values of each setting it is not offered right now (`models.hiddenChoices`, backend lib/route-choices.ts). */
   hiddenChoices: ReadonlyMap<string, RouteHiddenChoices>
+  /** The longest clip of the models this deployment renders UGC Clip with (`models.ugcClipCeilingSec`); undefined when the answer names none. */
+  ugcClipCeilingSec: number | undefined
   hiddenFromUsers: ReadonlySet<string>
   /** Web Scrape SOURCES that follow a withheld node (the Instagram source follows
    *  the Instagram node). The backend sends the result, never the mapping. */
@@ -191,7 +193,7 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
     }
     const json = (await res.json()) as {
       nodes?: { denied?: unknown; hiddenFromUsers?: unknown }
-      models?: { denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown }
+      models?: { denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; ugcClipCeilingSec?: unknown }
       webScrapeSources?: { denied?: unknown; hiddenFromUsers?: unknown }
       worlds?: unknown
     }
@@ -211,6 +213,8 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
       modelModes: toSet(json.models?.deniedModes),
       // A server that predates the field (or hides nothing) offers every choice.
       hiddenChoices: answerHiddenChoices(json.models?.hiddenChoices),
+      // A server that predates the field, or a deployment that names no UGC clip models: none.
+      ugcClipCeilingSec: answerCeilingSec(json.models?.ugcClipCeilingSec),
       hiddenFromUsers: toSet(json.nodes?.hiddenFromUsers),
       webScrapeSources: {
         denied: toSet(json.webScrapeSources?.denied),
@@ -258,6 +262,11 @@ function answerHiddenChoices(value: unknown): ReadonlyMap<string, RouteHiddenCho
   return out
 }
 
+/** A ceiling the answer gives: a positive, finite number of seconds; anything else is none. */
+function answerCeilingSec(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
 /**
  * The enabled worlds of the answer's `worlds`, in its order: an id this app
  * does not know (a newer server's world) or an entry it cannot read is left
@@ -282,6 +291,8 @@ export function __resetSurfaceAvailabilityForTests(
     modelModes?: string[]
     /** `models.hiddenChoices`; defaults to none. */
     hiddenChoices?: Record<string, RouteHiddenChoices>
+    /** `models.ugcClipCeilingSec`; defaults to none. */
+    ugcClipCeilingSec?: number
     hiddenFromUsers?: string[]
     webScrapeSources?: { denied?: string[]; hiddenFromUsers?: string[] }
     worlds?: WorldId[]
@@ -294,6 +305,7 @@ export function __resetSurfaceAvailabilityForTests(
         modelsRestricted: next.modelsRestricted ?? false,
         modelModes: new Set(next.modelModes ?? []),
         hiddenChoices: answerHiddenChoices(next.hiddenChoices ?? {}),
+        ugcClipCeilingSec: answerCeilingSec(next.ugcClipCeilingSec),
         hiddenFromUsers: new Set(next.hiddenFromUsers ?? []),
         webScrapeSources: {
           denied: new Set(next.webScrapeSources?.denied ?? []),
@@ -457,6 +469,19 @@ export function isModelUnavailable(id: string): boolean {
  */
 export function isModelModeUnavailable(modeId: string): boolean {
   return fetched?.modelModes.has(modeId) ?? false
+}
+
+/**
+ * The longest clip, in seconds, of the video models this deployment renders
+ * UGC Clip with (`models.ugcClipCeilingSec`, decided 2026-12-09): the length
+ * every estimate plans a UGC Clip at, as the server's quote and listing do.
+ * `undefined` before the answer lands, after a failed read, and where the
+ * deployment names no such models: the length rule then reads the catalog's
+ * longest clip, as the server does. A component that draws a figure from it
+ * calls `useSurfaceAvailability()` so it redraws when the answer arrives.
+ */
+export function servedUgcClipCeilingSec(): number | undefined {
+  return fetched?.ugcClipCeilingSec
 }
 
 /**

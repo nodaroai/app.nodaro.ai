@@ -5,39 +5,38 @@ import { refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
 import { withdrawFromLane } from "../concurrency-lanes/withdraw.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../job-status.js"
 import { declaredJobBudgetMs } from "../job-budget.js"
-import type { AdoptedJobClocks } from "../../services/workflow-engine/types.js"
-import { STALE_THRESHOLD_MS } from "./types.js"
+import type { AdoptedChildJob } from "../../services/workflow-engine/types.js"
+import { isLiveRenderRow, LIVE_PRE_TASK_STAMP_MS } from "./pre-task-liveness.js"
+import { failDeadSend, isDeadSend, isSweptDeadSend, readSendRow, releaseSweptDeadSend, watchesDeadSend } from "./dead-send.js"
 import { noteSlotWaitColumnError, withSlotWaitColumn } from "../jobs-slot-wait-column.js"
 import { laneQueuedAtOf } from "../concurrency-lanes/execution-wait.js"
 import { UGC_JOB_TYPES } from "../../services/workflow-engine/ugc-sync-nodes.js"
 import { isExecutionRequestKey } from "../../services/workflow-engine/idempotency-key.js"
+import { adoptionSlotOfJob, hasSubWorkflowScopeStamp, slotLabel } from "../../services/workflow-engine/adopted-jobs.js"
 
 /** An in-flight child job a re-picked orchestrator should ADOPT (resume
- *  polling) instead of cancel+re-run. Keyed by owning node id. Two kinds:
- *  a provider job whose call already went out and was paid for (audit A2),
- *  and a budgeted local render whose worker is still heartbeating (podcast
- *  Track 0.11 follow-up, product decision 2026-09-24). */
-export interface AdoptableChildJob {
-  jobId: string
-  usageLogId?: string
-  creditsReserved?: number
-  /** The budget the job's row declares (`lib/job-budget.ts`, read off
-   *  `job_type` + `input_data` exactly as the orchestrator read the dispatched
-   *  payload), so the adopting poll runs under the ceilings the original
-   *  dispatch had. Undefined → the default ceilings. */
-  budgetMs?: number
-  /** Where the adopting poll's clocks start — set for a live budgeted render
-   *  only: the row's ORIGINAL dispatch (`created_at`) and pickup
-   *  (`started_at`), so a re-pick never hands the render a fresh budget.
-   *  Undefined for a provider-task adoption, whose clocks start at adoption
-   *  exactly as before. */
-  clocks?: AdoptedJobClocks
-}
+ *  polling) instead of cancel+re-run: a provider job whose call already went
+ *  out and was paid for (audit A2, and every started run the stop rule leaves
+ *  to finish — decided 2026-12-09), a budgeted local render whose worker is
+ *  still heartbeating (podcast Track 0.11 follow-up, product decision
+ *  2026-09-24), a child still waiting for its slot, a metered call that may
+ *  be in flight. */
+export type AdoptableChildJob = AdoptedChildJob
 
 export interface NeutralizeResult {
   cancelled: number
-  /** node_id → adoptable in-flight job. */
+  /** The node's adoption slot (`adoptionSlot`: its id at the top level, its
+   *  sub-workflow path and id inside one) → the adoptable in-flight job of
+   *  that node's single run. */
   adoptable: Map<string, AdoptableChildJob>
+  /** The node's slot → iteration index → the adoptable in-flight job of that fan-out
+   *  iteration (decided 2026-12-09). Filled by the resume only, for a started
+   *  run the stop rule leaves to finish. */
+  adoptableIterations: Map<string, Map<number, AdoptableChildJob>>
+  /** The `adoptable` slots whose job carries no sub-workflow stamp (made before
+   *  it existed, decided 2026-12-09): the orchestrator matches them as before
+   *  the stamp (`setAsideUnstampedAdoptions`). */
+  unstampedSlots: Set<string>
 }
 
 export interface CancelInFlightOptions {
@@ -48,8 +47,9 @@ export interface CancelInFlightOptions {
   readonly adoptLiveBudgetedRenders?: boolean
   /**
    * The run is ended as a penalty (a blocked account): nothing of it is left to
-   * finish, deliver or charge. Without it a Seedance 2.x video whose task
-   * already started is left to finish (the stop rule).
+   * finish, deliver or charge. Without it a job whose paid call already went
+   * out is left to finish (the stop rule) — and on the resume, one of a lane
+   * the rule follows is adopted by the node or iteration it belongs to.
    */
   readonly punitive?: boolean
   /** Orchestrator RESUME only (with `adoptLiveBudgetedRenders`): a child still
@@ -60,17 +60,9 @@ export interface CancelInFlightOptions {
   readonly adoptQueued?: boolean
 }
 
-/**
- * How recent a `pre-task` heartbeat must be for its worker to count as alive:
- * the reconcile cron's own staleness threshold for the kind. One rule for both
- * readers — a row the orchestrator adopts is one the cron still treats as
- * live, and a row the cron would fail + refund is one the orchestrator cancels
- * and re-dispatches. (Beats land every `PRE_TASK_HEARTBEAT_MS` = 60 s; the
- * video worker's stall re-pick — 300 s lock + 60 s check — re-stamps the row
- * and resumes the render under the SAME jobId, so a render caught between its
- * last beat and that re-pick is still adopted.)
- */
-export const LIVE_PRE_TASK_STAMP_MS = STALE_THRESHOLD_MS["pre-task"]
+// The liveness rule (one rule for the resume and the reconcile cron) lives in
+// pre-task-liveness.ts; re-exported for the readers that know it from here.
+export { isLiveRenderRow, LIVE_PRE_TASK_STAMP_MS }
 
 interface InFlightRow {
   id?: unknown
@@ -82,17 +74,6 @@ interface InFlightRow {
   usage_log_id?: unknown
   credits?: unknown
   slot_wait_ms?: unknown
-}
-
-/** Is this row a render its worker is still running? `processing`, still on
- *  the `pre-task` sentinel the dispatch-site heartbeat refreshes
- *  (`workers/pre-task-heartbeat.ts` — a CAS on exactly that kind + status),
- *  and stamped within `LIVE_PRE_TASK_STAMP_MS`. An absent stamp, a cleared or
- *  replaced kind, or a stale stamp is not live. Exported for its unit test. */
-export function isLiveRenderRow(row: InFlightRow, nowMs: number): boolean {
-  if (row.status !== "processing" || row.provider_kind !== "pre-task") return false
-  const stampMs = typeof row.provider_call_started_at === "string" ? Date.parse(row.provider_call_started_at) : NaN
-  return Number.isFinite(stampMs) && nowMs - stampMs < LIVE_PRE_TASK_STAMP_MS
 }
 
 function epochMs(v: unknown): number | undefined {
@@ -138,13 +119,14 @@ function adoptedRender(row: InFlightRow, budgetMs: number | undefined): Adoptabl
  * execution. Called by the orchestrator at the start of a (re-)pick, AFTER
  * reconcileNodeStatesFromJobs + carry-forward have decided which nodes are done.
  *
- * Three classes (plus the metered rule's own, below):
+ * Four classes (plus the stop rule's and the metered rule's own, below):
  *
- * 1. Everything not adopted below (pre-provider rows, fan-out iterations,
- *    orphans, a render whose worker is gone) — cancel + refund, exactly the
- *    original double-charge fix: without it, the prior attempt's job is later
- *    recovered by the reconcile cron and COMMITTED while the re-run charges
- *    again. Cancelling is free here — no provider work has been paid for.
+ * 1. Everything not adopted below (pre-provider rows, fan-out iterations of a
+ *    lane the stop rule does not follow, orphans, a render whose worker is
+ *    gone) — cancel + refund, exactly the original double-charge fix: without
+ *    it, the prior attempt's job is later recovered by the reconcile cron and
+ *    COMMITTED while the re-run charges again. Cancelling is free here — no
+ *    provider work has been paid for.
  *
  * 2. POST-provider rows (`provider_task_id` set, single-shot — no fan-out
  *    `iterationIndex`) — ADOPTED (audit A2). The provider is already rendering
@@ -153,10 +135,46 @@ function adoptedRender(row: InFlightRow, budgetMs: number | undefined): Adoptabl
  *    completion (executeWorkerNode), and the reconcile system owns its terminal
  *    outcome if the worker never finishes it (complete via cron, or exhaust →
  *    refund + anomaly), so adoption can never strand the node: the poll sees a
- *    terminal status either way. Fan-out iterations keep the cancel+refund
- *    path — adopting them would need iteration-index matching against the
- *    re-derived fan-out (completed iterations are already reused via
- *    loadCompletedFanOutIterations; in-flight ones are rare enough to eat).
+ *    terminal status either way, or gives up at its own ceilings through the
+ *    stop rule (the job left to finish, charged).
+ *
+ *    The RESUME also adopts every started run the stop rule leaves to finish
+ *    (a lane it follows, `followedLane` — the routable list's per-model flag
+ *    and the extend recipes generated by those models, never a model list
+ *    here — whose paid call went out: a task, a send mark
+ *    with its task id not back yet, a synchronous call), for the slot it
+ *    belongs to: a single-shot row for its node (`adoptable`), a fan-out
+ *    iteration for its node AND index (`adoptableIterations`, decided
+ *    2026-12-09). Left running while its node or iteration ran again, it was
+ *    paid for twice. The index is the iteration's identity across attempts —
+ *    the one the reuse of COMPLETED iterations keys on
+ *    (loadCompletedFanOutIterations) — so the re-derived fan-out finds it at
+ *    the same index. A row with no slot to go to — no node id, an index that
+ *    is not a whole number, a slot another row already took — has no owner
+ *    that runs again: it is left to finish and charged, as a stop leaves it.
+ *
+ * A DEAD SEND (decided 2026-12-09) is the exception: a started run whose
+ * send mark is set but whose task id never came back, on the default provider,
+ * is adopted only while its worker's heartbeat is live (the rule a live render
+ * is adopted by), and watched by its poll (`watchDeadSend`). One whose
+ * heartbeat is stale is failed and refunded here, pinned to the row as judged,
+ * released from its node, and its node or item runs fresh (`dead-send.ts`).
+ *
+ * WHOSE A ROW IS (decided 2026-12-09). Every class places a row by its node
+ * AND the sub-workflow path the node ran under (`adoptionSlotOfJob`: the
+ * `subWorkflowScope` the executor stamps on a job made inside a sub-workflow).
+ * Two sub-workflow nodes running the same child workflow share its node ids;
+ * without the path one instance's job was handed to the other. A row with no
+ * stamp — a top-level node's, or one made before the stamp existed — keeps the
+ * top-level slot of its node id; one whose stamp cannot be read has none.
+ *
+ * WHICH ROW A SLOT GOES TO (decided 2026-12-09). Rows are read oldest first
+ * (then by id), so "first wins" below names the same row whatever order the
+ * database returned them in. The stop rule's adoptions come LAST, into the
+ * slots every other class left free (`adoptStartedRuns`): a send-marked row
+ * never pushes a paid row with a task id — nor a live render, a waiting child
+ * or a metered call — out of its slot. Between started runs of one slot, the
+ * one whose task id is back wins over one with only a send mark.
  *
  * 3. LIVE BUDGETED RENDERS (`opts.adoptLiveBudgetedRenders`, the resume only):
  *    a single-shot row whose job declares a budget (`declaredJobBudgetMs` —
@@ -231,7 +249,9 @@ export async function cancelInFlightChildJobs(
   ownerId: string,
   opts: CancelInFlightOptions = {},
 ): Promise<NeutralizeResult> {
-  const result: NeutralizeResult = { cancelled: 0, adoptable: new Map() }
+  const result: NeutralizeResult = { cancelled: 0, adoptable: new Map(), adoptableIterations: new Map(), unstampedSlots: new Set() }
+  // Jobs with no sub-workflow stamp (made before it existed): their single-run adoptions are named below.
+  const unstampedJobIds = new Set<string>()
   // A cancel that ENDS the run also takes the children waiting for a
   // concurrency slot (`queued`): left alone they would run and bill later for
   // a run that is over. The resume reads them only to adopt them
@@ -270,7 +290,14 @@ export async function cancelInFlightChildJobs(
 
   let adoptedRenders = 0
   let adoptedQueued = 0
-  for (const row of inFlight) {
+  let adoptedIterations = 0
+  let failedDeadSends = 0
+  /** The started runs the stop rule leaves to finish on the resume: adopted
+   *  AFTER every other class has taken its slots (see `adoptStartedRuns`). */
+  const startedRuns: StartedRun[] = []
+  // Oldest first (then by id): "first wins" below names the same row whatever
+  // order the database returned them in (decided 2026-12-09).
+  for (const row of [...inFlight].sort(byCreatedThenId)) {
     const id = row.id as string
     // A use-case wrapper is never adopted and never bulk-flipped: the shared
     // single-job cancel refunds its fee AND stops the hidden run it owns
@@ -286,8 +313,16 @@ export async function cancelInFlightChildJobs(
       continue
     }
     const prevInput = (row.input_data as Record<string, unknown> | null) ?? {}
-    const nodeId = typeof prevInput.node_id === "string" ? prevInput.node_id : null
+    // The slot the row was made for: its node, under the sub-workflow path it
+    // carries (decided 2026-12-09) — two sub-workflow nodes running one child
+    // workflow share its node ids. Null: no slot is its own.
     const singleShot = prevInput.iterationIndex === undefined
+    const stamped = hasSubWorkflowScopeStamp(prevInput)
+    // A fan-out item with no stamp (made before it existed) names no slot: none
+    // was adopted before the stamp, so a started one is left to finish and its
+    // item runs again, as before — never handed to another node's item.
+    const slot = singleShot || stamped ? adoptionSlotOfJob(prevInput) : null
+    if (!stamped) unstampedJobIds.add(id)
     const budgetMs = typeof row.job_type === "string" ? declaredJobBudgetMs(row.job_type, prevInput) : undefined
 
     // Class 4 — a child still WAITING for a concurrency slot (`queued`,
@@ -299,10 +334,10 @@ export async function cancelInFlightChildJobs(
     // stamp cannot be read is adopted on fresh clocks (no wait credited). A
     // fan-out iteration or an orphan takes class 1: cancelled, and withdrawn
     // from its line below.
-    if (adoptQueued && row.status === "queued" && nodeId && singleShot && !result.adoptable.has(nodeId)) {
+    if (adoptQueued && row.status === "queued" && slot && singleShot && !result.adoptable.has(slot)) {
       const since = queuedAt.get(id)
       const now = Date.now()
-      result.adoptable.set(nodeId, {
+      result.adoptable.set(slot, {
         jobId: id,
         usageLogId: typeof row.usage_log_id === "string" ? row.usage_log_id : undefined,
         creditsReserved: typeof row.credits === "number" ? row.credits : undefined,
@@ -317,8 +352,8 @@ export async function cancelInFlightChildJobs(
 
     // Class 2 — adoptable: provider already paid, single-shot node, owning
     // node known. First-wins if multiple rows somehow point at one node.
-    if (row.provider_task_id && nodeId && singleShot && !result.adoptable.has(nodeId)) {
-      result.adoptable.set(nodeId, {
+    if (row.provider_task_id && slot && singleShot && !result.adoptable.has(slot)) {
+      result.adoptable.set(slot, {
         jobId: id,
         usageLogId: typeof row.usage_log_id === "string" ? row.usage_log_id : undefined,
         creditsReserved: typeof row.credits === "number" ? row.credits : undefined,
@@ -336,30 +371,32 @@ export async function cancelInFlightChildJobs(
     // COULD be adopted needs protecting from a cancel that races its heartbeat.
     const ugcJob = typeof row.job_type === "string" && UGC_JOB_TYPES.has(row.job_type)
     const renderCandidate =
-      opts.adoptLiveBudgetedRenders === true && (budgetMs !== undefined || ugcJob) && nodeId !== null && singleShot &&
-      !result.adoptable.has(nodeId)
+      opts.adoptLiveBudgetedRenders === true && (budgetMs !== undefined || ugcJob) && slot !== null && singleShot &&
+      !result.adoptable.has(slot)
     if (renderCandidate && isLiveRenderRow(row, Date.now())) {
-      result.adoptable.set(nodeId, adoptedRender(row, budgetMs))
+      result.adoptable.set(slot, adoptedRender(row, budgetMs))
       adoptedRenders++
       continue
     }
 
-    // Class 1 — cancel + refund (pre-provider, fan-out iteration, orphan, or a
-    // render whose worker is gone).
+    // Class 1 — cancel + refund (pre-provider, fan-out iteration of a lane the
+    // stop rule does not follow, orphan, or a render whose worker is gone).
     //
     // The stop rule first (lib/stop-rule.ts). A cancel that ENDS the run (a
     // use-case run cancelled with its node, a component's timeout, a refused
     // re-pick) never cancels and refunds a job whose paid call already went
     // out: the provider is making it and the reconcile sweep finishes it — it
     // is delivered to the library and charged (decided 2026-12-05). The RESUME
-    // re-runs what it cancels here, so there only a followed video (a Seedance
-    // 2.x send) is left to finish; any other started row is cancelled and
-    // refunded, and its re-run is what the user pays. A punitive stop cancels
-    // everything. (A row class 2 adopted above never reaches this: this is the
-    // fan-out iteration and the orphan.) A segmented run (Generate Video Pro,
-    // Edit Video Pro, UGC) is NOT kept on the resume: with its worker gone
-    // nothing would finish it, a live one is adopted above, and its re-run
-    // reuses the work it already made.
+    // re-runs what it cancels here, so there only a followed video lane
+    // (`followedLane`: the routable list's flag, `followsStartedRunToEnd`) is left running — and ADOPTED
+    // by the node or fan-out iteration it belongs to (decided 2026-12-09), so
+    // that owner waits for it instead of paying for a second run; any other
+    // started row is cancelled and refunded, and its re-run is what the user
+    // pays. A punitive stop cancels everything. (A single-shot row with a task
+    // id class 2 adopted above never reaches this.) A segmented run (Generate
+    // Video Pro, Edit Video Pro, UGC) is NOT kept on the resume: with its
+    // worker gone nothing would finish it, a live one is adopted above, and
+    // its re-run reuses the work it already made.
     const stopInput = (row.input_data ?? null) as Record<string, unknown> | null
     const stopRow: StopRuleRow = {
       status: row.status,
@@ -373,6 +410,44 @@ export async function cancelInFlightChildJobs(
     }
     const leftToFinish = resume ? followedLane(stopRow) && finishesWhenStopped(stopRow) : finishesWhenStopped(stopRow)
     if (opts.punitive !== true && leftToFinish) {
+      // The resume adopts it for the slot it belongs to — once every other
+      // class has taken its slots (`adoptStartedRuns`, after this loop). A
+      // cancel that ends the run leaves it to finish, charged.
+      if (resume) {
+        // A dead send (decided 2026-12-09): sent, no task id back, its
+        // worker's heartbeat stale — failed and refunded now, released from
+        // its node, and its node or item runs fresh (`dead-send.ts`). The
+        // fail is pinned to the row as judged; when it misses, the row is
+        // read again and placed by what it is now.
+        let current: Record<string, unknown> = row
+        if (isDeadSend(row, Date.now())) {
+          if (await failDeadSend(row, executionId)) {
+            failedDeadSends++
+            continue
+          }
+          const now = await readSendRow(id)
+          if (!now) continue
+          if (isSweptDeadSend(now)) {
+            await releaseSweptDeadSend(now, executionId)
+            continue
+          }
+          if (!(liveStatuses as readonly string[]).includes(now.status as string)) continue
+          current = now
+        }
+        startedRuns.push({
+          row: current, slot, iterationIndex: prevInput.iterationIndex,
+          job: {
+            jobId: id,
+            usageLogId: typeof row.usage_log_id === "string" ? row.usage_log_id : undefined,
+            creditsReserved: typeof row.credits === "number" ? row.credits : undefined,
+            budgetMs,
+            // Still only a send on the default provider: its poll watches it
+            // die, and replaces it as the resume would have.
+            ...(watchesDeadSend(current) ? { watchDeadSend: true } : {}),
+          },
+        })
+        continue
+      }
       console.warn(`[orchestrator/resume] job ${id}: its provider call already went out — left to finish (delivered and charged), not cancelled`)
       continue
     }
@@ -397,14 +472,14 @@ export async function cancelInFlightChildJobs(
       // failure (the node fails rather than re-running — the same residual
       // as an adopted render). Fresh clocks, as a provider-task adoption: an
       // LLM job declares no render budget its original dispatch would bound.
-      if (opts.adoptLiveBudgetedRenders === true && nodeId !== null && singleShot && !result.adoptable.has(nodeId)) {
-        result.adoptable.set(nodeId, {
+      if (opts.adoptLiveBudgetedRenders === true && slot !== null && singleShot && !result.adoptable.has(slot)) {
+        result.adoptable.set(slot, {
           jobId: id,
           usageLogId: typeof row.usage_log_id === "string" ? row.usage_log_id : undefined,
           creditsReserved: typeof row.credits === "number" ? row.credits : undefined,
           budgetMs,
         })
-        console.warn(`[orchestrator/resume] job ${id}: its metered call may be in flight — adopted for node ${nodeId}, not re-run`)
+        console.warn(`[orchestrator/resume] job ${id}: its metered call may be in flight — adopted for node ${slotLabel(slot)}, not re-run`)
         continue
       }
       console.warn(`[orchestrator/resume] job ${id}: a billed metered hold is not settled yet — left for the reconcile sweep, not cancelled`)
@@ -443,7 +518,7 @@ export async function cancelInFlightChildJobs(
           (columns) => supabase.from("jobs").select(columns).eq("id", id).maybeSingle(),
         )
         if (now && isLiveRenderRow(now, Date.now())) {
-          result.adoptable.set(nodeId, adoptedRender(now, budgetMs))
+          result.adoptable.set(slot, adoptedRender(now, budgetMs))
           adoptedRenders++
         }
       }
@@ -473,12 +548,90 @@ export async function cancelInFlightChildJobs(
     await refundReservedCreditsForJob(id).catch(() => {})
   }
 
-  if (result.cancelled > 0 || result.adoptable.size > 0) {
+  adoptedIterations += adoptStartedRuns(result, startedRuns)
+  for (const [slot, job] of result.adoptable) if (unstampedJobIds.has(job.jobId)) result.unstampedSlots.add(slot)
+
+  if (result.cancelled > 0 || result.adoptable.size > 0 || adoptedIterations > 0 || failedDeadSends > 0) {
     console.log(
       `[orchestrator/resume] execution ${executionId}: cancelled+refunded ${result.cancelled} ` +
-      `stale job(s), ${result.adoptable.size - adoptedRenders - adoptedQueued} in-flight provider job(s), ` +
+      `stale job(s) and ${failedDeadSends} dead send(s); ${result.adoptable.size - adoptedRenders - adoptedQueued} in-flight provider job(s), ` +
+      `${adoptedIterations} started fan-out iteration(s), ` +
       `${adoptedRenders} live budgeted render(s) and ${adoptedQueued} waiting job(s) marked for adoption`,
     )
   }
   return result
+}
+
+/** A started run the stop rule leaves to finish, found by the resume. */
+interface StartedRun {
+  readonly row: Record<string, unknown>
+  readonly slot: string | null
+  readonly iterationIndex: unknown
+  readonly job: AdoptableChildJob
+}
+
+/** Oldest first, then by id: the order "first wins" is read in. */
+function byCreatedThenId(a: Record<string, unknown>, b: Record<string, unknown>): number {
+  const at = epochMs(a.created_at) ?? Number.POSITIVE_INFINITY
+  const bt = epochMs(b.created_at) ?? Number.POSITIVE_INFINITY
+  if (at !== bt) return at < bt ? -1 : 1
+  return String(a.id ?? "").localeCompare(String(b.id ?? ""))
+}
+
+/**
+ * The resume's second pass (decided 2026-12-09): each started run the stop
+ * rule leaves to finish is adopted for its slot, but only a slot every other
+ * class (a task id, a live render, a waiting child, a metered call) left free —
+ * so a send-marked row read first can never push a paid row with a task id out
+ * of its slot and into a cancel and refund. Between started runs of one slot, a
+ * row whose task id is back wins over one with only a send mark (or a
+ * synchronous call start), then the oldest. A run with no slot to go to is
+ * left to finish, charged. Returns how many fan-out iterations it adopted.
+ */
+function adoptStartedRuns(result: NeutralizeResult, runs: readonly StartedRun[]): number {
+  const ranked = [...runs].sort((a, b) =>
+    Number(!a.row.provider_task_id) - Number(!b.row.provider_task_id) || byCreatedThenId(a.row, b.row))
+  let iterations = 0
+  for (const run of ranked) {
+    const id = run.job.jobId
+    const adoptedAs = adoptForItsSlot(result, run.slot, run.iterationIndex, run.job)
+    if (adoptedAs) {
+      if (adoptedAs === "iteration") iterations++
+      console.warn(`[orchestrator/resume] job ${id}: its provider call already went out — adopted for node ${slotLabel(run.slot)}${adoptedAs === "iteration" ? ` iteration ${String(run.iterationIndex)}` : ""}, not run again`)
+      continue
+    }
+    console.warn(`[orchestrator/resume] job ${id}: its provider call already went out — left to finish (delivered and charged), not cancelled`)
+  }
+  return iterations
+}
+
+/**
+ * Adopt a started job for the slot it belongs to — its node's single run, or
+ * one iteration of its fan-out node — when that slot is still free (first
+ * wins, as every class above). Which slot, and nothing else: a row with no
+ * node id, or an index that cannot name an iteration (not a whole number), or
+ * a slot already taken, is not adopted (null) — no owner of it runs again, so
+ * it is left to finish.
+ */
+function adoptForItsSlot(
+  result: NeutralizeResult,
+  slot: string | null,
+  iterationIndex: unknown,
+  job: AdoptableChildJob,
+): "single" | "iteration" | null {
+  if (slot === null) return null
+  if (iterationIndex === undefined) {
+    if (result.adoptable.has(slot)) return null
+    result.adoptable.set(slot, job)
+    return "single"
+  }
+  if (typeof iterationIndex !== "number" || !Number.isInteger(iterationIndex) || iterationIndex < 0) return null
+  let iterations = result.adoptableIterations.get(slot)
+  if (!iterations) {
+    iterations = new Map()
+    result.adoptableIterations.set(slot, iterations)
+  }
+  if (iterations.has(iterationIndex)) return null
+  iterations.set(iterationIndex, job)
+  return "iteration"
 }

@@ -51,7 +51,8 @@ describe("complete_job_and_settle (current definition: migration 514)", () => {
     expect(SQL).toContain("v_metadata->>'reservation_mode' = 'job-once'")
     expect(SQL).toContain("v_metadata->'job_settlement_checkpoint'->'ready' = 'true'::jsonb OR v_metadata ? 'job_settlement'")
 
-    const { isReadyManagedReservation } = await import("../shared.js")
+    // The rule's own module (the completion funnel in shared.ts and the content check's kept charge both read it).
+    const { isReadyManagedReservation } = await import("../../lib/managed-reservation.js")
     const checkpoint = (ready: unknown) => ({ reservation_mode: "job-once", job_settlement_checkpoint: { ready } })
     expect(isReadyManagedReservation(checkpoint(true))).toBe(true)
     expect(isReadyManagedReservation(checkpoint(false))).toBe(false)

@@ -127,6 +127,19 @@ const JOB_CREATORS: Readonly<Record<string, { readonly judges: RegExp; readonly 
   },
   // A preHandler, the route's first: it runs before the handler that writes the row.
   "routes/dubbing.ts": { judges: /preHandler: \[\s*refuseDubbingUnderVoiceLock,/ },
+  // Seed Audio 1.5's dub (POST /v1/dubbing hands it here): it speaks in voices the platform cannot judge, so
+  // under a lock its measure preHandler refuses it whole before anything is read (after the route's own
+  // refuseDubbingUnderVoiceLock), and the handler writes the row only after the preHandlers.
+  "routes/dubbing-seed-audio.ts": {
+    judges: /export async function measureSeedAudioDubbing\(req: FastifyRequest, reply: FastifyReply\): Promise<void> \{\s*const locked = seedAudioVoiceLockProblem\(\)\s*if \(locked\) return void reply\.code\(400\)\.send\(voiceNotAvailableBody\(locked\)\)/,
+    row: /insertJob\(/,
+  },
+  // Seed Audio 1.5's scene (POST /v1/text-to-dialogue hands it here): reference voices are clones the platform
+  // cannot judge, so under a lock the route's first preHandler refuses the model whole, before the row.
+  "routes/text-to-dialogue-seed-audio.ts": {
+    judges: /if \(!isSeedAudioDialogue\(req\.body\)\) return\s*const locked = seedAudioVoiceLockProblem\(\)\s*if \(locked\) return void reply\.code\(400\)\.send\(voiceNotAvailableBody\(locked\)\)/,
+    row: /insertJob\(/,
+  },
   // A language added to a dub: the same lock, before the dub is read or anything is priced.
   "routes/dubbing-languages.ts": { judges: /preHandler: \[\s*requireAppScope\("assets:write"\),\s*refuseDubbingUnderVoiceLock,/ },
   // The self-hosted relay: every job it creates goes through one funnel, which

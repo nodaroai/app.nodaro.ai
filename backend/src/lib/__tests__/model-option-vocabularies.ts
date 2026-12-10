@@ -15,8 +15,10 @@
  * (src/__tests__/credit-guard-run-model-census.test.ts).
  */
 import {
+  AUDIO_SEPARATION_PROVIDERS,
   CAPTION_TRANSCRIBE_LANES,
   DIALOGUE_PROVIDERS,
+  DUBBING_PROVIDERS,
   EXTEND_VIDEO_PROVIDERS,
   FACE_SWAP_PROVIDERS,
   IMAGE_EDIT_PROVIDERS,
@@ -56,6 +58,8 @@ export const DECLARED_PROVIDER_VOCABULARIES: Readonly<Record<string, readonly st
   "text-to-dialogue": DIALOGUE_PROVIDERS,
   "generate-script": SCRIPT_PROVIDERS,
   "qa-check": QA_CHECK_PROVIDERS,
+  "audio-separation": AUDIO_SEPARATION_PROVIDERS,
+  dubbing: DUBBING_PROVIDERS,
 }
 
 /**

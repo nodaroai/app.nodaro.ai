@@ -14,7 +14,7 @@
  * this, every distinct id waited about 7 s for the test setup's unreachable
  * Supabase URL to fail before falling back to that same row.
  */
-import { describe, it, expect, vi } from "vitest"
+import { afterEach, describe, it, expect, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -70,6 +70,7 @@ import {
 import { USE_CASE_SPECS, editPlanRenderEstimateLength, renderLengthSec, TRAILER_MAX_SEC, usecaseTypeOfBuilder } from "@nodaro/render-rules"
 import { generateVideoProClampedSec, generateVideoProLengthSec } from "../generate-video-pro-length.js"
 import { tailRecipeSeconds } from "../extend-recipe.js"
+import { adoptUgcClipModels, clearUgcClipCeiling } from "../private-plugins/ugc-clip-ceiling-registry.js"
 import { pixverseExtendSeconds } from "../extend-native.js"
 import { computeGenerateVideoProPricing } from "../../ee/billing/generate-video-pro-credits.js"
 
@@ -296,17 +297,29 @@ describe("Motion Transfer: the driving video, at most the longest tier priced", 
   })
 })
 
-describe("UGC Clip: one clip, at most the longest clip the catalog declares", () => {
+describe("UGC Clip: one clip, at most the longest clip of the models the deployment renders it with, else of the catalog", () => {
   // The catalog's own maximum, read here without the rule's code.
   const catalogMax = Math.max(0, ...Object.values(MODEL_CATALOG).filter((m) => m.kind === "video").flatMap((m) => [...(m.durations ?? [])]))
-  it("the ceiling is the longest duration any catalog video model declares", () => {
-    expect(catalogMax).toBeGreaterThan(0)
+  const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
+  // The model the deployment registers here: its longest clip is 30 s, while the catalog's longest is 45 s (HappyWan's). Picked by its length, never named.
+  const SHORT_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === 30)!
+  const SHORT = longestOf(SHORT_ID)
+  afterEach(() => clearUgcClipCeiling())
+
+  it("the fallback is the longest duration any catalog video model declares: 45 s (HappyWan's)", () => {
+    expect(catalogMax).toBe(45)
     expect(longestCatalogVideoSec()).toBe(catalogMax)
   })
-  it("lists one clip at the ceiling, whatever its ticket wire carries", () => {
-    expect(run("ugc-clip", [])).toEqual(fixed(catalogMax))
-    expect(run("ugc-clip", [wire("other", undefined, "clip")])).toEqual(fixed(catalogMax))
-    expect(run("ugc-clip", [wire("other", fixed(600), "clip")])).toEqual(fixed(catalogMax))
+  it("nothing registered: lists one clip at the catalog's longest (45 s), whatever its ticket wire carries", () => {
+    expect(run("ugc-clip", [])).toEqual(fixed(45))
+    expect(run("ugc-clip", [wire("other", undefined, "clip")])).toEqual(fixed(45))
+    expect(run("ugc-clip", [wire("other", fixed(600), "clip")])).toEqual(fixed(45))
+  })
+  it("the deployment's UGC lane registered a 30 s model while the catalog's longest is 45 s: one clip at 30 s", () => {
+    expect(SHORT).toBe(30)
+    expect(adoptUgcClipModels({ clipModels: () => [SHORT_ID] })).toBe(30)
+    expect(run("ugc-clip", [])).toEqual(fixed(30))
+    expect(run("ugc-clip", [wire("other", fixed(600), "clip")])).toEqual(fixed(30))
   })
   it("is bounded: it is not in the unbounded list", () => {
     expect(UNBOUNDED_LENGTH_REASONS["ugc-clip"]).toBeUndefined()

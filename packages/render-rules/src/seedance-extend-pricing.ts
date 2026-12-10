@@ -144,7 +144,7 @@ export function seedanceExtendPrice(args: {
   const addedSec = seedanceExtendAddedSec(args.provider, args.duration)
   return {
     rateId: seedanceExtendRateCreditId(args.resolution, args.provider),
-    units: seedanceExtendUnits(sentSec, addedSec),
+    units: seedanceExtendUnits(sentSec, addedSec, args.provider),
     sentSec,
     addedSec,
   }

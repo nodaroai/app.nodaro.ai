@@ -52,14 +52,16 @@ interface RoutableVideoModel {
    */
   readonly policyOnly?: true
   /**
-   * Whether a started run of the model is finished, delivered and charged when
-   * it is stopped (backend `lib/stop-rule.ts`), on either route. Stated for
-   * every model, so a new one says which it is: true for the Seedance 2.x
-   * family, MAGI-2 and HappyWan, whose rule came with their routing; false for a model
-   * added to this list later, whose stop stays what it always was (the job is
-   * cancelled and its credits returned) until that rule is decided for it.
+   * A started run of the model is finished, delivered and charged when it is
+   * stopped (backend `lib/stop-rule.ts`), on either route: its send is marked
+   * before the task exists, and a resumed run adopts it — the node or fan-out
+   * item it belongs to waits for that job instead of starting a second one
+   * (backend `lib/reconcile/cancel-inflight-jobs.ts`); a send whose worker
+   * died before its task id came back is failed and refunded instead. The
+   * same for every model on this list (decided 2026-12-09), so the type
+   * admits only `true` and a new entry cannot say otherwise.
    */
-  readonly stopFinishesStartedRun: boolean
+  readonly stopFinishesStartedRun: true
   /**
    * What a request of the model asks the route when it leaves a setting unset:
    * the default provider's own request (backend `providers/kie/models.ts`
@@ -106,20 +108,20 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   // Generation runs only (no extend, add-on or keyframe-model heads): every other
   // run of these models stays on the default route. Only an admin's setting (or a
   // route service's own platform-priced choice) ever routes them.
-  "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
-  "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
+  "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
+  "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
   // HappyWan (and Prime): the same request shape and defaults as Wan 3.0, its
-  // generation head only. A stopped started run is finished, delivered and
-  // charged (decided 2026-12-09).
-  "happywan": { priceHeads: { "happywan": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
-  "happywan-prime": { priceHeads: { "happywan-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  // generation head and its Extend Video head (decided 2026-12-10: the route
+  // takes a declared extension).
+  "happywan": { priceHeads: { "happywan": "generate", "happywan-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
   // Text, first and last frame, and references: one generation head, its 2K
   // and 768P rows both under it.
-  "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: MINIMAX_H3_ASKS },
-  "kling-4": { priceHeads: { "kling-4": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
-  "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
-  "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
-  "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
+  "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: MINIMAX_H3_ASKS },
+  "kling-4": { priceHeads: { "kling-4": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
+  "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
+  "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
+  "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
 }
 
 /** What a request of `model` asks when it leaves a setting unset; nothing (no sound) for a model no route may take. */

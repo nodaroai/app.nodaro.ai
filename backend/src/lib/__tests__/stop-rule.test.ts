@@ -12,6 +12,8 @@
  * row the read would leave running, and never leaves one the read would cancel.
  */
 import { describe, expect, it } from "vitest"
+import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
+import { EXTEND_REFERENCE_IMAGE_PROVIDERS, TAIL_RECIPES } from "../extend-recipe.js"
 import {
   finishesWhenStopped,
   followedLane,
@@ -137,10 +139,40 @@ describe("the lanes and the error", () => {
     expect(followsStartedRunToEnd("seedance-2-5")).toBe(true)
     expect(followsStartedRunToEnd("magi-2")).toBe(true)
     expect(followsStartedRunToEnd("kling-3.0")).toBe(false)
+    // Every model a route may take follows a started run (decided 2026-12-09).
+    for (const model of ROUTABLE_VIDEO_MODELS) expect({ model, follows: followsStartedRunToEnd(model) }).toEqual({ model, follows: true })
+    expect(followedLane({ job_type: "image-to-video", model: "kling-4" })).toBe(true)
     expect(followedLane({ job_type: "image-to-video", model: "seedance-2" })).toBe(true)
     expect(followedLane({ inputType: "extend-video", model: "seedance-2-5-flash" })).toBe(true)
     expect(followedLane({ job_type: "image-to-video", model: "kling-3.0" })).toBe(false)
     expect(followedLane({ job_type: "generate-image", model: "seedance-2-5" })).toBe(false)
+  })
+
+  // An Extend Video provider is followed when its recipe's continuation is made by a
+  // routable model through that model's own send, which marks it on either route,
+  // and not when the recipe runs on a lane of its own (`transport`), whose send
+  // nothing marks (decided 2026-12-09). Read from the recipe table, so a new
+  // recipe takes its answer from its data.
+  it("an Extend Video provider follows its recipe's generation model through that model's send, and no other lane", () => {
+    const recipes = Object.entries(TAIL_RECIPES)
+    expect(recipes.length).toBeGreaterThan(0)
+    for (const [provider, recipe] of recipes) {
+      const follows = recipe.transport === undefined && ROUTABLE_VIDEO_MODELS.includes(recipe.genModel)
+      expect({ provider, follows: followsStartedRunToEnd(provider) }).toEqual({ provider, follows })
+      expect({ provider, lane: followedLane({ job_type: "extend-video", model: provider }) }).toEqual({ provider, lane: follows })
+    }
+    // What that reads today: every Seedance 2.x extend, HappyWan's, HappyWan Prime's and Kling 4.0's; not Gemini Omni Flash 1.2's (its own lane).
+    expect(followsStartedRunToEnd("kling-4-extend")).toBe(true)
+    expect(followsStartedRunToEnd("happywan-extend")).toBe(true)
+    expect(followsStartedRunToEnd("happywan-prime-extend")).toBe(true)
+    expect(followsStartedRunToEnd("seedance-2-0-extend")).toBe(true)
+    expect(followsStartedRunToEnd("gemini-omni-flash-1-2-extend")).toBe(false)
+  })
+
+  it("the Seedance extends, listed by id before, are followed as before; a retired id is not", () => {
+    expect(EXTEND_REFERENCE_IMAGE_PROVIDERS.length).toBeGreaterThan(0)
+    for (const provider of EXTEND_REFERENCE_IMAGE_PROVIDERS) expect({ provider, follows: followsStartedRunToEnd(provider) }).toEqual({ provider, follows: true })
+    expect(followsStartedRunToEnd("seedance-2-extend")).toBe(false)
   })
 
   it("a segmented video job stops at its boundary; one that has not started is a free cancel", () => {

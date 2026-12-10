@@ -7,6 +7,7 @@ import {
   getMaxVideoPromptChars,
   isCatalogExtendProvider,
   isGrokExtendProvider,
+  isHappyWanExtendProvider,
   isPixverseExtendProvider,
   isSeedanceExtendProvider,
   isTailExtendProvider,
@@ -32,7 +33,9 @@ import {
 import {
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDER,
   SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS,
+  SEEDANCE_EXTEND_SENT_SECOND_WEIGHT,
   isSeedanceExtendPricedBySecondsSent,
+  seedanceExtendUnits,
   isSeedanceExtendRateCreditId,
 } from "../seedance-extend-rate.js"
 
@@ -232,8 +235,8 @@ describe("Kling 4 Extend Video provider", () => {
 })
 
 describe("the tail-recipe extend providers", () => {
-  it("are Seedance 2.5, Seedance 2.5 Flash, Seedance 2.0, Kling 4 and Gemini Omni Flash 1.2", () => {
-    expect(EXTEND_VIDEO_PROVIDERS.filter(isTailExtendProvider)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend"])
+  it("are Seedance 2.5, Seedance 2.5 Flash, Seedance 2.0, Kling 4, Gemini Omni Flash 1.2, HappyWan and HappyWan Prime", () => {
+    expect(EXTEND_VIDEO_PROVIDERS.filter(isTailExtendProvider)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend"])
     expect(isTailExtendProvider("seedance-2-extend")).toBe(false)
     expect(isTailExtendProvider("veo-extend")).toBe(false)
     expect(isTailExtendProvider(undefined)).toBe(false)
@@ -262,7 +265,7 @@ describe("PixVerse V6 Extend Video provider", () => {
   it("is listed after the tail recipes, and is no tail recipe", () => {
     const at = EXTEND_VIDEO_PROVIDERS.indexOf("pixverse-v6-extend")
     expect(at).toBeGreaterThan(-1)
-    expect(EXTEND_VIDEO_PROVIDERS[at - 1]).toBe("gemini-omni-flash-1-2-extend")
+    expect(EXTEND_VIDEO_PROVIDERS[at - 1]).toBe("happywan-prime-extend")
     expect(PIXVERSE_V6_EXTEND_PROVIDER).toBe("pixverse-v6-extend")
     expect(isPixverseExtendProvider("pixverse-v6-extend")).toBe(true)
     expect(isPixverseExtendProvider("pixverse-v6-max")).toBe(false)
@@ -273,7 +276,7 @@ describe("PixVerse V6 Extend Video provider", () => {
 
   it("is a catalog extend provider, as the tail recipes are; VEO, Runway and LTX are not", () => {
     expect(EXTEND_VIDEO_PROVIDERS.filter(isCatalogExtendProvider)).toEqual([
-      "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "pixverse-v6-extend",
+      "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend",
     ])
     for (const p of ["veo-extend", "runway-extend", "ltx-2.3-pro", "seedance-2-extend", "toString", undefined]) {
       expect(isCatalogExtendProvider(p), String(p)).toBe(false)
@@ -281,7 +284,7 @@ describe("PixVerse V6 Extend Video provider", () => {
   })
 
   it("has a sound switch, as Seedance does; Kling 4 has none", () => {
-    expect(EXTEND_VIDEO_PROVIDERS.filter(extendHasSoundSwitch)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "pixverse-v6-extend"])
+    expect(EXTEND_VIDEO_PROVIDERS.filter(extendHasSoundSwitch)).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend"])
   })
 
   it("offers 1–15 s and 360p–1080p in a catalog entry of its own, its default row first", () => {
@@ -540,7 +543,7 @@ describe("Grok Extend Video provider", () => {
 // Decided 2026-11-16: Seedance 2.5 Flash Extend, priced by the seconds it sends on its own rows.
 describe("seedance-2-5-flash-extend", () => {
   it("is priced by the seconds it sends, on its own rows (480p / 720p), and the published defaults stay Seedance 2.5's", () => {
-    expect(SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend"])
+    expect(SEEDANCE_EXTEND_SENT_PRICED_PROVIDERS).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "happywan-extend", "happywan-prime-extend"])
     expect(isSeedanceExtendPricedBySecondsSent("seedance-2-5-flash-extend")).toBe(true)
     expect(isSeedanceExtendRateCreditId("seedance-2-5-flash-extend:720p:per-2s")).toBe(true)
     expect(isSeedanceExtendRateCreditId("seedance-2-5-flash-extend:1080p:per-2s")).toBe(false)
@@ -562,5 +565,71 @@ describe("seedance-2-5-flash-extend", () => {
     expect(seedanceExtendSourceCreditId(1.9, 8, "720p")).toBe("seedance-2-5-extend:720p:per-2s:4.95u")
     // No provider named: Seedance 2.5 Extend, as before.
     expect(seedanceExtendSourceCreditId(4, 8, "720p")).toBe("seedance-2-5-extend:720p:per-2s:6u")
+  })
+})
+
+// Decided 2026-12-10: Extend Video on HappyWan and HappyWan Prime, priced by the
+// seconds they send and add on their own rows; Prime's seconds sent at 0.6.
+describe("happywan-extend and happywan-prime-extend", () => {
+  const BOTH = ["happywan-extend", "happywan-prime-extend"] as const
+
+  it("are HappyWan extends, tail recipes priced by the seconds they send", () => {
+    for (const p of BOTH) {
+      expect(isHappyWanExtendProvider(p)).toBe(true)
+      expect(isTailExtendProvider(p)).toBe(true)
+      expect(isSeedanceExtendProvider(p)).toBe(false)
+      expect(isSeedanceExtendPricedBySecondsSent(p)).toBe(true)
+    }
+    for (const p of ["happywan", "happywan-prime", "seedance-2-5-extend", "toString", undefined]) {
+      expect(isHappyWanExtendProvider(p), String(p)).toBe(false)
+    }
+  })
+
+  it("offer HappyWan's lengths and resolutions in catalog entries of their own, the default row first", () => {
+    for (const p of BOTH) {
+      const entry = MODEL_CATALOG[p]!
+      const model = MODEL_CATALOG[p.replace(/-extend$/, "")]!
+      expect(entry.modes).toEqual(["extend"])
+      expect(entry.maker).toBe("alibaba")
+      expect(entry.durations).toEqual(range(2, 45))
+      expect(entry.durations).toEqual(model.durations)
+      expect(entry.resolutions).toEqual(model.resolutions)
+      expect(entry.defaultDuration).toBe(5)
+      expect(entry.pricing[0]!.identifier).toBe(tailExtendCreditId(p))
+    }
+  })
+
+  it("count a second sent as a second added on HappyWan, and as 0.6 of one on Prime", () => {
+    expect(SEEDANCE_EXTEND_SENT_SECOND_WEIGHT["happywan-extend"]).toBe(1)
+    expect(SEEDANCE_EXTEND_SENT_SECOND_WEIGHT["happywan-prime-extend"]).toBe(0.6)
+    expect(SEEDANCE_EXTEND_SENT_SECOND_WEIGHT["seedance-2-5-extend"]).toBe(1)
+    expect(seedanceExtendUnits(10, 5, "happywan-extend")).toBe(7.5)
+    expect(seedanceExtendUnits(10, 5, "happywan-prime-extend")).toBe(5.5)
+    expect(seedanceExtendUnits(2, 5, "happywan-prime-extend")).toBe(3.1)
+    // No binary noise in a weighted run's units: 8.3 × 0.6 = 4.98, not 4.9799….
+    expect(seedanceExtendUnits(8.3, 5, "happywan-prime-extend")).toBe(4.99)
+    // Seedance 2.5 Extend's units are untouched.
+    expect(seedanceExtendUnits(10, 8)).toBe(9)
+  })
+
+  it("name their whole-run quotes as Seedance 2.5 Extend names its own", () => {
+    expect(tailExtendCreditId("happywan-extend")).toBe("happywan-extend:720p:per-2s:7.5u")
+    expect(tailExtendCreditId("happywan-prime-extend")).toBe("happywan-prime-extend:720p:per-2s:5.5u")
+    expect(tailExtendCreditId("happywan-extend", 45, "1080p")).toBe("happywan-extend:1080p:per-2s:27.5u")
+    expect(tailExtendCreditId("happywan-prime-extend", 45, "480p")).toBe("happywan-prime-extend:480p:per-2s:25.5u")
+    expect(seedanceExtendRateCreditId("1080p", "happywan-extend")).toBe("happywan-extend:1080p:per-2s")
+    expect(seedanceExtendSourceCreditId(4, 10, "720p", "happywan-extend")).toBe("happywan-extend:720p:per-2s:7u")
+    expect(seedanceExtendSourceCreditId(4, 10, "720p", "happywan-prime-extend")).toBe("happywan-prime-extend:720p:per-2s:6.2u")
+    // HappyWan's shortest reference video, 2 s, is its shortest source.
+    expect(seedanceExtendSourceCreditId(1.9, 5, "720p", "happywan-extend")).toBeUndefined()
+    expect(seedanceExtendSourceCreditId(2, 5, "720p", "happywan-prime-extend")).toBe("happywan-prime-extend:720p:per-2s:3.1u")
+    for (const p of BOTH) {
+      for (const duration of [undefined, 2, 5, 45, "12"]) {
+        for (const res of [undefined, "480p", "720p", "1080p"]) {
+          expect(buildVideoCreditModelIdentifier(p, duration, undefined, undefined, undefined, res), `${p} ${duration} ${res}`)
+            .toBe(tailExtendCreditId(p, duration, res))
+        }
+      }
+    }
   })
 })

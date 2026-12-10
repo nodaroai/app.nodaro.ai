@@ -1,6 +1,7 @@
 import { supabase } from "./supabase.js"
 import { hasCredits } from "./config.js"
 import { heldCommitArgs, type HeldCommitReplay } from "./job-policy.js"
+import { settleFinalized } from "./finalized-settle.js"
 import { coveredMarkOf } from "./covered-step.js"
 import { getAppSettings } from "./app-settings.js"
 import { commitJobCredits, refundLoopTrimAddon } from "../workers/shared.js"
@@ -112,13 +113,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-/** Whether a job row asked for a deferred settlement (and can have one). */
-export function isDeferredSettlementJob(row: {
-  parent_job_id?: string | null
-  input_data: Record<string, unknown> | null
-}): boolean {
-  return hasCredits() && typeof row.parent_job_id === "string" && row.input_data?.[DEFER_SETTLEMENT_INPUT_KEY] === true
-}
+/** Whether a job row asked for a deferred settlement (and can have one): the request module's rule (light, so a blocked result's kept charge reads it too). */
+export { isDeferredSettlementJob } from "./deferred-child-request.js"
 
 /** The record on a row, or null when it has none (a job that was not deferred). */
 export function deferredSettlementOf(heldCompletionFields: unknown): DeferredSettlementRecord | null {
@@ -142,12 +138,8 @@ export async function settleFinalizedJobCredits(args: {
   commit: HeldCommitReplay
   providerCost: number | null | undefined
 }): Promise<void> {
-  const loopTrimRefund = args.commit.loopTrimAddonRefundCredits ?? 0
-  if (args.commit.meteredBaseCredits == null && loopTrimRefund > 0 && !args.workflowExecutionId) {
-    await refundLoopTrimAddon(args.jobId, args.usageLogId, loopTrimRefund)
-  } else {
-    await commitJobCredits(args.usageLogId, args.jobId, ...heldCommitArgs(args.commit, args.providerCost))
-  }
+  // The one rule (lib/finalized-settle.ts), with the funnel's own money moves.
+  await settleFinalized({ commitJobCredits, refundLoopTrimAddon }, args)
 }
 
 /**

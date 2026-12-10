@@ -43,6 +43,7 @@ import {
   dubbingHeldMinutes,
   dubbingQuotedMinutes,
   LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC,
+  longestCatalogVideoSec,
   MADE_CLIP_OVERSHOOT_SEC,
   MASK_COMPOSITE_PLANNED_CLIP_SLACK_SEC,
   MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC,
@@ -126,7 +127,7 @@ function quotedUnits(type: keyof typeof STEPS, planned: number): number {
   const clips = type === "combine-videos" ? [madeClip("a", planned), madeClip("b", planned)] : [madeClip("a", planned)]
   const nodes = clips.flatMap((c) => c.nodes)
   const edges = clips.flatMap((c) => c.edges)
-  const secs = ["a", "b"].slice(0, clips.length).map((id) => measuredWireLengthSec(id, nodes, edges, new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC }))
+  const secs = ["a", "b"].slice(0, clips.length).map((id) => measuredWireLengthSec(id, nodes, edges, new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, ugcClipCeilingSec: undefined }))
   return videoUtilityUnitsOf(type, STEPS[type], secs)!
 }
 
@@ -173,7 +174,7 @@ function producer(type: string, sec: number, medium: "audio" | "video"): { nodes
 
 const plannedOf = (type: string, sec: number) => (type === "extend-video" ? sec + 5 : sec)
 const walk = (graph: { nodes: N[]; edges: EstimateGraphEdge[] }, slack: number, reading: MeasuredFileReading = "container") =>
-  measuredWireLengthSec("p", graph.nodes, graph.edges, new Set(graph.nodes.map((n) => n.id)), { plannedClipSlackSec: slack, reading })
+  measuredWireLengthSec("p", graph.nodes, graph.edges, new Set(graph.nodes.map((n) => n.id)), { plannedClipSlackSec: slack, reading, ugcClipCeilingSec: undefined })
 
 /** Every measuring step's reading of the walk: its slack and what its run measures (Nemotron, with no slack, apart). */
 const STEP_READS: ReadonlyArray<readonly [string, number, MeasuredFileReading]> = (Object.keys(MEASURING_STEP_ALLOWANCES) as MeasuringStepId[])
@@ -284,6 +285,57 @@ describe("after a Dubbing, an Audio Isolation or a PixVerse V6 extension, a meas
       if (quoted < nemotronHeldMinutes(measured)) short.push(`hold @ ${sec}`)
       // The charge reads the provider's own length; at the probed length (the worst it can be inside the second the charge forgives).
       if (quoted < minutes(nemotronChargeId(held, measured))) short.push(`charge @ ${sec}`)
+    }
+    expect(short).toEqual([])
+  })
+})
+
+/** A UGC Clip or a UGC Finish made in the run, its ceiling `sec` seconds (the longest clip of the models registered). */
+const ugcWalk = (type: string, sec: number, slack: number, reading: MeasuredFileReading) =>
+  measuredWireLengthSec("p", [{ id: "p", type, data: {} }], [], new Set(["p"]), { plannedClipSlackSec: slack, reading, ugcClipCeilingSec: sec })
+
+describe("after a UGC Clip or a UGC Finish, a measuring step reads the ceiling a quarter second past, on both readings (decided 2026-12-09)", () => {
+  // No catalog model declares how far its clips run past the length asked, and the model the UGC lane
+  // renders a clip with is not known before the run: the longest overshoot the walk declares.
+  it.each(["ugc-clip", "ugc-finish-clips"])("%s: ceiling + 0.25 s on every step, at every ceiling", (type) => {
+    const wrong: string[] = []
+    for (const [step, slack, reading] of STEP_READS) {
+      for (const sec of PLANNED_SECS.filter((_, i) => i % 7 === 0)) {
+        const read = ugcWalk(type, sec, slack, reading)
+        if (read === undefined || Math.abs(read - (sec + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)) > 1e-9) wrong.push(`${step} (${reading}) @ ${sec}: ${read}`)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it("the case: a 30 s model registered reads 30.25 s on every step; nothing registered, the catalog's longest (45 s, HappyWan's), 45.25 s", () => {
+    expect(longestCatalogVideoSec()).toBe(45)
+    for (const [step, slack, reading] of STEP_READS) {
+      expect(ugcWalk("ugc-clip", 30, slack, reading), `${step} (${reading}), registered`).toBeCloseTo(30.25, 9)
+      expect(measuredWireLengthSec("p", [{ id: "p", type: "ugc-clip", data: {} }], [], new Set(["p"]), { plannedClipSlackSec: slack, reading, ugcClipCeilingSec: undefined }), `${step} (${reading}), nothing registered`).toBeCloseTo(45.25, 9)
+    }
+  })
+
+  it("every swept step after a UGC Clip, at 30 s and 45 s: quote(ceiling) ≥ charge(ceiling + 0.25 s)", () => {
+    const short: string[] = []
+    for (const { name, step, reading, maxSec, quote, charge } of SWEPT) {
+      const { plannedClipSlackSec } = MEASURING_STEP_ALLOWANCES[step]
+      for (const sec of [30, 45].filter((c) => c + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC <= maxSec)) {
+        const read = ugcWalk("ugc-clip", sec, plannedClipSlackSec, reading)!
+        if (quote(read) < charge(sec + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)) short.push(`${name} @ ${sec}`)
+      }
+    }
+    expect(short).toEqual([])
+  })
+
+  it("Trim, Loop and Combine Videos after a UGC Clip: quote(ceiling) ≥ charge(ceiling + 0.25 s) at every ceiling", () => {
+    const short: string[] = []
+    for (const sec of [...PLANNED_SECS, 45]) {
+      for (const step of Object.keys(STEPS) as Array<keyof typeof STEPS>) {
+        const read = ugcWalk("ugc-clip", sec, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_READING[step])!
+        const secs = step === "combine-videos" ? [read, read] : [read]
+        if (videoUtilityUnitsOf(step, STEPS[step], secs)! < chargedUnits(step, sec + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)) short.push(`${step} @ ${sec}`)
+      }
     }
     expect(short).toEqual([])
   })
@@ -425,7 +477,7 @@ describe("each step's real quote and charge rules, swept: quote(the walk at its 
     const short: number[] = []
     for (const planned of [...PLANNED_SECS, 59.5, 59.9, 59.95, 119.9, 299.85, 299.9].filter((p) => p + MADE_CLIP_OVERSHOOT_SEC[reading] <= maxSec)) {
       // The quote reads a clip made in the run (a Face Swap of an upload), with the step's slack.
-      const read = measuredWireLengthSec("a", madeClip("a", planned).nodes, madeClip("a", planned).edges, new Set(["a-src", "a"]), { plannedClipSlackSec, reading: MEASURING_STEP_ALLOWANCES[step].reading })!
+      const read = measuredWireLengthSec("a", madeClip("a", planned).nodes, madeClip("a", planned).edges, new Set(["a-src", "a"]), { plannedClipSlackSec, reading: MEASURING_STEP_ALLOWANCES[step].reading, ugcClipCeilingSec: undefined })!
       if (quote(read) < charge(planned + MADE_CLIP_OVERSHOOT_SEC[reading])) short.push(planned)
     }
     expect(short).toEqual([])
@@ -452,7 +504,7 @@ describe("each step's real quote and charge rules, swept: quote(the walk at its 
   })
 
   it("the steps whose slack moved to 0.15 s would break at the old 0.1 s: Mask Composite, Video Mask, Video Depth", () => {
-    const at = (planned: number, slack: number) => measuredWireLengthSec("a", madeClip("a", planned).nodes, madeClip("a", planned).edges, new Set(["a-src", "a"]), { plannedClipSlackSec: slack })!
+    const at = (planned: number, slack: number) => measuredWireLengthSec("a", madeClip("a", planned).nodes, madeClip("a", planned).edges, new Set(["a-src", "a"]), { plannedClipSlackSec: slack, ugcClipCeilingSec: undefined })!
     // 9.92 s: the walk read 10.02 s at a tenth (priced as 10 s), the file can run to 10.07 s (11 s).
     expect(maskCompositeUnits(at(9.92, 0.1))).toBeLessThan(maskCompositeUnits(9.92 + MADE_CLIP_OVERSHOOT_SEC.container))
     expect(maskCompositeUnits(at(9.92, MASK_COMPOSITE_PLANNED_CLIP_SLACK_SEC))).toBe(maskCompositeUnits(9.92 + MADE_CLIP_OVERSHOOT_SEC.container))

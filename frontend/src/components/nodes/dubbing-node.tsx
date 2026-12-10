@@ -16,6 +16,8 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { computeDeleteResultUpdates } from "@/lib/utils"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { useUnitQuoteCredits } from "@/hooks/use-unit-quote-credits"
+import { useModelCredits } from "@/ee/hooks/use-model-credits"
+import { SEED_AUDIO_DUBBING_ID, seedAudioQuoteCreditId } from "@nodaro/shared/models"
 import { useDubbingQuotedMinutes } from "@/hooks/use-dubbing-quoted-minutes"
 import { AudioResultOverlay } from "./audio-result-overlay"
 import { VideoResultOverlay } from "./video-result-overlay"
@@ -61,11 +63,16 @@ function DubbingNodeComponent({ id, data, selected }: NodeProps) {
   // as the run is charged (lib/unit-quote.ts) — the figure the confirm dialog
   // and the workflow badge read too. One minute until the span is known.
   const isHebrew = /^(he|heb)$/i.test(nodeData.targetLanguage ?? "")
-  const credits = useUnitQuoteCredits(
+  const quotedMinutes = useDubbingQuotedMinutes(id)
+  const elevenLabsCredits = useUnitQuoteCredits(
     isHebrew ? "elevenlabs-dubbing-v2" : "elevenlabs-dubbing",
-    useDubbingQuotedMinutes(id),
+    quotedMinutes,
     isHebrew ? 1100 : 40,
   )
+  // Seed Audio 1.5: its per-second row for the video (the 360 s row until the run measures it).
+  const seedAudio = nodeData.provider === SEED_AUDIO_DUBBING_ID
+  const seedCredits = useModelCredits(seedAudioQuoteCreditId(SEED_AUDIO_DUBBING_ID, undefined), 1)
+  const credits = seedAudio ? seedCredits : elevenLabsCredits
 
   useEffect(() => {
     setVideoError(false)

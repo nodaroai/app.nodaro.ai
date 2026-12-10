@@ -67,6 +67,7 @@ const NEVER_A_DEFAULT_RUN: ReadonlyMap<string, string> = new Map([
     "a task saved under another provider's kind: its errors carry no failure class (lib/run-failure-class.ts reads them as unknown), so none would be reported",
   ),
   ["lib/reconcile/sync-sweep.ts", "a job with no saved task after the sweep's wait: the worker died before any task, not the provider's fault"],
+  ["lib/reconcile/dead-send.ts", "a resumed run's send whose worker's heartbeat went stale with no task saved: the worker died before any task, not the provider's fault (the sweep's case, met earlier)"],
   ["lib/concurrency-lanes/queued-sweep.ts", "a wait of ours for a slot ran out (the payer class)"],
   ["lib/enqueue-route-job.ts", "the job never reached the queue: nothing was sent"],
   ["lib/job-batch-holds.ts", "a batch's hold was refused: nothing was sent"],

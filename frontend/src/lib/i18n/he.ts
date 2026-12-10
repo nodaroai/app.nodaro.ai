@@ -1797,6 +1797,7 @@ export const he: ChromeDict = {
   "vidcfg.resWithCredits": "{res} ({credits} קרדיטים)",
   "vidcfg.descSeedanceExtend": "מאריך כל וידאו מחובר: Seedance 2 יוצר את מה שקורה אחר כך (כולל קול) והתוצאה נתפרת לקליפ אחד רציף.",
   "vidcfg.descKlingExtend": "מאריך כל וידאו מחובר: Kling 4 יוצר את מה שקורה אחר כך (כולל קול) והתוצאה נתפרת לקליפ אחד רציף.",
+  "vidcfg.descHappyWanExtend": "מאריך כל וידאו מחובר: HappyWan יוצר את מה שקורה אחר כך (עם קול, אלא אם כיבית אותו) והתוצאה נתפרת לקליפ אחד רציף.",
   "vidcfg.descPixverseExtend": "מאריך כל וידאו מחובר: PixVerse V6 יוצר את מה שקורה אחר כך (עם קול, אלא אם תכבו אותו), ורק הקטע החדש מצורף לווידאו המקורי שלכם בקליפ אחד רציף.",
   "vidcfg.descGeminiOmniExtend": "מאריך וידאו מחובר ביחס 16:9 או 9:16: Gemini Omni Flash 1.2 יוצר את מה שקורה אחר כך (עם קול) מ־10 השניות האחרונות שלו, ורק הקטע החדש מצורף לווידאו המקורי שלכם. הוא לא ממשיך דיאלוג.",
   "vidcfg.descGrokExtend": "מאריך וידאו של Grok Imagine שיצרתם כאן (מטקסט או מתמונה): חברו את רכיב ה־Grok Imagine שיצר אותו. Grok מוסיף 6 או 10 שניות ברזולוציה של הווידאו עצמו ומחזיר את כל הווידאו עם השניות החדשות מחוברות אליו. אי אפשר להאריך סרטונים שהועלו או סרטונים ממודלים אחרים.",
@@ -7368,6 +7369,7 @@ export const he: ChromeDict = {
   "node.policyBlock.title": "נחסם בגלל מדיניות התוכן",
   "node.policyBlock.desc": "הבקשה נחסמה לפני שהופעלה.",
   "node.policyBlock.outputWithheld": "התוצאה נחסמה ולא נשמרה.",
+  "node.policyBlock.creditsKept": "הקרדיטים על ההרצה הזו לא מוחזרים.",
   "node.editPromptMode": "עריכת פרומפט",
   "node.showFinalPromptMode": "הצגת הפרומפט הסופי המורכב",
   "node.showEditAndFinalMode": "הצגת עריכה + סופי",
@@ -12057,6 +12059,7 @@ export const he: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "בדיקה לפני רינדור אינה זמינה כשהרכיב רץ פעם אחת לכל פריט ברשימה — כבו אותה כדי להריץ את הרשימה.",
   "nodeRun.stoppedFinishing": "נעצר. השלב הזה כבר נשלח למודל, ולכן הוא יסתיים בספרייה שלי ויחויב.",
   "nodeRun.timedOutFinishing": "ההמתנה נעצרה. השלב הזה כבר נשלח למודל, ולכן הוא יסתיים בספרייה שלי ויחויב.",
+  "nodeRun.stoppedNotRerun": "נעצר. הבקשה של השלב הזה נשלחה, אבל שום תוצאה לא יכולה להגיע, ולכן הקרדיטים הוחזרו. השלב לא הורץ שוב כי ההרצה נעצרה.",
   "nodeRun.usecaseListDriven": "{label}: הקלטה אחת בלבד. הריצו את תהליך העבודה בנפרד לכל הקלטה.",
   "nodeRun.usecaseListDrivenEpisode": "הרכיב \"{label}\" מקבל את ההקלטות של שיחה אחת. הריצו את תהליך העבודה בנפרד לכל פרק.",
   "nodeRun.clipPackNoneRendered": "אף אחד מ־{count} הקליפים לא רונדר: {reason}.",
@@ -14153,4 +14156,14 @@ export const he: ChromeDict = {
   "proccfg.tightenTightnessStandard": "רגיל — הפסקות מעל {min} ms מתקצרות ל־{kept} ms",
   "proccfg.tightenTightnessTight": "הדוק — הפסקות מעל {min} ms מתקצרות ל־{kept} ms",
   // gen:units end
+  // Seed Audio 1.5 on the audio nodes
+  "audiocfg.seedTracksPrompt": "ערוצים להפרדה (אופציונלי)",
+  "audiocfg.seedTracksPh": "למשל: קול המספר; הגשם; הפסנתר",
+  "audiocfg.seedTracksHint": "ריק: דיבור או שירה, אפקטים ומוזיקה. החיוב לפי שנייה של כל ערוץ שמתקבל.",
+  "audiocfg.seedDubSource": "הדיבור בסרטון חייב להיות בסינית או באנגלית.",
+  "audiocfg.seedV2aPh": "רחוב גשום בלילה. השומר צועק \"עצור שם!\"",
+  "audiocfg.seedV2aHint": "כל משפט מדובר במירכאות. אפשר לחבר עד 6 קולות לדוגמה (2–30 שניות כל אחד).",
+  "audiocfg.seedScenePh": "בית קפה הומה. ענה: \"שוב איחרת.\" בן צוחק: \"פקקים.\" ברקע ג׳אז שקט.",
+  "audiocfg.seedSceneHint": "הנחיה אחת לכל הסצנה: כל משפט מדובר במירכאות, ותיאור הצלילים והמוזיקה סביבם.",
+  "audiocfg.seedSceneRefsHint": "אפשר לחבר עד 6 קולות לדוגמה (2–30 שניות כל אחד) או תמונת סצנה אחת, לא את שניהם.",
 }

@@ -83,6 +83,15 @@ export type ModelMode =
   | "isolation"
   | "dubbing"
   | "forced-alignment"
+  // scene-audio: a whole scene from one prompt (quoted spoken lines, sound
+  // effects and music on a timeline) — runs on the Text to Dialogue node but is
+  // never "dialogue", which takes the line-by-line script shape and its sheet.
+  | "scene-audio"
+  // video-to-audio: a soundtrack (speech included) made for a video, laid over
+  // it on the Video SFX node.
+  | "video-to-audio"
+  // separation: a clip split into tracks (Audio Separation).
+  | "separation"
   // dialogue — deliberately its own mode, never "tts": the dialogue model
   // takes a multi-speaker script shape (inputs[]), not the single-text
   // generate_speech contract, so it must never appear in a TTS model list.
@@ -289,6 +298,7 @@ export const MODEL_MAKERS = {
   lightricks: { name: "Lightricks" },
   luma: { name: "Luma AI" },
   meituan: { name: "Meituan" },
+  meta: { name: "Meta" },
   minimax: { name: "MiniMax" },
   nodaro: { name: "Nodaro" },
   nvidia: { name: "NVIDIA" },
@@ -298,6 +308,7 @@ export const MODEL_MAKERS = {
   runway: { name: "Runway" },
   "sand-ai": { name: "Sand AI" },
   shengshu: { name: "ShengShu" },
+  sony: { name: "Sony AI" },
   suno: { name: "Suno" },
   "sync-labs": { name: "Sync Labs" },
   "topaz-labs": { name: "Topaz Labs" },
@@ -682,6 +693,14 @@ export interface ModelCatalogEntryFields {
    */
   referenceTaskTypes?: readonly DeclaredSeedanceTaskType[]
   /**
+   * Reference task types only Extend Video's recipe declares on this model
+   * (`resolveSeedanceTaskType` with `recipe: true`, lib/extend-recipe.ts):
+   * never offered to, or honoured from, a generation request — the
+   * generate-video route, a workflow node and MCP `list_models` read
+   * `referenceTaskTypes` alone.
+   */
+  recipeTaskTypes?: readonly DeclaredSeedanceTaskType[]
+  /**
    * The model takes NO seed: its provider schema has none, so a seed the
    * request carries is dropped before the provider call and repeat runs vary.
    * Absent means a seed is forwarded as usual. Read through
@@ -833,6 +852,13 @@ const NANO_BANANA_2_LITE_RATIOS = ["auto", "1:1", "16:9", "9:16", "4:3", "3:4", 
 // (docs.kie.ai/market/google/nanobanana-2-1). Declared separately so a change to
 // either model's set cannot silently move the other.
 const NANO_BANANA_2_1_RATIOS = ["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9", "4:1", "1:4", "8:1", "1:8"] as const
+// Nano Banana 3 — its own documented enum (docs.kie.ai/market/google/nano-banana-3,
+// fetched 2026-12-10): fourteen ratios plus `auto` (the input image's shape, or
+// 1:1 with none). Declared separately so a change to another model's set cannot
+// silently move it.
+const NANO_BANANA_3_RATIOS = ["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9", "4:1", "1:4", "8:1", "1:8"] as const
+// Its `background` enum: `transparent` writes a PNG with an alpha channel.
+const NANO_BANANA_3_BACKGROUNDS = ["auto", "opaque", "transparent"] as const
 // Note: these arrays are synchronized with the frontend's
 // `model-options.ts` constants of the same names. The frontend now imports
 // them via the `getAspectRatioOptions(modelId)` helper; if you update one
@@ -1064,6 +1090,35 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "nano-banana-2-1", credits: 10, note: "1K default" },
       { identifier: "nano-banana-2-1:2K", credits: 20, note: "2K" },
       { identifier: "nano-banana-2-1:4K", credits: 30, note: "4K" },
+    ],
+  },
+  "nano-banana-3": {
+    id: "nano-banana-3",
+    kind: "image",
+    // Single id for both modes: optional input images via image_input (up to
+    // 14) on the one endpoint (docs.kie.ai/market/google/nano-banana-3).
+    modes: ["t2i", "i2i"] as const,
+    family: "Google",
+    maker: "google",
+    label: "Nano Banana 3",
+    series: "Nano Banana",
+    description: "Google's newest Nano Banana for generation and editing — up to 14 references, a transparent or opaque background, and output up to 8K.",
+    useCases: ["realistic", "character", "typography", "high-res"],
+    features: ["reference-image"],
+    aspectRatios: NANO_BANANA_3_RATIOS,
+    resolutions: ["1K", "2K", "4K", "8K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
+    backgrounds: NANO_BANANA_3_BACKGROUNDS,
+    // Its one image_input list takes 14 images in all, a source or base image
+    // counted: a 15th is refused before the hold on every kind of run, never
+    // sent to fail at the provider.
+    refusesImagesOverLimit: true,
+    pricing: [
+      { identifier: "nano-banana-3", credits: 20, note: "1K default" },
+      { identifier: "nano-banana-3:2K", credits: 22, note: "2K" },
+      { identifier: "nano-banana-3:4K", credits: 31, note: "4K" },
+      { identifier: "nano-banana-3:8K", credits: 61, note: "8K" },
     ],
   },
   "nano-banana-2-lite": {
@@ -3377,17 +3432,20 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
     autoDuration: true,
+    // Extend Video continues a clip on it (`happywan-extend`, `happywan-prime-extend`,
+    // decided 2026-12-10): the declared `extend` only its recipe sends.
+    recipeTaskTypes: ["extend"],
     resolutions: ["480p", "720p", "1080p"],
     // KIE's HappyWan schema has no seed — the provider config omits it.
     noSeed: true,
     pricing: [
-      { identifier: "happywan", credits: 250, note: "default 5s 720p — see :Ns:res variants for exact" },
-      { identifier: "happywan:5s:720p", credits: 250, note: "5s 720p (the default tier)" },
-      { identifier: "happywan:5s:480p", credits: 125, note: "5s 480p" },
-      { identifier: "happywan:5s:1080p", credits: 500, note: "5s 1080p" },
-      { identifier: "happywan:45s:480p", credits: 1125, note: "45s 480p (max)" },
-      { identifier: "happywan:45s:720p", credits: 2250, note: "45s 720p (max)" },
-      { identifier: "happywan:45s:1080p", credits: 4500, note: "45s 1080p (max)" },
+      { identifier: "happywan", credits: 278, note: "default 5s 720p — see :Ns:res variants for exact" },
+      { identifier: "happywan:5s:720p", credits: 278, note: "5s 720p (the default tier)" },
+      { identifier: "happywan:5s:480p", credits: 133, note: "5s 480p" },
+      { identifier: "happywan:5s:1080p", credits: 625, note: "5s 1080p" },
+      { identifier: "happywan:45s:480p", credits: 1197, note: "45s 480p (max)" },
+      { identifier: "happywan:45s:720p", credits: 2502, note: "45s 720p (max)" },
+      { identifier: "happywan:45s:1080p", credits: 5625, note: "45s 1080p (max)" },
     ],
   },
   "happywan-prime": {
@@ -3406,18 +3464,21 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
     defaultDuration: 5,
     autoDuration: true,
+    // Extend Video continues a clip on it (`happywan-extend`, `happywan-prime-extend`,
+    // decided 2026-12-10): the declared `extend` only its recipe sends.
+    recipeTaskTypes: ["extend"],
     resolutions: ["480p", "720p", "1080p"],
     noSeed: true,
     pricing: [
-      { identifier: "happywan-prime", credits: 350, note: "default 5s 720p — see :Ns:res variants for exact" },
-      { identifier: "happywan-prime:5s:720p", credits: 350, note: "5s 720p (the default tier)" },
-      { identifier: "happywan-prime:5s:480p", credits: 170, note: "5s 480p" },
-      { identifier: "happywan-prime:5s:1080p", credits: 700, note: "5s 1080p" },
-      { identifier: "happywan-prime:45s:480p", credits: 1530, note: "45s 480p (max)" },
-      { identifier: "happywan-prime:45s:720p", credits: 3150, note: "45s 720p (max)" },
-      { identifier: "happywan-prime:45s:1080p", credits: 6300, note: "45s 1080p (max)" },
-      { identifier: "happywan-prime-ref-video:5s:720p", credits: 210, note: "5s of reference video at 720p (the input rate, beside the output's own row)" },
-      { identifier: "happywan-prime-ref-video:45s:1080p", credits: 3780, note: "45s of reference video at 1080p (max)" },
+      { identifier: "happywan-prime", credits: 518, note: "default 5s 720p — see :Ns:res variants for exact" },
+      { identifier: "happywan-prime:5s:720p", credits: 518, note: "5s 720p (the default tier)" },
+      { identifier: "happywan-prime:5s:480p", credits: 249, note: "5s 480p" },
+      { identifier: "happywan-prime:5s:1080p", credits: 1165, note: "5s 1080p" },
+      { identifier: "happywan-prime:45s:480p", credits: 2241, note: "45s 480p (max)" },
+      { identifier: "happywan-prime:45s:720p", credits: 4662, note: "45s 720p (max)" },
+      { identifier: "happywan-prime:45s:1080p", credits: 10485, note: "45s 1080p (max)" },
+      { identifier: "happywan-prime-ref-video:5s:720p", credits: 311, note: "5s of reference video at 720p (the input rate, beside the output's own row)" },
+      { identifier: "happywan-prime-ref-video:45s:1080p", credits: 6291, note: "45s of reference video at 1080p (max)" },
     ],
   },
   "wan-i2v": {
@@ -4126,6 +4187,59 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       // charged its own seconds: `seedance-2-5-flash-extend:<res>:per-2s` × (sent + added) ÷ 2.
       { identifier: "seedance-2-5-flash-extend:720p:per-2s:9u", credits: 1152, note: "default run: 8s added at 720p to a source of 10s or more — priced per second sent and added" },
       { identifier: "seedance-2-5-flash-extend:480p:per-2s:9u", credits: 522, note: "8s added at 480p to a source of 10s or more" },
+    ],
+  },
+  // HappyWan (and Prime) extend ANY video the way Seedance 2.5 does (decided
+  // 2026-12-10): the source's last 10 s declared as an extension
+  // (`reference_task_type: "extend"`), no start image, generated on HappyWan
+  // or HappyWan Prime, 2–45 s added at 480p / 720p / 1080p with a sound
+  // switch. Its own entry, so a deployment can withhold or release it apart
+  // from HappyWan generation. Charged per second of video sent and added, at
+  // its resolution's row, the price of two seconds added; Prime's seconds
+  // sent count at 0.6 of a second added (`SEEDANCE_EXTEND_SENT_SECOND_WEIGHT`).
+  "happywan-extend": {
+    id: "happywan-extend",
+    kind: "video",
+    modes: ["extend"] as const,
+    family: "Alibaba",
+    maker: "alibaba",
+    label: "HappyWan Extend",
+    series: "HappyWan",
+    description: "Extend ANY video with HappyWan: a 2–45s continuation (sound on unless turned off) of the source's last 10 seconds at 480p, 720p or 1080p, joined onto it. Charged per second of video sent and added; the figure is the default run, 5s added at 720p to a source of 10s or more.",
+    useCases: ["extend", "long-form"],
+    durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+    defaultDuration: 5,
+    resolutions: ["480p", "720p", "1080p"],
+    pricing: [
+      // The default run (5 s added to a source of 10 s or more: 15 s sent and
+      // added, 7.5 units of the two-second row) at each resolution. A run is
+      // charged its own seconds: `happywan-extend:<res>:per-2s` × (sent + added) ÷ 2.
+      { identifier: "happywan-extend:720p:per-2s:7.5u", credits: 750, note: "default run: 5s added at 720p to a source of 10s or more — priced per second sent and added" },
+      { identifier: "happywan-extend:480p:per-2s:7.5u", credits: 375, note: "5s added at 480p to a source of 10s or more" },
+      { identifier: "happywan-extend:1080p:per-2s:7.5u", credits: 1500, note: "5s added at 1080p to a source of 10s or more" },
+    ],
+  },
+  "happywan-prime-extend": {
+    id: "happywan-prime-extend",
+    kind: "video",
+    modes: ["extend"] as const,
+    family: "Alibaba",
+    maker: "alibaba",
+    label: "HappyWan Prime Extend",
+    series: "HappyWan",
+    description: "Extend ANY video with HappyWan Prime, the higher HappyWan tier: a 2–45s continuation (sound on unless turned off) of the source's last 10 seconds at 480p, 720p or 1080p, joined onto it. Charged per second added, and per second of video sent at a lower rate; the figure is the default run, 5s added at 720p to a source of 10s or more.",
+    useCases: ["extend", "long-form"],
+    durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+    defaultDuration: 5,
+    resolutions: ["480p", "720p", "1080p"],
+    pricing: [
+      // The default run (5 s added to a source of 10 s or more: 10 s sent at
+      // 0.6 of a second added, plus 5 s added — 5.5 units of the two-second
+      // row) at each resolution. A run is charged its own seconds:
+      // `happywan-prime-extend:<res>:per-2s` × (sent × 0.6 + added) ÷ 2.
+      { identifier: "happywan-prime-extend:720p:per-2s:5.5u", credits: 1106, note: "default run: 5s added at 720p to a source of 10s or more — priced per second sent and added" },
+      { identifier: "happywan-prime-extend:480p:per-2s:5.5u", credits: 550, note: "5s added at 480p to a source of 10s or more" },
+      { identifier: "happywan-prime-extend:1080p:per-2s:5.5u", credits: 2211, note: "5s added at 1080p to a source of 10s or more" },
     ],
   },
   "seedance-2-0-extend": {
@@ -5453,6 +5567,113 @@ const AUDIO_MODELS: Record<string, ModelCatalogEntry> = {
     ],
   },
 
+  // ── The default engines of Video SFX and Audio Separation ──
+  // Listed so a model restriction can name them beside the Seed Audio 1.5
+  // models those nodes also run: a node that runs catalog models runs no model
+  // a restriction cannot name. Their rows are the ones each node reserves today.
+  "replicate-mmaudio": {
+    id: "replicate-mmaudio",
+    kind: "audio",
+    modes: ["video-to-audio"] as const,
+    family: "MMAudio",
+    maker: "sony",
+    label: "MMAudio",
+    series: "MMAudio",
+    description: "Synchronized sound effects, foley and ambience for a video clip, from an optional prompt.",
+    useCases: ["sfx", "foley", "ambient"],
+    // One row per clip-length bucket (`replicate-mmaudio:<bucket>s`); the bare id is the 8 s bucket.
+    pricing: [
+      { identifier: "replicate-mmaudio", credits: 10, note: "up to 8 s of video" },
+      { identifier: "replicate-mmaudio:30s", credits: 20, note: "up to 30 s" },
+      { identifier: "replicate-mmaudio:300s", credits: 110, note: "up to 300 s (max)" },
+    ],
+  },
+  "audio-separation": {
+    id: "audio-separation",
+    kind: "audio",
+    modes: ["separation"] as const,
+    family: "Demucs",
+    maker: "meta",
+    label: "Demucs",
+    series: "Demucs",
+    description: "Separate any audio into vocals and instrumental, or into full stems (drums, bass, other, guitar, piano).",
+    useCases: ["separation", "stems"],
+    pricing: [
+      { identifier: "audio-separation", credits: 30, note: "vocals and instrumental, fast" },
+      { identifier: "audio-separation:best", credits: 80, note: "vocals and instrumental, best quality" },
+      { identifier: "audio-separation:stems", credits: 60, note: "full stems" },
+    ],
+  },
+
+  // ── Seed Audio 1.5 (ByteDance, on KIE): four models on four audio nodes ──
+  // Priced per second of output (`<id>:<n>s`, @nodaro/shared seed-audio.ts);
+  // representative rows, every billed length has its own. First row = the
+  // default (the hold for a run whose length is not known before it runs).
+  "seed-audio-1-5": {
+    id: "seed-audio-1-5",
+    kind: "audio",
+    modes: ["scene-audio"] as const,
+    family: "Bytedance",
+    maker: "bytedance",
+    label: "Seed Audio 1.5",
+    series: "Seed Audio",
+    description: "A whole scene from one prompt: the spoken lines (in quotes), sound effects and music on a timeline, with up to 6 reference voices or one scene image. MP3 or WAV.",
+    useCases: ["dialogue", "scene", "sfx", "music"],
+    pricing: [
+      { identifier: "seed-audio-1-5", credits: 68, note: "held at 60 s (the 60 s row); charged for the seconds delivered, rounded up (1.125 a second)" },
+      { identifier: "seed-audio-1-5:20s", credits: 23, note: "20 s delivered" },
+      { identifier: "seed-audio-1-5:180s", credits: 203, note: "180 s (max)" },
+    ],
+  },
+  "seed-audio-1-5-v2a": {
+    id: "seed-audio-1-5-v2a",
+    kind: "audio",
+    modes: ["video-to-audio"] as const,
+    family: "Bytedance",
+    maker: "bytedance",
+    label: "Seed Audio 1.5 Video to Audio",
+    series: "Seed Audio",
+    description: "A soundtrack for a 4–360 s video: speech (the prompt quotes the lines), sound effects and music, with up to 6 reference voices, laid over the video.",
+    useCases: ["sfx", "soundtrack", "dialogue"],
+    pricing: [
+      { identifier: "seed-audio-1-5-v2a", credits: 68, note: "a 10 s video (the 10 s row); per second of the video, rounded up (6.75 a second)" },
+      { identifier: "seed-audio-1-5-v2a:60s", credits: 405, note: "60 s video" },
+      { identifier: "seed-audio-1-5-v2a:360s", credits: 2430, note: "360 s (max)" },
+    ],
+  },
+  "seed-audio-1-5-dubbing": {
+    id: "seed-audio-1-5-dubbing",
+    kind: "audio",
+    modes: ["dubbing"] as const,
+    family: "Bytedance",
+    maker: "bytedance",
+    label: "Seed Audio 1.5 Dubbing",
+    series: "Seed Audio",
+    description: "Dub a 4–360 s video whose speech is Chinese or English into one of 30 languages; the dubbed speech replaces the video's sound.",
+    useCases: ["dubbing", "multilingual"],
+    pricing: [
+      { identifier: "seed-audio-1-5-dubbing", credits: 45, note: "a 10 s video (the 10 s row); per second of the video, rounded up (4.5 a second)" },
+      { identifier: "seed-audio-1-5-dubbing:60s", credits: 270, note: "60 s video" },
+      { identifier: "seed-audio-1-5-dubbing:360s", credits: 1620, note: "360 s (max)" },
+    ],
+  },
+  "seed-audio-1-5-separation": {
+    id: "seed-audio-1-5-separation",
+    kind: "audio",
+    modes: ["separation"] as const,
+    family: "Bytedance",
+    maker: "bytedance",
+    label: "Seed Audio 1.5 Separation",
+    series: "Seed Audio",
+    description: "Split 2–360 s of MP3 or WAV into dialogue or vocals, sound effects and music, or into the tracks a prompt describes.",
+    useCases: ["separation", "stems", "cleanup"],
+    pricing: [
+      { identifier: "seed-audio-1-5-separation", credits: 68, note: "a 60 s clip into 3 tracks (the 180 s row); per started 10 track-seconds of every returned track (0.375 a second)" },
+      { identifier: "seed-audio-1-5-separation:30s", credits: 12, note: "a 10 s clip into 3 tracks" },
+      { identifier: "seed-audio-1-5-separation:1080s", credits: 405, note: "360 s into 3 tracks" },
+    ],
+  },
+
   // ── Suno music ──
   "suno": {
     id: "suno",
@@ -6348,7 +6569,7 @@ export function normalizeModelInput(
     }
     out.resolution = undefined
   } else {
-    // 8K, which only Kling Image 4.0 lists, runs at an image model's largest
+    // 8K, which only Kling Image 4.0 and Nano Banana 3 list, runs at an image model's largest
     // size, as MCP's normaliser sends it. Every other value snaps exactly as
     // it always has (its default fallback), so no price that was valid before
     // 8K joined the vocabulary moves.

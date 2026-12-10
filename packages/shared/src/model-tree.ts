@@ -69,6 +69,7 @@ const MODE_TO_NODE: Readonly<Partial<Record<ModelMode, string>>> = {
   "music": "suno-generate", "voice-design": "voice-design", "voice-changer": "voice-changer",
   "isolation": "audio-isolation", "dubbing": "dubbing", "forced-alignment": "forced-alignment", "stt": "transcribe",
   "dialogue": "text-to-dialogue",
+  "scene-audio": "text-to-dialogue", "video-to-audio": "video-sfx", "separation": "audio-separation",
   "video-analysis": "video-analysis",
 }
 

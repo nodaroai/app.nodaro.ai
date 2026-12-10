@@ -27,7 +27,11 @@ vi.mock("../../supabase.js", () => {
         Promise.resolve({
           data: db.jobs
             .filter((r) => filters.every((f) => f(r)))
-            .map((r) => ({ ...r, node_id: (r.input_data as Row | undefined)?.node_id })),
+            .map((r) => ({
+              ...r,
+              node_id: (r.input_data as Row | undefined)?.node_id,
+              sub_workflow_scope: (r.input_data as Row | undefined)?.subWorkflowScope ?? null,
+            })),
         }).then(resolve),
     }
     return chain
@@ -77,5 +81,36 @@ describe("reconcileNodeStatesFromJobs — another user's job is never this run's
     expect(next.n1.status).toBe("completed")
     expect(next.n2.status).toBe("completed")
     expect(next.n2.jobId).toBe("j2")
+  })
+})
+
+// Sub-workflow identity (decided 2026-12-09): a job a node INSIDE a sub-workflow
+// made names that inner node, whose id can equal a top-level node's. Such a row
+// (stamped with its `subWorkflowScope`) is never read into a top-level node; a
+// row with no stamp is read as before.
+describe("reconcileNodeStatesFromJobs — a job of a node inside a sub-workflow", () => {
+  it("does not complete or fail the top-level node that shares its node id", async () => {
+    db.jobs = [
+      { id: "inner-done", user_id: "owner-1", workflow_execution_id: "exec-1", status: "completed", error_message: null, output_data: {}, input_data: { node_id: "n1", subWorkflowScope: ["sw-a"] } },
+      { id: "inner-failed", user_id: "owner-1", workflow_execution_id: "exec-1", status: "failed", error_message: "inner failed", output_data: null, input_data: { node_id: "n2", subWorkflowScope: ["sw-a"] } },
+      { id: "top-done", user_id: "owner-1", workflow_execution_id: "exec-1", status: "completed", error_message: null, output_data: {}, input_data: { node_id: "n3" } },
+    ]
+    const { next } = await reconcileNodeStatesFromJobs(
+      { n1: { status: "running" }, n2: { status: "running" }, n3: { status: "running" } }, "exec-1", "owner-1",
+    )
+    expect(next.n1.status).toBe("running")
+    expect(next.n2.status).toBe("running")
+    expect(next.n2.error).toBeUndefined()
+    expect(next.n3.status).toBe("completed")
+    expect(next.n3.jobId).toBe("top-done")
+  })
+
+  it("a job stamped at the top level (the empty path) is read into its top-level node", async () => {
+    db.jobs = [
+      { id: "root-done", user_id: "owner-1", workflow_execution_id: "exec-1", status: "completed", error_message: null, output_data: {}, input_data: { node_id: "n4", subWorkflowScope: [] } },
+    ]
+    const { next } = await reconcileNodeStatesFromJobs({ n4: { status: "running" } }, "exec-1", "owner-1")
+    expect(next.n4.status).toBe("completed")
+    expect(next.n4.jobId).toBe("root-done")
   })
 })

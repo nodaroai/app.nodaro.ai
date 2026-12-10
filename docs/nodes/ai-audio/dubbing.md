@@ -41,7 +41,7 @@ To quote a dub, ask for the identifier `elevenlabs-dubbing:<N>u` (Hebrew: `eleve
 In the editor, the node's price, its Run button, the run confirmation and the workflow's estimate all show this whole-dub price for the started minutes of the span: the Start/End window when one is set (never longer than the source when its length is known), otherwise the length of the wired source (a wired video wins over a wired audio input), at most 30 minutes. A workflow estimate from the API reads the span the same way. The wired source's length is read as the run will meet it:
 
 - **an upload**, or a file added from your own uploads in the Library (an audio upload's too): the length recorded for it;
-- **a video another node makes in this run**: the length that node will produce at its settings (a generation at the length its model renders, an Extend Video at its source plus the seconds it adds), plus about a tenth of a second for each clip made on the way (a quarter second for a Dubbing, an Audio Isolation or a PixVerse V6 extension, whose files were measured to run further past their planned length) — the run measures the whole file and counts any started minute, so a Generate Video Pro clip of 60 s (stitched to 61 s) is quoted at 2 minutes, 624 credits<!-- credits: elevenlabs-dubbing@2 -->;
+- **a video another node makes in this run**: the length that node will produce at its settings (a generation at the length its model renders, an Extend Video at its source plus the seconds it adds), plus about a tenth of a second for each clip made on the way (a quarter second for a Dubbing, an Audio Isolation or a PixVerse V6 extension, whose files were measured to run further past their planned length, and for a UGC Clip or a UGC Finish) — the run measures the whole file and counts any started minute, so a Generate Video Pro clip of 60 s (stitched to 61 s) is quoted at 2 minutes, 624 credits<!-- credits: elevenlabs-dubbing@2 -->;
 - **audio another node makes in this run** from a length known before the run: a Voice Changer, Voice Changer Pro, Adjust Volume or Audio Isolation of a recording, an Extract Audio of a video, or a Trim Audio's window (at most what is left of its input after the start), at that length plus about a tenth of a second, as a new file runs a few hundredths past it — a quarter second after an Audio Isolation (or a Dubbing), whose files run further past their input: an Audio Isolation of a 59.8-second recording is quoted at 60.05 seconds, 2 minutes, where a Voice Changer of it is quoted at 59.9 seconds, 1 minute;
 - **a node that does not run in this run** (the dub run on its own, or a frozen node): the length recorded with the result it hands on (a video generation (Generate Video, Image to Video, Text to Video, Video to Video) whose result recorded no length — a fixed-length run records none — made that result at its settings, so it is read at the length they make, its Duration, as a clip the node makes in this run is read);
 - a length the upstream node only stores (an earlier result of a node that runs again) is never read.
@@ -49,6 +49,29 @@ In the editor, the node's price, its Run button, the run confirmation and the wo
 When a wired source's length cannot be known before the run — a VEO extension, a Library file whose length was not recorded, a voice another node makes in this run — the span is quoted at one minute (312 credits<!-- credits: elevenlabs-dubbing@1 -->), and so is a source link set on the node instead of a wire. That is a minimum, not the price: the run measures the source before it reserves and is charged the span it measures (holding the 30-minute price when it cannot read the source, as above).
 
 The price a published app, component or template lists counts a Dubbing by the same span, and never quotes less than a run is charged: on the episode recording the app's or template's user replaces (the one Edit Plan or Transcribe reads, or the only one), per minute of the recording; on any other recording the user replaces (a second one such as an intro card), at the 30-minute price, the most a dub is charged; on a recording the app's user cannot replace, at that recording's length. A Start/End window caps each of these, as it caps the run.
+
+## Seed Audio 1.5
+
+Pick **Seed Audio 1.5** in the **Model** select (API and MCP: `provider: "seed-audio-1-5-dubbing"`) to dub with ByteDance's Seed Audio 1.5 instead of ElevenLabs. It dubs a **video** (MP4 or MOV, **4 to 360 seconds**) whose speech is **Chinese or English**, and lays the dubbed speech over the video in place of its sound. It takes no audio-only source and no Source link, and none of the ElevenLabs settings (source language, speakers, window, voice cloning).
+
+- **Target language**: one of 30: Chinese (`zh`), English (`en`), Japanese (`ja`), Korean (`ko`), German (`de`), French (`fr`), Portuguese Brazil (`pt-BR`) and Portugal (`pt-PT`), Spanish Spain (`es-ES`) and Mexico (`es-MX`), Italian (`it`), Russian (`ru`), Dutch (`nl`), Polish (`pl`), Turkish (`tr`), Swedish (`sv`), Finnish (`fi`), Danish (`da`), Norwegian (`no`), Czech (`cs`), Hungarian (`hu`), Greek (`el`), Romanian (`ro`), Arabic (`ar`), Hindi (`hi`), Thai (`th`), Indonesian (`id`), Vietnamese (`vi`), Malay (`ms`), Filipino (`fil`). Switching the model moves a language the new model does not dub into onto one it does.
+- **Output format**: MP3 (the default) or WAV (`outputFormat`).
+
+The node outputs the dubbed video on `video` and the dubbed speech on `audio`. A language outside the list, a missing video, or a video outside 4 to 360 seconds is refused before anything is charged. A voice lock on the deployment refuses it like any dub.
+
+### Credits on Seed Audio 1.5
+
+Priced per second of the video, not per minute: the video is measured before the run and charged at its length's row (`seed-audio-1-5-dubbing:<n>s`, the seconds rounded up, a hair over a whole second forgiven). If the video's length cannot be read, the run is refused rather than guessed.
+
+| Video | Credits |
+|-------|---------|
+| 4 s | **20**<!-- credits: seed-audio-1-5-dubbing:4s --> |
+| 10 s | **50**<!-- credits: seed-audio-1-5-dubbing:10s --> |
+| 60 s | **297**<!-- credits: seed-audio-1-5-dubbing:60s --> |
+| 180 s | **891**<!-- credits: seed-audio-1-5-dubbing:180s --> |
+| 360 s | **1782**<!-- credits: seed-audio-1-5-dubbing:360s --> |
+
+Before a run, while the video's length is not known, the estimate shows the 360-second row (**1782**<!-- credits: seed-audio-1-5-dubbing:360s --> credits), the most a run can be charged.
 
 ## Hebrew dubbing
 

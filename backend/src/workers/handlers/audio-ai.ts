@@ -42,6 +42,9 @@ import { textToAudio, type AudioProvider } from "../../providers/audio/text-to-a
 import { KieAudioProvider } from "../../providers/kie/audio.js"
 import { ReplicateAudioSeparationProvider } from "../../providers/replicate/audio-separation.js"
 import { toSeparableAudio } from "../../providers/audio/separable-audio.js"
+import { SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_DUBBING_ID, SEED_AUDIO_SEPARATION_ID, type SeedAudioOutputFormat } from "@nodaro/shared/models"
+import { runSeedAudioDialogueJob, runSeedAudioDubbingJob, runSeedAudioSeparationJob } from "./seed-audio.js"
+import { SEED_AUDIO_VOICE_LOCK_MESSAGE } from "../../lib/seed-audio-checks.js"
 import { transcribe, type TranscribeProvider } from "../../providers/audio/transcribe.js"
 import { buildTranscriptFromOutput } from "../../providers/audio/transcript-normalize.js"
 import type { Caption } from "@remotion/captions"
@@ -776,6 +779,19 @@ interface DialogueJobSpeaker {
 }
 
 const handleTextToDialogue: HandlerFn = async function handleTextToDialogue(job, ctx) {
+  // Seed Audio 1.5: one prompt for the whole scene, not a script (workers/handlers/seed-audio.ts).
+  const seedJob = job.data as { provider?: string; prompt?: string; referenceAudioUrls?: string[]; referenceImageUrl?: string; outputFormat?: SeedAudioOutputFormat; bucketKey?: string }
+  if (seedJob.provider === SEED_AUDIO_DIALOGUE_ID) {
+    assertUnnamedVoicesAllowed(SEED_AUDIO_VOICE_LOCK_MESSAGE)
+    if (!seedJob.prompt) throw new Error("Seed Audio 1.5 needs a prompt.")
+    return runSeedAudioDialogueJob(job, ctx, {
+      prompt: seedJob.prompt,
+      ...(seedJob.referenceAudioUrls?.length ? { referenceAudioUrls: seedJob.referenceAudioUrls } : {}),
+      ...(seedJob.referenceImageUrl ? { referenceImageUrl: seedJob.referenceImageUrl } : {}),
+      ...(seedJob.outputFormat ? { outputFormat: seedJob.outputFormat } : {}),
+      ...(seedJob.bucketKey ? { bucketKey: seedJob.bucketKey } : {}),
+    })
+  }
   const { dialogue, provider, stability, similarityBoost, languageCode, seed, applyTextNormalization, speakers, fillerWords, outputFormat } = job.data as {
     jobId: string
     dialogue: DialogueJobLine[]
@@ -1207,6 +1223,9 @@ const handleDubbing: HandlerFn = async function handleDubbing(job, ctx) {
     projectTaskId?: string
     /** A language that project holds and no job delivers: delivered instead of a new one. */
     adoptLanguageId?: string
+    /** `seed-audio-1-5-dubbing`: Seed Audio 1.5 (workers/handlers/seed-audio.ts); omitted: ElevenLabs. */
+    provider?: string
+    outputFormat?: SeedAudioOutputFormat
   }
   // B4c: the voice lock's backstop, FIRST. A dub names no voice the platform
   // could judge (it speaks in clones of the source's speakers, or in voices the
@@ -1214,6 +1233,15 @@ const handleDubbing: HandlerFn = async function handleDubbing(job, ctx) {
   // probed, an import confirmation is spent or the service is asked (the route
   // and the workflow engine refuse it before the job exists). No lock: a pass.
   assertUnnamedVoicesAllowed(DUBBING_VOICE_LOCK_MESSAGE)
+  // Seed Audio 1.5: the dubbed speech laid over the video, charged at the measured video's row.
+  if (d.provider === SEED_AUDIO_DUBBING_ID) {
+    if (!d.videoUrl) throw new Error("Seed Audio 1.5 dubbing needs a video.")
+    return runSeedAudioDubbingJob(job, ctx, {
+      videoUrl: d.videoUrl,
+      targetLanguage: d.targetLanguage,
+      ...(d.outputFormat ? { outputFormat: d.outputFormat } : {}),
+    })
+  }
   // THE MEDIA DECIDES THE MODE, NEVER THE INPUT SLOT (#1069 rule, mirrors
   // voice-changer): a video wired into the video slot dubs as VIDEO; an
   // audio-only file in the video slot is demoted to audio; a video file in
@@ -1466,11 +1494,20 @@ const handleForcedAlignment: HandlerFn = async function handleForcedAlignment(jo
 }
 
 const handleAudioSeparation: HandlerFn = async function handleAudioSeparation(job, ctx) {
-  const { audioUrl, mode, quality } = job.data as {
+  const { audioUrl, mode, quality, provider, prompt, outputFormat, bucketKey, durationSec } = job.data as {
     jobId: string
     audioUrl: string
     mode?: "vocal_instrumental" | "stems"
     quality?: "auto" | "fast" | "best"
+    provider?: string
+    prompt?: string
+    outputFormat?: SeedAudioOutputFormat
+    bucketKey?: string
+    durationSec?: number
+  }
+  if (provider === SEED_AUDIO_SEPARATION_ID) {
+    await runSeedAudioSeparationJob(job, ctx, { audioUrl, prompt, outputFormat, bucketKey, durationSec })
+    return
   }
   const sepMode = mode ?? "vocal_instrumental"
   const sepQuality = quality ?? "auto"
@@ -1478,14 +1515,14 @@ const handleAudioSeparation: HandlerFn = async function handleAudioSeparation(jo
   // A video link splits its sound: taken out here, before the split, at no
   // extra charge. An audio link is sent exactly as it came.
   const sourceUrl = await toSeparableAudio(audioUrl, ctx.jobId)
-  const provider = new ReplicateAudioSeparationProvider()
+  const demucs = new ReplicateAudioSeparationProvider()
   // No onTaskCreated: a crash fails+refunds rather than being single-URL
   // reconcile-recovered (which would flatten the stems). See design §C(c).
   const result = await withProgressRamp(
     job,
     ctx.jobId,
     { start: 5, cap: 80 },
-    () => provider.separateAudio(sourceUrl, { mode: sepMode, quality: sepQuality }),
+    () => demucs.separateAudio(sourceUrl, { mode: sepMode, quality: sepQuality }),
   )
 
   // Upload each returned stem to R2. POST-PROVIDER: Demucs already delivered

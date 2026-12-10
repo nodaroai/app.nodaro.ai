@@ -15,9 +15,12 @@
  * its video. Never a thumbnail in a picture's place.
  *
  * A pass, a would-block, a would-rewrite or a skip lets the completion go on.
- * A block fails the job as the job-policy gate's own block does: its credits
- * are given back and the files it stored deleted (`applyContentCheckResultBlock`,
- * lib/job-policy-gate.ts).
+ * A block fails the job as the job-policy gate's own block does: the files it
+ * stored are deleted (`applyContentCheckResultBlock`, lib/job-policy-gate.ts).
+ * Its credits are given back, unless the block keeps its charge (decided
+ * 2026-12-09: `enforce`, a deployment with credits, the check's own answer):
+ * then it is settled as its completion would have been, from the completion's
+ * own funnel and settlement inputs (`ResultCheckContext`), never above that.
  *
  * Inert unless a checker is registered and the result hook is on: the first
  * test asks the registry (no I/O), and the funnel imports this module only
@@ -25,9 +28,23 @@
  * completion go on, logged; a checker that fails is the run's to decide.
  */
 import { getContentChecker, type ContentCheckItem, type ContentCheckSupplier } from "./content-check.js"
+import type { HeldCommitReplay } from "./job-policy.js"
+import type { FinalizedSettle } from "./finalized-settle.js"
 
 /** What a completion does after the result hook. */
 export type ContentCheckResultOutcome = "continue" | "blocked"
+
+/**
+ * What the completion knows that a kept charge is settled with: which funnel
+ * completes the job (`finalize` carries the settlement inputs of its own
+ * commit) and those inputs. A direct completion carries none.
+ */
+export interface ResultCheckContext {
+  readonly funnel?: "finalize" | "direct"
+  readonly commitReplay?: HeldCommitReplay
+  /** The completion funnel's own step-5 settle (handed in: this module never imports the funnel). Absent: nothing is kept. */
+  readonly settle?: FinalizedSettle
+}
 
 const SUPPLIERS: readonly ContentCheckSupplier[] = ["alternate-route", "fal", "replicate"]
 
@@ -103,7 +120,7 @@ async function checkedRequestOf(jobId: string): Promise<CheckedRequest | "none" 
  * completion columns, `output_data` among them). "blocked" when the check
  * blocked the result and the job was failed for it; "continue" otherwise.
  */
-export async function checkJobResult(jobId: string, fields: Record<string, unknown>): Promise<ContentCheckResultOutcome> {
+export async function checkJobResult(jobId: string, fields: Record<string, unknown>, ctx: ResultCheckContext = {}): Promise<ContentCheckResultOutcome> {
   if (!getContentChecker()) return "continue"
   try {
     const { contentCheckActive, runContentCheck, requestCheckedHere } = await import("./content-check-run.js")
@@ -118,7 +135,7 @@ export async function checkJobResult(jobId: string, fields: Record<string, unkno
     const outcome = await runContentCheck({ hook: "result", jobId, ...request, items })
     if (!outcome.block) return "continue"
     const { applyContentCheckResultBlock } = await import("./job-policy-gate.js")
-    return (await applyContentCheckResultBlock(jobId, fields, outcome.block.message)) === "blocked" ? "blocked" : "continue"
+    return (await applyContentCheckResultBlock(jobId, fields, outcome.block, { ...ctx, checkId: outcome.checkId })) === "blocked" ? "blocked" : "continue"
   } catch (err) {
     // A cancel or stop surfacing here: the completion's own CAS meets the ended row.
     console.error(`[content-check] the result check of job ${jobId} did not run: ${err instanceof Error ? err.message : String(err)}`)

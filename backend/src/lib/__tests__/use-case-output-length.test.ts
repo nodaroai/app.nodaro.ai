@@ -78,7 +78,7 @@ describe("the use-case length rules follow the specs", () => {
       const len = usecaseDescriptor(type).outputLength
       if (!len) continue
       const inputs = [MEDIA, card({ fixedSec: 7, perEpisodeSec: 0 })]
-      expect(VIDEO_OUTPUT_LENGTH_RULES[type]!.run!({ id: "n", type, data: {} }, inputs), type).toEqual(usecaseLength(len, inputs))
+      expect(VIDEO_OUTPUT_LENGTH_RULES[type]!.run!({ id: "n", type, data: {} }, inputs, { ugcClipCeilingSec: undefined }), type).toEqual(usecaseLength(len, inputs))
     }
   })
 })

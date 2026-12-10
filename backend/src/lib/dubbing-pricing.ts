@@ -1,3 +1,4 @@
+import { SEED_AUDIO_DUBBING_ID } from "@nodaro/shared/models"
 import { dubbingModelIdentifier } from "./dubbing-model.js"
 import { probeMediaDuration } from "../providers/video/ffmpeg-utils.js"
 import { validateProjectDubbing } from "../providers/elevenlabs/dubbing-project.js"
@@ -34,6 +35,8 @@ export async function stampDubbingDuration(
   payload: Record<string, unknown>,
 ): Promise<DubbingRefusal | undefined> {
   if (jobName !== "dubbing" || !hasCredits()) return undefined
+  // Seed Audio 1.5 is measured and priced per second by lib/seed-audio-input.ts.
+  if (payload.provider === SEED_AUDIO_DUBBING_ID) return undefined
   if (dubbingModelIdentifier(payload.targetLanguage) === "elevenlabs-dubbing-v2") return undefined
   const mediaUrl = typeof payload.videoUrl === "string" && payload.videoUrl
     ? payload.videoUrl
@@ -76,6 +79,8 @@ export async function stampDubbingDuration(
  * 30-minute ceiling when it could not be read. */
 export async function projectDubbingCreditOverride(jobName: string, payload: Record<string, unknown>): Promise<number | undefined> {
   if (jobName !== "dubbing") return undefined
+  // Seed Audio 1.5 reserves its measured row (lib/seed-audio-input.ts), never a per-minute override.
+  if (payload.provider === SEED_AUDIO_DUBBING_ID) return undefined
   const modelId = dubbingModelIdentifier(payload.targetLanguage)
   const { applyServiceMarkup } = await import("../ee/billing/service-margin.js")
   if (modelId !== "elevenlabs-dubbing-v2") {

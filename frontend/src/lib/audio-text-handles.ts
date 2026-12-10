@@ -159,7 +159,8 @@ export function isValidAudioIsolationConnection(
   }
 }
 
-/** text-to-dialogue: prompt (text + picker). */
+/** text-to-dialogue: prompt (text + picker); audioReferences / imageReferences
+ *  (Seed Audio 1.5's reference voices or scene image; the dialogue models take neither). */
 export function isValidTextToDialogueConnection(
   targetHandleId: string,
   sourceType: string,
@@ -168,6 +169,10 @@ export function isValidTextToDialogueConnection(
   switch (targetHandleId) {
     case "prompt":
       return ACCEPTS_PROMPT(sourceType, isVisualPicker)
+    case "audioReferences":
+      return ACCEPTS_AUDIO_OR_DYN(sourceType)
+    case "imageReferences":
+      return IMAGE_PRODUCER_TYPES.has(sourceType) || DYNAMIC_PRODUCER_TYPES.has(sourceType)
     default:
       return false
   }
@@ -661,7 +666,7 @@ export const AUDIO_TEXT_HANDLE_LABELS: Record<string, Record<string, string>> = 
   "text-to-audio":      { prompt: "Prompt", "audio-style": "Audio style" },
   "generate-music":     { prompt: "Prompt", "ref-audio": "Ref audio", "audio-style": "Audio style" },
   "audio-isolation":    { audio: "Audio" },
-  "text-to-dialogue":   { prompt: "Prompt" },
+  "text-to-dialogue":   { prompt: "Prompt", audioReferences: "Audio Refs", imageReferences: "Scene Image" },
   "voice-changer":      { audio: "Audio" },
   "dubbing":            { audio: "Audio", video: "Video" },
   "voice-remix":        { audio: "Audio", "audio-style": "Audio style" },

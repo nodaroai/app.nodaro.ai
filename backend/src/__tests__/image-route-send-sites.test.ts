@@ -46,6 +46,7 @@ const NOT_IMAGE_ROUTE_SENDS: Readonly<Record<string, string>> = {
   "providers/kie/video.ts": "video (its own route hook, lib/alternate-route.ts)",
   "providers/kie/seedance-draft.ts": "a video draft's finalize",
   "providers/kie/long-image.ts": "Long Image: a multi-step tall picture of its own job type, never an image route job type",
+  "providers/kie/seed-audio.ts": "Seed Audio 1.5: audio only (dialogue, video sound, dubbing, separation)",
 }
 
 /** Handler calls of generateImage / editImage that state no image job, and why no decision can reach them. */

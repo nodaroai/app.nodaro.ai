@@ -4,7 +4,7 @@ const m = vi.hoisted(() => ({
   error: null as { message: string } | null,
   filters: [] as string[],
   update: null as Record<string, unknown> | null,
-  children: vi.fn(async (_exec: string, _owner: string) => ({ cancelled: 0, adoptable: new Map() })),
+  children: vi.fn(async (_exec: string, _owner: string) => ({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() })),
 }))
 vi.mock("../../supabase.js", () => ({
   supabase: {

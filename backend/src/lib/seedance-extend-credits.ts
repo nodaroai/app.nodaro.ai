@@ -130,11 +130,12 @@ export type SeedanceExtendSourceStamp =
  * The providers whose workflow run refuses a source shorter than their
  * shortest one (`seedanceExtendSourceRefused`, the shared minimum table)
  * before anything is held, as the route does (decided 2026-11-16 for Seedance
- * 2.5 Flash Extend). Seedance 2.5 Extend is not here: its workflow run leaves
+ * 2.5 Flash Extend; HappyWan's two on 2026-12-10, under HappyWan's 2 s).
+ * Seedance 2.5 Extend is not here: its workflow run leaves
  * a source under 1.8 s to the worker, which refuses it before it generates
  * and refunds the hold, as it always has.
  */
-const WORKFLOW_REFUSES_SHORT_SOURCE: ReadonlySet<SentChargedExtendProvider> = new Set(["seedance-2-5-flash-extend", "gemini-omni-flash-1-2-extend"])
+const WORKFLOW_REFUSES_SHORT_SOURCE: ReadonlySet<SentChargedExtendProvider> = new Set(["seedance-2-5-flash-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend"])
 
 /**
  * A workflow run's measurement of a sent-priced extend's source, before it is

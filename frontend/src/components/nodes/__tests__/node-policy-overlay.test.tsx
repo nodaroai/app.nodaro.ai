@@ -65,6 +65,30 @@ describe("NodePolicyOverlay", () => {
     expect(screen.getByText("Nudity is not allowed here.")).toBeInTheDocument()
   })
 
+  it("a blocked result that kept its charge: the withheld sentence and the credits-not-returned line, in the reader's words", () => {
+    renderFor({
+      executionStatus: "failed",
+      errorHint: {
+        kind: "policy-block",
+        policyId: "content-check",
+        reason: "This result was blocked by our content rules. Credits for this run are not returned.",
+        hookPoint: "result",
+        creditsKept: true,
+      },
+    })
+    expect(screen.getByText("Blocked by content policy")).toBeInTheDocument()
+    expect(screen.getByText("The result was blocked and wasn't saved.")).toBeInTheDocument()
+    expect(screen.getByText("Credits for this run are not returned.")).toBeInTheDocument()
+  })
+
+  it("a refunded block never says its credits were kept", () => {
+    renderFor({
+      executionStatus: "failed",
+      errorHint: { kind: "policy-block", policyId: "content-check", reason: "This result was blocked by our content rules.", hookPoint: "result" },
+    })
+    expect(screen.queryByText("Credits for this run are not returned.")).not.toBeInTheDocument()
+  })
+
   it("result-gate block with no reason: falls back to the output-withheld sentence", () => {
     renderFor({
       executionStatus: "failed",

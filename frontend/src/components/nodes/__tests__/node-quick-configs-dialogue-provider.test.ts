@@ -5,21 +5,26 @@
  * writes the provider alone; an unset node shows v3 dialogue without a write.
  */
 import { describe, it, expect } from "vitest"
-import { DIALOGUE_PROVIDERS, DEFAULT_DIALOGUE_PROVIDER } from "@nodaro/shared/models"
+import { DIALOGUE_PROVIDERS, DEFAULT_DIALOGUE_PROVIDER, SEED_AUDIO_DIALOGUE_ID } from "@nodaro/shared/models"
 import { getQuickConfigs } from "../node-quick-configs"
 
 const control = getQuickConfigs("text-to-dialogue").find((c) => c.field === "provider")!
 const optionValues = typeof control.options === "function" ? [] : control.options.map((o) => o.value)
 
 describe("text-to-dialogue quick-strip model pill", () => {
-  it("offers every dialogue model, and shows v3 dialogue for an unset node", () => {
-    expect([...optionValues].sort()).toEqual([...DIALOGUE_PROVIDERS].sort())
+  it("offers every dialogue model and Seed Audio 1.5, and shows v3 dialogue for an unset node", () => {
+    // Seed Audio 1.5 is listed so the fail-safe never snaps a Seed Audio node onto a dialogue model.
+    expect([...optionValues].sort()).toEqual([...DIALOGUE_PROVIDERS, SEED_AUDIO_DIALOGUE_ID].sort())
     expect(control.defaultValue).toBe(DEFAULT_DIALOGUE_PROVIDER)
   })
 
   it("a user's pick of v3 dialogue snaps the stability and clears similarity", () => {
     expect(control.write!("elevenlabs-dialogue", { provider: "elevenlabs-dialogue-v4", stability: 0.3, similarityBoost: 0.8 }))
       .toStrictEqual({ provider: "elevenlabs-dialogue", stability: 0.5, similarityBoost: undefined })
+  })
+
+  it("a user's pick of Seed Audio 1.5 writes the provider alone (it keeps the script for a switch back)", () => {
+    expect(control.write!(SEED_AUDIO_DIALOGUE_ID, { provider: "elevenlabs-dialogue-v4", stability: 0.3 })).toStrictEqual({ provider: SEED_AUDIO_DIALOGUE_ID })
   })
 
   it("a user's pick of v4 dialogue writes the provider alone", () => {

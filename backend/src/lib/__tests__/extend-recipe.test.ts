@@ -303,3 +303,46 @@ describe("Gemini Omni Flash 1.2 Extend's recipe", () => {
     }
   })
 })
+
+// Decided 2026-12-10: Extend Video on HappyWan and HappyWan Prime — Seedance
+// 2.5's recipe (10 s window, declared `extend`, no start image, hard cut) in
+// HappyWan's own reference token.
+describe("happywan-extend and happywan-prime-extend's recipes", () => {
+  const sibling = TAIL_RECIPES["seedance-2-5-flash-extend"]
+
+  for (const [provider, genModel] of [["happywan-extend", "happywan"], ["happywan-prime-extend", "happywan-prime"]] as const) {
+    const recipe = TAIL_RECIPES[provider]
+
+    it(`${provider} is Seedance 2.5 Flash's recipe on ${genModel}, in HappyWan's words`, () => {
+      expect(isTailRecipeProvider(provider)).toBe(true)
+      expect(recipe.genModel).toBe(genModel)
+      expect(recipe.movChain).toBeUndefined()
+      expect(recipe.referenceTaskType).toBe("extend")
+      expect(recipe.startImage).toBe(false)
+      const { genModel: _g, prompt: _p, minSourceSec: _f, window: _w, ...rest } = recipe
+      const { genModel: _sg, prompt: _sp, minSourceSec: _sf, window: _sw, ...siblingRest } = sibling
+      expect(rest).toEqual(siblingRest)
+      expect(recipe.prompt("the drone climbs", 8)).toBe("Continue Video1 forward by 8 seconds: the drone climbs")
+    })
+
+    it(`${provider} continues a source of at least HappyWan's shortest reference video, 2 s`, () => {
+      expect(recipe.minSourceSec).toBe(2)
+      expect(recipe.minSourceSec).toBe(VIDEO_REF_VIDEO_DURATION_LIMITS[genModel]!.minSec)
+      expect(extendSourceTooShortMessage(provider, 1.9)).toContain("at least 2s")
+    })
+
+    it(`${provider} adds 2–45 s, its catalog window, and fits its prompt under ${genModel}'s ceiling`, () => {
+      expect(recipe.window).toEqual({ min: 2, max: 45 })
+      expect(tailRecipeSeconds(provider, undefined)).toBe(5)
+      expect(tailRecipeSeconds(provider, 60)).toBe(45)
+      const ceiling = getMaxVideoPromptChars(provider)
+      expect(recipe.prompt("x".repeat(ceiling), 45).length).toBeLessThanOrEqual(getMaxVideoPromptChars(genModel))
+    })
+  }
+
+  it("the sent and added seconds fit HappyWan's 90 s input-plus-output ceiling", () => {
+    const limits = VIDEO_REF_VIDEO_DURATION_LIMITS["happywan"]!
+    expect(TAIL_RECIPES["happywan-extend"].tailSec + TAIL_RECIPES["happywan-extend"].window.max).toBeLessThanOrEqual(90)
+    expect(TAIL_RECIPES["happywan-extend"].tailSec).toBeLessThanOrEqual(limits.maxSec)
+  })
+})

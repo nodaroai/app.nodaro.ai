@@ -48,6 +48,31 @@ Fixed per run (reserved tier, not metered):
 | Full stems | Auto / Best | **66**<!-- credits: audio-separation:stems --> |
 | Full stems | Fast | **33**<!-- credits: audio-separation --> |
 
+## Seed Audio 1.5
+
+Pick **Seed Audio 1.5** in the **Model** select (API and MCP: `provider: "seed-audio-1-5-separation"`) to split the audio with ByteDance's Seed Audio 1.5 instead of Demucs. It takes **2 to 360 seconds** of **MP3 or WAV** and returns one file per track, as **MP3** (the default) or **WAV** (`outputFormat`).
+
+- **No prompt**: it splits the audio into dialogue or vocals, sound effects and music.
+- **A prompt** (optional, up to 10,000 characters): describe the tracks you want, for example `the narrator's voice; the rain; the piano`.
+
+The tracks fill the node's outputs: dialogue or vocals on `vocals`, music on `instrumental`, sound effects on `other`. A track the prompt names that is none of those fills the next free output (`drums`, `bass`, `guitar`, `piano`). Mode and Quality are Demucs settings and are hidden on Seed Audio 1.5.
+
+Audio that is not MP3 or WAV, or shorter than 2 seconds or longer than 360, is refused before anything is charged.
+
+### Credits on Seed Audio 1.5
+
+Priced by the seconds of every track it returns, added up: each track is as long as the audio, so a 60-second clip split into three tracks is 180 track-seconds. Billed in started blocks of 10 track-seconds, one price row per block (`seed-audio-1-5-separation:<n>s`, up to 2160). Before the run the audio is measured and **three tracks** of it are held; the run is then charged for the tracks it actually returned, up or down from the hold. If the audio's length cannot be read before the run, the run is refused rather than guessed.
+
+| Audio | Tracks | Track-seconds | Credits |
+|-------|--------|---------------|---------|
+| 10 s | 3 | 30 | **14**<!-- credits: seed-audio-1-5-separation:30s --> |
+| 30 s | 3 | 90 | **38**<!-- credits: seed-audio-1-5-separation:90s --> |
+| 60 s | 3 | 180 | **75**<!-- credits: seed-audio-1-5-separation:180s --> |
+| 60 s | 2 | 120 | **50**<!-- credits: seed-audio-1-5-separation:120s --> |
+| 360 s | 3 | 1080 | **446**<!-- credits: seed-audio-1-5-separation:1080s --> |
+
+An estimate made before the audio is known (a node not yet connected) shows three tracks of the longest audio, **446**<!-- credits: seed-audio-1-5-separation:1080s --> credits.
+
 ## Best Practices
 
 - Use **Vocal / Instrumental** mode for karaoke/instrumental beds and acapella extraction.

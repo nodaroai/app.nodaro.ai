@@ -77,3 +77,23 @@ export function dubbingSourceHandle(
   if (wiredHandles.includes("audio")) return "audio"
   return undefined
 }
+
+/** Every per-minute row a dub is charged on: the dubbing API's, and the separately priced project API's. */
+export const DUBBING_MODEL_IDENTIFIERS = ["elevenlabs-dubbing", "elevenlabs-dubbing-v2"] as const
+
+/** The row of a dub made on the project API, whatever language it speaks. */
+export const PROJECT_DUBBING_MODEL_ID: string = DUBBING_MODEL_IDENTIFIERS[1]
+
+/** The target languages only the project API dubs into (lowercase). */
+export const PROJECT_DUBBING_LANGUAGES: readonly string[] = ["he", "heb"]
+
+/**
+ * The model (and per-minute row) a dub into `targetLanguage` runs on: the
+ * project API for the languages only it dubs, else the dubbing API. The
+ * server's dispatch and billing, and a model restriction's judgement of the
+ * Dubbing node's `elevenlabs` engine, read this one rule.
+ */
+export function dubbingModelIdentifier(targetLanguage: unknown): string {
+  return typeof targetLanguage === "string" && PROJECT_DUBBING_LANGUAGES.includes(targetLanguage.toLowerCase())
+    ? PROJECT_DUBBING_MODEL_ID : DUBBING_MODEL_IDENTIFIERS[0]
+}

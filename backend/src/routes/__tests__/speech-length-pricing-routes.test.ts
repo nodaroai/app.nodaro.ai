@@ -71,14 +71,21 @@ async function registerBoth(on: boolean): Promise<{ tts: GuardCapture; dialogue:
 afterEach(async () => { await app?.close() })
 
 describe("flag OFF — the guards are built exactly as today", () => {
-  it("passes no computeCredits to either route's guard; the resolver still names the model", async () => {
+  it("passes no length pricing to either route's guard; the resolver still names the model", async () => {
     const { tts, dialogue } = await registerBoth(false)
-    // The only option either guard carries is the surface-deny flag (every speech route has it, flag or no flag).
+    // Text to Speech carries only the surface-deny flag (every speech route has it, flag or no flag).
     expect(tts.opts).toEqual({ denyResolvedModel: true })
-    expect(dialogue.opts).toEqual({ denyResolvedModel: true })
+    // Text to Dialogue beside it prices only Seed Audio 1.5's 60-second hold: a dialogue
+    // model's request gets no override, so its model_pricing row prices it as before.
+    expect(dialogue.opts?.denyResolvedModel).toBe(true)
+    const price = (dialogue.opts as { computeCredits?: (body: unknown) => unknown }).computeCredits
+    expect(price?.({ dialogue: [{ text: "hi", voiceId: "v" }] })).toBeUndefined()
+    expect(price?.({ provider: "seed-audio-1-5", prompt: "A quiet cafe." })).not.toBeUndefined()
     expect(tts.resolver({ body: { text: "hi", provider: "elevenlabs-v3" } })).toBe("elevenlabs-v3")
     expect(tts.resolver({ body: { text: "hi", provider: "elevenlabs" } })).toBe("elevenlabs-turbo")
     expect(dialogue.resolver({ body: {} })).toBe("elevenlabs-dialogue")
+    // Seed Audio 1.5 resolves to its model id, the one the deny judges.
+    expect(dialogue.resolver({ body: { provider: "seed-audio-1-5" } })).toBe("seed-audio-1-5")
   })
 })
 

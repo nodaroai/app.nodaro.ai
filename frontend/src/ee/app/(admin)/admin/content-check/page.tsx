@@ -1,6 +1,7 @@
 /**
  * Admin → Content Check: the content check's settings for this environment,
- * and what it recorded over a range of local days (at most 31): a summary
+ * the kept charges whose settle has not landed (with credits), and what it
+ * recorded over a range of local days (at most 31): a summary
  * with a chart per day, every check (filtered, paged, reviewable), and the
  * accounts with the most flagged checks.
  *
@@ -19,6 +20,7 @@ import { ChecksCard } from "./checks-card"
 import { DEFAULT_FILTERS, type CheckFilters } from "./filters-bar"
 import { defaultRange, localTimeZone, rangeProblem, rangeToIso } from "./format"
 import { SettingsCard } from "./settings-card"
+import { StuckChargesCard } from "./stuck-charges-card"
 import { SummaryCard } from "./summary-card"
 
 const LABEL = "text-xs font-medium text-muted-foreground"
@@ -54,6 +56,8 @@ export default function AdminContentCheck() {
       </header>
 
       <SettingsCard />
+
+      <StuckChargesCard />
 
       <section aria-label="Reports" className="space-y-4">
         <div className="space-y-2">

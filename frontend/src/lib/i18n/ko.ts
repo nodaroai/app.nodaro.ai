@@ -1742,6 +1742,7 @@ export const ko: ChromeDict = {
   "vidcfg.resWithCredits": "{res}({credits}크레딧)",
   "vidcfg.descSeedanceExtend": "연결된 동영상이면 무엇이든 연장합니다. Seedance 2가 이어지는 장면을 생성하고(사운드 포함), 결과를 하나의 매끄러운 클립으로 이어 붙입니다.",
   "vidcfg.descKlingExtend": "연결된 동영상이면 무엇이든 연장합니다. Kling 4가 이어지는 장면을 생성하고(사운드 포함), 결과를 하나의 매끄러운 클립으로 이어 붙입니다.",
+  "vidcfg.descHappyWanExtend": "연결된 동영상이면 무엇이든 연장합니다. HappyWan이 이어지는 장면을 생성하고(끄지 않으면 사운드 포함), 결과를 하나의 매끄러운 클립으로 이어 붙입니다.",
   "vidcfg.descPixverseExtend": "연결된 동영상이면 무엇이든 연장합니다. PixVerse V6가 이어지는 장면을 생성하고(끄지 않으면 사운드 포함), 새로 생성된 부분만 원본 동영상에 이어 붙여 하나의 매끄러운 클립으로 만듭니다.",
   "vidcfg.descGeminiOmniExtend": "연결된 16:9 또는 9:16 동영상을 연장합니다. Gemini Omni Flash 1.2가 마지막 10초를 바탕으로 이어지는 장면을(사운드 포함) 생성하고, 새로 생성된 부분만 원본 동영상에 이어 붙입니다. 대사는 이어서 만들지 않습니다.",
   "vidcfg.descGrokExtend": "여기에서 만든 Grok Imagine 동영상(텍스트 또는 이미지로 생성)을 연장합니다. 그 동영상을 만든 Grok Imagine 노드를 연결하세요. Grok은 동영상과 같은 해상도로 6초 또는 10초를 추가하고, 새 부분이 이어진 전체 동영상을 돌려줍니다. 업로드한 동영상이나 다른 모델의 동영상은 연장할 수 없습니다.",
@@ -7220,6 +7221,7 @@ export const ko: ChromeDict = {
   "node.policyBlock.title": "콘텐츠 정책에 따라 차단되었습니다",
   "node.policyBlock.desc": "이 요청은 실행 전에 차단되었습니다.",
   "node.policyBlock.outputWithheld": "결과물이 차단되어 저장되지 않았습니다.",
+  "node.policyBlock.creditsKept": "이번 실행의 크레딧은 환불되지 않습니다.",
   "node.editPromptMode": "프롬프트 편집",
   "node.showFinalPromptMode": "조합된 최종 프롬프트 보기",
   "node.showEditAndFinalMode": "편집용과 최종 프롬프트 모두 보기",
@@ -11847,6 +11849,7 @@ export const ko: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "노드가 목록 항목마다 한 번씩 실행될 때는 '렌더링 전에 검토'를 사용할 수 없습니다. 목록을 실행하려면 끄세요.",
   "nodeRun.stoppedFinishing": "중지했습니다. 이 단계는 이미 모델로 전송되어 내 라이브러리에서 완성되며 요금이 부과됩니다.",
   "nodeRun.timedOutFinishing": "대기를 중지했습니다. 이 단계는 이미 모델로 전송되어 내 라이브러리에서 완성되며 요금이 부과됩니다.",
+  "nodeRun.stoppedNotRerun": "중지했습니다. 이 단계의 요청은 전송되었지만 결과가 도착할 수 없어 크레딧이 환불되었습니다. 실행이 중지되어 다시 실행되지 않았습니다.",
   "nodeRun.usecaseListDriven": "“{label}”에는 녹음을 하나만 연결할 수 있습니다. 녹음마다 워크플로를 따로 실행하세요.",
   "nodeRun.usecaseListDrivenEpisode": "“{label}”에는 한 대화의 녹음을 연결합니다. 에피소드마다 워크플로를 따로 실행하세요.",
   "nodeRun.clipPackNoneRendered": "클립 {count}개 중 어느 것도 렌더링하지 못했습니다: {reason}.",
@@ -13943,4 +13946,14 @@ export const ko: ChromeDict = {
   "proccfg.tightenTightnessStandard": "표준 — {min}ms 넘는 쉼을 {kept}ms로",
   "proccfg.tightenTightnessTight": "촘촘하게 — {min}ms 넘는 쉼을 {kept}ms로",
   // gen:units end
+  // Seed Audio 1.5 on the audio nodes
+  "audiocfg.seedTracksPrompt": "분리할 트랙 (선택)",
+  "audiocfg.seedTracksPh": "예: 내레이터 목소리, 빗소리, 피아노",
+  "audiocfg.seedTracksHint": "비워 두면: 대화 또는 보컬, 효과음, 음악. 반환된 모든 트랙의 초 단위로 청구됩니다.",
+  "audiocfg.seedDubSource": "영상의 음성은 중국어 또는 영어여야 합니다.",
+  "audiocfg.seedV2aPh": "비 오는 밤거리. 경비원이 “거기 서!” 하고 외친다.",
+  "audiocfg.seedV2aHint": "말하는 대사는 모두 따옴표로 감싸세요. 참조 음성을 최대 6개(각 2–30초) 연결할 수 있습니다.",
+  "audiocfg.seedScenePh": "붐비는 카페. 안나: “또 늦었네.” 벤이 웃는다: “차가 막혀서.” 잔잔한 재즈가 흐른다.",
+  "audiocfg.seedSceneHint": "장면 전체를 프롬프트 하나로: 말하는 대사는 따옴표로 감싸고, 주변 소리와 음악을 묘사하세요.",
+  "audiocfg.seedSceneRefsHint": "참조 음성 최대 6개(각 2–30초) 또는 장면 이미지 1장을 연결하세요. 둘 다는 안 됩니다.",
 }

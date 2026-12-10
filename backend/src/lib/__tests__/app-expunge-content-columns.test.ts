@@ -97,6 +97,10 @@ const KEPT_JOB_COLUMNS = [
   "relay_credits",
   "relay_job_id",
   "billing_force_refund",
+  // A blocked result's kept charge (940): its mark and the completion's settlement inputs, flags and
+  // numbers a settle reads, never the runner's content.
+  "billing_charged_block",
+  "charged_block_replay",
   "priority",
   "progress",
   "created_at",

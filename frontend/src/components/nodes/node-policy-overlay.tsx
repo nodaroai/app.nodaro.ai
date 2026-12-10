@@ -61,11 +61,17 @@ export function NodePolicyOverlay({ nodeId }: { readonly nodeId: string }) {
         <ShieldAlert className="w-6 h-6 text-amber-300" />
         <span className="text-xs font-semibold text-amber-100">{t("node.policyBlock.title")}</span>
         <span className="text-[11px] leading-snug text-amber-200/80 line-clamp-3" title={hint.reason || undefined}>
-          {hint.reason ||
-            (hint.hookPoint === "result"
-              ? t("node.policyBlock.outputWithheld")
-              : t("node.policyBlock.desc"))}
+          {/* A blocked result that kept its charge carries the platform's own sentence: said in the reader's language. */}
+          {hint.creditsKept === true
+            ? t("node.policyBlock.outputWithheld")
+            : hint.reason ||
+              (hint.hookPoint === "result"
+                ? t("node.policyBlock.outputWithheld")
+                : t("node.policyBlock.desc"))}
         </span>
+        {hint.creditsKept === true && (
+          <span className="text-[11px] text-amber-200/60">{t("node.policyBlock.creditsKept")}</span>
+        )}
       </div>
     )
   }

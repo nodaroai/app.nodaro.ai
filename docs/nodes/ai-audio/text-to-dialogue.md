@@ -78,6 +78,29 @@ Worked examples, on either ElevenLabs model: **100 characters** (any script up t
 
 The timings add nothing to the price. Both ElevenLabs models return their timings at the same character cost as the plain render (measured 2026-10-06), so every ElevenLabs dialogue run carries them and there is no switch to turn them off. A Gemini dialogue returns no timings.
 
+## Seed Audio 1.5
+
+**Seed Audio 1.5** (ByteDance; API and MCP: `provider: "seed-audio-1-5"`) is offered in the **Model** select beside the dialogue models, but it takes no script. One **prompt** makes the whole scene: the spoken lines, and the sound effects and music around them, on one timeline, up to **180 seconds**.
+
+- **Prompt** (required, up to 10,000 characters; a wired Prompt wins over the field; API: `prompt`): put **every spoken line in double quotes**, for example `A busy café. Anna: "You're late again." Ben laughs: "Traffic." Soft jazz plays.` A prompt with no quoted line is refused.
+- **Audio Refs** (optional): up to **6 reference voices** on the node's Audio Refs input (API: `referenceAudioUrls`), MP3 or WAV, **2 to 30 seconds** each and **180 seconds** together (other formats are converted to MP3 first). Refer to them in the prompt in the order they are wired.
+- **Scene Image** (optional): one image of the scene on the Scene Image input (API: `referenceImageUrl`), under 10 MB, 300 to 6000 pixels a side, width over height from 0.4 to 2.5. **Voices or an image, never both.**
+- **Output format**: MP3 (the default) or WAV (API: `outputFormat`).
+
+The dialogue lines, voices and the other dialogue settings do not apply. The `json` output stays empty: the model returns no timings. Everything above is checked before anything is charged. A voice lock on the deployment refuses it, as it refuses a dub.
+
+### Credits on Seed Audio 1.5
+
+Priced per second of the audio it delivers (`seed-audio-1-5:<n>s`, the seconds rounded up), never by characters. The length is not known before the run, so every run holds the **60-second** row (**75**<!-- credits: seed-audio-1-5:60s --> credits) and is then charged for the seconds it delivered, up or down from the hold. If the delivered file's length cannot be read, the hold is charged.
+
+| Delivered | Credits |
+|-----------|---------|
+| 10 s | **14**<!-- credits: seed-audio-1-5:10s --> |
+| 20 s | **26**<!-- credits: seed-audio-1-5:20s --> |
+| 30 s | **38**<!-- credits: seed-audio-1-5:30s --> |
+| 60 s | **75**<!-- credits: seed-audio-1-5:60s --> |
+| 180 s (the longest) | **224**<!-- credits: seed-audio-1-5:180s --> |
+
 ## Gemini models
 
 Google's Gemini speech models voice a dialogue of one or two speakers, beside the ElevenLabs dialogue models; ElevenLabs Dialogue v3 stays the default.

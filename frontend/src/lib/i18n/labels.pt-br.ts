@@ -277,6 +277,8 @@ const HANDLE_LABELS_PT_BR: Record<string, string> = {
   "Analysis": "Análise",
   "Audio": "Áudio",
   "Audio Refs": "Refs. de áudio",
+
+  "Scene Image": "Imagem da cena",
   "Voice Refs": "Refs. de voz",
   "Clips": "Clipes",
   "End Frame": "Quadro final",
@@ -650,6 +652,8 @@ const MODEL_DESCRIPTIONS_PT_BR: Record<string, string> = {
   "Extended duration support": "Suporte a duração estendida",
   "Sharper quality, text and character consistency, up to 4K": "Mais qualidade, texto e consistência de personagens, até 4K",
   "Consistent edits, up to 10 references and 4K output": "Edições consistentes, até 10 referências e saída em 4K",
+  "Newest Nano Banana — transparent backgrounds, up to 8K": "O Nano Banana mais recente — fundos transparentes, até 8K",
+  "Newest Nano Banana edits — up to 14 references and 8K output": "Edições com o Nano Banana mais recente — até 14 referências e saída em 8K",
   "Fast 1K edits, up to 10 reference images": "Edições 1K rápidas, até 10 imagens de referência",
   "Fast, low-cost Seedream at 1K or 2K": "Seedream rápido e de baixo custo em 1K ou 2K",
   "Fast, low-cost Seedream edits, up to 10 input images": "Edições Seedream rápidas e de baixo custo, até 10 imagens de entrada",
@@ -1020,6 +1024,14 @@ const OPTION_LABELS_PT_BR: Record<string, string> = {
   "Quality (best)": "Qualidade (máxima)",
   "English": "Inglês",
   "Japanese": "Japonês",
+
+  "Portuguese (Brazil)": "Português (Brasil)",
+
+  "Portuguese (Portugal)": "Português (Portugal)",
+
+  "Spanish (Spain)": "Espanhol (Espanha)",
+
+  "Spanish (Mexico)": "Espanhol (México)",
   "Chinese": "Chinês",
   "German": "Alemão",
   "Hindi": "Hindi",

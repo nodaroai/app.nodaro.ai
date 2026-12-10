@@ -45,6 +45,7 @@ export const IMAGE_GEN_MODELS: readonly { value: ImageGenProvider; label: string
   { value: "nano-banana", label: "Nano Banana", desc: "Fast drafts, iteration, storyboards" },
   { value: "nano-banana-2", label: "Nano Banana 2", desc: "Updated Nano Banana with web grounding" },
   { value: "nano-banana-2-1", label: "Nano Banana 2.1", desc: "Sharper quality, text and character consistency, up to 4K" },
+  { value: "nano-banana-3", label: "Nano Banana 3", desc: "Newest Nano Banana — transparent backgrounds, up to 8K" },
   { value: "nano-banana-2-lite", label: "Nano Banana 2 Lite", desc: "Fast, low-cost 1K drafts and iteration" },
   { value: "nano-banana-pro", label: "Nano Banana Pro", desc: "Higher detail, production-ready images" },
   { value: "qwen", label: "Qwen", desc: "Versatile, good at diverse styles" },
@@ -82,6 +83,7 @@ export const IMAGE_I2I_MODELS: readonly { value: ImageI2IProvider; label: string
   { value: "nano-banana", label: "Nano Banana", desc: "Fast iteration, quick transforms" },
   { value: "nano-banana-2", label: "Nano Banana 2", desc: "Updated Nano Banana — web-grounded transforms, up to 4K" },
   { value: "nano-banana-2-1", label: "Nano Banana 2.1", desc: "Consistent edits, up to 10 references and 4K output" },
+  { value: "nano-banana-3", label: "Nano Banana 3", desc: "Newest Nano Banana edits — up to 14 references and 8K output" },
   { value: "nano-banana-2-lite", label: "Nano Banana 2 Lite", desc: "Fast 1K edits, up to 10 reference images" },
   { value: "nano-banana-pro", label: "Nano Banana Pro", desc: "Higher detail, production images" },
   { value: "qwen-i2i", label: "Qwen", desc: "Versatile image transformation" },
@@ -278,13 +280,15 @@ export const VIDEO_V2V_MODELS: readonly { value: VideoToVideoNodeProvider; label
   { value: "wan-flash", label: "Wan 2.6 Flash", desc: "Faster: a new clip featuring your video's subject, in the scene your prompt describes — optional audio & multi-shot; does not edit the clip" },
 ]
 
-/** Seedance first, one row per model (decided 2026-11-11), then Kling 4, then Gemini Omni Flash 1.2, then VEO, Runway and LTX 2.3 Pro, then PixVerse V6, then Grok; a new Extend node still starts on VEO (`EXTEND_VIDEO_DEFAULT_PROVIDER`). */
+/** Seedance first, one row per model (decided 2026-11-11), then Kling 4, then Gemini Omni Flash 1.2, then HappyWan and HappyWan Prime, then VEO, Runway and LTX 2.3 Pro, then PixVerse V6, then Grok; a new Extend node still starts on VEO (`EXTEND_VIDEO_DEFAULT_PROVIDER`). */
 export const EXTEND_VIDEO_MODELS = [
   { value: "seedance-2-5-extend", label: "Seedance 2.5" },
   { value: "seedance-2-5-flash-extend", label: "Seedance 2.5 Flash" },
   { value: "seedance-2-0-extend", label: "Seedance 2.0" },
   { value: "kling-4-extend", label: "Kling 4" },
   { value: "gemini-omni-flash-1-2-extend", label: "Gemini Omni Flash 1.2" },
+  { value: "happywan-extend", label: "HappyWan" },
+  { value: "happywan-prime-extend", label: "HappyWan Prime" },
   { value: "veo-extend", label: "VEO Extend" },
   { value: "runway-extend", label: "Runway Extend" },
   { value: "ltx-2.3-pro", label: "LTX 2.3 Pro" },

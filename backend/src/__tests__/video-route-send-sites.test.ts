@@ -6,6 +6,9 @@ import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
 import { getModel } from "@nodaro/shared/model-catalog"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
 import { alternateRouteRequestOf } from "../lib/alternate-route-request.js"
+import { markVideoSendStarted } from "../lib/video-send-start.js"
+import { TAIL_RECIPES } from "../lib/extend-recipe.js"
+import { followsStartedRunToEnd } from "../lib/stop-rule.js"
 import { scaledTimeout } from "../../../tools/vitest/ci-limits.mjs"
 
 // The provider's default upstream and its media I/O, for the runner drive below:
@@ -41,6 +44,11 @@ vi.mock("../providers/kie/reference-audio-convert.js", async (orig) => ({
     urls.map((u, i) => (convert?.(u) ? `https://scratch.example/converted-${i + 1}.mp3` : u))),
 }))
 vi.mock("../lib/video-send-start.js", () => ({ markVideoSendStarted: vi.fn(async () => {}), beginPlannedVideoSegment: vi.fn(async () => {}) }))
+// A reference video goes as it came (no ffmpeg re-encode in this rig): the extend drive below sends its tail.
+vi.mock("../providers/kie/reference-video-reencode.js", async (orig) => ({
+  ...(await orig<typeof import("../providers/kie/reference-video-reencode.js")>()),
+  reencodeReferenceVideos: vi.fn(async (urls: readonly string[]) => [...urls]),
+}))
 vi.mock("../lib/image-source-probe.js", async (orig) => ({
   ...(await orig<typeof import("../lib/image-source-probe.js")>()),
   probeImageSource: vi.fn(async () => ({ size: { width: 1280, height: 720 } })),
@@ -287,6 +295,81 @@ describe("every routable model's runner hands its prepared request to the altern
     const { body, routed } = await magi2Bodies()
     expect(body.reference_audio_urls).toEqual(audio)
     expect(routed.reference_audio_urls).toEqual(["https://scratch.example/converted-1.mp3", "https://cdn.example/line.mp3"])
+  })
+})
+
+/**
+ * The stop rule's mark on every routable model's DEFAULT send (decided
+ * 2026-12-09): the job is marked started (`markVideoSendStarted`) before its
+ * request goes out, so a Stop between the send and its task id leaves the run
+ * to finish, charged once, and a resumed run adopts it instead of sending it
+ * again (`lib/reconcile/cancel-inflight-jobs.ts`). Each model on the shared
+ * list is driven through its runner on both lanes, the route taking nothing:
+ * a model added to the list is held to the mark by default.
+ */
+describe("every routable model's default send is marked started before its request goes out", () => {
+  let KieVideoProvider: typeof import("../providers/kie/video.js").KieVideoProvider
+  beforeAll(async () => {
+    ;({ KieVideoProvider } = await import("../providers/kie/video.js"))
+  }, scaledTimeout(60_000))
+
+  beforeEach(() => {
+    send.takeAlternateRoute.mockReset()
+    send.takeAlternateRoute.mockResolvedValue(null)
+    send.runKieTask.mockReset()
+    send.runKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://kie.example/out.mp4"] }, taskId: "kie-task" })
+    vi.mocked(markVideoSendStarted).mockClear()
+  })
+
+  it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s, image-to-video and text-to-video", async (model) => {
+    const provider = new KieVideoProvider()
+    const lanes: Array<["image-to-video" | "text-to-video", (opts: ReconcileOpts) => Promise<unknown>]> = [
+      ["image-to-video", (opts) => provider.imageToVideo("https://cdn.example/frame.png", "a cat walks", model, undefined, undefined, undefined, opts)],
+    ]
+    if ((getModel(model)?.modes as readonly string[] | undefined)?.includes("t2v")) {
+      lanes.push(["text-to-video", (opts) => provider.textToVideo("a cat walks", model, undefined, undefined, undefined, opts)])
+    }
+    for (const [jobType, run] of lanes) {
+      vi.mocked(markVideoSendStarted).mockClear()
+      send.runKieTask.mockClear()
+      const jobId = jobType === "image-to-video" ? "11111111-1111-4111-8111-111111111111" : "22222222-2222-4222-8222-222222222222"
+      await run({ routeJob: { jobId, jobType } })
+      expect(send.runKieTask, `${model} ${jobType}: the default request`).toHaveBeenCalled()
+      expect(vi.mocked(markVideoSendStarted).mock.calls, `${model} ${jobType}: the mark`).toEqual([[jobId]])
+      expect(vi.mocked(markVideoSendStarted).mock.invocationCallOrder[0]!, `${model} ${jobType}: marked before the request`).toBeLessThan(send.runKieTask.mock.invocationCallOrder[0]!)
+    }
+  })
+
+  // Every Extend Video recipe the stop rule follows (`followsStartedRunToEnd`:
+  // a routable generation model, no transport of its own), read from the recipe
+  // table and sent the way the extend handler sends it: with the source's last
+  // frame through image-to-video, or without one through text-to-video with the
+  // tail as its reference video and the recipe's declared task type. The extend
+  // job is marked before the request goes out, like its model's own runs.
+  const FOLLOWED_EXTENDS = Object.entries(TAIL_RECIPES)
+    .filter(([provider]) => followsStartedRunToEnd(provider))
+    .map(([provider, recipe]) => [provider, recipe] as const)
+
+  it("the followed extends are read from the recipe table", () => {
+    expect(FOLLOWED_EXTENDS.map(([p]) => p)).toEqual(expect.arrayContaining(["kling-4-extend", "happywan-extend", "happywan-prime-extend"]))
+    expect(FOLLOWED_EXTENDS.map(([p]) => p)).not.toContain("gemini-omni-flash-1-2-extend")
+  })
+
+  it.each(FOLLOWED_EXTENDS)("%s: the extend's send of its generation model", async (provider, recipe) => {
+    const kie = new KieVideoProvider()
+    const jobId = "33333333-3333-4333-8333-333333333333"
+    const routeJob = { jobId, jobType: "extend-video" as const }
+    const tail = "https://cdn.example/tail.mp4"
+    if (recipe.startImage) {
+      await kie.imageToVideo("https://cdn.example/last-frame.png", recipe.prompt("the ball rolls on", 5), recipe.genModel, 5, undefined,
+        { referenceVideoUrls: [tail], aspectRatio: "16:9" }, { routeJob })
+    } else {
+      await kie.textToVideo(recipe.prompt("the ball rolls on", 5), recipe.genModel, 5, "adaptive",
+        { referenceVideoUrls: [tail], aspectRatio: "adaptive", ...(recipe.referenceTaskType ? { referenceTaskType: recipe.referenceTaskType } : {}) }, { routeJob })
+    }
+    expect(send.runKieTask, `${provider}: the default request`).toHaveBeenCalled()
+    expect(vi.mocked(markVideoSendStarted).mock.calls, `${provider}: the mark`).toEqual([[jobId]])
+    expect(vi.mocked(markVideoSendStarted).mock.invocationCallOrder[0]!, `${provider}: marked before the request`).toBeLessThan(send.runKieTask.mock.invocationCallOrder[0]!)
   })
 })
 

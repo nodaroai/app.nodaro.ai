@@ -27,6 +27,7 @@ import { buildMotionCreditModelIdentifier } from "@nodaro/shared/credits"
 import { LLM_FEATURE_DEFAULTS, llmDefaultsFeature, resolveScriptModelId } from "@nodaro/shared/llm-models"
 import { DEFAULT_TTS_PROVIDER, getMaxTtsChars, type TtsProvider } from "@nodaro/shared/models"
 import { videoUpscaleModelOf } from "@nodaro/shared/model-catalog"
+import { dubbingModelIdentifier } from "./dubbing-span"
 
 type Data = Readonly<Record<string, unknown>>
 
@@ -81,6 +82,10 @@ export const PROVIDER_MODEL_OF_NODE: Readonly<Record<string, ProviderModel>> = O
   "text-to-speech": (provider, data) => ttsModelOf(provider, typeof data.text === "string" ? data.text : ""),
   // A legacy vendor alias: the check runs `llmModel`, else its feature's default.
   "qa-check": (_provider, data) => str(data.llmModel) ?? llmFeatureDefaultModel("qa-check") ?? null,
+  // Its `demucs` engine is the catalog's `audio-separation` (the id its price rows carry).
+  "audio-separation": (provider) => (provider === "demucs" ? "audio-separation" : provider),
+  // The `elevenlabs` engine runs the dubbing model its target language takes (the dubbing API or the project API).
+  "dubbing": (provider, data) => (provider === "elevenlabs" ? dubbingModelIdentifier(data.targetLanguage) : provider),
 })
 
 /**

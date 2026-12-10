@@ -60,6 +60,15 @@ vi.mock("../../../providers/video/social-post-video.js", async (importOriginal) 
   probeSocialPostVideo: vi.fn(async () => ({ durationSec: null, title: null, isLive: false })),
 }))
 
+// A blocked result that kept its charge (decided 2026-12-09): what the run loader reads of its job, in order.
+const charges = vi.hoisted(() => ({ figures: [] as Array<Record<string, unknown> | null>, reads: 0 }))
+vi.mock("../../../lib/job-credit-status.js", async (orig) => ({
+  ...(await orig<typeof import("../../../lib/job-credit-status.js")>()),
+  runCreditsFor: vi.fn(async () => (charges.reads++, new Map())),
+  runCreditsOf: vi.fn(() => charges.figures.shift() ?? null),
+}))
+vi.mock("../types.js", async (orig) => ({ ...(await orig<typeof import("../types.js")>()), JOB_POLL_INTERVAL_MS: 1 }))
+
 import { executeNode } from "../node-executor.js"
 import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../../lib/provider-words.js"
 import type { SimpleNode, OrchestratorContext } from "../types.js"
@@ -183,3 +192,59 @@ describe("pollJobToCompletion — error_hint propagation", () => {
     expect(replaced.asked).toEqual([JOB_ID])
   })
 })
+
+describe("pollJobToCompletion — a blocked result that kept its charge (decided 2026-12-09)", () => {
+  const KEPT = "This result was blocked by our content rules. Credits for this run are not returned."
+  const keptRecord = () => ({
+    status: "failed",
+    output_data: null,
+    error_message: KEPT,
+    error_hint: { kind: "policy-block", policyId: "content-check", reason: KEPT, hookPoint: "result", creditsKept: true },
+    progress: 0,
+  })
+  const rejection = async (): Promise<Record<string, unknown>> => {
+    const node = vaNode()
+    try {
+      await executeNode(node, {}, [], [node], {}, makeCtx())
+    } catch (err) {
+      return err as Record<string, unknown>
+    }
+    throw new Error("expected executeNode to reject")
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    charges.figures = []
+    charges.reads = 0
+    mockCheckCredits.mockResolvedValue({ allowed: true, balance: 5000, watermark: false })
+    mockReserveCredits.mockResolvedValue({ usageLogId: "usage-eh-1", creditsReserved: 3, watermark: false })
+  })
+
+  it("the failed node carries what its job was charged, so the run's total counts it", async () => {
+    jobRecord = keptRecord()
+    charges.figures = [{ status: "committed", charged: 40, stepsCharged: 0, complete: true, stepsSettled: true }]
+    const err = await rejection()
+    expect(err.message).toBe(KEPT)
+    expect(err.creditsUsed).toBe(40)
+    expect(err.errorHint).toMatchObject({ kind: "policy-block", creditsKept: true })
+  })
+
+  it("its settle follows the failure by a moment: the poll waits for it, then counts it", async () => {
+    jobRecord = keptRecord()
+    charges.figures = [
+      { status: "reserved", charged: null, complete: true, stepsSettled: true },
+      { status: "committed", charged: 25, stepsCharged: 0, complete: true, stepsSettled: true },
+    ]
+    const err = await rejection()
+    expect(charges.reads).toBe(2)
+    expect(err.creditsUsed).toBe(25)
+  })
+
+  it("a refunded block counts nothing and reads nothing more", async () => {
+    jobRecord = { ...keptRecord(), error_message: "This result was blocked by our content rules.", error_hint: { kind: "policy-block", policyId: "content-check", reason: "This result was blocked by our content rules.", hookPoint: "result" } }
+    const err = await rejection()
+    expect(err.creditsUsed).toBeUndefined()
+    expect(charges.reads).toBe(0)
+  })
+})
+

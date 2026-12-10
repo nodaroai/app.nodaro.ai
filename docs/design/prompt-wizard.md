@@ -257,6 +257,7 @@ Lives in `packages/shared/src/prompt-wizard-categories.ts`. AI uses these descri
 | `nano-banana-pro` | Higher quality Nano Banana with better detail |
 | `nano-banana-2` | Latest Nano Banana with resolution options (1K/2K/4K) |
 | `nano-banana-2-1` | Nano Banana 2.1 — sharper quality, prompt adherence, character consistency and text rendering, 1K/2K/4K |
+| `nano-banana-3` | Nano Banana 3 — Google's newest, up to 14 references, transparent or opaque background, 1K/2K/4K/8K |
 | `gpt-image` | Creative concepts, illustration, variable quality tiers |
 | `grok` | General purpose, good text understanding |
 | `imagen4` | Google's latest, strong photorealism and text rendering |
@@ -359,6 +360,8 @@ Lives in `packages/shared/src/prompt-wizard-categories.ts`. AI uses these descri
 | `seedance-2-0-extend` | Extend ANY video by URL — seamless trim-stitched continuation with audio, 4–15s added (Seedance 2.0) |
 | `kling-4-extend` | Extend ANY video by URL — seamless trim-stitched continuation with audio, 3–30s added (Kling 4) |
 | `gemini-omni-flash-1-2-extend` | Extend a 16:9 or 9:16 video by URL — continuation with sound, 3–10s added at 360p–4K, joined onto the original clip (Gemini Omni Flash 1.2) |
+| `happywan-extend` | Extend ANY video by URL — seamless continuation of its last 10s, sound on unless turned off, 2–45s added at 480p/720p/1080p (HappyWan) |
+| `happywan-prime-extend` | Extend ANY video by URL — the higher HappyWan tier, the same 2–45s continuation at 480p/720p/1080p (HappyWan Prime) |
 | `pixverse-v6-extend` | Extend ANY video by URL — native continuation with optional sound, 1–15s added at 360p–1080p, joined onto the original clip (PixVerse V6) |
 | `grok-extend` | Extend a Grok Imagine video made here (by its task id) — native continuation with sound, 6 or 10s added at the video's own resolution (Grok) |
 

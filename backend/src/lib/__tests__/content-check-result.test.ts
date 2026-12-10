@@ -155,10 +155,15 @@ describe("what the check answers", () => {
     expect(gate.block).not.toHaveBeenCalled()
   })
 
-  it("a block: the job fails through the gate's own block, with the block's sentence", async () => {
-    run.check.mockResolvedValue({ decision: "blocked", texts: [], block: { message: "Not allowed here.", reason: "content-check" }, checkId: "row-1" })
+  it("a block: the job fails through the gate's own block, with the block, the check's record and what the completion knew", async () => {
+    const block = { message: "Not allowed here.", reason: "content-check", mode: "enforce", severe: false, fromCheckError: false }
+    run.check.mockResolvedValue({ decision: "blocked", texts: [], block, checkId: "row-1" })
     expect(await checkJobResult(JOB, fields)).toBe("blocked")
-    expect(gate.block).toHaveBeenCalledWith(JOB, fields, "Not allowed here.")
+    expect(gate.block).toHaveBeenCalledWith(JOB, fields, block, { checkId: "row-1" })
+    const replay = { metered: true, meteredCost: 0.4 }
+    const settle = async () => {}
+    expect(await checkJobResult(JOB, fields, { funnel: "finalize", commitReplay: replay, settle })).toBe("blocked")
+    expect(gate.block).toHaveBeenLastCalledWith(JOB, fields, block, { funnel: "finalize", commitReplay: replay, settle, checkId: "row-1" })
   })
 
   it("a block on a row that is gone: the completion's own write decides", async () => {

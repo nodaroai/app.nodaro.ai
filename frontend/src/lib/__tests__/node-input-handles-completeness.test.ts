@@ -47,7 +47,7 @@ const AUTHORITATIVE = new Map<string, readonly string[]>([
   ["edit-video-pro", [...EDIT_VIDEO_PRO_INPUT_HANDLES]],
   ["generate-image", [...GENERATE_IMAGE_INPUT_HANDLES]],
   ["video-retake", [...VIDEO_RETAKE_HANDLE_IDS]],
-  ["video-sfx", ["prompt", "negative", "video"]],
+  ["video-sfx", ["prompt", "negative", "video", "audioReferences"]],
   // assemble-narrated-video — two ordered list handles (video clips, voice
   // audio), each with its own predicate; no *_HANDLE_LABELS entry (own
   // dispatch in connection-validation.ts, not one of the shared batches).

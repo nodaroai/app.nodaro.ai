@@ -93,6 +93,17 @@ export const FLUX_3_KLEIN_KIE_HUNDREDTHS: Readonly<Record<Flux3KleinResolution, 
   "4K": 650,
 }
 
+/**
+ * What KIE bills for one Nano Banana 2.1 or Nano Banana 3 picture, in KIE
+ * credits, by the resolution sent (docs.kie.ai/market/google/nanobanana-2-1,
+ * docs.kie.ai/market/google/nano-banana-3). The entries below state the 1K
+ * figure; `kieImageCostUsd` (image-cost.ts) records the one sent.
+ */
+export const NANO_BANANA_KIE_CREDITS: Readonly<Record<"nano-banana-2-1" | "nano-banana-3", Readonly<Record<string, number>>>> = {
+  "nano-banana-2-1": { "1K": 4, "2K": 6, "4K": 9 },
+  "nano-banana-3": { "1K": 4, "2K": 6, "4K": 9, "8K": 18 },
+}
+
 /** Vidu Q4's second KIE endpoint — `runViduQ4` swaps to it whenever a reference
  *  image or reference audio is wired (the `vidu-q4` config's own model is the
  *  image-to-video endpoint). Exported so every reverse map of KIE ids (the
@@ -528,6 +539,25 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     credits: 4,
     cost: 0.02,  // (1K default)
     extraParams: { aspect_ratio: "16:9", resolution: "1K", output_format: "jpg" },
+  },
+
+  // Nano Banana 3 — one id for t2i and edit: native aspect_ratio (incl. `auto`
+  // and banner ratios), resolution 1K/2K/4K/8K, background auto|opaque|
+  // transparent (transparent writes a PNG), input images via the family's
+  // `image_input` (up to 14). No seed and no output_format in its schema, so
+  // the request is held to its own fields.
+  // 4 / 6 / 9 / 18 KIE credits at 1K / 2K / 4K / 8K — the larger sizes via
+  // composite identifiers.
+  // See: docs.kie.ai/market/google/nano-banana-3.md (fetched 2026-12-10)
+  "nano-banana-3": {
+    model: "nano-banana-3",
+    credits: 4,
+    cost: 0.02,  // (1K default)
+    inputFields: ["prompt", "image_input", "aspect_ratio", "resolution", "background"],
+    // JPEG, PNG or WEBP, but WEBP is refused with an explicit background; the
+    // two formats it always takes keep a converted input valid either way.
+    acceptedImageFormats: ["jpeg", "png"],
+    extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },
 
   // Nano Banana 2 Lite (Gemini 3.1 Flash-Lite Image) — fast, low-cost, 1K ONLY.

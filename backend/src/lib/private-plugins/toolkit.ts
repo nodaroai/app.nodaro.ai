@@ -1015,7 +1015,9 @@ async function pluginMarkJobCompleted(
   }
 
   // A POLICY outcome is unambiguous and already written: `blocked` failed the
-  // row and refunded (D19), `held` parked it at `pending_review` with the
+  // row and refunded (D19) — or, a content check's block of a job with a ready
+  // managed charge, kept that charge (decided 2026-12-09: the managed settle
+  // then refuses a settle of the failed job at 0) — `held` parked it at `pending_review` with the
   // credits still reserved. Return the plugin's "skip the commit" answer
   // straight away — the ambiguity probe below would read a `pending_review` row
   // and throw "still live" into the worker catch, which is exactly how a hold

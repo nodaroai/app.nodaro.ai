@@ -36,6 +36,7 @@ import {
   isSeedanceVideoEditProvider,
   isSeedance2Provider,
   isSeedanceExtendProvider,
+  isHappyWanExtendProvider,
   videoToVideoProviderOf,
   listedSeedanceTaskType,
   videoRunsHdr,
@@ -311,7 +312,7 @@ export function seedanceRefQuoteKeyFor(
     const effective = withWiredSettings(node, nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowNode
     const data = effective.data as Record<string, unknown>
     const provider = data.provider
-    if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider))) return undefined
+    if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider) || isHappyWanExtendProvider(provider))) return undefined
     const inputs = resolveNodeInputs(effective, nodes as WorkflowNode[], bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[])
     const params: Record<string, unknown> = {
       provider, prompt: QUOTE_PROMPT_STAND_IN, resolution: data.resolution,

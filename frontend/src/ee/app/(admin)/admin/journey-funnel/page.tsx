@@ -13,6 +13,7 @@ import { DROP_AFTER, DROP_TEXT, dayLabel, growthText, inputDay, rangeOfDays } fr
 import { useDeploymentPayerMode } from "../users/user-admin-helpers"
 import { FunnelFilters, RangeInputs, type FunnelFilterState } from "./funnel-filters"
 import { AccountFunnelSection, WindowButtons } from "./account-funnel"
+import { CompareControls, type EarlierCompare } from "./deltas"
 import { FunnelChainSection } from "./funnel-chain"
 import { useEarlierSites, useReferences } from "./references"
 import { VisitorStepsSection } from "./visitor-funnel"
@@ -94,6 +95,7 @@ export default function AdminJourneyFunnelPage() {
   const payer = useDeploymentPayerMode()
   const consentedId = useId()
   const [window, setWindow] = useState<AccountWindow>(7)
+  const [compare, setCompare] = useState<EarlierCompare>("share")
   const days = range ? { fromDay: state.fromDay, toDay: state.toDay } : null
   // The same days 7, 14 and 21 days earlier, which every section sets its numbers against.
   const references = useReferences(days, range)
@@ -134,18 +136,19 @@ export default function AdminJourneyFunnelPage() {
       </div>
 
       <p className="text-sm text-muted-foreground" data-testid="compare-note">
-        Every number is set against the same days 7, 14 and 21 days before (&ldquo;7d +12%&rdquo; is 12% more than 7 days before). The earlier accounts are read as they stood 7, 14 and 21 days ago, so both sides have had the same time to take each step.
+        Every number is set against the same days 7, 14 and 21 days before (&ldquo;7d +12%&rdquo; is 12% more than 7 days before). Comparing percentages, a step that has a rate on the step before it is compared by that rate, in a line that starts with &ldquo;rate&rdquo; (40% after 50% is −20%, even when the count doubled); a number with no rate is compared by its count. The earlier accounts are read as they stood 7, 14 and 21 days ago, so both sides have had the same time to take each step.
         {endsToday && " Today is not over yet, while the earlier days it is set against are whole days."}
       </p>
+      {references.length > 0 && <CompareControls compare={compare} onChange={setCompare} />}
 
-      <FunnelChainSection days={days} range={range} window={window} references={references} earlierSites={earlierSites} />
+      <FunnelChainSection days={days} range={range} window={window} references={references} earlierSites={earlierSites} compare={compare} />
 
       <div className="border-t pt-6">
-        <VisitorStepsSection days={days} onFirstWholeDay={onFirstWholeDay} earlier={earlierSites} />
+        <VisitorStepsSection days={days} onFirstWholeDay={onFirstWholeDay} earlier={earlierSites} compare={compare} />
       </div>
 
       <div className="border-t pt-6">
-        <AccountFunnelSection range={range} days={window} references={references} />
+        <AccountFunnelSection range={range} days={window} references={references} compare={compare} />
       </div>
 
       <section aria-labelledby={consentedId} className="space-y-4 border-t pt-6">

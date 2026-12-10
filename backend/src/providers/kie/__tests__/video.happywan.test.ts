@@ -287,3 +287,32 @@ describe("HappyWan — reported provider cost (KIE credits × $0.005 a second)",
     expect(r.cost).toBeCloseTo(0.14 * 10 + 0.084 * 5, 6)
   })
 })
+
+// Decided 2026-12-10: Extend Video on HappyWan — the run declares `extend`
+// (the catalog lists it) and goes at the clip's own shape.
+describe("HappyWan — a declared extend (Extend Video)", () => {
+  it("a run with a reference video asking for extend sends reference_task_type: extend at adaptive", async () => {
+    for (const model of ["happywan", "happywan-prime"]) {
+      again()
+      await provider.textToVideo("Continue Video1 forward by 5 seconds: x", model, 5, "16:9", {
+        referenceVideoUrls: ["https://x/tail.mp4"],
+        referenceTaskType: "extend",
+      })
+      const input = captured()
+      expect(input.reference_task_type, model).toBe("extend")
+      expect(input.aspect_ratio, model).toBe("adaptive")
+      expect(input.duration, model).toBe(5)
+      expect(input.reference_video_urls, model).toEqual(["https://x/tail.mp4"])
+    }
+  })
+
+  it("an extend with no reference video stays what it was: a text run sends no task type", async () => {
+    await provider.textToVideo("p", "happywan", 5, "16:9", { referenceTaskType: "extend" })
+    expect(captured().reference_task_type).toBeUndefined()
+  })
+
+  it("Wan 3.0 never sends one, extend asked or not", async () => {
+    await provider.textToVideo("p", "wan-3", 5, "16:9", { referenceVideoUrls: ["https://x/tail.mp4"], referenceTaskType: "extend" })
+    expect(captured().reference_task_type).toBeUndefined()
+  })
+})

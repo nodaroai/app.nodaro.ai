@@ -722,6 +722,67 @@ describe("retryRoutedSettlements", () => {
       })
     })
 
+    // A failed job whose blocked result keeps its charge (migration 940, decided 2026-12-09): billed as a
+    // delivered one, from its ledger; a deliberate refund always wins; a hold already refunded stays refunded.
+    describe("a failed job whose blocked result keeps its charge", () => {
+      const KEPT_HINT = { kind: "policy-block", policyId: "content-check", reason: "blocked", hookPoint: "result", creditsKept: true }
+      const kept = (over: Record<string, unknown> = {}, logStatus = "reserved") => {
+        h.jobs["j-kept"] = { status: "failed", billing_charged_block: true, billing_force_refund: false, error_hint: KEPT_HINT, usage_log_id: "l", parent_job_id: null, defer: null, ...stamped("j-kept"), stamp: stamped("j-kept").__videoRoute, ...over }
+        h.logs.l = { action: "seedance-2-5:8s:720p", credits_used: 100, job_id: "j-kept", status: logStatus }
+      }
+
+      it("is settled from its ledger as a delivered job: charged what the route billed, never refunded", async () => {
+        kept()
+        expect(await mod.recoverRoutedSettlement("j-kept")).toBe(true)
+        expect(h.settled).toEqual(["l:60"])
+        expect(h.refunds).toEqual([])
+      })
+
+      it("the worker's own settle reads it the same way (no retry left for a kept block)", async () => {
+        kept()
+        expect(await mod.settleRoutedJob({ usageLogId: "l", jobId: "j-kept", log: { action: "seedance-2-5:8s:720p", credits_used: 100, job_id: "j-kept", routed: true } })).toBe(true)
+        expect(h.settled).toEqual(["l:60"])
+      })
+
+      it("a deliberate refund (a run's release) wins over the mark: refunded as any undelivered job", async () => {
+        kept({ billing_force_refund: true })
+        expect(await mod.recoverRoutedSettlement("j-kept")).toBe(true)
+        expect(h.refunds).toEqual(["l"])
+        expect(h.settled).toEqual([])
+      })
+
+      it("a hold another path refunded first stays refunded, and the settlement closes as undelivered", async () => {
+        kept({}, "refunded")
+        expect(await mod.recoverRoutedSettlement("j-kept")).toBe(true)
+        expect(h.refunds).toEqual([])
+        expect(h.settled).toEqual([])
+        expect(h.marks.at(-1)).toEqual(["j-kept", "done", expect.objectContaining({ credits: 0 })])
+      })
+
+      it("priced at the platform's own price: committed at the held price, as a delivered ordinary job", async () => {
+        const platform = videoRouteStamp("j-kept", { route: "alternate", routeId: "r1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: "rk", quotedUsd: CREDIT_BASE_USD * 100, quotedSec: 8, factor: 1, factorKey: "seedance-2-5:720p:noref:generate", priceMode: "platform" })
+        h.jobs["j-kept"] = { status: "failed", billing_charged_block: true, billing_force_refund: false, error_hint: KEPT_HINT, usage_log_id: "l", parent_job_id: null, defer: null, stamp: platform }
+        h.logs.l = { action: "seedance-2-5:8s:720p", credits_used: 100, job_id: "j-kept", status: "reserved" }
+        expect(await mod.recoverRoutedSettlement("j-kept")).toBe(true)
+        expect(h.settled).toEqual(["l:undefined"])
+        expect(h.refunds).toEqual([])
+      })
+
+      it("a failed job with no mark is refunded exactly as before", async () => {
+        kept({ billing_charged_block: false })
+        expect(await mod.recoverRoutedSettlement("j-kept")).toBe(true)
+        expect(h.refunds).toEqual(["l"])
+        expect(h.settled).toEqual([])
+      })
+
+      it("a failed job whose hint does not say its charge was kept is never read for the mark: refunded as before", async () => {
+        kept({ error_hint: { kind: "policy-block", policyId: "content-check", reason: "blocked", hookPoint: "result" } })
+        expect(await mod.recoverRoutedSettlement("j-kept")).toBe(true)
+        expect(h.refunds).toEqual(["l"])
+        expect(h.settled).toEqual([])
+      })
+    })
+
     describe("a run that ended failed or cancelled after the route had worked on it", () => {
       const NOTE = "undelivered; refunded; the route's bills for it are our loss"
       const ended = (status: string) => {

@@ -20,10 +20,10 @@
  * {@link finishesWhenStopped}, and ONE set of filters keeps every cancel's
  * write to the rows it may still cancel, {@link withUnsentFilters}.
  */
-import { isSeedanceExtendProvider } from "@nodaro/shared/models"
 import { SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "./alternate-route-request.js"
+import { isTailRecipeProvider, TAIL_RECIPES } from "./extend-recipe.js"
 
 /** A node stopped while its job was already at the model: it finishes in the library, charged. */
 export const STOPPED_FINISHING_CODE = "stopped_finishing"
@@ -39,14 +39,36 @@ export const TIMED_OUT_FINISHING_MESSAGE = "Stopped waiting. This step had alrea
 
 /**
  * The models whose video lanes run through a route that follows a started run
- * to its end — the Seedance 2.x family, MAGI-2 and HappyWan today (the shared routable
- * list says it per model, `stopFinishesStartedRun`). Every job follows the
- * stop rule itself ({@link finishesWhenStopped}); this marks the lanes a
- * RESUMED run leaves to finish when it finds them started, instead of
- * cancelling and re-running them (`cancelInFlightChildJobs`).
+ * to its end — every model on the shared routable list
+ * (`stopFinishesStartedRun`, true for each of them), every Extend Video
+ * provider whose continuation such a model makes through its own send
+ * ({@link extendFollowsItsModel}), and the Seedance draft-finalize lane. Every
+ * job follows the stop rule itself ({@link finishesWhenStopped}); this marks
+ * the lanes a RESUMED run leaves to finish when it finds them started, instead
+ * of cancelling and re-running them — adopted by the node or fan-out iteration
+ * they belong to, which waits for them (`cancelInFlightChildJobs`, decided
+ * 2026-12-09).
  */
 export function followsStartedRunToEnd(model: unknown): boolean {
-  return stopFinishesStartedRun(model) || isSeedanceExtendProvider(model) || model === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  return stopFinishesStartedRun(model) || extendFollowsItsModel(model) || model === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+}
+
+/**
+ * Whether an Extend Video provider's started run is followed: its recipe's
+ * generation model is on the routable list and generates through that model's
+ * send (no `transport` of its own), which marks the job before its task exists
+ * on either route — so the extend job carries the same mark as that model's
+ * own runs (decided 2026-12-09). Read from the recipe table (`TAIL_RECIPES`),
+ * never a list of ids: every Seedance 2.x extend, HappyWan's, HappyWan
+ * Prime's and Kling 4.0's answer true; Gemini Omni Flash 1.2's, generated on
+ * its own lane where nothing marks the send, answers false, so a Stop there
+ * still cancels and refunds. A retired id is not a recipe's key and answers
+ * false.
+ */
+function extendFollowsItsModel(model: unknown): boolean {
+  if (typeof model !== "string" || !isTailRecipeProvider(model)) return false
+  const recipe = TAIL_RECIPES[model]
+  return recipe.transport === undefined && stopFinishesStartedRun(recipe.genModel)
 }
 
 const VIDEO_LANES: ReadonlySet<string> = new Set(ALTERNATE_ROUTE_JOB_TYPES)

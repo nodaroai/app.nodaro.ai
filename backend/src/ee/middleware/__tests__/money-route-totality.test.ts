@@ -73,6 +73,10 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
   // supplier, and what comes back, is the platform's call. The named write, never a bare
   // `updateSettingsRow(`, which would also catch the video-route PUTs.
   { re: /saveContentCheckSettingsRow\(/, what: "writes the content check settings (whether the platform checks supplier requests and results)" },
+  // A blocked result's kept charge (Admin → Content Check → Stuck charges): settling it charges its
+  // owner the held run; refunding it gives the hold back and stops any later charge.
+  { re: /keepBlockedCharge\(/, what: "settles a blocked result's kept charge (charges its owner)" },
+  { re: /refundKeptCharge\(/, what: "refunds a blocked result's kept charge to its owner" },
 ]
 
 /**

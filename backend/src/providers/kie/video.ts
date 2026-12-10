@@ -349,8 +349,8 @@ export { isSeedance2EditModeRejection, SEEDANCE_2_EDIT_MODE_PARAMS }
  * asked for.
  */
 /**
- * Every send of a routable model (`isRoutableVideoModel`: the Seedance 2.x
- * family and MAGI-2) states its route context — the job it runs for
+ * Every send of a routable model (`isRoutableVideoModel`: every model on the
+ * shared routable list) states its route context — the job it runs for
  * (`routeJob`), or that it has no row of its own (`routeRowless`) — so a
  * routed job can never reach the default upstream through a lane that forgot
  * to say whose run it is. The send sites are pinned by
@@ -380,8 +380,9 @@ async function defaultRouteSendOpts(
 ): Promise<Omit<ReconcileOpts, "routeJob" | "routeRowless" | "routeToken" | "routeSegmentKey">> {
   await assertDefaultRunAllowed({ provider, reconcileOpts, body, ...(facts ? { facts } : {}) })
   const { routeJob, routeRowless, routeToken: _routeToken, routeSegmentKey: _routeSegmentKey, ...upstreamOpts } = reconcileOpts ?? {}
-  // Marked only for a model whose started run a stop finishes (`stopFinishesStartedRun`,
-  // the shared routable list): any other model's stop stays what it was.
+  // Marked for every model on the shared routable list (`stopFinishesStartedRun`):
+  // a stop after this mark finishes the run, and a resumed run adopts the job
+  // instead of sending it again. Any other model's send is not marked here.
   if (routeJob && stopFinishesStartedRun(provider)) await markVideoSendStarted(routeJob.jobId)
   const parentJobId = routeRowless && stopFinishesStartedRun(provider) ? getJobId() : undefined
   if (parentJobId) await beginPlannedVideoSegment(parentJobId)
@@ -1764,6 +1765,7 @@ async function runWan3(
     audio: { sound: options?.sound, generateAudio: options?.generateAudio },
     seed: options?.seed,
     omitSeed: modelConfig.omitSeed,
+    referenceTaskType: options?.referenceTaskType,
   })
   if (droppedRefImages > 0) {
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the ${imageCap}-image cap`)

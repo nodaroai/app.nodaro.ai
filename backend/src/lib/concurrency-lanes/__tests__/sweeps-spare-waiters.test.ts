@@ -100,7 +100,7 @@ vi.mock("../../../services/workflow-engine/node-executor.js", () => ({
   loadCompletedFanOutIterations: vi.fn(async () => new Map()),
 }))
 vi.mock("../../reconcile/cancel-inflight-jobs.js", () => ({
-  cancelInFlightChildJobs: vi.fn(async () => ({ cancelled: 0, adoptable: new Map() })),
+  cancelInFlightChildJobs: vi.fn(async () => ({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() })),
 }))
 vi.mock("../../../services/execution-stats.js", () => ({ buildStatsKey: () => null, upsertExecutionStats: async () => undefined }))
 vi.mock("../../admin-check.js", () => ({ warmAdminCache: vi.fn(), checkIsAdmin: async () => false }))

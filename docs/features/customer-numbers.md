@@ -137,17 +137,22 @@ range of one. Every day is a UTC day.
 
 **Against the same days earlier.** Every number of the first three parts is set against
 the same days 7, 14 and 21 days before, side by side, so each day is set against the
-same weekday. In the table of the whole path each earlier period has a column, and a
-switch above the table picks what it compares. **Percentages** (the default): the
-row's percentage then and how it moved, in points, with the earlier count and its
-change below. A step can grow in count and still do worse: 20 of 50 now after 10 of 20
-then is twice the count and −10 points (40% after 50%). A row whose two percentages are
+same weekday. One switch at the top of the page picks what is compared, for every part
+at once: **Percentages** (the default) or **Counts**. In the table of the whole path
+each earlier period has a column. **Percentages**: the
+row's percentage then and its change as a share of what it was, with the earlier count
+and its change below. A step can grow in count and still do worse: 20 of 50 now after
+10 of 20 then is twice the count and −20% (40% after 50%). A row whose two percentages are
 not of the same step, or that has none, gives its count instead. **Counts**: the count
-then, the change to the days picked in percent ("+12%" is 12% more than then), and how
-the row's percentage moved, in points, below. Under a
+then, the change to the days picked in percent ("+12%" is 12% more than then), and the
+change of the row's percentage below. Under a
 bar of the visitors, a cell of a service and a step of the account funnel, one line
 gives the three changes ("7d +12% · 14d −3% · 21d +40%"); pointing at one shows the
-earlier number.
+earlier number. Comparing percentages, a bar or a step that has a rate on the step
+before it is compared by that rate, and its line starts with "rate" ("rate 7d −20%"
+is a rate a fifth lower than 7 days before), with "—" for earlier days that have no
+rate of the same step. A number with no rate (the first bar, a bar in another unit, a
+cell of a service) keeps to its count. Comparing counts, every line is of its count.
 
 The earlier accounts are read **as they stood** 7, 14 and 21 days ago: only the
 accounts that had signed up by then, and only the steps they had taken by then. So both

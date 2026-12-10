@@ -315,7 +315,7 @@ describe("the UGC jobs a run owns: resume, cancel, progress, and the charge", ()
     const c = ctx(false, { onJobProgress: vi.fn() }) as unknown as { onJobCreated: ReturnType<typeof vi.fn>; onJobProgress: ReturnType<typeof vi.fn> }
     const r = await run(SCRIPT, SCRIPT_INPUTS, c as never)
     // What a run's cancel and a resume select the execution's jobs by.
-    expect(updates).toEqual([{ input_data: { node_id: "script" }, workflow_execution_id: "exec-1" }])
+    expect(updates).toEqual([{ input_data: { node_id: "script", subWorkflowScope: [] }, workflow_execution_id: "exec-1" }])
     expect(selects[0]).toBe("input_data, workflow_execution_id, status")
     // The run maps the job to the node: its job link, and the progress the poll reports.
     expect(c.onJobCreated).toHaveBeenCalledWith("script", "job-s")
@@ -328,7 +328,7 @@ describe("the UGC jobs a run owns: resume, cancel, progress, and the charge", ()
     fetchMock.mockResolvedValueOnce(reply(200, { jobId: "job-c" }))
     rows.push(STAMP_ROW, CLIP_ROW)
     await run(CLIP, CLIP_INPUTS, ctx(), 2)
-    expect(updates).toEqual([{ input_data: { node_id: "clip", iterationIndex: 2 }, workflow_execution_id: "exec-1" }])
+    expect(updates).toEqual([{ input_data: { node_id: "clip", iterationIndex: 2, subWorkflowScope: [] }, workflow_execution_id: "exec-1" }])
   })
 
   it("every UGC call carries the run's own key for the node and its iteration", async () => {
@@ -399,7 +399,7 @@ describe("the UGC jobs a run owns: resume, cancel, progress, and the charge", ()
     rows.push({ input_data: { node_id: "clip" }, workflow_execution_id: "exec-1", status: "completed" }, CLIP_ROW)
     const r = await run(CLIP, CLIP_INPUTS)
     expect(r.creditsUsed).toBe(412)
-    expect(updates).toEqual([{ input_data: { node_id: "clip" }, workflow_execution_id: "exec-1" }])
+    expect(updates).toEqual([{ input_data: { node_id: "clip", subWorkflowScope: [] }, workflow_execution_id: "exec-1" }])
   })
 })
 

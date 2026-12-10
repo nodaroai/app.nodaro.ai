@@ -66,6 +66,12 @@ export type PolicyBlockHint = {
   policyId: string
   reason: string
   hookPoint: "request" | "result"
+  /**
+   * `true` on a blocked RESULT whose charge was kept: the run was charged as
+   * if it had completed, and its credits are not returned. Absent on every
+   * block that was refunded.
+   */
+  creditsKept?: true
 }
 
 /**

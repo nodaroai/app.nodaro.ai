@@ -29,6 +29,14 @@ import { rawBodyRecord } from "../lib/run-model.js"
 import { DUBBING_MAX_DURATION_SEC, DUBBING_FALLBACK_SECONDS } from "../providers/elevenlabs/dubbing.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
 import { dropClientMeasureFields, requestMeasure, setRequestMeasure } from "../lib/request-measure.js"
+import {
+  isSeedAudioDubbing,
+  measureSeedAudioDubbing,
+  seedAudioDubbingBaseCredits,
+  seedAudioDubbingCreditId,
+  submitSeedAudioDubbing,
+} from "./dubbing-seed-audio.js"
+import { SEED_AUDIO_DUBBING_ID } from "@nodaro/shared/models"
 
 export { DUBBING_MAX_DURATION_SEC, DUBBING_FALLBACK_SECONDS }
 
@@ -110,8 +118,10 @@ export async function refuseDubbingUnderVoiceLock(_req: FastifyRequest, reply: F
  * probeDurationPreHandler (video-sfx) / probeAudioDurationPreHandler (ai-avatar).
  */
 export async function probeDubbingDurationPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  dropClientMeasureFields(req.body, [DUBBING_SPAN_FIELD])
+  dropClientMeasureFields(req.body, [DUBBING_SPAN_FIELD, "__probedDuration", "__probedCreditId"])
   req.probedDuration = undefined
+  // Seed Audio 1.5 (routes/dubbing-seed-audio.ts): its own body, measure and price.
+  if (isSeedAudioDubbing(req.body)) return measureSeedAudioDubbing(req, reply)
   const body = (req.body ?? {}) as Record<string, unknown>
   // A link handed to the dubbing service is an import of that link: refused
   // when two URL parsers would read it differently, then held to the gate
@@ -328,10 +338,17 @@ export async function dubbingRoutes(app: FastifyInstance) {
     preHandler: [
       refuseDubbingUnderVoiceLock,
       probeDubbingDurationPreHandler,
-      creditGuard((req) => dubbingModelIdentifier((req.body as Record<string, unknown>)?.targetLanguage), {
-        runModel: (req) => dubbingModelIdentifier(rawBodyRecord(req).targetLanguage),
-        computeCredits: dubbingRequestBaseCredits,
+      // One guard for both lanes: a Seed Audio 1.5 dub holds its video's per-second row.
+      creditGuard((req) => isSeedAudioDubbing(req.body)
+        ? seedAudioDubbingCreditId(req)
+        : dubbingModelIdentifier((req.body as Record<string, unknown>)?.targetLanguage), {
+        runModel: (req) => isSeedAudioDubbing(rawBodyRecord(req))
+          ? SEED_AUDIO_DUBBING_ID
+          : dubbingModelIdentifier(rawBodyRecord(req).targetLanguage),
+        computeCredits: (parsedBody, req) => isSeedAudioDubbing(req.body)
+          ? seedAudioDubbingBaseCredits(req)
+          : dubbingRequestBaseCredits(parsedBody, req),
       }),
     ],
-  }, (req, reply) => submitDubbing(req, reply))
+  }, (req, reply) => (isSeedAudioDubbing(req.body) ? submitSeedAudioDubbing(req, reply) : submitDubbing(req, reply)))
 }

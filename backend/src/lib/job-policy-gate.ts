@@ -24,13 +24,16 @@
  */
 import { setStoreLimit } from "./image-set-storage.js"
 import { supabase } from "./supabase.js"
-import { hasAdmin } from "./config.js"
+import { hasAdmin, hasCredits } from "./config.js"
 import { markJobFailed, markJobFailedDetailed, type JobFailureOutcome } from "./job-failure.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
 import { refundReservedCreditsForJob } from "./credits-job-lifecycle.js"
 import { insertAppReport } from "./app-reports.js"
-import { policyBlockHint } from "./safety-block.js"
-import { CONTENT_CHECK_BLOCK_REASON } from "./content-check.js"
+import { isKeptChargeHint, policyBlockHint } from "./safety-block.js"
+import { CONTENT_CHECK_BLOCK_REASON, CONTENT_CHECK_RESULT_KEPT_MESSAGE } from "./content-check.js"
+import type { ContentCheckBlock } from "./content-check-run.js"
+import { chargedBlockMark, withoutChargedBlockMark } from "./charged-block.js"
+import type { FinalizedSettle } from "./finalized-settle.js"
 import {
   ALL_POLICIES_ALLOWED_ID,
   applyJobResultPolicies,
@@ -341,18 +344,25 @@ async function applyBlock(
   return "blocked"
 }
 
-/** The block's compare-and-set: the live job failed with the block's sentence and hint, its output withheld. */
+/**
+ * The block's compare-and-set: the live job failed with the block's sentence
+ * and hint, its output withheld. `kept` (the content check's result block
+ * alone): the job keeps its charge, and the mark that says so (migration 940,
+ * lib/charged-block.ts) is written in this same compare-and-set, with the
+ * completion's settlement inputs. The caller's own columns never carry it.
+ */
 function failBlockedJob(
   jobId: string,
   fields: Record<string, unknown>,
   policyId: string,
   userMessage: string,
   rowOutputData: Record<string, unknown> | null,
+  kept?: { readonly replay: HeldCommitReplay; readonly holdId: string },
 ): ReturnType<typeof markJobFailedDetailed> {
-  const { output_data: _withheld, ...columns } = fields
+  const { output_data: _withheld, ...columns } = withoutChargedBlockMark(fields)
   return markJobFailedDetailed(jobId, {
     error_message: userMessage,
-    error_hint: policyBlockHint(policyId, userMessage, "result"),
+    error_hint: policyBlockHint(policyId, userMessage, "result", kept ? { creditsKept: true } : undefined),
     extra: {
       ...columns,
       // D19's boundary is a NULL `output_data`, and STRIPPING the key is not
@@ -365,6 +375,7 @@ function failBlockedJob(
       // in none of its five selects and outside 347's column GRANT, so the
       // checkpoint stays available for forensics without being owner-visible.
       ...(rowOutputData ? { held_output_data: rowOutputData } : {}),
+      ...(kept ? chargedBlockMark(kept.replay, kept.holdId) : {}),
     },
   })
 }
@@ -384,6 +395,16 @@ async function undoBlockedJob(
   // its charge is committed, not reserved — reversed here too, with its
   // settled side holds (R57's shape).
   await refundSettledLlmChargesSafely(jobId)
+  await deleteBlockedOutputs(jobId, fields, rowOutputData, rowInputData)
+}
+
+/** Every file a blocked job stored, deleted (its bytes given back to its owner). */
+async function deleteBlockedOutputs(
+  jobId: string,
+  fields: Record<string, unknown>,
+  rowOutputData: Record<string, unknown> | null,
+  rowInputData: Record<string, unknown> | null | undefined,
+): Promise<void> {
   // Both sources, uncapped: what the caller was about to publish AND whatever a
   // mid-run checkpoint already wrote onto the row. `held_objects`' cap is a
   // review-UI bound; applying it here would leave a 25-segment job's tail live
@@ -393,51 +414,149 @@ async function undoBlockedJob(
   await deleteOwnedObjects(jobId, allOwnedObjects(jobId, fields.output_data as Record<string, unknown> | undefined, rowOutputData), { refundOwner: true, ...setHintOf(rowInputData) })
 }
 
+/** What the content check's result block is applied with (lib/content-check-result.ts). */
+export interface ContentCheckResultBlockContext {
+  /** Which funnel completes the job: only `finalize` carries its own commit's settlement inputs. */
+  readonly funnel?: "finalize" | "direct"
+  /** The completion's settlement inputs (`HeldCommitReplay`), what a kept charge is settled with. */
+  readonly commitReplay?: HeldCommitReplay
+  /** The check's record (`content_checks.id`): a kept charge is recorded there, and is kept only with one. */
+  readonly checkId?: string | null
+  /** The completion funnel's own step-5 settle, handed in by the funnel (lib/finalized-settle.ts). Absent: nothing is kept. */
+  readonly settle?: FinalizedSettle
+}
+
+/** The block as the result hook hands it (`ContentCheckBlock`, lib/content-check-run.ts). */
+export type ContentCheckResultBlock = Pick<ContentCheckBlock, "message" | "mode" | "severe" | "fromCheckError">
+
+/**
+ * Whether a result block may keep its charge (decided 2026-12-09), decided
+ * BEFORE anything is read, so every other block reads and writes exactly what
+ * it did before: `enforce`, a deployment with credits, a block that is the
+ * check's own answer (a severe one included; a check that could not answer
+ * refunds), a record of the check to keep it on, and the funnel's own settle.
+ */
+function blockMayKeepCharge(block: ContentCheckResultBlock, ctx: ContentCheckResultBlockContext): boolean {
+  return block.mode === "enforce" && !block.fromCheckError && hasCredits() && typeof ctx.checkId === "string" && ctx.checkId.length > 0 && ctx.settle !== undefined
+}
+
 /**
  * The content check's result block (lib/content-check-result.ts): the gate's
- * own block action, with the check's sentence. The job fails, its credits are
- * given back and every file it stored is deleted, exactly as a policy's
- * result block. No decision row is written: the check keeps its own record.
- * Never throws (as `applyBlock`); a row confirmed absent has nothing to block.
+ * own block action, with the check's sentence. The job fails and every file it
+ * stored is deleted, exactly as a policy's result block. No decision row is
+ * written: the check keeps its own record. Never throws (as `applyBlock`); a
+ * row confirmed absent has nothing to block.
+ *
+ * ITS CHARGE. Given back, as a policy's block gives it back — unless the block
+ * keeps it ({@link blockMayKeepCharge}) and the platform can settle it exactly
+ * as the completion would have (`planKeptCharge`, lib/content-check-charge.ts).
+ * Then the compare-and-set that fails the job writes the mark, the kept
+ * sentence and its hint (`creditsKept`), and the charge is settled after it
+ * (`keepBlockedCharge`): never refunded, and never above the completion's.
  *
  * Unlike a policy's block, nothing re-applies this one on a later completion
  * (there is no stored decision to re-apply), so a compare-and-set that met a
- * database error is tried once more, and if it fails again the completion goes
- * on unblocked, with an alert: answering "blocked" then would leave the job
+ * database error is tried again, and if it fails twice the completion goes on
+ * unblocked, with an alert: answering "blocked" then would leave the job
  * live with its files at their public addresses and nothing saying so, while
  * a completion that goes on either lands (the result delivered, the alert
  * names the job) or meets the same database error and takes the job's own
- * retry, which checks the result again. A row that had already ended (a
- * cancel won the race) is left as it is, reported under the check's own name.
+ * retry, which checks the result again. A marked compare-and-set that meets
+ * an error (a database without the mark's columns yet included) is never
+ * counted as one of those two: the block is then written without the mark,
+ * the plain sentence and the refund. A row that had already ended (a cancel
+ * won the race) is left as it is, reported under the check's own name.
  */
 export async function applyContentCheckResultBlock(
   jobId: string,
   fields: Record<string, unknown>,
-  userMessage: string,
+  block: ContentCheckResultBlock,
+  ctx: ContentCheckResultBlockContext = {},
 ): Promise<"blocked" | "allow"> {
   const read = await loadGateRow(jobId)
   // Confirmed absent: nothing to block, and the completion's own CAS misses too.
   if (read.kind === "missing") return "allow"
   const row = read.kind === "row" ? read.row : null
-  let flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, userMessage, row?.output_data ?? null)
-  if (flipped === "error") flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, userMessage, row?.output_data ?? null)
+  const rowOutput = row?.output_data ?? null
+  // The charge is kept only with the completion's own figures; a row that could not be read keeps nothing.
+  const charge = row && blockMayKeepCharge(block, ctx) ? await import("./content-check-charge.js") : null
+  const plan = charge && row ? await charge.planKeptCharge(jobId, row, ctx) : null
+  // Whether a write of this block met an error: its answer may have been lost while the write landed.
+  let erred = false
+  let flipped: JobFailureOutcome = "error"
+  if (plan) {
+    flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, CONTENT_CHECK_RESULT_KEPT_MESSAGE, rowOutput, plan)
+    if (flipped === "error") erred = true
+  }
+  let kept = plan !== null && flipped !== "error"
+  if (!kept) {
+    flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, block.message, rowOutput)
+    if (flipped === "error") {
+      erred = true
+      flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, block.message, rowOutput)
+    }
+  }
   if (flipped === "error") {
     console.error(`[ALERT] [content-check] job ${jobId}: the result check blocked the result, but the job could not be failed for it (a database error, twice); the completion goes on unblocked`)
     return "allow"
   }
   if (flipped === "missed") {
-    console.warn(`[content-check] job ${jobId}: the result check blocked the result, but the job had already ended; it is left as it is`)
-    await insertAppReport({
-      node: "content-check",
-      kind: "content-check-result-lost-race",
-      severity: "warning",
-      title: `job ${jobId}: a content-check result block failed no row; the job had already ended`,
-      jobId,
-    })
+    // A write of this block that met an error may have landed with only its answer lost: a row failed with
+    // the content check's own result hint is then this block's, not a race lost to another writer.
+    const own = erred ? await ownResultBlock(jobId) : null
+    if (own === null) {
+      console.warn(`[content-check] job ${jobId}: the result check blocked the result, but the job had already ended; it is left as it is`)
+      await insertAppReport({
+        node: "content-check",
+        kind: "content-check-result-lost-race",
+        severity: "warning",
+        title: `job ${jobId}: a content-check result block failed no row; the job had already ended`,
+        jobId,
+      })
+      return "blocked"
+    }
+    kept = own === "kept"
+  }
+  if (kept && charge && ctx.settle) {
+    // The files go first: a settle can be slow (a routed one reads its route), and a crash in it must not
+    // leave a blocked result at its public keys. The settle never reads them.
+    await deleteBlockedOutputs(jobId, fields, rowOutput, row?.input_data ?? null)
+    // Settled after the flip, never before: the compare-and-set decides once (a charge committed ahead of a
+    // flip that then missed would charge a cancelled job), and a routed or managed settle needs an ended job.
+    await charge.keepBlockedCharge(jobId, ctx.checkId, { settle: ctx.settle })
     return "blocked"
   }
-  await undoBlockedJob(jobId, fields, row?.output_data ?? null, row?.input_data ?? null)
+  await undoBlockedJob(jobId, fields, rowOutput, row?.input_data ?? null)
+  // Under enforce with credits, the record says the charge was given back (record mode writes nothing new).
+  if (block.mode === "enforce" && hasCredits() && ctx.checkId) await recordChargeRefunded(jobId, ctx.checkId)
   return "blocked"
+}
+
+/**
+ * Whether the row is failed with the content check's own result block (its
+ * hint): "kept" when that block kept the charge, "refunded" when it did not;
+ * null for anything else, or a read that fails (a lost race, as before).
+ */
+async function ownResultBlock(jobId: string): Promise<"kept" | "refunded" | null> {
+  try {
+    const { data, error } = await supabase.from("jobs").select("status, error_hint").eq("id", jobId).single()
+    if (error || !data) return null
+    const row = data as { status?: unknown; error_hint?: unknown }
+    const hint = row.error_hint as { kind?: unknown; policyId?: unknown; hookPoint?: unknown } | null | undefined
+    if (row.status !== "failed" || hint?.kind !== "policy-block" || hint.policyId !== CONTENT_CHECK_BLOCK_REASON || hint.hookPoint !== "result") return null
+    return isKeptChargeHint(hint) ? "kept" : "refunded"
+  } catch {
+    return null
+  }
+}
+
+/** A refunded block's record (`content_checks.charge_kept = false`). Best effort (logged). */
+async function recordChargeRefunded(jobId: string, checkId: string): Promise<void> {
+  const table = supabase.from("content_checks" as "assets") as unknown as {
+    update(values: { charge_kept: boolean }): { eq(column: string, value: string): { eq(column: string, value: string): PromiseLike<{ error: { message: string } | null }> } }
+  }
+  const { error } = await table.update({ charge_kept: false }).eq("id", checkId).eq("job_id", jobId)
+  if (error) console.warn(`[content-check] job ${jobId}: that its charge was given back was not recorded: ${error.message}`)
 }
 
 /**

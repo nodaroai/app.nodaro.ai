@@ -1695,6 +1695,8 @@ export type PluginJobErrorHint =
       /** User-safe by contract. */
       reason: string
       hookPoint: "request" | "result"
+      /** A withheld result whose charge was kept: its credits are not returned. ADDITIVE-OPTIONAL. */
+      creditsKept?: true
     }
   | {
       /** A credit reservation was refused partway (`insufficient_credits`, …). */
@@ -7278,6 +7280,19 @@ export interface PluginUgcService {
    * plugin (or with no plugin): the host checks no claim and prices every clip in full.
    */
   clipContentKey?(ticket: unknown, nonce: number, runKey?: string): string | null
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — an older host never asks it. The catalog video
+   * model ids (`MODEL_CATALOG` keys) UGC Clip renders its clips with. Read ONCE, when the plugins
+   * load (`private-plugins/ugc-clip-ceiling-registry.ts`): the longest clip those models declare
+   * (their catalog `durations`) is the length a quote and a listing plan each UGC Clip at, before it
+   * runs, for a step priced by the length it is handed (Trim, Loop, Combine Videos, Video SFX …),
+   * and the editor is told it through `GET /v1/surface/availability`. A run is never priced from it:
+   * holds and charges measure the real clip. An id that is not a catalog video model declaring a clip
+   * length is ignored, with one warning naming it. Absent, a throw, not a list, or a list with no
+   * usable id: nothing is registered, and every UGC Clip is planned at the longest clip any catalog
+   * video model declares (decided 2026-12-09).
+   */
+  clipModels?(): readonly string[]
 }
 
 export interface PluginVideoAssemblyInput {

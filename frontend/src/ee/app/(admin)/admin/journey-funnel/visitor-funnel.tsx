@@ -5,7 +5,7 @@ import { ratioSentence } from "@/ee/components/admin/journey/format"
 import type { CountryConsent, MarkCoverage, SiteMark, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
 import { BAR_TONES } from "./funnel-chart"
 import { barWidths, dayAfter, dayLabel, markNote } from "./funnel-copy"
-import { Deltas, type EarlierValue } from "./deltas"
+import { Deltas, type EarlierCompare, type EarlierRate, type EarlierValue } from "./deltas"
 import type { EarlierSite } from "./references"
 import { ServiceTable } from "./service-table"
 import { UniquePeople } from "./unique-people"
@@ -27,6 +27,18 @@ function earlierOf(earlier: readonly EarlierSite[], mark: SiteMark, pick: (view:
   return earlier.map((e) => ({ offset: e.offset, value: e.view && e.view.markCoverage[mark].coverage === "whole" ? pick(e.view) : null }))
 }
 
+/** A bar's rate on the bar before it, now and on the earlier days, where both are counted over every day. */
+function rateOf(earlier: readonly EarlierSite[], step: VisitorBar, before: VisitorBar): EarlierRate {
+  const rate = (part: number, whole: number) => (whole > 0 ? part / whole : null)
+  return {
+    current: rate(step.count, before.count),
+    earlier: earlier.map((e) => {
+      const whole = e.view && e.view.markCoverage[step.mark].coverage === "whole" && e.view.markCoverage[before.mark].coverage === "whole"
+      return { offset: e.offset, value: e.view && whole ? rate(step.pick(e.view), before.pick(e.view)) : null }
+    }),
+  }
+}
+
 interface VisitorBar {
   readonly label: string
   readonly count: number
@@ -45,7 +57,7 @@ interface VisitorBar {
  * counted over the whole range narrows nothing after it and gets no rate; the
  * last bar is in accounts, so it gets no rate on the visitor-days before it.
  */
-function VisitorSteps({ view, earlier }: { readonly view: SiteStepsView; readonly earlier: readonly EarlierSite[] }) {
+function VisitorSteps({ view, earlier, compare }: { readonly view: SiteStepsView; readonly earlier: readonly EarlierSite[]; readonly compare: EarlierCompare }) {
   const c = view.markCoverage
   const steps: readonly VisitorBar[] = [
     { label: "Signed-out visitor-days", count: view.visitors, unit: "visitor-days", verb: null, coverage: c.visit, mark: "visit", pick: (v) => v.visitors },
@@ -78,7 +90,13 @@ function VisitorSteps({ view, earlier }: { readonly view: SiteStepsView; readonl
               </span>
               <span className="text-xl font-bold tabular-nums">{fmt(step.count)}</span>
             </div>
-            <Deltas current={whole[i] ? step.count : null} earlier={earlierOf(earlier, step.mark, step.pick)} className="justify-center pt-1" />
+            <Deltas
+              current={whole[i] ? step.count : null}
+              earlier={earlierOf(earlier, step.mark, step.pick)}
+              rate={rated && before ? rateOf(earlier, step, before) : undefined}
+              compare={compare}
+              className="justify-center pt-1"
+            />
             {note && <p className="pt-1 text-xs italic text-muted-foreground">{note}</p>}
             {step.label === "Reached sign-in" && (
               <p className="pt-1 text-sm text-muted-foreground" data-testid="pricing-opened">
@@ -181,12 +199,12 @@ function ConsentByCountry({ rows }: { readonly rows: readonly CountryConsent[] |
   )
 }
 
-function Body({ view, earlier }: { readonly view: SiteStepsView; readonly earlier: readonly EarlierSite[] }) {
+function Body({ view, earlier, compare }: { readonly view: SiteStepsView; readonly earlier: readonly EarlierSite[]; readonly compare: EarlierCompare }) {
   const signedInNote = markNote(view.markCoverage.visit)
   return (
     <>
       {nothingCounted(view) && <p className="text-sm italic text-muted-foreground">Nothing is counted yet.</p>}
-      <VisitorSteps view={view} earlier={earlier} />
+      <VisitorSteps view={view} earlier={earlier} compare={compare} />
       <div className="space-y-1 text-sm text-muted-foreground">
         <p>
           {fmt(view.signups.total)} new accounts in all; {fmt(view.signups.countedVisitor)} of them were counted as visitors the same day.
@@ -225,10 +243,13 @@ export function VisitorStepsSection({
   days,
   onFirstWholeDay,
   earlier = [],
+  compare = "share",
 }: {
   readonly days: SiteStepsDays | null
   /** The same days earlier, which the steps and each service are set against. */
   readonly earlier?: readonly EarlierSite[]
+  /** What each bar's line compares with the earlier days: the page's one choice. */
+  readonly compare?: EarlierCompare
   /** Told the counter's first whole day when it started inside the range asked for. */
   readonly onFirstWholeDay?: (day: string) => void
 }) {
@@ -265,7 +286,7 @@ export function VisitorStepsSection({
       ) : view ? (
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={isPlaceholderData} className={`space-y-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
-          <Body view={view} earlier={earlier} />
+          <Body view={view} earlier={earlier} compare={compare} />
         </div>
       ) : null}
     </section>

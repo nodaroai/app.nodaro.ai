@@ -24,8 +24,9 @@ describe("resolvedModelOfJob", () => {
   })
 
   it("every default — the model a payload naming none runs — is a catalog or LLM id", () => {
-    // Models the catalog does not list keep their own id: video-mask's SAM; extend-video has no default.
-    const notInCatalog = new Set<string>([DEFAULT_VIDEO_MASK_PROVIDER])
+    // Models the catalog does not list keep their own id: video-mask's SAM, Demucs (its price id)
+    // and MMAudio; extend-video has no default.
+    const notInCatalog = new Set<string>([DEFAULT_VIDEO_MASK_PROVIDER, "audio-separation", "replicate-mmaudio"])
     const offenders = Object.keys(RESOLVED_MODEL_OF_JOB).flatMap((job) => {
       const id = resolvedModelOfJob(job, { text: "hello" })
       if (id === undefined) return job === "extend-video" ? [] : [`${job}: none`]

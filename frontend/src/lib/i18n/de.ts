@@ -1742,6 +1742,7 @@ export const de: ChromeDict = {
   "vidcfg.resWithCredits": "{res} ({credits} Credits)",
   "vidcfg.descSeedanceExtend": "Verlängert JEDES verbundene Video: Seedance 2 erstellt, was als Nächstes passiert (inklusive Ton), und das Ergebnis wird zu einem nahtlosen Clip zusammengefügt.",
   "vidcfg.descKlingExtend": "Verlängert JEDES verbundene Video: Kling 4 erstellt, was als Nächstes passiert (inklusive Ton), und das Ergebnis wird zu einem nahtlosen Clip zusammengefügt.",
+  "vidcfg.descHappyWanExtend": "Verlängert JEDES verbundene Video: HappyWan erstellt, was als Nächstes passiert (Ton an, sofern nicht ausgeschaltet), und das Ergebnis wird zu einem nahtlosen Clip zusammengefügt.",
   "vidcfg.descPixverseExtend": "Verlängert JEDES verbundene Video: PixVerse V6 erstellt, was als Nächstes passiert (mit Ton, sofern du ihn nicht ausschaltest), und nur das neue Material wird zu einem nahtlosen Clip an dein Originalvideo angefügt.",
   "vidcfg.descGeminiOmniExtend": "Verlängert ein verbundenes Video in 16:9 oder 9:16: Gemini Omni Flash 1.2 erstellt aus den letzten 10 Sekunden, was als Nächstes passiert (mit Ton), und nur das neue Material wird an dein Originalvideo angefügt. Dialoge werden nicht fortgeführt.",
   "vidcfg.descGrokExtend": "Verlängert ein Grok-Imagine-Video, das du hier erstellt hast (aus Text oder einem Bild): Verbinde den Grok-Imagine-Node, der es erstellt hat. Grok fügt 6 oder 10 Sekunden in der Auflösung dieses Videos hinzu und liefert das ganze Video mit den neuen Sekunden zurück. Hochgeladene Videos oder Videos anderer Modelle kann es nicht verlängern.",
@@ -7220,6 +7221,7 @@ export const de: ChromeDict = {
   "node.policyBlock.title": "Durch Inhaltsrichtlinie blockiert",
   "node.policyBlock.desc": "Diese Anfrage wurde vor der Ausführung blockiert.",
   "node.policyBlock.outputWithheld": "Das Ergebnis wurde blockiert und nicht gespeichert.",
+  "node.policyBlock.creditsKept": "Die Credits für diesen Lauf werden nicht zurückerstattet.",
   "node.editPromptMode": "Prompt bearbeiten",
   "node.showFinalPromptMode": "Zusammengesetzten finalen Prompt anzeigen",
   "node.showEditAndFinalMode": "Bearbeitung + Final anzeigen",
@@ -11847,6 +11849,7 @@ export const de: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "„Vor dem Rendern prüfen“ ist nicht verfügbar, wenn der Node einmal pro Listeneintrag läuft – deaktiviere es, um die Liste auszuführen.",
   "nodeRun.stoppedFinishing": "Gestoppt. Dieser Schritt war bereits an das Modell gesendet, daher wird er in „Meine Bibliothek“ fertiggestellt und berechnet.",
   "nodeRun.timedOutFinishing": "Warten beendet. Dieser Schritt war bereits an das Modell gesendet, daher wird er in „Meine Bibliothek“ fertiggestellt und berechnet.",
+  "nodeRun.stoppedNotRerun": "Gestoppt. Die Anfrage dieses Schritts wurde gesendet, aber es kann kein Ergebnis mehr ankommen, daher wurden die Credits zurückerstattet. Er wurde nicht erneut ausgeführt, weil der Lauf gestoppt wurde.",
   "nodeRun.usecaseListDriven": "Der Node „{label}“ verarbeitet eine Aufnahme. Nutze für jede Aufnahme eine eigene Workflow-Ausführung.",
   "nodeRun.usecaseListDrivenEpisode": "Der Node „{label}“ verarbeitet die Aufnahmen eines Gesprächs. Nutze für jede Episode eine eigene Workflow-Ausführung.",
   "nodeRun.clipPackNoneRendered": "Keiner der {count} Clips konnte gerendert werden: {reason}.",
@@ -13939,4 +13942,14 @@ export const de: ChromeDict = {
   "proccfg.tightenTightnessStandard": "Standard – Pausen über {min} ms werden auf {kept} ms gekürzt",
   "proccfg.tightenTightnessTight": "Straff – Pausen über {min} ms werden auf {kept} ms gekürzt",
   // gen:units end
+  // Seed Audio 1.5 on the audio nodes
+  "audiocfg.seedTracksPrompt": "Zu trennende Spuren (optional)",
+  "audiocfg.seedTracksPh": "z. B. die Stimme des Erzählers; der Regen; das Klavier",
+  "audiocfg.seedTracksHint": "Leer: Dialog oder Gesang, Soundeffekte und Musik. Berechnet pro Sekunde jeder gelieferten Spur.",
+  "audiocfg.seedDubSource": "Die Sprache im Video muss Chinesisch oder Englisch sein.",
+  "audiocfg.seedV2aPh": "Eine regnerische Straße bei Nacht. Der Wächter ruft „Stehen bleiben!“",
+  "audiocfg.seedV2aHint": "Setze jede gesprochene Zeile in Anführungszeichen. Verbinde bis zu 6 Referenzstimmen (je 2–30 s).",
+  "audiocfg.seedScenePh": "Ein volles Café. Anna: „Du bist schon wieder zu spät.“ Ben lacht: „Stau.“ Leiser Jazz läuft.",
+  "audiocfg.seedSceneHint": "Ein Prompt für die ganze Szene: jede gesprochene Zeile in Anführungszeichen, dazu die Geräusche und die Musik.",
+  "audiocfg.seedSceneRefsHint": "Verbinde bis zu 6 Referenzstimmen (je 2–30 s) oder ein Szenenbild, nicht beides.",
 }

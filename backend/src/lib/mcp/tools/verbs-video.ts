@@ -133,6 +133,8 @@ const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" |
   "seedance-2-0-extend": "url",
   "kling-4-extend": "url",
   "gemini-omni-flash-1-2-extend": "url",
+  "happywan-extend": "url",
+  "happywan-prime-extend": "url",
   "pixverse-v6-extend": "url",
   // Grok continues only a Grok Imagine video made here, by its task (as VEO's).
   "grok-extend": "task",
@@ -184,11 +186,18 @@ const URL_EXTEND_RESOLUTIONS_BY_MODEL = [
 const REFERENCE_EXTEND_LABEL = URL_EXTEND_MODELS.filter((p) => (EXTEND_REFERENCE_IMAGE_PROVIDERS as readonly string[]).includes(p)).join(" / ")
 /** The offered models with a sound switch: Seedance's and PixVerse V6's (Kling 4's sound is always on). */
 const SOUND_EXTEND_LABEL = URL_EXTEND_MODELS.filter(extendHasSoundSwitch).join(" / ")
-/** "seedance-2-5-extend 4–30 seconds (default 8)", one per model the `duration` lever sets. */
-const LENGTH_EXTEND_WINDOWS = LENGTH_EXTEND_MODELS.map((p) => {
-  const defaultSec = MODEL_CATALOG[p]?.defaultDuration
-  return `${p} ${describeSeconds(EXTEND_DURATION_SECONDS[p])}${defaultSec !== undefined ? ` (default ${defaultSec})` : ""}`
-}).join(", ")
+/**
+ * "seedance-2-5-extend 4–30 seconds (default 8)", per model the `duration`
+ * lever sets, models with the same window together ("happywan-extend /
+ * happywan-prime-extend 2–45 seconds (default 5)"), as the resolutions are.
+ */
+const LENGTH_EXTEND_WINDOWS = [
+  ...LENGTH_EXTEND_MODELS.reduce((groups, p) => {
+    const defaultSec = MODEL_CATALOG[p]?.defaultDuration
+    const key = `${describeSeconds(EXTEND_DURATION_SECONDS[p])}${defaultSec !== undefined ? ` (default ${defaultSec})` : ""}`
+    return groups.set(key, [...(groups.get(key) ?? []), p])
+  }, new Map<string, string[]>()),
+].map(([window, models]) => `${models.join(" / ")} ${window}`).join(", ")
 
 /**
  * The `model` argument: one of {@link EXTEND_MODELS}. A retired id (the earlier

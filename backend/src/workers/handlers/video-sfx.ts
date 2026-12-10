@@ -32,6 +32,10 @@ import {
 } from "../shared.js"
 import { finalizeJobWithMedia } from "../../lib/job-finalize.js"
 import { capVideoSfxSource } from "./video-sfx-cap.js"
+import { SEED_AUDIO_V2A_ID, type SeedAudioOutputFormat } from "@nodaro/shared/models"
+import { runSeedAudioV2aJob } from "./seed-audio.js"
+import { assertUnnamedVoicesAllowed } from "../../lib/voice-lock.js"
+import { SEED_AUDIO_VOICE_LOCK_MESSAGE } from "../../lib/seed-audio-checks.js"
 
 /**
  * Shape of `jobs.input_data` written by the route at
@@ -51,6 +55,11 @@ interface VideoSfxInputData {
   seed?: number
   duration_seconds: number
   bucketKey?: string
+  /** Omitted: MMAudio. `seed-audio-1-5-v2a`: Seed Audio 1.5 (`./seed-audio.ts`). */
+  provider?: string
+  /** Seed Audio 1.5: up to 6 reference voices, and the file it returns. */
+  referenceAudioUrls?: string[]
+  outputFormat?: SeedAudioOutputFormat
   iterationIndex?: number
   iterationTotal?: number
 }
@@ -73,6 +82,17 @@ const handleVideoSfx: HandlerFn = async function handleVideoSfx(job, ctx) {
   const input = jobRow.input_data as VideoSfxInputData | null
   if (!input || typeof input !== "object" || typeof input.videoUrl !== "string") {
     throw new Error(`video-sfx: jobs row ${ctx.jobId} has malformed input_data`)
+  }
+
+  if (input.provider === SEED_AUDIO_V2A_ID) {
+    // The voice lock's backstop: Seed Audio speaks in voices the platform cannot judge.
+    assertUnnamedVoicesAllowed(SEED_AUDIO_VOICE_LOCK_MESSAGE)
+    return runSeedAudioV2aJob(job, ctx, {
+      videoUrl: input.videoUrl,
+      ...(input.prompt ? { prompt: input.prompt } : {}),
+      ...(Array.isArray(input.referenceAudioUrls) ? { referenceAudioUrls: input.referenceAudioUrls } : {}),
+      ...(input.outputFormat ? { outputFormat: input.outputFormat } : {}),
+    })
   }
 
   const {

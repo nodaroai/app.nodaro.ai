@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => {
   })
 
   const updateExecutionWithRetry = vi.fn().mockResolvedValue({ ok: true, cancelledRace: false, attempts: 1 })
-  const cancelInFlightChildJobs = vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map() })
+  const cancelInFlightChildJobs = vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() })
   const blocked = new Set<string>()
 
   let workflowRow: Record<string, unknown> | null = null

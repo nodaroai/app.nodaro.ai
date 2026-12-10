@@ -220,7 +220,7 @@ describe("GET /v1/admin/content-check/settings", () => {
     const enforce = data.modes.find((m: { value: string }) => m.value === "enforce")
     expect(enforce.label).toBe("Enforce")
     expect(enforce.consequence).toContain("A failing request is refused before it is sent and not charged, or sent with its text adjusted")
-    expect(enforce.consequence).toContain("a failing result is withheld and refunded")
+    expect(enforce.consequence).toContain("a failing result is withheld, and on a deployment with credits its charge is kept")
   })
 
   it("with a checker: its declared settings, and each one's value as a run reads it", async () => {

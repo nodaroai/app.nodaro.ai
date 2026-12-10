@@ -56,6 +56,7 @@ import { TOOL_NEEDS } from "./tool-needs.js"
  * run; the model is still judged wherever a run names it.
  */
 export const NOT_READ_AS_MODELS: Readonly<Record<string, string>> = Object.freeze({
+  "audio-separation": "the Audio Separation node's type; the catalog's Demucs model carries the same id",
   "motion-transfer": "the Motion Transfer node's type; the catalog's Kling 2.6 motion-transfer model carries the same id",
   "video-audit": "the Video Audit node's type; the catalog's audit model carries the same id",
 })

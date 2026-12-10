@@ -123,6 +123,7 @@ const NEVER_A_ROUTABLE_RUN: Readonly<Record<string, string>> = {
   "providers/kie/nemotron-transcribe.ts::*": "transcription only",
   "providers/kie/suno-market.ts::*": "music only",
   "providers/kie/suno-separate-market.ts::*": "music stems only",
+  "providers/kie/seed-audio.ts::*": "Seed Audio 1.5's audio models only (dialogue, video sound, dubbing, separation): none is a routable video model",
   "providers/kie/grok-extend.ts::runGrokExtend": "a model no route may take (the extend lane is not on the routable list)",
   "providers/kie/pixverse-extend.ts::runPixverseExtend": "a model no route may take",
   "providers/kie/video.ts::runGeminiOmni": "the Gemini Omni models no route may take (the routable one runs in runGeminiOmni12)",

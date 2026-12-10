@@ -68,6 +68,12 @@ export interface ContentCheckInput {
 export interface ContentCheckBlock {
   readonly message: string
   readonly reason: string
+  /** The hook's mode when it stopped the run (a severe answer, or a check that cannot answer, stops it in `record` too). */
+  readonly mode: ContentCheckActiveMode
+  /** The checker marked its answer severe. */
+  readonly severe: boolean
+  /** The check gave no usable answer and the checker declared that such a check stops the run (`onFailure`). */
+  readonly fromCheckError: boolean
 }
 
 export interface ContentCheckOutcome {
@@ -244,7 +250,15 @@ export async function runContentCheck(input: ContentCheckInput): Promise<Content
   return {
     decision: verdict.decision,
     texts: verdict.texts,
-    block: verdict.block ? { message: input.hook === "request" ? CONTENT_CHECK_REQUEST_MESSAGE : CONTENT_CHECK_RESULT_MESSAGE, reason: CONTENT_CHECK_BLOCK_REASON } : null,
+    block: verdict.block
+      ? {
+          message: input.hook === "request" ? CONTENT_CHECK_REQUEST_MESSAGE : CONTENT_CHECK_RESULT_MESSAGE,
+          reason: CONTENT_CHECK_BLOCK_REASON,
+          mode,
+          severe: answer?.severe === true,
+          fromCheckError: answer === null,
+        }
+      : null,
     checkId,
   }
 }

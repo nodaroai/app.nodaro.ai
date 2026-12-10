@@ -2075,6 +2075,19 @@ const SAVED_VOICES_TOOLS_BYTES = 1_910
 // the same tree before and after: the list 1_382 B more, all of it `suno_mashup`, with 312 B of headroom before it,
 // which this keeps. No tool reaches the per-tool budget.
 const SUNO_MASHUP_VOCALS_BYTES = 1_382
+// RAISED by Nano Banana 3 (`nano-banana-3`, one id for t2i and i2i) and nothing else: it widens
+// the model enums `generate_image` / `modify_image` already carry. No tool was added, so the
+// membership fixtures do NOT move (tool-list-wire.json does). Measured by this suite on the same
+// tree before and after: 575_740 total − 575_705 = 35 B. No tool reaches the per-tool budget.
+const NANO_BANANA_3_MODEL_BYTES = 35
+
+// RAISED by HappyWan Extend (decided 2026-12-10): `extend_video` gains two models, happywan-extend and
+// happywan-prime-extend, each named where the tool lists the models that take a URL, set the length, carry the sound
+// switch and render each resolution (models sharing a length window are now listed together, as the resolutions
+// were). No tool was added, so the membership fixtures do NOT move (tool-list-wire.json does). Measured by this suite
+// on the same tree before and after: the list 575_695 B, then 575_989 B, 294 B more, all of it `extend_video`, with
+// 10 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
+const HAPPYWAN_EXTEND_BYTES = 294
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2337,7 +2350,9 @@ export const TOOL_WIRE_BUDGET = {
     REMAKE_LONG_CLIPS_BYTES +
     TREND_DELIVERED_SIZES_BYTES +
     SAVED_VOICES_TOOLS_BYTES +
-    SUNO_MASHUP_VOCALS_BYTES,
+    SUNO_MASHUP_VOCALS_BYTES +
+    NANO_BANANA_3_MODEL_BYTES +
+    HAPPYWAN_EXTEND_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }

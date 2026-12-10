@@ -63,16 +63,16 @@ describe("the measured walk reads a recording at its decoded length only when as
   const edges = [{ source: "a", target: "ls", targetHandle: "audio" }]
   const residual = 1024 / 16000 - 0.05
   it("asked: the frame past the charge's grace, carried through the steps after it", () => {
-    expect(measuredWireLengthSec("a", nodes, edges, new Set(["ls"]), { plannedClipSlackSec: 0.1, decodedAudioLength: true })).toBeCloseTo(5 + residual, 12)
+    expect(measuredWireLengthSec("a", nodes, edges, new Set(["ls"]), { plannedClipSlackSec: 0.1, decodedAudioLength: true, ugcClipCeilingSec: undefined })).toBeCloseTo(5 + residual, 12)
     const viaVoice = [...nodes, { id: "v", type: "voice-changer", data: {} }]
     const viaEdges = [{ source: "a", target: "v", targetHandle: "audio" }, { source: "v", target: "ls", targetHandle: "audio" }]
-    expect(measuredWireLengthSec("v", viaVoice, viaEdges, new Set(["v", "ls"]), { plannedClipSlackSec: 0.1, decodedAudioLength: true })).toBeCloseTo(5 + residual + 0.1, 12)
+    expect(measuredWireLengthSec("v", viaVoice, viaEdges, new Set(["v", "ls"]), { plannedClipSlackSec: 0.1, decodedAudioLength: true, ugcClipCeilingSec: undefined })).toBeCloseTo(5 + residual + 0.1, 12)
   })
   it("a frame the charge already forgives (48 kHz: 0.021 s) adds nothing", () => {
     const at48k = [audio({ url: "https://cdn.example/a.m4a", metadata: { durationSeconds: 5, codec: "aac", sampleRate: 48000 } }), nodes[1]!]
-    expect(measuredWireLengthSec("a", at48k, edges, new Set(["ls"]), { plannedClipSlackSec: 0.1, decodedAudioLength: true })).toBe(5)
+    expect(measuredWireLengthSec("a", at48k, edges, new Set(["ls"]), { plannedClipSlackSec: 0.1, decodedAudioLength: true, ugcClipCeilingSec: undefined })).toBe(5)
   })
   it("not asked: the recorded length, as every other step reads it", () => {
-    expect(measuredWireLengthSec("a", nodes, edges, new Set(["ls"]), { plannedClipSlackSec: 0.1 })).toBe(5)
+    expect(measuredWireLengthSec("a", nodes, edges, new Set(["ls"]), { plannedClipSlackSec: 0.1, ugcClipCeilingSec: undefined })).toBe(5)
   })
 })

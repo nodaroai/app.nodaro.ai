@@ -57,7 +57,8 @@
  * {@link VIDEO_OVERLAY_PLANNED_CLIP_SLACK_SEC},
  * {@link VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC}), or the node's own measured
  * overshoot where its row declares a longer one (a Dubbing, an Audio
- * Isolation, a PixVerse V6 extension: `LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC`,
+ * Isolation, a PixVerse V6 extension, a UGC Clip or a UGC Finish:
+ * `LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC`,
  * a quarter second, on every measuring step after it — but a Dubbing's and an
  * Audio Isolation's not on a step that measures the video stream, `reading`)
  * — a generation and every other
@@ -253,8 +254,39 @@ export function recordingLengthSec(origin: { readonly type?: string | null; read
   return mediaLengthSecOf(origin.data as Record<string, unknown> | undefined)
 }
 
-/** What the measured walk reads that it cannot know on its own. */
-export interface MeasuredWireLengthOptions {
+/**
+ * What the measured walk reads that it cannot know on its own: the reading
+ * options ({@link MeasuredWireReadOptions}), and either a read of only what the
+ * graph knows (`knownOnly: true`, which plans nothing) or a planning read,
+ * which states the UGC clip ceiling it plans a UGC Clip at
+ * (`ugcClipCeilingSec`, required so no planning read leaves it out: the server
+ * passes its plugin's registration, the editor the server's answer, and a
+ * reader that cannot know it `undefined`, the catalog's longest clip — decided
+ * 2026-12-09).
+ */
+export type MeasuredWireLengthOptions = MeasuredWireReadOptions & (MeasuredWireKnownOnlyRead | MeasuredWirePlanningRead)
+
+/**
+ * Read only a length the graph KNOWS — a recording's (an upload, a measured
+ * Library clip) or the length recorded with a take a node hands on (a
+ * render's recorded cut included) — and leave every length the walk would
+ * plan or estimate (a node that runs, a render's estimate) undefined. A step that refuses a clip past a limit refuses before
+ * a run only on such a length: a planned one is an upper bound, never proof.
+ */
+export interface MeasuredWireKnownOnlyRead {
+  readonly knownOnly: true
+  /** Nothing is planned, so no UGC clip is read. */
+  readonly ugcClipCeilingSec?: undefined
+}
+
+/** A read that plans what the graph does not know, a UGC Clip at the deployment's ceiling (`OutputLengthContext.ugcClipCeilingSec`). */
+export interface MeasuredWirePlanningRead {
+  readonly knownOnly?: false
+  readonly ugcClipCeilingSec: number | undefined
+}
+
+/** How the measured walk reads, beside what it knows of a UGC clip ({@link MeasuredWireLengthOptions}). */
+export interface MeasuredWireReadOptions {
   /** How an Edit Plan's saved output is read (the editor passes its cached reader). */
   readonly planOutputOf?: EditPlanOutputReader
   /** The deployment's Generate Video Pro cap: the server passes its env's, the editor its fallback. */
@@ -282,14 +314,6 @@ export interface MeasuredWireLengthOptions {
    * only of a node the walk would plan (never a render, a recording or a take).
    */
   readonly knownLengthSec?: (origin: EstimateGraphNode) => number | undefined
-  /**
-   * Read only a length the graph KNOWS — a recording's (an upload, a measured
-   * Library clip) or the length recorded with a take a node hands on (a
-   * render's recorded cut included) — and leave every length the walk would
-   * plan or estimate (a node that runs, a render's estimate) undefined. A step that refuses a clip past a limit refuses before
-   * a run only on such a length: a planned one is an upper bound, never proof.
-   */
-  readonly knownOnly?: boolean
   /**
    * Read a generated voice that runs in the run ({@link GENERATED_VOICE_NODE_TYPES})
    * at the length of the take it holds — a MINIMUM: the voice is made again and
@@ -327,7 +351,7 @@ export interface MeasuredWireLengthOptions {
  * the decoded length: a 15.000 s M4A at 16 kHz decodes to 15.064 s, past the
  * 15 s tier's edge.
  */
-export const LIP_SYNC_AUDIO_WIRE_READ_OPTIONS: Readonly<Pick<MeasuredWireLengthOptions, "voiceTakeAsMinimum" | "decodedAudioLength">> = { voiceTakeAsMinimum: true, decodedAudioLength: true }
+export const LIP_SYNC_AUDIO_WIRE_READ_OPTIONS: Readonly<Pick<MeasuredWireReadOptions, "voiceTakeAsMinimum" | "decodedAudioLength">> = { voiceTakeAsMinimum: true, decodedAudioLength: true }
 
 /**
  * How Transcribe and Add Captions on Nemotron 3.5 Transcribe read the media on
@@ -338,7 +362,7 @@ export const LIP_SYNC_AUDIO_WIRE_READ_OPTIONS: Readonly<Pick<MeasuredWireLengthO
  * documented minimum (Lip Sync's rule; the run charges the minutes it
  * measures). What the walk cannot size stays unknown: the 60-minute price.
  */
-export const NEMOTRON_WIRE_READ_OPTIONS: Readonly<Pick<MeasuredWireLengthOptions, "plannedClipSlackSec" | "voiceTakeAsMinimum">> = { plannedClipSlackSec: 0, voiceTakeAsMinimum: true }
+export const NEMOTRON_WIRE_READ_OPTIONS: Readonly<Pick<MeasuredWireReadOptions, "plannedClipSlackSec" | "voiceTakeAsMinimum">> = { plannedClipSlackSec: 0, voiceTakeAsMinimum: true }
 
 /** The generated voices: Text to Speech and Text to Dialogue. */
 export const GENERATED_VOICE_NODE_TYPES: ReadonlySet<string> = new Set(["text-to-speech", "text-to-dialogue"])
@@ -446,7 +470,7 @@ export function measuredWireLengthSec(
   nodes: readonly EstimateGraphNode[],
   drawnEdges: readonly EstimateGraphEdge[],
   rerunIds: ReadonlySet<string>,
-  options: MeasuredWireLengthOptions = {},
+  options: MeasuredWireLengthOptions,
 ): number | undefined {
   const edges = bypassTeleports(nodes, drawnEdges)
   const running = runningNodeIdsOf(nodes, rerunIds)
@@ -492,7 +516,8 @@ export function measuredWireLengthSec(
  * measuring step's own (`stepSlackSec`), or the node's measured overshoot on
  * what that step measures (`reading`) when its row declares a longer one
  * (`plannedOvershootSec`: a Dubbing or an Audio Isolation on the container, a
- * PixVerse V6 extension on either — `LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC`).
+ * PixVerse V6 extension, a UGC Clip or a UGC Finish on either —
+ * `LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC`).
  *
  * The zero-slack rule: a step that reads with no slack at all adds none here
  * either. That is Nemotron only — Transcribe and Add Captions on Nemotron 3.5
@@ -505,6 +530,9 @@ function madeClipSlackSec(stepSlackSec: number, rule: OutputLengthRule | undefin
   if (stepSlackSec <= 0) return 0
   return Math.max(stepSlackSec, rule?.plannedOvershootSec?.(node, reading) ?? 0)
 }
+
+/** What {@link plannedVideoLengthSec} reads beside the graph: a planning read's (see {@link MeasuredWireLengthOptions}). */
+export type PlannedVideoLengthOptions = Pick<MeasuredWireReadOptions, "generateVideoProCapSec" | "plannedClipSlackSec" | "openSourceIds" | "reading"> & Pick<MeasuredWirePlanningRead, "ugcClipCeilingSec">
 
 /**
  * The PLANNED length, in seconds, of the video one node hands on when it runs
@@ -533,7 +561,7 @@ export function plannedVideoLengthSec(
   inputSec: (sourceId: string) => number | undefined,
   nodes: readonly EstimateGraphNode[],
   edges: readonly EstimateGraphEdge[],
-  options: Pick<MeasuredWireLengthOptions, "generateVideoProCapSec" | "plannedClipSlackSec" | "openSourceIds" | "reading"> = {},
+  options: PlannedVideoLengthOptions,
 ): number | undefined {
   const type = origin.type ?? ""
   const into = edges.filter((e) => e.target === origin.id)
@@ -560,7 +588,7 @@ export function plannedVideoLengthSec(
       return { sourceId: e.source, handle: e.targetHandle, kind, length: sec !== undefined ? fixed(sec) : kind === "other" ? undefined : "unknown" }
     })
     const { node: mapped, open } = mappedLengthFields(origin, nodes, edges, options.openSourceIds)
-    const ctx = { measured: true, generateVideoProCapSec: options.generateVideoProCapSec, openFields: open }
+    const ctx = { measured: true, generateVideoProCapSec: options.generateVideoProCapSec, openFields: open, ugcClipCeilingSec: options.ugcClipCeilingSec }
     const node = { id: origin.id, type, data: mapped.data }
     const sec = knownOutputLength(rule.run(node, inputs, ctx))?.fixedSec
     // A node that makes a clip: the slack, once (its own overshoot when that is longer, read as its run resolves it). A carrier's inputs already brought theirs.

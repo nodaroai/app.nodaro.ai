@@ -133,7 +133,7 @@ describe("an AAC recording on every Lip Sync model priced by its audio's length"
   const RATES = [8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000]
   const RECORDS = [4, 5, 7.3, 10, 14.95, 14.99, 15, 29.97, 30, 60, 120, 240]
   const quoted = (record: number, sampleRate: number) =>
-    measuredWireLengthSec("a", [{ id: "a", type: "upload-audio", data: { url: "https://cdn.example/a.m4a", metadata: { durationSeconds: record, codec: "aac", sampleRate } } }], [], new Set(), LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)!
+    measuredWireLengthSec("a", [{ id: "a", type: "upload-audio", data: { url: "https://cdn.example/a.m4a", metadata: { durationSeconds: record, codec: "aac", sampleRate } } }], [], new Set(), { ...LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, ugcClipCeilingSec: undefined })!
   const decoded = (seconds: number) => ({ overCap: false as const, samples: Math.round(seconds * 48_000), seconds })
 
   it.each(["kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "lipsync-2-pro"])("%s (a length tier): the quoted tier is never below the held one", (provider) => {

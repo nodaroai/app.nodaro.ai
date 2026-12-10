@@ -119,6 +119,14 @@ describe("the content check's seam stays light", () => {
     expect(graph.has(join(SRC, "lib/content-check-tools.ts"))).toBe(false)
     expect(readFileSync(join(SRC, "lib/content-check-run.ts"), "utf8")).toMatch(/import\("\.\/content-check-tools\.js"\)/)
   })
+
+  it("a kept charge's settle (decided 2026-12-09) loads only by dynamic import: from the block that keeps one, and the reconcile pass", () => {
+    expect(graph.has(join(SRC, "lib/content-check-charge.ts"))).toBe(false)
+    const statically = sourceFiles().filter((f) => staticSpecifiers(readFileSync(join(SRC, f), "utf8")).some((spec) => /content-check-charge\.js$/.test(spec)))
+    expect(statically).toEqual([])
+    expect(readFileSync(join(SRC, "lib/job-policy-gate.ts"), "utf8")).toMatch(/import\("\.\/content-check-charge\.js"\)/)
+    expect(readFileSync(join(SRC, "lib/reconcile/cron.ts"), "utf8")).toMatch(/import\("\.\.\/content-check-charge\.js"\)/)
+  })
 })
 
 /** Every non-test source file under `backend/src`, relative to it. */

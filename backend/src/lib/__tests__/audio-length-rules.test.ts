@@ -27,7 +27,7 @@ const voice = (id: string): N => ({ id, type: "text-to-speech", data: { text: "h
 const wire = (source: string, target: string, targetHandle: string): EstimateGraphEdge => ({ source, target, targetHandle })
 const SLACK = 0.1
 /** The walk from `id`, every node running, at the measuring step's slack. */
-const read = (id: string, nodes: N[], edges: EstimateGraphEdge[]) => measuredWireLengthSec(id, nodes, edges, new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: SLACK })
+const read = (id: string, nodes: N[], edges: EstimateGraphEdge[]) => measuredWireLengthSec(id, nodes, edges, new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: SLACK, ugcClipCeilingSec: undefined })
 
 describe("the table", () => {
   it("names exactly the three audio steps, each an audio producer that delivers no video", () => {

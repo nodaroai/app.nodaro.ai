@@ -1,6 +1,7 @@
 import { curatedNodeDefaults } from "@/lib/curated-node-defaults"
 import { forgetNewNodesAwaitingAvailability, newNodeModelsOf, noteNewNodesFromDefaults, onNewNodesAvailabilityLanded, withOfferedNewNodeModels } from "@/components/editor/config-panels/new-node-models"
-import type { WorkflowWrite } from "./workflow-store-adopted"
+import { adoptedAsStored, type WorkflowWrite } from "./workflow-store-adopted"
+import { subscribeSurfaceAvailability } from "@/lib/surface-availability"
 import { create } from "zustand"
 import {
   applyNodeChanges,
@@ -3518,6 +3519,28 @@ onNewNodesAvailabilityLanded((waiting) => {
   setSkipUndoCapture(true)
   try {
     useWorkflowStore.setState({ nodes, isDirty: true })
+  } finally {
+    setSkipUndoCapture(false)
+  }
+})
+
+/**
+ * Figures read off the graph can also depend on what the deployment offers the
+ * viewer, which is not part of the graph: a step after a UGC Clip is quoted at
+ * the ceiling the server's availability answer serves (`servedUgcClipCeilingSec`,
+ * decided 2026-12-09), a mode the answer refuses changes a quote. So whenever
+ * availability changes (the answer lands, or a sign-out drops it), the graph is
+ * re-issued: the same nodes and edges in new arrays. Every selector, memo and
+ * render that reads the graph then computes its figure again — a quote site
+ * needs no subscription of its own. Not an edit: no undo step, not dirtied, and
+ * taken as it is (the audio lock is not applied again).
+ */
+subscribeSurfaceAvailability(() => {
+  const { nodes, edges } = useWorkflowStore.getState()
+  if (nodes.length === 0 && edges.length === 0) return
+  setSkipUndoCapture(true)
+  try {
+    useWorkflowStore.setState(adoptedAsStored({ nodes: [...nodes], edges: [...edges] }))
   } finally {
     setSkipUndoCapture(false)
   }

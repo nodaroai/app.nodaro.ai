@@ -82,10 +82,18 @@ const db = vi.hoisted(() => {
 
 const identity = vi.hoisted(() => ({ getUserById: vi.fn() }))
 vi.mock("../supabase.js", () => ({ supabase: { from: db.from, auth: { admin: identity } } }))
+const edition = vi.hoisted(() => ({ credits: true }))
 vi.mock("../config.js", () => ({
   config: { R2_PUBLIC_URL: "https://cdn.example.com" },
   hasAdmin: () => true,
+  hasCredits: () => edition.credits,
 }))
+// A result the content check blocks may keep its charge (lib/content-check-charge.ts, its own tests there).
+const charge = vi.hoisted(() => ({
+  planKeptCharge: vi.fn(async (..._args: unknown[]) => null as { replay: Record<string, unknown>; holdId: string } | null),
+  keepBlockedCharge: vi.fn(async (..._args: unknown[]) => "kept"),
+}))
+vi.mock("../content-check-charge.js", () => charge)
 
 const storage = vi.hoisted(() => ({
   r2KeyFromOurUrl: (url: string) =>
@@ -1102,9 +1110,12 @@ describe("withdrawHeldJob — the owner's own cancel wins (D17)", () => {
   })
 })
 
+/** A content check's result block under `record` (a severe answer): refunded, as every block was before 940. */
+const BLOCK = { message: "Not allowed here.", mode: "record", severe: true, fromCheckError: false } as const
+
 describe("the content check's result block (lib/content-check-result.ts)", () => {
   it("fails the job with the check's sentence, refunds it, deletes what it stored, and records no policy decision", async () => {
-    const outcome = await applyContentCheckResultBlock("job-1", { output_data: OUT, provider_cost: 0.4 }, "Not allowed here.")
+    const outcome = await applyContentCheckResultBlock("job-1", { output_data: OUT, provider_cost: 0.4 }, BLOCK)
     expect(outcome).toBe("blocked")
     const arg = failure.markJobFailedDetailed.mock.calls[0]![1] as Record<string, any>
     expect(arg.error_message).toBe("Not allowed here.")
@@ -1119,7 +1130,7 @@ describe("the content check's result block (lib/content-check-result.ts)", () =>
   it("a cancel that won the row: no refund, nothing deleted, reported under the check's own name, never as a policy decision", async () => {
     failure.markJobFailedDetailed.mockResolvedValue("missed")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("blocked")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, BLOCK)).toBe("blocked")
     expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
     expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
     expect(reports.insertAppReport.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ node: "content-check", kind: "content-check-result-lost-race", jobId: "job-1" })])
@@ -1130,7 +1141,7 @@ describe("the content check's result block (lib/content-check-result.ts)", () =>
 
   it("a database error on the block's write is tried once more, and a landed second try blocks as usual", async () => {
     failure.markJobFailedDetailed.mockResolvedValueOnce("error").mockResolvedValueOnce("flipped")
-    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("blocked")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, BLOCK)).toBe("blocked")
     expect(failure.markJobFailedDetailed).toHaveBeenCalledTimes(2)
     expect(credits.refundReservedCreditsForJob).toHaveBeenCalledWith("job-1")
     expect(storage.batchDeleteFromR2).toHaveBeenCalledWith(["images/job-1.png"])
@@ -1139,7 +1150,7 @@ describe("the content check's result block (lib/content-check-result.ts)", () =>
   it("a database error twice: the completion goes on unblocked, with an alert naming the job (never a silent block)", async () => {
     failure.markJobFailedDetailed.mockResolvedValue("error")
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("allow")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, BLOCK)).toBe("allow")
     expect(failure.markJobFailedDetailed).toHaveBeenCalledTimes(2)
     expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
     expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
@@ -1150,7 +1161,171 @@ describe("the content check's result block (lib/content-check-result.ts)", () =>
 
   it("a row confirmed absent: nothing to block", async () => {
     db.jobRow.value = null
-    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("allow")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, BLOCK)).toBe("allow")
     expect(failure.markJobFailedDetailed).not.toHaveBeenCalled()
   })
 })
+
+describe("a content check's result block that keeps its charge (decided 2026-12-09)", () => {
+  const KEPT = "This result was blocked by our content rules. Credits for this run are not returned."
+  const ENFORCE = { message: "This result was blocked by our content rules.", mode: "enforce", severe: false, fromCheckError: false } as const
+  const REPLAY = { metered: true, meteredCost: 0.4 }
+  // The completion funnel's own step-5 settle, handed in (lib/finalized-settle.ts).
+  const SETTLE = vi.fn(async () => {})
+  const CTX = { funnel: "finalize", commitReplay: REPLAY, checkId: "check-1", settle: SETTLE } as const
+  const touched = (table: string) => db.from.mock.calls.some((c) => c[0] === table)
+
+  beforeEach(() => {
+    edition.credits = true
+    charge.planKeptCharge.mockReset().mockResolvedValue({ replay: REPLAY, holdId: "log-kept" })
+    charge.keepBlockedCharge.mockReset().mockResolvedValue("kept")
+  })
+
+  it("fails the job with the kept sentence, its hint and the mark in ONE compare-and-set, settles after it, refunds nothing and deletes the files", async () => {
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT, provider_cost: 0.4 }, ENFORCE, CTX)).toBe("blocked")
+    expect(failure.markJobFailedDetailed).toHaveBeenCalledTimes(1)
+    const arg = failure.markJobFailedDetailed.mock.calls[0]![1] as Record<string, any>
+    expect(arg.error_message).toBe(KEPT)
+    expect(arg.error_hint).toEqual({ kind: "policy-block", policyId: "content-check", reason: KEPT, hookPoint: "result", creditsKept: true })
+    expect(arg.extra).toMatchObject({ provider_cost: 0.4, output_data: null, billing_charged_block: true })
+    // The completion's inputs, and the one hold the charge is kept on.
+    expect(arg.extra.charged_block_replay).toEqual({ ...REPLAY, keptHoldId: "log-kept" })
+    expect(charge.planKeptCharge).toHaveBeenCalledWith("job-1", expect.objectContaining({ id: "job-1" }), CTX)
+    expect(charge.keepBlockedCharge).toHaveBeenCalledWith("job-1", "check-1", { settle: SETTLE })
+    // The settle follows the flip, never precedes it; the files go before the settle (a slow or crashed
+    // settle never leaves a blocked result at its public keys).
+    expect(charge.keepBlockedCharge.mock.invocationCallOrder[0]!).toBeGreaterThan(failure.markJobFailedDetailed.mock.invocationCallOrder[0]!)
+    expect(storage.batchDeleteFromR2.mock.invocationCallOrder[0]!).toBeLessThan(charge.keepBlockedCharge.mock.invocationCallOrder[0]!)
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    expect(platformRefund.refundSettledLlmCharges).not.toHaveBeenCalled()
+    expect(storage.batchDeleteFromR2).toHaveBeenCalledWith(["images/job-1.png"])
+  })
+
+  it("a severe answer keeps the charge too", async () => {
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, { ...ENFORCE, severe: true }, CTX)).toBe("blocked")
+    expect((failure.markJobFailedDetailed.mock.calls[0]![1] as Record<string, any>).extra).toMatchObject({ billing_charged_block: true })
+    expect(charge.keepBlockedCharge).toHaveBeenCalled()
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+  })
+
+  it("the mark's write fails (a database without its columns yet): written again without it, the plain sentence and the refund — never delivered", async () => {
+    failure.markJobFailedDetailed.mockResolvedValueOnce("error").mockResolvedValueOnce("flipped")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(failure.markJobFailedDetailed).toHaveBeenCalledTimes(2)
+    const plain = failure.markJobFailedDetailed.mock.calls[1]![1] as Record<string, any>
+    expect(plain.error_message).toBe("This result was blocked by our content rules.")
+    expect(plain.error_hint).toEqual({ kind: "policy-block", policyId: "content-check", reason: "This result was blocked by our content rules.", hookPoint: "result" })
+    expect(plain.extra).not.toHaveProperty("billing_charged_block")
+    expect(plain.extra).not.toHaveProperty("charged_block_replay")
+    expect(charge.keepBlockedCharge).not.toHaveBeenCalled()
+    expect(credits.refundReservedCreditsForJob).toHaveBeenCalledWith("job-1")
+    expect(storage.batchDeleteFromR2).toHaveBeenCalled()
+  })
+
+  it("the marked write and both plain writes fail: the completion goes on with an alert, as before, and no money moves", async () => {
+    failure.markJobFailedDetailed.mockResolvedValue("error")
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("allow")
+    expect(failure.markJobFailedDetailed).toHaveBeenCalledTimes(3)
+    expect(charge.keepBlockedCharge).not.toHaveBeenCalled()
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    expect(error.mock.calls.flat().join(" ")).toMatch(/\[ALERT\] \[content-check\] job job-1/)
+    error.mockRestore()
+  })
+
+  it("a marked compare-and-set that matched nothing (a cancel won) moves no money: no settle, no refund, reported", async () => {
+    failure.markJobFailedDetailed.mockResolvedValue("missed")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(charge.keepBlockedCharge).not.toHaveBeenCalled()
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    expect(platformRefund.refundSettledLlmCharges).not.toHaveBeenCalled()
+    expect(reports.insertAppReport).toHaveBeenCalledWith(expect.objectContaining({ kind: "content-check-result-lost-race" }))
+    warn.mockRestore()
+  })
+
+  it("a marked write that errored but landed (its answer lost) is this block's own: files deleted, the charge kept, no lost-race report", async () => {
+    failure.markJobFailedDetailed
+      .mockImplementationOnce(async () => {
+        db.jobRow.value = { ...LIVE_ROW, status: "failed", error_hint: { kind: "policy-block", policyId: "content-check", reason: KEPT, hookPoint: "result", creditsKept: true } }
+        return "error"
+      })
+      .mockResolvedValueOnce("missed")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(storage.batchDeleteFromR2).toHaveBeenCalledWith(["images/job-1.png"])
+    expect(charge.keepBlockedCharge).toHaveBeenCalledWith("job-1", "check-1", { settle: SETTLE })
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    expect(reports.insertAppReport).not.toHaveBeenCalled()
+  })
+
+  it("a plain write that errored but landed is this block's own too: refunded and deleted, no lost-race report", async () => {
+    charge.planKeptCharge.mockResolvedValue(null)
+    failure.markJobFailedDetailed
+      .mockImplementationOnce(async () => {
+        db.jobRow.value = { ...LIVE_ROW, status: "failed", error_hint: { kind: "policy-block", policyId: "content-check", reason: "This result was blocked by our content rules.", hookPoint: "result" } }
+        return "error"
+      })
+      .mockResolvedValueOnce("missed")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(credits.refundReservedCreditsForJob).toHaveBeenCalledWith("job-1")
+    expect(storage.batchDeleteFromR2).toHaveBeenCalled()
+    expect(charge.keepBlockedCharge).not.toHaveBeenCalled()
+    expect(reports.insertAppReport).not.toHaveBeenCalled()
+  })
+
+  it("after an errored write, a row another writer ended (a cancel) is still a lost race: no money, no delete, reported", async () => {
+    failure.markJobFailedDetailed
+      .mockImplementationOnce(async () => {
+        db.jobRow.value = { ...LIVE_ROW, status: "cancelled" }
+        return "error"
+      })
+      .mockResolvedValueOnce("missed")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(charge.keepBlockedCharge).not.toHaveBeenCalled()
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
+    expect(reports.insertAppReport).toHaveBeenCalledWith(expect.objectContaining({ kind: "content-check-result-lost-race" }))
+    warn.mockRestore()
+  })
+
+  it("no completion figures to keep it with: refunded, the plain sentence, and recorded as not kept", async () => {
+    charge.planKeptCharge.mockResolvedValue(null)
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, { checkId: "check-1", settle: SETTLE })).toBe("blocked")
+    const arg = failure.markJobFailedDetailed.mock.calls[0]![1] as Record<string, any>
+    expect(arg.error_message).toBe("This result was blocked by our content rules.")
+    expect(arg.extra).not.toHaveProperty("billing_charged_block")
+    expect(credits.refundReservedCreditsForJob).toHaveBeenCalledWith("job-1")
+    expect(touched("content_checks")).toBe(true)
+    expect(db.updateArgs).toContainEqual({ charge_kept: false })
+  })
+
+  it.each([
+    ["a check that could not answer", { ...ENFORCE, fromCheckError: true }, CTX, true],
+    ["a block in record (a severe answer)", { ...ENFORCE, mode: "record", severe: true }, CTX, false],
+    ["no record of the check", ENFORCE, { ...CTX, checkId: null }, false],
+    ["no settle handed in by the funnel", ENFORCE, { ...CTX, settle: undefined }, true],
+  ] as const)("%s: refunded as before, and the charge is never planned", async (_name, block, ctx, recorded) => {
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, block, ctx)).toBe("blocked")
+    expect(charge.planKeptCharge).not.toHaveBeenCalled()
+    expect(credits.refundReservedCreditsForJob).toHaveBeenCalledWith("job-1")
+    expect(touched("content_checks")).toBe(recorded)
+  })
+
+  it("a deployment without credits: refunded as before, nothing planned and nothing new written", async () => {
+    edition.credits = false
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, ENFORCE, CTX)).toBe("blocked")
+    expect(charge.planKeptCharge).not.toHaveBeenCalled()
+    expect(touched("content_checks")).toBe(false)
+  })
+
+  it("a caller's own columns never carry the mark, kept or not", async () => {
+    charge.planKeptCharge.mockResolvedValue(null)
+    const forged = { output_data: OUT, billing_charged_block: true, charged_block_replay: { metered: true } }
+    expect(await applyContentCheckResultBlock("job-1", forged, ENFORCE, CTX)).toBe("blocked")
+    const arg = failure.markJobFailedDetailed.mock.calls[0]![1] as Record<string, any>
+    expect(arg.extra).not.toHaveProperty("billing_charged_block")
+    expect(arg.extra).not.toHaveProperty("charged_block_replay")
+  })
+})
+

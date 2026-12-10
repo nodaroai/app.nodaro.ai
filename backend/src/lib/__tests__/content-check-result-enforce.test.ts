@@ -1,7 +1,7 @@
 /**
  * The result hook under enforce (decided 2026-12-09), through the real run and
  * mode table: a failing result fails the job through the job-policy gate's
- * own content-check block (withheld and refunded there), with the platform's
+ * own content-check block (withheld there, its charge kept or refunded), with the platform's
  * sentence for a result; a passing one completes; record never blocks. Only
  * the settings, the check's record, the gate and the rows read are stubbed.
  * The checker is invented.
@@ -68,7 +68,12 @@ describe("the result hook under enforce", () => {
   it("a failing result fails the job through the gate's block, with the result's sentence; it keeps no text", async () => {
     answers("fail")
     expect(await checkJobResult(JOB, fields)).toBe("blocked")
-    expect(h.block).toHaveBeenCalledWith(JOB, fields, CONTENT_CHECK_RESULT_MESSAGE)
+    expect(h.block).toHaveBeenCalledWith(
+      JOB,
+      fields,
+      expect.objectContaining({ message: CONTENT_CHECK_RESULT_MESSAGE, mode: "enforce", severe: false, fromCheckError: false }),
+      { checkId: "00000000-0000-4000-8000-0000000000c8" },
+    )
     expect(h.recorded.at(-1)).toMatchObject({ hook: "result", mode: "enforce", decision: "blocked", severe: false })
     expect(h.stored).toEqual([])
   })

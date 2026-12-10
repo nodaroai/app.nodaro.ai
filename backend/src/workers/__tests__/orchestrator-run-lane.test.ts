@@ -117,7 +117,7 @@ vi.mock("@/lib/reconcile/node-states.js", () => ({
   reconcileNodeStatesFromJobs: vi.fn(async (states: unknown) => ({ next: states, changed: false })),
 }))
 vi.mock("@/lib/reconcile/cancel-inflight-jobs.js", () => ({
-  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map() }),
+  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() }),
 }))
 vi.mock("@/lib/execution-writes.js", () => ({
   updateExecutionWithRetry: vi.fn(async (id: string, updates: Record<string, unknown>, opts?: { fromStatuses?: readonly string[] }) => {

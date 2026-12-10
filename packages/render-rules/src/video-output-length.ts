@@ -79,10 +79,21 @@ export interface OutputLengthNode {
   readonly data?: unknown
 }
 
-/** What a reading knows beyond a node and its wires. Absent: the listing's reading. */
+/** What a reading knows beyond a node and its wires. `measured` absent: the listing's reading. */
 export interface OutputLengthContext {
   /** The deployment's Generate Video Pro cap (the server's env; default {@link GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC}). */
   readonly generateVideoProCapSec?: number
+  /**
+   * The longest clip a UGC Clip renders on this deployment (decided
+   * 2026-12-09): the longest clip of the video models the deployment's UGC
+   * lane registered ({@link longestClipOfVideoModels}; the server reads its
+   * plugin's registration, the editor the server's answer). `undefined`:
+   * nothing is registered (no plugin, or one that predates the registration),
+   * and the rule reads the catalog's longest clip ({@link longestCatalogVideoSec}).
+   * Required, so every reading says which it has: a caller that cannot know
+   * the registration passes `undefined`, never a number of its own.
+   */
+  readonly ugcClipCeilingSec: number | undefined
   /**
    * The reading is of what a step that MEASURES its input will be given (the
    * measured walk): a generation reads the duration its run fills when none is
@@ -110,7 +121,8 @@ export interface OutputLengthRule {
    * `rule`: {@link run}, from the node's data and its input wires' lengths.
    */
   readonly via: "recording" | "render" | "rule"
-  readonly run?: (node: OutputLengthNode, inputs: readonly OutputWireInput[], ctx?: OutputLengthContext) => OutputWireLength
+  /** Every reading passes its context: what it knows of the deployment is never left to a default (see {@link OutputLengthContext}). */
+  readonly run?: (node: OutputLengthNode, inputs: readonly OutputWireInput[], ctx: OutputLengthContext) => OutputWireLength
   /**
    * The row only passes its inputs' lengths on — whole, cut, joined, or the
    * longest of them — and makes no clip of its own (a step that keeps its
@@ -150,6 +162,8 @@ export type MeasuredFileReading = "container" | "video-stream"
  *   Dubbing;
  * - a PixVerse V6 extension 0.145 s past its source plus the seconds it adds,
  *   its video stream 0.144 s: every measuring step after it takes this.
+ * A UGC Clip and a UGC Finish take it too, on both readings: their model is
+ * the UGC lane's, and no catalog model declares its own overshoot.
  * Voice Changer, Voice Changer Pro, Adjust Volume and Extract Audio keep the
  * step's own slack (a changed voice was measured at most 0.046 s past its
  * input).
@@ -476,12 +490,50 @@ export function longestCatalogVideoSec(): number {
 }
 
 /**
- * UGC Clip: one clip, rendered by a catalog video model at the length its ticket sets,
- * which a listing cannot read: at most {@link longestCatalogVideoSec}.
+ * The longest clip the given catalog video models declare (their `durations`,
+ * in seconds), and the ids that cannot bound one, in the order given: an id
+ * that is not a catalog model, is not a video model, or declares no clip
+ * length. `sec` is `undefined` when no id bounds a clip (an empty list
+ * included). Pure over `MODEL_CATALOG`: the server reads a plugin's
+ * registration with it (decided 2026-12-09).
  */
-function ugcClipLength(): OutputWireLength {
-  return fixed(longestCatalogVideoSec())
+export function longestClipOfVideoModels(ids: readonly unknown[]): { readonly sec: number | undefined; readonly ignored: readonly string[] } {
+  let sec: number | undefined
+  const ignored: string[] = []
+  for (const id of ids) {
+    const model = typeof id === "string" && Object.hasOwn(MODEL_CATALOG, id) ? MODEL_CATALOG[id] : undefined
+    const longest = model?.kind === "video" ? Math.max(0, ...(model.durations ?? []).filter((d) => Number.isFinite(d))) : 0
+    if (longest > 0) sec = Math.max(sec ?? 0, longest)
+    else ignored.push(typeof id === "string" ? id : String(id))
+  }
+  return { sec, ignored }
 }
+
+/** A ceiling a reading can use: a positive, finite number of seconds; anything else is none. */
+const usableCeilingSec = (sec: number | undefined): number | undefined =>
+  typeof sec === "number" && Number.isFinite(sec) && sec > 0 ? sec : undefined
+
+/**
+ * UGC Clip: one clip, rendered at the length its ticket sets, which a listing
+ * cannot read, by a model the deployment's UGC lane chooses: at most the
+ * longest clip of the models that lane registered (`ugcClipCeilingSec`,
+ * decided 2026-12-09); with none registered, at most the longest clip any
+ * catalog video model declares ({@link longestCatalogVideoSec}).
+ */
+function ugcClipLength(_node: OutputLengthNode, _inputs: readonly OutputWireInput[], ctx: OutputLengthContext): OutputWireLength {
+  return fixed(usableCeilingSec(ctx.ugcClipCeilingSec) ?? longestCatalogVideoSec())
+}
+
+/**
+ * A UGC clip's row: {@link ugcClipLength}, and how far past that length its
+ * file can run. No catalog model declares how far its clips run past the
+ * length asked, and the model the UGC lane renders a clip with is not known
+ * before the run, so a UGC clip, its container and its video stream alike,
+ * takes the longest overshoot the measured walk declares
+ * ({@link LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC}) in place of a measuring
+ * step's own slack (decided 2026-12-09).
+ */
+const ugcClipRule: OutputLengthRule = { via: "rule", run: ugcClipLength, plannedOvershootSec: () => LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC }
 
 /**
  * A use-case node's output length (its spec's `outputLength`, use-case-specs.ts):
@@ -585,10 +637,10 @@ export const VIDEO_LENGTH_RULES: Readonly<Record<string, OutputLengthRule>> = co
   },
   // 3D Render Pro: the render's own duration ceiling (`PRO3D_RENDER_LIMITS`).
   "pro-3d-render": { via: "rule", run: () => fixed(PRO3D_RENDER_LIMITS.maxDurationSeconds) },
-  // One UGC clip: at most the longest clip any catalog video model declares.
-  "ugc-clip": { via: "rule", run: ugcClipLength },
-  // UGC Finish hands on the same clips, finished (a trim only shortens them): at most one clip's length each.
-  "ugc-finish-clips": { via: "rule", run: ugcClipLength },
+  // One UGC clip: at most the longest clip of the models the deployment's UGC lane registered, else of any catalog video model.
+  "ugc-clip": ugcClipRule,
+  // UGC Finish hands on the same clips, finished (a trim only shortens them): at most one clip's length each, and its file runs as far past it.
+  "ugc-finish-clips": ugcClipRule,
 
   // The four length-priced steps: each passes a length on (the same functions as the listing's own chains).
   "trim-video": { via: "rule", carries: true, run: utilityLength },

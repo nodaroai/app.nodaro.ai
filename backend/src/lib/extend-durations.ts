@@ -36,6 +36,8 @@ export const EXTEND_DURATION_SECONDS: Readonly<Record<ExtendVideoProvider, reado
   "seedance-2-0-extend": catalogDurations("seedance-2-0-extend"),
   "kling-4-extend": catalogDurations("kling-4-extend"),
   "gemini-omni-flash-1-2-extend": catalogDurations("gemini-omni-flash-1-2-extend"),
+  "happywan-extend": catalogDurations("happywan-extend"),
+  "happywan-prime-extend": catalogDurations("happywan-prime-extend"),
   "pixverse-v6-extend": catalogDurations("pixverse-v6-extend"),
   "grok-extend": catalogDurations("grok-extend"),
 }

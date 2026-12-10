@@ -65,6 +65,9 @@ import { getPluginEngines, getPluginRecipes, getPluginServices, getPluginSupport
 import { pluginNodeVoiceReaderOf, pluginNodeVoiceReadersLoaded, _resetPluginNodeVoiceReadersForTests } from "../node-voices-registry.js"
 import { getPluginAdminPanels, _resetPluginAdminPanelsForTests } from "../admin-panels-registry.js"
 import { clearContentChecker, getContentChecker } from "@/lib/content-check.js"
+import { clearUgcClipCeiling, registeredUgcClipCeilingSec } from "../ugc-clip-ceiling-registry.js"
+import { longestClipOfVideoModels } from "@nodaro/render-rules"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import type { NodaroPrivatePlugin, PluginAdminPanel, PluginJobLaneClass, PluginNodeVoiceReader, PluginToolkit } from "../types.js"
 import type { LaneClass } from "@/lib/concurrency-lanes/types.js"
 import {
@@ -416,6 +419,48 @@ describe("services — the content checker is registered where plugins load", ()
     await loadWith({ contentChecker: checker })
     await loadPrivatePlugins({ importer: async () => { throw new Error("unavailable") }, exit: vi.fn() as unknown as (code: number) => never, toolkit: fakeToolkit })
     expect(getContentChecker()).toBeNull()
+  })
+})
+
+describe("services — the UGC clip models are read where plugins load", () => {
+  // A catalog video model whose longest clip is 30 s (the catalog's longest is 45 s, HappyWan's): picked by its length, never named.
+  const VIDEO_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && Math.max(0, ...(MODEL_CATALOG[id]!.durations ?? [])) === 30)!
+  const loadWith = (ugc: Record<string, unknown> | null) =>
+    loadPrivatePlugins({
+      importer: async () => ({
+        contractVersion: 1,
+        plugins: [{ name: "a", ...(ugc ? { services: () => ({ ugc }) as never } : {}) }] as NodaroPrivatePlugin[],
+      }),
+      exit: vi.fn() as unknown as (code: number) => never,
+      toolkit: fakeToolkit,
+    })
+
+  beforeEach(() => {
+    mockHasCreditsRef.value = true
+    clearUgcClipCeiling()
+  })
+
+  it("a plugin's clip models set the ceiling: the longest clip they declare (30 s, not the catalog's 45 s)", async () => {
+    await loadWith({ clipModels: () => [VIDEO_ID] })
+    expect(registeredUgcClipCeilingSec()).toBe(longestClipOfVideoModels([VIDEO_ID]).sec)
+    expect(registeredUgcClipCeilingSec()).toBe(30)
+  })
+
+  it("an id it cannot use is never a load failure", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = await loadWith({ clipModels: () => ["no-such-model"] })
+    expect(result.loaded).toEqual(["a"])
+    expect(registeredUgcClipCeilingSec()).toBeUndefined()
+    warn.mockRestore()
+  })
+
+  it("a load whose plugins name none, or a failed load, clears one registered before", async () => {
+    await loadWith({ clipModels: () => [VIDEO_ID] })
+    await loadWith(null)
+    expect(registeredUgcClipCeilingSec()).toBeUndefined()
+    await loadWith({ clipModels: () => [VIDEO_ID] })
+    await loadPrivatePlugins({ importer: async () => { throw new Error("unavailable") }, exit: vi.fn() as unknown as (code: number) => never, toolkit: fakeToolkit })
+    expect(registeredUgcClipCeilingSec()).toBeUndefined()
   })
 })
 

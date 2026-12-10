@@ -19,6 +19,10 @@
     "meta-ads-analysis",
     "minimax-h3-image",
     "minimax-h3-image-i2i",
+    "seed-audio-1-5",
+    "seed-audio-1-5-dubbing",
+    "seed-audio-1-5-separation",
+    "seed-audio-1-5-v2a",
     "seedream-5-5",
     "seedream-5-5-i2i"
   ]

@@ -11,6 +11,7 @@ import {
 } from "../lib/surface-deny.js"
 import { viewerForUser } from "../lib/availability-viewer.js"
 import { routeChoicesNow } from "../lib/route-choices.js"
+import { registeredUgcClipCeilingSec } from "../lib/private-plugins/ugc-clip-ceiling-registry.js"
 
 /**
  * The EFFECTIVE node/model availability for this deployment (B5) — the
@@ -59,17 +60,26 @@ import { routeChoicesNow } from "../lib/route-choices.js"
  * published app's fields leave them out, and a node that already holds one
  * keeps it and shows it as unavailable. Present only where some model hides
  * something, so every other answer is the one it always was.
+ *
+ * `models.ugcClipCeilingSec` is the longest clip, in seconds, of the video
+ * models this deployment's UGC Clip renders with (its plugin registers them,
+ * `lib/private-plugins/ugc-clip-ceiling-registry.ts`, decided 2026-12-09): the
+ * editor plans each UGC Clip at it, as the server's quote and listing do, so a
+ * Trim, Loop, Combine Videos or Video SFX after one is quoted alike on both.
+ * Present only when registered; absent, both plan at the catalog's longest clip.
  */
 export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
   app.get("/v1/surface/availability", async (req, reply) => {
     const [viewer, choices] = await Promise.all([viewerForUser(req.userId), routeChoicesNow()])
     const hiddenChoices = Object.keys(choices.byModel).length > 0 ? { hiddenChoices: choices.byModel } : {}
+    const ugcClipCeilingSec = registeredUgcClipCeilingSec()
+    const ugcCeiling = ugcClipCeilingSec !== undefined ? { ugcClipCeilingSec } : {}
     return reply.header("Cache-Control", "private, no-store").send({
       nodes: {
         denied: effectiveDeniedNodeTypes(viewer),
         hiddenFromUsers: viewer.admin ? nodesHiddenFromUsers() : [],
       },
-      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices },
+      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices, ...ugcCeiling },
       webScrapeSources: {
         denied: effectiveDeniedWebScrapeSources(viewer),
         hiddenFromUsers: viewer.admin ? webScrapeSourcesHiddenFromUsers() : [],

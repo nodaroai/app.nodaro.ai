@@ -5549,6 +5549,8 @@ const CATALOG_EXTEND_DESCRIPTION: Readonly<Record<CatalogExtendProvider, Message
   "seedance-2-0-extend": "vidcfg.descSeedanceExtend",
   "kling-4-extend": "vidcfg.descKlingExtend",
   "gemini-omni-flash-1-2-extend": "vidcfg.descGeminiOmniExtend",
+  "happywan-extend": "vidcfg.descHappyWanExtend",
+  "happywan-prime-extend": "vidcfg.descHappyWanExtend",
   "pixverse-v6-extend": "vidcfg.descPixverseExtend",
 }
 

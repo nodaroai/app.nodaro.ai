@@ -9,12 +9,14 @@
  *                channel — unlike Generate Video, which restricts negative to
  *                pure text to avoid inverting picker semantics.)
  *   - "video"    accepts video producers (the source clip to add SFX to)
+ *   - "audioReferences" accepts audio producers (Seed Audio 1.5's reference
+ *               voices; MMAudio ignores them)
  *
  * Unknown handle IDs return `false` (strict — same as generate-video-handles).
  *
  * Task 17 wires this into `connection-validation.ts`.
  */
-import { VIDEO_PRODUCER_TYPES } from "@nodaro/shared/nodes"
+import { AUDIO_PRODUCER_TYPES, VIDEO_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import { TEXT_PRODUCER_TYPES } from "@/lib/generate-image-handles"
 
 export function isValidVideoSfxConnection(
@@ -28,6 +30,8 @@ export function isValidVideoSfxConnection(
       return TEXT_PRODUCER_TYPES.has(sourceType) || isPickerType(sourceType)
     case "video":
       return VIDEO_PRODUCER_TYPES.has(sourceType)
+    case "audioReferences":
+      return AUDIO_PRODUCER_TYPES.has(sourceType)
     default:
       return false
   }

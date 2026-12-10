@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { TagTextarea } from "./tag-textarea"
+import { EngineSelect, SeedAudioOutputFormatSelect, SeedAudioPromptField } from "./seed-audio-fields"
 import { getLanguagesForModel, ALL_LANGUAGES } from "@/lib/audio-tags"
 import { TtsVoiceSettings } from "./tts-voice-settings"
 import { TtsContinuitySection } from "./tts-continuity-section"
@@ -1272,10 +1273,44 @@ export function AudioSyncConfig({ data, onUpdate, sources }: ConfigProps<AudioSy
   )
 }
 
+const SEPARATION_ENGINES = [
+  { value: "demucs", label: "Demucs" },
+  { value: "seed-audio-1-5-separation", label: "Seed Audio 1.5" },
+] as const
+
 export function AudioSeparationConfig({ data, onUpdate }: { readonly data: AudioSeparationData; readonly onUpdate: (updates: Partial<AudioSeparationData>) => void }) {
   const t = useT()
+  const engine = data.provider ?? "demucs"
+  if (engine === "seed-audio-1-5-separation") {
+    return (
+      <div className="flex flex-col gap-3">
+        <EngineSelect value={engine} choices={SEPARATION_ENGINES} onChange={(v) => onUpdate({ provider: v })} />
+        <SeedAudioPromptField
+          value={data.prompt}
+          onChange={(prompt) => onUpdate({ prompt })}
+          labelKey="audiocfg.seedTracksPrompt"
+          placeholderKey="audiocfg.seedTracksPh"
+          hintKey="audiocfg.seedTracksHint"
+        />
+        <SeedAudioOutputFormatSelect value={data.outputFormat} onChange={(outputFormat) => onUpdate({ outputFormat })} />
+        {data.vocalUrl && (
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-muted-foreground">{t("audiocfg.vocals")}</label>
+            <WaveformAudioPlayer url={data.vocalUrl} variant="compact" className="w-full" />
+          </div>
+        )}
+        {data.instrumentalUrl && (
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-muted-foreground">{t("audiocfg.instrumental")}</label>
+            <WaveformAudioPlayer url={data.instrumentalUrl} variant="compact" className="w-full" />
+          </div>
+        )}
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-3">
+      <EngineSelect value={engine} choices={SEPARATION_ENGINES} onChange={(v) => onUpdate({ provider: v })} />
       <div className="flex flex-col gap-1.5">
         <label className="text-xs font-medium text-muted-foreground">{t("field.mode")}</label>
         <Select value={data.mode} onValueChange={(v) => onUpdate({ mode: v as AudioSeparationData["mode"] })}>
@@ -2311,25 +2346,52 @@ export function TextToDialogueConfig({ data, onUpdate, sources, nodeRefs, refMap
     onUpdate({ dialogue: lines.filter((_, i) => i !== index) })
   }
 
-  return (
-    <div className="flex flex-col gap-3">
+  // Seed Audio 1.5 is offered beside the dialogue models: one prompt for the whole scene, no script.
+  const seedAudio = data.provider === "seed-audio-1-5"
+  const modelSelect = (
+    <>
       <div>
         <Label>{t("field.model")}</Label>
         <Select
-          value={shownModel}
+          value={seedAudio ? "seed-audio-1-5" : shownModel}
           // The snap / clear rides on the USER's pick only — never an effect on
           // `data.provider` (one panel instance is reused across dialogue nodes).
-          onValueChange={(v) => onUpdate({ provider: v as TextToDialogueData["provider"], ...dialogueModelSwitchPatch(v, data) })}
+          onValueChange={(v) => onUpdate(v === "seed-audio-1-5"
+            ? { provider: "seed-audio-1-5" }
+            : { provider: v as TextToDialogueData["provider"], ...dialogueModelSwitchPatch(v, data) })}
         >
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredDialogueModels.map((m) => (
               <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} />
             ))}
+            <ModelSelectOption value="seed-audio-1-5" label="Seed Audio 1.5" desc={t("audiocfg.seedSceneHint")} />
           </SelectContent>
         </Select>
       </div>
-      <ModelDescriptionHint modelId={shownModel} />
+      <ModelDescriptionHint modelId={seedAudio ? "seed-audio-1-5" : shownModel} />
+    </>
+  )
+  if (seedAudio) {
+    return (
+      <div className="flex flex-col gap-3">
+        {modelSelect}
+        <SeedAudioPromptField
+          value={data.scenePrompt}
+          onChange={(scenePrompt) => onUpdate({ scenePrompt })}
+          labelKey="node.prompt"
+          placeholderKey="audiocfg.seedScenePh"
+          hintKey="audiocfg.seedSceneHint"
+        />
+        <p className="text-xs text-muted-foreground">{t("audiocfg.seedSceneRefsHint")}</p>
+        <SeedAudioOutputFormatSelect value={data.seedOutputFormat} onChange={(seedOutputFormat) => onUpdate({ seedOutputFormat })} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {modelSelect}
 
       <div className="flex items-center justify-between">
         <Label>{t("audiocfg.dialogueLines")}</Label>

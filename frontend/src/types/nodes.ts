@@ -18,7 +18,8 @@ import type {
 } from "@nodaro/shared/nodes"
 import type { Node, Edge } from "@xyflow/react"
 import type { VideoUpscaleResolution } from "@nodaro/shared/model-catalog"
-import type { TtsOutputFormat, TtsReplica } from "@nodaro/shared/models"
+import type { TtsOutputFormat, TtsReplica, AudioSeparationProvider, VideoSfxProvider, DubbingProvider, SeedAudioOutputFormat } from "@nodaro/shared/models"
+import type { SEED_AUDIO_DIALOGUE_ID } from "@nodaro/shared/models"
 // Node units (frontend/src/nodes/<type>/, tools/units/README.md): this file is
 // the reviewed composer of the definitions aggregate — NODE_DEFINITIONS is the
 // legacy literal below ∪ every unit, each at its position.after.
@@ -327,6 +328,8 @@ export interface PolicyBlockHint {
   readonly policyId: string
   readonly reason: string
   readonly hookPoint: "request" | "result"
+  /** A blocked result whose charge was kept: its credits are not returned (absent on a refunded block). */
+  readonly creditsKept?: true
 }
 
 /**
@@ -2674,9 +2677,12 @@ export interface EditVideoProNodeData extends PromptAffixFields {
 export interface VideoSfxNodeData extends PromptAffixFields {
   [key: string]: unknown
   label: string
-  /** Fixed to `"replicate-mmaudio"` (only supported model). Reserved as a field
-   *  so future MMAudio variants can join without breaking workflow JSON. */
-  provider: "replicate-mmaudio"
+  /** The engine: `"replicate-mmaudio"` (MMAudio, sound effects) or
+   *  `"seed-audio-1-5-v2a"` (Seed Audio 1.5: a soundtrack with speech, one take a run). */
+  provider: VideoSfxProvider
+  /** Seed Audio 1.5 only: the file it returns (MP3 when unset). Its reference
+   *  voices arrive on the `audioReferences` handle. */
+  outputFormat?: SeedAudioOutputFormat
   /** Number of distinct SFX takes to generate (1-4). Linear credit multiplier
    *  applied by `creditGuard.computeCredits` in the route. */
   versions: number
@@ -3527,8 +3533,16 @@ export type SunoSeparateData = {
 export type AudioSeparationData = {
   [key: string]: unknown
   label: string
+  /** The engine: Demucs (absent: the default) or Seed Audio 1.5 (`seed-audio-1-5-separation`). */
+  provider?: AudioSeparationProvider
+  /** Demucs only. */
   mode: "vocal_instrumental" | "stems"
+  /** Demucs only. */
   quality: "auto" | "fast" | "best"
+  /** Seed Audio 1.5 only: the tracks wanted; empty splits dialogue, sound effects and music. */
+  prompt?: string
+  /** Seed Audio 1.5 only: MP3 (the default) or WAV. */
+  outputFormat?: SeedAudioOutputFormat
   executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
@@ -3824,8 +3838,14 @@ export type TextToDialogueData = {
   [key: string]: unknown
   label: string
   dialogue: DialogueLine[]
-  /** The dialogue model (`DIALOGUE_PROVIDERS`). Absent on nodes saved before it existed — they run as v3 dialogue. */
-  provider?: DialogueProvider
+  /** The dialogue model (`DIALOGUE_PROVIDERS`), or `"seed-audio-1-5"` (Seed Audio 1.5: one prompt for the whole
+   *  scene, its voices on Audio Refs or a scene image on Scene Image — no script). Absent on nodes saved before it
+   *  existed — they run as v3 dialogue. */
+  provider?: DialogueProvider | typeof SEED_AUDIO_DIALOGUE_ID
+  /** Seed Audio 1.5 only: the scene, every spoken line in double quotes (a wired Prompt wins). */
+  scenePrompt?: string
+  /** Seed Audio 1.5 only: the file it returns (MP3 when unset). */
+  seedOutputFormat?: SeedAudioOutputFormat
   stability: number
   /** Similarity, 0–1. Sent only to a model whose sheet lists the `similarity` lever (v4 dialogue). */
   similarityBoost?: number
@@ -3971,6 +3991,12 @@ export type VoiceChangerProData = {
 export type DubbingData = {
   [key: string]: unknown
   label: string
+  /** The engine: ElevenLabs (unset, the default) or `"seed-audio-1-5-dubbing"`
+   *  (Seed Audio 1.5: a wired video, Chinese or English speech, 30 target
+   *  languages, its own language codes in `targetLanguage`). */
+  provider?: DubbingProvider
+  /** Seed Audio 1.5 only: the file its dubbed speech is made as (MP3 when unset). */
+  outputFormat?: SeedAudioOutputFormat
   targetLanguage: string
   sourceLanguage?: string
   /** Expected speakers 1-20; 0 or unset = auto-detect (the API default). */
@@ -8846,7 +8872,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     type: "video-sfx",
     label: "Video SFX",
     category: "ai",
-    inputs: ["prompt", "negative", "video"],
+    inputs: ["prompt", "negative", "video", "audioReferences"],
     outputs: ["video"],
     defaultData: {
       label: "Video SFX",
@@ -9289,7 +9315,8 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     type: "text-to-dialogue",
     label: "Text to Dialogue",
     category: "ai",
-    inputs: ["prompt"],
+    // audioReferences / imageReferences: Seed Audio 1.5's reference voices or scene image.
+    inputs: ["prompt", "audioReferences", "imageReferences"],
     // json = the Transcript built from the model's timings (words + one segment per line); empty on a model without them.
     outputs: ["audio", "json"],
     defaultData: {

@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { getModel } from "@nodaro/shared/model-catalog"
-import { VIDEO_REF_AUDIO_RULES } from "@nodaro/shared/models"
+import { VIDEO_REF_AUDIO_RULES, isSeedAudioId, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
 import type { ReconcileOpts } from "../../provider.interface.js"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
@@ -11,7 +11,9 @@ import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
  * which converts by its own rule (`routed-media.ts`) — must hand KIE the
  * converted copy. Every such model is driven through the KIE provider on each
  * lane it offers, read off the rules table, never a list of names: a new
- * `convertsTo` row whose runner skips the conversion fails here.
+ * `convertsTo` row whose runner skips the conversion fails here. A row that
+ * is not a video model runs on its own runner: Seed Audio's (`runSeedAudio`),
+ * driven the same way; a row on any other runner fails until it is driven here.
  */
 
 const send = vi.hoisted(() => ({ runKieTask: vi.fn(), takeAlternateRoute: vi.fn() }))
@@ -58,6 +60,9 @@ vi.mock("sharp", () => {
 })
 
 const CONVERTING = Object.entries(VIDEO_REF_AUDIO_RULES).filter(([, rule]) => rule?.convertsTo).map(([model]) => model)
+/** The rows the KIE video provider runs (catalog kind `video`), and the rest, each on its own runner. */
+const VIDEO_CONVERTING = CONVERTING.filter((m) => getModel(m)?.kind === "video")
+const OTHER_CONVERTING = CONVERTING.filter((m) => getModel(m)?.kind !== "video")
 const VOICE = "https://cdn.example/voice.m4a"
 const job = (jobType: NonNullable<ReconcileOpts["routeJob"]>["jobType"]): ReconcileOpts => ({ routeJob: { jobId: "11111111-1111-4111-8111-111111111111", jobType } })
 
@@ -84,7 +89,23 @@ describe("reference audio a model's rule promises to convert is converted on the
     expect(CONVERTING.length).toBeGreaterThanOrEqual(2)
   })
 
-  it.each(CONVERTING.map((m) => [m]))("%s: an M4A voice reaches KIE as the MP3 copy, with a start frame and with text only", async (model) => {
+  it("every converting row that is not a video model has a runner driven here (Seed Audio)", () => {
+    expect(OTHER_CONVERTING.filter((m) => !isSeedAudioId(m))).toEqual([])
+  })
+
+  it.each(OTHER_CONVERTING.filter(isSeedAudioId).map((m) => [m]))("%s: an M4A voice reaches KIE as the MP3 copy on Seed Audio's runner", async (id) => {
+    const { runSeedAudio } = await import("../seed-audio.js")
+    send.runKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://kie.example/out.mp3"] }, taskId: "kie-task" })
+    await runSeedAudio(id, {
+      prompt: 'A narrator says "hello there"',
+      referenceAudioUrls: [VOICE],
+      ...(id === SEED_AUDIO_V2A_ID ? { videoUrl: "https://cdn.example/clip.mp4" } : {}),
+    })
+    expect(send.runKieTask, `${id} sent once`).toHaveBeenCalledTimes(1)
+    expect(sentAudio(), id).toEqual([`https://scratch.example/${id}-1.mp3`])
+  })
+
+  it.each(VIDEO_CONVERTING.map((m) => [m]))("%s: an M4A voice reaches KIE as the MP3 copy, with a start frame and with text only", async (model) => {
     const provider = new KieVideoProvider()
     await provider.imageToVideo("https://cdn.example/frame.png", "sing along", model, 5, undefined, { referenceAudioUrls: [VOICE] }, job("image-to-video"))
     expect(send.runKieTask, `${model} image-to-video sent once`).toHaveBeenCalledTimes(1)

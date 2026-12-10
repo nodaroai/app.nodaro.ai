@@ -1742,6 +1742,7 @@ export const ptBR: ChromeDict = {
   "vidcfg.resWithCredits": "{res} ({credits} créditos)",
   "vidcfg.descSeedanceExtend": "Estende QUALQUER vídeo conectado: o Seedance 2 gera o que acontece depois (com som) e o resultado é unido em um único clipe contínuo.",
   "vidcfg.descKlingExtend": "Estende QUALQUER vídeo conectado: o Kling 4 gera o que acontece depois (com som) e o resultado é unido em um único clipe contínuo.",
+  "vidcfg.descHappyWanExtend": "Estende QUALQUER vídeo conectado: o HappyWan gera o que acontece depois (com som, a menos que você o desligue) e o resultado é unido em um único clipe contínuo.",
   "vidcfg.descPixverseExtend": "Estende QUALQUER vídeo conectado: o PixVerse V6 gera o que acontece depois (com som, a menos que você desative) e só o trecho novo é unido ao seu vídeo original em um único clipe contínuo.",
   "vidcfg.descGeminiOmniExtend": "Estende um vídeo conectado em 16:9 ou 9:16: o Gemini Omni Flash 1.2 gera o que acontece depois (com som) a partir dos últimos 10 segundos, e só o trecho novo é unido ao seu vídeo original. Ele não continua diálogos.",
   "vidcfg.descGrokExtend": "Estende um vídeo do Grok Imagine feito aqui (a partir de texto ou de uma imagem): conecte o nó do Grok Imagine que o gerou. O Grok adiciona 6 ou 10 segundos na resolução do próprio vídeo e devolve o vídeo inteiro com os novos segundos unidos. Não é possível estender vídeos enviados nem vídeos de outros modelos.",
@@ -7220,6 +7221,7 @@ export const ptBR: ChromeDict = {
   "node.policyBlock.title": "Bloqueado pela política de conteúdo",
   "node.policyBlock.desc": "Esta solicitação foi bloqueada antes de ser executada.",
   "node.policyBlock.outputWithheld": "O resultado foi bloqueado e não foi salvo.",
+  "node.policyBlock.creditsKept": "Os créditos desta execução não são devolvidos.",
   "node.editPromptMode": "Editar prompt",
   "node.showFinalPromptMode": "Mostrar o prompt final montado",
   "node.showEditAndFinalMode": "Mostrar edição + final",
@@ -11847,6 +11849,7 @@ export const ptBR: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "Revisar antes de renderizar não está disponível quando o nó roda uma vez por item da lista — desative para rodar a lista.",
   "nodeRun.stoppedFinishing": "Parado. Esta etapa já tinha sido enviada ao modelo, então ela vai terminar em Minha biblioteca e será cobrada.",
   "nodeRun.timedOutFinishing": "A espera foi interrompida. Esta etapa já tinha sido enviada ao modelo, então ela vai terminar em Minha biblioteca e será cobrada.",
+  "nodeRun.stoppedNotRerun": "Parado. A solicitação desta etapa foi enviada, mas nenhum resultado pode chegar, então os créditos foram devolvidos. Ela não foi executada de novo porque a execução foi parada.",
   "nodeRun.usecaseListDriven": "{label} aceita uma única gravação. Use uma execução separada do fluxo de trabalho para cada gravação.",
   "nodeRun.usecaseListDrivenEpisode": "{label} aceita as gravações de uma única conversa. Use uma execução separada do fluxo de trabalho para cada episódio.",
   "nodeRun.clipPackNoneRendered": "Não foi possível renderizar nenhum dos clipes ({count}): {reason}.",
@@ -13943,4 +13946,14 @@ export const ptBR: ChromeDict = {
   "proccfg.tightenTightnessStandard": "Padrão — pausas acima de {min} ms ficam com {kept} ms",
   "proccfg.tightenTightnessTight": "Justo — pausas acima de {min} ms ficam com {kept} ms",
   // gen:units end
+  // Seed Audio 1.5 on the audio nodes
+  "audiocfg.seedTracksPrompt": "Faixas a separar (opcional)",
+  "audiocfg.seedTracksPh": "ex.: a voz do narrador; a chuva; o piano",
+  "audiocfg.seedTracksHint": "Vazio: diálogo ou vocais, efeitos sonoros e música. Cobrado por segundo de cada faixa devolvida.",
+  "audiocfg.seedDubSource": "A fala do vídeo precisa estar em chinês ou inglês.",
+  "audiocfg.seedV2aPh": "Uma rua chuvosa à noite. O guarda grita “Parado aí!”",
+  "audiocfg.seedV2aHint": "Coloque cada fala entre aspas. Conecte até 6 vozes de referência (de 2 a 30 s cada).",
+  "audiocfg.seedScenePh": "Um café movimentado. Ana: “Atrasado de novo.” Ben ri: “O trânsito.” Toca um jazz suave.",
+  "audiocfg.seedSceneHint": "Um único prompt para a cena toda: cada fala entre aspas, e os sons e a música ao redor.",
+  "audiocfg.seedSceneRefsHint": "Conecte até 6 vozes de referência (de 2 a 30 s cada) ou uma imagem da cena, não os dois.",
 }

@@ -128,6 +128,8 @@ export interface AccountStepRow {
   readonly coverage: Coverage
   /** 0–1: the share of the last step counted in full before it; null for the first step, one not counted in full, or after nobody. */
   readonly rate: number | null
+  /** The step `rate` is a share of; null with no rate. */
+  readonly of: AccountStep["key"] | null
   /** The count the bar is drawn from: its own, on the same scale as the others (0 for a step not measured yet). */
   readonly barCount: number
 }
@@ -144,7 +146,7 @@ export function accountStepRows(steps: readonly AccountStep[]): AccountStepRow[]
       const whole = step.coverage === "whole"
       const rate = !whole || !before || before.count <= 0 ? null : Math.min(1, step.count / before.count)
       const barCount = step.coverage === "none" ? 0 : step.count
-      return { rows: [...rows, { step, coverage: step.coverage, rate, barCount }], before: whole ? step : before }
+      return { rows: [...rows, { step, coverage: step.coverage, rate, of: rate === null || !before ? null : before.key, barCount }], before: whole ? step : before }
     },
     { rows: [], before: null },
   ).rows

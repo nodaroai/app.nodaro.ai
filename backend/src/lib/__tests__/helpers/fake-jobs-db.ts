@@ -1,7 +1,7 @@
 /**
  * A tiny in-memory stand-in for the supabase query builder, enough for the
- * deferred child settlement and its sweep: `select` / `update` with `eq`,
- * `in`, `is`, `not(col, "is", null)`, `gte`, `order`, `range`, `limit`,
+ * deferred child settlement and its sweep: `select` / `update` / `insert` with `eq`,
+ * `in`, `is`, `not(col, "is", null)`, `gte`, `lte`, `lt`, `or`, `order`, `range`, `limit`,
  * `maybeSingle`, `single`, and `upsert` (with `ignoreDuplicates`). A column
  * may be a JSON path (`a->b->>c`).
  */
@@ -30,13 +30,17 @@ export class FakeDb {
   from(table: string) {
     const rows = (this.tables[table] ??= [])
     const filters: Filter[] = []
-    let mode: "select" | "update" | "upsert" = "select"
+    let mode: "select" | "update" | "upsert" | "insert" = "select"
     let patch: Row = {}
     let upsertOpts: { onConflict?: string; ignoreDuplicates?: boolean } = {}
     let range: [number, number] | undefined
     let selectAfterUpdate = false
     const matched = () => rows.filter((r) => filters.every((f) => f(r)))
     const run = () => {
+      if (mode === "insert") {
+        rows.push(structuredClone(patch))
+        return { data: null, error: null }
+      }
       if (mode === "upsert") {
         const key = upsertOpts.onConflict ?? "id"
         const existing = rows.find((r) => r[key] === patch[key])
@@ -68,6 +72,11 @@ export class FakeDb {
         patch = fields
         return builder
       },
+      insert: (fields: Row) => {
+        mode = "insert"
+        patch = fields
+        return builder
+      },
       eq: (col: string, val: unknown) => {
         filters.push((r) => valueAt(r, col) === val)
         return builder
@@ -91,6 +100,29 @@ export class FakeDb {
       },
       gte: (col: string, val: string) => {
         filters.push((r) => typeof valueAt(r, col) === "string" && (valueAt(r, col) as string) >= val)
+        return builder
+      },
+      lte: (col: string, val: string) => {
+        filters.push((r) => typeof valueAt(r, col) === "string" && (valueAt(r, col) as string) <= val)
+        return builder
+      },
+      lt: (col: string, val: string) => {
+        filters.push((r) => typeof valueAt(r, col) === "string" && (valueAt(r, col) as string) < val)
+        return builder
+      },
+      // `or("a.is.null,a.lte.<value>")`: each condition `column.operator.value` (is null, eq, lt, lte, gt, gte).
+      or: (conditions: string) => {
+        const tests = conditions.split(",").map((c) => {
+          const [col, op] = c.split(".", 2) as [string, string]
+          const value = c.slice(col.length + op.length + 2)
+          return (r: Row) => {
+            const v = valueAt(r, col)
+            if (op === "is") return value === "null" ? (v ?? null) === null : false
+            if (typeof v !== "string") return op === "eq" ? String(v) === value : false
+            return op === "eq" ? v === value : op === "lt" ? v < value : op === "lte" ? v <= value : op === "gt" ? v > value : op === "gte" ? v >= value : false
+          }
+        })
+        filters.push((r) => tests.some((t) => t(r)))
         return builder
       },
       order: () => builder,

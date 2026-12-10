@@ -2227,7 +2227,7 @@ Treat a `subject` you do not know as absent.
 Or, on a deployment that registers a job policy, a rejection by that policy:
 
 ```json
-{ "kind": "policy-block", "policyId": string, "reason": string, "hookPoint": "request" | "result" }
+{ "kind": "policy-block", "policyId": string, "reason": string, "hookPoint": "request" | "result", "creditsKept"?: true }
 ```
 
 Or, when the job ran out of credits partway — a step that reserves its own
@@ -2309,7 +2309,11 @@ output was rejected after it was produced (including a reviewer rejecting a
 job that had been held in `pending_review`). The reservation is refunded. (The
 rare exception is a job whose credits were already settled before the gate
 spoke — there is then nothing left to return, and no platform message claims
-otherwise.) Unlike `safety-block`, the platform does not retry a policy rejection
+otherwise.) The other exception is a result blocked by the deployment's content
+check in `enforce` mode: its charge is kept. The job is charged what its
+completion would have been charged, `creditsKept` is `true`, and `reason` says
+the credits are not returned. `creditsKept` is absent on every block that was
+refunded. Unlike `safety-block`, the platform does not retry a policy rejection
 and offers no fallback model: whether the same request would be judged
 differently is the deployment's policy's business, not the platform's.
 
@@ -2484,8 +2488,10 @@ never a lower figure. A workflow run counts a node the same way: its credits
 monetized app) include the settled steps of the node's job — a failed node's
 too — and a step that settles after its node finished is counted when the run
 ends. A generation that ends in
-a safety-filter block or a policy block is always refunded — see
-[§12 Credits](#12-credits-cloud-edition). A job a deployment's policy has
+a safety-filter block or a policy block is refunded — see
+[§12 Credits](#12-credits-cloud-edition) — except a result blocked by a content
+check in `enforce` mode, which keeps its charge (`creditsKept: true` on its
+`policy-block` hint). A job a deployment's policy has
 **held** for human review reports `status: "pending_review"` — an in-flight
 status, not a terminal one; keep polling rather than treating it as a failure
 — with `credit_status: "reserved"` for the whole hold; it then resolves to
@@ -3176,7 +3182,7 @@ naming none lands on. Their capability sheets say so, with these fields
 
 | Field | Type | Meaning |
 |---|---|---|
-| `defaultResolution` | string | The size a request that names no `resolution` lands on, spelled as in `resolutions`, where the model declares one: `1K` on FLUX 3 Klein (`flux-3-klein`, `flux-3-klein-i2i`), on Nano Banana 2 and 2.1 (`nano-banana-2`, `nano-banana-2-1`) and on GPT Image 2 and 2.5 (`gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, and their `-i2i` edit models), `2K` on Seedream 5.5 and MiniMax H3 Image (and their `-i2i` edit models), `720p` on PixVerse V6 Max. Read it instead of assuming the first entry of `resolutions` is the default. |
+| `defaultResolution` | string | The size a request that names no `resolution` lands on, spelled as in `resolutions`, where the model declares one: `1K` on FLUX 3 Klein (`flux-3-klein`, `flux-3-klein-i2i`), on Nano Banana 2, 2.1 and 3 (`nano-banana-2`, `nano-banana-2-1`, `nano-banana-3`) and on GPT Image 2 and 2.5 (`gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, and their `-i2i` edit models), `2K` on Seedream 5.5 and MiniMax H3 Image (and their `-i2i` edit models), `720p` on PixVerse V6 Max. Read it instead of assuming the first entry of `resolutions` is the default. |
 | `resolutionsByAspectRatio` | `{ [ratio]: string[] }` | The aspect ratios at which the model renders fewer sizes than `resolutions`, each with the sizes it renders there, spelled as in `resolutions`. A ratio not listed renders every entry of `resolutions`. A request for a size its ratio does not render runs, and is charged, at the largest size the ratio renders at or below it, and the response's `adjustments` say so ([4d](#4d-parameter-corrections-adjustments)). |
 | `transparentResolution` | string | The one size a transparent background (`background: "transparent"`) renders at. A transparent request at another size runs, and is charged, at this one, reported in `adjustments`. |
 | `backgroundOnlyAtTransparentResolution` | `true` | The model takes a background setting only at `transparentResolution`: at any other size none is sent, so `opaque` there renders as `auto` (reported in `adjustments`). |
@@ -3409,6 +3415,7 @@ No scopes required.
 | `models.denied` | Model ids nobody on this deployment is offered (`model_not_available`). |
 | `models.restricted` | `true` when the deployment restricts models: its [surface profile](./deployment.md#keys-read-by-client-apps) lists `models.allow` or `models.deny`, or a models override in Admin → Availability leaves a model off. A model an admin switched off on the models page is listed in `models.denied` without being a restriction. The workflow editor starts a new node on a model its menu offers only where this is `true`. A server that predates the field omits it: read that as `false`. |
 | `models.deniedModes` | Modes of a model the deployment offers that it cannot run, each written `<model id>:<mode>`. Today the one it can list is `nodaro-video-upscale:transparent`, on a deployment that cannot run Nodaro Video Upscale's Transparent mode: there a request with no `mode` runs (and is priced) in Sharp, and an explicit `"mode": "transparent"` is refused with `503 provider_unavailable`. Empty where every mode runs. A server that predates the field omits it: read that as none. |
+| `models.ugcClipCeilingSec` | The longest clip, in seconds, that the video models this deployment renders [UGC Clip](./nodes/ai-video/ugc-clip.md) with can make. An estimate made before a run plans each UGC clip at this length: the step after it (Combine Videos, Trim, Loop, Video SFX, Video Depth and the other steps priced by their input's length) is quoted from it, as the server's own estimate and listed price are. It is present only where the deployment names those models. When it is absent, plan each clip at the longest clip any video model in `GET /v1/models` can make. A server that predates the field omits it. |
 | `models.hiddenChoices` | (Cloud edition only) Per model id, the values of each setting the model is not offered right now, for example `{ "<model id>": { "resolution": ["1080p"], "duration": ["15", "auto"], "sound": ["on"] } }`. Each value is text: a length is whole seconds or `auto`, `sound` is `on` or `off`, `aspectRatio` and `referenceTaskType` are the values a request sends, an `input` is `first-frame`, `last-frame`, `reference-image`, `reference-video`, `reference-audio` or `keyframes`, and a `mode` is a model mode (`t2v`, `i2v`, `v2v`, `extend`, `lip-sync`). Do not offer these values: a request that makes one is refused with `422 route_cannot_take_request` (`reason: "choice_not_offered"`, naming the choice), never changed to another value. Present only where some model hides something: absent means every value is offered. |
 | `webScrapeSources.denied` / `.hiddenFromUsers` | Web Scrape sources withdrawn with the node that governs them (the Instagram source follows the Instagram node), in the same two views. |
 | `worlds` | Every world of the shared site header — `explore`, `image`, `video`, `music`, `trends`, `motion`, `voice`, `app` (the workflow editor) and `studio` — in the deployment's display order (`worlds.order` in its [surface profile](./deployment.md#keys-read-by-client-apps)). A newer server may add a world; handle an id you do not know. |

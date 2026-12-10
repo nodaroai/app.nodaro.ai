@@ -348,6 +348,14 @@ const LANES: Readonly<Record<string, Lane>> = {
   ),
   "routes/text-to-speech.ts": judged("a reference recording a voice is matched to (its fields declared in lib/): judged by the media-input funnel, following imports.inputLinks"),
   "routes/text-to-dialogue.ts": judged("a reference recording a voice is matched to (its fields declared in lib/): judged by the media-input funnel, following imports.inputLinks"),
+  "routes/text-to-dialogue-seed-audio.ts": BODY_OF(
+    "POST /v1/text-to-dialogue (routes/text-to-dialogue.ts)",
+    "the Seed Audio lane's reference voices and scene image, measured by the server and fetched by the provider: judged with the body of the route that takes it (address-named fields), following imports.inputLinks",
+  ),
+  "routes/dubbing-seed-audio.ts": BODY_OF(
+    "POST /v1/dubbing (routes/dubbing.ts)",
+    "the Seed Audio lane's video to dub, measured by the server and fetched by the provider: judged with the body of the route that takes it (an address-named field), following imports.inputLinks",
+  ),
   "routes/reduce.ts": judged("the items a pick chooses among (pictures, clips): judged by the media-input funnel, following imports.inputLinks"),
   "routes/saved-posts.ts": judged("a social post saved with its media, read later as a reference: judged where it is written, following imports.inputLinks"),
   "routes/moodboards.ts": judged("a moodboard's pictures, read by later generations: judged where they are written, following imports.inputLinks"),

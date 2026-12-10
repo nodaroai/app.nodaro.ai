@@ -26,6 +26,13 @@ import { cn } from "@/lib/utils"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import type { VideoSfxNodeData } from "@/types/nodes"
 import type { ConfigProps } from "./types"
+import { EngineSelect, SeedAudioOutputFormatSelect } from "./seed-audio-fields"
+
+/** The engines Video SFX runs on (product names, never translated). */
+const VIDEO_SFX_ENGINES = [
+  { value: "replicate-mmaudio", label: "MMAudio" },
+  { value: "seed-audio-1-5-v2a", label: "Seed Audio 1.5" },
+] as const
 
 /**
  * Settings panel for the Video SFX node — opens when the node is selected
@@ -54,9 +61,10 @@ import type { ConfigProps } from "./types"
  * execution time from the connected video edge (see VideoSfxNodeData
  * docblock in `frontend/src/types/nodes.ts`).
  *
- * Note: `provider` is NOT exposed in the panel — `replicate-mmaudio`
- * is the only supported model (and it's the data type's literal
- * default). The quick toolbar already shows it as a static pill.
+ * The engine (`provider`): MMAudio (the default) or Seed Audio 1.5, which
+ * makes a soundtrack with speech (the prompt quotes the lines), takes up to 6
+ * reference voices on the Audio Refs handle and returns one take a run — so
+ * on it the negative prompt, the versions and the advanced knobs are hidden.
  */
 export function VideoSfxConfig({
   data,
@@ -93,6 +101,7 @@ export function VideoSfxConfig({
     negativeSnippets,
   })
 
+  const seedAudio = data.provider === "seed-audio-1-5-v2a"
   const versions = Math.min(Math.max(1, data.versions ?? 1), 4)
   const cfgStrength = data.cfgStrength ?? 4.5
   const numSteps = data.numSteps ?? 25
@@ -109,6 +118,12 @@ export function VideoSfxConfig({
         <span className="font-medium text-foreground">{localizeNode("Merge Video & Audio")}</span>
         {t("common.fragmentGap")}{t("cfgext.sfxReplacesAudioAfter")}
       </p>
+
+      <EngineSelect
+        value={data.provider ?? "replicate-mmaudio"}
+        choices={VIDEO_SFX_ENGINES}
+        onChange={(provider) => onUpdate(provider === "seed-audio-1-5-v2a" ? { provider, versions: 1 } : { provider })}
+      />
 
       {/* 2. Prompt — mappable from upstream text nodes. The AI helper
           button is wired to `audio-prompt-styles` via `prompt-helper-styles.ts`
@@ -146,8 +161,8 @@ export function VideoSfxConfig({
               rows={3}
               value={data.prompt ?? ""}
               onChange={(v) => onUpdate({ prompt: v })}
-              placeholder={t("cfgext.sfxPromptPlaceholder")}
-              maxLength={2000}
+              placeholder={t(seedAudio ? "audiocfg.seedV2aPh" : "cfgext.sfxPromptPlaceholder")}
+              maxLength={seedAudio ? 10_000 : 2000}
               tagMode="none"
               nodeRefs={nodeRefs}
               displayMode={variableDisplayMode}
@@ -155,12 +170,15 @@ export function VideoSfxConfig({
               snippets={promptSnippets}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              {t("cfgext.sfxPromptBlankHint")}
+              {t(seedAudio ? "audiocfg.seedV2aHint" : "cfgext.sfxPromptBlankHint")}
             </p>
           </>
         )}
       </MappableField>
 
+      {seedAudio ? (
+        <SeedAudioOutputFormatSelect value={data.outputFormat} onChange={(outputFormat) => onUpdate({ outputFormat })} />
+      ) : (<>
       {/* 3. Negative prompt — surface the default value `"music"` in the
           label so users don't get silent output from "epic orchestral score"-
           style prompts and not understand why. Max 500 chars (route Zod cap). */}
@@ -307,6 +325,7 @@ export function VideoSfxConfig({
           </div>
         </div>
       )}
+      </>)}
     </div>
   )
 }
