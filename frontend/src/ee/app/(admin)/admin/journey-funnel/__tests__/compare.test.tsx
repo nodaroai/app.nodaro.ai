@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { AccountChainView, AccountStep, SiteStepsView } from "@/ee/components/admin/journey/types"
-import { changeOf, changeText, pointsText, referencesOf } from "../compare"
+import { changeOf, changeText, referencesOf } from "../compare"
 import { daysIn, presetOf, presetRange, shiftDays, stepRange } from "../range-presets"
 
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
@@ -112,10 +112,8 @@ describe("the same days earlier", () => {
     expect(changeText(changeOf(5, 0))).toBe("—")
     expect(changeText(changeOf(null, 100))).toBe("—")
     expect(changeText(changeOf(100, null))).toBe("—")
-    expect(pointsText(0.41, 0.38)).toBe("+3 pts")
-    expect(pointsText(0.3, 0.38)).toBe("−8 pts")
-    expect(pointsText(0.38, 0.38)).toBe("0 pts")
-    expect(pointsText(null, 0.38)).toBeNull()
+    // A percentage against a percentage is the same sum: 40% after 50% is a fifth less.
+    expect(changeText(changeOf(0.4, 0.5))).toBe("−20%")
   })
 
   it("puts the three changes side by side under a number, the earlier number in each one's title", () => {
@@ -208,38 +206,38 @@ describe("every section set against the same days earlier", () => {
     expect(urls("/v1/admin/journey/site-steps").map((u) => u.searchParams.get("from")).sort()).toEqual(["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"])
   })
 
-  it("gives each gate its earlier percentage and how it moved, with the count below", async () => {
+  it("gives each gate its earlier percentage and its change as a share of it, with the count below", async () => {
     const { ChainWithReferences } = await import("./chain-with-references")
     wrap(<ChainWithReferences days={WEEK} range={RANGE} />)
     const cell = async (key: string, offset: number) => (await screen.findByTestId(`gate-${key}-${offset}`)).textContent
     // The first step has no percentage: its count and the change.
     await waitFor(async () => expect(await cell("visitors", 7)).toBe("1,600+25%"))
     // 500 of 2,000 saw the sign-in window now, 500 of 1,600 then: the same count, a smaller share.
-    expect(await cell("signin_shown", 7)).toBe("31%−6 ptscount 500 · 0%")
+    expect(await cell("signin_shown", 7)).toBe("31%−20%count 500 · 0%")
     // 280 of the 500 that saw the sign-in window now, 250 of 500 then.
-    expect(await cell("signed_up", 7)).toBe("≈ 50%+6 ptscount 250 · +12%")
+    expect(await cell("signed_up", 7)).toBe("≈ 50%+12%count 250 · +12%")
     // 100 of 200 made something now, 80 of 200 then.
-    expect(await cell("first_generation", 7)).toBe("40%+10 ptscount 80 · +25%")
+    expect(await cell("first_generation", 7)).toBe("40%+25%count 80 · +25%")
     // Twice the payments, the same share of the checkouts.
-    expect(await cell("paid", 14)).toBe("50%0 ptscount 5 · +100%")
+    expect(await cell("paid", 14)).toBe("50%0%count 5 · +100%")
     // Twice the new accounts of a window twice as large: the count doubled, the share did not move.
-    expect(await cell("signed_up", 14)).toBe("≈ 56%0 ptscount 140 · +100%")
-    // Nobody signed up 21 days before: no change to tell, and its share was of another step, so no points either.
+    expect(await cell("signed_up", 14)).toBe("≈ 56%0%count 140 · +100%")
+    // Nobody signed up 21 days before: no change to tell, and its share was of another step, so no change of it either.
     expect(await cell("paid", 21)).toBe("0—")
   })
 
-  it("switches the earlier columns to counts: the count, its change, and the share's move below", async () => {
+  it("switches the earlier columns to counts: the count, its change, and the percentage's change below", async () => {
     const { ChainWithReferences } = await import("./chain-with-references")
     wrap(<ChainWithReferences days={WEEK} range={RANGE} />)
     const cell = async (key: string, offset: number) => (await screen.findByTestId(`gate-${key}-${offset}`)).textContent
     await screen.findByTestId("gate-paid-21")
     expect(screen.getByRole("button", { name: "Percentages" })).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(screen.getByRole("button", { name: "Counts" }))
-    await waitFor(async () => expect(await cell("signed_up", 7)).toBe("250+12%share +6 pts"))
+    await waitFor(async () => expect(await cell("signed_up", 7)).toBe("250+12%percentage +12%"))
     expect(await cell("visitors", 14)).toBe("1,000+100%")
     expect(await cell("visitors", 21)).toBe("4,000−50%")
-    expect(await cell("first_generation", 7)).toBe("80+25%share +10 pts")
-    expect(await cell("paid", 14)).toBe("5+100%share 0 pts")
+    expect(await cell("first_generation", 7)).toBe("80+25%percentage +25%")
+    expect(await cell("paid", 14)).toBe("5+100%percentage 0%")
     expect(await cell("paid", 21)).toBe("0—")
   })
 

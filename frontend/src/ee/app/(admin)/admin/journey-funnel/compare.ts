@@ -60,12 +60,4 @@ export function changeText(change: number | null): string {
   return `${percent > 0 ? "+" : "−"}${Math.abs(percent).toLocaleString("en-US")}%`
 }
 
-/** The change of a share in points: 0.41 against 0.38 is "+3 pts". */
-export function pointsText(current: number | null, earlier: number | null): string | null {
-  if (current === null || earlier === null) return null
-  const points = Math.round((current - earlier) * 100)
-  if (points === 0) return "0 pts"
-  return `${points > 0 ? "+" : "−"}${Math.abs(points)} pts`
-}
-
 export const offsetLabel = (offset: number): string => `${offset} days before`
