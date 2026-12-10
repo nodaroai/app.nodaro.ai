@@ -4,6 +4,7 @@ import { join, relative, sep } from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { scaledTimeout } from "../../../tools/vitest/ci-limits.mjs"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
+import { KIE_IMAGE_SEND, KONTEXT_SEND, routeAnsweredSend } from "../providers/kie/content-check-fields.js"
 
 /**
  * The image send hook (lib/image-route.ts) sits before EVERY default-provider
@@ -21,7 +22,10 @@ vi.mock("../providers/kie/client.js", async (orig) => ({
   ...(await orig<typeof import("../providers/kie/client.js")>()),
   runKieTask: send.runKieTask,
 }))
-vi.mock("../providers/kie/kontext-client.js", () => ({ runFluxKontextTask: send.runFluxKontextTask }))
+vi.mock("../providers/kie/kontext-client.js", async (orig) => ({
+  ...(await orig<typeof import("../providers/kie/kontext-client.js")>()),
+  runFluxKontextTask: send.runFluxKontextTask,
+}))
 vi.mock("../lib/image-route.js", async (orig) => ({
   ...(await orig<typeof import("../lib/image-route.js")>()),
   takeImageRoute: send.takeImageRoute,
@@ -199,6 +203,12 @@ describe("the KIE image provider hands each prepared send to the hook first", ()
       expect(upstream()).toHaveBeenCalledOnce()
       expect(upstream().mock.calls[0]![1]).toEqual({ ...hookBody(), prompt: ANSWERED })
       expect(hookBody().prompt).not.toBe(ANSWERED)
+      // The texts the route's check answered are not asked again; the lane's pictures are declared (decided 2026-12-10).
+      expect(upstream().mock.calls[0]![2]).toEqual(routeAnsweredSend(model === "flux-kontext" ? KONTEXT_SEND : KIE_IMAGE_SEND))
+      // Of its texts, only the names it never replaces are read (the route's request carries none).
+      const declared = upstream().mock.calls[0]![2] as { check: { texts?: string[]; fixedTexts?: string[] } }
+      expect(declared.check.texts ?? []).toEqual(declared.check.fixedTexts ?? [])
+      expect(declared.check.texts ?? []).not.toContain("prompt")
     })
 
     it("generateImage, Kling Image 4.0: through klingImage4Task, its own request's hook", async () => {
@@ -208,6 +218,7 @@ describe("the KIE image provider hands each prepared send to the hook first", ()
       expect(send.takeImageRoute).toHaveBeenCalledOnce()
       expect(send.runKieTask).toHaveBeenCalledOnce()
       expect(send.runKieTask.mock.calls[0]![1]).toEqual({ ...hookBody(), prompt: ANSWERED })
+      expect(send.runKieTask.mock.calls[0]![2]).toEqual(routeAnsweredSend(KIE_IMAGE_SEND))
       kling.mockRestore()
     })
 
@@ -217,6 +228,7 @@ describe("the KIE image provider hands each prepared send to the hook first", ()
       expect(send.takeImageRoute).toHaveBeenCalledOnce()
       expect(send.runKieTask).toHaveBeenCalledOnce()
       expect(send.runKieTask.mock.calls[0]![1]).toEqual({ ...hookBody(), prompt: ANSWERED })
+      expect(send.runKieTask.mock.calls[0]![2]).toEqual(routeAnsweredSend(KIE_IMAGE_SEND))
     })
 
     it("the methods driven here are every hooked send the scan finds", () => {
@@ -230,9 +242,11 @@ describe("the KIE image provider hands each prepared send to the hook first", ()
   it("with no route taken, the default request goes out unchanged, without the route's opt-in", async () => {
     send.takeImageRoute.mockResolvedValue(null)
     await expect(new KieImageProvider().generateImage("a cat", undefined, "nano-banana-pro", undefined, job)).rejects.toThrow(/default upstream/)
-    const opts = send.runKieTask.mock.calls[0]![4] as ReconcileOpts
+    const opts = send.runKieTask.mock.calls[0]![5] as ReconcileOpts
     expect(opts).not.toHaveProperty("imageRouteJob")
     expect(opts.modelKey).toBe("nano-banana-pro")
+    // No route answered its texts: the send declares its own fields, and the default provider's check reads them.
+    expect(send.runKieTask.mock.calls[0]![2]).toBe(KIE_IMAGE_SEND)
   })
 })
 

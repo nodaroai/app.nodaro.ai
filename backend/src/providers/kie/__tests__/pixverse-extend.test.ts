@@ -128,7 +128,9 @@ describe("runPixverseExtend — the task", () => {
     const onTaskCreated = vi.fn(async () => undefined)
     const onProgress = vi.fn()
     await runPixverseExtend({ ...BASE, quality: "1080p", sound: false, durationSec: 8, seed: 3 }, { onTaskCreated, dimensions: { userTier: "pro" } }, onProgress)
-    expect(create.mock.calls[0]![2]).toEqual({
+    // Checked once by the lane, before its resend loop (content-check-resend-once.test.ts).
+    expect(create.mock.calls[0]![2]).toEqual({ exempt: expect.stringMatching(/checked once by its caller/) })
+    expect(create.mock.calls[0]![3]).toEqual({
       modelKey: "pixverse-v6-extend",
       dimensions: expect.objectContaining({ resolution: "1080p", audio: false, duration: 8, videoInput: true, userTier: "pro" }),
     })

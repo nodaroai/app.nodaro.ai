@@ -27,6 +27,8 @@
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ProgressCallback, ReconcileOpts } from "../provider.interface.js"
 import { MAX_POLL_ATTEMPTS_VIDEO, createKieTask, createSanitizedError, pollKieTask, retryOnProviderTaskTimeout } from "./client.js"
+import { CHECKED_BY_CALLER_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
 import { PIXVERSE_V6_EXTEND_MODEL_KEY, PIXVERSE_V6_EXTEND_WIRE_MODEL } from "./models.js"
 import { pixverseV6MaxSeed } from "./pixverse-v6-max.js"
@@ -77,6 +79,9 @@ export function pixverseExtendInput(args: PixverseExtendArgs): Record<string, un
   }
 }
 
+/** What an extend sends: its prompt and the clip it continues (the content check's request hook). */
+const PIXVERSE_EXTEND_SEND: KieSendCheck = { check: { texts: ["prompt"], videos: ["video_url"] } }
+
 /**
  * Extend one clip and poll the task to its end. Every failure is the client's
  * sanitized error (refunded by the worker's failure path); a task that
@@ -91,8 +96,10 @@ export async function runPixverseExtend(
   // The wire names quality `quality`, a key the shared reader leaves alone, so
   // the resolution dimension is named here.
   const dimensions = { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input), resolution: args.quality }
+  // Checked once, before the first send: a resend after a task KIE timed out sends the same request.
+  const sendInput = kieSendInert(PIXVERSE_EXTEND_SEND) ? input : await checkKieSend(input, PIXVERSE_EXTEND_SEND, kieSendContext(PIXVERSE_V6_EXTEND_MODEL_KEY, PIXVERSE_V6_EXTEND_WIRE_MODEL, { reconcileOpts }))
   return retryOnProviderTaskTimeout("PixVerse extend", async () => {
-    const { taskId } = await createKieTask(PIXVERSE_V6_EXTEND_WIRE_MODEL, input, { modelKey: PIXVERSE_V6_EXTEND_MODEL_KEY, dimensions })
+    const { taskId } = await createKieTask(PIXVERSE_V6_EXTEND_WIRE_MODEL, sendInput, CHECKED_BY_CALLER_SEND, { modelKey: PIXVERSE_V6_EXTEND_MODEL_KEY, dimensions })
     await fireOnTaskCreated(reconcileOpts, taskId, "[KIE.ai PixVerse extend]")
     const { resultJson, providerMs } = await pollKieTask(taskId, MAX_POLL_ATTEMPTS_VIDEO, onProgress)
     const url = resultJson.resultUrls?.[0] ?? resultJson.videoUrl

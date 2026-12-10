@@ -38,6 +38,7 @@ import {
   MAX_POLL_ATTEMPTS_VIDEO,
   MAX_POLL_ATTEMPTS_LIP_SYNC_LONG,
 } from "./client.js"
+import { ALEPH_SEND, KIE_VIDEO_SEND, LUMA_MODIFY_SEND, RUNWAY_GENERATE_SEND, afterRouteSend, type KieSendCheck } from "./content-check-fields.js"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
 import { SEEDANCE_2_DEFAULT_ASPECT, resolveCatalogAspect } from "../../lib/seedance-request-shape.js"
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
@@ -405,6 +406,8 @@ async function runVideoTaskWithSeedanceEditRetry(
   input: Record<string, unknown>,
   options: ProviderOptions | undefined,
   reconcileOpts: ReconcileOpts | undefined,
+  /** What the request sends (the content check's request hook). The edit resend is the same request: it goes with the texts the first send was prepared with. */
+  contentCheck: KieSendCheck,
 ): Promise<Awaited<ReturnType<typeof runKieTask>> & { sentInput: Record<string, unknown> }> {
   const upstreamOpts = await defaultRouteSendOpts(provider, reconcileOpts, input, { referenceVideoSec: options?.referenceVideoDurationsSec })
   const meta = (payload: Record<string, unknown>) => ({
@@ -414,7 +417,7 @@ async function runVideoTaskWithSeedanceEditRetry(
   })
 
   try {
-    const first = await runKieTask(taskModel, input, videoTaskAttemptBudget(provider, input, options), options?.onProgress, meta(input))
+    const first = await runKieTask(taskModel, input, contentCheck, videoTaskAttemptBudget(provider, input, options), options?.onProgress, meta(input))
     return { ...first, sentInput: input }
   } catch (err) {
     const message = providerErrorText(err)
@@ -440,7 +443,7 @@ async function runVideoTaskWithSeedanceEditRetry(
         `[KIE.ai] ${provider}: dropped the declared reference task type "${String(declared)}" from the resubmit — the provider ran the request as an edit`,
       )
     }
-    const retried = await runKieTask(taskModel, editInput, videoTaskAttemptBudget(provider, editInput, options, true), options?.onProgress, meta(editInput))
+    const retried = await runKieTask(taskModel, editInput, contentCheck, videoTaskAttemptBudget(provider, editInput, options, true), options?.onProgress, meta(editInput))
     return { ...retried, sentInput: editInput }
   }
 }
@@ -1546,7 +1549,7 @@ async function runGeminiOmni(
   const submitGemini = (geminiInput: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(geminiInput, null, 2))
     return runKieTask(
-      modelConfig.model, geminiInput, kieVideoPollAttempts(modelKey, geminiInput), options?.onProgress,
+      modelConfig.model, geminiInput, KIE_VIDEO_SEND, kieVideoPollAttempts(modelKey, geminiInput), options?.onProgress,
       { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(geminiInput) } },
     )
   }
@@ -1666,7 +1669,7 @@ async function runGeminiOmni12(
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
-      modelConfig.model, body, kieVideoPollAttempts(modelKey, body), options?.onProgress,
+      modelConfig.model, body, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, body), options?.onProgress,
       { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(body) } },
     )
   }
@@ -1809,7 +1812,7 @@ async function runWan3(
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, routedBodyOf(sendBody), wan3Facts)
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -1946,7 +1949,7 @@ async function runViduQ4(
 
   console.log(`[KIE.ai] ${logLabel} (${taskModel}) input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    taskModel, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
+    taskModel, input, KIE_VIDEO_SEND, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2093,7 +2096,7 @@ async function runKling4(
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
-    model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody), ...videoInputOverride } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2223,7 +2226,7 @@ async function runGrokVideo15(
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2310,7 +2313,7 @@ async function runPixverseV6Max(
   // the shared reader leaves alone (on an image lane `quality` is not a size).
   const dimensions = { ...deriveKieEgressDimensions(input), resolution: quality }
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
+    model, input, KIE_VIDEO_SEND, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...dimensions } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2422,7 +2425,7 @@ async function runLtx25(
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
   const dimensions = { ...deriveKieEgressDimensions(input), resolution }
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
+    model, input, KIE_VIDEO_SEND, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...dimensions } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2454,7 +2457,7 @@ interface RoutedVideoRun extends AlternateRouteRun {
  * whose content check answered its texts, that request with the answered
  * texts. A lane sends `body`, never its own prepared request.
  */
-type RouteTake = { readonly result: ProviderResult } | { readonly body: Readonly<Record<string, unknown>> }
+type RouteTake = { readonly result: ProviderResult } | { readonly body: Readonly<Record<string, unknown>>; readonly answeredByRoute?: true }
 
 /** The image formats a routed send gives every image (`routed-media.ts`). */
 const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
@@ -2501,7 +2504,8 @@ async function takeRoute(run: RoutedVideoRun): Promise<RouteTake> {
     }),
   })
   if (answer === null) return { body: run.body }
-  if (isSendDefault(answer)) return { body: answer.defaultBody }
+  // The texts the route's check answered: the default send carries them and is not checked again (`afterRouteSend`).
+  if (isSendDefault(answer)) return { body: answer.defaultBody, answeredByRoute: true }
   return { result: answer }
 }
 
@@ -2604,7 +2608,7 @@ async function runMagi2(
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, sendBody)
   // A long clip renders past the standard poll ceiling: polled for its length (long-render.ts).
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2900,7 +2904,7 @@ export class KieVideoProvider
         duration: snapped,
         imageUrl,
       }
-      const { resultJson, taskId: runwayTaskId } = await runRunwayTask(runwayInput, { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(runwayInput) } })
+      const { resultJson, taskId: runwayTaskId } = await runRunwayTask(runwayInput, RUNWAY_GENERATE_SEND, { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(runwayInput) } })
       const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
       if (!videoUrl) {
         throw createSanitizedError(
@@ -3331,7 +3335,7 @@ export class KieVideoProvider
     if ("result" in route) return route.result
     const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
     const { resultJson, rawRecordInfo, taskId: kieTaskId, providerMs, sentInput } =
-      await runVideoTaskWithSeedanceEditRetry(provider, taskModel, sendBody, options, reconcileOpts)
+      await runVideoTaskWithSeedanceEditRetry(provider, taskModel, sendBody, options, reconcileOpts, afterRouteSend(route, KIE_VIDEO_SEND))
 
     const videoUrl =
       resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -3480,7 +3484,7 @@ export class KieVideoProvider
         duration: snapped,
         ...(aspectRatio && { aspectRatio }),
       }
-      const { resultJson, taskId: runwayTaskId } = await runRunwayTask(runwayInput, { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(runwayInput) } })
+      const { resultJson, taskId: runwayTaskId } = await runRunwayTask(runwayInput, RUNWAY_GENERATE_SEND, { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(runwayInput) } })
       const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
       if (!videoUrl) {
         throw createSanitizedError(
@@ -3706,7 +3710,7 @@ export class KieVideoProvider
     if ("result" in route) return route.result
     const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
     const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
-      await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, sendBody, options, reconcileOpts)
+      await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, sendBody, options, reconcileOpts, afterRouteSend(route, KIE_VIDEO_SEND))
 
     const videoUrl =
       resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -3777,7 +3781,7 @@ export class KieVideoProvider
       if (options?.referenceImageUrl) {
         alephInput.referenceImage = options.referenceImageUrl
       }
-      const { resultJson, taskId: alephTaskId } = await runAlephTask(alephInput, { ...reconcileOpts, modelKey: provider })
+      const { resultJson, taskId: alephTaskId } = await runAlephTask(alephInput, ALEPH_SEND, { ...reconcileOpts, modelKey: provider })
       const outputUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
       if (!outputUrl) {
         throw createSanitizedError(
@@ -3796,7 +3800,7 @@ export class KieVideoProvider
       const { resultJson, rawRecordInfo } = await runLumaModifyTask({
         prompt: finalPrompt,
         videoUrl,
-      }, { ...reconcileOpts, modelKey: provider })
+      }, LUMA_MODIFY_SEND, { ...reconcileOpts, modelKey: provider })
       const outputUrl = resultJson.resultUrls?.[0]
       if (!outputUrl) {
         throw createSanitizedError(
@@ -3832,6 +3836,7 @@ export class KieVideoProvider
       const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
         modelConfig.model,
         input,
+        KIE_VIDEO_SEND,
         MAX_POLL_ATTEMPTS_VIDEO,
         options?.onProgress,
         { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -3867,6 +3872,7 @@ export class KieVideoProvider
       const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
         modelConfig.model,
         input,
+        KIE_VIDEO_SEND,
         MAX_POLL_ATTEMPTS_VIDEO,
         options?.onProgress,
         { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -3919,6 +3925,7 @@ export class KieVideoProvider
     const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
+      KIE_VIDEO_SEND,
       MAX_POLL_ATTEMPTS_VIDEO,
       options?.onProgress,
       { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -4045,6 +4052,7 @@ export class KieVideoProvider
       const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
         modelConfig.model,
         input,
+        KIE_VIDEO_SEND,
         MAX_POLL_ATTEMPTS_VIDEO,
         options?.onProgress,
         { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions({ ...input, resolution: motionMode }) } },
@@ -4098,6 +4106,7 @@ export class KieVideoProvider
       const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
         modelConfig.model,
         input,
+        KIE_VIDEO_SEND,
         MAX_POLL_ATTEMPTS_VIDEO,
         options?.onProgress,
         { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -4152,6 +4161,7 @@ export class KieVideoProvider
     const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
+      KIE_VIDEO_SEND,
       MAX_POLL_ATTEMPTS_VIDEO,
       options?.onProgress,
       { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions({ ...input, resolution }) } },
@@ -4247,6 +4257,7 @@ export class KieVideoProvider
     const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
+      KIE_VIDEO_SEND,
       pollAttempts,
       undefined,
       { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -4337,6 +4348,7 @@ export class KieVideoProvider
     const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
+      KIE_VIDEO_SEND,
       pollAttempts,
       undefined,
       { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -4435,6 +4447,7 @@ export class KieVideoProvider
     const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
+      KIE_VIDEO_SEND,
       MAX_POLL_ATTEMPTS_VIDEO,
       options?.onProgress,
       { ...reconcileOpts, modelKey: "wan-s2v", dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },

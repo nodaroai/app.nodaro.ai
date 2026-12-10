@@ -27,6 +27,7 @@ vi.mock("../models.js", async (importOriginal) => ({
 }))
 
 import { KieAudioProvider } from "../audio.js"
+import { SOUND_ONLY_SEND } from "../content-check-fields.js"
 
 let provider: KieAudioProvider
 
@@ -41,14 +42,14 @@ beforeEach(() => {
 describe("KieAudioProvider.generateMusic", () => {
   it("happy path with default model", async () => {
     const result = await provider.generateMusic("epic orchestral")
-    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("suno/v4", { prompt: "epic orchestral" }, 90, undefined, expect.objectContaining({ modelKey: "suno" }))
+    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("suno/v4", { prompt: "epic orchestral" }, SOUND_ONLY_SEND, 90, undefined, expect.objectContaining({ modelKey: "suno" }))
     expect(result.url).toBe("https://kie.example.com/audio.mp3")
     expect(result.cost).toBe(0.10)
   })
 
   it("passes duration and lyrics", async () => {
     await provider.generateMusic("rock", undefined, 30, "yeah!")
-    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("suno/v4", { prompt: "rock", duration: 30, lyrics: "yeah!" }, 90, undefined, expect.objectContaining({ modelKey: "suno" }))
+    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("suno/v4", { prompt: "rock", duration: 30, lyrics: "yeah!" }, SOUND_ONLY_SEND, 90, undefined, expect.objectContaining({ modelKey: "suno" }))
   })
 
   it("throws when no result URL", async () => {
@@ -63,6 +64,7 @@ describe("KieAudioProvider.textToSpeech", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "elevenlabs/text-to-speech-turbo-2-5",
       expect.objectContaining({ text: "Hello world", voice: "Rachel" }),
+      SOUND_ONLY_SEND,
       undefined,
       undefined,
       expect.objectContaining({ modelKey: "elevenlabs-turbo" }),
@@ -77,6 +79,7 @@ describe("KieAudioProvider.textToSpeech", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "elevenlabs/text-to-speech-turbo-2-5",
       expect.objectContaining({ voice: "Daniel", stability: 0.5, similarity_boost: 0.8, speed: 1.2 }),
+      SOUND_ONLY_SEND,
       undefined,
       undefined,
       expect.objectContaining({ modelKey: "elevenlabs-turbo" }),
@@ -88,6 +91,7 @@ describe("KieAudioProvider.textToSpeech", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "elevenlabs/text-to-speech-turbo-2-5",
       expect.objectContaining({ language_code: "fr" }),
+      SOUND_ONLY_SEND,
       undefined,
       undefined,
       expect.objectContaining({ modelKey: "elevenlabs-turbo" }),
@@ -100,6 +104,7 @@ describe("KieAudioProvider.textToSpeech", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "elevenlabs/text-to-speech-turbo-2-5",
       expect.objectContaining({ language_code: "he" }),
+      SOUND_ONLY_SEND,
       undefined,
       undefined,
       expect.objectContaining({ modelKey: "elevenlabs-turbo" }),

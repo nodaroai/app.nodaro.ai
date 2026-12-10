@@ -18,6 +18,7 @@
  */
 import { getTtsCapabilities, ttsDirection, type TtsDirectionValues } from "@nodaro/shared/model-catalog"
 import { createSanitizedError, runKieTask, MAX_POLL_ATTEMPTS } from "./client.js"
+import { SOUND_ONLY_SEND } from "./content-check-fields.js"
 import { KIE_TTS_MODELS } from "./models.js"
 import { kieTaskCreditsConsumed } from "./image-cost.js"
 import type { ReconcileOpts } from "../provider.interface.js"
@@ -105,7 +106,7 @@ export async function runGeminiSpeech(
   const config = KIE_TTS_MODELS[provider]
   if (!config) throw createSanitizedError(`does not support TTS provider: ${provider}`, "Speech generation")
   const characters = (input.dialogue_turns as Array<{ text: string }>).reduce((n, t) => n + t.text.length, 0)
-  const { resultJson, rawRecordInfo, providerMs } = await runKieTask(config.model, input, MAX_POLL_ATTEMPTS, undefined, {
+  const { resultJson, rawRecordInfo, providerMs } = await runKieTask(config.model, input, SOUND_ONLY_SEND, MAX_POLL_ATTEMPTS, undefined, {
     ...reconcileOpts,
     modelKey: provider,
     dimensions: { ...reconcileOpts?.dimensions, characters },

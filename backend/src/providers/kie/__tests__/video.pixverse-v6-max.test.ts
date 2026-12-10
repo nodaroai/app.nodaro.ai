@@ -78,7 +78,7 @@ let provider: KieVideoProvider
 const captured = () => mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
 const capturedModel = () => mocks.mockRunKieTask.mock.calls[0][0] as string
 // runKieTask(model, input, maxPolls, onProgress, reconcileOpts)
-const capturedDimensions = () => (mocks.mockRunKieTask.mock.calls[0][4] as { dimensions?: Record<string, unknown> }).dimensions
+const capturedDimensions = () => (mocks.mockRunKieTask.mock.calls[0][5] as { dimensions?: Record<string, unknown> }).dimensions
 
 beforeEach(() => {
   vi.clearAllMocks()

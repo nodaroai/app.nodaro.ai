@@ -25,7 +25,9 @@ import {
   retryOnProviderTaskTimeout,
   type KieResultJson,
 } from "./client.js"
+import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { providerFetch } from "../egress.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 
@@ -41,6 +43,8 @@ export interface LumaTaskResult {
 
 export async function runLumaModifyTask(
   input: Record<string, unknown>,
+  /** What the request sends (the content check's request hook): checked once, before the first send. */
+  contentCheck: KieSendCheck,
   reconcileOpts?: ReconcileOpts,
 ): Promise<LumaTaskResult> {
   const apiKey = config.KIE_API_KEY
@@ -52,9 +56,12 @@ export async function runLumaModifyTask(
     )
   }
 
+  // Checked once, before the first send: a resend after a task KIE timed out sends the same request.
+  const sendInput = kieSendInert(contentCheck) ? input : await checkKieSend(input, contentCheck, kieSendContext(reconcileOpts?.modelKey, "luma-modify", { reconcileOpts }))
+
   if (DEBUG) {
     console.log(`[KIE.ai Luma] Creating Luma Modify task`)
-    console.log(`[KIE.ai Luma] Request body:`, JSON.stringify(input, null, 2))
+    console.log(`[KIE.ai Luma] Request body:`, JSON.stringify(sendInput, null, 2))
   }
 
   return retryOnProviderTaskTimeout("Luma Modify", async () => {
@@ -64,7 +71,7 @@ export async function runLumaModifyTask(
         provider: "kie",
         operation: "luma.modify",
         modelKey: reconcileOpts?.modelKey ?? null,
-        body: input,
+        body: sendInput,
         dimensions: reconcileOpts?.dimensions ?? {},
       },
       `${KIE_API_BASE}/api/v1/modify/generate`,
@@ -74,7 +81,7 @@ export async function runLumaModifyTask(
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify(input),
+        body: JSON.stringify(sendInput),
         signal: AbortSignal.timeout(30_000),
       }
     )

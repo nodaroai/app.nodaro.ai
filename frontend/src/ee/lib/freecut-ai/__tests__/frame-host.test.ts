@@ -91,6 +91,23 @@ describe("readInitPayload: an agent session's fields", () => {
     expect(read({ cloudProjectId: 42 })).not.toHaveProperty("cloudProjectId")
   })
 
+  it("reads the page's layout, and only a well-formed one", () => {
+    const layout = { device: "phone", panelShown: true, editorCrewShown: false }
+    expect(read({ pageLayout: layout })?.pageLayout).toEqual(layout)
+    expect(read({ pageLayout: { ...layout, later: 1 } })?.pageLayout).toEqual(layout)
+    for (const pageLayout of [
+      null,
+      "phone",
+      { ...layout, device: "tablet" },
+      { ...layout, panelShown: "true" },
+      { ...layout, editorCrewShown: 1 },
+      { device: "desktop", panelShown: true },
+      [layout],
+    ]) {
+      expect(read({ pageLayout })).not.toHaveProperty("pageLayout")
+    }
+  })
+
   it("an INIT without them reads exactly as before", () => {
     expect(Object.keys(read({}) ?? {}).sort()).toEqual(["capabilities", "openedVideoUrl", "version", "videos"])
   })

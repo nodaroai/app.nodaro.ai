@@ -22,15 +22,21 @@ import {
   retryOnProviderTaskTimeout,
   type KieResultJson,
 } from "./client.js"
+import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { providerFetch } from "../egress.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 
 const DEBUG = config.NODE_ENV === "development"
 
+/** What a Runway extend sends: its prompt (the clip it continues is a task of the job's own). */
+const RUNWAY_EXTEND_SEND: KieSendCheck = { check: { texts: ["prompt"] } }
+
 /**
  * Shared task creation: POST to a KIE endpoint, parse response, extract taskId.
- * Used by Runway generate, Runway extend, and Aleph generate.
+ * Used by Runway generate, Runway extend, and Aleph generate, each with a
+ * request it checked first, once for all its resends.
  */
 async function postKieEndpoint(
   path: string,
@@ -117,10 +123,13 @@ async function postKieEndpoint(
 
 export async function runRunwayTask(
   input: Record<string, unknown>,
+  /** What the request sends (the content check's request hook): checked once, before the first send. */
+  contentCheck: KieSendCheck,
   reconcileOpts?: ReconcileOpts,
 ): Promise<{ resultJson: KieResultJson; taskId: string }> {
+  const sendInput = kieSendInert(contentCheck) ? input : await checkKieSend(input, contentCheck, kieSendContext(reconcileOpts?.modelKey, "runway-kie", { reconcileOpts }))
   return retryOnProviderTaskTimeout("Runway", async () => {
-    const { taskId, apiKey } = await postKieEndpoint("/api/v1/runway/generate", input, "Runway generate", "runway.generate", reconcileOpts)
+    const { taskId, apiKey } = await postKieEndpoint("/api/v1/runway/generate", sendInput, "Runway generate", "runway.generate", reconcileOpts)
 
     await fireOnTaskCreated(reconcileOpts, taskId, "[KIE.ai Runway]")
 
@@ -241,10 +250,12 @@ export async function runRunwayExtendTask(
   quality: "720p" | "1080p" = "720p",
   reconcileOpts?: ReconcileOpts,
 ): Promise<{ resultJson: KieResultJson; taskId: string }> {
+  const extendInput = { taskId, prompt, quality }
+  const sendInput = kieSendInert(RUNWAY_EXTEND_SEND) ? extendInput : await checkKieSend(extendInput, RUNWAY_EXTEND_SEND, kieSendContext(reconcileOpts?.modelKey, "runway-kie", { reconcileOpts }))
   return retryOnProviderTaskTimeout("Runway Extend", async () => {
     const { taskId: extendTaskId, apiKey } = await postKieEndpoint(
       "/api/v1/runway/extend",
-      { taskId, prompt, quality },
+      sendInput,
       "Runway extend",
       "runway.extend",
       reconcileOpts,
@@ -267,10 +278,13 @@ export async function runRunwayExtendTask(
  */
 export async function runAlephTask(
   input: Record<string, unknown>,
+  /** What the request sends (the content check's request hook): checked once, before the first send. */
+  contentCheck: KieSendCheck,
   reconcileOpts?: ReconcileOpts,
 ): Promise<{ resultJson: KieResultJson; taskId: string }> {
+  const sendInput = kieSendInert(contentCheck) ? input : await checkKieSend(input, contentCheck, kieSendContext(reconcileOpts?.modelKey, "runway-aleph", { reconcileOpts }))
   return retryOnProviderTaskTimeout("Aleph", async () => {
-    const { taskId, apiKey } = await postKieEndpoint("/api/v1/aleph/generate", input, "Aleph generate", "runway.aleph.generate", reconcileOpts)
+    const { taskId, apiKey } = await postKieEndpoint("/api/v1/aleph/generate", sendInput, "Aleph generate", "runway.aleph.generate", reconcileOpts)
 
     await fireOnTaskCreated(reconcileOpts, taskId, "[KIE.ai Aleph]")
 

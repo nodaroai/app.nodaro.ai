@@ -29,6 +29,7 @@ import type { MediaItemState } from "./agent-api"
 import {
   commitByOf,
   fail,
+  filedAgentOf,
   isRecord,
   keepsDeadline,
   lateAnswerTimeout,
@@ -113,7 +114,7 @@ export async function addMedia(args: Readonly<Record<string, unknown>>, ctx: Com
   let items = readItems(args.items, ctx.newId)
   if (!requestId || items.length === 0) return fail("invalid_command", "The command came without its request id or files.")
   const label = text(args.label) ?? "Add media"
-  const agent = text(args.agent) ?? "agent"
+  const agent = filedAgentOf(args)
   const place = isRecord(args.place) && num(args.place.atSeconds) !== undefined ? args.place : null
 
   // States are posted in the order they change.

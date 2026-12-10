@@ -1,3 +1,4 @@
+import { KIE_IMAGE_SEND } from "../content-check-fields.js"
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest"
 
 const mocks = vi.hoisted(() => {
@@ -26,7 +27,8 @@ vi.mock("../client.js", async (importOriginal) => {
   }
 })
 // Flux Kontext runs on its own endpoint through this client, not runKieTask.
-vi.mock("../kontext-client.js", () => ({
+vi.mock("../kontext-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../kontext-client.js")>()),
   runFluxKontextTask: mocks.mockRunFluxKontextTask,
 }))
 
@@ -146,14 +148,14 @@ beforeEach(() => {
 describe("KieImageProvider.generateImage", () => {
   it("happy path with default model (nano-banana)", async () => {
     const result = await provider.generateImage("a cat")
-    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("nano-banana-pro", expect.objectContaining({ prompt: "a cat" }), undefined, undefined, expect.objectContaining({ modelKey: "nano-banana" }))
+    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("nano-banana-pro", expect.objectContaining({ prompt: "a cat" }), KIE_IMAGE_SEND, undefined, undefined, expect.objectContaining({ modelKey: "nano-banana" }))
     expect(result.url).toBe("https://kie.example.com/result.png")
     expect(result.cost).toBe(0.02)
   })
 
   it("uses custom model (flux)", async () => {
     const result = await provider.generateImage("a dog", undefined, "flux")
-    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("flux-2/pro-text-to-image", expect.objectContaining({ prompt: "a dog" }), undefined, undefined, expect.objectContaining({ modelKey: "flux" }))
+    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("flux-2/pro-text-to-image", expect.objectContaining({ prompt: "a dog" }), KIE_IMAGE_SEND, undefined, undefined, expect.objectContaining({ modelKey: "flux" }))
     expect(result.cost).toBe(0.05)
   })
 
@@ -186,6 +188,7 @@ describe("KieImageProvider.generateImage", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "nano-banana-pro",
       expect.objectContaining({ image_input: ["https://ref1.png"] }),
+      KIE_IMAGE_SEND,
       undefined,
       undefined,
       expect.objectContaining({ modelKey: "nano-banana" }),
@@ -197,6 +200,7 @@ describe("KieImageProvider.generateImage", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "grok-imagine/image-to-image",
       expect.objectContaining({ image_urls: ["https://img.png"] }),
+      KIE_IMAGE_SEND,
       undefined,
       undefined,
       expect.objectContaining({ modelKey: "grok-i2i" }),
@@ -391,10 +395,10 @@ describe("KieImageProvider: gpt-image-2 records its provider cost by the resolut
     const [generate, edit] = mocks.mockRunKieTask.mock.calls
     expect(generate![0]).toBe("gpt-image-2-image-to-image")
     expect(generate![1]).toEqual({ prompt: "a sheet", aspect_ratio: "4:3", resolution: "4K", input_urls: ["https://ref.png"] })
-    expect(generate![4].dimensions).toMatchObject({ resolution: "4K" })
+    expect(generate![5].dimensions).toMatchObject({ resolution: "4K" })
     expect(edit![0]).toBe("gpt-image-2-image-to-image")
     expect(edit![1]).toEqual({ aspect_ratio: "4:3", resolution: "2K", input_urls: ["https://input.png"] })
-    expect(edit![4].dimensions).toMatchObject({ resolution: "2K" })
+    expect(edit![5].dimensions).toMatchObject({ resolution: "2K" })
   })
 
   it("the cost is all that is added: no meteredCost, so the job commits its reserved tier", async () => {
@@ -411,7 +415,7 @@ describe("KieImageProvider: gpt-image-2 records its provider cost by the resolut
 describe("KieImageProvider.editImage", () => {
   it("happy path with default model (recraft-upscale)", async () => {
     const result = await provider.editImage("https://input.png")
-    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("recraft/crisp-upscale", expect.objectContaining({ image: "https://input.png" }), undefined, undefined, expect.objectContaining({ modelKey: "recraft-upscale" }))
+    expect(mocks.mockRunKieTask).toHaveBeenCalledWith("recraft/crisp-upscale", expect.objectContaining({ image: "https://input.png" }), KIE_IMAGE_SEND, undefined, undefined, expect.objectContaining({ modelKey: "recraft-upscale" }))
     expect(result.url).toBe("https://kie.example.com/result.png")
     expect(result.cost).toBe(0.04)
   })
@@ -421,6 +425,7 @@ describe("KieImageProvider.editImage", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "google/nano-banana-edit",
       expect.objectContaining({ prompt: "make it blue", image_urls: ["https://input.png"] }),
+      KIE_IMAGE_SEND,
       undefined,
       undefined,
       expect.objectContaining({ modelKey: "nano-banana-edit" }),
@@ -543,7 +548,7 @@ describe("ideogram-edit upstream internal-500 hint", () => {
 
 describe("Seedream 5 Flash — resolution goes out as `size`", () => {
   const lastInput = () => mocks.mockRunKieTask.mock.calls.at(-1)?.[1] as Record<string, unknown>
-  const lastOpts = () => mocks.mockRunKieTask.mock.calls.at(-1)?.[4] as { dimensions?: Record<string, unknown> }
+  const lastOpts = () => mocks.mockRunKieTask.mock.calls.at(-1)?.[5] as { dimensions?: Record<string, unknown> }
 
   it("t2i: default 1K and a chosen 2K are sent as size, never as resolution", async () => {
     await provider.generateImage("a lighthouse at dusk", undefined, "seedream-5-flash")
@@ -987,7 +992,7 @@ describe("MiniMax H3 Image on the wire", () => {
       height: 1080,
       mask_url: "https://cdn.example.com/mask.png",
     })
-    const [model, input, , , opts] = sent()
+    const [model, input, , , , opts] = sent()
     expect(model).toBe("minimax-h3/text-to-image")
     expect(input).toEqual({ prompt: "a poster that reads OPEN", aspect_ratio: "21:9", resolution: "4K", seed: 7 })
     expect(opts).toMatchObject({ modelKey: "minimax-h3-image" })
@@ -1002,7 +1007,7 @@ describe("MiniMax H3 Image on the wire", () => {
 
   it("references move the run to the edit endpoint, in image_urls, and each one is recorded", async () => {
     const result = await provider.generateImage("put <Picture 1> on a table", REFS(3), "minimax-h3-image", { aspect_ratio: "auto", resolution: "1K" })
-    const [model, input, , , opts] = sent()
+    const [model, input, , , , opts] = sent()
     expect(model).toBe("minimax-h3/image-edit")
     expect(input).toEqual({ prompt: "put <Picture 1> on a table", aspect_ratio: "auto", resolution: "1K", image_urls: REFS(3) })
     expect(opts).toMatchObject({ modelKey: "minimax-h3-image-i2i" })
@@ -1074,7 +1079,7 @@ describe("Kling Image 4.0 on the wire", () => {
       background: "transparent",
       mask_url: "https://cdn.example.com/mask.png",
     })
-    const [model, input, , , opts] = sent()
+    const [model, input, , , , opts] = sent()
     expect(model).toBe("kling-4-0/image")
     expect(input).toEqual({ prompt: "a poster that reads \"OPEN\"", aspect_ratio: "21:9", resolution: "8k" })
     expect(opts).toMatchObject({ modelKey: "kling-image-4" })
@@ -1088,7 +1093,7 @@ describe("Kling Image 4.0 on the wire", () => {
 
   it("images go as image_urls on the same endpoint, named @image_N, the run logged as the edit id", async () => {
     const result = await provider.generateImage("Image 1 beside Image 2, by @someone", REFS(2), "kling-image-4", { resolution: "4K" })
-    const [model, input, , , opts] = sent()
+    const [model, input, , , , opts] = sent()
     expect(model).toBe("kling-4-0/image")
     expect(input).toEqual({ prompt: "@image_1 beside @image_2, by someone", resolution: "4k", image_urls: REFS(2) })
     expect(opts).toMatchObject({ modelKey: "kling-image-4-i2i" })

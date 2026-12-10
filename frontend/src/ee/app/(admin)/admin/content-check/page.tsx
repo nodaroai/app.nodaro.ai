@@ -51,7 +51,7 @@ export default function AdminContentCheck() {
       <header className="space-y-1">
         <h1 className="text-xl font-bold">Content Check</h1>
         <p className="text-sm text-muted-foreground">
-          Whether the content check runs on generations sent to the alternate route, fal and Replicate, and what it recorded.
+          Whether the content check runs on the generations sent to each supplier, and what it recorded.
         </p>
       </header>
 

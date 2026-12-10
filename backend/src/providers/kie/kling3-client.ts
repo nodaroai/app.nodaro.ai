@@ -17,11 +17,15 @@ import {
   pollDelay,
   retryOnProviderTaskTimeout,
 } from "./client.js"
+import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
+import { KLING3_ELEMENT_DESCRIPTION_MAX } from "./kling-limits.js"
 import { providerFetch } from "../egress.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 
 const DEBUG = config.NODE_ENV === "development"
+
 
 export interface Kling3Params {
   prompt: string
@@ -67,8 +71,8 @@ function buildKlingElements(
   const namePrefixMap: Record<string, string> = {}
 
   input.kling_elements = elements.map((el) => {
-    const description = el.description.length > 100
-      ? el.description.slice(0, 100)
+    const description = el.description.length > KLING3_ELEMENT_DESCRIPTION_MAX
+      ? el.description.slice(0, KLING3_ELEMENT_DESCRIPTION_MAX)
       : el.description
 
     const prefixedName = el.name.startsWith("element_")
@@ -133,6 +137,24 @@ function applyElementNamePrefixes(
         : el
     )
   }
+}
+
+/**
+ * What a Kling 3.0 generation sends: its prompt, each shot's prompt and each
+ * element's description; its frames and each element's pictures and videos
+ * (the content check's request hook, decided 2026-12-10).
+ */
+export const KLING3_SEND: KieSendCheck = {
+  check: {
+    texts: ["prompt", "multi_prompt[].prompt", "kling_elements[].description", "kling_elements[].name"],
+    // An element's name is read, never replaced: the prompt mentions it (`@element_…`).
+    fixedTexts: ["kling_elements[].name"],
+    // A shot's prompt has no limit of its own declared anywhere in the repo: it is held to the model's
+    // prompt limit, as the prompt is.
+    maxChars: { "kling_elements[].description": KLING3_ELEMENT_DESCRIPTION_MAX },
+    images: ["image_urls", "kling_elements[].element_input_urls"],
+    videos: ["kling_elements[].element_input_video_urls"],
+  },
 }
 
 export async function kling3Generate(
@@ -201,9 +223,11 @@ export async function kling3Generate(
     applyElementNamePrefixes(input, namePrefixMap)
   }
 
+  // Checked once, before the first send: a resend after a task KIE timed out sends the same request.
+  const sendInput = kieSendInert(KLING3_SEND) ? input : await checkKieSend(input, KLING3_SEND, kieSendContext(reconcileOpts?.modelKey, "kling-3.0/video", { reconcileOpts }))
   const requestBody = {
     model: "kling-3.0/video",
-    input,
+    input: sendInput,
   }
 
   if (DEBUG) {

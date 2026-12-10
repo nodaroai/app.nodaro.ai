@@ -38,7 +38,10 @@ import { config } from "../../lib/config.js"
 import { throwIfJobCancelled } from "../../lib/job-cancellation.js"
 import { providerFetch, readUserSafeMessage, type EgressMeta } from "../egress.js"
 import { requireKieKey, createSanitizedError, KIE_API_BASE, type KieError } from "./client.js"
-import type { VideoCharacterReference, VideoCharacterVoice } from "@nodaro/shared/video"
+import { SOUND_ONLY_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
+import { checkKieSend, kieRequestMode, kieSendInert } from "../../lib/content-check-send.js"
+import type { ContentCheckSettingMode } from "../../lib/content-check.js"
+import { VIDEO_CHARACTER_DESCRIPTION_MAX, type VideoCharacterReference, type VideoCharacterVoice } from "@nodaro/shared/video"
 import { VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 
 /** The id-cache scope a model declares (`characterIdScope`); undefined = the shared, unscoped cache. */
@@ -154,8 +157,14 @@ async function cacheSet(key: string, id: string): Promise<void> {
 /** Stable key over everything that defines the minted character. It covers the
  *  URLs, not the bytes behind them: a mutable URL whose image changes within the
  *  TTL serves the previously minted face until the entry expires — send a fresh
- *  URL (or change the description/name) to force a new character. */
-export function omniCharacterCacheKey(ref: VideoCharacterReference, scope?: string): string {
+ *  URL (or change the description/name) to force a new character.
+ *
+ *  The content check's mode for the default provider (decided 2026-12-10) is a
+ *  dimension too, while it is on: a character minted with the check off (its
+ *  pictures and texts never asked), or in record (sent whatever the answer), is
+ *  never reused by a request in enforce, nor the other way round. Off, the key
+ *  is the one it always was. */
+export function omniCharacterCacheKey(ref: VideoCharacterReference, scope?: string, checkMode: ContentCheckSettingMode = "off"): string {
   const parts: unknown[] = [ref.imageUrl, ref.bodyImageUrl ?? "", ref.description, ref.name ?? ""]
   // A voice only ever ADDS a dimension: an unvoiced reference keeps the key it
   // always had, and a voiced and an unvoiced character can never share an id —
@@ -165,6 +174,7 @@ export function omniCharacterCacheKey(ref: VideoCharacterReference, scope?: stri
   // ever ADDS a dimension too: an unscoped model keeps the key it always had,
   // and a scoped model never reads or overwrites another model's entry.
   if (scope) parts.push({ scope })
+  if (checkMode !== "off") parts.push({ contentCheck: checkMode })
   const digest = createHash("sha256").update(JSON.stringify(parts)).digest("hex")
   return `${CACHE_KEY_PREFIX}${digest}`
 }
@@ -234,9 +244,12 @@ async function postOmniCreate(args: {
   label: string
   context: string
   body: Record<string, unknown>
+  /** What the create sends (the content check's request hook): checked before it goes. */
+  contentCheck: KieSendCheck
   meta: EgressMeta
 }): Promise<Record<string, unknown>> {
-  const { operation, path, label, context, body, meta } = args
+  const { operation, path, label, context, contentCheck, meta } = args
+  const body = kieSendInert(contentCheck) ? args.body : await checkKieSend(args.body, contentCheck, kieSendContext(meta.modelKey, operation))
   // Honored only BEFORE the external call — same rule as createKieTask.
   await throwIfJobCancelled()
   requireKieKey(context)
@@ -290,6 +303,7 @@ async function postOmniCreate(args: {
   return (parsed.data ?? {}) as Record<string, unknown>
 }
 
+
 /**
  * Create one audio persona and return its id. Throws a sanitized
  * `KieError` on ANY failure — a voiced character never silently degrades to an
@@ -301,6 +315,7 @@ export async function createOmniAudio(voice: VideoCharacterVoice, name: string, 
     path: "/api/v1/omni/audio/create",
     label: "audio create",
     context: AUDIO_CONTEXT,
+    contentCheck: SOUND_ONLY_SEND,
     meta,
     body: {
       audio_id: voice.preset,
@@ -321,6 +336,17 @@ export async function createOmniAudio(voice: VideoCharacterVoice, name: string, 
   return id
 }
 
+/** What a character's create sends: its description and its pictures. */
+const OMNI_CHARACTER_SEND: KieSendCheck = {
+  check: {
+    texts: [DESCRIPTION_FIELD, "character_name"],
+    images: ["image_urls"],
+    maxChars: { [DESCRIPTION_FIELD]: VIDEO_CHARACTER_DESCRIPTION_MAX },
+    // The character's name: read, never replaced.
+    fixedTexts: ["character_name"],
+  },
+}
+
 /**
  * Create one character and return its `characterId`. Throws a sanitized
  * `KieError` on ANY failure — there is no fallback to image references (that is
@@ -338,6 +364,7 @@ export async function createOmniCharacter(
     path: "/api/v1/omni/character/create",
     label: "character create",
     context: CONTEXT,
+    contentCheck: OMNI_CHARACTER_SEND,
     meta,
     body: {
       [DESCRIPTION_FIELD]: ref.description,
@@ -388,7 +415,9 @@ export async function resolveOmniCharacterIds(
   opts: { force?: boolean } = {},
 ): Promise<ResolvedOmniCharacters> {
   const scope = omniCharacterIdScope(meta.modelKey)
-  const keys = refs.map((ref) => omniCharacterCacheKey(ref, scope))
+  // A character is reused only under the check's mode it was minted in (its create is checked).
+  const checkMode = await kieRequestMode()
+  const keys = refs.map((ref) => omniCharacterCacheKey(ref, scope, checkMode))
   const audioSettled = new Map<string, { id: string; fromCache: boolean }>()
   const settled = new Map<string, { id: string; fromCache: boolean }>()
   const audioKeyOf = (ref: VideoCharacterReference): string | null =>
@@ -451,7 +480,8 @@ export async function forgetOmniCharacters(
     await memoryStore.del(key)
   }
   for (const ref of refs) {
-    await del(omniCharacterCacheKey(ref, scope))
+    // Every mode's entry: the id KIE rejected may have been minted under any of them.
+    for (const mode of ["off", "record", "enforce"] as const) await del(omniCharacterCacheKey(ref, scope, mode))
     // The voice persona goes too: a character recreated against a dead audio id
     // would be rejected for it, and the video request would re-send it.
     if (ref.voice) await del(omniAudioCacheKey(ref.voice, omniAudioPersonaName(ref)))

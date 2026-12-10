@@ -91,6 +91,56 @@ describe("heartbeat", () => {
     expect(send).toHaveBeenCalledTimes(3)
   })
 
+  it("a beat asked for soon goes at the earliest moment the gap allows, and only one waits", async () => {
+    const send = vi.fn(async (_: string | null) => undefined)
+    const beat = createHeartbeat({ send, clock })
+    beat.ping("s1")
+    await flush()
+    vi.advanceTimersByTime(1_000)
+    for (let i = 0; i < 5; i += 1) beat.soonest()
+    vi.advanceTimersByTime(6_999)
+    await flush()
+    expect(send).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    await flush()
+    expect(send).toHaveBeenCalledTimes(2)
+    // Nothing more was waiting: the next is the backstop's, 10 s on.
+    vi.advanceTimersByTime(9_999)
+    await flush()
+    expect(send).toHaveBeenCalledTimes(2)
+    // Once the gap has passed, at once.
+    vi.advanceTimersByTime(1)
+    await flush()
+    vi.advanceTimersByTime(8_000)
+    beat.soonest()
+    await flush()
+    expect(send).toHaveBeenCalledTimes(4)
+    beat.stop()
+  })
+
+  it("a beat asked for while one is in flight waits for it, and stop drops it", async () => {
+    let release: () => void = () => undefined
+    const send = vi.fn((_: string | null) => new Promise<void>((resolve) => (release = resolve)))
+    const beat = createHeartbeat({ send, clock })
+    beat.ping("s1")
+    vi.advanceTimersByTime(8_000)
+    beat.soonest()
+    vi.advanceTimersByTime(5_000)
+    expect(send).toHaveBeenCalledTimes(1)
+    release()
+    await flush()
+    vi.advanceTimersByTime(1_000)
+    await flush()
+    expect(send).toHaveBeenCalledTimes(2)
+    release()
+    await flush()
+    vi.advanceTimersByTime(1_000)
+    beat.soonest()
+    beat.stop()
+    vi.advanceTimersByTime(60_000)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
   it("a command counts as a reason to beat as well", () => {
     const send = vi.fn(async () => undefined)
     const beat = createHeartbeat({ send, clock })
@@ -116,6 +166,19 @@ describe("agent stream", () => {
     expect(command).toMatchObject({ commandId: "cmd_1", kind: "timeline", budgetMs: 15_000, streamId: "s1" })
     expect(command.receivedAt).toBe(Date.now())
     expect(cb.onEnded).toHaveBeenCalledWith("closed_by_agent", "agent")
+  })
+
+  it("passes the session's crew on, read again, and lets an event it does not know pass", async () => {
+    const s = feed()
+    const cb = { ...callbacks(), onCrew: vi.fn() }
+    runAgentStream({ open: s.open, callbacks: cb, clock })
+    s.push({ type: "editor_crew", data: { crew: [{ agent: "researcher", name: "Researcher", color: "#2DD4BF", role: null, home: "lane.audio" }, { agent: "cutter", name: "Cutter" }] } })
+    s.push({ type: "editor_something_new", data: { anything: true } })
+    s.push(ping("s1", 1))
+    await flush()
+    expect(cb.onCrew).toHaveBeenCalledWith([{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: null, home: "lane.audio" }])
+    expect(cb.onPing).toHaveBeenCalledWith("s1", 1)
+    expect(cb.onRefused).not.toHaveBeenCalled()
   })
 
   it("reconnects after a drop, waiting 1, 2, 5 then 10 s", async () => {

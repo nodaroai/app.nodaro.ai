@@ -46,13 +46,14 @@ const MODES = [
 
 function view(overrides: Partial<ContentCheckSettingsView> = {}): ContentCheckSettingsView {
   return {
-    settings: { request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: {} },
+    settings: { request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "off" }, checker: {} },
     updatedAt: "2026-12-01T10:00:00.000Z",
     environment: "staging",
     checker: {
       id: "test-checker",
       onFailure: "continue",
       maxWaitMs: 20_000,
+      suppliers: ["alternate-route", "fal", "replicate", "kie"],
       settingFields: [
         { key: "alpha", label: "Alpha strength", help: "How hard alpha looks.", kind: "number", min: 1, max: 10, integer: true, default: 4 },
         { key: "beta", label: "Beta style", kind: "select", options: [{ value: "one", label: "One" }, { value: "two", label: "Two" }], default: "one" },
@@ -174,9 +175,10 @@ const pressedOf = (table: HTMLElement, rowText: string, label: string): string |
 afterEach(cleanup)
 
 describe("Admin → Content Check", () => {
-  it("with no checker installed, offers only a save that turns both checks off", async () => {
+  it("with no checker installed, offers only a save that turns every check off", async () => {
+    // A row saved before the default provider's mode existed: it reads as off, and a save says so.
     const saved = { request: "record" as const, result: "off" as const, suppliers: { alternateRoute: true, fal: false, replicate: false }, checker: { alpha: 5 } }
-    h.settings.mockResolvedValue(view({ checker: null, checkerSettings: {}, settings: saved }))
+    h.settings.mockResolvedValue(view({ checker: null, checkerSettings: {}, settings: saved as unknown as ContentCheckSettingsView["settings"] }))
     h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => view({ checker: null, checkerSettings: {}, settings: body.settings }))
     renderPage()
     expect(await screen.findByText(/No content checker is installed on this deployment\./)).toBeTruthy()
@@ -185,12 +187,101 @@ describe("Admin → Content Check", () => {
     expect(save().disabled).toBe(true)
     fireEvent.click(screen.getByRole("switch", { name: "Alternate route" }))
     expect(save().disabled).toBe(true)
-    expect(screen.getByText("With no checker installed, set both checks to Off to save.")).toBeTruthy()
+    expect(screen.getByText("With no checker installed, set every check to Off to save.")).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Request check"), { target: { value: "off" } })
+    expect(save().disabled).toBe(false)
+    // The default provider's own mode is a check too.
+    fireEvent.change(screen.getByLabelText("KIE requests"), { target: { value: "record" } })
+    expect(save().disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText("KIE requests"), { target: { value: "off" } })
     expect(save().disabled).toBe(false)
     fireEvent.click(save())
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
-    expect(h.save.mock.calls[0]![0].settings).toEqual({ request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: {} })
+    expect(h.save.mock.calls[0]![0].settings).toEqual({ request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "off" }, checker: {} })
+  })
+
+  // The default provider (decided 2026-12-10): a request mode of its own, off until an admin sets it; results never.
+  it("offers the default provider's own request mode, off by default, and says its results are never checked", async () => {
+    h.settings.mockResolvedValue(view({ resultSuppliers: ["alternate-route", "fal", "replicate"] }))
+    h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => view({ settings: body.settings }))
+    renderPage()
+    const kie = (await screen.findByLabelText("KIE requests")) as HTMLSelectElement
+    expect(kie.value).toBe("off")
+    expect(screen.queryByRole("switch", { name: "KIE" })).toBeNull()
+    expect(screen.getByTestId("result-suppliers").textContent).toBe("Checks results from Alternate route, fal and Replicate only.")
+    expect(screen.getByText("Its own mode: the Request check does not apply to KIE. Results from KIE are never checked.")).toBeTruthy()
+    fireEvent.change(kie, { target: { value: "enforce" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
+    expect(h.save.mock.calls[0]![0].settings).toMatchObject({ request: "off", suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "enforce" } })
+  })
+
+  it("a checker that does not judge the default provider: only Off can be chosen (and saved), and the page says why", async () => {
+    const listed = view().checker!
+    for (const suppliers of [["alternate-route", "fal", "replicate"], undefined]) {
+      h.settings.mockResolvedValue(view({ checker: { ...listed, suppliers: suppliers as never } }))
+      renderPage()
+      const kie = (await screen.findByLabelText("KIE requests")) as HTMLSelectElement
+      expect(kie.disabled, String(suppliers)).toBe(false)
+      const options = Object.fromEntries([...kie.options].map((o) => [o.value, o.disabled]))
+      expect(options, String(suppliers)).toEqual({ off: false, record: true, enforce: true })
+      expect(screen.getByText("The installed checker does not check KIE, so its requests are never checked here.")).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it("marks every supplier the installed checker does not judge: turned off only, never on", async () => {
+    const listed = view().checker!
+    h.settings.mockResolvedValue(view({
+      checker: { ...listed, suppliers: ["fal", "kie"] },
+      notJudged: ["alternate-route", "replicate"],
+      settings: { ...view().settings, suppliers: { alternateRoute: true, fal: false, replicate: false, kie: "off" } },
+    }))
+    renderPage()
+    const route = (await screen.findByRole("switch", { name: "Alternate route" })) as HTMLButtonElement
+    const replicate = screen.getByRole("switch", { name: "Replicate" }) as HTMLButtonElement
+    const fal = screen.getByRole("switch", { name: "fal" }) as HTMLButtonElement
+    expect(screen.getAllByText("not checked by the installed checker")).toHaveLength(2)
+    // On, it can be turned off; off, it cannot be turned on. A judged one is as before.
+    expect(route.disabled).toBe(false)
+    expect(replicate.disabled).toBe(true)
+    expect(fal.disabled).toBe(false)
+    expect(((screen.getByLabelText("KIE requests")) as HTMLSelectElement).disabled).toBe(false)
+    expect([...((screen.getByLabelText("KIE requests")) as HTMLSelectElement).options].every((o) => !o.disabled)).toBe(true)
+  })
+
+  it("a stored mode the installed checker no longer judges can be set back to Off and saved", async () => {
+    const listed = view().checker!
+    h.settings.mockResolvedValue(view({ checker: { ...listed, suppliers: ["fal"] }, settings: { ...view().settings, suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "enforce" } } }))
+    h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => view({ settings: body.settings }))
+    renderPage()
+    const kie = (await screen.findByLabelText("KIE requests")) as HTMLSelectElement
+    expect(kie.value).toBe("enforce")
+    fireEvent.change(kie, { target: { value: "off" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
+    expect(h.save.mock.calls[0]![0].settings.suppliers.kie).toBe("off")
+  })
+
+  it("a row (or a server) from before the default provider's mode reads it as off", async () => {
+    h.settings.mockResolvedValue(view({ settings: { ...view().settings, suppliers: { alternateRoute: true, fal: false, replicate: false } } }))
+    renderPage()
+    expect(((await screen.findByLabelText("KIE requests")) as HTMLSelectElement).value).toBe("off")
+  })
+
+  it("names each supplier as the installed plugin does, in the settings, the filters and the checks; the neutral label otherwise", async () => {
+    h.settings.mockResolvedValue(view({ supplierLabels: { "alternate-route": "Example Route", kie: "Example Default" } }))
+    h.checks.mockResolvedValue({ total: 2, rows: [row(), row({ id: ROW_B, supplier: "kie", model: "model-k" })] })
+    renderPage()
+    expect(await screen.findByRole("switch", { name: "Example Route" })).toBeTruthy()
+    expect(screen.getByLabelText("Example Default requests")).toBeTruthy()
+    expect(screen.getByRole("switch", { name: "fal" })).toBeTruthy()
+    expect(screen.getByTestId("result-suppliers").textContent).toContain("Example Route, fal and Replicate only.")
+    const supplierFilter = screen.getByLabelText("Supplier") as HTMLSelectElement
+    expect([...supplierFilter.options].map((o) => o.textContent)).toEqual(["Every supplier", "Example Route", "fal", "Replicate", "Example Default"])
+    const table = await screen.findByRole("table", { name: "Checks" })
+    await waitFor(() => expect(within(table).getByText("Example Default")).toBeTruthy())
+    expect(within(table).getAllByText("fal").length).toBeGreaterThan(0)
   })
 
   it("draws the checker's settings from what it declares, showing its default where nothing is saved", async () => {
@@ -200,7 +291,7 @@ describe("Admin → Content Check", () => {
     expect(screen.getByText("How hard alpha looks.")).toBeTruthy()
     expect(screen.getByText("Takes a whole number from 1 to 10.")).toBeTruthy()
     expect((screen.getByLabelText("Beta style") as HTMLSelectElement).value).toBe("one")
-    expect(screen.getAllByText("Record only", { selector: "option" })).toHaveLength(2)
+    expect(screen.getAllByText("Record only", { selector: "option" })).toHaveLength(3)
   })
 
   it("saves with the time it read, and sends only the settings the checker declares", async () => {
@@ -213,7 +304,7 @@ describe("Admin → Content Check", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
     expect(h.save.mock.calls[0]![0]).toEqual({
-      settings: { request: "record", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: { beta: "two", alpha: 7 } },
+      settings: { request: "record", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "off" }, checker: { beta: "two", alpha: 7 } },
       expectedUpdatedAt: "2026-12-01T10:00:00.000Z",
     })
   })
@@ -222,7 +313,7 @@ describe("Admin → Content Check", () => {
     h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => view({ settings: body.settings, updatedAt: "2026-12-08T10:00:00.000Z" }))
     renderPage()
     const request = (await screen.findByLabelText("Request check")) as HTMLSelectElement
-    expect(screen.getAllByText("Enforce", { selector: "option" })).toHaveLength(2)
+    expect(screen.getAllByText("Enforce", { selector: "option" })).toHaveLength(3)
     fireEvent.change(request, { target: { value: "enforce" } })
     expect(screen.getByText(`Enforce: ${ENFORCE_SAYS}`)).toBeTruthy()
     fireEvent.change(screen.getByLabelText("Result check"), { target: { value: "record" } })

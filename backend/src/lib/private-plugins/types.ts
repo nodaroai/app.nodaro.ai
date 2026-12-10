@@ -55,7 +55,7 @@ import type {
   PluginRedisLeaseToolkit,
   PluginTriggersToolkit,
 } from "./daemon-contract.js"
-import type { ContentChecker } from "./content-check-contract.js"
+import type { ContentChecker, ContentCheckSupplier } from "./content-check-contract.js"
 export type * from "./scene3d-contract.js"
 export type * from "./daemon-contract.js"
 export type * from "./content-check-contract.js"
@@ -7368,6 +7368,17 @@ export interface PluginServices {
    * failure. Absent ⇒ no check is ever run, with no read and no log.
    */
   contentChecker?: ContentChecker
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — an older host never reads it.
+   * The names Admin → Content Check shows for the suppliers, by supplier id
+   * (`ContentCheckSupplier`): this repository names none of them beyond a
+   * neutral label. Each name is 1 to 60 characters of plain text, with no
+   * control, line-separator or bidirectional embedding, override or isolate
+   * character; an entry for an unknown supplier, or one that is not such a
+   * name, is dropped with a log (never a load failure). Absent ⇒ the neutral
+   * labels.
+   */
+  contentCheckSupplierLabels?: Readonly<Partial<Record<ContentCheckSupplier, string>>>
 }
 
 // ============================================================================

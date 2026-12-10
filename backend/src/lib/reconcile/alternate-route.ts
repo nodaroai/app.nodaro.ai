@@ -72,6 +72,11 @@ import { ALTERNATE_ROUTE_BUDGET_MS, ALTERNATE_ROUTE_MAX_READ_FAILURES, ALTERNATE
 import { foreignVideoRouteStamp, videoRouteStampOf } from "../video-route-decision.js"
 import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusalError } from "../routed-content-refusal.js"
 import { KieError, MAX_POLL_ATTEMPTS, createKieTask, createUpstreamFailureError, isInputVideoRefusal } from "../../providers/kie/client.js"
+import { KIE_VIDEO_SEND, routeAnsweredSend, type KieSendCheck } from "../../providers/kie/content-check-fields.js"
+import { kieRequestMode } from "../content-check-send.js"
+import { checkModeCovers } from "../content-check-prepared.js"
+import { jobBlockHintOf } from "../safety-block.js"
+import { jobBlockOf } from "../job-policy.js"
 import { deriveKieEgressDimensions } from "../../providers/kie/egress-dimensions.js"
 import { bumpAttemptsOrExhaust } from "./bump-attempts.js"
 import { finalizeRecoveredMedia, reconcileKieJob } from "./kie.js"
@@ -191,6 +196,43 @@ async function failForUpstream(jobId: string, failure: string | Error, input: Re
     error_message: userFacingMessage(err, err.message),
     error_detail: providerDetailOf(err),
     reconcile_last_error: "upstream_failed",
+    ...(hint ? { error_hint: hint } : {}),
+  })
+  if (flipped) await refundReservedCreditsForJob(jobId)
+}
+
+/**
+ * What the resend of a saved default request declares to the content check
+ * (decided 2026-12-10): one the route's check answered (`answered`, only ever
+ * in enforce), or passed in a mode that covers the default provider's own
+ * (`checkedIn`: enforce covers both, record only record), has its texts never
+ * asked again, and its pictures and videos declared (the media alone is
+ * checked where that check did not see them); any other (a route check in
+ * record against a provider in enforce, a record from before the mark, a claim
+ * made while the route's own check was off) is checked whole as the default
+ * provider's.
+ */
+async function resendContentCheck(fallback: { readonly answered?: true; readonly checkedIn?: "record" | "enforce" }): Promise<KieSendCheck> {
+  if (fallback.answered === true) return routeAnsweredSend(KIE_VIDEO_SEND)
+  if (!fallback.checkedIn) return KIE_VIDEO_SEND
+  const kie = await kieRequestMode()
+  return kie !== "off" && checkModeCovers(fallback.checkedIn, kie) ? routeAnsweredSend(KIE_VIDEO_SEND) : KIE_VIDEO_SEND
+}
+
+/**
+ * Fails and refunds the job whose resend a policy refused before it was sent
+ * (the content check, or the content guard on the texts it answered): the
+ * block's own sentence and hint, as a worker writes them, only while the job
+ * still holds this resend's claim.
+ */
+async function failForBlock(jobId: string, err: unknown, token: string): Promise<void> {
+  const block = jobBlockOf(err)
+  const hint = jobBlockHintOf(err)
+  console.warn(`[reconcile/alternate-route] job ${jobId}: the default request was refused before it was sent (${block?.policyId ?? "policy"}); failing and refunding it`)
+  const flipped = await markJobFailed(jobId, {
+    error_message: block?.message ?? (err instanceof Error ? err.message : String(err)),
+    reconcile_last_error: "default_request_blocked",
+    whileTaskIdIs: token,
     ...(hint ? { error_hint: hint } : {}),
   })
   if (flipped) await refundReservedCreditsForJob(jobId)
@@ -516,11 +558,13 @@ async function resendDefault(
   const body = { ...fallback.body }
   let newTaskId: string
   try {
-    newTaskId = (await createKieTask(fallback.taskModel, body, {
+    newTaskId = (await createKieTask(fallback.taskModel, body, await resendContentCheck(fallback), {
       modelKey: fallback.modelKey,
       dimensions: deriveKieEgressDimensions(body),
-    })).taskId
+    }, { jobId })).taskId
   } catch (err) {
+    // The content check refused the resend (a request the route's check was never asked about): final, refunded.
+    if (jobBlockOf(err)) return failForBlock(jobId, err, token)
     console.warn(`[reconcile/alternate-route] job ${jobId}: sending the default request failed: ${redactProviderDetail(err instanceof Error ? err.message : String(err)) ?? "(no words)"}`)
     return failForUpstream(jobId, err instanceof Error ? err : String(err), current.input_data)
   }

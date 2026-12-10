@@ -140,7 +140,7 @@ import { setPluginSupports } from "./supports-registry.js"
 import { setPluginNodeVoiceReaders } from "./node-voices-registry.js"
 export { getPluginAdminPanels } from "./admin-panels-registry.js"
 import { adminPanelOf, adminPanelProblem, setPluginAdminPanels } from "./admin-panels-registry.js"
-import { adoptPluginContentChecker, clearContentChecker } from "../content-check.js"
+import { adoptPluginContentChecker, adoptPluginSupplierLabels, clearContentChecker, registerContentCheckTools } from "../content-check.js"
 import { adoptUgcClipModels, clearUgcClipCeiling } from "./ugc-clip-ceiling-registry.js"
 import { runOverlayChecksAfterPlugins } from "../overlay/after-plugins.js"
 
@@ -401,7 +401,12 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   setPluginServices(services)
   // The content check's registry: in every process that loads plugins (the API
   // server and the workers). A checker that cannot run is refused with a log.
-  adoptPluginContentChecker(services.contentChecker)
+  // With a checker, the host tools it may use, loaded only when it calls one (never by the run itself).
+  if (adoptPluginContentChecker(services.contentChecker)) {
+    registerContentCheckTools(async () => (await import("../content-check-tools.js")).buildContentCheckTools)
+  }
+  // The names the admin page shows for the suppliers (after the checker: its adoption clears them).
+  adoptPluginSupplierLabels(services.contentCheckSupplierLabels)
   // The video models UGC Clip renders with: read once, validated against the catalog (never a load failure).
   adoptUgcClipModels(services.ugc)
   setPluginJobTypes(Object.keys(handlers))

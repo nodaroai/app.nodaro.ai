@@ -57,13 +57,29 @@ export function fitToCap(text: string, cap: number, kind: "image" | "video"): st
  * How each replacement of the request's TEXT items (in their order) is fitted
  * to the send: `textFields` are the send's own fields its texts go in, in the
  * same order (the platform's names, never the item's `role`, which is the
- * checker's).
+ * checker's). `declaredCaps`, where the send states one for a text (a
+ * subject's description), cut it there first, never inside a surrogate pair;
+ * then the kind's catalog number for the model cuts it as the request's own
+ * prompt is cut. A field inside a list with no limit of its own declared (a
+ * shot's prompt: none is declared anywhere in the repo) is held to that
+ * catalog number too.
+ *
+ * Fitting never decides by itself that nothing changes: an answer whose
+ * replacement fits back to its text, or to blank, is unreadable
+ * (`replacementUnusable`, content-check.ts).
  */
-export function replacementFitter(textFields: readonly string[], kind: ContentCheckSendKind | undefined, model: string | null): (text: string, index: number) => string {
+export function replacementFitter(
+  textFields: readonly string[],
+  kind: ContentCheckSendKind | undefined,
+  model: string | null,
+  declaredCaps: readonly (number | undefined)[] = [],
+): (text: string, index: number) => string {
   const caps = textFields.map((field) => replacementCapOf(kind, model, field))
+  const cut = (text: string, cap: number | undefined) => (cap !== undefined && Number.isInteger(cap) && cap > 0 && text.length > cap ? headOf(text, cap) : text)
   return (text, index) => {
+    const own = cut(text, declaredCaps[index])
     const cap = caps[index]
-    return cap === undefined || (kind !== "image" && kind !== "video") ? text : fitToCap(text, cap, kind)
+    return cap === undefined || (kind !== "image" && kind !== "video") ? own : fitToCap(own, cap, kind)
   }
 }
 

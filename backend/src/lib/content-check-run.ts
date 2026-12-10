@@ -28,10 +28,14 @@ import {
   CONTENT_CHECK_REQUEST_MESSAGE,
   CONTENT_CHECK_RESULT_MESSAGE,
   cleanContentCheckRecord,
+  contentCheckerServes,
+  contentCheckToolsLoader,
   decideContentCheck,
   failedCheckVerdict,
   getContentChecker,
+  isResultCheckedSupplier,
   readContentCheckAnswer,
+  replacementUnusable,
   resolveCheckerSettings,
   textsOf,
   type ContentCheckActiveMode,
@@ -41,6 +45,7 @@ import {
   type ContentCheckHook,
   type ContentCheckItem,
   type ContentCheckRequest,
+  type ContentCheckSettingMode,
   type ContentCheckSupplier,
   type ContentCheckTools,
   type ContentCheckVerdict,
@@ -62,6 +67,20 @@ export interface ContentCheckInput {
   readonly kind?: "image" | "video" | "audio" | null
   /** The send's own field of each TEXT item, in order (a request hook's): how an answered text is fitted. */
   readonly textFields?: readonly string[]
+  /**
+   * The most characters each TEXT item's field takes on its send, in order,
+   * where the send declares one: an answered text is cut to it (a subject's
+   * description), as the catalog's own number cuts an image or a video
+   * prompt.
+   */
+  readonly textCaps?: readonly (number | undefined)[]
+  /**
+   * Which TEXT items, in order, are read but never replaced (a subject's name,
+   * which the prompt mentions and the provider holds to a pattern). In
+   * `enforce`, an answer that would replace one refuses the request instead,
+   * as a failing answer does; in `record` nothing changes.
+   */
+  readonly fixedTexts?: readonly boolean[]
 }
 
 /** Why a run stops: what its owner is told, and the machine reason. */
@@ -89,6 +108,8 @@ export interface ContentCheckOutcome {
   readonly block: ContentCheckBlock | null
   /** The record's id, when one was written. */
   readonly checkId: string | null
+  /** The mode the check ran in; absent when none ran. */
+  readonly mode?: ContentCheckActiveMode
 }
 
 const BACKSTOP = Symbol("content-check-backstop")
@@ -134,9 +155,17 @@ export function cacheSafeUrl(url: string): string {
   return isOwnMediaUrl(url) ? cacheBustedUrl(url, 0) : url
 }
 
-/** The tools for one request: the heavy ones load their module only when a checker calls one. */
+/**
+ * The tools for one request: the heavy ones load their module only when a
+ * checker calls one, through the loader the plugin loader registered beside
+ * the checker (`registerContentCheckTools`): the run never imports them.
+ */
 function lazyTools(bound: { readonly jobId: string | null; readonly signal: AbortSignal }): ContentCheckTools {
-  const load = async () => (await import("./content-check-tools.js")).buildContentCheckTools(bound)
+  const load = async () => {
+    const loader = contentCheckToolsLoader()
+    if (!loader) throw new Error("the platform's tools are not available in this process")
+    return (await loader())(bound)
+  }
   return {
     sampleVideoFrames: async (options) => (await load()).sampleVideoFrames(options),
     runKieMarketTask: async (task) => (await load()).runKieMarketTask(task),
@@ -145,17 +174,33 @@ function lazyTools(bound: { readonly jobId: string | null; readonly signal: Abor
 }
 
 /**
- * Whether `hook` runs here: a checker is registered, the hook is not off and,
- * when a supplier is named, that supplier's switch is on. No I/O without a
- * checker; with one, the cached settings are read and nothing else. A caller
- * asks this before any work of its own (a row read, building items).
+ * Whether `hook` runs here: a checker is registered, and the hook's mode for
+ * the supplier named (`hookModeFor`: the default provider's requests have a
+ * mode of their own) is not off. No I/O without a checker; with one, the
+ * cached settings are read and nothing else. A caller asks this before any
+ * work of its own (a row read, building items).
  */
 export async function contentCheckActive(hook: ContentCheckHook, supplier?: ContentCheckSupplier): Promise<boolean> {
   if (!getContentChecker()) return false
-  const [{ getAppSettings }, { supplierChecked }] = await Promise.all([import("./app-settings.js"), import("./content-check-settings.js")])
+  // Never a supplier the checker does not judge.
+  if (supplier !== undefined && !contentCheckerServes(supplier)) return false
+  const [{ getAppSettings }, { hookModeFor }] = await Promise.all([import("./app-settings.js"), import("./content-check-settings.js")])
+  return hookModeFor((await getAppSettings()).content_check_settings, hook, supplier) !== "off"
+}
+
+/**
+ * The request hook's mode for `supplier` (`hookModeFor`), and the default
+ * provider's own: a send reads both at once, the second for what one check per
+ * request keeps and reuses (`content-check-prepared.ts`). Both off with no
+ * checker, with no I/O; with one, the cached settings are read and nothing else.
+ */
+export async function contentCheckRequestModes(supplier: ContentCheckSupplier): Promise<{ readonly mode: ContentCheckSettingMode; readonly kie: ContentCheckSettingMode }> {
+  if (!getContentChecker()) return { mode: "off", kie: "off" }
+  const [{ getAppSettings }, { hookModeFor }] = await Promise.all([import("./app-settings.js"), import("./content-check-settings.js")])
   const settings = (await getAppSettings()).content_check_settings
-  if (settings[hook] === "off") return false
-  return supplier === undefined || supplierChecked(settings, supplier)
+  // A supplier the checker does not judge is off, whatever the settings say.
+  const modeOf = (s: ContentCheckSupplier) => (contentCheckerServes(s) ? hookModeFor(settings, "request", s) : "off")
+  return { mode: modeOf(supplier), kie: modeOf("kie") }
 }
 
 /**
@@ -182,13 +227,14 @@ export function requestCheckedHere(jobId: string): boolean {
 export async function runContentCheck(input: ContentCheckInput): Promise<ContentCheckOutcome> {
   const originals = textsOf(input.items)
   const checker = getContentChecker()
-  // Nothing to look at (a request that sends no text, picture or video): no check and no record.
-  if (!checker || input.items.length === 0) return { decision: null, texts: originals, block: null, checkId: null }
+  // Nothing to look at (a request that sends no text, picture or video), or a supplier the checker
+  // does not judge: no check and no record.
+  if (!checker || input.items.length === 0 || !contentCheckerServes(input.supplier)) return { decision: null, texts: originals, block: null, checkId: null }
 
-  const [{ getAppSettings }, { supplierChecked }] = await Promise.all([import("./app-settings.js"), import("./content-check-settings.js")])
+  const [{ getAppSettings }, { hookModeFor }] = await Promise.all([import("./app-settings.js"), import("./content-check-settings.js")])
   const settings = (await getAppSettings()).content_check_settings
-  const mode = settings[input.hook]
-  if (mode === "off" || !supplierChecked(settings, input.supplier)) return { decision: null, texts: originals, block: null, checkId: null }
+  const mode = hookModeFor(settings, input.hook, input.supplier)
+  if (mode === "off") return { decision: null, texts: originals, block: null, checkId: null }
 
   const controller = new AbortController()
   const request: ContentCheckRequest = {
@@ -231,10 +277,22 @@ export async function runContentCheck(input: ContentCheckInput): Promise<Content
   // A replacement is fitted to the send as the request's own text is (the length its model takes).
   const fitting = input.hook === "request" && answer?.replacementTexts?.some((t) => typeof t === "string") ? await import("./content-check-fit.js") : null
   const kind = fitting?.sendKindOf(input.kind, input.model)
-  const verdict: ContentCheckVerdict = answer
-    ? decideContentCheck(mode, answer, originals, fitting?.replacementFitter(input.textFields ?? [], kind, input.model))
-    : failedCheckVerdict(checker.onFailure, originals)
-  if (input.hook === "request") noteCheckedSend(input.jobId)
+  const fit = fitting?.replacementFitter(input.textFields ?? [], kind, input.model, input.textCaps)
+  // A replacement that is blank, or that fitting brings back to its text or to blank, is unreadable
+  // (decided 2026-12-10): never read as "no replacement" where replacements apply.
+  if (answer && replacementUnusable(mode, answer, originals, fit)) {
+    console.error(`[content-check] checker "${checker.id}" answered the ${input.hook} check of job ${input.jobId ?? "(none)"} with a replacement the send cannot carry`)
+    answer = null
+    checkError = "malformed"
+  }
+  const decided: ContentCheckVerdict = answer ? decideContentCheck(mode, answer, originals, fit) : failedCheckVerdict(checker.onFailure, originals)
+  // A text that is never replaced (decided 2026-12-10): an answer that would replace it refuses the
+  // request, as a failing answer does, before anything is sent. Only `enforce` replaces anything.
+  const fixedReplaced = decided.textReplaced === true && (input.fixedTexts ?? []).some((fixed, i) => fixed && decided.texts[i] !== originals[i])
+  const verdict: ContentCheckVerdict = fixedReplaced ? { decision: "blocked", block: true, texts: originals, textReplaced: false } : decided
+  // Only a request whose result is checked: the default provider's (`kie`) never is, so its
+  // request check is never what the result step looks for.
+  if (input.hook === "request" && isResultCheckedSupplier(input.supplier)) noteCheckedSend(input.jobId)
   // The texts a request would go out with after a replacement are asked of the content guard, as every
   // final prompt is. A refusal is recorded with the check, stops the send, and its texts are never kept.
   const refused = verdict.textReplaced === true && fitting ? await fitting.guardAnsweredTexts(verdict.texts, kind, input.supplier) : null
@@ -250,6 +308,7 @@ export async function runContentCheck(input: ContentCheckInput): Promise<Content
   return {
     decision: verdict.decision,
     texts: verdict.texts,
+    mode,
     block: verdict.block
       ? {
           message: input.hook === "request" ? CONTENT_CHECK_REQUEST_MESSAGE : CONTENT_CHECK_RESULT_MESSAGE,

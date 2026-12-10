@@ -17,6 +17,7 @@ import {
   runKieTask,
   MAX_POLL_ATTEMPTS_VIDEO,
 } from "./client.js"
+import { SOUND_ONLY_SEND, type KieSendCheck } from "./content-check-fields.js"
 import { KIE_CREDIT_USD, KIE_MUSIC_MODELS, KIE_TTS_MODELS, KIE_STT_MODELS } from "./models.js"
 import { getTtsCapabilities, ttsDirectionFor, ttsNamedVoiceFor } from "@nodaro/shared/model-catalog"
 import { sentSpeechText } from "@nodaro/prompts/prompt-fields"
@@ -28,6 +29,10 @@ import { defaultAllowedVoiceId } from "../../lib/voice-policy.js"
 import { FALLBACK_VOICES } from "../../lib/premade-voices.js"
 import { languageCodeForModel } from "../elevenlabs/language-code.js"
 import { normalizeTtsVoiceSettings } from "../elevenlabs/voice-settings.js"
+
+// The content check (decided 2026-12-10): music and speech make sound only and are not checked;
+// speech to text writes down sound.
+const SPEECH_TO_TEXT_SEND: KieSendCheck = { exempt: "writes down speech: sound in, text out, no picture or video" }
 
 // ---------------------------------------------------------------------------
 // KIE.ai voice resolution
@@ -115,6 +120,7 @@ export class KieAudioProvider
     const { resultJson, rawRecordInfo, providerMs } = await runKieTask(
       modelConfig.model,
       input,
+      SOUND_ONLY_SEND,
       MAX_POLL_ATTEMPTS_VIDEO,
       undefined,
       { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -226,6 +232,7 @@ export class KieAudioProvider
     const { resultJson, providerMs } = await runKieTask(
       modelConfig.model,
       input,
+      SOUND_ONLY_SEND,
       undefined,
       undefined,
       { ...reconcileOpts, modelKey: provider, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -272,6 +279,7 @@ export class KieAudioProvider
     const { resultJson, costTime } = await runKieTask(
       modelConfig.model,
       input,
+      SPEECH_TO_TEXT_SEND,
       MAX_POLL_ATTEMPTS_VIDEO,
       undefined,
       { ...reconcileOpts, modelKey: "elevenlabs-stt" },

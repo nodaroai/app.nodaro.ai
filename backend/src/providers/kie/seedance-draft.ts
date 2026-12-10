@@ -3,6 +3,7 @@ import { SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_FINALIZE_RESOLUTION } 
 import type { ReconcileOpts } from "../provider.interface.js"
 import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 import { KieError, runKieTask, type ProgressCallback } from "./client.js"
+import type { KieSendCheck } from "./content-check-fields.js"
 import { seedance25OutputFormat } from "./video.js"
 import { seedanceDraftFinalizeCostUsd } from "./seedance-cost.js"
 import { kieRecordedCost } from "./billed-cost.js"
@@ -54,6 +55,9 @@ export function isSeedanceDraftUnavailableError(err: unknown): boolean {
   return DRAFT_UNAVAILABLE_RE.test(err.internalDetails)
 }
 
+/** A finalize renders a draft task of the job's own: the draft's request was checked when it was sent (the content check's request hook). */
+const SEEDANCE_DRAFT_FINALIZE_SEND: KieSendCheck = { exempt: "renders a draft task of the job's own: no text, picture or video is sent" }
+
 /**
  * Run the finalize task for `draftTaskId` and return the 1080p clip. An expired
  * or unknown draft fails DETERMINISTICALLY (no queue retry — the same id fails
@@ -84,6 +88,7 @@ export async function runSeedanceDraftFinalize(
     const r = await runKieTask(
       SEEDANCE_DRAFT_FINALIZE_KIE_MODEL,
       buildSeedanceDraftFinalizeInput(draftTaskId, { nsfwChecker: opts.nsfwChecker }),
+      SEEDANCE_DRAFT_FINALIZE_SEND,
       undefined,
       opts.onProgress,
       {

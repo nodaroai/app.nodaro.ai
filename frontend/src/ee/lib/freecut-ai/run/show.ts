@@ -49,13 +49,21 @@ const STATION: Record<AgentId, string> = {
 /** The crew that rests at its stations while no edit runs (the director only joins a run). */
 const RESTING: readonly AgentId[] = ["lead", "cutter", "captions", "sound", "broll", "picture", "color", "framer"]
 
+/** The pictures `restingCrew` made, known by identity: the presence board tells the idle crew from a run by them. */
+const RESTING_PICTURES = new WeakSet<readonly PresenceCursor[]>()
+
 /**
  * The whole crew asleep at its stations: what a studio-layout editor shows
  * before the first edit and after each one, so the agents are always there.
  */
 export function restingCrew(names: Record<AgentId, string>): PresenceCursor[] {
-  return RESTING.map((a) => ({ id: `${a}#station`, name: names[a], color: AGENT_COLORS[a], target: STATION[a], mood: "waiting" as const }))
+  const crew = RESTING.map((a) => ({ id: `${a}#station`, name: names[a], color: AGENT_COLORS[a], target: STATION[a], mood: "waiting" as const }))
+  RESTING_PICTURES.add(crew)
+  return crew
 }
+
+/** These cursors are a picture `restingCrew` made: the crew idle between runs, not a run at work. */
+export const isRestingCrew = (cursors: readonly PresenceCursor[]): boolean => RESTING_PICTURES.has(cursors)
 
 export class Show {
   private readonly cursors = new Map<AgentId, PresenceCursor>()

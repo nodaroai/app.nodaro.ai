@@ -32,6 +32,7 @@ import {
   type SeedAudioOutputFormat,
 } from "@nodaro/shared/models"
 import { createSanitizedError, runKieTask, MAX_POLL_ATTEMPTS_VIDEO } from "./client.js"
+import { SOUND_ONLY_SEND } from "./content-check-fields.js"
 import { KIE_CREDIT_USD } from "./models.js"
 import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { prepareReferenceAudioUrls } from "./reference-audio-convert.js"
@@ -166,6 +167,7 @@ export async function runSeedAudio(
   const { resultJson, rawRecordInfo, providerMs, taskId } = await runKieTask(
     SEED_AUDIO_KIE_MODELS[id],
     input,
+    SOUND_ONLY_SEND,
     MAX_POLL_ATTEMPTS_VIDEO,
     undefined,
     { ...reconcileOpts, modelKey: id },

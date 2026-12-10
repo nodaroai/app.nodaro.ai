@@ -23,6 +23,8 @@ import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { aspectRatioRefusalSentence, requestedAspectRatioOf } from "./aspect-ratio-sentence.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import type { RunFailureClass } from "../../lib/run-failure-class.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
+import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 
 const DEBUG = config.NODE_ENV === "development"
 
@@ -953,30 +955,57 @@ export interface CreateKieTaskResult {
  */
 export type RunKieTaskOptions = ReconcileOpts
 
+// The content check at a send (decided 2026-12-10): every create below takes
+// what its request sends (`KieSendCheck`, ./content-check-fields.ts) and checks
+// it once, before it goes (`kieSendInert(contentCheck) ? input : await
+// checkKieSend(...)`): an exempt send, or any send with no checker installed,
+// goes out with its own request and no `await` of the check's.
+
 /**
  * Submit a task to KIE.ai. Returns the upstream taskId. Split off from
  * `runKieTask` so callers can resume polling an existing task without
- * re-creating it.
+ * re-creating it. `contentCheck` is what the request sends (the content
+ * check's request hook): the request is checked once, here, before it goes.
  */
 export async function createKieTask(
   model: string,
   input: Record<string, unknown>,
+  contentCheck: KieSendCheck,
   meta?: EgressMeta,
-  opts?: {
-    /**
-     * A caller's own bound on the create (a content check's deadline): the
-     * request is also aborted with it. An abort while the create is in flight
-     * cannot say whether KIE made the task, so a caller that passes one
-     * accepts a task it will never read.
-     */
-    readonly signal?: AbortSignal
-    /**
-     * Keep KIE's answer out of the logs and the error (only its status or
-     * code): for a caller whose request text must not reach a log line, and
-     * KIE's words about a refused create can quote it.
-     */
-    readonly omitResponseText?: boolean
+  opts?: KieCreateOpts & {
+    /** The job the send is for, where no running job's context says it (a recovery's resend). */
+    readonly jobId?: string | null
   },
+): Promise<CreateKieTaskResult> {
+  const sendInput = kieSendInert(contentCheck) ? input : await checkKieSend(input, contentCheck, kieSendContext(meta?.modelKey, model, { jobId: opts?.jobId }))
+  return postKieCreateTask(model, sendInput, meta, opts)
+}
+
+interface KieCreateOpts {
+  /**
+   * A caller's own bound on the create (a content check's deadline): the
+   * request is also aborted with it. An abort while the create is in flight
+   * cannot say whether KIE made the task, so a caller that passes one
+   * accepts a task it will never read.
+   */
+  readonly signal?: AbortSignal
+  /**
+   * Keep KIE's answer out of the logs and the error (only its status or
+   * code): for a caller whose request text must not reach a log line, and
+   * KIE's words about a refused create can quote it.
+   */
+  readonly omitResponseText?: boolean
+}
+
+/**
+ * The createTask call itself, for a request its caller already checked
+ * (`createKieTask`, and `runKieTask` once for all its resends).
+ */
+async function postKieCreateTask(
+  model: string,
+  input: Record<string, unknown>,
+  meta?: EgressMeta,
+  opts?: KieCreateOpts,
 ): Promise<CreateKieTaskResult> {
   // Cancellation is only honored BEFORE we call the external provider — once the
   // task is submitted, KIE has no cancel API and it runs to completion. If the
@@ -1302,6 +1331,8 @@ export async function readKieTaskRequest(
 export async function runKieTask(
   model: string,
   input: Record<string, unknown>,
+  /** What the request sends (the content check's request hook): checked once, before the first send; a resend sends the same request. */
+  contentCheck: KieSendCheck,
   maxAttempts: number = MAX_POLL_ATTEMPTS,
   onProgress?: ProgressCallback,
   opts?: RunKieTaskOptions,
@@ -1314,8 +1345,9 @@ export async function runKieTask(
   rawRecordInfo?: Record<string, unknown>
   taskId?: string
 }> {
+  const sendInput = kieSendInert(contentCheck) ? input : await checkKieSend(input, contentCheck, kieSendContext(opts?.modelKey, model, { reconcileOpts: opts }))
   return retryOnProviderTaskTimeout(opts?.modelKey ?? model, async () => {
-    const { taskId } = await createKieTask(model, input, {
+    const { taskId } = await postKieCreateTask(model, sendInput, {
       modelKey: opts?.modelKey ?? null,
       dimensions: opts?.dimensions,
     })
@@ -1333,7 +1365,29 @@ export async function runKieTask(
  *   2 = failed
  *   3 = generation failed
  */
-export const runVeoTask = withProviderTimeoutRetry("VEO", runVeoTaskOnce)
+/** What a VEO generation sends: its prompt and its frames. */
+export const VEO_GENERATE_SEND: KieSendCheck = { check: { texts: ["prompt"], images: ["imageUrls"] } }
+
+/**
+ * A VEO generation: its prompt and frames checked once (the content check's
+ * request hook), then sent, and sent again as it is on a task KIE timed out.
+ */
+export async function runVeoTask(
+  model: string,
+  prompt: string,
+  imageUrls?: string[],
+  options?: Parameters<typeof runVeoTaskOnce>[3],
+  reconcileOpts?: ReconcileOpts,
+): ReturnType<typeof runVeoTaskOnce> {
+  const sendPrompt = kieSendInert(VEO_GENERATE_SEND)
+    ? prompt
+    : (await checkKieSend({ prompt, imageUrls }, VEO_GENERATE_SEND, kieSendContext(reconcileOpts?.modelKey, model, { reconcileOpts }))).prompt
+  return runVeoTaskResent(model, sendPrompt, imageUrls, options, reconcileOpts)
+}
+
+const runVeoTaskResent = withProviderTimeoutRetry("VEO", runVeoTaskOnce)
+
+/** One VEO generation's send, for a prompt `runVeoTask` checked. */
 async function runVeoTaskOnce(
   model: string,
   prompt: string,
@@ -1631,7 +1685,26 @@ async function pollVeoRecordInfo(
  * API: POST /api/v1/veo/extend
  * Polls: GET /api/v1/veo/record-info (same as runVeoTask)
  */
-export const runVeoExtendTask = withProviderTimeoutRetry("VEO Extend", runVeoExtendTaskOnce)
+/** What a VEO extend sends: its prompt (the clip it continues is a task of the job's own). */
+export const VEO_EXTEND_SEND: KieSendCheck = { check: { texts: ["prompt"] } }
+
+/** A VEO extend: its prompt checked once (the content check's request hook), then sent, and sent again as it is on a task KIE timed out. */
+export async function runVeoExtendTask(
+  taskId: string,
+  prompt: string,
+  model?: "fast" | "quality",
+  seeds?: number,
+  reconcileOpts?: ReconcileOpts,
+): ReturnType<typeof runVeoExtendTaskOnce> {
+  const sendPrompt = kieSendInert(VEO_EXTEND_SEND)
+    ? prompt
+    : (await checkKieSend({ prompt }, VEO_EXTEND_SEND, kieSendContext(reconcileOpts?.modelKey, "veo3", { reconcileOpts }))).prompt
+  return runVeoExtendTaskResent(taskId, sendPrompt, model, seeds, reconcileOpts)
+}
+
+const runVeoExtendTaskResent = withProviderTimeoutRetry("VEO Extend", runVeoExtendTaskOnce)
+
+/** One VEO extend's send, for a prompt `runVeoExtendTask` checked. */
 async function runVeoExtendTaskOnce(
   taskId: string,
   prompt: string,
@@ -1799,6 +1872,9 @@ export async function runVeo1080pTask(
  * API: POST /api/v1/veo/get-4k-video
  * Async: polls record-info for completion (~5-10 min).
  */
+/** A VEO 4K copy asks for a finished task's video again: nothing new is sent. */
+const VEO_UPSCALE_SEND: KieSendCheck = { exempt: "makes a larger copy of a finished video of the job: no text, picture or video is sent" }
+
 export const runVeo4kTask = withProviderTimeoutRetry("VEO 4K", runVeo4kTaskOnce)
 async function runVeo4kTaskOnce(
   taskId: string,
@@ -1811,7 +1887,8 @@ async function runVeo4kTaskOnce(
     throw createSanitizedError("KIE_API_KEY is not configured", "Video upscale")
   }
 
-  const requestBody = { taskId, index }
+  // A 4K copy of a finished video of the job's own: no text, picture or video goes with it.
+  const requestBody = kieSendInert(VEO_UPSCALE_SEND) ? { taskId, index } : await checkKieSend({ taskId, index }, VEO_UPSCALE_SEND)
 
   if (DEBUG) {
     console.log(`[KIE.ai VEO 4K] Request body:`, JSON.stringify(requestBody, null, 2))

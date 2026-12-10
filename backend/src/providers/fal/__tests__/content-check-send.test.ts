@@ -12,7 +12,11 @@ const check = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/config.js", () => ({ config: { FAL_KEY: "test-fal-key" } }))
 vi.mock("@fal-ai/client", () => ({ fal: { config: vi.fn(), queue: { submit: fal.submit, status: fal.status, result: fal.result } } }))
 vi.mock("@/lib/reconcile/fire-on-task-created.js", () => ({ fireOnTaskCreated: vi.fn(async () => {}) }))
-vi.mock("@/lib/content-check-run.js", () => ({ contentCheckActive: async () => true, checkSupplierRequest: check }))
+vi.mock("@/lib/content-check-run.js", () => ({
+  contentCheckActive: async () => true,
+  contentCheckRequestModes: async () => ({ mode: "record", kie: "off" }),
+  checkSupplierRequest: check,
+}))
 
 import { clearContentChecker, registerContentChecker } from "../../../lib/content-check.js"
 import { ContentCheckBlockedError } from "../../../lib/content-check-send.js"

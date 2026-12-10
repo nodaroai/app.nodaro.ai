@@ -19,7 +19,8 @@ import {
   type ContentCheckHook,
   type ContentCheckSupplier,
 } from "@/ee/lib/content-check-api"
-import { DECISION_LABELS, HOOK_LABELS, SUPPLIER_LABELS } from "./format"
+import { DECISION_LABELS, HOOK_LABELS } from "./format"
+import { useSupplierLabel } from "./supplier-labels"
 
 export interface CheckFilters {
   /**
@@ -63,10 +64,10 @@ const HOOKS: readonly Option<CheckFilters["hook"]>[] = [
   { value: "all", label: "Both hooks" },
   ...CONTENT_CHECK_HOOKS.map((h) => ({ value: h, label: HOOK_LABELS[h] })),
 ]
-const SUPPLIERS: readonly Option<CheckFilters["supplier"]>[] = [
-  { value: "all", label: "Every supplier" },
-  ...CONTENT_CHECK_SUPPLIERS.map((s) => ({ value: s, label: SUPPLIER_LABELS[s] })),
-]
+/** The supplier filter's options, each named as the page names it (the installed plugin's name, else the neutral label). */
+function supplierOptions(labelOf: (s: ContentCheckSupplier) => string): Option<CheckFilters["supplier"]>[] {
+  return [{ value: "all", label: "Every supplier" }, ...CONTENT_CHECK_SUPPLIERS.map((s) => ({ value: s, label: labelOf(s) }))]
+}
 
 const FIELD = "flex min-w-0 flex-col gap-1"
 const LABEL = "text-xs font-medium text-muted-foreground"
@@ -105,12 +106,13 @@ export function modelOptions(models: readonly string[], picked: string): Option<
 
 export function FiltersBar({ value, models, onChange }: { value: CheckFilters; models: readonly string[]; onChange(next: CheckFilters): void }) {
   const set = (patch: Partial<CheckFilters>) => onChange({ ...value, ...patch })
+  const labelOf = useSupplierLabel()
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
         <Choice label="Decision" value={value.decision} options={DECISIONS} onChange={(decision) => set({ decision })} width="sm:w-64" />
         <Choice label="Hook" value={value.hook} options={HOOKS} onChange={(hook) => set({ hook })} />
-        <Choice label="Supplier" value={value.supplier} options={SUPPLIERS} onChange={(supplier) => set({ supplier })} />
+        <Choice label="Supplier" value={value.supplier} options={supplierOptions(labelOf)} onChange={(supplier) => set({ supplier })} />
         <Choice label="Model" value={value.model} options={modelOptions(models, value.model)} onChange={(model) => set({ model })} width="sm:w-56" />
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1">

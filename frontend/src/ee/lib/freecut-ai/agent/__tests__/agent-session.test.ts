@@ -16,7 +16,9 @@ const PROJECT_X = "11111111-1111-4111-8111-111111111111"
 const PROJECT_Y = "22222222-2222-4222-8222-222222222222"
 const CAPS = ["edit-ops", "timeline-read", "playback", "presence", "agent-session"]
 const USER = "user-1"
-const GRANT: PanelGrant = { sessionId: SID, panelSecret: "P".repeat(43), rejoinToken: "R".repeat(43), clientName: "Claude Desktop", agentName: "cutter", grant: "edit", expiresAt: 1 }
+const GRANT: PanelGrant = { sessionId: SID, panelSecret: "P".repeat(43), rejoinToken: "R".repeat(43), clientName: "Example Desktop", agentName: "cutter", grant: "edit", expiresAt: 1, crew: [] }
+/** What this panel says of itself: the kinds it runs (a show among them), and whether its view draws the crew (no stage here: no). */
+const SAYS = { commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show"], drawsCrew: false }
 
 const base = (extra: Partial<FramedInit> = {}): FramedInit => ({ version: 1, capabilities: CAPS, videos: [], openedVideoUrl: null, ...extra }) as FramedInit
 const okv = <T,>(value: T): ApiResult<T> => ({ ok: true, value })
@@ -87,12 +89,12 @@ describe("pairing", () => {
     const s = setup()
     s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X }), USER)
     await flush()
-    expect(s.api.pair).toHaveBeenCalledWith({ token: LINK, projectId: PROJECT_X, editorReady: true })
+    expect(s.api.pair).toHaveBeenCalledWith({ token: LINK, projectId: PROJECT_X, editorReady: true, ...SAYS })
     expect(s.posts.map((p) => p.type)).toEqual(["NODARO_AGENT_STATE", "NODARO_AGENT_REJOIN", "NODARO_AGENT_STATE"])
     expect(s.posts[0]!.payload).toEqual({ state: "connecting" })
     expect(s.posts[1]!.payload).toEqual({ sessionId: SID, credential: GRANT.rejoinToken })
-    expect(s.posts[2]!.payload).toEqual({ state: "connected", clientName: "Claude Desktop" })
-    expect(s.session.view()).toMatchObject({ phase: "connected", clientName: "Claude Desktop", agentName: "cutter", grant: "edit" })
+    expect(s.posts[2]!.payload).toEqual({ state: "connected", clientName: "Example Desktop" })
+    expect(s.session.view()).toMatchObject({ phase: "connected", clientName: "Example Desktop", agentName: "cutter", grant: "edit" })
     expect(s.api.openStream).toHaveBeenCalledWith(SID, GRANT.panelSecret, expect.any(AbortSignal))
   })
 
@@ -384,7 +386,7 @@ describe("rejoining", () => {
     const s = setup()
     s.session.update(base({ agentRejoin: REJOIN, cloudProjectId: PROJECT_X }), USER)
     await flush()
-    expect(s.api.rejoin).toHaveBeenCalledWith(SID, { rejoinToken: REJOIN.credential, projectId: PROJECT_X, editorReady: true })
+    expect(s.api.rejoin).toHaveBeenCalledWith(SID, { rejoinToken: REJOIN.credential, projectId: PROJECT_X, editorReady: true, ...SAYS })
     expect(s.posts.find((p) => p.type === "NODARO_AGENT_REJOIN")?.payload).toEqual({ sessionId: SID, credential: "N".repeat(43) })
     expect(s.session.view().phase).toBe("connected")
   })
@@ -432,7 +434,7 @@ describe("while connected", () => {
     const s = await connected()
     s.feed.push({ type: "editor_ping", data: { streamId: "st-1", seq: 1 } })
     await flush()
-    expect(s.api.heartbeat).toHaveBeenCalledWith(SID, GRANT.panelSecret, { projectId: PROJECT_X, streamId: "st-1" })
+    expect(s.api.heartbeat).toHaveBeenCalledWith(SID, GRANT.panelSecret, { projectId: PROJECT_X, streamId: "st-1", ...SAYS })
   })
 
   it("a session paired without a project adopts the first one the page names", async () => {

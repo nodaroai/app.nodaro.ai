@@ -25,7 +25,11 @@ vi.mock("replicate", () => ({
 }))
 vi.mock("@/lib/config.js", () => ({ config: { REPLICATE_API_TOKEN: "test-token" } }))
 vi.mock("@/lib/reconcile/fire-on-task-created.js", () => ({ fireOnTaskCreated: vi.fn(async () => {}) }))
-vi.mock("@/lib/content-check-run.js", () => ({ contentCheckActive: async () => true, checkSupplierRequest: check }))
+vi.mock("@/lib/content-check-run.js", () => ({
+  contentCheckActive: async () => true,
+  contentCheckRequestModes: async () => ({ mode: "record", kie: "off" }),
+  checkSupplierRequest: check,
+}))
 
 import { clearContentChecker, registerContentChecker } from "../../../lib/content-check.js"
 import { ContentCheckBlockedError } from "../../../lib/content-check-send.js"

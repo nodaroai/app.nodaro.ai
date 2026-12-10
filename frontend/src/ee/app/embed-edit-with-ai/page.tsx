@@ -12,9 +12,13 @@
  *   to the editor, which takes commands only from the page that frames it.
  * - closing: the panel's close button asks that page to close it.
  * - an agent session, only when that page hands over an agent's link or a
- *   rejoin (`useAgentSession`): its badge shows above the panel.
+ *   rejoin (`useAgentSession`): its badge shows above the panel, with a live
+ *   card for each agent the session declared.
+ *
+ * What the panel's run and an agent session draw over the editor goes out
+ * through one presence board, so neither wipes out the other's picture.
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { NODARO_AI_PANEL_CLOSE, NODARO_AI_PANEL_LAYOUT, aiPanelOffered } from "@nodaro/shared/media"
 import { useAuth } from "@/hooks/use-auth"
@@ -22,6 +26,8 @@ import { useEmbedSessionHandoff } from "@/hooks/use-embed-session-handoff"
 import { hasCredits } from "@/lib/edition"
 import { useT, type MessageKey } from "@/lib/i18n"
 import AiEditPanel from "@/ee/components/freecut-ai/ai-edit-panel"
+import { PRESENCE_NOTES_UNLOGGED_CAPABILITY, presencePoster } from "@/ee/lib/freecut-ai/editor-link"
+import { createPresenceBoard } from "@/ee/lib/freecut-ai/presence-board"
 import { useAiPanelHost } from "@/ee/components/freecut-ai/frame/use-ai-panel-host"
 import AgentBadge from "@/ee/components/freecut-ai/agent/agent-badge"
 import { useAgentSession } from "@/ee/components/freecut-ai/agent/use-agent-session"
@@ -32,9 +38,19 @@ export default function EditWithAiFramePage() {
   const { awaitingHandoff } = useEmbedSessionHandoff()
   const { user, loading } = useAuth()
   const parent = useCallback(() => window.parent, [])
-  const agent = useAgentSession({ host: host.kind === "ready" && hasCredits() ? host : null, userId: user?.id ?? null })
-  const badge = agent.view.phase === "idle" ? null : <AgentBadge view={agent.view} onDisconnect={agent.disconnect} />
   const hostOrigin = host.kind === "ready" ? host.origin : null
+  // What the editor can do now, read by the board at each post.
+  const capabilities = useRef<readonly string[]>([])
+  useEffect(() => {
+    if (host.kind === "ready") capabilities.current = host.init.capabilities
+  })
+  const board = useMemo(
+    () => (hostOrigin ? createPresenceBoard(presencePoster(parent, hostOrigin), { notesUnlogged: () => capabilities.current.includes(PRESENCE_NOTES_UNLOGGED_CAPABILITY) }) : undefined),
+    [parent, hostOrigin],
+  )
+  // Every view of this page with an agent session shows its badge, and with it the crew's cards.
+  const agent = useAgentSession({ host: host.kind === "ready" && hasCredits() ? host : null, userId: user?.id ?? null, board, cardsInView: host.kind === "ready" && hasCredits() })
+  const badge = agent.view.phase === "idle" ? null : <AgentBadge view={agent.view} onDisconnect={agent.disconnect} />
   const close = useCallback(() => {
     if (hostOrigin) window.parent.postMessage({ type: NODARO_AI_PANEL_CLOSE, payload: {} }, hostOrigin)
   }, [hostOrigin])
@@ -73,6 +89,7 @@ export default function EditWithAiFramePage() {
             project={host.init.project ?? 0}
             className="w-full"
             noVideoNote={t("freecutAi.frame.noVideos")}
+            presenceBoard={board}
           />
         </div>
       </div>

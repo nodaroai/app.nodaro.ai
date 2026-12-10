@@ -42,6 +42,7 @@ import { LONG_IMAGE_DEFAULT_LENGTH, LONG_IMAGE_PROMPT_MAX, LONG_IMAGE_STYLE_NAME
 import { guardProviderWireText } from "../../lib/content-guard.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { createSanitizedError, runKieTask } from "./client.js"
+import type { KieSendCheck } from "./content-check-fields.js"
 import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { cutPromptKeepingMentions } from "./kling-image-4.js"
 import { LONG_IMAGE_MODEL_KEY, LONG_IMAGE_WIRE_MODEL } from "./models.js"
@@ -168,6 +169,9 @@ export function longImageResultOf(task: LongImageTask): LongImageResult {
   }
 }
 
+/** What a long image sends: its prompt, its product pictures and its style and subject pictures (the content check's request hook). */
+const LONG_IMAGE_SEND: KieSendCheck = { check: { texts: ["prompt"], images: ["image_urls", "style_image", "subject_image"] } }
+
 /**
  * One run: the body built whole (`buildLongImageRequest`), the content guard
  * asked again on the text sent (the builder rewrote the prompt after the prompt
@@ -178,7 +182,7 @@ export async function runLongImage(run: LongImageRun, sentUrlOf: (url: string) =
   const request = buildLongImageRequest(run, sentUrlOf)
   for (const note of request.notes) console.warn(`[KIE.ai] ${LONG_IMAGE_MODEL_KEY}: ${note}`)
   await guardProviderWireText([request.input.prompt as string], "image", LONG_IMAGE_MODEL_KEY)
-  const result = await runKieTask(request.model, request.input, undefined, undefined, {
+  const result = await runKieTask(request.model, request.input, LONG_IMAGE_SEND, undefined, undefined, {
     ...reconcileOpts,
     modelKey: LONG_IMAGE_MODEL_KEY,
     dimensions: { ...reconcileOpts?.dimensions, resolution: request.input.resolution as string, images: request.inputImages, skill: request.input.skill as string },

@@ -64,7 +64,7 @@ vi.mock(import("@/lib/concurrency-lanes/registry.js"), async (importOriginal) =>
 import { getPluginEngines, getPluginRecipes, getPluginServices, getPluginSupports, loadPrivatePlugins } from "../load.js"
 import { pluginNodeVoiceReaderOf, pluginNodeVoiceReadersLoaded, _resetPluginNodeVoiceReadersForTests } from "../node-voices-registry.js"
 import { getPluginAdminPanels, _resetPluginAdminPanelsForTests } from "../admin-panels-registry.js"
-import { clearContentChecker, getContentChecker } from "@/lib/content-check.js"
+import { clearContentChecker, contentCheckToolsLoader, getContentChecker, getContentCheckSupplierLabels } from "@/lib/content-check.js"
 import { clearUgcClipCeiling, registeredUgcClipCeilingSec } from "../ugc-clip-ceiling-registry.js"
 import { longestClipOfVideoModels } from "@nodaro/render-rules"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -385,9 +385,19 @@ describe("services — the content checker is registered where plugins load", ()
     clearContentChecker()
   })
 
-  it("a plugin's checker is registered by the load", async () => {
+  it("a plugin's checker is registered by the load, with the host tools it may use (loaded only when it calls one)", async () => {
+    expect(contentCheckToolsLoader()).toBeNull()
     await loadWith({ contentChecker: checker })
     expect(getContentChecker()?.id).toBe("example-checker")
+    expect(contentCheckToolsLoader()).toEqual(expect.any(Function))
+  })
+
+  it("a load whose plugins offer no checker registers no tools, and the names the plugin gives the suppliers are kept", async () => {
+    await loadWith({ contentChecker: checker, contentCheckSupplierLabels: { kie: "Example Default", fal: 7 } })
+    expect(getContentCheckSupplierLabels()).toEqual({ kie: "Example Default" })
+    await loadWith(null)
+    expect(contentCheckToolsLoader()).toBeNull()
+    expect(getContentCheckSupplierLabels()).toEqual({})
   })
 
   it("a load whose plugins offer none clears one registered before", async () => {

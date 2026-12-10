@@ -13,6 +13,7 @@ import type {
 } from "../provider.interface.js"
 import sharp from "sharp"
 import { KieError, createSanitizedError, runKieTask, type KieResultJson } from "./client.js"
+import { KIE_IMAGE_SEND, KONTEXT_SEND, afterRouteSend } from "./content-check-fields.js"
 import { runFluxKontextTask } from "./kontext-client.js"
 import { KIE_IMAGE_MODELS, kieSeedForWire, type KieModelConfig, KIE_CREDIT_USD, GPT_IMAGE_2_6_SVG_AUTHOR_MODELS } from "./models.js"
 import { expectedKieCreditsFor, kieImageCostUsd, kieTaskCreditsConsumed } from "./image-cost.js"
@@ -219,12 +220,14 @@ async function transparentEditsMask(sized: sharp.Sharp, width: number, height: n
  * itself, or, after a content check that answered its prompt, a copy carrying
  * the answered prompt. A send sends `body`, never its own prepared one.
  */
-async function routeImage(run: ImageRouteRun & { readonly body: Record<string, unknown> }): Promise<{ readonly result: ProviderResult } | { readonly body: Record<string, unknown> }> {
+async function routeImage(run: ImageRouteRun & { readonly body: Record<string, unknown> }): Promise<{ readonly result: ProviderResult } | { readonly body: Record<string, unknown>; readonly answeredByRoute?: true }> {
   const answer = await takeImageRoute(run)
   if (answer === null) return { body: run.body }
-  if (isSendDefault(answer)) return { body: { ...answer.defaultBody } }
+  // The texts the route's check answered: the default send carries them and is not checked again (`afterRouteSend`).
+  if (isSendDefault(answer)) return { body: { ...answer.defaultBody }, answeredByRoute: true }
   return { result: answer }
 }
+
 
 function clampPromptForProvider(prompt: string, provider: string): string {
   const max = getMaxImagePromptChars(provider)
@@ -709,8 +712,8 @@ export class KieImageProvider
     // Flux Kontext uses a special endpoint (not standard createTask)
     const isKontext = provider === "flux-kontext" || provider === "flux-kontext-max"
     const result = await (isKontext
-      ? runFluxKontextTask(modelConfig.model, sendInput, egressOpts)
-      : runKieTask(modelConfig.model, sendInput, undefined, undefined, egressOpts)
+      ? runFluxKontextTask(modelConfig.model, sendInput, afterRouteSend(route, KONTEXT_SEND), egressOpts)
+      : runKieTask(modelConfig.model, sendInput, afterRouteSend(route, KIE_IMAGE_SEND), undefined, undefined, egressOpts)
     ).catch((err) => {
       throw withIdeogramEditHint(provider, err)
     })
@@ -830,7 +833,7 @@ export class KieImageProvider
       modelKey: provider,
       dimensions: { ...reconcileOpts?.dimensions, resolution },
     }
-    const result = await runKieTask(request.model, route.body, undefined, undefined, egressOpts)
+    const result = await runKieTask(request.model, route.body, afterRouteSend(route, KIE_IMAGE_SEND), undefined, undefined, egressOpts)
     const allUrls = result.resultJson.resultUrls ?? []
     const imageUrl = allUrls[0]
     if (!imageUrl) {
@@ -893,6 +896,7 @@ export class KieImageProvider
     const seg = await runKieTask(
       segConfig.model,
       { image_url: referenceImageUrls[0] },
+      { check: { images: ["image_url"] } },
       undefined,
       undefined,
       undefined,
@@ -908,6 +912,8 @@ export class KieImageProvider
     const result = await runKieTask(
       editConfig.model,
       { prompt: clampPromptForProvider(prompt, modelKey), task_id: segTaskId },
+      // The picture went with the segment step, checked there; this step sends the prompt.
+      { check: { texts: ["prompt"] } },
       undefined,
       undefined,
       { ...withoutImageRouteJob(reconcileOpts), modelKey },
@@ -1076,6 +1082,7 @@ export class KieImageProvider
     const { resultJson, providerMs, taskId } = await runKieTask(
       modelConfig.model,
       route.body,
+      afterRouteSend(route, KIE_IMAGE_SEND),
       undefined,
       undefined,
       {

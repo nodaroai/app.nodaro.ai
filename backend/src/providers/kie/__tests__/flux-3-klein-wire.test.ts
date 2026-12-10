@@ -62,7 +62,7 @@ let provider: KieImageProvider
 let png: Buffer
 const lastModel = () => mocks.runKieTask.mock.calls.at(-1)?.[0] as string
 const lastInput = () => mocks.runKieTask.mock.calls.at(-1)?.[1] as Record<string, unknown>
-const lastOpts = () => mocks.runKieTask.mock.calls.at(-1)?.[4] as Record<string, unknown>
+const lastOpts = () => mocks.runKieTask.mock.calls.at(-1)?.[5] as Record<string, unknown>
 
 beforeAll(async () => {
   png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).png().toBuffer()

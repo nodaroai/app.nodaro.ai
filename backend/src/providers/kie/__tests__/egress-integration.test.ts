@@ -3,6 +3,9 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import type { EgressCall } from "../../egress.js"
 
+/** What these sends carry for the content check: no checker is installed here, so it is inert. */
+const TEST_SEND = { check: { texts: ["prompt"] } } as const
+
 // Mutable base so each test can point the module-level KIE_API_BASE at its
 // own loopback server. The mock object is read fresh at module import time.
 const cfg: {
@@ -225,7 +228,7 @@ describe("createKieTask — routes through the egress seam with a body-based pri
       // passes the provider id as `model` and OUR key as `meta.modelKey`.
       // The input has been through the per-model remap (resolution 4K present).
       const wireInput = { prompt: "a cat", resolution: "4K", image_size: "16:9" }
-      const result = await createKieTask("nano-banana-pro", wireInput, {
+      const result = await createKieTask("nano-banana-pro", wireInput, TEST_SEND, {
         modelKey: "nano-banana",
         dimensions: { resolution: "4K" },
       })
@@ -337,7 +340,7 @@ describe("KIE-family egress coverage — every create-family routes through the 
     const seen: EgressCall[] = []
     setEgressDecorator({ decorate: (c: EgressCall) => { seen.push(c); return null } })
     try {
-      await runLumaModifyTask({ prompt: "x", videoUrl: "http://x/in.mp4" }, { modelKey: "luma-modify" })
+      await runLumaModifyTask({ prompt: "x", videoUrl: "http://x/in.mp4" }, TEST_SEND, { modelKey: "luma-modify" })
       expect(seen.some((c) => c.operation === "luma.modify" && c.modelKey === "luma-modify")).toBe(true)
     } finally {
       clearEgressDecorator()
@@ -361,7 +364,7 @@ describe("KIE-family egress coverage — every create-family routes through the 
     const seen: EgressCall[] = []
     setEgressDecorator({ decorate: (c: EgressCall) => { seen.push(c); return null } })
     try {
-      await runRunwayTask({ prompt: "x" }, { modelKey: "runway" })
+      await runRunwayTask({ prompt: "x" }, TEST_SEND, { modelKey: "runway" })
       expect(seen.some((c) => c.operation === "runway.generate" && c.modelKey === "runway")).toBe(true)
     } finally {
       clearEgressDecorator()
@@ -385,7 +388,7 @@ describe("KIE-family egress coverage — every create-family routes through the 
     const seen: EgressCall[] = []
     setEgressDecorator({ decorate: (c: EgressCall) => { seen.push(c); return null } })
     try {
-      await runFluxKontextTask("flux-kontext-pro", { prompt: "x" }, { modelKey: "flux-kontext" })
+      await runFluxKontextTask("flux-kontext-pro", { prompt: "x" }, TEST_SEND, { modelKey: "flux-kontext" })
       expect(seen.some((c) => c.operation === "kontext.generate" && c.modelKey === "flux-kontext")).toBe(true)
     } finally {
       clearEgressDecorator()

@@ -127,9 +127,9 @@ vi.mock("@/ee/middleware/require-platform-operator.js", () => ({
   },
 }))
 
-import { clearContentChecker, registerContentChecker, type ContentChecker } from "@/lib/content-check.js"
+import { adoptPluginSupplierLabels, clearContentChecker, registerContentChecker, type ContentChecker } from "@/lib/content-check.js"
 import { adminContentCheckRoutes } from "../admin-content-check.js"
-import { CONTENT_CHECK_AUDIT_TARGET } from "../../lib/content-check-admin.js"
+import { CONTENT_CHECK_AUDIT_TARGET, KIE_SUPPLIER_PROBE_ARGS, KIE_SUPPLIER_PROBE_NEGATIVE_MS, _resetKieSupplierProbeForTests } from "../../lib/content-check-admin.js"
 
 const FIELDS = [
   { key: "alpha", label: "Alpha", help: "A number the checker reads.", kind: "number", min: 1, max: 10, integer: true, default: 4 },
@@ -137,18 +137,20 @@ const FIELDS = [
   { key: "gamma", label: "Gamma", kind: "boolean", default: false },
 ] as const
 
-function installChecker(over: Partial<Pick<ContentChecker, "onFailure" | "maxWaitMs">> = {}): void {
+function installChecker(over: Partial<Pick<ContentChecker, "onFailure" | "maxWaitMs" | "suppliers">> = {}): void {
   registerContentChecker({
     id: "test-checker",
     settingFields: FIELDS as unknown as ContentChecker["settingFields"],
     onFailure: "continue",
     maxWaitMs: 20_000,
+    // Every supplier, the default provider included (a test of one that lists fewer says so).
+    suppliers: ["alternate-route", "fal", "replicate", "kie"],
     check: async () => ({ outcome: "pass" }),
     ...over,
   })
 }
 
-const SAVED = { request: "record", result: "off", suppliers: { alternateRoute: true, fal: false, replicate: true }, checker: { alpha: 7 } }
+const SAVED = { request: "record", result: "off", suppliers: { alternateRoute: true, fal: false, replicate: true, kie: "off" }, checker: { alpha: 7 } }
 
 let app: FastifyInstance
 
@@ -171,6 +173,7 @@ beforeEach(async () => {
   h.sentRows = []
   h.sentError = null
   h.sentReads = []
+  _resetKieSupplierProbeForTests()
   clearContentChecker()
   app = Fastify()
   app.decorateRequest("userId", null as unknown as string)
@@ -200,7 +203,7 @@ describe("GET /v1/admin/content-check/settings", () => {
     expect(res.statusCode).toBe(200)
     const { data } = res.json()
     expect(data).toMatchObject({
-      settings: { request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: {} },
+      settings: { request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "off" }, checker: {} },
       updatedAt: null,
       environment: "staging",
       checker: null,
@@ -243,6 +246,56 @@ describe("GET /v1/admin/content-check/settings", () => {
     expect((await getSettings()).json().data.checker).toMatchObject({ onFailure: "continue", maxWaitMs: 20_000 })
   })
 
+  // The default provider (decided 2026-12-10): a fourth supplier, off by default, never result-checked.
+  it("lists every supplier, and the ones whose results are checked: never the default provider", async () => {
+    const { data } = (await getSettings()).json()
+    expect(data.suppliers).toEqual(["alternate-route", "fal", "replicate", "kie"])
+    expect(data.resultSuppliers).toEqual(["alternate-route", "fal", "replicate"])
+  })
+
+  it("a saved row from before the default provider's switch reads it as off", async () => {
+    installChecker()
+    const { kie: _kie, ...threeSwitches } = SAVED.suppliers
+    h.row = { value: { ...SAVED, request: "enforce", suppliers: { ...threeSwitches, fal: true } }, updated_at: "2026-12-07T09:00:00.000Z" }
+    const { data } = (await getSettings()).json()
+    expect(data.settings.suppliers).toEqual({ alternateRoute: true, fal: true, replicate: true, kie: "off" })
+  })
+
+  // The suppliers' names come from the installed plugin, never from this repository.
+  it("serves the names the installed plugin gives the suppliers, and none when it gives none", async () => {
+    expect((await getSettings()).json().data.supplierLabels).toEqual({})
+    adoptPluginSupplierLabels({ "alternate-route": "  Example Route  ", kie: "Example Default", elsewhere: "Nope", fal: "" })
+    expect((await getSettings()).json().data.supplierLabels).toEqual({ "alternate-route": "Example Route", kie: "Example Default" })
+    clearContentChecker()
+    expect((await getSettings()).json().data.supplierLabels).toEqual({})
+  })
+
+  it("drops a name with a control character, a line separator, or a bidirectional override, embedding or isolate", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const marks = ["\u0007", "\u2028", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"]
+    for (const mark of marks) {
+      adoptPluginSupplierLabels({ fal: `Exam${mark}ple`, kie: "Example Default" })
+      expect((await getSettings()).json().data.supplierLabels, JSON.stringify(mark)).toEqual({ kie: "Example Default" })
+    }
+    // A right-to-left name in its own script is kept.
+    adoptPluginSupplierLabels({ fal: "\u05e1\u05e4\u05e7" })
+    expect((await getSettings()).json().data.supplierLabels).toEqual({ fal: "\u05e1\u05e4\u05e7" })
+  })
+
+  // The suppliers the installed checker judges (decided 2026-12-10): the page offers the default provider's mode only for one that lists it.
+  it("serves the suppliers the installed checker judges (the default three when it lists none, or an empty list), and marks every one it leaves out", async () => {
+    installChecker({ suppliers: undefined })
+    expect((await getSettings()).json().data).toMatchObject({ checker: { suppliers: ["alternate-route", "fal", "replicate"] }, notJudged: ["kie"] })
+    installChecker({ suppliers: [] })
+    expect((await getSettings()).json().data).toMatchObject({ checker: { suppliers: ["alternate-route", "fal", "replicate"] }, notJudged: ["kie"] })
+    installChecker({ suppliers: ["fal", "kie"] })
+    expect((await getSettings()).json().data).toMatchObject({ checker: { suppliers: ["fal", "kie"] }, notJudged: ["alternate-route", "replicate"] })
+    installChecker({ suppliers: ["kie"] })
+    expect((await getSettings()).json().data.notJudged).toEqual(["alternate-route", "fal", "replicate"])
+    clearContentChecker()
+    expect((await getSettings()).json().data.notJudged).toEqual([])
+  })
+
   it("tells a non-operator admin it may not save", async () => {
     h.operator = false
     expect((await getSettings()).json().data.canSave).toBe(false)
@@ -270,6 +323,28 @@ describe("PUT /v1/admin/content-check/settings", () => {
     })
     expect(res.json().data.settings).toEqual(SAVED)
     expect(res.json().data.updatedAt).toBe(WRITTEN_AT)
+  })
+
+  it("a page from before the default provider's mode saves without it: the stored mode is kept", async () => {
+    installChecker()
+    h.row = { value: { ...SAVED, suppliers: { ...SAVED.suppliers, kie: "record" } }, updated_at: "2026-12-07T09:00:00.000Z" }
+    const { kie: _kie, ...threeSwitches } = SAVED.suppliers
+    const res = await putSettings({ ...SAVED, result: "record", suppliers: threeSwitches }, "2026-12-07T09:00:00.000Z")
+    expect(res.statusCode).toBe(200)
+    expect((h.row?.value as { suppliers: Record<string, unknown> }).suppliers).toEqual({ ...SAVED.suppliers, kie: "record" })
+    // Named, it is saved as named.
+    const off = await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "off" } }, WRITTEN_AT)
+    expect(off.statusCode).toBe(200)
+    expect((h.row?.value as { suppliers: Record<string, unknown> }).suppliers.kie).toBe("off")
+  })
+
+  it("refuses a default provider's mode that is not a mode", async () => {
+    installChecker()
+    for (const kie of [true, "on", "block"]) {
+      const res = await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie } }, null)
+      expect(res.statusCode, String(kie)).toBe(400)
+    }
+    expect(h.order).toEqual([])
   })
 
   it("answers with what it wrote: a read that fails after the save is not a failure of the save", async () => {
@@ -365,6 +440,15 @@ describe("PUT /v1/admin/content-check/settings", () => {
     expect(h.marks).toEqual([MARK])
     h.order.length = 0
     h.marks.length = 0
+    // The default provider's own mode in enforce, with both hooks off, writes it too; in record it does not.
+    expect((await putSettings({ ...SAVED, request: "off", result: "off", suppliers: { ...SAVED.suppliers, kie: "enforce" } }, h.row!.updated_at)).statusCode).toBe(200)
+    expect(h.order).toEqual(["audit:update_content_check_settings", "mark", "save"])
+    expect(h.marks).toEqual([MARK])
+    h.order.length = 0
+    h.marks.length = 0
+    expect((await putSettings({ ...SAVED, request: "off", result: "off", suppliers: { ...SAVED.suppliers, kie: "record" } }, h.row!.updated_at)).statusCode).toBe(200)
+    expect(h.marks).toEqual([])
+    h.order.length = 0
     // Back to record, then to off: no write of the mark at all (the save never sets it false).
     expect((await putSettings({ ...SAVED, request: "record", result: "record" }, h.row!.updated_at)).statusCode).toBe(200)
     expect((await putSettings({ ...SAVED, request: "off", result: "off" }, h.row!.updated_at)).statusCode).toBe(200)
@@ -383,6 +467,110 @@ describe("PUT /v1/admin/content-check/settings", () => {
 
   it("refuses enforce with no checker installed, as any mode that leaves a hook on", async () => {
     const res = await putSettings({ ...SAVED, request: "enforce", result: "off", checker: {} }, null)
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("no_checker")
+    expect(h.order).toEqual([])
+  })
+
+  // Migration 943 (decided 2026-12-10): a check of the default provider can be recorded only once the database takes it.
+  describe("the default provider's mode before the database takes it", () => {
+    const refuses = () => h.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) =>
+      fn === "admin_content_check_list" && args.p_supplier === "kie"
+        ? { data: null, error: { code: "22023", message: "admin_content_check_list: unknown supplier kie" } }
+        : { data: null, error: null })
+    const probes = () => h.rpc.mock.calls.filter((c) => c[0] === "admin_content_check_list").length
+
+    it("refuses record or enforce, before anything is written, and says to apply the update first; off saves with no probe", async () => {
+      installChecker()
+      refuses()
+      for (const kie of ["record", "enforce"]) {
+        const res = await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie } }, null)
+        expect(res.statusCode, kie).toBe(409)
+        expect(res.json().error).toEqual({ code: "database_update_pending", message: "The database does not take this supplier yet: apply the pending database update first." })
+      }
+      expect(h.order).toEqual([])
+      expect(h.row).toBeNull()
+      h.rpc.mockClear()
+      expect((await putSettings(SAVED, null)).statusCode).toBe(200)
+      expect(probes()).toBe(0)
+    })
+
+    it("asks once and keeps a yes for good; a no is asked again after its window", async () => {
+      installChecker()
+      const now = vi.spyOn(Date, "now")
+      try {
+        now.mockReturnValue(1_000_000)
+        refuses()
+        expect((await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "record" } }, null)).statusCode).toBe(409)
+        expect((await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "record" } }, null)).statusCode).toBe(409)
+        expect(probes()).toBe(1)
+        // The update lands: within the window the no still stands; past it, asked again and saved.
+        h.rpc.mockReset()
+        h.rpc.mockResolvedValue({ data: { total: 0, rows: [] }, error: null })
+        now.mockReturnValue(1_000_000 + KIE_SUPPLIER_PROBE_NEGATIVE_MS - 1)
+        expect((await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "record" } }, null)).statusCode).toBe(409)
+        now.mockReturnValue(1_000_000 + KIE_SUPPLIER_PROBE_NEGATIVE_MS)
+        expect((await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "record" } }, null)).statusCode).toBe(200)
+        expect(probes()).toBe(1)
+        expect(callOf("admin_content_check_list")).toEqual(KIE_SUPPLIER_PROBE_ARGS)
+        // A yes is never asked again.
+        now.mockReturnValue(9_000_000_000)
+        expect((await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "enforce" } }, h.row!.updated_at)).statusCode).toBe(200)
+        expect(probes()).toBe(1)
+      } finally {
+        now.mockRestore()
+      }
+    })
+
+    it("a change to record or enforce for a provider the installed checker does not judge is refused, before the probe and before anything is written", async () => {
+      installChecker({ suppliers: undefined })
+      for (const kie of ["record", "enforce"]) {
+        const res = await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie } }, null)
+        expect(res.statusCode, kie).toBe(409)
+        expect(res.json().error).toEqual({ code: "supplier_not_judged", message: "The installed content checker does not check the default provider: its mode can only be set to off." })
+      }
+      expect(probes()).toBe(0)
+      expect(h.order).toEqual([])
+      expect(h.marks).toEqual([])
+      // Listed, the same change goes through.
+      installChecker({ suppliers: ["alternate-route", "fal", "replicate", "kie"] })
+      expect((await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "enforce" } }, null)).statusCode).toBe(200)
+    })
+
+    it("a stored mode nobody touched never blocks an unrelated save, even when the checker no longer judges the provider", async () => {
+      installChecker({ suppliers: undefined })
+      h.row = { value: { ...SAVED, suppliers: { ...SAVED.suppliers, kie: "record" } }, updated_at: "2026-12-07T09:00:00.000Z" }
+      const res = await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, fal: true, kie: "record" } }, "2026-12-07T09:00:00.000Z")
+      expect(res.statusCode).toBe(200)
+      expect((h.row?.value as { suppliers: Record<string, unknown> }).suppliers).toMatchObject({ fal: true, kie: "record" })
+    })
+
+    it("off is always accepted: a checker that does not list the provider, a database without the update, no probe", async () => {
+      installChecker({ suppliers: ["fal"] })
+      refuses()
+      h.row = { value: { ...SAVED, suppliers: { ...SAVED.suppliers, kie: "enforce" } }, updated_at: "2026-12-07T09:00:00.000Z" }
+      const res = await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "off" } }, "2026-12-07T09:00:00.000Z")
+      expect(res.statusCode).toBe(200)
+      expect((h.row?.value as { suppliers: Record<string, unknown> }).suppliers.kie).toBe("off")
+      expect(probes()).toBe(0)
+      // And with no checker installed at all, when every check is set off.
+      clearContentChecker()
+      const none = await putSettings({ ...SAVED, request: "off", result: "off", suppliers: { ...SAVED.suppliers, kie: "off" }, checker: {} }, h.row!.updated_at)
+      expect(none.statusCode).toBe(200)
+      expect(probes()).toBe(0)
+    })
+
+    it("a probe that fails any other way is a failed save, never a yes or a no", async () => {
+      installChecker()
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      h.rpc.mockResolvedValue({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } })
+      expect((await putSettings({ ...SAVED, suppliers: { ...SAVED.suppliers, kie: "record" } }, null)).statusCode).toBe(500)
+      expect(h.order).toEqual([])
+    })
+  })
+
+  it("with no checker installed, refuses a save that puts the default provider's own mode on", async () => {
+    const res = await putSettings({ ...SAVED, request: "off", result: "off", suppliers: { ...SAVED.suppliers, kie: "record" }, checker: {} }, null)
     expect(res.statusCode).toBe(409)
     expect(res.json().error.code).toBe("no_checker")
     expect(h.order).toEqual([])
@@ -755,10 +943,12 @@ describe("the arguments the routes send, against the functions' own signatures",
     await get("accounts", { from: FROM, to: TO })
     await get(`jobs/${JOB}`)
     await app.inject({ method: "POST", url: `/v1/admin/content-check/checks/${CHECK}/review`, payload: { review: "wrong" } })
-    const calls = h.rpc.mock.calls as [string, Record<string, unknown>][]
+    const calls = [...(h.rpc.mock.calls as [string, Record<string, unknown>][]), ["admin_content_check_list", { ...KIE_SUPPLIER_PROBE_ARGS }] as [string, Record<string, unknown>]]
     expect(calls.map(([fn]) => fn)).toEqual([
       "admin_content_check_summary", "admin_content_check_daily", "admin_content_check_list", "admin_content_check_models",
       "admin_content_check_accounts", "admin_content_check_job", "admin_content_check_review",
+      // The save's probe of whether the database takes the default provider (its own arguments).
+      "admin_content_check_list",
     ])
     for (const [fn, args] of calls) {
       const { names, required } = signatureOf(fn)

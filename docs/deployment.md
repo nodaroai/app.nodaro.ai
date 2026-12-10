@@ -1957,6 +1957,20 @@ the job and deletes the files it made. Both return the job's credits.
 With no checker installed, or both hooks off, nothing is checked and nothing is
 recorded. Design note: [`docs/design/content-check.md`](design/content-check.md).
 
+The default provider (KIE) has a request mode of its own among the suppliers
+(`kie`: off, record or enforce), off on every deployment, a settings row saved
+before it existed included. The request check's mode does not apply to it. Its
+requests that make or edit a picture or a video may be checked (their texts and
+the pictures and videos they are given; a request that makes sound only is
+not), and only by a checker that lists `kie` among the suppliers it judges: one
+that lists none is never asked about it. Its results are never checked,
+whatever the result hook's mode. Apply migration 943 before setting it: until
+then a check of it cannot be recorded, and the admin page refuses any mode but
+off. With it off, a send to it reads nothing beyond the settings every send
+already reads. The suppliers' names the admin
+page shows come from the installed plugin (`contentCheckSupplierLabels` beside
+its checker), else a neutral label.
+
 Set `brand.platformLinks: false` to hide platform-owned legal, documentation,
 release-note and product-promotion links. Explicit `siblings.apps` links remain
 available; the app menu uses `brand.productName`. Omitted = stock links remain.

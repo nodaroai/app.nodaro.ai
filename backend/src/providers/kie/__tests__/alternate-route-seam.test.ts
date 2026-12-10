@@ -114,7 +114,7 @@ const lanes = {
 } as const
 
 /** What the default upstream was sent: [taskModel, body, opts] per call. */
-const sent = () => mocks.mockRunKieTask.mock.calls.map((c) => ({ taskModel: c[0], body: c[1], opts: c[4] as Record<string, unknown> }))
+const sent = () => mocks.mockRunKieTask.mock.calls.map((c) => ({ taskModel: c[0], body: c[1], opts: c[5] as Record<string, unknown> }))
 
 beforeEach(() => {
   vi.clearAllMocks()

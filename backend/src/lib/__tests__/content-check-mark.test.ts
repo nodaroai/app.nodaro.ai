@@ -15,7 +15,7 @@ vi.mock("../app-settings.js", () => ({
   getAppSettings: async () => {
     if (settings.throws) throw new Error("settings unreadable")
     const read = {
-      content_check_settings: { request: settings.request, result: "off", suppliers: {}, checker: {} },
+      content_check_settings: { request: settings.request, result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false, kie: "off" }, checker: {} },
       ...(settings.failed || !settings.marked ? {} : { content_check_replacements_applied: true }),
     }
     if (settings.failed) failedReads.add(read)

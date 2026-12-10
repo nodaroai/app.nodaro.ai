@@ -22,6 +22,7 @@ const editor = vi.hoisted(() => ({
   compare: vi.fn(),
   openSequence: vi.fn(),
   applyOps: vi.fn(async () => ({ ok: true, recorded: true })),
+  presence: vi.fn(),
 }))
 
 vi.mock("@/ee/lib/freecut-ai/editor-link", async (importOriginal) => ({
@@ -41,7 +42,7 @@ vi.mock("@/ee/lib/freecut-ai/editor-link", async (importOriginal) => ({
     playback: editor.playback,
     compare: editor.compare,
     openSequence: editor.openSequence,
-    presence: vi.fn(),
+    presence: editor.presence,
     dispose: vi.fn(),
   }),
 }))
@@ -252,6 +253,25 @@ describe("Edit with AI panel: before a run", () => {
     renderPanel()
     expect(queryRow("Switch cameras")).toBeNull()
     expect(await screen.findByRole("checkbox", { name: /^Switch cameras/ }, { timeout: 2500 })).toBeTruthy()
+  })
+})
+
+describe("Edit with AI panel: what it draws over the editor", () => {
+  it("the workflow editor's panel, without a board, posts its resting crew itself as before", async () => {
+    renderPanel({ capabilities: [...ALL, "studio-layout"] })
+    await waitFor(() => expect(editor.presence).toHaveBeenCalled())
+    expect(editor.presence.mock.calls[0]).toHaveLength(1)
+    expect((editor.presence.mock.calls[0] as unknown[])[0]).toHaveLength(8)
+  })
+
+  it("a framed panel with a board writes its run's layer there, and posts nothing past it", async () => {
+    const board = { setRun: vi.fn(), setAgent: vi.fn(), clearAgent: vi.fn(), wroteLines: vi.fn(), notesShown: vi.fn(() => false), watchNotes: vi.fn(() => () => undefined) }
+    renderPanel({ capabilities: [...ALL, "studio-layout"], presenceBoard: board })
+    await waitFor(() => expect(board.setRun).toHaveBeenCalled())
+    expect(board.setRun.mock.calls[0]![0]).toHaveLength(8)
+    expect(board.setRun.mock.calls[0]![1]).toEqual([])
+    expect(editor.presence).not.toHaveBeenCalled()
+    expect(board.setAgent).not.toHaveBeenCalled()
   })
 })
 

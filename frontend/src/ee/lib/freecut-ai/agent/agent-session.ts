@@ -28,10 +28,17 @@
  *   secret, whoever is signed in by then. Being signed out for a while ends
  *   nothing.
  *
+ * - Pairing, rejoining and every heartbeat say the command kinds this panel
+ *   runs and whether its view draws the crew now (`drawsCrew`).
+ * - The session's crew (from pairing or rejoin, then the stream's
+ *   `editor_crew`) is drawn in the editor through `stage` (`agent-crew.ts`),
+ *   and goes from it the moment the session ends here.
+ *
  * The panel secret and the rejoin credential live in this object only.
  */
-import type { AgentApi, ApiResult, PanelGrant } from "./agent-api"
-import { createCommandRunner, type AgentActivity, type CommandRunner } from "./agent-commands"
+import type { AgentApi, ApiResult, PanelGrant, TabSays } from "./agent-api"
+import { COMMAND_KINDS_RUN, createCommandRunner, type AgentActivity, type CommandRunner } from "./agent-commands"
+import { createSessionCrew, type CrewCard, type CrewStage, type SessionCrew } from "./agent-crew"
 import { AGENT_SESSION_CAPABILITY, NODARO_AGENT_REJOIN, NODARO_AGENT_STATE, type AgentStateWord, type FramedInit } from "./agent-protocol"
 import { createHeartbeat, runAgentStream, type Clock, type Heartbeat } from "./agent-stream"
 import { createBatchStacks, type BatchStacks } from "./batch-stacks"
@@ -52,6 +59,8 @@ export type AgentSessionView =
       readonly lastAction: AgentActivity | null
       /** Another agent's link was refused while this one is connected. */
       readonly notice: "tab_busy" | null
+      /** The agents the session declared, as their cards show them. */
+      readonly crew: readonly CrewCard[]
     }
   | { readonly phase: "refused"; readonly code: string }
   | { readonly phase: "ended"; readonly reason: string }
@@ -66,6 +75,16 @@ export interface AgentSessionDeps {
   readonly fetchMedia?: typeof fetchMedia
   readonly composeSheet?: typeof composeSheet
   readonly newId?: () => string
+  /** Where the crew is drawn: the presence board's agent layer and the editor's log (none: nothing is drawn). */
+  readonly stage?: CrewStage
+  /** Whether the person sees the crew now, in the panel or in the editor, from the page's latest INIT (`crew-drawn.ts`). */
+  readonly drawsCrew?: (init: FramedInit | null) => boolean
+  /** Calls its listener once notes may be drawn (the first line went to the editor's log); returns the stop. */
+  readonly watchNotes?: (listener: () => void) => () => void
+  /** The panel's words for an agent the session did not declare, in the person's language. */
+  readonly outsideName?: () => string
+  /** Whether an agent's note may be drawn now, the editor never logging it (none: always). */
+  readonly notesShown?: () => boolean
 }
 
 export interface AgentSession {
@@ -74,6 +93,8 @@ export interface AgentSession {
   disconnect(): void
   /** The panel is going away: stops everything, ends nothing. */
   dispose(): void
+  /** What is on screen may have changed (the frame shown or hidden): a changed `drawsCrew` goes out at once. */
+  recheck(): void
   view(): AgentSessionView
 }
 
@@ -84,6 +105,7 @@ const END_TRIES = 5
 /** An expired sign-in is tried this many times (it may be refreshed meanwhile), then refused. */
 const SIGN_IN_TRIES = 3
 const REASON_MAX = 64
+const NO_STAGE: CrewStage = { presence: () => undefined, activity: () => undefined }
 
 interface Attempt {
   readonly key: string
@@ -110,6 +132,7 @@ interface Live {
   readonly runner: CommandRunner
   readonly heartbeat: Heartbeat
   readonly stream: { stop(): void }
+  readonly crew: SessionCrew
   lastAction: AgentActivity | null
   notice: "tab_busy" | null
 }
@@ -140,9 +163,20 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
   }
   const showLive = () => {
     if (!live) return
-    show({ phase: "connected", clientName: live.grant.clientName, agentName: live.grant.agentName, grant: live.grant.grant, agents: live.stacks.agents(), lastAction: live.lastAction, notice: live.notice })
+    show({ phase: "connected", clientName: live.grant.clientName, agentName: live.grant.agentName, grant: live.grant.grant, agents: live.stacks.agents(), lastAction: live.lastAction, notice: live.notice, crew: live.crew.cards() })
   }
   const capabilities = () => init?.capabilities ?? []
+  const drawsCrewNow = () => deps.drawsCrew?.(init) ?? false
+  /** What the last pairing, rejoin or heartbeat said of `drawsCrew`. */
+  let saidDraws: boolean | null = null
+  const tabSays = (): TabSays => {
+    saidDraws = drawsCrewNow()
+    return { commandKinds: COMMAND_KINDS_RUN, drawsCrew: saidDraws }
+  }
+  /** A `drawsCrew` other than the one last said goes out with a heartbeat as soon as one may. */
+  const recheck = () => {
+    if (live && saidDraws !== null && drawsCrewNow() !== saidDraws) live.heartbeat.soonest()
+  }
 
   const wait = (ms: number, owner: Attempt) =>
     new Promise<void>((resolve) => {
@@ -167,6 +201,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
 
   function stopLive() {
     if (!live) return
+    live.crew.stop()
     live.stream.stop()
     live.heartbeat.stop()
     live.runner.stop()
@@ -175,6 +210,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
 
   /** The session is over for this tab (the server, the agent or the person ended it). */
   function ended(reason: string) {
+    live?.crew.clear()
     stopLive()
     tell("ended", { reason })
     show({ phase: "ended", reason })
@@ -219,8 +255,20 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       if (live && !live.held && project) live.held = project
       return live?.held ?? project
     }
+    const crew = createSessionCrew({
+      stage: deps.stage ?? NO_STAGE,
+      clock,
+      capabilities,
+      outsideName: () => deps.outsideName?.() ?? "",
+      ...(deps.notesShown ? { notesShown: deps.notesShown } : {}),
+      ...(deps.watchNotes ? { watchNotes: deps.watchNotes } : {}),
+      onChange: () => {
+        if (live?.sessionId === sessionId) showLive()
+      },
+    })
     const runner = createCommandRunner({
       link: deps.link,
+      crew,
       grant: grant.grant,
       capabilities,
       projectOpen: () => !live?.held || project === live.held,
@@ -242,7 +290,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     const heartbeat = createHeartbeat({
       clock,
       send: async (streamId) => {
-        const result = await api.heartbeat(sessionId, secret, { projectId: reported(), streamId })
+        const result = await api.heartbeat(sessionId, secret, { projectId: reported(), streamId, ...tabSays() })
         const over = endReasonOf(result)
         if (over && live?.sessionId === sessionId) ended(over)
       },
@@ -262,13 +310,18 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         onRefused: (refusal) => {
           if (live?.sessionId === sessionId) ended(endReasonOf({ ok: false, ...refusal }) ?? refusal.code)
         },
+        onCrew: (entries) => {
+          if (live?.sessionId === sessionId) crew.declare(entries)
+        },
       },
     })
-    live = { sessionId, secret, grant, origin, user, held: requested ?? project, stacks, runner, heartbeat, stream, lastAction: null, notice: null }
+    live = { sessionId, secret, grant, origin, user, held: requested ?? project, stacks, runner, heartbeat, stream, crew, lastAction: null, notice: null }
     // The credential first: a reload a moment later rejoins with it.
     if (!disposed) deps.post(NODARO_AGENT_REJOIN, { sessionId, credential: grant.rejoinToken })
     tell("connected", { clientName: grant.clientName })
     showLive()
+    // The crew the session already has rests at its homes; no move or gesture of before is played again.
+    crew.declare(grant.crew)
   }
 
   async function run(current: Attempt) {
@@ -276,8 +329,8 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       const requested = project
       const result =
         current.kind === "link"
-          ? await api.pair({ token: current.secret, projectId: requested, editorReady: true })
-          : await api.rejoin(current.sessionId!, { rejoinToken: current.secret, projectId: requested, editorReady: true })
+          ? await api.pair({ token: current.secret, projectId: requested, editorReady: true, ...tabSays() })
+          : await api.rejoin(current.sessionId!, { rejoinToken: current.secret, projectId: requested, editorReady: true, ...tabSays() })
       if (disposed) {
         // The panel went away meanwhile: the page still learns the newest credential, so a reload rejoins.
         if (result.ok) deps.post(NODARO_AGENT_REJOIN, { sessionId: result.value.sessionId, credential: result.value.rejoinToken })
@@ -425,6 +478,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       }
       consider(next)
       maybeStart()
+      recheck()
     },
     disconnect() {
       if (live) {
@@ -439,5 +493,8 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       attempt?.wake?.()
     },
     view: () => view,
+    recheck: () => {
+      if (!disposed) recheck()
+    },
   }
 }

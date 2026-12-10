@@ -27,6 +27,10 @@ const SECRET = "S".repeat(43)
 const REJOIN_TOKEN = "R".repeat(43)
 const SID = `eas_${"a".repeat(32)}`
 const STREAM_ID = "11111111-1111-4111-8111-111111111111"
+/** What this panel says of itself: the kinds it runs, and that its view (a shown frame) draws the crew. */
+const SAYS = { commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show"], drawsCrew: true }
+const CREW = [{ agent: "researcher", name: "Researcher", color: "#2dd4bf", role: "Finds the best takes", home: "lane.audio" }]
+const pairing = { crew: [] as unknown[], clientName: "Example Desktop" }
 
 let parent: { postMessage: ReturnType<typeof vi.fn> }
 let fetchMock: ReturnType<typeof vi.fn>
@@ -53,16 +57,18 @@ const agentPosts = () => parent.postMessage.mock.calls.map(([message]) => messag
 
 beforeEach(() => {
   auth.user = { id: "u1" }
+  pairing.crew = []
+  pairing.clientName = "Example Desktop"
   parent = { postMessage: vi.fn() }
   override("parent", parent)
   override("self", {})
   fetchMock = vi.fn(async (url: string) => {
     const path = String(url)
     if (path.endsWith("/v1/editor-agent/pair")) {
-      return json(200, { sessionId: SID, panelSecret: SECRET, rejoinToken: REJOIN_TOKEN, clientName: "Claude Desktop", agentName: "cutter", grant: "edit", expiresAt: Date.now() + 86_400_000 })
+      return json(200, { sessionId: SID, panelSecret: SECRET, rejoinToken: REJOIN_TOKEN, clientName: pairing.clientName, agentName: "cutter", grant: "edit", expiresAt: Date.now() + 86_400_000, crew: pairing.crew })
     }
     if (path.endsWith(`/v1/editor-agent/sessions/${SID}/rejoin`)) {
-      return json(200, { sessionId: SID, panelSecret: SECRET, rejoinToken: "N".repeat(43), clientName: "Claude Desktop", agentName: null, grant: "read", expiresAt: Date.now() + 86_400_000 })
+      return json(200, { sessionId: SID, panelSecret: SECRET, rejoinToken: "N".repeat(43), clientName: "Example Desktop", agentName: null, grant: "read", expiresAt: Date.now() + 86_400_000 })
     }
     if (path.endsWith("/stream")) {
       const ping = `data: ${JSON.stringify({ type: "editor_ping", data: { streamId: STREAM_ID, seq: 1 } })}\n\n`
@@ -97,18 +103,67 @@ describe("/embed/edit-with-ai with an agent session", () => {
   it("pairs from the link, hands the page the new credential, and shows who is connected", async () => {
     render(<EditWithAiFramePage />)
     deliver(init({ capabilities: AGENT_EDITOR, agentLink: LINK, cloudProjectId: null }))
-    await waitFor(() => expect(screen.getByText("Claude Desktop")).toBeTruthy())
-    expect(JSON.parse(String(calls("/v1/editor-agent/pair")[0]![1].body))).toEqual({ token: LINK, projectId: null, editorReady: true })
+    await waitFor(() => expect(screen.getByText("Example Desktop")).toBeTruthy())
+    expect(JSON.parse(String(calls("/v1/editor-agent/pair")[0]![1].body))).toEqual({ token: LINK, projectId: null, editorReady: true, ...SAYS })
     expect(agentPosts()).toEqual([
       { type: "NODARO_AGENT_STATE", payload: { state: "connecting" } },
       { type: "NODARO_AGENT_REJOIN", payload: { sessionId: SID, credential: REJOIN_TOKEN } },
-      { type: "NODARO_AGENT_STATE", payload: { state: "connected", clientName: "Claude Desktop" } },
+      { type: "NODARO_AGENT_STATE", payload: { state: "connected", clientName: "Example Desktop" } },
     ])
     for (const [, origin] of parent.postMessage.mock.calls.filter(([m]) => String((m as { type: string }).type).startsWith("NODARO_AGENT_"))) expect(origin).toBe(HOST)
     expect(screen.getByText("cutter").parentElement!.textContent).toBe("says it is cutter")
     expect(screen.getByText("Can read and edit this project")).toBeTruthy()
     await waitFor(() => expect(calls("/heartbeat")).toHaveLength(1))
-    expect(JSON.parse(String(calls("/heartbeat")[0]![1].body))).toEqual({ projectId: null, streamId: STREAM_ID })
+    expect(JSON.parse(String(calls("/heartbeat")[0]![1].body))).toEqual({ projectId: null, streamId: STREAM_ID, ...SAYS })
+  })
+
+  it("draws a declared crew in the editor and shows its cards, and takes both away on Disconnect", async () => {
+    pairing.crew = CREW
+    pairing.clientName = "Example App"
+    render(<EditWithAiFramePage />)
+    deliver(init({ capabilities: [...AGENT_EDITOR, "presence-targets", "studio-layout"], agentLink: LINK }))
+    const region = await screen.findByRole("region", { name: "Agent crew" })
+    expect(region.textContent).toBe("ResearcherWaitingfrom Example AppFinds the best takes")
+    const presences = () => parent.postMessage.mock.calls.filter(([message]) => (message as { type: string }).type === "NODARO_PRESENCE")
+    await waitFor(() => expect(presences()).toHaveLength(1))
+    expect(presences()[0]).toEqual([
+      { type: "NODARO_PRESENCE", payload: { cursors: [{ id: "agent:researcher", name: "Researcher", color: "#2dd4bf", target: "lane.audio", mood: "waiting" }], highlights: [] } },
+      HOST,
+      [],
+    ])
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }))
+    await waitFor(() => expect(presences()).toHaveLength(2))
+    expect(presences()[1]![0]).toEqual({ type: "NODARO_PRESENCE", payload: { cursors: [], highlights: [] } })
+  })
+
+  it("says whether the crew is drawn as the page's layout says, when the page says it", async () => {
+    render(<EditWithAiFramePage />)
+    deliver(init({ capabilities: [...AGENT_EDITOR, "presence-targets", "studio-layout"], agentLink: LINK, pageLayout: { device: "phone", panelShown: false, editorCrewShown: false } }))
+    await waitFor(() => expect(calls("/v1/editor-agent/pair")).toHaveLength(1))
+    expect(JSON.parse(String(calls("/v1/editor-agent/pair")[0]![1].body))).toMatchObject({ drawsCrew: false })
+    await waitFor(() => expect(calls("/heartbeat")).toHaveLength(1))
+    expect(JSON.parse(String(calls("/heartbeat")[0]![1].body))).toMatchObject({ drawsCrew: false })
+  })
+
+  it("tells an editor that never logs notes so, once the crew is drawn", async () => {
+    pairing.crew = CREW
+    render(<EditWithAiFramePage />)
+    deliver(init({ capabilities: [...AGENT_EDITOR, "presence-targets", "presence-notes-unlogged", "studio-layout"], agentLink: LINK }))
+    await screen.findByRole("region", { name: "Agent crew" })
+    const presences = () => parent.postMessage.mock.calls.filter(([message]) => (message as { type: string }).type === "NODARO_PRESENCE")
+    await waitFor(() => expect(presences()).toHaveLength(1))
+    expect((presences()[0]![0] as { payload: Record<string, unknown> }).payload).toMatchObject({ notesUnlogged: true })
+  })
+
+  it("a session that declares no crew draws nothing in the editor", async () => {
+    pairing.clientName = "Example App"
+    render(<EditWithAiFramePage />)
+    deliver(init({ capabilities: [...AGENT_EDITOR, "presence-targets", "studio-layout"], agentLink: LINK }))
+    await screen.findByText("Example App")
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }))
+    await waitFor(() => expect(calls("/end")).toHaveLength(1))
+    expect(parent.postMessage.mock.calls.filter(([message]) => (message as { type: string }).type === "NODARO_PRESENCE")).toEqual([])
+    expect(screen.queryByRole("region", { name: "Agent crew" })).toBeNull()
   })
 
   it("Disconnect ends the session in one press", async () => {
@@ -125,7 +180,7 @@ describe("/embed/edit-with-ai with an agent session", () => {
   it("the page's Disconnect ends it too", async () => {
     render(<EditWithAiFramePage />)
     deliver(init({ capabilities: AGENT_EDITOR, agentLink: LINK }))
-    await screen.findByText("Claude Desktop")
+    await screen.findByText("Example Desktop")
     deliver({ type: "NODARO_AGENT_DISCONNECT", payload: {} })
     await waitFor(() => expect(calls("/end")).toHaveLength(1))
   })
@@ -133,7 +188,7 @@ describe("/embed/edit-with-ai with an agent session", () => {
   it("going away (a reload, a closed tab) never ends the session", async () => {
     const view = render(<EditWithAiFramePage />)
     deliver(init({ capabilities: AGENT_EDITOR, agentLink: LINK }))
-    await screen.findByText("Claude Desktop")
+    await screen.findByText("Example Desktop")
     const before = agentPosts().length
     act(() => {
       window.dispatchEvent(new Event("pagehide"))
@@ -150,8 +205,8 @@ describe("/embed/edit-with-ai with an agent session", () => {
   it("a reloaded panel rejoins the session the page hands back, and hands the page the next credential", async () => {
     render(<EditWithAiFramePage />)
     deliver(init({ capabilities: AGENT_EDITOR, agentRejoin: { sessionId: SID, credential: REJOIN_TOKEN }, cloudProjectId: null }))
-    await screen.findByText("Claude Desktop")
-    expect(JSON.parse(String(calls(`/sessions/${SID}/rejoin`)[0]![1].body))).toEqual({ rejoinToken: REJOIN_TOKEN, projectId: null, editorReady: true })
+    await screen.findByText("Example Desktop")
+    expect(JSON.parse(String(calls(`/sessions/${SID}/rejoin`)[0]![1].body))).toEqual({ rejoinToken: REJOIN_TOKEN, projectId: null, editorReady: true, ...SAYS })
     expect(agentPosts().find((m) => m.type === "NODARO_AGENT_REJOIN")?.payload).toEqual({ sessionId: SID, credential: "N".repeat(43) })
     expect(screen.getByText("Can read this project")).toBeTruthy()
   })

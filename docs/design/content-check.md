@@ -8,6 +8,11 @@ check** makes that a registration: a deployment installs one checker, and the
 platform asks it at two hooks, the **request** (just before a supplier is sent
 a generation) and the **result** (just before that job completes).
 
+The suppliers it may be asked about are the alternate route, fal, Replicate
+and the default provider (`kie`). The default provider is checked at the
+request hook only: its results are never checked ("The default provider",
+below).
+
 What a checker looks for is its own. Nothing in this repository names it; a
 public description would explain how to get around it. With **no** checker
 installed every hook returns at its first line, nothing is checked or
@@ -52,6 +57,11 @@ the same last steps (`lib/content-check-fit.ts`):
   platform does not read, so it is handled as a check that cannot answer. In
   `record`, which never sends a replacement, such an answer is read as any
   other (recorded as `would_rewrite`).
+- in `enforce`, a replacement that is blank (empty or whitespace only), or
+  that the cut above brings back to the very text it replaces or to blank,
+  makes the answer unreadable the same way (decided 2026-12-10): the check
+  asked for a change the send cannot carry, so it is never read as "no
+  replacement". In `record` a blank replacement is no rewrite.
 
 ## Where it is asked
 
@@ -64,13 +74,18 @@ each supplier's requests leave the platform:
 |---|---|---|
 | The alternate route | each send of a request to the route (a video job's, an image job's, a plugin's segment's), checked once before anything about it is written: before the job is claimed for the route, or a segment's start is recorded (`lib/content-check-routes.ts`) | the prompt, the frames, references and keyframes, the reference videos |
 | A supplier reached through its own client | the client's send function, the only place that supplier is called from (`lib/content-check-send.ts` is the check it runs first) | the fields the caller declares |
+| The default provider (`kie`) | each of its clients' creates, before the request goes and once for all its resends (`checkKieSend`, "The default provider" below) | the fields each send declares |
 
 Every caller of such a client's send function declares, as a required
 argument, either the fields that carry its texts, pictures and videos, or
-`exempt` with a reason. The exempt sends are those that make no picture or
-video from the request (speech to text, splitting or making sound, depth maps,
-masks, training a model). A mask is never sent to the check, and neither is
-sound. A request resumed after a restart was checked when it was first sent.
+`exempt` with a reason. On fal and Replicate the exempt sends are those that
+make no picture or video from the request (speech to text, splitting or making
+sound, depth maps, masks, training a model). The default provider follows the
+same rule (decided 2026-12-10): a send that makes sound only is not checked;
+one that makes or edits a picture or a video is, with its texts and the
+pictures and videos it is given. A mask is never sent to the check, and
+neither is sound. A request resumed after a restart was checked
+when it was first sent.
 
 The checker may answer with replacement texts; in `enforce` the send then
 carries them in the same fields, in a copy of the request: the job keeps the
@@ -129,6 +144,147 @@ The result hook sits in the completion funnel (`markJobCompletedDetailed`,
 job whose request was checked: one indexed read of the request's record in
 this environment names the supplier, model and job type. It looks at each
 picture the job stored (every one of a set) or its video, never a thumbnail.
+
+## The default provider
+
+Decided 2026-12-10. The default provider (`kie`) is the fourth supplier, at
+the request hook only.
+
+- **A request mode of its own, off until an admin sets it.** Its mode
+  (`suppliers.kie`: `off`, `record` or `enforce`) is stored beside the
+  suppliers' switches and is the one its requests run in: the request hook's
+  mode never applies to it, and the result hook never checks it. It is `off`
+  on every deployment: a settings row saved before it existed reads it as off,
+  and a save from an admin page that predates it keeps the stored mode. A save
+  that sets it to `enforce` writes the replacements mark too, as a hook in
+  `enforce` does. In `record` it never sends a text its own check answered.
+  Apply migration 943 first: the check's record names its supplier, and a
+  database without the migration cannot record a check of `kie` (the send
+  goes on, logged). Until the database takes it, the admin save refuses any
+  mode but `off` ("apply the pending database update first"): it asks the
+  database once (the admin list of checks, which the same migration changes
+  with the record's constraint), keeps a yes for good and asks a no again
+  after 30 seconds. The migration adds the constraint `NOT VALID`: Postgres
+  enforces it on every row written or updated, and nothing scans the table
+  under the migration's lock.
+- **Only a checker that lists it.** A checker declares the suppliers it
+  judges (`suppliers` in the contract); one that lists none, or an empty
+  list, judges the three it always has (`alternate-route`, `fal`,
+  `replicate`), never `kie`. The platform never asks a checker about a
+  supplier it does not list: such a send is inert, with no read of its own.
+  The admin view serves the list (`checker.suppliers`) and every supplier it
+  leaves out (`notJudged`): the page marks each, lets its switch be turned
+  off only, and offers only Off for the provider's mode, saying why. The save
+  refuses a change of the provider's mode to `record` or `enforce` while the
+  installed checker does not judge it (a stored mode left as it is never
+  blocks another save). Off can always be chosen and saved, whatever the
+  checker, the probe or the database.
+- **Every send declares.** Each create of the provider's clients takes, as a
+  required argument, the fields its request carries (`KieSendCheck`; the lane
+  declarations are `providers/kie/content-check-fields.ts`) or `exempt` with a
+  reason. Its texts (a prompt, a negative prompt, a shot's prompt, a subject's
+  description) and its input pictures and videos are read, `list[].field`
+  reading the field of each object of a list; a sound and a mask never are.
+  A subject's, an element's or a character's name is read too, but never
+  replaced (`fixedTexts`): the prompt mentions it and the provider holds it to
+  a pattern, so in `enforce` an answer that would replace one refuses the
+  request before anything is sent, and in `record` nothing changes. An
+  answered text is cut to the limit its send declares (`maxChars`: a
+  subject's or an element's description), then to its model's prompt limit
+  as the request's own prompt is; a shot's prompt, whose own limit is
+  declared nowhere in the repository, is held to its model's prompt limit. A
+  replacement that is blank, or that this fitting brings back to its text or
+  to blank, makes the answer unreadable (what `onFailure` declares), never
+  "no replacement". The exempt sends: every send that makes sound
+  only (sound only: not checked, decided 2026-12-10), speech to text,
+  converting or finalizing a finished task of the job, a larger copy of a
+  finished video, and the content check's own task. A lip-sync or a talking
+  video is checked for its pictures and its prompt; the sound it is given is
+  not. Plain LLM chat calls are not checked: they are not sends of these
+  clients.
+- **No cost when off.** With no checker installed, or a send declared exempt,
+  the send skips the check with no `await` of its own
+  (`kieSendInert(…) ? input : await checkKieSend(…)`), and the request on the
+  wire is the request as given. With a checker and the provider's mode off, a
+  send skips it the same way while the process holds settings it
+  read or confirmed within the settings version's own window (about a second,
+  `currentContentCheckSettings`); past that window it awaits the cached
+  settings once, as every check does, which renews them. When it is on, the
+  check reads the job's row for its owner and type, as every supplier's does.
+- **In `enforce`**, a prompt the check answers goes out with the answered
+  texts, in their own fields, in a copy of the request: the job keeps its
+  owner's text, and the texts are kept for admins as every rewrite's are. A
+  failing picture or video refuses the request before anything is sent or
+  charged: the final, refunded block every supplier's is. In `record` it is
+  recorded only.
+- **Never its results.** The result hook reads only the request checks of the
+  other three suppliers (`CONTENT_CHECK_RESULT_SUPPLIERS`): a result of the
+  default provider is never checked, blocked, kept or refunded by the check,
+  whatever the result hook's mode. Admin → Content Check says so beside the
+  Result check.
+
+### One check per request
+
+The default provider's sends repeat a request in several ways; none of them
+asks the check twice, and none goes with other texts than the first answer:
+
+- a resend after a task the provider timed out: the client checks once,
+  before the first send, and every resend sends that request;
+- the same request sent again in the job (an edit resend, a second model, the
+  job run again in the same process): the process keeps each request a check
+  answered (`lib/content-check-prepared.ts`, memory only, by job), and a send
+  whose every text was asked or answered there, and whose every picture and
+  video that check saw by its address, goes with that answer, unasked;
+- a request the alternate route's check answered, sent to the default
+  provider after the route (a fallback, a step aside, a claim that did not
+  land): its texts are the route check's answer, and it is not checked again.
+  In the same process the route's check is a kept request like any other (so
+  a fallback carrying a picture the route's check never saw is checked as its
+  own request); a default send that carries the answered texts the route
+  saved (`SendDefault`, a re-pick, the recovery's resend) declares the lane's
+  pictures and videos and no text (`routeAnsweredSend`): its texts are never
+  asked again; in the process whose route check saw the same media nothing is
+  asked, and anywhere else (another process, a picture the route's request
+  never carried) the media alone is checked as the default provider's;
+- the recovery's resends: a resend of a task the provider recorded sends what
+  that task was sent with, and is not checked again; a resend of the route's
+  saved default request has its texts never asked again when the route's
+  check passed it in `enforce` before its claim (`SavedDefaultRequest.checkedIn`,
+  the mode it ran in) or answered it (its media are declared as above), and is
+  checked whole as the default provider's own otherwise: a route check in
+  `record` covers no send in `enforce` (a refusal fails the job there,
+  refunded, with the block's sentence).
+
+A request sent again in another process before its task exists (a queue
+retry after a create that failed) is checked again as its own request.
+
+What is kept carries the mode its check ran in, and a send reuses it only in a
+mode it covers: `enforce` covers `enforce` and `record`, `record` covers
+`record` only. The default provider's send is judged by its own mode, which can
+differ from the route's (the request hook's): a route check in `record` never
+stands for a send in `enforce` (that send is checked as its own), and a send in
+`record` never sends a text its own check answered (it goes with its own
+texts). Nothing is kept while
+the default provider's mode is off (nothing reads it then). The memory is
+bounded by jobs (2,000), requests a job (8), about 16 MiB of texts and
+addresses in all, and two hours; every write drops what has expired.
+
+An object the default provider makes from a checked request and the platform
+caches across jobs (a Gemini Omni character, made from a portrait and a
+description) is cached under the provider's mode as well while it is on: one
+made with the check off, or in `record`, is never reused by a request in
+`enforce` (it is made again, and checked), nor the other way round.
+
+## The suppliers' names
+
+This repository names no supplier beyond a neutral label (`Alternate route`,
+`fal`, `Replicate`, `KIE`). The installed plugin may give the names its admins
+know, beside its checker (`PluginServices.contentCheckSupplierLabels`: a map
+from supplier id to a name of 1 to 60 characters of plain text, with no
+control, line-separator or bidirectional embedding, override or isolate
+character; anything else is dropped with a log). The settings view serves them (`supplierLabels`), and
+the settings, the checks table, its filter and a job's checks show them,
+falling back to the neutral labels.
 
 ## What a block is
 
@@ -404,6 +560,11 @@ places where `enforce` lets a run go on without an answer applied, by design:
 - a send whose caller declares `exempt`, a field the caller does not declare,
   and a request with nothing to check (no text, picture or video);
 - a request resumed after a restart, which was checked when it was first sent;
+- a send to the default provider that repeats a request this process already
+  prepared through a check (the same texts and media), or that carries the
+  texts the alternate route's check answered;
+- a send that makes sound only, including the cover picture and the music
+  video a song lane returns: not checked by this check (decided 2026-12-10);
 - a check that cannot answer, where the checker declares that it does not
   stop the run;
 - the check's own record, the job's owner and type, or the texts to keep,
@@ -466,6 +627,9 @@ admin's, carries it.
 
 ## Known limits
 
+- a send of the default provider repeated in another process before its task
+  exists is checked again, and may be answered differently: the first answer
+  went with no task;
 - a later send of a job with the texts the check was asked and other media
   goes with the answered texts and its own media, and is not checked again;
 - a job's route record or check record saved by an earlier build, which does
@@ -507,11 +671,36 @@ run, once the database may hold an answered request.
   which only the check can make.
   No other file starts a run on the route service.
 - `lib/__tests__/content-check-imports.test.ts` keeps the modules a send point
-  and the completion funnel import light: the run, the gate and the host tools
-  load only when a checker is installed. It also holds the texts prepared to
+  and the completion funnel import light: the run and the gate load only when
+  a checker is installed, and the host tools only when a checker calls one,
+  through the loader the plugin loader registers beside it (the run never
+  imports them: they reach the default provider's client, whose sends ask the
+  run). It also holds the texts prepared to
   send to their store and the admin job route (no other file names their
   table), and reads a job as its owner and as an admin: neither read carries
   an answered text.
+- the same file holds the default provider's clients: every post that starts
+  a task is checked first (in its function, or in each entry of a private
+  sender), an inert send skips the check with no `await`, and nothing outside
+  its clients names its address but the listed readers (its LLM lanes among
+  them); it fails closed on a `providerFetch` whose supplier, method or init
+  it cannot read, and on a bare `fetch` in those clients.
+  `providers/kie/__tests__/content-check-field-coverage.test.ts` builds every
+  lane's real request for every model, with an address in every input, and
+  fails on an address its send's declaration does not read under its kind,
+  and on any other string that is neither a declared text nor listed as never
+  read, with why. `providers/__tests__/content-check-exempt-census.test.ts`
+  lists every `exempt` declaration with its reason and every file that sends
+  under a named one: a new one fails until it is listed.
+- `providers/__tests__/content-check-kie-sends.test.ts` runs the default
+  provider's creates through the real check: nothing changes with no checker,
+  an exempt send or its mode off; the provider's own mode, never the request
+  hook's; `enforce` and `record`; a refused picture; one check across a
+  resend, a second model and the route's own check; a send carrying the
+  route's answer, whose media alone is checked where the route's check did
+  not see them.
+  `lib/__tests__/content-check-result.test.ts` holds the result hook to never
+  reading a `kie` request check.
 - `providers/__tests__/content-check-enforce-sends.test.ts` runs `enforce`
   through each checked supplier's send: the replaced text on the wire, the
   caller's input unchanged, and a `fail` refused before anything is sent.

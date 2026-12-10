@@ -13,10 +13,13 @@
  * reads up to 30 s late, so a shorter wait would reopen healthy streams); a
  * dropped one is opened again after 1, 2, 5, then every 10 s.
  * A final refusal of the stream (another tab holds the session, it ended or
- * is gone) stops it for good.
+ * is gone) stops it for good. The session's crew comes as `editor_crew`, first
+ * when the stream opens and again whenever the agent declares one; any event
+ * this panel does not know is let pass.
  */
 import { SseHttpError } from "@/lib/sse-client"
 import { refusalOf, type Refusal } from "./agent-api"
+import { readCrew, type CrewEntry } from "../crew/crew-looks"
 
 export interface Clock {
   now(): number
@@ -43,8 +46,16 @@ export interface Heartbeat {
   ping(streamId: string): void
   /** A command read from the stream. */
   activity(): void
+  /**
+   * Something the heartbeat says changed: one beat at the earliest moment the
+   * gap allows (after a beat still in flight), never more than one waiting.
+   */
+  soonest(): void
   stop(): void
 }
+
+/** How often a beat asked for soon looks again while another is still in flight. */
+const IN_FLIGHT_RECHECK_MS = 1_000
 
 /** `send` posts one heartbeat naming the stream (null before the first ping) and settles when it is answered. */
 export function createHeartbeat({ send, clock, minGapMs = HEARTBEAT_MIN_GAP_MS, backstopMs = HEARTBEAT_BACKSTOP_MS }: {
@@ -57,6 +68,7 @@ export function createHeartbeat({ send, clock, minGapMs = HEARTBEAT_MIN_GAP_MS, 
   let inFlight = false
   let lastSentAt = Number.NEGATIVE_INFINITY
   let timer: unknown = null
+  let pending: unknown = null
   let stopped = false
 
   const arm = () => {
@@ -82,6 +94,18 @@ export function createHeartbeat({ send, clock, minGapMs = HEARTBEAT_MIN_GAP_MS, 
   const soon = () => {
     if (clock.now() - lastSentAt >= minGapMs) beat()
   }
+  const soonest = () => {
+    if (stopped || pending !== null) return
+    const wait = Math.max(inFlight ? IN_FLIGHT_RECHECK_MS : 0, lastSentAt + minGapMs - clock.now())
+    if (wait <= 0) {
+      beat()
+      return
+    }
+    pending = clock.setTimeout(() => {
+      pending = null
+      soonest()
+    }, wait)
+  }
   arm()
   return {
     ping: (id) => {
@@ -89,10 +113,13 @@ export function createHeartbeat({ send, clock, minGapMs = HEARTBEAT_MIN_GAP_MS, 
       soon()
     },
     activity: soon,
+    soonest,
     stop: () => {
       stopped = true
       if (timer !== null) clock.clearTimeout(timer)
       timer = null
+      if (pending !== null) clock.clearTimeout(pending)
+      pending = null
     },
   }
 }
@@ -115,6 +142,8 @@ export interface StreamCallbacks {
   onEnded(reason: string, by: string): void
   /** The server refused the stream for good (403, 404, 410…). */
   onRefused(refusal: Refusal): void
+  /** The session's crew, as declared now (`editor_crew`). */
+  onCrew?(crew: readonly CrewEntry[]): void
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -175,6 +204,8 @@ export function runAgentStream({ open, callbacks, clock, pingGapMs = PING_GAP_MS
           lastPingAt = clock.now()
           pinged = true
           callbacks.onPing(data.streamId, typeof data.seq === "number" ? data.seq : 0)
+        } else if (raw.type === "editor_crew") {
+          callbacks.onCrew?.(readCrew(data.crew))
         } else if (raw.type === "editor_command") {
           const command = commandOf(data, clock.now())
           if (command) callbacks.onCommand(command)

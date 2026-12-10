@@ -11,46 +11,47 @@
  * when this tab read the command (`Deadline` in `command-kit.ts`).
  *
  * - `timeline`: the editor's report, with its revision and recent batches.
- * - `apply`: one batch, under the batch id the server made. An editor that
- *   keeps the deadline is handed it (`commitBy`, `COMMIT_MARGIN_MS` before it)
- *   and starts no commit after it, answering `too_late` with nothing changed
- *   (the same batch may then be sent again). Any other editor is posted the
- *   batch only while enough of the budget is left for it to land in time (it
- *   may first wait up to 15 s for the person to let go of a drag), which makes
- *   a late landing unlikely but cannot rule it out. The batch is kept on its
- *   agent's stack. The editor's answer is waited for past the budget and sent
- *   even then (the server answers it as late). One the editor never answered
- *   at all is not answered either: the server tells the agent the tab did not
- *   respond, naming the batch.
+ * - `apply` (`agent-apply.ts`): one batch, under the batch id the server
+ *   made, on the revision it was built on, kept on its agent's stack.
  * - `undo` (`agent-undo.ts`): exactly the batch the command names.
  * - `add_media` (`agent-media.ts`) and `frames` (`agent-frames.ts`).
+ * - `show` (`agent-show.ts`): an agent's character drawn in the editor, and
+ *   an edit applied after it when it carries one (an edit then in every
+ *   respect: the grant, the deadline, the batch).
+ *
+ * Every command that files work under an agent moves that agent's character
+ * (`agent-crew.ts`): working while it runs, done for a moment after an edit.
+ * A kind this panel does not run is answered `unknown_command` before anything
+ * is done.
  */
 import { AGENT_DEADLINE_CAPABILITY, AGENT_SESSION_CAPABILITY } from "./agent-protocol"
 import type { ApiResult, ReplyBody } from "./agent-api"
 import type { AgentCommand } from "./agent-stream"
+import { batchOf, batchRefusal, postBatch } from "./agent-apply"
 import { addMedia } from "./agent-media"
 import { renderFrames } from "./agent-frames"
+import { show } from "./agent-show"
 import { undo } from "./agent-undo"
+import { shownText } from "../crew/shown-text"
 import {
   agentOf,
   COMMIT_MARGIN_MS,
-  commitByOf,
+  filedAgentOf,
   deadlineOf,
   fail,
+  isEditCommand,
   isRecord,
-  lateAnswerTimeout,
-  mayPostEdit,
   noAnswer,
   num,
   ok,
-  refusedAsLate,
-  revisionOf,
-  SILENT,
   text,
+  type AgentActivity,
   type CommandContext,
   type Deadline,
   type Outcome,
 } from "./command-kit"
+
+export type { AgentActivity } from "./command-kit"
 
 /** Less than this left of a command's budget when its turn comes: it is refused without starting. */
 export const MIN_START_MS = 5_000
@@ -58,13 +59,6 @@ const REPLY_RETRY_MS = [500, 1_000, 2_000] as const
 /** An answer is posted for the rest of its command's budget, and never for less than this (a late answer still arrives). */
 export const REPLY_MIN_TIMEOUT_MS = 5_000
 const REMEMBERED_COMMANDS = 500
-const EDIT_KINDS = new Set(["apply", "undo", "add_media"])
-
-export interface AgentActivity {
-  readonly kind: string
-  readonly label?: string
-  readonly agent?: string
-}
 
 /** What a runner is made with: its context, less the signal, which the runner owns (aborted by `stop()`). */
 export interface CommandRunnerDeps extends Omit<CommandContext, "signal"> {
@@ -110,56 +104,29 @@ async function timeline(args: Readonly<Record<string, unknown>>, ctx: CommandCon
 }
 
 async function apply(args: Readonly<Record<string, unknown>>, ctx: CommandContext, deadline: Deadline): Promise<Outcome> {
-  const label = text(args.label) ?? "Agent edit"
-  const agent = agentOf(args)
-  const batchId = text(args.batchId)
-  const ops = Array.isArray(args.ops) ? (args.ops.filter(isRecord) as ReadonlyArray<Record<string, unknown>>) : []
-  if (!batchId || ops.length === 0) return fail("invalid_command", "The command came without its batch id or operations.")
-  if (ctx.stacks.wasSent(batchId)) return fail("batch_already_sent", `Batch ${batchId} was already sent to the editor; it was not sent again.`)
-  const waiting = ops.find((op) => typeof op.ref === "string" && ctx.importing.has(op.ref))
-  if (waiting) return fail("media_still_importing", "That file is still being added to the editor.", { ref: waiting.ref })
-  // An edit is applied only on the revision it was built on, so a change by the person in between refuses it.
-  // The server always sends one; a command without it is refused before the editor sees the batch.
-  const expectRevision = revisionOf(args.expectRevision)
-  if (expectRevision === undefined) {
-    return fail("revision_required", "The batch came without the timeline revision it was built on, so it was not sent to the editor.")
-  }
-  if (!mayPostEdit(ctx, deadline)) {
-    return fail("too_late", "Too little of the call's time was left to apply the batch safely, so it was not sent to the editor. Send it again.")
-  }
-  ctx.stacks.markSent(batchId)
-  let answer
-  try {
-    answer = await ctx.link.applyOps(label, ops, {
-      batchId,
-      agent,
-      expectRevision,
-      ...commitByOf(ctx, deadline),
-      timeoutMs: lateAnswerTimeout(deadline),
-    })
-  } catch (error) {
-    if (!noAnswer(error)) return fail("editor_unreachable", "The editor tab could not be reached. Nothing was applied.")
-    // It may still land: kept as the agent's, and the editor undoes it by its id only if it is there.
-    ctx.stacks.push(agent, { batchId, label })
-    return SILENT
-  }
-  const revision = num(answer.revision)
-  if (answer.ok) {
-    ctx.stacks.push(agent, { batchId, label })
-    return ok({ applied: true, batchId, revision: revision ?? null, results: answer.results ?? [] })
-  }
-  if (refusedAsLate(answer)) {
-    // Nothing changed: the same batch may be sent again.
-    ctx.stacks.unmarkSent(batchId)
-    return fail("too_late", "The call's time ran out before the editor could apply the batch, so nothing changed. Send it again.", { revision: revision ?? null })
-  }
-  const message = text(answer.error?.message) ?? "The editor refused the batch."
-  if (answer.reason === "revision_changed") return fail("revision_changed", message, { expectedRevision: expectRevision ?? null, revision: revision ?? null })
-  if (answer.reason === "op_failed") return fail("op_failed", message, { failedIndex: num(answer.failedIndex) ?? num(answer.error?.index) ?? null, revision: revision ?? null })
-  return fail("editor_error", message)
+  const batch = batchOf(args, filedAgentOf(args), args.batchId)
+  return batchRefusal(batch, ctx) ?? postBatch(batch, ctx, deadline)
 }
 
-const HANDLERS: Readonly<Record<string, Handler>> = { timeline, apply, undo, add_media: addMedia, frames: renderFrames }
+const HANDLERS: Readonly<Record<string, Handler>> = { timeline, apply, undo, add_media: addMedia, frames: renderFrames, show }
+
+/** The command kinds this panel runs: what it tells the server on pairing, rejoin and every heartbeat. */
+export const COMMAND_KINDS_RUN: readonly string[] = Object.keys(HANDLERS)
+
+/** The agent whose character a command moves: a command that files work under an agent (an undo only when it names one), by a well-formed id. */
+function crewAgentOf(command: AgentCommand): string | null {
+  const files = command.kind === "apply" || command.kind === "add_media" || command.kind === "show" || (command.kind === "undo" && command.args.agent !== undefined)
+  return files ? agentOf(command.args) : null
+}
+
+/** An edit's label as the badge and the cards show it: cleaned again (`shown-text.ts`). */
+const LABEL_MAX = 80
+
+/** What a command did, as the badge names it: a show by the label of the edit it carried. */
+function activityOf(command: AgentCommand, agent: string | null): AgentActivity {
+  const label = shownText(command.args.label, LABEL_MAX) ?? (command.kind === "show" && isRecord(command.args.edit) ? shownText(command.args.edit.label, LABEL_MAX) : null)
+  return { kind: command.kind, ...(label ? { label } : {}), ...(agent ? { agent } : {}) }
+}
 
 export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
   const stopping = new AbortController()
@@ -183,17 +150,26 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
 
   async function dispatch(command: AgentCommand, deadline: Deadline): Promise<Outcome> {
     if (!deps.capabilities().includes(AGENT_SESSION_CAPABILITY)) return fail("editor_too_old", "The editor in the tab cannot take agent commands.")
-    const handler = HANDLERS[command.kind]
+    const handler = Object.hasOwn(HANDLERS, command.kind) ? HANDLERS[command.kind] : undefined
     if (!handler) return fail("unknown_command", `The tab does not know the command "${command.kind}".`)
-    if (EDIT_KINDS.has(command.kind) && deps.grant !== "edit") return fail("read_only_session", "This session was opened without edit permission.")
+    if (agentOf(command.args) === null) {
+      return fail("invalid_command", "The command names an agent that is not an agent id (lowercase letters, digits and dashes, at most 40). Nothing was done.")
+    }
+    if (isEditCommand(command.kind, command.args) && deps.grant !== "edit") return fail("read_only_session", "This session was opened without edit permission.")
     if (!deps.projectOpen()) {
       return fail("project_not_open", "The project this session is for is not the one open in the tab right now (the person may be looking at a saved version). Try again in a moment.")
     }
+    // Its agent's character works while it runs (once it passed the checks above), and shows it is done after an edit.
+    const agent = crewAgentOf(command)
+    if (agent) deps.crew?.started(agent)
+    let outcome: Outcome
     try {
-      return await handler(command.args, ctx, deadline)
+      outcome = await handler(command.args, ctx, deadline)
     } catch {
-      return fail("editor_error", "The tab could not carry out the command.")
+      outcome = fail("editor_error", "The tab could not carry out the command.")
     }
+    if (agent && !stopped) deps.crew?.finished(agent, { kind: command.kind, edited: outcome.kind === "ok" && isEditCommand(command.kind, command.args) })
+    return outcome
   }
 
   async function send(body: ReplyBody, at: number) {
@@ -207,20 +183,30 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     }
   }
 
+  /**
+   * Whether a command came too late to start at all. A show decides for itself, so one that comes late draws nothing
+   * (`agent-show.ts`); a kind this panel does not run is answered so whatever its time.
+   */
+  function tooLateToStart(command: AgentCommand, deadline: Deadline): boolean {
+    if (command.kind === "show" || !Object.hasOwn(HANDLERS, command.kind)) return false
+    // An editor that keeps the deadline refuses a late edit itself, so an edit starts while its commitBy is still ahead.
+    const startsAnyway = isEditCommand(command.kind, command.args) && deps.capabilities().includes(AGENT_DEADLINE_CAPABILITY)
+    return startsAnyway ? deadline.left() <= COMMIT_MARGIN_MS : deadline.left() < MIN_START_MS
+  }
+
   async function handle(command: AgentCommand) {
     if (stopped) return
     const at = command.receivedAt + command.budgetMs
     const deadline = deadlineOf(at, deps.clock)
-    // An editor that keeps the deadline refuses a late edit itself, so an edit starts while its commitBy is still ahead.
-    const startsAnyway = EDIT_KINDS.has(command.kind) && deps.capabilities().includes(AGENT_DEADLINE_CAPABILITY)
-    const outcome =
-      (startsAnyway ? deadline.left() <= COMMIT_MARGIN_MS : deadline.left() < MIN_START_MS)
-        ? fail("tab_was_busy", "The tab was busy with an earlier command until this one's time was nearly up. Send it again.")
-        : await dispatch(command, deadline)
+    const outcome = tooLateToStart(command, deadline)
+      ? fail("tab_was_busy", "The tab was busy with an earlier command until this one's time was nearly up. Send it again.")
+      : await dispatch(command, deadline)
     if (stopped || outcome.kind === "silent") return
     if (outcome.kind === "ok") {
-      const label = text(command.args.label)
-      deps.onActivity?.({ kind: command.kind, ...(label ? { label } : {}), ...(EDIT_KINDS.has(command.kind) ? { agent: agentOf(command.args) } : {}) })
+      const agent = crewAgentOf(command)
+      const activity = activityOf(command, isEditCommand(command.kind, command.args) || command.kind === "show" ? filedAgentOf(command.args) : null)
+      deps.onActivity?.(activity)
+      if (agent) deps.crew?.acted(agent, activity)
     }
     const body: ReplyBody =
       outcome.kind === "ok"

@@ -44,6 +44,9 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock("../../supabase.js", () => ({ supabase: { from: mocks.from } }))
+// The default provider's own request mode, as the resend reads it (decided 2026-12-10).
+const kieMode = vi.hoisted(() => ({ value: "enforce" as "off" | "record" | "enforce" }))
+vi.mock("../../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../../content-check-send.js")>()), kieRequestMode: async () => kieMode.value }))
 vi.mock("../../job-failure.js", () => ({ FAILABLE_STATUSES: ["pending", "processing"], markJobFailed: mocks.markJobFailed }))
 vi.mock("../../credits-job-lifecycle.js", () => ({ refundReservedCreditsForJob: mocks.refund }))
 vi.mock("../bump-attempts.js", () => ({ bumpAttemptsOrExhaust: mocks.bump }))
@@ -274,6 +277,74 @@ describe("a task this process can read", () => {
     expect(delivered.providerUsed).toBe("beta-video")
   })
 
+  // The content check (decided 2026-12-10): the resend of a saved default request is checked once.
+  describe("the resend and the content check", () => {
+    const withFallback = (fallback: Record<string, unknown>) => {
+      const data = job().input_data as Record<string, unknown>
+      mocks.state.job = { ...job(), input_data: { ...data, [ALTERNATE_ROUTE_KEY]: { ...(data[ALTERNATE_ROUTE_KEY] as Record<string, unknown>), fallback } } }
+    }
+
+    it("a request the route's check passed in enforce before its claim (or one carrying its answer): its texts are never asked again, its pictures and videos are declared", async () => {
+      for (const mark of [{ checkedIn: "enforce" }, { answered: true, askedTexts: { prompt: "the owner's text" } }]) {
+        vi.clearAllMocks()
+        mocks.createKieTask.mockResolvedValue({ taskId: "default-1" })
+        mocks.state.job = { ...mocks.state.job, provider_kind: "alternate-route", provider_task_id: "alt:task-9" }
+        withFallback({ ...FALLBACK, ...mark })
+        service(async () => ({ state: "failed", message: "refused" }))
+        await reconcileAlternateRouteJob(rowArg())
+        const declared = mocks.createKieTask.mock.calls[0]![2] as { check: Record<string, unknown> }
+        // Of its texts, only the names it never replaces are read: never the prompt the route's check answered.
+        expect(declared.check.texts, JSON.stringify(mark)).toEqual(declared.check.fixedTexts)
+        expect(declared.check.texts, JSON.stringify(mark)).not.toContain("prompt")
+        expect(declared.check.images, JSON.stringify(mark)).toEqual(expect.arrayContaining(["first_frame_url", "image_urls"]))
+        expect(declared.check.videos, JSON.stringify(mark)).toEqual(expect.arrayContaining(["reference_video_urls"]))
+      }
+    })
+
+    it("one the route's check passed only in record is checked whole as the default provider's: record covers no send in enforce", async () => {
+      kieMode.value = "enforce"
+      mocks.createKieTask.mockResolvedValue({ taskId: "default-1" })
+      mocks.state.job = { ...mocks.state.job, provider_kind: "alternate-route", provider_task_id: "alt:task-9" }
+      withFallback({ ...FALLBACK, checkedIn: "record" })
+      service(async () => ({ state: "failed", message: "refused" }))
+      await reconcileAlternateRouteJob(rowArg())
+      expect(mocks.createKieTask.mock.calls[0]![2]).toMatchObject({ check: { texts: expect.arrayContaining(["prompt"]) } })
+    })
+
+    it("a record check covers a provider in record: its texts are not asked twice", async () => {
+      kieMode.value = "record"
+      mocks.createKieTask.mockResolvedValue({ taskId: "default-1" })
+      mocks.state.job = { ...mocks.state.job, provider_kind: "alternate-route", provider_task_id: "alt:task-9" }
+      withFallback({ ...FALLBACK, checkedIn: "record" })
+      service(async () => ({ state: "failed", message: "refused" }))
+      await reconcileAlternateRouteJob(rowArg())
+      const declared = mocks.createKieTask.mock.calls[0]![2] as { check: { texts?: string[] } }
+      expect(declared.check.texts ?? []).not.toContain("prompt")
+      kieMode.value = "enforce"
+    })
+
+    it("one with no such mark is checked as the default provider's own, for its job (a recovery has no running job)", async () => {
+      service(async () => ({ state: "failed", message: "refused" }))
+      await reconcileAlternateRouteJob(rowArg())
+      expect(mocks.createKieTask.mock.calls[0]![2]).toMatchObject({ check: { texts: expect.arrayContaining(["prompt"]), videos: expect.arrayContaining(["reference_video_urls"]) } })
+      expect(mocks.createKieTask.mock.calls[0]![4]).toEqual({ jobId: "j-1" })
+    })
+
+    it("a resend the check refuses fails the job finally, refunded, with the block's own sentence and hint", async () => {
+      const { ContentCheckBlockedError } = await import("../../content-check-send.js")
+      mocks.createKieTask.mockRejectedValue(new ContentCheckBlockedError("This request isn't allowed under our content rules."))
+      service(async () => ({ state: "failed", message: "refused" }))
+      await reconcileAlternateRouteJob(rowArg())
+      expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({
+        error_message: "This request isn't allowed under our content rules.",
+        reconcile_last_error: "default_request_blocked",
+        error_hint: expect.objectContaining({ kind: "policy-block", policyId: "content-check", hookPoint: "request" }),
+        whileTaskIdIs: expect.stringMatching(/./),
+      }))
+      expect(mocks.refund).toHaveBeenCalledWith("j-1")
+    })
+  })
+
   it("running (the cron's one read): attempts bumped, nothing sent", async () => {
     service(async () => ({ state: "running" }))
     await reconcileAlternateRouteJob(rowArg())
@@ -287,7 +358,9 @@ describe("a task this process can read", () => {
     expect(mocks.createKieTask).toHaveBeenCalledTimes(1)
     expect(mocks.createKieTask.mock.calls[0]![0]).toBe("vendor/model-a")
     expect(mocks.createKieTask.mock.calls[0]![1]).toEqual(BODY)
-    expect(mocks.createKieTask.mock.calls[0]![2]).toMatchObject({ modelKey: "model-a" })
+    // The default request saved with the route's claim: its declaration to the content check, then its meta.
+    expect(mocks.createKieTask.mock.calls[0]![2]).toHaveProperty("check")
+    expect(mocks.createKieTask.mock.calls[0]![3]).toMatchObject({ modelKey: "model-a" })
     expect(job()).toMatchObject({ provider_kind: "kie-standard", provider_task_id: "default-1", reconcile_attempts: 0 })
     expect(record()).toMatchObject({ state: "fell-back", reason: state, taskRef: "task-9" })
     expect(mocks.markJobFailed).not.toHaveBeenCalled()

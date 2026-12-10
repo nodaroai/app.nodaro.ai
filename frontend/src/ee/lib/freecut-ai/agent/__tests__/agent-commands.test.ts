@@ -387,3 +387,31 @@ describe("undo", () => {
     expect(h.link.undoBatch.mock.calls.map(([id]) => id)).toEqual(["b_2", "b_2"])
   })
 })
+
+describe("the agent a command is filed under", () => {
+  it("an id that is not an agent's is refused before anything is done, on every command that names one", async () => {
+    const h = harness()
+    for (const [kind, args] of [
+      ["apply", { label: "Trim", ops: [{ op: "remove" }], expectRevision: 7, batchId: "b_1" }],
+      ["undo", { batchId: "b_1" }],
+      ["add_media", { items: [], label: "Add", requestId: "add_1" }],
+      ["show", { at: { itemId: "v1" } }],
+    ] as const) {
+      for (const agent of ["Trimmer", "trim mer", "-x", "", "a".repeat(41), 7]) {
+        expect(await h.answer(kind, { ...args, agent })).toMatchObject({ ok: false, error: { code: "invalid_command" } })
+      }
+    }
+    expect(h.link.applyOps).not.toHaveBeenCalled()
+    expect(h.link.undoBatch).not.toHaveBeenCalled()
+    expect(h.link.importFiles).not.toHaveBeenCalled()
+  })
+
+  it("the default agent, an outside agent's id and a command that names none still run", async () => {
+    const h = harness()
+    expect(await h.answer("apply", { label: "Trim", ops: [{ op: "remove" }], expectRevision: 7, batchId: "b_1" })).toMatchObject({ ok: true })
+    expect(await h.answer("apply", { label: "Trim", ops: [{ op: "remove" }], expectRevision: 8, batchId: "b_2", agent: "agent" })).toMatchObject({ ok: true })
+    expect(await h.answer("apply", { label: "Trim", ops: [{ op: "remove" }], expectRevision: 9, batchId: "b_3", agent: "trimmer-2" })).toMatchObject({ ok: true })
+    expect(await h.answer("timeline", { withOperations: false })).toMatchObject({ ok: true })
+    expect(h.stacks.agents()).toEqual(["agent", "trimmer-2"])
+  })
+})

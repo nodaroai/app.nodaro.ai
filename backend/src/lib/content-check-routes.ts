@@ -27,8 +27,9 @@
  * or an edit's mask.
  */
 import type { PluginAlternateImageRequest, PluginAlternateRouteRequest } from "./private-plugins/types.js"
-import { checkSupplierSend, isContentCheckBlocked, routedContentCheckBlock, sendCheckItems, type SendCheckFields } from "./content-check-send.js"
+import { checkSupplierSendOutcome, isContentCheckBlocked, routedContentCheckBlock, sendCheckItems, type SendCheckFields } from "./content-check-send.js"
 import { JobBlockedError, jobBlockOf } from "./job-policy.js"
+import type { ContentCheckActiveMode } from "./content-check.js"
 
 /** The fields of a video route request the check reads (built to the request's shape). */
 export const ROUTE_VIDEO_REQUEST_FIELDS: SendCheckFields = {
@@ -80,7 +81,19 @@ export class CheckedRouteSend<T> {
      * or not go at all.
      */
     readonly textsAnswered: boolean,
+    /**
+     * The mode the check asked about this request ran in (the route's switch
+     * and the request hook were on), else null. A default send of it after the
+     * route has its texts asked again only where this mode does not cover the
+     * default provider's own (`SavedDefaultRequest.checkedIn`).
+     */
+    readonly checkedIn: ContentCheckActiveMode | null,
   ) {}
+
+  /** Whether a check was asked about this request. */
+  get checked(): boolean {
+    return this.checkedIn !== null
+  }
 
   /** Checks a video route request once (or takes `memo`'s verdict for the same request). Throws a routed block. */
   static video(memo: RouteSendMemo<PluginAlternateRouteRequest>, req: PluginAlternateRouteRequest, ctx: { jobId: string }): Promise<CheckedRouteSend<PluginAlternateRouteRequest>> {
@@ -102,11 +115,14 @@ export class CheckedRouteSend<T> {
     const prior = memo.last
     if (prior && prior.checkedKey === key) {
       const prompt = prior.request.prompt
-      return new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key, prompt !== req.prompt)
+      return new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key, prompt !== req.prompt, prior.checkedIn)
     }
     let answered: Record<string, unknown>
+    let checkedIn: ContentCheckActiveMode | null
     try {
-      answered = await checkSupplierSend("alternate-route", of.shape(req), { check: of.fields }, { jobId: ctx.jobId, jobType: req.jobType, model: req.model, kind: of.kind })
+      const outcome = await checkSupplierSendOutcome("alternate-route", of.shape(req), { check: of.fields }, { jobId: ctx.jobId, jobType: req.jobType, model: req.model, kind: of.kind })
+      answered = outcome.request
+      checkedIn = outcome.checked ? (outcome.mode ?? "record") : null
     } catch (err) {
       const block = jobBlockOf(err)
       if (!block) throw err
@@ -115,7 +131,7 @@ export class CheckedRouteSend<T> {
       throw isContentCheckBlocked(err) ? routedContentCheckBlock(err) : Object.assign(new JobBlockedError(block), { routedFailure: true as const })
     }
     const prompt = typeof answered.prompt === "string" ? answered.prompt : req.prompt
-    const sent = new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key, prompt !== req.prompt)
+    const sent = new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key, prompt !== req.prompt, checkedIn)
     memo.last = sent
     return sent
   }

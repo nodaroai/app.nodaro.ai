@@ -19,7 +19,9 @@ import {
   type KieTaskResponse,
   type VeoRecordInfoResponse,
 } from "./client.js"
+import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { providerFetch } from "../egress.js"
+import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { applyProviderSafety, kieSafetyEntry } from "../../lib/provider-safety.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
@@ -29,6 +31,8 @@ const DEBUG = config.NODE_ENV === "development"
 export async function runFluxKontextTask(
   model: string,
   input: Record<string, unknown>,
+  /** What the request sends (the content check's request hook): checked once, before the first send. */
+  contentCheck: KieSendCheck,
   reconcileOpts?: ReconcileOpts,
 ): Promise<{ resultJson: KieResultJson }> {
   const apiKey = config.KIE_API_KEY
@@ -40,8 +44,10 @@ export async function runFluxKontextTask(
     )
   }
 
+  // Checked once, before the first send: a resend after a task KIE timed out sends the same request.
+  const sendInput = kieSendInert(contentCheck) ? input : await checkKieSend(input, contentCheck, kieSendContext(reconcileOpts?.modelKey, model, { reconcileOpts }))
   // The admin's content-filter setting for this model, if any (lib/provider-safety.ts).
-  const requestBody = { model, ...(await applyProviderSafety(kieSafetyEntry(model, reconcileOpts?.modelKey), input)) }
+  const requestBody = { model, ...(await applyProviderSafety(kieSafetyEntry(model, reconcileOpts?.modelKey), sendInput)) }
 
   if (DEBUG) {
     console.log(`[KIE.ai Kontext] Creating Kontext task with model: ${model}`)

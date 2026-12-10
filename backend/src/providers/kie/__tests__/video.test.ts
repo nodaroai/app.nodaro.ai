@@ -1,3 +1,4 @@
+import { KIE_VIDEO_SEND } from "../content-check-fields.js"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 // ---------------------------------------------------------------------------
@@ -160,6 +161,7 @@ describe("KieVideoProvider.imageToVideo", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "hailuo/02-image-to-video-pro",
       expect.any(Object),
+      KIE_VIDEO_SEND,
       120,
       undefined,
       expect.objectContaining({ modelKey: "minimax" }),
@@ -171,6 +173,7 @@ describe("KieVideoProvider.imageToVideo", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "kling-2.6/image-to-video",
       expect.any(Object),
+      KIE_VIDEO_SEND,
       120,
       undefined,
       expect.objectContaining({ modelKey: "kling" }),
@@ -376,6 +379,7 @@ describe("KieVideoProvider.imageToVideo", () => {
       expect.objectContaining({
         image_urls: ["https://ref1.png", "https://ref2.png", "https://ref3.png", "https://start.png"],
       }),
+      KIE_VIDEO_SEND,
       expect.any(Number),
       undefined,
       expect.objectContaining({ modelKey: "grok-i2v" }),
@@ -476,6 +480,7 @@ describe("KieVideoProvider.textToVideo", () => {
     expect(mocks.mockRunKieTask).toHaveBeenCalledWith(
       "hailuo/02-text-to-video-pro",
       expect.objectContaining({ prompt: "a sunset scene" }),
+      KIE_VIDEO_SEND,
       120,
       undefined,
       expect.objectContaining({ modelKey: "minimax" }),
@@ -801,7 +806,7 @@ describe("imageToVideo — happyhorse-ref2v identity binding", () => {
 // ---------------------------------------------------------------------------
 
 const dimsOfLastKieCall = (): Record<string, unknown> =>
-  (mocks.mockRunKieTask.mock.calls.at(-1)![4] as { dimensions: Record<string, unknown> }).dimensions
+  (mocks.mockRunKieTask.mock.calls.at(-1)![5] as { dimensions: Record<string, unknown> }).dimensions
 
 describe("egress dimensions — audio (sound) lever surfaces", () => {
   it("kling-2.6 i2v with the native `sound` toggle surfaces audio:true", async () => {
