@@ -120,8 +120,12 @@ export type LedgerSettleDecision = "confirmed" | "rejected" | "quote"
 export interface RouteLedger {
   readonly starts: readonly number[]
   readonly tasks: readonly LedgerTask[]
-  /** A plugin run's segments (rows of the parent job, by segment key). */
-  readonly segments: ReadonlyArray<{ readonly key: string; readonly ref: string | null; readonly outcome?: RouteTaskOutcome | null; readonly billedUsd: number | null; readonly priceId: string | null; readonly quoteFactor?: number | null; readonly quotedUsd: number | null; readonly quotedCredits: number | null }>
+  /**
+   * A plugin run's segments (rows of the parent job, by segment key). `factorKey`: the price-factor
+   * key the segment's quote read, kept on its start — the key a correction learned from it is saved
+   * under; null when its start kept none (one sent before the key was kept).
+   */
+  readonly segments: ReadonlyArray<{ readonly key: string; readonly ref: string | null; readonly outcome?: RouteTaskOutcome | null; readonly billedUsd: number | null; readonly priceId: string | null; readonly quoteFactor?: number | null; readonly factorKey?: string | null; readonly quotedUsd: number | null; readonly quotedCredits: number | null }>
   /** Delivered add-ons, base credits; undefined when the completion recorded none. */
   readonly addonsBase: number | undefined
   readonly settle: { readonly state: LedgerSettleState; readonly updatedAt: string; readonly credits: number | null; readonly uncollected: number | null; readonly decision: LedgerSettleDecision | null; readonly attempts?: number
@@ -142,8 +146,12 @@ export async function recordRouteStart(
   jobId: string,
   send: number,
   key = "",
-  /** A segment's quote (its price id, factored USD and charged credits). */
-  quote?: { priceId: string; factor?: number; quotedUsd: number; chargedCredits: number },
+  /**
+   * A segment's quote: its price id, the factor it read and that factor's key, its factored USD and
+   * charged credits. The key is kept (in the start's `detail`) so a correction learned from the
+   * segment is saved under the key its quote read, never one re-derived from its price id.
+   */
+  quote?: { priceId: string; factor?: number; factorKey: string; quotedUsd: number; chargedCredits: number },
 ): Promise<"recorded" | "exists" | "error"> {
   try {
     const { error } = await ledger().insert({
@@ -152,7 +160,7 @@ export async function recordRouteStart(
       kind: "start",
       send,
       key,
-      ...(quote ? { price_id: quote.priceId, quote_factor: quote.factor, quoted_usd: quote.quotedUsd, credits: quote.chargedCredits } : {}),
+      ...(quote ? { price_id: quote.priceId, quote_factor: quote.factor, quoted_usd: quote.quotedUsd, credits: quote.chargedCredits, detail: { factorKey: quote.factorKey } } : {}),
     })
     if (!error) return "recorded"
     if (error.code === "23505") return "exists"
@@ -310,6 +318,12 @@ export async function recordRouteSettle(jobId: string, state: Exclude<LedgerSett
 
 function detailOf(raw: unknown): Record<string, unknown> | null {
   return raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
+}
+
+/** The price-factor key a segment's start kept (`recordRouteStart`); null when it kept none. */
+function factorKeyOf(detail: unknown): string | null {
+  const key = detailOf(detail)?.factorKey
+  return typeof key === "string" && key.length > 0 ? key : null
 }
 
 /**
@@ -659,6 +673,7 @@ export async function readRouteLedger(jobId: string): Promise<RouteLedger> {
           billedUsd: verifiedTaskUsd(t),
           priceId: typeof start?.price_id === "string" ? start.price_id : null,
           quoteFactor: num(start?.quote_factor),
+          factorKey: factorKeyOf(start?.detail),
           quotedUsd: num(start?.quoted_usd),
           quotedCredits: num(start?.credits),
         }

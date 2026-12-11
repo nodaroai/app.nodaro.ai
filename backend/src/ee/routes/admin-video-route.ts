@@ -104,9 +104,14 @@ const putPolicyBody = z.strictObject({
   /** The page's `updatedAt` the edit was made on (null: never saved): a save over a newer policy is refused (409), never allowed to overwrite it. */
   expectedUpdatedAt: z.string().nullable(),
 })
-/** A factor key, as `priceFactorKey` writes it: model:resolution:ref|noref:kind, the model a routable one. */
+/**
+ * A factor key, as `priceFactorKey` writes it: model:resolution:ref|noref:kind, the model a routable one.
+ * The resolution is the one the run's request carried, spelled as it carried it (MiniMax H3's `2K` and
+ * `768P`, `default` when none), since a rise is saved under the key its run was read with (decided
+ * 2026-12-11): any key a rise can write is one an admin can edit, and the page saves the whole table.
+ */
 const routableModelPattern = ROUTABLE_VIDEO_MODELS.map((m) => m.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&")).join("|")
-const FACTOR_KEY = new RegExp(`^(${routableModelPattern}):(360p|480p|720p|1080p|4k|default):(ref|noref):(generate|draft-finalize|extend)$`)
+const FACTOR_KEY = new RegExp(`^(${routableModelPattern}):([0-9A-Za-z]{1,12}):(ref|noref):(generate|draft-finalize|extend)$`)
 const putFactorsBody = z.strictObject({
   factors: z.record(z.string().regex(FACTOR_KEY, "not a price factor key"), priceFactorSchema.omit({ updatedAt: true, by: true })),
   /** The table's `factorsUpdatedAt` the edit was made on: a save over a newer table (an automatic raise since) is refused (409). */

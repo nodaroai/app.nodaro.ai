@@ -435,7 +435,16 @@ character, a seed) is the host's own refusal too.
 - **Correction factors** (`video_route_price_factors`) are kept per model,
   resolution, reference video and kind. They only ever rise automatically,
   one capped step at a time, with an alert, and an admin can set or reset
-  them.
+  them. A rise is saved under the key its run was quoted and read with (decided
+  2026-12-11): a job's under the key on its routing decision, a plugin
+  segment's under the key its own quote read, kept on its start in the ledger.
+  It is never re-derived from a price id, which need not say whether the run
+  carried a reference video (Wan 3.0, HappyWan and MiniMax H3 ids do not) nor
+  spell its resolution as the request did. A segment whose start kept no key
+  is charged and alerted, and raises nothing. Guarded by
+  `ee/billing/__tests__/video-route-factor-raise-key.test.ts`. A listing
+  prices a listed id, which for those models covers runs with and without a
+  reference video, so it reads the id's factor (without a reference video).
 - **Admin alerts** appear in Admin → Video route. Price changes, pending
   settlement, low balances and reconciliation differences never send
   customer notifications. A plugin files its own alert, shown in the same

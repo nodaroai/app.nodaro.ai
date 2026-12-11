@@ -117,7 +117,7 @@ vi.mock("../../billing/credits.js", () => ({
 vi.mock("@/lib/admin-check.js", () => ({ warmAdminCache: vi.fn(), checkIsAdmin: async () => h.admin }))
 
 const { adminVideoRouteRoutes, VIDEO_ROUTE_AUDIT_TARGET } = await import("../admin-video-route.js")
-const { videoRoutePriceFactorsKey, videoRoutePolicyKey } = await import("../../../lib/video-route-policy.js")
+const { priceFactorKey, videoRoutePriceFactorsKey, videoRoutePolicyKey } = await import("../../../lib/video-route-policy.js")
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
 const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
 const { getRuntimeEnv } = await import("../../../lib/runtime-env.js")
@@ -269,6 +269,25 @@ describe("/v1/admin/video-route", () => {
     expect((await put("kling-3.0:1080p:ref:generate")).statusCode).toBe(400)
     expect((await put("kling-4-keyframes:1080p:noref:generate")).statusCode).toBe(400)
     expect((await put("seedance-2-5-extend:720p:noref:extend")).statusCode).toBe(400)
+  })
+
+  it("a key a rise can write is one an admin can save: the resolution as the run's request spelled it", async () => {
+    // A segment's request carries MiniMax H3's own sizes; a request with none reads `default`.
+    const keys = [
+      priceFactorKey({ model: "minimax-h3", resolution: "2K", hasRefVideo: true, kind: "generate" }),
+      priceFactorKey({ model: "minimax-h3", resolution: "768P", hasRefVideo: false, kind: "generate" }),
+      priceFactorKey({ model: "seedance-2-5", resolution: undefined, hasRefVideo: false, kind: "generate" }),
+    ]
+    expect(keys).toEqual(["minimax-h3:2K:ref:generate", "minimax-h3:768P:noref:generate", "seedance-2-5:default:noref:generate"])
+    const saved = await app.inject({ method: "PUT", url: `${URL}/factors`, headers: as, payload: { expectedUpdatedAt: null, factors: Object.fromEntries(keys.map((k) => [k, { factor: 1.2 }])) } })
+    expect(saved.statusCode).toBe(200)
+    expect(Object.keys(saved.json().data.factors).sort()).toEqual([...keys].sort())
+    // Still four parts, each of its own vocabulary.
+    const put = (key: string) => app.inject({ method: "PUT", url: `${URL}/factors`, headers: as, payload: { expectedUpdatedAt: saved.json().data.factorsUpdatedAt, factors: { [key]: { factor: 1.2 } } } })
+    expect((await put("minimax-h3::ref:generate")).statusCode).toBe(400)
+    expect((await put("minimax-h3:2K:x:ref:generate")).statusCode).toBe(400)
+    expect((await put("minimax-h3:2K:both:generate")).statusCode).toBe(400)
+    expect((await put("minimax-h3:2K:ref:finalize")).statusCode).toBe(400)
   })
 
   it("refuses a factor save made over a table that changed since (an automatic raise is never dropped)", async () => {

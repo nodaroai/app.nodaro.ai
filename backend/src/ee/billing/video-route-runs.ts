@@ -12,6 +12,8 @@
  *     price id; a segment with no quote is never sent (never priced at 0);
  *   - {@link settleRoutedRunJob}: the fee plus each segment on the parent's
  *     route ledger — its reported billed cost by the one routed rule. A missing receipt keeps settlement pending.
+ *     A segment billed above its quote raises the factor of the key its quote
+ *     read (kept on its start), never a key re-derived from its price id.
  */
 import { z } from "zod"
 import type { FastifyReply, FastifyRequest } from "fastify"
@@ -32,7 +34,7 @@ import { commitRoutedCharge, deferRoutedSettlement, patchSettleOrAlert, releaseR
 import { ledgerBilledUsd, routeLossOf } from "./video-route-loss.js"
 import { recordVideoRouteAlert } from "./video-route-alerts.js"
 import { applyServiceMarkup } from "./service-margin.js"
-import { routedQuote, routedPriceIdOf, routedSettlementCredits } from "./video-route-pricing.js"
+import { routedQuote, routedSettlementCredits } from "./video-route-pricing.js"
 
 /** Holds a routed run (see the module doc); undefined when a reply was sent. */
 export async function reserveRoutedRun(
@@ -61,9 +63,15 @@ export async function reserveRoutedRun(
   return { ...reserved, token: reserved.routedRunToken! }
 }
 
-/** A segment's quote as it is sent: its price id, the factored USD it was quoted at, and its charged credits. */
+/**
+ * A segment's quote as it is sent: its price id, the factor it read and that
+ * factor's key, the factored USD it was quoted at, and its charged credits.
+ * Kept on the segment's start (lib/video-route-ledger.ts `recordRouteStart`).
+ */
 export interface RowlessSegmentQuote {
   readonly factor: number
+  /** The key the factor was read under, from the segment's own request: the key a correction learned from it is saved under. */
+  readonly factorKey: string
   readonly priceId: string
   readonly quotedUsd: number
   readonly chargedCredits: number
@@ -77,7 +85,7 @@ export async function quoteRowlessSegment(token: RowlessRouteToken, req: PluginA
   const priceId = buildVideoCreditModelIdentifier(token.model, outputSec, undefined, "image-to-video", undefined, req.resolution, hasRef)
   const factorKey = priceFactorKey({ model: token.model, resolution: req.resolution, hasRefVideo: hasRef, kind: "generate" })
   const q = routedQuote({ service: getPluginServices().alternateRoutes, request: req, priceId, factorKey, factors: settings.video_route_price_factors, settings })
-  return { priceId, factor: q.factor, quotedUsd: q.usd * q.factor, chargedCredits: q.chargedCredits }
+  return { priceId, factor: q.factor, factorKey: q.factorKey, quotedUsd: q.usd * q.factor, chargedCredits: q.chargedCredits }
 }
 
 /** No price is payable until the supplier reports the cost of this task. */
@@ -136,6 +144,17 @@ export async function prepareRoutedRunSettlement(usageLogId: string, jobId: stri
   }
 }
 
+/** A delivered segment the route billed above its own quote. */
+export interface OverQuoteSegment {
+  readonly key: string
+  readonly credits: number
+  readonly billedUsd: number
+  readonly quotedUsd: number
+  readonly quoteFactor: number
+  /** The factor key the segment's quote read, kept on its start; null when its start kept none (sent before the key was kept). */
+  readonly factorKey: string | null
+}
+
 /** What a routed run is charged, from its ledger. */
 export type RoutedRunCharge =
   | {
@@ -143,8 +162,11 @@ export type RoutedRunCharge =
       /** The bills about to be charged (a segment with no bill counted at its quote when `usedQuote`), and the segments' quotes: null when one has none. */
       billedUsd: number; quotedUsd: number | null
       usedQuote: boolean
-      /** Segments billed above their own quote (the price factor follows them once the run is charged). */
-      over: ReadonlyArray<{ key: string; credits: number; billedUsd: number; quotedUsd: number; quoteFactor: number; priceId: string }>
+      /**
+       * Segments billed above their own quote (the price factor follows them once the run is charged),
+       * each with the factor key its quote read (`factorKey`; null on a segment whose start kept none).
+       */
+      over: ReadonlyArray<OverQuoteSegment>
     }
   | { kind: "pending"; reason: string; cause?: "unbilled" | "nothing-delivered" }
 
@@ -166,7 +188,7 @@ export function routedRunChargeOf(run: RowlessRouteToken, opts: RoutedDeliveryOp
   let billedUsd = 0
   let quotedUsd: number | null = 0
   let usedQuote = false
-  const over: Array<{ key: string; credits: number; billedUsd: number; quotedUsd: number; quoteFactor: number; priceId: string }> = []
+  const over: OverQuoteSegment[] = []
   for (const seg of segments) {
     const billed = rowlessSegmentCharge(seg, settings).credits
     const quoteCredits = atQuote && seg.priceId && seg.quotedCredits !== null ? seg.quotedCredits : null
@@ -177,7 +199,7 @@ export function routedRunChargeOf(run: RowlessRouteToken, opts: RoutedDeliveryOp
     billedUsd += billed !== null ? (seg.billedUsd ?? 0) : (seg.quotedUsd ?? 0)
     quotedUsd = quotedUsd !== null && seg.quotedUsd !== null && seg.quotedUsd > 0 ? quotedUsd + seg.quotedUsd : null
     if (billed !== null && seg.billedUsd !== null && seg.quotedUsd !== null && seg.quotedUsd > 0 && seg.billedUsd > seg.quotedUsd && seg.priceId) {
-      over.push({ key: seg.key, credits, billedUsd: seg.billedUsd, quotedUsd: seg.quotedUsd, quoteFactor: seg.quoteFactor ?? 1, priceId: seg.priceId })
+      over.push({ key: seg.key, credits, billedUsd: seg.billedUsd, quotedUsd: seg.quotedUsd, quoteFactor: seg.quoteFactor ?? 1, factorKey: seg.factorKey ?? null })
     }
   }
   return { kind: "billed", charged, billedUsd, quotedUsd, usedQuote, over }
@@ -230,11 +252,16 @@ export async function settleRoutedRunJob(usageLogId: string, jobId: string, toke
   const notCharged = routeLossOf(ledger, "delivered", 0)
   if (notCharged.usd > 0) await patchSettleOrAlert(jobId, "The loss of its segments that were not charged", { loss: { credits: notCharged.credits, usd: notCharged.usd } })
   if (notCharged.unbilled && !charge.usedQuote) await watchForLateBill(jobId, LATE_BILL_READ_MS.closed, { knownUsd: ledgerBilledUsd(ledger), loss: notCharged })
+  // A correction is saved under the key the segment's quote READ (kept on its start), never one
+  // re-derived from its price id: a price id need not say whether the segment carried a reference
+  // video, nor spell its resolution as the request did (decided 2026-12-11).
   for (const seg of charge.over) {
-    const parsed = routedPriceIdOf(seg.priceId)
-    if (!parsed) continue
-    const factorKey = priceFactorKey(parsed)
-    await recordVideoRouteAlert({ key: `price:${jobId}:${seg.key}`, kind: "price-increase", jobId, model: run.model, factorKey, message: `A segment's confirmed bill exceeded its quote; its charge is ${seg.credits} credits.` })
+    const factorKey = seg.factorKey ?? undefined
+    await recordVideoRouteAlert({ key: `price:${jobId}:${seg.key}`, kind: "price-increase", jobId, model: run.model, ...(factorKey ? { factorKey } : {}), message: `A segment's confirmed bill exceeded its quote; its charge is ${seg.credits} credits.${factorKey ? "" : " Its start kept no price-factor key, so no factor is raised from it."}` })
+    if (!factorKey) {
+      console.error(`[ALERT] job ${jobId}: segment ${seg.key} billed above its quote, but its start kept no price-factor key; no factor is raised from it.`)
+      continue
+    }
     const { raiseFactorFrom } = await import("./video-route-settlement.js")
     await raiseFactorFrom({ model: run.model, factorKey, factor: seg.quoteFactor }, seg.quoteFactor * seg.billedUsd / seg.quotedUsd, `job ${jobId} segment ${seg.key} billed above its quote`)
   }

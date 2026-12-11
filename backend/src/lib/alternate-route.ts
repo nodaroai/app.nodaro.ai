@@ -1383,8 +1383,9 @@ async function runRowlessRouted(run: AlternateRouteRun): Promise<ProviderResult>
   const routeId = service.accepts(req)?.routeId
   if (!routeId) throw failure("the supplier declined the prepared segment")
   // Quote the prepared segment at its own price id before submitting it.
-  // Settlement compares that quote to the confirmed receipt.
-  let quote: { priceId: string; quotedUsd: number; chargedCredits: number }
+  // Settlement compares that quote to the confirmed receipt, and a correction
+  // learned from it is saved under the factor key the quote read (kept on its start).
+  let quote: { priceId: string; factor: number; factorKey: string; quotedUsd: number; chargedCredits: number }
   try {
     const { quoteRowlessSegment } = await import("../ee/billing/video-route-runs.js")
     quote = await quoteRowlessSegment(token, req)
