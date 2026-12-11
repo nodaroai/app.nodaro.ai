@@ -4,6 +4,7 @@ import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { useLlmDirectCost } from "@/hooks/use-llm-price"
+import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import {
   getLlmModel,
   supportsAdvancedMode,
@@ -67,6 +68,9 @@ export function AdvancedModeToggle({
   // What the vendor's API costs against the usual lane, from the server's two
   // estimates (metered pricing). Under the rollback: the tier-era note.
   const directCost = useLlmDirectCost(feature, effectiveModel, { advancedMode: true })
+  // The hint says the switch moves the call onto the vendor's own API: a deployment that
+  // hides its provider details does not say which route a call takes.
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
   const hint = !directCost.metered
     ? t("cfgshared.advancedModeHint")
     : directCost.times !== undefined
@@ -100,9 +104,11 @@ export function AdvancedModeToggle({
       {!supported ? (
         <p className="text-[11px] text-muted-foreground">{t("cfgshared.advancedUnavailable")}</p>
       ) : !on ? (
-        <p className="text-[11px] text-muted-foreground">
-          {hint}
-        </p>
+        providerDetailsHidden ? null : (
+          <p className="text-[11px] text-muted-foreground">
+            {hint}
+          </p>
+        )
       ) : (
         <div className="space-y-2 pt-1">
           {takesTemperature && <div>

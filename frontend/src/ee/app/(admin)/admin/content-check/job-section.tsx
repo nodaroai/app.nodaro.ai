@@ -12,11 +12,14 @@
  * that never happened (the job failed first) leaves them as they were
  * prepared. Admins only; the job keeps the text its owner wrote (the page's
  * Input).
+ *
+ * Where the deployment hides its provider details, no check names its
+ * supplier and the note says nothing of another provider.
  */
 import { useJobContentChecks } from "@/ee/hooks/queries/use-content-check"
 import type { ContentCheckJobRow, ContentCheckSentTexts } from "@/ee/lib/content-check-api"
 import { DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatMs, formatWhen } from "./format"
-import { useSupplierLabel } from "./supplier-labels"
+import { useSupplierLabel, useSuppliersNamed } from "./supplier-labels"
 
 const CELL = "whitespace-nowrap p-2 align-top"
 const NONE = "—"
@@ -34,7 +37,7 @@ function Signals({ signals }: { signals: ContentCheckJobRow["signals"] }) {
 }
 
 /** The texts each rewritten request was prepared with; a note where a rewritten request's texts were not kept or could not be read. */
-function SentTexts({ rows, sentTexts }: { rows: readonly ContentCheckJobRow[]; sentTexts: readonly ContentCheckSentTexts[] | null }) {
+function SentTexts({ rows, sentTexts, providersNamed }: { rows: readonly ContentCheckJobRow[]; sentTexts: readonly ContentCheckSentTexts[] | null; providersNamed: boolean }) {
   const rewritten = rows.filter((row) => row.hook === "request" && row.decision === "rewritten")
   const kept = sentTexts ?? []
   if (rewritten.length === 0 && kept.length === 0) return null
@@ -43,7 +46,9 @@ function SentTexts({ rows, sentTexts }: { rows: readonly ContentCheckJobRow[]; s
     <section aria-label="Text prepared to send" className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">Text prepared to send</h3>
       <p className="text-xs text-muted-foreground">
-        Admins only. The request was prepared with these texts, and any send of it carries them, a fallback to another provider included. The job keeps the text its owner wrote (Input).
+        {providersNamed
+          ? "Admins only. The request was prepared with these texts, and any send of it carries them, a fallback to another provider included. The job keeps the text its owner wrote (Input)."
+          : "Admins only. The request was prepared with these texts, and any send of it carries them. The job keeps the text its owner wrote (Input)."}
       </p>
       {sentTexts === null && <p role="status" className="text-sm text-muted-foreground">The text prepared to send could not be read.</p>}
       {kept.map((entry) => (
@@ -77,8 +82,10 @@ function SentTexts({ rows, sentTexts }: { rows: readonly ContentCheckJobRow[]; s
 export function ContentCheckJobSection({ jobId }: { jobId: string }) {
   const checks = useJobContentChecks(jobId)
   const supplierLabel = useSupplierLabel()
+  const suppliersNamed = useSuppliersNamed()
   const rows = checks.data?.rows ?? []
   if (rows.length === 0) return null
+  const columns = ["Time", "Hook", ...(suppliersNamed ? ["Supplier"] : []), "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Took"]
   return (
     <section className="flex flex-col gap-2" aria-label="Content check">
       <h2 className="text-sm font-semibold">Content check</h2>
@@ -86,7 +93,7 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
         <table aria-label="This job's content checks" className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/30">
-              {["Time", "Hook", "Supplier", "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Took"].map((c) => (
+              {columns.map((c) => (
                 <th key={c} scope="col" className="whitespace-nowrap p-2 text-start font-medium text-muted-foreground">{c}</th>
               ))}
             </tr>
@@ -96,7 +103,7 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
               <tr key={row.id} className="border-b border-border/50 last:border-0">
                 <td className={`${CELL} tabular-nums`}>{formatWhen(row.createdAt)}</td>
                 <td className={CELL}>{HOOK_LABELS[row.hook]}</td>
-                <td className={CELL}>{supplierLabel(row.supplier)}</td>
+                {suppliersNamed && <td className={CELL}>{supplierLabel(row.supplier)}</td>}
                 <td className={CELL}>
                   <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${decisionTone(row.decision)}`}>
                     {DECISION_LABELS[row.decision]}
@@ -114,7 +121,7 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
           </tbody>
         </table>
       </div>
-      <SentTexts rows={rows} sentTexts={checks.data ? checks.data.sentTexts : []} />
+      <SentTexts rows={rows} sentTexts={checks.data ? checks.data.sentTexts : []} providersNamed={suppliersNamed} />
     </section>
   )
 }

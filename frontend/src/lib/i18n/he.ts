@@ -13707,6 +13707,13 @@ export const he: ChromeDict = {
   "adminExpunge.untaggedNote": "לפחות {count} מההרצות שנמחקו התחילו לפני שהרצות סומנו בתג. אם אחת מהן הורצה מחדש אז, ההרצות הקודמות שלה לא נמצאו והתוכן שלהן נשאר.",
   "adminExpunge.auditWarning": "רישום הביקורת נכשל. רשמו את הפעולה ב־admin_actions באופן ידני.",
   "adminExpunge.failed": "המחיקה נכשלה: {message}",
+  "adminModels.chargedNote": "כל מחיר כאן הוא מה שנגבה על הרצה.",
+  "adminModels.priceFixed": "המחיר הזה נקבע בפלטפורמה ואי אפשר לשנות אותו כאן.",
+  "adminModels.notChargeable": "אי אפשר לגבות מחיר של {n} קרדיטים בדיוק.",
+  "adminModels.nearestOne": "המחיר הקרוב ביותר שאפשר לגבות:",
+  "adminModels.nearestMany": "המחירים הקרובים ביותר שאפשר לגבות:",
+  "adminModels.nearestCredits": "{n} קרדיטים",
+  "adminModels.useNearest": "שימוש ב־{n} קרדיטים כמחיר",
   // Speaker View (C3.2)
   "speakerView.hint": "מרנדר עריכה עם הדוברים על המסך: פריסה, מעבר בכל החלפת דובר והדגשה של מי שמדבר. חברו EDL מ\"תוכנית עריכה\" או מ\"מחליף מצלמות\" לקלט EDL, ותמלול עם דוברים לקלט \"תמלול\". תכונת ענן.",
   "speakerView.notPriced": "עדיין אין מחיר — ההרצות נדחות עד שייקבע מחיר.",

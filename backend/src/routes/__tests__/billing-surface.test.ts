@@ -20,6 +20,32 @@ describe("GET /v1/billing/surface", () => {
     expect(res.json().data.providerId).toBe("none")
     expect(res.json().data.mountCostTab).toBe(false)
   })
+
+  it("names no hidden provider details where the deployment shows them (the answer as before)", async () => {
+    const before = process.env.HIDE_PROVIDER_DETAILS
+    delete process.env.HIDE_PROVIDER_DETAILS
+    try {
+      const res = await build().inject({ method: "GET", url: "/v1/billing/surface" })
+      expect(Object.keys(res.json().data)).toEqual([
+        "contract", "providerId", "displayUnit", "canReport", "canQuote", "canAccount", "mountCostTab", "deploymentPayer",
+      ])
+    } finally {
+      if (before === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = before
+    }
+  })
+
+  it("tells the admin site the deployment hides its provider details", async () => {
+    const before = process.env.HIDE_PROVIDER_DETAILS
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    try {
+      const res = await build().inject({ method: "GET", url: "/v1/billing/surface" })
+      expect(res.json().data.providerDetailsHidden).toBe(true)
+    } finally {
+      if (before === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = before
+    }
+  })
 })
 
 describe("GET /v1/billing/account", () => {

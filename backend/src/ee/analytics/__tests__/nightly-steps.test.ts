@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Copy = { table: string; status: "ok" | "failed"; read: number; changed: number; problem?: string }
+type Page = readonly Record<string, unknown>[]
 
 const h = vi.hoisted(() => ({
   calls: [] as [string, unknown[]][],
@@ -17,6 +18,7 @@ const h = vi.hoisted(() => ({
   unitFails: false,
   read: [] as string[],
   repair: { written: 0 } as { written: number } | Error,
+  sourcePages: [] as Page[],
 }))
 
 const note = vi.hoisted(() => (name: string, answer: (...args: never[]) => unknown) => async (...args: unknown[]) => {
@@ -83,17 +85,25 @@ vi.mock("../warehouse/source-reader.js", () => ({
     if (h.unitFails) throw new Error("the unit could not be read")
     return "2026-07-30T00:00:00Z"
   },
+  readSource: async function* () {
+    for (const page of h.sourcePages) yield page
+  },
 }))
 
 const { nightlySteps } = await import("../nightly-steps.js")
+const { USERS_TABLE, WAREHOUSE_TABLES } = await import("../warehouse/data-map.js")
 
 const NOW = Date.parse("2026-11-28T02:30:00Z")
 
 beforeEach(() => {
   Object.assign(h, {
     calls: [], off: null, moneyAt: NOW - 1_000, plansAt: NOW - 500, invoicesAt: NOW - 400, counted: { full: true, countedTo: null, countedOn: "2026-11-27" }, pulls: [], copies: [], forgotten: [], namesFail: false, unitFails: false, read: [],
-    repair: { written: 0 },
+    repair: { written: 0 }, sourcePages: [],
   })
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 const steps = () => {
@@ -290,5 +300,56 @@ describe("the copy to the warehouse", () => {
     h.calls = []
     expect(await deps.accountsInApp()).toBe(1_600)
     expect(argsOf("countAccountsFrom")).toEqual(["2026-11-28T02:30:00.000Z"])
+  })
+})
+
+describe("the copy to the warehouse where provider details are hidden", () => {
+  type Table = { name: string; fields: { name: string }[] }
+  type Read = (table: { name: string }, since: string | null, context: object) => AsyncIterable<Page>
+  const copied = () => argsOf("copyTables") as [Table[], { read?: Read }]
+  const CHECK_ROWS: Page = [{ check_id: "model-cost", period: "2026-10" }, { check_id: "revenue", period: "2026-11" }, { check_id: "cost-agrees", period: "28 days" }]
+
+  async function pagesOf(read: Read, table: string): Promise<Page[]> {
+    const pages: Page[] = []
+    for await (const page of read({ name: table }, null, {})) pages.push(page)
+    return pages
+  }
+
+  it.each([undefined, "false"])("HIDE_PROVIDER_DETAILS=%s: every table as the map has it, read as before", async (value) => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+    h.copies = [{ table: "jobs", status: "ok", read: 3, changed: 1 }]
+    await steps()("warehouse")
+    const [tables, deps] = copied()
+    const rest = WAREHOUSE_TABLES.filter((t) => t.name !== USERS_TABLE.name)
+    expect(tables).toHaveLength(rest.length)
+    tables.forEach((table, i) => expect(table).toBe(rest[i]))
+    expect(deps).not.toHaveProperty("read")
+  })
+
+  it("hidden: no table of the providers' invoices or of the model days, no column that names a provider or a cost, and no check of what runs cost", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    h.copies = [{ table: "jobs", status: "ok", read: 3, changed: 1 }]
+    await steps()("warehouse")
+    const [tables, deps] = copied()
+    const names = tables.map((t) => t.name)
+    expect(names).not.toContain("model_days")
+    expect(names).not.toContain("provider_invoices")
+    expect(names).toContain("checks")
+    for (const table of tables) expect(table.fields.map((f) => f.name).filter((n) => /^(lane|provider|asked_provider)$|cost_usd$|^value_usd$/.test(n)), table.name).toEqual([])
+    h.sourcePages = [CHECK_ROWS]
+    expect(await pagesOf(deps.read!, "checks")).toEqual([[{ check_id: "revenue", period: "2026-11" }]])
+    // Every other table's rows are as read.
+    h.sourcePages = [[{ id: "j1" }]]
+    expect(await pagesOf(deps.read!, "jobs")).toEqual([[{ id: "j1" }]])
+  })
+
+  it("hidden: the accounts are copied as before, and who is gone is forgotten from every table of the map", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    h.copies = [{ table: "users", status: "ok", read: 3, changed: 1 }]
+    const run = steps()
+    await run("accounts")
+    expect(copied()[0]).toEqual([USERS_TABLE])
+    await run("forget")
+    expect((argsOf("forgetDeleted") as [unknown])[0]).toBe(WAREHOUSE_TABLES)
   })
 })

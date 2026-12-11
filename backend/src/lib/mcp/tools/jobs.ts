@@ -8,11 +8,11 @@ import { isUuid } from "./_id-guard.js"
 import { registerUpdateJob } from "./job-update-tool.js"
 import { failureGuidance } from "./_job-error.js"
 import { withOwnerOnlyRowFields } from "../../job-owner-output.js"
-import { CHILD_JOB_COLUMN, TREND_RUN_MARKER_SELECT, maskTrendRunError, maskTrendRunErrors, redactPrivateJobData, trendRunErrorText, TRASHED_JOB_COLUMN } from "../../public-job-data.js"
+import { CHILD_JOB_COLUMN, TREND_RUN_MARKER_SELECT, jobOutputShown, maskTrendRunError, maskTrendRunErrors, redactPrivateJobData, trendRunErrorText, TRASHED_JOB_COLUMN } from "../../public-job-data.js"
 import { jobRowProviderWordsFor } from "../../provider-words.js"
 import { runJobsProviderWords } from "../../provider-words-readers.js"
 import { JOB_STATUSES } from "../../job-status.js"
-import { completedJobGuidance, jobView, JOB_VIEW_SCHEMA, outputSizeOf } from "./_job-view.js"
+import { completedJobGuidance, jobView, JOB_VIEW_SCHEMA, outputSizeOf, resolveOutputUrl } from "./_job-view.js"
 import { waitForJob, waitForJobCallSeconds, WAIT_FOR_JOB_CALL_CEILING_S } from "./_wait-for-job.js"
 import { publicCreditFieldsOf, runCreditsFor } from "../../job-credit-status.js"
 import { fillJobRenderQuality, fillJobsRenderQuality } from "../../render-label-fill.js"
@@ -639,11 +639,13 @@ export function registerJobs({ server, session, fastify }: RegisterJobsOpts): vo
       const row = read ? (await runJobsProviderWords([read], { isAdmin: false, userId: session.userId }))[0] : null
       const charged = row ? (await withCreditsCharged([maskTrendRunError(row, false)], session.userId))[0] : null
       // Without the row (gone between the two reads), the wait's own error
-      // text, a trend run's replaced as everywhere else.
+      // text, a trend run's replaced as everywhere else, and its output as a
+      // served job answer gives it (the wait returns the stored words).
       const waitedError = trendRunErrorText(waited.error, { trend: (own as { trend_run_marker?: unknown }).trend_run_marker }, false)
+      const waitedOutput = jobOutputShown(waited.outputData)
       const view = charged
         ? jobView(fillJobRenderQuality(charged) as Parameters<typeof jobView>[0], { userId: session.userId })
-        : { jobId: args.job_id, status: waited.status, outputUrl: waited.outputUrl, ...outputSizeOf(waited.outputData), outputData: waited.outputData, errorMessage: waitedError === null || waitedError === undefined ? waitedError : statedName(waitedError), jobType: waited.jobType }
+        : { jobId: args.job_id, status: waited.status, outputUrl: waitedOutput === waited.outputData ? waited.outputUrl : resolveOutputUrl(waitedOutput), ...outputSizeOf(waitedOutput), outputData: waitedOutput, errorMessage: waitedError === null || waitedError === undefined ? waitedError : statedName(waitedError), jobType: waited.jobType }
       const summary =
         view.status === "completed"
           ? `Job ${args.job_id} completed${view.outputUrl ? `: ${view.outputUrl}` : ""}.${view.guidance ? ` ${view.guidance}` : ""}`

@@ -42,6 +42,7 @@ import { markJobFailed } from "../lib/job-failure.js"
 import type { SunoSeparateJobData } from "../workers/handlers/suno-separate.js"
 import { pickSunoSeparateSource } from "@nodaro/render-rules"
 import { TRASHED_JOB_COLUMN } from "../lib/public-job-data.js"
+import { providerMetaShown } from "../lib/provider-meta-shown.js"
 import { laneGuard } from "../lib/concurrency-lanes/request-scope.js"
 import { syncRouteLane } from "../lib/concurrency-lanes/sync-route-lanes.js"
 import { jobRunModel } from "../lib/run-model.js"
@@ -1477,7 +1478,9 @@ export async function sunoRoutes(app: FastifyInstance) {
           .eq("id", job.id)
           .eq("user_id", userId)
 
-        return { jobId: job.id, providerTaskId: kieTaskId, kieTaskId }
+        // The task the record-info poll asks about, as a job output serves it:
+        // `providerTaskId` alone where the deployment hides its provider details.
+        return providerMetaShown({ jobId: job.id, providerTaskId: kieTaskId, kieTaskId })
       } catch (err) {
         const message = (err as Error).message
         if (await markJobFailed(job.id, { error_message: message })) await refundReservedCreditsForJob(job.id)

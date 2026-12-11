@@ -1,12 +1,15 @@
 import { errorWords } from "@/ee/components/admin/numbers/errors"
-import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
+import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/language"
 import { Waiting } from "@/ee/components/admin/numbers/parts"
 import type { PlansFrom, PriceSheetPlan, PriceSheetRow } from "@/ee/lib/price-sheet-types"
 import { NO_DATA, PLANS, planBefore, planCount, planCredits, planName, plansHeading, type Yielded } from "./copy"
 import { categoryOf, planCountOf, type PlanFigures } from "./logic"
 import { SheetSection } from "./section"
 
-const yieldedOf = (row: PriceSheetRow): Yielded => {
+/** What the counts read of a row, in either form of the sheet: what it makes, and its figures at the saved price. */
+type CountedRow = Pick<PriceSheetRow, "id" | "category"> & PlanFigures
+
+const yieldedOf = (row: CountedRow): Yielded => {
   const category = categoryOf(row)
   return category === "video" || category === "image" ? category : "other"
 }
@@ -25,20 +28,23 @@ export function PlanCounts({
   plansFrom,
   shown,
   error,
+  sub = PLANS.sub,
 }: {
-  readonly row: PriceSheetRow
+  readonly row: CountedRow
   readonly plans: readonly PriceSheetPlan[]
   readonly plansFrom: PlansFrom
   readonly shown: { readonly figures: PlanFigures; readonly differs: boolean; readonly waiting: boolean }
   /** Why the count for the price in the box could not be read; null when it could, or none was asked. */
   readonly error: Error | null
+  /** The line under the heading: by default, that the counts follow the price in the box. */
+  readonly sub?: Words
 }) {
   const { say } = useNumbersLanguage()
   const what = yieldedOf(row)
   const countAt = (figures: PlanFigures, plan: PriceSheetPlan): number | null => planCountOf(figures, plan.id)
   const countWords = (n: number | null): string => (n === null ? say(NO_DATA) : say(planCount(n, what)))
   return (
-    <SheetSection title={say(plansHeading(what))} sub={say(PLANS.sub)}>
+    <SheetSection title={say(plansHeading(what))} sub={say(sub)}>
       {plansFrom === "tiers" && <p className="text-sm text-amber-800 dark:text-amber-300">{say(PLANS.fromTiers)}</p>}
       {plans.length === 0 ? (
         <p className="text-sm text-muted-foreground">{say(PLANS.none)}</p>

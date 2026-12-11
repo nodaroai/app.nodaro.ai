@@ -10,10 +10,12 @@ import {
   PLATFORM_PRODUCT_NAME,
   brandHeadRequest,
   buildRuntimeConfig,
+  hidesProviderDetails as writerHidesProviderDetails,
   isSameSitePath as writerIsSameSitePath,
   // @ts-expect-error — untyped .mjs tooling module (the container's /config.js writer)
 } from "../../../../tools/build-runtime-config.mjs"
 import { config } from "../config.js"
+import { HIDE_PROVIDER_DETAILS, providerDetailsHidden } from "../provider-details.js"
 import { SURFACE_PROFILE_DEFAULT, __resetSurfaceProfileCacheForTests } from "../surface-profile.js"
 import { renderMediaOriginForRuntimeConfig, renderStorageOriginsForRuntimeConfig, renderSurfaceProfileForRuntimeConfig } from "../surface-profile-runtime-config.js"
 import { isOurCdnUrl } from "../cdn-host.js"
@@ -40,6 +42,37 @@ describe("the /config.js writer and the contract agree on every key", () => {
     expect(written).toEqual([...RUNTIME_CONFIG_KEYS].sort())
     // …and a reader keeps each one.
     expect(Object.keys(parseRuntimeConfig(buildRuntimeConfig(env))).sort()).toEqual([...RUNTIME_CONFIG_KEYS].sort())
+  })
+})
+
+/**
+ * start.sh hands the writer the server's own HIDE_PROVIDER_DETAILS. The writer
+ * imports no package, so it restates the server's rule; this holds the two
+ * equal, so the browser is told the details are hidden exactly when the
+ * server hides them.
+ */
+describe("the provider details flag the writer derives from HIDE_PROVIDER_DETAILS", () => {
+  const REAL = process.env[HIDE_PROVIDER_DETAILS]
+  afterEach(() => {
+    if (REAL === undefined) delete process.env[HIDE_PROVIDER_DETAILS]
+    else process.env[HIDE_PROVIDER_DETAILS] = REAL
+  })
+
+  it("is on exactly when providerDetailsHidden() is, and a reader keeps it", () => {
+    const cases = [
+      undefined, "", "   ", "false", "FALSE", " False ", "0", " 0 ", "\tfalse\n", " false ",
+      "true", "TRUE", " true ", "1", " 1", "yes", "on", "off", "no", "2", "00", "ture", "falsey",
+    ]
+    for (const value of cases) {
+      if (value === undefined) delete process.env[HIDE_PROVIDER_DETAILS]
+      else process.env[HIDE_PROVIDER_DETAILS] = value
+      const hidden = providerDetailsHidden()
+      const label = JSON.stringify(value) ?? "undefined"
+      expect(writerHidesProviderDetails(value), label).toBe(hidden)
+      const read = parseRuntimeConfig(buildRuntimeConfig({ RUNTIME_HIDE_PROVIDER_DETAILS: value }))
+      expect(read.providerDetailsHidden === true, label).toBe(hidden)
+      expect("providerDetailsHidden" in read, label).toBe(hidden)
+    }
   })
 })
 
@@ -106,6 +139,15 @@ describe("the backend's surface projection reaches a reader whole", () => {
           "image-upscale": [
             { before: "/brand/examples/room-before.webp", after: "https://media.acme.example/room-after.webp", ask: "make it sharper", title: "A sharper room", text: "One picture in, one out." },
             { before: "/brand/examples/street-before.webp", after: "/brand/examples/street-after.webp" },
+          ],
+          "video-captions": [
+            {
+              before: "/brand/examples/talk-before.webp",
+              after: "/brand/examples/talk-after.webp",
+              beforeVideo: "/brand/examples/talk-before.mp4",
+              afterVideo: "https://media.acme.example/talk-after.mp4",
+              phone: true,
+            },
           ],
         },
       },
@@ -221,6 +263,34 @@ describe("the backend's surface projection reaches a reader whole", () => {
     expect(Object.keys(atLimits).slice(0, 2)).toEqual(["9", "app-0"])
     expect(atLimits["app-0"]).toEqual(many.slice(0, 6))
     expect((full.read as { toolApps: { examples: unknown } }).toolApps.examples).toEqual(atLimits)
+    warn.mockRestore()
+  })
+
+  it("an example's clips: what the backend keeps of them a reader keeps, and nothing the backend dropped comes back", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const pictures = { before: "/brand/examples/talk-before.webp", after: "/brand/examples/talk-after.webp" }
+    const { rendered, read } = readerView({
+      toolApps: {
+        pages: true,
+        examples: {
+          "video-captions": [
+            { ...pictures, beforeVideo: " /brand/examples/talk-before.mp4 ", afterVideo: "https://media.acme.example/talk-after.mp4", phone: true },
+            { ...pictures, beforeVideo: "//elsewhere.example/talk-before.mp4", afterVideo: "http://media.acme.example/talk-after.mp4", phone: "yes" },
+            { ...pictures, afterVideo: "/brand/examples/talk-after.mp4", phone: false },
+            pictures,
+          ],
+        },
+      },
+    })
+    const kept = [
+      { ...pictures, beforeVideo: "/brand/examples/talk-before.mp4", afterVideo: "https://media.acme.example/talk-after.mp4", phone: true },
+      pictures,
+      { ...pictures, afterVideo: "/brand/examples/talk-after.mp4" },
+      pictures,
+    ]
+    expect((rendered.toolApps as { examples: Record<string, unknown[]> }).examples["video-captions"]).toStrictEqual(kept)
+    expect((read as { toolApps: { examples: Record<string, unknown[]> } }).toolApps.examples["video-captions"]).toStrictEqual(kept)
+    expect((read as { toolApps: unknown }).toolApps).toEqual({ ...(rendered.toolApps as object), pictures: {} })
     warn.mockRestore()
   })
 

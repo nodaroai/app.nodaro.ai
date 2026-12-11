@@ -4,6 +4,7 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { config, hasCredits } from "../../lib/config.js"
 import { sendInternalError } from "../../lib/http-errors.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { requireAdminInApp } from "../middleware/require-admin-in-app.js"
 import { invoiceDocument } from "../billing/billing-documents.js"
 import { getStripe } from "../billing/stripe-client.js"
@@ -12,7 +13,7 @@ import { readChargesByJob, readJobs, readLedger, readOptional, readPaidEvents, r
 import { readSubscription } from "../journey/overview-reads.js"
 import { liveSetOf, type LiveSet } from "../journey/payment-liveness.js"
 import { readPaymentModes } from "../journey/payment-modes.js"
-import { buildProfitView, earliest, periodRange, PROFIT_PERIODS, trendStart } from "../journey/profit.js"
+import { buildProfitView, earliest, periodRange, PROFIT_PERIODS, trendStart, type ProfitView } from "../journey/profit.js"
 import { buildPurchasesView, type InvoiceFacts } from "../journey/purchases.js"
 import { matchWithProvider, readPersonMoney, type ProviderMoney } from "../analytics/person-money.js"
 import type { PeriodRange } from "../journey/profit.js"
@@ -34,6 +35,10 @@ import type { PeriodRange } from "../journey/profit.js"
  * says of the account (read once a night, ee/analytics/person-money.ts), with
  * whether what the app recorded is what Stripe has; until that was read, fees
  * are unknown (`fees: null`).
+ *
+ * Where provider details are hidden (lib/provider-details.ts) the profit
+ * answers what the account paid and the credits, never what its jobs cost the
+ * platform nor the profit worked out from that (`profitWithoutCost`).
  */
 
 export const MAX_INVOICES = 100
@@ -91,6 +96,20 @@ async function readInvoices(customerId: string | null, log: FastifyBaseLogger): 
   }
 }
 
+/**
+ * The profit view without what the account's jobs cost the platform: the cost
+ * by outcome, by medium and by month, the free credits' cost, and the profit
+ * (paid less that cost). Every other field keeps its place.
+ */
+export function profitWithoutCost(view: ProfitView) {
+  const { cost: _cost, freeCreditCost: _free, freeCreditCostBasis: _basis, profit: _profit, profitExcludesFees: _excludes, ...rest } = view
+  return {
+    ...rest,
+    byKind: rest.byKind.map(({ cost: _kindCost, ...row }) => row),
+    trend: rest.trend.map(({ cost: _monthCost, ...month }) => month),
+  }
+}
+
 /** What Stripe says of the account; null while the nightly read has not reached this database. */
 async function readProvider(userId: string, range: PeriodRange, log: FastifyBaseLogger): Promise<ProviderMoney | null> {
   try {
@@ -122,7 +141,7 @@ export async function adminUserMoneyRoutes(app: FastifyInstance) {
         readLedger(userId, range, LEDGER_MAX),
         readProvider(userId, range, req.log),
       ])
-      return buildProfitView({
+      const view = buildProfitView({
         fees: provider ? { amount: provider.period.fees, until: provider.until } : null,
         provider: provider ? matchWithProvider(provider, payments, live) : null,
         period: query.data.period,
@@ -134,6 +153,7 @@ export async function adminUserMoneyRoutes(app: FastifyInstance) {
         ledger: ledger.rows,
         truncated: payments.truncated || jobs.truncated || charges.truncated || ledger.truncated,
       })
+      return providerDetailsHidden() ? profitWithoutCost(view) : view
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load the profit")
     }

@@ -2,6 +2,7 @@ import { hasCredits } from "@/lib/edition"
 import { creditUnits, creditUnitLabel, formatCreditUnits } from "@/lib/credit-units"
 import { isModelUnavailable } from "@/lib/surface-availability"
 import { isVariablePricedModel, type CreditRange } from "@/lib/model-credit-range"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO, aspectRatioOptionsByKind, resolutionOptionsByKind, qualityOptionsByKind, backgroundOptionsByKind, outputFormatOptionsByKind, svgLevelOptionsByKind, normalizeModelInput, TRANSPARENT_OUTPUT_FORMATS, getModel, durationsByMode, modelsWithFeature, isFlux2Model, resolutionsAtAspectRatio, type LabeledOption } from "@nodaro/shared/model-catalog"
 import {
   supportsAutoVideoDuration,
@@ -112,8 +113,8 @@ export const IMAGE_EDIT_MODELS = [
   { value: "recraft-remove-bg", label: "Recraft Remove BG", desc: "Remove background, transparent PNG output" },
   { value: "recraft-upscale", label: "Recraft Upscale", desc: "AI-powered upscaling and enhancement" },
   { value: "topaz-image-upscale", label: "Topaz Upscale", desc: "Advanced upscaling with configurable factor" },
-  // An own-label model: its name is the catalog's (`getModel(...).label`), the one every surface shows.
-  { value: "nodaro-image-upscale", label: getModel("nodaro-image-upscale")?.label ?? "nodaro-image-upscale", desc: "Upscale up to 8x, lettering kept exactly as written" },
+  // An own-label model: its name is the catalog's, the one every surface shows, read when it is shown.
+  { value: "nodaro-image-upscale", get label() { return catalogModelLabel("nodaro-image-upscale") }, desc: "Upscale up to 8x, lettering kept exactly as written" },
 ] as const
 
 export const V2V_DURATION_OPTIONS = [

@@ -23,6 +23,7 @@ import { applyJobListFilters, jobListFilterSelect, parseJobListQuery, ratingsNot
 import { queueField, queueInfoFor, waitingRowsOf, withoutLaneStamp } from "../lib/concurrency-lanes/queue-info.js"
 import { readWithLaneStamp } from "../lib/concurrency-lanes/columns.js"
 import { runJobsProviderWords } from "../lib/provider-words-readers.js"
+import { adminSeesProviderDetails } from "../lib/provider-details.js"
 
 const batchStatusBody = z.object({
   jobIds: z.array(z.string().min(1)).min(1).max(100),
@@ -121,17 +122,22 @@ function pickKeys(row: Record<string, unknown>, keys: readonly string[]): Record
  * (redactPrivateJobData). A non-admin reads a trend run's failure as
  * `TREND_RUN_FAILURE_MESSAGE`, and `error_detail` null where the deployment
  * keeps the provider's words for its admins (maskTrendRunError, which applies
- * lib/provider-words.ts).
+ * lib/provider-words.ts). Where the deployment hides its provider details
+ * (lib/provider-details.ts), an admin reads every job exactly as its owner does.
  */
 export function sanitizeJobForPublic(
   job: JobRecord,
-  isAdmin: boolean,
+  viewerIsAdmin: boolean,
   /**
    * Who is reading, on a read of the reader's own jobs (or an admin's read): the job's OWNER alone then also reads
    * the fields of its output that are theirs only (lib/job-owner-output.ts). Absent: none of them, for anyone.
    */
   reader?: JobReader,
 ): JobRecord | PublicJob {
+  // Who served the job and what it cost: read as an admin reads them only by
+  // an admin, and by none where the deployment hides them (the viewer's own
+  // flag otherwise), so every caller of this function follows the setting.
+  const isAdmin = adminSeesProviderDetails(viewerIsAdmin)
   // A Read Collection job's text is derived from its records (its route stores none).
   job = withCollectionReadJobText(job)
   // A trend run's failure text is replaced for a non-admin (maskTrendRunError).
@@ -178,13 +184,15 @@ export function sanitizeJobForPublic(
  * Non-admins get the key ABSENT — not `null`. `null` already means "the
  * authority could not price this" (§5.2 rule 1) and must keep meaning that;
  * absence means "not yours to see". Credits and every count are untouched.
- * Admins keep the full shape. Lives here, not in workflow-costs.ts, so the
+ * Admins keep the full shape, except where the deployment hides what a
+ * generation cost the platform (lib/provider-details.ts): there an admin reads
+ * it as a non-admin does. Lives here, not in workflow-costs.ts, so the
  * next money route finds the convention where sanitizeJobForPublic is.
  */
 export function sanitizeCostSummaryForPublic<
   T extends { total_cost_usd?: number | null; breakdown: readonly { total_cost_usd?: number | null }[] },
 >(summary: T, isAdmin: boolean): T {
-  if (isAdmin) return summary
+  if (adminSeesProviderDetails(isAdmin)) return summary
   const { total_cost_usd: _usd, ...rest } = summary
   // Same shape minus one optional key on each level; TS cannot prove that for
   // an arbitrary T, hence the unknown hop — the redaction test pins it.
@@ -243,6 +251,9 @@ export async function jobRoutes(app: FastifyInstance) {
     // (CHILD_JOB_COLUMN); the marker tells a trend run, whose failure text a
     // non-admin never reads (maskTrendRunError removes the marker).
     const isAdmin = req.userRole === "admin" || req.userRole === "super_admin"
+    // What the answer shows: an admin's view, unless the deployment hides its
+    // provider details (then the owner's). Which jobs answer still follows `isAdmin`.
+    const seesDetails = adminSeesProviderDetails(isAdmin)
     const userId = req.userId
     const { data, error } = await readWithLaneStamp("job", (stamp) => {
       let query = supabase
@@ -266,8 +277,8 @@ export async function jobRoutes(app: FastifyInstance) {
     // workflow (runJobsProviderWords, which also takes the run id off).
     const rows = fillJobsRenderQuality(
       maskTrendRunErrors(
-        await runJobsProviderWords((data ?? []) as unknown as (Record<string, unknown> & { usage_log_id?: string | null })[], { isAdmin, userId }),
-        isAdmin,
+        await runJobsProviderWords((data ?? []) as unknown as (Record<string, unknown> & { usage_log_id?: string | null })[], { isAdmin: seesDetails, userId }),
+        seesDetails,
       ),
       { dropJobType: true },
     )
@@ -297,6 +308,9 @@ export async function jobRoutes(app: FastifyInstance) {
 
     const { id } = req.params
     const isAdmin = req.userRole === "admin" || req.userRole === "super_admin"
+    // What the answer shows (an admin's view unless the deployment hides its
+    // provider details); which job answers still follows `isAdmin`.
+    const seesDetails = adminSeesProviderDetails(isAdmin)
 
     const userId = req.userId
     // sanitizeJobForPublic's allowlist keeps the lane stamp out of the answer.
@@ -340,14 +354,14 @@ export async function jobRoutes(app: FastifyInstance) {
     // Where a job waiting for a slot stands (no gate read for any other job).
     const queues = await queueInfoFor(waitingRowsOf("job", [job]))
     // A run's job keeps its provider words only for a reader who can open the run's workflow.
-    const [judged] = await runJobsProviderWords([job], { isAdmin, userId })
+    const [judged] = await runJobsProviderWords([job], { isAdmin: seesDetails, userId })
 
     return {
       data: {
         // An old render has no stored Preview label: fill it from the order
         // (read-time only; the Executions tab reads this job).
         // The reader: the job's owner reads its owner-only output fields (an admin reading it does not).
-        ...sanitizeJobForPublic(fillJobRenderQuality(judged!) as unknown as JobRecord, isAdmin, { userId }),
+        ...sanitizeJobForPublic(fillJobRenderQuality(judged!) as unknown as JobRecord, seesDetails, { userId }),
         credit_status: runCredits.get(job.id)?.status ?? null,
         // What the run was charged once its hold settled, its steps included,
         // and the run's hold; `credits` stays the job's own hold.
@@ -376,6 +390,9 @@ export async function jobRoutes(app: FastifyInstance) {
 
     const { id } = req.params
     const isAdmin = req.userRole === "admin" || req.userRole === "super_admin"
+    // What the answer shows (an admin's view unless the deployment hides its
+    // provider details); which job answers still follows `isAdmin`.
+    const seesDetails = adminSeesProviderDetails(isAdmin)
 
     const userId = req.userId
     const { data: read, error } = await readWithLaneStamp("job", (stamp) => {
@@ -408,7 +425,7 @@ export async function jobRoutes(app: FastifyInstance) {
     // this read, so it fills the label from the order (never written back).
     // A run's job keeps its provider words only for a reader who can open the
     // run's workflow (runJobsProviderWords, which also takes the run id off).
-    const [judged] = await runJobsProviderWords([job as unknown as Record<string, unknown>], { isAdmin, userId })
+    const [judged] = await runJobsProviderWords([job as unknown as Record<string, unknown>], { isAdmin: seesDetails, userId })
     const {
       reconcile_attempts: attempts,
       usage_log_id: usageLogId,
@@ -417,7 +434,7 @@ export async function jobRoutes(app: FastifyInstance) {
       // Read to tell the job's owner (lib/job-owner-output.ts); never sent on this lean answer.
       user_id: _ownerUserId,
       ...rest
-    } = fillJobRenderQuality(maskTrendRunError(judged!, isAdmin), { dropJobType: true }) as Record<string, unknown> & { usage_log_id?: string | null }
+    } = fillJobRenderQuality(maskTrendRunError(judged!, seesDetails), { dropJobType: true }) as Record<string, unknown> & { usage_log_id?: string | null }
     const creditMap = await creditStatusMapFor([usageLogId])
     // Where a job waiting for a slot stands (no gate read for any other job).
     const queues = await queueInfoFor(waitingRowsOf("job", [job]))
@@ -462,6 +479,9 @@ export async function jobRoutes(app: FastifyInstance) {
     }
     const limitNum = Math.min(parseInt(limit, 10) || 50, 100)
     const isAdmin = req.userRole === "admin" || req.userRole === "super_admin"
+    // What each job shows (an admin's view unless the deployment hides its
+    // provider details); whose jobs are listed still follows `isAdmin`.
+    const seesDetails = adminSeesProviderDetails(isAdmin)
     const currentUserId = req.userId
 
     if (!currentUserId) {
@@ -602,7 +622,7 @@ export async function jobRoutes(app: FastifyInstance) {
     // for the page's runs, one per distinct workflow, only for rows with words).
     const cleanedJobs = await runJobsProviderWords(
       visibleJobs.map(({ workflow_executions: _we, ...job }) => withoutFilterEmbeds(job)),
-      { isAdmin, userId: currentUserId },
+      { isAdmin: seesDetails, userId: currentUserId },
     )
     // One usage_logs read for the whole page: each job's billing lifecycle and
     // settled charge. `usage_log_id` is in neither key allowlist, so the
@@ -630,7 +650,7 @@ export async function jobRoutes(app: FastifyInstance) {
     const sanitizedJobs = cleanedJobs.map((job) => {
       // An old render has no stored Preview label: fill it from the order.
       const sanitized = {
-        ...sanitizeJobForPublic(fillJobRenderQuality(job) as JobRecord, isAdmin, { userId: req.userId }),
+        ...sanitizeJobForPublic(fillJobRenderQuality(job) as JobRecord, seesDetails, { userId: req.userId }),
         credit_status: runCredits.get(job.id as string)?.status ?? null,
         ...publicCreditFieldsOf(job.id as string, runCredits),
         ...ownerStateFields(job.id, ownerState),
@@ -693,6 +713,9 @@ export async function jobRoutes(app: FastifyInstance) {
 
     const { jobIds } = parsed.data
     const isAdmin = req.userRole === "admin" || req.userRole === "super_admin"
+    // What each job shows (an admin's view unless the deployment hides its
+    // provider details); which jobs answer still follows `isAdmin`.
+    const seesDetails = adminSeesProviderDetails(isAdmin)
 
     const userId = req.userId
     const { data: jobs, error } = await readWithLaneStamp("job", (stamp) => {
@@ -719,14 +742,14 @@ export async function jobRoutes(app: FastifyInstance) {
     // waiting job, none when none waits. A run's job keeps its provider words
     // only for a reader who can open the run's workflow (runJobsProviderWords,
     // which also takes the run id off).
-    const rows = await runJobsProviderWords((jobs ?? []) as unknown as Record<string, unknown>[], { isAdmin, userId })
+    const rows = await runJobsProviderWords((jobs ?? []) as unknown as Record<string, unknown>[], { isAdmin: seesDetails, userId })
     const queues = await queueInfoFor(waitingRowsOf("job", rows))
     // The reopen restore reads this: an old render's Preview label comes from
     // the order (read-time only; the answer stays lean).
     // Each job's owner also reads its owner-only output fields (lib/job-owner-output.ts); `user_id` is read for that
     // alone and never sent on this lean answer.
     return {
-      data: fillJobsRenderQuality(maskTrendRunErrors(rows, isAdmin), { dropJobType: true }).map((row) => {
+      data: fillJobsRenderQuality(maskTrendRunErrors(rows, seesDetails), { dropJobType: true }).map((row) => {
         const { user_id: _ownerUserId, ...answered } = redactPrivateJobData({ ...withoutLaneStamp(row), ...queueField(String(row.id), queues) }) as Record<string, unknown>
         return withOwnerOnlyRowFields(answered, row as { user_id?: unknown; output_data?: unknown }, { userId })
       }),

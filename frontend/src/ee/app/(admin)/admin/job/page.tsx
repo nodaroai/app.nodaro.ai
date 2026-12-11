@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom"
 import { ArrowLeft, ExternalLink, Loader2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import {
   useAdminChildJobs,
   useAdminJobPage,
@@ -108,16 +109,19 @@ export default function AdminJobPage() {
  * error is the sentence the platform showed and the provider's own words about
  * the failure; a job that kept either one has the section. `afterError` is
  * the page's own job's extra section (its content checks): a child job's card
- * has none, so the page never asks once per child.
+ * has none, so the page never asks once per child. Where the deployment hides
+ * its provider details the words are none, so only the sentence opens it.
  */
 function JobBody({ job, afterError }: { job: AdminJobPageJob | AdminChildJob; afterError?: ReactNode }) {
+  const providerDetailsHidden = useProviderDetailsHidden()
   const full = { input_data: job.input_data, output_data: job.output_data }
   return (
     <div className="flex flex-col gap-6">
       <JobInfoSections job={job} full={full} />
-      {(job.error_message || job.error_detail) && (
+      {(job.error_message || (!providerDetailsHidden && job.error_detail)) && (
         <section className="flex flex-col gap-2" aria-label="Error">
           <h2 className="text-sm font-semibold">Error</h2>
+          {/* JobErrorView leaves the words out where the deployment hides its provider details. */}
           <JobErrorView message={job.error_message} detail={job.error_detail} size="large" />
         </section>
       )}
@@ -204,6 +208,8 @@ function ChildJobsFlow({ jobs, truncated }: { jobs: readonly AdminChildJob[]; tr
 }
 
 function ChildJobCard({ job, step }: { job: AdminChildJob; step: number }) {
+  // Which provider ran the step is not said where the deployment hides its provider details.
+  const providerShown = !useProviderDetailsHidden()
   return (
     <details
       id={anchorOf(job.id)}
@@ -215,7 +221,7 @@ function ChildJobCard({ job, step }: { job: AdminChildJob; step: number }) {
         <span className="font-mono text-xs text-muted-foreground">{step}.</span>
         <span className="font-medium">{rowJobType(job) ?? job.job_type ?? "job"}</span>
         <Badge variant={statusVariant(job.status)} className="text-xs">{job.status}</Badge>
-        <span className="text-xs text-muted-foreground">{job.provider ?? ""}</span>
+        {providerShown && <span className="text-xs text-muted-foreground">{job.provider ?? ""}</span>}
         <span className="text-xs text-muted-foreground">{formatDateTime(job.created_at)}</span>
         <span className="ms-auto flex items-center gap-2">
           <span className="font-mono text-xs text-muted-foreground">{job.id.slice(0, 8)}</span>

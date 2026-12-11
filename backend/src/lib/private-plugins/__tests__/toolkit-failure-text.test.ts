@@ -9,7 +9,7 @@
  * before. The record's reader and the mark are stubbed; the read point runs
  * for real.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { QueryResult, RecordedQuery } from "../../__tests__/fake-supabase-query.js"
 
 const OWNER = "00000000-0000-4000-8000-0000000000a1"
@@ -100,5 +100,50 @@ describe("a plugin's job reads of a failed job whose request the content check a
       readJobsOwnedBy: { [JOB]: SENTENCE, [OTHER]: SENTENCE },
     })
     expect(check.reads).toEqual([])
+  })
+})
+
+describe("readJobsOwnedBy where the deployment hides its provider details (HIDE_PROVIDER_DETAILS)", () => {
+  const storedRow = (id: string) => ({
+    id,
+    status: "failed",
+    user_id: OWNER,
+    output_data: { videoUrl: "https://cdn.example/v.mp4", unchanged: { message: "KIE refused the face." } },
+    error_message: "KIE task failed: timeout",
+    error_hint: null,
+    job_type: "generate-video",
+    input_data: {},
+  })
+
+  beforeEach(() => {
+    db.respond = (q) => (q.table === "jobs" ? { data: [storedRow(JOB)], error: null } : { data: null, error: null })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("unset: the failure text and the output's notices as stored", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "")
+    const [owned] = await buildToolkit().jobs.readJobsOwnedBy!(OWNER, [JOB])
+    expect(owned).toStrictEqual({
+      id: JOB,
+      status: "failed",
+      output_data: { videoUrl: "https://cdn.example/v.mp4", unchanged: { message: "KIE refused the face." } },
+      error_message: "KIE task failed: timeout",
+      error_hint: null,
+    })
+  })
+
+  it("hidden: neither names the provider; the status and the result are as stored", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const [owned] = await buildToolkit().jobs.readJobsOwnedBy!(OWNER, [JOB])
+    expect(owned).toStrictEqual({
+      id: JOB,
+      status: "failed",
+      output_data: { videoUrl: "https://cdn.example/v.mp4", unchanged: { message: "The provider refused the face." } },
+      error_message: "The provider task failed: timeout",
+      error_hint: null,
+    })
   })
 })

@@ -13,6 +13,7 @@
 // tables, or a string with no entry, renders the English.
 import { useCallback } from "react"
 import { useLocaleStore } from "@/lib/locale-store"
+import { providerDetailsHiddenNow, providerSafeLabel, useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import type { LocaleId } from "@nodaro/shared/i18n"
 import { PRESET_CONTENT_HE, type PresetCopy } from "./preset-content.he"
 import type { LocaleLabelTables } from "./label-tables"
@@ -124,15 +125,27 @@ export function useLocalizeNodeGroup(): (name: string) => string {
   return (name: string) => localizeNodeGroup(name, locale)
 }
 
-/** Translate a model description for a locale; unknown copy passes through. */
-export function localizeModelDescription(desc: string, locale: LocaleId): string {
-  return LABEL_TABLES[locale]?.modelDescription[desc] ?? desc
+/**
+ * Translate a model description for a locale; unknown copy passes through. A
+ * deployment that hides its provider details reads it without the hidden
+ * providers' names ("BFL Flux 2 9B via Replicate — fast" -> "BFL Flux 2 9B — fast").
+ */
+export function localizeModelDescription(
+  desc: string,
+  locale: LocaleId,
+  providerDetailsHidden: boolean = providerDetailsHiddenNow(),
+): string {
+  return providerSafeLabel(LABEL_TABLES[locale]?.modelDescription[desc] ?? desc, providerDetailsHidden)
 }
 
-/** Hook: model-description localizer bound to the current locale. */
+/** Hook: model-description localizer bound to the current locale and the provider-details setting. */
 export function useLocalizeModelDescription(): (desc: string) => string {
   const locale = useLocaleStore((s) => s.locale)
-  return useCallback((desc: string) => localizeModelDescription(desc, locale), [locale])
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
+  return useCallback(
+    (desc: string) => localizeModelDescription(desc, locale, providerDetailsHidden),
+    [locale, providerDetailsHidden],
+  )
 }
 
 /** Translate a dropdown option label for a locale; unknown copy passes through. */

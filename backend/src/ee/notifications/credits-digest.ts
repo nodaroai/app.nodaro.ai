@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { KIE_CREDIT_USD } from "../../providers/kie/models.js"
 import { kieCreditReadingBefore, kieCreditReadingsBetween } from "../billing/kie-credit-snapshots.js"
 import { readNotifyState, writeNotifyState } from "./notify-config.js"
@@ -35,6 +36,11 @@ import { sectionBlocks } from "./slack-blocks.js"
  * Only KIE.ai has a balance feed. ElevenLabs, HeyGen, Replicate and the direct
  * LLM lanes are invoiced elsewhere; their cost appears only through the
  * per-run figures.
+ *
+ * Where provider details are hidden (lib/provider-details.ts) the channel is
+ * one the deployment's own admins set and read (`notify_slack_webhook_url` is
+ * an admin setting), so the digest is the credits half alone: no cost, no
+ * provider balance, nothing read that would only feed them.
  */
 
 const PAGE = 1000
@@ -185,22 +191,25 @@ export function buildCreditsDigestMessage(
   identities: Map<string, DigestIdentity>,
   kie: KieSpend | null,
 ): SlackMessage {
+  // Hidden provider details: the credits alone (see the module note), read at call time.
+  const costShown = !providerDetailsHidden()
+  const cost = (usd: number): string => (costShown ? ` — ${fmtUsd(usd)}` : "")
   const shown = usage.perUser.slice(0, CREDITS_DIGEST_MAX_USERS)
   const rest = usage.perUser.slice(CREDITS_DIGEST_MAX_USERS)
   const lines = shown.map((u) => {
     const id = identities.get(u.userId)
     const who = id?.email ?? u.userId
     const tag = id?.internal ? " (internal)" : ""
-    return `• ${who}${tag} — *${fmtInt(u.credits)}* cr — ${fmtUsd(u.usd)} · ${u.runs} run${u.runs === 1 ? "" : "s"}`
+    return `• ${who}${tag} — *${fmtInt(u.credits)}* cr${cost(u.usd)} · ${u.runs} run${u.runs === 1 ? "" : "s"}`
   })
   if (rest.length > 0) {
     const credits = rest.reduce((n, u) => n + u.credits, 0)
     const usd = rest.reduce((n, u) => n + u.usd, 0)
-    lines.push(`…and ${rest.length} more users — ${fmtInt(credits)} cr — ${fmtUsd(usd)}`)
+    lines.push(`…and ${rest.length} more users — ${fmtInt(credits)} cr${cost(usd)}`)
   }
   if (lines.length === 0) lines.push("_No credits were charged._")
 
-  const headline = `Credits ${dateLabel}: ${fmtInt(usage.totalCredits)} cr · cost to us ${fmtUsd(usage.totalUsd)}`
+  const headline = `Credits ${dateLabel}: ${fmtInt(usage.totalCredits)} cr${costShown ? ` · cost to us ${fmtUsd(usage.totalUsd)}` : ""}`
   const footer: string[] = []
   if (usage.inFlightRuns > 0) {
     footer.push(
@@ -208,11 +217,12 @@ export function buildCreditsDigestMessage(
         `(${fmtInt(usage.inFlightCredits)} cr reserved, not counted above).`,
     )
   }
-  footer.push(kieFooter(usage.totalUsd, kie))
+  if (costShown) footer.push(kieFooter(usage.totalUsd, kie))
   const blocks: unknown[] = [
     { type: "header", text: { type: "plain_text", text: headline } },
     ...sectionBlocks(lines),
-    { type: "context", elements: [{ type: "mrkdwn", text: footer.join("\n") }] },
+    // Slack refuses a context element with no text: with nothing to say, no footer.
+    ...(footer.length > 0 ? [{ type: "context", elements: [{ type: "mrkdwn", text: footer.join("\n") }] }] : []),
   ]
   return { text: headline, blocks }
 }
@@ -311,6 +321,24 @@ async function kieSpendFor(fromIso: string, toIso: string): Promise<KieSpend | n
   }
 }
 
+/** The day's usage with what each run cost (provider cost, else the estimate) and the KIE balance movement. */
+async function withCosts(rows: UsageLogRow[], fromIso: string, toIso: string): Promise<{ usage: UsageAggregate; kie: KieSpend | null }> {
+  const jobIds = Array.from(
+    new Set(rows.filter((r) => r.status === "committed").map((r) => r.job_id).filter((id): id is string => Boolean(id))),
+  )
+  const [providerCosts, kie] = await Promise.all([providerCostsFor(jobIds), kieSpendFor(fromIso, toIso)])
+  return { usage: aggregateUsage(rows, providerCosts), kie }
+}
+
+/**
+ * Where provider details are hidden: the credits alone. No cost or balance is
+ * read, and the reservation's estimate is dropped, so not even the order of
+ * users with equal credits follows what their runs cost.
+ */
+function creditsOnly(rows: UsageLogRow[]): { usage: UsageAggregate; kie: null } {
+  return { usage: aggregateUsage(rows.map((r) => ({ ...r, cost_usd: null })), new Map()), kie: null }
+}
+
 // ---------------------------------------------------------------------------
 // The tick entry. Same gate as the signup digest: first tick where the Israel
 // hour == digestHour and today's date is not yet marked sent. Sends on a
@@ -336,11 +364,7 @@ export async function maybeSendCreditsDigest(
     const dateLabel = israelParts(yesterdayStart).date
 
     const rows = await unrefundedUsageRows(fromIso, toIso)
-    const jobIds = Array.from(
-      new Set(rows.filter((r) => r.status === "committed").map((r) => r.job_id).filter((id): id is string => Boolean(id))),
-    )
-    const [providerCosts, kie] = await Promise.all([providerCostsFor(jobIds), kieSpendFor(fromIso, toIso)])
-    const usage = aggregateUsage(rows, providerCosts)
+    const { usage, kie } = providerDetailsHidden() ? creditsOnly(rows) : await withCosts(rows, fromIso, toIso)
     const identities = await identitiesFor(usage.perUser.map((u) => u.userId))
 
     const ok = await post(buildCreditsDigestMessage(dateLabel, usage, identities, kie))

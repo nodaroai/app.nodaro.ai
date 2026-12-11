@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { boundsMessage, wholeIn } from "./format"
 import { InlineConfirm } from "./inline-confirm"
-import type { Bounds, LaneConfig } from "./types"
+import type { Bounds } from "./types"
 import { useSaveProviderCeiling } from "./use-live-usage"
 
 /** The ids the server accepts for a provider (its PUT checks the same). */
@@ -135,11 +135,12 @@ function AddCeiling({ bounds, taken }: { bounds: Bounds; taken: ReadonlySet<stri
 
 /**
  * The most jobs the whole platform runs at once at one provider, whoever asks.
- * A provider with no ceiling is not limited across the platform.
+ * A provider with no ceiling is not limited across the platform. The caller
+ * passes the configuration's ceilings and their bound, which the server leaves
+ * out where the deployment hides its provider details.
  */
-export function ProviderCeilings({ config }: { config: LaneConfig }) {
-  const rows = Object.entries(config.providerCeilings).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  const bounds = config.bounds.providerCeiling
+export function ProviderCeilings({ ceilings, bounds, editable }: { ceilings: Record<string, number>; bounds: Bounds; editable: boolean }) {
+  const rows = Object.entries(ceilings).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   return (
     <section className="space-y-2">
       <h3 className="text-sm font-semibold">Provider ceilings</h3>
@@ -154,11 +155,11 @@ export function ProviderCeilings({ config }: { config: LaneConfig }) {
             <tr className="border-b text-xs text-muted-foreground">
               <th className="py-1.5 pe-3 text-start font-medium">Provider</th>
               <th className="py-1.5 pe-2 text-start font-medium">Ceiling</th>
-              {config.editable && <th className="py-1.5 text-start font-medium"><span className="sr-only">Actions</span></th>}
+              {editable && <th className="py-1.5 text-start font-medium"><span className="sr-only">Actions</span></th>}
             </tr>
           </thead>
           <tbody>
-            {rows.map(([provider, ceiling]) => config.editable ? (
+            {rows.map(([provider, ceiling]) => editable ? (
               <CeilingRow key={provider} provider={provider} ceiling={ceiling} bounds={bounds} />
             ) : (
               <tr key={provider} className="border-b last:border-0">
@@ -169,7 +170,7 @@ export function ProviderCeilings({ config }: { config: LaneConfig }) {
           </tbody>
         </table>
       )}
-      {config.editable && <AddCeiling bounds={bounds} taken={new Set(rows.map(([p]) => p))} />}
+      {editable && <AddCeiling bounds={bounds} taken={new Set(rows.map(([p]) => p))} />}
     </section>
   )
 }

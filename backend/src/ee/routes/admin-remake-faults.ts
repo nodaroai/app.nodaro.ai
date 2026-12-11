@@ -25,6 +25,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
+import { withoutProviderNamesDeep } from "../../lib/provider-names.js"
 import { supabase } from "../../lib/supabase.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { requireAdmin } from "../middleware/require-admin.js"
@@ -93,7 +94,9 @@ const str = (v: unknown): string | null => (typeof v === "string" ? v : null)
 function runOf(row: Rec): RemakeFaultRun | null {
   const id = str(row.id)
   if (id === null) return null
-  const faults = readRemakeFaults(row.faults)
+  // What the engine recorded, without the provider's names where the
+  // deployment hides its provider details (lib/provider-names.ts).
+  const faults = withoutProviderNamesDeep(readRemakeFaults(row.faults))
   return {
     id,
     createdAt: str(row.created_at) ?? "",

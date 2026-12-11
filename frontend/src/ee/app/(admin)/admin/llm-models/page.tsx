@@ -6,8 +6,9 @@ import {
   useAdminLlmModels,
   useToggleLlmModelMutation,
   type AdminLlmModel,
+  type AdminLlmModelsResponse,
 } from "@/ee/hooks/queries/use-admin-queries"
-import { type LlmTier, LLM_CREDIT_RUNGS } from "@nodaro/shared/llm-models"
+import { type LlmCreditRung, type LlmTier, LLM_CREDIT_RUNGS } from "@nodaro/shared/llm-models"
 
 // ── Badge colors ────────────────────────────────────────────────────
 
@@ -23,6 +24,19 @@ const TIER_COLORS: Record<LlmTier, string> = {
   standard: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
   premium: "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border-yellow-500/20",
 }
+
+/**
+ * The credit rungs the server priced, in ladder order. Where the deployment
+ * hides its provider details the server leaves out the rungs that name the
+ * lane a call is served on (`premium-direct`), and so does the page; else it
+ * sends every rung.
+ */
+function servedRungs(tierCosts: AdminLlmModelsResponse["tierCosts"] | undefined): readonly LlmCreditRung[] {
+  return tierCosts ? LLM_CREDIT_RUNGS.filter((rung) => rung in tierCosts) : []
+}
+
+/** The tier grid's columns on a wide screen: one per rung shown. */
+const tierGridColumns = (count: number): string => (count === 3 ? "sm:grid-cols-3" : "sm:grid-cols-4")
 
 // ── Credit Cost Cell ─────────────────────────────────────────────────
 
@@ -108,6 +122,7 @@ export default function AdminLlmModelsPage() {
   const models = data?.models ?? []
   const tierCosts = data?.tierCosts
   const featureCosts = data?.featureCosts
+  const rungs = servedRungs(tierCosts)
   const toggleMut = useToggleLlmModelMutation()
 
   const handleToggle = async (modelId: string, isEnabled: boolean) => {
@@ -179,8 +194,8 @@ export default function AdminLlmModelsPage() {
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3">
             Average Credit Cost by Tier
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-            {LLM_CREDIT_RUNGS.map((tier) => (
+          <div className={`grid grid-cols-2 ${tierGridColumns(rungs.length)} gap-4 text-center`}>
+            {rungs.map((tier) => (
               <div key={tier}>
                 <p className="text-xs text-muted-foreground capitalize">{tier}</p>
                 <p className="text-lg font-bold font-mono">{tierCosts[tier] ?? "--"}</p>
@@ -201,7 +216,7 @@ export default function AdminLlmModelsPage() {
               <thead>
                 <tr className="border-b bg-muted/40 text-xs text-muted-foreground uppercase tracking-wider">
                   <th className="text-left py-2 px-4 font-medium">Feature</th>
-                  {LLM_CREDIT_RUNGS.map((rung) => (
+                  {rungs.map((rung) => (
                     <th key={rung} className="text-left py-2 px-4 font-medium">{rung}</th>
                   ))}
                 </tr>
@@ -210,7 +225,7 @@ export default function AdminLlmModelsPage() {
                 {Object.entries(featureCosts).map(([feature, costs]) => (
                   <tr key={feature} className="border-b last:border-b-0 hover:bg-muted/30 transition-colors">
                     <td className="py-2 px-4 font-mono text-sm">{feature}</td>
-                    {LLM_CREDIT_RUNGS.map((rung) => (
+                    {rungs.map((rung) => (
                       <td key={rung} className="py-2 px-4"><CreditCostCell value={costs[rung] ?? null} /></td>
                     ))}
                   </tr>

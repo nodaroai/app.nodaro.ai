@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify from "fastify"
 import { newSession } from "../../session.js"
 import type { Scope } from "../../../scopes.js"
@@ -533,5 +533,102 @@ describe("diagnose_run tool", () => {
       { nodeId: "gvp-b", nodeType: "generate-video-pro", status: "completed", jobId: "job-b" },
       { nodeId: "txt", nodeType: "text-prompt", status: "completed", jobId: null },
     ])
+  })
+})
+
+// A deployment that hides its provider details (HIDE_PROVIDER_DETAILS, lib/provider-details.ts):
+// no failure names a provider, the provider's own words are withheld, and the model a job asked
+// for is not served as its `provider`.
+describe("diagnose_run — where the deployment hides its provider details", () => {
+  const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+  beforeEach(() => {
+    delete process.env.HIDE_PROVIDER_DETAILS
+  })
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+    else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+  })
+
+  /** A failed run of the caller's own workflow: one node with its job, one without. */
+  function mockFailedRun(): void {
+    mockSupabase({
+      mcpWorkflow: { id: "wf-1", user_id: "u1" },
+      execution: {
+        id: "exec1",
+        status: "failed",
+        workflow_id: "wf-1",
+        node_states: {
+          n1: { status: "failed", nodeType: "image-to-video", jobId: "job-v", error: "node-level error" },
+          n2: { status: "failed", nodeType: "generate-image", error: "fal.ai rejected the request", errorDetail: "fal.run said: bad size" },
+        },
+        error_message: "KIE task failed on 2 nodes",
+      },
+      jobsBatch: [
+        {
+          id: "job-v",
+          status: "failed",
+          error_message: "Replicate prediction failed: timeout",
+          error_detail: "replicate.delivery returned 503",
+          input_data: { provider: "runway-kie", prompt: "Replicate this look" },
+          credits_actual: null,
+        },
+      ],
+    })
+  }
+
+  async function diagnose(id: string) {
+    const server = buildServer()
+    registerDiagnose({ server, session: diagnoseSession(), fastify: Fastify() })
+    return parse(await callTool(server, "diagnose_run", { id }))
+  }
+
+  it("unset: the run's error, each failure's provider, error and words are served as saved", async () => {
+    mockFailedRun()
+    const out = await diagnose("exec1")
+    expect(out.executionError).toBe("KIE task failed on 2 nodes")
+    const byNode = Object.fromEntries(out.failures.map((f: { nodeId: string }) => [f.nodeId, f]))
+    expect(byNode.n1.provider).toBe("runway-kie")
+    expect(byNode.n1.error).toBe("Replicate prediction failed: timeout")
+    expect(byNode.n1.providerReason).toBe("replicate.delivery returned 503")
+    expect(byNode.n1.class).toBe("timeout")
+    expect(byNode.n2.error).toBe("fal.ai rejected the request")
+    expect(byNode.n2.providerReason).toBe("fal.run said: bad size")
+  })
+
+  it("set: no provider named, no words, and no provider field; the class is read the same", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    mockFailedRun()
+    const out = await diagnose("exec1")
+    expect(out.executionError).toBe("The provider task failed on 2 nodes")
+    const byNode = Object.fromEntries(out.failures.map((f: { nodeId: string }) => [f.nodeId, f]))
+    expect(byNode.n1.provider).toBeNull()
+    expect(byNode.n1.error).toBe("The provider prediction failed: timeout")
+    expect(byNode.n1).not.toHaveProperty("providerReason")
+    expect(byNode.n1.class).toBe("timeout")
+    expect(byNode.n2.error).toBe("The provider rejected the request")
+    expect(byNode.n2).not.toHaveProperty("providerReason")
+    expect(JSON.stringify(out)).not.toMatch(/\b(?:kie|replicate|fal)\b/i)
+  })
+
+  it("set: a single failed job reads the same way", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    mockSupabase({
+      execution: null,
+      jobSingle: {
+        id: "job-1",
+        status: "failed",
+        job_type: "image-to-video",
+        user_id: "u1",
+        error_message: "KIE task failed: timeout",
+        error_detail: "replicate.delivery returned 503",
+        input_data: { provider: "runway-kie" },
+        credits_actual: null,
+      },
+    })
+    const out = await diagnose("job-1")
+    expect(out.failures).toHaveLength(1)
+    expect(out.failures[0].provider).toBeNull()
+    expect(out.failures[0].error).toBe("The provider task failed: timeout")
+    expect(out.failures[0]).not.toHaveProperty("providerReason")
   })
 })

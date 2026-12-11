@@ -21,6 +21,7 @@ import {
   type PricingPageModel,
   type PricingPageText,
 } from "@nodaro/shared/pricing-page"
+import { discoveryText } from "../../../lib/discovery-text.js"
 import { pricedAsId } from "../../../lib/retired-price-id.js"
 import { modelAvailabilityRefusal } from "../model-availability.js"
 import type { PricingPageLocalized, PricingPageRow } from "./content.js"
@@ -68,6 +69,14 @@ const UNRESTRICTED: PriceRowFacts = { isEnabled: true, tierRestriction: null }
 export function listedCatalog(isDenied: (id: string) => boolean): ModelCatalogEntry[] {
   return listModels().filter((m) => m.mcpHidden !== true && !isDenied(m.id) && canonicalVideoProvider(m.id) === m.id)
 }
+
+/**
+ * A model's name as `GET /v1/models` serves it (lib/discovery-text.ts): where
+ * the deployment hides its provider details, a catalog label that names the
+ * provider serving the model ("Runway (via …)") is served without it. The
+ * same string otherwise.
+ */
+export const labelOf = (entry: ModelCatalogEntry): string => discoveryText(entry.label)
 
 /** The price list's ids by the part before their first `:` (an own id's model id), built once per price list. */
 const idsByHead = new WeakMap<ReadonlyMap<string, PriceRowFacts>, ReadonlyMap<string, readonly string[]>>()
@@ -200,7 +209,7 @@ export function cardModels(rows: readonly PricingPageRow[], ctx: ModelsContext):
   const shown = rows.flatMap((row) => {
     const resolved = resolveCardRow(row, ctx)
     if ("problem" in resolved || !showable(resolved.request)) return []
-    const words = { name: textOf(resolved.entry.label, row.name, row.names), note: textOf("", row.note, row.notes) }
+    const words = { name: textOf(labelOf(resolved.entry), row.name, row.names), note: textOf("", row.note, row.notes) }
     return [modelOf(resolved.entry, resolved.request, words, ctx)]
   })
   return shown.map((model, i) => ({
@@ -266,7 +275,7 @@ const seenAs = (row: PricingPageModel): string => JSON.stringify([row.name, row.
  * this file).
  */
 export function tableModels(hidden: ReadonlySet<string>, ctx: ModelsContext): PricingPageModel[] {
-  const words = (entry: ModelCatalogEntry) => ({ name: textOf(entry.label, ""), note: textOf("", "") })
+  const words = (entry: ModelCatalogEntry) => ({ name: textOf(labelOf(entry), ""), note: textOf("", "") })
   const all = ctx.catalog
     .filter((entry) => !hidden.has(entry.id))
     .flatMap((entry) => tableRequestsOf(entry, ctx).map((request) => modelOf(entry, request, words(entry), ctx)))

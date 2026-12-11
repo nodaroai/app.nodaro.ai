@@ -2,6 +2,7 @@ import { getModel } from "@nodaro/shared/model-catalog"
 import { useQuery } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { useCatalogModelLabel } from "@/lib/catalog-model-text"
 import { hasAdmin } from "@/lib/edition"
 import { RemakeFaultChips } from "@/ee/components/admin/remake-fault-chips"
 import {
@@ -44,9 +45,11 @@ function scalar(input: Record<string, unknown>, keys: readonly string[]): string
 
 /** Only recorded generation parameters: no guessed defaults or request payload dumps. */
 export function JobGenerationDetails({ input }: { input: Record<string, unknown> | null }) {
+  const catalogLabel = useCatalogModelLabel()
   if (!input) return null
   const modelId = scalar(input, ["model", "modelId", "modelIdentifier", "provider"])
-  const model = typeof modelId === "string" ? getModel(modelId) : undefined
+  const modelName = typeof modelId === "string" ? catalogLabel(modelId) : undefined
+  const catalogued = typeof modelId === "string" && getModel(modelId) !== undefined
   const values = fields.flatMap(([label, keys, suffix]) => {
     const value = scalar(input, keys)
     if (value === undefined) return []
@@ -57,8 +60,8 @@ export function JobGenerationDetails({ input }: { input: Record<string, unknown>
   return <>
     {typeof modelId === "string" && <div className="min-w-0">
       <span className="text-muted-foreground">Model</span>
-      <p className="break-words">{model?.label ?? modelId}</p>
-      {model && model.label !== modelId && <p className="break-all font-mono text-xs text-muted-foreground">{modelId}</p>}
+      <p className="break-words">{modelName}</p>
+      {catalogued && modelName !== modelId && <p className="break-all font-mono text-xs text-muted-foreground">{modelId}</p>}
     </div>}
     {values.map(({label,text}) => <div key={label} className="min-w-0">
       <span className="text-muted-foreground">{label}</span>

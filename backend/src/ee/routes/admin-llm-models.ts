@@ -1,10 +1,12 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { noteModelSwitch } from "../../lib/model-switch.js"
 import { writeModelPricing } from "../billing/model-pricing-write.js"
+import { PROVIDER_LANE_RUNGS } from "../billing/model-pricing-served.js"
 import {
   LLM_MODELS,
   LLM_FEATURE_DEFAULTS,
@@ -16,6 +18,20 @@ import {
 } from "@nodaro/shared/llm-models"
 /** Derive credit features from the shared LlmFeature type (single source of truth) */
 const LLM_CREDIT_FEATURES = Object.keys(LLM_FEATURE_DEFAULTS) as LlmFeature[]
+
+/** The rungs this deployment shows its admins, in ladder order. */
+function servedRungs(): readonly LlmCreditRung[] {
+  return providerDetailsHidden() ? LLM_CREDIT_RUNGS.filter((rung) => !PROVIDER_LANE_RUNGS.includes(rung)) : LLM_CREDIT_RUNGS
+}
+
+/**
+ * The price list in charged prices (ee/billing/charged-price-entry.ts), loaded
+ * only where provider details are hidden: there a rung's price is what a call
+ * is charged, never the list's own price before the markup, from which the
+ * markup could be worked out. A deployment that shows them never loads it, so
+ * its answer is as it was.
+ */
+const chargedPrices = () => import("../billing/charged-price-entry.js")
 
 const toggleBody = z.object({
   isEnabled: z.boolean(),
@@ -43,21 +59,27 @@ export async function adminLlmModelsRoutes(app: FastifyInstance) {
       (pricingRows ?? []).map((r) => [r.model_identifier, r])
     )
 
-    // Build per-feature credit cost map — one entry per credit rung
+    // Build per-feature credit cost map — one entry per credit rung served
     // (economy / standard / premium / premium-direct), from the shared list.
-    const featureCosts: Record<string, Record<LlmCreditRung, number | null>> = {}
+    const rungs = servedRungs()
+    const charged = providerDetailsHidden() ? await (await chargedPrices()).loadChargedPricing() : null
+    const featureCosts: Record<string, Partial<Record<LlmCreditRung, number | null>>> = {}
     for (const feature of LLM_CREDIT_FEATURES) {
       featureCosts[feature] = Object.fromEntries(
-        LLM_CREDIT_RUNGS.map((rung) => [rung, pricingMap.get(llmCreditIdForRung(feature, rung))?.credit_cost ?? null]),
-      ) as Record<LlmCreditRung, number | null>
+        rungs.map((rung) => {
+          const id = llmCreditIdForRung(feature, rung)
+          const stored = pricingMap.get(id)?.credit_cost ?? null
+          return [rung, charged && stored !== null ? charged.charged(id, stored) : stored]
+        }),
+      ) as Partial<Record<LlmCreditRung, number | null>>
     }
 
     // Average credit cost per rung
-    const tierCosts = Object.fromEntries(LLM_CREDIT_RUNGS.map((rung) => [rung, null])) as Record<LlmCreditRung, number | null>
-    for (const tier of LLM_CREDIT_RUNGS) {
+    const tierCosts = Object.fromEntries(rungs.map((rung) => [rung, null])) as Partial<Record<LlmCreditRung, number | null>>
+    for (const tier of rungs) {
       const values = Object.values(featureCosts)
         .map((fc) => fc[tier])
-        .filter((v): v is number => v !== null)
+        .filter((v): v is number => v !== null && v !== undefined)
       if (values.length > 0) {
         tierCosts[tier] = Math.round(values.reduce((a, b) => a + b, 0) / values.length)
       }

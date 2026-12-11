@@ -292,6 +292,12 @@ services:
       # until Render final). Off by default while it rolls out; "true" turns
       # it on for both the API and the editor. Restart to apply.
       PREVIEW_STOP_RULE_ENABLED: ${PREVIEW_STOP_RULE_ENABLED:-}
+      # Hides from everyone who uses this install, its admins included, which
+      # provider served each generation, what it cost, and the routing between
+      # providers: "true" or "1". Unset, blank, "false" or "0" shows them; any
+      # other value stops the API from starting. What runs is unchanged.
+      # Restart to apply.
+      HIDE_PROVIDER_DETAILS: ${HIDE_PROVIDER_DETAILS:-}
       # Deployment surface profile (B1) — inline JSON or @/path/to/profile.json.
       # Narrows the UI: hide nav/tabs, deny nodes/models, set brand/siblings/auth,
       # force outputs private. BUSINESS+ ONLY — this community edition ignores it

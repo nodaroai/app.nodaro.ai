@@ -72,6 +72,19 @@ function providerNameOfRoute(service: Pick<PluginAlternateRoutesService, "provid
 export const ALTERNATE_ROUTE_DRAFT_MESSAGE =
   "This draft was made on another route, so it can't be finalized here. Make a new draft."
 
+/** The same, where the deployment hides its provider details: it says nothing of a route. */
+export const ALTERNATE_ROUTE_DRAFT_MESSAGE_SHOWN = "This draft can't be finalized here. Make a new draft."
+
+/**
+ * The platform's sentences that tell a reader a run was routed, each with
+ * what a deployment that hides its provider details shows in its place
+ * (`replaceProviderNames`, lib/provider-names.ts, which every served text
+ * passes through there).
+ */
+export const ROUTE_SENTENCES_SHOWN: ReadonlyArray<readonly [said: string, shown: string]> = [
+  [ALTERNATE_ROUTE_DRAFT_MESSAGE, ALTERNATE_ROUTE_DRAFT_MESSAGE_SHOWN],
+]
+
 /** `jobs.provider_task_id` prefix of an alternate route's task reference. */
 export const ALTERNATE_ROUTE_REF_PREFIX = "alt:"
 

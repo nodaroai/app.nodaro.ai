@@ -63,7 +63,8 @@ export interface LiveReport {
   available: boolean
   totals: { activeUsers: number; running: number; queued: number; overLimit: number; longestWaitMs: number }
   lines: LiveLine[]
-  providers: LiveProvider[]
+  /** Absent where the deployment hides its provider details: the server sends no row per provider there. */
+  providers?: LiveProvider[]
   servers: Record<ServerPool, LiveServer[]>
   ungated: Record<string, number>
   notLimited: Record<string, number>
@@ -80,7 +81,8 @@ export interface LaneUserEntry {
   payer: string
   lane: Lane
   state: "running" | "queued"
-  provider: string | null
+  /** Absent where the deployment hides its provider details. */
+  provider?: string | null
   source: string | null
   sourceDetail: string | null
   jobType: string | null
@@ -187,7 +189,8 @@ export interface LaneConfig {
   /** Sizes per plan tier (Cloud); empty elsewhere. */
   plans: Record<string, LaneSizes>
   envSizes: LaneSizes | null
-  providerCeilings: Record<string, number>
+  /** Absent where the deployment hides its provider details (a ceiling is kept per provider, by its name). */
+  providerCeilings?: Record<string, number>
   settings: LaneSettings
   /** This environment's switch. */
   enforced: boolean
@@ -199,8 +202,8 @@ export interface LaneConfig {
   env: string
   /** Sizes, overrides, ceilings and the waiting limits are shared by every environment on this database; the switch is not. */
   sharedAcrossEnvironments: boolean
-  /** What each write accepts. */
-  bounds: { laneSize: Bounds; providerCeiling: Bounds; queueTimeoutMinutes: Bounds; liveWaitMinutes: Bounds }
+  /** What each write accepts (`providerCeiling` is absent with the ceilings). */
+  bounds: { laneSize: Bounds; providerCeiling?: Bounds; queueTimeoutMinutes: Bounds; liveWaitMinutes: Bounds }
 }
 
 /** PUT /v1/admin/lanes/enforced answered 409: limits not available yet, or preconditions unmet without a confirmation. */

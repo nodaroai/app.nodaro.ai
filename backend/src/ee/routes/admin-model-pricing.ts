@@ -8,16 +8,29 @@
  * The price sheet's routes are ee/routes/admin-price-sheet.ts; Admin -> Models'
  * save is ee/routes/admin-credits.ts. A failure the admin cannot act on
  * answers a general sentence; the database's own message is logged.
+ *
+ * Where the deployment hides its provider details these routes answer in
+ * charged prices, and a price sent is a charged price
+ * (ee/billing/charged-price-entry.ts).
  */
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { noteModelSwitch } from "../../lib/model-switch.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { writeModelPricing } from "../billing/model-pricing-write.js"
 import { creditCostSchema, modelPricingReasonSchema } from "../billing/model-pricing-save.js"
+import { LANE_PRICE_ID_PATTERNS, chargedPricingRow, chargedPricingRows, servedPricingRow, servedPricingRows } from "../billing/model-pricing-served.js"
+
+/**
+ * The price list in charged prices (ee/billing/charged-price-entry.ts), loaded
+ * only where provider details are hidden: a deployment that shows them never
+ * loads it, so its answers are as they were.
+ */
+const chargedPrices = () => import("../billing/charged-price-entry.js")
 
 const upsertModelPricingBody = z.object({
   modelIdentifier: z.string().min(1),
@@ -63,9 +76,10 @@ export async function adminModelPricingRoutes(app: FastifyInstance) {
     const limit = Math.min(200, Math.max(1, parseInt(query.limit ?? "100", 10) || 100))
     const offset = Math.max(0, parseInt(query.offset ?? "0", 10) || 0)
 
-    const { data, error, count } = await supabase
-      .from("model_pricing")
-      .select("*", { count: "exact" })
+    const listed = supabase.from("model_pricing").select("*", { count: "exact" })
+    // Where provider details are hidden, a price id named for a lane is neither listed nor counted (model-pricing-served.ts).
+    const kept = providerDetailsHidden() ? LANE_PRICE_ID_PATTERNS.reduce((query, pattern) => query.not("model_identifier", "like", pattern), listed) : listed
+    const { data, error, count } = await kept
       .order("category", { ascending: true })
       // A total order: `category` alone ties, and offset pages over tied rows
       // can repeat one row and never return another.
@@ -78,7 +92,9 @@ export async function adminModelPricingRoutes(app: FastifyInstance) {
       })
     }
 
-    return { data: data ?? [], total: count ?? 0, limit, offset }
+    // Where provider details are hidden, in charged prices only.
+    if (providerDetailsHidden()) return { data: chargedPricingRows(data ?? [], await (await chargedPrices()).loadChargedPricing()), total: count ?? 0, limit, offset }
+    return { data: servedPricingRows(data ?? []), total: count ?? 0, limit, offset }
   })
 
   /**
@@ -95,6 +111,20 @@ export async function adminModelPricingRoutes(app: FastifyInstance) {
 
     const { modelIdentifier, displayName, category, creditCost, isEnabled, tierRestriction, reason } = parsed.data
 
+    // Where provider details are hidden `creditCost` is the price a run is charged: stored as the price whose charge
+    // it is exactly, refused (400) where none is or where the platform sets the price and it is not sent as it is.
+    const charged = providerDetailsHidden() ? await chargedPrices() : null
+    const pricing = charged ? await charged.loadChargedPricing() : null
+    const save = charged && pricing ? await charged.chargedSaveOf(pricing, modelIdentifier, creditCost) : null
+    if (save?.kind === "unread") {
+      return reply.status(500).send({
+        error: { code: "internal_error", message: logged(req, "a price-list row could not be read", save.message) },
+      })
+    }
+    if (save?.kind === "refuse") return reply.status(400).send(save.body)
+    // The price written: as sent; where provider details are hidden the one whose charge was sent, or none (left as it is).
+    const stored = save === null ? creditCost : save.base
+
     // The one write of the admin routes (ee/billing/model-pricing-write.ts): the row's
     // history, and the admin's lock when this sets or changes its price.
     const saved = await writeModelPricing({
@@ -103,7 +133,7 @@ export async function adminModelPricingRoutes(app: FastifyInstance) {
       fields: {
         display_name: displayName,
         category,
-        credit_cost: creditCost,
+        ...(stored !== undefined ? { credit_cost: stored } : {}),
         is_enabled: isEnabled,
         tier_restriction: tierRestriction,
       },
@@ -121,7 +151,8 @@ export async function adminModelPricingRoutes(app: FastifyInstance) {
 
     // The switch also hides the model (lib/model-switch.ts).
     noteModelSwitch(modelIdentifier, isEnabled)
-    return { data: saved.row }
+    if (pricing) return { data: chargedPricingRow(saved.row, pricing) }
+    return { data: servedPricingRow(saved.row) }
   })
 
   /**
@@ -179,7 +210,9 @@ export async function adminModelPricingRoutes(app: FastifyInstance) {
     // addressed by its id, so the identifier comes back with it.
     const identifier = saved.row.model_identifier
     if (typeof identifier === "string") noteModelSwitch(identifier, isEnabled)
-    return { data: saved.row }
+    // Where provider details are hidden, in charged prices.
+    if (providerDetailsHidden()) return { data: chargedPricingRow(saved.row, await (await chargedPrices()).loadChargedPricing()) }
+    return { data: servedPricingRow(saved.row) }
   })
 
   /**

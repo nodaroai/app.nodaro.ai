@@ -15,6 +15,8 @@ import { AT, answer, config, enforcedReport, lockedConfig, unmetConfig } from ".
 
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
 vi.mock("@/lib/edition", () => ({ hasAdmin: () => true, hasCredits: () => true }))
+const surface = vi.hoisted(() => ({ providerDetailsHidden: false }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => surface.providerDetailsHidden }))
 const toastError = vi.hoisted(() => vi.fn())
 vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }))
 
@@ -61,7 +63,7 @@ function serve(s: Serve = {}) {
     if (method === "PUT" && u.startsWith("/v1/admin/lanes/providers/")) {
       const provider = u.slice("/v1/admin/lanes/providers/".length)
       const { ceiling } = JSON.parse(String(init?.body)) as { ceiling: number | null }
-      const rest = Object.fromEntries(Object.entries(current.providerCeilings).filter(([p]) => p !== provider))
+      const rest = Object.fromEntries(Object.entries(current.providerCeilings ?? {}).filter(([p]) => p !== provider))
       current = { ...current, providerCeilings: ceiling === null ? rest : { ...rest, [provider]: ceiling } }
       return answer({ provider, ceiling, applied: true })
     }
@@ -79,6 +81,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock)
   localStorage.clear()
   toastError.mockReset()
+  surface.providerDetailsHidden = false
   vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(AT).getTime() })
 })
 afterEach(() => {
@@ -215,6 +218,46 @@ describe("Live usage → Settings", () => {
     serve({ liveStatus: 403 })
     renderPage()
     expect(await openSettings()).toBeInTheDocument()
+  })
+})
+
+/** The configuration as a deployment that hides its provider details answers it: no ceilings, no bound for one. */
+function configWithoutCeilings(): LaneConfig {
+  const { providerCeilings: _ceilings, bounds, ...rest } = config(true)
+  const { providerCeiling: _bound, ...otherBounds } = bounds
+  return { ...rest, bounds: otherBounds }
+}
+
+describe("Live usage → Settings where the deployment hides its provider details", () => {
+  it("shows no provider ceilings and leaves them out of what is shared", async () => {
+    surface.providerDetailsHidden = true
+    serve({ config: configWithoutCeilings() })
+    renderPage()
+    const tab = await openSettings()
+    expect(await within(tab).findByText(/^Plan sizes, user overrides and the waiting limits are shared by every environment/)).toBeInTheDocument()
+    expect(within(tab).queryByText(/provider ceilings/)).not.toBeInTheDocument()
+    expect(within(tab).queryByRole("heading", { name: "Provider ceilings" })).not.toBeInTheDocument()
+    expect(within(tab).queryByRole("button", { name: "Add ceiling" })).not.toBeInTheDocument()
+    expect(within(tab).getByRole("table", { name: "Plan sizes" })).toBeInTheDocument()
+    expect(within(tab).getByRole("group", { name: "Waiting limits" })).toBeInTheDocument()
+  })
+
+  it("leaves the ceilings out while the deployment's answer says to, even if a configuration still carried them", async () => {
+    surface.providerDetailsHidden = true
+    serve()
+    renderPage()
+    const tab = await openSettings()
+    await within(tab).findByRole("table", { name: "Plan sizes" })
+    expect(within(tab).queryByRole("heading", { name: "Provider ceilings" })).not.toBeInTheDocument()
+    expect(within(tab).queryByText(/kie/)).not.toBeInTheDocument()
+  })
+
+  it("with provider details shown the ceilings and their mention are there", async () => {
+    serve()
+    renderPage()
+    const tab = await openSettings()
+    expect(await within(tab).findByRole("heading", { name: "Provider ceilings" })).toBeInTheDocument()
+    expect(within(tab).getByText(/^Plan sizes, user overrides, provider ceilings and the waiting limits are shared/)).toBeInTheDocument()
   })
 })
 

@@ -123,6 +123,26 @@ describe("runImageGeneration", () => {
     expect(mockToastSuccess).toHaveBeenCalledWith("Image generation complete")
   })
 
+  it("keeps the generation's task on the node for a task-chained edit, under either of its output names", async () => {
+    for (const output_data of [
+      { imageUrl: "http://img.png", kieTaskId: "task-img" },
+      { imageUrl: "http://img.png", providerTaskId: "task-img" },
+    ]) {
+      vi.useFakeTimers()
+      mockGenerateImage.mockResolvedValue({ jobId: "j-img" })
+      mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data })
+      mockNodes = [workflowNode("n1", "generate-image", { generatedResults: [] })]
+      const promise = runImageGeneration("n1", "prompt", makeCtx())
+      await vi.advanceTimersByTimeAsync(100)
+      await vi.advanceTimersByTimeAsync(2000)
+      await promise
+      const data = mockNodes[0].data as Record<string, unknown>
+      expect(data.kieTaskId, JSON.stringify(output_data)).toBe("task-img")
+      expect(data).not.toHaveProperty("providerTaskId")
+      vi.useRealTimers()
+    }
+  })
+
   it("rejects when API call fails", async () => {
     mockGenerateImage.mockRejectedValue(new Error("API down"))
     const promise = runImageGeneration("n1", "prompt", makeCtx())
@@ -202,6 +222,21 @@ describe("runVideoGeneration", () => {
     expect(data.generatedResults[0]).toMatchObject({ kieTaskId: "task-grok", recordedResolution: "480p" })
     expect(data.resolution).toBe("720p")
     expect(data).not.toHaveProperty("recordedResolution")
+  })
+
+  it("a take served with its task as providerTaskId alone (a deployment that hides its provider details) records it the same way", async () => {
+    vi.useFakeTimers()
+    mockGenerateVideo.mockResolvedValue({ jobId: "j-hidden" })
+    mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data: { videoUrl: "http://vid.mp4", providerTaskId: "task-grok", recordedResolution: "480p" } })
+    mockNodes = [workflowNode("n1", "generate-video", { generatedResults: [] })]
+    const promise = runVideoGeneration("n1", "http://frame.png", makeCtx())
+    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(2000)
+    await promise
+    const data = mockNodes[0].data as Record<string, unknown> & { generatedResults: Array<Record<string, unknown>> }
+    expect(data.kieTaskId).toBe("task-grok")
+    expect(data.generatedResults[0]).toMatchObject({ url: "http://vid.mp4", kieTaskId: "task-grok", recordedResolution: "480p" })
+    expect(data).not.toHaveProperty("providerTaskId")
   })
 
   it("forwards a Seedance reference task type, and sends no key when there is none", () => {

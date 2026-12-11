@@ -18,6 +18,9 @@ vi.mock("@/ee/hooks/queries/use-admin-user-lookup", () => ({
   // The debounce is the hooks' own; here a value settles at once.
   useDebouncedValue: <T,>(v: T) => v,
 }))
+// Whether the deployment hides its provider details (the server's HIDE_PROVIDER_DETAILS).
+const deployment = vi.hoisted(() => ({ hidesProviderDetails: false }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => deployment.hidesProviderDetails }))
 
 import {
   useAdminJobDetail,
@@ -71,6 +74,7 @@ function renderAt(url: string) {
 const lastJobsCall = () => vi.mocked(useAdminJobs).mock.calls.at(-1)!
 
 beforeEach(() => {
+  deployment.hidesProviderDetails = false
   vi.mocked(useAdminJobs).mockReturnValue({
     data: { jobs: [], userNotFound: true, filtersUnavailable: false },
     isLoading: false,
@@ -414,6 +418,104 @@ describe("AdminJobsPage", () => {
         cleanup()
         reads(UNREAD)
         expect(errorTab(openDetail())).toBeNull()
+      })
+
+      describe("where the deployment hides its provider details", () => {
+        beforeEach(() => {
+          deployment.hidesProviderDetails = true
+        })
+
+        it("shows the platform's sentence and never the provider's words, even where a read still carries them", () => {
+          reads(whole(FAILED.error_message, WORDS))
+          const dialog = openErrorTab()
+          expect(within(dialog).getByText(FAILED.error_message)).toBeTruthy()
+          expect(within(dialog).queryByText("Provider's words")).toBeNull()
+          expect(within(dialog).queryByText(WORDS)).toBeNull()
+        })
+
+        it("says nothing of words that could not be read", () => {
+          reads(UNREAD)
+          const dialog = openErrorTab()
+          expect(within(dialog).getByText(FAILED.error_message)).toBeTruthy()
+          expect(within(dialog).queryByText(UNREAD_NOTICE)).toBeNull()
+          cleanup()
+          // A failure with no sentence has nothing to show: no Error tab.
+          reads(UNREAD)
+          expect(errorTab(openDetail(UNEXPLAINED))).toBeNull()
+          cleanup()
+          reads(whole(null, WORDS))
+          expect(errorTab(openDetail(UNEXPLAINED))).toBeNull()
+        })
+      })
+    })
+
+    describe("which provider ran a job and what it cost", () => {
+      // A row as a server that still sends them would: a provider, its kind, task and call, and the costs.
+      const DETAILED = {
+        ...ROW,
+        provider: "kie",
+        provider_cost: 0.2,
+        display_cost: 0.26,
+        credit: { status: "committed" as const, charged: 259, held: 259, released: 0, run: null },
+        provider_kind: "kie-market",
+        provider_task_id: "task-123",
+        provider_call_started_at: "2026-11-01T12:00:05Z",
+        reconcile_attempts: 2,
+      }
+
+      /** The table with the row; the open dialog hides the table from the accessibility tree, so it is read first. */
+      function renderDetailed() {
+        vi.mocked(useAdminJobs).mockReturnValue({
+          data: { jobs: [DETAILED], userNotFound: false, filtersUnavailable: false },
+          isLoading: false,
+        } as unknown as ReturnType<typeof useAdminJobs>)
+        renderAt("/admin/jobs")
+        return screen.getByText(DETAILED.id.slice(0, 8)).closest("tr")!
+      }
+
+      function openDialog(row: HTMLElement) {
+        fireEvent.click(within(row).getByRole("button", { name: "Job details" }))
+        return screen.getByRole("dialog")
+      }
+
+      it("are columns, facts and a comparison where the deployment shows them", () => {
+        const row = renderDetailed()
+        expect(screen.getByRole("columnheader", { name: "Provider" })).toBeTruthy()
+        expect(screen.getByRole("columnheader", { name: "Cost" })).toBeTruthy()
+        expect(within(row).getByText("kie")).toBeTruthy()
+        const dialog = openDialog(row)
+        for (const label of ["Provider", "Cost", "Provider Cost", "Provider Kind", "Provider Task ID", "Provider Call Started"]) {
+          expect(within(dialog).getByText(label)).toBeTruthy()
+        }
+        expect(within(dialog).getByText("$0.3180 above the provider cost")).toBeTruthy()
+      })
+
+      it("are left out where the deployment hides them, the charge and the reconciliation attempts kept", () => {
+        deployment.hidesProviderDetails = true
+        const row = renderDetailed()
+        expect(screen.getByRole("columnheader", { name: "Credits" })).toBeTruthy()
+        expect(screen.queryByRole("columnheader", { name: "Provider" })).toBeNull()
+        expect(screen.queryByRole("columnheader", { name: "Cost" })).toBeNull()
+        expect(within(row).queryByText("kie")).toBeNull()
+        const dialog = openDialog(row)
+        for (const label of ["Provider", "Cost", "Provider Cost", "Provider Kind", "Provider Task ID", "Provider Call Started"]) {
+          expect(within(dialog).queryByText(label)).toBeNull()
+        }
+        expect(within(dialog).queryByText("task-123")).toBeNull()
+        expect(within(dialog).queryByText(/provider cost/)).toBeNull()
+        expect(within(dialog).getByText("$0.5180 (259 credits at $0.002 per credit)")).toBeTruthy()
+        expect(within(dialog).getByText("Reconcile Attempts")).toBeTruthy()
+      })
+
+      it("leave the empty table's line across every column shown", () => {
+        deployment.hidesProviderDetails = true
+        vi.mocked(useAdminJobs).mockReturnValue({
+          data: { jobs: [], userNotFound: false, filtersUnavailable: false },
+          isLoading: false,
+        } as unknown as ReturnType<typeof useAdminJobs>)
+        renderAt("/admin/jobs")
+        expect(screen.getAllByRole("columnheader")).toHaveLength(11)
+        expect(screen.getByText("No jobs found.").closest("td")!.getAttribute("colspan")).toBe("11")
       })
     })
   })

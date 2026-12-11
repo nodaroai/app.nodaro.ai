@@ -1,4 +1,5 @@
 import { useId } from "react"
+import { ProviderDetailPage } from "@/ee/components/admin/provider-detail-page"
 import { useVideoRouteDraft } from "@/ee/hooks/use-video-route-draft"
 import { Loader2, Route as RouteIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -197,7 +198,19 @@ function ModelRow({
   )
 }
 
+/**
+ * Not served where the deployment hides its provider details: the page then says so and asks for nothing. Its own
+ * heading names the routing that deployment does not show, so the notice has none.
+ */
 export default function AdminVideoRoutePage() {
+  return (
+    <ProviderDetailPage>
+      <VideoRouteScreen />
+    </ProviderDetailPage>
+  )
+}
+
+function VideoRouteScreen() {
   const { data, isLoading, isError } = useVideoRoute()
   const savePolicy = useSaveVideoRoutePolicy()
   const revert = useRevertVideoRoutePolicy()

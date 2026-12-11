@@ -9,6 +9,7 @@ import { NODE_REGISTRY } from "../../lib/node-registry.js"
 import { supabase } from "../../lib/supabase.js"
 import { STATIC_CREDIT_COSTS } from "../billing/credits.js"
 import { readAll } from "./paged-read.js"
+import { LANES, OTHER_NAME } from "./run-names.js"
 
 /**
  * What a run may be told by. A run's kind and its model are kept as a request
@@ -18,7 +19,7 @@ import { readAll } from "./paged-read.js"
  * list, never learned from what runs say.
  */
 
-export const OTHER_NAME = "other"
+export { OTHER_NAME }
 const UNKNOWN_NAME = "unknown"
 
 /** Kinds no list has: the messages and calls the days count, what is run as one, and what a route makes a run of by itself. */
@@ -32,11 +33,6 @@ const OWN_MODELS = [
   "beeble", "claude", "eleven_english_sts_v2", "eleven_multilingual_sts_v2", "eleven_multilingual_ttv_v2", "eleven_ttv_v3", "fast", "flux-pro", "gemini", "grok-upscale", "grounded-sam", "ideogram-reframe", "mixed",
   "mixed-fast", "pro", "roop", "sam-3", "sam-3.1", "seedance", "seedance-2-extend", "seedream-5-5-layer-decomposition", "smart", "topaz/video-upscale", "veo",
 ] as const
-/** Who served a run, as the platform itself writes it. */
-const LANES = [
-  "kie", "fal", "replicate", "elevenlabs", "elevenlabs-direct", "heygen", "alternate", "anthropic", "google", "direct-anthropic", "direct-gemini", "ffmpeg", "text-models",
-] as const
-
 /** A price of one size or length is a price of its model: "kling:10s" is kling's. */
 const baseOf = (price: string): string => price.split(":")[0] ?? price
 

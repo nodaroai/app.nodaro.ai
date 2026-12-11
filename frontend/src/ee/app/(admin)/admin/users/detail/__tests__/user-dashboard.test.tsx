@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   composer: null as string | null,
   role: "admin",
   payer: false,
+  providerDetailsHidden: false,
 }))
 
 const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
@@ -77,6 +78,7 @@ vi.mock("@/ee/components/admin/users-linkage/use-users-linkage", () => ({
 }))
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "00000000-0000-4000-8000-0000000000f0" }, role: h.role }) }))
 vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: { deploymentPayer: h.payer }, isLoading: false }) }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => h.providerDetailsHidden }))
 vi.mock("@/ee/components/admin/user-access/user-access-panel", () => ({
   UserAccessPanel: (props: { showFreeCredits: boolean; isSuperAdmin: boolean }) => (
     <div data-testid="access-panel" data-free-credits={String(props.showFreeCredits)} data-super-admin={String(props.isSuperAdmin)} />
@@ -255,6 +257,7 @@ beforeEach(() => {
   __forgetLanguage("en")
   h.role = "admin"
   h.payer = false
+  h.providerDetailsHidden = false
   h.credits = true
   h.user = makeUser()
   h.overview = makeOverview()
@@ -690,5 +693,58 @@ describe("per-user dashboard", () => {
     renderPage()
     expect(screen.getByText("No user with that id, or not one you may see.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /All users/ })).toHaveAttribute("href", "/admin/users")
+  })
+})
+
+/** The profit as a deployment that hides its provider details serves it: nothing of what the jobs cost. */
+function profitWithoutCost(): ProfitResponse {
+  const { cost: _cost, freeCreditCost: _free, freeCreditCostBasis: _basis, profit: _profit, profitExcludesFees: _fees, ...rest } = makeProfit()
+  return {
+    ...rest,
+    refunds: 2,
+    netRevenue: 18,
+    byKind: rest.byKind.map(({ cost: _kindCost, ...kind }) => kind),
+    trend: rest.trend.map(({ cost: _monthCost, ...month }) => month),
+  }
+}
+
+/** Every bar's own words, as its title says them. */
+const barTitles = () => [...screen.getByTestId("profit-trend").querySelectorAll("[title]")].map((bar) => bar.getAttribute("title"))
+
+describe("an account's money where the deployment hides its provider details", () => {
+  it("is what they paid alone: no cost, no profit, no margin", () => {
+    h.providerDetailsHidden = true
+    h.profit = profitWithoutCost()
+    renderPage()
+    expect(querySection("Profitability")).toBeNull()
+    const revenue = section("Revenue")
+    expect(within(revenue).getByText("They paid")).toBeInTheDocument()
+    expect(within(revenue).getByText("Net revenue").parentElement!).toHaveTextContent("$18")
+    expect(within(revenue).getByText("After refunds, before payment fees")).toBeInTheDocument()
+    expect(within(revenue).getByRole("group", { name: "Period" })).toBeInTheDocument()
+    expect(revenue).not.toHaveTextContent(/cost|profit|margin/i)
+    expect(within(revenue).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Kind", "Jobs", "Credits"])
+    expect(barTitles().every((title) => title?.startsWith("Paid "))).toBe(true)
+  })
+
+  it("tells none of it either where an answer still has it", () => {
+    h.providerDetailsHidden = true
+    renderPage()
+    expect(section("Revenue")).not.toHaveTextContent(/cost|profit/i)
+  })
+
+  it("tells an answer without the cost as it is, before the deployment's answer came", () => {
+    h.profit = profitWithoutCost()
+    renderPage()
+    expect(section("Revenue")).not.toHaveTextContent(/cost|profit/i)
+  })
+
+  it("off: what the jobs cost, the profit and each month's cost are there", () => {
+    renderPage()
+    const profit = section("Profitability")
+    expect(within(profit).getAllByText("Cost to us").length).toBeGreaterThan(0)
+    expect(within(profit).getByText("Profit")).toBeInTheDocument()
+    expect(within(profit).getByRole("columnheader", { name: "Cost to us" })).toBeInTheDocument()
+    expect(barTitles()).toContain("Cost $2")
   })
 })

@@ -16,7 +16,16 @@ import {
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
-import { useAdminModels, useUpdateModelPricingMutation } from "@/ee/hooks/queries/use-admin-queries"
+import { PriceNotChargeableError, useAdminModels, useUpdateModelPricingMutation } from "@/ee/hooks/queries/use-admin-queries"
+import {
+  ChargedPricesNote,
+  FixedPriceCell,
+  NearestPriceOffer,
+  inChargedPrices,
+  priceSetByPlatform,
+  refusalShown,
+  type PriceRefusal,
+} from "../models/charged-cells"
 import {
   SUBSCRIPTION_TIERS,
   TOPUP_PACKAGES,
@@ -34,17 +43,32 @@ interface DBModelPricing {
   readonly model_identifier: string
   readonly display_name: string
   readonly category: string
-  readonly credit_cost: number
+  /** The stored price; where the server answers in charged prices, what a run is charged (null: it cannot be priced). */
+  readonly credit_cost: number | null
   readonly is_enabled: boolean
   readonly tier_restriction: string | null
+  /**
+   * Sent only by a server that answers in charged prices (a deployment that
+   * hides its provider details): the price is typed here; false, the platform
+   * sets it and it cannot be changed here.
+   */
+  readonly price_editable?: boolean
 }
+
+/** A row with a price: every row but one a server in charged prices cannot price. */
+type PricedModel = DBModelPricing & { readonly credit_cost: number }
+
+const isPriced = (m: DBModelPricing): m is PricedModel => m.credit_cost !== null
 
 // ── Dynamic Quick Stats ─────────────────────────────────────────────
 
 function computeQuickStats(models: ReadonlyArray<DBModelPricing>) {
-  const videoModels = models.filter((m) => detectCategory(m.model_identifier) === "video" && m.is_enabled)
-  const imageModels = models.filter((m) => detectCategory(m.model_identifier) === "image" && m.is_enabled)
+  // Prices are weighed over the rows that have one: a row that cannot be priced (charged prices only) is no 0.
+  const priced = models.filter(isPriced)
+  const videoModels = priced.filter((m) => detectCategory(m.model_identifier) === "video" && m.is_enabled)
+  const imageModels = priced.filter((m) => detectCategory(m.model_identifier) === "image" && m.is_enabled)
   const enabledModels = models.filter((m) => m.is_enabled)
+  const pricedEnabled = priced.filter((m) => m.is_enabled)
 
   const cheapestVideo = videoModels.length > 0
     ? videoModels.reduce((min, m) => m.credit_cost < min.credit_cost ? m : min, videoModels[0])
@@ -62,8 +86,8 @@ function computeQuickStats(models: ReadonlyArray<DBModelPricing>) {
       })()
     : "N/A"
 
-  const avgCost = enabledModels.length > 0
-    ? (enabledModels.reduce((sum, m) => sum + m.credit_cost, 0) / enabledModels.length).toFixed(1)
+  const avgCost = pricedEnabled.length > 0
+    ? (pricedEnabled.reduce((sum, m) => sum + m.credit_cost, 0) / pricedEnabled.length).toFixed(1)
     : "0"
 
   return [
@@ -256,6 +280,7 @@ function DetailedModelTable({
   models,
   search,
   pendingCosts,
+  refusals,
   onCostChange,
   onSave,
   savingId,
@@ -263,6 +288,8 @@ function DetailedModelTable({
   readonly models: ReadonlyArray<DBModelPricing>
   readonly search: string
   readonly pendingCosts: Readonly<Record<string, number>>
+  /** By model: the last save refused for its price (charged prices only). */
+  readonly refusals: Readonly<Record<string, PriceRefusal>>
   readonly onCostChange: (id: string, cost: number) => void
   readonly onSave: (id: string) => void
   readonly savingId: string | null
@@ -321,6 +348,7 @@ function DetailedModelTable({
                     const creditCost = pendingCosts[m.model_identifier] ?? m.credit_cost
                     const hasPending = m.model_identifier in pendingCosts
                     const isSaving = savingId === m.model_identifier
+                    const refusal = refusalShown(refusals[m.model_identifier], pendingCosts[m.model_identifier])
 
                     return (
                       <tr key={m.id} className="border-t hover:bg-muted/30 transition-colors">
@@ -339,13 +367,18 @@ function DetailedModelTable({
                             </div>
                           </div>
                         </td>
-                        {/* Credit cost (editable) */}
+                        {/* Credit cost (editable; a price the platform sets, or one that cannot be priced, is only shown) */}
                         <td className="px-3 py-2.5 text-right">
-                          <InlineEditableCell
-                            value={creditCost}
-                            onSave={(val) => onCostChange(m.model_identifier, val)}
-                            disabled={isSaving}
-                          />
+                          {priceSetByPlatform(m) || creditCost === null ? (
+                            <FixedPriceCell value={m.credit_cost} />
+                          ) : (
+                            <InlineEditableCell
+                              value={creditCost}
+                              onSave={(val) => onCostChange(m.model_identifier, val)}
+                              disabled={isSaving}
+                            />
+                          )}
+                          {refusal && <NearestPriceOffer refusal={refusal} onPick={(val) => onCostChange(m.model_identifier, val)} />}
                         </td>
                         {/* Save */}
                         <td className="px-3 py-2.5">
@@ -354,6 +387,7 @@ function DetailedModelTable({
                               type="button"
                               onClick={() => onSave(m.model_identifier)}
                               disabled={isSaving}
+                              aria-label="Save"
                               className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium bg-cta text-primary-foreground hover:bg-cta-hover disabled:opacity-50 transition-colors"
                             >
                               {isSaving ? (
@@ -379,6 +413,14 @@ function DetailedModelTable({
 
 // ── AI Models Section (with inline edit + save) ─────────────────────
 
+/**
+ * Every row of the price list with its price, typed and saved here. Where the
+ * server answers in charged prices (a deployment that hides its provider
+ * details) it reads as Admin → Models does: every price is what a run is
+ * charged, a price the platform sets (or one that cannot be priced) is only
+ * shown, and a price that cannot be charged exactly is refused with the
+ * nearest prices that can be, each a button that puts it in the cell.
+ */
 function AIModelsSection({
   models,
   loading,
@@ -389,7 +431,10 @@ function AIModelsSection({
   const [search, setSearch] = useState("")
   const [pendingCosts, setPendingCosts] = useState<Record<string, number>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
+  /** By model: the last save refused for its price (charged prices only). Shown while that price is still the one in the cell. */
+  const [refusals, setRefusals] = useState<Record<string, PriceRefusal>>({})
   const updatePricingMut = useUpdateModelPricingMutation()
+  const chargedPrices = models.some(inChargedPrices)
 
   const handleCostChange = useCallback((identifier: string, cost: number) => {
     setPendingCosts((prev) => ({ ...prev, [identifier]: cost }))
@@ -419,7 +464,12 @@ function AIModelsSection({
           return rest
         })
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Failed to save")
+        // A charged price that cannot be charged exactly: told under its cell, with the nearest prices to put in its place.
+        if (err instanceof PriceNotChargeableError) {
+          setRefusals((prev) => ({ ...prev, [identifier]: { price: newCost, nearest: err.nearest } }))
+        } else {
+          toast.error(err instanceof Error ? err.message : "Failed to save")
+        }
       } finally {
         setSavingId(null)
       }
@@ -462,6 +512,8 @@ function AIModelsSection({
         </div>
       </div>
 
+      {chargedPrices && <ChargedPricesNote className="border-b px-4 py-2.5 text-xs" />}
+
       {/* Content */}
       {loading ? (
         <div className="flex justify-center py-12">
@@ -473,6 +525,7 @@ function AIModelsSection({
             models={models}
             search={search}
             pendingCosts={pendingCosts}
+            refusals={refusals}
             onCostChange={handleCostChange}
             onSave={handleSave}
             savingId={savingId}

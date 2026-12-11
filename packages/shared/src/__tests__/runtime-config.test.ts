@@ -221,6 +221,15 @@ describe("parseRuntimeConfig — typed, lenient, never throws", () => {
     }
   })
 
+  it("keeps providerDetailsHidden only when it is true, and no key otherwise", () => {
+    expect(parseRuntimeConfig({ apiUrl: "/", providerDetailsHidden: true })).toEqual({ apiUrl: "/", providerDetailsHidden: true })
+    for (const notTrue of [false, "true", 1, "1", null, {}, [true]]) {
+      expect(parseRuntimeConfig({ apiUrl: "/", providerDetailsHidden: notTrue })).toEqual({ apiUrl: "/" })
+    }
+    expect("providerDetailsHidden" in parseRuntimeConfig({ apiUrl: "/" })).toBe(false)
+    expect(readRuntimeConfig({ __NODARO_RUNTIME__: { providerDetailsHidden: true } })).toEqual({ providerDetailsHidden: true })
+  })
+
   it("keeps storageOrigins' https origins only, and no key when none is one", () => {
     expect(parseRuntimeConfig({ storageOrigins: ["https://cdn.example.com", "https://pub-1.r2.dev"] })).toEqual({ storageOrigins: ["https://cdn.example.com", "https://pub-1.r2.dev"] })
     expect(parseRuntimeConfig({ storageOrigins: ["https://cdn.example.com", "http://cdn.example.com", "https://cdn.example.com/path", 7] })).toEqual({ storageOrigins: ["https://cdn.example.com"] })
@@ -337,6 +346,29 @@ describe("parseRuntimeSurface — every default applied", () => {
       ],
       "video-captions": [{ before: "/c-before.webp", after: "/c-after.webp" }],
     })
+  })
+
+  it("toolApps.examples: a video app's clips are kept by the pictures' rule, each left out alone; phone only when it is true", () => {
+    const pictures = { before: "/b.webp", after: "/a.webp" }
+    const examples = {
+      "video-captions": [
+        { ...pictures, beforeVideo: " /b.mp4 ", afterVideo: "https://media.example.com/a.mp4", phone: true },
+        { ...pictures, beforeVideo: "//elsewhere.example.com/b.mp4", afterVideo: "http://media.example.com/a.mp4", phone: "true" },
+        { ...pictures, beforeVideo: "data:video/mp4;base64,AAAA", afterVideo: "/a.mp4", phone: false },
+        { ...pictures, beforeVideo: 7, phone: true },
+        pictures,
+      ],
+    }
+    const kept: readonly SurfaceAppExample[] | undefined = parseRuntimeSurface({ toolApps: { examples } }).toolApps.examples["video-captions"]
+    expect(kept).toStrictEqual([
+      { ...pictures, beforeVideo: "/b.mp4", afterVideo: "https://media.example.com/a.mp4", phone: true },
+      pictures,
+      { ...pictures, afterVideo: "/a.mp4" },
+      { ...pictures, phone: true },
+      pictures,
+    ])
+    // A clip never makes an example: without its two pictures it is left out as before.
+    expect(parseRuntimeSurface({ toolApps: { examples: { "video-captions": [{ beforeVideo: "/b.mp4", afterVideo: "/a.mp4" }] } } }).toolApps.examples).toEqual({})
   })
 
   it("toolApps.examples: a key that is no app id, a value that is no list and an app left with no example are left out", () => {

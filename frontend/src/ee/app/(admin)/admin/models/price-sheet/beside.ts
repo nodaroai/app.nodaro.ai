@@ -32,7 +32,19 @@ export interface SheetView {
   readonly lines: Readonly<Record<string, PriceSheetLine>>
   /** The words are an installed plugin's: the open price asks it for its own too. */
   readonly drawn: boolean
+  /** Nothing stands beside the prices (`BARE_VIEW`): no mark, no route, no section beside the price opened. */
+  readonly bare?: boolean
 }
+
+/**
+ * What stands beside the prices where the deployment hides its provider
+ * details: nothing. The floor, the mark weighed against it, the route a price
+ * follows and an installed plugin's words all speak of what a price costs the
+ * platform or how it is served, which that deployment shows no one (the
+ * server sends none of them there). The price, its lock, the plan counts and
+ * the history stay.
+ */
+export const BARE_VIEW: SheetView = { columns: [], openTitle: FLOOR.heading, lines: {}, drawn: false, bare: true }
 
 export interface SheetCell {
   readonly value: Words
@@ -96,8 +108,20 @@ function noteOf(value: unknown): SheetNote | null {
   return link?.label ? { text, link: { href: link.href, label: link.label } } : { text }
 }
 
-/** The view of the list: the plugin's, or the floor's. */
-export function sheetViewOf(sheet: PriceSheet): SheetView {
+/**
+ * Whether the sheet came from a server that hides its provider details: every
+ * other server sends each row its floor (null where none is reported), and
+ * such a server sends none, nor any words beside the list. Read from the
+ * answer itself, so a deployment setting that could not be read never draws
+ * the floor's column and marks over rows that carry no floor.
+ */
+export function servedBare(sheet: PriceSheet): boolean {
+  return sheet.beside == null && sheet.rows.length > 0 && sheet.rows.every((row) => row.floorCredits === undefined)
+}
+
+/** The view of the list: the plugin's, or the floor's; none (`BARE_VIEW`) where the provider details are hidden. */
+export function sheetViewOf(sheet: PriceSheet, providerDetailsHidden = false): SheetView {
+  if (providerDetailsHidden || servedBare(sheet)) return BARE_VIEW
   const beside: unknown = sheet.beside ?? null
   if (isRecord(beside)) {
     const note = noteOf(beside.note)

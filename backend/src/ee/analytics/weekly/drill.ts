@@ -3,6 +3,7 @@ import { named, OTHER_NAME, readNames, type Names } from "../known-names.js"
 import type { Words } from "../models/health.js"
 import { toldPage } from "../own-pages.js"
 import { readAll } from "../paged-read.js"
+import { modelAsServed } from "../provider-details-view.js"
 import { failureKindOf, type FailureKind } from "../warehouse/failure-kind.js"
 import { failureWords, kindWords } from "./names.js"
 import type { WeekRange } from "./week.js"
@@ -11,9 +12,11 @@ import type { WeekRange } from "./week.js"
  * From a finding down to what is behind it: the failed runs of its people, by
  * model and by kind of run, and what one person did, in order. A run is told
  * by its id, its model and the kind of failure it was, the model and the kind
- * only by names the app knows (known-names.ts); its prompt, its files and its
- * full error stay on the run's own page. A page is told to an assistant only
- * by the words our own pages are made of (own-pages.ts). Read when asked, never kept.
+ * only by names the app knows (known-names.ts), and the model never by the
+ * provider that served it where provider details are hidden
+ * (provider-details-view.ts); its prompt, its files and its full error stay on
+ * the run's own page. A page is told to an assistant only by the words our own
+ * pages are made of (own-pages.ts). Read when asked, never kept.
  */
 
 /** A name as the code has it, and how it reads in English. A screen in another language reads it by the name. */
@@ -74,10 +77,13 @@ const MAX_RUNS = 5_000
 /** A run, and a model, nothing is known of; and those that are many things. */
 const NO_ONE_NAME: ReadonlySet<string> = new Set(["unknown", OTHER_NAME])
 
+/** A run's model as it may be told: a known one, and as this deployment serves it (provider-details-view.ts). */
+const modelOf = (names: Names, model: string): string => modelAsServed(named(names.models, model))
+
 const runOf = (r: RunRow, names: Names): FailedRun => {
   const failure = failureKindOf("failed", r.error) ?? "unknown"
   const kind = named(names.kinds, r.kind)
-  return { id: r.id, userId: r.user_id, at: r.at, kind, kindName: kindWords(kind), model: named(names.models, r.model), failure, what: failureWords(failure) }
+  return { id: r.id, userId: r.user_id, at: r.at, kind, kindName: kindWords(kind), model: modelOf(names, r.model), failure, what: failureWords(failure) }
 }
 
 const calledKind = (name: string): Called => ({ name, label: kindWords(name) })
@@ -119,7 +125,8 @@ async function readModelCounts(range: WeekRange): Promise<readonly ModelCount[]>
   for (const r of rows) {
     if (r.account === OWN_ACCOUNTS) continue
     const kind = String(r.kind)
-    const model = String(r.model)
+    // Counted by the names known then; told as its failed runs are, so they are counted together.
+    const model = modelAsServed(String(r.model))
     const key = `${kind}\u0000${model}`
     const was = byKey.get(key)
     byKey.set(key, { kind, model, runs: (was?.runs ?? 0) + Number(r.runs ?? 0), failed: (was?.failed ?? 0) + Number(r.failed ?? 0) })
@@ -373,7 +380,7 @@ export function thingWords(r: ThingRow): Words {
 
 /** A thing as it may be told: its kind and its model only when they are known ones, and `outside` the admin's own screens its page by known words. */
 function knownThing(r: ThingRow, names: Names, outside: boolean): ThingRow {
-  if (r.what === "run") return { ...r, kind: r.kind === null ? null : named(names.kinds, r.kind), model: r.model === null ? null : named(names.models, r.model) }
+  if (r.what === "run") return { ...r, kind: r.kind === null ? null : named(names.kinds, r.kind), model: r.model === null ? null : modelOf(names, r.model) }
   return r.what === "page" && outside && r.name !== null ? { ...r, name: toldPage(r.name) } : r
 }
 

@@ -21,21 +21,30 @@ export function MoneyFromBefore({ numbers }: { readonly numbers: Numbers }) {
   )
 }
 
-export function MoneyTiles({ numbers, period }: { readonly numbers: Numbers; readonly period: Period }) {
+/**
+ * The money of the chosen period; the model cost and the margin only
+ * `withCost` (not where the deployment hides its provider details, where the
+ * server sends no cost).
+ */
+export function MoneyTiles({ numbers, period, withCost }: { readonly numbers: Numbers; readonly period: Period; readonly withCost: boolean }) {
   const { say } = useNumbersLanguage()
   const money = moneyOf(numbers.money ?? [], numbers.costs ?? [], monthsOf(period, countedAt(numbers.asOf)))
   const month = lastWholeMonth(numbers.revenue?.months ?? [])
   const overview = numbers.overview
   return (
-    <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <dl className={`grid grid-cols-2 gap-3 ${withCost ? "lg:grid-cols-5" : "lg:grid-cols-3"}`}>
       <Tile
         label={say({ en: "Net revenue", he: "הכנסה נטו" })}
         value={usd(money.net)}
         note={say({ en: `after ${usd(money.fees)} fees and ${usd(money.returned)} returned`, he: `אחרי ${usd(money.fees)} עמלות ו־${usd(money.returned)} שהוחזרו` })}
       />
       <Tile label={say({ en: "Paying customers", he: "לקוחות משלמים" })} value={overview ? count(overview.payingNow) : NONE} note={overview ? say({ en: `${count(overview.everPaid)} have ever paid`, he: `${count(overview.everPaid)} שילמו אי פעם` }) : undefined} />
-      <Tile label={say({ en: "Model cost", he: "עלות המודלים" })} value={usd(money.cost)} note={say({ en: "what the customers' runs cost us; our own are left out", he: "מה שעלו לנו ההרצות של הלקוחות, בלי שלנו" })} />
-      <Tile label={say({ en: "Gross margin", he: "רווח גולמי" })} value={money.margin === null ? NONE : percent(money.margin)} tone={money.margin !== null && money.margin < 0 ? "bad" : undefined} note={say({ en: "customers' revenue left after model cost", he: "מה שנשאר מהכנסות הלקוחות אחרי עלות המודלים" })} />
+      {withCost && (
+        <>
+          <Tile label={say({ en: "Model cost", he: "עלות המודלים" })} value={usd(money.cost)} note={say({ en: "what the customers' runs cost us; our own are left out", he: "מה שעלו לנו ההרצות של הלקוחות, בלי שלנו" })} />
+          <Tile label={say({ en: "Gross margin", he: "רווח גולמי" })} value={money.margin === null ? NONE : percent(money.margin)} tone={money.margin !== null && money.margin < 0 ? "bad" : undefined} note={say({ en: "customers' revenue left after model cost", he: "מה שנשאר מהכנסות הלקוחות אחרי עלות המודלים" })} />
+        </>
+      )}
       <Tile
         label={say({ en: "Revenue kept", he: "הכנסה שנשמרה" })}
         value={percent(month?.netRetention ?? null)}

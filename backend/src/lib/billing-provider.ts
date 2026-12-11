@@ -2,6 +2,7 @@ import { hasCredits } from "./config.js"
 import { applyDisplayUnit } from "./billing-display-unit.js"
 import { runtimeSurfaceProfile } from "./surface-profile.js"
 import { deploymentPayerActive } from "./deployment-payer.js"
+import { providerDetailsHidden } from "./provider-details.js"
 import { initializeExternalWallet } from "./external-wallet.js"
 
 /**
@@ -190,6 +191,12 @@ export interface BillingSurface {
    *  payer's IDENTITY is backend-only (redacted from /config.js). Drives
    *  consumption-only /usage. */
   deploymentPayer: boolean
+  /** Present, and only `true`, where the deployment hides its provider details
+   *  from everyone who uses it, its admins included (`HIDE_PROVIDER_DETAILS`,
+   *  lib/provider-details.ts): the admin site then leaves out the screens the
+   *  server no longer serves. Absent everywhere else, so the answer is the
+   *  same as before. */
+  providerDetailsHidden?: true
 }
 
 export function billingSurface(): BillingSurface {
@@ -207,6 +214,7 @@ export function billingSurface(): BillingSurface {
     canAccount: p.id !== "none",
     mountCostTab: p.id !== "none" && !costTabHidden,
     deploymentPayer: deploymentPayerActive(),
+    ...(providerDetailsHidden() ? { providerDetailsHidden: true as const } : {}),
   }
 }
 

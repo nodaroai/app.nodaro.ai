@@ -776,6 +776,44 @@ describe("toolApps — widens what a white-label deployment shows: on only for t
     const over = { ...example, ask: "a".repeat(201), title: "t".repeat(81), text: "x".repeat(241) }
     expect(toolApps({ examples: { "image-upscale": [atLimit, over] } }).toolApps?.examples).toEqual({ "image-upscale": [atLimit, example] })
   })
+
+  it("examples: a video app's two clips ride with their example, trimmed, by the pictures' rule; phone only when it is true", () => {
+    const { calls } = warn()
+    const clips = { beforeVideo: " /brand/examples/before.mp4 ", afterVideo: "https://media.example.com/after.mp4" }
+    const kept = toolApps({ pages: true, examples: { "video-captions": [{ ...example, ...clips, phone: true }] } }).toolApps?.examples
+    expect(kept).toStrictEqual({
+      "video-captions": [{ ...example, beforeVideo: "/brand/examples/before.mp4", afterVideo: "https://media.example.com/after.mp4", phone: true }],
+    })
+    expect(calls()).toEqual([])
+  })
+
+  it("examples: a clip at an address that is not one is dropped alone, loudly, and its example stays; so does a phone that is not true or false", () => {
+    const { calls } = warn()
+    const examples = {
+      "video-captions": [
+        { ...example, beforeVideo: "//elsewhere.example.com/before.mp4", afterVideo: "http://media.example.com/after.mp4", phone: "yes" },
+        { ...example, beforeVideo: "data:video/mp4;base64,AAAA", afterVideo: "/brand/examples/after.mp4", phone: false },
+        { ...example, beforeVideo: 7, phone: true },
+      ],
+    }
+    expect(toolApps({ examples }).toolApps?.examples).toStrictEqual({
+      "video-captions": [example, { ...example, afterVideo: "/brand/examples/after.mp4" }, { ...example, phone: true }],
+    })
+    const where = 'toolApps.examples["video-captions"]'
+    for (const field of ["[0].beforeVideo", "[0].afterVideo", "[0].phone", "[1].beforeVideo", "[2].beforeVideo"]) {
+      expect(calls().filter((m) => m.includes(`${where}${field}`) && m.includes("left out")).length, field).toBe(1)
+    }
+    // Each bad field alone: no example was dropped, and a good clip or a `false` says nothing.
+    expect(calls().filter((m) => m.includes("dropped"))).toEqual([])
+    expect(calls()).toHaveLength(5)
+  })
+
+  it("examples: an example without clips comes out exactly as before, with no key it did not give", () => {
+    const { calls } = warn()
+    const words = { ...example, ask: "make it a loft", title: "A loft", text: "One picture in, one out." }
+    expect(toolApps({ examples: { "image-upscale": [example, words] } }).toolApps?.examples).toStrictEqual({ "image-upscale": [example, words] })
+    expect(calls()).toEqual([])
+  })
 })
 
 describe("samples — a deployment's own welcome samples", () => {

@@ -64,16 +64,24 @@ export function adminPanelProblem(entry: unknown, takenIds: ReadonlySet<string>)
 
 /**
  * An accepted entry as the host keeps it: its declared members only, the titles
- * trimmed. `isNew` is kept only when it is `true`: anything else is no mark,
- * never a reason to refuse the panel. Call only when `adminPanelProblem` found none.
+ * trimmed. `isNew` and `providerDetails` are kept only when `true`: anything
+ * else is no mark, never a reason to refuse the panel. Call only when
+ * `adminPanelProblem` found none.
  */
 export function adminPanelOf(entry: unknown): PluginAdminPanel {
-  const { id, title, route, isNew } = entry as { id: string; title: { en: string; he?: string }; route: string; isNew?: unknown }
+  const { id, title, route, isNew, providerDetails } = entry as {
+    id: string
+    title: { en: string; he?: string }
+    route: string
+    isNew?: unknown
+    providerDetails?: unknown
+  }
   return {
     id,
     title: { en: title.en.trim(), ...(title.he !== undefined ? { he: title.he.trim() } : {}) },
     route,
     ...(isNew === true ? { isNew: true } : {}),
+    ...(providerDetails === true ? { providerDetails: true } : {}),
   }
 }
 
@@ -84,6 +92,22 @@ export function setPluginAdminPanels(next: readonly PluginAdminPanel[]): void {
 /** The declared panels, in plugin order; empty where no plugin declares one. */
 export function getPluginAdminPanels(): readonly PluginAdminPanel[] {
   return panels
+}
+
+/** Whether `path` is `route` or a path below it (a route's trailing slash aside). */
+function isAtOrBelow(path: string, route: string): boolean {
+  const base = route.replace(/\/+$/, "")
+  return path === base || path.startsWith(`${base}/`)
+}
+
+/**
+ * Whether `path` is the route of a panel its plugin marks `providerDetails`,
+ * or a path below it. Read at request time: the loader fills the registry
+ * after the host's refusal of those routes is in place (ee/routes/
+ * admin-panels.ts), and clears it on every failed or empty load.
+ */
+export function isProviderDetailsPanelPath(path: string): boolean {
+  return panels.some((panel) => panel.providerDetails === true && isAtOrBelow(path, panel.route))
 }
 
 /** Test seam: forget the panels. */

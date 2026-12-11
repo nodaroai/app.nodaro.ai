@@ -37,6 +37,8 @@ vi.mock("@/lib/edition", () => ({
 // their own query client and their own test.
 vi.mock("../import-sources-card", () => ({ ImportSourcesCard: () => null }))
 vi.mock("../import-share-card", () => ({ ImportShareCard: () => null }))
+// The deployment's answer is read through a query this page test has no client for.
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => false }))
 
 const AdminSettingsPage = (await import("../page")).default
 

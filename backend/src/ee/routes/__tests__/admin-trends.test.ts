@@ -1814,6 +1814,62 @@ describe("test runs", () => {
     expect(res.json().data[0].error).toEqual({ code: "safety-block", message: "Seedance refused the clip." })
   })
 
+  describe("where provider details are hidden (lib/trends/served-failure-text.ts)", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    const FAILED = "KIE task 7f3 failed: Seedance refused the clip."
+    /** What the admin typed for the run: copied into the next run by the test panel, so served as typed. */
+    const TYPED = "Replicate her moves exactly"
+    const failedRun = () =>
+      jobRow(RUN, ADMIN, {
+        status: "failed", output_data: null, completed_at: null, error_message: FAILED, error_hint: { kind: "safety-block" },
+        input_data: runInput({ details: TYPED }),
+      })
+    /** A draft holding the words two of its steps failed with. */
+    const failedSteps = () =>
+      draftData({
+        upscaleJobs: [{ jobId: "up-1", target: "source", fromUrl: `https://cdn.test/trends/${T1}/src.mp4`, startedAt: "2026-10-20T00:00:00Z", error: { code: "media_unreadable", message: "Replicate prediction failed", at: "2026-10-20T00:01:00Z" } }],
+        sourceCrop: { aspect: "16:9", position: 0.5, fromUrl: `https://cdn.test/trends/${T1}/src.mp4`, startedAt: "2026-10-20T00:00:00Z", by: ADMIN, error: { code: "crop_failed", message: "KIE.ai answered 500", at: "2026-10-20T00:01:00Z" } },
+      })
+
+    it.each([undefined, "", "false", "0"])("HIDE_PROVIDER_DETAILS=%s: a failed run's text and a draft's step failures, as stored", async (value) => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+      seed({}, failedSteps())
+      world.jobs.set(RUN, failedRun())
+      const runs = await call("GET", `/v1/admin/trends/${T1}/test-runs`)
+      expect(runs.json().data[0].error).toStrictEqual({ code: "safety-block", message: FAILED })
+      expect(runs.json().data[0].details).toBe(TYPED)
+      const read = (await call("GET", `/v1/admin/trends/${T1}`)).json().data
+      expect(read.draft.upscaleJobs[0].error.message).toBe("Replicate prediction failed")
+      expect(read.upscaleJobs[0].error).toStrictEqual({ code: "media_unreadable", message: "Replicate prediction failed" })
+      expect(read.sourceCrop.error).toStrictEqual({ code: "crop_failed", message: "KIE.ai answered 500" })
+    })
+
+    it("hidden: they name no provider, every other field is served as stored, and nothing stored changes", async () => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      const t = seed({}, failedSteps())
+      const stored = JSON.stringify(t.versions[1]!.data)
+      world.jobs.set(RUN, failedRun())
+      const runs = await call("GET", `/v1/admin/trends/${T1}/test-runs`)
+      expect(runs.json().data[0].error).toStrictEqual({ code: "safety-block", message: "The provider task 7f3 failed: Seedance refused the clip." })
+      // What the admin typed is served as typed: the next run copies it.
+      expect(runs.json().data[0].details).toBe(TYPED)
+      expect(Number(runs.headers["content-length"])).toBe(Buffer.byteLength(runs.body))
+      const read = await call("GET", `/v1/admin/trends/${T1}`)
+      const data = read.json().data
+      expect(data.draft.upscaleJobs[0].error).toStrictEqual({ code: "media_unreadable", message: "The provider prediction failed", at: "2026-10-20T00:01:00Z" })
+      expect(data.upscaleJobs[0].error).toStrictEqual({ code: "media_unreadable", message: "The provider prediction failed" })
+      expect(data.sourceCrop.error).toStrictEqual({ code: "crop_failed", message: "The provider answered 500" })
+      expect(data.draft.trendPrompt).toBe("DRAFT-PROMPT neon lights")
+      expect(data.draft.source.videoUrl).toBe(`https://cdn.test/trends/${T1}/src.mp4`)
+      expect(read.body.toLowerCase()).not.toMatch(/kie|replicate/)
+      expect(world.jobs.get(RUN)!.error_message).toBe(FAILED)
+      expect(JSON.stringify(t.versions[1]!.data)).toBe(stored)
+    })
+  })
+
   /** A draft that words its 4 s preview's prompt parts its own way. */
   const previewDraft = () =>
     draftData({

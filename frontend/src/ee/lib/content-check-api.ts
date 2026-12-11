@@ -11,6 +11,13 @@ import { getAuthHeaders } from "@/lib/api"
  * a `ContentCheckApiError` with the server's code, message and status, so the
  * page can say the server's own sentence (the 409 of a stale save, the 503
  * while the database lacks the reports).
+ *
+ * Where the deployment hides its provider details (HIDE_PROVIDER_DETAILS), the
+ * server names no supplier and says nothing of what the checks cost upstream:
+ * no supplier switches, lists or labels, no `supplier` on a check, no
+ * `providerCredits`. It ignores the `supplier` filter and refuses a save that
+ * names suppliers (a save without them keeps the stored switches). Those
+ * members are optional for that reason; every other server sends them.
  */
 
 export type ContentCheckHook = "request" | "result"
@@ -49,7 +56,8 @@ export interface ContentCheckSettings {
   /** A mode the server offers (`modes`). */
   request: string
   result: string
-  suppliers: ContentCheckSupplierSwitches
+  /** Absent where provider details are hidden, in the answer and in a save to such a server. */
+  suppliers?: ContentCheckSupplierSwitches
   /** The checker's own settings, as saved. */
   checker: Record<string, unknown>
 }
@@ -94,7 +102,8 @@ export interface ContentCheckSummary {
   skippedShare: number | null
   /** Skipped because the check could not answer (the run went on). */
   skippedWithError: number
-  providerCredits: number
+  /** Absent where provider details are hidden. */
+  providerCredits?: number
   reviewed: { correct: number; wrong: number }
   severe: number
 }
@@ -108,7 +117,8 @@ export interface ContentCheckListRow {
   id: string
   createdAt: string
   hook: ContentCheckHook
-  supplier: ContentCheckSupplier
+  /** Absent where provider details are hidden. */
+  supplier?: ContentCheckSupplier
   model: string | null
   jobType: string | null
   jobId: string | null
@@ -154,7 +164,8 @@ export interface ContentCheckJobRow {
   id: string
   createdAt: string
   hook: ContentCheckHook
-  supplier: ContentCheckSupplier
+  /** Absent where provider details are hidden. */
+  supplier?: ContentCheckSupplier
   model: string | null
   mode: string
   decision: ContentCheckDecision

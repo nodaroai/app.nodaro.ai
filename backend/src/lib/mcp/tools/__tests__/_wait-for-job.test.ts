@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => {
   const maybeSingle = vi.fn()
@@ -129,6 +129,60 @@ describe("waitForJob", () => {
       error: null,
     })
     expect((await waitForJob({ jobId: "job-d", timeoutMs: 100 })).outputData).toMatchObject({ text: "as stored", generatedText: "as stored" })
+  })
+
+  // Its callers run on what it returns (a plugin matches a refusal in a child's error, the director
+  // keeps it as its own job's failure), so the setting never changes it: the reader's view is applied
+  // where a waited job is served (the wait_for_job tool), never here.
+  describe("the stored words whatever HIDE_PROVIDER_DETAILS says", () => {
+    /** A finished job's output: its result, and the sentences it carries for its reader. */
+    const stored = () => ({
+      videoUrl: "https://public.example/final.mp4",
+      generatedText: "KIE and Replicate are companies.",
+      providerTaskId: "task-123",
+      error: { code: "part_failed", message: "KIE returned 500 on the third part" },
+      partial: { deliveredSec: 48.25, sourceSec: 120, parts: { delivered: 2, planned: 5 }, reason: "part_failed", message: "Replicate stopped: we remade the first 0:48 of 2:00." },
+      unchanged: { message: "fal refused the face." },
+    })
+    const finished = (output: Record<string, unknown>) =>
+      mocks.maybeSingle.mockResolvedValue({ data: { status: "completed", output_data: output, job_type: "cast-swap", error_message: null }, error: null })
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it.each(["", "false", "true"])("HIDE_PROVIDER_DETAILS=%j: the output as the row holds it", async (value) => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+      const output = stored()
+      finished(output)
+      const result = await waitForJob({ jobId: "job-1", timeoutMs: 100 })
+      expect(result.outputData).toStrictEqual(stored())
+      expect(result.outputUrl).toBe("https://public.example/final.mp4")
+      expect(output).toStrictEqual(stored())
+    })
+
+    /** A failed job: the sentence it ended with, and a failure hint whose reason is a sentence too. */
+    const hint = () => ({ kind: "policy-block", class: "policy", retried: false, reason: "Replicate refused this request." })
+    const failedRow = (errorHint: Record<string, unknown>, errorMessage = "KIE returned 500: the request failed") =>
+      mocks.maybeSingle.mockResolvedValue({ data: { status: "failed", output_data: null, job_type: "image-to-video", error_message: errorMessage, error_hint: errorHint }, error: null })
+
+    it.each(["", "0", "true"])("HIDE_PROVIDER_DETAILS=%j: a failed job's sentence and hint as the row holds them, the hint the very object", async (value) => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+      const storedHint = hint()
+      failedRow(storedHint)
+      const result = await waitForJob({ jobId: "job-f", timeoutMs: 100 })
+      expect(result.status).toBe("failed")
+      expect(result.error).toBe("KIE returned 500: the request failed")
+      expect(result.errorHint).toBe(storedHint)
+    })
+
+    it("hidden: a refusal sentence a plugin matches on reaches it as the provider wrote it", async () => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      const refusal = "KIE: one of your pictures as possibly copyrighted"
+      failedRow({ kind: "input-image-refused", class: "policy", retried: false }, refusal)
+      const result = await waitForJob({ jobId: "job-r", timeoutMs: 100 })
+      expect(result.error).toBe(refusal)
+    })
   })
 
   it("returns a terminal job's error_hint as errorHint", async () => {

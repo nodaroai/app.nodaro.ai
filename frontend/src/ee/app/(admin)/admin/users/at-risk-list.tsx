@@ -7,12 +7,13 @@ import { LanguageToggle, useNumbersLanguage, type Words } from "@/ee/components/
 import { HealthPill, Loaded, Pager, Table, Waiting, type Column } from "@/ee/components/admin/numbers/parts"
 import { sourceWords } from "@/ee/components/admin/numbers/source-names"
 import type { AtRiskPage, AtRiskRow } from "@/ee/components/admin/numbers/types"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { TIER_COLORS } from "./parts/tier-colors"
 import { keepSelectedText, openFromRow } from "./row-open"
 
 const FREE: Words = { en: "free", he: "חינם" }
 
-function Row({ row, blocked, onOpen }: { readonly row: AtRiskRow; readonly blocked: boolean; readonly onOpen: () => void }) {
+function Row({ row, blocked, onOpen, withValue }: { readonly row: AtRiskRow; readonly blocked: boolean; readonly onOpen: () => void; /** Whether what they are worth is told. */ readonly withValue: boolean }) {
   const { say, lang } = useNumbersLanguage()
   const tier = row.tier ?? "free"
   const reason = row.mainReason ? say(row.mainReason.text) : "—"
@@ -47,7 +48,7 @@ function Row({ row, blocked, onOpen }: { readonly row: AtRiskRow; readonly block
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-end tabular-nums">
         <span className="font-mono">{usd(row.netUsd ?? 0)}</span>
-        {row.valueUsd !== null && (
+        {withValue && typeof row.valueUsd === "number" && (
           <span className="block text-xs text-muted-foreground">{say({ en: `worth ${usd(row.valueUsd)}`, he: `שווי ${usd(row.valueUsd)}` })}</span>
         )}
       </td>
@@ -61,22 +62,21 @@ function Row({ row, blocked, onOpen }: { readonly row: AtRiskRow; readonly block
   )
 }
 
-function headOf(say: (words: Words) => string): readonly Column[] {
+const NET_HINT: Words = {
+  en: "After fees and refunds; under it what they are worth: less what their runs cost us. The list is sorted by it.",
+  he: "אחרי עמלות והחזרים; מתחת, השווי: פחות מה שעלו לנו ההרצות. הרשימה ממוינת לפיו.",
+}
+/** The same, where what their runs cost is not told. */
+const NET_HINT_WITHOUT_VALUE: Words = { en: "After fees and refunds.", he: "אחרי עמלות והחזרים." }
+
+function headOf(say: (words: Words) => string, withValue: boolean): readonly Column[] {
   return [
     { key: "email", label: say({ en: "Email", he: "דואר אלקטרוני" }) },
     { key: "plan", label: say({ en: "Plan", he: "מנוי" }) },
     { key: "health", label: say({ en: "Health", he: "בריאות" }) },
     { key: "reason", label: say({ en: "Main reason", he: "הסיבה העיקרית" }) },
     { key: "last", label: say({ en: "Last active", he: "פעילות אחרונה" }) },
-    {
-      key: "net",
-      label: say({ en: "Net paid", he: "שולם נטו" }),
-      end: true,
-      hint: say({
-        en: "After fees and refunds; under it what they are worth: less what their runs cost us. The list is sorted by it.",
-        he: "אחרי עמלות והחזרים; מתחת, השווי: פחות מה שעלו לנו ההרצות. הרשימה ממוינת לפיו.",
-      }),
-    },
+    { key: "net", label: say({ en: "Net paid", he: "שולם נטו" }), end: true, hint: say(withValue ? NET_HINT : NET_HINT_WITHOUT_VALUE) },
     { key: "source", label: say({ en: "Source", he: "מקור" }) },
   ]
 }
@@ -94,19 +94,20 @@ function Empty({ asOf, isWaiting }: { readonly asOf: string | null; readonly isW
   )
 }
 
-/** How many there are, as of which night. */
-function howManyWords(total: number, asOf: string | null): Words {
+/** How many there are, as of which night; in which order only where what they are worth is told. */
+function howManyWords(total: number, asOf: string | null, withValue: boolean): Words {
   const on: Words = { en: `s of ${dayWords(asOf, "en")}.`, he: `נכון ל־${dayWords(asOf, "he")}.` }
   if (total === 0) return { en: `A${on.en}`, he: on.he }
   if (total === 1) return { en: `1 may leave, a${on.en}`, he: `לקוח אחד עלול לעזוב, ${on.he}` }
   const n = total.toLocaleString("en-US")
+  if (!withValue) return { en: `${n} may leave, a${on.en}`, he: `${n} עלולים לעזוב, ${on.he}` }
   return { en: `${n} may leave. The ones worth most first, a${on.en}`, he: `${n} עלולים לעזוב. מי ששווים הכי הרבה ראשונים, ${on.he}` }
 }
 
 /** Nothing while it is not known. */
-function HowMany({ total, asOf }: { readonly total: number | null; readonly asOf: string | null }) {
+function HowMany({ total, asOf, withValue }: { readonly total: number | null; readonly asOf: string | null; readonly withValue: boolean }) {
   const { say } = useNumbersLanguage()
-  return <p className="text-sm text-muted-foreground">{total === null ? "" : say(howManyWords(total, asOf))}</p>
+  return <p className="text-sm text-muted-foreground">{total === null ? "" : say(howManyWords(total, asOf, withValue))}</p>
 }
 
 /**
@@ -114,6 +115,8 @@ function HowMany({ total, asOf }: { readonly total: number | null; readonly asOf
  * reason of each. Two columns more than the table knows of an account, Health
  * and Main reason, in place of the credit columns, so it still fits without
  * scrolling sideways. The next best action is on the account's own page.
+ * Where the deployment hides its provider details what each is worth (what
+ * they paid less what their runs cost) is told nowhere.
  */
 export function AtRiskList({
   data,
@@ -138,22 +141,23 @@ export function AtRiskList({
   readonly onOpen: (userId: string) => void
 }) {
   const { say, dir, lang } = useNumbersLanguage()
+  const withValue = !useProviderDetailsHidden()
   const asOf = data?.asOf ?? null
   const counted = data !== undefined && asOf !== null && !isWaiting ? data.total : null
   return (
     <section dir={dir} lang={lang} aria-label={say({ en: "At risk of leaving", he: "בסיכון לעזוב" })} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <HowMany total={counted} asOf={asOf} />
+        <HowMany total={counted} asOf={asOf} withValue={withValue} />
         <LanguageToggle />
       </div>
       <Loaded isLoading={isLoading} error={error} ready={data !== undefined}>
         <Waiting on={isWaiting}>
           <Table
             label={say({ en: "Customers at risk of leaving", he: "לקוחות בסיכון לעזוב" })}
-            head={headOf(say)}
+            head={headOf(say, withValue)}
           >
             {(data?.rows ?? []).map((row) => (
-              <Row key={row.userId} row={row} blocked={blockedIds.has(row.userId)} onOpen={() => onOpen(row.userId)} />
+              <Row key={row.userId} row={row} blocked={blockedIds.has(row.userId)} onOpen={() => onOpen(row.userId)} withValue={withValue} />
             ))}
             {data?.total === 0 && <Empty asOf={asOf} isWaiting={isWaiting} />}
           </Table>

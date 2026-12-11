@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from "fastify"
 import { isOriginAllowedDynamic } from "./dynamic-origins.js"
 import { firstHeaderValue } from "./request-helpers.js"
+import { shownStreamEvent } from "./stream-event-shown.js"
 
 // ---------------------------------------------------------------------------
 // SSE Event Protocol
@@ -104,7 +105,8 @@ export async function createSSEStream(
   }
 
   function sendEvent(event: StreamEvent): void {
-    write(`data: ${JSON.stringify(event)}\n\n`)
+    // Its failure words as this deployment shows them (lib/stream-event-shown.ts).
+    write(`data: ${JSON.stringify(shownStreamEvent(event))}\n\n`)
   }
 
   function sendComment(text = "keepalive"): void {

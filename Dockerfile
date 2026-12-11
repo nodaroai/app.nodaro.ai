@@ -1038,6 +1038,10 @@ done
 #   previewStopRule <- PREVIEW_STOP_RULE_ENABLED (the preview stop rule's
 #                      rollout flag; the backend reads the same variable, so
 #                      the editor and the server always agree)
+#   providerDetailsHidden <- HIDE_PROVIDER_DETAILS, read by the backend's own
+#                      rule (any value but unset, blank, false or 0 is on), so
+#                      the browser hides provider names from its first render;
+#                      absent when off, so every other config.js is unchanged
 #   mediaOrigin     <- the https origin of R2_PUBLIC_URL on a white-label
 #                      surface, as the backend prints it below; absent on any
 #                      other surface, whose config.js is unchanged
@@ -1081,7 +1085,7 @@ if [ "$PUBLIC_URL_SAME_ORIGIN" = "true" ]; then RUNTIME_API_URL_EFFECTIVE="/"; e
 # The writer prints the /config.js line to stdout (log line to stderr), so the
 # redirect captures only the payload; on failure the file is left empty, which
 # the frontend reads as "no override" → build-time values.
-if ! RUNTIME_API_URL="$RUNTIME_API_URL_EFFECTIVE" RUNTIME_SUPABASE_URL="$FRONTEND_SUPABASE_URL_EFFECTIVE" RUNTIME_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" RUNTIME_FREECUT_URL="$FREECUT_URL" RUNTIME_AUDIOMASS_URL="$AUDIOMASS_URL" RUNTIME_DEFAULT_LOCALE="$DEFAULT_LOCALE" RUNTIME_SURFACE_PROFILE="$RUNTIME_SURFACE_PROFILE_RESOLVED" RUNTIME_PREVIEW_STOP_RULE="$PREVIEW_STOP_RULE_ENABLED" RUNTIME_MEDIA_ORIGIN="$RUNTIME_MEDIA_ORIGIN_RESOLVED" RUNTIME_STORAGE_ORIGINS="$RUNTIME_STORAGE_ORIGINS_RESOLVED" RUNTIME_FLOW_UI_ORIGIN="$FLOW_UI_ORIGIN" RUNTIME_LEGACY_UI_HOSTS="$LEGACY_UI_HOSTS" RUNTIME_LINK_ORIGIN="$PUBLIC_URL" \
+if ! RUNTIME_API_URL="$RUNTIME_API_URL_EFFECTIVE" RUNTIME_SUPABASE_URL="$FRONTEND_SUPABASE_URL_EFFECTIVE" RUNTIME_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" RUNTIME_FREECUT_URL="$FREECUT_URL" RUNTIME_AUDIOMASS_URL="$AUDIOMASS_URL" RUNTIME_DEFAULT_LOCALE="$DEFAULT_LOCALE" RUNTIME_SURFACE_PROFILE="$RUNTIME_SURFACE_PROFILE_RESOLVED" RUNTIME_PREVIEW_STOP_RULE="$PREVIEW_STOP_RULE_ENABLED" RUNTIME_HIDE_PROVIDER_DETAILS="$HIDE_PROVIDER_DETAILS" RUNTIME_MEDIA_ORIGIN="$RUNTIME_MEDIA_ORIGIN_RESOLVED" RUNTIME_STORAGE_ORIGINS="$RUNTIME_STORAGE_ORIGINS_RESOLVED" RUNTIME_FLOW_UI_ORIGIN="$FLOW_UI_ORIGIN" RUNTIME_LEGACY_UI_HOSTS="$LEGACY_UI_HOSTS" RUNTIME_LINK_ORIGIN="$PUBLIC_URL" \
   node /app/tools/build-runtime-config.mjs > /app/frontend/dist/config.js; then
   echo "[start.sh] WARNING: could not write /app/frontend/dist/config.js — the frontend keeps its build-time URLs"
 fi

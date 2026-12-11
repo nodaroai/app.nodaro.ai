@@ -28,6 +28,8 @@ import {
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
 const edition = vi.hoisted(() => ({ credits: true }))
 vi.mock("@/lib/edition", () => ({ hasAdmin: () => true, hasCredits: () => edition.credits }))
+const surface = vi.hoisted(() => ({ providerDetailsHidden: false }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => surface.providerDetailsHidden }))
 const toastError = vi.hoisted(() => vi.fn())
 vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }))
 
@@ -83,6 +85,7 @@ beforeEach(() => {
   localStorage.clear()
   toastError.mockReset()
   edition.credits = true
+  surface.providerDetailsHidden = false
   vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(AT).getTime() })
 })
 afterEach(() => {
@@ -380,5 +383,77 @@ describe("Live usage", () => {
     expect(within(providers).getByText("71")).toBeInTheDocument()
     expect(screen.getByText(/newest rows only/)).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/v1/admin/lanes/history?days=30&view=providers")).toBe(true)
+  })
+})
+
+/** The live report as a deployment that hides its provider details answers it: no row per provider. */
+function reportWithoutProviders(): LiveReport {
+  const { providers: _providers, ...rest } = enforcedReport()
+  return rest
+}
+
+/** Dana's queued image-to-video waits at its provider's ceiling. */
+function userAtCeiling(): LaneUserReport {
+  const report = userReport()
+  return {
+    ...report,
+    lines: report.lines.map((l) => ({ ...l, entries: l.entries.map((e) => (e.jobId === QUEUED_JOB ? { ...e, reason: "provider_ceiling" as const } : e)) })),
+  }
+}
+
+const historyViews = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith("/v1/admin/lanes/history"))
+
+describe("Live usage where the deployment hides its provider details", () => {
+  it("offers the users view only, keeps the stored choice, and never asks for the providers history", async () => {
+    surface.providerDetailsHidden = true
+    localStorage.setItem(VIEW_STORAGE_KEY, "providers")
+    serve({ live: reportWithoutProviders() })
+    renderPage()
+    const users = await usersTable()
+    expect(within(users).getByRole("button", { name: "Dana Levi" })).toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Providers" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("table", { name: "Providers" })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Last 30 days" }))
+    expect(await screen.findByRole("table", { name: "Users, last 30 days" })).toBeInTheDocument()
+    expect(historyViews()).toEqual(["/v1/admin/lanes/history?days=30&view=users"])
+    // The browser's own choice is left for a deployment that shows providers.
+    expect(localStorage.getItem(VIEW_STORAGE_KEY)).toBe("providers")
+  })
+
+  it("a report with no provider rows shows the users view even before the deployment's answer is in", async () => {
+    localStorage.setItem(VIEW_STORAGE_KEY, "providers")
+    serve({ live: reportWithoutProviders() })
+    renderPage()
+    expect(await usersTable()).toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Last 30 days" }))
+    expect(await screen.findByRole("table", { name: "Users, last 30 days" })).toBeInTheDocument()
+    expect(historyViews().some((u) => u.includes("view=providers"))).toBe(false)
+  })
+
+  it("the drawer names no provider and calls a provider's ceiling a platform limit", async () => {
+    surface.providerDetailsHidden = true
+    serve({ live: reportWithoutProviders(), user: userAtCeiling() })
+    renderPage()
+    await userEvent.click(within(await usersTable()).getByRole("button", { name: "Dana Levi" }))
+    const drawer = await screen.findByRole("dialog")
+    const queued = (await within(drawer).findByText("image-to-video")).closest("tr") as HTMLElement
+    expect(queued).toHaveTextContent("platform limit")
+    expect(queued).not.toHaveTextContent("provider ceiling")
+    expect(within(queued).getByText("Provider")).toBeInTheDocument()
+    expect(drawer).not.toHaveTextContent("kie")
+    expect(drawer).not.toHaveTextContent("anthropic")
+  })
+
+  it("with provider details shown the drawer names the provider and its ceiling", async () => {
+    serve({ user: userAtCeiling() })
+    renderPage()
+    await userEvent.click(within(await usersTable()).getByRole("button", { name: "Dana Levi" }))
+    const drawer = await screen.findByRole("dialog")
+    const queued = (await within(drawer).findByText("image-to-video")).closest("tr") as HTMLElement
+    expect(queued).toHaveTextContent("provider ceiling")
+    expect(within(queued).getByText("Provider · kie")).toBeInTheDocument()
   })
 })

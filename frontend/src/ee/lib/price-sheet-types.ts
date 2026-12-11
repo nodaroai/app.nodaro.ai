@@ -7,6 +7,17 @@
  * Every price here is in credits. `baseCredits`, `seededBaseCredits` and
  * `floorCredits` are the price as an admin edits it; `chargedCredits` is what a
  * run is charged for it, as the Run button shows.
+ *
+ * Where the deployment hides its provider details (HIDE_PROVIDER_DETAILS), the
+ * server leaves out what tells of routing or of what the platform pays: a
+ * row's `routed`, `routeBaseCredits` and `floorCredits`, the open price's
+ * `routed`, and the plugin's words (`beside`, `open`). Those members are
+ * optional for that reason; every other server sends them. A server that
+ * hides them also answers in CHARGED prices only (`ChargedPriceSheet`,
+ * `ChargedOpenPrice`, and a history whose prices are charged prices): no price
+ * before what a run is charged, and nothing it could be worked out from. There
+ * the admin sees and types the charged price, and the server stores the price
+ * that charges it.
  */
 
 /** A paid plan and the credits it grants each month. */
@@ -50,16 +61,16 @@ export interface PriceSheetRow {
   readonly baseCredits: number
   /** What a run is charged; null when it cannot be priced. For a routed model, the price the route charges. */
   readonly chargedCredits: number | null
-  /** The model is on the alternate route: the route sets what is charged, not this row. */
-  readonly routed: boolean
-  /** For a routed model, the route's price in the same credits as the row's own (what the floor is weighed against); null otherwise. */
-  readonly routeBaseCredits: number | null
+  /** The model is on the alternate route: the route sets what is charged, not this row. Absent where provider details are hidden. */
+  readonly routed?: boolean
+  /** For a routed model, the route's price in the same credits as the row's own (what the floor is weighed against); null otherwise. Absent where provider details are hidden. */
+  readonly routeBaseCredits?: number | null
   /** The price the platform sets for the row, which "follow the seeded price again" returns it to; null when it sets none. */
   readonly seededBaseCredits: number | null
   /** An admin set this price: a later update of the platform leaves it alone. */
   readonly adminLocked: boolean
-  /** A reference figure an installed plugin may report for the row; null when none is reported. */
-  readonly floorCredits: number | null
+  /** A reference figure an installed plugin may report for the row; null when none is reported. Absent where provider details are hidden. */
+  readonly floorCredits?: number | null
   /** By plan id: how many results the plan's monthly credits give at the charged price; null when there is no count. */
   readonly yields: Readonly<Record<string, number | null>>
 }
@@ -118,11 +129,95 @@ export interface PriceSheetOpen {
 }
 
 export interface PriceSheet {
+  /** Never sent: only the sheet in charged prices names its prices (`ChargedPriceSheet`), which is how the two are told apart. */
+  readonly prices?: undefined
   readonly plans: readonly PriceSheetPlan[]
   readonly plansFrom: PlansFrom
   readonly rows: readonly PriceSheetRow[]
   /** What an installed plugin shows beside the list; null (or absent, from an older server) where there is none: the screen then shows its own figures. */
   readonly beside?: PriceSheetBeside | null
+}
+
+/**
+ * A row of the sheet in charged prices (a deployment that hides its provider
+ * details). A mirror of backend/src/ee/billing/price-sheet-charged.ts.
+ */
+export interface ChargedSheetRow {
+  readonly id: string
+  readonly category: string | null
+  readonly what: PriceSheetWhat | null
+  readonly isEnabled: boolean
+  /** What a run is charged; null when it cannot be priced. Where `priceEditable`, the price an admin types and saves. */
+  readonly chargedCredits: number | null
+  /** What a run would be charged at the price the platform sets for the row; null where it sets none, or the price is not typed here. */
+  readonly seededChargedCredits: number | null
+  readonly adminLocked: boolean
+  /** The price is typed here; false: the platform sets it, and it cannot be changed here. */
+  readonly priceEditable: boolean
+  /** By plan id: how many results the plan's monthly credits give at the charged price; null when there is no count. */
+  readonly yields: Readonly<Record<string, number | null>>
+}
+
+/** The sheet in charged prices; `prices: "charged"` tells it from the sheet in stored prices. */
+export interface ChargedPriceSheet {
+  readonly prices: "charged"
+  readonly plans: readonly PriceSheetPlan[]
+  readonly plansFrom: PlansFrom
+  readonly rows: readonly ChargedSheetRow[]
+}
+
+/**
+ * The sheet as a server answers it: in stored prices, or (provider details
+ * hidden) in charged prices. Which one is read from the answer itself, never
+ * from a setting: `sheet.prices === "charged"` narrows it to the sheet in
+ * charged prices, anything else to the sheet in stored prices.
+ */
+export type ServedPriceSheet = PriceSheet | ChargedPriceSheet
+
+/** A row of either form of the sheet. */
+export type ServedSheetRow = PriceSheetRow | ChargedSheetRow
+
+/** Whether a row is of the sheet in charged prices. */
+export function isChargedRow(row: ServedSheetRow): row is ChargedSheetRow {
+  return !("baseCredits" in row)
+}
+
+/** The prices nearest to a charged price that cannot be charged exactly, below and above it; null on a side that has none. */
+export interface NearestPrices {
+  readonly below: number | null
+  readonly above: number | null
+}
+
+/**
+ * One price weighed at a charged price being typed, in the sheet in charged
+ * prices (`GET /v1/admin/model-pricing/sheet/price?chargedCredits=`).
+ */
+export interface ChargedOpenPrice {
+  readonly id: string
+  /** The charged price weighed: the one typed, not the saved one. */
+  readonly chargedCredits: number
+  /** By plan id, how many results the plan's monthly credits give at it; null for each where it cannot be charged exactly. */
+  readonly yields: Readonly<Record<string, number | null>>
+  /** Null: the price typed can be charged exactly. Else the nearest prices that can be. */
+  readonly nearest: NearestPrices | null
+}
+
+/**
+ * The nearest prices a refused save names (`error.nearest` of a 400 where the
+ * deployment hides its provider details: a charged price no stored price is
+ * charged exactly); null where the refusal names none. A side that is not a
+ * whole number of credits reads as none.
+ */
+export function nearestPricesOf(body: unknown): NearestPrices | null {
+  const error = isRecord(body) ? body.error : null
+  const nearest = isRecord(error) ? error.nearest : null
+  if (!isRecord(nearest)) return null
+  const side = (value: unknown): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null)
+  return { below: side(nearest.below), above: side(nearest.above) }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 /**
@@ -136,7 +231,8 @@ export interface OpenPrice {
   readonly baseCredits: number
   /** What a run would be charged at it; for a routed model, the route's price whatever is typed; null when it cannot be priced. */
   readonly chargedCredits: number | null
-  readonly routed: boolean
+  /** Absent where provider details are hidden. */
+  readonly routed?: boolean
   readonly yields: Readonly<Record<string, number | null>>
   /** What an installed plugin shows beside the price at this price; null (or absent) where there is none. */
   readonly open?: PriceSheetOpen | null
@@ -164,6 +260,12 @@ export interface PriceChange {
   readonly reason: string | null
   readonly reverts: string | null
   readonly changed_at: string
+  /**
+   * Sent (true) by a server that answers in charged prices: the change's prices
+   * are what each is charged under the prices in force today, not what was
+   * charged then. A price the platform sets has none there (null).
+   */
+  readonly charged_at_current_rule?: boolean
 }
 
 /** A page of the history, newest first; `next` asks for the page after it. */
@@ -172,10 +274,16 @@ export interface PriceChangesPage {
   readonly next: string | null
 }
 
-/** A row of the price list after a write, as the writes answer it. */
+/**
+ * A row of the price list after a write, as the writes answer it. Where the
+ * server answers in charged prices, `credit_cost` is what a run is charged
+ * (null when it cannot be priced) and `price_editable` says whether it is
+ * typed here.
+ */
 export interface PriceListRowWritten {
-  readonly credit_cost?: number
+  readonly credit_cost?: number | null
   readonly admin_locked?: boolean
+  readonly price_editable?: boolean
 }
 
 /**

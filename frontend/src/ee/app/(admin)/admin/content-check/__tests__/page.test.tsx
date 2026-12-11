@@ -32,9 +32,19 @@ vi.mock("@/ee/lib/content-check-api", async (importOriginal) => ({
   reviewContentCheck: h.review,
 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// Whether the deployment hides its provider details (the server's HIDE_PROVIDER_DETAILS), and whether that is known yet.
+const deployment = vi.hoisted(() => ({ hidesProviderDetails: false, surfaceLoading: false }))
+vi.mock("@/hooks/use-billing-surface", () => ({
+  useBillingSurface: () => ({
+    surface: deployment.hidesProviderDetails ? { providerDetailsHidden: true } : {},
+    isLoading: deployment.surfaceLoading,
+  }),
+}))
+// useProviderDetailsHidden is the real one: it reads this surface, and /config.js.
 
 import { toast } from "sonner"
 import { ContentCheckApiError } from "@/ee/lib/content-check-api"
+import { supplierLabelOf } from "../format"
 import AdminContentCheck from "../page"
 
 const ENFORCE_SAYS = "A failing request is refused before it is sent and not charged, or sent with its text adjusted; a failing result is withheld and refunded."
@@ -136,6 +146,8 @@ function renderPage() {
 
 beforeEach(() => {
   for (const fn of Object.values(h)) fn.mockReset()
+  deployment.hidesProviderDetails = false
+  deployment.surfaceLoading = false
   vi.mocked(toast.error).mockClear()
   h.settings.mockResolvedValue(view())
   h.summary.mockResolvedValue(summary())
@@ -562,5 +574,166 @@ describe("Admin → Content Check", () => {
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-03-01" } })
     expect(await screen.findByText("Pick 31 days or fewer")).toBeTruthy()
     expect(h.checks).not.toHaveBeenCalled()
+  })
+
+  it("names the suppliers and what the checks cost upstream where the deployment shows its provider details", async () => {
+    renderPage()
+    expect(await screen.findByText("Whether the content check runs on the generations sent to each supplier, and what it recorded.")).toBeTruthy()
+    expect(await screen.findByRole("switch", { name: "Alternate route" })).toBeTruthy()
+    expect(screen.getByText("Suppliers checked")).toBeTruthy()
+    expect(screen.getByLabelText("Supplier")).toBeTruthy()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    expect(within(table).getByRole("columnheader", { name: "Supplier" })).toBeTruthy()
+    const figure = (await screen.findByText("Provider credits", { selector: "dt" })).parentElement!
+    expect(within(figure).getByText("1.5")).toBeTruthy()
+  })
+})
+
+/** The settings as a server that hides its provider details serves them: no supplier, by switch, list or name. */
+function servedHidden(overrides: Partial<ContentCheckSettingsView> = {}): ContentCheckSettingsView {
+  const full = view()
+  const { suppliers: _switches, ...settings } = full.settings
+  const { suppliers: _judged, ...checker } = full.checker!
+  return { ...full, settings, checker, ...overrides }
+}
+
+/** The summary as such a server serves it: nothing the checks cost upstream. */
+function summaryServedHidden(): ContentCheckSummary {
+  const { providerCredits: _credits, ...served } = summary()
+  return served
+}
+
+/** Every supplier's neutral name, the word itself, and what the checks cost upstream. */
+const SUPPLIER_WORDS = /\bfal\b|Replicate|\bKIE\b|Alternate route|supplier|provider/i
+
+/** The page's visible text and its controls' names (a select's options included). */
+const pageText = (): string => document.body.textContent ?? ""
+
+async function settled() {
+  await screen.findByRole("table", { name: "Checks" })
+  await screen.findByRole("table", { name: "Checks per decision and hook" })
+  await screen.findByLabelText("Request check")
+}
+
+describe("Admin → Content Check where the deployment hides its provider details", () => {
+  beforeEach(() => {
+    deployment.hidesProviderDetails = true
+    h.settings.mockResolvedValue(servedHidden())
+    h.summary.mockResolvedValue(summaryServedHidden())
+  })
+
+  it("names no supplier and no cost upstream anywhere, a row a server still sent with its supplier included", async () => {
+    renderPage()
+    await settled()
+    expect(screen.getByText("Whether the content check runs on generations, and what it recorded.")).toBeTruthy()
+    // The hooks and the checker stay.
+    expect(screen.getByLabelText("Result check")).toBeTruthy()
+    expect(screen.getByLabelText("Alpha strength")).toBeTruthy()
+    expect(screen.queryAllByRole("switch")).toHaveLength(0)
+    expect(screen.queryByText("Suppliers checked")).toBeNull()
+    expect(screen.queryByTestId("result-suppliers")).toBeNull()
+    expect(screen.queryByLabelText(/requests$/)).toBeNull()
+    expect(screen.queryByLabelText("Supplier")).toBeNull()
+    const table = screen.getByRole("table", { name: "Checks" })
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Decision", "Level", "Checker verdict", "Model", "User", "Job", "Review"])
+    expect(screen.queryByText("Provider credits")).toBeNull()
+    expect(pageText()).not.toMatch(SUPPLIER_WORDS)
+    // The list never asks by supplier.
+    expect(h.checks.mock.calls.every(([p]) => p.supplier === undefined)).toBe(true)
+  })
+
+  it("names no supplier for a check sent without one, wherever a label is asked", () => {
+    expect(supplierLabelOf(undefined, { fal: "Example Supplier" })).toBe("—")
+    expect(supplierLabelOf("fal", undefined)).toBe("fal")
+  })
+
+  it("reads checks the server sent without a supplier", async () => {
+    const { supplier: _supplier, ...bare } = row({ decision: "blocked" })
+    h.checks.mockResolvedValue({ total: 1, rows: [bare] })
+    renderPage()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    expect(within(table).getByText("Blocked")).toBeTruthy()
+    expect(within(table).getByText("someone@example.com")).toBeTruthy()
+  })
+
+  it("saves the hooks and the checker's settings without naming a supplier", async () => {
+    h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => servedHidden({ settings: body.settings, updatedAt: "2026-12-08T10:00:00.000Z" }))
+    renderPage()
+    fireEvent.change(await screen.findByLabelText("Alpha strength"), { target: { value: "7" } })
+    fireEvent.change(screen.getByLabelText("Request check"), { target: { value: "enforce" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
+    expect(h.save.mock.calls[0]![0]).toEqual({ settings: { request: "enforce", result: "off", checker: { alpha: 7 } }, expectedUpdatedAt: "2026-12-01T10:00:00.000Z" })
+    expect(Object.keys(h.save.mock.calls[0]![0].settings)).not.toContain("suppliers")
+    // What the server answered is the page's again: nothing to save.
+    expect(await screen.findByText("No changes")).toBeTruthy()
+  })
+
+  it("with no checker installed, offers the save that turns both hooks off, naming no supplier", async () => {
+    h.settings.mockResolvedValue(servedHidden({ checker: null, checkerSettings: {}, settings: { request: "record", result: "off", checker: {} } }))
+    h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => servedHidden({ checker: null, checkerSettings: {}, settings: body.settings }))
+    renderPage()
+    const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement
+    fireEvent.change(await screen.findByLabelText("Result check"), { target: { value: "record" } })
+    expect(save().disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText("Request check"), { target: { value: "off" } })
+    fireEvent.change(screen.getByLabelText("Result check"), { target: { value: "off" } })
+    expect(save().disabled).toBe(false)
+    fireEvent.click(save())
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
+    expect(h.save.mock.calls[0]![0].settings).toEqual({ request: "off", result: "off", checker: {} })
+  })
+})
+
+describe("Admin → Content Check before the deployment has said whether it hides its provider details", () => {
+  it("names no supplier and no cost upstream while the deployment's surface loads", async () => {
+    deployment.surfaceLoading = true
+    renderPage()
+    await settled()
+    expect(screen.queryAllByRole("switch")).toHaveLength(0)
+    expect(screen.queryByLabelText("Supplier")).toBeNull()
+    expect(screen.queryByText("Provider credits")).toBeNull()
+    expect(pageText()).not.toMatch(SUPPLIER_WORDS)
+  })
+
+  it("a surface that could not be read never brings them back on a server that serves none", async () => {
+    // The surface answered nothing: not loading, not hidden. The server's settings name no supplier.
+    h.settings.mockResolvedValue(servedHidden())
+    h.summary.mockResolvedValue(summaryServedHidden())
+    renderPage()
+    await settled()
+    await waitFor(() => expect(screen.queryByLabelText("Supplier")).toBeNull())
+    expect(screen.queryAllByRole("switch")).toHaveLength(0)
+    expect(screen.queryByText("Provider credits")).toBeNull()
+    expect(pageText()).not.toMatch(SUPPLIER_WORDS)
+  })
+})
+
+describe("Admin → Content Check where /config.js says whether the deployment hides its provider details", () => {
+  /** /config.js as start.sh writes it at boot. */
+  const WRITTEN = { apiUrl: "https://app.example.com", supabaseAnonKey: "anon" }
+
+  afterEach(() => {
+    delete window.__NODARO_RUNTIME__
+  })
+
+  it("names the suppliers before the surface has answered, where it was written without saying they are hidden", async () => {
+    window.__NODARO_RUNTIME__ = WRITTEN
+    deployment.surfaceLoading = true
+    renderPage()
+    expect(await screen.findByRole("switch", { name: "Alternate route" })).toBeTruthy()
+    expect(screen.getByLabelText("Supplier")).toBeTruthy()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    expect(within(table).getByRole("columnheader", { name: "Supplier" })).toBeTruthy()
+  })
+
+  it("names none where it says they are hidden, though the surface does not say so", async () => {
+    window.__NODARO_RUNTIME__ = { ...WRITTEN, providerDetailsHidden: true }
+    renderPage()
+    await settled()
+    expect(screen.queryAllByRole("switch")).toHaveLength(0)
+    expect(screen.queryByLabelText("Supplier")).toBeNull()
+    expect(screen.queryByText("Provider credits")).toBeNull()
+    expect(pageText()).not.toMatch(SUPPLIER_WORDS)
   })
 })

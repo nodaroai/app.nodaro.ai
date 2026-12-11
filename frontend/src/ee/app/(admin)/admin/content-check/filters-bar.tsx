@@ -7,6 +7,8 @@
  * the range no longer has stays offered, so the select never shows a value it
  * lacks. The account filter is set from the Accounts card or a row's account,
  * and shown here with a button that clears it. Native controls, 44 px targets.
+ * The Supplier filter is drawn only where the page names suppliers
+ * (`showSupplier`).
  */
 import { useId } from "react"
 import { X } from "lucide-react"
@@ -104,7 +106,13 @@ export function modelOptions(models: readonly string[], picked: string): Option<
   return [{ value: "", label: "Every model" }, ...all.map((m) => ({ value: m, label: m }))]
 }
 
-export function FiltersBar({ value, models, onChange }: { value: CheckFilters; models: readonly string[]; onChange(next: CheckFilters): void }) {
+export function FiltersBar({ value, models, showSupplier, onChange }: {
+  value: CheckFilters
+  models: readonly string[]
+  /** Whether to offer the Supplier filter: never where the deployment hides its provider details. */
+  showSupplier: boolean
+  onChange(next: CheckFilters): void
+}) {
   const set = (patch: Partial<CheckFilters>) => onChange({ ...value, ...patch })
   const labelOf = useSupplierLabel()
   return (
@@ -112,7 +120,7 @@ export function FiltersBar({ value, models, onChange }: { value: CheckFilters; m
       <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
         <Choice label="Decision" value={value.decision} options={DECISIONS} onChange={(decision) => set({ decision })} width="sm:w-64" />
         <Choice label="Hook" value={value.hook} options={HOOKS} onChange={(hook) => set({ hook })} />
-        <Choice label="Supplier" value={value.supplier} options={supplierOptions(labelOf)} onChange={(supplier) => set({ supplier })} />
+        {showSupplier && <Choice label="Supplier" value={value.supplier} options={supplierOptions(labelOf)} onChange={(supplier) => set({ supplier })} />}
         <Choice label="Model" value={value.model} options={modelOptions(models, value.model)} onChange={(model) => set({ model })} width="sm:w-56" />
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1">

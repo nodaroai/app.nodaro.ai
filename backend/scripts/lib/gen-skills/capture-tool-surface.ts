@@ -59,6 +59,8 @@ if (edition === "cloud") {
     contentChecker: {} as never,
     // The suppliers' names are read only by the content check's admin page; no tool registers on them.
     contentCheckSupplierLabels: {} as never,
+    // The providers' names are read only to replace them in served text; no tool registers on them.
+    providerNames: {} as never,
   }
   const engines: Required<{ [K in keyof PluginEngines]: never }> = { scene3d: engine, surround: engine, smartCut: engine }
   publishStandInPluginServices(services)

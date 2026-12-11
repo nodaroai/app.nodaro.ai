@@ -9,13 +9,25 @@ import { LOCK_TONE, ROUTED_TONE } from "./price-list"
 import { SheetSection } from "./section"
 
 /** What became of the last thing done here: said once, as news or as a failure. */
-interface Said {
+export interface Said {
   readonly words: Words
   readonly failed: boolean
 }
 
-/** The lock: whether a system update may move this price, and the one way back to the system's price. */
-function LockBox({ row, onUnlocked }: { readonly row: PriceSheetRow; readonly onUnlocked: (price: number | null, said: Said) => void }) {
+/**
+ * The lock: whether a system update may move this price, and the one way back
+ * to the system's price. `seeded` is the price the system sets for the row, in
+ * the price the box holds (null: it sets none).
+ */
+export function LockBox({
+  row,
+  seeded,
+  onUnlocked,
+}: {
+  readonly row: { readonly id: string; readonly adminLocked: boolean }
+  readonly seeded: number | null
+  readonly onUnlocked: (price: number | null, said: Said) => void
+}) {
   const { say } = useNumbersLanguage()
   const follow = useFollowSeeded()
   const unlock = () => {
@@ -37,7 +49,7 @@ function LockBox({ row, onUnlocked }: { readonly row: PriceSheetRow; readonly on
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${row.adminLocked ? LOCK_TONE.locked : LOCK_TONE.free}`}>
           {say(row.adminLocked ? EDITOR.lockedChip : EDITOR.freeChip)}
         </span>
-        <span className="text-sm">{say(row.adminLocked ? lockedText(row.seededBaseCredits) : EDITOR.freeText)}</span>
+        <span className="text-sm">{say(row.adminLocked ? lockedText(seeded) : EDITOR.freeText)}</span>
       </div>
       {row.adminLocked && (
         <button
@@ -64,7 +76,7 @@ function LockBox({ row, onUnlocked }: { readonly row: PriceSheetRow; readonly on
  * between browsers. It keeps a number box's ways: a spin button to a screen
  * reader, with the number held as its value, and the arrow keys move it by one.
  */
-function PriceBox({
+export function PriceBox({
   id,
   price,
   settled,
@@ -122,6 +134,7 @@ export function PriceEditor({
   onDraft,
   pays,
   waiting,
+  bare = false,
 }: {
   readonly row: PriceSheetRow
   readonly draft: number
@@ -130,6 +143,8 @@ export function PriceEditor({
   readonly pays?: Words
   /** `pays` is not yet for the price in the box: dimmed until it is. */
   readonly waiting: boolean
+  /** Nothing stands beside the price (the provider details hidden): the note speaks of no mark, and no route is named. */
+  readonly bare?: boolean
 }) {
   const { say } = useNumbersLanguage()
   const inputId = useId()
@@ -188,10 +203,10 @@ export function PriceEditor({
       </form>
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         {say(chargedNow(row.chargedCredits))}
-        {row.routed && <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${ROUTED_TONE}`}>{say(ROUTED)}</span>}
+        {!bare && row.routed && <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${ROUTED_TONE}`}>{say(ROUTED)}</span>}
       </p>
-      <p className="text-sm text-muted-foreground">{say(EDITOR.note)}</p>
-      <LockBox row={row} onUnlocked={unlocked} />
+      <p className="text-sm text-muted-foreground">{say(bare ? EDITOR.plainNote : EDITOR.note)}</p>
+      <LockBox row={row} seeded={row.seededBaseCredits} onUnlocked={unlocked} />
       <p role="status" className="text-sm text-green-700 empty:hidden dark:text-green-400">
         {said && !said.failed && say(said.words)}
       </p>

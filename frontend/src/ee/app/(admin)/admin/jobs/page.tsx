@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { UserFilter, type UserFilterValue } from "@/components/user-filter"
 import { JobSourceBadge } from "@/components/admin/job-source-badge"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import {
   useAdminJobDetail,
   useAdminJobs,
@@ -71,14 +72,17 @@ function JobDetailDialog({
   // read when the dialog opens, and only the whole is ever shown here.
   const detail = useAdminJobDetail(open ? job : null)
   const full = detail.data
+  // The provider's own words are a provider detail: none where the deployment hides them.
+  const providerDetailsHidden = useProviderDetailsHidden()
   // The error is one read's. Once the whole job is in, its sentence and the
   // provider's own words both come from it: a row never carries the words, and
   // can be older than the job is now. Until then the row's sentence stands.
   const message = full ? full.error_message : job.error_message
-  const words = full?.error_detail
+  const words = providerDetailsHidden ? undefined : full?.error_detail
   // The whole read failed and left nothing to show: a failed job's Error tab
   // says so, where no words would read as the provider having said nothing.
-  const wordsUnread = detail.isError && full === undefined
+  // Where there are never any words, a failed read leaves nothing to say.
+  const wordsUnread = !providerDetailsHidden && detail.isError && full === undefined
   const hasError = !!message || !!words || (wordsUnread && job.status === "failed")
   // The Error tab can leave while it is the open one (the whole job has no error
   // where the row had a sentence): the dialog falls back to the input.
@@ -186,6 +190,10 @@ export default function AdminJobsPage() {
   const { data, isLoading, isError } = useAdminJobs(page, PAGE_SIZE, filters, adminIds, { enabled: jobsReady })
   const loading = isLoading || !jobsReady
   const jobs = data?.jobs ?? []
+  // Which provider ran a job and what it cost are not columns where the deployment hides its provider details
+  // (the server sends neither there).
+  const providerShown = !useProviderDetailsHidden()
+  const columnCount = providerShown ? 13 : 11
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
@@ -264,8 +272,8 @@ export default function AdminJobsPage() {
               <th className="text-left px-3 py-2 font-medium">Workflow</th>
               <th className="text-left px-3 py-2 font-medium">Source</th>
               <th className="text-left px-3 py-2 font-medium">Credits</th>
-              <th className="text-left px-3 py-2 font-medium">Provider</th>
-              <th className="text-left px-3 py-2 font-medium">Cost</th>
+              {providerShown && <th className="text-left px-3 py-2 font-medium">Provider</th>}
+              {providerShown && <th className="text-left px-3 py-2 font-medium">Cost</th>}
               <th className="text-left px-3 py-2 font-medium" title="Reconciliation attempts (Phase 1-5)">Recon</th>
               <th className="text-left px-3 py-2 font-medium">Error</th>
               <th className="text-left px-3 py-2 font-medium">Created</th>
@@ -312,9 +320,14 @@ export default function AdminJobsPage() {
                 <td className="px-3 py-2 text-xs">
                   <CreditCell job={job} />
                 </td>
-                <td className="px-3 py-2 text-xs text-muted-foreground">{job.provider ?? "-"}</td>
-                <td className="px-3 py-2 text-xs">{job.display_cost != null ? `$${job.display_cost.toFixed(4)}` : "-"}</td>
-                <td className="px-3 py-2 text-xs" title={job.reconcile_last_error ?? job.provider_kind ?? undefined}>
+                {providerShown && <td className="px-3 py-2 text-xs text-muted-foreground">{job.provider ?? "-"}</td>}
+                {providerShown && (
+                  <td className="px-3 py-2 text-xs">{job.display_cost != null ? `$${job.display_cost.toFixed(4)}` : "-"}</td>
+                )}
+                <td
+                  className="px-3 py-2 text-xs"
+                  title={job.reconcile_last_error ?? (providerShown ? job.provider_kind : null) ?? undefined}
+                >
                   {job.reconcile_attempts > 0 ? (
                     job.reconcile_last_error === "exhausted" ? (
                       <Badge variant="destructive" className="text-xs">{job.reconcile_attempts}!</Badge>
@@ -353,7 +366,7 @@ export default function AdminJobsPage() {
             ))}
             {jobs.length === 0 && (
               <tr>
-                <td colSpan={13} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={columnCount} className="px-4 py-8 text-center text-muted-foreground">
                   No jobs found.
                 </td>
               </tr>

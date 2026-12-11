@@ -32,15 +32,20 @@
  * other reply of the lane). On a deployment that restricts what it offers, a
  * document that names a tool the session is not listed or a model the
  * deployment withholds opens with a generated note saying so (`offer-note.ts`,
- * decided 2026-11-16); its prose is never rewritten. WITH NOTHING CONFIGURED
- * the text is returned as it came (the same string), so every document is
- * served byte for byte as before (`__tests__/deployment-documents.test.ts`).
+ * decided 2026-11-16); its prose is never rewritten. On a deployment that
+ * hides its provider details (`HIDE_PROVIDER_DETAILS`), a document names no
+ * provider that serves other makers' models and says nothing of the
+ * platform's markup (`discovery-text.ts`, the rule every discovery answer
+ * follows). WITH NOTHING CONFIGURED the text is returned as it came (the same
+ * string), so every document is served byte for byte as before
+ * (`__tests__/deployment-documents.test.ts`).
  *
  * Core code, loaded on every edition: plain text in, text out, through the
  * same conversion every other amount the lane states uses (`amounts.ts`). The
  * rate is never stated.
  */
 import { toUnits, type DisplayUnit } from "../billing-display-unit.js"
+import { discoveryText } from "../discovery-text.js"
 import { PRICE_ANNOTATION, figureBefore } from "../price-annotations.js"
 import { amountTerms, ownTermsActive, unitEnglishWord, type AmountTerms } from "./amounts.js"
 import { statedName } from "./deployment-name.js"
@@ -230,8 +235,10 @@ function statedHeaderCell(cell: string, terms: DocumentTerms): string {
 export function statedDocument(text: string, session: Pick<McpSession, "offer">, t: AmountTerms = amountTerms()): string {
   const noted = session.offer ? withOfferNote(text, session.offer) : text
   // The deployment's own name, after its own terms (deployment-name.ts): with
-  // the platform's name the text is returned as it came.
-  return statedName(ownTermsActive(t) ? inOwnTerms(noted, t) : noted)
+  // the platform's name the text is returned as it came. Then, where the
+  // deployment hides its provider details, without the providers' names or
+  // the platform's markup (discovery-text.ts); the same string otherwise.
+  return discoveryText(statedName(ownTermsActive(t) ? inOwnTerms(noted, t) : noted))
 }
 
 /** A served document's figures in the deployment's own terms (see the header). */

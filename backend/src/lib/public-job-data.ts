@@ -1,5 +1,7 @@
 import { isServerOnlyOutputKey, withoutServerOnlyKeys } from "./job-output-visibility.js"
-import { jobRowProviderWords } from "./provider-words.js"
+import { jobRowProviderWords, jobRowWithoutProviderNames } from "./provider-words.js"
+import { failureTextShown } from "./failure-text-shown.js"
+import { providerMetaShown } from "./provider-meta-shown.js"
 
 /**
  * Remove server-only fields from arbitrary job JSON before it crosses a public
@@ -38,9 +40,12 @@ export function redactPrivateJobOutput<T>(output: T): T {
  * `input_data` and `output_data` without their server-only top-level keys. A
  * body is recorded from a job read that had already dropped them, so only one
  * recorded before a key joined the rule (Video Remake's reference audio keys,
- * lib/job-output-visibility.ts) carries any. The same text, byte for byte,
- * whenever there is nothing to drop (no job, no such key, or a body that is
- * not an event).
+ * lib/job-output-visibility.ts) carries any. Where the deployment hides its
+ * provider details, its output's notices name no provider either, and its
+ * task is `providerTaskId` alone ({@link jobOutputShown}), as a fresh body's
+ * are. The same text, byte for byte, whenever there is nothing to change (no
+ * job, no such key, no name in a notice, no key that names the provider, or
+ * a body that is not an event).
  */
 export function redactRecordedJobEvent(body: string): string {
   let event: unknown
@@ -52,8 +57,11 @@ export function redactRecordedJobEvent(body: string): string {
   if (!isPlainRecord(event) || !isPlainRecord(event.data) || !isPlainRecord(event.data.job)) return body
   const job = event.data.job
   const carries = (["input_data", "output_data"] as const).some((key) => isPlainRecord(job[key]) && Object.keys(job[key]).some(isServerOnlyOutputKey))
-  if (!carries) return body
-  return JSON.stringify({ ...event, data: { ...event.data, job: redactPrivateJobData(job) } })
+  const redacted = carries ? redactPrivateJobData(job) : job
+  const output = jobOutputShown(redacted.output_data)
+  if (!carries && output === redacted.output_data) return body
+  const shown = output === redacted.output_data ? redacted : { ...redacted, output_data: output }
+  return JSON.stringify({ ...event, data: { ...event.data, job: shown } })
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -159,17 +167,95 @@ function isTrendRun(row: Record<string, unknown>): boolean {
  * lib/provider-words.ts): where a deployment keeps a failed job's provider
  * words for its admins, a non-admin reads `error_detail` null on every job.
  * Without that setting the row is returned exactly as before.
+ *
+ * And where the deployment hides its provider details (lib/provider-details.ts),
+ * every reader, admins included, reads the row's failure text without the
+ * provider's names (`jobRowWithoutProviderNames`), and its `output_data` as
+ * `jobOutputShown` serves it: its sentences without them, its task as
+ * `providerTaskId` alone. Off, the row is returned exactly as before.
  */
 export function maskTrendRunError<T extends object>(row: T, isAdmin: boolean): T {
   const rec = jobRowProviderWords(row, isAdmin) as unknown as Record<string, unknown>
   const masks = !isAdmin && isTrendRun(rec) && (rec.error_message != null || rec.error_detail != null)
-  if (!(TREND_RUN_MARKER in rec) && !masks) return rec as unknown as T
+  if (!(TREND_RUN_MARKER in rec) && !masks) return jobRowWithoutProviderNames(withOutputShown(rec)) as unknown as T
   const { [TREND_RUN_MARKER]: _marker, ...rest } = rec
   if (masks) {
     if (rest.error_message != null) rest.error_message = TREND_RUN_FAILURE_MESSAGE
     if (rest.error_detail != null) rest.error_detail = null
   }
-  return rest as unknown as T
+  return jobRowWithoutProviderNames(withOutputShown(rest)) as unknown as T
+}
+
+/**
+ * The key under which a job's `output_data` records its failure for its
+ * reader: the sentence (or `{ code, message }`) a synchronous route writes
+ * beside the row's `error_message`.
+ */
+const OUTPUT_FAILURE_KEY = "error"
+
+/**
+ * The keys under which a job's `output_data` tells its reader, in the
+ * `message` of an object, what became of a result that is not the whole one
+ * asked for: a result cut short (`partial`: `{ deliveredSec, sourceSec,
+ * parts, reason, message }`) and one that came back as it went in
+ * (`unchanged`: `{ message }`, or `true`).
+ */
+const OUTPUT_NOTICE_KEYS = ["partial", "unchanged"] as const
+
+/**
+ * A job's `output_data` as a job answer serves it. Where the deployment hides
+ * its provider details (lib/provider-details.ts), the sentences it carries for
+ * its reader read without the provider's names, as the row's `error_message`
+ * does (lib/failure-text-shown.ts): the failure it records (`error`: a
+ * sentence, or an error object's message and details, its code kept) and the
+ * notices beside a result (`partial`, `unchanged`: their `message`, and any
+ * field of theirs named like a sentence; a reason, a count, a length kept).
+ * And no key names the provider (lib/provider-meta-shown.ts): the task a
+ * caller hands back to continue a result is served as `providerTaskId` alone
+ * (MCP clients pass it as `task_id`; the editor reads it for Extend Video,
+ * Video Upscale and the other tools that continue a result), filled from the
+ * stored `kieTaskId` when the output has only that, and `fallbackUsed` (one
+ * provider's backup-model flag) is left out. Nothing else is read: a result
+ * (a model's text, a caption, a transcript, a link, a number) is served as it
+ * was made. The same value otherwise, and whenever there is nothing to change.
+ *
+ * For an output as its reader reads it: every job read (through
+ * `maskTrendRunError`), a shared result, a recorded webhook body, and an MCP
+ * tool that answers its client with a job's output. The shared waiter
+ * (lib/mcp/tools/_wait-for-job.ts) does not apply it: it hands its callers the
+ * stored output, and each tool that answers a client with the job it waited
+ * for applies it there. Never for a read that hands a run the stored output (a
+ * plugin's raw job read, a checkpoint), which reads the stored words and keys.
+ */
+export function jobOutputShown<T>(output: T): T {
+  if (!isPlainRecord(output)) return output
+  const changed = [OUTPUT_FAILURE_KEY, ...OUTPUT_NOTICE_KEYS].flatMap((key) => {
+    if (!(key in output)) return []
+    const value = output[key]
+    const shown = key === OUTPUT_FAILURE_KEY ? failureTextShown({ [key]: value })[key] : noticeShown(value)
+    return shown === value ? [] : [[key, shown] as const]
+  })
+  return providerMetaShown(changed.length === 0 ? output : ({ ...output, ...Object.fromEntries(changed) } as T))
+}
+
+/** A notice's own sentences without provider names (lib/failure-text-shown.ts); the same value when none changes, or when it is not an object (`unchanged: true`). */
+function noticeShown(notice: unknown): unknown {
+  return isPlainRecord(notice) ? failureTextShown(notice) : notice
+}
+
+/**
+ * A row with its `output_data` as {@link jobOutputShown} serves it, and its
+ * `input_data` with no key that names the provider (lib/provider-meta-shown.ts):
+ * the task a job continues from (an Extend Video's or a Video Upscale's source)
+ * is stored there as `kieTaskId`. The same row when neither changes.
+ */
+function withOutputShown(row: Record<string, unknown>): Record<string, unknown> {
+  const shown = (["output_data", "input_data"] as const).flatMap((key) => {
+    if (!(key in row)) return []
+    const value = key === "output_data" ? jobOutputShown(row[key]) : providerMetaShown(row[key])
+    return value === row[key] ? [] : [[key, value] as const]
+  })
+  return shown.length === 0 ? row : { ...row, ...Object.fromEntries(shown) }
 }
 
 /** `maskTrendRunError` over a list of rows. */

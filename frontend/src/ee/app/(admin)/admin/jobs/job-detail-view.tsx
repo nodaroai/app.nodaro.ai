@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { Check, Copy, ExternalLink, Loader2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { JobAssetView } from "@/components/admin/job-asset-view"
 import { JobSourceBadge } from "@/components/admin/job-source-badge"
 import type { AdminJob } from "@/ee/hooks/queries/use-admin-queries"
@@ -112,7 +113,8 @@ export function JobDataView({ state, size }: { state: JobDataState; size?: "comp
  * where they were written). The words come with a whole read of the job: a
  * list row never carries them, so `detail` is undefined until that read is in.
  * A read that failed says so (`detailUnread`): showing no words must never
- * read as the provider having said nothing.
+ * read as the provider having said nothing. Where the deployment hides its
+ * provider details there are no words to show, and nothing is said of them.
  */
 export function JobErrorView({
   message,
@@ -127,6 +129,9 @@ export function JobErrorView({
   detailUnread?: boolean
   size?: "compact" | "large"
 }) {
+  const providerDetailsHidden = useProviderDetailsHidden()
+  const words = providerDetailsHidden ? null : detail
+  const wordsUnread = !providerDetailsHidden && detailUnread
   const height = size === "large" ? "max-h-[60vh]" : "max-h-64"
   return (
     <div className="flex flex-col gap-3">
@@ -135,14 +140,14 @@ export function JobErrorView({
           {message}
         </pre>
       )}
-      {detail ? (
+      {words ? (
         <div className="flex flex-col gap-1">
           <p className="text-xs text-muted-foreground">Provider&apos;s words</p>
           <pre className={`text-xs bg-muted/40 text-foreground rounded-lg p-4 overflow-auto ${height} whitespace-pre-wrap`}>
-            {detail}
+            {words}
           </pre>
         </div>
-      ) : detailUnread ? (
+      ) : wordsUnread ? (
         <p className="text-sm text-destructive">Couldn&apos;t load the provider&apos;s words.</p>
       ) : null}
     </div>
@@ -152,6 +157,11 @@ export function JobErrorView({
 /**
  * The job's facts. `full` is the whole input and output when it is in (the
  * generation details and skipped steps read it); undefined while it loads.
+ *
+ * Where the deployment hides its provider details, the facts that name the
+ * provider or what it cost (provider, cost, provider cost, the provider's kind,
+ * task and call) are left out: the server sends none of them there, and a
+ * "-" in their place would still say they exist. What the job was charged stays.
  */
 export function JobInfoSections({
   job,
@@ -160,11 +170,14 @@ export function JobInfoSections({
   job: AdminJob
   full: { input_data: Record<string, unknown> | null; output_data: Record<string, unknown> | null } | undefined
 }) {
+  const providerDetailsHidden = useProviderDetailsHidden()
+  const providerShown = !providerDetailsHidden
   const hasReconcileData =
-    job.provider_kind != null ||
-    job.provider_task_id != null ||
+    (providerShown && (job.provider_kind != null || job.provider_task_id != null)) ||
     job.reconcile_attempts > 0 ||
     job.reconcile_last_error != null
+  // The charge in dollars, never weighed against the provider's bill where that is hidden.
+  const dollarLines = chargedDollarLines(providerShown ? job : { ...job, provider_cost: null })
   return (
     <>
       {full && <JobSkippedSteps output={full.output_data} />}
@@ -176,10 +189,12 @@ export function JobInfoSections({
           <span className="text-muted-foreground">Type</span>
           <p className="break-all">{rowJobType(job) ?? "-"}</p>
         </div>
-        <div>
-          <span className="text-muted-foreground">Provider</span>
-          <p>{job.provider ?? "-"}</p>
-        </div>
+        {providerShown && (
+          <div>
+            <span className="text-muted-foreground">Provider</span>
+            <p>{job.provider ?? "-"}</p>
+          </div>
+        )}
         {full && <JobGenerationDetails input={full.input_data} />}
         {full && voiceChangerFacts(full.input_data).map(({ label, text }) => (
           <div key={label} className="min-w-0">
@@ -187,18 +202,22 @@ export function JobInfoSections({
             <p className="break-words">{text}</p>
           </div>
         ))}
-        <div>
-          <span className="text-muted-foreground">Cost</span>
-          <p>{job.display_cost != null ? `$${job.display_cost.toFixed(4)}` : "-"}</p>
-        </div>
-        <div>
-          <span className="text-muted-foreground">Provider Cost</span>
-          <p>{job.provider_cost != null ? `$${job.provider_cost.toFixed(4)}` : "-"}</p>
-        </div>
-        {chargedDollarLines(job).length > 0 && (
+        {providerShown && (
+          <div>
+            <span className="text-muted-foreground">Cost</span>
+            <p>{job.display_cost != null ? `$${job.display_cost.toFixed(4)}` : "-"}</p>
+          </div>
+        )}
+        {providerShown && (
+          <div>
+            <span className="text-muted-foreground">Provider Cost</span>
+            <p>{job.provider_cost != null ? `$${job.provider_cost.toFixed(4)}` : "-"}</p>
+          </div>
+        )}
+        {dollarLines.length > 0 && (
           <div>
             <span className="text-muted-foreground">Charged in dollars</span>
-            {chargedDollarLines(job).map((line) => <p key={line}>{line}</p>)}
+            {dollarLines.map((line) => <p key={line}>{line}</p>)}
           </div>
         )}
         <div>
@@ -257,14 +276,18 @@ export function JobInfoSections({
         <div className="border rounded-lg p-4">
           <div className="text-sm font-medium mb-2">Reconciliation</div>
           <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-            <div>
-              <span className="text-muted-foreground">Provider Kind</span>
-              <p className="font-mono text-xs">{job.provider_kind ?? "-"}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Provider Task ID</span>
-              <p className="font-mono text-xs break-all">{job.provider_task_id ?? "-"}</p>
-            </div>
+            {providerShown && (
+              <div>
+                <span className="text-muted-foreground">Provider Kind</span>
+                <p className="font-mono text-xs">{job.provider_kind ?? "-"}</p>
+              </div>
+            )}
+            {providerShown && (
+              <div>
+                <span className="text-muted-foreground">Provider Task ID</span>
+                <p className="font-mono text-xs break-all">{job.provider_task_id ?? "-"}</p>
+              </div>
+            )}
             <div>
               <span className="text-muted-foreground">Reconcile Attempts</span>
               <p>
@@ -277,10 +300,12 @@ export function JobInfoSections({
                 )}
               </p>
             </div>
-            <div>
-              <span className="text-muted-foreground">Provider Call Started</span>
-              <p>{formatDateTime(job.provider_call_started_at)}</p>
-            </div>
+            {providerShown && (
+              <div>
+                <span className="text-muted-foreground">Provider Call Started</span>
+                <p>{formatDateTime(job.provider_call_started_at)}</p>
+              </div>
+            )}
             {job.reconcile_last_error && (
               <div className="col-span-2">
                 <span className="text-muted-foreground">Last Error</span>

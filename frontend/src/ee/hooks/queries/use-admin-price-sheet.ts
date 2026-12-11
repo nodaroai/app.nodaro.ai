@@ -4,7 +4,7 @@ import { hasAdmin, hasCredits } from "@/lib/edition"
 import { queryKeys } from "@/lib/query-keys"
 import { apiError, saidOnScreen } from "@/ee/components/admin/numbers/errors"
 import type { Words } from "@/ee/components/admin/numbers/language"
-import type { OpenPrice, PriceChangesPage, PriceListRowWritten, PriceRevertOutcome, PriceSheet } from "@/ee/lib/price-sheet-types"
+import type { OpenPrice, PriceChangesPage, PriceListRowWritten, PriceRevertOutcome, ServedPriceSheet } from "@/ee/lib/price-sheet-types"
 
 /**
  * Admin → Models, the price sheet (backend/src/ee/routes/admin-price-sheet.ts):
@@ -12,6 +12,10 @@ import type { OpenPrice, PriceChangesPage, PriceListRowWritten, PriceRevertOutco
  * price being typed, a price's history, saving a price, turning a recorded change back, and going back to the price the
  * system sets. Cloud only: there are no prices to charge without credits.
  * Nothing here refuses a price for what it is; the server saves what is sent.
+ *
+ * The sheet comes in either form a server answers (`ServedPriceSheet`): in
+ * stored prices, or, where the deployment hides its provider details, in
+ * charged prices. The screen reads which from the answer.
  */
 
 export const priceSheetKeys = {
@@ -39,9 +43,9 @@ const NOT_READ: Words = { en: "Failed to load the price list", he: "לא נית�
 const HISTORY_NOT_READ: Words = { en: "Failed to load the price's history", he: "לא ניתן לטעון את ההיסטוריה של המחיר." }
 
 export function usePriceSheet() {
-  return useQuery<PriceSheet>({
+  return useQuery<ServedPriceSheet>({
     queryKey: priceSheetKeys.sheet,
-    queryFn: async ({ signal }) => ((await (await send("/v1/admin/model-pricing/sheet", NOT_READ, { signal })).json()) as { data: PriceSheet }).data,
+    queryFn: async ({ signal }) => ((await (await send("/v1/admin/model-pricing/sheet", NOT_READ, { signal })).json()) as { data: ServedPriceSheet }).data,
     enabled: priceSheetOn(),
     staleTime: 30_000,
   })

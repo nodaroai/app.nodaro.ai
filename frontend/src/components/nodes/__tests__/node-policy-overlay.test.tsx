@@ -18,6 +18,7 @@ vi.mock("@/hooks/use-workflow-store", () => ({
 }))
 
 import { NodePolicyOverlay } from "../node-policy-overlay"
+import { standProviderDetailsHidden } from "@/test/provider-details-surface"
 
 function renderFor(data: Record<string, unknown>) {
   store.nodes = [{ id: "n1", data }]
@@ -28,6 +29,7 @@ describe("NodePolicyOverlay", () => {
   beforeEach(() => {
     cleanup()
     store.nodes = []
+    standProviderDetailsHidden(false)
   })
 
   it("renders nothing for an ordinary running node", () => {
@@ -155,6 +157,13 @@ describe("NodePolicyOverlay", () => {
 
   it("a failed node without the words gets no strip", () => {
     const { container } = renderFor({ executionStatus: "failed", errorMessage: "Provider timeout", errorDetail: "" })
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it("a deployment that hides its provider details paints no strip, even for words a run left before", () => {
+    standProviderDetailsHidden(true)
+    const { container } = renderFor({ executionStatus: "failed", errorMessage: "The run failed.", errorDetail: WORDS })
+    expect(screen.queryByTestId("node-provider-words")).toBeNull()
     expect(container).toBeEmptyDOMElement()
   })
 })

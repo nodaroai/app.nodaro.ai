@@ -25,6 +25,7 @@
  */
 import { useId, useRef, useState } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
+import { ProviderDetailPage } from "@/ee/components/admin/provider-detail-page"
 import type { KieRealResult, MotionPriceListParams } from "@/ee/lib/motion-price-check-api"
 import { useFetchKieReal, useMotionPriceRuns } from "@/ee/hooks/queries/use-motion-price-check"
 import { FiltersBar, type MotionPriceFilters } from "./filters-bar"
@@ -71,7 +72,16 @@ function listParamsOf(f: MotionPriceFilters, range: { from: string; to: string }
 const messageOf = (error: unknown): string =>
   error instanceof Error && error.message !== "" ? error.message : "Something went wrong."
 
+/** Not served where the deployment hides its provider details: the page then says so and asks for nothing. */
 export default function AdminMotionPriceCheck() {
+  return (
+    <ProviderDetailPage title="Video Remake price check">
+      <MotionPriceCheckScreen />
+    </ProviderDetailPage>
+  )
+}
+
+function MotionPriceCheckScreen() {
   const [filters, setFilters] = useState(() => initialFilters(new Date()))
   const [offset, setOffset] = useState(0)
   const [kie, setKie] = useState<KieRealResult | null>(null)

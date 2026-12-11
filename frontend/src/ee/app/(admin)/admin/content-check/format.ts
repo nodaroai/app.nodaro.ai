@@ -35,8 +35,12 @@ export const SUPPLIER_LABELS: Readonly<Record<ContentCheckSupplier, string>> = {
   kie: "KIE",
 }
 
-/** A supplier's label: the name the installed plugin gives it (`supplierLabels`), else its neutral one. */
-export function supplierLabelOf(supplier: ContentCheckSupplier, given: Partial<Record<ContentCheckSupplier, string>> | undefined): string {
+/**
+ * A supplier's label: the name the installed plugin gives it (`supplierLabels`), else its neutral one; "—" for a
+ * check sent without one (a server that hides its provider details, whose pages never show the column).
+ */
+export function supplierLabelOf(supplier: ContentCheckSupplier | undefined, given: Partial<Record<ContentCheckSupplier, string>> | undefined): string {
+  if (supplier === undefined) return NONE
   const name = given?.[supplier]
   return typeof name === "string" && name.trim() !== "" ? name : SUPPLIER_LABELS[supplier]
 }

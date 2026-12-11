@@ -12,6 +12,8 @@
  * - One range for the three reports; changing it goes back to the first page.
  * - A range the page refuses asks for nothing and says why.
  * - The bottom's 80 px are the fixed accessibility button's.
+ * - Where the deployment hides its provider details, no card names a supplier
+ *   or says what the checks cost upstream (`useSuppliersNamed`).
  */
 import { useId, useState } from "react"
 import { Input } from "@/components/ui/input"
@@ -22,6 +24,7 @@ import { defaultRange, localTimeZone, rangeProblem, rangeToIso } from "./format"
 import { SettingsCard } from "./settings-card"
 import { StuckChargesCard } from "./stuck-charges-card"
 import { SummaryCard } from "./summary-card"
+import { useSuppliersNamed } from "./supplier-labels"
 
 const LABEL = "text-xs font-medium text-muted-foreground"
 
@@ -32,6 +35,7 @@ export default function AdminContentCheck() {
   const [timeZone] = useState(localTimeZone)
   const fromId = useId()
   const toId = useId()
+  const suppliersNamed = useSuppliersNamed()
 
   const rangeError = rangeProblem(days.fromDay, days.toDay)
   const range = rangeError === null ? rangeToIso(days.fromDay, days.toDay) : null
@@ -51,7 +55,9 @@ export default function AdminContentCheck() {
       <header className="space-y-1">
         <h1 className="text-xl font-bold">Content Check</h1>
         <p className="text-sm text-muted-foreground">
-          Whether the content check runs on the generations sent to each supplier, and what it recorded.
+          {suppliersNamed
+            ? "Whether the content check runs on the generations sent to each supplier, and what it recorded."
+            : "Whether the content check runs on generations, and what it recorded."}
         </p>
       </header>
 

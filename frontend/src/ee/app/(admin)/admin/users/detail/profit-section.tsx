@@ -2,27 +2,46 @@ import { useState } from "react"
 import { money } from "@/ee/components/admin/journey/format"
 import { dayWords, signKept } from "@/ee/components/admin/numbers/format"
 import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/language"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { useUserProfit } from "./api"
 import { PROFIT_PERIOD_LABELS } from "./format"
 import { Section, SectionState, Segmented, Stat } from "./section"
 import { ByKindTable, CreditsUsedBar, TrendBars } from "./profit-charts"
-import { PROFIT_PERIODS, type ProfitPeriod, type ProfitResponse } from "./types"
+import { PROFIT_PERIODS, type CostedProfit, type ProfitPeriod, type ProfitResponse } from "./types"
 
-/** Cloud only: the page does not render it elsewhere. */
+/**
+ * The answer as told: with what their jobs cost, where it is in it. Where the
+ * deployment hides its provider details the server leaves the cost out, and
+ * none of it is told even if some came.
+ */
+export function costedOf(p: ProfitResponse, providerDetailsHidden: boolean): CostedProfit | null {
+  if (providerDetailsHidden || p.cost === undefined || p.cost === null) return null
+  return typeof p.profit === "number" && typeof p.freeCreditCost === "number" ? (p as CostedProfit) : null
+}
+
+/**
+ * Cloud only: the page does not render it elsewhere. Where the deployment hides
+ * its provider details it is what they paid alone: nothing of what their jobs
+ * cost, nor of the profit worked out from it.
+ */
 export function ProfitSection({ userId }: { readonly userId: string }) {
   const { say, dir, lang } = useNumbersLanguage()
+  const hidden = useProviderDetailsHidden()
   const [period, setPeriod] = useState<ProfitPeriod>("this-month")
   const q = useUserProfit(userId, period)
+  const costed = q.data ? costedOf(q.data, hidden) : null
+  // Before the first answer, the title is read from the deployment's alone.
+  const withCost = q.data ? costed !== null : !hidden
   return (
     <Section
       id="profit"
-      title={say({ en: "Profitability", he: "רווחיות" })}
+      title={say(withCost ? { en: "Profitability", he: "רווחיות" } : { en: "Revenue", he: "הכנסות" })}
       tone="green"
       dir={dir}
       lang={lang}
       aside={
         <Segmented
-          label={say({ en: "Profit period", he: "תקופה" })}
+          label={say(withCost ? { en: "Profit period", he: "תקופה" } : { en: "Period", he: "תקופה" })}
           value={period}
           options={PROFIT_PERIODS.map((value) => ({ value, label: say(PROFIT_PERIOD_LABELS[value]) }))}
           onChange={setPeriod}
@@ -30,16 +49,19 @@ export function ProfitSection({ userId }: { readonly userId: string }) {
       }
     >
       <SectionState isLoading={q.isLoading} error={q.error} ready={q.data !== undefined} isOtherPeriod={q.isPlaceholderData} unavailable={q.data?.unavailable} lang={lang}>
-        {q.data && <ProfitBody p={q.data} />}
+        {q.data && <ProfitBody p={q.data} costed={costed} />}
       </SectionState>
     </Section>
   )
 }
 
 /** The profit with the payment fees off, where they are known. */
-const afterFees = (p: ProfitResponse): number => p.profit - (p.fees ?? 0)
+const afterFees = (p: CostedProfit): number => p.profit - (p.fees ?? 0)
 
-function margin(p: ProfitResponse): Words | null {
+/** What they paid, less refunds and the payment fees where they are known. */
+const netAfterFees = (p: ProfitResponse): number => p.netRevenue - (p.fees ?? 0)
+
+function margin(p: CostedProfit): Words | null {
   if (p.netRevenue <= 0) return null
   const pct = signKept(`${Math.round((afterFees(p) / p.netRevenue) * 100)}%`)
   return { en: `${pct} margin`, he: `${pct} רווח` }
@@ -70,32 +92,47 @@ function ProviderChip({ p }: { readonly p: ProfitResponse }) {
   )
 }
 
-function ProfitBody({ p }: { readonly p: ProfitResponse }) {
+function ProfitBody({ p, costed }: { readonly p: ProfitResponse; /** The same, where what their jobs cost is told. */ readonly costed: CostedProfit | null }) {
   const { say } = useNumbersLanguage()
   const m = (n: number) => money(n, p.currency)
-  const left = margin(p)
   const fees: Words = p.fees === null ? { en: "before payment fees", he: "לפני עמלות סליקה" } : { en: "after payment fees", he: "אחרי עמלות סליקה" }
   return (
     <div className="space-y-6">
       <ProviderChip p={p} />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${costed ? "lg:grid-cols-4" : "lg:grid-cols-2"}`}>
         <Stat label={say({ en: "They paid", he: "שולם" })} value={m(p.revenue)} hint={p.refunds > 0 ? say({ en: `${m(p.refunds)} refunded`, he: `הוחזרו ${m(p.refunds)}` }) : undefined} />
-        <Stat label={say({ en: "Cost to us", he: "העלות לנו" })} value={m(p.cost.total)} hint={say({ en: "What their jobs cost us in models", he: "כמה עלו לנו המודלים של ההרצות" })} />
-        <Stat label={say({ en: "Profit", he: "רווח" })} value={m(afterFees(p))} tone={afterFees(p) >= 0 ? "good" : "bad"} hint={[left ? say(left) : null, say(fees)].filter(Boolean).join(" · ")} />
-        <FreeCreditsStat p={p} />
+        {costed ? (
+          <CostStats p={costed} fees={fees} />
+        ) : (
+          <Stat label={say({ en: "Net revenue", he: "הכנסה נטו" })} value={m(netAfterFees(p))} hint={say({ en: `After refunds, ${fees.en}`, he: `אחרי החזרים, ${fees.he}` })} />
+        )}
       </div>
 
-      <LineByLine p={p} />
+      {costed && <LineByLine p={costed} />}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <CreditsUsedBar p={p} />
-        <ByKindTable p={p} />
+        <ByKindTable p={p} withCost={costed !== null} />
       </div>
 
-      <TrendBars p={p} />
+      <TrendBars p={p} withCost={costed !== null} />
 
       <Notes p={p} />
     </div>
+  )
+}
+
+/** What their jobs cost us, the profit left, and what their free credits cost. */
+function CostStats({ p, fees }: { readonly p: CostedProfit; readonly fees: Words }) {
+  const { say } = useNumbersLanguage()
+  const m = (n: number) => money(n, p.currency)
+  const left = margin(p)
+  return (
+    <>
+      <Stat label={say({ en: "Cost to us", he: "העלות לנו" })} value={m(p.cost.total)} hint={say({ en: "What their jobs cost us in models", he: "כמה עלו לנו המודלים של ההרצות" })} />
+      <Stat label={say({ en: "Profit", he: "רווח" })} value={m(afterFees(p))} tone={afterFees(p) >= 0 ? "good" : "bad"} hint={[left ? say(left) : null, say(fees)].filter(Boolean).join(" · ")} />
+      <FreeCreditsStat p={p} />
+    </>
   )
 }
 
@@ -120,7 +157,7 @@ function Notes({ p }: { readonly p: ProfitResponse }) {
 }
 
 /** What their free credits cost; for an account that has not paid, all of it, said plainly. */
-function FreeCreditsStat({ p }: { readonly p: ProfitResponse }) {
+function FreeCreditsStat({ p }: { readonly p: CostedProfit }) {
   const { say } = useNumbersLanguage()
   const hint: Words =
     p.freeCreditCostBasis === "not-paid-yet"
@@ -136,7 +173,7 @@ function feesNote(p: ProfitResponse, lang: "en" | "he"): string {
   return p.provider ? `נכון ל־${dayWords(p.provider.until, "he")}. עמלה של תשלום מאוחר יותר מתווספת בלילה שאחריו.` : "עמלה של תשלום חדש מתווספת בלילה שאחריו."
 }
 
-function LineByLine({ p }: { readonly p: ProfitResponse }) {
+function LineByLine({ p }: { readonly p: CostedProfit }) {
   const { say, lang } = useNumbersLanguage()
   const m = (n: number) => money(n, p.currency)
   const rows: readonly { readonly key: string; readonly label: Words; readonly value: string; readonly note?: string; readonly sign: "+" | "-" }[] = [

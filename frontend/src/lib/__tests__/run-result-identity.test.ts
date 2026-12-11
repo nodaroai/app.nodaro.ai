@@ -10,6 +10,16 @@ describe("runResultIdentity — what a landed take carries (A1b)", () => {
     }
   })
 
+  it("reads the task under either of its output names: providerTaskId alone, as a deployment that hides its provider details serves it", () => {
+    for (const type of ["generate-video", "image-to-video", "text-to-video"]) {
+      expect(runResultIdentity(type, { videoUrl: "v", providerTaskId: "task-1", recordedResolution: "480p" }), type).toEqual({ kieTaskId: "task-1", recordedResolution: "480p" })
+      expect(runResultIdentity(type, { videoUrl: "v", providerTaskId: "task-1", kieTaskId: "task-1", recordedResolution: "480p" }), type).toEqual({ kieTaskId: "task-1", recordedResolution: "480p" })
+    }
+    // Still nothing for a take that carries no task of its own.
+    expect(runResultIdentity("extend-video", { videoUrl: "v", providerTaskId: "task-ext", recordedResolution: "720p" })).toEqual({})
+    expect(runResultIdentity("generate-image", { imageUrl: "i", providerTaskId: "task-img", recordedResolution: "1K" })).toEqual({})
+  })
+
   it("any other take carries no task of its own, as before: an image take (a Grok Imagine image too), a video take whose job recorded no resolution, an extension's", () => {
     // A Grok image's take: the refine / segment section keeps reading the node's own task for it.
     expect(runResultIdentity("generate-image", { imageUrl: "i", kieTaskId: "task-img" })).toEqual({})

@@ -3,6 +3,7 @@ import { useEffect } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useLlmDirectCost } from "@/hooks/use-llm-price"
 import { useLlmPricingMode, type LlmPricingMode } from "@/hooks/use-llm-pricing-mode"
+import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import {
   availableReasoningEfforts,
   defaultReasoningEffort,
@@ -69,6 +70,9 @@ interface ReasoningEffortSelectProps {
  *  2026-10-09). */
 export function ReasoningEffortSelect({ feature, modelId, advanced, value, onChange }: ReasoningEffortSelectProps) {
   const t = useT()
+  // The note below says which API an effort runs on: a deployment that hides its
+  // provider details does not say which route a call takes.
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
   const effectiveModel = modelId || LLM_FEATURE_DEFAULTS[feature]
   const levels = availableReasoningEfforts(effectiveModel, advanced)
 
@@ -117,7 +121,7 @@ export function ReasoningEffortSelect({ feature, modelId, advanced, value, onCha
           ))}
         </SelectContent>
       </Select>
-      {effortRunsDirect && (
+      {effortRunsDirect && !providerDetailsHidden && (
         <p className="text-[11px] text-muted-foreground">
           {/* With a default effort there is no effort-free run to fall back
               on, so the usual hint ("choosing an effort runs it there")

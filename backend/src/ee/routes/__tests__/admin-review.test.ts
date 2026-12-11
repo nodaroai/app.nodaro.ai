@@ -61,6 +61,7 @@ vi.mock("@/lib/job-finalize.js", () => ({
 }))
 
 import { adminReviewRoutes } from "../admin-review.js"
+import { PROVIDER_KEY_META } from "../../../lib/provider-keys-runtime.js"
 
 // ---------------------------------------------------------------------------
 // A fluent supabase chain, dispatched by table name
@@ -808,5 +809,78 @@ describe("GET /v1/admin/review/decisions", () => {
   it("400s an unknown verdict filter", async () => {
     const res = await inject("GET", "/v1/admin/review/decisions?verdict=maybe")
     expect(res.statusCode).toBe(400)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Where the deployment hides its provider details (HIDE_PROVIDER_DETAILS,
+// lib/provider-details.ts). The provider's name is read from the provider
+// table, never written out here.
+// ---------------------------------------------------------------------------
+
+describe("admin review where provider details are hidden", () => {
+  const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+  const NAME = PROVIDER_KEY_META.kie.name.split(".")[0]!
+  const POLICY_REASON = `${NAME} moderation: nudity 0.94`
+  const POLICY_REASON_SHOWN = "The provider moderation: nudity 0.94"
+  const ADMIN_REASON = `rejected by ${ADMIN_EMAIL}: ${NAME} logo in frame`
+  const ROUTED_INPUT = {
+    prompt: "a cat",
+    provider: "seedance-2",
+    resolvedModel: "seedance-2-pro",
+    userId: USER_UUID,
+    __videoRoute: { route: "alternate", routeId: "r1", sig: "stamp-signature" },
+    __alternateRoute: { state: "running", routeId: "r1", taskRef: "route-task-ref" },
+  }
+  const REVIEW_ROW = { ...HOLD_DECISION_ROW, id: "00000000-0000-4000-8000-0000000000d2", hook_point: "review", verdict: "reject", reason: ADMIN_REASON, resolver_email: ADMIN_EMAIL }
+
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+    else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+  })
+
+  it("serves the detail's request as the job's owner reads it: no routing record, no served model", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    setTable("jobs", { data: { ...HELD_JOB_ROW, input_data: ROUTED_INPUT } })
+    setTable("job_policy_decisions", { data: [HOLD_DECISION_ROW] })
+    const res = await inject("GET", `/v1/admin/review/jobs/${JOB_ID}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data.inputData).toEqual({ prompt: "a cat" })
+    expect(res.body).not.toContain("route-task-ref")
+    expect(res.body).not.toContain("seedance-2-pro")
+  })
+
+  it("serves a reason a policy wrote without provider names, on the queue, the detail and the log", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    setTable("jobs", { data: [HELD_JOB_ROW], count: 1 })
+    setTable("job_policy_decisions", { data: [{ ...HOLD_DECISION_ROW, reason: POLICY_REASON }], count: 1 })
+    const queue = await inject("GET", "/v1/admin/review/jobs")
+    expect(queue.json().data[0].reason).toBe(POLICY_REASON_SHOWN)
+
+    setTable("jobs", { data: HELD_JOB_ROW })
+    const detail = await inject("GET", `/v1/admin/review/jobs/${JOB_ID}`)
+    expect(detail.json().data.reason).toBe(POLICY_REASON_SHOWN)
+
+    setTable("job_policy_decisions", { data: [{ ...HOLD_DECISION_ROW, reason: POLICY_REASON }, REVIEW_ROW], count: 2 })
+    const log = await inject("GET", "/v1/admin/review/decisions")
+    // An admin's own words are theirs and stay as they typed them.
+    expect(log.json().data.map((r: { reason: string | null }) => r.reason)).toEqual([POLICY_REASON_SHOWN, ADMIN_REASON])
+  })
+
+  it("with the variable unset, serves the request, the reasons and the log exactly as before", async () => {
+    setTable("jobs", { data: { ...HELD_JOB_ROW, input_data: ROUTED_INPUT } })
+    setTable("job_policy_decisions", { data: [{ ...HOLD_DECISION_ROW, reason: POLICY_REASON }] })
+    const detail = await inject("GET", `/v1/admin/review/jobs/${JOB_ID}`)
+    expect(JSON.stringify(detail.json().data.inputData)).toBe(JSON.stringify(ROUTED_INPUT))
+    expect(detail.json().data.reason).toBe(POLICY_REASON)
+
+    const policyRow = { ...HOLD_DECISION_ROW, reason: POLICY_REASON }
+    setTable("job_policy_decisions", { data: [policyRow, REVIEW_ROW], count: 2 })
+    const log = await inject("GET", "/v1/admin/review/decisions")
+    const wire = (r: Record<string, unknown>) => ({
+      id: r.id, jobId: r.job_id, hookPoint: r.hook_point, policyId: r.policy_id, verdict: r.verdict,
+      reason: r.reason, resolverEmail: r.resolver_email, createdAt: r.created_at,
+    })
+    expect(log.body).toBe(JSON.stringify({ data: [wire(policyRow), wire(REVIEW_ROW)], total: 2, page: 0, pageSize: 50 }))
   })
 })

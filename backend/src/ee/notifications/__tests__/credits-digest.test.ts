@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 // Table-keyed stub (same shape as welcome-offer-notify.test.ts): a query on a
 // table resolves that table's staged rows; filters are ignored, so each test
@@ -361,5 +361,146 @@ describe("maybeSendCreditsDigest — the tick gate", () => {
 
     expect(post).toHaveBeenCalledOnce()
     expect(JSON.stringify(posted[0].blocks)).toContain("no balance readings for this day")
+  })
+})
+
+// The channel's webhook is an admin setting, so where provider details are hidden
+// the deployment's own admins read this digest: the credits alone.
+describe("the credits digest where provider details are hidden", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  const identities = new Map([
+    ["a", { email: "ada@example.com", internal: false }],
+    ["b", { email: "bob@nodaro.ai", internal: true }],
+  ])
+  const usage = () =>
+    aggregateUsage(
+      [row({ user_id: "a", credits_charged: 3000, job_id: "j1" }), row({ user_id: "b", credits_charged: 1000, job_id: "j2" })],
+      new Map([
+        ["j1", 4.5],
+        ["j2", 1.25],
+      ]),
+    )
+  const kie = () =>
+    kieSpendFromSnapshots({ credits: 1000, recorded_at: "2026-09-14T20:15:00Z" }, [
+      { credits: 800, recorded_at: "2026-09-14T22:15:00Z" },
+      { credits: 2800, recorded_at: "2026-09-14T23:15:00Z" },
+    ])
+
+  // The message as it was before the setting existed.
+  const ORIGINAL = {
+    text: "Credits 2026-09-15: 4,000 cr · cost to us $5.75",
+    blocks: [
+      { type: "header", text: { type: "plain_text", text: "Credits 2026-09-15: 4,000 cr · cost to us $5.75" } },
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: "• ada@example.com — *3,000* cr — $4.50 · 1 run\n• bob@nodaro.ai (internal) — *1,000* cr — $1.25 · 1 run" },
+      },
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text:
+              "*KIE.ai* (from hourly balance readings): burned *$1.00* · topped up *$10.00* (1 purchase) · balance 2,800 cr ≈ $14.00. " +
+              "Tracked per-run cost $5.75 vs balance drop $1.00. " +
+              "ElevenLabs, HeyGen, Replicate and the direct LLM lanes have no balance feed — their cost is only in the per-run $ above.",
+          },
+        ],
+      },
+    ],
+  }
+
+  it("off, the message is the one it always was, byte for byte", () => {
+    for (const value of [undefined, "", "false", "0"]) {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+      const msg = buildCreditsDigestMessage("2026-09-15", usage(), identities, kie())
+      expect(msg).toStrictEqual(ORIGINAL)
+      expect(JSON.stringify(msg)).toBe(JSON.stringify(ORIGINAL))
+    }
+  })
+
+  it("on, states the credits and runs only: no cost, no provider, no balance", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const msg = buildCreditsDigestMessage("2026-09-15", usage(), identities, kie())
+    expect(msg).toStrictEqual({
+      text: "Credits 2026-09-15: 4,000 cr",
+      blocks: [
+        { type: "header", text: { type: "plain_text", text: "Credits 2026-09-15: 4,000 cr" } },
+        { type: "section", text: { type: "mrkdwn", text: "• ada@example.com — *3,000* cr · 1 run\n• bob@nodaro.ai (internal) — *1,000* cr · 1 run" } },
+      ],
+    })
+    const json = JSON.stringify(msg)
+    for (const word of ["$", "cost", "KIE", "balance", "Replicate", "ElevenLabs", "HeyGen"]) expect(json).not.toContain(word)
+  })
+
+  it("on, keeps the in-flight line and folds users past the cap without a cost", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "1")
+    const rows = [
+      ...Array.from({ length: CREDITS_DIGEST_MAX_USERS + 3 }, (_, i) =>
+        row({ user_id: `u${i}`, job_id: `j${i}`, credits_charged: 1000 - i, cost_usd: "0.01" }),
+      ),
+      row({ user_id: "u0", status: "reserved", credits_used: 40, credits_charged: null }),
+    ]
+    const msg = buildCreditsDigestMessage("d", aggregateUsage(rows, new Map()), new Map(), kie())
+    const json = JSON.stringify(msg.blocks)
+    expect(json).toContain("…and 3 more users — 2,877 cr")
+    expect(json).not.toContain("2,877 cr —")
+    expect(json).toContain("1 run from that day still in flight (40 cr reserved, not counted above)")
+    expect(json).not.toContain("$")
+    expect(json).not.toContain("KIE")
+  })
+
+  it("on, sends a quiet day without an empty footer", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const msg = buildCreditsDigestMessage("2026-09-15", aggregateUsage([], new Map()), new Map(), null)
+    expect(msg.text).toBe("Credits 2026-09-15: 0 cr")
+    expect(msg.blocks).toStrictEqual([
+      { type: "header", text: { type: "plain_text", text: "Credits 2026-09-15: 0 cr" } },
+      { type: "section", text: { type: "mrkdwn", text: "_No credits were charged._" } },
+    ])
+  })
+
+  it("on, the tick reads no cost or balance, orders equal credits by nothing a run cost, and marks the day", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    state.tables.usage_logs = [
+      row({ user_id: "a", job_id: "j1", credits_charged: 100, cost_usd: "0.010000" }),
+      row({ user_id: "b", job_id: "j2", credits_charged: 100, cost_usd: "9.000000" }),
+    ]
+    state.tables.jobs = [{ id: "j1", provider_cost: "0.300000" }]
+    state.tables.profiles = [
+      { id: "a", email: "ada@example.com", role: "user" },
+      { id: "b", email: "bob@example.com", role: "user" },
+    ]
+    state.tables.kie_credit_snapshots = [{ credits: 800, recorded_at: "2026-09-14T22:15:00Z" }]
+
+    await maybeSendCreditsDigest(NOW, true, 8, post)
+
+    expect(post).toHaveBeenCalledOnce()
+    expect(posted[0].text).toBe("Credits 2026-09-15: 200 cr")
+    // Equal credits keep the order the ledger gave them, not the costlier first.
+    expect(JSON.stringify(posted[0].blocks)).toContain("• ada@example.com — *100* cr · 1 run\\n• bob@example.com — *100* cr · 1 run")
+    expect(JSON.stringify(posted[0])).not.toContain("$")
+    const tables = vi.mocked(supabase.from).mock.calls.map(([t]) => t)
+    expect(tables).not.toContain("jobs")
+    expect(tables).not.toContain("kie_credit_snapshots")
+    expect(writeNotifyState).toHaveBeenCalledWith("notify_last_credits_digest_date", "2026-09-16")
+  })
+
+  it("off, the tick still reads what each run cost and the balance, as before", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "false")
+    state.tables.usage_logs = [row({ user_id: "a", job_id: "j1", credits_charged: 100 })]
+    state.tables.jobs = [{ id: "j1", provider_cost: "0.300000" }]
+    state.tables.profiles = [{ id: "a", email: "ada@example.com", role: "user" }]
+    state.tables.kie_credit_snapshots = []
+
+    await maybeSendCreditsDigest(NOW, true, 8, post)
+
+    expect(posted[0].text).toBe("Credits 2026-09-15: 100 cr · cost to us $0.30")
+    const tables = vi.mocked(supabase.from).mock.calls.map(([t]) => t)
+    expect(tables).toContain("jobs")
+    expect(tables).toContain("kie_credit_snapshots")
   })
 })

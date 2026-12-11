@@ -143,6 +143,30 @@ test("start.sh hands PREVIEW_STOP_RULE_ENABLED to the writer", () => {
   assert.match(writerCall.slice(0, writerCall.indexOf("build-runtime-config.mjs")), /RUNTIME_PREVIEW_STOP_RULE="\$PREVIEW_STOP_RULE_ENABLED"/)
 })
 
+// A deployment that hides its provider details (HIDE_PROVIDER_DETAILS) says so
+// in /config.js, so the browser hides them from its first render instead of
+// once GET /v1/billing/surface answers. Read by the server's rule: any value it
+// does not read as off is on (the contract test holds the two rules equal).
+test("RUNTIME_HIDE_PROVIDER_DETAILS that the server reads as on → providerDetailsHidden true", () => {
+  for (const value of ["true", "1", "TRUE", " True ", "1 ", "yes", "on", "ture"]) {
+    assert.equal(buildRuntimeConfig({ RUNTIME_HIDE_PROVIDER_DETAILS: value }).providerDetailsHidden, true, value)
+  }
+})
+
+test("an unset / off RUNTIME_HIDE_PROVIDER_DETAILS leaves no key", () => {
+  for (const value of [undefined, "", "   ", "false", "FALSE", " False ", "0", " 0 "]) {
+    assert.ok(!("providerDetailsHidden" in buildRuntimeConfig({ RUNTIME_HIDE_PROVIDER_DETAILS: value })), String(value))
+  }
+})
+
+test("start.sh hands HIDE_PROVIDER_DETAILS to the writer, and the community compose hands it to the container", () => {
+  const dockerfile = readFileSync(resolve(dirname(ENTRY), "..", "Dockerfile"), "utf8")
+  const writerCall = dockerfile.slice(dockerfile.indexOf("RUNTIME_API_URL=\"$RUNTIME_API_URL_EFFECTIVE\""))
+  assert.match(writerCall.slice(0, writerCall.indexOf("build-runtime-config.mjs")), / RUNTIME_HIDE_PROVIDER_DETAILS="\$HIDE_PROVIDER_DETAILS" /)
+  const compose = readFileSync(resolve(dirname(ENTRY), "..", "docker-compose.community.yml"), "utf8")
+  assert.match(compose, /^\s+HIDE_PROVIDER_DETAILS: \$\{HIDE_PROVIDER_DETAILS:-\}$/m)
+})
+
 // ── The brand in index.html's head (written at boot after /config.js) ────────
 
 import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync as writeFile } from "node:fs"
@@ -426,6 +450,7 @@ const NODARO_DEPLOYMENT_ENV = {
   RUNTIME_DEFAULT_LOCALE: "",
   RUNTIME_SURFACE_PROFILE: "",
   RUNTIME_PREVIEW_STOP_RULE: "",
+  RUNTIME_HIDE_PROVIDER_DETAILS: "",
 }
 // The exact bytes the writer printed for that environment BEFORE this key existed.
 const NODARO_CONFIG_JS = 'window.__NODARO_RUNTIME__={"apiUrl":"https://app.nodaro.ai","supabaseAnonKey":"public-anon-key"};\n'
@@ -434,6 +459,25 @@ const configJs = (env) => spawnSync(process.execPath, [ENTRY], { encoding: "utf8
 test("CLI entry: Nodaro's own /config.js is byte-identical", () => {
   assert.equal(configJs(NODARO_DEPLOYMENT_ENV), NODARO_CONFIG_JS)
   assert.equal(configJs({ ...NODARO_DEPLOYMENT_ENV, RUNTIME_MEDIA_ORIGIN: "" }), NODARO_CONFIG_JS)
+})
+
+test("CLI entry: with HIDE_PROVIDER_DETAILS off, /config.js is byte-identical", () => {
+  for (const off of ["false", "0", " FALSE "]) {
+    assert.equal(configJs({ ...NODARO_DEPLOYMENT_ENV, RUNTIME_HIDE_PROVIDER_DETAILS: off }), NODARO_CONFIG_JS, off)
+  }
+})
+
+test("CLI entry: a deployment that hides its provider details gets exactly one more key, and stdout is only the payload", () => {
+  for (const on of ["true", "1", "yes"]) {
+    const res = spawnSync(process.execPath, [ENTRY], { encoding: "utf8", env: { ...NODARO_DEPLOYMENT_ENV, RUNTIME_HIDE_PROVIDER_DETAILS: on } })
+    assert.equal(res.status, 0, on)
+    assert.equal(
+      res.stdout,
+      'window.__NODARO_RUNTIME__={"apiUrl":"https://app.nodaro.ai","supabaseAnonKey":"public-anon-key","providerDetailsHidden":true};\n',
+      on,
+    )
+    assert.match(res.stderr, /providerDetailsHidden/, on)
+  }
 })
 
 test("CLI entry: a white-label deployment gets exactly one more key, after every existing byte", () => {

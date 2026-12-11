@@ -12,6 +12,9 @@ const h = vi.hoisted(() => ({
   getAuthHeaders: vi.fn(async () => ({ Authorization: "Bearer t" })),
 }))
 vi.mock("@/lib/api", () => ({ getAuthHeaders: h.getAuthHeaders }))
+// A deployment that shows its provider details (the hidden one: provider-detail-page.test.tsx).
+vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => false }))
 
 import AdminCreditAudit from "../page"
 import { LlmAuditTable, type LlmAuditResult, type LlmAuditRow } from "../llm-audit-table"

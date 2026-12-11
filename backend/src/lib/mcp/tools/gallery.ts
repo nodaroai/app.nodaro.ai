@@ -32,7 +32,19 @@ import type { GenericNode } from "@nodaro/shared/types"
 import { summarizeNodeStates } from "../../execution-result.js"
 import { amountsNote, statedJobRow, unitFields } from "../amounts.js"
 import { statedName } from "../deployment-name.js"
+import { providerDetailsHidden } from "../../provider-details.js"
+import { withoutProviderNames } from "../../provider-names.js"
 import type { NodeExecutionState } from "../../../services/workflow-engine/types.js"
+
+/**
+ * The provider that served a job (its `jobs.provider` column), as a listing
+ * may fall back to it for the job's model: nothing where the deployment hides
+ * its provider details (lib/provider-details.ts), so the model the job asked
+ * for, or the listing's own placeholder, is said instead.
+ */
+function servedByShown(provider: string | null | undefined): string | null | undefined {
+  return providerDetailsHidden() ? undefined : provider
+}
 
 /** What `browse_gallery`'s `query` searches: the job's prompt, read as text out of its JSONB input. */
 const PROMPT_SEARCH_COLUMNS = ["input_data->>prompt"] as const
@@ -148,7 +160,7 @@ function formatRow(row: GalleryRow): string {
       : getKind(row.job_type, row) ?? "unknown"
   const prompt = (row.input_data?.prompt as string | undefined) ?? ""
   const truncated = prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt
-  const model = (row.input_data?.provider as string | undefined) ?? row.provider ?? "?"
+  const model = (row.input_data?.provider as string | undefined) ?? servedByShown(row.provider) ?? "?"
   const date = (row.completed_at ?? "").split("T")[0]
   const preview = isPreviewListing(row) ? " (preview)" : ""
   return `${row.id}: ${kind}${preview} — "${truncated}" (${model}, ${date})`
@@ -244,7 +256,7 @@ function rowToGalleryItem(row: GalleryRow, viewerUserId: string): GalleryItem | 
     jobId: row.id,
     kind,
     prompt: (input.prompt as string | undefined) ?? "",
-    model: (input.provider as string | undefined) ?? row.provider ?? (isRenderNodeType(row.job_type) ? row.job_type : "?"),
+    model: (input.provider as string | undefined) ?? servedByShown(row.provider) ?? (isRenderNodeType(row.job_type) ? row.job_type : "?"),
     thumbnailUrl,
     assetUrl,
     createdAt: row.completed_at ?? "",
@@ -1184,8 +1196,9 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           status: s.status,
           nodeType: s.nodeType,
           ...(s.skipReason ? { skipReason: s.skipReason } : {}),
-          // A node's failure in the deployment's own name (deployment-name.ts); its text is the run's own.
-          ...(s.error ? { error: statedName(s.error) } : {}),
+          // A node's failure in the deployment's own name (deployment-name.ts); its text is the run's own,
+          // without the provider's names where the deployment hides them (lib/provider-names.ts).
+          ...(s.error ? { error: withoutProviderNames(statedName(s.error)) } : {}),
           ...(s.jobId ? { jobId: s.jobId } : {}),
           ...(s.text !== undefined ? { text: s.text } : {}),
           ...(s.textTruncated ? { textTruncated: true } : {}),
@@ -1223,11 +1236,11 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
               // gallery names it. `jobs.provider` is who ran it, read only
               // when the request names none, and never for a run an
               // alternate route made, whose supplier the owner is never told
-              // (decided 2026-12-10).
+              // (decided 2026-12-10), nor where the deployment hides its provider details.
               provider:
                 (input.provider as string | undefined) ??
                 (input.model as string | undefined) ??
-                (ranOnAlternateRoute(j as { provider_kind?: string | null }) ? undefined : (j.provider as string | undefined)),
+                (ranOnAlternateRoute(j as { provider_kind?: string | null }) ? undefined : (servedByShown(j.provider as string | null | undefined) ?? undefined)),
               createdAt:
                 (j.completed_at as string | undefined) ??
                 (j.created_at as string | undefined),
@@ -1257,7 +1270,8 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           skippedForEmptyInput: countEmptyInputSkips(ns),
         }
         const savedError = (data.error_message as string | null | undefined) ?? null
-        const errorMessage = savedError === null ? null : statedName(savedError)
+        // Without the provider's names where the deployment hides them (lib/provider-names.ts).
+        const errorMessage = savedError === null ? null : withoutProviderNames(statedName(savedError))
         // A failed run of a saved workflow, or an app run, can be continued where it stopped.
         const resumeHint = await resumeFailedRunHint(data, session)
         const run = {

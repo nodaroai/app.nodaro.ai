@@ -1,0 +1,117 @@
+/**
+ * A price-list row as served (ee/billing/model-pricing-served.ts): where the
+ * deployment hides its provider details (`HIDE_PROVIDER_DETAILS`) without what
+ * the platform pays per model; otherwise the very object it was given, so an
+ * answer is unchanged byte for byte. In charged prices (`chargedPricingRow`),
+ * `credit_cost` is what a run is charged, never the stored price.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChargedPricing } from "../charged-price-entry.js"
+import {
+  LANE_PRICE_ID_PATTERNS,
+  PROVIDER_COST_COLUMNS,
+  PROVIDER_LANE_RUNGS,
+  priceIdNamesLane,
+  chargedPricingRow,
+  chargedPricingRows,
+  chargedPricingRowsByPrice,
+  servedPricingRow,
+  servedPricingRows,
+} from "../model-pricing-served.js"
+
+const ROW = { id: "a", model_identifier: "flux", provider_cost_usd: 0.04, credit_cost: 10, is_enabled: true }
+
+/** Charged at the stored price + 10%, rounded up; `fixed` ids are set by the platform. */
+function pricingWith(fixed: ReadonlySet<string> = new Set(), unpriced: ReadonlySet<string> = new Set()): ChargedPricing {
+  return {
+    charged: (id, base) => (unpriced.has(id) ? null : Math.ceil((base * 110) / 100)),
+    editable: (id) => !fixed.has(id),
+    entryFor: () => ({ kind: "fixed" }),
+  }
+}
+
+beforeEach(() => {
+  vi.stubEnv("HIDE_PROVIDER_DETAILS", "")
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+describe("servedPricingRow / servedPricingRows", () => {
+  it("unset: the same row and the same list, untouched", () => {
+    const rows = [ROW]
+    expect(servedPricingRow(ROW)).toBe(ROW)
+    expect(servedPricingRows(rows)).toBe(rows)
+  })
+
+  it("hidden: each row without the cost columns, the rest in its order; the given row is not changed", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const served = servedPricingRow(ROW)
+    expect(served).toEqual({ id: "a", model_identifier: "flux", credit_cost: 10, is_enabled: true })
+    expect(Object.keys(served)).toEqual(["id", "model_identifier", "credit_cost", "is_enabled"])
+    expect(ROW).toHaveProperty("provider_cost_usd", 0.04)
+    expect(servedPricingRows([ROW, ROW]).every((row) => !("provider_cost_usd" in row))).toBe(true)
+    expect(PROVIDER_COST_COLUMNS).toEqual(["provider_cost_usd"])
+  })
+
+  it("hidden: a row with no cost column, null and a value that is not a row pass as they are", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const plain = { id: "b", credit_cost: 4 }
+    expect(servedPricingRow(plain)).toBe(plain)
+    expect(servedPricingRow(null)).toBeNull()
+    expect(servedPricingRow("row")).toBe("row")
+  })
+})
+
+describe("chargedPricingRow / chargedPricingRows / chargedPricingRowsByPrice", () => {
+  it("the charged price in place of the stored one, no cost column, whether it is typed here last", () => {
+    const served = chargedPricingRow(ROW, pricingWith())
+    expect(served).toStrictEqual({ id: "a", model_identifier: "flux", credit_cost: 11, is_enabled: true, price_editable: true })
+    expect(Object.keys(served as object)).toEqual(["id", "model_identifier", "credit_cost", "is_enabled", "price_editable"])
+    expect(ROW.credit_cost).toBe(10)
+  })
+
+  it("a price the platform sets says so; one that cannot be priced, or a row with no id, has none", () => {
+    expect(chargedPricingRow(ROW, pricingWith(new Set(["flux"])))).toMatchObject({ credit_cost: 11, price_editable: false })
+    expect(chargedPricingRow(ROW, pricingWith(new Set(), new Set(["flux"])))).toMatchObject({ credit_cost: null })
+    expect(chargedPricingRow({ credit_cost: 10 }, pricingWith())).toStrictEqual({ credit_cost: null, price_editable: false })
+  })
+
+  it("a value that is not a row passes as it is", () => {
+    expect(chargedPricingRow(null, pricingWith())).toBeNull()
+    expect(chargedPricingRow("row", pricingWith())).toBe("row")
+  })
+
+  it("rows keep their order; by price, the highest charge first, none last, then by id", () => {
+    const rows = [
+      { model_identifier: "c", credit_cost: 10 },
+      { model_identifier: "b", credit_cost: 100 },
+      { model_identifier: "a", credit_cost: 10 },
+      { model_identifier: "z", credit_cost: 1000 },
+    ]
+    const pricing = pricingWith(new Set(), new Set(["z"]))
+    expect(chargedPricingRows(rows, pricing).map((row) => (row as { model_identifier: string }).model_identifier)).toEqual(["c", "b", "a", "z"])
+    expect(chargedPricingRowsByPrice(rows, pricing).map((row) => (row as { model_identifier: string }).model_identifier)).toEqual(["b", "a", "c", "z"])
+    expect(rows.map((row) => row.model_identifier)).toEqual(["c", "b", "a", "z"])
+  })
+
+  it("a price id named for a lane is left out, in either order: its name tells that calls are routed", () => {
+    const rows = [
+      { model_identifier: "llm-chat:premium", credit_cost: 40 },
+      { model_identifier: "llm-chat:premium-direct", credit_cost: 60 },
+    ]
+    const ids = (served: unknown[]) => served.map((row) => (row as { model_identifier: string }).model_identifier)
+    expect(ids(chargedPricingRows(rows, pricingWith()))).toEqual(["llm-chat:premium"])
+    expect(ids(chargedPricingRowsByPrice(rows, pricingWith()))).toEqual(["llm-chat:premium"])
+  })
+})
+
+describe("priceIdNamesLane", () => {
+  it("names the ids priced by the lane that serves a call, from the lane rungs", () => {
+    expect(PROVIDER_LANE_RUNGS).toEqual(["premium-direct"])
+    expect(LANE_PRICE_ID_PATTERNS).toEqual(["%:premium-direct"])
+    expect(priceIdNamesLane("describe-to-picker:premium-direct")).toBe(true)
+    for (const id of ["llm-chat:premium", "premium-direct", "flux", "premium-direct:x"]) expect(priceIdNamesLane(id)).toBe(false)
+  })
+})

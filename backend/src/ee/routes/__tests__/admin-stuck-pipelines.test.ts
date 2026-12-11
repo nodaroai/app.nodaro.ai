@@ -141,6 +141,38 @@ describe("GET /v1/admin/stuck-pipelines", () => {
     expect(res.json().error.code).toBe("internal_error")
   })
 
+  describe("a failure reason that names the provider", () => {
+    const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+    afterEach(() => {
+      if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+    })
+
+    const reasonServed = async (): Promise<unknown> => {
+      const old = new Date(Date.now() - 120 * 60_000).toISOString()
+      const row = {
+        id: "00000000-0000-4000-8000-000000000aaa", user_id: "00000000-0000-4000-8000-000000000bbb", status: "running",
+        current_stage: "shots", mode: "auto", reserved_credits: 10, spent_credits: 2, created_at: old, updated_at: old,
+        failure_reason: "The kie task failed twice.",
+      }
+      const { mockSelect } = buildSelectChainReturning([row])
+      vi.mocked(supabase.from).mockReturnValue({ select: mockSelect } as never)
+      const res = await app.inject({ method: "GET", url: "/v1/admin/stuck-pipelines", headers: { "x-user-id": "00000000-0000-4000-8000-000000000001" } })
+      expect(res.statusCode).toBe(200)
+      return res.json().data[0].failureReason
+    }
+
+    it("unset: served as written", async () => {
+      delete process.env.HIDE_PROVIDER_DETAILS
+      expect(await reasonServed()).toBe("The kie task failed twice.")
+    })
+
+    it("where provider details are hidden (HIDE_PROVIDER_DETAILS): without the name", async () => {
+      process.env.HIDE_PROVIDER_DETAILS = "true"
+      expect(await reasonServed()).toBe("The provider task failed twice.")
+    })
+  })
+
   it("returns empty data when no pipelines stuck", async () => {
     const { mockSelect } = buildSelectChainReturning([])
     vi.mocked(supabase.from).mockReturnValue({ select: mockSelect } as never)

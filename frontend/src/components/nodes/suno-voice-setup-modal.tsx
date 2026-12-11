@@ -20,6 +20,7 @@ import {
   sunoVoiceValidateApi, sunoVoiceValidateInfoApi, sunoVoiceRegenerateApi,
   sunoVoiceGenerateApi, sunoVoiceRecordInfoApi, uploadAudio,
 } from "@/lib/api"
+import { outputTaskIdOf } from "@/lib/job-output-task"
 import type {
   SunoVoiceData, SunoVoiceLanguage, SunoVoiceSkillLevel,
 } from "@/types/nodes"
@@ -241,7 +242,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
         errorMessage: undefined,
       })
       try {
-        const { jobId, kieTaskId } = await sunoVoiceGenerateApi({
+        const generated = await sunoVoiceGenerateApi({
           taskId: validateTaskId,
           verifyUrl: verifyUrl.trim(),
           voiceName: voiceName.trim() || undefined,
@@ -249,12 +250,18 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
           style: style.trim() || undefined,
           singerSkillLevel: skillLevel,
         })
-        persist({ generateJobId: jobId, generateKieTaskId: kieTaskId })
+        // The task under either of its names: `providerTaskId` alone where the
+        // deployment hides its provider details.
+        const generateTaskId = outputTaskIdOf(generated)
+        if (!generateTaskId) {
+          throw new Error(tx("apiErr.unexpectedResponse", { context: tx("apiErr.startVoiceGeneration") }))
+        }
+        persist({ generateJobId: generated.jobId, generateKieTaskId: generateTaskId })
 
         const controller = new AbortController()
         pollAbort.current?.abort()
         pollAbort.current = controller
-        const voiceId = await pollRecordInfo(kieTaskId, controller.signal)
+        const voiceId = await pollRecordInfo(generateTaskId, controller.signal)
         if (!voiceId) return
 
         persist({

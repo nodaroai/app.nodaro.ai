@@ -13,17 +13,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { useAdminModels, useUpdateModelPricingMutation } from "@/ee/hooks/queries/use-admin-queries"
+import { PriceNotChargeableError, useAdminModels, useUpdateModelPricingMutation } from "@/ee/hooks/queries/use-admin-queries"
+import {
+  ChargedPricesNote,
+  FixedPriceCell,
+  NearestPriceOffer,
+  inChargedPrices,
+  priceSetByPlatform,
+  refusalShown,
+  type PriceRefusal,
+} from "./charged-cells"
 
 interface ModelPricing {
   readonly id: string
   readonly model_identifier: string
   readonly display_name: string
   readonly category: string
-  readonly credit_cost: number
+  /** The stored price; where the server answers in charged prices, what a run is charged (null: it cannot be priced). */
+  readonly credit_cost: number | null
   readonly is_enabled: boolean
   readonly tier_restriction: string | null
   readonly updated_at: string
+  /**
+   * Sent only by a server that answers in charged prices (a deployment that
+   * hides its provider details): the price is typed here; false, the platform
+   * sets it and it cannot be changed here.
+   */
+  readonly price_editable?: boolean
 }
 
 // ── Category detection by model ID pattern ──────────────────────────
@@ -75,9 +91,11 @@ const TIER_OPTIONS = [
 function SummaryCards({ models }: { readonly models: ReadonlyArray<ModelPricing> }) {
   const totalModels = models.length
   const enabledModels = models.filter((m) => m.is_enabled).length
+  // Over the rows with a price: a row that cannot be priced (charged prices only) is no 0.
+  const costs = models.flatMap((m) => (m.credit_cost === null ? [] : [m.credit_cost]))
   const avgCost =
-    totalModels > 0
-      ? (models.reduce((sum, m) => sum + m.credit_cost, 0) / totalModels).toFixed(1)
+    costs.length > 0
+      ? (costs.reduce((sum, cost) => sum + cost, 0) / costs.length).toFixed(1)
       : "0"
   const tierRestricted = models.filter(
     (m) => m.tier_restriction && m.tier_restriction !== "none" && m.tier_restriction !== "free"
@@ -225,21 +243,42 @@ interface PendingChange {
   tierRestriction?: string | null
 }
 
+/**
+ * What a save sends. Where the server answers in charged prices the price goes
+ * only when it was changed: a price sent is a price saved (and locked), while
+ * the switch and the plan limit save without it for every row, a price the
+ * platform sets included. Elsewhere the body is as it always was.
+ */
+function pricingBody(model: ModelPricing, changes: PendingChange) {
+  const rest = {
+    isEnabled: changes.isEnabled ?? model.is_enabled,
+    tierRestriction: changes.tierRestriction !== undefined
+      ? changes.tierRestriction
+      : (model.tier_restriction ?? null),
+  }
+  if (inChargedPrices(model)) return changes.creditCost === undefined ? rest : { creditCost: changes.creditCost, ...rest }
+  return { creditCost: changes.creditCost ?? model.credit_cost, ...rest }
+}
+
 function ModelRow({
   model,
   pending,
+  refusal,
   onFieldChange,
   onSave,
   saving,
 }: {
   readonly model: ModelPricing
   readonly pending: PendingChange | undefined
+  /** The save of the price in the cell was refused (it cannot be charged exactly); absent otherwise. */
+  readonly refusal: PriceRefusal | undefined
   readonly onFieldChange: (identifier: string, field: keyof PendingChange, value: unknown) => void
   readonly onSave: (identifier: string, model: ModelPricing) => void
   readonly saving: boolean
 }) {
   const hasPending = pending !== undefined
   const currentCost = pending?.creditCost ?? model.credit_cost
+  const fixed = priceSetByPlatform(model)
   const currentEnabled = pending?.isEnabled ?? model.is_enabled
   const currentTier = pending?.tierRestriction !== undefined
     ? (pending.tierRestriction ?? "none")
@@ -259,11 +298,16 @@ function ModelRow({
 
       {/* Credit Cost (inline editable) */}
       <td className="py-3 px-4">
-        <InlineEditableCell
-          value={currentCost}
-          onSave={(val) => onFieldChange(model.model_identifier, "creditCost", val)}
-          disabled={saving}
-        />
+        {fixed || currentCost === null ? (
+          <FixedPriceCell value={model.credit_cost} />
+        ) : (
+          <InlineEditableCell
+            value={currentCost}
+            onSave={(val) => onFieldChange(model.model_identifier, "creditCost", val)}
+            disabled={saving}
+          />
+        )}
+        {refusal && <NearestPriceOffer refusal={refusal} onPick={(val) => onFieldChange(model.model_identifier, "creditCost", val)} />}
       </td>
 
       {/* Enabled toggle */}
@@ -331,7 +375,11 @@ function ModelRow({
  * Every row of the price list, grouped by category: its price, its on/off
  * switch and the plan it is limited to. Where there are credits, Admin →
  * Models opens on the price sheet, and this table is a link away
- * (`priceSheetHref`); without credits it is the page.
+ * (`priceSheetHref`); without credits it is the page. Where the server answers
+ * in charged prices (a deployment that hides its provider details), every
+ * price is what a run is charged, a price the platform sets cannot be changed
+ * here, and a price that cannot be charged exactly is refused with the nearest
+ * prices that can be.
  */
 export function ModelsTable({ priceSheetHref }: { readonly priceSheetHref?: string }) {
   const { data: modelsResult, isLoading: loading } = useAdminModels()
@@ -341,7 +389,10 @@ export function ModelsTable({ priceSheetHref }: { readonly priceSheetHref?: stri
   })()
   const [pendingChanges, setPendingChanges] = useState<Record<string, PendingChange>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
+  /** By model: the last save refused for its price (charged prices only). Shown while that price is still the one in the cell. */
+  const [refusals, setRefusals] = useState<Record<string, PriceRefusal>>({})
   const updatePricingMut = useUpdateModelPricingMutation()
+  const chargedPrices = models.some(inChargedPrices)
 
   const handleFieldChange = useCallback(
     (identifier: string, field: keyof PendingChange, value: unknown) => {
@@ -362,16 +413,11 @@ export function ModelsTable({ priceSheetHref }: { readonly priceSheetHref?: stri
       if (!changes) return
 
       setSavingId(identifier)
+      const price = changes.creditCost
       try {
         await updatePricingMut.mutateAsync({
           modelId: identifier,
-          pricing: {
-            creditCost: changes.creditCost ?? model.credit_cost,
-            isEnabled: changes.isEnabled ?? model.is_enabled,
-            tierRestriction: changes.tierRestriction !== undefined
-              ? changes.tierRestriction
-              : (model.tier_restriction ?? null),
-          },
+          pricing: pricingBody(model, changes),
         })
         toast.success(`Updated ${identifier}`)
         setPendingChanges((prev) => {
@@ -379,7 +425,12 @@ export function ModelsTable({ priceSheetHref }: { readonly priceSheetHref?: stri
           return rest
         })
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Failed to save")
+        // A charged price that cannot be charged exactly: told under its cell, with the nearest prices to put in its place.
+        if (err instanceof PriceNotChargeableError && price !== undefined) {
+          setRefusals((prev) => ({ ...prev, [identifier]: { price, nearest: err.nearest } }))
+        } else {
+          toast.error(err instanceof Error ? err.message : "Failed to save")
+        }
       } finally {
         setSavingId(null)
       }
@@ -436,6 +487,8 @@ export function ModelsTable({ priceSheetHref }: { readonly priceSheetHref?: stri
         </Link>
       </div>
 
+      {chargedPrices && <ChargedPricesNote />}
+
       {/* Summary Cards */}
       <SummaryCards models={models} />
 
@@ -480,6 +533,7 @@ export function ModelsTable({ priceSheetHref }: { readonly priceSheetHref?: stri
                       key={model.id}
                       model={model}
                       pending={pendingChanges[model.model_identifier]}
+                      refusal={refusalShown(refusals[model.model_identifier], pendingChanges[model.model_identifier]?.creditCost)}
                       onFieldChange={handleFieldChange}
                       onSave={handleSave}
                       saving={savingId === model.model_identifier}

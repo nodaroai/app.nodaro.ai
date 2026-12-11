@@ -87,8 +87,17 @@ const CHECK_TITLES: Readonly<Record<string, Words>> = {
 
 const ORDER = Object.keys(CHECK_TITLES)
 
+/** The checks of what the runs cost the platform: not shown where the deployment hides its provider details. */
+const COST_CHECKS: ReadonlySet<string> = new Set(["model-cost", "cost-agrees"])
+
+/** The checks to tell of: without the cost checks where the deployment hides its provider details. */
+export function checksTold<T extends Pick<Check, "name">>(checks: readonly T[], providerDetailsHidden: boolean): readonly T[] {
+  return providerDetailsHidden ? checks.filter((c) => !COST_CHECKS.has(c.name)) : checks
+}
+
 /** The checks there is no answer of at all: they were never made. */
-export const missingChecks = (checks: readonly Pick<Check, "name">[]): readonly string[] => ORDER.filter((name) => !checks.some((c) => c.name === name))
+export const missingChecks = (checks: readonly Pick<Check, "name">[], providerDetailsHidden = false): readonly string[] =>
+  ORDER.filter((name) => !checks.some((c) => c.name === name) && !(providerDetailsHidden && COST_CHECKS.has(name)))
 
 /** The day a check was last made, when it was not made with the numbers; null when it was. A month that is over for long is not checked again. */
 export function lastMade(c: Pick<Check, "period" | "checkedAt">, asOf: string | null): string | null {

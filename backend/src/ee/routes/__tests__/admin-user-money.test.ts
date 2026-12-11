@@ -191,6 +191,84 @@ describe("admin user money routes", () => {
       expect(res.statusCode).toBe(200)
       expect(res.json()).toMatchObject({ revenue: 0, cost: { total: 0 } })
     })
+
+    describe("where provider details are hidden (HIDE_PROVIDER_DETAILS)", () => {
+      const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+      afterEach(() => {
+        if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+        else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+      })
+
+      /** The fields of the answer that come from what the account's jobs cost the platform. */
+      const COST_FIELDS = ["cost", "freeCreditCost", "freeCreditCostBasis", "profit", "profitExcludesFees"]
+      const SHAPE = [
+        "unavailable", "period", "from", "to", "currency", "revenue", "revenueUnverified", "refunds", "testPaymentsExcluded", "fees", "feesNote", "provider",
+        "netRevenue", "cost", "freeCreditCost", "freeCreditCostBasis", "profit", "profitExcludesFees", "credits", "byKind", "trend", "truncated",
+      ]
+
+      function paidAndRan(): void {
+        knownUser()
+        fake.state.tables.set("transactions", () => ({
+          data: [{ id: "t1", stripe_transaction_id: "pi_live", type: "topup", amount_usd: "20.00", credits_granted: 2000, tier: null, status: "completed", created_at: day(1), receipt_url: null }],
+          error: null,
+        }))
+        fake.state.tables.set("journey_events", () => ({ data: [{ once_key: "paid:pi_live", at: day(1), props: { category: "credit_pack" } }], error: null }))
+        fake.state.tables.set("jobs", () => ({ data: [{ id: "j1", job_type: "generate-image", status: "completed", created_at: day(1), completed_at: null, provider_cost: "0.5", parent_job_id: null }], error: null }))
+        fake.state.tables.set("usage_logs", () => ({ data: [{ id: "u1", job_id: "j1", created_at: day(1), status: "committed", credits_used: 10, credits_charged: 10 }], error: null }))
+        fake.state.tables.set("credit_transactions", () => ({ data: [{ id: "c1", created_at: day(1), amount: 2000, source: "one_time_purchase", balance_after: 2000, job_id: null }], error: null }))
+      }
+
+      const profitOf = async () => {
+        const { to: _to, ...rest } = (await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/profit?period=this-month` })).json()
+        return rest as Record<string, unknown> & { byKind: Record<string, unknown>[]; trend: Record<string, unknown>[] }
+      }
+
+      it("unset: the cost, the free credits' cost and the profit, in today's shape", async () => {
+        delete process.env.HIDE_PROVIDER_DETAILS
+        paidAndRan()
+        const res = await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/profit?period=this-month` })
+        const body = res.json()
+        expect(Object.keys(body)).toEqual(SHAPE)
+        expect(body).toMatchObject({ cost: { succeeded: 0.5, failed: 0, open: 0, total: 0.5 }, profit: 19.5, profitExcludesFees: true })
+        expect(body.byKind.find((k: { kind: string }) => k.kind === "image")).toEqual({ kind: "image", count: 1, credits: 10, cost: 0.5 })
+        for (const month of body.trend) expect(Object.keys(month)).toEqual(["month", "revenue", "refunds", "cost"])
+      })
+
+      it.each(["", "false", "0"])("HIDE_PROVIDER_DETAILS=%j: byte for byte the answer unset gives", async (value) => {
+        // One moment for both answers: the period's end is read off the clock.
+        vi.useFakeTimers({ toFake: ["Date"] })
+        try {
+          vi.setSystemTime(new Date("2026-12-11T12:00:00.000Z"))
+          paidAndRan()
+          const url = `/v1/admin/users/${USER}/profit?period=this-month`
+          vi.stubEnv("HIDE_PROVIDER_DETAILS", undefined)
+          const unset = (await app.inject({ method: "GET", url })).body
+          vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+          const off = (await app.inject({ method: "GET", url })).body
+          expect(off).toBe(unset)
+          expect(JSON.parse(off)).toMatchObject({ cost: { total: 0.5 }, freeCreditCost: 0, profit: 19.5, profitExcludesFees: true })
+        } finally {
+          vi.useRealTimers()
+          vi.unstubAllEnvs()
+        }
+      })
+
+      it("hidden: what the account paid and its credits, nothing its jobs cost the platform", async () => {
+        paidAndRan()
+        process.env.HIDE_PROVIDER_DETAILS = "true"
+        const hidden = await profitOf()
+        delete process.env.HIDE_PROVIDER_DETAILS
+        const shown = await profitOf()
+        const kept = Object.fromEntries(Object.entries(shown).filter(([key]) => !COST_FIELDS.includes(key)))
+        expect(hidden).toEqual({
+          ...kept,
+          byKind: shown.byKind.map(({ cost: _cost, ...row }) => row),
+          trend: shown.trend.map(({ cost: _cost, ...month }) => month),
+        })
+        expect(Object.keys(hidden)).toEqual(SHAPE.filter((key) => key !== "to" && !COST_FIELDS.includes(key)))
+        expect(hidden).toMatchObject({ revenue: 20, netRevenue: 20, credits: { received: { plan: 0, topUps: 2000, freeGrant: 0, other: 0 }, used: 10 } })
+      })
+    })
   })
 
   describe("GET /v1/admin/users/:id/purchases", () => {

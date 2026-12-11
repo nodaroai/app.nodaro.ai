@@ -40,13 +40,14 @@ import { ACTIVE_EXECUTION_STATUSES } from "../lib/request-helpers.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../lib/job-status.js"
 import { cancelOwnedJob, refundReservedHolds } from "../lib/cancel-job.js"
 import { liveUseCaseWrappersOf } from "../lib/use-case/execution-wrappers.js"
-import { USE_CASE_WRAPPER_PROVIDER } from "../lib/wrapper-providers.js"
+import { USE_CASE_WRAPPER_PROVIDER, isWrapperJobProvider } from "../lib/wrapper-providers.js"
 import { getRuntimeEnv } from "../lib/runtime-env.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { importViaOf } from "../lib/import-via.js"
 import { previewReviewRefusal, previewReviewStops } from "../lib/preview-review-gate.js"
 import { checkIsAdmin } from "../lib/admin-check.js"
 import { CHILD_JOB_COLUMN, nonAdminJobInputData, redactPrivateJobData, trendRunErrorText, TRASHED_JOB_COLUMN } from "../lib/public-job-data.js"
+import { adminSeesProviderDetails, providerDetailsHidden } from "../lib/provider-details.js"
 import { creditsChargedOf, runCreditsFor, runCreditsOf, type JobChargeRow, type RunCredits } from "../lib/job-credit-status.js"
 
 /** No run figures loaded: the hold, as before. */
@@ -66,6 +67,7 @@ import { toAccessRow } from "../lib/workflow-route-access.js"
 import { limitedKeyWorkflows, refuseLimitedKey } from "../middleware/token-workflow-scope.js"
 import { nodeStatesCarryProviderWords, providerWordsShown, runStatesNeedReaderRelation, runStatesProviderWords, type ProviderWordsReader } from "../lib/provider-words.js"
 import { jobsFailureTextFor, readerCanOpenWorkflow, runStatesReader, runWordsReadable, workflowsReaderCanOpen } from "../lib/provider-words-readers.js"
+import { withoutProviderNames } from "../lib/provider-names.js"
 import { deriveRenderFinalRun, isRenderFinalRefusal, parseRenderFinalBody, renderFinalCredits, type ContinuationPricing } from "../lib/render-final-run.js"
 import {
   CONTINUATION_REFUSAL_MESSAGE,
@@ -1424,7 +1426,8 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
           failedNodes: event.failedNodes,
           totalNodes: event.totalNodes,
           totalCreditsUsed: event.totalCreditsUsed,
-          errorMessage: event.errorMessage,
+          // Without the provider's names where the deployment hides them (lib/provider-names.ts).
+          errorMessage: withoutProviderNames(event.errorMessage),
           nodeId: event.nodeId,
         },
       })
@@ -2131,12 +2134,21 @@ function toExecutionResponse(row: Record<string, unknown>, reader: ProviderWords
     completedNodes: row.completed_nodes,
     failedNodes: row.failed_nodes,
     totalCreditsUsed: row.total_credits_used,
-    errorMessage: row.error_message,
+    errorMessage: runErrorShown(row.error_message),
     startedAt: row.started_at,
     completedAt: row.completed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
+}
+
+/**
+ * A run's saved failure sentence as a run read serves it: without the
+ * provider's names where the deployment hides them (lib/provider-names.ts),
+ * to every reader alike. Anything that is not text is served as it is.
+ */
+function runErrorShown(value: unknown): unknown {
+  return typeof value === "string" ? withoutProviderNames(value) : value
 }
 
 /**
@@ -2164,7 +2176,7 @@ export function toExecutionSummary(row: Record<string, unknown>, reader: Provide
     completedNodes: row.completed_nodes,
     failedNodes: row.failed_nodes,
     totalCreditsUsed: row.total_credits_used,
-    errorMessage: row.error_message,
+    errorMessage: runErrorShown(row.error_message),
     startedAt: row.started_at,
     completedAt: row.completed_at,
     createdAt: row.created_at,
@@ -2207,6 +2219,15 @@ function queuedSidecar(laneQueuedAt: unknown, now: number = Date.now()): { queue
 const HELD_JOB_STATUS = "pending_review"
 
 /**
+ * The `provider` column as a job's label of last resort (a job whose input
+ * names no node type): a wrapper's marker always, the name of what served the
+ * job only where the deployment shows it (lib/provider-details.ts).
+ */
+function providerColumnLabel(provider: string | undefined): string | undefined {
+  return providerDetailsHidden() && !isWrapperJobProvider(provider) ? undefined : provider
+}
+
+/**
  * A standalone job as an execution-history row. Its credits are what the run
  * was charged once settled — its steps (child jobs) included, read through the
  * one run loader (`credits` from `runCreditsFor`) — and the run's hold until
@@ -2214,13 +2235,15 @@ const HELD_JOB_STATUS = "pending_review"
  */
 export function jobToExecutionSummary(row: Record<string, unknown>, isAdmin = false, credits?: RunCredits) {
   const inputData = (row.input_data ?? {}) as Record<string, unknown>
-  // A trend run's failure text is replaced for a non-admin, as on every job read.
-  const error = trendRunErrorText(row.error_message as string | null | undefined, row.input_data, isAdmin)
+  // A trend run's failure text is replaced for a non-admin, as on every job read
+  // (`sanitizeJobForPublic`): also for an admin where the deployment hides its
+  // provider details (lib/provider-details.ts).
+  const error = trendRunErrorText(row.error_message as string | null | undefined, row.input_data, adminSeesProviderDetails(isAdmin))
   const provider = row.provider as string | undefined
   // Component jobs: show the component name as the node type label
   const jobType = provider === "component"
     ? (inputData.componentName as string) ?? "Component"
-    : (inputData.type as string) ?? (provider ?? "unknown")
+    : (inputData.type as string) ?? (providerColumnLabel(provider) ?? "unknown")
   const mappedStatus = JOB_STATUS_MAP[row.status as string] ?? (row.status as string)
   const mcpClient = (row.mcp_client as string | null | undefined) ?? null
   // Key the (single-entry) nodeStates map by the CANVAS node id when the job
@@ -2287,14 +2310,15 @@ function jobToExecutionResponse(row: Record<string, unknown>, isAdmin: boolean, 
   // its server-only top-level `__` keys (a trend run's hidden inputs) and
   // `unscoredUrl` never reach the caller; a non-admin also never reads the
   // orchestrator's bookkeeping or the model fields (`provider`,
-  // `resolvedModel`) — the same keys `sanitizeJobForPublic` drops. Shared by
-  // the JSON and SSE paths.
+  // `resolvedModel`) — the same keys `sanitizeJobForPublic` drops, for an admin
+  // too where the deployment hides its provider details. Shared by the JSON and
+  // SSE paths.
   const inputData = redactPrivateJobData({ input_data: row.input_data }).input_data
   return {
     ...summary,
     workflowId: row.workflow_id,
     userId: row.user_id,
-    triggerData: isAdmin ? inputData : nonAdminJobInputData(inputData),
+    triggerData: adminSeesProviderDetails(isAdmin) ? inputData : nonAdminJobInputData(inputData),
     // `jobs` has no updated_at: its last transition is the closest stamp.
     updatedAt: row.completed_at ?? row.started_at ?? row.created_at,
   }

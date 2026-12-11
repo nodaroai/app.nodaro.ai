@@ -32,7 +32,7 @@ import {
   GetTaskRequestSchema,
   ListTasksRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js"
-import { TREND_RUN_MARKER_SELECT, redactPrivateJobOutput, trendRunErrorText, TRASHED_JOB_COLUMN } from "../public-job-data.js"
+import { TREND_RUN_MARKER_SELECT, jobOutputShown, redactPrivateJobOutput, trendRunErrorText, TRASHED_JOB_COLUMN } from "../public-job-data.js"
 import { withCollectionReadJobText } from "@nodaro/render-rules"
 import { withOwnerOnlyOutputFields, type JobReader } from "../job-owner-output.js"
 
@@ -470,10 +470,13 @@ async function waitForTerminal(jobId: string, signal: AbortSignal, reader: JobRe
     ) {
       // Its failure text as a reader who is not an admin reads it (lib/provider-words-readers.ts).
       const judged = await jobFailureTextFor(jobId, data, { isAdmin: false })
+      const output = withOwnerOnlyOutputFields(redactPrivateJobOutput(withCollectionReadJobText({ job_type: data.job_type, output_data: data.output_data ?? null }).output_data), data.output_data, data.user_id, reader)
       return {
         taskId: jobId,
         status: data.status,
-        output: withOwnerOnlyOutputFields(redactPrivateJobOutput(withCollectionReadJobText({ job_type: data.job_type, output_data: data.output_data ?? null }).output_data), data.output_data, data.user_id, reader),
+        // Its sentences as every served job answer gives them: without provider names where the
+        // deployment hides them (lib/public-job-data.ts `jobOutputShown`).
+        output: jobOutputShown(output),
         error: trendRunErrorText(judged.error_message, { trend: judged.trend_run_marker }, false),
       }
     }

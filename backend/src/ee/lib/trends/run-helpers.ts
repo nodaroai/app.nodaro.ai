@@ -24,7 +24,7 @@ import { config } from "../../../lib/config.js"
 import { supabase } from "../../../lib/supabase.js"
 import { callerGrantOf, withJobSubmissionContext, type TrustedJobProvenance } from "../../../lib/job-submission-context.js"
 import { resolveWebSurfaceFlag } from "../../../middleware/credit-guard.js"
-import { redactPrivateJobData, TRASHED_JOB_COLUMN } from "../../../lib/public-job-data.js"
+import { jobOutputShown, redactPrivateJobData, TRASHED_JOB_COLUMN } from "../../../lib/public-job-data.js"
 import { creditsChargedOf, runCreditsFor, runCreditsOf, type RunCredits } from "../../../lib/job-credit-status.js"
 import { getPluginSupports } from "../../../lib/private-plugins/supports-registry.js"
 import { sendInternalError } from "../../../lib/http-errors.js"
@@ -346,7 +346,8 @@ export function toTrendRun(
   const draft = input.draft === true
   const eligible = fullQualityEligible(input)
   const completedAt = row.completed_at ?? null
-  const unchanged = unchangedOf(row.status, row.output_data)
+  // Its sentence as this deployment shows it (provider names replaced where they are hidden).
+  const unchanged = unchangedOf(row.status, jobOutputShown(row.output_data))
   // An unchanged draft has nothing to finish: the engine refuses its Full Quality (`unchanged_no_full_quality`).
   const fullQualityUntil =
     eligible && !unchanged && row.status === "completed" && completedAt && !Number.isNaN(Date.parse(completedAt))

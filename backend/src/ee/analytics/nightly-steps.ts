@@ -1,4 +1,5 @@
 import { config } from "../../lib/config.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { recordMissedFirstPayments } from "../billing/first-payment-repair.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { isLoopsConfigured } from "../lib/loops-client.js"
@@ -12,6 +13,7 @@ import { readAllNames } from "./known-names.js"
 import type { ExperimentSettings, Member } from "./models/experiment.js"
 import type { StartedBy } from "./cron.js"
 import type { NightlyStep, StepOutcome } from "./nightly.js"
+import { warehouseRowsAsCopied, warehouseTablesAsCopied } from "./provider-details-view.js"
 import { clearSegments, segmentDeps, syncSegments, type SegmentReport } from "./segments.js"
 import { forgetOld, readExperiment, readMembers, saveComputed } from "./store.js"
 import { pullPayments } from "./stripe/pull-payments.js"
@@ -21,9 +23,9 @@ import { copyTables, type TableCopy } from "./warehouse/copy.js"
 import { USERS_TABLE, WAREHOUSE_TABLES } from "./warehouse/data-map.js"
 import { forgetDeleted } from "./warehouse/forget.js"
 import { DATASET_DESCRIPTION, warehouseSetup, warehouseStore } from "./warehouse/setup.js"
-import { needsOf } from "./warehouse/rows.js"
-import { readCreditUnitChange } from "./warehouse/source-reader.js"
-import type { WarehouseTable } from "./warehouse/types.js"
+import { needsOf, type RowContext } from "./warehouse/rows.js"
+import { readCreditUnitChange, readSource } from "./warehouse/source-reader.js"
+import type { Row, WarehouseTable } from "./warehouse/types.js"
 
 /**
  * The steps of a night, in order: the money first, then the days, then the
@@ -163,11 +165,18 @@ async function tellingOf(tables: readonly WarehouseTable[]) {
   }
 }
 
-async function copy(tables: typeof WAREHOUSE_TABLES): Promise<StepOutcome> {
+/** A table's rows as the warehouse is given them where provider details are hidden: without those that are not served (provider-details-view.ts). */
+async function* readAsCopied(table: WarehouseTable, since: string | null, context: RowContext): AsyncGenerator<readonly Row[]> {
+  for await (const rows of readSource(table, since, context)) yield warehouseRowsAsCopied(table.name, rows)
+}
+
+async function copy(all: typeof WAREHOUSE_TABLES): Promise<StepOutcome> {
   const store = warehouseStore()
   if (!store) throw new Error(warehouseSetup().problems.join(" ") || "the warehouse is not set up")
   await store.ensureDataset(DATASET_DESCRIPTION)
-  const copies: readonly TableCopy[] = await copyTables(tables, { store, state: warehouseState(), ...(await tellingOf(tables)), expected: expectedRows })
+  const tables = warehouseTablesAsCopied(all)
+  const read = providerDetailsHidden() ? { read: readAsCopied } : {}
+  const copies: readonly TableCopy[] = await copyTables(tables, { store, state: warehouseState(), ...(await tellingOf(tables)), expected: expectedRows, ...read })
   // Also one that was copied and could not be remembered: it would be read again from where it was, for ever.
   const problems = copies.filter((c) => c.problem !== undefined).map((c) => ({ name: c.table, problem: c.problem }))
   return outcome(problemOf("tables", problems, copies.length), {

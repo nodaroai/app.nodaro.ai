@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify from "fastify"
 import { newSession } from "../../session.js"
 import type { Scope } from "../../../scopes.js"
@@ -583,6 +583,51 @@ describe("wait_for_job tool", () => {
     const noScope = buildServer()
     registerJobs({ server: noScope, session: newSession({ userId: "u1", scopes: [] as Scope[], clientName: "Claude" }), fastify: Fastify() })
     expect((await listTools(noScope)).map((t) => t.name)).not.toContain("wait_for_job")
+  })
+})
+
+// The shared wait returns the stored words (its in-worker callers run on them); the tool serves the
+// job, so the reader's view is applied here, on the envelope it builds from the wait alone (the row
+// gone between the wait and the final read).
+describe("wait_for_job: the envelope built from the wait alone, where provider details are hidden", () => {
+  const output = () => ({
+    videoUrl: "https://r2/final.mp4",
+    generatedText: "KIE and Replicate are companies.",
+    error: { code: "part_failed", message: "KIE returned 500 on the third part" },
+  })
+  const waitedThenGone = (stored: Record<string, unknown>) =>
+    mockJobReads([
+      { id: JOB },
+      { id: JOB, user_id: "u1", status: "completed", job_type: "cast-swap", output_data: stored, error_message: null },
+      null,
+    ])
+  const waited = async () => {
+    const server = buildServer()
+    registerJobs({ server, session: jobsSession(), fastify: Fastify() })
+    return (await callTool(server, "wait_for_job", { job_id: JOB, timeout_s: 30 })).structuredContent as Record<string, unknown>
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each(["", "false"])("HIDE_PROVIDER_DETAILS=%j: the output as the job holds it", async (value) => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+    waitedThenGone(output())
+    const sc = await waited()
+    expect(sc.status).toBe("completed")
+    expect(sc.outputData).toStrictEqual(output())
+    expect(sc.outputUrl).toBe("https://r2/final.mp4")
+  })
+
+  it("hidden: the output's failure names no provider; its result and link as made", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const stored = output()
+    waitedThenGone(stored)
+    const sc = await waited()
+    expect(sc.outputData).toStrictEqual({ ...output(), error: { code: "part_failed", message: "The provider returned 500 on the third part" } })
+    expect(sc.outputUrl).toBe("https://r2/final.mp4")
+    expect(stored).toStrictEqual(output())
   })
 })
 

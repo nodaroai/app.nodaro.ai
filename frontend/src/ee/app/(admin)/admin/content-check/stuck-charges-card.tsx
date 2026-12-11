@@ -12,11 +12,15 @@
  * can save the settings); another admin sees the list alone.
  *
  * Shown only on a deployment with credits (nothing is kept elsewhere).
+ *
+ * Where the deployment hides its provider details, nothing here says a charge
+ * waits on another route: such a wait reads as a settle that has not landed.
  */
 import { useState } from "react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { useStuckChargeAction, useStuckCharges } from "@/ee/hooks/queries/use-content-check"
 import type { StuckCharge, StuckChargeReason, StuckCharges } from "@/ee/lib/content-check-api"
 import { hasCredits } from "@/lib/edition"
@@ -30,6 +34,11 @@ const REASON_WORDS: Readonly<Record<StuckChargeReason, string>> = {
   routed_pending: "Waiting on the routed settle",
   read_failed: "Could not be read",
   refund_not_landed: "Refund did not land yet",
+}
+
+/** Why a charge stayed open, as the row says it: a wait on the route reads as the settle not landed where routing is not shown. */
+function reasonWords(reason: StuckChargeReason, routesShown: boolean): string {
+  return !routesShown && reason === "routed_pending" ? REASON_WORDS.settle_not_landed : REASON_WORDS[reason]
 }
 
 type Tone = "success" | "warning" | "error"
@@ -57,9 +66,11 @@ const OUTCOMES: Readonly<Record<string, readonly [Tone, string]>> = {
   not_kept: ["warning", "This job keeps no charge: nothing to refund."],
 }
 
-function announce(outcome: string, what: "settle" | "refund"): void {
+function announce(outcome: string, what: "settle" | "refund", routesShown: boolean): void {
+  // A settle waiting on the route reads as one not landed yet where routing is not shown.
+  const said = !routesShown && outcome === "routed" ? "pending" : outcome
   // "refunded" is the refund's success, and the settle's finding that another path refunded first.
-  const [tone, words] = outcome === "refunded" && what === "refund" ? (["success", "Refunded: the hold was given back."] as const) : (OUTCOMES[outcome] ?? (["warning", outcome] as const))
+  const [tone, words] = said === "refunded" && what === "refund" ? (["success", "Refunded: the hold was given back."] as const) : (OUTCOMES[said] ?? (["warning", said] as const))
   toast[tone](words)
 }
 
@@ -73,14 +84,14 @@ export function formatAge(minutes: number): string {
   return `${Math.floor(hours / 24)} d ${hours % 24} h`
 }
 
-function Row({ charge, canAct }: { charge: StuckCharge; canAct: boolean }) {
+function Row({ charge, canAct, routesShown }: { charge: StuckCharge; canAct: boolean; routesShown: boolean }) {
   const [confirming, setConfirming] = useState(false)
   const action = useStuckChargeAction()
   const run = (what: "settle" | "refund") =>
     action.mutate(
       { checkId: charge.checkId, action: what },
       {
-        onSuccess: (outcome) => announce(outcome, what),
+        onSuccess: (outcome) => announce(outcome, what, routesShown),
         onError: (e) => toast.error(messageOf(e)),
         onSettled: () => setConfirming(false),
       },
@@ -95,7 +106,7 @@ function Row({ charge, canAct }: { charge: StuckCharge; canAct: boolean }) {
       <td className={CELL} title={formatWhen(charge.blockedAt)}>{formatAge(charge.ageMinutes)}</td>
       <td className={`${CELL} tabular-nums`}>{charge.holdCredits === null ? NONE : formatCount(charge.holdCredits)}</td>
       <td className={`${CELL} tabular-nums`}>{formatCount(charge.attempts)}</td>
-      <td className={CELL}>{charge.lastReason === null ? NONE : REASON_WORDS[charge.lastReason]}</td>
+      <td className={CELL}>{charge.lastReason === null ? NONE : reasonWords(charge.lastReason, routesShown)}</td>
       <td className={CELL}>{formatWhen(charge.nextRetryAt)}</td>
       {canAct && <td className={`${CELL} space-x-2`}>
         {confirming ? (
@@ -114,7 +125,7 @@ function Row({ charge, canAct }: { charge: StuckCharge; canAct: boolean }) {
   )
 }
 
-function StuckChargesTable({ data }: { data: StuckCharges }) {
+function StuckChargesTable({ data, routesShown }: { data: StuckCharges; routesShown: boolean }) {
   const columns = ["Job", "Blocked", "Hold", "Tries", "Last reason", "Next try"]
   return (
     <div className="space-y-2">
@@ -132,7 +143,7 @@ function StuckChargesTable({ data }: { data: StuckCharges }) {
             </tr>
           </thead>
           <tbody>
-            {data.rows.map((c) => <Row key={c.checkId} charge={c} canAct={data.canAct} />)}
+            {data.rows.map((c) => <Row key={c.checkId} charge={c} canAct={data.canAct} routesShown={routesShown} />)}
           </tbody>
         </table>
       </div>
@@ -142,6 +153,7 @@ function StuckChargesTable({ data }: { data: StuckCharges }) {
 
 export function StuckChargesCard() {
   const charges = useStuckCharges()
+  const routesShown = !useProviderDetailsHidden()
   if (!hasCredits()) return null
   return (
     <section aria-labelledby="content-check-stuck-charges" className="space-y-4 rounded-lg border p-4">
@@ -159,7 +171,7 @@ export function StuckChargesCard() {
       ) : charges.data.rows.length === 0 ? (
         <p className="rounded-lg border p-6 text-center text-sm text-muted-foreground">No charge is stuck.</p>
       ) : (
-        <StuckChargesTable data={charges.data} />
+        <StuckChargesTable data={charges.data} routesShown={routesShown} />
       )}
     </section>
   )

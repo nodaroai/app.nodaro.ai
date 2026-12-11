@@ -50,6 +50,7 @@ import { describeLockedOverrides, findLockedOverrides } from "../lib/input-overr
 import { findUnitFieldOverrideRefusals, unitFieldOverrideErrorBody } from "../lib/exposed-unit-field-check.js"
 import { refuseLimitedKey } from "../middleware/token-workflow-scope.js"
 import { sendInternalError } from "../lib/http-errors.js"
+import { withoutProviderNames } from "../lib/provider-names.js"
 import { readWithLaneStamp } from "../lib/concurrency-lanes/columns.js"
 import { queueField, queueInfoFor, waitingRowsOf } from "../lib/concurrency-lanes/queue-info.js"
 import { deletedNothing, sendNotFound } from "../lib/scoped-delete.js"
@@ -992,7 +993,9 @@ export async function apiTokenRoutes(app: FastifyInstance) {
         completedNodes: execution.completed_nodes,
         failedNodes: execution.failed_nodes,
         creditsUsed: execution.total_credits_used,
-        errorMessage: execution.error_message,
+        // The run's own failure line, with the provider's names replaced where
+        // the deployment hides them (the same text otherwise).
+        errorMessage: typeof execution.error_message === "string" ? withoutProviderNames(execution.error_message) : execution.error_message,
         createdAt: execution.created_at,
         completedAt: execution.completed_at,
         ...queueField(execution.id, queues),

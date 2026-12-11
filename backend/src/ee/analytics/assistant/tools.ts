@@ -1,8 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z, type ZodRawShape } from "zod"
+import { providerDetailsHidden } from "../../../lib/provider-details.js"
 import { supabase } from "../../../lib/supabase.js"
 import { buildFunnelView, type ChannelMixRow, type FunnelRpcAnswer } from "../../journey/funnel.js"
 import { readOrganization, readOrganizations } from "../orgs.js"
+import { checksAsServed, runsAsServed, sourcesAsServed } from "../provider-details-view.js"
 import { readAtRisk, readChecks, readExperimentsOf, readHealthDays, readHealthOf, readNewestRuns, readNumbers } from "../read.js"
 import { runWithoutWords } from "../run-log.js"
 import { readExperiment } from "../store.js"
@@ -11,7 +13,7 @@ import { PATTERNS } from "../weekly/findings.js"
 import { sourceWords } from "../weekly/names.js"
 import { countPeople, readPeople, readSummary, readWeeks } from "../weekly/store.js"
 import { isWeek, weekRange, weekWords } from "../weekly/week.js"
-import { GUIDE } from "./guide.js"
+import { guideAsServed } from "./guide.js"
 import { accountPage, atRiskForAssistant, groupForAssistant, healthForAssistant, organizationForAssistant, organizationLineForAssistant, peopleForAssistant, runPage, weekForAssistant } from "./views.js"
 
 /**
@@ -20,7 +22,38 @@ import { accountPage, atRiskForAssistant, groupForAssistant, healthForAssistant,
  * funnel, retention, revenue, the week, an organization, the checks. The same
  * reads the admin's screens use, so both always say the same, and without
  * names or addresses (views.ts). Served to admins only (ee/routes/admin-assistant.ts).
+ *
+ * Where provider details are hidden (lib/provider-details.ts) the tools leave
+ * out what the admin's screens leave out there (ee/analytics/provider-details-view.ts):
+ * what runs cost the platform and what is worked out from it, and the checks
+ * held to the invoices. Their descriptions and the guide do not speak of it.
  */
+
+/** The descriptions that speak of what runs cost the platform: as written, and as told where provider details are hidden. */
+const DESCRIPTIONS = {
+  checks: {
+    shown: "What the numbers were checked against (the payment provider's totals, provider invoices, who really left), whether each check held, and how the last nightly runs went.",
+    hidden: "What the numbers were checked against (the payment provider's totals, who really left), whether each check held, and how the last nightly runs went.",
+  },
+  sourceValue: {
+    shown: "Per source customers first came from: sign-ups, payers, net revenue, what their runs cost, value per payer, ad spend, cost per payer and months to pay back. Plus the totals.",
+    hidden: "Per source customers first came from: sign-ups, payers, net revenue, ad spend and cost per payer. Plus the totals.",
+  },
+  revenue: {
+    shown: "Monthly plan revenue and how it moved (new, expansion, contraction, churn, failed payments, net revenue retention), every month's money after fees, refunds and disputes, and what its runs cost.",
+    hidden: "Monthly plan revenue and how it moved (new, expansion, contraction, churn, failed payments, net revenue retention), and every month's money after fees, refunds and disputes.",
+  },
+  atRisk: {
+    shown: "Accounts at risk of leaving, the ones worth most first, with the main reason and the next best action. Accounts are ids with a link to their page.",
+    hidden: "Accounts at risk of leaving, the ones who paid most first, with the main reason and the next best action. Accounts are ids with a link to their page.",
+  },
+} as const
+
+/** An account's view without its value: what it paid less what its runs cost the platform. */
+function withoutValue<T extends { readonly valueUsd: unknown }>(view: T): Omit<T, "valueUsd"> {
+  const { valueUsd: _value, ...rest } = view
+  return rest
+}
 
 type Answer = { content: { type: "text"; text: string }[]; isError?: true }
 
@@ -95,8 +128,16 @@ function register<S extends ZodRawShape>(server: McpServer, name: string, tool: 
 
 type Register = <S extends ZodRawShape>(name: string, tool: Tool<S>) => void
 
-function registerCompany(add: Register): void {
-  add("guide", { title: "Guide", description: "What every number means, how to answer from them, and what not to do. Read it once before answering.", input: {}, run: async () => said(GUIDE) })
+/** Whether this server hides provider details, and its guide: both settled once, as it is made, so a description and an answer never disagree. */
+interface Telling {
+  readonly hidden: boolean
+  readonly guide: string
+}
+
+const descriptionOf = (telling: Telling, words: { readonly shown: string; readonly hidden: string }): string => (telling.hidden ? words.hidden : words.shown)
+
+function registerCompany(add: Register, telling: Telling): void {
+  add("guide", { title: "Guide", description: "What every number means, how to answer from them, and what not to do. Read it once before answering.", input: {}, run: async () => said(telling.guide) })
 
   add("company_overview", {
     title: "Company overview",
@@ -123,22 +164,24 @@ function registerCompany(add: Register): void {
 
   add("numbers_checks", {
     title: "Checks",
-    description: "What the numbers were checked against (the payment provider's totals, provider invoices, who really left), whether each check held, and how the last nightly runs went.",
+    description: descriptionOf(telling, DESCRIPTIONS.checks),
     input: {},
     run: async () => {
       const [checks, runs] = await Promise.all([readChecks(), readNewestRuns()])
-      return said({ checks, runs: runs.map(runWithoutWords) })
+      // Served before the runs lose their words: a step's status is told from them.
+      return said({ checks: checksAsServed(checks), runs: runsAsServed(runs).map(runWithoutWords) })
     },
   })
 }
 
-function registerMoney(add: Register): void {
+function registerMoney(add: Register, telling: Telling): void {
   add("source_value", {
     title: "Value by source",
-    description: "Per source customers first came from: sign-ups, payers, net revenue, what their runs cost, value per payer, ad spend, cost per payer and months to pay back. Plus the totals.",
+    description: descriptionOf(telling, DESCRIPTIONS.sourceValue),
     input: {},
     run: async () => {
-      const { asOf, sources } = await readNumbers()
+      const { asOf, sources: read } = await readNumbers()
+      const sources = sourcesAsServed(read)
       return said({ asOf, sources: (sources?.sources ?? []).map((s) => ({ ...s, name: sourceWords(s.source).en })), totals: sources?.totals ?? null })
     },
   })
@@ -156,23 +199,25 @@ function registerMoney(add: Register): void {
 
   add("revenue", {
     title: "Revenue",
-    description: "Monthly plan revenue and how it moved (new, expansion, contraction, churn, failed payments, net revenue retention), every month's money after fees, refunds and disputes, and what its runs cost.",
+    description: descriptionOf(telling, DESCRIPTIONS.revenue),
     input: {},
     run: async () => {
       const { asOf, revenue, money, costs } = await readNumbers()
+      if (telling.hidden) return said({ asOf, recurring: revenue, moneyByMonth: money })
       return said({ asOf, recurring: revenue, moneyByMonth: money, modelCostByMonth: costs })
     },
   })
 }
 
-function registerPeople(add: Register): void {
+function registerPeople(add: Register, telling: Telling): void {
   add("customers_at_risk", {
     title: "Customers at risk",
-    description: "Accounts at risk of leaving, the ones worth most first, with the main reason and the next best action. Accounts are ids with a link to their page.",
+    description: descriptionOf(telling, DESCRIPTIONS.atRisk),
     input: { risk: z.enum(["high", "medium"]).optional().describe("Only this risk; both when left out."), page },
     run: async ({ risk, page: at }) => {
       const answer = await readAtRisk({ risks: risk ? [risk] : ["high", "medium"], page: at, pageSize: PAGE })
-      return said({ total: answer.total, page: at, pageSize: PAGE, customers: answer.rows.map(atRiskForAssistant) })
+      const customers = answer.rows.map(atRiskForAssistant)
+      return said({ total: answer.total, page: at, pageSize: PAGE, customers: telling.hidden ? customers.map(withoutValue) : customers })
     },
   })
 
@@ -186,7 +231,9 @@ function registerPeople(add: Register): void {
       const since = new Date(Date.now() - HISTORY_DAYS * DAY_MS).toISOString().slice(0, 10)
       const [health, days, experiments] = await Promise.all([readHealthOf([id]), readHealthDays(id, since), readExperimentsOf(id)])
       const one = health[id]
-      return said(one ? { ...healthForAssistant(one), scores: days, experiments } : { account: id, page: accountPage(id), health: null, why: "The account is the company's own, or has not been counted yet." })
+      if (!one) return said({ account: id, page: accountPage(id), health: null, why: "The account is the company's own, or has not been counted yet." })
+      const view = healthForAssistant(one)
+      return said({ ...(telling.hidden ? withoutValue(view) : view), scores: days, experiments })
     },
   })
 
@@ -263,11 +310,12 @@ function registerWeek(add: Register): void {
 
 /** A server with every tool, made for one request. */
 export function numbersServer(onError: (tool: string, err: unknown) => void = () => {}): McpServer {
-  const server = new McpServer({ name: "nodaro-numbers", version: "1.0.0" }, { capabilities: { tools: { listChanged: false } }, instructions: GUIDE })
+  const telling: Telling = { hidden: providerDetailsHidden(), guide: guideAsServed() }
+  const server = new McpServer({ name: "nodaro-numbers", version: "1.0.0" }, { capabilities: { tools: { listChanged: false } }, instructions: telling.guide })
   const add: Register = (name, tool) => register(server, name, tool, onError)
-  registerCompany(add)
-  registerMoney(add)
-  registerPeople(add)
+  registerCompany(add, telling)
+  registerMoney(add, telling)
+  registerPeople(add, telling)
   registerOrganizations(add)
   registerWeek(add)
   return server

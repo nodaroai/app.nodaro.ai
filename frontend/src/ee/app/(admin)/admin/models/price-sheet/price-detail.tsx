@@ -48,14 +48,15 @@ export function PriceDetail({
   const failed = weighed.isError && rested === draft
   const shown = plansShown({ saved: row, savedBase: row.baseCredits, typed: draft, answer: weighed.data, failed })
   const beside = openShown({ answer: weighed.data, typed: draft, failed })
-  const open = openViewOf({ view, open: beside.open, row, typed: draft, charged: shown.figures.chargedCredits })
+  // A bare view (the provider details hidden) has no section beside the price: nothing of it is reckoned.
+  const open = view.bare ? null : openViewOf({ view, open: beside.open, row, typed: draft, charged: shown.figures.chargedCredits })
   // The floor's section is the screen's own reckoning of the price typed: it never waits.
-  const waiting = view.drawn && beside.open !== null && (beside.waiting || shown.waiting)
+  const waiting = open !== null && view.drawn && beside.open !== null && (beside.waiting || shown.waiting)
   return (
     <div className="space-y-5">
       <PriceHeading row={row} name={name} withId={withId} />
-      <PriceEditor row={row} draft={draft} onDraft={setDraft} pays={open.pays} waiting={waiting} />
-      <BesideSection row={row} view={open} waiting={waiting} />
+      <PriceEditor row={row} draft={draft} onDraft={setDraft} pays={open?.pays} waiting={waiting} bare={view.bare === true} />
+      {open && <BesideSection row={row} view={open} waiting={waiting} />}
       <PlanCounts row={row} plans={sheet.plans} plansFrom={sheet.plansFrom} shown={shown} error={failed ? weighed.error : null} />
       <PriceHistory row={row} onPriceSet={(price, putBack) => setDraft((typed) => (putBack || typed === saved ? price : typed))} />
     </div>

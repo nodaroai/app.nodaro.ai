@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react"
 import { useWiredSettings } from "@/hooks/use-wired-settings"
 import { wiredSettingText } from "@/components/nodes/settings-chips"
+import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 
 /** A field the node's Settings input sets, as its settings panel shows it. */
 export interface WiredSettingField {
@@ -34,17 +35,18 @@ export function WiredSettingsScope({
   readonly children: ReactNode
 }) {
   const view = useWiredSettings(nodeId, nodeType, data)
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
   const fields = useMemo(
     () =>
       new Map<string, WiredSettingField>(
         // A prompt-clause setting (Motion) sets no field, so no panel field shows it.
         view.wired.flatMap((w) =>
           w.field
-            ? [[w.field, { label: view.labels[w.sourceId] ?? w.sourceType, value: wiredSettingText(w, view.data), refused: view.problem?.sourceId === w.sourceId }] as const]
+            ? [[w.field, { label: view.labels[w.sourceId] ?? w.sourceType, value: wiredSettingText(w, view.data, providerDetailsHidden), refused: view.problem?.sourceId === w.sourceId }] as const]
             : [],
         ),
       ),
-    [view],
+    [view, providerDetailsHidden],
   )
   return <WiredSettingsContext.Provider value={fields}>{children}</WiredSettingsContext.Provider>
 }
