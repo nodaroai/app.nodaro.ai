@@ -382,9 +382,31 @@ export async function discardStoredObjectsOfFailedJob(
   jobId: string,
   /** The failed row's `server_output`, as the failure CAS returned it (the keys to claim). */
   row: { server_output?: unknown },
-): Promise<void> {
+): Promise<boolean> {
   const keys = Object.keys(serverOutputOf(row.server_output).stored ?? {})
-  if (keys.length > 0) await reapRecordedObjects(keys.map((key) => ({ jobId, key })))
+  if (keys.length === 0) return true
+  // True when every claim ran (whatever storage then did, a failed delete going to the retry pass); false
+  // when a claim did not run, and nothing of the job's was deleted: the caller may try again.
+  return (await reapRecordedObjects(keys.map((key) => ({ jobId, key })))).failedJobIds.size === 0
+}
+
+/**
+ * A job's `server_output`, read with the service role, saying whether the read
+ * worked: `readServerOutput` answers an empty record on a failed read, which a
+ * caller that must not treat "unread" as "nothing stored" (the content check's
+ * held files, lib/content-check-hold.ts) cannot use. Never throws.
+ */
+export async function readServerOutputChecked(jobId: string): Promise<{ ok: true; serverOutput: ServerOutput } | { ok: false }> {
+  try {
+    const { data, error } = await withServerOutput("user_id", (cols) =>
+      // trash-read: a server-side store record of the job's own objects, read by the content check's held files — never answered to a user
+      supabase.from("jobs").select(cols).eq("id", jobId).maybeSingle())
+    if (error) return { ok: false }
+    const row = data as { server_output?: unknown } | null
+    return { ok: true, serverOutput: serverOutputOf(row?.server_output) }
+  } catch {
+    return { ok: false }
+  }
 }
 
 /**

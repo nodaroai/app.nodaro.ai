@@ -708,6 +708,8 @@ Needs `workflows:execute`.
 | `use_profanity_filter` | boolean |  |  |
 | `target_accent` | string |  | Experimental: steer dubbed voices toward an accent. At most 50 characters. |
 | `watermark` | boolean |  | Apply ElevenLabs' own watermark to video dubs. |
+| `model` | string |  | Default elevenlabs. seed-audio-1-5-dubbing: Seed Audio 1.5 dubs a 4-360s video (Chinese or English speech), priced per second; reads only the video, target_language and output_format. One of `elevenlabs`, `seed-audio-1-5-dubbing`. |
+| `output_format` | string |  | Seed Audio 1.5: mp3 (default) or wav. One of `mp3`, `wav`. |
 
 ## `edit_3d_scene`
 
@@ -1106,11 +1108,14 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `model` | string |  | Dialogue model. Default `elevenlabs-dialogue` (v3). `elevenlabs-dialogue-v4` is newer: the same [audio tags], any stability from 0 to 1, and a similarity setting. The `gemini-*` models: two named voices at most. One of `elevenlabs-dialogue`, `elevenlabs-dialogue-v4`, `gemini-3-8-flash-lite-tts`, `gemini-3-8-flash-tts`, `gemini-3-1-flash-tts`, `gemini-2-5-pro-tts`. |
-| `dialogue` | object[] | yes | The script, in speaking order. Reuse voice_ids across lines for the same character. From 1 to 200 items. |
+| `model` | string |  | Dialogue model. Default `elevenlabs-dialogue` (v3). `elevenlabs-dialogue-v4` is newer: the same [audio tags], any stability from 0 to 1, and a similarity setting. The `gemini-*` models: two named voices at most. `seed-audio-1-5`: Seed Audio 1.5, the whole scene from `prompt` (no `dialogue`), priced per second made. One of `elevenlabs-dialogue`, `elevenlabs-dialogue-v4`, `gemini-3-8-flash-lite-tts`, `gemini-3-8-flash-tts`, `gemini-3-1-flash-tts`, `gemini-2-5-pro-tts`, `seed-audio-1-5`. |
+| `dialogue` | object[] |  | The script, in speaking order (required but on seed-audio-1-5). Reuse voice_ids across lines for the same character. From 1 to 200 items. |
 | `dialogue[].text` | string | yes | What this line says. `[audio tags]` allowed. At least 1 character. |
 | `dialogue[].voice_id` | string | yes | Voice for this line — a premade voice NAME (recommended; same naming as `generate_speech`: Rachel, Aria, Roger, Sarah, Laura, Charlie, George, Callum, River, Liam, Charlotte, Alice, Matilda, Will, Jessica, Eric, Chris, Brian, Daniel, Lily, Bill) or an ElevenLabs UUID of a voice the user has cloned/saved. DO NOT invent UUIDs. On a Gemini model: one of its voices. At least 1 character. |
 | `dialogue[].style_direction` | string |  | Gemini 3.8: how this line is spoken, in words. Not spoken, not billed. At most 1000 characters. |
+| `prompt` | string |  | seed-audio-1-5: the scene, each spoken line in double quotes, the sounds and music around them. At most 10000 characters. |
+| `reference_audio_urls` | string (URL)[] |  | seed-audio-1-5: reference voices (2-30s each), named in the prompt in this order. At most 6 items. |
+| `reference_image_url` | string (URL) |  | seed-audio-1-5: one scene image, never with reference_audio_urls. |
 | `stability` | number |  | v3 (default): exactly 0, 0.5 or 1 (0 = most variable, 1 = most stable). v4: any value 0–1. From 0 to 1. |
 | `similarity_boost` | number |  | v4 only (v3 ignores it): how closely each line keeps its voice's character. From 0 to 1. |
 | `language_code` | string |  | ISO 639-1 hint (e.g. "en", "he"). Omit for auto-detect. At most 10 characters. |
@@ -1127,7 +1132,7 @@ Needs `workflows:execute`.
 | `speakers[].replica.consent_audio_url` | string (URL) | yes |  |
 | `speakers[].replica.consent` | boolean | yes | Required true, as generate_speech's replica.consent. |
 | `filler_words` | boolean |  | Gemini 3.8, two voices: natural filler words between them. |
-| `output_format` | string |  | The file: mp3_44100_128 (default), mp3_44100_192 or wav_24000, same credits. ElevenLabs dialogue: the default MP3 only. One of `mp3_44100_128`, `mp3_44100_192`, `wav_24000`. |
+| `output_format` | string |  | The file: mp3_44100_128 (default), mp3_44100_192 or wav_24000, same credits. ElevenLabs dialogue: the default MP3 only. seed-audio-1-5: mp3 (default) or wav. One of `mp3_44100_128`, `mp3_44100_192`, `wav_24000`, `mp3`, `wav`. |
 | `user_request` | string |  | The user's latest message to you, word for word. At most 4000 characters. |
 | `flow_id` | string |  | "new" starts a flow; a flow id from a result continues it. At most 36 characters. |
 
@@ -3060,6 +3065,9 @@ Needs `workflows:execute`.
 | `audio_asset_id` | string |  | Nodaro audio job id. |
 | `mode` | string |  | `vocal_instrumental` (default) = vocals + instrumental. `stems` = full per-instrument split. One of `vocal_instrumental`, `stems`. |
 | `quality` | string |  | `auto` (default) picks the model per mode; `fast` = quickest; `best` = highest quality. One of `auto`, `fast`, `best`. |
+| `model` | string |  | Default demucs. seed-audio-1-5-separation: Seed Audio 1.5, 2-360s audio, splits dialogue, effects and music or the tracks `prompt` names; ignores mode/quality. One of `demucs`, `seed-audio-1-5-separation`. |
+| `prompt` | string |  | Seed Audio 1.5: the tracks wanted. At most 10000 characters. |
+| `output_format` | string |  | Seed Audio 1.5: mp3 (default) or wav. One of `mp3`, `wav`. |
 
 ## `share_studio_production`
 
@@ -3221,6 +3229,8 @@ Needs `workflows:execute`.
 | `max_layers` | integer |  | The most layers to make. Default 9. From 1 to 99. |
 | `size` | string |  | Each image's pixel budget. Default 1K. One of `1K`, `1.5K`, `2K`, `auto`. |
 | `prompt` | string |  | What to separate. At most 2000 characters. |
+| `model` | string |  | Default seedream-5.5. One of `seedream-5.5`, `nano-banana-3`. |
+| `resolution` | string |  | nano-banana-3 only. Default 1K. One of `1K`, `2K`, `4K`, `8K`. |
 
 ## `split_media`
 
@@ -3904,6 +3914,20 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `intent.code` | string | yes | At most 40 characters. |
 | `intent.action` | string | yes | One of `continued`, `unserved`. |
 | `client_request_id` | string |  | Optional retry token (8–128 chars of letters, digits, `_ - . :`). If a call times out or the connection drops, reuse the same value when retrying so the run is not started or charged twice; use a fresh value for a genuinely new run. From 8 to 128 characters. |
+
+## `video_sfx`
+
+Needs `workflows:execute`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `video_url` | string (URL) |  |  |
+| `video_asset_id` | string |  | A video job id. |
+| `model` | string |  | Default replicate-mmaudio. One of `replicate-mmaudio`, `seed-audio-1-5-v2a`. |
+| `prompt` | string |  | What to hear (MMAudio: 2,000 characters at most). At most 10000 characters. |
+| `negative_prompt` | string |  | MMAudio: what to keep out. Default music. At most 500 characters. |
+| `reference_audio_urls` | string (URL)[] |  | Seed Audio 1.5: reference voices (2-30s each), named in the prompt in this order. At most 6 items. |
+| `output_format` | string |  | Seed Audio 1.5: mp3 (default) or wav. One of `mp3`, `wav`. |
 
 ## `video_upscale`
 

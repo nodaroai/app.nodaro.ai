@@ -5,6 +5,7 @@ import { withServerOutput } from "./job-server-output-column.js"
 import { supabase } from "./supabase.js"
 import { downloadFile, getVideoStreamDuration, runFfmpeg } from "../providers/video/ffmpeg-utils.js"
 import { reencodePeakMemoryMiB } from "../providers/video/video-file-stages.js"
+import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "../providers/video/ffmpeg-timeouts.js"
 import {
   probeReferenceVideo,
   referenceVideoAudio,
@@ -143,7 +144,8 @@ const CHAINED_MOV_COVER_TOLERANCE_SEC = 0.001
 export async function cutChainedMovTail(movUrl: string, seconds: number, workDir: string, opts: { coverSec?: number } = {}): Promise<string> {
   const input = join(workDir, "chain-source.mov")
   const output = join(workDir, "chain-tail.mov")
-  await downloadFile(movUrl, input)
+  // A chained MOV is an earlier extension: a short clip, under its ceiling (the extend budget counts it so).
+  await downloadFile(movUrl, input, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
   const probe = await probeReferenceVideo(input)
   const pictureSec = await getVideoStreamDuration(input)
   if (opts.coverSec !== undefined && pictureSec + CHAINED_MOV_COVER_TOLERANCE_SEC < opts.coverSec) {

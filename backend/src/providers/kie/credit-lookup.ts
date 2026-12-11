@@ -22,6 +22,7 @@
 import { config } from "../../lib/config.js"
 import { KIE_API_BASE } from "./client.js"
 import { providerFetch } from "../egress.js"
+import { providerDeadline } from "../transport-error.js"
 
 const KIE_GENERIC_URL = `${KIE_API_BASE}/api/v1/playground/pageRecordListByDoris`
 const KIE_USER_RECORD_URL = `${KIE_API_BASE}/client/v1/userRecord`
@@ -153,7 +154,8 @@ async function fetchPaginated(
   for (let page = 1; page <= 100; page++) {
     try {
       const response = await providerFetch(
-        { provider: "kie", operation: "audit.creditLookup", modelKey: null, body: undefined, dimensions: {} },
+        // A lookup of past usage: it starts nothing paid, so a dropped one keeps its retries.
+        { provider: "kie", operation: "audit.creditLookup", modelKey: null, body: undefined, dimensions: {}, startsPaidWork: false },
         url,
         {
           method: "POST",
@@ -165,7 +167,7 @@ async function fetchPaginated(
             endTime,
             ...extraBody,
           }),
-          signal: AbortSignal.timeout(30_000),
+          signal: providerDeadline(30_000).signal,
         },
       )
 

@@ -6,6 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { classifyPlatformExhaustion, exhaustionSignalOf } from "../../lib/llm-platform-exhaustion.js"
 import { LlmLaneError, type LlmPlatformExhaustedError } from "../../lib/llm-errors.js"
+import { TRANSPORT_ERROR_CODES } from "../../lib/network-errors.js"
 
 /** The platform's Anthropic account, or KIE's Anthropic-compatible endpoint. */
 export type CopilotLane = "direct" | "kie"
@@ -50,12 +51,8 @@ export function kieRetryable(err: unknown): boolean {
   return status === 400 && (signal?.text ?? "").toLowerCase().includes("api_error")
 }
 
-/** The codes Node and undici put on a network failure (`err.code`, or the `cause` of fetch's TypeError). */
-const NETWORK_ERROR_CODES = new Set([
-  "ECONNRESET", "ECONNREFUSED", "ECONNABORTED", "ETIMEDOUT", "EPIPE", "EAI_AGAIN", "ENOTFOUND",
-  "EHOSTUNREACH", "ENETUNREACH", "ENETDOWN",
-  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_CLOSED",
-])
+/** The codes Node and undici put on a network failure (`err.code`, or the `cause` of fetch's TypeError): the shared list, lib/network-errors.ts. */
+const NETWORK_ERROR_CODES = TRANSPORT_ERROR_CODES
 
 /**
  * The SDK's MessageStream when the stream itself went wrong: the connection

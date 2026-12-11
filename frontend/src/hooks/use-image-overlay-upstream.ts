@@ -1,6 +1,6 @@
 import { useMemo } from "react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { extractNodeOutput } from "@/components/editor/workflow-editor/execution-graph"
+import { wiredItemUrl } from "@/components/editor/workflow-editor/wired-item-url"
 import { OVERLAY_HANDLE_IDS } from "@/types/nodes"
 
 export interface ImageOverlayUpstream {
@@ -35,7 +35,7 @@ export function useImageOverlayUpstream(nodeId: string): ImageOverlayUpstream {
     for (const edge of incoming) {
       const src = byId.get(edge.source)
       if (!src) continue
-      const url = extractNodeOutput(src, edge.sourceHandle ?? undefined) ?? ""
+      const url = wiredItemUrl(src, edge.sourceHandle ?? undefined, edge.data as Record<string, unknown> | undefined) ?? ""
       const d = (src.data ?? {}) as Record<string, unknown>
       const results = (d.generatedResults as Array<{ width?: number; height?: number }> | undefined) ?? []
       const r = results[(d.activeResultIndex as number | undefined) ?? 0] ?? results[0]

@@ -15,9 +15,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 //      (decided 2026-11-12): the source's last 10 s, declared as an extension,
 //      no start image, through the text-to-video transport.
 //   2. On either model the deliverable is the stitched, watermarked clip (the
-//      extend stitch, `stitchExtension`, never combineVideos), and the KIE
-//      task is NOT persisted (a reconcile finalize would ship the unstitched
-//      extension).
+//      extend stitch, `stitchExtension`, never combineVideos). The KIE task is
+//      stored only beside what the stitch needs, read by the extend's own
+//      readers (decided 2026-12-10; extend-task-resume.test.ts holds it): this
+//      file's database answers nothing, so its runs keep no record and pass
+//      the send only the route context.
 //   3. The mov chain: a 2.5 raw extension is kept as OUR R2 `.mov` object and
 //      persisted as `rawExtensionUrl`, so the next extension can reference it
 //      in its own container. A KIE temp URL must never be what we persist.
@@ -180,6 +182,7 @@ import { extendTailPicture } from "@/providers/video/extend-stitch.js"
 import { defaultLaunchPeakMiB } from "@/providers/video/ffmpeg-admission-instance.js"
 import type { MatchedProbe } from "@/providers/video/matched-encode.js"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
+import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "@/providers/video/ffmpeg-timeouts.js"
 
 const SOURCE_URL = "https://r2.example.com/videos/prev-job.mp4"
 const KIE_MP4 = "https://kie.example.com/extension.mp4"
@@ -423,7 +426,7 @@ describe("seedance-2-0-extend — today's transport, unchanged", () => {
     expect(endFrame).toBeUndefined()
     // Deep equality, not a subset: no `outputFormat` key may appear.
     expect(opts).toEqual(OPTIONS_TODAY)
-    // Only the route context: still no onTaskCreated (no default-upstream task is persisted).
+    // Only the route context: no record kept here, so no task hook (extend-task-resume.test.ts).
     expect(reconcileOpts).toEqual({ routeJob: { jobId: "job-1", jobType: "extend-video" } })
   })
 
@@ -476,7 +479,7 @@ describe("seedance-2-5-extend — the provider guide's recipe", () => {
     expect(aspect).toBe("adaptive")
     // Deep equality, not a subset: no start image, no `outputFormat` without the lever.
     expect(opts).toEqual(OPTIONS_25)
-    // Only the route context: still no onTaskCreated (no default-upstream task is persisted).
+    // Only the route context: no record kept here, so no task hook (extend-task-resume.test.ts).
     expect(reconcileOpts).toEqual({ routeJob: { jobId: "job-1", jobType: "extend-video" } })
   })
 
@@ -541,7 +544,7 @@ describe("seedance-2-5-extend — the provider guide's recipe", () => {
       extensionPath: `${STITCH_DIR}/extension.mp4`,
       workDir: STITCH_DIR,
     })
-    expect(mocks.mockDownloadFile).toHaveBeenCalledWith(KIE_MP4, `${STITCH_DIR}/extension.mp4`)
+    expect(mocks.mockDownloadFile).toHaveBeenCalledWith(KIE_MP4, `${STITCH_DIR}/extension.mp4`, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
     expect(mocks.mockWatermarkLocalVideoAndUpload).toHaveBeenCalledWith(STITCHED_PATH, "job-1", "user-1", false)
     const finalize = mocks.mockFinalizeJobWithMedia.mock.calls[0]![0]
     expect(finalize.video?.videoUrl).toBe(STITCHED_R2)
@@ -914,7 +917,7 @@ describe("seedance-2-5-extend — the mov reference chain", () => {
       rawExtensionUrl: R2_MOV,
     })
     // The stitch reads KIE's mov, downloaded as a .mov into the stitch's own folder.
-    expect(mocks.mockDownloadFile).toHaveBeenCalledWith(KIE_MOV, `${STITCH_DIR}/extension.mov`)
+    expect(mocks.mockDownloadFile).toHaveBeenCalledWith(KIE_MOV, `${STITCH_DIR}/extension.mov`, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
     expect(mocks.mockStitchExtension.mock.calls[0]![0]).toMatchObject({ extensionPath: `${STITCH_DIR}/extension.mov` })
   })
 
@@ -1063,8 +1066,7 @@ describe("kling-4-extend — the tail recipe on Kling 4", () => {
     // snapped to Kling's 16:9), the priced resolution — and no sound switch
     // (Kling 4.0's sound is always on) and no container lever.
     expect(opts).toEqual({ resolution: "720p", referenceVideoUrls: [TAIL_URL], aspectRatio: "16:9" })
-    // No KIE task persisted: a reconcile finalize would ship the unstitched extension.
-    // Only the route context: still no onTaskCreated (no default-upstream task is persisted).
+    // Only the route context: no record kept here, so no task hook (extend-task-resume.test.ts).
     expect(reconcileOpts).toEqual({ routeJob: { jobId: "job-1", jobType: "extend-video" } })
   })
 

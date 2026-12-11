@@ -112,6 +112,10 @@ vi.mock("@/lib/safe-fetch.js", () => ({
   safeFetch: mocks.safeFetchMock,
 }))
 
+// The source download's pauses between re-sends resolve at once.
+const pauses = vi.hoisted(() => ({ sleep: vi.fn(async (_ms: number) => undefined) }))
+vi.mock("@/lib/sleep.js", () => pauses)
+
 // The legal hold (lib/legal-hold.ts): the keys the database says are evidence.
 const hold = vi.hoisted(() => ({ held: new Set<string>(), unavailable: false }))
 vi.mock("@/lib/legal-hold.js", () => {
@@ -140,6 +144,7 @@ import {
   isStorageLimitError,
 } from "@/lib/storage.js"
 import { KEPT_STORAGE_PREFIXES } from "@/lib/kept-storage-prefixes.js"
+import { STORAGE_LINK_COPY_FETCH_MS } from "@/lib/storage-timeouts.js"
 
 describe("StorageLimitError / isStorageLimitError (the typed quota signal callers stop on)", () => {
   it("recognizes the typed error and the legacy message prefix; rejects everything else", () => {
@@ -626,6 +631,75 @@ describe("batchDeleteFromR2", () => {
 // (image=1024, video=4096, audio=2048) so tests don't allocate megabytes
 // of buffer just to cross a threshold.
 
+// Provider network failures (decided 2026-12-10): a store's source download is
+// a GET of a file the provider already made, so a dropped connection is sent
+// again (twice) instead of failing a finished job.
+describe("uploadToR2 — the source download rides out a dropped connection", () => {
+  const dropped = () =>
+    Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) })
+
+  beforeEach(() => {
+    pauses.sleep.mockClear()
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+  })
+
+  it("sends the download again after a network failure and stores the file", async () => {
+    mocks.safeFetchMock
+      .mockRejectedValueOnce(dropped())
+      .mockRejectedValueOnce(dropped())
+      .mockResolvedValueOnce(makeResponse({ chunks: [new Uint8Array(100)], headerLength: 100 }))
+    const url = await uploadToR2("https://src.example/x.png", "job-net-1", "image", "user-net")
+    expect(url).toBe("https://r2.test.com/images/job-net-1.png")
+    expect(mocks.safeFetchMock).toHaveBeenCalledTimes(3)
+    expect(pauses.sleep.mock.calls.map((c) => c[0])).toEqual([1_000, 3_000])
+  })
+
+  it("gives up after two re-sends", async () => {
+    mocks.safeFetchMock.mockRejectedValue(dropped())
+    await expect(uploadToR2("https://src.example/x.png", "job-net-2", "image", "user-net")).rejects.toThrow("fetch failed")
+    expect(mocks.safeFetchMock).toHaveBeenCalledTimes(3)
+    mocks.safeFetchMock.mockReset()
+  })
+
+  it("shares the link copy's one time limit: a re-send gets what is left, and none is made without room", async () => {
+    let now = 1_000_000
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now)
+    try {
+      // The first try fails 60 s in: the re-send gets the rest of the two minutes.
+      mocks.safeFetchMock
+        .mockImplementationOnce(async () => {
+          now += 60_000
+          throw dropped()
+        })
+        .mockResolvedValueOnce(makeResponse({ chunks: [new Uint8Array(100)], headerLength: 100 }))
+      await uploadToR2("https://src.example/x.png", "job-net-5", "image", "user-net")
+      const limits = mocks.safeFetchMock.mock.calls.map((c) => (c[1] as { timeoutMs: number }).timeoutMs)
+      expect(limits).toEqual([STORAGE_LINK_COPY_FETCH_MS, STORAGE_LINK_COPY_FETCH_MS - 60_000])
+
+      // A try that fails with too little of the limit left is not sent again.
+      mocks.safeFetchMock.mockClear()
+      mocks.safeFetchMock.mockImplementationOnce(async () => {
+        now += STORAGE_LINK_COPY_FETCH_MS - 5_000
+        throw dropped()
+      })
+      await expect(uploadToR2("https://src.example/x.png", "job-net-6", "image", "user-net")).rejects.toThrow("fetch failed")
+      expect(mocks.safeFetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it("never sends again a download its own guard refused, nor an answer", async () => {
+    mocks.safeFetchMock.mockRejectedValueOnce(new Error("safeFetch: refusing private address"))
+    await expect(uploadToR2("https://src.example/x.png", "job-net-3", "image", "user-net")).rejects.toThrow("safeFetch:")
+    expect(mocks.safeFetchMock).toHaveBeenCalledTimes(1)
+    mocks.safeFetchMock.mockResolvedValueOnce(makeResponse({ chunks: [new Uint8Array(0)], ok: false, status: 404 }))
+    await expect(uploadToR2("https://src.example/x.png", "job-net-4", "image", "user-net")).rejects.toThrow("404")
+    expect(mocks.safeFetchMock).toHaveBeenCalledTimes(2)
+    expect(pauses.sleep).not.toHaveBeenCalled()
+  })
+})
+
 describe("uploadToR2 — streaming size enforcement", () => {
   it("tracks counted bytes when Content-Length is absent", async () => {
     const payload = new Uint8Array(500) // below 1024 cap
@@ -1038,5 +1112,54 @@ describe("headR2Object (the failed-delete retry's still-the-same-object check)",
       contentType: "image/svg+xml",
     })
     expect(mocks.mockSend.mock.calls.at(-1)?.[1]).toEqual({ abortSignal: signal })
+  })
+})
+
+describe("a blocked result's held files (lib/held-keys.ts): never written, copied, addressed or read here", () => {
+  const HELD = `held/content-check/11111111-2222-4333-8444-555555555555/${"0".repeat(32)}/a.mp4`
+  beforeEach(() => {
+    mocks.putCalls.length = 0
+    mocks.copyCalls.length = 0
+    mocks.mockSend.mockReset()
+    mocks.mockSend.mockResolvedValue({ ContentLength: 10 })
+  })
+
+  it("no writer writes under the held prefix, and no copy names one at either end", async () => {
+    const storage = await import("@/lib/storage.js")
+    await expect(uploadBufferToR2(Buffer.from("x"), HELD, "video/mp4")).rejects.toThrow("held prefix")
+    await expect(copyRecastObject("https://r2.test.com/videos/a.mp4", HELD)).rejects.toThrow("held prefix")
+    await expect(copyRecastObject(`https://r2.test.com/${HELD}`, "videos/fork-a.mp4")).rejects.toThrow("held prefix")
+    await expect(storage.copyOwnObjectToKey(HELD, "presets/p.png", "user-1")).rejects.toThrow("held prefix")
+    await expect(storage.copyOwnObjectToKey("images/a.png", HELD, "user-1")).rejects.toThrow("held prefix")
+    await expect(storage.copyToTemplateKept(`https://r2.test.com/${HELD}`, "t-1", "user-1")).rejects.toThrow("held prefix")
+    await expect(storage.copyR2ObjectToPrefix(`https://r2.test.com/${HELD}`, "clones/")).rejects.toThrow("held prefix")
+    await expect(storage.copyToTemplatePreview(`https://r2.test.com/${HELD}`, "t-1", "video", "user-1")).rejects.toThrow("held prefix")
+    expect(mocks.putCalls).toHaveLength(0)
+    expect(mocks.copyCalls).toHaveLength(0)
+  })
+
+  it("no public address is built for a held key", async () => {
+    const { r2Url } = await import("@/lib/storage.js")
+    expect(() => r2Url(HELD)).toThrow("held prefix")
+    expect(r2Url("videos/a.mp4")).toBe("https://r2.test.com/videos/a.mp4")
+  })
+
+  it("the readers answer a held key as not present, and only the admin's stream reads one", async () => {
+    const storage = await import("@/lib/storage.js")
+    expect(await storage.readR2Object(HELD)).toBeNull()
+    expect(await storage.streamR2Object(HELD)).toBeNull()
+    await expect(storage.downloadR2ObjectToFile(HELD, "/tmp/never")).rejects.toThrow("held prefix")
+    expect(mocks.mockSend).not.toHaveBeenCalled()
+    await expect(storage.streamHeldR2Object("videos/a.mp4")).rejects.toThrow("not a held file")
+    mocks.mockSend.mockResolvedValueOnce({ Body: Readable.from(["x"]), ContentType: "video/mp4", ContentLength: 1 })
+    const streamed = await storage.streamHeldR2Object(HELD, { range: "bytes=0-" })
+    expect(streamed).toMatchObject({ contentType: "video/mp4", contentLength: 1 })
+    expect(mocks.mockSend.mock.calls[0]?.[0]).toMatchObject({ Key: HELD, Range: "bytes=0-" })
+  })
+
+  it("the delete helpers skip a held key as a kept prefix's", async () => {
+    await expect(deleteFromR2(HELD)).resolves.toBeUndefined()
+    expect(await batchDeleteFromR2([HELD])).toEqual({ deleted: 0, errors: 0, notDeleted: [HELD], kept: [HELD] })
+    expect(mocks.mockSend).not.toHaveBeenCalled()
   })
 })

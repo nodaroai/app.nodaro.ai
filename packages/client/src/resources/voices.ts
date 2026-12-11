@@ -1,6 +1,6 @@
 import type { SaveDesignedVoiceInput, SavedVoicesStatus, Voice, VoiceClone, VoiceFavorite, VoiceFavoriteInput, VoiceLibraryFacets, VoiceLibraryFacetsParams, VoiceLibraryParams, VoiceLibraryResponse } from "@nodaro/shared/pipeline"
 import type { AudioFxPreset } from "@nodaro/shared/media"
-import type { DialogueProvider, TtsOutputFormat, TtsReplicaRequest } from "@nodaro/shared/models"
+import type { DialogueProvider, DubbingProvider, SEED_AUDIO_DIALOGUE_ID, SeedAudioOutputFormat, TtsOutputFormat, TtsReplicaRequest } from "@nodaro/shared/models"
 export type {
   SaveDesignedVoiceInput,
   SavedVoicesStatus,
@@ -364,51 +364,16 @@ export class VoicesResource {
    * is not sent. The stability, similarity, language and seed fields are
    * ElevenLabs'. A Gemini dialogue returns no `transcript`. A refused voice or
    * direction is a `400`, before anything is charged.
+   *
+   * Seed Audio 1.5 (`provider: "seed-audio-1-5"`) takes no script: it makes a
+   * whole scene from one `prompt` — every spoken line in double quotes, the
+   * sound effects and music around them — with up to 6 reference voices
+   * (`referenceAudioUrls`, named in the prompt in that order) OR one scene image
+   * (`referenceImageUrl`), never both ({@link TextToDialogueSeedAudioInput}).
+   * Priced per second of the audio it delivers, held at 60 seconds; a prompt with
+   * no quoted line is a `400`. It returns no `transcript`.
    */
-  textToDialogue(input: {
-    dialogue: Array<{
-      text: string
-      voice: string
-      /** Gemini 3.8: how this line is spoken, in words (at most 1,000 characters). Never spoken, never billed. */
-      styleDirection?: string
-    }>
-    /** Dialogue model: `"elevenlabs-dialogue"` (v3, the default), `"elevenlabs-dialogue-v4"`, or a Gemini speech model. */
-    provider?: DialogueProvider
-    /**
-     * Gemini 3.1 / 2.5: each speaker's direction, keyed by its voice — `styleDirection`, `pace` and `accent`
-     * from the model's lists, `audioProfile` free text (at most 1,000 characters).
-     */
-    speakers?: Array<{
-      voice: string
-      styleDirection?: string
-      pace?: string
-      accent?: string
-      audioProfile?: string
-      /**
-       * `gemini-3-8-flash-tts` only: this speaker cloned for this request alone (as `textToSpeech`'s
-       * `replica`, with its `consent: true`); the lines that name this `voice` — any label — are spoken in the
-       * cloned voice.
-       */
-      replica?: TtsReplicaRequest
-    }>
-    /** Gemini 3.8, two speakers: let the model add natural filler words between them. */
-    fillerWords?: boolean
-    /**
-     * The file: `"mp3_44100_128"` (the default), `"mp3_44100_192"` or `"wav_24000"`, at the same credits, on a
-     * Gemini model. The ElevenLabs dialogue models deliver the default MP3 only (another format is a `400`).
-     */
-    outputFormat?: TtsOutputFormat
-    /** v3: exactly 0, 0.5 or 1 (0 = most variable, 1 = most stable). v4: any value 0–1. */
-    stability?: number
-    /** v4 only (v3 ignores it): how closely each line keeps its voice's character, 0–1. */
-    similarityBoost?: number
-    /** ISO 639-1 language hint (e.g. "en"); auto-detected when omitted. */
-    languageCode?: string
-    /** Deterministic sampling seed (integer 0–4294967295). Omit for random. */
-    seed?: number
-    /** Spell out numbers/dates/abbreviations: "auto" (default) | "on" | "off". */
-    applyTextNormalization?: "auto" | "on" | "off"
-  }): Promise<{ jobId: string }> {
+  textToDialogue(input: TextToDialogueInput): Promise<{ jobId: string }> {
     return this.client.request<{ jobId: string }>("POST", "/v1/text-to-dialogue", { body: input })
   }
 
@@ -676,6 +641,72 @@ export interface VoiceRemixInput {
   userPrompt?: string
 }
 
+/** A scripted {@link VoicesResource.textToDialogue} request: lines in speaking order, on a dialogue model. */
+export interface TextToDialogueScriptInput {
+  dialogue: Array<{
+    text: string
+    voice: string
+    /** Gemini 3.8: how this line is spoken, in words (at most 1,000 characters). Never spoken, never billed. */
+    styleDirection?: string
+  }>
+  /** Dialogue model: `"elevenlabs-dialogue"` (v3, the default), `"elevenlabs-dialogue-v4"`, or a Gemini speech model. */
+  provider?: DialogueProvider
+  /**
+   * Gemini 3.1 / 2.5: each speaker's direction, keyed by its voice — `styleDirection`, `pace` and `accent`
+   * from the model's lists, `audioProfile` free text (at most 1,000 characters).
+   */
+  speakers?: Array<{
+    voice: string
+    styleDirection?: string
+    pace?: string
+    accent?: string
+    audioProfile?: string
+    /**
+     * `gemini-3-8-flash-tts` only: this speaker cloned for this request alone (as `textToSpeech`'s
+     * `replica`, with its `consent: true`); the lines that name this `voice` — any label — are spoken in the
+     * cloned voice.
+     */
+    replica?: TtsReplicaRequest
+  }>
+  /** Gemini 3.8, two speakers: let the model add natural filler words between them. */
+  fillerWords?: boolean
+  /**
+   * The file: `"mp3_44100_128"` (the default), `"mp3_44100_192"` or `"wav_24000"`, at the same credits, on a
+   * Gemini model. The ElevenLabs dialogue models deliver the default MP3 only (another format is a `400`).
+   */
+  outputFormat?: TtsOutputFormat
+  /** v3: exactly 0, 0.5 or 1 (0 = most variable, 1 = most stable). v4: any value 0–1. */
+  stability?: number
+  /** v4 only (v3 ignores it): how closely each line keeps its voice's character, 0–1. */
+  similarityBoost?: number
+  /** ISO 639-1 language hint (e.g. "en"); auto-detected when omitted. */
+  languageCode?: string
+  /** Deterministic sampling seed (integer 0–4294967295). Omit for random. */
+  seed?: number
+  /** Spell out numbers/dates/abbreviations: "auto" (default) | "on" | "off". */
+  applyTextNormalization?: "auto" | "on" | "off"
+}
+
+/**
+ * A Seed Audio 1.5 {@link VoicesResource.textToDialogue} request
+ * (`provider: "seed-audio-1-5"`): one prompt for the whole scene, no script.
+ */
+export interface TextToDialogueSeedAudioInput {
+  provider: typeof SEED_AUDIO_DIALOGUE_ID
+  /** The scene, up to 10,000 characters: every spoken line in double quotes, the sounds and music around them. */
+  prompt: string
+  /** Up to 6 reference voices (MP3 or WAV, 2–30 s each, 180 s together), named in the prompt in this order. Never with `referenceImageUrl`. */
+  referenceAudioUrls?: string[]
+  /** One image of the scene (under 10 MB, 300–6000 px a side). Never with `referenceAudioUrls`. */
+  referenceImageUrl?: string
+  /** The file: `"mp3"` (the default) or `"wav"`. */
+  outputFormat?: SeedAudioOutputFormat
+  dialogue?: never
+}
+
+/** What {@link VoicesResource.textToDialogue} takes: a script on a dialogue model, or a Seed Audio 1.5 scene prompt. */
+export type TextToDialogueInput = TextToDialogueScriptInput | TextToDialogueSeedAudioInput
+
 /** Input for {@link VoicesResource.dub}. Provide exactly ONE source:
  *  `audioUrl` (dubbed audio out), `videoUrl` (the dubbed VIDEO out, plus the
  *  dubbed audio track as `output_data.audioUrl`), or `sourceUrl` (a link to
@@ -720,4 +751,15 @@ export interface DubbingInput {
   targetAccent?: string
   /** Apply ElevenLabs' own watermark to video dubs. */
   watermark?: boolean
+  /**
+   * The dubbing model: `"elevenlabs"` (the default, every option above) or
+   * `"seed-audio-1-5-dubbing"` (Seed Audio 1.5). Seed Audio dubs a `videoUrl`
+   * alone (MP4 or MOV, 4–360 s, its speech Chinese or English) into one of the
+   * languages of `SEED_AUDIO_DUBBING_LANGUAGES` (`@nodaro/shared`), lays the
+   * dubbed speech over the video in place of its sound, and takes no option but
+   * `targetLanguage` and `outputFormat`. Priced per second of the video.
+   */
+  provider?: DubbingProvider
+  /** Seed Audio 1.5 only: the dubbed audio's file, `"mp3"` (the default) or `"wav"`. */
+  outputFormat?: SeedAudioOutputFormat
 }

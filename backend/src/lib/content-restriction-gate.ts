@@ -13,7 +13,7 @@
  * barest config never reaches either.
  */
 
-import { isEvidenceKey } from "./evidence-keys.js"
+import { isReservedStoragePath, redactStoragePath } from "./reserved-storage-paths.js"
 
 /** The policy id a refusal of this gate carries, beside the account block's. */
 export const CONTENT_RESTRICTION_POLICY_ID = "platform:content-restriction"
@@ -71,12 +71,15 @@ export async function restrictedInputKey(
   // Only an address of ours can name a restricted key; the set is asked for
   // nothing else, and asked as this server knows it now, never waited on
   // (content-restriction-set.ts `restrictedKeysNow`). An address under the
-  // evidence prefix (migration 583) is refused whatever the set says.
+  // evidence prefix (migration 583), or under the held prefix (a blocked
+  // result's files kept for review, lib/held-keys.ts), in any spelling that
+  // reads as one (lib/reserved-storage-paths.ts), is refused whatever the set
+  // says: a job reads its inputs from storage directly, past any edge rule.
   const { restrictedKeyOfAddress } = await import("./content-restriction-address.js")
   const keys = addresses.map(restrictedKeyOfAddress).filter((k): k is string => typeof k === "string" && k.length > 0)
   if (keys.length === 0) return null
   const restricted = (await import("./content-restriction-set.js")).restrictedKeysNow()
-  const hit = keys.find((key) => restricted.has(key) || isEvidenceKey(key)) ?? null
-  if (hit) console.warn(`[content-restriction] refused a job input naming restricted key ${hit}${who?.userId ? ` (user ${who.userId})` : ""}`)
+  const hit = keys.find((key) => restricted.has(key) || isReservedStoragePath(key)) ?? null
+  if (hit) console.warn(`[content-restriction] refused a job input naming restricted key ${redactStoragePath(hit)}${who?.userId ? ` (user ${who.userId})` : ""}`)
   return hit
 }

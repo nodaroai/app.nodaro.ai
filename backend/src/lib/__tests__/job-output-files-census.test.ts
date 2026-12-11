@@ -166,6 +166,8 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
   "lib/retained-images.ts :: key": `${NOT_A_JOB} (a retained image, \`retainedImageKey(row.id)\`: its own row owns and reaps it)`,
   "lib/retained-videos.ts :: key": `${NOT_A_JOB} (a retained video, \`retainedVideoKey(row.id)\`: its own row owns and reaps it)`,
   "ee/lib/editor-projects/bucket.ts :: key": `${NOT_A_JOB} (a video-editor project's file in its own private bucket, under \`editor-projects/<userId>/<projectId>/\`: its project row owns it, and deleting the project deletes it)`,
+  "lib/held-objects.ts :: heldKey":
+    `${NOT_A_JOB} (a blocked result's file held for an admin's review, \`held/content-check/<jobId>/<random>/<name>\`: never the job's own (\`isOwnedObjectKey\` refuses the held prefix), its content check's record names it, and the hold's own sweep deletes it when it expires)`,
   "lib/private-plugins/scene3d-upload-grants.ts :: key":
     `${NOT_A_JOB} (a presigned PUT into the private scene bucket, keyed by user + revision, with its own reservation record)`,
   "routes/upload.ts :: key": UPLOAD,

@@ -117,3 +117,10 @@ a9cc2b67ce2c71ad05a6c28810ed46f5268c74d2:backend/src/providers/kie/__tests__/nem
 1b66de62b0d3d26ff954b69397bfe0f876c8f53c:backend/src/ee/billing/pricing-page/default-rows.ts:generic-api-key:32
 # The comment above first quoted that line; this pins the commit that did.
 3c7f8cd3e724bd1a6c1c59b1c3b51c5fd0a5cc43:.gitleaksignore:generic-api-key:114
+
+# backend/src/lib/__tests__/held-objects.test.ts: a test constant holding the 32-hex-digit
+# shape of a held file key's random part (sixteen ascending hex digits, written twice), read
+# as a key by the generic rule. Not a credential. The live tree builds it from one repeated
+# digit instead; this pins the already-pushed branch commit that first carried it
+# (force-push is blocked).
+ed2964ded422bef15e6885792e2e2331f0636ea6:backend/src/lib/__tests__/held-objects.test.ts:generic-api-key:60

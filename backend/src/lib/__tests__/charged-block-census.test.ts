@@ -75,12 +75,13 @@ describe("who names, writes and reads the kept-charge mark", () => {
     const gate = read("lib/job-policy-gate.ts")
     expect(gate).not.toMatch(/export\s+(async\s+)?function failBlockedJob/)
     const calls = [...gate.matchAll(/\bfailBlockedJob\(([^)]*)\)/g)].filter((m) => !m[0].includes(": string"))
-    const argCount = (args: string) => args.split(",").length
-    const withPlan = calls.filter((m) => argCount(m[1]!) === 6)
-    expect(withPlan.map((m) => m[0])).toEqual(["failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, CONTENT_CHECK_RESULT_KEPT_MESSAGE, rowOutput, plan)"])
+    const args = (list: string) => list.split(",").map((a) => a.trim())
+    // The sixth argument is the kept plan; the seventh, the content check's hold of the files (lib/content-check-hold.ts).
+    const withPlan = calls.filter((m) => args(m[1]!)[5] !== undefined && args(m[1]!)[5] !== "undefined")
+    expect(withPlan.map((m) => m[0])).toEqual(["failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, CONTENT_CHECK_RESULT_KEPT_MESSAGE, rowOutput, plan, holdFiles)"])
     const body = gate.slice(gate.indexOf("export async function applyContentCheckResultBlock("), gate.indexOf("async function ownResultBlock("))
     expect(body).toContain(withPlan[0]![0])
-    expect(calls.every((m) => argCount(m[1]!) === 5 || argCount(m[1]!) === 6)).toBe(true)
+    expect(calls.every((m) => args(m[1]!).length === 5 || (args(m[1]!).length === 7 && ["plan", "undefined"].includes(args(m[1]!)[5]!) && args(m[1]!)[6] === "holdFiles"))).toBe(true)
     expect(FILES.filter((f) => f !== "lib/job-policy-gate.ts" && /\bfailBlockedJob\(/.test(read(f)))).toEqual([])
   })
 

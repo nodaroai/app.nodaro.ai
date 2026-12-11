@@ -1,7 +1,7 @@
 ---
 node_type: video-sfx
-generated_at: 2026-12-09T23:38:05.527Z
-generated_from: 68f659bdf2
+generated_at: 2026-12-10T18:56:42.390Z
+generated_from: 8a3136238d
 ---
 
 # Video SFX
@@ -62,6 +62,16 @@ generated_from: 68f659bdf2
 (Add prose here. Auto-gen will preserve it across regenerations.)
 
 <!-- AUTO-GEN:START mcp-call -->
+**MCP tool:** `video_sfx`
+
+**Input parameters:**
+- `video_url`
+- `video_asset_id`
+- `model`
+- `prompt`
+- `negative_prompt`
+- `reference_audio_urls`
+- `output_format`
 <!-- AUTO-GEN:END mcp-call -->
 
 ## Common gotchas

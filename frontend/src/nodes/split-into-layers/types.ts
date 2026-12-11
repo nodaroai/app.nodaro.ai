@@ -10,9 +10,11 @@ export interface SplitLayerBox {
 
 /**
  * One layer's data (the "Layer data" output, one entry per layer, in the
- * Layers output's order). A layer file is NOT in the base's pixels: it is cropped
- * to its element at about the size setting's pixel budget, at the element's own
- * shape — put it back in place by scaling it to its `box`.
+ * Layers output's order). A Seedream 5.5 layer file is NOT in the base's
+ * pixels: it is cropped to its element at about the size setting's pixel
+ * budget, at the element's own shape — put it back in place by scaling it to
+ * its `box`. A Nano Banana 3 layer covers the whole canvas (its box is the
+ * whole picture) and carries no name or description.
  */
 export interface SplitLayer {
   name?: string
@@ -46,9 +48,13 @@ export type SplitIntoLayersData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  /** The most layers a run makes, 1–99 (default 9); the base comes on top. More elements merge into fewer layers. */
+  /** The model: "seedream-5.5" (default) or "nano-banana-3". Nano Banana 3 takes `resolution` instead of `size` and Max layers, and decides how many layers it returns. */
+  provider?: "seedream-5.5" | "nano-banana-3"
+  /** Nano Banana 3 only: "1K" (default), "2K", "4K" or "8K", for every output image. */
+  resolution?: "1K" | "2K" | "4K" | "8K"
+  /** Seedream 5.5 only. The most layers a run makes, 1–99 (default 9); the base comes on top. More elements merge into fewer layers. */
   maxLayers?: number
-  /** "1K" (default), "1.5K" or "2K" — a pixel budget per image — or "auto", the picture's own size (between 1K and 2K). */
+  /** Seedream 5.5 only. "1K" (default), "1.5K" or "2K" — a pixel budget per image — or "auto", the picture's own size (between 1K and 2K). */
   size?: "1K" | "1.5K" | "2K" | "auto"
   /** What to separate (optional, up to 2,000 characters; `<bbox>x1 y1 x2 y2</bbox>` marks on 0–1000). Empty: the main elements. */
   prompt?: string

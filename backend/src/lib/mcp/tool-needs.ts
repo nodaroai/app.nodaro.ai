@@ -340,6 +340,7 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   text_to_audio: runs("/v1/text-to-audio"),
   audio_isolation: runs("/v1/audio-isolation"),
   separate_audio: runs("/v1/audio-separation"),
+  video_sfx: runs("/v1/video-sfx"),
   apply_audio_fx: runs("/v1/audio-fx"),
   pitch_tempo: runs("/v1/pitch-tempo"),
   mix_audio: runs("/v1/mix-audio"),

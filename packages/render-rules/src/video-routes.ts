@@ -23,7 +23,9 @@ interface RoutableVideoModel {
   /**
    * The leading segment (`<head>:…`) of every platform price id the model's
    * routed runs are priced on, and the kind of run each prices: a generation
-   * at the model's own id, and for Seedance 2.x its draft finalize and extend ids.
+   * at the model's own id, Seedance 2.5's draft finalize, and the Extend Video
+   * ids of the models whose extensions are routed (the Seedance 2.x family's,
+   * HappyWan's and HappyWan Prime's).
    * A price head under the model's name that is not listed here (an extend
    * lane, an add-on priced beside the clip) is never a routed run's.
    */
@@ -116,9 +118,10 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
   "seedance-2-5-flash": { priceHeads: { "seedance-2-5-flash": "generate", "seedance-2-5-flash-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
   "magi-2": { priceHeads: { "magi-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: { sound: true } },
-  // Generation runs only (no extend, add-on or keyframe-model heads): every other
-  // run of these models stays on the default route. Only an admin's setting (or a
-  // route service's own platform-priced choice) ever routes them.
+  // Wan 3.0 and Wan 3.0 Prime: generation runs only (no extend, add-on or
+  // keyframe-model heads), so every other run of these two stays on the default
+  // route. Only an admin's setting (or a route service's own platform-priced
+  // choice) ever routes them.
   "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
   "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
   // HappyWan (and Prime): the same request shape and defaults as Wan 3.0, its

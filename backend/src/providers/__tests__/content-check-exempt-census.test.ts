@@ -70,7 +70,7 @@ const USED_IN: Readonly<Record<string, readonly string[]>> = {
     "providers/kie/suno-market.ts",
     "providers/kie/suno-separate-market.ts",
   ],
-  CHECKED_BY_CALLER_SEND: ["providers/kie/grok-extend.ts", "providers/kie/layer-decomposition.ts", "providers/kie/pixverse-extend.ts"],
+  CHECKED_BY_CALLER_SEND: ["providers/kie/grok-extend.ts", "providers/kie/layer-decomposition.ts", "providers/kie/nb3-layer-decomposition.ts", "providers/kie/pixverse-extend.ts"],
   NEMOTRON_TRANSCRIBE_SEND: ["providers/kie/nemotron-transcribe.ts"],
   VEO_UPSCALE_SEND: ["providers/kie/client.ts"],
   SPEECH_TO_TEXT_SEND: ["providers/kie/audio.ts"],

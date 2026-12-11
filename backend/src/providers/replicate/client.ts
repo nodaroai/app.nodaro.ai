@@ -41,12 +41,38 @@ export function createsReplicatePrediction(method: string, url: string): boolean
   return /^\/v1\/(?:predictions|(?:models|deployments)\/[^/]+\/[^/]+\/predictions)\/?$/.test(path)
 }
 
+/**
+ * Whether a call of the SDK's transport starts paid work: a prediction
+ * ({@link createsReplicatePrediction}) or a training (`trainings.create`, a
+ * POST to a model version's `trainings`). A network failure of one after it
+ * may have reached Replicate is final: the SDK's retry, which re-sends every
+ * thrown error, never sends it again. Every other POST (a cancel, a file
+ * upload) keeps the SDK's retries.
+ */
+export function startsReplicatePaidWork(method: string, url: string): boolean {
+  if (createsReplicatePrediction(method, url)) return true
+  if (method !== "POST") return false
+  try {
+    return /^\/v1\/models\/[^/]+\/[^/]+\/versions\/[^/]+\/trainings\/?$/.test(new URL(url).pathname)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The Replicate client's transport (exported so its tests drive the SDK over
+ * this exact transport): the egress-decorated fetch, so the SDK's own calls
+ * (predictions, wait, models.*) flow through the seam like every other
+ * provider call; every prediction this client creates, whichever module calls
+ * it, takes its concurrency slot there (createsWork), and a prediction or a
+ * training whose connection dropped after it left is sent once (startsPaidWork).
+ */
+export function replicateSdkFetch(): ReturnType<typeof egressSdkFetch> {
+  return egressSdkFetch("replicate", { createsWork: createsReplicatePrediction, startsPaidWork: startsReplicatePaidWork })
+}
+
 export const replicate = liveProviderClient(
-  // Inject the egress-decorated fetch so the SDK's own transport (predictions,
-  // wait, models.*) flows through the seam like every other provider call —
-  // and so every prediction this client creates, whichever module calls it,
-  // takes its concurrency slot there (createsWork).
-  (auth) => new Replicate({ auth, fetch: egressSdkFetch("replicate", { createsWork: createsReplicatePrediction }) }),
+  (auth) => new Replicate({ auth, fetch: replicateSdkFetch() }),
   "REPLICATE_API_TOKEN",
   () => config.REPLICATE_API_TOKEN,
 )

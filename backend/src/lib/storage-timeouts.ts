@@ -46,6 +46,12 @@ export const STORAGE_FLOOR_BYTES_PER_SEC = DOWNLOAD_FLOOR_BYTES_PER_SEC
  *  body is never retried (the SDK cannot replay it). */
 export const STORAGE_MAX_ATTEMPTS = 3
 
+/** A link copy's fetch (`uploadToR2`): ONE total over the response and its
+ *  body, which the upload streams from — every byte the copy stores arrives
+ *  within it. A budget that counts a link copy reads it here
+ *  (`providers/video/extend-video-budget.ts`). */
+export const STORAGE_LINK_COPY_FETCH_MS = 120_000
+
 /** Pooled connections per client (the SDK default is 50). The connect bound
  *  counts the wait for a free connection, so a full pool would fail calls to a
  *  healthy store with a "could not connect" error (decided 2026-10-04). */

@@ -67,6 +67,44 @@ describe("restrictedInputKey", () => {
     expect(await restrictedInputKey({ imageUrl: "https://elsewhere.test/evidence/r-1/a.mp4" })).toBeNull()
   })
 
+  it("refuses an address under the held prefix (a blocked result's files kept for review) whatever the set says", async () => {
+    const held = `held/content-check/11111111-2222-4333-8444-555555555555/${"0".repeat(32)}/a.mp4`
+    expect(await restrictedInputKey({ videoUrl: `https://cdn.example.test/${held}` })).toBe(held)
+    expect(await restrictedInputKey({ videoUrl: `https://elsewhere.test/${held}` })).toBeNull()
+  })
+
+  it.each([
+    ["%68eld/content-check/j/r/a.mp4"],
+    ["held%2Fcontent-check%2Fj%2Fr%2Fa.mp4"],
+    ["/held/content-check/j/r/a.mp4"],
+    ["./held/content-check/j/r/a.mp4"],
+    ["%65vidence/r-1/a.mp4"],
+  ])("refuses the held or evidence prefix in any spelling that reads as it (%s), and never logs a held key's random part", async (key) => {
+    expect(await restrictedInputKey({ videoUrl: `https://cdn.example.test/${key}` })).toBe(key)
+  })
+
+  it("logs a refused held key with its random part hidden", async () => {
+    const held = `held/content-check/11111111-2222-4333-8444-555555555555/${"7".repeat(32)}/a.mp4`
+    await restrictedInputKey({ videoUrl: `https://cdn.example.test/${held}` }, { userId: "u-1" })
+    const lines = vi.mocked(console.warn).mock.calls.flat().join(" ")
+    expect(lines).toContain("held/content-check/11111111-2222-4333-8444-555555555555/<random>/a.mp4")
+    expect(lines).not.toContain("7".repeat(32))
+  })
+
+  it.each([
+    [`%68eld/content-check/11111111-2222-4333-8444-555555555555/${"7".repeat(32)}/a.mp4`],
+    [`held%2Fcontent-check%2F11111111-2222-4333-8444-555555555555%2F${"7".repeat(32)}%2Fa.mp4`],
+    [`/held/content-check/11111111-2222-4333-8444-555555555555/${"7".repeat(32)}/a.mp4`],
+    [`./held/content-check/11111111-2222-4333-8444-555555555555/${"7".repeat(32)}/a.mp4`],
+    [`%65vidence/r-1/${"7".repeat(32)}.mp4`],
+  ])("logs a refused reserved path in another spelling (%s) as a fixed marker, never its random part", async (key) => {
+    vi.mocked(console.warn).mockClear()
+    expect(await restrictedInputKey({ videoUrl: `https://cdn.example.test/${key}` })).toBe(key)
+    const lines = vi.mocked(console.warn).mock.calls.flat().join(" ")
+    expect(lines).toMatch(/restricted key (held|evidence)\/…/)
+    expect(lines).not.toContain("7".repeat(32))
+  })
+
   it("logs a refusal with the key and the owner, server side", async () => {
     fake.restricted.add("videos/evidence.mp4")
     await restrictedInputKey({ videoUrl: "https://cdn.example.test/videos/evidence.mp4" }, { userId: "u-9" })

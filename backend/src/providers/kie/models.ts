@@ -3160,6 +3160,18 @@ export const LAYER_DECOMPOSITION_WIRE_MODEL = "seedream/5-5-layer-decomposition"
 export const LAYER_DECOMPOSITION_MODEL_KEY = "seedream-5-5-layer-decomposition"
 
 /**
+ * Nano Banana 3's layer decomposition (Split into Layers' second model): one
+ * image in, a background with the elements removed and one full-canvas
+ * transparent PNG per element out; the model decides how many. Sent directly
+ * by nb3-layer-decomposition.ts, like the Seedream one. It takes no
+ * content-filter parameter. KIE bills each returned image at the resolution
+ * sent, at Nano Banana 3's per-image figure (`NANO_BANANA_KIE_CREDITS`).
+ * Doc: https://docs.kie.ai/market/google/nano-banana-3-layer-decomposition (read 2026-12-10).
+ */
+export const NB3_LAYER_DECOMPOSITION_WIRE_MODEL = "nano-banana-3-layer-decomposition"
+export const NB3_LAYER_DECOMPOSITION_MODEL_KEY = "nano-banana-3-layer-decomposition"
+
+/**
  * Kling 4.0's long image (the Long Image node): one very tall picture, a
  * webpage design or a product detail page. No routing config of its own —
  * long-image.ts sends it directly — so it is no image model any menu offers.

@@ -181,8 +181,14 @@ export function geminiOmniExtendRequestEnded(err: unknown): boolean {
   return false
 }
 
-/** `err`'s own text, kept for the operator (the job's error detail, redacted on the way in). */
+/**
+ * `err`'s own text, kept for the operator (the job's error detail, redacted on
+ * the way in). A failure that carries a stored detail of its own (a send-once
+ * submit with no request id read, `FalSubmitAmbiguousError`) keeps that one.
+ */
 function operatorDetail(err: unknown): string {
+  const own = (err as { internalDetails?: unknown } | null)?.internalDetails
+  if (typeof own === "string") return own
   return err instanceof Error ? err.message : String(err)
 }
 
@@ -191,7 +197,9 @@ function operatorDetail(err: unknown): string {
  * new seconds after it). A refusal of the clip throws a final, refunded
  * `DeterministicJobError` in our words; any other failure a plain error in our
  * words (retried, then refunded), both carrying fal's own text for the
- * operator only.
+ * operator only. A submit that may have created a request whose id was never
+ * read keeps its `mayHaveStartedWork` mark on the cause chain: the worker ends
+ * the job, refunded once, instead of submitting a second billed request.
  */
 export async function falGeminiOmniExtend(
   req: GeminiOmniExtendRequest,

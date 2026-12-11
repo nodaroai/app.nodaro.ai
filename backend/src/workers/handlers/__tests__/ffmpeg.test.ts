@@ -1164,11 +1164,18 @@ describe("handler liveness budget ⇔ job-budget registry (the orchestrator's nu
   // Listed by name, so a CORE handler for one of them still has to declare.
   const PLUGIN_HANDLED = new Set(["cast-swap", "cast-swap-full-quality", "speaker-frames", "speaker-view"])
 
+  // A core handler of another module declares its own, held equal to the
+  // registry where that handler is tested.
+  const HANDLED_ELSEWHERE: Readonly<Record<string, string>> = {
+    "extend-video": "video-ai.ts, held in extend-task-resume.test.ts and extend-video-budget.test.ts",
+  }
+
   // A node unit's budget IS the registry's row (its budget.ts, composed under
   // its type): its worker declares none, and the same dispatch fallback reads it.
   it("every registered job name is declared by its handler (no budget the heartbeat would not beat for)", () => {
     for (const name of BUDGETED_JOB_NAMES) {
       if (PLUGIN_HANDLED.has(name) && !ffmpegHandlers[name]) continue
+      if (name in HANDLED_ELSEWHERE && !ffmpegHandlers[name]) continue
       if (unitDescriptorOf(name)) continue
       expect(typeof ffmpegHandlers[name]?.livenessBudgetMs, name).toBe("function")
     }

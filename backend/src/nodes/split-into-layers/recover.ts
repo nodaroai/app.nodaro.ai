@@ -7,13 +7,15 @@
 // stall re-pick, lib/reconcile/kie.ts) calls it with the same inputs, read
 // back from the job's saved task and `input_data`, so a recovered job is
 // delivered and charged exactly as the worker would have delivered it.
-import { layerSplitCreditId, layerSplitImagesHeld, layerSplitSize, layerSplitTier } from "@nodaro/render-rules"
+import { LAYER_SPLIT_MAX_IMAGES, layerSplitModel, layerSplitNb3Resolution, layerSplitRunImagesHeld, layerSplitSettledCreditId } from "@nodaro/render-rules"
 import { creditIdBaseCredits } from "../../lib/credit-id-base.js"
 import { finalizeJobWithMedia, type FinalizeClaimant, type FinalizeOutcome } from "../../lib/job-finalize.js"
 import { isPostProcessingError } from "../../lib/post-processing-error.js"
 import { layerDecompositionResultOf, type DecomposedLayer, type LayerDecompositionResult } from "../../providers/kie/layer-decomposition.js"
 import { kieRecoveredCostUsd } from "../../providers/kie/billed-cost.js"
-import { LAYER_DECOMPOSITION_MODEL_KEY } from "../../providers/kie/models.js"
+import { nb3LayersCostUsd } from "../../providers/kie/image-cost.js"
+import { LAYER_DECOMPOSITION_MODEL_KEY, NB3_LAYER_DECOMPOSITION_MODEL_KEY } from "../../providers/kie/models.js"
+import { nb3LayerDecompositionResultOf } from "../../providers/kie/nb3-layer-decomposition.js"
 import type { UnitRecover } from "../kit.js"
 import { descriptor } from "./descriptor.generated.js"
 
@@ -21,19 +23,37 @@ import { descriptor } from "./descriptor.generated.js"
 export const LAYER_STORE_ATTEMPTS = 3
 
 /**
- * A run's settings as its job carries them, unread: `maxLayers` and `size` off
- * the worker's queue payload, or off `jobs.input_data` (the route and the
- * workflow payload write both, normalized). `deliverLayerSplit` reads them —
- * one reading for both callers.
+ * A run's settings as its job carries them, unread: `provider` (absent on a
+ * Seedream run), `maxLayers` and `size` (Seedream) or `resolution` (Nano
+ * Banana 3), off the worker's queue payload or off `jobs.input_data` (the
+ * route and the workflow payload write them, normalized). `deliverLayerSplit`
+ * reads them — one reading for both callers.
  */
-export interface LayerSplitSettings {
+export type LayerSplitSettings = {
+  readonly provider?: unknown
   readonly maxLayers: unknown
   readonly size: unknown
+  readonly resolution?: unknown
 }
 
 /** The settings a job carries, picked off its payload or its `input_data`. */
 export function layerSplitSettingsOf(source: Readonly<Record<string, unknown>>): LayerSplitSettings {
-  return { maxLayers: source.maxLayers, size: source.size }
+  return {
+    maxLayers: source.maxLayers,
+    size: source.size,
+    ...(source.provider !== undefined ? { provider: source.provider } : {}),
+    ...(source.resolution !== undefined ? { resolution: source.resolution } : {}),
+  }
+}
+
+/** Whether a run's settings name Nano Banana 3 (else Seedream 5.5, the default). */
+export function isNb3LayerSplit(settings: Readonly<Record<string, unknown>>): boolean {
+  return layerSplitModel(settings.provider) === "nano-banana-3"
+}
+
+/** The provider model key a run of these settings calls: what its job's `model` names to the pickup's safety check, and its `providerUsed`. */
+export function layerSplitProviderModelKey(settings: Readonly<Record<string, unknown>>): string {
+  return isNb3LayerSplit(settings) ? NB3_LAYER_DECOMPOSITION_MODEL_KEY : LAYER_DECOMPOSITION_MODEL_KEY
 }
 
 /** What the one delivery is handed — the same on the worker's path and the reconcile's. */
@@ -103,17 +123,23 @@ async function baseStoreRefundable(finalize: Promise<FinalizeOutcome>): Promise<
 /**
  * Finalize a finished split. Each image is tried `LAYER_STORE_ATTEMPTS` times;
  * a layer that still cannot be stored is dropped and the run completes with the
- * rest, charged for the images really stored (the base and each stored layer).
- * A base that cannot be stored throws a plain, refundable error (`baseStoreRefundable`).
+ * rest, charged for the images really stored (the base and each stored layer),
+ * never above the hold. A base that cannot be stored throws a plain,
+ * refundable error (`baseStoreRefundable`).
  */
 export async function deliverLayerSplit(d: LayerSplitDelivery): Promise<FinalizeOutcome> {
-  const size = layerSplitSize(d.settings.size)
-  const maxImages = layerSplitImagesHeld(d.settings.maxLayers)
-  // The layers returned, never more than were asked for (more cannot be
-  // charged anyway: the hold caps the commit). A run that found no element
-  // completes with its base alone, at the one-image row.
-  const layers = d.result.layers.slice(0, maxImages - 1)
-  const tier = layerSplitTier(size)
+  const settings = d.settings
+  const nb3 = isNb3LayerSplit(settings)
+  // Seedream: the layers returned, never more than were asked for (more
+  // cannot be charged anyway: the hold caps the commit). Nano Banana 3 decides
+  // its own count: every layer is delivered (up to the node's 99), and the
+  // charge stops at its hold. A run that found no element completes with its
+  // base alone, at the one-image row.
+  const layers = d.result.layers.slice(0, (nb3 ? LAYER_SPLIT_MAX_IMAGES : layerSplitRunImagesHeld(settings)) - 1)
+  // Recorded only (jobs.provider_cost): the task's own bill, else (Nano Banana
+  // 3, billed per image returned) its per-image figure for every image returned.
+  const recorded = kieRecoveredCostUsd(d.result.kieCredits)
+  const cost = recorded ?? (nb3 ? nb3LayersCostUsd(layerSplitNb3Resolution(d.settings.resolution), d.result.layers.length + 1) : null)
   return baseStoreRefundable(finalizeJobWithMedia({
     jobId: d.jobId,
     jobType: "edit-image",
@@ -121,8 +147,8 @@ export async function deliverLayerSplit(d: LayerSplitDelivery): Promise<Finalize
     result: {
       url: d.result.baseUrl,
       // Recorded only (jobs.provider_cost): the settlement reads the row of the images stored.
-      cost: kieRecoveredCostUsd(d.result.kieCredits),
-      providerUsed: LAYER_DECOMPOSITION_MODEL_KEY,
+      cost,
+      providerUsed: layerSplitProviderModelKey(d.settings),
       kieTaskId: d.result.taskId,
       ...(d.result.providerMs !== undefined ? { providerMs: d.result.providerMs } : {}),
     },
@@ -130,7 +156,8 @@ export async function deliverLayerSplit(d: LayerSplitDelivery): Promise<Finalize
     extraImageSets: [{ key: "layers", images: layers.map((l) => ({ url: l.url, ...(l.name ? { name: l.name } : {}) })), library: true, dropUnstorable: true }],
     // `baseUrl`: the base exactly as this finalize stored it (output_data.imageUrl).
     extraOutputData: (stored, dropped, baseUrl) => splitOutputData(layers, stored.layers ?? [], dropped.layers ?? [], baseUrl),
-    meteredBaseCredits: async (stored) => creditIdBaseCredits(layerSplitCreditId(descriptor.type, tier, (stored.layers?.length ?? 0) + 1)),
+    // The row of the images stored (the base and each stored layer), never above the hold's.
+    meteredBaseCredits: async (stored) => creditIdBaseCredits(layerSplitSettledCreditId(descriptor.type, settings, (stored.layers?.length ?? 0) + 1)),
   }))
 }
 
@@ -141,10 +168,13 @@ export async function deliverLayerSplit(d: LayerSplitDelivery): Promise<Finalize
  * no base throws (the parser's error), and so does a base that cannot be
  * stored: the reconcile fails the job and refunds it.
  */
-export const recover: UnitRecover = async (task) =>
-  deliverLayerSplit({
+export const recover: UnitRecover = async (task) => {
+  const settings = layerSplitSettingsOf(task.input)
+  const finished = { taskId: task.taskId, resultJson: task.result, kieCredits: task.providerCredits, providerMs: task.providerMs }
+  return deliverLayerSplit({
     jobId: task.jobId,
-    result: layerDecompositionResultOf({ taskId: task.taskId, resultJson: task.result, kieCredits: task.providerCredits, providerMs: task.providerMs }),
-    settings: layerSplitSettingsOf(task.input),
+    result: isNb3LayerSplit(settings) ? await nb3LayerDecompositionResultOf(finished) : layerDecompositionResultOf(finished),
+    settings,
     claimant: task.claimant,
   })
+}

@@ -45,6 +45,7 @@
  */
 
 import { LlmLaneError, LlmPlatformExhaustedError, LlmStreamResponseError } from "../llm-errors.js"
+import { isFetchRejection } from "../network-errors.js"
 
 /** KIE-first calls that must fail in a row, for one model, to open its breaker. */
 export const KIE_BREAKER_TRIP_FAILURES = 3
@@ -94,8 +95,9 @@ export function kieLaneDownFailure(err: unknown, laneDeadline: boolean = true): 
   if (!(err instanceof Error)) return false
   // A caller's cancel is an AbortError and never counts.
   if (err.name === "TimeoutError") return laneDeadline
-  // Node's fetch could not connect or the connection dropped before a response.
-  return err instanceof TypeError && err.message === "fetch failed"
+  // Node's fetch could not connect or the connection dropped before a response
+  // (the shared classifier, lib/network-errors.ts).
+  return isFetchRejection(err)
 }
 
 /**

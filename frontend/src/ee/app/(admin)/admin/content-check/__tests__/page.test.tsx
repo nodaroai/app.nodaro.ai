@@ -355,6 +355,30 @@ describe("Admin → Content Check", () => {
     }
   })
 
+  it("offers Held files on a blocked result with a held copy alone (none held, another hold state, a blocked request, or any other decision has none)", async () => {
+    const ROW_D = "00000000-0000-4000-8000-0000000000c4"
+    const ROW_E = "00000000-0000-4000-8000-0000000000c5"
+    h.checks.mockResolvedValue({
+      total: 5,
+      rows: [
+        row({ id: ROW_ID, hook: "result", mode: "enforce", decision: "blocked", email: "first@example.com", heldState: "held", heldCount: 2 }),
+        row({ id: ROW_B, hook: "request", mode: "enforce", decision: "blocked", email: "second@example.com", heldState: "held", heldCount: 1 }),
+        row({ id: ROW_NEXT_PAGE, hook: "result", mode: "record", decision: "would_block", email: "third@example.com" }),
+        row({ id: ROW_D, hook: "result", mode: "enforce", decision: "blocked", email: "fourth@example.com", heldState: "purged", heldCount: 1 }),
+        row({ id: ROW_E, hook: "result", mode: "enforce", decision: "blocked", email: "fifth@example.com", heldState: "held", heldCount: 0 }),
+      ],
+    })
+    renderPage()
+    const checks = await screen.findByRole("table", { name: "Checks" })
+    await within(checks).findByText("first@example.com")
+    const rowOf = (id: string) => checks.querySelector(`tr[data-check-id="${id}"]`) as HTMLElement
+    expect(within(rowOf(ROW_ID)).getByRole("button", { name: "Held files" })).toBeTruthy()
+    expect(within(rowOf(ROW_B)).queryByRole("button", { name: "Held files" })).toBeNull()
+    expect(within(rowOf(ROW_NEXT_PAGE)).queryByRole("button", { name: "Held files" })).toBeNull()
+    expect(within(rowOf(ROW_D)).queryByRole("button", { name: "Held files" })).toBeNull()
+    expect(within(rowOf(ROW_E)).queryByRole("button", { name: "Held files" })).toBeNull()
+  })
+
   it("refuses a value the setting does not take before sending it", async () => {
     renderPage()
     fireEvent.change(await screen.findByLabelText("Alpha strength"), { target: { value: "11" } })

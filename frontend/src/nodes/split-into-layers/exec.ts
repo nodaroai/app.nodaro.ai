@@ -1,5 +1,5 @@
 import { toast } from "sonner"
-import { layerSplitMaxLayers, layerSplitPrompt, layerSplitSize } from "@nodaro/render-rules"
+import { layerSplitRunSettings } from "@nodaro/render-rules"
 import { isNodeOf } from "@/lib/workflow-node"
 import type { UnitExecKit, UnitExecutor } from "../exec-kit"
 import { splitIntoLayersApi } from "./api"
@@ -21,13 +21,8 @@ export const executor: UnitExecutor = {
       toast.error(kit.nodeRunError("nodeRun.noSourceImageFoundWire"))
       return Promise.reject(new Error("No image"))
     }
-    const prompt = layerSplitPrompt(d.prompt)
-    const request = {
-      imageUrl,
-      maxLayers: layerSplitMaxLayers(d.maxLayers),
-      size: layerSplitSize(d.size),
-      ...(prompt ? { prompt } : {}),
-    }
+    // Seedream 5.5: Max layers and the size; Nano Banana 3: `provider` and the resolution.
+    const request = { imageUrl, ...layerSplitRunSettings(d) }
     return kit.runProcessingNode(() => splitIntoLayersApi(request, kit.userId), "generatedImageUrl", definition.label)
   },
 }

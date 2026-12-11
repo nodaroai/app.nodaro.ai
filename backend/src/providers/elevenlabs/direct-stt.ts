@@ -1,5 +1,6 @@
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { providerDeadline } from "../transport-error.js"
 
 /**
  * ElevenLabs Scribe speech-to-text, called DIRECTLY — the sibling of the other
@@ -68,8 +69,7 @@ export async function directSpeechToText(
   }
 
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const deadline = providerDeadline(timeoutMs)
   let response: Response
   try {
     // getElevenLabsHeaders() is xi-api-key only — deliberately NO Content-Type,
@@ -82,16 +82,18 @@ export async function directSpeechToText(
         method: "POST",
         headers: getElevenLabsHeaders(),
         body: form,
-        signal: controller.signal,
+        signal: deadline.signal,
       },
     )
   } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(`ElevenLabs Scribe STT timed out after ${timeoutMs}ms`)
+    if (deadline.timedOut()) {
+      // The egress's failure stays the cause: a timed-out send may have
+      // reached the provider, and its mark ends the job rather than send it again.
+      throw new Error(`ElevenLabs Scribe STT timed out after ${timeoutMs}ms`, { cause: err })
     }
     throw err
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
 
   if (!response.ok) {

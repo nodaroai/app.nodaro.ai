@@ -9,11 +9,16 @@ import { extname } from "node:path"
 import { Readable, Transform } from "node:stream"
 import { config } from "./config.js"
 import { safeFetch } from "./safe-fetch.js"
+import { causeChain, describeFetchError, isTransportError } from "./network-errors.js"
+import { isWorkerDraining } from "./worker-drain.js"
+import { sleep } from "./sleep.js"
 import { assertOrdinaryMediaKey } from "./retained-image-keys.js"
 import { keptStoragePrefix, type KeptStoragePrefix } from "./kept-storage-prefixes.js"
 import { heldAmong, LegalHoldUnavailableError } from "./legal-hold.js"
 import { STORAGE_DELETES_OFF, storageDeletesSkipped } from "./storage-deletes-setting.js"
 import { evidenceKeyOf, isEvidenceKey, EVIDENCE_STORAGE_PREFIX } from "./evidence-keys.js"
+import { isHeldKey, HELD_STORAGE_PREFIX } from "./held-keys.js"
+import { redactStoragePath } from "./reserved-storage-paths.js"
 import { r2KeyFromPublicUrl } from "./r2-public-key.js"
 import { templateKeptKey, templatePreviewKey } from "./template-preview-key.js"
 import { IMAGE_HEADER_MAX_READ_BYTES, forgetStoredImage, noteStoredImage } from "./image-dimensions.js"
@@ -23,6 +28,7 @@ import type { TransferRateLimits } from "./transfer-watchdog.js"
 import { writeDownloadToFile } from "./download-incomplete.js"
 import {
   STORAGE_DOWNLOAD_LIMITS,
+  STORAGE_LINK_COPY_FETCH_MS,
   boundedStorageClientConfig,
   guardStorageReadBody,
   storageTransferOptions,
@@ -155,6 +161,14 @@ export function buildPublicReadPolicy(bucket: string): string {
         Principal: { AWS: ["*"] },
         Action: ["s3:GetObject"],
         Resource: [`arn:aws:s3:::${bucket}/${EVIDENCE_STORAGE_PREFIX}*`],
+      },
+      // A blocked result's files held for an admin's review (lib/held-keys.ts) are read by nobody either:
+      // an admin reads them through the API, with the storage client's own credentials.
+      {
+        Effect: "Deny",
+        Principal: { AWS: ["*"] },
+        Action: ["s3:GetObject"],
+        Resource: [`arn:aws:s3:::${bucket}/${HELD_STORAGE_PREFIX}*`],
       },
     ],
   })
@@ -374,6 +388,8 @@ function r2Key(jobId: string, type: MediaType): string {
  * URL on re-entry without re-deriving the CDN base.
  */
 export function r2Url(key: string): string {
+  // A held file (lib/held-keys.ts) has no public address: nothing may hand one out.
+  refuseHeldKey(key)
   return `${config.R2_PUBLIC_URL}/${key}`
 }
 
@@ -415,8 +431,10 @@ export async function copyRecastObject(
   destKey: string,
 ): Promise<{ url: string; bytes: number }> {
   refuseEvidenceKey(destKey)
+  refuseHeldKey(destKey)
   const sourceKey = r2KeyFromOurUrl(sourceUrl)
   if (!sourceKey) throw new Error(`copyRecastObject: not one of our R2 objects: ${sourceUrl}`)
+  refuseHeldKey(sourceKey)
   const ext = destKey.slice(destKey.lastIndexOf(".") + 1).toLowerCase()
   const contentType = RECAST_COPY_EXT_TO_MIME[ext]
   if (!contentType) throw new Error(`copyRecastObject: unknown extension for dest key ${destKey}`)
@@ -455,6 +473,7 @@ export async function copyRecastObject(
  */
 async function streamToR2(key: string, body: Readable | Buffer, contentType: string, metadata?: Record<string, string>): Promise<void> {
   refuseEvidenceKey(key)
+  refuseHeldKey(key)
   forgetStoredImage(r2Url(key))
   const upload = new Upload({
     client: s3,
@@ -531,6 +550,40 @@ class SizeLimitedStream extends Transform {
 }
 
 /**
+ * The pauses before each re-send of a store's source download after a network
+ * failure (2 re-sends, ~4 s). The download is a GET of a file the provider has
+ * already made, so sending it again is safe; only the request itself is
+ * re-sent (a body cut mid-stream fails the store, as before).
+ */
+const SOURCE_FETCH_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000]
+
+/** The least time a re-send of the source download must have left after its pause, or it is not made. */
+const SOURCE_FETCH_RESEND_ROOM_MS = 10_000
+
+/**
+ * `safeFetch` of a store's source, sent again on a network failure (never on
+ * a refusal of its own). Every attempt, and the body the upload then streams,
+ * share the link copy's ONE time limit (`STORAGE_LINK_COPY_FETCH_MS`), which a
+ * budget that counts a link copy reads: a re-send takes only what is left of
+ * it, and none is made when too little is left.
+ */
+async function fetchSourceForStore(sourceUrl: string): Promise<Response> {
+  const endsAt = Date.now() + STORAGE_LINK_COPY_FETCH_MS
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await safeFetch(sourceUrl, { timeoutMs: Math.max(1, endsAt - Date.now()) })
+    } catch (err) {
+      const refusedHere = causeChain(err).some((link) => link.message?.startsWith("safeFetch:") === true)
+      if (refusedHere || !isTransportError(err) || attempt >= SOURCE_FETCH_RETRY_DELAYS_MS.length || isWorkerDraining()) throw err
+      const delay = SOURCE_FETCH_RETRY_DELAYS_MS[attempt]!
+      if (endsAt - Date.now() < delay + SOURCE_FETCH_RESEND_ROOM_MS) throw err
+      console.warn(`[uploadToR2] source download failed (${describeFetchError(err)}) — sending again (${attempt + 1}/${SOURCE_FETCH_RETRY_DELAYS_MS.length}) in ${delay}ms`)
+      await sleep(delay)
+    }
+  }
+}
+
+/**
  * Stream a remote URL directly to R2, bounded by
  * `min(getSizeLimit(type), opts.remainingQuotaBytes ?? ∞)` via
  * SizeLimitedStream. Content-Length is an advisory early-reject only.
@@ -586,7 +639,7 @@ export async function uploadToR2(
   // internal IP (cloud metadata, admin service, 127.0.0.1) would stream that
   // response into R2 and return the public URL — a read-oracle for internal
   // HTTP. See backend/src/lib/safe-fetch.ts.
-  const response = await safeFetch(sourceUrl, { timeoutMs: 120_000 })
+  const response = await fetchSourceForStore(sourceUrl)
   if (!response.ok) {
     throw new Error(`Failed to download ${type}: ${response.status}`)
   }
@@ -722,6 +775,7 @@ export async function uploadBufferToR2(
   options: BufferUploadOptions = {},
 ): Promise<string> {
   refuseEvidenceKey(key)
+  refuseHeldKey(key)
   await s3.send(
     new PutObjectCommand(withObjectAcl({
       Bucket: config.R2_BUCKET_NAME,
@@ -927,6 +981,8 @@ export async function downloadR2ObjectToFile(
     readonly onSource?: (source: { readonly contentType?: string; readonly contentLength?: number }) => void
   } = {},
 ): Promise<void> {
+  // A held file is read by an admin's review alone (`streamHeldR2Object`), never into a job.
+  refuseHeldKey(key)
   const controller = new AbortController()
   const stops = [
     controller.signal,
@@ -994,6 +1050,11 @@ export async function readR2Object(
   key: string,
   opts: { maxBytes?: number } = {},
 ): Promise<{ body: Buffer; contentType: string | null; size: number | null } | null> {
+  // A held file is read by an admin's review alone (`streamHeldR2Object`): here it is not present.
+  if (isHeldKey(key)) {
+    console.warn(`[storage] not reading ${redactStoragePath(key)}: it is held for review and read through the admin route alone`)
+    return null
+  }
   try {
     const controller = new AbortController()
     const res = await s3.send(
@@ -1048,15 +1109,34 @@ export async function readR2Object(
 export async function streamR2Object(
   key: string,
   opts: { range?: string; signal?: AbortSignal } = {},
-): Promise<
-  | {
-      body: Readable
-      contentType: string | null
-      contentLength: number | null
-      contentRange: string | null
-    }
-  | null
-> {
+): Promise<StreamedR2Object | null> {
+  // A held file is streamed by `streamHeldR2Object` alone (the admin's review): here it is not present.
+  if (isHeldKey(key)) {
+    console.warn(`[storage] not streaming ${redactStoragePath(key)}: it is held for review and read through the admin route alone`)
+    return null
+  }
+  return streamObject(key, opts)
+}
+
+/**
+ * Stream a blocked result's held file (lib/held-keys.ts) to an admin: the
+ * one reader of a key under the held prefix, and of nothing else (any other
+ * key throws). Called by the admin route alone, after its audit row.
+ */
+export async function streamHeldR2Object(key: string, opts: { range?: string } = {}): Promise<StreamedR2Object | null> {
+  if (!isHeldKey(key)) throw new Error(`[storage] ${redactStoragePath(key)} is not a held file`)
+  return streamObject(key, opts)
+}
+
+/** One streamed object (`streamR2Object`, `streamHeldR2Object`). */
+export interface StreamedR2Object {
+  readonly body: Readable
+  readonly contentType: string | null
+  readonly contentLength: number | null
+  readonly contentRange: string | null
+}
+
+async function streamObject(key: string, opts: { range?: string; signal?: AbortSignal }): Promise<StreamedR2Object | null> {
   try {
     // Its own client (`viewerS3`): bounded at the headers only — a viewer who
     // pauses is not a stall (decided 2026-10-04).
@@ -1180,10 +1260,12 @@ export async function copyToTemplatePreview(
   const ext = extractExtensionFromUrl(sourceUrl) ?? MEDIA_EXT[mediaType]
   const destKey = templatePreviewKey(templateId, sourceUrl, ext)
   refuseEvidenceKey(destKey)
+  refuseHeldKey(destKey)
   const contentType = PREVIEW_EXT_TO_MIME[ext] ?? MEDIA_MIME[mediaType]
 
   const sourceKey = r2KeyFromOurUrl(sourceUrl)
   if (sourceKey) {
+    refuseHeldKey(sourceKey)
     await s3.send(
       new CopyObjectCommand(withObjectAcl({
         Bucket: config.R2_BUCKET_NAME,
@@ -1241,6 +1323,8 @@ export async function copyToTemplatePreview(
  * included).
  */
 export async function copyOwnObjectToKey(sourceKey: string, destKey: string, userId: string): Promise<string> {
+  refuseHeldKey(sourceKey)
+  refuseHeldKey(destKey)
   const ext = destKey.slice(destKey.lastIndexOf(".") + 1).toLowerCase()
   const bytes = await getR2ObjectSize(sourceKey)
   await s3.send(
@@ -1272,9 +1356,11 @@ export async function copyOwnObjectToKey(sourceKey: string, destKey: string, use
 export async function copyToTemplateKept(sourceUrl: string, templateId: string, creatorUserId: string): Promise<string> {
   const sourceKey = r2KeyFromOurUrl(sourceUrl)
   if (!sourceKey) throw new Error("copyToTemplateKept: not an object on our storage")
+  refuseHeldKey(sourceKey)
   const ext = extractExtensionFromUrl(sourceUrl) ?? "bin"
   const destKey = templateKeptKey(templateId, sourceUrl, ext)
   refuseEvidenceKey(destKey)
+  refuseHeldKey(destKey)
   const contentType = PREVIEW_EXT_TO_MIME[ext] ?? MEDIA_MIME[/^(mp4|webm|mov|m4v)$/i.test(ext) ? "video" : "image"]
   await s3.send(
     new CopyObjectCommand(withObjectAcl({
@@ -1381,6 +1467,7 @@ export async function copyR2ObjectToPrefix(
   const ext = extractExtensionFromUrl(sourceUrl) ?? "bin"
   const destKey = `${destPrefix}${randomUUID()}.${ext}`
   refuseEvidenceKey(destKey)
+  refuseHeldKey(destKey)
   const contentType = PREVIEW_EXT_TO_MIME[ext] ?? "application/octet-stream"
 
   const sourceKey = r2KeyFromOurUrl(sourceUrl)
@@ -1388,6 +1475,7 @@ export async function copyR2ObjectToPrefix(
   // copy's budget) is the dest's too; 0 = the HEAD failed → HEAD the dest below.
   let copiedBytes = 0
   if (sourceKey) {
+    refuseHeldKey(sourceKey)
     copiedBytes = await getR2ObjectSize(sourceKey)
     await s3.send(
       new CopyObjectCommand(withObjectAcl({
@@ -1563,6 +1651,15 @@ export async function restoreObjectFromEvidence(key: string, restrictionId: stri
 /** No writer of the media bucket writes under the evidence prefix: only a restriction's move does (`moveObject`). */
 function refuseEvidenceKey(key: string): void {
   if (isEvidenceKey(key)) throw new Error(`[storage] ${key} is under the evidence prefix and is not written`)
+}
+
+/**
+ * A blocked result's held file (lib/held-keys.ts) is written by the hold's own
+ * copy alone (lib/held-objects.ts), is never the source of another copy, and
+ * has no public address: every writer, copier and address builder here asks.
+ */
+function refuseHeldKey(key: string): void {
+  if (isHeldKey(key)) throw new Error(`[storage] ${redactStoragePath(key)} is under the held prefix and is not written, copied or addressed here`)
 }
 
 /**

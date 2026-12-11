@@ -70,6 +70,7 @@ const DOOR_SITES: Readonly<Record<string, string>> = {
   "workers/handlers/ffmpeg.ts :: handleTranscodeVideo": `${FIXED_ENCODE} (the codec and CRF the user chose, as before)`,
   "workers/handlers/mask-outline.ts :: handleMaskOutline": FIXED_ENCODE,
   "workers/handlers/video-ai.ts :: handleExtendVideo": "the Extend join: onto the kept original only when both clips are 10-bit (10-bit HEVC, kept as the original beside its preview, decided 2026-11-22); the tail and every 8-bit join read the preview, as before",
+  "workers/handlers/video-ai.ts :: finishTailExtension": "the tail recipes' Extend join, sent or resumed from a stored task: onto the kept original only when both clips are 10-bit (10-bit HEVC, kept as the original beside its preview, decided 2026-11-22); every 8-bit join reads the preview, as before",
   "workers/handlers/video-face-mesh.ts :: handleVideoFaceMesh": `${FIXED_ENCODE} (a server child's working copy only to its parent)`,
   "workers/render-worker.ts :: normalizeInputVideos": "a Remotion render's input, re-encoded all-intra at fixed settings before the render encodes its own output",
 }
@@ -127,6 +128,8 @@ const NOT_A_SOURCE_READ: Readonly<Record<string, string>> = {
   "providers/video/grayscale-video.ts :: grayscaleVideo": DELIVERED,
   "workers/handlers/video-ai.ts :: stripAudioLocal": DELIVERED,
   "workers/handlers/video-ai.ts :: handleExtendVideo": `${DELIVERED} (the extension a model returned), and the source as the run named it (the tail sent to the model and every 8-bit join, as before; a 10-bit join reads the original through tenBitJoinSource)`,
+  "workers/handlers/video-ai.ts :: finishTailExtension": `${DELIVERED} (the extension a tail recipe's model returned, fetched for the stitch)`,
+  "workers/handlers/video-ai.ts :: resumeTailExtension": "the source as the run named it, fetched again for the stitch when a stored task is resumed (every 8-bit join, as the sent run's; a 10-bit join reads the original through tenBitJoinSource)",
   "workers/handlers/relay-render-home.ts :: bringRenderHome": DELIVERED,
   "lib/topaz-rhea-delivery.ts :: deliverRheaOutput": `${DELIVERED} (and the source's sound it is laid on)`,
   "lib/pro-delivery-store.ts :: storeProDeliveryClip": PRODUCT,

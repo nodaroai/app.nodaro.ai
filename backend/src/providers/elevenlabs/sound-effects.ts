@@ -1,5 +1,6 @@
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { providerDeadline, providerTransportErrorIn, sendFailureDetailOf, sendFailureLogOf } from "../transport-error.js"
 import { hasCredits } from "../../lib/config.js"
 import { PLATFORM_CAPACITY_MESSAGE } from "../../lib/llm-platform-exhaustion.js"
 
@@ -56,16 +57,19 @@ export interface SoundEffectOptions {
  * `deterministic` is the marker `lib/deterministic-job-error.ts ::
  * isDeterministicJobError` reads: a 400/422 is a refusal of these exact
  * inputs, so the worker fails the job now instead of re-sending the same
- * request on every queue attempt. Everything else (429, 5xx, timeouts, our
- * key) can succeed later and stays retryable.
+ * request on every queue attempt. Everything else (429, 5xx, our key) can
+ * succeed later and stays retryable. A send that failed in the network keeps
+ * the egress's failure as its `cause`: one that may have reached the provider
+ * carries the `mayHaveStartedWork` mark there, and the worker ends the job
+ * rather than run it again (`workers/ambiguous-send.ts`).
  */
 export class SoundEffectError extends Error {
   readonly internalDetails: string
   readonly status: number | null
   readonly deterministic: boolean
 
-  constructor(message: string, internalDetails: string, status: number | null, deterministic = false) {
-    super(message)
+  constructor(message: string, internalDetails: string, status: number | null, deterministic = false, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause })
     this.name = "SoundEffectError"
     this.internalDetails = internalDetails
     this.status = status
@@ -163,8 +167,7 @@ export async function generateSoundEffect(
   const headers = getElevenLabsHeaders()
   const body = buildSoundEffectBody(text, options)
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), SOUND_EFFECT_TIMEOUT_MS)
+  const deadline = providerDeadline(SOUND_EFFECT_TIMEOUT_MS)
   let response: Response
   try {
     response = await providerFetch(
@@ -185,26 +188,33 @@ export async function generateSoundEffect(
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json", Accept: "audio/mpeg" },
         body: JSON.stringify(body),
-        signal: controller.signal,
+        signal: deadline.signal,
       },
     )
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err)
-    console.error(`[elevenlabs sfx] request failed${controller.signal.aborted ? " (timeout)" : ""}: ${detail}`)
-    if (controller.signal.aborted) {
+    const timedOut = deadline.timedOut()
+    console.error(`[elevenlabs sfx] request failed${timedOut ? " (timeout)" : ""}: ${sendFailureLogOf(err)}`)
+    // The egress's failure stays the cause: a send that may have reached the
+    // provider (a timeout included) carries its mark, and the worker ends the
+    // job rather than run it again, which would make a second, paid sound.
+    if (timedOut) {
       throw new SoundEffectError(
         "Generation timed out. Please try again.",
         `[sound-generation] timed out after ${SOUND_EFFECT_TIMEOUT_MS / 1000}s`,
         null,
+        false,
+        err,
       )
     }
     throw new SoundEffectError(
-      `${CONTEXT} failed. Please try again or contact support if the issue persists.`,
-      `[sound-generation] request failed: ${detail}`,
+      providerTransportErrorIn(err)?.userMessage ?? `${CONTEXT} failed. Please try again or contact support if the issue persists.`,
+      `[sound-generation] request failed: ${sendFailureDetailOf(err)}`,
       null,
+      false,
+      err,
     )
   } finally {
-    clearTimeout(timer)
+    deadline.clear()
   }
 
   if (!response.ok) {

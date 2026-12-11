@@ -209,6 +209,23 @@ describe("voices resource", () => {
     expect(JSON.parse(init.body)).toEqual({ dialogue: [{ text: "Hi.", voice: "Rachel" }], stability: 0.5 })
   })
 
+  it("textToDialogue() sends a Seed Audio 1.5 scene prompt as given", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j-dlg" }))
+    const c = make(fetchMock)
+    const input = { provider: "seed-audio-1-5" as const, prompt: 'A cafe. "Two coffees."', referenceImageUrl: "https://r2/scene.png", outputFormat: "wav" as const }
+    await c.voices.textToDialogue(input)
+    const init = fetchMock.mock.calls[0][1] as { body: string }
+    expect(JSON.parse(init.body)).toEqual(input)
+  })
+
+  it("dub() sends a Seed Audio 1.5 dub as given", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j-dub" }))
+    const c = make(fetchMock)
+    await c.voices.dub({ provider: "seed-audio-1-5-dubbing", videoUrl: "https://r2/v.mp4", targetLanguage: "ja", outputFormat: "mp3" })
+    const init = fetchMock.mock.calls[0][1] as { body: string }
+    expect(JSON.parse(init.body)).toEqual({ provider: "seed-audio-1-5-dubbing", videoUrl: "https://r2/v.mp4", targetLanguage: "ja", outputFormat: "mp3" })
+  })
+
   it("dub() POSTs /v1/dubbing with the target language", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j-dub" }))
     const c = make(fetchMock)

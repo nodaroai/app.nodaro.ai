@@ -1,19 +1,20 @@
 // The video-queue handler: split one image into a base picture and its layers
-// (providers/kie/layer-decomposition.ts), then deliver it through the one
+// (Seedream 5.5, providers/kie/layer-decomposition.ts, or Nano Banana 3,
+// providers/kie/nb3-layer-decomposition.ts, by the run's `provider`), then deliver it through the one
 // delivery (recover.ts `deliverLayerSplit`) — the base as the run's image, every
 // layer stored beside it and filed in the Library under its name, each layer's
 // data on `layerData` — settled on the images stored. A job whose delivery
 // failed, or whose worker died after the provider finished, is finished from
 // its saved task by the reconcile through that same delivery (recover.ts).
-import { layerSplitImagesHeld, layerSplitPrompt, layerSplitSize } from "@nodaro/render-rules"
+import { layerSplitImagesHeld, layerSplitNb3Resolution, layerSplitPrompt, layerSplitSize } from "@nodaro/render-rules"
 import { makeOnTaskCreated } from "../../lib/reconcile/persistence.js"
-import { runLayerDecomposition } from "../../providers/kie/layer-decomposition.js"
-import { LAYER_DECOMPOSITION_MODEL_KEY } from "../../providers/kie/models.js"
+import { runLayerDecomposition, type LayerDecompositionResult } from "../../providers/kie/layer-decomposition.js"
+import { runNb3LayerDecomposition } from "../../providers/kie/nb3-layer-decomposition.js"
 import { ensureImageForProvider } from "../../providers/kie/video.js"
 import { setJobProgress, startProgressRamp } from "../../workers/shared.js"
 import type { UnitWorker } from "../kit.js"
 import { descriptor } from "./descriptor.generated.js"
-import { deliverLayerSplit, layerSplitSettingsOf } from "./recover.js"
+import { deliverLayerSplit, isNb3LayerSplit, layerSplitProviderModelKey, layerSplitSettingsOf, type LayerSplitSettings } from "./recover.js"
 
 interface SplitIntoLayersJob {
   readonly jobId: string
@@ -23,24 +24,34 @@ interface SplitIntoLayersJob {
   readonly prompt?: string
 }
 
+/** Nano Banana 3 takes a PNG or JPEG of at most 50 MB: anything else is converted first. */
+const NB3_INPUT = { acceptedFormats: new Set(["png", "jpeg"]), maxBytes: 50 * 1024 * 1024 } as const
+
+/** The provider call of a run's model, with the image it is sent. */
+async function decompose(settings: LayerSplitSettings, imageUrl: string, prompt: string | undefined, reconcile: Parameters<typeof runLayerDecomposition>[1]): Promise<LayerDecompositionResult> {
+  if (isNb3LayerSplit(settings)) {
+    return runNb3LayerDecomposition({ imageUrl, resolution: layerSplitNb3Resolution(settings.resolution), ...(prompt ? { prompt } : {}) }, reconcile)
+  }
+  return runLayerDecomposition({ imageUrl, maxImages: layerSplitImagesHeld(settings.maxLayers), size: layerSplitSize(settings.size), ...(prompt ? { prompt } : {}) }, reconcile)
+}
+
 export const worker: UnitWorker = async function handleSplitIntoLayers(job, ctx) {
   const d = job.data as SplitIntoLayersJob
   const settings = layerSplitSettingsOf(job.data as Record<string, unknown>)
-  const size = layerSplitSize(settings.size)
-  const maxImages = layerSplitImagesHeld(settings.maxLayers)
-  console.log(`[worker] ${descriptor.type} ${ctx.jobId} (size ${size}, up to ${maxImages} images)`)
+  const nb3 = isNb3LayerSplit(settings)
+  const modelKey = layerSplitProviderModelKey(settings)
+  console.log(nb3
+    ? `[worker] ${descriptor.type} ${ctx.jobId} (Nano Banana 3, ${layerSplitNb3Resolution(settings.resolution)})`
+    : `[worker] ${descriptor.type} ${ctx.jobId} (size ${layerSplitSize(settings.size)}, up to ${layerSplitImagesHeld(settings.maxLayers)} images)`)
 
   await setJobProgress(job, ctx.jobId, 5)
   // A format, size or file the model refuses is fixed (or refused by name) before the call.
-  const imageUrl = await ensureImageForProvider(d.imageUrl, LAYER_DECOMPOSITION_MODEL_KEY, { context: "Split into Layers", inputLabel: "image" })
+  const imageUrl = await ensureImageForProvider(d.imageUrl, modelKey, { context: "Split into Layers", inputLabel: "image", ...(nb3 ? NB3_INPUT : {}) })
   await setJobProgress(job, ctx.jobId, 10)
   const ramp = startProgressRamp(job, ctx.jobId, { start: 10, cap: 80 })
   let result
   try {
-    result = await runLayerDecomposition(
-      { imageUrl, maxImages, size, ...(layerSplitPrompt(d.prompt) ? { prompt: layerSplitPrompt(d.prompt) } : {}) },
-      { onTaskCreated: makeOnTaskCreated(ctx.jobId, "kie-standard"), modelKey: LAYER_DECOMPOSITION_MODEL_KEY },
-    )
+    result = await decompose(settings, imageUrl, layerSplitPrompt(d.prompt), { onTaskCreated: makeOnTaskCreated(ctx.jobId, "kie-standard"), modelKey })
   } finally {
     ramp.stop()
   }

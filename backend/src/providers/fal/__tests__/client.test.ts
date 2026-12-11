@@ -38,6 +38,17 @@ import {
   fetchFalRequestStatus,
   __resetFalConfiguredForTests,
 } from "../client.js"
+import {
+  PROVIDER_SEND_DROPPED_MESSAGE,
+  PROVIDER_SEND_UNCONFIRMED_MESSAGE,
+  PROVIDER_UNREACHABLE_MESSAGE,
+  ProviderTransportError,
+} from "../../transport-error.js"
+import { mayHaveStartedProviderWork } from "../../../lib/network-errors.js"
+import { userFacingMessage } from "../../../lib/user-facing-error.js"
+import { providerDetailOf } from "../../../lib/provider-error-detail.js"
+import { LaneWaitTimeoutError } from "../../../lib/concurrency-lanes/errors.js"
+import { DrainAbortError } from "../../../lib/worker-drain.js"
 
 /** A send these tests make: the content check is not what they are about. */
 const TEST_SEND = { exempt: "a test send" } as const
@@ -74,16 +85,24 @@ describe("submitOnceFetch", () => {
     await runFalRequest({ contentCheck: TEST_SEND,  endpoint: ONCE, input: {}, label: "[fal:once]", pollIntervalMs: 0, submitOnce: true })
   }
 
-  it.each([502, 503, 504])("a %s answered to a send-once submit becomes an error the SDK does not retry", async (status) => {
+  it.each([502, 503, 504])("a %s answered to a send-once submit becomes an error the SDK does not retry, marked as a send that may have started paid work", async (status) => {
     await markOnce()
     const inner = vi.fn(async () => respond(status))
     const err = await submitOnceFetch(inner as never)(submitUrl(ONCE), { method: "POST" }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(FalSubmitAmbiguousError)
     expect((err as FalSubmitAmbiguousError).status).toBe(status)
     expect(inner).toHaveBeenCalledTimes(1)
+    // The submit reached fal, which may have created a billed request: the worker ends a job holding no request id.
+    expect(mayHaveStartedProviderWork(err)).toBe(true)
+    expect((err as FalSubmitAmbiguousError).failureClass).toBe("in-provider")
+    // What a person reads, and what the job stores, name no provider, host or code.
+    expect((err as Error).message).toBe(PROVIDER_SEND_UNCONFIRMED_MESSAGE)
+    expect(userFacingMessage(err, "")).toBe(PROVIDER_SEND_UNCONFIRMED_MESSAGE)
+    expect(providerDetailOf(err)).toBe(`submit outcome unknown: HTTP ${status}`)
+    expect(`${userFacingMessage(err, "")} ${providerDetailOf(err)}`).not.toMatch(/fal/i)
   })
 
-  it("a network failure of a send-once submit carries nothing the SDK's retry reads (no cause, no code, no TypeError)", async () => {
+  it("a network failure of a send-once submit carries nothing the SDK's retry reads (no cause, no code, no TypeError), only its own mark", async () => {
     await markOnce()
     const failure = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) })
     const err = await submitOnceFetch((async () => { throw failure }) as never)(submitUrl(ONCE), { method: "POST" }).catch((e: unknown) => e)
@@ -92,6 +111,48 @@ describe("submitOnceFetch", () => {
     expect((err as Error).cause).toBeUndefined()
     expect((err as { code?: unknown }).code).toBeUndefined()
     expect((err as Error).message).not.toMatch(/^fetch failed$/i)
+    // A reset after the request may have left: it may have created a request.
+    expect(Object.hasOwn(err as object, "mayHaveStartedWork")).toBe(true)
+    expect(mayHaveStartedProviderWork(err)).toBe(true)
+    expect((err as Error).message).toBe(PROVIDER_SEND_DROPPED_MESSAGE)
+    expect(providerDetailOf(err)).toBe("submit outcome unknown: network failure")
+  })
+
+  it("a submit that never left (no connection was made) is not marked: nothing was created, and the job keeps its retry", async () => {
+    await markOnce()
+    const refused = Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED", syscall: "connect" }),
+    })
+    const err = await submitOnceFetch((async () => { throw refused }) as never)(submitUrl(ONCE), { method: "POST" }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(FalSubmitAmbiguousError)
+    expect((err as Error).cause).toBeUndefined()
+    expect(mayHaveStartedProviderWork(err)).toBe(false)
+    expect((err as FalSubmitAmbiguousError).failureClass).toBeUndefined()
+    expect((err as Error).message).toBe(PROVIDER_UNREACHABLE_MESSAGE)
+    expect(providerDetailOf(err)).toBe("submit not sent: network failure before connecting")
+  })
+
+  it("takes the mark and the sentence of the egress's typed failure, whichever way it went", async () => {
+    await markOnce()
+    const call = { provider: "fal", operation: "fal/google/once-model/v1/extend" }
+    const reset = new ProviderTransportError(call, Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET", syscall: "read" }), { createsWork: true }).withoutCause()
+    const marked = await submitOnceFetch((async () => { throw reset }) as never)(submitUrl(ONCE), { method: "POST" }).catch((e: unknown) => e)
+    expect(mayHaveStartedProviderWork(marked)).toBe(true)
+    expect((marked as Error).message).toBe(reset.userMessage)
+    const neverLeft = new ProviderTransportError(call, Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED", syscall: "connect" }), { createsWork: true })
+    const unmarked = await submitOnceFetch((async () => { throw neverLeft }) as never)(submitUrl(ONCE), { method: "POST" }).catch((e: unknown) => e)
+    expect(unmarked).toBeInstanceOf(FalSubmitAmbiguousError)
+    expect((unmarked as Error).cause).toBeUndefined()
+    expect(mayHaveStartedProviderWork(unmarked)).toBe(false)
+    expect((unmarked as Error).message).toBe(neverLeft.userMessage)
+  })
+
+  it("a failure that is not the network's reaches the caller as itself: a slot wait that ran out, a drain", async () => {
+    await markOnce()
+    const waited = new LaneWaitTimeoutError({ reason: "timeout", waitedMs: 60_000 })
+    await expect(submitOnceFetch((async () => { throw waited }) as never)(submitUrl(ONCE), { method: "POST" })).rejects.toBe(waited)
+    const drain = new DrainAbortError()
+    await expect(submitOnceFetch((async () => { throw drain }) as never)(submitUrl(ONCE), { method: "POST" })).rejects.toBe(drain)
   })
 
   it("passes a 429 and a success of a send-once submit through (nothing was created on a 429: the SDK may retry it)", async () => {

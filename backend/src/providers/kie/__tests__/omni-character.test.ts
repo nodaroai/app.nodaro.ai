@@ -43,7 +43,9 @@ import {
   type OmniCharacterStore,
 } from "../omni-character.js"
 import { setEgressDecorator, clearEgressDecorator, type EgressCall } from "../../egress.js"
+import { ProviderTransportError } from "../../transport-error.js"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
+import { mayHaveStartedProviderWork } from "../../../lib/network-errors.js"
 
 let fetchMock: ReturnType<typeof vi.fn>
 
@@ -163,14 +165,36 @@ describe("createOmniCharacter", () => {
     expect(err.message).not.toMatch(/kie/i)
   })
 
-  it("a network failure / timeout propagates (the job fails) and is not read as a stale id", async () => {
+  // A create that may have reached KIE is not sent again here, but it is no
+  // paid work (decided 2026-12-10: KIE documents no price for it), so it fails
+  // as a typed, readable network failure WITHOUT the may-have-started mark:
+  // the video job keeps its retry, which only mints another id.
+  it("a network failure / timeout propagates (not sent again here; no paid-work mark, so the job keeps its retry) and is not read as a stale id", async () => {
+    // A call that starts no paid work keeps its own timeout, read as one (`networkUserMessage`).
     const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" })
     fetchMock.mockRejectedValueOnce(timeout)
     const err = await createOmniCharacter(ref(), meta).catch((e) => e)
     expect(err).toBe(timeout)
+    expect(mayHaveStartedProviderWork(err)).toBe(false)
+    expect(isDeterministicJobError(err)).toBe(false)
     expect(isInvalidOmniCharacterError(err)).toBe(false)
+    expect(fetchMock).toHaveBeenCalledOnce()
     fetchMock.mockRejectedValueOnce(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))
-    await expect(resolveOmniCharacterIds([ref()], meta)).rejects.toThrow("ECONNRESET")
+    const reset = await resolveOmniCharacterIds([ref()], meta).catch((e) => e)
+    expect(reset).toBeInstanceOf(ProviderTransportError)
+    expect(reset.transportDetails).toContain("ECONNRESET")
+    expect(reset.message).not.toMatch(/ECONNRESET|kie/i)
+    expect(isInvalidOmniCharacterError(reset)).toBe(false)
+    expect(mayHaveStartedProviderWork(reset)).toBe(false)
+  })
+
+  it("the voice persona create is no paid work either: a dropped connection carries no may-have-started mark", async () => {
+    fetchMock.mockRejectedValueOnce(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))
+    const err = await createOmniAudio({ preset: "kore" }, "Maya", meta).catch((e) => e)
+    expect(err).toBeInstanceOf(ProviderTransportError)
+    expect(err.createsWork).toBe(false)
+    expect(mayHaveStartedProviderWork(err)).toBe(false)
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 })
 

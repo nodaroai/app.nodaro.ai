@@ -165,6 +165,7 @@ vi.mock("../../../lib/job-finalize.js", () => ({
 // ---------------------------------------------------------------------------
 
 import { videoAIHandlers } from "../video-ai.js"
+import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "@/providers/video/ffmpeg-timeouts.js"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -262,9 +263,10 @@ describe("extend-video / seedance-2-0-extend", () => {
       // ffprobe round-trip; see source-matched-aspect.test.ts for fallbacks.
       aspectRatio: "adaptive",
     })
-    // NO onTaskCreated by design: persisting the KIE task would let the
-    // reconcile cron finalize this job with the UNSTITCHED extension clip.
-    // Only the route context: still no onTaskCreated (no default-upstream task is persisted).
+    // Only the route context: this file's database answers nothing, so the
+    // run keeps no record of what its stitch needs and passes no task hook.
+    // A run that keeps one stores its task for the extend's own readers only,
+    // never a generic delivery of the unstitched clip (extend-task-resume.test.ts).
     expect(reconcileOpts).toEqual({ routeJob: { jobId: "job-1", jobType: "extend-video" } })
   })
 
@@ -365,11 +367,11 @@ describe("extend-video / seedance-2-0-extend", () => {
     })
   })
 
-  it("downloads the source once (the prep's copy is the stitch's source) and the extension into the stitch's own folder", async () => {
+  it("downloads the source once (the prep's copy is the stitch's source) and the extension into the stitch's own folder, under the short-clip ceiling", async () => {
     await handler()(makeJob() as never, makeCtx() as never)
     expect(mocks.mockDownloadFile.mock.calls).toEqual([
       [SOURCE_URL, `${PREP_DIR}/source.mp4`],
-      [EXTENSION_URL, `${STITCH_DIR}/extension.mp4`],
+      [EXTENSION_URL, `${STITCH_DIR}/extension.mp4`, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS }],
     ])
   })
 
@@ -377,7 +379,7 @@ describe("extend-video / seedance-2-0-extend", () => {
     const KIE_MOV = "https://kie.example.com/extension.mov?token=abc"
     mocks.mockImageToVideo.mockResolvedValue({ url: KIE_MOV, cost: 0.2, providerUsed: "kie" })
     await handler()(makeJob() as never, makeCtx() as never)
-    expect(mocks.mockDownloadFile).toHaveBeenCalledWith(KIE_MOV, `${STITCH_DIR}/extension.mov`)
+    expect(mocks.mockDownloadFile).toHaveBeenCalledWith(KIE_MOV, `${STITCH_DIR}/extension.mov`, { ceilingMs: EXTEND_CLIP_DOWNLOAD_MAX_MS })
     expect(mocks.mockStitchExtension.mock.calls[0]![0]).toMatchObject({ extensionPath: `${STITCH_DIR}/extension.mov` })
   })
 

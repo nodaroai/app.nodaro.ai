@@ -8,10 +8,12 @@ Split into Layers takes one image and finds its elements: a person, an animal, a
 
 Leave **What to separate** empty and the node finds the main elements itself, or describe the elements you want.
 
+Two models do the splitting. **Seedream 5.5** (the default) lets you set **Max layers**, crops each layer to its element and names it. **Nano Banana 3** decides how many layers to make, and each of its layers covers the whole picture with its element in its original place; it is charged for each image it returns.
+
 ## How it works
 
 1. Connect an image (Upload Image, Generate Image or any node that outputs an image), or upload one on the node.
-2. Set **Max layers** and **Size**, and optionally describe what to separate.
+2. Pick the **Model**. With Seedream 5.5 set **Max layers** and **Size**; with Nano Banana 3 set **Resolution**. Optionally describe what to separate.
 3. Run the node. A run usually takes under a minute.
 4. The node shows the base picture and a strip of the layers, each with its name.
 
@@ -19,14 +21,14 @@ Leave **What to separate** empty and the node finds the main elements itself, or
 
 | Handle | Type | Required | Description |
 |--------|------|----------|-------------|
-| Image | image | **Yes** | The picture to split: JPEG, PNG or WebP. A larger or other file (HEIC, AVIF, …) is converted first. A wired Character, Object or Location is used as the image. |
+| Image | image | **Yes** | The picture to split: JPEG, PNG or WebP on Seedream 5.5, JPEG or PNG (up to 50 MB) on Nano Banana 3. A larger or other file (WebP on Nano Banana 3, HEIC, AVIF, …) is converted first. A wired Character, Object or Location is used as the image. |
 
 ## Outputs
 
 | Handle | Type | Description |
 |--------|------|-------------|
-| Base | image | The base picture (an opaque PNG). |
-| Layers | image list | Every layer, bottom to top: transparent PNGs, each cut out to its element. |
+| Base | image | The base picture: on Seedream 5.5 an opaque PNG; on Nano Banana 3 the background with the elements removed (usually a JPEG). |
+| Layers | image list | Every layer, bottom to top: transparent PNGs, each cut out to its element (Seedream 5.5) or covering the whole picture with its element in place (Nano Banana 3). |
 | Layer data | json | One entry per layer, in the same order as **Layers** (below). |
 
 **Layers** is a list. A wire from it runs the next node **once per layer** (Each, the default): wire it into Upscale Image to upscale every layer, or into Generate Video to animate each one. Set the wire to **Bundle** to hand every layer at once to a node that takes several images, such as Image Collage or Generate Image's references.
@@ -57,6 +59,8 @@ Leave **What to separate** empty and the node finds the main elements itself, or
 - `url`: the layer's file (the same as its entry in **Layers**).
 - `baseUrl`: the base picture the layer was cut from (the same as **Base**).
 
+**On Nano Banana 3** every layer is the size of the whole picture, with its element at its original place and the rest transparent, so it goes back in place as it is. Its `box` is the whole picture (`{ "x1": 0, "y1": 0, "x2": <width>, "y2": <height> }`, left out when the picture's size cannot be read), `boxNormalized` is `{ "x1": 0, "y1": 0, "x2": 1000, "y2": 1000 }`, `width` and `height` are the picture's, and `zIndex` follows the order the model returned the layers in. Nano Banana 3 returns no `name` or `description`.
+
 ### Several pictures in one run
 
 Wire a list of pictures into **Image** (a List of image links, or a node that makes several images on an Each wire) and the node runs once per picture. Each run's result is its own take, with that picture's base, layers and layer data. Then:
@@ -86,13 +90,15 @@ Before the first run, the run estimate counts an Each wire from **Layers** at Ma
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| **Max layers** (`maxLayers`) | 9 | The most layers a run makes, from 1 to 99. The base comes on top of them. A picture with more elements than this gets fewer, larger layers: elements are grouped, never dropped. |
-| **Size** (`size`) | `1K` | The pixel budget of each image: `1K`, `1.5K` or `2K`, or `auto` — the picture's own size, between 1K and 2K. |
-| **What to separate** (`prompt`) | empty | Optional, up to 2,000 characters: which elements to split out, in plain words. You can mark where an element is with `<bbox>x1 y1 x2 y2</bbox>`, the corners on a 0–1000 scale of the picture, e.g. `Separate the title <bbox>179 58 809 197</bbox> and the parrot <bbox>330 274 641 991</bbox>`. Empty, the node finds the main elements itself. |
+| **Model** (`provider`) | `seedream-5.5` | `seedream-5.5` (Seedream 5.5) or `nano-banana-3` (Nano Banana 3). |
+| **Resolution** (`resolution`) | `1K` | Nano Banana 3 only: `1K`, `2K`, `4K` or `8K`, the size of every image it returns (the background and each layer). |
+| **Max layers** (`maxLayers`) | 9 | Seedream 5.5 only. The most layers a run makes, from 1 to 99. The base comes on top of them. A picture with more elements than this gets fewer, larger layers: elements are grouped, never dropped. |
+| **Size** (`size`) | `1K` | Seedream 5.5 only. The pixel budget of each image: `1K`, `1.5K` or `2K`, or `auto` — the picture's own size, between 1K and 2K. |
+| **What to separate** (`prompt`) | empty | Optional, up to 2,000 characters: which elements to split out, in plain words. You can mark where an element is with `<bbox>x1 y1 x2 y2</bbox>`, the corners on a 0–1000 scale of the picture, e.g. `Separate the title <bbox>179 58 809 197</bbox> and the parrot <bbox>330 274 641 991</bbox>`. Empty, the node finds the main elements itself. On Nano Banana 3, name the elements in plain words (the box marks are Seedream 5.5's); empty, every element gets its own layer. |
 
 ### In a published app
 
-An app built on a workflow with this node can let its users set **Max layers** (a slider from 1 to 20) and **Size** (`auto`, `1K`, `1.5K` or `2K`). The app's slider, and any workflow run's override, are held to those values: Max layers from 1 to 20, Size one of the four; anything else is refused before the run starts. An app sends only the values its user changed, so a run that leaves Max layers untouched keeps the value the creator saved on the node (up to 99 layers) and is held for that value — for example 50 layers saved on the node hold for 51 images. With the slider set to its top, 20 layers at `2K` hold 369 credits<!-- credits: split-into-layers:2k:21 -->.
+An app built on a workflow with this node runs the model the creator picked on the node (with Nano Banana 3, at the node's resolution). On Seedream 5.5 it can let its users set **Max layers** (a slider from 1 to 20) and **Size** (`auto`, `1K`, `1.5K` or `2K`). The app's slider, and any workflow run's override, are held to those values: Max layers from 1 to 20, Size one of the four; anything else is refused before the run starts. An app sends only the values its user changed, so a run that leaves Max layers untouched keeps the value the creator saved on the node (up to 99 layers) and is held for that value — for example 50 layers saved on the node hold for 51 images. With the slider set to its top, 20 layers at `2K` hold 369 credits<!-- credits: split-into-layers:2k:21 -->.
 
 ## Credit Cost
 
@@ -106,6 +112,21 @@ A run is **held** for the most images it may return — its Max layers plus the 
 | Max layers 5 at 1K | 64 credits<!-- credits: split-into-layers:1k:6 --> | — |
 | No element found: the base alone at 1K | | 15 credits<!-- credits: split-into-layers:1k:1 --> |
 
+### Nano Banana 3
+
+Nano Banana 3 decides how many layers it returns, so a run is charged **per image it returns** — the background and each layer — at its resolution. It is **held** for 10 images (the background and 9 layers) and **charged** for the images it returns: N images cost N times the one-image rate, rounded up to a whole credit once. A run that returns more than 10 images delivers every one of them but is charged no more than the hold. Max layers and Size do not apply.
+
+| Resolution | One image | Held (10 images) |
+|------------|-----------|------------------|
+| 1K | 22 credits<!-- credits: nano-banana-3-layers:1K --> | 220 credits<!-- credits: nano-banana-3-layers:1K:x10 --> |
+| 2K | 25 credits<!-- credits: nano-banana-3-layers:2K --> | 242 credits<!-- credits: nano-banana-3-layers:2K:x10 --> |
+| 4K | 35 credits<!-- credits: nano-banana-3-layers:4K --> | 341 credits<!-- credits: nano-banana-3-layers:4K:x10 --> |
+| 8K | 68 credits<!-- credits: nano-banana-3-layers:8K --> | 671 credits<!-- credits: nano-banana-3-layers:8K:x10 --> |
+
+For example, at 2K a run that returns the background and 3 layers (4 images) is held 242 credits<!-- credits: nano-banana-3-layers:2K:x10 --> and charged 97 credits<!-- credits: nano-banana-3-layers:2K:x4 -->; one that returns 14 layers (15 images) is charged the hold, 242 credits<!-- credits: nano-banana-3-layers:2K:x10 -->; one that returns the background alone is charged 25 credits<!-- credits: nano-banana-3-layers:2K -->.
+
+### Both models
+
 A run that finds no element completes with the base picture alone and is charged for that one image. If a layer cannot be saved after a few tries, the run completes without it and is charged only for the images it saved; the node says how many layers could not be saved (for example "2 of 9 layers could not be saved"). A run that fails, including one whose base picture cannot be saved, is refunded. Community and Business editions have no credits.
 
 ## Library
@@ -114,11 +135,11 @@ The base picture and every layer are filed in your Library; each layer is filed 
 
 ## API
 
-`POST /v1/split-into-layers` with `{ imageUrl, maxLayers?, size?, prompt?, sessionId?, origin? }` queues a job and answers `{ jobId }`; a malformed request answers `400 validation_error` before any credits are held. `sessionId` files the job in one of your sessions and `origin` tags it with your app's slug; an `Idempotency-Key` header makes a retry answer the job the first request started (`{ jobId, deduped: true }`) instead of starting a second one. That holds however long after the first request the retry comes, and the retry is answered before any credit check, so the credits the first run holds do not make its own retry fail with `402`. A request answered `500 internal_error` because its job could not be queued started nothing: that job is failed at once, its credits are returned, and a retry with the same key starts a new run. In the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job (if that job then fails, send the request again with a new key), or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new run.
+`POST /v1/split-into-layers` with `{ imageUrl, provider?, maxLayers?, size?, resolution?, prompt?, sessionId?, origin? }` queues a job (`provider`: `seedream-5.5`, the default, or `nano-banana-3`; `maxLayers` and `size` apply to Seedream 5.5, `resolution` to Nano Banana 3) and answers `{ jobId }`; a malformed request answers `400 validation_error` before any credits are held. `sessionId` files the job in one of your sessions and `origin` tags it with your app's slug; an `Idempotency-Key` header makes a retry answer the job the first request started (`{ jobId, deduped: true }`) instead of starting a second one. That holds however long after the first request the retry comes, and the retry is answered before any credit check, so the credits the first run holds do not make its own retry fail with `402`. A request answered `500 internal_error` because its job could not be queued started nothing: that job is failed at once, its credits are returned, and a retry with the same key starts a new run. In the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job (if that job then fails, send the request again with a new key), or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new run.
 
 The finished job's `output_data.imageUrl` is the base picture, `output_data.layers` the layer files in order, `output_data.layerData` the layer data above, `output_data.layerCount` the number of layers saved and `output_data.layersNotSaved` the number the model returned that could not be saved (0 when every layer was saved). See [API Integration](../../api-integration.md) and the [SDK Reference](../../sdk-reference.md) (`client.media.splitIntoLayers`). MCP: `split_into_layers`. CLI: `nodaro media split-layers`.
 
-**The price before a run.** `POST /v1/quote` with `{ "type": "split-into-layers", "params": { … the same body … } }` answers the hold without starting anything: `identifier` is the row it holds (`split-into-layers:<1k|2k>:<images>`), `reserve` the credits, a `max_images` adjustment says how many images that is, and the warning `settles_to_actual` says it is the most the run can cost. Max layers 5 at 1K quotes 64 credits<!-- credits: split-into-layers:1k:6 -->; the default quotes 104 credits<!-- credits: split-into-layers:1k:10 -->. SDK: `client.nodes.quote("split-into-layers", body)`. A deployment that does not offer you the node refuses the quote as it refuses the run (`403 node_not_available`).
+**The price before a run.** `POST /v1/quote` with `{ "type": "split-into-layers", "params": { … the same body … } }` answers the hold without starting anything: `identifier` is the row it holds (`split-into-layers:<1k|2k>:<images>`), `reserve` the credits, a `max_images` adjustment says how many images that is, and the warning `settles_to_actual` says it is the most the run can cost. Max layers 5 at 1K quotes 64 credits<!-- credits: split-into-layers:1k:6 -->; the default quotes 104 credits<!-- credits: split-into-layers:1k:10 -->. A Nano Banana 3 run quotes its hold, `nano-banana-3-layers:<resolution>:x10`: 220 credits<!-- credits: nano-banana-3-layers:1K:x10 --> at 1K. SDK: `client.nodes.quote("split-into-layers", body)`. A deployment that does not offer you the node refuses the quote as it refuses the run (`403 node_not_available`).
 
 ## Tips
 

@@ -13,6 +13,7 @@ import { hasAdmin, hasCredits } from "@/lib/edition"
 import { queryKeys } from "@/lib/query-keys"
 import {
   actOnStuckCharge,
+  fetchHeldFiles,
   fetchStuckCharges,
   ContentCheckApiError,
   fetchContentCheckAccounts,
@@ -187,5 +188,16 @@ export function useStuckChargeAction() {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.admin.contentCheckStuckCharges })
     },
+  })
+}
+
+/** A blocked check's held files, read when its dialog opens (`checkId` null: closed, nothing asked). */
+export function useHeldFiles(checkId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.admin.contentCheckHeldFiles(checkId ?? ""),
+    queryFn: () => fetchHeldFiles(checkId!),
+    enabled: hasAdmin() && checkId !== null,
+    staleTime: 30_000,
+    retry: retryUnanswered,
   })
 }

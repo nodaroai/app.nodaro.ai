@@ -46,6 +46,8 @@ function isWithObjectAcl(node: ts.Node | undefined): boolean {
 const PRIVATE_BUCKET_PARAMS: Readonly<Record<string, string>> = {
   "lib/private-plugins/scene3d-upload-grants.ts": "withPrivateSceneObjectParams",
   "ee/lib/editor-projects/bucket.ts": "withPrivateEditorProjectParams",
+  // A blocked result's held copy (lib/held-keys.ts): private whatever the deployment's public ACL is.
+  "lib/held-objects.ts": "withHeldObjectParams",
 }
 
 function isPrivateBucketParams(rel: string, arg: ts.Node | undefined): boolean {

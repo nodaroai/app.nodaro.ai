@@ -17,6 +17,8 @@ vi.mock("@/lib/config.js", () => ({
   isBusiness: () => false,
   hasAdmin: () => true,
 }))
+// The egress's pauses before re-sending a request that never left resolve at once.
+vi.mock("@/lib/sleep.js", () => ({ sleep: vi.fn(async () => undefined) }))
 
 import {
   createVoiceFromPreview,
@@ -159,11 +161,26 @@ describe("createVoiceFromPreview", () => {
   })
 
   it("a call that never connected made no voice", async () => {
-    fetchMock.mockRejectedValueOnce(new Error("getaddrinfo ENOTFOUND api.elevenlabs.io"))
+    // undici's own shape for a name that does not resolve: sent again, then given up.
+    const notFound = Object.assign(new Error("getaddrinfo ENOTFOUND api.elevenlabs.io"), { code: "ENOTFOUND", syscall: "getaddrinfo" })
+    fetchMock.mockRejectedValue(Object.assign(new TypeError("fetch failed"), { cause: notFound }))
     const err = await createVoiceFromPreview(INPUT).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(VoiceSaveFailedError)
     expect((err as VoiceSaveFailedError).status).toBeUndefined()
     expect((err as VoiceSaveFailedError).voiceMayExist).toBe(false)
+    expect((err as VoiceSaveFailedError).internalDetails).toContain("ENOTFOUND")
+  })
+
+  // Provider network failures (decided 2026-12-10): a connection that dropped
+  // after the request left may still have saved the voice.
+  it("after the connection dropped mid-request, the voice may exist", async () => {
+    const closed = Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" })
+    fetchMock.mockRejectedValue(Object.assign(new TypeError("fetch failed"), { cause: closed }))
+    const err = await createVoiceFromPreview(INPUT).catch((e: unknown) => e)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(err).toBeInstanceOf(VoiceSaveFailedError)
+    expect((err as VoiceSaveFailedError).voiceMayExist).toBe(true)
+    expect((err as VoiceSaveFailedError).internalDetails).toContain("UND_ERR_SOCKET")
   })
 
   it.each([

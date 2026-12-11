@@ -68,6 +68,7 @@ const NEVER_A_DEFAULT_RUN: ReadonlyMap<string, string> = new Map([
   ),
   ["lib/reconcile/sync-sweep.ts", "a job with no saved task after the sweep's wait: the worker died before any task, not the provider's fault"],
   ["lib/reconcile/dead-send.ts", "a resumed run's send whose worker's heartbeat went stale with no task saved: the worker died before any task, not the provider's fault (the sweep's case, met earlier)"],
+  ["lib/reconcile/extend-video.ts", "a followed Extend Video another environment or a queue entry held past its budget, its task never polled here: the hold is ours, not the provider's fault (a task the provider failed, or never finished within the limit, is reported by lib/reconcile/kie.ts and lib/reconcile/bump-attempts.ts)"],
   ["lib/concurrency-lanes/queued-sweep.ts", "a wait of ours for a slot ran out (the payer class)"],
   ["lib/enqueue-route-job.ts", "the job never reached the queue: nothing was sent"],
   ["lib/job-batch-holds.ts", "a batch's hold was refused: nothing was sent"],

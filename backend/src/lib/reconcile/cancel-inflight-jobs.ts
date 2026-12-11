@@ -178,8 +178,10 @@ function adoptedRender(row: InFlightRow, budgetMs: number | undefined): Adoptabl
  *
  * 3. LIVE BUDGETED RENDERS (`opts.adoptLiveBudgetedRenders`, the resume only):
  *    a single-shot row whose job declares a budget (`declaredJobBudgetMs` —
- *    apply-edl today, which never sets `provider_task_id`), `processing`, with
- *    a fresh `pre-task` heartbeat (`isLiveRenderRow`) — ADOPTED. Product
+ *    apply-edl, which never sets `provider_task_id`, and the like; a followed
+ *    Extend Video until its send, after which the stop rule's adoption takes
+ *    it), `processing`, with a fresh `pre-task` heartbeat (`isLiveRenderRow`) —
+ *    ADOPTED. Product
  *    decision 2026-09-24: the render never restarts because of an orchestrator
  *    restart. Its worker keeps rendering under the same jobId (and resumes from
  *    its jobId-keyed checkpoints if the video worker is itself re-picked), and
@@ -362,6 +364,22 @@ export async function cancelInFlightChildJobs(
       continue
     }
 
+    // The stop rule's reading of the row (lib/stop-rule.ts), for class 3 and class 1 below.
+    const stopInput = (row.input_data ?? null) as Record<string, unknown> | null
+    const stopRow: StopRuleRow = {
+      status: row.status,
+      job_type: row.job_type,
+      provider_task_id: row.provider_task_id,
+      provider_kind: row.provider_kind,
+      provider_call_started_at: row.provider_call_started_at,
+      video_send_started_at: row.video_send_started_at,
+      model: stopInput?.provider,
+      inputType: stopInput?.type,
+    }
+    // A started run of a followed video lane: the stop rule's adoption below
+    // takes it (watching a send that may die), never class 3.
+    const followedStartedRun = resume && followedLane(stopRow) && finishesWhenStopped(stopRow)
+
     // Class 3 — a budgeted render its worker is still running, or a UGC node's
     // own job (UGC Script, UGC Clip: its route started it, its worker pays the
     // model and the provider calls, and a re-run would pay them again). Its
@@ -369,10 +387,13 @@ export async function cancelInFlightChildJobs(
     // clocks and a dead one is cancelled + refunded for the re-run.
     // `renderCandidate` also governs the pinned cancel below: only a row that
     // COULD be adopted needs protecting from a cancel that races its heartbeat.
+    // A followed lane's budgeted job (Extend Video's followed recipes, decided
+    // 2026-12-10) is one only until its send: once sent, the stop rule's
+    // adoption keeps its dead-send watch (`watchDeadSend`).
     const ugcJob = typeof row.job_type === "string" && UGC_JOB_TYPES.has(row.job_type)
     const renderCandidate =
       opts.adoptLiveBudgetedRenders === true && (budgetMs !== undefined || ugcJob) && slot !== null && singleShot &&
-      !result.adoptable.has(slot)
+      !result.adoptable.has(slot) && !followedStartedRun
     if (renderCandidate && isLiveRenderRow(row, Date.now())) {
       result.adoptable.set(slot, adoptedRender(row, budgetMs))
       adoptedRenders++
@@ -397,18 +418,7 @@ export async function cancelInFlightChildJobs(
     // Video Pro, Edit Video Pro, UGC) is NOT kept on the resume: with its
     // worker gone nothing would finish it, a live one is adopted above, and
     // its re-run reuses the work it already made.
-    const stopInput = (row.input_data ?? null) as Record<string, unknown> | null
-    const stopRow: StopRuleRow = {
-      status: row.status,
-      job_type: row.job_type,
-      provider_task_id: row.provider_task_id,
-      provider_kind: row.provider_kind,
-      provider_call_started_at: row.provider_call_started_at,
-      video_send_started_at: row.video_send_started_at,
-      model: stopInput?.provider,
-      inputType: stopInput?.type,
-    }
-    const leftToFinish = resume ? followedLane(stopRow) && finishesWhenStopped(stopRow) : finishesWhenStopped(stopRow)
+    const leftToFinish = resume ? followedStartedRun : finishesWhenStopped(stopRow)
     if (opts.punitive !== true && leftToFinish) {
       // The resume adopts it for the slot it belongs to — once every other
       // class has taken its slots (`adoptStartedRuns`, after this loop). A

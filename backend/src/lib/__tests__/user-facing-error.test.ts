@@ -5,6 +5,7 @@ import { LlmLaneError, LlmOutputTruncatedError, LlmStreamResponseError, outputCa
 import { providerDetailOf } from "../provider-error-detail.js"
 import { userFacingMessage } from "../user-facing-error.js"
 import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
+import { NETWORK_FAILURE_MESSAGE, NETWORK_TIMEOUT_MESSAGE } from "../network-errors.js"
 
 // A model-lane failure reached the person running a Video Analysis node as
 // "KIE.ai chat-completions gemini-3-flash failed (code 422): The channel is
@@ -122,5 +123,72 @@ describe("a failure the server's passing shortage caused", () => {
     expect(userFacingMessage(new Error("ffmpeg failed: Invalid data found when processing input"), "Unknown error")).toBe(
       "ffmpeg failed: Invalid data found when processing input",
     )
+  })
+})
+
+// Provider network failures (decided 2026-12-10): Suno add-vocals and Gemini
+// TTS jobs failed with "fetch failed" on the person's screen.
+describe("userFacingMessage — a network failure reads as a sentence", () => {
+  const fetchFailed = () =>
+    Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) })
+
+  it("Node's raw fetch failure, on the error or under a wrapper that adds nothing", () => {
+    expect(userFacingMessage(fetchFailed(), "Unknown error")).toBe(NETWORK_FAILURE_MESSAGE)
+    expect(userFacingMessage(new Error("", { cause: fetchFailed() }), "Unknown error")).toBe(NETWORK_FAILURE_MESSAGE)
+    expect(userFacingMessage(new Error("Upload failed: fetch failed", { cause: fetchFailed() }), "Unknown error")).toBe(NETWORK_FAILURE_MESSAGE)
+    expect(userFacingMessage(new TypeError("terminated"), "Unknown error")).toBe(NETWORK_FAILURE_MESSAGE)
+  })
+
+  it("a wrapper that already says what failed keeps its words", () => {
+    // The community install's contract: a Video Overlay layer's failed image fetch names the layer.
+    expect(userFacingMessage(new Error("Layer 1: image could not be fetched", { cause: fetchFailed() }), "Unknown error")).toBe(
+      "Layer 1: image could not be fetched",
+    )
+    expect(userFacingMessage(new Error("Generation failed", { cause: fetchFailed() }), "Unknown error")).toBe("Generation failed")
+  })
+
+  it("a request's own timeout", () => {
+    expect(userFacingMessage(new DOMException("The operation was aborted due to timeout", "TimeoutError"), "Unknown error")).toBe(NETWORK_TIMEOUT_MESSAGE)
+  })
+
+  it("a message that carries raw network words", () => {
+    expect(userFacingMessage(new Error("Upload failed: read ECONNRESET"), "Unknown error")).toBe(NETWORK_FAILURE_MESSAGE)
+  })
+
+  it("a typed provider network failure carries its own sentence", () => {
+    const typed = Object.assign(new Error("The connection to the model's service dropped. Please try again in a moment."), {
+      providerTransport: true,
+      userMessage: "The connection to the model's service dropped. Please try again in a moment.",
+      cause: fetchFailed(),
+    })
+    expect(userFacingMessage(typed, "Unknown error")).toBe("The connection to the model's service dropped. Please try again in a moment.")
+  })
+
+  it("a typed provider network failure under a wrapper with no words of its own still reads its sentence", () => {
+    const typed = Object.assign(new Error("The connection to the model's service dropped. Please try again in a moment."), {
+      providerTransport: true,
+      userMessage: "The connection to the model's service dropped. Please try again in a moment.",
+      cause: fetchFailed(),
+    })
+    expect(userFacingMessage(new Error("", { cause: typed }), "Unknown error")).toBe(typed.userMessage)
+    expect(userFacingMessage(new Error("fetch failed", { cause: typed }), "Unknown error")).toBe(typed.userMessage)
+  })
+
+  it("a wrapper's or a plugin's own sentence wins over a typed network failure deeper on the chain", () => {
+    const typed = Object.assign(new Error("The connection to the model's service dropped. Please try again in a moment."), {
+      providerTransport: true,
+      userMessage: "The connection to the model's service dropped. Please try again in a moment.",
+      cause: fetchFailed(),
+    })
+    expect(userFacingMessage(new Error("Layer 2: the video could not be read", { cause: typed }), "Unknown error")).toBe(
+      "Layer 2: the video could not be read",
+    )
+    // A private plugin vouches for its sentence (`userSafeMessage: true`).
+    const plugin = Object.assign(new Error("Segment 3 could not be started; the finished segments are kept.", { cause: typed }), { userSafeMessage: true })
+    expect(userFacingMessage(plugin, "Unknown error")).toBe("Segment 3 could not be started; the finished segments are kept.")
+  })
+
+  it("a local pipe's EPIPE is not the network", () => {
+    expect(userFacingMessage(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }), "Unknown error")).toBe("write EPIPE")
   })
 })

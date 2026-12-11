@@ -52,6 +52,7 @@ const INTERNAL: ReadonlyArray<readonly [RegExp, string]> = [
   [/^lib\/(cancel-job|job-cancellation)\.ts$/, "cancelling stops work: a deleted job still running can be stopped"],
   [/^lib\/(discard-job-copies|job-finalize|job-policy-gate|job-policy-outputs|job-policy-review|job-scratch|execution-budget)\.ts$/, "a job's own lifecycle: it finishes whether or not it was deleted (job-policy-outputs: a blocked job's owner, whose storage its deleted output gives back)"],
   [/^lib\/seedance-[a-z-]+\.ts$/, "a Seedance job's own lifecycle"],
+  [/^lib\/extend-provider-task\.ts$/, "a followed Extend Video's own task: it finishes whether or not it was deleted"],
   [/^lib\/(llm-[a-z-]+|meter-sync-llm)\.ts$/, "metered LLM billing counts spending, deleted or not"],
   [/^lib\/use-case\/(continue-claim|execution-wrappers|finalize-wrapper)\.ts$/, "a use-case run's own internals"],
   [/^lib\/dedup-fingerprint\.ts$/, "a lookup by idempotency key: the key is freed when its job goes to the Trash (lib/job-trash.ts), so it never finds one"],

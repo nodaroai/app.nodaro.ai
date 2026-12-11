@@ -53,6 +53,12 @@ describe("isRestrictedCoverAddress", () => {
     h.restricted = new Set([copy.slice(CDN.length + 1)])
     expect(isRestrictedCoverAddress(copy)).toBe(true)
     expect(isRestrictedCoverAddress(`${CDN}/evidence/r1/${SOURCE}`)).toBe(true)
+    // A blocked result's file held for review (lib/held-keys.ts): never served.
+    expect(isRestrictedCoverAddress(`${CDN}/held/content-check/11111111-2222-4333-8444-555555555555/${"0".repeat(32)}/a.png`)).toBe(true)
+    // In any spelling that reads as it: escaped, double slashes, a dot segment.
+    for (const path of ["%68eld/content-check/j/r/a.png", "held%2Fcontent-check%2Fj%2Fr%2Fa.png", "/held/content-check/j/r/a.png", "./held/content-check/j/r/a.png", "%65vidence/r1/a.png"]) {
+      expect(isRestrictedCoverAddress(`${CDN}/${path}`), path).toBe(true)
+    }
     expect(isRestrictedCoverAddress(SUNO_ART)).toBe(false)
   })
 })

@@ -55,6 +55,11 @@ export function runFailureClassOf(err: unknown): RunFailureClass {
     if (isPostProcessingError(err)) return "after-delivery"
     if (chainHas(err, (e) => e.contentPolicy === true)) return "content"
     if (creditsHintOf(err) || queueTimeoutHintOf(err) || jobBlockHintOf(err)) return "payer"
+    // A provider call that failed in the network (`ProviderTransportError`,
+    // by its mark) is never the request's fault, though a send that may have
+    // reached the provider is deterministic (not run again): its own class
+    // ("in-provider" for that send) or nothing to say.
+    if (chainHas(err, (e) => e.providerTransport === true)) return markedClassOf(err) ?? "unknown"
     if (
       isDeterministicJobError(err) ||
       inputUnusableHintOf(err) ||

@@ -27,7 +27,7 @@
  * `{"code":200,"msg":"success","data":{"audioId":"39b830ea…","name":"Maya"}}`.
  * `audioId` is read first, `kieAudioId` second. A success response carrying
  * neither is a `DeterministicJobError` — it will not fix itself, and each retry
- * would mint (and bill for) another persona.
+ * would only mint another persona.
  *
  * Own module, not `client.ts`: the shared client is mocked wholesale by every
  * Gemini provider test, and a character failure must never be able to hide in
@@ -37,6 +37,7 @@ import { createHash } from "node:crypto"
 import { config } from "../../lib/config.js"
 import { throwIfJobCancelled } from "../../lib/job-cancellation.js"
 import { providerFetch, readUserSafeMessage, type EgressMeta } from "../egress.js"
+import { providerDeadline, readProviderAnswer } from "../transport-error.js"
 import { requireKieKey, createSanitizedError, KIE_API_BASE, type KieError } from "./client.js"
 import { SOUND_ONLY_SEND, kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { checkKieSend, kieRequestMode, kieSendInert } from "../../lib/content-check-send.js"
@@ -199,7 +200,7 @@ export function omniAudioCacheKey(voice: VideoCharacterVoice, name: string): str
 /**
  * KIE answered a create call with a SUCCESS envelope that carries no usable id.
  * Retrying cannot help (the response shape is not going to change between
- * attempts) and each retry would mint — and bill — another persona/character, so
+ * attempts) and each retry would only mint another persona/character, so
  * the error is marked deterministic (`lib/deterministic-job-error.ts`): the video
  * worker treats the attempt as final and throws BullMQ's `UnrecoverableError`.
  *
@@ -263,17 +264,26 @@ async function postOmniCreate(args: {
       modelKey: meta.modelKey,
       body,
       dimensions: meta.dimensions ?? {},
+      // Not paid work (decided 2026-12-10): KIE documents no price for either
+      // create (providers/kie/CLAUDE.md, "Gemini Omni character references"),
+      // and no credit charge is added for one. A create is a synchronous
+      // registration that answers an id, made before the video task exists; a
+      // second one only mints another id. So a connection that drops after it
+      // may have reached KIE keeps the job's retry, as before, instead of
+      // ending the whole video job (`mayHaveStartedProviderWork`).
+      startsPaidWork: false,
     },
     `${KIE_API_BASE}${path}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
+      signal: providerDeadline(60_000).signal,
     },
   )
 
-  const text = await response.text()
+  // The answer's body read too: a drop there is no paid task left behind.
+  const text = await readProviderAnswer({ provider: "kie", operation }, response, false)
   if (!response.ok) {
     throw createSanitizedError(
       `${label} failed: ${response.status} - ${text}`,

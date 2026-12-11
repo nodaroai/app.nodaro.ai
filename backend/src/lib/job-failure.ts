@@ -26,6 +26,8 @@ import { supabase } from "./supabase.js"
 import { withServerOutput } from "./job-server-output-column.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
 import type { ErrorHint } from "./safety-block.js"
+import { readableFailureText } from "./network-errors.js"
+import { redactProviderDetail } from "./provider-error-detail.js"
 
 /**
  * The live statuses a failure may flip FROM — every in-flight status EXCEPT
@@ -45,7 +47,8 @@ import type { ErrorHint } from "./safety-block.js"
 export const FAILABLE_STATUSES: readonly string[] = IN_FLIGHT_JOB_STATUSES.filter((s) => !isParkedJobStatus(s))
 
 export interface MarkJobFailedInput {
-  /** User-facing. Sliced to 500 HERE so no caller has to remember to. */
+  /** User-facing. Sliced to 500 HERE so no caller has to remember to, and raw
+   *  network words are replaced by a sentence here (`readableFailureText`). */
   readonly error_message: string
   /** Operator-facing, already redacted by the CALLER (`providerDetailOf` /
    *  `redactProviderDetail`). Written whenever the key is present — `null` is
@@ -76,6 +79,23 @@ export interface MarkJobFailedInput {
    *  or a task id since rewrites the stamp, and the flip matches no row
    *  (`lib/reconcile/dead-send.ts`, decided 2026-12-09). Absent: any. */
   readonly whilePreTaskStampIs?: string | null
+  /** Flip only while the row's call stamp (`provider_call_started_at`) and
+   *  finalize claim (`finalize_claimed_at`) are exactly what the caller read
+   *  (`null`: none): a resume that restamped the job, or a finalizer that
+   *  claimed it, since the read makes the flip match no row
+   *  (`lib/reconcile/extend-video.ts`, decided 2026-12-10). Absent: any. */
+  readonly whileStampsAre?: { readonly providerCallStartedAt: string | null; readonly finalizeClaimedAt: string | null }
+  /**
+   * Leave the job's stored files where they are: neither what a video store
+   * kept beside its playable copy nor a set's pictures is discarded by this
+   * failure. Instead, once the row is flipped, the failed row is handed to
+   * this callback (its `server_output`: the stored keys, read by the flip
+   * itself). Passed only by the content check's result block when it holds
+   * the job's files for review (lib/content-check-hold.ts records them, copies
+   * them, then runs these same deleters itself);
+   * `job-policy-result-totality.test.ts` holds that.
+   */
+  readonly keepStoredObjects?: (failedRow: { readonly server_output?: unknown }) => void
 }
 
 /**
@@ -100,13 +120,24 @@ export type JobFailureOutcome = "flipped" | "missed" | "error"
  */
 export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedInput): Promise<JobFailureOutcome> {
   const extra = await extraWithPairedDisplayCost(input.extra)
+  // The backstop: raw network words ("fetch failed", "terminated", a socket
+  // code) never reach the person — they read a sentence. The raw text is kept
+  // for an operator on one server log line, whatever detail the caller gave,
+  // and never in `error_detail`: the job's owner reads that column
+  // (routes/jobs.ts `PUBLIC_JOB_KEYS`), and raw network words can name a
+  // host or an address.
+  const shown = readableFailureText(input.error_message)
+  if (shown !== input.error_message) {
+    console.warn(`[job-failure] job ${jobId}: raw failure text shown as a sentence — ${redactProviderDetail(input.error_message)}`)
+  }
+  const detail = input.error_detail
   const { data, error } = await withServerOutput("id, user_id", (cols) => {
     const flip = supabase
       .from("jobs")
       .update({
         status: "failed",
-        error_message: input.error_message.slice(0, 500),
-        ...(input.error_detail !== undefined ? { error_detail: input.error_detail } : {}),
+        error_message: shown.slice(0, 500),
+        ...(detail !== undefined ? { error_detail: detail } : {}),
         ...(input.error_hint ? { error_hint: input.error_hint } : {}),
         ...(input.reconcile_attempts !== undefined ? { reconcile_attempts: input.reconcile_attempts } : {}),
         ...(input.reconcile_last_error ? { reconcile_last_error: input.reconcile_last_error } : {}),
@@ -121,9 +152,16 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
       : input.whilePreTaskStampIs === null
         ? claimed.eq("provider_kind", "pre-task").is("provider_task_id", null).is("provider_call_started_at", null)
         : claimed.eq("provider_kind", "pre-task").is("provider_task_id", null).eq("provider_call_started_at", input.whilePreTaskStampIs)
+    const stamps = input.whileStampsAre
+    const atCall = stamps === undefined
+      ? pinned
+      : stamps.providerCallStartedAt === null ? pinned.is("provider_call_started_at", null) : pinned.eq("provider_call_started_at", stamps.providerCallStartedAt)
+    const atClaim = stamps === undefined
+      ? atCall
+      : stamps.finalizeClaimedAt === null ? atCall.is("finalize_claimed_at", null) : atCall.eq("finalize_claimed_at", stamps.finalizeClaimedAt)
     // user_id + server_output (695): what a video store kept beside its
     // playable copy, discarded below.
-    return pinned.select(cols)
+    return atClaim.select(cols)
   })
 
   if (error) {
@@ -146,6 +184,17 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
   // Awaited, so a caller that deletes the job's other files next (a review
   // reject) finds these already handled; never throws; lazy like the two above.
   const failedRow = data[0] as { user_id?: unknown; server_output?: unknown }
+  // Both left to the caller when it keeps the job's stored files (a blocked
+  // result held for review records and copies them first, then deletes them
+  // itself), handed the row the flip returned. Never throws.
+  if (input.keepStoredObjects) {
+    try {
+      input.keepStoredObjects({ server_output: failedRow.server_output })
+    } catch {
+      // The caller reads the stored keys again itself.
+    }
+    return "flipped"
+  }
   if (failedRow.server_output) {
     await import("./job-server-output.js").then((m) => m.discardStoredObjectsOfFailedJob(jobId, failedRow)).catch(() => undefined)
   }

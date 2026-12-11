@@ -299,9 +299,10 @@ supplier: on the alternate route a block ends the run where it is, and neither
 the default request nor another route is tried.
 
 A blocked result fails the job through the job-policy gate's own block: its
-output is withheld and the files the job stored are deleted. Its credits are
-returned, unless the block keeps its charge (below). Every other answer lets
-the completion go on.
+output is withheld and the files the job stored are deleted (held for review
+first, when the deployment holds them: below). Its credits are returned,
+unless the block keeps its charge (below). Every other answer lets the
+completion go on.
 
 ### A blocked result's charge
 
@@ -355,8 +356,9 @@ The order is fixed:
    never committed ahead of a failure that might then miss (a cancel that won
    the row). A write that met an error but landed (its answer lost) is
    recognised by the row's own hint, never taken for a lost race.
-2. The files the job stored are deleted, before the settle: a settle can be
-   slow, and a crash in it must not leave a blocked result at its addresses.
+2. The files the job stored are deleted (held for review first, when the
+   deployment holds them), before the settle: a settle can be slow, and a
+   crash in it must not leave a blocked result at its addresses.
 3. The charge is settled (`keepBlockedCharge`), through the finalize step-5
    settle itself (`lib/finalized-settle.ts`, handed in by the completion
    funnel), with the completion's own settlement inputs and no other cost.
@@ -465,6 +467,154 @@ one that throws, answers in a shape the platform does not read, or gives no
 answer within the wait the checker asks for (kept within the platform's own
 range). Either way the record names what went wrong. A job's own end
 (cancelled, stopped) is never the check's failure.
+
+### A blocked result's held files
+
+A result the check blocks can keep its files for 7 days (a constant,
+`CONTENT_CHECK_HOLD_DAYS`) so an admin can review the block, instead of losing
+them at once (decided 2026-12-09). It is off by default on every deployment
+(`CONTENT_CHECK_HOLD_FILES`, docs/deployment.md), set on EVERY service of an
+install (the API, which runs the reconcile cron and the admin route, and every
+worker). With it off, a block holds nothing and copies nothing; two things run
+whatever it says (decided 2026-12-10): every blocked result's public addresses
+are dropped from the edge cache where a purge is configured, and the reconcile
+cron's clean-up of held files (two reads of an empty partial index a tick when
+nothing is held).
+
+**Must be true before it is turned on** (the operator checklist is in
+docs/deployment.md). The held files sit in the media bucket itself, under
+`held/content-check/<job>/<128-bit random>/<name>`, and the bucket is public
+on the cloud deployment. So, first:
+
+1. the media hosts refuse the path `/held/*` at the edge, on the decoded path
+   and on the image and media transform paths too, beside the rule that refuses
+   `/evidence/*`, on every host serving `R2_PUBLIC_URL` and
+   `R2_PUBLIC_FALLBACK_DOMAIN`;
+2. the bucket has no other public address (an R2 bucket's own **r2.dev**
+   address is off, or covered by the same rule);
+3. from outside, a canary object under `held/` is refused on each public host,
+   in each spelling listed in the checklist.
+
+The edge rule stays in place as long as anything exists under `held/`. A
+self-hosted bucket on a custom endpoint (`R2_ENDPOINT`) is given a policy that
+denies `held/*` when the API boots (`ensureStorageBucket`); a failed write is
+only logged, so the operator checks the policy is in place. Nothing in the code
+can check any of this.
+
+**What is held.** Only a block the checker did not mark severe (a severe
+block's files are deleted at once, as before), with a record of the check, on
+a deployment that deletes (`STORAGE_DELETES=skip` holds nothing). The files
+held are exactly the ones the block deletes: the job's own output files, and
+what its video store kept beside them (a kept original, a raw clip). Another
+job's file the output names is neither held nor deleted. A held copy does not
+count against its owner's storage, and its owner can reach none of it: the
+job, its error and every read of it are what they were without a hold.
+
+**The order** (`lib/content-check-hold.ts`). The gate decides the hold once,
+before the job is failed, and fails it with `keepStoredObjects`: the failure
+deletes nothing of the job's stored files and hands back the row it failed
+(the stored keys it read). Then:
+
+1. Right after the failure, before the refunds, the settle or anything slow,
+   the check's record takes the planned held keys, the source keys,
+   `held_until`, `held_state = 'pending'` and the record's claim
+   (`held_attempt_at`; migration 945). A record that cannot take it (a
+   database without the migration included) holds nothing: the files are
+   deleted as without a hold, and nothing is copied. From here on, a process
+   that dies leaves a `pending` record the sweep finishes.
+2. Each file is copied to its held key, all within two minutes: private
+   whatever the deployment's public object ACL is, and stored with
+   `Cache-Control: private, no-store`. A source already gone, a file larger
+   than one copy call takes, a copy that fails or one not reached in time is
+   recorded as not held.
+3. The block's own deleters run, the same ones as without a hold: the store's
+   own record claimed and given back, a set's pictures, the output files
+   deleted and their storage given back. Every file is deleted, held or not.
+   A stored key found since the plan is planned before any copy; one the plan
+   cannot take (its record write failed) is never copied, is deleted with the
+   rest, and is recorded as not held.
+4. The record is marked `held`, each file's outcome recorded: only when the
+   job's store record was read and its claims ran. A store record that cannot
+   be read is never taken as "nothing stored": the record stays `pending`, and
+   the sweep plans any stored key it then finds before copying it.
+5. LAST, after the money (the kept charge's settle, or the refund and its
+   record), the public addresses are dropped from the edge cache, within 15
+   seconds in all; it never delays or fails the block.
+
+On a kept charge, steps 2 to 4 come before the settle, as the plain delete
+does; on a refunded block, after the refund.
+
+**One runner at a time.** A runner works on a record only under its claim,
+renewed by a compare-and-set before each copy and before the deleters, and the
+final mark lands only under it. A runner that lost the record stops where it
+is: two runners never both delete or both give the same bytes back. Another
+runner takes a record only once its claim is older than 10 minutes: a block
+applied again to a record a live runner holds claims, deletes and gives back
+nothing.
+
+**Every blocked result is purged at the edge**, held or not: a severe block,
+the switch off, and every fallback above go through the same purge
+(`purgeBlockedResultAddresses`), last, after their deletes and the money,
+bounded to 15 seconds for the whole job. With the switch on, a purge not
+configured or failed is an alert and a report (`content-check-held-not-purged`).
+With it off, not configured is silent and a failure is one warning in the log,
+no alert and no report. If the files module cannot be loaded at all, the block
+deletes the files as it did before the hold existed, the money moves as
+always, and the failure is logged once per process.
+
+**Clean-up**, in the reconcile cron, on every tick, whatever the switch says
+and whether or not a checker is registered in that process, only where
+storage deletes are on. This install's records only, at most 50 of each a
+tick, each on its own (claimed first, so a failing one waits ten minutes
+instead of blocking the others):
+
+- a `pending` record unclaimed for 10 minutes and not yet expired is finished:
+  copied only while the switch is on and the record is not severe (the sweep
+  reads the severity again), then steps 3 to 5;
+- ANY record past `held_until`, `pending` or `held`, has its held copies
+  deleted and is marked `purged` once storage confirms every key gone; a
+  `pending` one has its public files deleted and purged at the edge first.
+  The expiry is the one condition, so no held copy outlives its 7 days;
+- only with the switch on, once a day: held files older than 8 days that no
+  `pending` or `held` record of their job names are deleted. The match is by
+  the job id in the key, then by the exact key, against records of any install
+  (staging and production share the bucket and the database). It relies on
+  the hold (7 days) being shorter than this age (8 days), and on the record
+  being written before any copy.
+
+A database without migration 945, or without the table, has nothing held:
+every read answers nothing to do, with no error per tick. The sweeps' index is migration 946, built in a
+transaction of its own.
+
+**Viewing.** Admin → Content Check offers **Held files** only on a blocked
+result with at least one file held (the checks list carries each blocked
+result's hold state and held count, never a key: a hold finished with the
+switch off, or whose every copy failed, offers nothing). A picture up to 20 MB is shown inline; a video, a
+sound, any other file and a larger picture are offered as a download, fetched
+only when asked for. Any admin may view them, like the page's other reads. The
+manifest names counts, kinds, sizes, the state and the expiry, never a key or
+an address. Each file is streamed through the API, only while its record holds
+it, and only after its `admin_actions` row (`content_check_held_view`) is
+written; every request that streams writes one, a ranged one too, and one that
+cannot be written serves nothing (503). A file is served private, never
+cached, `nosniff`, with a sandboxing content security policy, inline only as a
+picture, video or audio type, and as a download otherwise. There is no action
+that releases a block judged wrong.
+
+**Unreachable in code.** `held/` is a kept prefix: the media bucket's delete
+helpers skip it, and only the hold's own delete removes a held key
+(`lib/held-objects.ts`). No writer writes a held key and no copy reads or
+writes one, and no public address is built for one (`r2Url`). The byte
+readers answer one as not present; only the admin's stream reads its bytes.
+The metadata readers (a HEAD for size and type) still answer for a held key:
+they give no bytes. A held path in any spelling is never a job's own file
+(`isOwnedObjectKey`). The job input gate, the download and image proxies and
+the cover checks refuse an address naming the held or evidence prefix in any
+spelling that decodes or normalises to it (`lib/reserved-storage-paths.ts`:
+`%68eld/`, `held%2F`, `//held/`, `./held/`, `..` segments, any case). No log
+line or error names a held key's random part, whatever its spelling. What the
+code cannot do is stop the bucket's own public hosts from serving the path:
+that is the edge rule above.
 
 ### Which jobs went with answered texts
 
@@ -603,7 +753,10 @@ Every check is one row of `content_checks` (server-only), with the
 environment, the job, the hook, the supplier, the model and the decision. An
 `enforce` block of a result also records whether its charge was kept
 (`charge_kept`): `true` once the kept charge is settled, `false` when it was
-refunded, empty while the settle is still open. What
+refunded, empty while the settle is still open. A blocked result whose files
+are held records them there too (`held_state`, `held_keys`, `held_sources`,
+`held_until`, `held_purged_at`, and the claim `held_attempt_at`; migration 945,
+its sweep index 946): only its keys and their source keys, never an address. What
 the checker adds to the record is kept only as short words (a slug) and
 figures, a few named ones at most; anything else is dropped before the row is
 written, so no text or address can be stored there.
@@ -752,3 +905,19 @@ run, once the database may hold an answered request.
 
   `supabase/tests/content-check-charge-kept.behavior.sql` proves the settles
   on the real schema.
+- `workers/__tests__/job-policy-result-totality.test.ts` holds the held files:
+  only the content check's result block passes `keepStoredObjects`, deciding
+  it once from the switch, the severity, the record and the delete setting,
+  and passing it on every write of the block; a policy's own block never
+  holds; only `lib/content-check-hold.ts` names the hold's columns; and the
+  gate writes a hold's record after the failure and before the refunds and
+  the settle. `lib/__tests__/reserved-storage-paths.test.ts` holds the
+  spellings the gates refuse and the redaction of every one.
+  `lib/__tests__/storage-delete-census.test.ts` and
+  `media-delete-totality.test.ts` list the hold's own delete,
+  `object-acl-coverage.test.ts` its private copy, and
+  `job-output-files-census.test.ts` its key. `lib/__tests__/content-check-hold.test.ts`,
+  `held-objects.test.ts`, the storage, address-gate and cover tests, the
+  gate's own tests and `ee/routes/__tests__/admin-content-check-held.test.ts`
+  hold the rest; `supabase/tests/content-check-held-files.behavior.sql`
+  proves the record on the real schema.

@@ -127,6 +127,10 @@ export interface ContentCheckListRow {
   chargeKept: boolean | null
   review: ContentCheckReviewValue | null
   reviewedAt: string | null
+  /** A blocked result's hold (decided 2026-12-09), when the server read it: the page offers files only when "held"… */
+  heldState?: HeldFilesState
+  /** …with at least one copy held (a hold whose every file could not be copied, or one finished with the switch off, has none). */
+  heldCount?: number
 }
 
 export interface ContentCheckList {
@@ -241,6 +245,31 @@ export interface StuckCharges {
 /** What an admin's action on a stuck charge did. */
 export type StuckChargeOutcome = string
 
+/** Where a blocked result's held files stand (decided 2026-12-09): none held, being held, held, or deleted. */
+export type HeldFilesState = "none" | "pending" | "held" | "purged"
+export type HeldFileKind = "image" | "video" | "audio" | "other"
+
+/** One held file: its kind and size, never a key or an address. */
+export interface HeldFile {
+  index: number
+  kind: HeldFileKind
+  sizeBytes: number | null
+  /** Whether a held copy exists (false: it could not be held, and was deleted all the same). */
+  held: boolean
+  /** The job's own output, or a file its video store kept beside it. */
+  from: "output" | "stored"
+}
+
+/** A blocked check's held files. */
+export interface HeldFiles {
+  state: HeldFilesState
+  heldUntil: string | null
+  purgedAt: string | null
+  count: number
+  heldCount: number
+  files: HeldFile[]
+}
+
 /** A request the server answered with a failure: its code and sentence, and the HTTP status. */
 export class ContentCheckApiError extends Error {
   readonly code: string
@@ -354,4 +383,21 @@ export async function fetchStuckCharges(): Promise<StuckCharges> {
 /** Settle one now (the same settle the sweep runs) or refund it; answers what it did. */
 export async function actOnStuckCharge(checkId: string, action: "settle" | "refund"): Promise<StuckChargeOutcome> {
   return (await sendData<{ outcome: StuckChargeOutcome }>("POST", `/stuck-charges/${encodeURIComponent(checkId)}/${action}`, {})).outcome
+}
+
+/** A blocked check's held files: counts, kinds, sizes, state and expiry (404: nothing held for it here). */
+export function fetchHeldFiles(checkId: string): Promise<HeldFiles> {
+  return getData(`/checks/${encodeURIComponent(checkId)}/held`)
+}
+
+/**
+ * One held file's bytes, through the admin route (each view is recorded in the
+ * admin log before it is served). Downloaded whole and shown from an object
+ * URL: an element cannot send the session header, and there is no public
+ * address to fall back on, by design.
+ */
+export async function fetchHeldFileBlob(checkId: string, index: number): Promise<Blob> {
+  const res = await fetch(`${BASE}/checks/${encodeURIComponent(checkId)}/held/${index}`, { headers: await getAuthHeaders() })
+  if (!res.ok) throw await failureFrom(res)
+  return res.blob()
 }

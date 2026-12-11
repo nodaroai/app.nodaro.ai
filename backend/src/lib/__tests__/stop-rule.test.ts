@@ -161,12 +161,19 @@ describe("the lanes and the error", () => {
       expect({ provider, follows: followsStartedRunToEnd(provider) }).toEqual({ provider, follows })
       expect({ provider, lane: followedLane({ job_type: "extend-video", model: provider }) }).toEqual({ provider, lane: follows })
     }
-    // What that reads today: every Seedance 2.x extend, HappyWan's, HappyWan Prime's and Kling 4.0's; not Gemini Omni Flash 1.2's (its own lane).
-    expect(followsStartedRunToEnd("kling-4-extend")).toBe(true)
-    expect(followsStartedRunToEnd("happywan-extend")).toBe(true)
-    expect(followsStartedRunToEnd("happywan-prime-extend")).toBe(true)
-    expect(followsStartedRunToEnd("seedance-2-0-extend")).toBe(true)
-    expect(followsStartedRunToEnd("gemini-omni-flash-1-2-extend")).toBe(false)
+    // What that reads today, by name, so a recipe that joins or leaves either
+    // side is a change this test is told of: every Seedance 2.x extend,
+    // HappyWan's, HappyWan Prime's and Kling 4.0's; not Gemini Omni Flash
+    // 1.2's (its own lane).
+    expect(recipes.filter(([p]) => followsStartedRunToEnd(p)).map(([p]) => p).sort()).toEqual([
+      "happywan-extend",
+      "happywan-prime-extend",
+      "kling-4-extend",
+      "seedance-2-0-extend",
+      "seedance-2-5-extend",
+      "seedance-2-5-flash-extend",
+    ])
+    expect(recipes.filter(([p]) => !followsStartedRunToEnd(p)).map(([p]) => p)).toEqual(["gemini-omni-flash-1-2-extend"])
   })
 
   it("the Seedance extends, listed by id before, are followed as before; a retired id is not", () => {

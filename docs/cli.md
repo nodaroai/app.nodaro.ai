@@ -474,6 +474,14 @@ nodaro voice remix --text <text> --description <desc> [--user-prompt <text>] [--
                                                          # speak a text in a described voice, without cloning
 nodaro voice dub --audio <url> --target-language <code> [--source-language <code>] [--num-speakers <1-20>] [--disable-voice-cloning] [--drop-background-audio] [--watch] [--poll-interval <ms>] [--json]
                                                          # dub into another language while preserving each speaker's voice
+nodaro voice dub --provider seed-audio-1-5-dubbing --video <url> --target-language <code> [--output-format mp3|wav] [--watch] [--json]
+                                                         # Seed Audio 1.5: dub a 4-360 s video (Chinese or English speech) into one of its 30
+                                                         # languages; priced per second of the video (nodes/ai-audio/dubbing.md#seed-audio-15)
+nodaro voice dialogue --line "Voice: text" [--line ...] [--model <id>] [--stability <n>] [--similarity <n>] [--language <code>] [--seed <n>] [--text-normalization auto|on|off] [--watch] [--json]
+                                                         # voice a multi-speaker script as one audio file (ElevenLabs Dialogue v3 by default)
+nodaro voice dialogue --model seed-audio-1-5 --prompt <scene> [--reference-audio <url> ...|--reference-image <url>] [--output-format mp3|wav] [--watch] [--json]
+                                                         # Seed Audio 1.5: the whole scene from one prompt, every spoken line in double quotes;
+                                                         # up to 6 reference voices or one scene image; priced per second it makes
 nodaro voice clones list [--json]                        # your own voices: the designed voices you saved, and clones made before cloning was retired
 nodaro voice clones delete <id> [--json]                 # delete one (the clone_id column) — frees its place in your saved voices
 
@@ -542,7 +550,7 @@ nodaro media generate-mask <imageUrl> <prompt> [--threshold <n>] [--watch] [--po
                                                          # mask image (white = the subject). --threshold 0-1 (default 0.3; lower selects more). The job's
                                                          # output carries maskUrl (the mask) and imageUrl (the source, passed through) — feed both to an
                                                          # inpainting edit. Price: GET /v1/credits/model-cost?model=generate-mask. See docs/nodes/ai-image/generate-mask.md.
-nodaro media split-layers <imageUrl> [--max-layers <1-99>] [--size 1K|1.5K|2K|auto] [--prompt <text>] [--session <id>] [--idempotency-key <key>] [--watch] [--poll-interval <ms>] [--json]
+nodaro media split-layers <imageUrl> [--model seedream-5.5|nano-banana-3] [--resolution 1K|2K|4K|8K] [--max-layers <1-99>] [--size 1K|1.5K|2K|auto] [--prompt <text>] [--session <id>] [--idempotency-key <key>] [--watch] [--poll-interval <ms>] [--json]
                                                          # splits one image into a base picture and separate layers, each element on its own
                                                          # transparent PNG. --max-layers (default 9) caps the layers: more elements merge into fewer
                                                          # layers, none is dropped. --size is each image's pixel budget (1K, the default, is about one
@@ -557,6 +565,9 @@ nodaro media split-layers <imageUrl> [--max-layers <1-99>] [--size 1K|1.5K|2K|au
                                                          # nodes.quote states a run's hold before it starts. --session files the job in one of your
                                                          # generation sessions; --idempotency-key (8+ characters) makes a retry answer the job the
                                                          # first request started instead of starting a second one.
+                                                         # --model nano-banana-3 (default seedream-5.5) takes --resolution (each image's size, default 1K)
+                                                         # instead of --max-layers and --size, decides the layer count itself (each layer covers the
+                                                         # whole picture) and is charged per image returned, held for 10 images.
 nodaro media video-overlay <videoUrl> [layerUrls...] [--at <start[-end]>...] [--preset card|corner-badge|full-frame] [--corner top-left|top-right|bottom-left|bottom-right] [--layers-file <path>] [--aspect 16:9|9:16|1:1|4:5] [--base-fit cover|contain] [--background-color <hex>] [--layout video-bottom|video-top|stack-whole|stack-filled|pip] [--base-box <json>] [--watch] [--poll-interval <ms>] [--json]
                                                          # 1-20 timed image or video layers over a video in one local FFmpeg render (no AI). Positional
                                                          # URLs are IMAGE layers: one --at per URL, in order ("3" = from 3 s to the end, "1.2-2.6");
@@ -595,6 +606,9 @@ nodaro media save <url> [--filename <name>] [--type image|video|audio] [--watch]
 
 # Audio — the primitives Voice Changer Pro composes, standalone, plus speech-to-text
 nodaro audio separate --audio <url> [--mode vocal_instrumental|stems] [--quality auto|fast|best] [--watch] [--poll-interval <ms>] [--json]
+nodaro audio separate --audio <url> --provider seed-audio-1-5-separation [--prompt <tracks wanted>] [--output-format mp3|wav] [--watch] [--json]
+                                                         # Seed Audio 1.5 (2-360 s): dialogue, sound effects and music, or the tracks --prompt names;
+                                                         # priced per second of every track it returns (nodes/ai-audio/audio-separation.md#seed-audio-15)
 nodaro audio isolate --audio <url> [--watch] [--poll-interval <ms>] [--json]
 nodaro audio fx --audio <url> [--preset <preset>] [--mix <0-100>] [--delay <20-2000>] [--decay <0-1>] [--eq-low <db>] [--eq-high <db>] [--watch] [--poll-interval <ms>] [--json]
 nodaro audio mix --audio <url> --audio <url> ... [--volumes <csv>] [--duck-under <index> [--duck-amount <0-100>]] [--watch] [--poll-interval <ms>] [--json]

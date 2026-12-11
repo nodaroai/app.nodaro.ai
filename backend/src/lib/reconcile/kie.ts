@@ -9,6 +9,8 @@ import { userFacingMessage } from "../user-facing-error.js"
 import { isDrainAbortError } from "../worker-drain.js"
 import type { UnitRecover } from "../../nodes/kit.js"
 import { unitRecoverOf } from "./unit-recovery.js"
+import { isFollowedExtendTaskRow } from "../extend-sent-task.js"
+import { followedExtendIsHeld, leaveHeldExtend, requeueFollowedExtend } from "./extend-video.js"
 import {
   safetyBlockOf,
   inputVideoRefusedOf,
@@ -640,6 +642,23 @@ export async function reconcileKieJob(row: KieJobRow, opts?: ReconcileOpts): Pro
   // own mapping (only Nemotron saves a KIE task id on this job type), and never
   // through the NOT_GENERIC_RECOVERABLE bump it is listed in.
   if (row.job_type === "transcribe") return reconcileKieTranscribeJob(row, opts)
+
+  // A followed Extend Video's task is the RAW extension, never its deliverable
+  // (decided 2026-12-10): no generic delivery below may take it. While a queue
+  // entry holds the job its handler finishes it, and another environment's job
+  // is that environment's (production's, when it names none) — each until the
+  // job's declared budget has passed, then failed and refunded; with none
+  // left, a task the provider failed fails fast + refunds, and any other
+  // queues the job again once to be finished (reconcile/extend-video.ts).
+  if (isFollowedExtendTaskRow(row)) {
+    if (await followedExtendIsHeld(row)) return leaveHeldExtend(row)
+    try {
+      await singlePoll(row, 1)
+    } catch (err) {
+      if (isUpstreamKieFailure(err)) return failOrBumpPolled(row, err, opts)
+    }
+    return requeueFollowedExtend(row)
+  }
 
   let result: Awaited<ReturnType<typeof singlePoll>>
   try {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useT } from "@/lib/i18n"
 import { fetchHeldOutputBlob, type ReviewMediaKind } from "@/ee/lib/review-api"
+import { fetchHeldFileBlob } from "@/ee/lib/content-check-api"
 
 /**
  * The held output, previewed from bytes the admin route streamed.
@@ -12,15 +13,21 @@ import { fetchHeldOutputBlob, type ReviewMediaKind } from "@/ee/lib/review-api"
  * bytes come down authenticated, become an object URL for exactly as long as
  * this card is mounted, and are revoked on the way out — the revoke is not
  * housekeeping, it is the end of the object's reachability in the tab.
+ *
+ * Admin → Content Check shows a blocked result's held files with it too
+ * (`heldCheckId`: the check whose file `index` is read, through its own route).
  */
 export function MediaPreview({
   jobId,
   index,
   mediaKind,
+  heldCheckId,
 }: {
   readonly jobId: string
   readonly index: number
   readonly mediaKind: ReviewMediaKind
+  /** A content check's held file instead of a held job's output. */
+  readonly heldCheckId?: string
 }) {
   const t = useT()
   const [src, setSrc] = useState<string | null>(null)
@@ -33,7 +40,7 @@ export function MediaPreview({
     setFailed(false)
     void (async () => {
       try {
-        const blob = await fetchHeldOutputBlob(jobId, index)
+        const blob = heldCheckId ? await fetchHeldFileBlob(heldCheckId, index) : await fetchHeldOutputBlob(jobId, index)
         if (cancelled) return
         objectUrl = URL.createObjectURL(blob)
         setSrc(objectUrl)
@@ -45,7 +52,7 @@ export function MediaPreview({
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [jobId, index])
+  }, [jobId, index, heldCheckId])
 
   if (failed) {
     return (

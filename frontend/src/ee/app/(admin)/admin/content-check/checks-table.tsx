@@ -11,6 +11,9 @@
  * - Account: its address (else the start of its id), linked to its admin
  *   page, with a button that keeps the list to it.
  * - Charge kept: shown only where credits exist.
+ * - Held files: on a blocked result with at least one file held for review
+ *   (its hold's state and held count, read by the server with the page),
+ *   opened in a dialog (held-files-dialog.tsx).
  * - In its own scroll box, so a phone scrolls the table and never the page.
  */
 import { Link } from "react-router-dom"
@@ -20,6 +23,7 @@ import type { ContentCheckListRow, ContentCheckReviewValue } from "@/ee/lib/cont
 import { JobPageLink } from "../jobs/job-detail-view"
 import { DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatWhen } from "./format"
 import { useSupplierLabel } from "./supplier-labels"
+import { HeldFilesButton } from "./held-files-dialog"
 
 const CELL = "whitespace-nowrap p-2 align-top"
 const NONE = "—"
@@ -93,11 +97,14 @@ function CheckRow({
         ) : NONE}
       </td>
       <td className={CELL}>
-        {row.jobId ? (
-          <JobPageLink jobId={row.jobId} className="inline-flex min-h-11 min-w-11 items-center gap-1 text-sm underline-offset-4 hover:underline">
-            Open
-          </JobPageLink>
-        ) : NONE}
+        <span className="inline-flex items-center gap-2">
+          {row.jobId ? (
+            <JobPageLink jobId={row.jobId} className="inline-flex min-h-11 min-w-11 items-center gap-1 text-sm underline-offset-4 hover:underline">
+              Open
+            </JobPageLink>
+          ) : NONE}
+          {row.hook === "result" && row.decision === "blocked" && row.heldState === "held" && (row.heldCount ?? 0) > 0 && <HeldFilesButton checkId={row.id} />}
+        </span>
       </td>
       {showCharge && <td className={CELL}>{chargeText(row.chargeKept)}</td>}
       <td className={CELL}>

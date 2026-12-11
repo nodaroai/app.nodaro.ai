@@ -22,6 +22,7 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 
 const SRC = join(__dirname, "..", "..")
 
@@ -239,5 +240,79 @@ describe("no finalizeJobWithMedia caller throws on { ok: false }", () => {
         `NOT an error — the job is parked on a human — and throwing turns it into a BullMQ retry ` +
         `loop against a pending_review row the pickup CAS refuses.\n\n${offenders.join("\n")}`,
     ).toEqual([])
+  })
+})
+
+/**
+ * A blocked result's files held for review (lib/content-check-hold.ts,
+ * decided 2026-12-09). Two facts decide whether a failed job's files can
+ * outlive it, so who may say them is held here, on the source:
+ *  1. only the content check's result block (`failBlockedJob`, in
+ *     lib/job-policy-gate.ts) passes `keepStoredObjects` to the failure
+ *     funnel, and only when its hold is decided; the hold then runs the
+ *     deleters the funnel skipped;
+ *  2. only lib/content-check-hold.ts names the hold's columns of
+ *     `content_checks`: it writes the record and the sweeps, and every reader
+ *     (the admin route) goes through it.
+ */
+describe("who keeps a failed job's stored files, and who writes the hold", () => {
+  const HOLD_COLUMNS = /\b(held_state|held_sources|held_purged_at|held_attempt_at|held_keys|held_until)\b/
+  // Read once (the whole tree, comments blanked), on first use, for the tests below.
+  let scanned: Array<{ file: string; src: string }> | null = null
+  const sources = () =>
+    (scanned ??= tsFiles(SRC).map((abs) => ({ file: abs.slice(SRC.length + 1).split("\\").join("/"), src: blankComments(readFileSync(abs, "utf8")) })))
+
+  it("only failBlockedJob passes keepStoredObjects, and only with its hold decided", { timeout: scaledTimeout(30_000) }, () => {
+    const users = sources().filter((f) => f.file !== "lib/job-failure.ts" && /\bkeepStoredObjects\b/.test(f.src)).map((f) => f.file)
+    expect(users).toEqual(["lib/job-policy-gate.ts"])
+    const gate = readFileSync(join(SRC, "lib/job-policy-gate.ts"), "utf8")
+    const failBlocked = gate.slice(gate.indexOf("function failBlockedJob("), gate.indexOf("async function undoBlockedJob("))
+    expect(failBlocked).toContain("...(holdFiles ? { keepStoredObjects: holdFiles } : {}),")
+    expect(gate.match(/\bkeepStoredObjects\b/g)).toHaveLength(1)
+    // The funnel skips both of its discards for it, and nothing else.
+    const failure = readFileSync(join(SRC, "lib/job-failure.ts"), "utf8")
+    expect(failure).toMatch(/if \(input\.keepStoredObjects\) \{[\s\S]*?return "flipped"\n {2}\}/)
+  })
+
+  it("the hold is decided once, from the switch, severity, the record and the delete setting, and every write of the block carries it", () => {
+    const gate = readFileSync(join(SRC, "lib/job-policy-gate.ts"), "utf8")
+    const decide = gate.slice(gate.indexOf("function blockHoldsFiles("), gate.indexOf("export async function applyContentCheckResultBlock("))
+    expect(decide).toMatch(/if \(!contentCheckHoldFilesOn\(\) \|\| block\.severe \|\| storageDeletesSkipped\(\)\) return null/)
+    const body = gate.slice(gate.indexOf("export async function applyContentCheckResultBlock("), gate.indexOf("async function ownResultBlock("))
+    const writes = [...body.matchAll(/\bfailBlockedJob\(([^)]*)\)/g)]
+    expect(writes.length).toBe(3)
+    for (const w of writes) expect(w[1]!.trim().endsWith("holdFiles")).toBe(true)
+    // Only the content check's own block holds: a policy's block deletes as it always has.
+    const applyBlock = gate.slice(gate.indexOf("async function applyBlock("), gate.indexOf("function failBlockedJob("))
+    expect(applyBlock).toMatch(/failBlockedJob\(jobId, fields, policyId, userMessage, rowOutputData\)/)
+    expect(applyBlock).toMatch(/undoBlockedJob\(jobId, fields, rowOutputData, rowInputData\)/)
+  })
+
+  it("only lib/content-check-hold.ts names the hold's columns, and only the gate starts a hold", { timeout: scaledTimeout(30_000) }, () => {
+    const named = sources().filter((f) => HOLD_COLUMNS.test(f.src)).map((f) => f.file)
+    expect(named).toEqual(["lib/content-check-hold.ts"])
+    const starters = sources().filter((f) => f.file !== "lib/content-check-hold.ts" && /\b(beginBlockedResultFiles|finishBlockedResultFiles|purgeBlockedResultAddresses)\(/.test(f.src)).map((f) => f.file)
+    expect(starters).toEqual(["lib/job-policy-gate.ts"])
+  })
+
+  it("the gate writes a hold's record right after the failure, before the money; the files after the refund; the edge purge last", () => {
+    const gate = readFileSync(join(SRC, "lib/job-policy-gate.ts"), "utf8")
+    const body = gate.slice(gate.indexOf("export async function applyContentCheckResultBlock("), gate.indexOf("async function ownResultBlock("))
+    const begin = body.indexOf("files.beginBlockedResultFiles(")
+    const settle = body.indexOf("charge.keepBlockedCharge(")
+    const refund = body.indexOf("await refundReservedCreditsForJob(")
+    const refundRecorded = body.indexOf("await recordChargeRefunded(")
+    expect(begin).toBeGreaterThan(body.lastIndexOf("failBlockedJob("))
+    expect(begin).toBeLessThan(settle)
+    expect(begin).toBeLessThan(refund)
+    // The kept path: files, then the settle, then the purge. The refund path: refund, files, record, purge.
+    const removes = [...body.matchAll(/await removeFiles\(\)/g)].map((m) => m.index!)
+    expect(removes).toHaveLength(2)
+    expect(removes[0]!).toBeLessThan(settle)
+    expect(removes[1]!).toBeGreaterThan(refund)
+    const purges = [...body.matchAll(/files\.purgeBlockedResultAddresses\(/g)].map((m) => m.index!)
+    expect(purges).toHaveLength(2)
+    expect(purges[0]!).toBeGreaterThan(settle)
+    expect(purges[1]!).toBeGreaterThan(refundRecorded)
   })
 })

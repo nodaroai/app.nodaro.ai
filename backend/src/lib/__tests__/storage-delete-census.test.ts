@@ -81,6 +81,11 @@ const RAW_DELETES_ALLOWED: Readonly<Record<string, { count: number; why: string;
     why: "a separate bucket with its own artifact cleanup lane; the retry pass deletes from the media bucket only",
     setting: "asks",
   },
+  "lib/held-objects.ts": {
+    count: 1,
+    why: "a blocked result's held files (lib/held-keys.ts) sit under a kept prefix the delete helpers skip on purpose: their own delete, of content-check held keys alone; the expiry sweep keeps a record until storage confirms its keys gone, so a failure is tried again on the next pass",
+    setting: "asks",
+  },
   "ee/lib/editor-projects/bucket.ts": {
     count: 1,
     why: "the video-editor projects' private bucket (EDITOR_PROJECTS_BUCKET); the retry pass deletes from the media bucket only, and a failed delete leaves an orphan no row can name (keys are never reused)",

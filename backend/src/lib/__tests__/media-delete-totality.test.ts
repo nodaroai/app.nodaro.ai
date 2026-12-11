@@ -43,6 +43,9 @@ describe("physical object deletion boundaries", () => {
       "services/scene3d-artifacts/object-store.ts": 1,
       // The video-editor projects' own private bucket; cannot be the public bucket.
       "ee/lib/editor-projects/bucket.ts": 1,
+      // A blocked result's held files: content-check held keys alone (any other
+      // key throws before anything is sent), never a retained snapshot's.
+      "lib/held-objects.ts": 1,
     })
   })
 })

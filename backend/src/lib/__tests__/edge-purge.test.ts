@@ -64,3 +64,27 @@ describe("configured", () => {
     expect(await purgeEdgeTags(["t"])).toEqual({ status: "failed", error: "socket hang up" })
   })
 })
+
+describe("an overall bound (opts.signal)", () => {
+  it("stops a call under way when it aborts, and makes no further call", async () => {
+    configure()
+    const controller = new AbortController()
+    fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      controller.abort()
+      expect(init.signal?.aborted).toBe(true)
+      throw new DOMException("aborted", "AbortError")
+    })
+    const urls = Array.from({ length: PURGE_URLS_PER_CALL * 3 }, (_, i) => `https://cdn.example.test/${i}.png`)
+    const outcome = await purgeEdgeUrls(urls, { signal: controller.signal })
+    expect(outcome.status).toBe("failed")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("an overall bound already spent asks nothing", async () => {
+    configure()
+    const controller = new AbortController()
+    controller.abort()
+    expect(await purgeEdgeUrls(["https://cdn.example.test/a.png"], { signal: controller.signal })).toEqual({ status: "failed", error: "the purge ran out of time" })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

@@ -542,7 +542,8 @@ async function rehostOwnMedia(url: string, fields: Readonly<Record<string, strin
   for (const [name, value] of Object.entries(fields)) form.append(name, value)
   form.append("file", new Blob([new Uint8Array(buffer)], { type: mime }), uploadNameFor(mime))
   const res = await providerFetch(
-    { provider: "nodaro", operation: "nodaro.upload", modelKey: null, body: undefined, dimensions: {} },
+    // An upload starts nothing paid: a dropped one keeps its queue retries.
+    { provider: "nodaro", operation: "nodaro.upload", modelKey: null, body: undefined, dimensions: {}, startsPaidWork: false },
     `${nodaroCloudBase()}/v1/upload`,
     {
       method: "POST",

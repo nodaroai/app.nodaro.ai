@@ -1,4 +1,4 @@
-import { layerSplitMaxLayers, layerSplitPrompt, layerSplitSize } from "@nodaro/render-rules"
+import { layerSplitRunSettings } from "@nodaro/render-rules"
 import type { UnitRoute } from "../kit.js"
 import { creditGuard, reserveCreditsForJob } from "../../middleware/credit-guard.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../../lib/request-helpers.js"
@@ -8,9 +8,9 @@ import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { insertJobIdempotent } from "../../lib/insert-job.js"
 import { enqueueUnitJob } from "../../lib/enqueue-route-job.js"
-import { LAYER_DECOMPOSITION_MODEL_KEY } from "../../providers/kie/models.js"
 import { descriptor } from "./descriptor.generated.js"
 import { quote, splitIntoLayersBody } from "./quote.js"
+import { layerSplitProviderModelKey } from "./recover.js"
 
 // POST /v1/split-into-layers: queue a video-queue job (worker.ts). The run holds
 // the row for the most images it may return (its Max layers plus the base) at its
@@ -27,12 +27,8 @@ export const route: UnitRoute = async function splitIntoLayersRoutes(app) {
     const userId = req.userId
     if (!userId) return reply.status(401).send({ error: { code: "unauthorized", message: "Authentication required" } })
     const { userId: _bodyUserId, ...input } = parsed.data
-    const run = {
-      imageUrl: input.imageUrl,
-      maxLayers: layerSplitMaxLayers(input.maxLayers),
-      size: layerSplitSize(input.size),
-      ...(layerSplitPrompt(input.prompt) ? { prompt: layerSplitPrompt(input.prompt) } : {}),
-    }
+    // Seedream: Max layers and the size; Nano Banana 3: `provider` and the resolution.
+    const run = { imageUrl: input.imageUrl, ...layerSplitRunSettings(input) }
     // The id the guard checked, from the same resolver (CHECK === DEBIT, and what a quote answers).
     const creditId = quote.pricing.modelResolver(req)
     const mcpClient = extractMcpClient(req.body)
@@ -67,7 +63,7 @@ export const route: UnitRoute = async function splitIntoLayersRoutes(app) {
     // The BullMQ job name is the node type: the video worker dispatches it to ./worker.ts.
     // `model` names the provider model to the pickup's safety check (a loosened filter keeps the run private).
     // A queue that refuses the job fails it, refunds it and frees its key at once (500).
-    await enqueueUnitJob(req, reply, descriptor, { jobId: job.id, ...run, model: LAYER_DECOMPOSITION_MODEL_KEY, usageLogId })
+    await enqueueUnitJob(req, reply, descriptor, { jobId: job.id, ...run, model: layerSplitProviderModelKey(run), usageLogId })
     if (reply.sent) return
     return { jobId: job.id }
   })

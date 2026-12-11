@@ -46,6 +46,7 @@ const NON_LITERAL_WRITES: Record<string, { count: number; why: string }> = {
   // `lane_bull_queue` + `lane_bull_job_id`, or nothing — pinned below.
   "workers/video-worker.ts": { count: 1, why: "the pickup claim — its literal plus the BullMQ-entry fields" },
   "workers/render-worker.ts": { count: 1, why: "the pickup claim — its literal plus the BullMQ-entry fields" },
+  "lib/reconcile/extend-video.ts": { count: 1, why: "a followed Extend Video queued again to finish its task stamps the new entry — the BullMQ-entry fields only" },
 }
 
 /** What the pickup claims spread besides their literal (bullEntryFields). */

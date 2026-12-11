@@ -20,6 +20,8 @@ import {
 import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
 import { KLING3_ELEMENT_DESCRIPTION_MAX } from "./kling-limits.js"
 import { providerFetch } from "../egress.js"
+import { providerDeadline, readProviderAnswer } from "../transport-error.js"
+import { POLL_MISSED, pollDrops, pollReadText } from "../poll-read.js"
 import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
@@ -252,11 +254,11 @@ export async function kling3Generate(
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(30_000),
+        signal: providerDeadline(30_000).signal,
       }
     )
 
-    const responseText = await createResponse.text()
+    const responseText = await readProviderAnswer({ provider: "kie", operation: "kling3.generate" }, createResponse)
     if (DEBUG) {
       console.log(`[Kling3] Response status: ${createResponse.status}`)
       console.log(`[Kling3] Response body: ${responseText.substring(0, 500)}`)
@@ -334,31 +336,30 @@ export async function pollKling3TaskRecord(
   const maxAttempts = MAX_POLL_ATTEMPTS_VIDEO
   let attempts = 0
 
+  const drops = pollDrops()
   while (attempts < maxAttempts) {
     await sleep(pollDelay(attempts))
     attempts++
 
-    let detailResponse: Response
-    try {
-      detailResponse = await providerFetch(
-        { provider: "kie", operation: "kling3.getTaskDetail", modelKey: null, body: undefined, dimensions: {} },
-        `${KIE_API_BASE}/api/v1/jobs/recordInfo?taskId=${taskId}`,
-        { headers: { Authorization: `Bearer ${resolvedKey}` }, signal: AbortSignal.timeout(10_000) }
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "TimeoutError") {
-        console.warn(`[Kling3] Poll attempt ${attempts} timeout, retrying...`)
-        continue
-      }
-      throw err
-    }
+    const detailResponse = await pollReadText(
+      drops,
+      { provider: "kie", operation: "kling3.getTaskDetail" },
+      () =>
+        providerFetch(
+          { provider: "kie", operation: "kling3.getTaskDetail", modelKey: null, body: undefined, dimensions: {} },
+          `${KIE_API_BASE}/api/v1/jobs/recordInfo?taskId=${taskId}`,
+          { headers: { Authorization: `Bearer ${resolvedKey}` }, signal: AbortSignal.timeout(10_000) }
+        ),
+      () => console.warn(`[Kling3] Poll attempt ${attempts} timeout, retrying...`),
+    )
+    if (detailResponse === POLL_MISSED) continue
 
     if (!detailResponse.ok) {
       console.warn(`[Kling3] Poll attempt ${attempts} HTTP ${detailResponse.status} for taskId=${taskId}`)
       continue
     }
 
-    const detailText = await detailResponse.text()
+    const detailText = detailResponse.text
     if (DEBUG) console.log(`[Kling3] Poll ${attempts} raw response: ${detailText.substring(0, 500)}`)
 
     let detailData: Record<string, unknown>

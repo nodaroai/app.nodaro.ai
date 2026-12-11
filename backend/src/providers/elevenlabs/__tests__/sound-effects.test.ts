@@ -20,6 +20,8 @@ const { cfg, credits } = vi.hoisted(() => ({
   credits: { on: true },
 }))
 vi.mock("@/lib/config.js", () => ({ config: cfg, hasCredits: () => credits.on }))
+// The egress's pauses before re-sending a request that never left resolve at once.
+vi.mock("@/lib/sleep.js", () => ({ sleep: vi.fn(async () => undefined) }))
 
 import {
   generateSoundEffect,
@@ -30,6 +32,7 @@ import {
 } from "../sound-effects.js"
 import { MissingProviderKeyError } from "../../provider-keys.js"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
+import { mayHaveStartedProviderWork } from "../../../lib/network-errors.js"
 import { providerDetailOf } from "../../../lib/provider-error-detail.js"
 import { userFacingMessage } from "../../../lib/user-facing-error.js"
 import { isRetryableFailure } from "../../../lib/mcp/tools/_job-error.js"
@@ -215,12 +218,34 @@ describe("generateSoundEffect — failures", () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("[ALERT]"))
   })
 
-  it("a network failure is a generic retryable failure", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"))
+  // Provider network failures (decided 2026-12-10): the egress sends again a
+  // request that never left; one that may have reached the provider is final.
+  it("a request that never connected is sent again, then fails retryable", async () => {
+    const refused = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) })
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(refused)
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const err = await generateSoundEffect("x").catch((e: unknown) => e)
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
     expect(err).toBeInstanceOf(SoundEffectError)
     expect(isDeterministicJobError(err)).toBe(false)
-    expect(providerDetailOf(err)).toContain("fetch failed")
+    expect(mayHaveStartedProviderWork(err)).toBe(false)
+    // The stored detail says what happened, never the codes (the job's owner reads it).
+    expect(providerDetailOf(err)).toContain("network failure before connecting")
+    expect(providerDetailOf(err)).not.toContain("ECONNREFUSED")
+  })
+
+  it("a connection that dropped after the request left is never sent again, and carries the may-have-started-work mark", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"))
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const err = await generateSoundEffect("x").catch((e: unknown) => e)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(err).toBeInstanceOf(SoundEffectError)
+    // The worker reads this mark with the job's state (workers/ambiguous-send.ts); it is not `deterministic`.
+    expect(mayHaveStartedProviderWork(err)).toBe(true)
+    expect(isDeterministicJobError(err)).toBe(false)
+    expect(providerDetailOf(err)).toContain("network failure")
+    expect(providerDetailOf(err)).not.toContain("fetch failed")
   })
 
   it("a 200 with an empty body is a failure, not an empty audio file", async () => {

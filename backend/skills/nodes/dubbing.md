@@ -1,7 +1,7 @@
 ---
 node_type: dubbing
-generated_at: 2026-12-09T23:38:05.572Z
-generated_from: 68f659bdf2
+generated_at: 2026-12-10T18:56:42.420Z
+generated_from: 8a3136238d
 ---
 
 # Dubbing
@@ -78,6 +78,8 @@ generated_from: 68f659bdf2
 - `use_profanity_filter`
 - `target_accent`
 - `watermark`
+- `model`
+- `output_format`
 <!-- AUTO-GEN:END mcp-call -->
 
 ## Common gotchas

@@ -12,6 +12,7 @@ import { useProviderSafetySettings } from "./lib/provider-safety.js"
 import { startLaneParking } from "./lib/concurrency-lanes/park.js"
 import { startServerOccupancyPublisher } from "./lib/concurrency-lanes/server-occupancy.js"
 import { logStorageDeletesAtBoot } from "./lib/storage-deletes-setting.js"
+import { extendVideoStoresTaskBootLine } from "./lib/extend-video-stores-task-setting.js"
 import { startProcessShortageWatch } from "./lib/process-shortage.js"
 
 process.on("unhandledRejection", (err) => {
@@ -49,6 +50,8 @@ const stopServerOccupancy = startServerOccupancyPublisher()
 console.log("Worker started, waiting for jobs...")
 // On a deployment that deletes nothing from storage (STORAGE_DELETES=skip), one line saying so, naming this process.
 logStorageDeletesAtBoot("worker")
+// One line: does a followed Extend Video store its provider task here (EXTEND_VIDEO_STORES_TASK)?
+console.warn(extendVideoStoresTaskBootLine("worker"))
 // One line, on boot: which ffmpeg is this worker rendering with? Output is
 // version-dependent (see the Dockerfile FFMPEG_VERSION pin).
 logFfmpegVersion("worker")

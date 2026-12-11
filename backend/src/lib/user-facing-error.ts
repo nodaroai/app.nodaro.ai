@@ -1,5 +1,6 @@
 import { LlmAdvancedModeUnavailableError, LlmLaneError, LlmStreamResponseError } from "./llm-errors.js"
 import { BOX_SHORTAGE_MESSAGE, causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
+import { NETWORK_FAILURE_MESSAGE, NETWORK_TIMEOUT_MESSAGE, isFetchFailure, isTimeoutError, readableFailureText } from "./network-errors.js"
 
 /**
  * The message a person sees for a failed job or request.
@@ -16,10 +17,49 @@ import { BOX_SHORTAGE_MESSAGE, causedByResourceShortage } from "../providers/vid
  * EAGAIN", "Error while opening encoder — maybe incorrect parameters"), which
  * send a person looking for a fault in their own file. Any other error's own
  * message stands: provider classes such as `KieError` are already sanitized
- * where they are thrown.
+ * where they are thrown. A network failure reads as one: a provider call's
+ * typed `ProviderTransportError` carries its own sentence (`userMessage`,
+ * found on the `cause` chain below any link that is empty or raw), and Node's
+ * raw `fetch failed` / `terminated`, a request's own timeout, or a message
+ * with raw network words in it reads as a plain sentence — never the words
+ * themselves. A wrapper's own sentence above the failure wins over both.
  */
 export function userFacingMessage(err: unknown, fallback: string): string {
-  return laneUserMessage(err) ?? (causedByResourceShortage(err) ? BOX_SHORTAGE_MESSAGE : undefined) ?? (err instanceof Error ? err.message : fallback)
+  return (
+    laneUserMessage(err) ??
+    (causedByResourceShortage(err) ? BOX_SHORTAGE_MESSAGE : undefined) ??
+    networkUserMessage(err) ??
+    (err instanceof Error ? readableFailureText(err.message) : fallback)
+  )
+}
+
+/**
+ * The sentence for a network failure, or undefined when `err` is not one or
+ * already says what failed.
+ *
+ * The `cause` chain is read from the outside in, and the first link that says
+ * something wins: a `ProviderTransportError` (by its mark) says it with its
+ * own `userMessage`; any other link whose message is neither empty nor raw
+ * network text is a sentence of its own — a wrapper's ("Layer 1: image could
+ * not be fetched"), a plugin's that vouches for its words — and stands, so
+ * this answers undefined and the caller keeps it. Only when every link above
+ * the failure is empty or raw does a raw fetch failure or a timeout read as
+ * the generic network sentence.
+ */
+export function networkUserMessage(err: unknown): string | undefined {
+  let cur: unknown = err
+  for (let depth = 0; cur !== null && typeof cur === "object" && depth < 8; depth++) {
+    const record = cur as { providerTransport?: unknown; userMessage?: unknown; message?: unknown; name?: unknown; code?: unknown; cause?: unknown }
+    if (record.providerTransport === true && typeof record.userMessage === "string") return record.userMessage
+    const message = typeof record.message === "string" ? record.message.trim() : ""
+    // A link that is fetch's own failure (supabase-js's retryable error, an undici code) says nothing of its own.
+    const fetchOwn = record.name === "AuthRetryableFetchError" || (typeof record.code === "string" && record.code.startsWith("UND_ERR_"))
+    if (message !== "" && !fetchOwn && readableFailureText(message) === message) return undefined
+    cur = record.cause
+  }
+  if (isFetchFailure(err)) return NETWORK_FAILURE_MESSAGE
+  if (err instanceof Error && err.name === "TimeoutError" && isTimeoutError(err)) return NETWORK_TIMEOUT_MESSAGE
+  return undefined
 }
 
 /**

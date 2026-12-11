@@ -151,3 +151,15 @@ export function longImageCostUsd(mode: LongImageMode, length: unknown, resolutio
   const hundredths = picture + LONG_IMAGE_INPUT_IMAGE_KIE_HUNDREDTHS * Math.max(0, Math.trunc(inputImages))
   return (hundredths / 100) * KIE_CREDIT_USD
 }
+
+/**
+ * Nano Banana 3's layer decomposition (Split into Layers): KIE bills every
+ * returned image (the background and each layer) at Nano Banana 3's figure
+ * for the resolution sent (1K when none is, or one its table does not name).
+ */
+export function nb3LayersCostUsd(resolution: unknown, imagesReturned: number): number {
+  const byResolution = NANO_BANANA_KIE_CREDITS["nano-banana-3"]
+  const size = typeof resolution === "string" ? resolution.trim().toUpperCase() : "1K"
+  const perImage = byResolution[size] ?? byResolution["1K"]!
+  return perImage * Math.max(0, Math.trunc(imagesReturned)) * KIE_CREDIT_USD
+}

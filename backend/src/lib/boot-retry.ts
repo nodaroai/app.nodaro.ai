@@ -16,21 +16,17 @@
  * a real bug behind a minute of silence.
  */
 
+import { isTransportError } from "./network-errors.js"
+
 /** Same schedule as the provider registration: ~1 minute, six attempts. */
 export const BOOT_RETRY_DELAYS_MS: readonly number[] = [2_000, 4_000, 8_000, 16_000, 30_000]
 
-const TRANSPORT_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "EPIPE", "UND_ERR_SOCKET"])
-const TRANSPORT_MESSAGE = /fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|socket hang up|network error|other side closed/i
-
-/** True when `err` looks like "the other end is not there", not "it said no". */
-export function isTransportError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false
-  const record = err as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown }
-  if (record.name === "AuthRetryableFetchError") return true
-  if (typeof record.code === "string" && TRANSPORT_CODES.has(record.code)) return true
-  if (typeof record.message === "string" && TRANSPORT_MESSAGE.test(record.message)) return true
-  return record.cause !== undefined && record.cause !== err && isTransportError(record.cause)
-}
+/**
+ * True when `err` looks like "the other end is not there", not "it said no".
+ * The shared classifier (lib/network-errors.ts), re-exported for this
+ * module's callers.
+ */
+export { isTransportError }
 
 export interface TransportRetryOptions {
   delaysMs?: readonly number[]

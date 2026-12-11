@@ -1,7 +1,7 @@
 ---
 node_type: split-into-layers
-generated_at: 2026-11-30T19:42:19.929Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-10T13:17:50.830Z
+generated_from: c447be16fc
 ---
 
 # Split into Layers
@@ -18,6 +18,8 @@ generated_from: 9dca9b9df6
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `provider?: "seedream-5.5" | "nano-banana-3"`
+- `resolution?: "1K" | "2K" | "4K" | "8K"`
 - `maxLayers?: number`
 - `size?: "1K" | "1.5K" | "2K" | "auto"`
 - `prompt?: string`
@@ -58,6 +60,8 @@ generated_from: 9dca9b9df6
 - `max_layers`
 - `size`
 - `prompt`
+- `model`
+- `resolution`
 <!-- AUTO-GEN:END mcp-call -->
 
 ## Common gotchas

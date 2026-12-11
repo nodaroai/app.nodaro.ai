@@ -56,6 +56,13 @@ describe("split-into-layers executor", () => {
     expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", maxLayers: 1, size: "auto", prompt: "x".repeat(2000) }, "user-1")
   })
 
+  it("Nano Banana 3: sends its provider and resolution (1K by default), never Max layers or the size", async () => {
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "8K", maxLayers: 24, size: "2K", prompt: " the logo " }), kit())
+    expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "8K", prompt: "the logo" }, "user-1")
+    await executor.execute(node({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3" }), kit())
+    expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", provider: "nano-banana-3", resolution: "1K" }, "user-1")
+  })
+
   it("no image: a toast in the node's name, and the run is refused before any request", async () => {
     const k = kit()
     await expect(executor.execute(node(), k)).rejects.toThrow("No image")

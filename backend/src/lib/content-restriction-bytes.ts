@@ -36,11 +36,11 @@
  * short is finished by running it again.
  */
 import { supabase } from "./supabase.js"
-import { config } from "./config.js"
 import { relayOwnedKeysStrict } from "./asset-delete.js"
 import { keptStoragePrefix } from "./kept-storage-prefixes.js"
 import { moveObjectToEvidence, restoreObjectFromEvidence, type ObjectMoveOutcome } from "./storage.js"
 import { purgeEdgeUrls, type EdgePurgeOutcome } from "./edge-purge.js"
+import { publicAddressesOf } from "./public-addresses.js"
 import { STORAGE_DELETES_OFF, storageDeletesSkipped } from "./storage-deletes-setting.js"
 
 /**
@@ -86,19 +86,8 @@ export interface RestrictionLike {
   readonly bytes: RestrictionBytes
 }
 
-/** The public addresses of a key, on both schemes: the deployment's public base, and the fallback host where one is set. */
-export function publicAddressesOf(key: string): string[] {
-  const path = key.split("/").map(encodeURIComponent).join("/")
-  const out: string[] = []
-  const base = config.R2_PUBLIC_URL?.trim().replace(/\/+$/, "")
-  if (base) {
-    out.push(`${base}/${path}`)
-    if (base.startsWith("https://")) out.push(`http://${base.slice("https://".length)}/${path}`)
-  }
-  const fallback = config.R2_PUBLIC_FALLBACK_DOMAIN?.trim()
-  if (fallback) out.push(`https://${fallback}/${path}`, `http://${fallback}/${path}`)
-  return out
-}
+// The public addresses of a key (lib/public-addresses.ts), what the edge purge is asked to drop.
+export { publicAddressesOf } from "./public-addresses.js"
 
 /**
  * Whether a phase is complete: every key moved, restored or skipped, and the

@@ -154,6 +154,27 @@ describe("POST /v1/split-into-layers", () => {
     expect(m.reserveIds).toContain("split-into-layers:1k:100")
   })
 
+  it("Nano Banana 3: holds 10 images at the resolution, queues its provider and resolution (no Max layers or size), named as its own model", async () => {
+    const app = await makeApp()
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "4K", maxLayers: 3, size: "2K", prompt: " the logo " } })
+    expect(res.statusCode).toBe(200)
+    expect(m.resolved).toEqual(["nano-banana-3-layers:4K:x10"])
+    expect(m.reserveIds).toEqual(["nano-banana-3-layers:4K:x10"])
+    expect(m.queueAdd).toHaveBeenCalledWith("split-into-layers", {
+      jobId: "job-1", imageUrl: IMAGE, provider: "nano-banana-3", resolution: "4K", prompt: "the logo", model: "nano-banana-3-layer-decomposition", usageLogId: "ul-1",
+    })
+    expect(m.insertJob.mock.calls[0]![1].input_data).toEqual(expect.objectContaining({ provider: "nano-banana-3", resolution: "4K" }))
+  })
+
+  it("Nano Banana 3 at every resolution; no resolution is 1K", async () => {
+    for (const resolution of ["1K", "2K", "4K", "8K", undefined]) {
+      const app = await makeApp()
+      const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, provider: "nano-banana-3", ...(resolution ? { resolution } : {}) } })
+      expect(res.statusCode, String(resolution)).toBe(200)
+    }
+    expect(m.reserveIds).toEqual(["nano-banana-3-layers:1K:x10", "nano-banana-3-layers:2K:x10", "nano-banana-3-layers:4K:x10", "nano-banana-3-layers:8K:x10", "nano-banana-3-layers:1K:x10"])
+  })
+
   it("an empty description is not sent (the model finds the main elements)", async () => {
     const app = await makeApp()
     await app.inject({ method: "POST", url: URL, payload: { imageUrl: IMAGE, prompt: "   " } })
@@ -167,6 +188,9 @@ describe("POST /v1/split-into-layers", () => {
     ["Max layers 2.5", { imageUrl: IMAGE, maxLayers: 2.5 }],
     ["an unknown size", { imageUrl: IMAGE, size: "4K" }],
     ["a description over 2,000 characters", { imageUrl: IMAGE, prompt: "x".repeat(2001) }],
+    ["an unknown model", { imageUrl: IMAGE, provider: "nano-banana-2" }],
+    ["an unknown resolution", { imageUrl: IMAGE, provider: "nano-banana-3", resolution: "3K" }],
+    ["a Nano Banana 3 description over 2,000 characters", { imageUrl: IMAGE, provider: "nano-banana-3", prompt: "x".repeat(2001) }],
   ])("%s: 400 validation_error before the guard holds anything", async (_name, payload) => {
     const app = await makeApp()
     const res = await app.inject({ method: "POST", url: URL, payload })

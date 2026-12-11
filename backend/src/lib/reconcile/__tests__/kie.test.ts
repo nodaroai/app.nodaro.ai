@@ -243,6 +243,20 @@ vi.mock("../unit-recovery.js", () => ({
   unitRecoverOf: (jobType: string | null | undefined) => (jobType === "fixture-own-writer" ? unitRecovery.recover : undefined),
 }))
 
+// A followed Extend Video's stored task goes to its own reconcile
+// (extend-video.ts, tested there): here, only that the generic delivery never
+// takes it and which way each poll sends it.
+const followedExtend = vi.hoisted(() => ({
+  held: vi.fn(async (_row: unknown) => false),
+  leaveHeld: vi.fn(async (_row: unknown) => {}),
+  requeue: vi.fn(async (_row: unknown) => {}),
+}))
+vi.mock("../extend-video.js", () => ({
+  followedExtendIsHeld: followedExtend.held,
+  leaveHeldExtend: followedExtend.leaveHeld,
+  requeueFollowedExtend: followedExtend.requeue,
+}))
+
 import { DrainAbortError } from "../../worker-drain.js"
 import { reconcileKieJob, type KieJobRow } from "../kie.js"
 import { KIE_CREDIT_USD } from "../../../providers/kie/models.js"
@@ -1816,5 +1830,66 @@ describe("a watched default run (lib/platform-run-watch.ts)", () => {
     if (cas) mocks.jobsUpdateInMock.mockImplementation(cas)
     expect(w.platformRunFailed).not.toHaveBeenCalled()
     w.done()
+  })
+})
+
+describe("reconcileKieJob — a followed Extend Video's stored task (decided 2026-12-10)", () => {
+  const extendRow = (over: Partial<KieJobRow> = {}): KieJobRow => ({
+    id: "j-ext",
+    provider_kind: "kie-standard",
+    provider_task_id: "t-ext",
+    reconcile_attempts: 0,
+    job_type: "extend-video",
+    input_data: { provider: "seedance-2-5-extend" },
+    ...over,
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    followedExtend.held.mockResolvedValue(false)
+    mocks.finalizeMock.mockResolvedValue({ ok: true })
+    mocks.refundMock.mockResolvedValue(undefined)
+    mocks.jobsSingleMock.mockResolvedValue({ data: { reconcile_attempts: 0 }, error: null })
+  })
+
+  it("a done task is never delivered raw: the job is queued again for its handler to stitch", async () => {
+    mocks.pollKieTaskMock.mockResolvedValueOnce({ resultJson: { resultUrls: ["https://kie.example/extension.mp4"] }, taskId: "t-ext" })
+    await reconcileKieJob(extendRow())
+    expect(mocks.finalizeMock).not.toHaveBeenCalled()
+    expect(followedExtend.requeue).toHaveBeenCalledWith(extendRow())
+    expect(mocks.refundMock).not.toHaveBeenCalled()
+  })
+
+  it("a task still running, or one that cannot be read, is queued the same way rather than bumped", async () => {
+    mocks.pollKieTaskMock.mockRejectedValueOnce(new Error("task timed out after 1 poll attempts"))
+    await reconcileKieJob(extendRow({ provider_kind: "kie-long-video" }))
+    expect(followedExtend.requeue).toHaveBeenCalledTimes(1)
+    expect(mocks.finalizeMock).not.toHaveBeenCalled()
+    expect(mocks.jobsUpdateMock).not.toHaveBeenCalled()
+  })
+
+  it("a task the provider failed fails and is refunded, never queued", async () => {
+    mocks.pollKieTaskMock.mockRejectedValueOnce(new mocks.FakeKieError("Generation failed.", true))
+    await reconcileKieJob(extendRow())
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-ext")
+    expect(followedExtend.requeue).not.toHaveBeenCalled()
+    expect(mocks.finalizeMock).not.toHaveBeenCalled()
+  })
+
+  it("a job another environment sent, or a queue entry still holds, is left to the held bound: not polled, not queued, no attempt counted", async () => {
+    followedExtend.held.mockResolvedValueOnce(true)
+    await reconcileKieJob(extendRow())
+    expect(followedExtend.leaveHeld).toHaveBeenCalledWith(extendRow())
+    expect(mocks.pollKieTaskMock).not.toHaveBeenCalled()
+    expect(followedExtend.requeue).not.toHaveBeenCalled()
+    expect(mocks.jobsUpdateMock).not.toHaveBeenCalled()
+  })
+
+  it("an Extend Video whose provider stores no task keeps the generic path", async () => {
+    mocks.pollKieTaskMock.mockResolvedValueOnce({ resultJson: { resultUrls: ["https://kie.example/x.mp4"] }, taskId: "t-ext" })
+    await reconcileKieJob(extendRow({ input_data: { provider: "gemini-omni-flash-1-2-extend" } }))
+    expect(followedExtend.held).not.toHaveBeenCalled()
+    expect(followedExtend.leaveHeld).not.toHaveBeenCalled()
+    expect(followedExtend.requeue).not.toHaveBeenCalled()
   })
 })
