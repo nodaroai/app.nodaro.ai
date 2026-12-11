@@ -8,6 +8,7 @@ import { z } from "zod"
 import { PRO3D_RENDER_NODE_TYPE } from "@nodaro/shared/scene3d"
 import { getEnrichedRegistry, findNode, chargedDescriptor, webScrapeDescription, type NodeDescriptor } from "../lib/node-registry.js"
 import { loadChargedPrices } from "../lib/pricing/charged-prices.js"
+import { discoveryFields } from "../lib/discovery-text.js"
 
 
 import { openApiRegistry } from "../lib/openapi-registry.js"
@@ -67,9 +68,21 @@ const typeParams = z.object({ type: z.string().min(1) })
  */
 function describedForUsers(desc: NodeDescriptor): NodeDescriptor {
   const offered = offeredModelsOnly(desc)
-  if (offered.type !== "web-scrape") return offered
+  if (offered.type !== "web-scrape") return discoveredNode(offered)
   const withdrawn = effectiveDeniedWebScrapeSources(USER_VIEWER)
-  return withdrawn.length === 0 ? offered : { ...offered, description: webScrapeDescription(new Set(withdrawn)) }
+  return discoveredNode(withdrawn.length === 0 ? offered : { ...offered, description: webScrapeDescription(new Set(withdrawn)) })
+}
+
+/**
+ * A descriptor's words as a deployment that hides its provider details serves
+ * them (lib/discovery-text.ts): its label, description and rate note, so
+ * "using Demucs on X." reads "using Demucs.". Its models and options are ids
+ * and stay. The same object with the setting off.
+ */
+function discoveredNode(desc: NodeDescriptor): NodeDescriptor {
+  const worded = discoveryFields(desc, ["label", "description"])
+  const rate = desc.creditRate ? discoveryFields(desc.creditRate, ["note"]) : desc.creditRate
+  return rate === desc.creditRate ? worded : { ...worded, creditRate: rate }
 }
 
 /**

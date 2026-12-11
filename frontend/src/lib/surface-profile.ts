@@ -1,4 +1,4 @@
-import type { RuntimeSurfaceStrings, SurfaceCatalogImages, SurfaceHeaderMode, WorldId } from "@nodaro/shared/runtime-config"
+import type { RuntimeSurfaceStrings, SurfaceAppExample, SurfaceCatalogImages, SurfaceHeaderMode, WorldId } from "@nodaro/shared/runtime-config"
 
 /**
  * Frontend mirror of backend/src/lib/surface-profile.ts. Two copies + a drift
@@ -84,8 +84,8 @@ export interface SurfaceProfile {
     pages: boolean
     pictures?: Record<string, string>
     apps?: string[]
-    /** The deployment's own before-and-after examples for a mini app, by app id. The tools app's pages show them; nothing here reads them. */
-    examples?: Record<string, { before: string; after: string; ask?: string; title?: string; text?: string }[]>
+    /** The deployment's own before-and-after examples for a mini app, by app id (clips included); the contract's own type. The tools app's pages show them; nothing here reads them. */
+    examples?: Record<string, SurfaceAppExample[]>
   }
   /** The deployment's own welcome samples, by world; see the backend twin. Absent = none. */
   samples?: {

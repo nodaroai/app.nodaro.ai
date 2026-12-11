@@ -17,6 +17,9 @@ vi.mock("@/ee/lib/content-check-api", async (importOriginal) => ({
   actOnStuckCharge: h.act,
 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }))
+// Whether the deployment hides its provider details (the server's HIDE_PROVIDER_DETAILS).
+const deployment = vi.hoisted(() => ({ hidesProviderDetails: false }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => deployment.hidesProviderDetails }))
 
 import { toast } from "sonner"
 import { StuckChargesCard, formatAge } from "../stuck-charges-card"
@@ -45,6 +48,7 @@ function renderCard() {
 
 beforeEach(() => {
   h.credits = true
+  deployment.hidesProviderDetails = false
   h.list.mockReset().mockResolvedValue({ rows: [CHARGE], canAct: true })
   h.act.mockReset().mockResolvedValue("kept")
   vi.mocked(toast.success).mockClear()
@@ -120,5 +124,41 @@ describe("StuckChargesCard", () => {
     expect(formatAge(45)).toBe("45 min")
     expect(formatAge(312)).toBe("5 h 12 min")
     expect(formatAge(3 * 24 * 60 + 4 * 60 + 7)).toBe("3 d 4 h")
+  })
+
+  it("says a charge waits on the routed settle, and so does a settle that found it waiting", async () => {
+    h.list.mockResolvedValue({ rows: [{ ...CHARGE, lastReason: "routed_pending" }], canAct: true })
+    h.act.mockResolvedValue("routed")
+    renderCard()
+    const table = await screen.findByRole("table", { name: "Stuck charges" })
+    expect(within(table).getByText("Waiting on the routed settle")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: `Settle the charge of job ${CHARGE.jobId} now` }))
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("The routed settle has not landed yet. It will be tried again automatically."))
+  })
+
+  describe("where the deployment hides its provider details", () => {
+    beforeEach(() => {
+      deployment.hidesProviderDetails = true
+    })
+
+    it("reads a wait on the route as a settle not landed, in the row and in what a settle says", async () => {
+      h.list.mockResolvedValue({ rows: [{ ...CHARGE, lastReason: "routed_pending" }], canAct: true })
+      h.act.mockResolvedValue("routed")
+      renderCard()
+      const table = await screen.findByRole("table", { name: "Stuck charges" })
+      expect(within(table).getByText("Settle did not land")).toBeInTheDocument()
+      expect(screen.queryByText(/routed/i)).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: `Settle the charge of job ${CHARGE.jobId} now` }))
+      await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("The settle did not land yet. It will be tried again automatically."))
+      expect(vi.mocked(toast.warning).mock.calls.flat().join(" ")).not.toMatch(/routed/i)
+    })
+
+    it("says every other reason and outcome as before", async () => {
+      renderCard()
+      const table = await screen.findByRole("table", { name: "Stuck charges" })
+      expect(within(table).getByText("Settle did not land")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: `Settle the charge of job ${CHARGE.jobId} now` }))
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Settled: the charge is kept."))
+    })
   })
 })

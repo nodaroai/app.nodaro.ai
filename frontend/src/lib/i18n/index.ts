@@ -1,10 +1,11 @@
-// UI-string i18n for the app chrome. Deliberately tiny and dependency-free:
+// UI-string i18n for the app chrome. Deliberately tiny and free of an i18n library:
 // it reuses the existing locale-store (the same setting that localizes picker
 // catalogs) so ONE language choice drives both. English is the canonical key
 // set; every other locale is a partial map that falls back to English, then to
 // the raw key.
 import { useMemo } from "react"
 import { useLocaleStore } from "@/lib/locale-store"
+import { providerDetailsHiddenNow, providerSafeCopy, useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import type { LocaleId } from "@nodaro/shared/i18n"
 import { en, type MessageKey, type ChromeDict } from "./en"
 import { DICTS } from "./dicts"
@@ -59,23 +60,43 @@ export function localeText(locale: LocaleId, key: MessageKey): string | undefine
 }
 
 /**
+ * The message as this deployment shows it. One that hides its provider details
+ * reads its copy without the hidden providers' names (lib/provider-names.ts);
+ * the placeholders' values are the caller's and pass as given.
+ */
+function message(
+  locale: LocaleId,
+  key: MessageKey,
+  vars: Record<string, string | number> | undefined,
+  providerDetailsHidden: boolean,
+): string {
+  const s = localeText(locale, key) ?? stringOverride("en", key) ?? en[key] ?? key
+  return interpolate(providerSafeCopy(s, providerDetailsHidden), vars)
+}
+
+/**
  * Resolve a message for a given locale (pure — for tests + non-hook callers):
  * the locale's own text, else English (the deployment's English override
- * included), else the raw key. With no overrides configured this is exactly
- * `DICTS[locale]?.[key] ?? en[key] ?? key`.
+ * included), else the raw key. With no overrides configured, and the provider
+ * details shown, this is exactly `DICTS[locale]?.[key] ?? en[key] ?? key`.
  */
 export function translate(locale: LocaleId, key: MessageKey, vars?: Record<string, string | number>): string {
-  const s = localeText(locale, key) ?? stringOverride("en", key) ?? en[key] ?? key
-  return interpolate(s, vars)
+  return message(locale, key, vars, providerDetailsHiddenNow())
 }
 
 /**
  * The app's translation hook. `const t = useT()` then `t("nav.projects")`.
- * Re-renders when the user switches language.
+ * Re-renders when the user switches language, and when the deployment's
+ * provider-details setting arrives with the billing surface (after the first
+ * paint), so no copy drawn before it keeps a name the deployment hides.
  */
 export function useT(): TFunction {
   const locale = useLocaleStore((s) => s.locale)
-  return useMemo<TFunction>(() => (key, vars) => translate(locale, key, vars), [locale])
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
+  return useMemo<TFunction>(
+    () => (key, vars) => message(locale, key, vars, providerDetailsHidden),
+    [locale, providerDetailsHidden],
+  )
 }
 
 /**

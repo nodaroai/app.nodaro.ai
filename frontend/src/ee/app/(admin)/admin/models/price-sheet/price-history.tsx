@@ -4,9 +4,9 @@ import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/la
 import { Loaded, Table, type Column } from "@/ee/components/admin/numbers/parts"
 import { usePriceChanges, useRevertChange } from "@/ee/hooks/queries/use-admin-price-sheet"
 import { useAdminUsersByIds, type AdminUserLite } from "@/ee/hooks/queries/use-admin-user-lookup"
-import type { PriceChange, PriceRevertOutcome, PriceSheetRow } from "@/ee/lib/price-sheet-types"
+import type { PriceChange, PriceRevertOutcome, ServedSheetRow } from "@/ee/lib/price-sheet-types"
 import { HISTORY, HOW, credits, keptWords, relockName, revertName } from "./copy"
-import { isJustNow, isPriceChange, isSystemChange, undoStateOf, whenWords, whoNameOf } from "./logic"
+import { isJustNow, isPriceChange, isSystemChange, savedPriceOf, undoStateOf, whenWords, whoNameOf } from "./logic"
 import { SheetSection } from "./section"
 import { useNowFor } from "./use-now"
 
@@ -46,7 +46,7 @@ function ChangeLine({
   onRevert,
 }: {
   readonly change: PriceChange
-  readonly row: PriceSheetRow
+  readonly row: ServedSheetRow
   readonly people: ReadonlyMap<string, AdminUserLite>
   /** The moment "just now" is read by. */
   readonly now: number
@@ -110,13 +110,14 @@ function ChangeLine({
  * created again. An undo is a new change of its own, recorded here too, and
  * what it did is said beside the list. Changes that moved neither the price
  * nor its lock (a switch, a plan limit) are not this page's: the Models table
- * makes them.
+ * makes them. In the sheet in charged prices every price of the history is
+ * what it charges today, and the screen says so.
  */
 export function PriceHistory({
   row,
   onPriceSet,
 }: {
-  readonly row: PriceSheetRow
+  readonly row: ServedSheetRow
   /** `putBack`: an undo put this price back, and the box shows it; otherwise it is the price as it is now, for a box nothing is typed in. */
   readonly onPriceSet: (price: number, putBack: boolean) => void
 }) {
@@ -131,13 +132,17 @@ export function PriceHistory({
   const now = useNowFor(changes.map((c) => c.changed_at))
   const notReady = read.error instanceof ApiError && read.error.status === 503
   const busyId = revert.isPending ? (revert.variables?.changeId ?? null) : null
+  // The changes' prices are what each charges today (the sheet in charged prices), not what was charged then.
+  const atToday = changes.some((c) => c.charged_at_current_rule === true)
   const onRevert = (change: PriceChange) => {
     setFailed(null)
     setDone(null)
     // An undo of a price goes with the price shown here: the server writes only while it is still that one.
-    const ofPrice = undoStateOf(change, row) === "undo"
+    // ("Undo" is offered only where the row has a price now: `undoStateOf`.)
+    const shownPrice = savedPriceOf(row)
+    const ofPrice = undoStateOf(change, row) === "undo" && shownPrice !== null
     revert.mutate(
-      { identifier: row.id, changeId: change.id, ...(ofPrice ? { ifCurrentCredits: row.baseCredits } : {}) },
+      { identifier: row.id, changeId: change.id, ...(ofPrice ? { ifCurrentCredits: shownPrice } : {}) },
       {
         onSuccess: (outcome) => {
           // The price as the server answers it: the one put back, or, when it was left, the one it is now.
@@ -192,6 +197,7 @@ export function PriceHistory({
         {failed && say(failed)}
       </p>
       <p className="text-sm text-muted-foreground">{say(HISTORY.note)}</p>
+      {atToday && <p className="text-sm text-muted-foreground">{say(HISTORY.atToday)}</p>}
     </SheetSection>
   )
 }

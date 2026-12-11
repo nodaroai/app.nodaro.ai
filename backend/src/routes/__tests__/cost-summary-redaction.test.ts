@@ -109,6 +109,41 @@ describe("POST /v1/jobs/cost-summary — USD redaction (SAI-7)", () => {
   })
 })
 
+/**
+ * A deployment that hides what a generation cost the platform
+ * (`HIDE_PROVIDER_DETAILS`, lib/provider-details.ts): an admin reads the
+ * summary exactly as a non-admin does. Unset, an admin reads it as always.
+ */
+describe("POST /v1/jobs/cost-summary — where the deployment hides its provider details", () => {
+  const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+    else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+  })
+
+  async function summaryBody(role: "user" | "admin"): Promise<string> {
+    mockJobs(ROWS)
+    setBillingProvider(priced)
+    const res = await build(role).inject({ method: "POST", url: "/v1/jobs/cost-summary", payload: { jobIds: ["j1", "j2", "j3"] } })
+    expect(res.statusCode).toBe(200)
+    return res.body
+  }
+
+  it("hidden: an admin reads no USD at either level, byte for byte what a non-admin reads", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    const admin = await summaryBody("admin")
+    expect(admin).not.toContain("total_cost_usd")
+    expect(admin).toBe(await summaryBody("user"))
+  })
+
+  it("unset: an admin reads the USD sums as always", async () => {
+    delete process.env.HIDE_PROVIDER_DETAILS
+    const d = JSON.parse(await summaryBody("admin")).data
+    expect(d.total_cost_usd).toBeCloseTo(3 * 0.4213, 6)
+    expect(d.breakdown.every((r: Record<string, unknown>) => "total_cost_usd" in r)).toBe(true)
+  })
+})
+
 describe("sanitizeCostSummaryForPublic", () => {
   const summary = {
     total_credits: 5,
@@ -120,6 +155,17 @@ describe("sanitizeCostSummaryForPublic", () => {
   }
   it("returns the SAME object for an admin (identity — nothing is rebuilt)", () => {
     expect(sanitizeCostSummaryForPublic(summary, true)).toBe(summary)
+  })
+  it("where the provider details are hidden, an admin's summary loses the key as a non-admin's does", () => {
+    const original = process.env.HIDE_PROVIDER_DETAILS
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    try {
+      expect(sanitizeCostSummaryForPublic(summary, true)).toEqual(sanitizeCostSummaryForPublic(summary, false))
+      expect(summary.total_cost_usd).toBe(0.1) // input untouched
+    } finally {
+      if (original === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = original
+    }
   })
   it("deletes the key (does not null it) for a non-admin, and does not mutate the input", () => {
     const out = sanitizeCostSummaryForPublic(summary, false)

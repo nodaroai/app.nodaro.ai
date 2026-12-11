@@ -72,7 +72,7 @@ async function runStep(step: NightlyStep, done: ReadonlyMap<string, StepStatus>,
 }
 
 /** `ok` when nothing failed, `failed` when nothing worked, else `partial`. A step that is off is neither. */
-export function statusOf(reports: readonly StepReport[]): RunStatus {
+export function statusOf(reports: readonly { readonly status?: string }[]): RunStatus {
   const failed = reports.filter((r) => r.status === "failed").length
   if (failed === 0) return "ok"
   return reports.some((r) => r.status === "ok") ? "partial" : "failed"

@@ -3,7 +3,7 @@
  * 4.0: HDR at 1080p or 4K only): the refusal sentence in the interface
  * language, with the sizes the shared rule names.
  */
-import { getModel } from "@nodaro/shared/model-catalog"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { applyDefaultVideoSelection, type VideoHdrResolutionProblem } from "@nodaro/shared/models"
 import { videoHdrAddonCreditId } from "@nodaro/shared/credits"
 import { uiResolutionFill } from "@nodaro/shared/video"
@@ -11,7 +11,7 @@ import { tx, type TFunction } from "@/lib/i18n"
 
 export function hdrResolutionText(provider: string, problem: VideoHdrResolutionProblem, t: TFunction = tx): string {
   return t("nodeRun.hdrResolution", {
-    model: getModel(provider)?.label ?? provider,
+    model: catalogModelLabel(provider),
     resolution: problem.resolution,
     sizes: problem.hdrResolutions.join(" / "),
   })

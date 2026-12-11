@@ -10,6 +10,9 @@ import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 
 vi.mock("@/lib/api", () => ({ getAuthHeaders: vi.fn(async () => ({ Authorization: "Bearer t" })) }))
+// A deployment that shows its provider details (the hidden one: provider-detail-page.test.tsx).
+vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => false }))
 
 import AdminCreditAudit from "../page"
 

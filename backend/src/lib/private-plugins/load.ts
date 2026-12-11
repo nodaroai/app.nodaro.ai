@@ -141,6 +141,7 @@ import { setPluginNodeVoiceReaders } from "./node-voices-registry.js"
 export { getPluginAdminPanels } from "./admin-panels-registry.js"
 import { adminPanelOf, adminPanelProblem, setPluginAdminPanels } from "./admin-panels-registry.js"
 import { adoptPluginContentChecker, adoptPluginSupplierLabels, clearContentChecker, registerContentCheckTools } from "../content-check.js"
+import { adoptPluginProviderNames } from "../provider-names.js"
 import { adoptUgcClipModels, clearUgcClipCeiling } from "./ugc-clip-ceiling-registry.js"
 import { runOverlayChecksAfterPlugins } from "../overlay/after-plugins.js"
 
@@ -171,6 +172,7 @@ function emptyResult(): LoadPrivatePluginsResult {
   setPluginAdminPanels([])
   clearContentChecker()
   clearUgcClipCeiling()
+  adoptPluginProviderNames(undefined)
   // Fresh object per call — loadPrivatePlugins() is called from more than
   // one boot path (app.ts + video-worker.ts, Task 10), and callers merge
   // into `handlers` (e.g. Object.assign(allHandlers, handlers)). Sharing one
@@ -334,6 +336,9 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   // The admin panels, in plugin order (the first declaration of an id wins);
   // published, like the voice readers, only once every plugin loaded.
   let adminPanels: readonly PluginAdminPanel[] = []
+  // Every plugin's provider names, in plugin order: a later plugin's services
+  // replace an earlier one's members, but a name one plugin hides stays hidden.
+  let providerNames: readonly unknown[] = []
 
   for (const plugin of plugins) {
     let ownTypes: string[] = []
@@ -365,7 +370,10 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
         Object.assign(engines, plugin.engines(toolkitForPlugin(getToolkit(), plugin.name)))
       }
       if (plugin.services) {
-        Object.assign(services, plugin.services(toolkitForPlugin(getToolkit(), plugin.name)))
+        const pluginServices = plugin.services(toolkitForPlugin(getToolkit(), plugin.name))
+        Object.assign(services, pluginServices)
+        const names: unknown = pluginServices?.providerNames
+        if (Array.isArray(names)) providerNames = [...providerNames, ...names]
       }
       if (plugin.recipes) {
         Object.assign(recipes, plugin.recipes())
@@ -407,6 +415,9 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   }
   // The names the admin page shows for the suppliers (after the checker: its adoption clears them).
   adoptPluginSupplierLabels(services.contentCheckSupplierLabels)
+  // The providers' and suppliers' names a deployment that hides its provider details keeps out of
+  // what it shows: every plugin's, in order, each once (a name is dropped there only when not plain text).
+  adoptPluginProviderNames(providerNames)
   // The video models UGC Clip renders with: read once, validated against the catalog (never a load failure).
   adoptUgcClipModels(services.ugc)
   setPluginJobTypes(Object.keys(handlers))

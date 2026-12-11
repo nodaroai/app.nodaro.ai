@@ -14,6 +14,8 @@
  *  - "settle now" runs the same idempotent settle the sweep runs, "refund" the
  *    refund that sets the deliberate-refund precedence first;
  *  - the list carries ids, times, figures and a reason code — no text, no media;
+ *  - where provider details are hidden, no answer says a settle waits on the
+ *    alternate route (`routed` is answered as `pending`; the audit keeps it);
  *  - a check of another environment, or an unknown one, is 404; ids and bodies are validated.
  */
 import Fastify, { type FastifyInstance } from "fastify"
@@ -197,6 +199,32 @@ describe("POST /v1/admin/content-check/stuck-charges/:checkId/{settle,refund}", 
     const res = await act("settle")
     expect(res.json()).toEqual({ data: { outcome: "refunded-by-earlier-decision" } })
     expect(recordStuckChargeOutcome).toHaveBeenCalledWith(ADMIN, "content_check_charge_settle", JOB, CHECK, "refunded-by-earlier-decision")
+  })
+
+  it("a settle still waiting on the alternate route is answered as such where provider details are shown", async () => {
+    for (const value of [undefined, "", "false", "0"]) {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+      money.keepBlockedCharge.mockImplementationOnce(async () => (h.order.push("settle"), "routed"))
+      const res = await act("settle")
+      expect(res.statusCode).toBe(200)
+      expect(res.body).toBe(JSON.stringify({ data: { outcome: "routed" } }))
+    }
+  })
+
+  it("where provider details are hidden, that settle is answered as one not landed yet; its outcome row keeps what it found", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    money.keepBlockedCharge.mockImplementationOnce(async () => (h.order.push("settle"), "routed"))
+    const res = await act("settle")
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toStrictEqual({ data: { outcome: "pending" } })
+    expect(res.body).not.toContain("routed")
+    expect(recordStuckChargeOutcome).toHaveBeenCalledWith(ADMIN, "content_check_charge_settle", JOB, CHECK, "routed")
+    // Every other outcome is answered as it is.
+    for (const outcome of ["kept", "pending", "refunded-by-earlier-decision", "charged-nothing"]) {
+      money.keepBlockedCharge.mockImplementationOnce(async () => (h.order.push("settle"), outcome))
+      expect((await act("settle")).json()).toStrictEqual({ data: { outcome } })
+    }
+    expect((await act("refund")).json()).toStrictEqual({ data: { outcome: "refunded" } })
   })
 
   it("an audit row that cannot be written stops the action: 503, nothing done", async () => {

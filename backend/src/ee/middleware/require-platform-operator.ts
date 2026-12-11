@@ -67,6 +67,20 @@ export function platformOperatorEmails(): Set<string> {
   const raw = process.env.PLATFORM_OPERATOR_EMAILS?.trim()
     ? process.env.PLATFORM_OPERATOR_EMAILS
     : (process.env.PLATFORM_OWNER_EMAIL ?? "")
+  return emailSetOf(raw)
+}
+
+/**
+ * `PLATFORM_OPERATOR_EMAILS` alone, read the same way, without the fallback
+ * to `PLATFORM_OWNER_EMAIL`: the owner is the super admin no other admin can
+ * demote, and on a deployment run for a customer that can be one of the
+ * customer's own people.
+ */
+export function explicitPlatformOperatorEmails(): Set<string> {
+  return emailSetOf(process.env.PLATFORM_OPERATOR_EMAILS ?? "")
+}
+
+function emailSetOf(raw: string): Set<string> {
   return new Set(
     raw
       .split(",")
@@ -125,14 +139,40 @@ export async function isPlatformOperator(
 }
 
 /**
+ * `isPlatformOperator` without its mainline shortcut and without the owner
+ * fallback: an admin whose account is unfederated and named in
+ * `PLATFORM_OPERATOR_EMAILS` itself, whether or not a deployment payer is set.
+ * For an act that must never be open to every admin, nor to the deployment's
+ * own owner: the decision on a held settlement where provider details are
+ * hidden (ee/routes/admin-video-route.ts), whose answers alone would tell
+ * whether a job was routed. No operator named: nobody (logged). May throw when
+ * adminship cannot be read.
+ */
+export async function isListedPlatformOperator(userId: string, where: string): Promise<boolean> {
+  if (!userId) return false
+  if (!(await checkIsAdmin(userId))) return false
+  const allowed = explicitPlatformOperatorEmails()
+  if (allowed.size === 0) {
+    console.error(`[platform-operator] ${where}: REFUSED — PLATFORM_OPERATOR_EMAILS names nobody, and this act is open to an operator it names only.`)
+    return false
+  }
+  return operatorAccountAllowed(userId, where, false, allowed)
+}
+
+/**
  * On a payer instance: whether an admin's account is a configured operator's,
  * unfederated. Fails closed; logs why not, unless `quiet`: a read that only
  * decides what an admin is SHOWN (`isPlatformOperator(…, { quiet: true })`) is
  * no attempt on the money surface, and would otherwise fill its audit trail
- * on every view. The verdict is the same either way.
+ * on every view. The verdict is the same either way. `allowed` is the
+ * operators it reads (`isListedPlatformOperator` names its own).
  */
-async function operatorAccountAllowed(userId: string, route: string, quiet = false): Promise<boolean> {
-  const allowed = platformOperatorEmails()
+async function operatorAccountAllowed(
+  userId: string,
+  route: string,
+  quiet = false,
+  allowed: Set<string> = platformOperatorEmails(),
+): Promise<boolean> {
   if (allowed.size === 0) {
     if (quiet) return false
     console.error(

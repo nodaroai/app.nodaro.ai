@@ -36,6 +36,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { useT, type MessageKey, type TFunction } from "@/lib/i18n"
+import { useProviderSafeLabel } from "@/lib/provider-details-cache"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 import type { WorkflowNode } from "@/types/nodes"
@@ -338,6 +339,7 @@ function OptionSelect({
 
   useAutoReset(value, filtered, onChange, autoReset ?? false, resetTo)
   const t = useT()
+  const shownDesc = useProviderSafeLabel()
 
   const strValue = String(value ?? "")
 
@@ -361,7 +363,7 @@ function OptionSelect({
               <span>{opt.label}</span>
               {showDesc && opt.desc && (
                 <span className="ms-1.5 text-xs text-muted-foreground">
-                  - {opt.desc}
+                  - {shownDesc(opt.desc)}
                 </span>
               )}
             </SelectItem>

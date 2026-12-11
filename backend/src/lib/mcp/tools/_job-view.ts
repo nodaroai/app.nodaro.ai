@@ -10,9 +10,11 @@
  */
 import { z } from "zod"
 import { DIRECTION_KEYS, getRegisteredSubjectKeys } from "@nodaro/prompts/prompt-builder"
-import { redactPrivateJobData, redactPrivateJobOutput } from "../../public-job-data.js"
+import { jobOutputShown, redactPrivateJobData, redactPrivateJobOutput } from "../../public-job-data.js"
 import { withOwnerOnlyOutputFields, type JobReader } from "../../job-owner-output.js"
 import { jobRowProviderWords } from "../../provider-words.js"
+import { providerDetailsHidden } from "../../provider-details.js"
+import { withoutProviderNames } from "../../provider-names.js"
 import { failureGuidance } from "./_job-error.js"
 import { statedName } from "../deployment-name.js"
 import { isPreviewRender } from "../../preview-render.js"
@@ -157,12 +159,21 @@ function catalogRecord(value: unknown, keys: ReadonlyArray<string>): Record<stri
   return Object.keys(out).length > 0 ? out : null
 }
 
+/**
+ * The allowlisted keys a deployment that hides its provider details
+ * (lib/provider-details.ts) leaves out of the view: a field named `provider`
+ * says nothing there, whatever it holds (some model ids carry a provider's
+ * name in them). `model` stays: it names the model the caller asked for.
+ */
+const PROVIDER_INPUT_VIEW_KEYS: ReadonlySet<string> = new Set(["provider"])
+
 /** The allowlisted subset of a job's `input_data`; null when there is none to show. */
 export function jobInputView(input: unknown): Record<string, unknown> | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null
   const src = redactPrivateJobData(input as Record<string, unknown>)
   const view: Record<string, unknown> = {}
-  for (const key of JOB_INPUT_VIEW_KEYS) {
+  const keys = providerDetailsHidden() ? JOB_INPUT_VIEW_KEYS.filter((key) => !PROVIDER_INPUT_VIEW_KEYS.has(key)) : JOB_INPUT_VIEW_KEYS
+  for (const key of keys) {
     const value =
       key === "direction" ? catalogRecord(src[key], DIRECTION_KEYS)
       : key === "subject" ? catalogRecord(src[key], getRegisteredSubjectKeys())
@@ -243,7 +254,9 @@ export interface JobRowLike {
  */
 export function jobView(row: JobRowLike, reader?: JobReader): JobView {
   const status = row.status ?? "pending"
-  const redacted = row.output_data ? redactPrivateJobOutput(row.output_data as Record<string, unknown>) : null
+  // The failure it records without the provider's names where the deployment
+  // hides them (jobOutputShown); the same output otherwise.
+  const redacted = row.output_data ? jobOutputShown(redactPrivateJobOutput(row.output_data as Record<string, unknown>)) : null
   const out = redacted && reader ? withOwnerOnlyOutputFields(redacted, row.output_data, row.user_id, reader) : redacted
   const view: JobView = {
     jobId: row.id,
@@ -255,8 +268,9 @@ export function jobView(row: JobRowLike, reader?: JobReader): JobView {
     ...outputSizeOf(out),
     outputData: out,
     input: jobInputView(row.input_data),
-    // The platform's words about the failure, in the deployment's own name (deployment-name.ts).
-    errorMessage: row.error_message == null ? null : statedName(row.error_message),
+    // The platform's words about the failure, in the deployment's own name (deployment-name.ts),
+    // and without the provider's names where the deployment hides them (lib/provider-names.ts).
+    errorMessage: row.error_message == null ? null : withoutProviderNames(statedName(row.error_message)),
     // The provider's words as an MCP reader (never an admin one) may read them:
     // null where the deployment keeps them for its admins (lib/provider-words.ts).
     errorDetail: jobRowProviderWords(row, false).error_detail ?? null,
@@ -272,7 +286,8 @@ export function jobView(row: JobRowLike, reader?: JobReader): JobView {
   if (status === "failed" || status === "cancelled") {
     const g = failureGuidance({ error_message: row.error_message ?? null, error_hint: row.error_hint, input_data: row.input_data })
     view.retryable = g.retryable
-    view.guidance = statedName(g.guidance)
+    // A policy's reason is quoted in it: the same names rule as the message.
+    view.guidance = withoutProviderNames(statedName(g.guidance))
     if (g.suggestedProvider) view.suggestedProvider = g.suggestedProvider
   } else if (status === "pending_review") {
     view.retryable = false

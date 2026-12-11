@@ -7,7 +7,7 @@
  * judge a node exactly as the editor's Run and the server do.
  */
 import { videoStartFrameOnlyProblem, type VideoStartFrameOnlyProblem } from "@nodaro/shared/models"
-import { getModel } from "@nodaro/shared/model-catalog"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { tx, type TFunction } from "@/lib/i18n"
 
@@ -78,7 +78,7 @@ export function startFrameOnlyText(
   t: TFunction = tx,
 ): string {
   return t(key, {
-    model: getModel(provider)?.label ?? provider,
+    model: catalogModelLabel(provider),
     resolution: problem.resolution,
     fallback: problem.fallbackResolution ?? "",
   })

@@ -211,7 +211,7 @@ import { videoRemakeSideBySideRoutes } from "./ee/routes/video-remake-side-by-si
 import { adminTrendsRoutes } from "./ee/routes/admin-trends.js"
 import { trendRadarRoutes } from "./ee/routes/trend-radar.js"
 import { adminNodaroMotionRoutes } from "./ee/routes/admin-nodaro-motion.js"
-import { adminVideoRouteRoutes } from "./ee/routes/admin-video-route.js"
+import { adminVideoRouteHoldRoutes, adminVideoRouteRoutes } from "./ee/routes/admin-video-route.js"
 import { publishRouteListing } from "./ee/billing/video-route-listing-publish.js"
 import { videoRouteInternalRoutes } from "./ee/routes/video-route-internal.js"
 import { imageRouteInternalRoutes } from "./ee/routes/image-route-internal.js"
@@ -294,6 +294,7 @@ import { runtimeSurfaceProfile, surfaceProfileFailedToLoad } from "./lib/surface
 import { loadAvailabilityOverrides } from "./lib/availability-override.js"
 import { loadSwitchedOffModels } from "./lib/model-switch.js"
 import { configureDeploymentPayer, deploymentPayerActive, payerWebFreeConflict } from "./lib/deployment-payer.js"
+import { providerDetailsHidden } from "./lib/provider-details.js"
 import { deploymentBillingRoutes } from "./ee/routes/deployment-billing.js"
 import { surfaceAvailabilityRoutes } from "./routes/surface-availability.js"
 import { editPlanCapabilitiesRoutes } from "./routes/edit-plan-capabilities.js"
@@ -320,7 +321,7 @@ import { adminOnlineUsersRoutes } from "./ee/routes/admin-online-users.js"
 import { adminUserSurfacesRoutes } from "./ee/routes/admin-user-surfaces.js"
 import { adminUserLookupRoutes } from "./ee/routes/admin-user-lookup.js"
 import { adminLanesRoutes } from "./ee/routes/admin-lanes.js"
-import { adminPanelsRoutes } from "./ee/routes/admin-panels.js"
+import { adminPanelsRoutes, registerProviderDetailsPanelRefusal } from "./ee/routes/admin-panels.js"
 import { recordPresence } from "./ee/lib/presence-instance.js"
 import { recordUserSurface } from "./ee/lib/user-surfaces-instance.js"
 import { recordThisEngineEnvironment } from "./ee/lib/engine-environments.js"
@@ -936,13 +937,16 @@ export async function buildApp() {
 // Video Remake (Cast Swap): the admin's face masking per engine, read by the engine through tk.settings.
 if (hasAdmin() && hasCredits()) await app.register(adminNodaroMotionRoutes)
 // Admin → Video route: per-model routing of the Seedance 2.x family (ee/routes/admin-video-route.ts).
-if (hasAdmin() && hasCredits()) await app.register(adminVideoRouteRoutes)
+// Where provider details are hidden (lib/provider-details.ts) only the held settlements are
+// served, to platform operators (their list and the decision on one): nothing else can make it.
+if (hasAdmin() && hasCredits()) await app.register(providerDetailsHidden() ? adminVideoRouteHoldRoutes : adminVideoRouteRoutes)
 // The standalone orchestrator admits a routable video job through this process (it loads no plugin).
 if (hasCredits()) await app.register(videoRouteInternalRoutes)
 // …and an image job's route admission the same way (ee/billing/image-route-admission.ts).
 if (hasCredits()) await app.register(imageRouteInternalRoutes)
-  // Provider content filters, per model (admin read; platform operator write).
-  if (hasAdmin()) await app.register(adminProviderSafetyRoutes)
+  // Provider content filters, per model (admin read; platform operator write). Not served
+  // where provider details are hidden: the page names the providers and their parameters.
+  if (hasAdmin() && !providerDetailsHidden()) await app.register(adminProviderSafetyRoutes)
   // Admin → Content Check: its settings for this environment (admin read; platform operator write) and its reports.
   if (hasAdmin()) await app.register(adminContentCheckRoutes)
   // Which models an admin forced the filter on for: the node checkbox shows it.
@@ -958,7 +962,10 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasAdmin()) await app.register(adminJobsRoutes)
   if (hasAdmin()) await app.register(adminCastSwapStepsRoutes)
   // The Motion price check: every Video Remake run's holds, charges and step costs (credits: the hold ledger).
-  if (hasAdmin() && hasCredits()) await app.register(adminMotionPriceCheckRoutes)
+  // Not served where provider details are hidden: the step costs are what the platform paid.
+  if (!providerDetailsHidden()) {
+    if (hasAdmin() && hasCredits()) await app.register(adminMotionPriceCheckRoutes)
+  }
   // The Remake faults list: every Video Remake run that recorded a fault (Video Remake exists only where credits do).
   if (hasAdmin() && hasCredits()) await app.register(adminRemakeFaultsRoutes)
   if (hasAdmin()) await app.register(adminSsoRoutes)
@@ -1011,13 +1018,16 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   await app.register(meLanesRoutes)
   if (hasAdmin()) await app.register(adminGalleryReportsRoutes)
   if (hasAdmin()) await app.register(adminGalleryModerationRoutes)
-  if (hasAdmin()) await app.register(adminCreditAuditRoutes)
-  if (hasAdmin()) await app.register(adminCreditAuditLlmRoutes)
-  if (hasAdmin()) await app.register(adminCreditAnomalyRoutes)
+  // The credit audit (charge against provider cost) and the anomalies list (charge against what
+  // the provider billed) are not served where provider details are hidden (lib/provider-details.ts).
+  if (hasAdmin() && !providerDetailsHidden()) await app.register(adminCreditAuditRoutes)
+  if (hasAdmin() && !providerDetailsHidden()) await app.register(adminCreditAuditLlmRoutes)
+  if (hasAdmin() && !providerDetailsHidden()) await app.register(adminCreditAnomalyRoutes)
   if (hasAdmin()) await app.register(adminPickerGapsRoutes)
   if (hasAdmin()) await app.register(adminCopilotGapsRoutes)
   if (hasAdmin()) await app.register(adminAppReportsRoutes)
-  if (hasAdmin()) await app.register(adminKieCreditsRoutes)
+  // The provider account's balance: not served where provider details are hidden.
+  if (hasAdmin() && !providerDetailsHidden()) await app.register(adminKieCreditsRoutes)
   if (hasAdmin()) await app.register(adminHostedDeploymentsRoutes)
   if (hasAdmin()) await app.register(adminSiteAnalyticsRoutes)
   // The shared header's versions across Nodaro's own products: the platform's fleet, so Cloud only.
@@ -1031,6 +1041,9 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasAdmin()) await app.register(adminLanesRoutes)
   // The admin panels the loaded plugins declare (empty where none does): the admin site's nav entry and page for each.
   if (hasAdmin()) await app.register(adminPanelsRoutes)
+  // Where provider details are hidden at boot, a panel marked as showing them is not served either: its
+  // route answers not found. Added before the plugins register their routes (loadPrivatePlugins below).
+  if (hasAdmin()) registerProviderDetailsPanelRefusal(app)
   if (hasAdmin()) await app.register(adminStuckPipelinesRoutes)
   if (hasAdmin()) await app.register(adminMessagesRoutes)
   if (hasAdmin()) await app.register(adminReviewRoutes)

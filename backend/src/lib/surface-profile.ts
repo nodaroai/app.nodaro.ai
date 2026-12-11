@@ -174,7 +174,11 @@ export interface SurfaceToolApps {
   examples?: Record<string, SurfaceAppExample[]>
 }
 
-/** One example of a deployment's own for a mini app: a picture before the app ran and the picture it made. */
+/**
+ * One example of a deployment's own for a mini app: a picture before the app
+ * ran and the picture it made. A video app's example may give its two clips
+ * too, each played over its picture, and `phone` for an upright result.
+ */
 export interface SurfaceAppExample {
   before: string
   after: string
@@ -183,6 +187,12 @@ export interface SurfaceAppExample {
   title?: string
   /** One line under the title. */
   text?: string
+  /** The clip the run started from (an mp4), played over `before`. */
+  beforeVideo?: string
+  /** The clip it made, played over `after`. */
+  afterVideo?: string
+  /** The result clip is upright (9:16): drawn in a phone's shape. Read only with `afterVideo`. */
+  phone?: true
 }
 
 /** One welcome sample of a deployment's own: the prompt it sets, the picture it made, and how it was made. */

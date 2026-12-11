@@ -24,7 +24,7 @@ vi.mock("../../../lib/supabase.js", () => ({
   supabase: { auth: { admin: { getUserById: h.getUserById } } },
 }))
 
-const { requirePlatformOperator, platformOperatorEmails, isPlatformOperator } = await import("../require-platform-operator.js")
+const { requirePlatformOperator, platformOperatorEmails, isPlatformOperator, isListedPlatformOperator } = await import("../require-platform-operator.js")
 const { __setDeploymentPayerForTests, __resetDeploymentPayerForTests } = await import(
   "../../../lib/deployment-payer.js"
 )
@@ -223,6 +223,62 @@ describe("isPlatformOperator: the same gate for an act with no request (a plugin
       warn.mockRestore()
       error.mockRestore()
     }
+  })
+})
+
+describe("isListedPlatformOperator: an operator PLATFORM_OPERATOR_EMAILS names, with or without a deployment payer", () => {
+  beforeEach(() => {
+    process.env.PLATFORM_OPERATOR_EMAILS = "owner@nodaro.ai"
+  })
+
+  it("off-payer: the named, unfederated operator is one; a minted admin, a federated one and a non-admin are not", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      expect(await isListedPlatformOperator("u-1", "a held settlement")).toBe(true)
+      h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "their-admin@acme.example", app_metadata: {} } }, error: null })
+      expect(await isListedPlatformOperator("u-1", "a held settlement")).toBe(false)
+      h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "owner@nodaro.ai", app_metadata: { sso: "sai" } } }, error: null })
+      expect(await isListedPlatformOperator("u-1", "a held settlement")).toBe(false)
+      h.isAdmin.mockResolvedValue(false)
+      expect(await isListedPlatformOperator("u-1", "a held settlement")).toBe(false)
+      // isPlatformOperator, off-payer, still admits every admin: the shortcut this one leaves out.
+      h.isAdmin.mockResolvedValue(true)
+      expect(await isPlatformOperator("u-1", "a held settlement")).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("on a payer instance: the same verdicts", async () => {
+    __setDeploymentPayerForTests("payer-acct")
+    expect(await isListedPlatformOperator("u-1", "a held settlement")).toBe(true)
+    h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "their-admin@acme.example", app_metadata: {} } }, error: null })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      expect(await isListedPlatformOperator("u-1", "a held settlement")).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("no operator named: nobody, the owner the fallback would read included; the account never read, and the refusal logged", async () => {
+    process.env.PLATFORM_OPERATOR_EMAILS = ""
+    // The owner, whom platformOperatorEmails falls back to, may be one of a customer's own people.
+    expect([...platformOperatorEmails()]).toEqual(["owner@nodaro.ai"])
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      expect(await isListedPlatformOperator("u-1", "a held settlement")).toBe(false)
+      expect(h.getUserById).not.toHaveBeenCalled()
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(String(error.mock.calls[0]?.[0])).not.toContain("owner@nodaro.ai")
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it("no actor is no operator", async () => {
+    expect(await isListedPlatformOperator("", "a held settlement")).toBe(false)
+    expect(h.isAdmin).not.toHaveBeenCalled()
   })
 })
 

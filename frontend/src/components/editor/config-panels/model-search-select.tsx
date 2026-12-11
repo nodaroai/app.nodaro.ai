@@ -14,6 +14,7 @@ import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { useModelCreditRange } from "@/hooks/use-model-credit-range"
 import { formatCreditBadge } from "@/components/editor/config-panels/model-options"
 import { modelSearchHaystack, modelMatchesQuery, modelMakerIdFor } from "@/lib/model-search"
+import { useProviderSafeLabel } from "@/lib/provider-details-cache"
 import { MakerMark } from "./maker-mark"
 
 export type ModelOption = {
@@ -85,13 +86,15 @@ export function ModelSearchSelect({
   // freezing on whatever locale the store held when this module was imported.
   const inputPlaceholder = placeholder ?? t("cfgshared.modelSearchPlaceholder")
 
+  // A row is found by its description as the row shows it: where the
+  // deployment hides its provider details, a provider's name the line leaves
+  // out finds nothing either.
+  const shownDescription = useProviderSafeLabel()
   const filtered = useMemo(() => {
     const q = query.trim()
     if (!q) return options
-    return options.filter((o) =>
-      modelMatchesQuery(modelSearchHaystack(o.value, o.label, o.desc), q),
-    )
-  }, [options, query])
+    return options.filter((o) => modelMatchesQuery(searchedText(o, shownDescription), q))
+  }, [options, query, shownDescription])
 
   return (
     <Popover open={isOpen} onOpenChange={setOpen}>
@@ -146,6 +149,18 @@ export function ModelSearchSelect({
       </PopoverContent>
     </Popover>
   )
+}
+
+/**
+ * What a row is found by: the catalog's search words for its model (its id,
+ * its name, its maker, what it offers) and its English description as `shown`
+ * gives it, the description the row shows before it is translated. The
+ * description never goes into the shared haystack, whose cache keeps the
+ * first text it is given for a model for the whole session.
+ */
+function searchedText(option: ModelOption, shown: (text: string) => string): string {
+  const words = modelSearchHaystack(option.value, option.label)
+  return option.desc ? `${words} ${shown(option.desc).toLowerCase()}` : words
 }
 
 /**

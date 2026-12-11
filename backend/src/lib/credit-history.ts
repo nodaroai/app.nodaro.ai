@@ -1,5 +1,7 @@
 import { supabase } from "./supabase.js"
 import { usageAmount } from "./usage-amount.js"
+import { priceIdShown } from "./price-id-shown.js"
+import { providerDetailsHidden } from "./provider-details.js"
 
 /**
  * The person's credit history as one list: every movement of their balance —
@@ -267,8 +269,10 @@ function entryOf(row: LedgerRow, { logOf, jobOf, receiptOf }: Enrichment): Histo
     balanceAfter: row.balance_after ?? 0,
     pool: row.credit_type === "topup" ? "topup" : row.credit_type === "mixed" ? "mixed" : "subscription",
     description: row.description,
-    model: log?.action ?? null,
-    provider: log?.provider ?? null,
+    // Where the deployment hides its provider details, the price id names no lane
+    // (lib/price-id-shown.ts) and no provider is named.
+    model: log?.action != null ? priceIdShown(log.action) : null,
+    provider: providerDetailsHidden() ? null : (log?.provider ?? null),
     charge: reserve && log ? usageAmount(log) : null,
     status: reserve && log ? (log.status ?? null) : null,
     job: job

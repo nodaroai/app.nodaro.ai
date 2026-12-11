@@ -47,6 +47,7 @@ function lines(): Lines {
   }
   const valuesOf = (id: string): readonly string[] => values.get(id) ?? [id]
   for (const m of Object.values(MODEL_CATALOG)) {
+    // catalog-text-ok: kept as written; the Jobs filter shows it through useShownCatalogText()
     list(m.series, m.id, m.label)
     for (const v of valuesOf(m.id)) match(m.series, v)
   }
@@ -64,7 +65,11 @@ function lines(): Lines {
   return cache
 }
 
-/** Every product line with its models (retired LLMs left out), by line name. */
+/**
+ * Every product line with its models (retired LLMs left out), by line name. A
+ * model's label is the catalog's as written: a screen shows it through
+ * `useShownCatalogText()` (lib/catalog-model-text.ts), as the Jobs filter does.
+ */
 export function modelLines(): Array<{ line: string; models: Array<{ id: string; label: string }> }> {
   return lines().list.map((l) => ({ line: l.line, models: l.models.map((m) => ({ id: m.id, label: m.label })) }))
 }

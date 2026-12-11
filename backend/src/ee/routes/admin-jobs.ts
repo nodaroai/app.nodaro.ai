@@ -7,7 +7,9 @@ import { runCreditsFor, runCreditsOf, type RunCreditFigures } from "../../lib/jo
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { CHILD_JOB_COLUMN } from "../../lib/public-job-data.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { adminChildJobs } from "./admin-job-children.js"
+import { adminJobRowShown, modelFilterShown, searchedPageShown } from "./admin-job-provider-details.js"
 
 /**
  * GET /v1/admin/jobs -- the admin Jobs table's data source.
@@ -58,14 +60,27 @@ import { adminChildJobs } from "./admin-job-children.js"
  * same stance `sanitizeJobForPublic` (routes/jobs.ts) already takes for admins
  * on the public jobs route.
  *
+ * Except where the deployment hides its provider details
+ * (lib/provider-details.ts): there every job read serves its rows through
+ * `adminJobRowShown` (no provider, task, provider cost or derived cost; the
+ * request and result as the job's owner reads them; failure text without
+ * provider names; a recovery note that never tells the route a job took), a
+ * Model filter value that names a provider is not applied
+ * (`modelFilterShown`), and a text search is paged over the rows it may
+ * answer (`searchedPageShown`): a row the database found only through a
+ * provider's name in a stored failure sentence is never answered, and never
+ * shortens or empties a page. Off, every answer is as before.
+ *
  * The response carries a `Server-Timing` header: how long the request waited
  * before the handler (`auth`: the key or session, then the admin check) and
  * each read it made, in ms, with `total`: `user` (an address filter), `list`
  * (the page and its rows, one call) — or, before migration 584, `page` and
  * `rows` after it — then `runCreditsFor`'s `steps` and its `logs` and `side`
  * (those two run at the same time, so the request waits for the longer, not
- * their sum). Admin-only like the route itself; it is how the page's load time
- * is measured on the deployed server.
+ * their sum). Where provider details are hidden a text search's page is read
+ * in as many calls as it takes, and timed as one `list`, whatever they found.
+ * Admin-only like the route itself; it is how the page's load time is
+ * measured on the deployed server.
  *
  * `credits` is the job's HOLD. What it was charged comes beside it in
  * `credit` (`AdminJobCredit`), read off the usage logs through the one run
@@ -241,6 +256,12 @@ async function timed<T>(req: FastifyRequest, name: string, run: () => PromiseLik
   }
 }
 
+/** How the reads of one page are timed: each under its name (`timed`), or not at all. */
+type PageTimer = <T>(name: string, run: () => PromiseLike<T>) => Promise<T>
+
+/** Reads timed by whoever reads them: a hidden text search times its whole scan as one entry. */
+const untimed: PageTimer = (_name, run) => Promise.resolve(run())
+
 async function sendServerTiming(req: FastifyRequest, reply: FastifyReply, payload: unknown): Promise<unknown> {
   const list = timingsOf.get(req)
   if (list) reply.header("Server-Timing", [...list, `total;dur=${reply.elapsedTime.toFixed(1)}`].join(", "))
@@ -272,18 +293,49 @@ interface PageArgs {
   p_q_is_id: boolean | null
 }
 
+/** What the page is read with before migration 575: the older filters, and whether a newer one was asked for. */
+interface Pre575Filters {
+  status: string | undefined
+  userId: string | null
+  excludeUserIds: string[]
+  newerFilter: boolean
+}
+
+/** One read of the list: its rows, and whether a newer filter went unapplied — or the error that stopped it. */
+type PageRead = { rows: Row[]; filtersUnavailable: boolean } | { error: unknown }
+
+/**
+ * One page of the list: `admin_job_list`'s rows (one call, timed `list`) —
+ * or, until migration 584 is in the database, `pageThenRows`.
+ */
+async function readPage(req: FastifyRequest, args: PageArgs, pre575: Pre575Filters, time: PageTimer): Promise<PageRead> {
+  const { data: listed, error: listError } = await time("list", () => supabase.rpc("admin_job_list", args))
+  if (listError && functionNotInDatabase(listError, "admin_job_list")) {
+    // Migration 584 creates admin_job_list; until it reaches the database the
+    // page is read as before it: the ids, then the whole rows by id. Once 584
+    // is applied the function exists and this branch never runs.
+    req.log.warn({ err: listError }, "admin_job_list is not in the database yet (migration 584) — reading the page, then its rows")
+    return pageThenRows(req, args, pre575, time)
+  }
+  if (listError) return { error: listError }
+  return { rows: (listed ?? []) as unknown as Row[], filtersUnavailable: false }
+}
+
+/** One read of a hidden text search's scan (searchedPageShown): untimed, as the scan is timed whole; a failed read throws. */
+async function searchBatch(req: FastifyRequest, args: PageArgs, pre575: Pre575Filters): Promise<{ rows: Row[]; filtersUnavailable: boolean }> {
+  const read = await readPage(req, args, pre575, untimed)
+  if ("error" in read) throw read.error
+  return read
+}
+
 /**
  * The page as it was read before migration 584: `admin_job_page`'s ids, then
  * the whole rows by id, put back in the page's order — and, before migration
  * 575, one read filtered by status, user and the excluded accounts only.
  * Removable once 584 is in the database.
  */
-async function pageThenRows(
-  req: FastifyRequest,
-  args: PageArgs,
-  pre575: { status: string | undefined; userId: string | null; excludeUserIds: string[]; newerFilter: boolean },
-): Promise<{ rows: Row[]; filtersUnavailable: boolean } | { error: unknown }> {
-  const { data: pageIds, error: pageError } = await timed(req, "page", () => supabase.rpc("admin_job_page", args))
+async function pageThenRows(req: FastifyRequest, args: PageArgs, pre575: Pre575Filters, time: PageTimer): Promise<PageRead> {
+  const { data: pageIds, error: pageError } = await time("page", () => supabase.rpc("admin_job_page", args))
   if (pageError && functionNotInDatabase(pageError, "admin_job_page")) {
     // Migration 575 creates admin_job_page. Until it is in the database the
     // page is served the way it was before 575: newest first, offset paged,
@@ -308,7 +360,7 @@ async function pageThenRows(
   const ids = ((pageIds ?? []) as Array<{ id: string }>).map((r) => r.id)
   if (ids.length === 0) return { rows: [], filtersUnavailable: false }
 
-  const { data, error } = await timed(req, "rows", () => supabase.from("jobs").select(ADMIN_JOB_COLUMNS).in("id", ids))
+  const { data, error } = await time("rows", () => supabase.from("jobs").select(ADMIN_JOB_COLUMNS).in("id", ids))
   if (error) return { error }
   const byId = new Map(((data ?? []) as unknown as Row[]).map((r) => [r.id, r]))
   // The page's order is the RPC's; a job deleted between the two reads drops out.
@@ -327,7 +379,10 @@ export async function adminJobsRoutes(app: FastifyInstance): Promise<void> {
         },
       })
     }
-    const { page, pageSize, status, userEmail, excludeUserIds, types, models, sources, minCredits, from, to } = parsed.data
+    const { page, pageSize, status, userEmail, excludeUserIds, types, sources, minCredits, from, to } = parsed.data
+    // Where provider details are hidden, a filter is an oracle: a Model value that names a provider is not applied.
+    const hidden = providerDetailsHidden()
+    const models = hidden ? modelFilterShown(parsed.data.models) : parsed.data.models
     let userId: string | null = parsed.data.userId ?? null
 
     if (userEmail) {
@@ -372,33 +427,35 @@ export async function adminJobsRoutes(app: FastifyInstance): Promise<void> {
       p_q_is_id: q === null ? null : qIsId,
     }
 
-    const { data: listed, error: listError } = await timed(req, "list", () => supabase.rpc("admin_job_list", args))
-    let rows: Row[]
-    let filtersUnavailable = false
-    if (listError && functionNotInDatabase(listError, "admin_job_list")) {
-      // Migration 584 creates admin_job_list; until it reaches the database the
-      // page is read as before it: the ids, then the whole rows by id. Once 584
-      // is applied the function exists and this branch never runs.
-      req.log.warn({ err: listError }, "admin_job_list is not in the database yet (migration 584) — reading the page, then its rows")
-      const read = await pageThenRows(req, args, {
-        status, userId, excludeUserIds,
-        newerFilter: types.length > 0 || models.length > 0 || sources.length > 0 ||
-          minCredits !== undefined || from !== undefined || to !== undefined || q !== null,
-      })
-      if ("error" in read) return sendInternalError(reply, req, read.error, "Lookup failed")
-      rows = read.rows
-      filtersUnavailable = read.filtersUnavailable
-    } else {
-      if (listError) return sendInternalError(reply, req, listError, "Lookup failed")
-      rows = (listed ?? []) as unknown as Row[]
+    const pre575: Pre575Filters = {
+      status, userId, excludeUserIds,
+      newerFilter: types.length > 0 || models.length > 0 || sources.length > 0 ||
+        minCredits !== undefined || from !== undefined || to !== undefined || q !== null,
     }
+    let listed: PageRead
+    if (hidden && q !== null && !qIsId) {
+      // A text search (not a job id) matches each row's stored failure sentence too: where provider
+      // details are hidden the page is cut from the rows it may answer, so a row found only through a
+      // provider's name never shortens or empties one, and its reads are timed as one `list`.
+      try {
+        const searched = await timed(req, "list", () =>
+          searchedPageShown((offset, limit) => searchBatch(req, { ...args, p_offset: offset, p_limit: limit }, pre575), args.p_offset, args.p_limit, q))
+        listed = { rows: [...searched.rows], filtersUnavailable: searched.filtersUnavailable }
+      } catch (err) {
+        return sendInternalError(reply, req, err, "Lookup failed")
+      }
+    } else {
+      listed = await readPage(req, args, pre575, (name, run) => timed(req, name, run))
+    }
+    if ("error" in listed) return sendInternalError(reply, req, listed.error, "Lookup failed")
+    const { rows, filtersUnavailable } = listed
     const unapplied = filtersUnavailable ? { filtersUnavailable: true as const } : {}
     if (rows.length === 0) return reply.send({ data: [], ...unapplied })
     // Each job's own figures and, for a parent, its run's (its steps
     // included): one read per table for the whole page, never one per job.
     const credits = await runCreditsFor(rows, [...new Set(rows.map((r) => r.user_id as string))], (read, ms) => recordTiming(req, read, ms))
     return reply.send({
-      data: rows.map(({ usage_log_id: _log, ...row }) => ({ ...row, credit: adminJobCredit(runCreditsOf(row.id, credits)) })),
+      data: rows.map(({ usage_log_id: _log, ...row }) => ({ ...(hidden ? adminJobRowShown(row) : row), credit: adminJobCredit(runCreditsOf(row.id, credits)) })),
       ...unapplied,
     })
   })
@@ -435,7 +492,9 @@ export async function adminJobsRoutes(app: FastifyInstance): Promise<void> {
         timed(req, "children", () => countChildJobs(row)),
       ])
       const { usage_log_id: _log, ...job } = row
-      return reply.send({ data: { ...job, credit: adminJobCredit(runCreditsOf(row.id, credits)), child_count: childCount } })
+      // Where provider details are hidden, the job as adminJobRowShown serves it.
+      const shown = providerDetailsHidden() ? adminJobRowShown(job) : job
+      return reply.send({ data: { ...shown, credit: adminJobCredit(runCreditsOf(row.id, credits)), child_count: childCount } })
     },
   )
 
@@ -471,8 +530,10 @@ export async function adminJobsRoutes(app: FastifyInstance): Promise<void> {
       }
       const rows = children.rows as unknown as Array<Row & { depth: number }>
       const credits = await runCreditsFor(rows, [root.user_id], (read, ms) => recordTiming(req, read, ms))
+      // Where provider details are hidden, each child as adminJobRowShown serves it.
+      const hidden = providerDetailsHidden()
       return reply.send({
-        data: rows.map(({ usage_log_id: _log, ...row }) => ({ ...row, credit: adminJobCredit(runCreditsOf(row.id, credits)) })),
+        data: rows.map(({ usage_log_id: _log, ...row }) => ({ ...(hidden ? adminJobRowShown(row) : row), credit: adminJobCredit(runCreditsOf(row.id, credits)) })),
         truncated: children.truncated,
       })
     },

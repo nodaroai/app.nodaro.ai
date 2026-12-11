@@ -134,6 +134,7 @@ import { releaseOwnRun } from "../run-release.js"
 import { isOurCdnUrl } from "../cdn-host.js"
 import { jobFileObjectId } from "../job-output-keys.js"
 import { hasCredits, hasOrganizations, llmMeteredPricing } from "../config.js"
+import { providerDetailsHidden } from "../provider-details.js"
 import { LlmSpend, reserveLlmCall, settleLlmJob, type LlmReserveResult } from "../llm-billing.js"
 import { reserveLlmSideHold, sideCreditsFor, sideHoldFor, sideHoldPayerOf, sideHoldsAvailable } from "../llm-side-hold.js"
 import { appBaseUrl } from "../deployment-urls.js"
@@ -209,7 +210,8 @@ import { changesStudioPublishFlag } from "../studio-audience.js"
 import { requireScope, type Scope } from "../scopes.js"
 import { entityOwnerFilter } from "../mcp/tools/_entity-scope.js"
 import { waitForJob } from "../mcp/tools/_wait-for-job.js"
-import { redactPrivateJobOutput, TRASHED_JOB_COLUMN } from "../public-job-data.js"
+import { jobOutputWordsShown, redactPrivateJobOutput, TRASHED_JOB_COLUMN } from "../public-job-data.js"
+import { jobRowWithoutProviderNames } from "../provider-words.js"
 import { RESTRICTED_ASSET_COLUMN } from "../content-restrictions-column.js"
 import { assertParentJobId, hostRequestGrantOf, withJobSubmissionContext } from "../job-submission-context.js"
 import type { ProviderCapability, ProviderOptions, ReconcileOpts } from "../../providers/provider.interface.js"
@@ -1602,15 +1604,20 @@ async function readJobsOwnedBy(
   if (error) throw new Error(`Failed to read jobs: ${error.message}`)
 
   // Their failure text as a reader who is not an admin reads it: one read for them all (pluginReadOf).
-  return (await jobsFailureTextFor((data ?? []) as unknown as Array<Record<string, unknown>>, PLUGIN_READER)).map((raw) => ({
+  // What the plugin shows its owner names no provider where the deployment
+  // hides them: the failure text and the output's notices, never a status, a
+  // result or a key, so the plugin finds every result and task where it was
+  // stored (lib/provider-words.ts, lib/public-job-data.ts `jobOutputWordsShown`).
+  const judged = await jobsFailureTextFor((data ?? []) as unknown as Array<Record<string, unknown>>, PLUGIN_READER)
+  return judged.map(jobRowWithoutProviderNames).map((raw) => ({
     id: raw.id as string,
     status: (raw.status as string) ?? "pending",
     // `output_data` can carry server-only fields (a remux base, `__` resume
     // checkpoints), and a landed result is persisted on a document that can
     // later be shared by link.
-    output_data: redactPrivateJobOutput(
+    output_data: jobOutputWordsShown(redactPrivateJobOutput(
       (raw.output_data as Record<string, unknown> | null) ?? null,
-    ),
+    )),
     error_message: (raw.error_message as string | null) ?? null,
     // The user-safe failure verdict (migration 376) — a plugin reads a child's
     // failure class here rather than guessing it from `error_message`.
@@ -2810,6 +2817,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       organizations: hasOrganizations(),
       scene3dAdvanced: hasCredits() && config.SCENE3D_ADVANCED_ENABLED,
       scene3dLocal: hasCredits() && config.SCENE3D_ADVANCED_ENABLED && config.SCENE3D_LOCAL_ENABLED,
+      providerDetailsHidden: providerDetailsHidden(),
     },
     capabilities: HOST_CAPABILITIES,
     settings: {

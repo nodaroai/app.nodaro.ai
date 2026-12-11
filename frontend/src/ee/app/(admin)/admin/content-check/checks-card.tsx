@@ -6,6 +6,8 @@
  * - A filter change goes back to the first page.
  * - A failure the server answered is said in its own words, in place of the
  *   table (the 503 while the database lacks the reports included).
+ * - Where the page names no supplier (`useSuppliersNamed`), there is no
+ *   Supplier filter or column, and no request asks for one.
  */
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
@@ -14,6 +16,7 @@ import { useContentCheckModels, useContentChecks, useReviewContentCheck } from "
 import { CONTENT_CHECK_DECISIONS, type ContentCheckListParams, type ContentCheckRange } from "@/ee/lib/content-check-api"
 import { ChecksTable } from "./checks-table"
 import { FiltersBar, type CheckFilters } from "./filters-bar"
+import { useSuppliersNamed } from "./supplier-labels"
 
 export const PAGE_SIZE = 50
 
@@ -62,7 +65,10 @@ export function ChecksCard({
   onFilters(next: CheckFilters): void
   onPage(offset: number): void
 }) {
-  const params = range === null ? null : listParamsOf(filters, range, offset)
+  const suppliersNamed = useSuppliersNamed()
+  // A supplier picked before the page knew it names none is never asked for.
+  const shown: CheckFilters = suppliersNamed ? filters : { ...filters, supplier: "all" }
+  const params = range === null ? null : listParamsOf(shown, range, offset)
   const list = useContentChecks(params)
   const models = useContentCheckModels(range)
   const review = useReviewContentCheck(params, { onFailed: (e) => toast.error(messageOf(e)) })
@@ -71,7 +77,7 @@ export function ChecksCard({
   return (
     <section aria-labelledby="content-check-checks" className="space-y-4 rounded-lg border p-4">
       <h2 id="content-check-checks" className="text-lg font-semibold">Checks</h2>
-      <FiltersBar value={filters} models={models.data ?? []} onChange={onFilters} />
+      <FiltersBar value={shown} models={models.data ?? []} showSupplier={suppliersNamed} onChange={onFilters} />
       <p role="status" className="flex min-h-5 items-center gap-2 text-sm text-muted-foreground">
         {loading !== null && (
           <>
@@ -92,10 +98,11 @@ export function ChecksCard({
           offset={offset}
           limit={PAGE_SIZE}
           showCharge={hasCredits()}
+          showSupplier={suppliersNamed}
           reviewingId={review.isPending ? (review.variables?.id ?? null) : null}
           onPage={onPage}
           onReview={(id, value) => review.mutate({ id, review: value })}
-          onOnlyAccount={(user) => onFilters({ ...filters, user })}
+          onOnlyAccount={(user) => onFilters({ ...shown, user })}
         />
       )}
     </section>

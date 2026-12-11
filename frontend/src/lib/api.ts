@@ -6408,7 +6408,10 @@ export async function sunoVoiceGenerateApi(params: {
   description?: string
   style?: string
   singerSkillLevel?: "beginner"|"intermediate"|"advanced"|"professional"
-}): Promise<{ jobId: string; kieTaskId: string }> {
+}): Promise<{ jobId: string; providerTaskId?: string; kieTaskId?: string }> {
+  // The task the record-info poll asks about, under either of its names
+  // (`providerTaskId` alone where the deployment hides its provider details):
+  // read it with `outputTaskIdOf` (lib/job-output-task.ts).
   return apiJson("/v1/suno/voice/generate", {
     body: params,
     label: "apiErr.startVoiceGeneration",

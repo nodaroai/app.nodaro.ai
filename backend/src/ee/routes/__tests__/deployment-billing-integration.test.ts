@@ -168,6 +168,7 @@ const { tableResults, rpcHandlers, rec } = h
 // ---------------------------------------------------------------------------
 
 import { deploymentBillingRoutes } from "../deployment-billing.js"
+import { priceIdNamesLane } from "../../billing/model-pricing-served.js"
 import { __resetSurfaceProfileCacheForTests } from "../../../lib/surface-profile.js"
 import { __setDeploymentPayerForTests, __resetDeploymentPayerForTests } from "../../../lib/deployment-payer.js"
 import {
@@ -1267,6 +1268,39 @@ describe("GET /usage", () => {
     expect(body.credits).toBeUndefined()
   })
 
+  it("names no provider and no lane where provider details are hidden; unset, every row as read", async () => {
+    // A charge priced on a lane (a premium model on its maker's own API) whose
+    // row names no provider, so its job's provider would be served beside it.
+    const rows = [{ ...usageRows()[0], action: "llm-chat:premium-direct", provider: null }, ...usageRows().slice(1)]
+    tableResults.set("usage_logs:list", { data: rows, error: null })
+    const read = async () => (await app.inject({ method: "GET", url: "/v1/deployment-billing/usage", headers: AS_KEY })).json()
+    const off = await read()
+    expect(off.data.map((r: { model: string; provider: string }) => [r.model, r.provider])).toEqual([
+      ["llm-chat:premium-direct", "kie"],
+      ["flux", "kie"],
+      ["flux", "kie"],
+    ])
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    try {
+      const res = await app.inject({ method: "GET", url: "/v1/deployment-billing/usage", headers: AS_KEY })
+      expect(res.statusCode).toBe(200)
+      const hidden = res.json()
+      // The lane reads as its model's rung, as the admin usage read serves it (migration 947), and no row names a provider.
+      expect(hidden.data.map((r: { model: string; provider: string }) => [r.model, r.provider])).toEqual([
+        ["llm-chat:premium", null],
+        ["flux", null],
+        ["flux", null],
+      ])
+      expect(res.body).not.toMatch(/premium-direct|"kie"/)
+      // Every other field, and the page around the rows, as served unset.
+      const rest = (body: { data: Array<Record<string, unknown>> }) => body.data.map(({ model: _model, provider: _provider, ...other }) => other)
+      expect(rest(hidden)).toEqual(rest(off))
+      expect({ ...hidden, data: null }).toEqual({ ...off, data: null })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("reports settled charges and refunds instead of reservation ceilings", async () => {
     const rows = usageRows().map(row => row.status === "committed" ? { ...row, credits_charged: 1 } : row)
     tableResults.set("usage_logs:list", { data: rows, error: null })
@@ -1639,6 +1673,69 @@ describe("GET /pricing", () => {
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe("invalid_range")
+  })
+
+  describe("where provider details are hidden", () => {
+    type PricingRow = { modelIdentifier: string; displayName: string | null; creditIdentifier: string; updatedAt: string | null; pricing: Array<{ identifier: string }> }
+    const pricing = () => app.inject({ method: "GET", url: "/v1/deployment-billing/pricing", headers: AS_KEY })
+    const rowsOf = (res: { json: () => { data: PricingRow[] } }): PricingRow[] => res.json().data
+    const rowOf = (rows: PricingRow[], id: string): PricingRow | undefined => rows.find((r) => r.modelIdentifier === id)
+    const priceIds = (rows: PricingRow[]) => rows.flatMap((r) => [r.creditIdentifier, ...r.pricing.map((p) => p.identifier)])
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      meteredPricing.on = false
+    })
+
+    it("tier prices: a model priced only on its maker's own API is not listed, and no label names a provider", async () => {
+      payerDeployment({}, { allow: ["gemini-4-argon", "gemini-3.1-pro", "runway-kie"] })
+      const off = rowsOf(await pricing())
+      expect(off.map((r) => r.modelIdentifier)).toEqual(["gemini-3.1-pro", "gemini-4-argon", "runway-kie"])
+      expect(rowOf(off, "gemini-4-argon")?.creditIdentifier).toBe("llm-chat:premium-direct")
+      expect(rowOf(off, "runway-kie")?.displayName).toBe("Runway (via KIE)")
+
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      const res = await pricing()
+      expect(res.statusCode).toBe(200)
+      const hidden = rowsOf(res)
+      expect(hidden.map((r) => r.modelIdentifier)).toEqual(["gemini-3.1-pro", "runway-kie"])
+      expect(rowOf(hidden, "runway-kie")).toEqual({ ...rowOf(off, "runway-kie"), displayName: "Runway" })
+      expect(rowOf(hidden, "gemini-3.1-pro")).toEqual(rowOf(off, "gemini-3.1-pro"))
+      expect(priceIds(hidden).filter(priceIdNamesLane)).toEqual([])
+      expect(res.body).not.toMatch(/premium-direct|via KIE/)
+      expect(res.json()).toMatchObject({ missing: [], errors: [] })
+    })
+
+    it("metered prices: no key on the direct lane is listed, nor the model served only there, and its change moves no date", async () => {
+      meteredPricing.on = true
+      payerDeployment({}, { allow: ["claude-opus-5.5", "gemini-4-argon"] })
+      tableResults.set("model_pricing:list", {
+        data: [
+          { model_identifier: "llm-chat", category: "text", is_enabled: true, updated_at: "2026-09-01T00:00:00.000Z" },
+          // A price on the direct lane, changed after the rest.
+          { model_identifier: "describe-to-picker:claude-opus-5.5:direct", category: "text", is_enabled: true, updated_at: "2026-10-01T00:00:00.000Z" },
+        ],
+        error: null,
+      })
+      const offRes = await pricing()
+      const off = rowsOf(offRes)
+      expect(off.map((r) => r.modelIdentifier)).toEqual(["claude-opus-5.5", "gemini-4-argon"])
+      expect(rowOf(off, "gemini-4-argon")?.creditIdentifier).toBe("llm-chat:gemini-4-argon:direct")
+      expect(priceIds(off)).toContain("describe-to-picker:claude-opus-5.5:direct")
+      expect(offRes.json().updatedAt).toBe("2026-10-01T00:00:00.000Z")
+
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      const res = await pricing()
+      expect(res.statusCode).toBe(200)
+      const hidden = rowsOf(res)
+      expect(hidden.map((r) => r.modelIdentifier)).toEqual(["claude-opus-5.5"])
+      const opus = rowOf(off, "claude-opus-5.5")!
+      expect(hidden[0]).toEqual({ ...opus, pricing: opus.pricing.filter((p) => !priceIdNamesLane(p.identifier)), updatedAt: "2026-09-01T00:00:00.000Z" })
+      expect(hidden[0]!.pricing.length).toBe(opus.pricing.length - 1)
+      expect(priceIds(hidden).filter(priceIdNamesLane)).toEqual([])
+      expect(res.body).not.toMatch(/:direct"|premium-direct/)
+      expect(res.json().updatedAt).toBe("2026-09-01T00:00:00.000Z")
+    })
   })
 })
 

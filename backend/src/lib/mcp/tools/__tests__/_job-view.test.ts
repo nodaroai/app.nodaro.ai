@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, afterEach } from "vitest"
 import { completedJobGuidance, jobView, resolveOutputUrl, assetKindOf, outputSizeOf, partialDeliveryGuidance, unchangedResultGuidance } from "../_job-view.js"
 
 // Audit 2026-09-06 fix #2 (A-5 / A-12): two job readers, two shapes — `get_job`
@@ -269,5 +269,52 @@ describe("unchangedResultGuidance: a result that came back unchanged", () => {
     expect(jobView({ ...row, status: "processing" }).guidance).toBeUndefined()
     const both = { videoUrl: "v", unchanged: true, partial: { deliveredSec: 10, sourceSec: 20 } }
     expect(completedJobGuidance(both)).toBe(`${partialDeliveryGuidance(both)} ${unchangedResultGuidance(both)}`)
+  })
+})
+
+// A deployment that hides its provider details (HIDE_PROVIDER_DETAILS, lib/provider-details.ts):
+// the envelope names no provider, and says nothing in a field named for one.
+describe("jobView — where the deployment hides its provider details", () => {
+  const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+    else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+  })
+
+  const failed = {
+    id: "33333333-3333-4333-8333-333333333333",
+    status: "failed",
+    job_type: "generate-video",
+    output_data: null,
+    input_data: { prompt: "Replicate this look", provider: "runway-kie", model: "veo3.1", duration: 5 },
+    error_message: "KIE task failed: timeout",
+    error_detail: "replicate.delivery returned 503",
+    error_hint: { kind: "policy-block", policyId: "p1", reason: "the fal.ai output looked unsafe", hookPoint: "result" },
+  }
+
+  it("unset: the input keeps its provider key, and the message, the words and the guidance are as saved", () => {
+    delete process.env.HIDE_PROVIDER_DETAILS
+    const v = jobView(failed)
+    expect(v.input).toEqual({ prompt: "Replicate this look", provider: "runway-kie", model: "veo3.1", duration: 5 })
+    expect(Object.keys(v.input ?? {})).toEqual(["prompt", "provider", "model", "duration"])
+    expect(v.errorMessage).toBe("KIE task failed: timeout")
+    expect(v.errorDetail).toBe("replicate.delivery returned 503")
+    expect(v.guidance).toContain("Reason given: the fal.ai output looked unsafe.")
+  })
+
+  it("set: the input leaves the provider key out, the message and the guidance name no provider, and the words are withheld", () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    const v = jobView(failed)
+    expect(v.input).toEqual({ prompt: "Replicate this look", model: "veo3.1", duration: 5 })
+    expect(v.errorMessage).toBe("The provider task failed: timeout")
+    expect(v.errorDetail).toBeNull()
+    expect(v.guidance).toContain("Reason given: the provider output looked unsafe.")
+    expect(v.guidance).not.toMatch(/\b(?:kie|replicate|fal)\b/i)
+    expect(v.retryable).toBe(false)
+  })
+
+  it("set: an input whose only allowlisted key was the provider has none to show", () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    expect(jobView({ ...failed, input_data: { provider: "veo3.1", workflowId: "wf" } }).input).toBeNull()
   })
 })

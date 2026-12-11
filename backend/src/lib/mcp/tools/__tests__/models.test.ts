@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify from "fastify"
 import { newSession } from "../../session.js"
 import type { Scope } from "../../../scopes.js"
@@ -414,6 +414,78 @@ describe("list_models price lookup (priceIds)", () => {
     } finally {
       mockHasCredits = true
     }
+  })
+})
+
+/**
+ * A deployment that hides its provider details (`HIDE_PROVIDER_DETAILS`):
+ * list_models (and GET /v1/models, through the same projectModel) names no
+ * provider in a model's label, description, prompt tips or price notes, nor in
+ * a recommendation, and a "via X" phrase is dropped rather than left as "via
+ * the provider". Ids stay. Unset, every word is the catalog's own.
+ */
+describe("list_models where the deployment hides its provider details", () => {
+  const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+    else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+  })
+
+  type Listed = { id: string; label: string; description: string; promptTips?: string[]; pricing?: Array<{ note?: string }> }
+  const listed = async (): Promise<{ models: Listed[]; recommendations: Array<{ intent: string; note: string }> }> => {
+    const server = buildServer()
+    registerModels({ server, session: newSession({ userId: "u1", scopes: [] as Scope[], clientName: "Claude" }), fastify: Fastify() })
+    const result = await callTool(server, "list_models", {})
+    expect(result.isError).toBeUndefined()
+    const body = JSON.parse(result.content[0]?.text ?? "") as {
+      sections: Array<{ families: Array<{ models: Listed[] }> }>
+      recommendations: Array<{ intent: string; note: string }>
+    }
+    return { models: body.sections.flatMap((s) => s.families.flatMap((f) => f.models)), recommendations: body.recommendations }
+  }
+
+  it("unset: every listed model's label and description is the catalog's own", async () => {
+    delete process.env.HIDE_PROVIDER_DETAILS
+    const { models } = await listed()
+    for (const m of models) {
+      expect(m.label).toBe(MODEL_CATALOG[m.id]!.label)
+      expect(m.description).toBe(MODEL_CATALOG[m.id]!.description)
+    }
+    expect(models.find((m) => m.id === "runway-kie")?.label).toBe("Runway (via KIE)")
+  })
+
+  it("hidden: no provider name in any word served, the phrase dropped, the id kept", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    const { replaceProviderNames } = await import("../../../provider-names.js")
+    const { models, recommendations } = await listed()
+    const words = [
+      ...models.flatMap((m) => [m.label, m.description, ...(m.promptTips ?? []), ...(m.pricing ?? []).flatMap((p) => (p.note ? [p.note] : []))]),
+      ...recommendations.flatMap((r) => [r.intent, r.note]),
+    ]
+    for (const word of words) expect(replaceProviderNames(word), word).toBe(word)
+    const runway = models.find((m) => m.id === "runway-kie")
+    expect(runway).toMatchObject({ label: "Runway", description: "Runway Gen-3. 5/10s at 720p/1080p." })
+    expect(models.find((m) => m.id === "kling-3-omni")?.description).toBe(
+      "Kling 3 Omni — 3-15s, 720p/1080p, end frame + reference images, native audio.",
+    )
+  })
+
+  it("projectModel rebuilds nothing while the variable is unset: the catalog's own strings and price rows", () => {
+    delete process.env.HIDE_PROVIDER_DETAILS
+    const entry = MODEL_CATALOG["runway-kie"]!
+    const prices = { credits: () => undefined } as never
+    const shown = projectModel(entry, prices, { logos: "omit", hiddenChoices: {} }) as { label: string; description: string; pricing: unknown[] }
+    expect(shown.label).toBe(entry.label)
+    expect(shown.description).toBe(entry.description)
+    expect(shown.pricing[0]).toBe(entry.pricing[0])
+  })
+
+  it("projectModel, hidden: a price row that names no provider is the catalog's own row", () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    const entry = MODEL_CATALOG["runway-kie"]!
+    const prices = { credits: () => undefined } as never
+    const shown = projectModel(entry, prices, { logos: "omit", hiddenChoices: {} }) as { pricing: unknown[] }
+    expect(shown.pricing[0]).toBe(entry.pricing[0])
   })
 })
 

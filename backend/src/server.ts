@@ -53,6 +53,8 @@ import { watchFavoritesTables } from "./lib/favorites-tables.js"
 import { watchViewLinksTable } from "./lib/workflow-view/table.js"
 import { ensureStorageBucket } from "./lib/storage.js"
 import { logStorageDeletesAtBoot } from "./lib/storage-deletes-setting.js"
+import { providerDetailsBootLine } from "./lib/provider-details.js"
+import { startProviderDetailsCopy } from "./lib/provider-details-db.js"
 import { archiveThisBuild } from "./lib/site-asset-archive.js"
 import { initTelegramRoutingTable } from "./lib/telegram-router.js"
 import { pipelineEvents } from "./ee/pipelines/events.js"
@@ -138,6 +140,15 @@ async function main() {
   // a copy of another deployment's database on shared media), one line saying
   // so: the check an operator makes before such a deployment runs any job.
   logStorageDeletesAtBoot("server")
+  // And, on a deployment that hides its provider details (HIDE_PROVIDER_DETAILS),
+  // one line saying so: what an operator checks before the site's admins sign in.
+  const providerDetailsLine = providerDetailsBootLine("server")
+  if (providerDetailsLine) console.warn(providerDetailsLine)
+  // ...and the database's copy of it, which the admin policies of the tables
+  // holding those details ask (migration 947): written only where the variable
+  // is set and only by the production install (the database is shared), tried
+  // again on a timer that never holds the process open, never in the start's way.
+  const providerDetailsCopy = startProviderDetailsCopy()
 
   // Start billing cleanup cron jobs (cloud edition only)
   if (hasCredits()) {
@@ -389,6 +400,7 @@ async function main() {
     // then lapses within its TTL). The engine record is never the heartbeat's.
     stopPlatformClaimHeartbeat?.()
     stopShortageWatch()
+    providerDetailsCopy.stop()
     const hardExit = setTimeout(() => {
       console.error("[server] Shutdown timed out, forcing exit")
       process.exit(1)

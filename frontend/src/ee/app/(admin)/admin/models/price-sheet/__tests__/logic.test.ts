@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { PriceChange, PriceSheet, PriceSheetBeside, PriceSheetOpen, PriceSheetRow, PriceSheetWhat } from "@/ee/lib/price-sheet-types"
-import { cellOf, markChipOf, markTone, nameOf, openShown, openViewOf, paysOf, sheetViewOf, toneOf } from "../beside"
-import { creditsFor, keptWords, planBefore, planCount, secondsWords, unitWords } from "../copy"
+import { BARE_VIEW, cellOf, markChipOf, markTone, nameOf, openShown, openViewOf, paysOf, servedBare, sheetViewOf, toneOf } from "../beside"
+import { creditsFor, creditsOrNone, keptWords, planBefore, planCount, secondsWords, unitWords } from "../copy"
 import {
   categoryOf,
   filterRows,
@@ -237,6 +237,57 @@ describe("the mark beside a price", () => {
     expect(markOf(500, null)).toEqual({ level: "none" })
     expect(markOf(null, 700)).toEqual({ level: "none" })
     expect(markOf(0, null)).toEqual({ level: "none" })
+  })
+
+  it("a floor or a price the server did not send is no mark either", () => {
+    expect(markOf(500, undefined)).toEqual({ level: "none" })
+    expect(markOf(undefined, 700)).toEqual({ level: "none" })
+    expect(creditsOrNone(undefined)).toEqual({ en: "No data", he: "אין נתון" })
+  })
+})
+
+describe("where the deployment hides its provider details", () => {
+  it("nothing stands beside the prices, whatever the sheet carries", () => {
+    const routed = row({ id: "k", routed: true, routeBaseCredits: 800, floorCredits: 700 })
+    const view = sheetViewOf({ plans: [], plansFrom: "on-sale", rows: [routed], beside: { columns: [{ key: "a", label: { en: "A", he: "A" } }], openTitle: { en: "T", he: "T" }, lines: {} } }, true)
+    expect(view).toBe(BARE_VIEW)
+    expect(view.columns).toEqual([])
+    expect(view.note).toBeUndefined()
+    expect(view.lines).toEqual({})
+    expect(view.drawn).toBe(false)
+    expect(view.bare).toBe(true)
+  })
+
+  it("a view built where they are shown is never bare", () => {
+    expect(sheetViewOf({ plans: [], plansFrom: "on-sale", rows: [] }).bare).toBeUndefined()
+  })
+
+  /** A row as such a server sends it: no floor, no route. */
+  const served = (full: PriceSheetRow): PriceSheetRow => {
+    const { floorCredits: _floor, routed: _routed, routeBaseCredits: _route, ...rest } = full
+    return rest
+  }
+
+  it("a sheet such a server sends is bare whatever the deployment setting read, so no floor is drawn over rows that carry none", () => {
+    const sheet: PriceSheet = { plans: [], plansFrom: "on-sale", rows: [served(row({ id: "a" })), served(row({ id: "b" }))] }
+    expect(servedBare(sheet)).toBe(true)
+    expect(sheetViewOf(sheet)).toBe(BARE_VIEW)
+  })
+
+  it("every other sheet keeps the view it had: a floor of null is a floor sent, and words beside the list are drawn", () => {
+    const mixed: PriceSheet = { plans: [], plansFrom: "on-sale", rows: [served(row({ id: "a" })), row({ id: "b", floorCredits: null })] }
+    expect(servedBare(mixed)).toBe(false)
+    expect(sheetViewOf(mixed).columns.map((c) => c.key)).toEqual(["floor"])
+    const words: PriceSheet = { plans: [], plansFrom: "on-sale", rows: [served(row({ id: "a" }))], beside: { columns: [], openTitle: { en: "T", he: "T" }, lines: {} } }
+    expect(servedBare(words)).toBe(false)
+    expect(sheetViewOf(words).drawn).toBe(true)
+    // An empty list says nothing of the server: it keeps the floor's view, as before.
+    expect(servedBare({ plans: [], plansFrom: "on-sale", rows: [] })).toBe(false)
+  })
+
+  it("a row sent without its route is weighed at the price typed", () => {
+    expect(markedPrice(served(row({ routed: true, routeBaseCredits: 900 })), 500)).toBe(500)
+    expect(markedPrice({ routed: true }, 500)).toBeNull()
   })
 })
 

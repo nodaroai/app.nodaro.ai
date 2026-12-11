@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { RetainedImageInUseError, RetainedVideoInUseError } from "../retained-image-errors.js"
 import { UploadBlockedError } from "../upload-policy.js"
 import Fastify from "fastify"
@@ -248,6 +248,104 @@ describe("registerInternalErrorSanitizer (onSend net)", () => {
     const res = await app.inject({ method: "GET", url: "/ok" })
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ ok: true })
+    await app.close()
+  })
+})
+
+describe("registerInternalErrorSanitizer — provider names where the deployment hides its provider details", () => {
+  const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+    else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+  })
+
+  const NAMES = /\b(?:kie|replicate|fal|apify)\b/i
+
+  /** Each route's body, as it sends it. */
+  const BODIES = {
+    "/502": { status: 502, body: { error: { code: "llm_failed", message: "KIE task failed: Replicate quota hit, see https://api.kie.ai/x" } } },
+    "/other500": { status: 500, body: { error: { code: "provider_down", message: "upstream 503 from KIE" } } },
+    "/leak": { status: 500, body: { error: { code: "internal_error", message: "KIE said column x does not exist" } } },
+    "/zod": {
+      status: 400,
+      body: { error: { code: "validation_error", message: "Not offered on fal.ai", issues: [{ path: ["provider"], message: "Not offered on fal.ai" }] } },
+    },
+    "/detail": { status: 500, body: { error: { code: "db_error", detail: "Replicate refused the file" } } },
+    "/string": { status: 409, body: { error: "KIE is busy", detail: "Apify run aborted", code: "busy" } },
+    "/plain-words": { status: 404, body: { error: { code: "not_found", message: "Job not found" } } },
+  } as const
+
+  async function buildApp() {
+    const app = Fastify()
+    registerInternalErrorSanitizer(app)
+    for (const [url, { status, body }] of Object.entries(BODIES)) {
+      app.get(url, async (_req, reply) => reply.status(status).send(body))
+    }
+    // An uncaught throw: Fastify's own error shape carries the message at the top.
+    app.get("/throw", async () => {
+      throw new Error("KIE upstream exploded")
+    })
+    // Not JSON, and a success: neither is read.
+    app.get("/text", async (_req, reply) => reply.status(503).type("text/plain").send("KIE down"))
+    app.get("/ok", async (_req, reply) => reply.send({ message: "KIE answered" }))
+    await app.ready()
+    return app
+  }
+
+  it("with the variable unset, every body is sent byte for byte as before, and an error body is never parsed for it", async () => {
+    delete process.env.HIDE_PROVIDER_DETAILS
+    const app = await buildApp()
+    for (const [url, { status, body }] of Object.entries(BODIES)) {
+      if (url === "/leak") continue // the 500 sanitize, pinned above
+      const res = await app.inject({ method: "GET", url })
+      expect(res.statusCode).toBe(status)
+      expect(res.body).toBe(JSON.stringify(body))
+    }
+    expect((await app.inject({ method: "GET", url: "/throw" })).json().message).toBe("KIE upstream exploded")
+    expect((await app.inject({ method: "GET", url: "/text" })).body).toBe("KIE down")
+    expect((await app.inject({ method: "GET", url: "/ok" })).body).toBe(JSON.stringify({ message: "KIE answered" }))
+    // A 404 is outside the telemetry statuses: off, nothing parses its body.
+    const parse = vi.spyOn(JSON, "parse")
+    await app.inject({ method: "GET", url: "/plain-words" })
+    expect(parse).not.toHaveBeenCalled()
+    parse.mockRestore()
+    await app.close()
+  })
+
+  it("a provider failure a route forwards names no provider; its code and status stay; content-length follows", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    const app = await buildApp()
+    const res = await app.inject({ method: "GET", url: "/502" })
+    expect(res.statusCode).toBe(502)
+    expect(res.json()).toEqual({ error: { code: "llm_failed", message: "The provider task failed: The provider quota hit, see the provider" } })
+    expect(Number(res.headers["content-length"])).toBe(Buffer.byteLength(res.body))
+    await app.close()
+  })
+
+  it("every sentence field of an error body is read: message, detail, a string error, issues, Fastify's own message", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    const app = await buildApp()
+    for (const url of ["/other500", "/zod", "/detail", "/string", "/throw"]) {
+      const res = await app.inject({ method: "GET", url })
+      expect(res.body, url).not.toMatch(NAMES)
+      expect(Number(res.headers["content-length"]), url).toBe(Buffer.byteLength(res.body))
+    }
+    const zod = (await app.inject({ method: "GET", url: "/zod" })).json()
+    expect(zod).toEqual({
+      error: { code: "validation_error", message: "Not offered on the provider", issues: [{ path: ["provider"], message: "Not offered on the provider" }] },
+    })
+    const string = (await app.inject({ method: "GET", url: "/string" })).json()
+    expect(string).toEqual({ error: "The provider is busy", detail: "The provider run aborted", code: "busy" })
+    await app.close()
+  })
+
+  it("keeps the 500 sanitize as it is, and leaves alone a body that names no provider, plain text and a success", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    const app = await buildApp()
+    expect((await app.inject({ method: "GET", url: "/leak" })).json()).toEqual({ error: { code: "internal_error", message: "Internal server error" } })
+    expect((await app.inject({ method: "GET", url: "/plain-words" })).body).toBe(JSON.stringify(BODIES["/plain-words"].body))
+    expect((await app.inject({ method: "GET", url: "/text" })).body).toBe("KIE down")
+    expect((await app.inject({ method: "GET", url: "/ok" })).body).toBe(JSON.stringify({ message: "KIE answered" }))
     await app.close()
   })
 })

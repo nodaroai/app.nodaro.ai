@@ -53,6 +53,7 @@ import { quickFieldRefusal } from "../lib/exposed-quick-field-check.js"
 import { findUnitFieldOverrideRefusals, unitFieldOverrideErrorBody } from "../lib/exposed-unit-field-check.js"
 import { appReviewerPresent } from "../lib/app-reviewer.js"
 import { appRunViewStates } from "../lib/app-run-states.js"
+import { withoutProviderNames } from "../lib/provider-names.js"
 import { appRunFinalChain, finalExecutionIdOf, loadAppRunFinals, selectWithFinalExecution, type AppRunFinal } from "../lib/app-run-final-column.js"
 import { PREVIEW_RENDER_NESTED } from "@nodaro/shared/nodes"
 import { clientRunUpdates, executionBelongsToRun } from "../lib/app-run-ownership.js"
@@ -131,7 +132,8 @@ function finalView(final: AppRunFinal | undefined): Record<string, unknown> | nu
     status: final.status,
     completedNodes: final.completedNodes,
     totalNodes: final.totalNodes,
-    errorMessage: final.errorMessage,
+    // Without the provider's names where the deployment hides them (lib/provider-names.ts).
+    errorMessage: withoutProviderNames(final.errorMessage),
     completedAt: final.completedAt,
     creditsUsed: final.creditsUsed,
   }
@@ -1279,7 +1281,8 @@ export async function appRunnerRoutes(app: FastifyInstance) {
             completedNodes: exec.completed_nodes,
             failedNodes: exec.failed_nodes,
             totalCreditsUsed: exec.total_credits_used,
-            errorMessage: exec.error_message,
+            // Without the provider's names where the deployment hides them (lib/provider-names.ts).
+            errorMessage: withoutProviderNames(exec.error_message),
             completedAt: exec.completed_at,
           }
         : null,

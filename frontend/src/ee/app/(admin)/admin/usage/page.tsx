@@ -16,6 +16,7 @@ import {
   type UsageGroupBy,
   type UsageSortBy,
 } from "@/ee/hooks/queries/use-admin-queries"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 
 const GROUP_OPTIONS: ReadonlyArray<{ value: UsageGroupBy; label: string }> = [
   { value: "none", label: "No grouping (each row)" },
@@ -41,7 +42,12 @@ export default function AdminUsagePage() {
     sortDir,
   )
 
+  const providerDetailsHidden = useProviderDetailsHidden()
   const isGrouped = groupBy !== "none"
+  // Where the deployment hides its provider details the database answers each
+  // row with no provider (get_admin_usage_logs, migration 947), and the column
+  // that would name it is left out. A grouped answer names none either way.
+  const showProvider = !isGrouped && !providerDetailsHidden
   const showUser = groupBy === "user" || groupBy === "user-action" || groupBy === "user-day"
   const showAction =
     groupBy === "none" ||
@@ -134,7 +140,7 @@ export default function AdminUsagePage() {
             <tr>
               {showUser && <th className="text-left px-4 py-2 font-medium">User</th>}
               {showAction && <th className="text-left px-4 py-2 font-medium">Action</th>}
-              {!isGrouped && <th className="text-left px-4 py-2 font-medium">Provider</th>}
+              {showProvider && <th className="text-left px-4 py-2 font-medium">Provider</th>}
               {showDay && <th className="text-left px-4 py-2 font-medium">Day</th>}
               <SortHeader
                 label={isGrouped ? "Charged (sum)" : "Charged"}
@@ -182,7 +188,7 @@ export default function AdminUsagePage() {
                     {log.action ? <Badge variant="outline">{log.action}</Badge> : "-"}
                   </td>
                 )}
-                {!isGrouped && <td className="px-4 py-2">{log.provider ?? "-"}</td>}
+                {showProvider && <td className="px-4 py-2">{log.provider ?? "-"}</td>}
                 {showDay && (
                   <td className="px-4 py-2 text-muted-foreground">
                     {log.day ? new Date(log.day).toLocaleDateString() : "-"}

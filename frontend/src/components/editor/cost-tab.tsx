@@ -3,6 +3,7 @@ import { RefreshCw, Loader2, DollarSign, Coins, BarChart3 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useAuth } from "@/hooks/use-auth"
+import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import { serverUnitLabel } from "@/lib/credit-units"
 import { useWorkflowCostSummary } from "@/hooks/queries/use-editor-queries"
 import { isValidUuid } from "@/lib/uuid"
@@ -169,7 +170,11 @@ export function CostTab({ className = "" }: CostTabProps) {
   // surface's unit is a label now, never a boolean seed; the route no longer
   // even sends USD to a non-admin (SAI-7), so `dollars` is belt-and-braces.
   const [showDollars, setShowDollars] = useState(false)
-  const dollars = isAdmin && showDollars
+  // A deployment that hides its provider details shows no dollar figure, to its admins either:
+  // what a run cost the platform is one of the details it hides.
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
+  const dollarsOffered = isAdmin && !providerDetailsHidden
+  const dollars = dollarsOffered && showDollars
 
   // Empty state - no executions at all (or no job IDs so query is disabled)
   if (shouldShowEmptyState({ loading, summary, error })) {
@@ -193,7 +198,7 @@ export function CostTab({ className = "" }: CostTabProps) {
         </h2>
         <div className="flex items-center gap-2">
           {/* Admin toggle: credits vs dollars */}
-          {isAdmin && (
+          {dollarsOffered && (
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>

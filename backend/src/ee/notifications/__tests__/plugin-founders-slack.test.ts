@@ -3,8 +3,14 @@
  * through the host's own webhook: never posted without a webhook or from a
  * standby sender (and never a throw for either), once per key per window, held
  * to the shared allowance, and its key released when it was not posted.
+ *
+ * Where the deployment hides its provider details (HIDE_PROVIDER_DETAILS,
+ * lib/provider-details.ts), never posted: held, answered as on an install with
+ * no webhook, and logged in one line per key and window that carries neither
+ * the text nor the key. With the variable unset (or off), every post is as
+ * before.
  */
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../../../lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 
@@ -56,6 +62,15 @@ function deps(over: Partial<PluginSlackDeps> = {}): PluginSlackDeps & { sent: Sl
     ...over,
   }
 }
+
+beforeEach(() => {
+  vi.stubEnv("HIDE_PROVIDER_DETAILS", "")
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+})
 
 describe("tk.foundersSlack.post", () => {
   it("posts the text once, previews off, and drops a repeat of the same key", async () => {
@@ -133,5 +148,117 @@ describe("tk.foundersSlack.post", () => {
     const d = deps()
     await postPluginFoundersSlack({ key: "k", text: "line 1\nline\t2" }, "plugin-a", d)
     expect(d.sent[0]!.text).toBe("line 1\nline\t2")
+  })
+
+  it.each(["false", "0"])("HIDE_PROVIDER_DETAILS=%s: posts as with the variable unset, and logs nothing", async (value) => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const d = deps()
+    await expect(postPluginFoundersSlack({ key: "loss:job-1", text: "A run lost money" }, "plugin-a", d)).resolves.toEqual({ sent: true })
+    expect(d.sent).toEqual([{ text: "A run lost money", noUnfurl: true }])
+    expect([...(d.store as ReturnType<typeof memoryStore>).keys.keys()].every((key) => key.startsWith("notify:plugin-slack:key:"))).toBe(true)
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe("tk.foundersSlack.post where provider details are hidden", () => {
+  const TEXT = "Low balance on the video provider: 12.50 left"
+  const KEY = "balance:low:2026-12-08"
+
+  beforeEach(() => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+  })
+
+  it("holds the message: nothing is sent, answered as with no webhook", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const d = deps()
+    await expect(postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-a", d)).resolves.toEqual({ sent: false, reason: "not_configured" })
+    expect(d.sent).toEqual([])
+  })
+
+  it("logs one line naming the plugin and the setting, never the text or the key", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-a", deps())
+    expect(warn).toHaveBeenCalledTimes(1)
+    const line = String(warn.mock.calls[0]![0])
+    expect(warn.mock.calls[0]).toHaveLength(1)
+    expect(line).toContain('"plugin-a"')
+    expect(line).toContain("HIDE_PROVIDER_DETAILS")
+    expect(line).not.toContain(TEXT)
+    expect(line).not.toContain(KEY)
+    expect(line).not.toMatch(/balance|12\.50/i)
+  })
+
+  it("a repeat of the same message is held without another line; another message is said once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const d = deps()
+    for (let i = 0; i < 3; i++) {
+      await expect(postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-a", d)).resolves.toEqual({ sent: false, reason: "not_configured" })
+    }
+    await expect(postPluginFoundersSlack({ key: "other", text: TEXT }, "plugin-a", d)).resolves.toEqual({ sent: false, reason: "not_configured" })
+    // The same key from another plugin is that plugin's own message.
+    await expect(postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-b", d)).resolves.toEqual({ sent: false, reason: "not_configured" })
+    expect(warn).toHaveBeenCalledTimes(3)
+    expect(d.sent).toEqual([])
+  })
+
+  it("takes no posting claim and spends none of the allowance, so the message goes once the setting is off", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const d = deps()
+    for (let i = 0; i < PLUGIN_SLACK_RATE_LIMIT + 5; i++) {
+      await postPluginFoundersSlack({ key: `k${i}`, text: TEXT }, "plugin-a", d)
+    }
+    const store = d.store as ReturnType<typeof memoryStore>
+    expect([...store.keys.keys()].some((key) => key.startsWith("notify:plugin-slack:key:"))).toBe(false)
+    expect(store.counts.size).toBe(0)
+
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "")
+    await expect(postPluginFoundersSlack({ key: "k0", text: TEXT }, "plugin-a", d)).resolves.toEqual({ sent: true })
+    expect(d.sent).toEqual([{ text: TEXT, noUnfurl: true }])
+  })
+
+  it("holds for the key's own window: 60 minutes by default, or the minutes asked", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const d = deps()
+    await postPluginFoundersSlack({ key: "a", text: TEXT }, "plugin-a", d)
+    await postPluginFoundersSlack({ key: "b", text: TEXT, dedupeMinutes: 1440 }, "plugin-a", d)
+    expect([...(d.store as ReturnType<typeof memoryStore>).keys.values()]).toEqual([3600, 86_400])
+  })
+
+  it("a store that cannot answer still holds the message (and says so)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const store: PluginSlackStore = {
+      claimOnce: async () => true,
+      release: async () => {},
+      countInWindow: async () => null,
+    }
+    const d = deps({ store })
+    await expect(postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-a", d)).resolves.toEqual({ sent: false, reason: "not_configured" })
+    expect(d.sent).toEqual([])
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it("no webhook, or a standby sender: answered as before, nothing logged", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await expect(postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-a", deps({ webhookUrl: async () => "" }))).resolves.toEqual({ sent: false, reason: "not_configured" })
+    await expect(postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-a", deps({ isStandby: () => true }))).resolves.toEqual({ sent: false, reason: "standby" })
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("a malformed message still throws, and nothing is sent or logged", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const d = deps()
+    await expect(postPluginFoundersSlack({ key: "  ", text: TEXT }, "plugin-a", d)).rejects.toThrow(/tk\.foundersSlack\.post: key/)
+    await expect(postPluginFoundersSlack({ key: KEY, text: "  " }, "plugin-a", d)).rejects.toThrow(/text/)
+    expect(d.sent).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("any value that is not off counts as on", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "yes")
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const d = deps()
+    await expect(postPluginFoundersSlack({ key: KEY, text: TEXT }, "plugin-a", d)).resolves.toEqual({ sent: false, reason: "not_configured" })
+    expect(d.sent).toEqual([])
   })
 })

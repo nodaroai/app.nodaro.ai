@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import { useT } from "@/lib/i18n"
+import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import { NumberField } from "./schedule-rule-editor"
 
 /**
@@ -23,6 +24,9 @@ export function ScheduleRetrySection({
   readonly onChange: (next: ScheduleRetry | undefined) => void
 }) {
   const t = useT()
+  // "Cheap lanes only" chooses between a provider's own API and the cheaper routes to it: a
+  // deployment that hides its provider details does not show that routes exist. The policy keeps its value.
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
   return (
     <>
       <div
@@ -63,20 +67,22 @@ export function ScheduleRetrySection({
             hint={t("sched.rangeHint", { lo: SCHEDULE_RETRY_LIMITS.maxAttempts[0], hi: SCHEDULE_RETRY_LIMITS.maxAttempts[1] })}
             onCommit={(n) => onChange({ ...retry, maxAttempts: n })}
           />
-          <div className="flex items-start gap-2.5">
-            <Checkbox
-              id="schedule-retry-cheap-lanes"
-              checked={retry.cheapLanesOnly}
-              onCheckedChange={(checked) => onChange({ ...retry, cheapLanesOnly: checked === true })}
-              className="mt-0.5"
-            />
-            <div className="flex flex-col gap-0.5">
-              <label htmlFor="schedule-retry-cheap-lanes" className="text-xs font-medium cursor-pointer">
-                {t("sched.retryCheapLanes")}
-              </label>
-              <p className="text-[11px] text-muted-foreground">{t("sched.retryCheapLanesHint")}</p>
+          {!providerDetailsHidden && (
+            <div className="flex items-start gap-2.5">
+              <Checkbox
+                id="schedule-retry-cheap-lanes"
+                checked={retry.cheapLanesOnly}
+                onCheckedChange={(checked) => onChange({ ...retry, cheapLanesOnly: checked === true })}
+                className="mt-0.5"
+              />
+              <div className="flex flex-col gap-0.5">
+                <label htmlFor="schedule-retry-cheap-lanes" className="text-xs font-medium cursor-pointer">
+                  {t("sched.retryCheapLanes")}
+                </label>
+                <p className="text-[11px] text-muted-foreground">{t("sched.retryCheapLanesHint")}</p>
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
     </>

@@ -30,6 +30,12 @@
  * `wait_for_job` tool keeps the plain wait: it has its own per-call ceiling
  * and answers a still-queued job with its place in line (`withQueue`: a
  * timeout of a job last seen `queued` reads its queue once, onto `lastSeen`).
+ *
+ * The words it returns are the stored ones, whatever `HIDE_PROVIDER_DETAILS`
+ * says: its in-worker callers act on them (a plugin matches a refusal in a
+ * child's error, the director keeps it as its own job's failure), and a run
+ * never behaves differently for that setting. Where a waited job is SERVED,
+ * the server applies the reader's view there (the `wait_for_job` tool, jobs.ts).
  */
 import { supabase } from "../../supabase.js"
 import { redactPrivateJobOutput } from "../../public-job-data.js"

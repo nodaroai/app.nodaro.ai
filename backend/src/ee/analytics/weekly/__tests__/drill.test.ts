@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   rpc: {} as Record<string, unknown>,
@@ -18,7 +18,8 @@ vi.mock("@/lib/supabase.js", () => ({
 }))
 vi.mock("../../paged-read.js", () => ({ readAll: async (request: Record<string, unknown>) => { h.asked = request; return h.modelDays } }))
 vi.mock("../../known-names.js", () => {
-  const names = new Set(["generate-video", "extend-video", "generate-image", "generate-music", "copilot-turn", "model-a", "model-b", "model-c"])
+  // Who served a run is a known name too, as known-names.ts lists the lanes.
+  const names = new Set(["generate-video", "extend-video", "generate-image", "generate-music", "copilot-turn", "model-a", "model-b", "model-c", "kie", "direct-anthropic"])
   return { OTHER_NAME: "other", named: (all: ReadonlySet<string>, name: string) => (name === "unknown" || all.has(name) ? name : "other"), readNames: async () => ({ kinds: names, models: names }) }
 })
 
@@ -156,6 +157,50 @@ describe("the failed runs behind a finding", () => {
   it("say what went wrong without the database's words reaching anyone else", async () => {
     h.error = { message: "relation jobs" }
     await expect(readFailures(RANGE, "left", { page: 0, pageSize: 25 })).rejects.toThrow(/failed runs could not be read/)
+  })
+})
+
+describe("a run whose model is who served it", () => {
+  // A run that names no model is counted under the provider that served it (migration 870).
+  beforeEach(() => {
+    h.rpc.analytics_failed_runs = {
+      total: 3,
+      runs: [
+        { id: "j1", user_id: "u1", at: "2026-11-18T14:12:00Z", kind: "generate-video", model: "kie", error: "timeout" },
+        { id: "j2", user_id: "u1", at: "2026-11-18T14:19:00Z", kind: "generate-image", model: "direct-anthropic", error: "timeout" },
+        { id: "j3", user_id: "u2", at: "2026-11-18T15:00:00Z", kind: "generate-video", model: "model-a", error: "timeout" },
+      ],
+    }
+    h.modelDays = [
+      { day: "2026-11-18", lane: "kie", kind: "generate-video", model: "kie", account: "customer", runs: 10, failed: 4 },
+      { day: "2026-11-18", lane: "kie", kind: "generate-video", model: "model-a", account: "customer", runs: 5, failed: 1 },
+    ]
+    h.rpc.analytics_person_timeline = { total: 1, things: [{ at: "2026-11-18T14:12:00Z", what: "run", name: null, run: "j1", kind: "generate-video", model: "kie", status: "failed", error: null }] }
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("unset: is told by that name, as before", async () => {
+    const failures = await readFailures(RANGE, "failed-in-a-row", { page: 0, pageSize: 25 })
+    expect(failures.runs.map((r) => r.model)).toEqual(["kie", "direct-anthropic", "model-a"])
+    expect(failures.byModel.map((g) => [g.name, g.runs, g.failed])).toContainEqual(["kie", 10, 4])
+    expect((await readTimeline("u1", RANGE)).things[0]!.model).toBe("kie")
+    expect((await readFailedRuns(RANGE, ["u1"], 5)).map((r) => r.model)).toEqual(["kie", "direct-anthropic", "model-a"])
+  })
+
+  it("hidden: reads as other in the runs, the groups and their counts, a person's timeline and an account's failed runs", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const failures = await readFailures(RANGE, "failed-in-a-row", { page: 0, pageSize: 25 })
+    expect(failures.runs.map((r) => r.model)).toEqual(["other", "other", "model-a"])
+    // The week's counts of that name are the group's: the runs and the counts are told alike.
+    expect(failures.byModel.map((g) => [g.name, g.runs, g.failed])).toEqual([["other", 10, 4], ["model-a", 5, 1]])
+    expect(JSON.stringify(failures)).not.toMatch(/kie|anthropic/)
+    expect((await readTimeline("u1", RANGE)).things[0]!.model).toBe("other")
+    expect((await readFailedRuns(RANGE, ["u1"], 5)).map((r) => r.model)).toEqual(["other", "other", "model-a"])
+    // Asked for by that name, there is none.
+    expect((await readFailures(RANGE, "failed-in-a-row", { model: "kie", page: 0, pageSize: 25 })).runs).toEqual([])
   })
 })
 

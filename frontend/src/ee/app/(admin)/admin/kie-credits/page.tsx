@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Loader2, RefreshCw, Wallet, TrendingDown, ArrowUp, ArrowDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { ProviderDetailPage } from "@/ee/components/admin/provider-detail-page"
 import { hasAdmin } from "@/lib/edition"
 import { getAuthHeaders } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
@@ -136,7 +137,19 @@ function CreditChart({ history }: { history: CreditSnapshot[] }) {
   )
 }
 
+/**
+ * Not served where the deployment hides its provider details: the page then says so and asks for nothing. Its own
+ * heading names a provider, so the notice has none.
+ */
 export default function AdminKieCreditsPage() {
+  return (
+    <ProviderDetailPage>
+      <KieCreditsScreen />
+    </ProviderDetailPage>
+  )
+}
+
+function KieCreditsScreen() {
   const [days, setDays] = useState(7)
   const { data, isLoading, refetch, isRefetching } = useKieCredits(days)
 

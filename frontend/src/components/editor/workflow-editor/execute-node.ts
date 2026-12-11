@@ -411,6 +411,7 @@ import { resolveFieldMappings, NODE_MAPPABLE_FIELDS } from "./resolve-field-mapp
 import { pollJobWithNodeUpdate, guardedToast, getJobStatusLeanForNode, pollScrapeJobOutput, RUN_START_RESET, SCRAPE_POLL_BUDGET_MS } from "./poll-job";
 import type { OutputKeySpec, PollJobResultOptions } from "./poll-job";
 import { runResultIdentity } from "@/lib/run-result-identity";
+import { outputTaskIdOf } from "@/lib/job-output-task";
 import { caughtErrorWords, failedJobError } from "@/lib/failed-job-error";
 import { ensureNodeSheetPanels, SHEET_STAGE_A_CANCELLED } from "../reference-sheet/node-sheet-stage-a";
 import { shouldAbandonNode } from "./abandon-guard";
@@ -458,10 +459,11 @@ import {
 import { editPlanIssueText, nodeRunError, nodeRunText } from "@/components/editor/workflow-editor/node-run-message";
 import { startFrameOnlyText } from "@/lib/video-start-frame-only";
 import { hdrResolutionText } from "@/lib/video-hdr";
+import { catalogModelLabel } from "@/lib/catalog-model-text";
 
 /** The models that clone a voice, by their names, for the refusal on any other model (`replicaModels`). */
 function cloningModelNames(): string {
-  return replicaModels().map((id) => MODEL_CATALOG[id]?.label ?? id).join(tx("common.listComma"));
+  return replicaModels().map((id) => catalogModelLabel(id)).join(tx("common.listComma"));
 }
 
 /** Why a clone is refused before any request, in the person's language. Typed by the reasons, so a new one needs its words. */
@@ -6899,8 +6901,9 @@ function executeNodeCore(
       "Extend Video",
       ctx,
       // The extension's own task, for a VEO or Runway extend after it to continue
-      // (`outputKieTaskId`: this node's `kieTaskId` is the task it works on).
-      (outputData) => runOutputTaskFields("extend-video", outputData.kieTaskId),
+      // (`outputKieTaskId`: this node's `kieTaskId` is the task it works on),
+      // read under either of its output names (lib/job-output-task.ts).
+      (outputData) => runOutputTaskFields("extend-video", outputTaskIdOf(outputData)),
     );
   }
 

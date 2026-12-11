@@ -774,6 +774,20 @@ describe("a trend run whose video came back unchanged (decided 2026-11-30)", () 
     expect(unchangedOf("completed", [{ unchanged: {} }])).toBeNull()
   })
 
+  it("where the deployment hides its provider details, the sentence names no provider (HIDE_PROVIDER_DETAILS)", () => {
+    const named = "KIE refused the face, so we couldn't put you in this video."
+    try {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "")
+      expect(read(row({ unchanged: { message: named } })).unchanged).toEqual({ message: named })
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      expect(read(row({ unchanged: { message: named } })).unchanged).toEqual({ message: "The provider refused the face, so we couldn't put you in this video." })
+      // A sentence that names no provider is the same either way.
+      expect(read(row({ unchanged: { message: SENTENCE } })).unchanged).toEqual({ message: SENTENCE })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("a plain run and a Full Quality version are marked too; neither had a window to lose", () => {
     const plain = read(row({ unchanged: { message: SENTENCE } }, {}, { draft: false }))
     expect(plain).toMatchObject({ unchanged: { message: SENTENCE }, fullQualityUntil: null })

@@ -1388,6 +1388,20 @@ describe("GET /v1/workflow-executions/:id", () => {
       expect(res.json().data.triggerData).toEqual(inputData)
     })
 
+    it("an admin where provider details are hidden (HIDE_PROVIDER_DETAILS): neither, as its owner reads it", async () => {
+      const original = process.env.HIDE_PROVIDER_DETAILS
+      process.env.HIDE_PROVIDER_DETAILS = "true"
+      try {
+        mockJobRow(inputData)
+        const res = await getAs("admin")
+        expect(res.statusCode).toBe(200)
+        expect(res.json().data.triggerData).toEqual({ type: "generate-image", prompt: "a cat" })
+      } finally {
+        if (original === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+        else process.env.HIDE_PROVIDER_DETAILS = original
+      }
+    })
+
     it("a routed video's records: neither the owner nor an admin reads them here", async () => {
       const routed = {
         ...inputData,
@@ -3407,6 +3421,24 @@ describe("held jobs are restorable — pending_review in the active-status query
     expect(JSON.stringify(user)).not.toContain("hidden role")
     const admin = jobToExecutionSummary(row, true) as { errorMessage: unknown }
     expect(admin.errorMessage).toBe("failed for the hidden role")
+  })
+
+  it("jobToExecutionSummary replaces a trend run's failure text for an admin too where provider details are hidden (HIDE_PROVIDER_DETAILS)", () => {
+    const row = {
+      id: "job-trend", node_id: null, status: "failed", provider: "cast-swap",
+      input_data: { type: "cast-swap", trend: { slug: "t" } }, progress: 100, credits: 4,
+      error_message: "failed for the hidden role", started_at: "t0", completed_at: "t1", created_at: "t-1",
+    }
+    const original = process.env.HIDE_PROVIDER_DETAILS
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    try {
+      const admin = jobToExecutionSummary(row, true) as { errorMessage: unknown; nodeStates: Record<string, Record<string, unknown>> }
+      expect(admin.errorMessage).toBe("This run didn't finish.")
+      expect(admin.nodeStates["job-trend"]!.error).toBe("This run didn't finish.")
+    } finally {
+      if (original === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = original
+    }
   })
 
   it("jobToExecutionSummary reports a job waiting for a slot as pending, with the queued sidecar and how long it has waited", () => {

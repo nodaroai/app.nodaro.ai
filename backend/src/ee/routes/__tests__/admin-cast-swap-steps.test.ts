@@ -430,4 +430,21 @@ describe("GET /v1/admin/jobs/:jobId/cast-swap-steps", () => {
     expect(await read({ __castSwapFaults: "garbage" })).not.toHaveProperty("faults")
     expect(await read({ __castSwapFaults: [1, null, {}] })).not.toHaveProperty("faults")
   })
+
+  it("serves a fault's words as recorded, and without the provider's names where provider details are hidden (HIDE_PROVIDER_DETAILS)", async () => {
+    const original = process.env.HIDE_PROVIDER_DETAILS
+    const read = async () => {
+      mockFrom.mockReturnValue(jobChain({ data: castSwapRow({ __castSwapFaults: [{ kind: "send_failed", severity: "blocked", detail: { why: "the kie task failed" } }] }), error: null }))
+      return (await get()).json().data.faults
+    }
+    try {
+      delete process.env.HIDE_PROVIDER_DETAILS
+      expect(await read()).toEqual([{ kind: "send_failed", severity: "blocked", detail: { why: "the kie task failed" } }])
+      process.env.HIDE_PROVIDER_DETAILS = "true"
+      expect(await read()).toEqual([{ kind: "send_failed", severity: "blocked", detail: { why: "the provider task failed" } }])
+    } finally {
+      if (original === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = original
+    }
+  })
 })

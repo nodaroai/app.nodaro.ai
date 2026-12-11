@@ -3,6 +3,7 @@ import { movedPagesSettingsProblem } from "./moved-pages-settings.js"
 import { assertionExchangeClientIdsProblem, mcpAllowedClientIdsProblem } from "./mcp-client-ids.js"
 import { z } from "zod"
 import { parseSiteCaptureEnabled } from "./site-capture-switch.js"
+import { parseHideProviderDetails } from "./provider-details.js"
 import {
   PROVIDER_KEY_ENV,
   PROVIDER_KEY_IDS,
@@ -516,6 +517,22 @@ export const envSchema = z.object({
    * everyone (fail-closed). INERT on a deployment with no payer configured.
    */
   PLATFORM_OPERATOR_EMAILS: z.string().default(""),
+  /**
+   * `true` / `1`: this deployment hides its provider details from everyone
+   * who uses it, its own admins included — which provider served a
+   * generation, what it cost the platform, and the routing between providers
+   * (lib/provider-details.ts). For a deployment whose admins are not the
+   * platform's operators. Unset, blank, `false` / `0`: off, nothing changes.
+   * Any other value refuses to boot — a typo must not show what it was meant
+   * to hide. Read through `providerDetailsHidden()`, never from here.
+   */
+  HIDE_PROVIDER_DETAILS: z
+    .string()
+    .optional()
+    .refine(
+      (v) => parseHideProviderDetails(v) !== undefined,
+      "HIDE_PROVIDER_DETAILS must be true, 1, false or 0 (or unset)",
+    ),
   /**
    * Site Analytics (admin panel): the deployment's Google Analytics traffic
    * and Search Console search data, read with a Google service account so

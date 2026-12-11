@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { hasAdmin } from "@/lib/edition"
+import { ProviderDetailPage } from "@/ee/components/admin/provider-detail-page"
 import {
   useAdminCreditAnomaliesSummary,
   useAdminCreditAnomalies,
@@ -23,7 +24,16 @@ import {
 const LIMIT = 50
 const isAdmin = hasAdmin()
 
+/** Not served where the deployment hides its provider details: the page then says so and asks for nothing. */
 export default function AdminCreditAnomaliesPage() {
+  return (
+    <ProviderDetailPage title="Credit Anomalies">
+      <CreditAnomaliesScreen />
+    </ProviderDetailPage>
+  )
+}
+
+function CreditAnomaliesScreen() {
   const [offset, setOffset] = useState(0)
   const [status, setStatus] = useState("all")
   const [anomalyType, setAnomalyType] = useState("all")

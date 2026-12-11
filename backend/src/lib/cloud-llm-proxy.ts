@@ -42,6 +42,10 @@ import { URL_FIELD } from "./media-portability.js"
 import { insertSyncJob } from "./insert-job.js"
 import { extractForcePrivate, extractNodeId, extractWorkflowId } from "./request-helpers.js"
 import { completedJobColumns } from "./job-status.js"
+import { providerDetailsHidden } from "./provider-details.js"
+import { withoutProviderNames } from "./provider-names.js"
+import { failureTextShown } from "./failure-text-shown.js"
+import { shownStreamFrame } from "./stream-event-shown.js"
 
 /**
  * True when nothing local can serve an LLM call and the cloud can.
@@ -220,7 +224,9 @@ async function mirrorCloudJob(
  * The cloud's status and body are passed through verbatim: a 402 for an empty
  * wallet, a 400 for a bad body and a 200 for the answer all reach the user
  * unchanged, so nothing has to be re-mapped or re-worded here. The one
- * rewrite is the `jobId` of a finished job (see `mirrorCloudJob`).
+ * rewrite is the `jobId` of a finished job (see `mirrorCloudJob`). (A failed
+ * answer leaves through Fastify, so the error-body net every answer passes,
+ * lib/http-errors.ts, reads it as it reads a local one.)
  *
  * `jobType` labels the mirrored row (`input_data.type`) the way the route's
  * own insert would — pass the same string the route gives
@@ -285,6 +291,253 @@ export async function maybeProxyLlmRouteToCloud(
 }
 
 /**
+ * A failed answer's body from the cloud as this deployment sends it on: where
+ * it hides its provider details, a JSON body's failure sentences
+ * (lib/failure-text-shown.ts) and any other text without the provider's names;
+ * the body as it came otherwise, or when nothing in it names one.
+ */
+export function relayedErrorBody(text: string): string {
+  if (!providerDetailsHidden()) return text
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return withoutProviderNames(text)
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return text
+  const shown = failureTextShown(body as Record<string, unknown>)
+  return shown === body ? text : JSON.stringify(shown)
+}
+
+/** The most text a relayed frame may hold before it is passed on as it arrives (memory bound). */
+const MAX_PENDING_FRAME_CHARS = 4_000_000
+
+const FRAME_PREFIX = "data: "
+
+/** A frame whose event the stream rule rewrites words of (lib/stream-event-shown.ts): its type, written first. */
+const SHOWN_EVENT_FRAME = /^data: \{"type":"(progress|error|done|execution|metadata)"/
+
+/** The keys whose text the rule rewrites (lib/failure-text-shown.ts): a sentence, or an object of them. */
+const SENTENCE_KEY = /^(?:message|details?|error)$|(?:Message|_message|Details?|_details?|Error|_error)$/
+const ISSUES_KEY = "issues"
+
+/**
+ * Where a JSON value sits, for the rule: the event itself (`progress-event`,
+ * `failure-event`), an object whose keys follow the failure-text rule (`rule`),
+ * a value under one of its sentence keys (`sentence`: a string is rewritten,
+ * an object follows the rule), its `issues` (`issues`: objects that follow
+ * it), a progress line (`message`), and everything the rule never reads (`skip`).
+ */
+type ValueRole = "skip" | "rule" | "sentence" | "issues" | "message" | "progress-event" | "failure-event"
+
+interface Container {
+  readonly array: boolean
+  readonly role: ValueRole
+  expectKey: boolean
+}
+
+function roleOfKey(container: ValueRole, key: string): ValueRole {
+  if (container === "progress-event") return key === "message" ? "message" : "skip"
+  if (container === "failure-event") return key === "data" ? "rule" : "skip"
+  if (container === "rule") return key === ISSUES_KEY ? "issues" : SENTENCE_KEY.test(key) ? "sentence" : "skip"
+  return "skip"
+}
+
+function objectRole(role: ValueRole): ValueRole {
+  if (role === "sentence") return "rule"
+  return role === "rule" || role === "progress-event" || role === "failure-event" ? role : "skip"
+}
+
+/** A held sentence (a JSON string's content, escapes included) without the provider's names; the same text when none changes. */
+function heldSentenceShown(raw: string): string {
+  let text: string
+  try {
+    text = JSON.parse(`"${raw}"`) as string
+  } catch {
+    // A sentence the stream cut short: its names replaced where they stand.
+    return withoutProviderNames(raw)
+  }
+  const shown = withoutProviderNames(text)
+  return shown === text ? raw : JSON.stringify(shown).slice(1, -1)
+}
+
+interface FrameScanner {
+  write(text: string): string
+  end(): string
+}
+
+/**
+ * One relayed frame read as it arrives rather than whole (too long to hold,
+ * or cut short by the stream's end): its event's JSON passed on byte for
+ * byte, except the strings the stream rule rewrites (lib/stream-event-shown.ts),
+ * each held until it closes and sent on without the provider's names. A token,
+ * a model's answer and every other field are never read. Null where the
+ * details are shown, and for a frame the rule never changes (a token, a
+ * comment, another shape), which goes on as it comes.
+ */
+function frameScanner(frameStart: string): FrameScanner | null {
+  if (!providerDetailsHidden()) return null
+  const type = SHOWN_EVENT_FRAME.exec(frameStart)?.[1]
+  if (type === undefined) return null
+  const stack: Container[] = []
+  const rootRole: ValueRole = type === "progress" ? "progress-event" : "failure-event"
+  let prefix = FRAME_PREFIX.length
+  let key = ""
+  let string: "pass" | "key" | "sentence" | null = null
+  let escaped = false
+  let held = ""
+
+  const nextRole = (): ValueRole => {
+    const top = stack[stack.length - 1]
+    if (!top) return rootRole
+    if (top.array) return top.role === "issues" ? "rule" : "skip"
+    return roleOfKey(top.role, key)
+  }
+
+  return {
+    write(text) {
+      let out = ""
+      let from = 0
+      for (let i = 0; i < text.length; i++) {
+        if (prefix > 0) {
+          prefix -= 1
+          continue
+        }
+        const c = text[i]!
+        if (string !== null) {
+          if (escaped) escaped = false
+          else if (c === "\\") escaped = true
+          else if (c === "\"") {
+            if (string === "sentence") {
+              out += heldSentenceShown(held)
+              held = ""
+              from = i
+            } else if (string === "key") {
+              key = held
+              held = ""
+              const top = stack[stack.length - 1]
+              if (top) top.expectKey = false
+            }
+            string = null
+            continue
+          }
+          if (string !== "pass") held += c
+          if (string === "sentence" && held.length > MAX_PENDING_FRAME_CHARS) {
+            out += withoutProviderNames(held)
+            held = ""
+          }
+          continue
+        }
+        const top = stack[stack.length - 1]
+        if (c === "\"") {
+          if (top && !top.array && top.expectKey) string = "key"
+          else {
+            const role = nextRole()
+            string = role === "sentence" || role === "message" ? "sentence" : "pass"
+            if (string === "sentence") {
+              out += text.slice(from, i + 1)
+              from = text.length
+            }
+          }
+        } else if (c === "{") stack.push({ array: false, role: objectRole(nextRole()), expectKey: true })
+        else if (c === "[") stack.push({ array: true, role: nextRole() === "issues" ? "issues" : "skip", expectKey: false })
+        else if (c === "}" || c === "]") stack.pop()
+        else if (c === "," && top && !top.array) top.expectKey = true
+      }
+      // A sentence still open holds what it read; everything else goes on now.
+      return string === "sentence" ? out : out + text.slice(from)
+    },
+    end() {
+      if (string !== "sentence") return ""
+      const rest = heldSentenceShown(held)
+      held = ""
+      string = null
+      return rest
+    },
+  }
+}
+
+/** Whether a frame holds one whole event (`data: ` and JSON that parses). */
+function isWholeEventFrame(frame: string): boolean {
+  if (!frame.startsWith(FRAME_PREFIX)) return false
+  try {
+    JSON.parse(frame.slice(FRAME_PREFIX.length))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The frame a stream ended on without its blank line (a newline at most): by the rule when whole, else read as it came in. */
+function lastFrameShown(frame: string): string {
+  const body = frame.endsWith("\n") ? frame.slice(0, -1) : frame
+  const newline = frame.slice(body.length)
+  if (body === "" || isWholeEventFrame(body)) return shownStreamFrame(body) + newline
+  const scanner = frameScanner(body)
+  return scanner ? scanner.write(body) + scanner.end() + newline : frame
+}
+
+/**
+ * The relayed event stream cut into whole frames (two newlines end one), each
+ * sent on through `shownStreamFrame`. A frame still arriving waits for its
+ * end; one longer than {@link MAX_PENDING_FRAME_CHARS} goes on as it arrives,
+ * and the one the stream ends on without its blank line goes on as it is, both
+ * read for the same words the rule rewrites (`frameScanner`).
+ */
+export function relayedFrames(): { push(chunk: Uint8Array): Buffer; flush(): Buffer } {
+  const decoder = new TextDecoder()
+  let pending = ""
+  /** A frame too long to hold, going on as it arrives: through its scanner, or as it came (null). */
+  let long: { readonly scanner: FrameScanner | null } | null = null
+
+  const longPart = (text: string): string => (long?.scanner ? long.scanner.write(text) : text)
+
+  /** What `pending` holds of a long frame now, all but a last newline (it may open the blank line that ends it). */
+  const passLong = (): string => {
+    const keep = pending.endsWith("\n") ? 1 : 0
+    const part = longPart(pending.slice(0, pending.length - keep))
+    pending = pending.slice(pending.length - keep)
+    return part
+  }
+
+  const wholeFrames = (): string => {
+    const end = pending.lastIndexOf("\n\n")
+    if (end < 0) return ""
+    const whole = pending.slice(0, end + 2)
+    pending = pending.slice(end + 2)
+    return whole.split("\n\n").map(shownStreamFrame).join("\n\n")
+  }
+
+  return {
+    push(chunk) {
+      pending += decoder.decode(chunk, { stream: true })
+      let out = ""
+      if (long) {
+        const end = pending.indexOf("\n\n")
+        if (end < 0) return Buffer.from(passLong())
+        out = longPart(pending.slice(0, end)) + (long.scanner?.end() ?? "")
+        pending = pending.slice(end)
+        long = null
+      }
+      out += wholeFrames()
+      if (pending.length > MAX_PENDING_FRAME_CHARS) {
+        long = { scanner: frameScanner(pending) }
+        out += passLong()
+      }
+      return Buffer.from(out)
+    },
+    flush() {
+      const rest = pending + decoder.decode()
+      pending = ""
+      if (!long) return Buffer.from(lastFrameShown(rest))
+      const { scanner } = long
+      long = null
+      return Buffer.from(scanner ? scanner.write(rest) + scanner.end() : rest)
+    },
+  }
+}
+
+/**
  * SSE variant: stream the cloud's event stream straight through.
  *
  * `reply.raw` is used directly because the streaming routes already bypass
@@ -320,7 +573,9 @@ export async function maybeProxyLlmStreamToCloud(
     if (!res.ok || !res.body) {
       const text = await res.text().catch(() => "")
       reply.raw.writeHead(res.status, { "content-type": "application/json" })
-      reply.raw.end(text || JSON.stringify({ error: { code: "cloud_error" } }))
+      // Written to the raw response, so the error-body net in front of every
+      // other answer (lib/http-errors.ts) never sees it: the same rule here.
+      reply.raw.end(text ? relayedErrorBody(text) : JSON.stringify({ error: { code: "cloud_error" } }))
       return true
     }
     reply.raw.writeHead(200, {
@@ -328,6 +583,11 @@ export async function maybeProxyLlmStreamToCloud(
       "cache-control": "no-cache",
       connection: "keep-alive",
     })
+    // Where the deployment hides its provider details, each whole event the
+    // cloud sent passes the rule every stream here follows (lib/sse.ts): a
+    // failure's words name no provider, a model's tokens are never read.
+    // Otherwise the bytes go on exactly as they came.
+    const frames = providerDetailsHidden() ? relayedFrames() : null
     const reader = res.body.getReader()
     for (;;) {
       if (abort.signal.aborted || reply.raw.destroyed) {
@@ -336,12 +596,15 @@ export async function maybeProxyLlmStreamToCloud(
       }
       const { done, value } = await reader.read()
       if (done) break
+      const chunk = frames ? frames.push(value) : Buffer.from(value)
       // Respect backpressure — a slow reader must not make us buffer the whole
       // stream in memory.
-      if (!reply.raw.write(Buffer.from(value))) {
+      if (chunk.length > 0 && !reply.raw.write(chunk)) {
         await new Promise<void>((resolve) => reply.raw.once("drain", resolve))
       }
     }
+    const rest = frames?.flush()
+    if (rest && rest.length > 0 && !reply.raw.destroyed) reply.raw.write(rest)
     reply.raw.end()
     return true
   } catch (err) {

@@ -208,7 +208,13 @@ function toolAppExamples(raw: unknown): Record<string, SurfaceAppExample[]> | un
   return kept.length ? Object.fromEntries(kept) : undefined
 }
 
-/** One mini app's examples: each a before and an after, and the ask, title and text it gives within their limits. */
+/**
+ * One mini app's examples: each a before and an after, and the ask, title and
+ * text it gives within their limits. A video app's example may give its two
+ * clips (`beforeVideo`, `afterVideo`), each an address by the pictures' rule
+ * and dropped alone, loudly, when it is not one, and `phone` (an upright
+ * result), kept only when it is `true`. The example stays either way.
+ */
 function appExamples(id: string, raw: unknown): SurfaceAppExample[] {
   const where = `toolApps.examples[${JSON.stringify(id)}]`
   if (!Array.isArray(raw)) {
@@ -234,7 +240,25 @@ function appExamples(id: string, raw: unknown): SurfaceAppExample[] {
     const ask = words("ask", MAX_APP_EXAMPLE_ASK)
     const title = words("title", MAX_APP_EXAMPLE_TITLE)
     const text = words("text", MAX_APP_EXAMPLE_TEXT)
-    out.push({ before, after, ...(ask ? { ask } : {}), ...(title ? { title } : {}), ...(text ? { text } : {}) })
+    const clip = (key: "beforeVideo" | "afterVideo"): string | undefined => {
+      if (given[key] === undefined) return undefined
+      const address = ownPictureAddress(given[key])
+      if (address === undefined) console.warn(`[surface-profile] ${where}[${index}].${key} is not a path on the site or an https address — left out`)
+      return address
+    }
+    const beforeVideo = clip("beforeVideo")
+    const afterVideo = clip("afterVideo")
+    if (given.phone !== undefined && typeof given.phone !== "boolean") console.warn(`[surface-profile] ${where}[${index}].phone must be true or false — left out`)
+    out.push({
+      before,
+      after,
+      ...(ask ? { ask } : {}),
+      ...(title ? { title } : {}),
+      ...(text ? { text } : {}),
+      ...(beforeVideo ? { beforeVideo } : {}),
+      ...(afterVideo ? { afterVideo } : {}),
+      ...(given.phone === true ? { phone: true as const } : {}),
+    })
   })
   return out
 }

@@ -5,9 +5,13 @@
  * credits, as the checker recorded it), the median time each hook added, the
  * reviewed calls, and the per-day chart. A banner opens the card when the
  * range has checks marked severe, with a button that lists them.
+ *
+ * What the checks cost upstream is shown only where the deployment shows its
+ * provider details (the server serves no such figure elsewhere).
  */
 import { AlertTriangle } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useProviderDetailsShown } from "@/ee/components/admin/provider-detail-page"
 import { useContentCheckDaily, useContentCheckSummary } from "@/ee/hooks/queries/use-content-check"
 import { CONTENT_CHECK_DECISIONS, CONTENT_CHECK_HOOKS, type ContentCheckDecision, type ContentCheckRange } from "@/ee/lib/content-check-api"
 import { LineChart, type ChartSeries } from "../site-analytics/line-chart"
@@ -38,6 +42,7 @@ function Figure({ label, value, hint }: { label: string; value: string; hint?: s
 export function SummaryCard({ range, timeZone, onShowSevere }: { range: ContentCheckRange | null; timeZone: string; onShowSevere(): void }) {
   const summary = useContentCheckSummary(range)
   const daily = useContentCheckDaily(range === null ? null : { ...range, tz: timeZone })
+  const costShown = useProviderDetailsShown()
   const s = summary.data
 
   return (
@@ -66,7 +71,8 @@ export function SummaryCard({ range, timeZone, onShowSevere }: { range: ContentC
             <Figure label="Checks run" value={formatCount(s.total)} />
             <Figure label="Skipped" value={formatCount(s.skipped)} hint={`${formatShare(s.skippedShare)} of checks`} />
             <Figure label="Skipped with an error" value={formatCount(s.skippedWithError)} hint="the check could not answer" />
-            <Figure label="Provider credits" value={formatCredits(s.providerCredits)} hint="spent on the checks" />
+            {/* Not where the server served no such figure either, so a surface that could not be read never brings it back. */}
+            {costShown && s.providerCredits !== undefined && <Figure label="Provider credits" value={formatCredits(s.providerCredits)} hint="spent on the checks" />}
             <Figure label="Reviewed" value={`${formatCount(s.reviewed.correct)} correct · ${formatCount(s.reviewed.wrong)} wrong`} />
           </dl>
 

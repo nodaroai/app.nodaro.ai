@@ -1,12 +1,22 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
+import { withoutProviderNames, withoutProviderNamesDeep } from "../../lib/provider-names.js"
 import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 
 /** Admin surface for `app_reports` — the generic diagnostic inbox any node
  *  can write to (missing pickers, model rejections, internal errors, …).
  *  List + triage only; writing happens through lib/app-reports.ts, never
- *  through this API. */
+ *  through this API.
+ *
+ *  Where the deployment hides its provider details (lib/provider-details.ts)
+ *  the list is served without them: no report of a kind that exists to tell
+ *  what generations cost the platform (`PROVIDER_COST_REPORT_KINDS`), no
+ *  provider or provider kind on a report or its job, no failed job's
+ *  `errorDetail` (the provider's own words), and the provider names in the
+ *  platform's own text (titles, errors, diagnostics) replaced. What the user
+ *  wrote (a prompt) is served as it is. Off, every answer is as before. */
 
 const updateReportBody = z.object({
   status: z.enum(["new", "reviewed", "resolved", "dismissed"]),
@@ -15,6 +25,84 @@ const updateReportBody = z.object({
 const reportIdParams = z.object({ id: z.string().uuid() })
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The report kinds that exist to tell what generations cost the platform, and
+ * name the provider that served them: jobs charged under their provider cost,
+ * a model switched off for it (or one that could not be), a run the cost check
+ * stopped. Not listed where provider details are hidden. Held to their
+ * writers' own constants (`COST_SHORTFALL_REPORT_KINDS`,
+ * `DEFAULT_SEND_UNCOVERED_REPORT_KIND`) by admin-app-reports.test.ts.
+ */
+export const PROVIDER_COST_REPORT_KINDS: readonly string[] = [
+  "cost-shortfall-job",
+  "model-auto-paused",
+  "model-auto-pause-failed",
+  "default-send-uncovered",
+]
+
+/**
+ * A report payload's keys never served where provider details are hidden:
+ * which provider served the job (`provider`, `providerKind`), and a failed
+ * job's `errorDetail` (lib/app-report-sweep.ts copies `jobs.error_detail`):
+ * the provider's own words about the failure, which replacing names in them
+ * does not make safe to show. And an internal error's `stack`
+ * (lib/http-errors.ts): its frames name the code that called a provider
+ * (a provider's error class, its client's methods), identifiers the name
+ * rule leaves alone.
+ */
+const PROVIDER_PAYLOAD_KEYS: ReadonlySet<string> = new Set(["provider", "providerKind", "errorDetail", "stack"])
+
+/** A report payload's keys that hold what the user wrote: served as written, never rewritten. */
+const USER_TEXT_PAYLOAD_KEYS: ReadonlySet<string> = new Set(["prompt", "promptTemplate"])
+
+/**
+ * Why a blocked result's kept charge is still open, as served where provider
+ * details are hidden: waiting on the alternate route reads as the settle that
+ * has not landed yet (lib/content-check-charge.ts `KEPT_CHARGE_RETRY_REASONS`).
+ */
+const ROUTED_REASON = "routed_pending"
+const ROUTED_REASON_SERVED = "settle_not_landed"
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/** A report's payload without its provider keys, the platform's text in it with provider names replaced. */
+function payloadWithoutProviderDetails(payload: unknown): unknown {
+  if (!isRecord(payload)) return withoutProviderNamesDeep(payload)
+  return Object.fromEntries(
+    Object.entries(payload)
+      .filter(([key]) => !PROVIDER_PAYLOAD_KEYS.has(key))
+      .map(([key, value]) => {
+        if (USER_TEXT_PAYLOAD_KEYS.has(key)) return [key, value]
+        if (key === "reason" && value === ROUTED_REASON) return [key, ROUTED_REASON_SERVED]
+        return [key, withoutProviderNamesDeep(value)]
+      }),
+  )
+}
+
+/** A report's job context without the provider that served it, its failure sentence with provider names replaced. */
+function jobWithoutProviderDetails(job: unknown): unknown {
+  if (!isRecord(job)) return job
+  const { provider: _provider, ...rest } = job
+  return { ...rest, error_message: withoutProviderNames(rest.error_message as string | null | undefined) ?? null }
+}
+
+/** A listed report as served where provider details are hidden (see the module note). */
+function reportWithoutProviderDetails(report: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...report,
+    title: typeof report.title === "string" ? withoutProviderNames(report.title) : report.title,
+    payload: payloadWithoutProviderDetails(report.payload),
+    job: jobWithoutProviderDetails(report.job),
+  }
+}
+
+/** The kinds a hidden deployment lists none of, as a PostgREST `in` list. */
+function providerCostKindsList(): string {
+  return `(${PROVIDER_COST_REPORT_KINDS.map((kind) => `"${kind}"`).join(",")})`
+}
 
 /** Job context attached to each listed report (all best-effort; null when the
  *  report has no job or the job row is gone). `source`/`source_detail` are the
@@ -145,10 +233,14 @@ export async function adminAppReportsRoutes(app: FastifyInstance): Promise<void>
         query = (query as any).or(`user_id.is.null,user_id.not.in.(${ids.join(",")})`)
       }
     }
+    // In the query, so the total and every page count only what is served.
+    const hidden = providerDetailsHidden()
+    if (hidden) query = (query as any).not("kind", "in", providerCostKindsList())
 
     const { data, error, count } = await (query as any)
-    if (error) return reply.status(500).send({ error: { message: error.message } })
-    return reply.send({ data: await enrichReports(data ?? []), total: count ?? 0 })
+    if (error) return reply.status(500).send({ error: { message: withoutProviderNames(error.message as string) } })
+    const reports = await enrichReports(data ?? [])
+    return reply.send({ data: hidden ? reports.map(reportWithoutProviderDetails) : reports, total: count ?? 0 })
   })
 
   // Update a report's triage status.
@@ -165,7 +257,7 @@ export async function adminAppReportsRoutes(app: FastifyInstance): Promise<void>
       .from("app_reports" as "assets")
       .update({ status: bodyResult.data.status })
       .eq("id", paramsResult.data.id) as any)
-    if (error) return reply.status(500).send({ error: { message: error.message } })
+    if (error) return reply.status(500).send({ error: { message: withoutProviderNames(error.message as string) } })
     return reply.send({ ok: true })
   })
 }

@@ -1123,6 +1123,26 @@ describe("pollImageRefineToNode — the job-policy hold and block", () => {
     expect(data.errorMessage).toBe("boom")
     expect(mockToastError).toHaveBeenCalled()
   })
+
+  it("a refined result keeps the job's task (to refine it again), under either of its output names", async () => {
+    for (const output_data of [
+      { imageUrl: "https://r2.test/edited.png", kieTaskId: "task-edit" },
+      { imageUrl: "https://r2.test/edited.png", providerTaskId: "task-edit" },
+    ]) {
+      mockNodes.length = 0
+      mockNodes.push({ id: "n1", data: { generatedResults: [] } })
+      mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data })
+      const promise = pollImageRefineToNode("n1", vi.fn().mockResolvedValue({ jobId: "j-edit" }), "Refine")
+      await vi.advanceTimersByTimeAsync(100)
+      await vi.advanceTimersByTimeAsync(2000)
+      await expect(promise).resolves.toBe("https://r2.test/edited.png")
+
+      const data = mockNodes.find((n) => n.id === "n1")!.data
+      expect(data.kieTaskId, JSON.stringify(output_data)).toBe("task-edit")
+      expect((data.generatedResults as Array<Record<string, unknown>>)[0]).toMatchObject({ url: "https://r2.test/edited.png", kieTaskId: "task-edit" })
+      expect(data).not.toHaveProperty("providerTaskId")
+    }
+  })
 })
 
 // A failed job's sentence and the provider's own words about it travel together: onto the node

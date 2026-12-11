@@ -10,6 +10,8 @@ import { answerableAssetRow } from "../../lib/asset-companions.js"
 import { deleteKeysRecordingFailures } from "../../lib/storage-delete.js"
 import { refundClaimedRecordedObjects } from "../../lib/job-server-output.js"
 import { formatZodError } from "../../lib/zod-error.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
+import { withoutProviderNamesDeep } from "../../lib/provider-names.js"
 
 // ============================================================
 // Admin Routes - Cost Alerts & Asset Library (the price list: admin-model-pricing.ts)
@@ -17,18 +19,35 @@ import { formatZodError } from "../../lib/zod-error.js"
 
 // ---- Zod Schemas ----
 
+/**
+ * The alert kind that watches what generations cost the platform. Where the
+ * deployment hides its provider details (lib/provider-details.ts) no alerts
+ * route reads, writes or answers one: the list leaves them out (in the query,
+ * so the total counts only what is served), a create or an edit naming the
+ * kind is refused as an unknown kind is (a 400 whose sentence lists only the
+ * kinds offered), and an edit or a delete of an existing one finds no alert.
+ * The rows themselves are kept. Off, every answer is as before.
+ */
+const COST_OVERRUN_ALERT = "cost_overrun"
+/** The kinds offered where provider details are hidden. */
+const ALERT_TYPES_SHOWN = ["credit_low", "usage_spike"] as const
+const ALERT_TYPES = [COST_OVERRUN_ALERT, ...ALERT_TYPES_SHOWN] as const
+
 const createAlertBody = z.object({
-  alertType: z.enum(["cost_overrun", "credit_low", "usage_spike"]),
+  alertType: z.enum(ALERT_TYPES),
   threshold: z.number().min(0),
   userId: z.string().uuid().optional(),
   isEnabled: z.boolean().optional().default(true),
 })
 
 const updateAlertBody = z.object({
-  alertType: z.enum(["cost_overrun", "credit_low", "usage_spike"]).optional(),
+  alertType: z.enum(ALERT_TYPES).optional(),
   threshold: z.number().min(0).optional(),
   isEnabled: z.boolean().optional(),
 })
+
+const createAlertBodyShown = createAlertBody.extend({ alertType: z.enum(ALERT_TYPES_SHOWN) })
+const updateAlertBodyShown = updateAlertBody.extend({ alertType: z.enum(ALERT_TYPES_SHOWN).optional() })
 
 const alertIdParams = z.object({
   id: z.string().uuid(),
@@ -52,9 +71,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const limit = Math.min(200, Math.max(1, parseInt(query.limit ?? "50", 10) || 50))
     const offset = Math.max(0, parseInt(query.offset ?? "0", 10) || 0)
 
-    const { data, error, count } = await supabase
-      .from("admin_alerts")
-      .select("*", { count: "exact" })
+    const hidden = providerDetailsHidden()
+    const rows = supabase.from("admin_alerts").select("*", { count: "exact" })
+    const { data, error, count } = await (hidden ? rows.neq("alert_type", COST_OVERRUN_ALERT) : rows)
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1)
 
@@ -64,7 +83,8 @@ export async function adminRoutes(app: FastifyInstance) {
       })
     }
 
-    return { data: data ?? [], total: count ?? 0, limit, offset }
+    // Hidden: the platform's own text in an alert (its message, its details) names no provider.
+    return { data: hidden ? withoutProviderNamesDeep(data ?? []) : data ?? [], total: count ?? 0, limit, offset }
   })
 
   /**
@@ -72,7 +92,7 @@ export async function adminRoutes(app: FastifyInstance) {
    * Create a new cost alert
    */
   app.post("/v1/admin/alerts", { preHandler: requireAdmin }, async (req, reply) => {
-    const parsed = createAlertBody.safeParse(req.body)
+    const parsed = (providerDetailsHidden() ? createAlertBodyShown : createAlertBody).safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({
         error: { code: "validation_error", ...formatZodError(parsed.error) },
@@ -124,7 +144,8 @@ export async function adminRoutes(app: FastifyInstance) {
       })
     }
 
-    const bodyResult = updateAlertBody.safeParse(req.body)
+    const hidden = providerDetailsHidden()
+    const bodyResult = (hidden ? updateAlertBodyShown : updateAlertBody).safeParse(req.body)
     if (!bodyResult.success) {
       return reply.status(400).send({
         error: {
@@ -147,10 +168,9 @@ export async function adminRoutes(app: FastifyInstance) {
       updates.is_enabled = bodyResult.data.isEnabled
     }
 
-    const { data, error } = await supabase
-      .from("admin_alerts")
-      .update(updates)
-      .eq("id", id)
+    // Hidden: an existing cost alert is not there to edit (no row: the 404 below).
+    const matched = supabase.from("admin_alerts").update(updates).eq("id", id)
+    const { data, error } = await (hidden ? matched.neq("alert_type", COST_OVERRUN_ALERT) : matched)
       .select()
       .single()
 
@@ -187,10 +207,9 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const { id } = paramsResult.data
 
-    const { error } = await supabase
-      .from("admin_alerts")
-      .delete()
-      .eq("id", id)
+    // Hidden: an existing cost alert is not there to delete (answered as an id that matches nothing).
+    const matched = supabase.from("admin_alerts").delete().eq("id", id)
+    const { error } = await (providerDetailsHidden() ? matched.neq("alert_type", COST_OVERRUN_ALERT) : matched)
 
     if (error) {
       return reply.status(500).send({

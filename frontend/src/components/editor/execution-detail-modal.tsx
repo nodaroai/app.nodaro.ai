@@ -7,6 +7,7 @@ import type { Job } from "@/lib/api"
 import { deleteJob } from "@/lib/api"
 import { isCloud } from "@/lib/edition"
 import { useAuth } from "@/hooks/use-auth"
+import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import { formatCreditUnits, creditUnits } from "@/lib/credit-units"
 import { jobCreditsShown } from "@/lib/job-credits"
 import { toast } from "sonner"
@@ -19,6 +20,7 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { WaveformAudioPlayer } from "@/components/audio-player"
 import { PreviewBadge, isPreviewOutput } from "@/components/render/preview-badge"
 import { type NodeState, formatNodeType } from "./execution-utils"
+import { shownJobRecord, shownNodeState } from "./execution-detail-json"
 import { formatDate } from "@/lib/i18n/format"
 
 const STATUS_COLORS: Record<string, string> = {
@@ -364,7 +366,10 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
   // request is honoured — a non-admin on a shared instance never sees USD.
   const { isAdmin } = useAuth()
   const t = useT()
-  const dollars = showDollars && isAdmin
+  // A deployment that hides its provider details shows nobody, its admins included,
+  // which provider ran a job, what it cost the platform, or the provider's own words.
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
+  const dollars = showDollars && isAdmin && !providerDetailsHidden
   const [inputTab, setInputTab] = useState<InputTabType>("form")
   const [outputTab, setOutputTab] = useState<OutputTabType>("preview")
   const [copiedId, setCopiedId] = useState(false)
@@ -568,7 +573,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                           <p className="text-sm font-medium text-red-600 dark:text-red-400 mb-1">{t("common.error")}</p>
                           <p className="text-sm text-red-500 dark:text-red-300/70">{state.error}</p>
                           {/* The provider's own words about the failure, under the sentence. */}
-                          {typeof state.errorDetail === "string" && state.errorDetail !== "" && (
+                          {!providerDetailsHidden && typeof state.errorDetail === "string" && state.errorDetail !== "" && (
                             <p data-testid="node-state-provider-words" className="mt-2 text-[11px] leading-snug text-red-700 dark:text-red-200 break-words">
                               {state.errorDetail}
                             </p>
@@ -621,7 +626,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                     <div className="relative">
                       <button aria-label={t("common.copy")}
                         type="button"
-                        onClick={() => handleCopyJson(JSON.stringify(state, null, 2))}
+                        onClick={() => handleCopyJson(JSON.stringify(shownNodeState(state, providerDetailsHidden), null, 2))}
                         className="absolute top-2 end-2 p-1.5 rounded bg-gray-100 dark:bg-[#2D2D2D] hover:bg-gray-200 dark:hover:bg-[#3D3D3D] transition-colors"
                       >
                         {copiedJson ? (
@@ -631,7 +636,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                         )}
                       </button>
                       <pre className="p-4 rounded-lg bg-gray-100 dark:bg-[#0D0D0D] text-gray-700 dark:text-[#E2E8F0] font-mono text-sm overflow-auto max-h-[450px]">
-                        {JSON.stringify(state, null, 2)}
+                        {JSON.stringify(shownNodeState(state, providerDetailsHidden), null, 2)}
                       </pre>
                     </div>
                   )}
@@ -653,7 +658,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
   // fills the stamp from the order for a render recorded before it was stored.
   const jobIsPreview = isPreviewOutput(job.job_type, job.output_data)
   const jobType = extractJobType(job.input_data, job)
-  const provider = extractProvider(job.input_data, job)
+  const provider = providerDetailsHidden ? null : extractProvider(job.input_data, job)
 
   const handleCopyId = () => {
     navigator.clipboard.writeText(job.id)
@@ -913,7 +918,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                           <p className="text-xs text-red-500 dark:text-red-300/70 text-center">{job.error_message}</p>
                         )}
                         {/* The provider's own words about the failure, under the sentence: the owner's own job. */}
-                        {job.error_detail && (
+                        {job.error_detail && !providerDetailsHidden && (
                           <p data-testid="job-provider-words" className="mt-2 max-w-full text-[11px] leading-snug text-red-700 dark:text-red-200 text-center break-words">
                             {job.error_detail}
                           </p>
@@ -931,7 +936,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                   <div className="relative">
                     <button aria-label={t("common.copy")}
                       type="button"
-                      onClick={() => handleCopyJson(JSON.stringify(job, null, 2))}
+                      onClick={() => handleCopyJson(JSON.stringify(shownJobRecord(job, providerDetailsHidden), null, 2))}
                       className="absolute top-2 end-2 p-1.5 rounded bg-gray-100 dark:bg-[#2D2D2D] hover:bg-gray-200 dark:hover:bg-[#3D3D3D] transition-colors"
                     >
                       {copiedJson ? (
@@ -941,7 +946,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                       )}
                     </button>
                     <pre className="p-4 rounded-lg bg-gray-100 dark:bg-[#0D0D0D] text-gray-700 dark:text-[#E2E8F0] font-mono text-sm overflow-auto max-h-[450px]">
-                      {JSON.stringify(job, null, 2)}
+                      {JSON.stringify(shownJobRecord(job, providerDetailsHidden), null, 2)}
                     </pre>
                   </div>
                 )}

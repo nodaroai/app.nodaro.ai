@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { cn } from "@/lib/utils"
 import { formatClock, formatDuration, personLabel } from "./format"
 import { HistoryTab } from "./history-tab"
@@ -55,6 +56,16 @@ const VIEWS = [{ value: "users", label: "Users" }, { value: "providers", label: 
 const TABS = [{ value: "live", label: "Live" }, { value: "history", label: "Last 30 days" }, { value: "settings", label: "Settings" }] as const
 
 /**
+ * Whether the Providers view is offered. Not where the deployment hides its
+ * provider details: the report has no provider rows there and the history no
+ * providers view. The deployment's answer can come after the first report, so
+ * a report without its provider rows is read the same way.
+ */
+function providersViewOffered(hidden: boolean, report: LiveReport | undefined): boolean {
+  return !hidden && (report === undefined || report.providers !== undefined)
+}
+
+/**
  * Limits are off: every job starts at once and nothing waits. A lease past its
  * limit is what WOULD have waited, so the page counts those instead.
  */
@@ -96,7 +107,8 @@ function Totals({ report }: { report: LiveReport }) {
  * Admin → Live usage: what this environment's concurrency lanes hold right
  * now, by user or by provider, the last 30 days of each, and the lanes'
  * settings with the switch. Settings reads the configuration only, so it
- * shows whether or not the live report answers.
+ * shows whether or not the live report answers. Where the deployment hides
+ * its provider details there is the users view only.
  */
 export default function AdminLiveUsagePage() {
   const [view, setViewRaw] = useState<LiveView>(() => readStoredView())
@@ -111,6 +123,10 @@ export default function AdminLiveUsagePage() {
   const [tab, setTab] = useState<LiveTab>("live")
   const [openUser, setOpenUser] = useState<string | null>(null)
   const { data } = useLiveUsage()
+  const hidden = useProviderDetailsHidden()
+  const providersOffered = providersViewOffered(hidden, data)
+  // Only what is shown falls back to Users: the choice stored on this browser stays as it was.
+  const shownView: LiveView = providersOffered ? view : "users"
 
   const labelOf = (userId: string): string | null => {
     const line = data?.lines.find((l) => l.userId === userId)
@@ -131,7 +147,7 @@ export default function AdminLiveUsagePage() {
               as of {formatClock(data.checkedAt)}
             </span>
           )}
-          {tab !== "settings" && <Segmented label="View" value={view} options={VIEWS} onChange={setView} />}
+          {tab !== "settings" && providersOffered && <Segmented label="View" value={view} options={VIEWS} onChange={setView} />}
           <Segmented label="Tab" value={tab} options={TABS} onChange={setTab} />
         </div>
       </div>
@@ -139,7 +155,7 @@ export default function AdminLiveUsagePage() {
       {tab === "settings" ? (
         <SettingsTab />
       ) : (
-        <LiveTabs view={view} tab={tab} onOpenUser={setOpenUser} />
+        <LiveTabs view={shownView} tab={tab} onOpenUser={setOpenUser} />
       )}
 
       <UserDrawer userId={openUser} label={openUser ? labelOf(openUser) : null} onClose={() => setOpenUser(null)} />

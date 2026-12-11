@@ -33,14 +33,15 @@ import {
 import { jobGoneMessage, shouldStopPolling } from "./poll-connection";
 import { pollJobWithNodeUpdate, guardedToast, getJobStatusLeanForNode, RUN_START_RESET } from "./poll-job";
 import { recordedVideoLengthField, runResultIdentity } from "@/lib/run-result-identity";
+import { outputTaskIdOf, withOutputTaskAsKieTaskId } from "@/lib/job-output-task";
 import { shouldAbandonNode } from "./abandon-guard";
 import { tx } from "@/lib/i18n";
 import { failedJobError } from "@/lib/failed-job-error";
 import { namingMissingPrompt } from "./routed-prompt-refusal";
 
-/** Extract kieTaskId from output data for downstream video chaining. */
+/** The task the output carries (its `providerTaskId`, else its `kieTaskId`), as the node's `kieTaskId`, for downstream video chaining. */
 const extractKieTaskId = (od: Record<string, unknown>) => {
-  const kieTaskId = od.kieTaskId as string | undefined;
+  const kieTaskId = outputTaskIdOf(od);
   return kieTaskId ? { kieTaskId } : {};
 };
 
@@ -58,7 +59,7 @@ const videoGenerationResultFields = (draft: boolean | undefined) => ({
     ...recordedVideoLengthField(od),
     // The task that made the take and the resolution its job recorded — the
     // row a Grok Extend's quote reads, as every other lane writes it.
-    ...runResultTaskFields(VIDEO_GENERATION_NODE_TYPE, od),
+    ...runResultTaskFields(VIDEO_GENERATION_NODE_TYPE, withOutputTaskAsKieTaskId(od)),
   }),
 });
 

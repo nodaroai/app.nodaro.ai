@@ -21,6 +21,7 @@ vi.mock("@/lib/api", () => ({
 }))
 
 import { ModelProvidersCard } from "../model-providers-card"
+import { standProviderDetailsHidden } from "@/test/provider-details-surface"
 
 const fetchMock = vi.fn()
 
@@ -65,6 +66,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  standProviderDetailsHidden(false)
 })
 
 describe("ModelProvidersCard", () => {
@@ -130,6 +132,13 @@ describe("ModelProvidersCard", () => {
 
   it("renders nothing on the cloud edition", () => {
     editionMock.cloud = true
+    const { container } = renderCard()
+    expect(container).toBeEmptyDOMElement()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("renders nothing, and reads no status, where the deployment hides its provider details", () => {
+    standProviderDetailsHidden(true)
     const { container } = renderCard()
     expect(container).toBeEmptyDOMElement()
     expect(fetchMock).not.toHaveBeenCalled()

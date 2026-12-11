@@ -1,4 +1,5 @@
 import { getModel } from "@nodaro/shared/model-catalog"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { getNodeTypeLabel } from "@/lib/template-utils"
 import { surfaceBrandName } from "@/lib/surface-selectors"
 
@@ -55,7 +56,7 @@ const MODE_MARKER = /\s*\([A-Z]2[A-Z]\)$/
  * once: duplicate names collapse.
  */
 export function modelChipLabels(providers: readonly string[], max = 3): string[] {
-  const labels = providers.map((id) => getModel(id)?.label.replace(MODE_MARKER, "") ?? id)
+  const labels = providers.map((id) => (getModel(id) ? catalogModelLabel(id).replace(MODE_MARKER, "") : id))
   return [...new Set(labels)].slice(0, max)
 }
 

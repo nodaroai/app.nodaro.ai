@@ -72,6 +72,7 @@ const ROWS = [
 let app: FastifyInstance
 const prevEdition = config.EDITION
 const prevProfile = process.env.NODARO_SURFACE_PROFILE
+const prevHidden = process.env.HIDE_PROVIDER_DETAILS
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -95,6 +96,8 @@ afterEach(async () => {
   config.EDITION = prevEdition
   if (prevProfile === undefined) delete process.env.NODARO_SURFACE_PROFILE
   else process.env.NODARO_SURFACE_PROFILE = prevProfile
+  if (prevHidden === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+  else process.env.HIDE_PROVIDER_DETAILS = prevHidden
   __resetSurfaceProfileCacheForTests()
 })
 
@@ -117,5 +120,18 @@ describe("the admin job reads, on a deployment that keeps the provider's words f
     const res = await adminGet(`/v1/admin/jobs/${JOB_ID}/children`)
     expect(res.statusCode).toBe(200)
     expect(res.json().data.map((r: { id: string; error_detail: string | null }) => [r.id, r.error_detail])).toEqual([["child", WORDS]])
+  })
+})
+
+describe("the admin job reads, where the deployment also hides its provider details", () => {
+  // HIDE_PROVIDER_DETAILS (lib/provider-details.ts) withholds the words from everyone, its admins included.
+  it("the one-job read and the child-jobs read answer the words null", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    jobsTable(ROWS)
+    const one = await adminGet(`/v1/admin/jobs/${JOB_ID}`)
+    expect(one.statusCode).toBe(200)
+    expect(one.json().data.error_detail).toBeNull()
+    const below = await adminGet(`/v1/admin/jobs/${JOB_ID}/children`)
+    expect(below.json().data.map((r: { id: string; error_detail: string | null }) => [r.id, r.error_detail])).toEqual([["child", null]])
   })
 })

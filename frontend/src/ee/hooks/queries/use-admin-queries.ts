@@ -11,6 +11,7 @@ import { hasAdmin } from "@/lib/edition"
 import { queryKeys } from "@/lib/query-keys"
 import { FIRST_TOUCH_UNKNOWN } from "@/ee/components/admin/journey/channels"
 import { jobFiltersKey, serverParams, type AdminJobFilters } from "@/ee/app/(admin)/admin/jobs/jobs-filters"
+import { nearestPricesOf, type NearestPrices } from "@/ee/lib/price-sheet-types"
 import {
   getAuthHeaders,
   fetchAdminNodeDefaults,
@@ -76,8 +77,28 @@ import {
  * with no body (a proxy 502, a network-shaped failure).
  */
 export async function adminError(res: Response, fallback: string): Promise<Error> {
-  const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null
+  return adminErrorOf(await res.json().catch(() => null), fallback)
+}
+
+/** `adminError` of a refusal's body already read. */
+function adminErrorOf(read: unknown, fallback: string): Error {
+  const body = read as { error?: { message?: string } } | null
   return new Error(body?.error?.message || fallback)
+}
+
+/**
+ * A price refused because no stored price is charged exactly what was sent
+ * (a deployment that hides its provider details, where an admin types the
+ * charged price): the server's message, and the nearest prices that can be
+ * charged, below and above (null on a side that has none).
+ */
+export class PriceNotChargeableError extends Error {
+  readonly nearest: NearestPrices
+  constructor(message: string, nearest: NearestPrices) {
+    super(message)
+    this.name = "PriceNotChargeableError"
+    this.nearest = nearest
+  }
 }
 import type { AppSettings } from "@/hooks/queries/use-app-settings-queries"
 
@@ -162,6 +183,13 @@ export interface AdminJob {
   readonly credits: number | null
   /** What the job was charged, beside its hold; null when the server sent none. */
   readonly credit: AdminJobCredit | null
+  /**
+   * The provider fields (this one, `provider_cost`, `display_cost`,
+   * `provider_kind`, `provider_task_id`, `provider_call_started_at`) are null
+   * where the deployment hides its provider details: the server sends none of
+   * them there (`JobRow`), and `enrichAdminJobRows` reads each one missing as
+   * null.
+   */
   readonly provider: string | null
   readonly provider_cost: number | null
   readonly display_cost: number | null
@@ -516,9 +544,10 @@ export interface JobRow {
   job_type: string | null
   credits: number | null
   credit?: AdminJobCredit | null
-  provider: string | null
-  provider_cost: number | null
-  display_cost: number | null
+  /** The provider fields are absent where the deployment hides its provider details. */
+  provider?: string | null
+  provider_cost?: number | null
+  display_cost?: number | null
   error_message: string | null
   input_data: Record<string, unknown> | null
   output_data: Record<string, unknown> | null
@@ -530,11 +559,11 @@ export interface JobRow {
   workflow_execution_id: string | null
   source: string | null
   source_detail: string | null
-  provider_kind: string | null
-  provider_task_id: string | null
+  provider_kind?: string | null
+  provider_task_id?: string | null
   reconcile_attempts: number | null
   reconcile_last_error: string | null
-  provider_call_started_at: string | null
+  provider_call_started_at?: string | null
 }
 
 // Fetch + client-side enrich ONE page of admin jobs. Extracted verbatim from
@@ -1118,7 +1147,13 @@ export function useUpdateModelPricingMutation() {
         },
         body: JSON.stringify(pricing),
       })
-      if (!res.ok) throw await adminError(res, "Failed to update pricing")
+      if (!res.ok) {
+        const body: unknown = await res.json().catch(() => null)
+        // A charged price that cannot be charged exactly names the nearest prices that can be.
+        const nearest = nearestPricesOf(body)
+        const error = adminErrorOf(body, "Failed to update pricing")
+        throw nearest ? new PriceNotChargeableError(error.message, nearest) : error
+      }
       return res.json()
     },
     onSuccess: () => {
@@ -1307,7 +1342,8 @@ export interface CreditAnomaly {
   readonly credits_estimated: number
   readonly credits_actual: number
   readonly diff: number
-  readonly provider_cost_usd: number | null
+  /** Absent where the deployment hides its provider details. */
+  readonly provider_cost_usd?: number | null
   readonly anomaly_type:
     | "overcharge"
     | "undercharge"
@@ -1470,7 +1506,8 @@ export function usePatchPickerGapMutation() {
 export interface AppReportJobInfo {
   readonly status: string | null
   readonly model_identifier: string | null
-  readonly provider: string | null
+  /** Absent where the deployment hides its provider details. */
+  readonly provider?: string | null
   readonly error_message: string | null
   readonly source: string | null
   readonly source_detail: string | null

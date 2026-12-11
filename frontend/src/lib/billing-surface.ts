@@ -18,6 +18,11 @@ export interface BillingSurface {
    *  the payer's identity never reaches the browser). Optional: an older
    *  backend omits it. */
   deploymentPayer?: boolean
+  /** `true` only where the deployment hides its provider details from everyone
+   *  who uses it, its admins included (the server's `HIDE_PROVIDER_DETAILS`):
+   *  the admin site leaves out the screens the server no longer serves, and the
+   *  columns it no longer answers. Absent everywhere else. */
+  providerDetailsHidden?: boolean
 }
 
 /**

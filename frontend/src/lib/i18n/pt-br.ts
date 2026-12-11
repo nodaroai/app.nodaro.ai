@@ -13497,6 +13497,13 @@ export const ptBR: ChromeDict = {
   "adminExpunge.untaggedNote": "Pelo menos {count} das execuções apagadas começaram antes de as execuções receberem uma marcação. Se alguma delas foi reexecutada nessa época, os processamentos anteriores não foram encontrados e o conteúdo deles permanece.",
   "adminExpunge.auditWarning": "O registro de auditoria falhou. Registre esta ação manualmente em admin_actions.",
   "adminExpunge.failed": "Falha ao apagar: {message}",
+  "adminModels.chargedNote": "Cada preço aqui é o valor cobrado por uma execução.",
+  "adminModels.priceFixed": "Este preço é definido pela plataforma e não pode ser alterado aqui.",
+  "adminModels.notChargeable": "Não é possível cobrar um preço de exatamente {n} créditos.",
+  "adminModels.nearestOne": "O preço mais próximo que pode ser cobrado:",
+  "adminModels.nearestMany": "Os preços mais próximos que podem ser cobrados:",
+  "adminModels.nearestCredits": "{n} créditos",
+  "adminModels.useNearest": "Usar {n} créditos como preço",
   // Speaker View (C3.2)
   "speakerView.hint": "Renderiza uma edição com os falantes na tela: um layout, uma transição a cada troca de falante e um destaque para quem está falando. Conecte um EDL (do Plano de edição ou da Troca de câmeras) à entrada EDL e uma transcrição com falantes à entrada Transcrição. Recurso da nuvem.",
   "speakerView.notPriced": "Ainda sem preço — as execuções são recusadas até que o preço seja definido.",

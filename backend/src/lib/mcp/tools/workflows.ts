@@ -16,6 +16,8 @@ import { normalizeVideoOverlayNodes } from "@nodaro/shared/video"
 import type { GenericNode } from "@nodaro/shared/types"
 import type { McpSession } from "../session.js"
 import { reconcileWorkflowTriggers, type GraphNode } from "../../workflow-trigger-sync.js"
+import { providerDetailsHidden } from "../../provider-details.js"
+import { savedNodesProviderWords } from "../../provider-words.js"
 
 /**
  * Trigger nodes become real trigger rows on every save lane — this one wrote
@@ -63,6 +65,19 @@ import { describeEdgeAdjustments, normalizeWorkflowEdges, type EdgeAdjustment } 
 import { findUnroutableMedia, rehostForeignMedia } from "../../media-portability.js"
 import { deleteWorkflowWithPrivateMedia } from "../../workflow-delete.js"
 
+/** Where a deployment hides its provider details nobody reads a failure's provider words, so no reader is told they may. */
+const NO_PROVIDER_WORDS_READER = { isAdmin: false, canRead: false } as const
+
+/**
+ * A workflow's saved nodes as the read tools serve them, the REST reads' rule
+ * (routes/workflows.ts): where the deployment hides its provider details, the
+ * failure text a node saved loses the provider's names and the provider's own
+ * words are left out (`savedNodesProviderWords`). Otherwise the nodes exactly
+ * as stored, the same value.
+ */
+function savedNodesShown<T>(nodes: T): T {
+  return providerDetailsHidden() ? savedNodesProviderWords(nodes, NO_PROVIDER_WORDS_READER) : nodes
+}
 
 /** Refuse Cloud-only node types on editions that can't run them, plus any node
  *  the deployment surface profile denies (B1, business+) — an agent-authored
@@ -313,7 +328,7 @@ export function registerWorkflows({
           JSON.stringify(
             {
               name: row.name,
-              nodes: row.nodes ?? [],
+              nodes: savedNodesShown(row.nodes ?? []),
               edges: row.edges ?? [],
               settings: row.settings ?? {},
               updated_at: row.updated_at,
@@ -368,7 +383,7 @@ export function registerWorkflows({
           version: 1,
           exportedAt: new Date().toISOString(),
           name: row.name as string,
-          nodes: (includeAssets
+          nodes: savedNodesShown(includeAssets
             ? stripUnownedRefs(rawNodes as unknown as GenericNode[])
             : stripExportContent(rawNodes as unknown as GenericNode[])) as unknown as GenericNode[],
           edges: (row.edges ?? []) as WorkflowExport["edges"],

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { KeyRound, Loader2 } from "lucide-react"
 import { Link } from "react-router-dom"
 import { isCloud } from "@/lib/edition"
+import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
 import {
   cloudCoverageSummary,
   groupProviderTiles,
@@ -50,6 +51,10 @@ export function ModelProvidersCard() {
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const t = useT()
+  // Every tile names a provider: a deployment that hides its provider details leaves its keys to the
+  // operators who run it (environment and /setup), so the card is not shown, to its admins either.
+  const providerDetailsHidden = useProviderDetailsHiddenFromCache()
+  const shown = !isCloud() && !providerDetailsHidden
 
   const refresh = useCallback(async () => {
     try {
@@ -65,11 +70,11 @@ export function ModelProvidersCard() {
   }, [])
 
   useEffect(() => {
-    if (isCloud()) return
+    if (!shown) return
     void refresh()
-  }, [refresh])
+  }, [refresh, shown])
 
-  if (isCloud()) return null
+  if (!shown) return null
 
   const providers = status?.checks.providers
   const tiles: ProviderTile[] = providers ? providerTiles({ keys: providers.keys, sources: providers.sources, meta: providers.meta, overrides: providers.overrides, rawKeys: providers.rawKeys }) : []

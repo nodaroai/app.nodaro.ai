@@ -1,9 +1,13 @@
-import type { FastifyInstance } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { config } from "../../lib/config.js"
 import { CreditsService } from "../billing/credits.js"
-import { modelPricingReasonSchema, modelPricingUpdateSchema, updateModelPricing } from "../billing/model-pricing-save.js"
+import { modelPricingReasonSchema, modelPricingUpdateSchema, updateModelPricing, type ModelPricingUpdate } from "../billing/model-pricing-save.js"
+import { chargedPricingRow, chargedPricingRowsByPrice, servedPricingRow, servedPricingRows } from "../billing/model-pricing-served.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
+import { sendInternalError } from "../../lib/http-errors.js"
+import { withoutProviderNames } from "../../lib/provider-names.js"
 import { invalidateBalanceCache } from "../routes/credits.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
@@ -22,6 +26,34 @@ import type { UserAllowance } from "../../types/deployment-allowance.js"
 import { isBlockedNow } from "../lib/account-blocking.js"
 import { suspensionEndsAt } from "../../lib/account-measures.js"
 import { readAllRows } from "../../lib/postgrest-read-all.js"
+
+/**
+ * Admin -> Models in charged prices (ee/billing/charged-price-entry.ts), loaded
+ * only where the deployment hides its provider details: a deployment that
+ * shows them never loads it, so its answers are as they were.
+ */
+const chargedPrices = () => import("../billing/charged-price-entry.js")
+
+/**
+ * A save of Admin -> Models where provider details are hidden: `creditCost` is
+ * the price a run is charged, stored as the price whose charge it is exactly.
+ * A price no stored price is charged exactly is refused (400, with the nearest
+ * prices that can be charged), and so is a price the platform sets, unless it
+ * is sent as it is charged now (then the rest of the save goes through). The
+ * same save as below otherwise, answered in charged prices.
+ */
+async function saveChargedPrice(request: FastifyRequest, reply: FastifyReply, identifier: string, update: ModelPricingUpdate, reason: string | null) {
+  const charged = await chargedPrices()
+  const pricing = await charged.loadChargedPricing()
+  const { creditCost, ...rest } = update
+  const save = creditCost === undefined ? null : await charged.chargedSaveOf(pricing, identifier, creditCost)
+  if (save?.kind === "unread") return sendInternalError(reply, request, new Error(save.message), "The price could not be saved just now. Try again.")
+  if (save?.kind === "refuse") return reply.code(400).send(save.body)
+  const stored: ModelPricingUpdate = save?.kind === "store" && save.base !== undefined ? { creditCost: save.base, ...rest } : rest
+  const saved = await updateModelPricing(identifier, stored, request.userId ?? null, { reason })
+  if (!saved.ok) return reply.code(500).send({ error: withoutProviderNames(saved.error) })
+  return chargedPricingRow(saved.row, pricing)
+}
 
 // ---- Zod Schemas ----
 
@@ -545,8 +577,10 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
         .range(from, to),
     )
 
-    if (error) return reply.code(500).send({ error: error.message })
-    return data
+    if (error) return reply.code(500).send({ error: withoutProviderNames(error.message) })
+    // Where provider details are hidden, in charged prices only, in their order (ee/billing/charged-price-entry.ts).
+    if (data && providerDetailsHidden()) return chargedPricingRowsByPrice(data, await (await chargedPrices()).loadChargedPricing())
+    return data ? servedPricingRows(data) : data
   })
 
   // PUT /v1/admin/models/:identifier/pricing - Update model pricing.
@@ -560,9 +594,11 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: pricingBody.error.issues[0]?.message ?? "Invalid request" })
     }
     const { reason, ...update } = pricingBody.data
+    // Where provider details are hidden the price sent is a charged price (saveChargedPrice above).
+    if (providerDetailsHidden()) return saveChargedPrice(request, reply, identifier, update, reason || null)
     const saved = await updateModelPricing(identifier, update, request.userId ?? null, { reason: reason || null })
-    if (!saved.ok) return reply.code(500).send({ error: saved.error })
-    return saved.row
+    if (!saved.ok) return reply.code(500).send({ error: withoutProviderNames(saved.error) })
+    return servedPricingRow(saved.row)
   })
 
   // GET /v1/admin/credits/summary - Platform-wide credit stats

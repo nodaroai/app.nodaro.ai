@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react"
 import type { GenerativePipelineNodeData } from "@/types/nodes"
 import { PIPELINE_FORMATS, PIPELINE_MODES, PIPELINE_OUTPUT_RESOLUTIONS, PIPELINE_LEGACY_PINNED_IMAGE_MODELS, PIPELINE_LEGACY_PINNED_SCRIPT_LLMS, PIPELINE_PINNABLE_IMAGE_MODELS, PIPELINE_PINNABLE_SCRIPT_LLMS, PIPELINE_PINNABLE_VIDEO_MODELS, VIDEO_CRITIC_FRAME_MODES, VIDEO_CRITIC_RESERVED_CREDITS_PER_SHOT, validateDurationForFormat, type PipelineFormat, type PipelineMode, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
-import { getModel } from "@nodaro/shared/model-catalog"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -97,9 +97,9 @@ function VIDEO_MODEL_LABELS(): Record<string, string> {
     "seedance-2-mini": "Seedance 2 Mini",
     "seedance-2-5": "Seedance 2.5",
     "seedance-2-5-flash": "Seedance 2.5 Flash",
-    veo3: getModel("veo3")?.label ?? "veo3",
-    "veo3.1": getModel("veo3.1")?.label ?? "veo3.1",
-    veo3_lite: getModel("veo3_lite")?.label ?? "veo3_lite",
+    veo3: catalogModelLabel("veo3"),
+    "veo3.1": catalogModelLabel("veo3.1"),
+    veo3_lite: catalogModelLabel("veo3_lite"),
     minimax: "MiniMax",
     "hailuo-standard": "Hailuo Standard",
     "wan-turbo": "Wan Turbo",

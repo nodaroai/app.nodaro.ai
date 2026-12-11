@@ -39,6 +39,7 @@ import { UGC_APP_PHOTO_REQUIRED, ugcRunMissesPhoto } from "../lib/ugc-app-run.js
 import { cloneRunRefusal } from "../lib/clone-app-run.js"
 import { runStatesNeedReaderRelation, runStatesProviderWords, savedNodesProviderWords } from "../lib/provider-words.js"
 import { readerCreatedWorkflow } from "../lib/provider-words-readers.js"
+import { withoutProviderNames } from "../lib/provider-names.js"
 
 const workflowIdParams = z.object({
   id: z.string().uuid(),
@@ -537,6 +538,9 @@ export async function presentationRoutes(app: FastifyInstance) {
 
     return reply.send({
       ...execution,
+      // Same key, same place in the answer: the run's failure without the
+      // provider's names where the deployment hides them (lib/provider-names.ts).
+      error_message: withoutProviderNames(execution.error_message),
       // Same key, same place in the answer.
       node_states: runStatesProviderWords(execution.node_states, reader),
       outcome: executionOutcome(execution.status, execution.node_states as Record<string, { status?: unknown; skipReason?: unknown }> | null),

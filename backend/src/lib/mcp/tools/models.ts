@@ -18,6 +18,8 @@ import { statedFields, statedName } from "../deployment-name.js"
 import { modelListedTo } from "../model-run-nodes.js"
 import { withoutHiddenRouteChoices, type RouteHiddenChoices } from "@nodaro/render-rules"
 import { routeChoicesNow } from "../../route-choices.js"
+import { providerDetailsHidden } from "../../provider-details.js"
+import { discoveryFields, discoveryText } from "../../discovery-text.js"
 
 /**
  * A listed model's words as this deployment says them (deployment-name.ts):
@@ -170,7 +172,32 @@ export function projectModel(entry: ModelCatalogEntry, prices: ChargedPrices, op
   // true ONLY when a sourced per-family doctrine exists for this id — clients
   // must show a generic label otherwise, never overclaim (Cine build-brief §7).
   out.doctrineCovered = getPromptDoctrine(m.id) !== undefined
-  return out
+  return discoveredModel(out)
+}
+
+/**
+ * A projected model's words as a deployment that hides its provider details
+ * serves them (lib/discovery-text.ts): its label, description, prompt tips and
+ * price notes, so "Kling 3 Omni via X — 3-15s" reads "Kling 3 Omni — 3-15s".
+ * Ids and every figure stay. The same object with the setting off.
+ */
+function discoveredModel(out: Record<string, unknown>): Record<string, unknown> {
+  if (!providerDetailsHidden()) return out
+  const worded = discoveryFields(out, ["label", "description"])
+  const tips = Array.isArray(out.promptTips) ? (out.promptTips as string[]).map((tip) => discoveryText(tip)) : undefined
+  const pricing = Array.isArray(out.pricing)
+    ? (out.pricing as Array<Record<string, unknown>>).map((row) => discoveryFields(row, ["note"]))
+    : undefined
+  return {
+    ...worded,
+    ...(tips ? { promptTips: tips } : {}),
+    ...(pricing ? { pricing } : {}),
+  }
+}
+
+/** A recommendation's words (its intent and note) as {@link discoveryText} serves them; the same object with the setting off. */
+export function discoveredRecommendation<T extends { readonly intent: string; readonly note: string }>(rec: T): T {
+  return discoveryFields(rec, ["intent", "note"])
 }
 
 /** The most ids one `list_models` price lookup answers. */
@@ -362,7 +389,7 @@ export function registerModels({ server, session }: RegisterModelsOpts): void {
               r.modelIds.some((id) => MODEL_CATALOG[id]?.kind === args.kind),
             )
           : allRecs
-      ).map((r) => statedFields(r, ["intent", "note"]))
+      ).map((r) => statedFields(discoveredRecommendation(r), ["intent", "note"]))
 
       const totalModels = filtered.length
       return {
