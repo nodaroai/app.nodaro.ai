@@ -48,7 +48,7 @@
  */
 import { withConcurrencySlot } from "../lib/concurrency-lanes/slot.js"
 import type { LeafLane } from "../lib/concurrency-lanes/leaf-lanes.js"
-import { ProviderTransportError, callCreatesWork, deadlineOf, providerTransportErrorOf } from "./transport-error.js"
+import { ProviderTransportError, callCreatesWork, deadlineOf, noteProviderAnswer, providerTransportErrorOf } from "./transport-error.js"
 import { DrainAbortError, isWorkerDraining } from "../lib/worker-drain.js"
 import { sleep } from "../lib/sleep.js"
 
@@ -184,7 +184,8 @@ async function fetchClassified(call: EgressCall, url: string, init: RequestInit,
   const deadlineAt = deadlineOf(init.signal)
   for (let attempt = 0; ; attempt++) {
     try {
-      return await fetch(url, init)
+      // Noted, so a body read later is typed by this send's own rule (`readProviderBody`).
+      return noteProviderAnswer(await fetch(url, init), { call, createsWork })
     } catch (err) {
       const failure = providerTransportErrorOf(call, err, createsWork)
       if (!failure) throw err

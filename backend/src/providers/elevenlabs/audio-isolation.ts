@@ -2,7 +2,7 @@ import { openAsBlob } from "node:fs"
 import { basename } from "node:path"
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
-import { providerDeadline } from "../transport-error.js"
+import { providerDeadline, readProviderBytes } from "../transport-error.js"
 import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 
 /**
@@ -152,7 +152,8 @@ export async function directAudioIsolation(
     throw isolationFailure(response.status, errorText)
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer())
+  // A dropped connection while the audio arrives is typed by the egress (readProviderBytes).
+  const buffer = await readProviderBytes(response)
   if (buffer.byteLength === 0) {
     throw Object.assign(new Error("Audio Isolation returned an empty file. Try again."), {
       internalDetails: "ElevenLabs audio isolation answered 200 with an empty body",

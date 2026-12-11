@@ -2,6 +2,7 @@ import { supabase } from "./supabase.js"
 import { rememberNodaroConnected } from "./nodaro-connect-cache.js"
 import { resolveProviderKey } from "./provider-keys-runtime.js"
 import { decryptSecret, encryptSecret, EncryptionKeyMissingError } from "./instance-cipher.js"
+import { noteProviderAnswer, providerTransportErrorOf } from "../providers/transport-error.js"
 
 /**
  * Community cloud-connect — instance-side connection store (Phase 4a).
@@ -226,12 +227,35 @@ async function resealLegacyConnection(conn: NodaroConnection): Promise<void> {
  * must never masquerade as a registration.
  */
 export async function getNodaroCredential(): Promise<{ token: string; source: NodaroCredentialSource } | null> {
+  const credential = await readNodaroCredential()
+  return credential === "unavailable" ? null : credential
+}
+
+/** The credential, or "unavailable" when the stored connection could not be read (≠ not connected). */
+async function readNodaroCredential(): Promise<{ token: string; source: NodaroCredentialSource } | "unavailable" | null> {
   const state = await readNodaroConnectionState()
+  if (state.state === "unavailable") return "unavailable"
   if (state.state !== "connected") return null
   if (state.source === "oauth") return { token: state.connection.accessToken!, source: "oauth" }
   const key = keyLaneApiKey()
   if (!key) return null
   return { token: key.value, source: key.source }
+}
+
+/**
+ * The stored connection could not be READ (the settings row was unreachable
+ * for a moment): not the same as not connected. Thrown by nodaroCloudFetch
+ * before anything is sent, so a caller that reads again (a poll) may count it
+ * as a missed read; a caller that does not sees a plain failure, as before.
+ * Marked structurally (`connectionUnreadable`), so a caller reads it without
+ * importing this class.
+ */
+export class NodaroConnectionUnreadableError extends Error {
+  readonly connectionUnreadable = true as const
+  constructor() {
+    super("nodaro.ai: this install's connection could not be read just now")
+    this.name = "NodaroConnectionUnreadableError"
+  }
 }
 
 /**
@@ -305,20 +329,39 @@ export async function isNodaroConnected(): Promise<boolean> {
  * Authenticated fetch against the connected cloud. Throws when not
  * connected — callers gate on isNodaroConnected() (the provider registers
  * itself only when connected, so this is a programming-error guard).
+ *
+ * A network failure is typed like a provider's (`ProviderTransportError`), so
+ * no raw transport words reach a job, and the answer is noted for a typed body
+ * read (`readProviderJson`). `startsPaidWork` names a create on the cloud (a
+ * job it runs and bills): a failure after such a request may have left is
+ * marked, and the job is not sent again. Every other call (a read, a stop, a
+ * cancel) is a drop like any other.
  */
-export async function nodaroCloudFetch(path: string, init?: RequestInit): Promise<Response> {
-  const credential = await getNodaroCredential()
+export async function nodaroCloudFetch(
+  path: string,
+  init?: RequestInit,
+  opts: { startsPaidWork?: boolean } = {},
+): Promise<Response> {
+  const credential = await readNodaroCredential()
+  if (credential === "unavailable") throw new NodaroConnectionUnreadableError()
   if (!credential) {
     throw new Error("nodaro.ai is not connected")
   }
-  return fetch(`${nodaroCloudBase()}${path}`, {
-    ...init,
-    headers: {
-      ...(init?.headers ?? {}),
-      Authorization: `Bearer ${credential.token}`,
-      "Content-Type": "application/json",
-    },
-  })
+  const call = { provider: "nodaro", operation: `${(init?.method ?? "GET").toUpperCase()} ${path.split("?")[0]}` }
+  const createsWork = opts.startsPaidWork === true
+  try {
+    const res = await fetch(`${nodaroCloudBase()}${path}`, {
+      ...init,
+      headers: {
+        ...(init?.headers ?? {}),
+        Authorization: `Bearer ${credential.token}`,
+        "Content-Type": "application/json",
+      },
+    })
+    return noteProviderAnswer(res, { call, createsWork })
+  } catch (err) {
+    throw providerTransportErrorOf(call, err, createsWork) ?? err
+  }
 }
 
 function safeParse(s: string): unknown {

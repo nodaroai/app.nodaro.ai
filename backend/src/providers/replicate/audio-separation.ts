@@ -23,6 +23,8 @@ import type {
 } from "../provider.interface.js"
 import { runReplicatePrediction, extractUrl } from "./client.js"
 import { replicateFailureText } from "./failure-messages.js"
+import { mayHaveStartedProviderWork } from "../../lib/network-errors.js"
+import { PROVIDER_SEND_UNCONFIRMED_MESSAGE } from "../transport-error.js"
 
 /** Pinned ryan5453/demucs version (live-verified 2026-06-19). */
 const DEMUCS_VERSION =
@@ -51,27 +53,55 @@ function acquireSeparationSlot(): Promise<() => void> {
   })
 }
 
-/** Retry Demucs on transient Replicate gateway errors (Cloudflare 502/503/504,
- *  connection resets, DNS) — not real failures; a retry with backoff succeeds. */
-async function runDemucsWithRetry(
-  args: Parameters<typeof runReplicatePrediction>[0],
-  attempts = 3,
-): ReturnType<typeof runReplicatePrediction> {
-  let lastErr: unknown
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await runReplicatePrediction(args)
-    } catch (err) {
-      lastErr = err
-      // The host's own text — a sanitized API refusal keeps it on
-      // `internalDetails`, so the 502/503/504 signature is still readable here.
-      const msg = replicateFailureText(err)
-      const transient = /\b50[234]\b|bad gateway|gateway time|ECONNRESET|EAI_AGAIN|ETIMEDOUT|socket hang up/i.test(msg)
-      if (!transient || i === attempts - 1) throw err
-      await new Promise((r) => setTimeout(r, 2000 * (i + 1)))
-    }
+/** A gateway answer (502 / 503 / 504) in the host's own text of a failed call. */
+const GATEWAY_ANSWER_RE = /\b(50[234])\b|bad gateway|gateway time/i
+
+/**
+ * A gateway error (502 / 503 / 504) answered to the Demucs create, with no
+ * prediction read: the create reached Replicate, which may have made the
+ * prediction without saying so (the rule in `providers/transport-error.ts`,
+ * which fal's submit follows too). It is never sent again: a second create
+ * could run and bill the same separation twice. Marked `mayHaveStartedWork`, so
+ * the video worker ends the job once, refunded (`workers/ambiguous-send.ts`).
+ * Its `message` is the sentence a person reads and `internalDetails` the stored
+ * detail; neither names a host.
+ */
+export class DemucsCreateUnconfirmedError extends Error {
+  readonly mayHaveStartedWork = true as const
+  /** `runFailureClassOf`: the create may still be running at Replicate. */
+  readonly failureClass = "in-provider" as const
+  readonly internalDetails: string
+
+  constructor(detail: string) {
+    super(PROVIDER_SEND_UNCONFIRMED_MESSAGE)
+    this.name = "DemucsCreateUnconfirmedError"
+    this.internalDetails = `create outcome unknown: ${detail}`
   }
-  throw lastErr
+}
+
+/**
+ * Send the Demucs create once. A gateway answer to it ends the call with
+ * {@link DemucsCreateUnconfirmedError}. Once the prediction exists, a failure
+ * is its wait's and passes through as it came; so does a create that may have
+ * reached Replicate in the network, which carries its own mark. A create that
+ * never left is sent again by the egress alone.
+ */
+async function runDemucsOnce(
+  args: Parameters<typeof runReplicatePrediction>[0],
+): ReturnType<typeof runReplicatePrediction> {
+  // Set when Replicate made the prediction. Nothing is persisted: the job
+  // keeps no reconcile hook (see `separateAudio`).
+  let created = false
+  try {
+    return await runReplicatePrediction({ ...args, reconcileOpts: { onTaskCreated: async () => { created = true } } })
+  } catch (err) {
+    if (created || mayHaveStartedProviderWork(err)) throw err
+    // The host's own text: a sanitized API refusal keeps it on
+    // `internalDetails`, so the 502/503/504 signature is still readable here.
+    const gateway = GATEWAY_ANSWER_RE.exec(replicateFailureText(err))
+    if (!gateway) throw err
+    throw new DemucsCreateUnconfirmedError(gateway[1] ? `HTTP ${gateway[1]}` : "gateway error")
+  }
 }
 
 type SeparationMode = "vocal_instrumental" | "stems"
@@ -116,15 +146,15 @@ export class ReplicateAudioSeparationProvider implements AudioSeparationProvider
       output_format: "mp3",
     }
 
-    // Intentionally NO reconcileOpts/onTaskCreated: a crashed job fails+refunds
+    // Intentionally no reconcile hook (the create's local flag persists nothing): a crashed job fails+refunds
     // rather than being single-URL reconcile-recovered (which would flatten the
     // stems to one mediaUrl). See design §C(c).
-    // Throttle + retry: concurrent Demucs calls otherwise hammer Replicate
-    // (minutes + 502s under load). Serialize to a small pool, retry transient 5xx.
+    // Throttle: concurrent Demucs calls otherwise hammer Replicate (minutes +
+    // 502s under load). Serialize to a small pool; a create is sent once.
     const releaseSlot = await acquireSeparationSlot()
     let prediction: Awaited<ReturnType<typeof runReplicatePrediction>>
     try {
-      prediction = await runDemucsWithRetry({
+      prediction = await runDemucsOnce({
         version: DEMUCS_VERSION,
         input,
         label: "Audio separation",

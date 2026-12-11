@@ -4,6 +4,7 @@ import type { ReconcileOpts } from "../provider.interface.js"
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders, fetchMediaFromUrl } from "./client.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import { providerFetch } from "../egress.js"
+import { readProviderBytes, readProviderJson } from "../transport-error.js"
 import { POLL_MISSED, pollDrops, pollPause, pollRead } from "../poll-read.js"
 
 /**
@@ -175,13 +176,15 @@ export async function startDubbing(
   }
 
   if (projectMode) {
-    const result = await response.json() as { project_id?: string }
+    // A connection that drops while the answer arrives is typed by the egress (readProviderJson):
+    // the dub may have started, so it is never sent again.
+    const result = await readProviderJson<{ project_id?: string }>(response)
     if (!result.project_id) throw new Error("ElevenLabs dubbing project response omitted project_id")
     const dubbingId = `${DUBBING_PROJECT_PREFIX}${result.project_id}`
     await fireOnTaskCreated(reconcileOpts, dubbingId, "[elevenlabs/dubbing]")
     return { dubbingId, expectedDurationSec: 0 }
   }
-  const result = (await response.json()) as { dubbing_id: string; expected_duration_sec: number }
+  const result = await readProviderJson<{ dubbing_id: string; expected_duration_sec: number }>(response)
   await fireOnTaskCreated(reconcileOpts, result.dubbing_id, "[elevenlabs/dubbing]")
   return {
     dubbingId: result.dubbing_id,
@@ -207,7 +210,7 @@ export async function pollDubbingStatus(dubbingId: string): Promise<DubbingStatu
     throw new Error(`ElevenLabs Dubbing status check failed (${response.status}): ${errorText}`)
   }
 
-  return (await response.json()) as DubbingStatus
+  return readProviderJson<DubbingStatus>(response)
 }
 
 /**
@@ -236,8 +239,7 @@ export async function downloadDubbedMedia(dubbingId: string, langCode: string, v
     throw new Error(`ElevenLabs Dubbing download failed (${response.status}): ${errorText}`)
   }
 
-  const arrayBuffer = await response.arrayBuffer()
-  return Buffer.from(arrayBuffer)
+  return readProviderBytes(response)
 }
 
 /**

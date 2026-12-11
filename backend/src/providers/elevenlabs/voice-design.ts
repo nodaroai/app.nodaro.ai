@@ -1,6 +1,7 @@
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { DEFAULT_VOICE_DESIGN_MODEL } from "@nodaro/shared/models"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { readProviderJson } from "../transport-error.js"
 
 export interface VoiceDesignOptions {
   model?: string
@@ -60,7 +61,9 @@ export async function designVoice(
     throw new Error(`ElevenLabs Voice Design failed (${response.status}): ${errorText}`)
   }
 
-  const result = (await response.json()) as DesignResponse
+  // A connection that drops while the answer arrives is typed by the egress (readProviderJson):
+  // a send that started paid work is never sent again.
+  const result = await readProviderJson<DesignResponse>(response)
 
   if (!result.previews || result.previews.length === 0) {
     throw new Error("ElevenLabs Voice Design returned no previews")

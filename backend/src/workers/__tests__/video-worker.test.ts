@@ -164,6 +164,13 @@ vi.mock("../shared.js", () => ({
   isFinalJobAttempt: mocks.mockIsFinalJobAttempt,
 }))
 
+// The run-time estimates: the real key builder, a spy for the write.
+const stats = vi.hoisted(() => ({ upsert: vi.fn().mockResolvedValue(undefined) }))
+vi.mock("../../services/execution-stats.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../services/execution-stats.js")>()),
+  upsertExecutionStats: stats.upsert,
+}))
+
 vi.mock("../inline-reconcile.js", () => ({
   tryInlineReconcile: mocks.mockTryInlineReconcile,
 }))
@@ -188,7 +195,7 @@ vi.mock("../handlers/ffmpeg.js", () => ({
   ffmpegHandlers: { "combine-videos": mocks.mockHandler },
 }))
 vi.mock("../handlers/audio-ai.js", () => ({
-  audioAIHandlers: {},
+  audioAIHandlers: { "text-to-speech": mocks.mockHandler },
 }))
 vi.mock("../handlers/suno.js", () => ({
   sunoHandlers: {},
@@ -267,7 +274,7 @@ import { KieError } from "../../providers/kie/client.js"
 // on isPostProcessingError, so tests must throw the genuine type.
 import { PostProcessingError } from "../../lib/post-processing-error.js"
 import { HouseModelRunPendingError } from "../../lib/house-model-failure.js"
-import { PROVIDER_SEND_UNCONFIRMED_MESSAGE, ProviderTransportError } from "../../providers/transport-error.js"
+import { PROVIDER_SEND_UNCONFIRMED_MESSAGE, ProviderTransportError, readProviderBytes } from "../../providers/transport-error.js"
 import { FalSubmitAmbiguousError } from "../../providers/fal/client.js"
 import { AlternateRoutePendingError } from "../../lib/alternate-route.js"
 // Real class (module not mocked) — the drain branch discriminates on
@@ -679,6 +686,28 @@ describe("video worker processor", () => {
     const job = makeBullJob("generate-image")
     await processor(job)
     expect(mocks.mockCreateAssetFromJob).toHaveBeenCalledWith("job-1", "user-1")
+  })
+
+  // A handler may end its own run failed or cancelled and then return (a
+  // plugin that fails and refunds a job itself): its few seconds must never
+  // reach the run-time estimates the progress bars read.
+  it.each([
+    ["completed", 1],
+    ["processing", 1],
+    ["failed", 0],
+    ["cancelled", 0],
+  ])("records the run time of a row the handler left %s %i time(s)", async (status, times) => {
+    const statsRow = { started_at: new Date(Date.now() - 4_000).toISOString(), status }
+    mocks.mockSelect.mockImplementation((cols?: string) =>
+      cols === "started_at, status" ? { eq: () => ({ single: async () => ({ data: statsRow, error: null }) }) } : { eq: mocks.mockEq },
+    )
+    try {
+      await processor(makeBullJob("generate-image", { provider: "nano-banana" }))
+    } finally {
+      mocks.mockSelect.mockImplementation(() => ({ eq: mocks.mockEq }))
+    }
+    expect(stats.upsert).toHaveBeenCalledTimes(times)
+    if (times) expect(stats.upsert).toHaveBeenCalledWith(expect.objectContaining({ model_identifier: "nano-banana" }), expect.any(Number))
   })
 
   it("updates job to 'failed' on error", async () => {
@@ -1182,6 +1211,30 @@ describe("video worker processor", () => {
       await expect(processor(makeBullJob("generate-image"))).rejects.not.toBeInstanceOf(UnrecoverableError)
       expect(failedWrites()).toHaveLength(0)
       expect(mocks.mockRefundJobCredits).not.toHaveBeenCalled()
+    })
+
+    it("an ElevenLabs speech job whose answer was cut while it arrived ends now: failed and refunded once, no transport words stored", async () => {
+      mocks.mockIsFinalJobAttempt.mockReturnValue(false)
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: mockJobRecord({ provider_task_id: null }), error: null })
+        .mockResolvedValueOnce({ data: { provider_task_id: null, output_data: null }, error: null })
+      // The real typed read of a speech answer whose connection closed mid-body.
+      const answer = new Response("partial", { status: 200 })
+      vi.spyOn(answer, "arrayBuffer").mockRejectedValue(
+        Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) }),
+      )
+      const err = await readProviderBytes(answer, { call: { provider: "elevenlabs", operation: "tts" }, createsWork: true }).catch((e: unknown) => e)
+      mocks.mockHandler.mockRejectedValueOnce(err)
+
+      await expect(processor(makeBullJob("text-to-speech"))).rejects.toBeInstanceOf(UnrecoverableError)
+
+      expect(failedWrites()).toHaveLength(1)
+      const written = failedWrites()[0]![0] as { error_message?: string; error_detail?: string | null }
+      expect(written.error_message).toBe((err as ProviderTransportError).userMessage)
+      for (const word of ["terminated", "other side closed", "UND_ERR", "elevenlabs"]) {
+        expect(`${written.error_message} ${written.error_detail ?? ""}`).not.toContain(word)
+      }
+      expect(mocks.mockRefundJobCredits).toHaveBeenCalledTimes(1)
     })
 
     it("a job type a private plugin serves is never ended by the mark (its progress lives outside this row)", async () => {

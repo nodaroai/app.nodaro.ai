@@ -30,6 +30,7 @@ const { providerFetch, sendFailureDetailOf } = await import("../providers/egress
   ...egress,
   sendFailureDetailOf: (await import("../providers/transport-error.js")).sendFailureDetailOf,
 }))
+const { readProviderBytes } = await import("../providers/transport-error.js")
 const { userFacingMessage } = await import("../lib/user-facing-error.js")
 const { providerDetailOf } = await import("../lib/provider-error-detail.js")
 const { markJobFailed } = await import("../lib/job-failure.js")
@@ -81,7 +82,22 @@ describe("a provider network failure, as the job's owner reads it", () => {
         cause: Object.assign(new Error(`connect ECONNREFUSED 127.0.0.1:${srv.port}`), { code: "ECONNREFUSED", syscall: "connect", address: "127.0.0.1", port: srv.port }),
       })
 
-      for (const err of [failure, wrapped, raw]) {
+      // A body cut while it arrives (an answered create whose audio never came whole).
+      const cutAnswer = new Response("partial")
+      vi.spyOn(cutAnswer, "arrayBuffer").mockRejectedValue(
+        Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error(`other side closed - local: 127.0.0.1:${srv.port}`), { code: "UND_ERR_SOCKET" }) }),
+      )
+      const cut = await readProviderBytes(cutAnswer, { call: { provider: "acmevendor", operation: "acme.createTask" }, createsWork: true }).then(
+        () => {
+          throw new Error("expected a failure")
+        },
+        (e: unknown) => e,
+      )
+      const cutWrapped = Object.assign(new Error("Sound effect generation failed.", { cause: cut }), {
+        internalDetails: `[sound-generation] answer cut: ${sendFailureDetailOf(cut)}`,
+      })
+
+      for (const err of [failure, wrapped, raw, cut, cutWrapped]) {
         const out = await publicFailureOf(err)
         expect(out).toContain('"status":"failed"')
         for (const secret of ["127.0.0.1", String(srv.port), "acmevendor", "acme.createTask", "ECONN", "UND_ERR", "other side closed", "fetch failed"]) {

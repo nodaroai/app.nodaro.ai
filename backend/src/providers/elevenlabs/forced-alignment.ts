@@ -1,5 +1,6 @@
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders, fetchAudioFromUrl } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { readProviderJson } from "../transport-error.js"
 
 export interface AlignmentWord {
   word: string
@@ -57,7 +58,9 @@ export async function forcedAlignmentFromBuffer(
   // ElevenLabs returns top-level `characters` + `words` arrays, each item shaped
   // { text, start, end }. We tolerate the legacy `word`/`char` keys and a nested
   // `alignment.characters` so a future API tweak can't silently zero timings.
-  const result = (await response.json()) as {
+  // A connection that drops while the answer arrives is typed by the egress (readProviderJson):
+  // a send that started paid work is never sent again.
+  const result = (await readProviderJson(response)) as {
     characters?: Array<{ text?: string; char?: string; start: number; end: number }>
     words?: Array<{ text?: string; word?: string; start: number; end: number }>
     alignment?: { characters?: Array<{ text?: string; char?: string; start: number; end: number }> }

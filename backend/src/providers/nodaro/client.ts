@@ -14,6 +14,8 @@
 
 import { Agent } from "undici"
 import { providerFetch } from "../egress.js"
+import { readProviderJsonOrUndefined } from "../transport-error.js"
+import { POLL_MISSED, pollDrops, pollPause, pollRead } from "../poll-read.js"
 import { nodaroCloudFetch, getNodaroCredential, nodaroCloudBase } from "../../lib/nodaro-connect.js"
 import { config } from "../../lib/config.js"
 import { getR2ObjectSize, r2KeyFromOurUrl, readR2Object } from "../../lib/storage.js"
@@ -128,10 +130,6 @@ function cloudError(
   return new NodaroCloudError(`nodaro.ai: ${message}`, status, err?.code)
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
 /**
  * A synchronous cloud route answers only when the work is done, with no headers
  * on the wire until then. undici's default headersTimeout (300 s) would drop
@@ -163,17 +161,24 @@ export async function callCloudRoute(
   path: string,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const res = await nodaroCloudFetch(path, {
-    method: "POST",
-    body: JSON.stringify(body),
-    // Node's global fetch is undici's — `dispatcher` is honoured though the DOM
-    // RequestInit type does not name it.
-    ...({ dispatcher: longCallDispatcher() } as unknown as RequestInit),
-  })
+  const res = await nodaroCloudFetch(
+    path,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      // Node's global fetch is undici's — `dispatcher` is honoured though the DOM
+      // RequestInit type does not name it.
+      ...({ dispatcher: longCallDispatcher() } as unknown as RequestInit),
+    },
+    // The route runs (and bills) the work while the request is held open.
+    { startsPaidWork: true },
+  )
   if (!res.ok) {
     throw cloudError(res.status, await readCloudErrorBody(res), `POST ${path}`)
   }
-  const json = (await res.json().catch(() => null)) as Record<string, unknown> | null
+  // A malformed body reads as none; a connection that drops while it arrives is
+  // typed and marked (the work was done and billed), never read as "no body".
+  const json = (await readProviderJsonOrUndefined(res)) as Record<string, unknown> | null | undefined
   if (!json || typeof json !== "object") {
     throw new NodaroCloudError(`nodaro.ai: POST ${path} succeeded but returned no body`, res.status)
   }
@@ -195,15 +200,25 @@ export async function createCloudJob(
    */
   opts: { idempotencyKey?: string } = {},
 ): Promise<string> {
-  const res = await nodaroCloudFetch(path, {
-    method: "POST",
-    body: JSON.stringify(body),
-    ...(opts.idempotencyKey ? { headers: { "Idempotency-Key": opts.idempotencyKey } } : {}),
-  })
+  const res = await nodaroCloudFetch(
+    path,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      ...(opts.idempotencyKey ? { headers: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+    },
+    // A create: the cloud job runs, and bills the connected account, once made.
+    // Under an idempotency key a repeat is answered with the job the first one
+    // made, so sending it again is safe and the failure carries no mark.
+    { startsPaidWork: !opts.idempotencyKey },
+  )
   if (!res.ok) {
     throw cloudError(res.status, await readCloudErrorBody(res), `POST ${path}`)
   }
-  const json = (await res.json().catch(() => null)) as { jobId?: unknown } | null
+  // A connection that drops while the answer arrives is typed and marked: the
+  // cloud job may exist, so the run is not sent again (a malformed body still
+  // reads as no jobId).
+  const json = (await readProviderJsonOrUndefined(res)) as { jobId?: unknown } | null | undefined
   const jobId = typeof json?.jobId === "string" ? json.jobId : undefined
   if (!jobId) {
     throw new NodaroCloudError(
@@ -246,42 +261,50 @@ export async function waitForCloudJob(
   const budgetMs = opts.budgetMs ?? POLL_BUDGET_MS
   let attempt = 0
   let transientFailures = 0
+  // A dropped connection is missed and read again (providers/poll-read.ts); a
+  // drop that does not end throws the poll helper's typed failure, whose words
+  // name no host or code. 5xx / 429 answers keep their own allowance below.
+  const drops = pollDrops()
   const queued = opts.queueAware && waitsAsJob() ? new QueuedPollClock(creditCoordinatorWait) : null
 
   while (Date.now() - startedAt - (queued?.queuedMs ?? 0) < budgetMs) {
     if (attempt > 0) {
-      await sleep(attempt <= POLL_FAST_ATTEMPTS ? POLL_FAST_MS : POLL_SLOW_MS)
+      await pollPause(attempt <= POLL_FAST_ATTEMPTS ? POLL_FAST_MS : POLL_SLOW_MS)
     }
     attempt += 1
 
-    let job: CloudJob | undefined
+    let read
     try {
-      const res = await nodaroCloudFetch(`/v1/jobs/${jobId}`)
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403 || res.status === 404) {
-          throw cloudError(res.status, await readCloudErrorBody(res), `GET /v1/jobs/${jobId}`)
-        }
-        // 5xx / 429: transient — retry within the failure allowance.
-        transientFailures += 1
-        if (transientFailures > MAX_TRANSIENT_POLL_FAILURES) {
-          throw cloudError(res.status, await readCloudErrorBody(res), `GET /v1/jobs/${jobId}`)
-        }
-        continue
-      }
-      const json = (await res.json().catch(() => null)) as { data?: CloudJob } | null
-      job = json?.data
+      read = await pollRead(drops, { provider: "nodaro", operation: "GET /v1/jobs" }, async () => {
+        const res = await nodaroCloudFetch(`/v1/jobs/${jobId}`)
+        return { res, json: res.ok ? await readProviderJsonOrUndefined<{ data?: CloudJob } | null>(res) : undefined }
+      })
     } catch (err) {
-      if (err instanceof NodaroCloudError) throw err
-      // Network-level failure — transient.
+      // Each poll reads this install's connection first. A read of it that
+      // failed (a short database blip, `NodaroConnectionUnreadableError`, read
+      // by its mark) is a missed poll on the same allowance as a 5xx; a
+      // connection that is truly gone still fails at once.
+      if ((err as { connectionUnreadable?: unknown } | null)?.connectionUnreadable !== true) throw err
       transientFailures += 1
       if (transientFailures > MAX_TRANSIENT_POLL_FAILURES) {
-        const message = err instanceof Error ? err.message : String(err)
-        throw new NodaroCloudError(
-          `nodaro.ai: polling job ${jobId} failed repeatedly (${message})`,
-        )
+        throw new NodaroCloudError(`nodaro.ai: polling job ${jobId} failed repeatedly (${(err as Error).message})`)
       }
       continue
     }
+    if (read === POLL_MISSED) continue
+    const { res } = read
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        throw cloudError(res.status, await readCloudErrorBody(res), `GET /v1/jobs/${jobId}`)
+      }
+      // 5xx / 429: transient — retry within the failure allowance.
+      transientFailures += 1
+      if (transientFailures > MAX_TRANSIENT_POLL_FAILURES) {
+        throw cloudError(res.status, await readCloudErrorBody(res), `GET /v1/jobs/${jobId}`)
+      }
+      continue
+    }
+    const job: CloudJob | undefined = read.json?.data ?? undefined
 
     if (!job) {
       transientFailures += 1

@@ -33,6 +33,7 @@ import {
   readProviderAnswer,
   type EgressCall,
 } from "../egress.js"
+import { readProviderBytes, readProviderJson, readProviderJsonOrUndefined } from "../transport-error.js"
 import { isDeterministicJobError } from "../../lib/deterministic-job-error.js"
 import { mayHaveStartedProviderWork } from "../../lib/network-errors.js"
 import { runFailureClassOf } from "../../lib/run-failure-class.js"
@@ -183,6 +184,42 @@ describe("a call that starts work and may have reached the provider is sent once
     const err = await rejectionOf(readProviderAnswer({ provider: "heygen", operation: "status" }, res, false))
     expect(err).toBeInstanceOf(ProviderTransportError)
     expect(mayHaveStartedProviderWork(err)).toBe(false)
+  })
+
+  it("a body read of an egress answer is typed by its send's own rule, on a real cut connection", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    // Answers with a declared length, sends part of the body, then closes the connection.
+    const server = net.createServer((socket) => {
+      socket.once("data", () => {
+        socket.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"partial\":")
+        setTimeout(() => socket.destroy(), 20)
+      })
+    })
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+    const { port } = server.address() as AddressInfo
+    try {
+      const create = await providerFetch(call(), `http://127.0.0.1:${port}/create`, { method: "POST", body: "{}" })
+      const createCut = await rejectionOf(readProviderBytes(create))
+      expect(createCut).toBeInstanceOf(ProviderTransportError)
+      expect(mayHaveStartedProviderWork(createCut)).toBe(true)
+
+      const read = await providerFetch(call({ operation: "jobs.recordInfo" }), `http://127.0.0.1:${port}/status`, {})
+      const readCut = await rejectionOf(readProviderJson(read))
+      expect(readCut).toBeInstanceOf(ProviderTransportError)
+      expect(mayHaveStartedProviderWork(readCut)).toBe(false)
+
+      const malformed = await rejectionOf(readProviderJson(new Response("{not json")))
+      expect(malformed).toBeInstanceOf(SyntaxError)
+      await expect(readProviderJsonOrUndefined(new Response("{not json"))).resolves.toBeUndefined()
+
+      // An answer that did not come through the egress, read with no origin, keeps its own error.
+      const foreign = new Response("{}")
+      const terminated = Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) })
+      vi.spyOn(foreign, "arrayBuffer").mockRejectedValue(terminated)
+      expect(await rejectionOf(readProviderBytes(foreign))).toBe(terminated)
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()))
+    }
   })
 
   it("an SDK that retries a thrown error never sends the same create twice", async () => {

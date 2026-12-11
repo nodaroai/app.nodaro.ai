@@ -1,6 +1,6 @@
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
-import { providerDeadline } from "../transport-error.js"
+import { providerDeadline, readProviderJson } from "../transport-error.js"
 
 /**
  * ElevenLabs Scribe speech-to-text, called DIRECTLY — the sibling of the other
@@ -103,7 +103,8 @@ export async function directSpeechToText(
     )
   }
 
-  const raw = (await response.json()) as {
+  // A dropped connection while the transcript arrives is typed by the egress (readProviderJson).
+  const raw = (await readProviderJson(response)) as {
     text?: string
     language_code?: string
     words?: Array<Record<string, unknown>>

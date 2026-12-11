@@ -1,6 +1,6 @@
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
-import { providerDeadline, providerTransportErrorIn, sendFailureDetailOf, sendFailureLogOf } from "../transport-error.js"
+import { providerDeadline, providerTransportErrorIn, readProviderBytes, sendFailureDetailOf, sendFailureLogOf } from "../transport-error.js"
 import { hasCredits } from "../../lib/config.js"
 import { PLATFORM_CAPACITY_MESSAGE } from "../../lib/llm-platform-exhaustion.js"
 
@@ -222,7 +222,18 @@ export async function generateSoundEffect(
     throw soundEffectFailure(response.status, errorText)
   }
 
-  const audio = Buffer.from(await response.arrayBuffer())
+  // The connection can drop while the sound arrives: it was made and billed, so
+  // the typed failure stays the cause and carries its mark (the worker ends the
+  // job rather than make a second, paid sound), and only its summary is stored.
+  let audio: Buffer
+  try {
+    audio = await readProviderBytes(response)
+  } catch (err) {
+    const transport = providerTransportErrorIn(err)
+    if (!transport) throw err
+    console.error(`[elevenlabs sfx] answer cut: ${sendFailureLogOf(err)}`)
+    throw new SoundEffectError(transport.userMessage, `[sound-generation] answer cut: ${sendFailureDetailOf(err)}`, response.status, false, err)
+  }
   if (audio.byteLength === 0) {
     throw new SoundEffectError(
       `${CONTEXT} failed. Please try again or contact support if the issue persists.`,
