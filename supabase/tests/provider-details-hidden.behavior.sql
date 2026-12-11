@@ -108,6 +108,17 @@ LANGUAGE sql AS $$
    WHERE id = '00000000-0000-4000-8000-000000947301'
 $$;
 
+-- The admin usage read of the lane probe: its own row's action, then the actions it is
+-- grouped under. A price id named for the lane a call ran on (:premium-direct).
+CREATE FUNCTION pg_temp.lane_actions() RETURNS text
+LANGUAGE sql AS $$
+  SELECT (SELECT action FROM public.get_admin_usage_logs('none', 'created_at', 'desc', 200, 0)
+           WHERE id = '00000000-0000-4000-8000-000000947302')
+    || ' ' || coalesce((SELECT string_agg(action, ',' ORDER BY action)
+                          FROM public.get_admin_usage_logs('action', 'credits_charged', 'desc', 200, 0)
+                         WHERE action LIKE 'pdh947-lane%'), '-')
+$$;
+
 -- ------------------------------------------------------------- 1. the copy
 SELECT pg_temp.assert_eq('the copy has row security on and no policy',
   (SELECT c.relrowsecurity::text || ' ' || (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)
@@ -200,7 +211,8 @@ INSERT INTO public.copilot_threads (id, user_id, workflow_id) VALUES
 INSERT INTO public.copilot_turns (thread_id, user_id, status, model_id) VALUES
   ('00000000-0000-4000-8000-000000947201', '00000000-0000-4000-8000-000000947002', 'completed', 'pdh947-probe');
 INSERT INTO public.usage_logs (id, user_id, action, provider, credits_used, credits_charged, status) VALUES
-  ('00000000-0000-4000-8000-000000947301', '00000000-0000-4000-8000-000000947002', 'pdh947-probe', 'pdh947-provider', 30, 30, 'committed');
+  ('00000000-0000-4000-8000-000000947301', '00000000-0000-4000-8000-000000947002', 'pdh947-probe', 'pdh947-provider', 30, 30, 'committed'),
+  ('00000000-0000-4000-8000-000000947302', '00000000-0000-4000-8000-000000947001', 'pdh947-lane:premium-direct', 'pdh947-provider', 7, 7, 'committed');
 
 -- 0. Not vacuous: as postgres (no row security), every probe row is there.
 SELECT pg_temp.assert_eq('every probe row is there (as postgres)', pg_temp.reads(),
@@ -227,6 +239,8 @@ SELECT pg_temp.assert_eq('shown: an admin still changes, adds and deletes anomal
   || ' ' || pg_temp.attempt($q$DELETE FROM public.admin_alerts WHERE message = 'pdh947-probe'$q$),
   'rows=1 rows=1 rows=1 rows=1 rows=1 rows=1');
 SELECT pg_temp.assert_eq('shown: the admin usage read names the row''s provider', pg_temp.usage_row(), 'pdh947-provider 30/30');
+SELECT pg_temp.assert_eq('shown: the admin usage read names the lane in a price id, alone and grouped',
+  pg_temp.lane_actions(), 'pdh947-lane:premium-direct pdh947-lane:premium-direct');
 RESET ROLE;
 
 SET LOCAL ROLE authenticated;
@@ -266,6 +280,8 @@ SELECT pg_temp.assert_eq('hidden: an admin changes, deletes and adds no anomaly 
   'rows=0 rows=0 42501 rows=0 rows=0 42501');
 SELECT pg_temp.assert_eq('hidden: the admin usage read keeps the row and its charge, and names no provider',
   pg_temp.usage_row(), '<none> 30/30');
+SELECT pg_temp.assert_eq('hidden: a price id named for a lane reads as its model''s rung, alone and grouped',
+  pg_temp.lane_actions(), 'pdh947-lane:premium pdh947-lane:premium');
 SELECT pg_temp.assert_eq('hidden: the grouped usage reads are as before',
   (SELECT credits_used || '/' || credits_charged || '/' || log_count
      FROM public.get_admin_usage_logs('user', 'credits_charged', 'desc', 200, 0)
@@ -305,6 +321,7 @@ SELECT pg_temp.as_caller('00000000-0000-4000-8000-000000947001', 'authenticated'
 SELECT pg_temp.assert_eq('shown again: an admin reads every closed table',
   pg_temp.reads(), 'settings pricing changes anomalies audit reports alerts');
 SELECT pg_temp.assert_eq('shown again: the admin usage read names the row''s provider', pg_temp.usage_row(), 'pdh947-provider 30/30');
+SELECT pg_temp.assert_eq('shown again: the lane in a price id is named again', pg_temp.lane_actions(), 'pdh947-lane:premium-direct pdh947-lane:premium-direct');
 RESET ROLE;
 
 SET LOCAL ROLE authenticated;

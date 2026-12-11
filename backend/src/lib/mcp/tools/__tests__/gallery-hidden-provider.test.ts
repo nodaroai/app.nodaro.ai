@@ -189,13 +189,25 @@ describe("get_app_run: a failed run with one image", () => {
     outputs: Array<{ url: string; model?: string; prompt?: string }>
   }
 
-  it("unset: the run's error and its node's error as saved; the output's model is the provider that served it", async () => {
+  it("unset: the run's error and its node's error as saved; the output's model is the one the request named", async () => {
     mockRun()
     const result = await call("get_app_run", { execution_id: JOB_UUID })
     const sc = result.structuredContent as RunView
     expect(sc.errorMessage).toBe("KIE task failed on 1 node")
     expect(sc.nodeStates.find((n) => n.id === "vid")?.error).toBe("Replicate prediction failed")
-    expect(sc.outputs[0]).toMatchObject({ url: "https://cdn.test/a.png", prompt: "a cover", model: "kie" })
+    expect(sc.outputs[0]).toMatchObject({ url: "https://cdn.test/a.png", prompt: "a cover", model: "gpt-image-2" })
+  })
+
+  it("unset: a request that names no model reads the provider that served it; hidden, it names none", async () => {
+    const unnamed = { ...job, input_data: { prompt: "a cover" } }
+    const singles: Record<string, unknown> = { workflow_executions: execution, workflows: workflow }
+    fromMock().mockImplementation((table: string) => (table === "jobs" ? makeChainable([unnamed]) : makeChainableSingle(singles[table] ?? null)))
+    const shown = (await call("get_app_run", { execution_id: JOB_UUID })).structuredContent as RunView
+    expect(shown.outputs[0]?.model).toBe("kie")
+    hide()
+    const hidden = await call("get_app_run", { execution_id: JOB_UUID })
+    expect((hidden.structuredContent as RunView).outputs[0]?.model).toBeUndefined()
+    expect(JSON.stringify(hidden)).not.toMatch(NAMES)
   })
 
   it("hidden: no provider named, and the output's model is the one the request named", async () => {

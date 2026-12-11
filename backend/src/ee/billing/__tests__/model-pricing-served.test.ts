@@ -1,3 +1,4 @@
+// @test-watches supabase/migrations/947_provider_details_hidden_policies.sql
 /**
  * A price-list row as served (ee/billing/model-pricing-served.ts): where the
  * deployment hides its provider details (`HIDE_PROVIDER_DETAILS`) without what
@@ -5,6 +6,8 @@
  * answer is unchanged byte for byte. In charged prices (`chargedPricingRow`),
  * `credit_cost` is what a run is charged, never the stored price.
  */
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChargedPricing } from "../charged-price-entry.js"
 import {
@@ -104,6 +107,13 @@ describe("chargedPricingRow / chargedPricingRows / chargedPricingRowsByPrice", (
     const ids = (served: unknown[]) => served.map((row) => (row as { model_identifier: string }).model_identifier)
     expect(ids(chargedPricingRows(rows, pricingWith()))).toEqual(["llm-chat:premium"])
     expect(ids(chargedPricingRowsByPrice(rows, pricingWith()))).toEqual(["llm-chat:premium"])
+  })
+})
+
+describe("the database's admin usage read (migration 947)", () => {
+  it("reads every lane rung the admin lists leave out as its model's rung, so the two never drift", () => {
+    const sql = readFileSync(fileURLToPath(new URL("../../../../../supabase/migrations/947_provider_details_hidden_policies.sql", import.meta.url)), "utf8")
+    for (const rung of PROVIDER_LANE_RUNGS) expect(sql).toContain(`regexp_replace(u.action, '':${rung}$'', ''`)
   })
 })
 

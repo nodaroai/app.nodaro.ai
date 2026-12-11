@@ -3,8 +3,11 @@
  * The admin price screens in charged prices. Where the deployment hides its
  * provider details (`HIDE_PROVIDER_DETAILS`, lib/provider-details.ts) an admin
  * sees and types only the price a run is charged: never the price list's own
- * price before the markup (`model_pricing.credit_cost`), nor any figure a
- * markup could be worked out from.
+ * price before the markup (`model_pricing.credit_cost`), nor a figure shown
+ * beside it that the markup can be read from. Which prices can be charged
+ * exactly is answered (the nearest ones below), so an admin who asks about
+ * many prices in a row can still work the stored price out: a known limit
+ * (docs/deployment.md, "What it does not hide").
  *
  * One rule turns a stored price into a charged one: the price sheet's
  * (`chargedOf`, price-sheet.ts), over the table every run is priced by

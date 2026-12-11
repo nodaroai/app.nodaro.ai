@@ -1210,9 +1210,12 @@ the platform, or that generations are routed between providers.
 - **What it does not hide.** A model's id can name the provider that serves
   it, and the add-node search matches ids, so typing a provider's name can
   still find such a model. A saved workflow keeps the editor's own field
-  names, one of which names a provider (the task Extend Video and Video
-  Upscale continue from), and the editor sends that name when it continues
-  such a result. On an install that is not Cloud, the first-run setup and the
+  names, three of which name a provider (`kieTaskId`, `outputKieTaskId` and
+  `generateKieTaskId`: the tasks Extend Video, Video Upscale and a voice set
+  up for the music tools continue from), and the editor sends that name when
+  it continues such a result. The price screens answer which prices can be
+  charged exactly, so an admin who asks about many prices in a row can work
+  out the price list's own price behind each one. On an install that is not Cloud, the first-run setup and the
   provider keys page name the providers whose keys they take. A result's link
   is served as stored and is never rewritten, whatever host it points to.
   Words a model wrote (a caption, a script, an answer) are served as written,

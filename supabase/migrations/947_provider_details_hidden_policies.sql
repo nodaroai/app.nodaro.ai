@@ -61,9 +61,11 @@
 --
 -- get_admin_usage_logs, the admin Usage page's read (SECURITY DEFINER, so row
 -- security does not reach it), answers each row's provider as NULL while the
--- details are hidden; the grouped answers carry none either way. Its
--- signature, return type, security and grants are those 511 set, and its body
--- is 511's but for that one column, chosen once per call.
+-- details are hidden; the grouped answers carry none either way. A price id
+-- named for the lane a call ran on (`:premium-direct`) reads as its model's
+-- rung then, alone and grouped. Its signature, return type, security and
+-- grants are those 511 set, and its body is 511's but for those two columns,
+-- each chosen once per call.
 --
 -- analytics_at_risk, the read of the customers at risk (873), pages them by
 -- their value: what they paid less what their runs cost the platform. The API
@@ -169,7 +171,7 @@ ALTER POLICY copilot_turns_owner_select ON public.copilot_turns
   USING (user_id = (SELECT auth.uid()) AND NOT (SELECT public.provider_details_hidden()));
 
 -- ---------------------------------------------------------------------------
--- get_admin_usage_logs: 511's body, the per-row provider NULL while hidden
+-- get_admin_usage_logs: 511's body, the per-row provider NULL and no lane in a price id while hidden
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.get_admin_usage_logs(
@@ -202,11 +204,21 @@ DECLARE
   v_order    TEXT;
   v_sql      TEXT;
   v_provider TEXT;
+  v_action   TEXT;
 BEGIN
   -- Admin gate: same as get_admin_stats
   IF NOT is_admin() THEN
     RAISE EXCEPTION 'Unauthorized: admin access required';
   END IF;
+
+  -- Where the deployment hides its provider details (947), no row names the
+  -- lane a call ran on either: a price id named for one (`<feature>:premium-direct`,
+  -- PROVIDER_LANE_RUNGS in backend/src/ee/billing/model-pricing-served.ts) reads
+  -- as its model's rung, and groups with it. Asked once per call, not per row.
+  v_action := CASE WHEN public.provider_details_hidden()
+    THEN 'regexp_replace(u.action, '':premium-direct$'', '':premium'')'
+    ELSE 'u.action'
+  END;
 
   v_dir := CASE WHEN lower(coalesce(p_sort_dir, 'desc')) = 'asc' THEN 'ASC' ELSE 'DESC' END;
   v_lim := LEAST(GREATEST(coalesce(p_limit, 50), 1), 200);
@@ -227,8 +239,8 @@ BEGIN
       'SELECT u.id::text,
               u.user_id,
               p.email::text,
-              u.action,
-              %s,
+              %1$s,
+              %2$s,
               NULL::date,
               u.credits_used::bigint,
               public.usage_log_charge(u.status, u.credits_used, u.credits_charged)::bigint,
@@ -236,9 +248,9 @@ BEGIN
               u.created_at
          FROM usage_logs u
          LEFT JOIN profiles p ON p.id = u.user_id
-        ORDER BY %s %s, u.id ASC
-        LIMIT %s OFFSET %s',
-      v_provider, v_order, v_dir, v_lim, v_off
+        ORDER BY %3$s %4$s, u.id ASC
+        LIMIT %5$s OFFSET %6$s',
+      v_action, v_provider, v_order, v_dir, v_lim, v_off
     );
 
   ELSIF p_group_by = 'user' THEN
@@ -275,10 +287,10 @@ BEGIN
       ELSE 'SUM(public.usage_log_charge(u.status, u.credits_used, u.credits_charged))'
     END;
     v_sql := format(
-      'SELECT (''action:'' || u.action)::text,
+      'SELECT (''action:'' || %1$s)::text,
               NULL::uuid,
               NULL::text,
-              u.action,
+              %1$s,
               NULL::text,
               NULL::date,
               SUM(u.credits_used)::bigint,
@@ -286,10 +298,10 @@ BEGIN
               COUNT(*)::bigint,
               MAX(u.created_at)
          FROM usage_logs u
-        GROUP BY u.action
-        ORDER BY %s %s NULLS LAST
-        LIMIT %s OFFSET %s',
-      v_order, v_dir, v_lim, v_off
+        GROUP BY %1$s
+        ORDER BY %2$s %3$s NULLS LAST
+        LIMIT %4$s OFFSET %5$s',
+      v_action, v_order, v_dir, v_lim, v_off
     );
 
   ELSIF p_group_by = 'day' THEN
@@ -325,10 +337,10 @@ BEGIN
       ELSE 'SUM(public.usage_log_charge(u.status, u.credits_used, u.credits_charged))'
     END;
     v_sql := format(
-      'SELECT (''ua:'' || u.user_id::text || '':'' || u.action)::text,
+      'SELECT (''ua:'' || u.user_id::text || '':'' || %1$s)::text,
               u.user_id,
               p.email::text,
-              u.action,
+              %1$s,
               NULL::text,
               NULL::date,
               SUM(u.credits_used)::bigint,
@@ -337,10 +349,10 @@ BEGIN
               MAX(u.created_at)
          FROM usage_logs u
          LEFT JOIN profiles p ON p.id = u.user_id
-        GROUP BY u.user_id, u.action, p.email
-        ORDER BY %s %s NULLS LAST
-        LIMIT %s OFFSET %s',
-      v_order, v_dir, v_lim, v_off
+        GROUP BY u.user_id, %1$s, p.email
+        ORDER BY %2$s %3$s NULLS LAST
+        LIMIT %4$s OFFSET %5$s',
+      v_action, v_order, v_dir, v_lim, v_off
     );
 
   ELSIF p_group_by = 'user-day' THEN
@@ -377,10 +389,10 @@ BEGIN
       ELSE 'SUM(public.usage_log_charge(u.status, u.credits_used, u.credits_charged))'
     END;
     v_sql := format(
-      'SELECT (''ad:'' || u.action || '':'' || to_char(date_trunc(''day'', u.created_at), ''YYYY-MM-DD''))::text,
+      'SELECT (''ad:'' || %1$s || '':'' || to_char(date_trunc(''day'', u.created_at), ''YYYY-MM-DD''))::text,
               NULL::uuid,
               NULL::text,
-              u.action,
+              %1$s,
               NULL::text,
               date_trunc(''day'', u.created_at)::date,
               SUM(u.credits_used)::bigint,
@@ -388,10 +400,10 @@ BEGIN
               COUNT(*)::bigint,
               MAX(u.created_at)
          FROM usage_logs u
-        GROUP BY u.action, date_trunc(''day'', u.created_at)
-        ORDER BY %s %s NULLS LAST
-        LIMIT %s OFFSET %s',
-      v_order, v_dir, v_lim, v_off
+        GROUP BY %1$s, date_trunc(''day'', u.created_at)
+        ORDER BY %2$s %3$s NULLS LAST
+        LIMIT %4$s OFFSET %5$s',
+      v_action, v_order, v_dir, v_lim, v_off
     );
 
   ELSE
