@@ -6708,6 +6708,8 @@ export const ja: ChromeDict = {
   "node.overlayResultOld": "結果（古い）",
   "proccfg.overlay.outputSize": "出力",
   "overlayEditor.deleteLayer": "レイヤーを削除",
+  "overlayEditor.hideLayer": "レイヤーを非表示",
+  "overlayEditor.showLayer": "レイヤーを表示",
   "overlayEditor.deleteLayerHint": "レイヤーを削除（Delete キー）：アップロードした画像はキャンバスに残り、接続のみが削除されます",
   "overlayPreview.resize": "サイズを変更",
   "overlayPreview.rotate": "回転",

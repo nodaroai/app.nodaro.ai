@@ -6708,6 +6708,8 @@ export const ptBR: ChromeDict = {
   "node.videoOverlayPreviewUnavailable": "Prévia indisponível — a execução ainda funciona",
   "node.videoOverlayNoBase": "Conecte um vídeo base",
   "overlayEditor.deleteLayer": "Excluir camada",
+  "overlayEditor.hideLayer": "Ocultar camada",
+  "overlayEditor.showLayer": "Mostrar camada",
   "overlayEditor.deleteLayerHint": "Excluir camada (tecla Delete) — uma imagem enviada continua no canvas; só a conexão é removida",
   "overlayPreview.resize": "Redimensionar",
   "overlayPreview.rotate": "Girar",

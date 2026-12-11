@@ -6708,6 +6708,8 @@ export const ko: ChromeDict = {
   "node.videoOverlayPreviewUnavailable": "미리 보기를 사용할 수 없음 — 실행은 계속 가능합니다",
   "node.videoOverlayNoBase": "바탕 동영상을 연결하세요",
   "overlayEditor.deleteLayer": "레이어 삭제",
+  "overlayEditor.hideLayer": "레이어 숨기기",
+  "overlayEditor.showLayer": "레이어 표시",
   "overlayEditor.deleteLayerHint": "레이어 삭제(Delete 키) — 업로드한 이미지는 캔버스에 남고 연결선만 제거됩니다",
   "overlayPreview.resize": "크기 조절",
   "overlayPreview.rotate": "회전",

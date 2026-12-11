@@ -6708,6 +6708,8 @@ export const de: ChromeDict = {
   "node.videoOverlayPreviewUnavailable": "Vorschau nicht verfügbar – die Ausführung funktioniert trotzdem",
   "node.videoOverlayNoBase": "Verbinde ein Basisvideo",
   "overlayEditor.deleteLayer": "Ebene löschen",
+  "overlayEditor.hideLayer": "Ebene ausblenden",
+  "overlayEditor.showLayer": "Ebene einblenden",
   "overlayEditor.deleteLayerHint": "Ebene löschen (Delete-Taste) – ein hochgeladenes Bild bleibt auf der Arbeitsfläche, nur die Verbindung wird entfernt",
   "overlayPreview.resize": "Größe ändern",
   "overlayPreview.rotate": "Drehen",

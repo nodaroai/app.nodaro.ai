@@ -46,6 +46,8 @@ export interface ImageOverlayPreviewProps {
   readonly safeArea?: { x: number; y: number; w: number; h: number }
   /** Per-device viewports (YouTube banner: TV / desktop / all devices), drawn as labelled nested boxes. */
   readonly zones?: ReadonlyArray<{ id: "tv" | "desktop" | "all"; x: number; y: number; w: number; h: number }>
+  /** Layers hidden while editing (the eye in the layer list): not drawn and not hit. */
+  readonly hidden?: ReadonlySet<number>
 }
 
 type Drag =
@@ -71,6 +73,8 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
   const zoomRef = useRef(1)
   const frameRef = useRef<number | null>(null)
   const pendingRef = useRef<Map<number, Partial<OverlayLayerConfig>>>(new Map())
+  /** Each drawn layer's element, so a press inside the SELECTED layer moves it even where another layer lies on top. */
+  const layerElsRef = useRef<Map<number, HTMLElement>>(new Map())
 
   useLayoutEffect(() => {
     const el = containerRef.current
@@ -265,6 +269,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
             const kind = layer.kind ?? "image"
             const url = p.layerUrls[i]
             if (kind === "image" && !url) return null
+            if (p.hidden?.has(i)) return null
             const s = stage.scale
             const isSel = p.selected === i
             const shadow = layer.shadow
@@ -284,6 +289,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
               // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the stage from clearing the selection; dragging is a pointer shortcut, and the layer list selects layers by keyboard
               <div
                 key={i}
+                ref={(el) => { if (el) layerElsRef.current.set(i, el); else layerElsRef.current.delete(i) }}
                 className={`nodrag nopan absolute ${isSel ? "cursor-move" : "cursor-pointer"}`}
                 style={{
                   ...placement,
@@ -296,7 +302,16 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
                     : undefined,
                 }}
                 onPointerDown={(e) => {
-                  const el = e.currentTarget as HTMLElement
+                  // A press inside the selected layer moves THAT layer, even
+                  // where a layer drawn above it covers the spot: full-canvas
+                  // layers (a split image) all cover the whole stage, so the
+                  // top one would otherwise take every press.
+                  const sel = p.selected
+                  const selEl = sel !== null && sel !== i ? layerElsRef.current.get(sel) : undefined
+                  const sr = selEl?.getBoundingClientRect()
+                  const target = sel !== null && sr && e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom ? sel : i
+                  const el = target === i ? (e.currentTarget as HTMLElement) : selEl!
+                  const moved = layers[target]
                   containerRef.current?.focus({ preventScroll: true })
                   const r = el.getBoundingClientRect()
                   const c = containerRef.current!.getBoundingClientRect()
@@ -304,7 +319,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
                   const stageRect: Rect = { left: c.left + stage.left * zoom, top: c.top + stage.top * zoom, width: stage.w * zoom, height: stage.h * zoom }
                   const sa = p.safeArea
                   const safeRect: Rect | undefined = sa ? { left: stageRect.left + sa.x * stageRect.width, top: stageRect.top + sa.y * stageRect.height, width: sa.w * stageRect.width, height: sa.h * stageRect.height } : undefined
-                  start(e, { kind: "move", index: i, startX: e.clientX, startY: e.clientY, x0: layer.x, y0: layer.y, box0: { left: r.left, top: r.top, width: r.width, height: r.height }, stageRect, safeRect })
+                  start(e, { kind: "move", index: target, startX: e.clientX, startY: e.clientY, x0: moved.x, y0: moved.y, box0: { left: r.left, top: r.top, width: r.width, height: r.height }, stageRect, safeRect })
                 }}
                 onClick={(e) => e.stopPropagation()}
                 role="img"

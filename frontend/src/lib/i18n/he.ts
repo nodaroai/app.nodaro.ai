@@ -6705,6 +6705,8 @@ export const he: ChromeDict = {
   "overlayEditor.open": "פתיחת העורך המלא",
   "overlayEditor.layers": "שכבות (למעלה = קדימה)",
   "overlayEditor.deleteLayer": "מחיקת שכבה",
+  "overlayEditor.hideLayer": "הסתרת שכבה",
+  "overlayEditor.showLayer": "הצגת שכבה",
   "overlayEditor.deleteLayerHint": "מחיקת השכבה (מקש Delete) — תמונה שהועלתה נשארת על הקנבס, רק החיבור נמחק",
   "overlayEditor.layerN": "שכבה {n}",
   "overlayEditor.empty": "לא מחובר",

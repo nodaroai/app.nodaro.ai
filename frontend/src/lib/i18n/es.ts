@@ -6708,6 +6708,8 @@ export const es: ChromeDict = {
   "node.videoOverlayPreviewUnavailable": "Vista previa no disponible: la ejecución sigue funcionando",
   "node.videoOverlayNoBase": "Conecta un video base",
   "overlayEditor.deleteLayer": "Eliminar capa",
+  "overlayEditor.hideLayer": "Ocultar capa",
+  "overlayEditor.showLayer": "Mostrar capa",
   "overlayEditor.deleteLayerHint": "Eliminar capa (tecla Delete) — una imagen subida permanece en el lienzo; solo se quita la conexión",
   "overlayPreview.resize": "Redimensionar",
   "overlayPreview.rotate": "Girar",

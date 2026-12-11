@@ -6902,6 +6902,8 @@ export const en = {
   "node.videoOverlayPreviewUnavailable": "Preview unavailable — the run still works",
   "node.videoOverlayNoBase": "Connect a base video",
   "overlayEditor.deleteLayer": "Delete layer",
+  "overlayEditor.hideLayer": "Hide layer",
+  "overlayEditor.showLayer": "Show layer",
   "overlayEditor.deleteLayerHint": "Delete layer (Delete key) — an uploaded image stays on the canvas, only the wire goes",
   "overlayPreview.resize": "Resize",
   "overlayPreview.rotate": "Rotate",
