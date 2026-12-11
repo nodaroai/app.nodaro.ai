@@ -132,6 +132,10 @@ const SUBTREES: Readonly<Record<string, string>> = {
   "ee/lib/editor-agent/command-args.ts ops[]": EXEMPT_BODY,
   "ee/lib/editor-agent/show.ts ops[]": EXEMPT_BODY,
   "ee/lib/editor-agent/show.ts edit.ops[]": EXEMPT_BODY,
+  // The same operations in the MCP editor_show tool's arguments: never a route's body. The tool relays them over the
+  // MCP hop to that same exempt route, as editor_apply_edits relays its own.
+  "lib/mcp/tools/editor-crew.ts ": EXEMPT_BODY,
+  "lib/mcp/tools/editor-crew.ts ops[]": EXEMPT_BODY,
   "ee/routes/credits.ts nodes[].data": EXEMPT_BODY,
   "routes/published-apps.ts allowedValues[]": EXEMPT_BODY,
   "routes/published-apps.ts defaultValue": EXEMPT_BODY,
@@ -257,6 +261,10 @@ let app: FastifyInstance
 const derived: Array<{ file: string; path: string; form: string }> = []
 
 beforeAll(async () => {
+  // With every editor agent feature on (EDITOR_AGENT_FEATURES), so the routes only they add are held too; with
+  // them off the app has a subset of these routes.
+  const { config, EDITOR_AGENT_FEATURE_NAMES } = await import("@/lib/config.js")
+  config.EDITOR_AGENT_FEATURES = [...EDITOR_AGENT_FEATURE_NAMES]
   const { buildApp } = await import("@/app.js")
   app = await buildApp()
   await app.ready()

@@ -25,7 +25,7 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `presets:read` | `get_node_preset`, `list_node_presets` |
 | `workspaces:read` | `list_workspaces`† |
 | `workspaces:write` | `select_workspace`† |
-| `editor:read` | `close_editor_session`†, `editor_get_frames`†, `editor_get_timeline`†, `get_editor_session`†, `open_editor_session`† |
+| `editor:read` | `close_editor_session`†, `editor_get_frames`†, `editor_get_timeline`†, `editor_set_crew`†, `editor_show`†, `get_editor_session`†, `open_editor_session`† |
 | `workflows:write` + `workflows:execute` | `describe_studio_production`†, `generate_studio_clip`†, `generate_studio_keyframe`†, `generate_studio_still`†, `new_studio_shot_from_frame`†, `revoice_studio_clip`†, `score_studio_production`†, `voice_studio_shot`† |
 | `editor:read` + `editor:write` | `editor_add_media`†, `editor_apply_edits`†, `editor_undo`† |
 | `workflows:execute` + `assets:write` | `train_character`† |
@@ -280,24 +280,34 @@ anything.
 **Nodaro Cloud only, and only for an MCP client connected through Nodaro's
 sign-in (OAuth).** These tools let an agent work in the video editor a person
 has open in their own browser: read its timeline, edit it, undo its own
-edits, add files from the person's media and look at frames. They are listed
+edits, add files from the person's media and look at frames, and show the
+person who is working and what each of its agents does. They are listed
 only for a connection granted `editor:read`; the three that change the
 timeline (`editor_apply_edits`, `editor_undo`, `editor_add_media`) need
-`editor:write` as well. A personal API key is never given either scope, so a
-client connected with one does not see these tools. A connection made before
-the two scopes existed does not hold them: reconnect the client and allow
-the editor.
+`editor:write` as well, and so does an `editor_show` that carries an edit.
+A personal API key is never given either scope, so a client connected with
+one does not see these tools. A connection made before the two scopes
+existed does not hold them: reconnect the client and allow the editor.
+
+`editor_set_crew` and `editor_show` are present only where the deployment has
+turned crews on ([`EDITOR_AGENT_FEATURES`](../deployment.md) lists `crew`);
+elsewhere they are not listed, and `get_editor_session` names no crew.
 
 How a session goes:
 
 1. `open_editor_session` answers a **link**. Give it to the person to open in
    the browser where they use the editor; it works once, within one hour.
 2. Call `get_editor_session` until `state` is `connected`.
-3. Read with `editor_get_timeline`, then change the timeline with
-   `editor_apply_edits`, passing the `revision` you read as
-   `expect_revision`. Each batch is applied whole or not at all, and is one
-   step in the person's undo history.
-4. `close_editor_session` when you are done. A session ends by itself after
+3. Where the deployment offers crews, declare yours once with `editor_set_crew`: each agent you work with
+   is drawn in the editor as a character of its own, in its color, with a
+   card in the editor's panel naming your app.
+4. Read with `editor_get_timeline`. Show what an agent is doing with
+   `editor_show` (point at a clip, play a gesture, say a line), then change
+   the timeline with `editor_apply_edits`, or send the edit with the show,
+   passing the `revision` you read as `expect_revision`. Each batch is
+   applied whole or not at all, and is one step in the person's undo
+   history.
+5. `close_editor_session` when you are done. A session ends by itself after
    24 hours at most. A reloaded editor tab rejoins it by itself; a tab away
    for more than 3 minutes ends it.
 
@@ -310,7 +320,10 @@ the person to confirm it there.
 (`session_id`, `batch_id`, `media_adds`) and its times as ISO 8601 dates.
 The editor's own data (`timeline`, `operations`, an edit's `results`) and a
 refusal's `details` come back exactly as the editor and the server wrote them,
-in their own spelling.
+in their own spelling. The one exception: a `400 validation_error` of
+`editor_set_crew` or `editor_show` names the argument it is about as you
+wrote it (`args.highlights.0.track_id`), in its `message` and
+`details.issue`.
 
 **Refusals.** A refusal is `isError: true` with
 `{ "error": { status, code, message, recovery, details? } }`, passed on as the
@@ -345,6 +358,23 @@ server wrote it (the codes are listed in
 - `409 tab_not_connected`: try again in a few seconds (a reloaded tab rejoins
   by itself). If the tab stays away, ask the person to bring the editor tab to
   the front, or open a new session and give them its link.
+- `409 tab_outdated`: the editor tab runs an older panel that does not draw
+  shows. Nothing was done: send the call again in about 15 seconds, and if it
+  is refused again, ask the person to reload the editor tab (it rejoins the
+  session by itself).
+- `400 reserved_agent`: an agent id, a crew name or a crew role is, or
+  imitates, one of the editor's own agents, or holds the platform's name
+  (`details.agent`, `details.field`). Pick another and send it again.
+- `400 color_unreadable` and `400 color_taken`: a crew color is too dark for
+  the editor, or too close to another agent's (`details.takenBy`). Use one of
+  `details.freeColors`, or leave `color` out.
+- `429 crew_rate_limited` (10 declarations a minute per session) and
+  `429 shows_rate_limited` (60 shows a minute per session): wait
+  `details.retryAfterSeconds`. One show can move an agent, play a gesture,
+  highlight and say a line at once.
+- `403 editor_not_granted` with `details.scope: "editor:write"`: the
+  connection may read the editor but not edit it, and the call carried an
+  edit. A show without `edit` still works.
 - A connection or server with no editor sessions at all answers
   `404 not_available`.
 
@@ -400,16 +430,20 @@ is doing.
   "media_adds": [
     { "request_id": "…", "items": [{ "asset_id": "uuid", "ref": "…", "state": "added", "media_id": "…" }] }
   ],
+  "crew": [
+    { "agent": "researcher", "name": "Researcher", "color": "#0d9488", "role": "Finds the best takes", "home": "lane.video" }
+  ],
   "can_edit": true
 }
 ```
 
 `state` is `waiting_for_tab`, `connected`, `tab_away` or `ended`. Also, when
 they apply: `link_expires_at` (still waiting for the tab), `rejoinable_until`
-(the tab is away: when the session ends unless it comes back), and
-`ended_reason` / `ended_by` (`person`, `agent` or `system`). Each media item
-reads `requested`, `fetching`, `importing`, `added`, `placed` or `failed`
-(with a `reason`).
+(the tab is away: when the session ends unless it comes back),
+`ended_reason` / `ended_by` (`person`, `agent` or `system`), and `crew` (the
+crew `editor_set_crew` declared, while there is one and the session has not
+ended). Each media item reads `requested`, `fetching`, `importing`, `added`,
+`placed` or `failed` (with a `reason`).
 
 ---
 
@@ -575,6 +609,135 @@ The tab adds the files in the background. Follow `request_id` in
 revision it reads just before placing, so this tool takes no
 `expect_revision`: when the timeline changes in between, nothing is placed
 and the files are only added.
+
+---
+
+### `editor_set_crew`
+
+Declare the agents you work with in this session. Present only where the
+deployment has turned crews on (`EDITOR_AGENT_FEATURES` lists `crew`). Each is drawn in the
+person's editor as a character of its own: in its color, resting at its home
+lane, with a face in the editor's crew bar and a card in the editor's panel
+that names your app. Declare the crew once, after `get_editor_session` says
+`connected`, before your first `editor_show`.
+
+**Scope:** `editor:read` (declaring a crew changes nothing in the project)
+**Input:** `session_id`, `agents` (0–8; the list replaces the crew, and `[]`
+clears it), each:
+
+- `agent`: its id, lowercase letters, digits and dashes; `editor_show` names
+  it. It may not be, or imitate, an id or a name of the editor's own agents
+  (in any of the editor's languages, alone or beside only a number or a word
+  such as "AI"), nor hold the platform's name (`400 reserved_agent`).
+- `name`: shown to the person, up to 24 characters (a longer one is cut),
+  written in one alphabet, with no web address; the same rule as `agent`
+  holds.
+- `color` (optional): `#rrggbb`. It must read on the editor's dark surfaces
+  (`400 color_unreadable`) and stand apart from the editor's own agents' and
+  the other declared agents' colors (`400 color_taken`); both refusals list
+  colors that may be used in `details.freeColors`. Left out, one is assigned.
+- `role` (optional): one line on its card, up to 80 characters, with no web
+  address and not the platform's name.
+- `home` (optional): the lane it rests at: `lane.video`, `lane.audio`,
+  `lane.subtitle`, `lane.text`, `lane.image` or `lane.adjustment`. Left out,
+  agents rest at video, audio, subtitle and text in turn.
+
+**Response shape:**
+```json
+{
+  "crew": [
+    { "agent": "researcher", "name": "Researcher", "color": "#0d9488", "role": "Finds the best takes", "home": "lane.video" },
+    { "agent": "trimmer", "name": "Trimmer", "color": "#a855f7", "role": null, "home": "lane.audio" }
+  ],
+  "shown": true
+}
+```
+
+`crew` is the crew as stored: names and roles cleaned and cut as the person
+sees them, colors and homes filled in. `shown: false` means the tab does not
+draw the crew yet, and `note` says when it will: once the person opens the
+link, when an away tab comes back, after a reload for a tab with an older
+panel, as soon as the tab's current view can draw it, or when the tab's
+stream reconnects during an update. The crew lasts as long as the session.
+At most 10 declarations a minute per session (`429 crew_rate_limited`).
+
+---
+
+### `editor_show`
+
+Show the person what one of your crew is doing, drawn in their editor as that
+agent's character, with or without an edit. Present only where the
+deployment has turned crews on (`EDITOR_AGENT_FEATURES` lists `crew`).
+
+**Scope:** `editor:read`; with `edit`, `editor:write` as well
+**Input:** `session_id`, `agent` (optional: the crew member, by its id from
+`editor_set_crew`; default `agent`; an agent you did not declare is drawn
+under a neutral name), and at least one of:
+
+- `at`: where the character stands: `{ "target": "…" }` (a named place in the
+  editor, such as `lane.audio`, `tool.razor` or `timeline.item:<id>`; never an
+  address), `{ "item_id": "…" }`, `{ "frame": 48, "track_id": "…" }`
+  (`track_id` optional) or `{ "preview": { "x": 0.5, "y": 0.5 } }` (shares of
+  the picture, 0 to 1).
+- `gesture`: one of the editor's gestures, each `{ "kind": "…", … }`:
+  `click`; `drag` (`to`: a `target`, or a `frame` with an optional
+  `track_id`; `label` up to 40 characters); `type` (`text`, up to 120);
+  `marquee` and `cut` (`track_id`, `from` and `to` frames); `lasso`
+  (`points`, 2 to 200 `{ x, y }`); `slide` (`from`, `to`, 0 to 1); `frame`
+  (`from` and `to` rectangles `{ x, y, w, h }`, 0 to 1); `progress` (`value`,
+  0 to 1; `label` up to 40). Each but `click`, `marquee` and `progress` takes
+  `duration_ms`, at most 3000.
+- `mood`: `working`, `waiting`, `done` or `needs-you`.
+- `note`: up to 80 characters, a bubble over the character. It is drawn,
+  never written into the editor's log.
+- `say`: up to 120 characters, one line in the editor's log and on the
+  agent's card.
+- `highlights`: up to 8 of `{ "item_id": "…" }` or
+  `{ "track_id": "…", "from": 0, "to": 48 }`; they replace this agent's own,
+  and `[]` clears them.
+- `edit`: `{ "label": "…", "ops": [ … ], "expect_revision": 7 }`, a batch as
+  `editor_apply_edits` takes it (`expect_revision` is required).
+
+Frames, item ids and track ids are the timeline's own, as
+`editor_get_timeline` gives them. Every text is shown to the person as plain
+text and may hold no web address (a dot between two words reads as one,
+while a media file's name such as "intro.mov" is fine): otherwise
+`400 validation_error`, naming the field as you wrote it
+(`details.issue`: `args.gesture.text: …`).
+
+**Response shape:**
+```json
+{ "shown": true }
+```
+
+With `edit`, the gesture plays first (at most 3 seconds), then the batch is
+applied under the same revision check as `editor_apply_edits`, as one step
+in the person's undo history, and `say` is logged only once it landed. The
+answer then also carries `applied`, `batch_id`, `revision` and the editor's
+`results`:
+
+```json
+{ "shown": true, "applied": true, "batch_id": "b_…", "revision": 8, "results": ["… the editor's own"] }
+```
+
+A refused edit (`409 revision_changed`, `422 op_failed`, `409 too_late`) is
+answered as `editor_apply_edits` answers it, and nothing is said in the log.
+When the outcome is unclear (`502 outcome_unknown`, `504 tab_not_responding`),
+look for its `batch_id` in `recent_batches` before sending it again: the
+batch names its revision, so it cannot land twice. A show with `edit` from a
+connection granted reading only is refused by the tool before anything is
+sent (`403 editor_not_granted`, `details.scope: "editor:write"`); in a
+session opened without edit permission the server refuses it
+(`403 read_only_session`). A show without `edit` changes nothing in the
+project.
+
+`note_held: true` in the answer means the editor in the tab is an older one
+that would write the note into its log, so the note is held back and drawn
+as soon as a line has been written there (send a `say`). A tab with a panel
+older than shows answers `409 tab_outdated`; pointing at a named place or
+playing a gesture in an editor that cannot draw them answers
+`409 editor_too_old`, with nothing drawn. At most 60 shows a minute per
+session (`429 shows_rate_limited`): put several moves into one show.
 
 ---
 
@@ -2210,7 +2373,8 @@ nothing reached its input in this run; absent on a router-gated node), `error`,
 `jobId`, `text` (the node's text output, cut at 1,500 characters —
 `textTruncated: true` when it was) and `media[]` (every image, video and audio
 URL the node produced, `{ kind, url }`) — and `outputs[]`, every media URL
-across the run with the source job's `prompt`, `model` and `createdAt`. A failed
+across the run with the source job's `prompt`, `model` (the model its request
+named, as the gallery tools name it) and `createdAt`. A failed
 run `run_workflow` can continue (a saved workflow it reaches, not an app run)
 also carries `resumeHint`: the `run_workflow` call that continues it from where
 it stopped (see [`run_workflow`](#run_workflow)). A failed app run carries the

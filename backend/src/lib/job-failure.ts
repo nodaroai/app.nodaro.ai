@@ -25,6 +25,7 @@
 import { supabase } from "./supabase.js"
 import { withServerOutput } from "./job-server-output-column.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
+import { namesForeignLinkInText, requestLinksOf, withoutForeignLinksInText } from "./own-links.js"
 import type { ErrorHint } from "./safety-block.js"
 import { readableFailureText } from "./network-errors.js"
 import { redactProviderDetail } from "./provider-error-detail.js"
@@ -47,11 +48,18 @@ import { redactProviderDetail } from "./provider-error-detail.js"
 export const FAILABLE_STATUSES: readonly string[] = IN_FLIGHT_JOB_STATUSES.filter((s) => !isParkedJobStatus(s))
 
 export interface MarkJobFailedInput {
-  /** User-facing. Sliced to 500 HERE so no caller has to remember to, and raw
-   *  network words are replaced by a sentence here (`readableFailureText`). */
+  /** User-facing. Sliced to 500 HERE so no caller has to remember to, after
+   *  raw network words are replaced by a sentence (`readableFailureText`) and
+   *  every link that is not this install's own is replaced by `[link]`
+   *  (`withoutForeignLinksInText`, lib/own-links.ts; decided 2026-12-10): a
+   *  download error names the provider's or the route's own link, often
+   *  signed, and the owner reads this text. A link the job's own request
+   *  carried stays readable, without its query (decided 2026-12-11). */
   readonly error_message: string
   /** Operator-facing, already redacted by the CALLER (`providerDetailOf` /
-   *  `redactProviderDetail`). Written whenever the key is present — `null` is
+   *  `redactProviderDetail`); its links that are not this install's own are
+   *  replaced HERE, as `error_message`'s are (the owner may read it). Written
+   *  whenever the key is present — `null` is
    *  the honest answer for a writer with no provider text, and omitting the key
    *  is how a caller says "leave whatever is there". */
   readonly error_detail?: string | null
@@ -118,6 +126,26 @@ export type JobFailureOutcome = "flipped" | "missed" | "error"
  * into an unhandled one, and every call site here is already inside a failure
  * path.
  */
+/**
+ * The links the job's own request carried (`input_data`, lib/own-links.ts
+ * `requestLinksOf`; decided 2026-12-11), which the failure's text names
+ * without their query instead of withholding them. Read only when the text
+ * names a link that is not this install's own: one read of the job's
+ * `input_data` on such a failure, none on any other. A read that fails
+ * answers none, so every such link is withheld (the safe direction). Never
+ * throws.
+ */
+async function requestLinksForFailure(jobId: string, message: string, detail: string | null | undefined): Promise<ReadonlySet<string> | undefined> {
+  if (!namesForeignLinkInText(message) && !(typeof detail === "string" && namesForeignLinkInText(detail))) return undefined
+  try {
+    // trash-read: the request of the job this failure is written to, by its id, server-side; never returned to anyone.
+    const { data } = await supabase.from("jobs").select("input_data").eq("id", jobId).maybeSingle()
+    return requestLinksOf((data as { input_data?: unknown } | null)?.input_data)
+  } catch {
+    return undefined
+  }
+}
+
 export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedInput): Promise<JobFailureOutcome> {
   const extra = await extraWithPairedDisplayCost(input.extra)
   // The backstop: raw network words ("fetch failed", "terminated", a socket
@@ -131,13 +159,14 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
     console.warn(`[job-failure] job ${jobId}: raw failure text shown as a sentence — ${redactProviderDetail(input.error_message)}`)
   }
   const detail = input.error_detail
+  const request = await requestLinksForFailure(jobId, shown, detail)
   const { data, error } = await withServerOutput("id, user_id", (cols) => {
     const flip = supabase
       .from("jobs")
       .update({
         status: "failed",
-        error_message: shown.slice(0, 500),
-        ...(detail !== undefined ? { error_detail: detail } : {}),
+        error_message: withoutForeignLinksInText(shown, request).slice(0, 500),
+        ...(detail !== undefined ? { error_detail: detail === null ? null : withoutForeignLinksInText(detail, request) } : {}),
         ...(input.error_hint ? { error_hint: input.error_hint } : {}),
         ...(input.reconcile_attempts !== undefined ? { reconcile_attempts: input.reconcile_attempts } : {}),
         ...(input.reconcile_last_error ? { reconcile_last_error: input.reconcile_last_error } : {}),

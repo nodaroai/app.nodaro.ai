@@ -35,3 +35,28 @@ export const FRAMES_COMMANDS_PER_MINUTE = 10
 export const LINK_TTL_S = 3_600
 /** A session lives at most this long. */
 export const SESSION_MAX_S = 86_400
+
+/** The agents one declared crew may hold. */
+export const CREW_MAX = 8
+/** A crew name and role are shown cut to this many characters (the server cleans and cuts; it takes up to four times as many as sent). */
+export const CREW_NAME_MAX = 24
+export const CREW_ROLE_MAX = 80
+/** The lanes a declared agent may rest at. */
+export const CREW_HOMES = ["lane.video", "lane.audio", "lane.subtitle", "lane.text", "lane.image", "lane.adjustment"] as const
+export const CREW_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
+/** A named place in the editor: a known area, dotted words and an optional id; no `/`, so never an address. */
+export const SHOW_TARGET_PATTERN = /^(lane|tool|rail|panel|prop|workspace|tabs|timeline|transport|preview|media)(\.[a-z0-9-]+)+(:[A-Za-z0-9_-]{1,128})?$/
+/** An item or track id, as the editor's timeline gives them. */
+export const EDITOR_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
+export const SHOW_MOODS = ["working", "waiting", "done", "needs-you"] as const
+export const SHOW_NOTE_MAX = 80
+export const SHOW_SAY_MAX = 120
+export const SHOW_HIGHLIGHTS_MAX = 8
+export const SHOW_TYPED_MAX = 120
+export const SHOW_GESTURE_LABEL_MAX = 40
+export const SHOW_LASSO_POINTS_MAX = 200
+/** The longest a show's gesture plays (before the edit it carries is applied). */
+export const SHOW_DRAW_MAX_MS = 3_000
+/** Shows a session may send, and crew declarations it may make, a minute. */
+export const SHOWS_PER_MINUTE = 60
+export const CREW_WRITES_PER_MINUTE = 10

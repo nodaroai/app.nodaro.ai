@@ -152,7 +152,7 @@ export type EditorCallOutcome = { ok: true; body: Record<string, unknown> } | { 
 export async function callEditor(
   fastify: FastifyInstance,
   session: McpSession,
-  request: { method: "GET" | "POST"; url: string; payload?: object; kind: EditorCallKind },
+  request: { method: "GET" | "POST" | "PUT"; url: string; payload?: object; kind: EditorCallKind },
 ): Promise<EditorCallOutcome> {
   const { kind, ...sent } = request
   let res: Awaited<ReturnType<typeof mcpInject>>
@@ -173,3 +173,5 @@ export async function callEditor(
 
 /** The command route of a session. */
 export const commandsUrl = (sessionId: string): string => `${EDITOR_SESSIONS_URL}/${sessionId}/commands`
+/** The route a session's crew is declared at (PUT). */
+export const crewUrl = (sessionId: string): string => `${EDITOR_SESSIONS_URL}/${sessionId}/crew`

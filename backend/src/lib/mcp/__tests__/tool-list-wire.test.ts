@@ -39,6 +39,7 @@ vi.mock("../../config.js", async (importOriginal) => {
   return { ...orig, hasCredits: () => credits }
 })
 const { buildMcpServer } = await import("../server.js")
+const { config } = await import("../../config.js")
 import { setLlmMeteredSchemaReadyForTesting } from "../../llm-metered-schema-gate.js"
 setLlmMeteredSchemaReadyForTesting(true)
 
@@ -63,7 +64,11 @@ async function listReply(scopes: readonly Scope[]): Promise<string> {
   return JSON.stringify(res)
 }
 
-const CASES: ReadonlyArray<[key: string, cloud: boolean, scopes: readonly Scope[]]> = [
+/**
+ * Each case runs with the editor agent features it names (EDITOR_AGENT_FEATURES):
+ * none, as by default, unless its key ends in `+crew` (crews on).
+ */
+const CASES: ReadonlyArray<[key: string, cloud: boolean, scopes: readonly Scope[], features?: ReadonlyArray<"crew">]> = [
   ["cloud/every-scope", true, ALL_SCOPES],
   ["cloud/all", true, ALL_GRANTED],
   ["cloud/jobs", true, ["jobs:read"]],
@@ -71,6 +76,10 @@ const CASES: ReadonlyArray<[key: string, cloud: boolean, scopes: readonly Scope[
   ["community/every-scope", false, ALL_SCOPES],
   ["community/all", false, ALL_GRANTED],
   ["community/none", false, []],
+  // With crews on, only a Cloud grant that holds editor:read moves: the crew and show tools join it.
+  ["cloud/every-scope+crew", true, ALL_SCOPES, ["crew"]],
+  ["cloud/all+crew", true, ALL_GRANTED, ["crew"]],
+  ["community/every-scope+crew", false, ALL_SCOPES, ["crew"]],
 ]
 
 describe("tools/list — the whole reply, recorded per edition × grant", () => {
@@ -78,13 +87,23 @@ describe("tools/list — the whole reply, recorded per edition × grant", () => 
     const actual: Record<string, Recorded> = {}
     const dump = process.env.TOOL_LIST_WIRE_DUMP
     if (dump) mkdirSync(dump, { recursive: true })
-    for (const [key, cloud, scopes] of CASES) {
+    for (const [key, cloud, scopes, features = []] of CASES) {
       credits = cloud
-      const reply = await listReply(scopes)
+      config.EDITOR_AGENT_FEATURES = [...features]
+      let reply: string
+      try {
+        reply = await listReply(scopes)
+      } finally {
+        config.EDITOR_AGENT_FEATURES = []
+      }
       const tools = (JSON.parse(reply) as { tools: unknown[] }).tools.length
       actual[key] = { tools, bytes: Buffer.byteLength(reply), sha256: createHash("sha256").update(reply).digest("hex") }
       if (dump) writeFileSync(resolve(dump, `${key.replace("/", "--")}.json`), reply)
     }
+    // Crews on moves no grant without editor:read, and nothing off Cloud.
+    expect(actual["cloud/all+crew"]).toEqual(actual["cloud/all"])
+    expect(actual["community/every-scope+crew"]).toEqual(actual["community/every-scope"])
+    expect(actual["cloud/every-scope+crew"]!.tools).toBe(actual["cloud/every-scope"]!.tools + 2)
     if (process.env.UPDATE_TOOL_LIST_WIRE === "1") {
       writeFileSync(FIXTURE_PATH, `${JSON.stringify(actual, null, 2)}\n`)
       return

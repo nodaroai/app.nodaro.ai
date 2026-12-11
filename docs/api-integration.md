@@ -10372,9 +10372,20 @@ gets the file under `madeName`, and the answer lists it in
 The MCP `editor_add_media` tool marks every name it sends `stored`: it
 resolves each file by its id and takes no name from the agent.
 
-**Not yet reachable through a tool.** The crew route and the `show` command
-are in place, and the editor's panel draws them (see **How the panel draws a
-crew and a show**); no MCP tool calls them yet.
+**The crew and shows over MCP.** The MCP `editor_set_crew` tool declares a
+crew through the crew route, and `editor_show` sends a `show` command (see
+[Editor session tools](mcp/tools.md#editor-session-tools)); the editor's
+panel draws both (see **How the panel draws a crew and a show**). Both need
+`editor:read`; a show that carries an `edit` needs `editor:write` as well,
+which the tool checks before it sends anything and the server checks again. Both, and the
+two things they reach, exist only where the deployment has turned crews on
+(`EDITOR_AGENT_FEATURES` lists `crew`, see [Deployment](deployment.md)):
+elsewhere the crew route is not registered (a call finds no route, `404`), a
+`show` command is refused as a kind the route does not know
+(`400 validation_error`), the session view names no crew, and the pairing,
+the rejoin and the stream (`editor_crew`) hand the tab an empty crew, even
+one declared while crews were on (the stored crew is kept, and handed again
+once they are back on).
 
 A `show { agent, at?, gesture?, mood?, note?, say?, highlights?, edit? }`
 shows the person what an agent is doing, drawn in the editor as that agent's

@@ -64,8 +64,10 @@ function setProfile(profile: object | null): void {
 function useBuild(build: Build): void {
   h.cloud = build !== "community"
   h.orgs = build === "extras"
-  const cfg = config as unknown as { SCENE3D_ADVANCED_ENABLED: boolean }
+  const cfg = config as unknown as { SCENE3D_ADVANCED_ENABLED: boolean; EDITOR_AGENT_FEATURES: string[] }
   cfg.SCENE3D_ADVANCED_ENABLED = build === "extras"
+  // The editor crew and show tools (EDITOR_AGENT_FEATURES=crew) are an extra too.
+  cfg.EDITOR_AGENT_FEATURES = build === "extras" ? ["crew"] : []
   setPluginEngines(build === "extras" ? ({ scene3d: PRO_ENGINE } as never) : {})
   setPluginServices(build === "extras" ? ({ orgs: ORGS } as never) : {})
 }

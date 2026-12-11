@@ -894,6 +894,84 @@ describe("finalizeJobWithMedia", () => {
     expect(updateArg.output_data.seed).toBe(12345)
   })
 
+  // A run an alternate route made names only this install's own files, and
+  // links its own request carried (decided 2026-12-10): the route's own
+  // signed link a lane's extra field names is left out; every other run's
+  // output is exactly as the lane wrote it.
+  describe("a routed run's output keeps only own links", () => {
+    const ROUTE_LINK = "https://files.route.example.com/d/abc?expires=1799505199&key_id=k&sig=s"
+    const THEIRS = "https://media.example.org/voice.mp3"
+    const rowOf = (provider_kind: string) => ({
+      data: {
+        id: "j-ext", user_id: "u1", should_watermark: false, is_public: true, job_type: "extend-video",
+        workflow_execution_id: null, status: "processing", provider_kind, input_data: { provider: "happywan-extend", audioUrl: THEIRS },
+      },
+      error: null,
+    })
+    const finalizeExtend = (result: Record<string, unknown> = {}) => finalizeJobWithMedia({
+      jobId: "j-ext",
+      jobType: "extend-video",
+      result: { url: "https://r2.example/v.mp4", cost: 0.2, providerUsed: "happywan-extend", ...result },
+      video: { videoUrl: "https://r2.example/v.mp4" },
+      extraOutputData: { thumbnailUrl: "https://r2.example/thumb.png", rawExtensionUrl: ROUTE_LINK, draftAudioMux: { kind: "audio-track", audioUrl: THEIRS } },
+    })
+    const written = () => (sharedMocks.markJobCompletedDetailed.mock.calls[0]![1] as { output_data: Record<string, unknown> }).output_data
+    beforeEach(() => { vi.stubEnv("R2_PUBLIC_URL", "https://r2.example") })
+    afterEach(() => { vi.unstubAllEnvs() })
+
+    it("a row on the route's kind: the route's link is left out, own files and the request's link stay", async () => {
+      mocks.jobsSingleMock.mockResolvedValueOnce(rowOf("alternate-route"))
+      await finalizeExtend()
+      expect(written()).toEqual({
+        videoUrl: "https://r2.example/v.mp4",
+        thumbnailUrl: "https://r2.example/thumb.png",
+        draftAudioMux: { kind: "audio-track", audioUrl: THEIRS },
+      })
+    })
+
+    it("a result the route made (`routedVia`), whatever the row's kind says", async () => {
+      mocks.jobsSingleMock.mockResolvedValueOnce(rowOf("pre-task"))
+      await finalizeExtend({ routedVia: "rt:happywan:extend:480p:v" })
+      expect(written()).not.toHaveProperty("rawExtensionUrl")
+      // The route id is never written to any column.
+      expect(JSON.stringify(sharedMocks.markJobCompletedDetailed.mock.calls[0]![1])).not.toContain("rt:happywan")
+    })
+
+    it("a default-provider run (or one that fell back to it): the output is exactly as the lane wrote it", async () => {
+      mocks.jobsSingleMock.mockResolvedValueOnce(rowOf("pre-task"))
+      await finalizeExtend()
+      expect(written().rawExtensionUrl).toBe(ROUTE_LINK)
+    })
+
+    it("what this finalize stored itself is never left out, whatever its host", async () => {
+      const storedElsewhere = "https://storage.other-region.example.net/videos/j-ext.mp4"
+      sharedMocks.uploadVideoMaybeWatermark.mockResolvedValueOnce({ videoUrl: storedElsewhere })
+      mocks.jobsSingleMock.mockResolvedValueOnce(rowOf("alternate-route"))
+      await finalizeJobWithMedia({
+        jobId: "j-ext",
+        jobType: "extend-video",
+        result: { url: ROUTE_LINK, cost: 0.2, providerUsed: "happywan-extend" },
+        extraOutputData: { rawExtensionUrl: ROUTE_LINK },
+      })
+      expect(written()).toEqual({ videoUrl: storedElsewhere })
+    })
+
+    it("a result the rule would leave out fails the finalize for good (no retry re-runs a paid route): nothing is completed or charged, and the claim is released", async () => {
+      mocks.jobsSingleMock.mockResolvedValueOnce(rowOf("alternate-route"))
+      await expect(finalizeJobWithMedia({
+        jobId: "j-ext",
+        jobType: "extend-video",
+        result: { url: ROUTE_LINK, cost: 0.2, providerUsed: "happywan-extend" },
+        // A caller's pre-stored video that is not a file of this install.
+        video: { videoUrl: ROUTE_LINK },
+      })).rejects.toMatchObject({ name: "DeterministicJobError", deterministic: true, message: "The result could not be saved." })
+      expect(sharedMocks.markJobCompletedDetailed).not.toHaveBeenCalled()
+      expect(sharedMocks.commitJobCredits).not.toHaveBeenCalled()
+      const released = mocks.jobsUpdateMock.mock.calls.map((c) => c[0])
+      expect(released).toContainEqual({ finalize_claimed_at: null, finalize_claimed_by: null })
+    })
+  })
+
   it("image + mediaUrl: refused before any read, claim or upload (#2386 watermark skip)", async () => {
     await expect(
       finalizeJobWithMedia({

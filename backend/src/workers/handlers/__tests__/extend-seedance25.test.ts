@@ -183,6 +183,8 @@ import { defaultLaunchPeakMiB } from "@/providers/video/ffmpeg-admission-instanc
 import type { MatchedProbe } from "@/providers/video/matched-encode.js"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
 import { EXTEND_CLIP_DOWNLOAD_MAX_MS } from "@/providers/video/ffmpeg-timeouts.js"
+import { setPluginServices, _resetPluginServicesForTests } from "../../../lib/private-plugins/services-registry.js"
+import type { PluginAlternateRoutesService } from "../../../lib/private-plugins/types.js"
 
 const SOURCE_URL = "https://r2.example.com/videos/prev-job.mp4"
 const KIE_MP4 = "https://kie.example.com/extension.mp4"
@@ -1046,6 +1048,63 @@ describe("seedance-2-5-extend — the mov reference chain", () => {
       await expect(run()).rejects.toThrow(/stitch failed/)
       expect(mocks.mockDiscardFailedRunCopies).toHaveBeenCalledWith("job-1", "user-1", [undefined])
     })
+  })
+})
+
+// A run the alternate route made (decided 2026-12-10): the link the route
+// handed back is its own signed download address, so the job's output never
+// names it, and the job records the supplier the route's plugin names, as a
+// routed generation does. The route's own figure is the recorded cost.
+describe("seedance-2-5-extend — a run the alternate route made", () => {
+  const ROUTE_LINK = "https://files.route.example.com/d/3df86be0?expires=1799505199&key_id=k1&sig=abc"
+  const ROUTE_MOV = "https://files.route.example.com/d/3df86be0/extension.mov?expires=1799505199&sig=abc"
+  const routed = async (url: string, providerName?: string) => {
+    mocks.mockTextToVideo.mockResolvedValue({ url, cost: 0.24, providerUsed: "kie", routedVia: "rt:seedance-2-5:extend:720p:v" })
+    setPluginServices({ alternateRoutes: (providerName ? { providerName } : {}) as unknown as PluginAlternateRoutesService })
+    try {
+      await run({ provider: "seedance-2-5-extend" })
+    } finally {
+      _resetPluginServicesForTests()
+    }
+    return mocks.mockFinalizeJobWithMedia.mock.calls[0]![0]
+  }
+
+  it("names no raw extension: the route's link is never written, and nothing else carries it", async () => {
+    const finalize = await routed(ROUTE_LINK, "acme-video")
+    expect(finalize.extraOutputData).not.toHaveProperty("rawExtensionUrl")
+    expect(JSON.stringify(finalize)).not.toContain("route.example.com")
+    // The deliverable is the stitch, as on every run.
+    expect(finalize.video?.videoUrl).toBe(STITCHED_R2)
+  })
+
+  it("records the supplier the plugin names and the route's own cost, and tells the funnel the route made it", async () => {
+    const finalize = await routed(ROUTE_LINK, "acme-video")
+    expect(finalize.result).toMatchObject({ providerUsed: "acme-video", cost: 0.24, routedVia: "rt:seedance-2-5:extend:720p:v" })
+  })
+
+  it("a plugin that names no supplier records the generic name", async () => {
+    const finalize = await routed(ROUTE_LINK)
+    expect(finalize.result.providerUsed).toBe("alternate")
+  })
+
+  it("a mov the route returned is kept as OUR copy, and only that copy is named", async () => {
+    const finalize = await routed(ROUTE_MOV, "acme-video")
+    expect(mocks.mockUploadToR2.mock.calls[0]![0]).toBe(ROUTE_MOV)
+    expect(finalize.extraOutputData.rawExtensionUrl).toBe(R2_MOV)
+  })
+
+  it("a mov copy that fails names nothing (the default run would keep the provider's link)", async () => {
+    mocks.mockUploadToR2.mockRejectedValue(new Error("R2 down"))
+    const finalize = await routed(ROUTE_MOV, "acme-video")
+    expect(finalize.extraOutputData).not.toHaveProperty("rawExtensionUrl")
+  })
+
+  it("a default-provider run is as before: the extend's own provider id, KIE's link kept, no route mark", async () => {
+    await run({ provider: "seedance-2-5-extend" })
+    const finalize = mocks.mockFinalizeJobWithMedia.mock.calls[0]![0]
+    expect(finalize.result.providerUsed).toBe("seedance-2-5-extend")
+    expect(finalize.result).not.toHaveProperty("routedVia")
+    expect(finalize.extraOutputData.rawExtensionUrl).toBe(KIE_MP4)
   })
 })
 

@@ -12,15 +12,20 @@
  *  - the 500-char slice moves here so it cannot be forgotten (reconcile/kie.ts
  *    used to do it by hand).
  */
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
-const { selectMock, inMock, eqMock, updateMock, fromMock } = vi.hoisted(() => {
+const { selectMock, inMock, eqMock, updateMock, fromMock, readInputMock } = vi.hoisted(() => {
   const selectMock = vi.fn<(...a: unknown[]) => unknown>().mockResolvedValue({ data: [{ id: "j1" }], error: null })
   const inMock = vi.fn<(...a: unknown[]) => unknown>(() => ({ select: selectMock }))
   const eqMock = vi.fn<(...a: unknown[]) => unknown>(() => ({ in: inMock }))
   const updateMock = vi.fn<(a: Record<string, unknown>) => unknown>(() => ({ eq: eqMock }))
-  const fromMock = vi.fn<(...a: unknown[]) => unknown>(() => ({ update: updateMock }))
-  return { selectMock, inMock, eqMock, updateMock, fromMock }
+  // The read of the job's request (`select("input_data").eq("id", …).maybeSingle()`), made only when the text names a link that is not ours.
+  const readInputMock = vi.fn<(...a: unknown[]) => unknown>().mockResolvedValue({ data: { input_data: {} }, error: null })
+  const fromMock = vi.fn<(...a: unknown[]) => unknown>(() => ({
+    update: updateMock,
+    select: () => ({ eq: () => ({ maybeSingle: readInputMock }) }),
+  }))
+  return { selectMock, inMock, eqMock, updateMock, fromMock, readInputMock }
 })
 
 vi.mock("../supabase.js", () => ({ supabase: { from: fromMock } }))
@@ -34,6 +39,7 @@ describe("markJobFailed", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     selectMock.mockResolvedValue({ data: [{ id: "j1" }], error: null })
+    readInputMock.mockResolvedValue({ data: { input_data: {} }, error: null })
   })
 
   it("writes the terminal shape and CASes on the live statuses", async () => {
@@ -117,6 +123,100 @@ describe("markJobFailed", () => {
     expect(String(updateMock.mock.calls[0]![0].error_message)).toHaveLength(500)
   })
 
+  // Decided 2026-12-10: the owner reads the failure's text, and a download
+  // error names the provider's or the route's own (often signed) link.
+  describe("a link that is not this install's own", () => {
+    const SIGNED = "https://files.route.example.com/d/3df86be0?expires=1799505199&key_id=k1&sig=abc"
+    beforeEach(() => {
+      vi.stubEnv("R2_PUBLIC_URL", "https://cdn.example.com")
+      vi.stubEnv("R2_PUBLIC_FALLBACK_DOMAIN", "")
+    })
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it("is replaced in error_message and error_detail; the words and our own links stay", async () => {
+      await markJobFailed("j7", {
+        error_message: `Failed to download: ${SIGNED} (403)`,
+        error_detail: `upstream said: see ${SIGNED}. Our copy https://cdn.example.com/videos/a.mp4 is fine.`,
+      })
+      const arg = updateMock.mock.calls[0]![0]
+      expect(arg.error_message).toBe("Failed to download: [link] (403)")
+      expect(arg.error_detail).toBe("upstream said: see [link]. Our copy https://cdn.example.com/videos/a.mp4 is fine.")
+      expect(JSON.stringify(arg)).not.toContain("route.example.com")
+    })
+
+    it("is replaced before the 500-character cut (a cut link is never left half-shown)", async () => {
+      await markJobFailed("j8", { error_message: `${"a".repeat(480)} ${SIGNED}` })
+      const msg = String(updateMock.mock.calls[0]![0].error_message)
+      expect(msg).toBe(`${"a".repeat(480)} [link]`)
+    })
+
+    it("a page on this install's own site stays (a top-up or docs link a message points to)", async () => {
+      vi.stubEnv("PUBLIC_URL", "https://app.example.com")
+      await markJobFailed("j10", { error_message: "Not enough credits: top up at https://app.example.com/billing." })
+      expect(updateMock.mock.calls[0]![0].error_message).toBe("Not enough credits: top up at https://app.example.com/billing.")
+    })
+
+    it("text with no link is written exactly as given, and the job's request is not read", async () => {
+      await markJobFailed("j9", { error_message: "The provider refused the prompt.", error_detail: null })
+      const arg = updateMock.mock.calls[0]![0]
+      expect(arg.error_message).toBe("The provider refused the prompt.")
+      expect(arg.error_detail).toBeNull()
+      expect(readInputMock).not.toHaveBeenCalled()
+    })
+
+    // Decided 2026-12-11: the owner can tell which of their inputs failed.
+    describe("a link the job's own request carried", () => {
+      const INPUT = "https://files.example.org/me/clip.mp4?token=t0p&exp=1"
+      const INPUT_SHOWN = "https://files.example.org/me/clip.mp4"
+
+      it("stays readable, without its query", async () => {
+        readInputMock.mockResolvedValueOnce({ data: { input_data: { videoUrl: INPUT } }, error: null })
+        await markJobFailed("j11", { error_message: `Failed to download: ${INPUT} (403)`, error_detail: `GET ${INPUT} returned 403` })
+        const arg = updateMock.mock.calls[0]![0]
+        expect(arg.error_message).toBe(`Failed to download: ${INPUT_SHOWN} (403)`)
+        expect(arg.error_detail).toBe(`GET ${INPUT_SHOWN} returned 403`)
+        expect(JSON.stringify(arg)).not.toContain("t0p")
+      })
+
+      it("is found by its host and path when the text already names it without its query", async () => {
+        readInputMock.mockResolvedValueOnce({ data: { input_data: { refs: [{ url: INPUT }] } }, error: null })
+        await markJobFailed("j12", { error_message: `Failed to download: ${INPUT_SHOWN} (404)` })
+        expect(updateMock.mock.calls[0]![0].error_message).toBe(`Failed to download: ${INPUT_SHOWN} (404)`)
+      })
+
+      it("beside another service's link in one message: the input is shown, the other replaced", async () => {
+        readInputMock.mockResolvedValueOnce({ data: { input_data: { videoUrl: INPUT } }, error: null })
+        await markJobFailed("j13", { error_message: `Could not join ${INPUT} with ${SIGNED}.` })
+        expect(updateMock.mock.calls[0]![0].error_message).toBe(`Could not join ${INPUT_SHOWN} with [link].`)
+      })
+
+      it("only outside a `__` key: a link the platform noted on the job is not the person's", async () => {
+        readInputMock.mockResolvedValueOnce({ data: { input_data: { __videoRoute: { resultUrl: SIGNED } } }, error: null })
+        await markJobFailed("j14", { error_message: `Failed to download: ${SIGNED} (403)` })
+        expect(updateMock.mock.calls[0]![0].error_message).toBe("Failed to download: [link] (403)")
+      })
+
+      it("is cut at 500 characters after it is shortened", async () => {
+        readInputMock.mockResolvedValueOnce({ data: { input_data: { videoUrl: INPUT } }, error: null })
+        const head = "a".repeat(470)
+        await markJobFailed("j15", { error_message: `${head} ${INPUT} ${SIGNED}` })
+        const msg = String(updateMock.mock.calls[0]![0].error_message)
+        expect(msg).toBe(`${head} ${INPUT_SHOWN} [link]`.slice(0, 500))
+        expect(msg).toHaveLength(500)
+        expect(msg).not.toContain("t0p")
+      })
+
+      it("a request that cannot be read withholds every such link", async () => {
+        readInputMock.mockRejectedValueOnce(new Error("connection reset"))
+        const ok = await markJobFailed("j16", { error_message: `Failed to download: ${INPUT} (403)` })
+        expect(ok).toBe(true)
+        expect(updateMock.mock.calls[0]![0].error_message).toBe("Failed to download: [link] (403)")
+      })
+    })
+  })
+
   it("writes error_detail when given (null included — the honest answer)", async () => {
     await markJobFailed("j6", { error_message: "x", error_detail: null })
     expect(updateMock.mock.calls[0]![0]).toHaveProperty("error_detail", null)
@@ -173,6 +273,7 @@ describe("markJobFailed — raw network words never reach error_message", () => 
   beforeEach(() => {
     vi.clearAllMocks()
     selectMock.mockResolvedValue({ data: [{ id: "j1" }], error: null })
+    readInputMock.mockResolvedValue({ data: { input_data: {} }, error: null })
   })
 
   it.each(["fetch failed", "TypeError: fetch failed", "terminated", "read ECONNRESET", "other side closed", "The operation was aborted due to timeout"])(

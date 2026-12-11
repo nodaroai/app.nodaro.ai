@@ -18,9 +18,10 @@ afterEach(async () => {
 
 async function testApp(opts: { logStream?: PassThrough } = {}): Promise<TestApp> {
   open = await buildTestApp(async (app, deps) => {
-    await app.register(editorAgentRoutes, { ...deps, pingMs: 200 })
-    await app.register(editorAgentInternalRoutes, deps)
-    await app.register(editorAgentInternalCrewRoutes, deps)
+    await app.register(editorAgentRoutes, { ...deps, pingMs: 200, crew: true })
+    // Crews and shows on, as on a deployment that turned them on (EDITOR_AGENT_FEATURES=crew).
+    await app.register(editorAgentInternalRoutes, { ...deps, crew: true })
+    await app.register(editorAgentInternalCrewRoutes, { ...deps, crew: true })
   }, opts)
   return open
 }

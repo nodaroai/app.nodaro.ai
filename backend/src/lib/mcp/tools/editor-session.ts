@@ -15,6 +15,7 @@
 import { z } from "zod"
 import { passesGate } from "../tool-schemas.js"
 import { hasScope } from "../../scopes.js"
+import { editorAgentFeatureOn } from "../../config.js"
 import { EDITOR_WRITE_SCOPE, FRAME_BUDGET_PER_HOUR, FRAME_WIDTHS, FRAMES_COMMANDS_PER_MINUTE, MAX_FRAMES, PROJECT_REF_PATTERN } from "../editor-session-limits.js"
 import type { McpSession } from "../session.js"
 import type { RegisterOpts } from "./verbs-image.js"
@@ -82,7 +83,8 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
       title: "Get Editor Session",
       description:
         "Read an editor session: state (waiting_for_tab, connected, tab_away, ended, with ended_reason), whether the editor in the tab is ready, " +
-        "when it ends, can_edit, and media_adds: the state of each file editor_add_media asked the tab to add (requested, fetching, importing, then added or placed with its media_id, or failed with a reason). " +
+        // The crew only where the deployment offers it (editor_set_crew exists only there).
+        `when it ends, can_edit, ${editorAgentFeatureOn("crew") ? "crew (as editor_set_crew declared it), " : ""}and media_adds: the state of each file editor_add_media asked the tab to add (requested, fetching, importing, then added or placed with its media_id, or failed with a reason). ` +
         "Call it after opening a session until state is connected, and after editor_add_media until each item is added, placed or failed. Free.",
       inputSchema: { ...editorSessionArgs },
       annotations: { readOnlyHint: true, openWorldHint: false },

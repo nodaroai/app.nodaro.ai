@@ -895,6 +895,42 @@ describe("get_app_run tool", () => {
     expect(result.content[0]?.text).toContain('"outcome": "nothing_new"')
   })
 
+  it("names each output's model from its request, never the supplier that ran it (a routed run's least of all)", async () => {
+    const execution = {
+      id: JOB_UUID,
+      status: "completed",
+      workflow_id: JOB_UUID_2,
+      error_message: null,
+      user_id: "u1",
+      node_states: {
+        a: { status: "completed", nodeType: "extend-video", jobId: "job-routed", output: { videoUrl: "https://cdn.test/a.mp4" } },
+        b: { status: "completed", nodeType: "generate-video", jobId: "job-default", output: { videoUrl: "https://cdn.test/b.mp4" } },
+        c: { status: "completed", nodeType: "generate-video", jobId: "job-routed-bare", output: { videoUrl: "https://cdn.test/c.mp4" } },
+      },
+    }
+    const workflow = { nodes: [] }
+    ;(supabase.from as unknown as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce(makeChainableSingle(execution))
+      .mockReturnValueOnce(makeChainableSingle(workflow))
+      .mockReturnValueOnce(makeChainable([
+        { id: "job-routed", input_data: { provider: "happywan-extend" }, provider: "route-supplier", provider_kind: "alternate-route", completed_at: "2026-12-10T10:00:00Z", created_at: "2026-12-10T09:59:00Z" },
+        { id: "job-default", input_data: { provider: "happywan" }, provider: "kie", provider_kind: "kie-standard", completed_at: "2026-12-10T10:00:00Z", created_at: "2026-12-10T09:59:00Z" },
+        // A routed run whose request names no model: no model at all, never the supplier.
+        { id: "job-routed-bare", input_data: {}, provider: "route-supplier", provider_kind: "alternate-route", completed_at: "2026-12-10T10:00:00Z", created_at: "2026-12-10T09:59:00Z" },
+      ]))
+    const server = buildServer()
+    registerGallery({ server, session: readSession(), fastify: Fastify() })
+    const result = await callTool(server, "get_app_run", { execution_id: JOB_UUID })
+    expect(result.isError).toBeUndefined()
+    const sc = result.structuredContent as { outputs: Array<{ url: string; model?: string }> }
+    expect(sc.outputs.map((o) => [o.url, o.model])).toEqual([
+      ["https://cdn.test/a.mp4", "happywan-extend"],
+      ["https://cdn.test/b.mp4", "happywan"],
+      ["https://cdn.test/c.mp4", undefined],
+    ])
+    expect(JSON.stringify(result)).not.toContain("route-supplier")
+  })
+
   it("attacker: a node_states jobId naming another user's job adds none of its prompt or model", async () => {
     // node_states was client-writable before 474, so a jobId in it is a
     // pointer: the enrichment reads the caller's own jobs only.

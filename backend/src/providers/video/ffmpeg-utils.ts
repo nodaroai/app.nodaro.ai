@@ -10,6 +10,7 @@ import { Readable, Transform } from "node:stream"
 import { safeFetch } from "../../lib/safe-fetch.js"
 import { DownloadIncompleteError, writeDownloadToFile } from "../../lib/download-incomplete.js"
 import { isOwnStoredFileUrl } from "../../lib/own-storage-url.js"
+import { linkForErrorText } from "../../lib/own-links.js"
 import {
   assertSafeProbeSource,
   containerRefusalOf,
@@ -359,7 +360,7 @@ async function readOwnStoredObject(
 ): Promise<boolean> {
   const left = bounds.timeLeft()
   if (left <= 0) {
-    throw Object.assign(new Error(`Download timeout: no time left to read ${url}`), { name: "TimeoutError" })
+    throw Object.assign(new Error(`Download timeout: no time left to read ${linkForErrorText(url)}`), { name: "TimeoutError" })
   }
   try {
     const { downloadR2ObjectToFile } = await import("../../lib/storage.js")
@@ -372,7 +373,7 @@ async function readOwnStoredObject(
     })
     return true
   } catch (err) {
-    if (isStorageNotFound(err)) throw new Error(`Failed to download: ${url} (404)`)
+    if (isStorageNotFound(err)) throw new Error(`Failed to download: ${linkForErrorText(url)} (404)`)
     if (isDownloadByteCapError(err) || bounds.signal?.aborted || bounds.timeLeft() <= 0) throw err
     // Visible, so a storage that is always failing here (credentials, a
     // bucket name) does not just quietly add its retries to every download.
@@ -404,7 +405,7 @@ async function downloadOverHttpDefault(
   // A `TimeoutError`, as the flat timer's rejection was: a caller may tell a
   // timeout from another failure by its name.
   const abortWith = (what: string) => {
-    if (!ctrl.signal.aborted) ctrl.abort(Object.assign(new Error(`Download timeout: ${what}: ${url}`), { name: "TimeoutError" }))
+    if (!ctrl.signal.aborted) ctrl.abort(Object.assign(new Error(`Download timeout: ${what}: ${linkForErrorText(url)}`), { name: "TimeoutError" }))
   }
   const onCallerAbort = () => { if (!ctrl.signal.aborted) ctrl.abort(o.signal!.reason) }
   if (o.signal?.aborted) onCallerAbort()
@@ -420,7 +421,7 @@ async function downloadOverHttpDefault(
   const left = o.budgetMs === undefined ? undefined : remaining
   try {
     let phase: ReturnType<typeof setTimeout> | undefined
-    if (remaining <= 0) throw Object.assign(new Error(`Download timeout: no time left to read ${url}`), { name: "TimeoutError" })
+    if (remaining <= 0) throw Object.assign(new Error(`Download timeout: no time left to read ${linkForErrorText(url)}`), { name: "TimeoutError" })
     if (left !== undefined) {
       // A caller on a budget: one hard total over the response AND the body.
       timers.push(setTimeout(() => abortWith(`over its ${seconds(o.budgetMs!)} limit`), left))
@@ -478,7 +479,7 @@ async function downloadOverHttpBigMedia(
   const { deadlineAt } = call
   const ctrl = new AbortController()
   const abortWith = (what: string) => {
-    if (!ctrl.signal.aborted) ctrl.abort(new Error(`Download timeout: ${what}: ${url}`))
+    if (!ctrl.signal.aborted) ctrl.abort(new Error(`Download timeout: ${what}: ${linkForErrorText(url)}`))
   }
   // Every timer is OURS, so every abort names its limit; safeFetch's own timer
   // is only a backstop set past the overall ceiling.
@@ -508,7 +509,7 @@ async function downloadOverHttpBigMedia(
     const encoding = contentEncoding(response)
     if (response.ok && encoding) {
       await response.body?.cancel().catch(() => undefined)
-      throw new Error(`Download refused: the server sent a compressed body (Content-Encoding: ${encoding}) though an uncompressed one was requested: ${url}`)
+      throw new Error(`Download refused: the server sent a compressed body (Content-Encoding: ${encoding}) though an uncompressed one was requested: ${linkForErrorText(url)}`)
     }
     await saveResponse(url, dest, response, maxBytes, {
       signal: ctrl.signal,
@@ -579,13 +580,13 @@ async function saveResponse(
         hooks.onFallback?.()
         const bounds = hooks.storageFallback.bounds()
         if (bounds.timeoutMs <= 0) {
-          throw Object.assign(new Error(`Download timeout: no time left for the storage fallback: ${url}`), { name: "TimeoutError" })
+          throw Object.assign(new Error(`Download timeout: no time left for the storage fallback: ${linkForErrorText(url)}`), { name: "TimeoutError" })
         }
         await downloadR2ObjectToFile(key, dest, bounds)
         return
       }
     }
-    throw new Error(`Failed to download: ${url} (${response.status})`)
+    throw new Error(`Failed to download: ${linkForErrorText(url)} (${response.status})`)
   }
   const capped = maxBytes !== undefined && maxBytes > 0 && Number.isFinite(maxBytes)
   const header = response.headers?.get?.("content-length")?.trim()
@@ -594,7 +595,7 @@ async function saveResponse(
     // A body that says up front it is over the cap fails at the headers
     // (unencoded only: an encoded length is not the size on disk).
     await response.body?.cancel().catch(() => undefined)
-    throw new Error(`Download exceeds ${Math.round(maxBytes / (1024 * 1024))} MB: ${url}`)
+    throw new Error(`Download exceeds ${Math.round(maxBytes / (1024 * 1024))} MB: ${linkForErrorText(url)}`)
   }
   if (hooks.onSource) {
     const type = response.headers?.get?.("content-type")
@@ -633,7 +634,7 @@ async function saveResponse(
     stages.push(new Transform({
       transform(chunk: Buffer, _enc, cb) {
         total += chunk.length
-        if (total > maxBytes) cb(new Error(`Download exceeds ${Math.round(maxBytes / (1024 * 1024))} MB: ${url}`))
+        if (total > maxBytes) cb(new Error(`Download exceeds ${Math.round(maxBytes / (1024 * 1024))} MB: ${linkForErrorText(url)}`))
         else cb(null, chunk)
       },
     }))
@@ -1485,7 +1486,7 @@ export async function readOwnStoredCopy<T>(
     throw new ProbeSourceBlockedError("address", "probeVideoSource: blocked — only a file of this install's own storage is read from it")
   }
   const timeoutMs = Math.min(DOWNLOAD_TIMEOUT_MS, opts.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS)
-  if (!(timeoutMs > 0)) throw Object.assign(new Error(`Download timeout: no time left to read ${url}`), { name: "TimeoutError" })
+  if (!(timeoutMs > 0)) throw Object.assign(new Error(`Download timeout: no time left to read ${linkForErrorText(url)}`), { name: "TimeoutError" })
   const dir = await createWorkDir("probe-own-storage")
   try {
     const local = join(dir, "input")

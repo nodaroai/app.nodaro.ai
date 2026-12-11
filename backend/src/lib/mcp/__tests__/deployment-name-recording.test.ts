@@ -52,6 +52,7 @@ vi.stubGlobal("fetch", async () => {
 })
 
 const { buildMcpServer } = await import("../server.js")
+const { config } = await import("../../config.js")
 const { sweepLane, SWEEP_STATUSES, normalizedReply } = await import("./_name-sweep.js")
 import { setLlmMeteredSchemaReadyForTesting } from "../../llm-metered-schema-gate.js"
 import { ALL_SCOPES } from "../../scopes.js"
@@ -68,10 +69,20 @@ describe("the lane beside its tool list, recorded with nothing configured", () =
     const actual: Record<string, Record<string, Digest>> = {}
     const dump = process.env.DEPLOYMENT_NAME_RECORDING_DUMP
     if (dump) mkdirSync(dump, { recursive: true })
-    for (const cloud of [true, false]) {
+    // Each edition with no editor agent feature on (the default), and Cloud with crews on (EDITOR_AGENT_FEATURES=crew).
+    for (const [edition, cloud, features] of [
+      ["cloud", true, []],
+      ["community", false, []],
+      ["cloud+crew", true, ["crew"]],
+    ] as const) {
       credits = cloud
-      const edition = cloud ? "cloud" : "community"
-      const surface = await sweepLane({ buildMcpServer: buildMcpServer as never, scopes: ALL_SCOPES })
+      config.EDITOR_AGENT_FEATURES = [...features]
+      let surface: Awaited<ReturnType<typeof sweepLane>>
+      try {
+        surface = await sweepLane({ buildMcpServer: buildMcpServer as never, scopes: ALL_SCOPES })
+      } finally {
+        config.EDITOR_AGENT_FEATURES = []
+      }
       const entry: Record<string, Digest> = {
         initialize: digest([surface.initialize]),
         resources: digest([surface.resourcesList, surface.resourceTemplates, ...Object.entries(surface.resources).map(([uri, page]) => `${uri}\n${page}`)]),

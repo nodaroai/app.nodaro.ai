@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { hasUrlParserHazard } from "@nodaro/shared/video"
 import { isOurCdnUrl } from "../../lib/cdn-host.js"
+import { editorAgentFeatureOn } from "../../lib/config.js"
 import { isMissingTableError } from "../../lib/postgrest-errors.js"
 import { readProject } from "../lib/editor-projects/rows.js"
 import { sendRefusal, tabErrorOf } from "../lib/editor-agent/errors.js"
@@ -29,7 +30,7 @@ import {
 } from "../lib/editor-agent/keys.js"
 import { commandIdsOf, editorAgentRelay, type FramesAsked, type Relay } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
-import { editorAgentSessions, type SessionStore } from "../lib/editor-agent/sessions.js"
+import { editorAgentSessions, type SessionStore, type SessionView } from "../lib/editor-agent/sessions.js"
 import { showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
 
@@ -58,6 +59,9 @@ import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
  * always tell an outside agent from the editor's crew. An undo names its
  * batch, so one sent by batch id alone still undoes any batch.
  *
+ * A `show` exists only where the deployment has turned crews on
+ * (`EDITOR_AGENT_FEATURES` lists `crew`); elsewhere it is refused as a kind
+ * the route does not know (400 `validation_error`), as before shows existed.
  * A `show` (`ee/lib/editor-agent/show.ts`) is drawn by a tab that says it runs
  * shows (when it pairs or rejoins, and with every heartbeat; `tab_outdated`
  * otherwise), at most `SHOWS_PER_MINUTE` a minute per session
@@ -123,7 +127,8 @@ function isOwnStorageAddress(url: string): boolean {
 
 const agent = agentArg
 const label = labelArg
-const commandBody = z.discriminatedUnion("kind", [
+/** Every command kind but a show. */
+const COMMANDS = [
   z.object({ kind: z.literal("timeline"), args: z.object({ withOperations: z.boolean().default(false) }).strict() }).strict(),
   z.object({ kind: z.literal("apply"), args: applyArgs }).strict(),
   // The batch it undoes, as the apply that made it answered: the tab undoes it only while it is the newest change.
@@ -171,17 +176,28 @@ const commandBody = z.discriminatedUnion("kind", [
         .strict(),
     })
     .strict(),
-  z.object({ kind: z.literal("show"), args: showArgs }).strict(),
-])
+] as const
+const commandBody = z.discriminatedUnion("kind", [...COMMANDS, z.object({ kind: z.literal("show"), args: showArgs }).strict()])
+/** Where crews are off there is no show: a show is refused as any kind the route does not know (400), as before shows existed. */
+const commandBodyWithoutShow = z.discriminatedUnion("kind", [...COMMANDS])
+
+/** A session's view with no crew in it. */
+function withoutCrew(view: SessionView): Omit<SessionView, "crew"> {
+  const { crew: _crew, ...rest } = view
+  return rest
+}
 
 export interface EditorAgentInternalRouteDeps {
   store?: SessionStore
   relay?: Relay
+  /** Whether crews and shows are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
+  crew?: boolean
 }
 
 export async function editorAgentInternalRoutes(app: FastifyInstance, deps: EditorAgentInternalRouteDeps = {}): Promise<void> {
   const store = () => deps.store ?? editorAgentSessions()
   const relay = () => deps.relay ?? editorAgentRelay()
+  const crewOn = deps.crew ?? editorAgentFeatureOn("crew")
   // Frames cost the tab a render and this server storage: a tighter limit than other commands, asked only of frames.
   const framesLimit = app.createRateLimit({
     max: FRAMES_COMMANDS_PER_MINUTE,
@@ -237,7 +253,9 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       if (!agent) return reply
       const record = await ownSession(req, reply, agent, { live: false })
       if (!record) return reply
-      return reply.header("cache-control", "no-store").send(await store().view(record))
+      const view = await store().view(record)
+      // Where crews are off the view names none (one declared before they were turned off included).
+      return reply.header("cache-control", "no-store").send(crewOn ? view : withoutCrew(view))
     }),
   )
 
@@ -263,7 +281,7 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       const agent = agentOf(req, reply)
       if (!agent) return reply
       const userId = agent.userId
-      const body = bodyOf(commandBody, req, reply)
+      const body = bodyOf(crewOn ? commandBody : commandBodyWithoutShow, req, reply)
       if (!body) return reply
       const record = await ownSession(req, reply, agent, { live: true })
       if (!record) return reply

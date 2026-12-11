@@ -26,7 +26,7 @@ import { COMMAND_BUDGET_MS, SHOW_DRAW_MAX_MS, SHOW_EDIT_BUDGET_MS } from "./keys
  */
 export const SHOW_TARGET_PATTERN = /^(lane|tool|rail|panel|prop|workspace|tabs|timeline|transport|preview|media)(\.[a-z0-9-]+)+(:[A-Za-z0-9_-]{1,128})?$/
 /** An item or track id, as the editor's timeline gives them. */
-const EDITOR_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
+export const EDITOR_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 export const SHOW_NOTE_MAX = 80
 export const SHOW_SAY_MAX = 120
 export const SHOW_HIGHLIGHTS_MAX = 8

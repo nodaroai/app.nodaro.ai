@@ -1,4 +1,5 @@
 import { withoutVideoRouteSecrets } from "../public-job-data.js"
+import { isRouteTaskId, noteRoutedPluginJob, pluginOutputToWrite, withRouteValuesRestored, withoutRouteHeld } from "./routed-plugin-output.js"
 import { assemblyRecoveryColumns } from "../video-assembly-manifest.js"
 import { rowlessRouteTaskOf } from "../video-route-decision.js"
 import { rowlessSegmentDone } from "../alternate-route.js"
@@ -190,6 +191,7 @@ import { combineVideos as combineVideosCore } from "../../providers/video/combin
 import { extractTailToFile } from "../../providers/video/extract-tail.js"
 import { APPLY_EDL_LABEL, renderEdlTimeline } from "../../providers/video/edl-timeline.js"
 import { DeterministicJobError } from "../deterministic-job-error.js"
+import { ROUTED_RESULT_NOT_STORED_MESSAGE } from "../routed-output-links.js"
 import { llmCompleteStructured } from "../llm-client.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { type LlmReasoningEffort, getLlmModel } from "@nodaro/shared/llm-models"
@@ -279,11 +281,25 @@ function toReconcileOpts(
 function toVideoReconcileOpts(
   options: { onTaskCreated?: (taskId: string) => void | Promise<void>; routeToken?: string; routeSegmentKey?: string } | undefined,
 ): ReconcileOpts {
-  return { ...toReconcileOpts(options), routeRowless: true, ...(options?.routeToken ? { routeToken: options.routeToken } : {}), ...(options?.routeSegmentKey ? { routeSegmentKey: options.routeSegmentKey } : {}) }
+  const onTaskCreated = options?.onTaskCreated
+  // A route task id handed to the plugin marks its job as one that used the
+  // route, so the toolkit holds what it stores (./routed-plugin-output.ts).
+  const noting = onTaskCreated
+    ? {
+        ...options,
+        onTaskCreated: (taskId: string) => {
+          if (isRouteTaskId(taskId)) noteRoutedPluginJob(getJobId())
+          return onTaskCreated(taskId)
+        },
+      }
+    : options
+  return { ...toReconcileOpts(noting), routeRowless: true, ...(options?.routeToken ? { routeToken: options.routeToken } : {}), ...(options?.routeSegmentKey ? { routeSegmentKey: options.routeSegmentKey } : {}) }
 }
 
 /** A routed segment's result names what the route billed (`PluginVideoGenResult.routed`). */
 function withRouted(result: { url: string; kieTaskId?: string; routedVia?: string; cost?: number | null; routedCredits?: number | null }): PluginVideoGenResult {
+  // The route's own link goes to the plugin; what the plugin stores of it is held (./routed-plugin-output.ts).
+  if (result.routedVia) noteRoutedPluginJob(getJobId())
   return {
     url: result.url,
     taskId: result.kieTaskId,
@@ -505,6 +521,8 @@ async function getVideoTaskStatus(
   // A routed segment's id is the route's own: read through the route, never the default upstream.
   const routed = rowlessRouteTaskOf(taskId)
   if (routed) {
+    // A resume reading the route's task: what the plugin stores of it is held (./routed-plugin-output.ts).
+    noteRoutedPluginJob(getJobId())
     const service = getPluginServicesForRoute().alternateRoutes
     if (!service) return { state: "processing" }
     try {
@@ -751,21 +769,29 @@ async function probeVideoMeta(
  * clobber it wholesale.
  */
 async function updateJobCheckpoint(jobId: string, patch: Record<string, unknown>): Promise<void> {
-  const { data, error } = await supabase.from("jobs").select("output_data").eq("id", jobId).single()
+  const { data, error } = await supabase.from("jobs").select("output_data, input_data").eq("id", jobId).single()
   if (error) {
     throw new Error(`Failed to read checkpoint for job ${jobId}: ${error.message}`)
   }
   const existing = (data?.output_data as Record<string, unknown> | null) ?? {}
+  // A run that used the route: its route links and task ids are held where
+  // the owner cannot read them, and given back on the checkpoint's read
+  // (./routed-plugin-output.ts). Every other run is written as before.
+  const merged = withoutVideoRouteSecrets({ ...withRouteValuesRestored(existing), ...patch })
   await supabase
     .from("jobs")
-    .update({ output_data: withoutVideoRouteSecrets({ ...existing, ...patch }) })
+    .update({ output_data: pluginOutputToWrite(jobId, merged, { request: data?.input_data, stored: existing }) })
     .eq("id", jobId)
 }
 
-/** `tk.jobs.readJobCheckpoint` — read-only counterpart of `updateJobCheckpoint`. */
+/**
+ * `tk.jobs.readJobCheckpoint` — read-only counterpart of `updateJobCheckpoint`:
+ * the checkpoint as the plugin wrote it, the route values a routed run's
+ * writes held put back (./routed-plugin-output.ts).
+ */
 async function readJobCheckpoint(jobId: string): Promise<Record<string, unknown> | null> {
   const { data } = await supabase.from("jobs").select("output_data").eq("id", jobId).single()
-  return (data?.output_data as Record<string, unknown> | null) ?? null
+  return withRouteValuesRestored((data?.output_data as Record<string, unknown> | null) ?? null)
 }
 
 /** Server-only storage for Recast's pre-watermark remux input. */
@@ -840,7 +866,8 @@ async function findJobByIdempotencyKey(
     ...(data.privateUgcAdmission != null ? { privateUgcAdmission: data.privateUgcAdmission } : {}),
     status: data.status as string,
     input_data: (data.input_data as Record<string, unknown> | null) ?? null,
-    output_data: (data.output_data as Record<string, unknown> | null) ?? null,
+    // Without the values a routed run's writes held (only the checkpoint read gives them back: ./routed-plugin-output.ts).
+    output_data: withoutRouteHeld((data.output_data as Record<string, unknown> | null) ?? null),
     error_message: (judged.error_message as string | null) ?? null,
   }
 }
@@ -993,12 +1020,22 @@ async function pluginMarkJobCompleted(
   output: Record<string, unknown>,
   extraColumns?: Record<string, unknown>,
 ): Promise<boolean> {
-  const { data, error } = await supabase.from("jobs").select("output_data, job_type, user_id, should_watermark").eq("id", jobId).single()
+  const { data, error } = await supabase.from("jobs").select("output_data, input_data, job_type, user_id, should_watermark").eq("id", jobId).single()
   if (error) {
     throw new Error(`Failed to read output_data for job ${jobId}: ${error.message}`)
   }
   const existing = (data?.output_data as Record<string, unknown> | null) ?? {}
-  const nextOutput = withoutVideoRouteSecrets({ ...existing, ...output })
+  // A run that used the route: its route links and task ids are held where the owner cannot read them (./routed-plugin-output.ts).
+  const merged = withoutVideoRouteSecrets({ ...withRouteValuesRestored(existing), ...output })
+  const nextOutput = pluginOutputToWrite(jobId, merged, { request: (data as { input_data?: unknown } | null)?.input_data, stored: existing })
+  // A routed run whose result is not a file of this install is never
+  // completed (and charged) without it: final, failed and refunded by the
+  // plugin's failure path (as the completion funnel does, lib/job-finalize.ts).
+  const heldResult = (["videoUrl", "imageUrl", "audioUrl"] as const).filter((key) => typeof merged[key] === "string" && nextOutput[key] === undefined)
+  if (heldResult.length > 0) {
+    console.error(`[private-plugins] job ${jobId}: a routed run's result (${heldResult.join(", ")}) is not a file of this install's storage; not completed`)
+    throw new DeterministicJobError(ROUTED_RESULT_NOT_STORED_MESSAGE)
+  }
   // A finished video the clients play: its CDN light copies are warmed for the first viewer (never awaited).
   const jobType = (data as { job_type?: unknown } | null)?.job_type
   // `output` merges into output_data; `extraColumns` (optional) spread as real
@@ -1123,7 +1160,8 @@ function toPluginJobRow(data: unknown): PluginJobRow {
     id: row.id,
     status: row.status,
     user_id: row.user_id ?? null,
-    output_data: row.output_data ?? null,
+    // Without the values a routed run's writes held (only the checkpoint read gives them back: ./routed-plugin-output.ts).
+    output_data: withoutRouteHeld(row.output_data ?? null),
     error_message: row.error_message ?? null,
     job_type: row.job_type,
     input_data: row.input_data ?? null,
@@ -1188,6 +1226,20 @@ function pluginHttpRefusalOf(err: unknown): PluginHttpError | null {
 }
 
 /**
+ * A plugin's new job row with its output held as every toolkit write holds a
+ * routed run's (./routed-plugin-output.ts): a row copied from one that used
+ * the route (a fork of a run) keeps its route links and task ids out of the
+ * owner's reach. Decided by what the row itself holds; any other row is
+ * inserted exactly as given.
+ */
+function withRouteValuesHeldOnInsert<R extends Record<string, unknown>>(row: R): R {
+  const output = row.output_data
+  if (output === null || typeof output !== "object" || Array.isArray(output)) return row
+  const held = pluginOutputToWrite(null, output as Record<string, unknown>, { request: row.input_data })
+  return held === output ? row : { ...row, output_data: held }
+}
+
+/**
  * `tk.http.insertJobWithProvenance` — `insertJobIdempotent` for a plugin
  * route: the request's session, origin, surface and payer pair are stamped and
  * the job-policy gate runs, exactly as for a core route's job. A refusal of the
@@ -1199,7 +1251,7 @@ async function insertJobWithProvenance(
   idempotencyKey: string | null | undefined,
 ): Promise<{ id: string; created: boolean }> {
   try {
-    const result = await insertJobIdempotent<{ id: string }>(req, row, idempotencyKey)
+    const result = await insertJobIdempotent<{ id: string }>(req, withRouteValuesHeldOnInsert(row), idempotencyKey)
     return { id: result.row.id, created: result.created }
   }
   catch (err) {
@@ -1227,7 +1279,7 @@ async function insertJobWithIdempotencyKey(
   billingContext?: PluginBillingContext,
   req?: FastifyRequest,
 ): Promise<{ id: string; created: boolean }> {
-  const row = { ...(req ? jobSourceColumns(req) : {}), ...data, ...billingPairColumns(billingContext) }
+  const row = withRouteValuesHeldOnInsert({ ...(req ? jobSourceColumns(req) : {}), ...data, ...billingPairColumns(billingContext) })
   try {
     const result = await insertStampedJobIdempotent<{ id: string }>(row, idempotencyKey)
     if (req && result.created) await keepStepsOfRun(req, [result.row.id])
@@ -1321,10 +1373,23 @@ async function pluginMarkJobFailed(jobId: string, errorMessage: string, detail?:
  */
 async function pluginMarkJobFailedWithOutput(jobId: string, errorMessage: string,
   outputData: Record<string, unknown>, detail?: string | null): Promise<boolean> {
+  // A run that used the route: its route links and task ids are held where
+  // the owner cannot read them, as every toolkit write holds them
+  // (./routed-plugin-output.ts). The stored row is read for the request and
+  // for what earlier writes held; a read that fails leaves the decision to
+  // what is written and what this process handed the job.
+  type StoredRow = { output_data?: unknown; input_data?: unknown }
+  let row: StoredRow | null = null
+  try {
+    const { data } = await supabase.from("jobs").select("output_data, input_data").eq("id", jobId).maybeSingle()
+    row = (data as StoredRow | null) ?? null
+  } catch {
+    row = null
+  }
   return markJobFailed(jobId, {
     error_message: errorMessage,
     error_detail: redactProviderDetail(detail) ?? null,
-    extra: { output_data: outputData },
+    extra: { output_data: pluginOutputToWrite(jobId, withoutVideoRouteSecrets(outputData), { request: row?.input_data, stored: row?.output_data }) },
   })
 }
 
@@ -1585,7 +1650,8 @@ async function readOwnedJob(jobId: string, userId: string): Promise<PluginOwnedR
     id: row.id as string,
     status: row.status as string,
     input_data: (row.input_data as Record<string, unknown> | null) ?? {},
-    output_data: (row.output_data as Record<string, unknown> | null) ?? null,
+    // Without the values a routed run's writes held (only the checkpoint read gives them back: ./routed-plugin-output.ts).
+    output_data: withoutRouteHeld((row.output_data as Record<string, unknown> | null) ?? null),
     created_at: row.created_at as string,
     completed_at: (row.completed_at as string | null) ?? null,
     error_hint: (row.error_hint as PluginJobErrorHint | null | undefined) ?? null,

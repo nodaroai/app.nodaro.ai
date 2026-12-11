@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify"
+import { editorAgentFeatureOn } from "../../lib/config.js"
 import { agentOf, onlyTheMcpHop, ownSessionOf, perUser, type SessionRequest } from "../lib/editor-agent/agent-gate.js"
 import { crewBody, resolveCrew, type CrewEntry } from "../lib/editor-agent/crew.js"
 import { sendRefusal } from "../lib/editor-agent/errors.js"
@@ -32,10 +33,16 @@ import { editorAgentSessions, type SessionRecord, type SessionStore } from "../l
  *
  * Nothing here is logged: names and roles are the agent's own words, and can
  * be personal.
+ *
+ * The route exists only where the deployment has turned crews on
+ * (`EDITOR_AGENT_FEATURES` lists `crew`): elsewhere it is not registered, and
+ * a call finds no route (404), as before crews existed.
  */
 
 export interface EditorAgentInternalCrewRouteDeps {
   store?: SessionStore
+  /** Whether crews are on; read from `EDITOR_AGENT_FEATURES` when the route registers, unless given. */
+  crew?: boolean
 }
 
 /**
@@ -58,6 +65,7 @@ async function shownTo(record: SessionRecord, receivers: number, liveStream: () 
 }
 
 export async function editorAgentInternalCrewRoutes(app: FastifyInstance, deps: EditorAgentInternalCrewRouteDeps = {}): Promise<void> {
+  if (!(deps.crew ?? editorAgentFeatureOn("crew"))) return
   const store = () => deps.store ?? editorAgentSessions()
   const ownSession = ownSessionOf(store)
 

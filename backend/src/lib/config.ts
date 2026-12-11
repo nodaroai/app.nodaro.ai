@@ -88,6 +88,16 @@ function isBareHttpOrigin(value: string): boolean {
   }
 }
 
+/**
+ * The editor agent features a deployment may turn on (`EDITOR_AGENT_FEATURES`):
+ * each a family of MCP editor-session tools, with the routes only they reach.
+ * - `crew`: `editor_set_crew` and `editor_show`, the crew route
+ *   (`PUT /v1/editor-agent/internal/sessions/:sid/crew`) and the `show` command.
+ * A family added later is a name of its own here.
+ */
+export const EDITOR_AGENT_FEATURE_NAMES = ["crew"] as const
+export type EditorAgentFeature = (typeof EDITOR_AGENT_FEATURE_NAMES)[number]
+
 export const envSchema = z.object({
   SUPABASE_URL: z.string().url(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
@@ -715,6 +725,20 @@ export const envSchema = z.object({
     (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
     z.coerce.number().int().min(0).max(100000).optional(),
   ),
+  /**
+   * The editor agent features this deployment offers (`EDITOR_AGENT_FEATURE_NAMES`),
+   * as a comma list: `crew` turns on the MCP tools `editor_set_crew` and
+   * `editor_show` and the routes they reach. Any case; spaces, blanks and
+   * repeats are ignored. Unset or blank: none, and those tools and routes do
+   * not exist here (Cloud only either way: the editor sessions are). A name
+   * that is not a feature stops the boot, so a typo never ships a deployment
+   * without the feature it meant to turn on. Read through
+   * `editorAgentFeatureOn()`.
+   */
+  EDITOR_AGENT_FEATURES: z.preprocess(
+    (v) => (typeof v === "string" ? [...new Set(v.split(",").map((name) => name.trim().toLowerCase()).filter((name) => name.length > 0))] : []),
+    z.array(z.enum(EDITOR_AGENT_FEATURE_NAMES)),
+  ),
   /** Multi-tenant organizations rollout gate (cloud only — see hasOrganizations()).
    *  Default OFF so the feature ships dark and is flipped on deliberately at
    *  launch; the migrations run everywhere regardless. Strict parsing like
@@ -923,6 +947,14 @@ export function isMultiUser(): boolean {
  */
 export function hasOrganizations(): boolean {
   return config.EDITION === "cloud" && config.ORGS_ENABLED
+}
+
+/**
+ * Whether this deployment offers an editor agent feature (`EDITOR_AGENT_FEATURES`).
+ * Read at every use, never kept: a test turns a feature on by setting the list.
+ */
+export function editorAgentFeatureOn(feature: EditorAgentFeature): boolean {
+  return config.EDITOR_AGENT_FEATURES.includes(feature)
 }
 
 /** The one Railway environment that fires scheduled workflows by default. */

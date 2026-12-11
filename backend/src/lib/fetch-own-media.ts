@@ -1,6 +1,5 @@
 import { safeFetch, type SafeFetchInit } from "./safe-fetch.js"
-import { isOurCdnUrl } from "./cdn-host.js"
-import { isConfiguredStorageUrl } from "./own-storage-url.js"
+import { isOwnMediaUrl } from "./own-links.js"
 import { sleep } from "./sleep.js"
 
 /**
@@ -50,25 +49,12 @@ import { sleep } from "./sleep.js"
 export const OWN_MEDIA_RETRY_DELAYS_MS: readonly number[] = [500, 1_500, 4_000]
 
 /**
- * True when `url` is served by THIS install: the configured CDN origin or
- * fallback host (cloud), or the configured public-storage subtree (self-host
- * MinIO behind the app origin, which `isOurCdnUrl` cannot match because it is
- * http and path-scoped).
- *
- * Reads `process.env` rather than `../lib/config.js` for exactly the reason
- * `own-storage-url.ts` documents: neither variable carries a Zod transform, so
- * the env string IS the config value, and this module is imported by provider
- * code whose test suites partially `doMock` the config module (vitest throws
- * on an export a mock factory did not define). An env read has no mock
- * surface, so a retry gate can never be the thing that breaks an unrelated
- * suite.
+ * True when `url` is served by THIS install. Defined in `./own-links.js` (a
+ * module with no heavy imports, which the failure funnel also loads) and
+ * re-exported here for the readers that have always imported it from this
+ * file.
  */
-export function isOwnMediaUrl(url: string): boolean {
-  return (
-    isOurCdnUrl(url, process.env.R2_PUBLIC_URL ?? "", process.env.R2_PUBLIC_FALLBACK_DOMAIN ?? "") ||
-    isConfiguredStorageUrl(url)
-  )
-}
+export { isOwnMediaUrl }
 
 /** A status from our own host that contradicts "we wrote this object". */
 function isTransientOwnMediaStatus(status: number): boolean {

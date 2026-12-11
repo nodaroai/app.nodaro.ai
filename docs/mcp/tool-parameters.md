@@ -822,6 +822,70 @@ Needs `editor:read` · Nodaro Cloud only.
 | `session_id` | string | yes | The session_id open_editor_session returned. |
 | `with_operations` | boolean |  | Also list the operations editor_apply_edits takes. Default false. |
 
+## `editor_set_crew`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `agents` | object[] | yes | 0–8 agents; [] clears the crew. At most 8 items. |
+| `agents[].agent` | string | yes | Its id (lowercase letters, digits, dashes), as editor_show names it. |
+| `agents[].name` | string | yes | Shown to the person: up to 24 characters, in one alphabet. From 1 to 96 characters. |
+| `agents[].color` | string |  | #rrggbb. Omit to be given one. |
+| `agents[].role` | string |  | One line on its card, up to 80 characters. From 1 to 320 characters. |
+| `agents[].home` | string |  | The lane it rests at. Default: video, audio, subtitle, text in turn. One of `lane.video`, `lane.audio`, `lane.subtitle`, `lane.text`, `lane.image`, `lane.adjustment`. |
+
+## `editor_show`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `agent` | string |  | Which crew member (its id from editor_set_crew; one not declared is drawn under a neutral name). Its edit is kept under it. Default "agent". |
+| `at` | object |  | Where it stands: target (a named place: lane.audio, tool.razor, timeline.item:&lt;id>), item_id, frame with track_id, or preview {x, y} from 0 to 1. |
+| `at.target` | string |  |  |
+| `at.item_id` | string |  |  |
+| `at.frame` | number |  | At least 0. |
+| `at.track_id` | string |  |  |
+| `at.preview` | object |  |  |
+| `at.preview.x` | number | yes |  |
+| `at.preview.y` | number | yes |  |
+| `gesture` | object |  | One motion; frames are the timeline's, x, y, w, h and slide from 0 to 1, duration_ms at most 3000. |
+| `gesture.kind` | string | yes | One of `click`, `drag`, `type`, `marquee`, `lasso`, `slide`, `cut`, `frame`, `progress`. |
+| `gesture.to` | object or number |  | At least 0. Only when `kind` is `drag` or `marquee` or `slide` or `cut` or `frame` (required there). |
+| `gesture.to.x` | number | yes |  |
+| `gesture.to.y` | number | yes |  |
+| `gesture.to.w` | number | yes |  |
+| `gesture.to.h` | number | yes |  |
+| `gesture.label` | string |  | From 1 to 40 characters. Only when `kind` is `drag` or `progress`. |
+| `gesture.duration_ms` | number |  | Only when `kind` is `drag` or `type` or `lasso` or `slide` or `cut` or `frame`. |
+| `gesture.text` | string |  | From 1 to 120 characters. Only when `kind` is `type` (required there). |
+| `gesture.track_id` | string |  | Only when `kind` is `marquee` or `cut` (required there). |
+| `gesture.from` | number or object |  | At least 0. Only when `kind` is `marquee` or `slide` or `cut` or `frame` (required there). |
+| `gesture.from.x` | number | yes |  |
+| `gesture.from.y` | number | yes |  |
+| `gesture.from.w` | number | yes |  |
+| `gesture.from.h` | number | yes |  |
+| `gesture.points` | object[] |  | From 2 to 200 items. Only when `kind` is `lasso` (required there). |
+| `gesture.points[].x` | number | yes |  |
+| `gesture.points[].y` | number | yes |  |
+| `gesture.value` | number |  | Only when `kind` is `progress` (required there). |
+| `mood` | string |  | One of `working`, `waiting`, `done`, `needs-you`. |
+| `note` | string |  | From 1 to 80 characters. |
+| `say` | string |  | From 1 to 120 characters. |
+| `highlights` | object[] |  | At most 8 items. |
+| `highlights[].item_id` | string |  |  |
+| `highlights[].track_id` | string |  |  |
+| `highlights[].from` | number |  | At least 0. |
+| `highlights[].to` | number |  | At least 0. |
+| `edit` | object |  | A batch as editor_apply_edits takes it. |
+| `edit.label` | string | yes | Shown in the editor's history. From 1 to 80 characters. |
+| `edit.ops` | object[] | yes | From 1 to 200 items. |
+| `edit.ops[].op` | string | yes | From 1 to 64 characters. |
+| `edit.expect_revision` | integer | yes | The revision the batch is built on. At least 0. |
+
 ## `editor_undo`
 
 Needs `editor:read` and `editor:write` · Nodaro Cloud only.

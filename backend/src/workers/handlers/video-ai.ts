@@ -1755,7 +1755,8 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
   // branch only — the two VEO branches are KIE-direct and leave it undefined.
   let upscaleMeta: ProviderResult | undefined
   // The draft finalize's result, kept the same way: it carries the render's cost.
-  let finalizeMeta: Awaited<ReturnType<typeof runSeedanceDraftFinalize>> | undefined
+  // A draft the route made carries `routedVia`: its job records the supplier the route names, as every routed run does.
+  let finalizeMeta: (Awaited<ReturnType<typeof runSeedanceDraftFinalize>> & { readonly routedVia?: string }) | undefined
   const outputUrl: string = await withProgressRamp(
     job,
     ctx.jobId,
@@ -1786,7 +1787,7 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
         // job's signed decision (lib/alternate-route.ts) — never sent here.
         if (kieTaskId.startsWith(ALTERNATE_ROUTE_REF_PREFIX)) {
           const routed = await finalizeRoutedDraft(ctx.jobId)
-          finalizeMeta = { url: routed.url, ...(typeof routed.cost === "number" ? { cost: routed.cost } : {}) }
+          finalizeMeta = { url: routed.url, ...(typeof routed.cost === "number" ? { cost: routed.cost } : {}), ...(routed.routedVia ? { routedVia: routed.routedVia } : {}) }
           return routed.url
         }
         await markVideoSendStarted(ctx.jobId)
@@ -1867,17 +1868,21 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
     jobId: ctx.jobId,
     jobType: "video-upscale",
     ...(meteredBaseCredits !== undefined ? { meteredBaseCredits } : {}),
-    result: {
+    // A draft the route finalized records the supplier its plugin names and
+    // tells the funnel the route made it (decided 2026-12-10, as a routed
+    // extend does); any other run records `upscaleProvider` as before.
+    result: withRouteProvider({
       url: outputUrl,
       // Topaz: Replicate's bill for the run (recorded; the charge is the units above).
       // A draft finalize: what the provider bills for its render (recorded; the
-      // charge is the reserved row). VEO: none.
+      // charge is the reserved row). VEO: none. A routed draft: the route's own figure.
       cost: isTopaz ? upscaleMeta?.cost ?? null : finalizeMeta?.cost ?? null,
       ...(!isTopaz && finalizeMeta?.costBasis && { costBasis: finalizeMeta.costBasis }),
       providerUsed: upscaleProvider,
+      ...(finalizeMeta?.routedVia ? { routedVia: finalizeMeta.routedVia } : {}),
       // Same rebuilt-literal carry as lip-sync above, same reason.
       ...(upscaleMeta?.relayJobId && { relayJobId: upscaleMeta.relayJobId, relayCredits: upscaleMeta.relayCredits ?? null }),
-    },
+    }),
     video: storedVideo,
     // The finalize's audio could not be re-applied: the render is delivered
     // (and charged) silent, with a visible warning on the result.
@@ -1925,6 +1930,8 @@ interface TailExtensionClip {
   readonly cost?: number | null
   readonly relayJobId?: string
   readonly relayCredits?: number | null
+  /** Set when an alternate route made the extension (lib/alternate-route.ts). */
+  readonly routedVia?: string
 }
 
 /**
@@ -1958,7 +1965,9 @@ async function finishTailExtension(
   //
   // A WATERMARKED run (decided 2026-11-22): the extension is the
   // unwatermarked picture, so nothing the owner can read may name it —
-  // not output_data, which the owner reads directly (PostgREST, Realtime).
+  // not output_data, which every API read returns to the owner (all but its
+  // top-level `__` keys; browser roles read no column of it since migration
+  // 867, only a job's id, owner and status).
   // The mov is kept at an unguessable key in the job's family
   // (`jobFileObjectId`) and recorded only in `jobs.server_output`
   // (lib/job-server-output.ts, granted to no browser role), with its bytes,
@@ -1966,8 +1975,15 @@ async function finishTailExtension(
   // given back when it goes; the provider's temporary url is never
   // recorded at all. The clean clip stays the next extension's reference,
   // so a chain carries no logo (decided 2026-11-24).
+  //
+  // A ROUTED run (decided 2026-12-10): the url the route handed back is its
+  // own signed download address, which would show the owner where the run
+  // went. It is never recorded either: the output names the raw clip only
+  // when it is our own copy (a mov, above), and the completion funnel leaves
+  // any other link of a routed run out (lib/routed-output-links.ts).
   const serverOnly = ctx.shouldWatermark
-  let rawExtensionUrl: string | undefined = serverOnly ? undefined : gen.url
+  const routed = typeof gen.routedVia === "string" && gen.routedVia !== ""
+  let rawExtensionUrl: string | undefined = serverOnly || routed ? undefined : gen.url
   // This attempt's raw clip is the only one the record may name (decided
   // 2026-11-23): an earlier attempt's reference is cleared before this
   // attempt copies its own (or keeps none), so a completed job never
@@ -2137,10 +2153,14 @@ async function finishTailExtension(
     jobId: ctx.jobId,
     jobType: "extend-video",
     ...(meteredBaseCredits !== undefined ? { meteredBaseCredits } : {}),
-    result: {
+    // A routed run records the supplier its plugin names (`withRouteProvider`),
+    // as a routed generation does, and carries `routedVia` to the completion
+    // funnel; any other run records the extend's own provider id, as before.
+    result: withRouteProvider({
       url: stitchedR2Url,
       cost: providerCost,
       providerUsed: provider,
+      ...(routed ? { routedVia: gen.routedVia } : {}),
       // Same rebuilt-literal carry as lip-sync (:868) and video-upscale
       // (:1060), same reason: `gen` IS the RouteResult from the capability
       // router, and on a keyless connected install the chain is
@@ -2150,7 +2170,7 @@ async function finishTailExtension(
       // credits for: a self-host settling on relay_credits billed it at zero,
       // and the row carried no provenance for support to follow.
       ...(gen.relayJobId && { relayJobId: gen.relayJobId, relayCredits: gen.relayCredits ?? null }),
-    },
+    }),
     video: stitchedVideo,
     extraOutputData: {
       thumbnailUrl: stitchedThumbUrl,
@@ -2159,7 +2179,8 @@ async function finishTailExtension(
       ...(isGeminiOmniExtendProvider(provider) ? { resolution: ranResolution } : {}),
       // Raw (unstitched) extension clip — provenance/debug, AND the mov
       // the next extension in this chain cuts its reference from (on a
-      // watermarked run in jobs.server_output only, above).
+      // watermarked run in jobs.server_output only, above; on a routed run
+      // only our own copy).
       ...(rawExtensionUrl !== undefined ? { rawExtensionUrl } : {}),
       // Where the stitch actually cut (smart-cut decision + PSNR), in the
       // shape combineVideos reported it: one boundary, its fields in its order.
@@ -2528,7 +2549,7 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
       const taskHook = storesTask ? { onTaskCreated: extendTaskHook(ctx.jobId, taskKind, (id) => { sentTaskId = id }) } : {}
 
       const seedanceRamp = startProgressRamp(job, ctx.jobId, { start: 10, cap: 75 })
-      let gen: { url: string; cost?: number | null; relayJobId?: string; relayCredits?: number | null }
+      let gen: TailExtensionClip
       try {
         if (recipe.transport === "fal") {
           // Gemini Omni Flash 1.2 on fal (no reconcile hook: its result is the raw clip too): the

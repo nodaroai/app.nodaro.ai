@@ -30,6 +30,8 @@ import { composeSet, unitsWith } from "./unit-compose.js"
 import { AUDIO_TYPES, IMAGE_TYPES, VIDEO_TYPES, type FinalizeJobType, type ProviderFinalizeResult } from "./job-finalize-types.js"
 import { assertExtraImageSets, libraryImagesOf, storeExtraImageSets, storeWithAttempts, type DroppedExtraImages, type ExtraImageSet, type StoredExtraImages } from "./job-finalize-store.js"
 import { isRoutedJobRow } from "./video-route-ledger.js"
+import { ROUTED_RESULT_NOT_STORED_MESSAGE, ranOnAlternateRoute, withOwnLinksOnly } from "./routed-output-links.js"
+import { DeterministicJobError } from "./deterministic-job-error.js"
 import { DISCARD_AFTER_MISSED_BLOCK, DISCARD_STATUSES, discardUnfinishedStores, storeLedger } from "./job-finalize-discard.js"
 
 // The job types, the provider result and the extra-image declarations live in their own modules; callers import them from here.
@@ -595,6 +597,28 @@ export async function finalizeJobWithMedia(
     if (undeliveredImages?.size) await discardUndeliveredImages(jobId, job.user_id ?? undefined, undeliveredImages, delivered, statuses)
   }
   const attempts = input.storeAttempts ?? 1
+  // The output key the result itself is recorded in (`imageUrl`, `videoUrl` or `audioUrl`).
+  let mainMediaKey: "imageUrl" | "videoUrl" | "audioUrl" | undefined
+  // A finalize that will not complete the job. On a row that already went
+  // terminal without a completion (cancelled or failed while we stored),
+  // nothing will ever name what this finalize stored: delete it and give its
+  // bytes back. On a LIVE row leave it — a finalizer that took the row over
+  // may complete it naming the same keys; a retry re-stores them. Then
+  // release our claim so a BullMQ retry or the next reconcile tick can
+  // re-attempt immediately. The caller surfaces the error unchanged (refund
+  // classification stays the caller's).
+  const releaseUnfinished = async (err: unknown): Promise<void> => {
+    undeliveredImages ??= (err as ImageSetNotStoredError | undefined)?.undelivered
+    if (claim.ts) {
+      const fenced = await discardUnfinishedStores(jobId, job.user_id ?? undefined, ledger.urls(), claim.ts, DISCARD_STATUSES, setHint)
+      // Behind our fence the row is terminal and ours: nothing will deliver a set's left-out keys.
+      if (fenced) await discardUndelivered()
+      await releaseJobFinalizeClaim(jobId, fenced ?? claim.ts)
+    }
+    // A row cancelled or failed under this finalize (a cancelled encode throws
+    // out here): what its video stores recorded goes too.
+    await discardStoredObjectsIfJobEnded(jobId)
+  }
   try {
     if (IMAGE_TYPES.has(jobType) && (input.storeAsItsBytes === true || imageStoredAsItsBytes(job.input_data))) {
       // A run that asked for JPEG, WebP, a GIF or an SVG, of a model whose
@@ -679,6 +703,7 @@ export async function finalizeJobWithMedia(
     // The result's stored URL, as written to output_data above — what a
     // caller's extra fields may name (each layer's data names its base).
     const resultUrl = String(outputData.imageUrl ?? outputData.videoUrl ?? outputData.audioUrl)
+    mainMediaKey = outputData.imageUrl !== undefined ? "imageUrl" : outputData.videoUrl !== undefined ? "videoUrl" : "audioUrl"
     // Extra images beside the result (an image job only — refused above
     // otherwise): stored inside the claim, so a failure releases it below.
     const sets = input.extraImageSets ?? []
@@ -700,23 +725,7 @@ export async function finalizeJobWithMedia(
       ? await input.meteredBaseCredits(storedExtras, droppedExtras)
       : input.meteredBaseCredits
   } catch (err) {
-    // Failed media step. On a row that already went terminal without a
-    // completion (cancelled or failed while we stored), nothing will ever name
-    // what this finalize stored: delete it and give its bytes back. On a LIVE
-    // row leave it — a finalizer that took the row over may complete it naming
-    // the same keys; a retry re-stores them. Then release our claim so a
-    // BullMQ retry or the next reconcile tick can re-attempt immediately, and
-    // surface the error unchanged (refund classification stays the caller's).
-    undeliveredImages ??= (err as ImageSetNotStoredError | undefined)?.undelivered
-    if (claim.ts) {
-      const fenced = await discardUnfinishedStores(jobId, job.user_id ?? undefined, ledger.urls(), claim.ts, DISCARD_STATUSES, setHint)
-      // Behind our fence the row is terminal and ours: nothing will deliver a set's left-out keys.
-      if (fenced) await discardUndelivered()
-      await releaseJobFinalizeClaim(jobId, fenced ?? claim.ts)
-    }
-    // A row cancelled or failed under this finalize (a cancelled encode throws
-    // out here): what its video stores recorded goes too.
-    await discardStoredObjectsIfJobEnded(jobId)
+    await releaseUnfinished(err)
     throw err
   }
 
@@ -742,6 +751,31 @@ export async function finalizeJobWithMedia(
   //    the worker would add it. One definition for every lane
   //    (lib/grok-source-record.ts). Every other job completes as before.
   outputData = { ...outputData, ...grokSourceOutputFields({ video: videoR2Url !== undefined, inputData: job.input_data, output: outputData, row: job }) }
+
+  // 3d. A run an alternate route made names only this install's own files in
+  //    its output, and links its own request carried (decided 2026-12-10):
+  //    the owner reads `output_data`, so a link the route handed back (its own
+  //    signed download address) is left out here, whichever lane or caller's
+  //    extra field named it (lib/routed-output-links.ts). The place is logged,
+  //    never the link. Every other run's output is exactly as before.
+  //    What this finalize stored itself (its ledger) is never left out,
+  //    whatever its host. A result the rule would leave out is never
+  //    completed without it: the finalize fails, so the job is not completed
+  //    and charged with no media.
+  if (ranOnAlternateRoute(job, result)) {
+    const own = withOwnLinksOnly(outputData, job.input_data, new Set(ledger.urls()))
+    if (own.dropped.length > 0) {
+      if (mainMediaKey !== undefined && own.output[mainMediaKey] !== outputData[mainMediaKey]) {
+        // Final on this attempt (a retry of the lane could pay for the run again): failed and refunded now.
+        console.error(`[job-finalize] job ${jobId}: a routed run's result (${mainMediaKey}) is not a file of this install's storage; not completed`)
+        const err = new DeterministicJobError(ROUTED_RESULT_NOT_STORED_MESSAGE)
+        await releaseUnfinished(err)
+        throw err
+      }
+      console.warn(`[job-finalize] job ${jobId}: a routed run's output named a link outside this install's storage (${own.dropped.join(", ")}); left out`)
+      outputData = own.output
+    }
+  }
 
   // 4. CAS-guarded markJobCompleted (live statuses only). Null provider /
   //    cost fields are OMITTED, not written: a caller that cannot name the

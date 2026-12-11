@@ -5,8 +5,10 @@ import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import { EDITOR_PANEL_HEADER } from "../../lib/editor-agent-headers.js"
 import { rateLimitKeyGenerator } from "../../lib/rate-limit-key.js"
 import { firstHeaderValue } from "../../lib/request-helpers.js"
+import { editorAgentFeatureOn } from "../../lib/config.js"
 import { createSSEStream } from "../../lib/sse.js"
 import { crewFeed } from "../lib/editor-agent/crew-feed.js"
+import type { CrewEntry } from "../lib/editor-agent/crew.js"
 import { EditorAgentRefusal, refusalOf, sendRefusal } from "../lib/editor-agent/errors.js"
 import { giveBackFrames } from "../lib/editor-agent/frame-budget.js"
 import { editorAgentFrames, FramesNotStoredError, storedImageCount, type FrameImages, type FrameStore } from "../lib/editor-agent/frames-store.js"
@@ -33,7 +35,10 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * what it last said holds (absent means none: a panel older than the list, or
  * than crews). So a tab that paired or rejoined through a server process older
  * than the list is right again within one heartbeat, whichever way it was
- * wrong. `clientName` is "" and `agentName` null when the name cannot be shown
+ * wrong. Where crews are off (`EDITOR_AGENT_FEATURES` without `crew`) the
+ * pairing, the rejoin and the stream hand the tab an empty crew, even one
+ * declared while crews were on; the stored crew is left as it is.
+ * `clientName` is "" and `agentName` null when the name cannot be shown
  * as it is (`builtin-agent-names.ts` `shownOutsideName`); the app's name may
  * be a dotted name, shown as text and never as a link.
  *   POST /v1/editor-agent/sessions/:sid/replies { commandId, ok, result?, error?, images? } → 204 | 410 late
@@ -190,6 +195,8 @@ export interface EditorAgentRouteDeps {
   frames?: FrameStore
   /** How often the stream is pinged (tests make it short). */
   pingMs?: number
+  /** Whether crews are on; read from `EDITOR_AGENT_FEATURES` at each request, unless given. */
+  crew?: boolean
 }
 
 /**
@@ -250,6 +257,8 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
   const store = () => deps.store ?? editorAgentSessions()
   const relay = () => deps.relay ?? editorAgentRelay()
   const frames = () => deps.frames ?? editorAgentFrames()
+  // Where crews are off the tab is handed none, even one declared while they were on (left stored as it is).
+  const crewHanded = (crew: CrewEntry[]): CrewEntry[] => ((deps.crew ?? editorAgentFeatureOn("crew")) ? crew : [])
 
   // The streams this process holds: a shutdown ends them first (the panel reconnects to
   // another instance), since the server waits for every open request before it closes.
@@ -290,7 +299,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       })
       if (!paired.ok) return sendRefusal(reply, paired.code)
       const { ok: _ok, ...answer } = paired
-      return reply.header("cache-control", "no-store").send(answer)
+      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew) })
     }),
   )
 
@@ -313,7 +322,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       })
       if (!rejoined.ok) return rejoined.code === "session_ended" ? sendEnded(reply, rejoined.reason, rejoined.by) : sendRefusal(reply, rejoined.code)
       const { ok: _ok, ...answer } = rejoined
-      return reply.header("cache-control", "no-store").send(answer)
+      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew) })
     }),
   )
 
@@ -348,7 +357,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       }
       // The session's crew: sent once the stream is attached, and again after every change.
       const crew = crewFeed({
-        read: () => store().crewOf(record.sessionId),
+        read: async () => crewHanded(await store().crewOf(record.sessionId)),
         send: (agents) => sse.sendEvent({ type: "editor_crew", data: { crew: agents } }),
         isOpen: () => !finished,
       })

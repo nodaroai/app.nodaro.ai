@@ -46,6 +46,10 @@ export interface ProviderFinalizeResult {
    *  vendor-direct result, so the mainline write is byte-identical to before. */
   relayJobId?: string
   relayCredits?: number | null
+  /** See ProviderResult.routedVia: set when an alternate route made the result.
+   *  Finalize then keeps the output to this install's own links
+   *  (lib/routed-output-links.ts). Written to no column. */
+  routedVia?: string
 }
 
 /**
