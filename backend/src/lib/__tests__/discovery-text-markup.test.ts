@@ -1,3 +1,4 @@
+// @test-watches frontend/src/nodes/** backend/src/nodes/**
 /**
  * Discovery text never speaks of the platform's markup on a deployment that
  * hides its provider details (lib/discovery-text.ts): a phrase that only says

@@ -1,3 +1,4 @@
+// @test-watches frontend/src/nodes/** backend/src/nodes/**
 /**
  * GET /v1/models and GET /v1/nodes on a deployment that hides its provider
  * details (`HIDE_PROVIDER_DETAILS`, lib/discovery-text.ts): no word they serve

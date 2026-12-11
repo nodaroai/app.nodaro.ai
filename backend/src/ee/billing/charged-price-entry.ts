@@ -1,3 +1,4 @@
+// @registry-lookup reads the charged price of the price ids it is asked for, and how the table reads one id's own row
 /**
  * The admin price screens in charged prices. Where the deployment hides its
  * provider details (`HIDE_PROVIDER_DETAILS`, lib/provider-details.ts) an admin

@@ -1,3 +1,4 @@
+// @test-units-by-name names no node type: it prices the ids it names from rows it builds itself
 /**
  * The admin price screens in charged prices (charged-price-entry.ts), where a
  * deployment hides its provider details:

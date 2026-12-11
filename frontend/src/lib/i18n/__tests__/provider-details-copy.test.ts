@@ -1,3 +1,4 @@
+// @test-watches frontend/src/nodes/** backend/src/nodes/**
 /**
  * The app's own copy where a deployment hides its provider details: every
  * dictionary text and every model description, in every language, names no

@@ -1,3 +1,4 @@
+// @test-watches frontend/src/nodes/** backend/src/nodes/**
 /**
  * Discovery text on a deployment that hides its provider details
  * (lib/discovery-text.ts): a phrase that only says where a model runs is
