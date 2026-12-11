@@ -232,6 +232,93 @@ describe("GET /v1/jobs/:id — what an admin reads, and which jobs an admin may 
   })
 })
 
+/**
+ * A finished Extend Video: the task it continues from in its request, its own
+ * in its result, stored under both names beside one provider's backup-model
+ * flag (workers/shared.ts `buildProviderMeta`).
+ */
+const CONTINUED: Row = {
+  ...FAILED,
+  id: "job-continued",
+  status: "completed",
+  job_type: "extend-video",
+  input_data: { type: "extend-video", prompt: "keep going", kieTaskId: "task-src-1" },
+  output_data: { videoUrl: "https://cdn.test/v.mp4", providerTaskId: "task-9", kieTaskId: "task-9", fallbackUsed: true },
+  error_message: null,
+  error_detail: null,
+}
+const TASK_KEYS = /providerTaskId|kieTaskId|fallbackUsed/
+
+/** The reads that open ANOTHER person's job to an admin (no owner filter for one), each asked for CONTINUED. */
+const ADMIN_SURFACES: Surface[] = [
+  { name: "GET /v1/jobs/:id", ask: (id, headers) => app.inject({ method: "GET", url: `/v1/jobs/${id}`, headers }), pick: (body) => body.data },
+  { name: "GET /v1/jobs/:id/status", ask: (id, headers) => app.inject({ method: "GET", url: `/v1/jobs/${id}/status`, headers }), pick: (body) => body.data },
+  {
+    name: "POST /v1/jobs/batch-status",
+    ask: (id, headers) => app.inject({ method: "POST", url: "/v1/jobs/batch-status", headers, payload: { jobIds: [id] } }),
+    pick: (body) => (body.data as unknown[])[0],
+  },
+  {
+    name: "GET /v1/jobs?userId= (list)",
+    ask: (_id, headers) => app.inject({ method: "GET", url: `/v1/jobs?userId=${OWNER}`, headers }),
+    pick: (body) => (body.data as unknown[])[0],
+  },
+]
+
+describe.each(ADMIN_SURFACES)("$name — the task of another person's job", (surface) => {
+  /** The response to `reader` (in `role`) asking for CONTINUED, which OWNER owns. */
+  async function ask(role: Role, reader: string): Promise<LightMyRequestResponse> {
+    seed(CONTINUED)
+    const res = await surface.ask(String(CONTINUED.id), { "x-test-user": reader, "x-test-role": role })
+    expect(res.statusCode).toBe(200)
+    return res
+  }
+  const jobOf = (res: LightMyRequestResponse): Row => surface.pick(res.json()) as Row
+
+  it("hidden: an admin or super_admin reading another person's job reads no task, in its request or its result", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    for (const role of ["admin", "super_admin"] as const) {
+      const res = await ask(role, ADMIN)
+      const job = jobOf(res)
+      expect(job.output_data).toStrictEqual({ videoUrl: "https://cdn.test/v.mp4" })
+      if ("input_data" in job) expect(job.input_data).toStrictEqual({ type: "extend-video", prompt: "keep going" })
+      expect(res.body).not.toMatch(TASK_KEYS)
+      expect(res.body).not.toContain("task-9")
+      expect(res.body).not.toContain("task-src-1")
+    }
+  })
+
+  it("hidden: the job's owner keeps its task as providerTaskId, to continue the result with — an admin who owns it too", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    for (const role of ["user", "admin"] as const) {
+      const job = jobOf(await ask(role, OWNER))
+      expect(job.output_data).toStrictEqual({ videoUrl: "https://cdn.test/v.mp4", providerTaskId: "task-9" })
+      if ("input_data" in job) expect((job.input_data as Row).providerTaskId).toBe("task-src-1")
+      expect(JSON.stringify(job)).not.toMatch(/kieTaskId|fallbackUsed/)
+    }
+  })
+
+  it.each([undefined, "false", "0"])("HIDE_PROVIDER_DETAILS=%j: an admin reads another person's job byte for byte as their own, its task as stored", async (value) => {
+    if (value !== undefined) process.env.HIDE_PROVIDER_DETAILS = value
+    const others = await ask("admin", ADMIN)
+    const own = await ask("admin", OWNER)
+    expect(others.body).toBe(own.body)
+    const job = jobOf(others)
+    expect(job.output_data).toStrictEqual(CONTINUED.output_data)
+    if ("input_data" in job) expect(job.input_data).toStrictEqual(CONTINUED.input_data)
+  })
+})
+
+describe("GET /v1/jobs/status?ids= — never another person's job", () => {
+  it("hidden: an admin's batch poll keeps the owner filter, so it never reads another person's task", async () => {
+    process.env.HIDE_PROVIDER_DETAILS = "true"
+    seed(CONTINUED)
+    const res = await app.inject({ method: "GET", url: `/v1/jobs/status?ids=${String(CONTINUED.id)}`, headers: { "x-test-user": ADMIN, "x-test-role": "admin" } })
+    expect(res.statusCode).toBe(200)
+    expect(filters).toContainEqual(["eq", "user_id", ADMIN])
+  })
+})
+
 describe("sanitizeJobForPublic — every caller follows the setting", () => {
   it("hidden: the admin branch returns exactly the owner's projection", () => {
     process.env.HIDE_PROVIDER_DETAILS = "true"

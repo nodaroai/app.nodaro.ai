@@ -126,6 +126,32 @@ describe("browse_gallery: a job whose request names no model", () => {
   })
 })
 
+describe("get_asset: another person's public job", () => {
+  const others = {
+    id: "pub1",
+    user_id: "someone-else",
+    is_public: true,
+    status: "completed",
+    job_type: "generate-video",
+    input_data: { prompt: "a fox", kieTaskId: "t-src" },
+    output_data: { videoUrl: "https://cdn.test/v.mp4", providerTaskId: "t-9", kieTaskId: "t-9" },
+  }
+
+  it("unset: its task is served as stored", async () => {
+    fromMock().mockReturnValue(makeChainableSingle(others))
+    const result = await call("get_asset", { job_id: JOB_UUID })
+    expect(JSON.stringify(result)).toContain("t-9")
+  })
+
+  it("hidden: no task of it is served, under either name", async () => {
+    hide()
+    fromMock().mockReturnValue(makeChainableSingle(others))
+    const result = await call("get_asset", { job_id: JOB_UUID })
+    expect(JSON.stringify(result)).toContain("https://cdn.test/v.mp4")
+    expect(JSON.stringify(result)).not.toMatch(/t-9|t-src|TaskId/)
+  })
+})
+
 describe("get_asset: a failed job of the caller's own", () => {
   const failed = {
     id: "failed1",
@@ -196,6 +222,15 @@ describe("get_app_run: a failed run with one image", () => {
     expect(sc.errorMessage).toBe("KIE task failed on 1 node")
     expect(sc.nodeStates.find((n) => n.id === "vid")?.error).toBe("Replicate prediction failed")
     expect(sc.outputs[0]).toMatchObject({ url: "https://cdn.test/a.png", prompt: "a cover", model: "gpt-image-2" })
+  })
+
+  it("unset: a step no provider served (a local one) names no model, and the answer passes the tool's output check", async () => {
+    const local = { ...job, input_data: { prompt: "a cover" }, provider: null }
+    const singles: Record<string, unknown> = { workflow_executions: execution, workflows: workflow }
+    fromMock().mockImplementation((table: string) => (table === "jobs" ? makeChainable([local]) : makeChainableSingle(singles[table] ?? null)))
+    const result = await call("get_app_run", { execution_id: JOB_UUID })
+    expect(result.isError).toBeFalsy()
+    expect((result.structuredContent as RunView).outputs[0]?.model).toBeUndefined()
   })
 
   it("unset: a request that names no model reads the provider that served it; hidden, it names none", async () => {

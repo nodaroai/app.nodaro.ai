@@ -126,6 +126,38 @@ describe("GET /v1/admin/gallery-reports", () => {
     expect(JSON.stringify(res.json())).not.toContain("private.example")
   })
 
+  it("where provider details are hidden, a report's job is served as the Jobs page shows one; unset, as stored", async () => {
+    const reports = () => [{
+      id: "r1",
+      status: "pending",
+      job_id: "j1",
+      jobs: {
+        id: "j1",
+        job_type: "extend-video",
+        input_data: { prompt: "a dog", kieTaskId: "t-src" },
+        output_data: { videoUrl: "https://public.example/final.mp4", providerTaskId: "t-9", kieTaskId: "t-9", fallbackUsed: true, pricing: { reserveBase: 40 } },
+      },
+    }]
+    const respond = () => {
+      const mockRange = vi.fn().mockResolvedValue({ data: reports(), count: 1, error: null })
+      const mockOrder = vi.fn().mockReturnValue({ range: mockRange })
+      vi.mocked(supabase.from).mockReturnValue({ select: vi.fn().mockReturnValue({ order: mockOrder }) } as never)
+    }
+    try {
+      respond()
+      const shown = await app.inject({ method: "GET", url: "/v1/admin/gallery-reports?userId=admin-1" })
+      expect(shown.json().data[0].jobs).toEqual(reports()[0]!.jobs)
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      respond()
+      const hidden = await app.inject({ method: "GET", url: "/v1/admin/gallery-reports?userId=admin-1" })
+      expect(hidden.statusCode).toBe(200)
+      expect(hidden.json().data[0].jobs.output_data.videoUrl).toBe("https://public.example/final.mp4")
+      expect(hidden.body).not.toMatch(/TaskId|fallbackUsed|reserveBase|t-src|t-9/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("applies status filter", async () => {
     const mockEq = vi.fn().mockResolvedValue({ data: [], count: 0, error: null })
     const mockRange = vi.fn().mockReturnValue({ eq: mockEq })

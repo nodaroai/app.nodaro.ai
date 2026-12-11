@@ -60,6 +60,8 @@ const FAILURE = {
     error: "replicate refused the request",
     // The failed job's words, as the sweep copies them (jobs.error_detail).
     errorDetail: '{"status":422,"detail":"input rejected upstream","request_id":"pred_123"}',
+    // An internal error's frames, as the error net keeps them: identifiers the name rule leaves alone.
+    stack: 'ReplicatePredictionError: failed'+String.fromCharCode(10)+'    at ReplicateVideoProvider.generate (providers/replicate/video.ts:10:5)',
     params: { resolution: "720p", note: "sent to kie" },
     prompt: PROMPT,
     promptTemplate: PROMPT,
@@ -177,6 +179,8 @@ describe("GET /v1/admin/app-reports, hidden", () => {
     expect(report.payload).not.toHaveProperty("providerKind")
     // The provider's own words are left out whole, never only rewritten.
     expect(report.payload).not.toHaveProperty("errorDetail")
+    expect(report.payload).not.toHaveProperty("stack")
+    expect(res.body).not.toContain("ReplicateVideoProvider")
     expect(res.body).not.toContain("pred_123")
     expect(report.job).not.toHaveProperty("provider")
     expect(report.title).not.toMatch(/replicate/i)

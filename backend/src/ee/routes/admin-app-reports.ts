@@ -46,9 +46,12 @@ export const PROVIDER_COST_REPORT_KINDS: readonly string[] = [
  * which provider served the job (`provider`, `providerKind`), and a failed
  * job's `errorDetail` (lib/app-report-sweep.ts copies `jobs.error_detail`):
  * the provider's own words about the failure, which replacing names in them
- * does not make safe to show.
+ * does not make safe to show. And an internal error's `stack`
+ * (lib/http-errors.ts): its frames name the code that called a provider
+ * (a provider's error class, its client's methods), identifiers the name
+ * rule leaves alone.
  */
-const PROVIDER_PAYLOAD_KEYS: ReadonlySet<string> = new Set(["provider", "providerKind", "errorDetail"])
+const PROVIDER_PAYLOAD_KEYS: ReadonlySet<string> = new Set(["provider", "providerKind", "errorDetail", "stack"])
 
 /** A report payload's keys that hold what the user wrote: served as written, never rewritten. */
 const USER_TEXT_PAYLOAD_KEYS: ReadonlySet<string> = new Set(["prompt", "promptTemplate"])

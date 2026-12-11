@@ -24,6 +24,7 @@ import { queueField, queueInfoFor, waitingRowsOf, withoutLaneStamp } from "../li
 import { readWithLaneStamp } from "../lib/concurrency-lanes/columns.js"
 import { runJobsProviderWords } from "../lib/provider-words-readers.js"
 import { adminSeesProviderDetails } from "../lib/provider-details.js"
+import { jobRowRunMetaShownTo } from "../lib/provider-meta-shown.js"
 
 const batchStatusBody = z.object({
   jobIds: z.array(z.string().min(1)).min(1).max(100),
@@ -360,8 +361,10 @@ export async function jobRoutes(app: FastifyInstance) {
       data: {
         // An old render has no stored Preview label: fill it from the order
         // (read-time only; the Executions tab reads this job).
-        // The reader: the job's owner reads its owner-only output fields (an admin reading it does not).
-        ...sanitizeJobForPublic(fillJobRenderQuality(judged!) as unknown as JobRecord, seesDetails, { userId }),
+        // The reader: the job's owner reads its owner-only output fields (an admin reading it does not), and
+        // its task where the deployment hides its provider details: an admin reading another person's job
+        // reads none (lib/provider-meta-shown.ts), its presence alone would tell the route the job took.
+        ...jobRowRunMetaShownTo(sanitizeJobForPublic(fillJobRenderQuality(judged!) as unknown as JobRecord, seesDetails, { userId }), job.user_id, userId),
         credit_status: runCredits.get(job.id)?.status ?? null,
         // What the run was charged once its hold settled, its steps included,
         // and the run's hold; `credits` stays the job's own hold.
@@ -431,7 +434,7 @@ export async function jobRoutes(app: FastifyInstance) {
       usage_log_id: usageLogId,
       // Read for the queue's clock only; never sent.
       lane_queued_at: _laneQueuedAt,
-      // Read to tell the job's owner (lib/job-owner-output.ts); never sent on this lean answer.
+      // Read to tell the job's owner (lib/job-owner-output.ts, lib/provider-meta-shown.ts); never sent on this lean answer.
       user_id: _ownerUserId,
       ...rest
     } = fillJobRenderQuality(maskTrendRunError(judged!, seesDetails), { dropJobType: true }) as Record<string, unknown> & { usage_log_id?: string | null }
@@ -448,8 +451,10 @@ export async function jobRoutes(app: FastifyInstance) {
         ...queueField(job.id, queues),
       },
     })
-    // The job's owner also reads its owner-only output fields (an admin reading it does not).
-    return { ...answered, data: withOwnerOnlyRowFields(answered.data, job as unknown as { user_id?: unknown; output_data?: unknown }, { userId }) }
+    // The job's owner also reads its owner-only output fields (an admin reading it does not), and its task
+    // where the deployment hides its provider details: an admin reading another person's job reads none.
+    const owned = withOwnerOnlyRowFields(answered.data, job as unknown as { user_id?: unknown; output_data?: unknown }, { userId })
+    return { ...answered, data: jobRowRunMetaShownTo(owned, job.user_id, userId) }
   })
 
   app.get<{
@@ -649,8 +654,10 @@ export async function jobRoutes(app: FastifyInstance) {
     }
     const sanitizedJobs = cleanedJobs.map((job) => {
       // An old render has no stored Preview label: fill it from the order.
+      // Another person's job (an admin's `userId=`) carries no task where the deployment hides its provider
+      // details (lib/provider-meta-shown.ts); the reader's own jobs keep `providerTaskId`.
       const sanitized = {
-        ...sanitizeJobForPublic(fillJobRenderQuality(job) as JobRecord, seesDetails, { userId: req.userId }),
+        ...jobRowRunMetaShownTo(sanitizeJobForPublic(fillJobRenderQuality(job) as JobRecord, seesDetails, { userId: req.userId }), job.user_id, req.userId),
         credit_status: runCredits.get(job.id as string)?.status ?? null,
         ...publicCreditFieldsOf(job.id as string, runCredits),
         ...ownerStateFields(job.id, ownerState),
@@ -746,12 +753,13 @@ export async function jobRoutes(app: FastifyInstance) {
     const queues = await queueInfoFor(waitingRowsOf("job", rows))
     // The reopen restore reads this: an old render's Preview label comes from
     // the order (read-time only; the answer stays lean).
-    // Each job's owner also reads its owner-only output fields (lib/job-owner-output.ts); `user_id` is read for that
-    // alone and never sent on this lean answer.
+    // Each job's owner also reads its owner-only output fields (lib/job-owner-output.ts), and an admin reading
+    // another person's job no task where the deployment hides its provider details (lib/provider-meta-shown.ts);
+    // `user_id` is read for those alone and never sent on this lean answer.
     return {
       data: fillJobsRenderQuality(maskTrendRunErrors(rows, seesDetails), { dropJobType: true }).map((row) => {
         const { user_id: _ownerUserId, ...answered } = redactPrivateJobData({ ...withoutLaneStamp(row), ...queueField(String(row.id), queues) }) as Record<string, unknown>
-        return withOwnerOnlyRowFields(answered, row as { user_id?: unknown; output_data?: unknown }, { userId })
+        return jobRowRunMetaShownTo(withOwnerOnlyRowFields(answered, row as { user_id?: unknown; output_data?: unknown }, { userId }), row.user_id, userId)
       }),
     }
   })

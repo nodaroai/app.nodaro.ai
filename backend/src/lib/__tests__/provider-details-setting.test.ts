@@ -204,7 +204,7 @@ const BOUNDARIES = new Map<string, string>([
   ],
   [
     "lib/private-plugins/toolkit.ts#readJobsOwnedBy",
-    "what a plugin reads of its own jobs to answer the person it serves: the plugins decide from a job's status and links, never from its words or the notices the view rewrites",
+    "what a plugin reads of its own jobs to answer the person it serves: the view rewrites only words (the failure text and the notices), never a key, a status or a result, and the plugins decide from a job's status and links, never from those words",
   ],
   [
     "lib/private-plugins/toolkit.ts#buildToolkit > features.providerDetailsHidden",

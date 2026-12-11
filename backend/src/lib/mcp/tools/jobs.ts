@@ -10,6 +10,7 @@ import { failureGuidance } from "./_job-error.js"
 import { withOwnerOnlyRowFields } from "../../job-owner-output.js"
 import { CHILD_JOB_COLUMN, TREND_RUN_MARKER_SELECT, jobOutputShown, maskTrendRunError, maskTrendRunErrors, redactPrivateJobData, trendRunErrorText, TRASHED_JOB_COLUMN } from "../../public-job-data.js"
 import { jobRowProviderWordsFor } from "../../provider-words.js"
+import { jobRowRunMetaShownTo } from "../../provider-meta-shown.js"
 import { runJobsProviderWords } from "../../provider-words-readers.js"
 import { JOB_STATUSES } from "../../job-status.js"
 import { completedJobGuidance, jobView, JOB_VIEW_SCHEMA, outputSizeOf, resolveOutputUrl } from "./_job-view.js"
@@ -377,6 +378,9 @@ export function registerJobs({ server, session, fastify }: RegisterJobsOpts): vo
           // Someone else's job never carries its provider's words: they are its
           // owner's (lib/provider-words.ts), judged by `user_id` before it goes.
           .map((r) => jobRowProviderWordsFor(r, { isAdmin: false, userId: session.userId }))
+          // Nor, where the deployment hides its provider details, its task: only
+          // its owner continues a result with it (lib/provider-meta-shown.ts).
+          .map((r) => jobRowRunMetaShownTo(r, r.user_id, session.userId))
           .map(({ user_id: _owner, ...row }) => statedJobRow(row))
       } else {
         const charged = await withCreditsCharged(rows, session.userId)

@@ -1,5 +1,6 @@
 import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { hiddenProviderNames, replaceProviderNames, withoutProviderNamesDeep } from "../../lib/provider-names.js"
+import { priceIdShown } from "../billing/model-pricing-served.js"
 import { CHECK_NAMES, type CheckName } from "./checks/compare.js"
 import type { Sources } from "./compute.js"
 import type { SourceValue, ValueTotals } from "./models/value.js"
@@ -14,7 +15,8 @@ import type { Row, WarehouseTable } from "./warehouse/types.js"
  * (lib/provider-details.ts): nothing of what runs cost the platform, nor
  * anything worked out from it (a customer's or a source's value, margin and
  * payback), nor the providers' invoices or the checks held to them, nor which
- * provider served a run. Revenue, people and counts stay. One place, so the
+ * provider or lane served a run (a price id named for a lane reads as its
+ * model's rung). Revenue, people and counts stay. One place, so the
  * admin's screens, the admin's assistant and the warehouse leave out the same.
  *
  * Each function answers its input as it came (the same object) unless details
@@ -49,10 +51,32 @@ export const EXPORT_COLUMNS_HIDDEN: Readonly<Record<string, readonly string[]>> 
   deleted_runs: ["lane", "cost_usd"],
 })
 
+/**
+ * Per table of a person's export and of the warehouse, the columns that hold
+ * the price id a run was charged at (`usage_logs.action`), which can name the
+ * lane that served it (`<feature>:premium-direct`): served through
+ * `priceIdShown`, as the admin usage read serves it (migration 947). Held to
+ * the warehouse map by provider-details-view.test.ts.
+ */
+export const PRICE_ID_COLUMNS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  usage: ["price_id"],
+})
+
 type Without<T, K extends PropertyKey> = Omit<T, Extract<keyof T, K>>
 
 function omit<T extends object, K extends PropertyKey>(value: T, keys: readonly K[]): Without<T, K> {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !(keys as readonly PropertyKey[]).includes(key))) as Without<T, K>
+}
+
+/** `row` with each of `columns` that holds a price id as `priceIdShown` serves it: the same row when none changes. Never mutates. */
+function withPriceIdsShown<R extends Readonly<Record<string, unknown>>>(row: R, columns: readonly string[]): R {
+  const changed = columns.flatMap((column) => {
+    const id = row[column]
+    if (typeof id !== "string") return []
+    const shown = priceIdShown(id)
+    return shown === id ? [] : [[column, shown] as const]
+  })
+  return changed.length === 0 ? row : ({ ...row, ...Object.fromEntries(changed) } as R)
 }
 
 export const sourceWithoutCost = (source: SourceValue) => omit(source, SOURCE_COST_FIELDS)
@@ -180,14 +204,19 @@ export function modelAsServed(model: string): string {
   return namesWhoServed(model) ? OTHER_NAME : model
 }
 
-/** A person's export, as served: without the columns that name a provider or say what a run cost the platform. */
+/** A person's export, as served: without the columns that name a provider or say what a run cost the platform, and no price id naming a lane. */
 export function exportAsServed(result: PersonExport): PersonExport {
   if (!providerDetailsHidden()) return result
   return {
     ...result,
     tables: result.tables.map((table) => {
       const hidden = EXPORT_COLUMNS_HIDDEN[table.table]
-      return hidden ? { ...table, rows: table.rows.map((row) => omit(row, hidden)) } : table
+      const priceIds = PRICE_ID_COLUMNS[table.table] ?? []
+      if (!hidden && priceIds.length === 0) return table
+      return {
+        ...table,
+        rows: table.rows.map((row) => withPriceIdsShown<Readonly<Record<string, unknown>>>(hidden ? omit(row, hidden) : row, priceIds)),
+      }
     }),
   }
 }
@@ -221,14 +250,21 @@ const CHECKS_TABLE = "checks"
 const CHECK_COLUMN = "check_id"
 
 /**
- * A table's rows, as copied: the checks without those of what runs cost. The
+ * A table's rows, as copied: the checks without those of what runs cost, and
+ * no price id naming the lane that served a run (`PRICE_ID_COLUMNS`). The
  * checks are made the same as their source every night, so the ones copied
- * before go too.
+ * before go too; a price id is rewritten on every row a night reads again (a
+ * history's last days), and one copied before that is kept as it was, as the
+ * columns left out are.
  */
 export function warehouseRowsAsCopied(table: string, rows: readonly Row[]): readonly Row[] {
-  if (table !== CHECKS_TABLE || !providerDetailsHidden()) return rows
-  return rows.filter((row) => {
-    const check = row[CHECK_COLUMN]
-    return !(typeof check === "string" && isCostCheck(check as CheckName))
-  })
+  if (!providerDetailsHidden()) return rows
+  if (table === CHECKS_TABLE) {
+    return rows.filter((row) => {
+      const check = row[CHECK_COLUMN]
+      return !(typeof check === "string" && isCostCheck(check as CheckName))
+    })
+  }
+  const priceIds = PRICE_ID_COLUMNS[table]
+  return priceIds ? rows.map((row) => withPriceIdsShown(row, priceIds)) : rows
 }

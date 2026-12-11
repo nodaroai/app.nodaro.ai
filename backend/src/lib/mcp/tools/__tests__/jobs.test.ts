@@ -910,6 +910,66 @@ describe("list_jobs and Apply EDL renders", () => {
   })
 })
 
+// ── list_jobs: another person's task (lib/provider-meta-shown.ts) ──────────
+// Where the deployment hides its provider details, a job's task reaches its
+// owner alone (they continue a result with it): another person's public job
+// carries none, in its request or its result — its presence alone would tell
+// the route the job took. The caller's own keep `providerTaskId`.
+describe("list_jobs: the task of another person's public job", () => {
+  const TASK_KEYS = /providerTaskId|kieTaskId|fallbackUsed/
+  /** A public Extend Video of someone else's, as stored: the task it continues from, its own under both names, the backup-model flag. */
+  const extendRow = (owner: string) => ({
+    id: "v9",
+    user_id: owner,
+    status: "completed",
+    job_type: "extend-video",
+    created_at: "2026-12-01T00:00:00Z",
+    input_data: { type: "extend-video", prompt: "keep going", kieTaskId: "task-src-1" },
+    output_data: { videoUrl: "https://r2/v9.mp4", providerTaskId: "task-9", kieTaskId: "task-9", fallbackUsed: true },
+  })
+  const firstRow = (text: string) => (JSON.parse(text) as { data: Array<Record<string, any>> }).data[0]
+  const listPublic = async (): Promise<string> => {
+    const rows = [extendRow("someone-else")]
+    ;(supabase.from as unknown as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Proxy({}, { get: (_t, prop) => (prop === "then" ? (res: (v: unknown) => void) => res({ data: rows, error: null }) : () => (supabase.from as any)()) }),
+    )
+    const server = buildServer()
+    registerJobs({ server, session: jobsSession(), fastify: Fastify() })
+    return (await callTool(server, "list_jobs", { limit: 10, scope: "public" })).content[0]?.text as string
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("hidden: neither its request nor its result carries the task", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const text = await listPublic()
+    const row = firstRow(text)
+    expect(row?.output_data).toStrictEqual({ videoUrl: "https://r2/v9.mp4" })
+    expect(row?.input_data).toStrictEqual({ type: "extend-video", prompt: "keep going" })
+    expect(text).not.toMatch(TASK_KEYS)
+    expect(text).not.toMatch(/task-9|task-src-1/)
+  })
+
+  it.each(["", "false"])("HIDE_PROVIDER_DETAILS=%j: its request and result as stored", async (value) => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+    const row = firstRow(await listPublic())
+    expect(row?.output_data).toStrictEqual(extendRow("someone-else").output_data)
+    expect(row?.input_data).toStrictEqual(extendRow("someone-else").input_data)
+  })
+
+  it("hidden: the caller's own (scope mine) keep the task as providerTaskId", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    mockListJobs([extendRow("u1")])
+    const server = buildServer()
+    registerJobs({ server, session: jobsSession(), fastify: Fastify() })
+    const row = firstRow((await callTool(server, "list_jobs", { limit: 10 })).content[0]?.text as string)
+    expect(row?.output_data).toStrictEqual({ videoUrl: "https://r2/v9.mp4", providerTaskId: "task-9" })
+    expect(row?.input_data).toStrictEqual({ type: "extend-video", prompt: "keep going", providerTaskId: "task-src-1" })
+  })
+})
+
 // Ruling 21: a top-level `__` key in output_data is server-only (a plugin's
 // resume checkpoint) — no MCP job read returns one; normal keys stay.
 describe("MCP job reads never return server-only `__` output keys", () => {

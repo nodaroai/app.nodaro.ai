@@ -16,6 +16,7 @@
  * The sheet a plugin reads (`tk.adminPricing.sheet()`, price-sheet-read.ts) is
  * not this one: it stays whole.
  */
+import { discoveryText } from "../../lib/discovery-text.js"
 import { supabase } from "../../lib/supabase.js"
 import type { ChargedPricing, NearestChargedPrices } from "./charged-price-entry.js"
 import { priceIdNamesLane } from "./model-pricing-served.js"
@@ -49,7 +50,19 @@ export interface ChargedPriceSheet {
   readonly rows: ReadonlyArray<ChargedSheetRow>
 }
 
-/** The sheet as read (price-sheet-read.ts) in charged prices: the same rows, in their order, without a stored price, and without a price id named for a lane. */
+/**
+ * What a price id prices, as the charged sheet serves it: its model's name as
+ * discovery text (lib/discovery-text.ts: "Runway (via X)" reads "Runway"),
+ * since the sheet is served so only where provider details are hidden. The
+ * same object when the name is unchanged.
+ */
+function whatServed(what: PriceSheetWhat | null): PriceSheetWhat | null {
+  if (what === null) return null
+  const modelName = discoveryText(what.modelName)
+  return modelName === what.modelName ? what : { ...what, modelName }
+}
+
+/** The sheet as read (price-sheet-read.ts) in charged prices: the same rows, in their order, without a stored price, without a price id named for a lane, and each model named with no provider. */
 export function chargedSheetOf(sheet: PriceSheet, pricing: ChargedPricing): ChargedPriceSheet {
   return {
     prices: "charged",
@@ -60,7 +73,7 @@ export function chargedSheetOf(sheet: PriceSheet, pricing: ChargedPricing): Char
       return {
         id: row.id,
         category: row.category,
-        what: row.what,
+        what: whatServed(row.what),
         isEnabled: row.isEnabled,
         chargedCredits: row.chargedCredits,
         seededChargedCredits: editable && row.seededBaseCredits !== null ? pricing.charged(row.id, row.seededBaseCredits) : null,

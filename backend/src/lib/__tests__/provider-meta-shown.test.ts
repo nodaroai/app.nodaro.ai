@@ -13,10 +13,12 @@
  * read (`maskTrendRunError`), a webhook body recorded earlier
  * (`redactRecordedJobEvent`) and a run's node states over REST, the stream and
  * a published app (`runStatesProviderWords`, `withoutNodeStateProviderWords`,
- * `appRunViewStates`).
+ * `appRunViewStates`). And the task withheld from a reader who is not the
+ * job's owner (an admin reading another person's job or run):
+ * `withoutRunMeta`, `jobRowRunMetaShownTo`, `nodeStatesRunMetaShownTo`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { nodeStateProviderMetaShown, providerMetaShown } from "../provider-meta-shown.js"
+import { jobRowRunMetaShownTo, nodeStateProviderMetaShown, nodeStatesRunMetaShownTo, providerMetaShown, withoutRunMeta } from "../provider-meta-shown.js"
 import { jobOutputShown, maskTrendRunError, maskTrendRunErrors, redactRecordedJobEvent } from "../public-job-data.js"
 import { runStatesProviderWords, withoutNodeStateProviderWords } from "../provider-words.js"
 import { appRunViewStates } from "../app-run-states.js"
@@ -346,5 +348,147 @@ describe("a run's node states (REST, the stream, a published app)", () => {
     hide()
     const plain = { text: runStates().text }
     expect(withoutNodeStateProviderWords(plain)).toBe(plain)
+  })
+})
+
+describe("the task withheld from a reader who is not the job's owner", () => {
+  const OWNER = "00000000-0000-4000-8000-000000000001"
+  const ADMIN = "00000000-0000-4000-8000-0000000000ad"
+  const TASK_KEYS = /providerTaskId|kieTaskId|fallbackUsed/
+
+  /** An Extend Video's row as a job read serves it where the details are hidden: its request continues task-src, its result is task-1. */
+  const servedRow = () => ({
+    id: "job-1",
+    user_id: OWNER,
+    status: "completed",
+    input_data: { type: "extend-video", prompt: "keep going", providerTaskId: "task-src" },
+    output_data: { videoUrl: "https://cdn.example/v.mp4", providerTaskId: "task-1", seed: 7 },
+  })
+
+  describe("withoutRunMeta", () => {
+    it("drops the task under either name and the backup-model flag, every other key in its place", () => {
+      expect(withoutRunMeta(storedOutput())).toStrictEqual({
+        videoUrl: "https://cdn.example/videos/job-1.mp4",
+        thumbnailUrl: "https://cdn.example/thumbs/job-1.jpg",
+        seed: 42,
+        providerMs: 81_000,
+      })
+    })
+
+    it("a value with none of them, or not an object, is the very value; never changes what it was given", () => {
+      const plain = { videoUrl: "v", seed: 1 }
+      expect(withoutRunMeta(plain)).toBe(plain)
+      for (const value of [null, undefined, "providerTaskId", 7, [{ providerTaskId: "t" }]]) expect(withoutRunMeta(value)).toBe(value)
+      const output = storedOutput()
+      withoutRunMeta(output)
+      expect(output).toStrictEqual(storedOutput())
+    })
+
+    it("asks nothing of the setting: the caller decides when", () => {
+      expect(withoutRunMeta({ providerTaskId: "t", imageUrl: "i" })).toStrictEqual({ imageUrl: "i" })
+    })
+  })
+
+  describe("jobRowRunMetaShownTo", () => {
+    it.each(["", "false", "0"])("HIDE_PROVIDER_DETAILS=%j: the very row, for its owner and for anyone else", (value) => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+      for (const reader of [OWNER, ADMIN, null, undefined]) {
+        const row = servedRow()
+        expect(jobRowRunMetaShownTo(row, row.user_id, reader)).toBe(row)
+      }
+    })
+
+    it("hidden: the job's owner keeps its task, the very row", () => {
+      hide()
+      const row = servedRow()
+      expect(jobRowRunMetaShownTo(row, OWNER, OWNER)).toBe(row)
+    })
+
+    it("hidden: anyone else (an admin) reads the request and the result without it, every other key in its place", () => {
+      hide()
+      const row = servedRow()
+      const shown = jobRowRunMetaShownTo(row, OWNER, ADMIN)
+      expect(shown).toStrictEqual({
+        id: "job-1",
+        user_id: OWNER,
+        status: "completed",
+        input_data: { type: "extend-video", prompt: "keep going" },
+        output_data: { videoUrl: "https://cdn.example/v.mp4", seed: 7 },
+      })
+      expect(Object.keys(shown)).toEqual(Object.keys(servedRow()))
+      expect(JSON.stringify(shown)).not.toMatch(TASK_KEYS)
+      expect(row).toStrictEqual(servedRow())
+    })
+
+    it("hidden: a stored row that still carries kieTaskId and fallbackUsed loses them too", () => {
+      hide()
+      const shown = jobRowRunMetaShownTo({ output_data: storedOutput(), input_data: { kieTaskId: "task-src" } }, OWNER, ADMIN)
+      expect(JSON.stringify(shown)).not.toMatch(TASK_KEYS)
+    })
+
+    it("hidden: a job whose owner is not known is no reader's own", () => {
+      hide()
+      for (const owner of [null, undefined, ""]) {
+        expect(JSON.stringify(jobRowRunMetaShownTo(servedRow(), owner, ADMIN))).not.toMatch(TASK_KEYS)
+        expect(JSON.stringify(jobRowRunMetaShownTo(servedRow(), owner, owner))).not.toMatch(TASK_KEYS)
+      }
+    })
+
+    it("hidden: a row whose parts carry no task, a lean row with no input, or no row at all, is the very value", () => {
+      hide()
+      const plain = { id: "job-2", input_data: { prompt: "p" }, output_data: { imageUrl: "i" } }
+      expect(jobRowRunMetaShownTo(plain, OWNER, ADMIN)).toBe(plain)
+      const lean = { id: "job-3", status: "completed", output_data: { imageUrl: "i", providerTaskId: "t" } }
+      expect(jobRowRunMetaShownTo(lean, OWNER, ADMIN)).toStrictEqual({ id: "job-3", status: "completed", output_data: { imageUrl: "i" } })
+      expect(jobRowRunMetaShownTo(null, OWNER, ADMIN)).toBeNull()
+    })
+  })
+
+  describe("nodeStatesRunMetaShownTo", () => {
+    /** A run's node states as a run read serves them where the details are hidden. */
+    const servedStates = () => ({
+      gen: { status: "completed", nodeType: "generate-video", jobId: "job-1", output: { videoUrl: "https://cdn.example/v1.mp4", providerTaskId: "task-1" } },
+      ext: {
+        status: "completed",
+        nodeType: "extend-video",
+        jobId: "job-2",
+        inputs: { videoUrl: "https://cdn.example/v1.mp4", providerTaskId: "task-1" },
+        output: { videoUrl: "https://cdn.example/v2.mp4", providerTaskId: "task-2" },
+      },
+      text: { status: "completed", nodeType: "llm-chat", output: { text: "done" } },
+      failed: { status: "failed", error: "Generation failed" },
+    })
+
+    it("unset: the very states, for anyone", () => {
+      const states = servedStates()
+      expect(nodeStatesRunMetaShownTo(states, OWNER, ADMIN)).toBe(states)
+    })
+
+    it("hidden: the run's owner keeps each task, the very states", () => {
+      hide()
+      const states = servedStates()
+      expect(nodeStatesRunMetaShownTo(states, OWNER, OWNER)).toBe(states)
+    })
+
+    it("hidden: anyone else reads no state with a task; a state without one is the very state", () => {
+      hide()
+      const states = servedStates()
+      const shown = nodeStatesRunMetaShownTo(states, OWNER, ADMIN) as ReturnType<typeof servedStates>
+      expect(shown.gen.output).toStrictEqual({ videoUrl: "https://cdn.example/v1.mp4" })
+      expect(shown.ext.inputs).toStrictEqual({ videoUrl: "https://cdn.example/v1.mp4" })
+      expect(shown.ext.output).toStrictEqual({ videoUrl: "https://cdn.example/v2.mp4" })
+      expect(shown.text).toBe(states.text)
+      expect(shown.failed).toBe(states.failed)
+      expect(Object.keys(shown)).toEqual(["gen", "ext", "text", "failed"])
+      expect(JSON.stringify(shown)).not.toMatch(TASK_KEYS)
+      expect(states).toStrictEqual(servedStates())
+    })
+
+    it("hidden: states with no task, or no states at all, are the very value", () => {
+      hide()
+      const plain = { text: servedStates().text }
+      expect(nodeStatesRunMetaShownTo(plain, OWNER, ADMIN)).toBe(plain)
+      expect(nodeStatesRunMetaShownTo(null, OWNER, ADMIN)).toBeNull()
+    })
   })
 })

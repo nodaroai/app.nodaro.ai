@@ -48,6 +48,7 @@ import { previewReviewRefusal, previewReviewStops } from "../lib/preview-review-
 import { checkIsAdmin } from "../lib/admin-check.js"
 import { CHILD_JOB_COLUMN, nonAdminJobInputData, redactPrivateJobData, trendRunErrorText, TRASHED_JOB_COLUMN } from "../lib/public-job-data.js"
 import { adminSeesProviderDetails, providerDetailsHidden } from "../lib/provider-details.js"
+import { nodeStatesRunMetaShownTo } from "../lib/provider-meta-shown.js"
 import { creditsChargedOf, runCreditsFor, runCreditsOf, type JobChargeRow, type RunCredits } from "../lib/job-credit-status.js"
 
 /** No run figures loaded: the hold, as before. */
@@ -1982,12 +1983,18 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     const execData = execResult.data ?? []
     const relationNeeded = (row: Record<string, unknown>) => runStatesNeedReaderRelation(row.node_states, readerIsAdmin)
     const openable = await workflowsReaderCanOpen(req.userId, execData.filter(relationNeeded).map((row) => row.workflow_id))
-    const execRows = execData.map((row) => ({
-      ...toExecutionSummary(row, { isAdmin: readerIsAdmin, canRead: !relationNeeded(row) || openable.has(row.workflow_id as string) }),
-      workflowId: row.workflow_id,
-      userId: row.user_id,
-      _source: "exec" as const,
-    }))
+    const execRows = execData.map((row) => {
+      const summary = toExecutionSummary(row, { isAdmin: readerIsAdmin, canRead: !relationNeeded(row) || openable.has(row.workflow_id as string) })
+      return {
+        ...summary,
+        // Another person's run (the admin view) carries no task on its nodes where the deployment hides its
+        // provider details (lib/provider-meta-shown.ts): its presence alone would tell the route a node took.
+        nodeStates: nodeStatesRunMetaShownTo(summary.nodeStates, row.user_id, req.userId),
+        workflowId: row.workflow_id,
+        userId: row.user_id,
+        _source: "exec" as const,
+      }
+    })
     // Each standalone job as a run (its steps' charges included), in one read per table.
     // As the workflow list above: the listed rows keep their own figure (withoutRunInputs).
     const jobCredits = await runCreditsFor(withoutRunInputs(jobsResult.data ?? []), [...new Set((jobsResult.data ?? []).map((row) => row.user_id as string))])

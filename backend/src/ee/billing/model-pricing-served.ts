@@ -12,29 +12,14 @@
  * Those routes answer in charged prices where provider details are hidden
  * (charged-price-entry.ts): `chargedPricingRow` serves a row so.
  */
-import type { LlmCreditRung } from "@nodaro/shared/llm-models"
+import { priceIdNamesLane } from "../../lib/price-id-shown.js"
 import { providerDetailsHidden } from "../../lib/provider-details.js"
 import type { ChargedPricing } from "./charged-price-entry.js"
 
 /** The price-list columns that say what a generation costs the platform. */
 export const PROVIDER_COST_COLUMNS: readonly string[] = ["provider_cost_usd"]
 
-/**
- * The rungs that price a call by the lane that serves it rather than by its
- * model: `premium-direct` is a premium model served on its maker's own API.
- * A lane is a provider detail, so where those are hidden (lib/provider-details.ts)
- * the admin screens leave these rungs out, and the price ids named for them
- * (`<feature>:premium-direct`); what a call is charged is unchanged.
- */
-export const PROVIDER_LANE_RUNGS: readonly LlmCreditRung[] = ["premium-direct"]
-
-/** Whether a price id is named for a lane (`<feature>:<lane rung>`): left out of the admin price lists where provider details are hidden. */
-export function priceIdNamesLane(id: string): boolean {
-  return PROVIDER_LANE_RUNGS.some((rung) => id.endsWith(`:${rung}`))
-}
-
-/** A PostgREST `like` pattern for each lane-named price id, for a list query that leaves them out. */
-export const LANE_PRICE_ID_PATTERNS: readonly string[] = PROVIDER_LANE_RUNGS.map((rung) => `%:${rung}`)
+export { LANE_PRICE_ID_PATTERNS, PROVIDER_LANE_MODEL_RUNGS, PROVIDER_LANE_RUNGS, priceIdNamesLane, priceIdShown } from "../../lib/price-id-shown.js"
 
 /** The column a row's stored price is kept in: before the markup, so never served where provider details are hidden. */
 const PRICE_COLUMN = "credit_cost"

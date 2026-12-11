@@ -43,7 +43,10 @@ import { createHash } from "node:crypto"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
-import { pricingRowsOf, resolveDeploymentPrices } from "../billing/deployment-pricing.js"
+import { deploymentPriceDefinitions, pricingRowsOf, resolveDeploymentPrices } from "../billing/deployment-pricing.js"
+import { priceIdNamesLane, priceIdShown } from "../billing/model-pricing-served.js"
+import { discoveryText } from "../../lib/discovery-text.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { usageAmount } from "../../lib/usage-amount.js"
 import { LOAD_RATE_ANCHORS } from "../billing/load-rate.js"
 import { supabase } from "../../lib/supabase.js"
@@ -1560,6 +1563,10 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
       ),
     )
 
+    // Where the deployment hides its provider details (lib/provider-details.ts),
+    // no row names the provider that served it, nor the lane in its price id:
+    // the answers the admin usage read gives (migration 947).
+    const hidden = providerDetailsHidden()
     const out = rows.map((r) => {
       const requesterId = requesterOf(r)
       const profile = profiles.get(requesterId)
@@ -1571,8 +1578,10 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
         jobType: job?.job_type ?? null,
         // The credit identifier the reservation was priced against, which is
         // what `/pricing` lists — so a row can be checked against a price.
-        model: r.action ?? null,
-        provider: r.provider ?? job?.provider ?? null,
+        // One named for a lane reads as its model's rung where provider
+        // details are hidden (`priceIdShown`).
+        model: typeof r.action === "string" ? priceIdShown(r.action) : null,
+        provider: hidden ? null : (r.provider ?? job?.provider ?? null),
         // `reserved` rows are not final: a generation reserves when it starts
         // and commits or refunds when it finishes, so a window that still
         // holds one has to be re-read before it is closed.
@@ -1634,9 +1643,18 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
     // availability override — pricing a model the picker no longer shows would
     // be a quote nobody can spend.
     const allow = runtimeSurfaceProfile().models.allow
-    const ids = [...new Set(allow.length > 0 ? allow : Object.keys(MODEL_CATALOG))]
+    const offered = [...new Set(allow.length > 0 ? allow : Object.keys(MODEL_CATALOG))]
       .filter((id) => !isModelDenied(id))
       .sort()
+    // Where the deployment hides its provider details (lib/provider-details.ts),
+    // no price id named for a lane is listed, as the admin price lists leave
+    // them out (`priceIdNamesLane`): not a model whose own price id names one (a
+    // model served only on its maker's own API), nor such a price of any other
+    // model, nor a change of such a price in `updatedAt`. Labels and notes are
+    // served as discovery text ("Runway (via X)" reads "Runway").
+    const hidden = providerDetailsHidden()
+    const namesLane = (id: string): boolean => hidden && priceIdNamesLane(id)
+    const ids = hidden ? offered.filter((id) => !namesLane(deploymentPriceDefinitions(id).baseIdentifier)) : offered
     const resolved = await resolveDeploymentPrices(ids, id => CreditsService.getModelCreditCost(id))
 
     // ONE read for the whole list. `display_name` is not created by any
@@ -1696,13 +1714,13 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
         console.error(`[deployment-billing] pricing lookup failed for "${id}":`, settledOne.reason)
       }
       // Every row the model's prices are read from — a whole-run quote id's rate row among them.
-      const timestamps = pricingRowsOf(definition)
+      const timestamps = pricingRowsOf(definition).filter((key) => !namesLane(key))
         .map(key => byId.get(key)?.updated_at).filter((value): value is string => Boolean(value)).sort()
       const rowUpdatedAt = timestamps.at(-1) ?? null
       if (rowUpdatedAt !== null && (updatedAt === null || rowUpdatedAt > updatedAt)) updatedAt = rowUpdatedAt
       return {
         modelIdentifier: id,
-        displayName: entry?.label ?? row?.display_name ?? null,
+        displayName: discoveryText(entry?.label ?? row?.display_name ?? null),
         category: row?.category ?? entry?.kind ?? null,
         kind: entry?.kind ?? null,
         modes: entry?.modes ?? null,
@@ -1716,10 +1734,10 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
         units: inUnits(creditCost, u),
         // The catalog's own shape, so a metered model's per-second or
         // per-token rate is readable without a second call.
-        pricing: definition.variants.map(variant => {
+        pricing: definition.variants.filter(variant => !namesLane(variant.identifier)).map(variant => {
           const price = resolved.prices.get(variant.identifier)!
           const credits = price.status === "fulfilled" ? price.value : null
-          return { ...variant, credits, units: inUnits(credits, u),
+          return { ...variant, ...("note" in variant && typeof variant.note === "string" ? { note: discoveryText(variant.note) } : {}), credits, units: inUnits(credits, u),
             ...(price.status === "rejected" ? { error: price.reason instanceof PriceNotConfiguredError ? "price_not_configured" : "price_unavailable" } : {}) }
         }),
         isEnabled: row?.is_enabled ?? true,

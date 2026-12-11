@@ -373,6 +373,69 @@ describe.each([
 })
 
 // ==========================================================================
+// GET /v1/executions?viewAll=true: another person's run
+// ==========================================================================
+
+describe("GET /v1/executions?viewAll=true — the task on another person's run", () => {
+  const OTHER_USER_ID = "00000000-0000-4000-8000-000000000002"
+  const TASK_KEYS = /providerTaskId|kieTaskId|fallbackUsed/
+  /** A run's states as saved: each node's output copies its job's task (one beside the backup-model flag), an Extend Video's inputs its upstream's. */
+  const taskStates = () => ({
+    gen: { status: "completed", jobId: "j3", output: { videoUrl: "https://cdn.example/v1.mp4", kieTaskId: "task-1" } },
+    ext: {
+      status: "completed",
+      jobId: "j4",
+      inputs: { videoUrl: "https://cdn.example/v1.mp4", kieTaskId: "task-1" },
+      output: { videoUrl: "https://cdn.example/v2.mp4", kieTaskId: "task-2", fallbackUsed: true },
+    },
+  })
+
+  /** The list as an admin reads it, holding one run of `owner`'s. */
+  const listAs = async (owner: string, url = "/v1/executions?viewAll=true") => {
+    mockCheckIsAdmin.mockResolvedValue(true)
+    mockReads({ ...executionRow("completed", taskStates()), user_id: owner })
+    const res = await get(url, "admin")
+    expect(res.statusCode).toBe(200)
+    const rows = res.json().data as Array<{ id: string; nodeStates: States }>
+    expect(rows.map((r) => r.id)).toEqual([TEST_EXEC_ID])
+    return { body: res.body, nodeStates: rows[0]!.nodeStates }
+  }
+
+  afterEach(() => {
+    mockCheckIsAdmin.mockResolvedValue(false)
+  })
+
+  it("hidden: an admin reads another person's run with no task on any node", async () => {
+    hide()
+    const { body, nodeStates } = await listAs(OTHER_USER_ID)
+    expect(nodeStates).toEqual({
+      gen: { status: "completed", jobId: "j3", output: { videoUrl: "https://cdn.example/v1.mp4" } },
+      ext: { status: "completed", jobId: "j4", output: { videoUrl: "https://cdn.example/v2.mp4" } },
+    })
+    expect(body).not.toMatch(TASK_KEYS)
+    expect(body).not.toMatch(/task-[12]/)
+  })
+
+  it("hidden: the run's owner keeps each task as providerTaskId, in the admin view and in their own list", async () => {
+    hide()
+    for (const url of ["/v1/executions?viewAll=true", "/v1/executions"]) {
+      const { nodeStates } = await listAs(TEST_USER_ID, url)
+      expect(nodeStates.gen!.output).toEqual({ videoUrl: "https://cdn.example/v1.mp4", providerTaskId: "task-1" })
+      expect(nodeStates.ext!.output).toEqual({ videoUrl: "https://cdn.example/v2.mp4", providerTaskId: "task-2" })
+    }
+  })
+
+  it.each([undefined, "false"])("HIDE_PROVIDER_DETAILS=%j: another person's run reads byte for byte as the admin's own, each task as saved", async (value) => {
+    if (value !== undefined) process.env.HIDE_PROVIDER_DETAILS = value
+    const others = await listAs(OTHER_USER_ID)
+    const own = await listAs(TEST_USER_ID)
+    expect(others.body).toBe(own.body)
+    expect(others.nodeStates.gen!.output).toEqual(taskStates().gen.output)
+    expect(others.nodeStates.ext!.output).toEqual(taskStates().ext.output)
+  })
+})
+
+// ==========================================================================
 // A standalone job read as a run
 // ==========================================================================
 

@@ -1,6 +1,6 @@
 import { supabase } from "../../lib/supabase.js"
 import { ALTERNATE_ROUTE_DRAFT_MESSAGE, ALTERNATE_ROUTE_DRAFT_MESSAGE_SHOWN } from "../../lib/alternate-route-request.js"
-import { providerMetaShown } from "../../lib/provider-meta-shown.js"
+import { providerMetaShown, withoutRunMeta } from "../../lib/provider-meta-shown.js"
 import { withoutProviderNames } from "../../lib/provider-names.js"
 import { jobRowProviderWords, jobRowWithoutProviderNames } from "../../lib/provider-words.js"
 import { jobOutputShown, nonAdminJobInputData, redactPrivateJobData } from "../../lib/public-job-data.js"
@@ -23,16 +23,6 @@ const HIDDEN_JOB_KEYS: ReadonlySet<string> = new Set([
   "display_cost",
   "credits_actual",
 ])
-
-/**
- * The keys of a request or a result that tell how a run was made: the
- * provider's task, under either name (a run an alternate route made has none,
- * so its presence alone tells the route a job, or the job it continues, took,
- * and its form can tell the provider), and one provider's backup-model flag.
- * The job's owner is served the task as `providerTaskId`, to continue a result
- * with (lib/provider-meta-shown.ts); the admin page reads none of them.
- */
-const HIDDEN_META_KEYS: ReadonlySet<string> = new Set(["providerTaskId", "kieTaskId", "fallbackUsed"])
 
 /** A recovery note that is no code of its own: what an attempt said, in words that differ by provider and route. */
 export const RECOVERY_NOTE_SHOWN = "attempt_not_finished"
@@ -94,12 +84,6 @@ export function recoveryNoteShown(note: unknown): unknown {
   return METERED_NOTE_MARKS.find((mark) => note.startsWith(mark)) ?? RECOVERY_NOTE_SHOWN
 }
 
-/** A request or a result without the keys that tell how a run was made; the same value when it has none. */
-function withoutRunMeta(value: unknown): unknown {
-  if (!isRecord(value) || !Object.keys(value).some((key) => HIDDEN_META_KEYS.has(key))) return value
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !HIDDEN_META_KEYS.has(key)))
-}
-
 /** A failure sentence without the one sentence that names the route. */
 function failureShown(sentence: unknown): unknown {
   return typeof sentence === "string" && sentence.includes(ALTERNATE_ROUTE_DRAFT_MESSAGE)
@@ -128,12 +112,15 @@ function valueShown(key: string, value: unknown): unknown {
  * nulled); `input_data` and `output_data` as the job's owner reads them
  * (redactPrivateJobData, nonAdminJobInputData, providerMetaShown and
  * jobOutputShown: no routing record, no served model, no key or failure
- * sentence that names the provider), then without the provider's task
- * (HIDDEN_META_KEYS); the failure text without provider names and the
- * provider's own words withheld, through the shapes every job read uses
- * (lib/provider-words.ts); the recovery note as `recoveryNoteShown` serves
- * it. Every other key as it came, in its place. A new object: the row is
- * never changed.
+ * sentence that names the provider), then without the keys that tell how the
+ * run was made (`withoutRunMeta`, lib/provider-meta-shown.ts: the provider's
+ * task under either name, which the job's owner alone is served as
+ * `providerTaskId`, and one provider's backup-model flag; a read of the job by
+ * anyone but its owner leaves them out the same way); the failure text without
+ * provider names and the provider's own words withheld, through the shapes
+ * every job read uses (lib/provider-words.ts); the recovery note as
+ * `recoveryNoteShown` serves it. Every other key as it came, in its place. A
+ * new object: the row is never changed.
  */
 export function adminJobRowShown<T extends object>(row: T): T {
   const judged = jobRowWithoutProviderNames(jobRowProviderWords(redactPrivateJobData(row), true)) as Record<string, unknown>

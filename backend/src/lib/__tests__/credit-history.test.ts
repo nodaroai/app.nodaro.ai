@@ -210,6 +210,25 @@ describe("listCreditHistory", () => {
   })
 })
 
+describe("listCreditHistory where the deployment hides its provider details", () => {
+  it("names no provider, and a price id named for a lane reads as the same call with no lane; unset, both as stored", async () => {
+    const laneLog = { ...LOG, action: "llm-chat:premium-direct" }
+    tables({ usage_logs: { data: [laneLog], error: null } })
+    const shown = await listCreditHistory(USER, {}, { limit: 50 })
+    if (!("items" in shown)) throw new Error("unexpected")
+    expect(shown.items[0]).toMatchObject({ model: "llm-chat:premium-direct", provider: "kie" })
+    try {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      tables({ usage_logs: { data: [laneLog], error: null } })
+      const hidden = await listCreditHistory(USER, {}, { limit: 50 })
+      if (!("items" in hidden)) throw new Error("unexpected")
+      expect(hidden.items[0]).toMatchObject({ model: "llm-chat:premium", provider: null, charge: 12 })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
 describe("the CSV", () => {
   it("escapes like PostgREST expects; numbers stay numbers, a formula-leading text is neutralised", () => {
     expect(escapeLike("100%_a\\b*")).toBe("100\\%\\_a\\\\b\\*")

@@ -14,6 +14,7 @@ import { errorResult } from "./_verb-helpers.js"
 import { resumeFailedRunHint } from "./_resume-hint.js"
 import { failureGuidance } from "./_job-error.js"
 import { CHILD_JOB_COLUMN, maskTrendRunError, redactPrivateJobData, TRASHED_JOB_COLUMN } from "../../public-job-data.js"
+import { jobRowRunMetaShownTo } from "../../provider-meta-shown.js"
 import { jobRowProviderWordsFor } from "../../provider-words.js"
 import { runJobsProviderWords } from "../../provider-words-readers.js"
 import { ASSET_SEARCH_COLUMNS, textSearchFilters } from "../../text-search.js"
@@ -796,7 +797,9 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
         // Someone else's job is answered without their id, as list_jobs' public scope does.
         const { user_id: owner, ...othersJob } = data
         // Its credit figures in the deployment's unit when it has one (lib/mcp/amounts.ts).
-        const shownJob = statedJobRow(owner === session.userId ? data : othersJob)
+        // Nor, where the deployment hides its provider details, with the task its
+        // result continues from (lib/provider-meta-shown.ts): only its owner reads that.
+        const shownJob = statedJobRow(owner === session.userId ? data : jobRowRunMetaShownTo(othersJob, owner, session.userId))
 
         // Extract the public asset URL from output_data (varies by job_type:
         // imageUrl / videoUrl / audioUrl / outputUrl). The widget polls this
@@ -1240,6 +1243,7 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
               provider:
                 (input.provider as string | undefined) ??
                 (input.model as string | undefined) ??
+                // A step no provider served (null) names no model: the tool's output takes no null.
                 (ranOnAlternateRoute(j as { provider_kind?: string | null }) ? undefined : (servedByShown(j.provider as string | null | undefined) ?? undefined)),
               createdAt:
                 (j.completed_at as string | undefined) ??

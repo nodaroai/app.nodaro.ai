@@ -1146,11 +1146,18 @@ the platform, or that generations are routed between providers.
   known only by its provider reads "other"), the nightly copy to the data
   warehouse (the provider and cost columns and tables are left out) and a
   user's money page. A filter by provider is read as if it were not there, and
-  the jobs search never finds a job by a provider's name.
-- **Held settlements.** A routed run held for its settlement is decided only by
-  the admins `PLATFORM_OPERATOR_EMAILS` names, whether or not the deployment
-  has a payer account; to every other admin that route does not exist. With
-  no one named, a held run stays held.
+  the jobs search never finds a job by a provider's name. Wherever a price id
+  is served (the admin Usage page, the warehouse copy, a person's own credit
+  history and usage summary, the paying account's billing usage and price
+  list), one named for the lane a call ran on reads as the same call with no
+  lane named, and no provider is named beside it; the billing price list
+  leaves such prices out.
+- **Held settlements.** A routed run held for its settlement is listed and
+  decided only by the admins `PLATFORM_OPERATOR_EMAILS` names, whether or not
+  the deployment has a payer account: `GET /v1/admin/video-route/holds` lists
+  the held runs with what each decision would charge, and
+  `POST /v1/admin/video-route/holds/:jobId` decides one. To every other admin
+  those routes do not exist. With no one named, a held run stays held.
 - **Text a user or an admin reads.** A job's error and its details, the
   notice beside a result that was cut short or came back unchanged, a node's
   or a run's error, an error answer, the error event of a stream, a webhook's
@@ -1163,7 +1170,10 @@ the platform, or that generations are routed between providers.
 - **The keys of a served job.** A job's input and result carry the task they
   continue from, or made, as `providerTaskId` alone, never under a provider's
   name, and none of a provider's own flags; a long video's progress keeps only
-  how far it got and its plan; and no job carries its price breakdown.
+  how far it got and its plan; and no job carries its price breakdown. A job
+  someone else made carries no task at all, whether an admin reads it (the
+  jobs routes, the run lists, gallery reports) or anyone reads it from the
+  public gallery: only its owner continues it.
 - **Messages that leave the deployment.** A plugin's Slack posts are not sent
   (the plugin is answered `not_configured`), and the deployment's own
   notices (the credits digest included) carry no provider's name, cost or
@@ -1215,7 +1225,11 @@ the platform, or that generations are routed between providers.
   up for the music tools continue from), and the editor sends that name when
   it continues such a result. The price screens answer which prices can be
   charged exactly, so an admin who asks about many prices in a row can work
-  out the price list's own price behind each one. On an install that is not Cloud, the first-run setup and the
+  out the price list's own price behind each one. A person's own result keeps
+  the task it can be continued from, and not every way a model is run gives
+  one, so its owner can tell such results apart. The Schedule Trigger offers
+  to retry on the cheaper lanes only, and its help (served to agents too)
+  says a call can be served on more than one lane. On an install that is not Cloud, the first-run setup and the
   provider keys page name the providers whose keys they take. A result's link
   is served as stored and is never rewritten, whatever host it points to.
   Words a model wrote (a caption, a script, an answer) are served as written,

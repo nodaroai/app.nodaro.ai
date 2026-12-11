@@ -4,14 +4,15 @@ import Fastify, { type FastifyInstance } from "fastify"
 /**
  * Where a deployment hides its provider details (HIDE_PROVIDER_DETAILS,
  * lib/provider-details.ts), app.ts registers `adminVideoRouteHoldRoutes` in
- * place of the video route page: a held settlement waits for this decision
- * alone (nothing sweeps it, and its user's reservation stays reserved until it
- * is made), so the decision stays — for the configured platform operators
- * only, with or without a deployment payer, and answered without the page.
- * Everyone else (another admin included), and a caller whose standing cannot
- * be read, gets the server's own not-found answer, exactly as for a route that
- * does not exist. With the variable unset the page's own route still answers
- * the decision with the page beside it.
+ * place of the video route page: a held settlement waits for a decision alone
+ * (nothing sweeps it, and its user's reservation stays reserved until it is
+ * made), so the held runs stay listed (read only) and the decision stays — for
+ * the configured platform operators only, with or without a deployment payer,
+ * and answered without the page. Everyone else (another admin included), and a
+ * caller whose standing cannot be read, gets the server's own not-found
+ * answer, exactly as for a route that does not exist. With the variable unset
+ * the page's own route still answers the decision with the page beside it,
+ * and the list is not registered.
  */
 const h = vi.hoisted(() => ({
   admin: true,
@@ -112,7 +113,10 @@ const JOB = "00000000-0000-4000-8000-0000000000b1"
 const URL = "/v1/admin/video-route"
 const HOLD_URL = `${URL}/holds/${JOB}`
 
+const UNBILLED_JOB = "00000000-0000-4000-8000-0000000000b2"
 const held = () => ({ id: 1, job_id: JOB, env: getRuntimeEnv(), kind: "settle", state: "hold", decision: null, credits: 900, billed_usd: "1.8", quoted_usd: "0.2", note: "9x", detail: { heldAt: "2026-11-26T12:00:00Z" }, created_at: "2026-11-26T11:00:00Z", updated_at: "2026-11-27T00:00:00Z" })
+/** A run the route never billed: settled at its quote, or released. */
+const unbilled = () => ({ id: 2, job_id: UNBILLED_JOB, env: getRuntimeEnv(), kind: "settle", state: "unbilled", decision: null, credits: null, billed_usd: null, quoted_usd: "0.3", note: null, detail: {}, created_at: "2026-11-27T09:00:00Z", updated_at: "2026-11-27T09:00:00Z" })
 const wouldCharge = (credits: number | null) => { h.previews[JOB] = { credits, billedUsd: 1.8, quotedUsd: 0.2, usedQuote: false, anomalous: true, routeId: "r1" } }
 
 const ORIGINAL_OPERATORS = process.env.PLATFORM_OPERATOR_EMAILS
@@ -131,6 +135,10 @@ async function appWith(routes?: (app: FastifyInstance) => Promise<void>): Promis
 
 const decide = (app: FastifyInstance, payload: Record<string, unknown>, user = OPERATOR) =>
   app.inject({ method: "POST", url: HOLD_URL, headers: { "x-user": user }, payload })
+
+const HOLDS_URL = `${URL}/holds`
+const listHolds = (app: FastifyInstance, user: string | null = OPERATOR) =>
+  app.inject({ method: "GET", url: HOLDS_URL, headers: user === null ? {} : { "x-user": user } })
 
 let app: FastifyInstance
 
@@ -157,7 +165,7 @@ afterEach(async () => {
 })
 
 describe("the held-settlement decision, where provider details are hidden", () => {
-  it("is the only route: the page and its edits answer not found", async () => {
+  it("serves no page: the page and its edits answer not found", async () => {
     for (const [method, url] of [["GET", URL], ["PUT", URL], ["POST", `${URL}/revert`], ["PUT", `${URL}/factors`]] as const) {
       const res = await app.inject({ method, url, headers: { "x-user": OPERATOR }, payload: method === "GET" ? undefined : {} })
       expect(res.statusCode, `${method} ${url}`).toBe(404)
@@ -259,7 +267,110 @@ describe("the held-settlement decision, where provider details are hidden", () =
   })
 })
 
+describe("the held settlements' list, where provider details are hidden", () => {
+  it("lists every held run for a platform operator, read only, each with what its decision needs", async () => {
+    h.ledger = [held(), unbilled()]
+    wouldCharge(900)
+    const before = JSON.stringify(h.ledger)
+    const res = await listHolds(app)
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({
+      data: {
+        holds: [
+          { jobId: JOB, kind: "anomaly", credits: 900, billedUsd: 1.8, quotedUsd: 0.2, note: "9x", heldAt: "2026-11-26T12:00:00Z", wouldCharge: 900, wouldLose: null, totalAnomalous: true, decisions: ["confirm", "reject"] },
+          { jobId: UNBILLED_JOB, kind: "unbilled", credits: null, billedUsd: null, quotedUsd: 0.3, note: null, heldAt: "2026-11-27T09:00:00Z", wouldCharge: null, wouldLose: null, totalAnomalous: false, decisions: ["quote", "reject"] },
+        ],
+      },
+    })
+    // Read only: nothing decided, nothing settled, nothing written.
+    expect(JSON.stringify(h.ledger)).toBe(before)
+    expect(h.audits).toEqual([])
+    expect(h.recover).not.toHaveBeenCalled()
+  })
+
+  it("each entry is the page's own (the same read and previews), with the decisions its kind takes", async () => {
+    h.ledger = [held(), unbilled()]
+    wouldCharge(900)
+    const page = await appWith(adminVideoRouteRoutes)
+    try {
+      const shown = (await page.inject({ method: "GET", url: URL, headers: { "x-user": OPERATOR } })).json().data.holds as unknown[]
+      const listed = (await listHolds(app)).json().data.holds as Array<Record<string, unknown>>
+      expect(listed.map(({ decisions: _decisions, ...entry }) => entry)).toEqual(shown)
+    } finally {
+      await page.close()
+    }
+  })
+
+  it("names the decision a kind takes as the decision route takes it: any other is refused there", async () => {
+    h.ledger = [held(), unbilled()]
+    wouldCharge(900)
+    const listed = (await listHolds(app)).json().data.holds as Array<{ jobId: string; decisions: string[] }>
+    const anomaly = listed.find((hold) => hold.jobId === JOB)!
+    const other = ["confirm", "quote", "reject"].filter((d) => !anomaly.decisions.includes(d))
+    expect(other).toEqual(["quote"])
+    const refused = await decide(app, { decision: "quote", expectedChargedCredits: 900 })
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json().error.code).toBe("wrong_decision")
+    const unbilledRefused = await app.inject({ method: "POST", url: `${URL}/holds/${UNBILLED_JOB}`, headers: { "x-user": OPERATOR }, payload: { decision: "confirm", expectedChargedCredits: 1 } })
+    expect(unbilledRefused.json().error.code).toBe("wrong_decision")
+    expect(h.audits).toEqual([])
+  })
+
+  it("answers anyone else exactly as a server without the route does", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const bare = await appWith()
+      const expected = await listHolds(bare, OTHER_ADMIN)
+      await bare.close()
+      expect(expected.statusCode).toBe(404)
+      // Another admin, with no deployment payer and with one.
+      for (const payer of [false, true]) {
+        h.payer = payer
+        const refused = await listHolds(app, OTHER_ADMIN)
+        expect(refused.statusCode).toBe(404)
+        expect(refused.json()).toEqual(expected.json())
+        expect(refused.headers["content-type"]).toBe(expected.headers["content-type"])
+      }
+      // Not an admin at all, and signed out.
+      h.admin = false
+      expect((await listHolds(app, "00000000-0000-4000-8000-000000000001")).json()).toEqual(expected.json())
+      expect((await listHolds(app, null)).statusCode).toBe(404)
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("answers not found when the caller's standing cannot be read, or no operator is named (the owner included)", async () => {
+    h.adminThrows = true
+    expect((await listHolds(app)).statusCode).toBe(404)
+    h.adminThrows = false
+    delete process.env.PLATFORM_OPERATOR_EMAILS
+    process.env.PLATFORM_OWNER_EMAIL = OPERATOR_EMAIL
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      expect((await listHolds(app)).statusCode).toBe(404)
+    } finally {
+      error.mockRestore()
+    }
+  })
+})
+
 describe("the held-settlement decision with the variable unset", () => {
+  it("registers no list of its own: the page lists the held runs", async () => {
+    const page = await appWith(adminVideoRouteRoutes)
+    const bare = await appWith()
+    try {
+      const expected = await listHolds(bare)
+      const res = await listHolds(page)
+      expect(res.statusCode).toBe(404)
+      expect(res.json()).toEqual(expected.json())
+    } finally {
+      await page.close()
+      await bare.close()
+    }
+  })
+
   it("is answered by the page's own route, with the page beside it", async () => {
     const page = await appWith(adminVideoRouteRoutes)
     try {

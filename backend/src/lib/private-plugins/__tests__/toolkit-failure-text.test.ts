@@ -146,4 +146,12 @@ describe("readJobsOwnedBy where the deployment hides its provider details (HIDE_
       error_hint: null,
     })
   })
+
+  it("hidden: every key of the result is where it was stored, a task under a provider's name and a long video's checkpoint included", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const stored = { videoUrl: "https://cdn.example/v.mp4", providerTaskId: "t-1", kieTaskId: "t-1", fallbackUsed: true, pro: { pricing: { reserveBase: 40 }, segments: [{ status: "done", taskId: "t-1" }] } }
+    db.respond = (q) => (q.table === "jobs" ? { data: [{ ...storedRow(JOB), status: "completed", error_message: null, output_data: stored }], error: null } : { data: null, error: null })
+    const [owned] = await buildToolkit().jobs.readJobsOwnedBy!(OWNER, [JOB])
+    expect(owned!.output_data).toStrictEqual(stored)
+  })
 })

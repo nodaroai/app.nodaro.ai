@@ -12,6 +12,17 @@ const PROVIDER_NAMED_KEYS = ["kieTaskId", "fallbackUsed"] as const
 const TASK_KEY = "providerTaskId"
 
 /**
+ * The keys of a job's request or result that tell how its run was made: the
+ * provider's task under either name (a run an alternate route made has none,
+ * so its presence alone tells the route a job, or the job it continues, took,
+ * and its form can tell the provider), and one provider's backup-model flag.
+ */
+const RUN_META_KEYS: ReadonlySet<string> = new Set([TASK_KEY, ...PROVIDER_NAMED_KEYS])
+
+/** The parts of a job row that hold its request and its result. */
+const JOB_ROW_PARTS = ["input_data", "output_data"] as const
+
+/**
  * A job's top-level keys that hold a run's price breakdown before the markup:
  * the long-video engines' (`pricing`) and a run's own copy of it
  * (`proPricing`). What a run is charged is served elsewhere; these say how the
@@ -67,7 +78,10 @@ const NODE_STATE_COPIES = ["output", "inputs"] as const
  * long-video engines' checkpoint (`pro`) keeps only what a reader shows (see
  * `checkpointShown`). Every other key stays as it came. The same value
  * otherwise: with the setting off, for anything that is not a plain object,
- * and for one that carries none of those keys. Never mutates.
+ * and for one that carries none of those keys. Never mutates. That task is
+ * served to the job's owner alone: a read of another person's job (an
+ * admin's, a public listing's) then leaves it out too
+ * ({@link jobRowRunMetaShownTo}).
  *
  * Only the object's own top-level keys are read: every writer puts them at the
  * top of a job's `output_data`, and a run's node output copies them there (a
@@ -123,13 +137,72 @@ function checkpointPartShown(part: unknown): unknown {
  * object. Never mutates.
  */
 export function nodeStateProviderMetaShown<T>(state: T): T {
-  if (!isPlainRecord(state)) return state
-  const changed = NODE_STATE_COPIES.flatMap((key) => {
-    if (!(key in state)) return []
-    const shown = providerMetaShown(state[key])
-    return shown === state[key] ? [] : [[key, shown] as const]
+  return isPlainRecord(state) ? (partsShown(state, NODE_STATE_COPIES, providerMetaShown) as T) : state
+}
+
+/**
+ * A job's request or result without the keys that tell how its run was made
+ * ({@link RUN_META_KEYS}: `providerTaskId`, `kieTaskId`, `fallbackUsed`), every
+ * other key as it came, in its place. The same value when it carries none, and
+ * for anything that is not a plain object. Never mutates, and asks nothing: the
+ * caller decides when the task is withheld (the admin Jobs page where the
+ * details are hidden, ee/routes/admin-job-provider-details.ts; a read of
+ * another person's job, {@link jobRowRunMetaShownTo}).
+ */
+export function withoutRunMeta<T>(value: T): T {
+  if (!isPlainRecord(value) || !Object.keys(value).some((key) => RUN_META_KEYS.has(key))) return value
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !RUN_META_KEYS.has(key))) as T
+}
+
+/**
+ * A job row (or the part of one a read answers) as served to `readerUserId`,
+ * after the served view above: where the deployment hides its provider details
+ * and the reader is not the job's owner (`ownerUserId`, the row's `user_id`) —
+ * an admin reading another person's job — its `input_data` and `output_data`
+ * without the task ({@link withoutRunMeta}), the keys the admin Jobs page
+ * withholds too. Its owner keeps `providerTaskId`, to continue a result with.
+ * The same row otherwise (the setting off, the owner reading, no part carrying
+ * the task). Never mutates.
+ */
+export function jobRowRunMetaShownTo<T>(row: T, ownerUserId: unknown, readerUserId: unknown): T {
+  if (!isPlainRecord(row) || taskReaches(ownerUserId, readerUserId)) return row
+  return partsShown(row, JOB_ROW_PARTS, withoutRunMeta) as T
+}
+
+/**
+ * A run's node states as served to `readerUserId`, after the served view
+ * ({@link nodeStateProviderMetaShown}): where the deployment hides its provider
+ * details and the reader is not the run's owner (`ownerUserId`, the run's
+ * `user_id`) — an admin reading another person's run — each state's `output`
+ * and `inputs` without the task ({@link withoutRunMeta}). The same map
+ * otherwise, when no state changes, and for anything that is not a plain
+ * object. Never mutates.
+ */
+export function nodeStatesRunMetaShownTo<T>(states: T, ownerUserId: unknown, readerUserId: unknown): T {
+  if (!isPlainRecord(states) || taskReaches(ownerUserId, readerUserId)) return states
+  const entries = Object.entries(states)
+  const shown = entries.map(([nodeId, state]) => [nodeId, isPlainRecord(state) ? partsShown(state, NODE_STATE_COPIES, withoutRunMeta) : state] as const)
+  return shown.some(([, state], i) => state !== entries[i]![1]) ? (Object.fromEntries(shown) as T) : states
+}
+
+/**
+ * Whether a job's task reaches this reader: its owner always (they hand it
+ * back to continue a result), anyone else only where the deployment shows its
+ * provider details. A job whose owner is not known is no reader's own.
+ */
+function taskReaches(ownerUserId: unknown, readerUserId: unknown): boolean {
+  const owns = typeof ownerUserId === "string" && ownerUserId !== "" && ownerUserId === readerUserId
+  return owns || !providerDetailsHidden()
+}
+
+/** `record` with `shown` applied to each of `keys` it holds: the same record when none changes. Never mutates. */
+function partsShown(record: Record<string, unknown>, keys: readonly string[], shown: (part: unknown) => unknown): Record<string, unknown> {
+  const changed = keys.flatMap((key) => {
+    if (!(key in record)) return []
+    const part = shown(record[key])
+    return part === record[key] ? [] : [[key, part] as const]
   })
-  return changed.length === 0 ? state : ({ ...state, ...Object.fromEntries(changed) } as T)
+  return changed.length === 0 ? record : { ...record, ...Object.fromEntries(changed) }
 }
 
 function isTaskId(value: unknown): value is string {

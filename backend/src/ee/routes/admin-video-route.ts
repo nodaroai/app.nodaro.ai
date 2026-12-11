@@ -16,9 +16,12 @@
  * an unavailable selected supplier refuses admission without a supplier switch.
  *
  * Where a deployment hides its provider details, app.ts registers
- * `adminVideoRouteHoldRoutes` instead: the hold decision alone, for the
- * operators `PLATFORM_OPERATOR_EMAILS` names only, with or without a
- * deployment payer.
+ * `adminVideoRouteHoldRoutes` instead, for the operators
+ * `PLATFORM_OPERATOR_EMAILS` names only, with or without a deployment payer
+ * (anyone else: not found):
+ *
+ *   GET  /v1/admin/video-route/holds          the held settlements, read only: each with what its decision needs
+ *   POST /v1/admin/video-route/holds/:jobId   the decision, as above, answered without the page
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
@@ -79,6 +82,12 @@ const holdBody = z.strictObject({ decision: z.enum(["confirm", "quote", "reject"
   .refine((b) => b.decision === "reject" || b.expectedChargedCredits !== undefined, { path: ["expectedChargedCredits"], message: "State the total you were shown" })
 const HOLD_DECISIONS = { confirm: "confirmed", quote: "quote", reject: "rejected" } as const
 const HOLD_AUDIT_ACTIONS = { confirm: "confirm_video_route_hold", quote: "settle_video_route_hold_at_quote", reject: "reject_video_route_hold" } as const
+type HoldDecision = keyof typeof HOLD_DECISIONS
+/** The decisions a held settlement of each kind takes: a held bill is confirmed, an unbilled run is settled at its quote; either is released. */
+const DECISIONS_OF_KIND: Readonly<Record<HeldRouteSettle["kind"], readonly HoldDecision[]>> = {
+  anomaly: ["confirm", "reject"],
+  unbilled: ["quote", "reject"],
+}
 
 /** Every save of this deployment-wide setting is filed under this fixed id. */
 export const VIDEO_ROUTE_AUDIT_TARGET = "00000000-0000-4000-8000-00000000d0e1"
@@ -224,6 +233,18 @@ function legacyRoutingOf(services: ReadonlySet<string>): { recognised: VideoRout
   }
 }
 
+/**
+ * The held settlements as the page lists them (`VideoRouteAdminView.holds`):
+ * each with what a decision would do right now, from the same computation the
+ * settlement uses. A preview that fails leaves its figures null; never fails.
+ */
+function withDecisionPreviews(holds: readonly HeldRouteSettle[]): Promise<VideoRouteAdminView["holds"]> {
+  return Promise.all(holds.map(async (hold) => {
+    const preview = await previewRoutedSettlement(hold.jobId).catch(() => null)
+    return { ...hold, wouldCharge: preview?.credits ?? null, wouldLose: preview?.loss?.credits ?? null, totalAnomalous: preview?.anomalous === true }
+  }))
+}
+
 async function view(): Promise<VideoRouteAdminView> {
   const [{ policy, updatedAt }, { factors, updatedAt: factorsUpdatedAt }, settings, outcomes, balances, spendRaw, alerts, holds, accountDays] = await Promise.all([
     readVideoRoutePolicy(),
@@ -268,11 +289,8 @@ async function view(): Promise<VideoRouteAdminView> {
     alerts,
     spendDays: spendDaysOf(spendRaw),
     accountDays,
-    holds: await Promise.all(holds.map(async (hold) => {
-      // What each action would do now, from the same computation the settlement uses. Never fails the page.
-      const preview = await previewRoutedSettlement(hold.jobId).catch(() => null)
-      return { ...hold, wouldCharge: preview?.credits ?? null, wouldLose: preview?.loss?.credits ?? null, totalAnomalous: preview?.anomalous === true }
-    })),
+    // What each action would do now. Never fails the page.
+    holds: await withDecisionPreviews(holds),
     legacyRouting: legacy.recognised,
     legacyRoutingUnrecognised: legacy.unrecognised,
     environmentNameable: RUNTIME_ENV_NAMEABLE,
@@ -435,7 +453,7 @@ function decideHold(page: () => Promise<object>) {
       const held = await readHeldRouteSettle(jobId)
       // Compare-and-set: one decision per hold, whoever clicks first.
       // Each kind takes its own decision: a held bill is confirmed, an unbilled run is settled at its quote; either is released.
-      if (held && body.data.decision !== "reject" && (held.kind === "unbilled") !== (body.data.decision === "quote")) {
+      if (held && !DECISIONS_OF_KIND[held.kind].includes(body.data.decision)) {
         return reply.status(409).send({ error: { code: "wrong_decision", message: held.kind === "unbilled" ? "This run has no bill to confirm. Settle it at its quote, or release it." : "This run has a bill. Confirm it, or reject it." } })
       }
       // A confirm or a settle-at-quote is for the total the admin SAW. The route is read once more
@@ -493,22 +511,24 @@ async function noPage(): Promise<object> {
   return {}
 }
 
-/** The act the operator gate names in its refusal's log line (its route, as requirePlatformOperator names one). */
-const HOLD_DECISION_ACT = "/v1/admin/video-route/holds/:jobId"
+/** The act the operator gate names in its refusal's log line: the route asked, by its pattern (as requirePlatformOperator names one). */
+function actOf(req: FastifyRequest): string {
+  return req.routeOptions.url ?? req.url.split("?")[0] ?? ""
+}
 
 /**
- * Whether the caller may decide a held settlement where it is served alone: an
- * operator `PLATFORM_OPERATOR_EMAILS` names, on an unfederated account, with
- * or without a deployment payer (`isListedPlatformOperator`; never the owner
- * fallback, which can be one of a customer's own people). Without a payer
- * `isPlatformOperator` admits every admin, and this route's answers (a total
- * that moved, a wrong decision, nothing held) would tell any of them whether a
- * job was routed. A standing that cannot be read is a no (logged): the gate
- * fails closed.
+ * Whether the caller may list or decide the held settlements where they are
+ * served alone: an operator `PLATFORM_OPERATOR_EMAILS` names, on an unfederated
+ * account, with or without a deployment payer (`isListedPlatformOperator`;
+ * never the owner fallback, which can be one of a customer's own people).
+ * Without a payer `isPlatformOperator` admits every admin, and these routes'
+ * answers (the held runs; a total that moved, a wrong decision, nothing held)
+ * would tell any of them which jobs were routed. A standing that cannot be read
+ * is a no (logged): the gate fails closed.
  */
 async function callerIsPlatformOperator(req: FastifyRequest): Promise<boolean> {
   try {
-    return await isListedPlatformOperator(req.userId ?? "", HOLD_DECISION_ACT)
+    return await isListedPlatformOperator(req.userId ?? "", actOf(req))
   } catch (err) {
     req.log.error({ err }, "could not read whether the caller is a platform operator; the held settlement route answered not found")
     return false
@@ -528,12 +548,36 @@ async function onlyPlatformOperators(req: FastifyRequest, reply: FastifyReply): 
 }
 
 /**
+ * A held settlement as the operators' list answers it where the page is not
+ * served: the page's entry (`VideoRouteAdminView.holds`: the job, when it began
+ * waiting, its kind and held figures, and what each decision would do now) and
+ * the decisions its kind takes. A confirm or a settle at the quote states
+ * `wouldCharge` as its `expectedChargedCredits`; while `wouldCharge` is null
+ * only a release (`reject`) can be made.
+ */
+export type HeldSettlementToDecide = VideoRouteAdminView["holds"][number] & { readonly decisions: readonly HoldDecision[] }
+
+/** This environment's held settlements, oldest first, from the read the page lists them with, each with what its decision needs. */
+async function heldToDecide(): Promise<HeldSettlementToDecide[]> {
+  const holds = await withDecisionPreviews(await readHeldRouteSettles())
+  return holds.map((hold) => ({ ...hold, decisions: DECISIONS_OF_KIND[hold.kind] }))
+}
+
+/**
  * Registered by app.ts in place of `adminVideoRouteRoutes` where a deployment
  * hides its provider details. A held settlement is never swept: it waits for
- * this decision, and the user's reservation stays reserved until it is made,
- * so the decision stays, for platform operators, answered without the page.
- * The page and its edits are not served there.
+ * a decision, and the user's reservation stays reserved until it is made, so
+ * for platform operators the held runs stay listed (read only) and the
+ * decision stays, each answered without the page. The page and its edits are
+ * not served there.
  */
 export async function adminVideoRouteHoldRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/v1/admin/video-route/holds", { preHandler: onlyPlatformOperators }, async (req, reply) => {
+    try {
+      return { data: { holds: await heldToDecide() } }
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to read the held settlements")
+    }
+  })
   app.post("/v1/admin/video-route/holds/:jobId", { preHandler: onlyPlatformOperators }, decideHold(noPage))
 }

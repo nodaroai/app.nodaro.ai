@@ -9,12 +9,15 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { LLM_CREDIT_RUNGS } from "@nodaro/shared/llm-models"
 import type { ChargedPricing } from "../charged-price-entry.js"
 import {
   LANE_PRICE_ID_PATTERNS,
   PROVIDER_COST_COLUMNS,
+  PROVIDER_LANE_MODEL_RUNGS,
   PROVIDER_LANE_RUNGS,
   priceIdNamesLane,
+  priceIdShown,
   chargedPricingRow,
   chargedPricingRows,
   chargedPricingRowsByPrice,
@@ -103,6 +106,7 @@ describe("chargedPricingRow / chargedPricingRows / chargedPricingRowsByPrice", (
     const rows = [
       { model_identifier: "llm-chat:premium", credit_cost: 40 },
       { model_identifier: "llm-chat:premium-direct", credit_cost: 60 },
+      { model_identifier: "llm-chat:gemini-4-argon:direct", credit_cost: 70 },
     ]
     const ids = (served: unknown[]) => served.map((row) => (row as { model_identifier: string }).model_identifier)
     expect(ids(chargedPricingRows(rows, pricingWith()))).toEqual(["llm-chat:premium"])
@@ -111,17 +115,54 @@ describe("chargedPricingRow / chargedPricingRows / chargedPricingRowsByPrice", (
 })
 
 describe("the database's admin usage read (migration 947)", () => {
-  it("reads every lane rung the admin lists leave out as its model's rung, so the two never drift", () => {
+  it("reads every lane rung the admin lists leave out as the same model rung priceIdShown serves, so the two never drift", () => {
     const sql = readFileSync(fileURLToPath(new URL("../../../../../supabase/migrations/947_provider_details_hidden_policies.sql", import.meta.url)), "utf8")
-    for (const rung of PROVIDER_LANE_RUNGS) expect(sql).toContain(`regexp_replace(u.action, '':${rung}$'', ''`)
+    expect(Object.keys(PROVIDER_LANE_MODEL_RUNGS)).toEqual([...PROVIDER_LANE_RUNGS])
+    for (const [lane, model] of Object.entries(PROVIDER_LANE_MODEL_RUNGS)) {
+      expect(sql).toContain(`regexp_replace(u.action, '':${lane}$'', '':${model}'')`)
+      // The rung it reads as is a model's own, named for no lane.
+      expect(LLM_CREDIT_RUNGS).toContain(model)
+      expect(PROVIDER_LANE_RUNGS).not.toContain(model)
+    }
   })
 })
 
 describe("priceIdNamesLane", () => {
   it("names the ids priced by the lane that serves a call, from the lane rungs", () => {
     expect(PROVIDER_LANE_RUNGS).toEqual(["premium-direct"])
+    expect(PROVIDER_LANE_MODEL_RUNGS).toEqual({ "premium-direct": "premium" })
     expect(LANE_PRICE_ID_PATTERNS).toEqual(["%:premium-direct"])
     expect(priceIdNamesLane("describe-to-picker:premium-direct")).toBe(true)
     for (const id of ["llm-chat:premium", "premium-direct", "flux", "premium-direct:x"]) expect(priceIdNamesLane(id)).toBe(false)
+  })
+
+  it("names a metered price key on the direct lane (`<feature>:<model>:direct`), and nothing else that ends so", () => {
+    for (const id of ["llm-chat:gemini-4-argon:direct", "describe-to-picker:claude-opus-5.5:direct", "reduce:pick-best-llm:gemini-4-argon:direct"]) {
+      expect(priceIdNamesLane(id), id).toBe(true)
+    }
+    for (const id of ["llm-chat:gemini-4-argon", "gemini-4-argon:direct", "llm-chat:no-such-model:direct", "llm-chat:direct", ":direct", "direct", "llm-chat:gemini-4-argon:direct:x"]) {
+      expect(priceIdNamesLane(id), id).toBe(false)
+    }
+  })
+})
+
+describe("priceIdShown", () => {
+  const LANE_IDS = ["llm-chat:premium-direct", "describe-to-picker:premium-direct", "reduce:pick-best-llm:premium-direct", "llm-chat:gemini-4-argon:direct"]
+  const OTHER_IDS = ["llm-chat:premium", "llm-chat", "flux", "premium-direct", "premium-direct:x", "llm-chat:gemini-4-argon", "llm-chat:no-such-model:direct", "runway-kie"]
+
+  it.each([undefined, "", "false", "0"])("HIDE_PROVIDER_DETAILS=%s: every id as it is", (value) => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+    for (const id of [...LANE_IDS, ...OTHER_IDS]) expect(priceIdShown(id), id).toBe(id)
+  })
+
+  it("hidden: a lane rung's id reads as its model's rung, a direct-lane key as the id the call is charged under", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    expect(LANE_IDS.map(priceIdShown)).toEqual(["llm-chat:premium", "describe-to-picker:premium", "reduce:pick-best-llm:premium", "llm-chat:gemini-4-argon"])
+    for (const id of LANE_IDS) expect(priceIdNamesLane(priceIdShown(id)), id).toBe(false)
+  })
+
+  it("hidden: an id named for no lane as it is", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    for (const id of OTHER_IDS) expect(priceIdShown(id), id).toBe(id)
   })
 })

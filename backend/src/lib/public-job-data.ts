@@ -228,6 +228,17 @@ const OUTPUT_NOTICE_KEYS = ["partial", "unchanged"] as const
  * plugin's raw job read, a checkpoint), which reads the stored words and keys.
  */
 export function jobOutputShown<T>(output: T): T {
+  return providerMetaShown(jobOutputWordsShown(output))
+}
+
+/**
+ * Only the sentences of {@link jobOutputShown}: the failure it records and the
+ * notices beside a result, without the provider's names where the deployment
+ * hides them. No key is renamed or left out, so a reader that hands what it
+ * reads to code (a plugin's read of its own jobs, `readJobsOwnedBy`) finds
+ * every result and task where it was stored. The same value otherwise.
+ */
+export function jobOutputWordsShown<T>(output: T): T {
   if (!isPlainRecord(output)) return output
   const changed = [OUTPUT_FAILURE_KEY, ...OUTPUT_NOTICE_KEYS].flatMap((key) => {
     if (!(key in output)) return []
@@ -235,7 +246,7 @@ export function jobOutputShown<T>(output: T): T {
     const shown = key === OUTPUT_FAILURE_KEY ? failureTextShown({ [key]: value })[key] : noticeShown(value)
     return shown === value ? [] : [[key, shown] as const]
   })
-  return providerMetaShown(changed.length === 0 ? output : ({ ...output, ...Object.fromEntries(changed) } as T))
+  return changed.length === 0 ? output : ({ ...output, ...Object.fromEntries(changed) } as T)
 }
 
 /** A notice's own sentences without provider names (lib/failure-text-shown.ts); the same value when none changes, or when it is not an object (`unchanged: true`). */

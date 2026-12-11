@@ -210,7 +210,7 @@ import { changesStudioPublishFlag } from "../studio-audience.js"
 import { requireScope, type Scope } from "../scopes.js"
 import { entityOwnerFilter } from "../mcp/tools/_entity-scope.js"
 import { waitForJob } from "../mcp/tools/_wait-for-job.js"
-import { jobOutputShown, redactPrivateJobOutput, TRASHED_JOB_COLUMN } from "../public-job-data.js"
+import { jobOutputWordsShown, redactPrivateJobOutput, TRASHED_JOB_COLUMN } from "../public-job-data.js"
 import { jobRowWithoutProviderNames } from "../provider-words.js"
 import { RESTRICTED_ASSET_COLUMN } from "../content-restrictions-column.js"
 import { assertParentJobId, hostRequestGrantOf, withJobSubmissionContext } from "../job-submission-context.js"
@@ -1605,8 +1605,9 @@ async function readJobsOwnedBy(
 
   // Their failure text as a reader who is not an admin reads it: one read for them all (pluginReadOf).
   // What the plugin shows its owner names no provider where the deployment
-  // hides them: the failure text and the output's notices, never a status or
-  // a result (lib/provider-words.ts, lib/public-job-data.ts `jobOutputShown`).
+  // hides them: the failure text and the output's notices, never a status, a
+  // result or a key, so the plugin finds every result and task where it was
+  // stored (lib/provider-words.ts, lib/public-job-data.ts `jobOutputWordsShown`).
   const judged = await jobsFailureTextFor((data ?? []) as unknown as Array<Record<string, unknown>>, PLUGIN_READER)
   return judged.map(jobRowWithoutProviderNames).map((raw) => ({
     id: raw.id as string,
@@ -1614,7 +1615,7 @@ async function readJobsOwnedBy(
     // `output_data` can carry server-only fields (a remux base, `__` resume
     // checkpoints), and a landed result is persisted on a document that can
     // later be shared by link.
-    output_data: jobOutputShown(redactPrivateJobOutput(
+    output_data: jobOutputWordsShown(redactPrivateJobOutput(
       (raw.output_data as Record<string, unknown> | null) ?? null,
     )),
     error_message: (raw.error_message as string | null) ?? null,

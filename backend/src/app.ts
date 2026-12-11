@@ -937,8 +937,8 @@ export async function buildApp() {
 // Video Remake (Cast Swap): the admin's face masking per engine, read by the engine through tk.settings.
 if (hasAdmin() && hasCredits()) await app.register(adminNodaroMotionRoutes)
 // Admin → Video route: per-model routing of the Seedance 2.x family (ee/routes/admin-video-route.ts).
-// Where provider details are hidden (lib/provider-details.ts) only the decision on a held
-// settlement is served, to platform operators: nothing else can make it.
+// Where provider details are hidden (lib/provider-details.ts) only the held settlements are
+// served, to platform operators (their list and the decision on one): nothing else can make it.
 if (hasAdmin() && hasCredits()) await app.register(providerDetailsHidden() ? adminVideoRouteHoldRoutes : adminVideoRouteRoutes)
 // The standalone orchestrator admits a routable video job through this process (it loads no plugin).
 if (hasCredits()) await app.register(videoRouteInternalRoutes)

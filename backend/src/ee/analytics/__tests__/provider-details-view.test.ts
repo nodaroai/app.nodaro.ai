@@ -47,6 +47,31 @@ describe("the export's hidden columns", () => {
   })
 })
 
+describe("the price id columns", () => {
+  /** The source column a run's price id is kept in: `usage_logs.action`, which can name the lane that served it. */
+  const PRICE_ID_SOURCE = { table: "usage_logs", column: "action" }
+
+  it("are every column the map copies from a run's price id, and only those", () => {
+    const copied = WAREHOUSE_TABLES.flatMap((table) =>
+      table.source !== PRICE_ID_SOURCE.table ? [] : table.fields.filter((f) => !("derive" in f) && f.select === PRICE_ID_SOURCE.column).map((f) => `${table.name}.${f.name}`),
+    )
+    expect(copied.length).toBeGreaterThan(0)
+    const listed = Object.entries(view.PRICE_ID_COLUMNS).flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`))
+    expect(listed.sort()).toEqual(copied.sort())
+  })
+})
+
+/** A person's export: a run that names its provider and cost, and its charge priced on a lane. */
+const EXPORTED = {
+  personId: "p",
+  madeAt: "t",
+  tables: [
+    { table: "jobs", description: "d", readFrom: "app" as const, truncated: false, rows: [{ id: "j1", provider: "kie", asked_provider: "kie", provider_cost_usd: "0.2", status: "completed" }] },
+    { table: "usage", description: "d", readFrom: "app and warehouse" as const, truncated: false, rows: [{ id: "u1", job_id: "j1", price_id: "llm-chat:premium-direct", credits_held: 80 }, { id: "u2", job_id: "j2", price_id: "flux", credits_held: 10 }] },
+    { table: "payments", description: "d", readFrom: "app" as const, truncated: false, rows: [{ id: "x1", price_id: "price_123", amount_usd: "10" }] },
+  ],
+}
+
 describe("unset", () => {
   it("answers every input as it came", () => {
     delete process.env.HIDE_PROVIDER_DETAILS
@@ -58,6 +83,24 @@ describe("unset", () => {
     expect(view.checksAsServed(checks)).toBe(checks)
     expect(view.runsAsServed(runs)).toBe(runs)
     expect(view.exportAsServed(exported)).toBe(exported)
+    expect(view.exportAsServed(EXPORTED)).toBe(EXPORTED)
+  })
+})
+
+describe("a person's export, hidden", () => {
+  it("names no provider, no cost and no lane: a charge's price id reads as its model's rung; the rest as read", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const before = JSON.stringify(EXPORTED)
+    const served = view.exportAsServed(EXPORTED)
+    expect(served.tables.map((t) => t.rows)).toEqual([
+      [{ id: "j1", status: "completed" }],
+      [{ id: "u1", job_id: "j1", price_id: "llm-chat:premium", credits_held: 80 }, EXPORTED.tables[1]!.rows[1]],
+      EXPORTED.tables[2]!.rows,
+    ])
+    // A table with nothing to leave out is the same table; a row with nothing to change the same row.
+    expect(served.tables[2]).toBe(EXPORTED.tables[2])
+    expect(served.tables[1]!.rows[1]).toBe(EXPORTED.tables[1]!.rows[1])
+    expect(JSON.stringify(EXPORTED)).toBe(before)
   })
 })
 
@@ -195,11 +238,31 @@ describe("the warehouse copy", () => {
   ]
   const SERVED_CHECK_ROWS = [{ check_id: "revenue", period: "2026-11", ok: true, ours: 100, theirs: 100, checked_at: "t" }]
 
+  /** A run's charges as copied: one priced on a lane (a premium model on its maker's own API), one not, one with no price id. */
+  const USAGE_ROWS = [
+    { id: "u1", user_id: "p", price_id: "llm-chat:premium-direct", credits_held: 80, credits_charged: 60, state: "committed" },
+    { id: "u2", user_id: "p", price_id: "flux", credits_held: 10, credits_charged: 10, state: "committed" },
+    { id: "u3", user_id: "p", price_id: null, credits_held: 1, credits_charged: 0, state: "refunded" },
+  ]
+
   it.each([undefined, "", "false"])("HIDE_PROVIDER_DETAILS=%s: every table, column and row as the map has them", (value) => {
     vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
     expect(view.warehouseTablesAsCopied(WAREHOUSE_TABLES)).toBe(WAREHOUSE_TABLES)
     const rows = [...COST_CHECK_ROWS, ...SERVED_CHECK_ROWS]
     expect(view.warehouseRowsAsCopied("checks", rows)).toBe(rows)
+    expect(view.warehouseRowsAsCopied("usage", USAGE_ROWS)).toBe(USAGE_ROWS)
+  })
+
+  it("hidden: a run's price id names no lane, read as its model's rung; every other column and row as read", () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const before = JSON.stringify(USAGE_ROWS)
+    const copied = view.warehouseRowsAsCopied("usage", USAGE_ROWS)
+    expect(copied).toEqual([{ ...USAGE_ROWS[0], price_id: "llm-chat:premium" }, USAGE_ROWS[1], USAGE_ROWS[2]])
+    expect(Object.keys(copied[0]!)).toEqual(Object.keys(USAGE_ROWS[0]!))
+    expect(copied[1]).toBe(USAGE_ROWS[1])
+    expect(copied[2]).toBe(USAGE_ROWS[2])
+    // What was read is left as it was.
+    expect(JSON.stringify(USAGE_ROWS)).toBe(before)
   })
 
   it("hidden: no table of the providers' invoices or of the model days, and no column that names a provider or a cost", () => {
