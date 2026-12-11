@@ -10,6 +10,7 @@ import { replicateFailureMessage } from "../../providers/replicate/failure-messa
 import { config } from "../config.js"
 import { supabase } from "../supabase.js"
 import { markJobFailed, FAILABLE_STATUSES } from "../job-failure.js"
+import { withoutForeignLinksInText } from "../own-links.js"
 import { finalizeJobWithMedia, isFinalizeJobType, NOT_GENERIC_RECOVERABLE, loadUsageLogId } from "../job-finalize.js"
 import { recoveredMaskComposite } from "./mask-paste-back.js"
 import { recoveredFaceSwapWithAudio } from "./face-swap-audio.js"
@@ -200,7 +201,8 @@ async function applyTrainingTerminalStatus(
         .update({
           status: "cancelled",
           error_message: "Character training was cancelled.",
-          error_detail: detail,
+          // A direct failure-text write: its links that are not ours are replaced, as the funnel's are (lib/job-failure.ts).
+          error_detail: withoutForeignLinksInText(detail),
           completed_at: new Date().toISOString(),
         })
         .eq("id", jobId)

@@ -19,6 +19,12 @@ const mocks = vi.hoisted(() => ({
   mockSetJobProgress: vi.fn(async () => {}),
   mockApplySmartLoopCut: vi.fn(),
   mockDraftMeasure: vi.fn(),
+  mockFinalizeRoutedDraft: vi.fn(),
+}))
+
+vi.mock("../../../lib/alternate-route.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  finalizeRoutedDraft: mocks.mockFinalizeRoutedDraft,
 }))
 
 vi.mock("@/lib/supabase.js", () => ({
@@ -85,6 +91,7 @@ vi.mock("../../shared.js", async (importOriginal) => {
 })
 
 import { videoAIHandlers } from "../video-ai.js"
+import { SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
 import { setPluginServices, _resetPluginServicesForTests } from "../../../lib/private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "../../../lib/private-plugins/types.js"
 
@@ -152,5 +159,33 @@ describe.each(lanes)("$name handler", ({ name, router, reconcileArg }) => {
     const result = finalizeArg().result as Record<string, unknown>
     expect(result.providerUsed).toBe("kie")
     expect(result.cost).not.toBe(1.25)
+  })
+})
+
+// A Seedance draft the route made is finalized on that route (decided
+// 2026-12-10): its job records the supplier the route names and tells the
+// completion funnel the route made it, as a routed extend does, so the
+// funnel's own-links rule applies to its output.
+describe("video-upscale handler: a routed draft's finalize", () => {
+  const handler = videoAIHandlers["video-upscale"]
+  const data = { provider: SEEDANCE_DRAFT_FINALIZE_PROVIDER, kieTaskId: "alt:draft-ref-1" }
+
+  it("records the supplier the route names and passes the route's mark to the funnel", async () => {
+    setPluginServices({ alternateRoutes: { providerName: "acme-video" } as unknown as PluginAlternateRoutesService })
+    mocks.mockFinalizeRoutedDraft.mockResolvedValue({ url: "https://out.example/hd.mp4", providerUsed: "kie", cost: 0.3, routedVia: "route-1" })
+    await handler(makeJob("video-upscale", data) as never, ctx as never)
+    _resetPluginServicesForTests()
+    expect(mocks.mockFinalizeRoutedDraft).toHaveBeenCalledWith("job-1")
+    const result = finalizeArg().result as Record<string, unknown>
+    expect(result.providerUsed).toBe("acme-video")
+    expect(result.routedVia).toBe("route-1")
+    expect(result.cost).toBe(0.3)
+  })
+
+  it("a draft the default provider made is never sent to the route", async () => {
+    mocks.mockFinalizeRoutedDraft.mockReset()
+    // Its own provider's send is not mocked here: only that it never reaches the route matters.
+    await handler(makeJob("video-upscale", { provider: SEEDANCE_DRAFT_FINALIZE_PROVIDER, kieTaskId: "4f9a1c0e2b" }) as never, ctx as never).catch(() => undefined)
+    expect(mocks.mockFinalizeRoutedDraft).not.toHaveBeenCalled()
   })
 })

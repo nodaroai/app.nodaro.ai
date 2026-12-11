@@ -23,6 +23,7 @@ import { OWNER_ONLY_RENDER_JOBS, isPreviewListing, renderListingMedium } from ".
 import { bannedGalleryUsersFilter, galleryHides, loadGalleryModeration } from "../../gallery-moderation.js"
 import { favoritableJobFilter } from "../../gallery-favorites.js"
 import { readableJobsFilter } from "../../public-job-read.js"
+import { ranOnAlternateRoute } from "../../routed-output-links.js"
 import { registerFavoriteAsset, registerListFavorites, uploadsFavoriteState } from "./favorites.js"
 import { surfaceAllowsPublicOutputs } from "../../surface-profile.js"
 import { countEmptyInputSkips, executionOutcome } from "@nodaro/shared/workflow"
@@ -1208,7 +1209,7 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           // the caller's own jobs (the execution is theirs, checked above).
           const { data: jobs } = await supabase
             .from("jobs")
-            .select("id, input_data, provider, completed_at, created_at")
+            .select("id, input_data, provider, provider_kind, completed_at, created_at")
             .is(TRASHED_JOB_COLUMN, null)
             .in("id", jobIds)
             .eq("user_id", session.userId)
@@ -1218,10 +1219,15 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
             const input = (j.input_data ?? {}) as Record<string, unknown>
             jobMeta.set(j.id as string, {
               prompt: (input.prompt as string | undefined) ?? undefined,
+              // The model the step asked for: the request's own first, as the
+              // gallery names it. `jobs.provider` is who ran it, read only
+              // when the request names none, and never for a run an
+              // alternate route made, whose supplier the owner is never told
+              // (decided 2026-12-10).
               provider:
-                (j.provider as string | undefined) ??
                 (input.provider as string | undefined) ??
-                (input.model as string | undefined),
+                (input.model as string | undefined) ??
+                (ranOnAlternateRoute(j as { provider_kind?: string | null }) ? undefined : (j.provider as string | undefined)),
               createdAt:
                 (j.completed_at as string | undefined) ??
                 (j.created_at as string | undefined),

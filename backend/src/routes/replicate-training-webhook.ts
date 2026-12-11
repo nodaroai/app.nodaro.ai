@@ -22,6 +22,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { hasCredits, config } from "../lib/config.js"
 import { supabase } from "../lib/supabase.js"
 import { markJobFailed, FAILABLE_STATUSES } from "../lib/job-failure.js"
+import { withoutForeignLinksInText } from "../lib/own-links.js"
 import { validateWebhook } from "../providers/replicate/client.js"
 import { refundReservedCreditsForJob } from "../lib/character-lora.js"
 import { deleteCharacterLora } from "../providers/replicate/training.js"
@@ -216,7 +217,8 @@ export async function replicateTrainingWebhookRoutes(
               .from("jobs")
               .update({
                 status: "cancelled",
-                error_message: body.error ?? "Character training was cancelled.",
+                // A direct failure-text write: its links that are not ours are replaced, as the funnel's are (lib/job-failure.ts).
+                error_message: withoutForeignLinksInText(body.error ?? "Character training was cancelled."),
               })
               .eq("id", job.id)
               .eq("user_id", character.user_id)

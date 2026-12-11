@@ -44,6 +44,7 @@ import {
   characterModelDestination,
 } from "../providers/replicate/training.js"
 import { stopTrainingInFlight } from "../lib/character-training-stop.js"
+import { withoutForeignLinksInText } from "../lib/own-links.js"
 import { runNotLimited } from "../lib/concurrency-lanes/hold.js"
 
 const idParams = z.object({ id: z.string().uuid() })
@@ -287,7 +288,8 @@ export async function characterTrainingRoutes(app: FastifyInstance): Promise<voi
         if (jobId) {
           await supabase
             .from("jobs")
-            .update({ status: "failed", error_message: message, error_detail: detail, completed_at: new Date().toISOString() })
+            // A direct failure-text write: its links that are not ours are replaced, as the funnel's are (lib/job-failure.ts).
+            .update({ status: "failed", error_message: withoutForeignLinksInText(message), error_detail: detail === null ? null : withoutForeignLinksInText(detail), completed_at: new Date().toISOString() })
             .eq("id", jobId)
             .eq("user_id", req.userId)
             .then(() => {}, () => {})

@@ -139,7 +139,76 @@ recovery does. A service that names the supplier per route id
 (`providerNameOf(routeId)`) is asked with the route id the run went through
 first; an answer that is not a plain slug records `providerName`. The name comes from the plugin at run time and never lives in
 this repo; a plugin that names none records `alternate`. The analytics lane
-reads `provider_kind`.
+reads `provider_kind`. An Extend Video the route made records it too (decided
+2026-12-10), and so does a Seedance draft's finalize the route made; one on
+the default provider keeps its own provider id. The MCP run read
+(`get_app_run`) names a step's model from its request, never from
+`jobs.provider`.
+
+What the owner reads of a routed run names only files on the platform's own
+storage, and links its own request carried (decided 2026-12-10). The owner
+reads `output_data` through every API read (REST, the SDK, MCP, webhooks), all
+of it but its top-level `__` keys; browser roles read no column of it (they
+are granted only a job's id, owner and status). Three places hold the rule:
+
+- **A run with a job row of its own.** The completion funnel
+  (`finalizeJobWithMedia`, `lib/routed-output-links.ts`) leaves any other link
+  out of a run the route made, whichever field a lane wrote it in: an object
+  key is removed, an array element becomes `null` (so a parallel array still
+  lines up). What the finalize stored itself is never left out, and a result
+  the rule would leave out fails the job instead of completing it with no
+  media: in the worker on that attempt, failed and refunded and never retried
+  (a retry would pay the route again); in a recovery, which only repeats the
+  delivery, at the end of its attempts, refunded. An Extend Video the route made names its raw extension
+  (`rawExtensionUrl`) only when it keeps its own copy (a MOV the route
+  returned at a `.mov` path).
+- **A plugin's segments.** Generate Video Pro, Edit Video Pro and UGC clips
+  run segments on the route inside the plugin's own job, with no row of their
+  own, and keep the route's link and task id in their checkpoint. Every
+  toolkit write of a job's output (the checkpoint, the completion, a failure
+  with output, a new job row) holds, for a job that used the route, each link
+  that is not the platform's own and each route task id: taken out of where
+  the plugin put it and kept under the server-only key `__routeHeld`
+  (`lib/private-plugins/routed-plugin-output.ts`). The checkpoint read
+  (`readJobCheckpoint`, which every resume uses) gives them back, because a
+  plugin's resume needs them (a stored task id is how a restarted run finds
+  its started task; a UGC render's link is its only copy until it is
+  stored). The toolkit's other job reads answer without them, since a plugin
+  builds what it shows the owner from those. A write holds only what it is
+  given, so a value the plugin cleared (a failed task's id, a replaced
+  segment) stays cleared; a plugin writes a whole output from its checkpoint
+  read. A completion whose result would be
+  held fails for good, like the funnel's. The toolkit decides the job used the
+  route (it handed the job a routed result or a route task id, or what is
+  written or stored holds one), never the plugin. The hold is forward-only:
+  a build older than it reads a checkpoint without the held values, so a
+  rollback past it waits until the routed Generate Video Pro, Edit Video Pro
+  and UGC runs in flight have finished (a resume on the older build would not
+  find the task it started).
+- **A failure's text.** The failure funnel (`markJobFailed`,
+  `lib/job-failure.ts`) replaces every link in `error_message` and
+  `error_detail` that is not the platform's own (a file of its storage, or a
+  page on its own web origins) with `[link]`, for every job, routed or not. A
+  link the job's own request carried (outside its `__` keys, as for the
+  output) stays readable without its query, so the owner can tell which of
+  their inputs failed (decided 2026-12-11); the funnel reads the job's
+  `input_data` for it only when the text names a link that is not ours. The
+  three direct writes for a training's cancellation or failed dispatch have
+  no request at hand and withhold every such link. The download helpers name
+  a link without its query (a signed link's signature) in the errors they
+  throw.
+
+`__tests__/routed-output-funnel.test.ts` and
+`__tests__/failure-text-links.test.ts` hold these by reading the source: the
+routed lanes, the recoveries the reconcile cron runs for a route and the
+files they import complete no job beside the funnel; every toolkit write of
+a job's output holds; every direct failure-text write is listed. They cannot
+see a raw database write a plugin makes itself (`tk.http.supabase`), an
+output built in one file and written by a file outside that set, or SQL;
+rows written before this rule keep what they named. `error_detail` is cut by
+its own writer (`lib/provider-error-detail.ts`) to each link's host, with no
+path, query or signature, before the failure funnel sees it, so a detail
+that quoted another service's link still names that host.
 
 ## Money
 

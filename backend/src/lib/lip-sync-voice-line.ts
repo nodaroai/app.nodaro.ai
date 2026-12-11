@@ -6,6 +6,7 @@ import { watermarkLocalVideoAndUpload } from "../workers/shared.js"
 import type { StoredVideo } from "./video-result-store.js"
 import { draftAudioMuxMergeArgs, voiceTrackMuxRecipe } from "./seedance-draft-audio.js"
 import { isDrainAbortError } from "./worker-drain.js"
+import { linkForErrorText } from "./own-links.js"
 
 /**
  * A Lip Sync whose model takes the voice line as a REFERENCE (the image-to-video
@@ -77,7 +78,8 @@ const RETRYABLE_4XX: ReadonlySet<string> = new Set(["408", "425", "429"])
  * True when the mux failed because the VOICE LINE itself cannot be read, a
  * property of the job's input that every further attempt repeats:
  * - its link answers a 4xx at download (`downloadFile`: `Failed to download:
- *   <url> (<status>)`, matched on the voice's own URL — never the clip's);
+ *   <url> (<status>)`, matched on the voice's own URL as a download error names
+ *   it, `linkForErrorText` — never the clip's);
  * - ffmpeg finds no audio stream in it (`Stream specifier ':a' … matches no
  *   streams`: the merge's filter reads the voice as input 1);
  * - ffmpeg cannot open it (`Invalid data found when processing input`, named
@@ -91,7 +93,7 @@ export function isUnreadableVoiceLine(err: unknown, voiceUrl: string): boolean {
     const e = cur as { message?: unknown; killed?: unknown; timedOut?: unknown; notStarted?: unknown; aborted?: unknown; cause?: unknown }
     if (e.killed === true || e.timedOut === true || e.notStarted === true || e.aborted === true) return false
     const msg = typeof e.message === "string" ? e.message : ""
-    if (msg.startsWith(`Failed to download: ${voiceUrl} (`)) {
+    if (msg.startsWith(`Failed to download: ${linkForErrorText(voiceUrl)} (`)) {
       const status = PERMANENT_DOWNLOAD_STATUS.exec(msg)?.[1]
       if (status !== undefined && !RETRYABLE_4XX.has(status)) return true
     }

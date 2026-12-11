@@ -2210,7 +2210,8 @@ nothing reached its input in this run; absent on a router-gated node), `error`,
 `jobId`, `text` (the node's text output, cut at 1,500 characters —
 `textTruncated: true` when it was) and `media[]` (every image, video and audio
 URL the node produced, `{ kind, url }`) — and `outputs[]`, every media URL
-across the run with the source job's `prompt`, `model` and `createdAt`. A failed
+across the run with the source job's `prompt`, `model` (the model its request
+named, as the gallery tools name it) and `createdAt`. A failed
 run `run_workflow` can continue (a saved workflow it reaches, not an app run)
 also carries `resumeHint`: the `run_workflow` call that continues it from where
 it stopped (see [`run_workflow`](#run_workflow)). A failed app run carries the
