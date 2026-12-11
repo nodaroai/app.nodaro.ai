@@ -26,7 +26,7 @@ vi.mock("@/lib/supabase.js", () => ({
     from: () => {
       // `not(column, "like", "%<end>")` leaves out the rows whose id ends so, as PostgREST does.
       const excluded: string[] = []
-      const listed = () => h.rows.filter((row) => !excluded.some((end) => String(row.model_identifier).endsWith(end)))
+      const listed = () => h.rows.filter((row) => !excluded.some((end) => String((row as { model_identifier?: unknown }).model_identifier).endsWith(end)))
       const chain = {
         select: () => chain,
         order: () => chain,
