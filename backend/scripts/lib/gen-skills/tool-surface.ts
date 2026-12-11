@@ -6,7 +6,8 @@
  * Why a child process per edition: the tool set follows the deployment's
  * config — the edition (cloud-only families register behind hasCredits()),
  * ORGS_ENABLED (the workspace tools), SCENE3D_ADVANCED_ENABLED (3D Render
- * Pro) — and config.ts reads it once, when first imported. So each edition
+ * Pro), EDITOR_AGENT_FEATURES (the editor crew and show tools) — and config.ts
+ * reads it once, when first imported. So each edition
  * needs a fresh process, started with exactly the config it documents.
  */
 // @reads backend/scripts/lib/gen-skills/** backend/src/** packages/*/src/** backend/skills/** .claude/skills/nodaro-film-director/SKILL.md
@@ -47,7 +48,7 @@ const CHILD = join(dirname(fileURLToPath(import.meta.url)), "capture-tool-surfac
 export function captureEnv(edition: Edition, missingEnvFile: string, databaseUrl: string): NodeJS.ProcessEnv {
   const deployment: NodeJS.ProcessEnv =
     edition === "cloud"
-      ? { EDITION: "cloud", ORGS_ENABLED: "true", SCENE3D_ADVANCED_ENABLED: "true" }
+      ? { EDITION: "cloud", ORGS_ENABLED: "true", SCENE3D_ADVANCED_ENABLED: "true", EDITOR_AGENT_FEATURES: "crew" }
       : { EDITION: "community" }
   return {
     PATH: process.env.PATH,

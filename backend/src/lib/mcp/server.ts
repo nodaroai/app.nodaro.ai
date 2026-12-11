@@ -33,6 +33,7 @@ import { registerCompetitorTools } from "./tools/competitors.js"
 import { registerReplaceAudioTools } from "./tools/verbs-replace-audio.js"
 import { registerEditorSessionTools } from "./tools/editor-session.js"
 import { registerEditorEditTools } from "./tools/editor-edits.js"
+import { registerEditorCrewTools } from "./tools/editor-crew.js"
 import { registerSkillLoaders } from "./tools/skill-loaders.js"
 import { registerPipelineTools } from "./tools/pipelines.js"
 import { registerReduce } from "./tools/reduce.js"
@@ -340,9 +341,12 @@ export function registerMcpTools(server: McpServer, session: McpSession, opts: M
     registerReplaceAudioTools({ server, session, fastify: opts.fastify })
     // Editor sessions (the person's own video editor tab): the
     // `/v1/editor-agent/internal/*` routes are registered under hasCredits().
-    // Reading needs editor:read; editing needs editor:write as well.
+    // Reading needs editor:read; editing needs editor:write as well. The crew
+    // and its shows need editor:read, and a show that carries an edit
+    // editor:write as well (checked when it is called).
     registerEditorSessionTools({ server, session, fastify: opts.fastify })
     registerEditorEditTools({ server, session, fastify: opts.fastify })
+    registerEditorCrewTools({ server, session, fastify: opts.fastify })
   }
   registerReduce({ server, session, fastify: opts.fastify })
   registerPromptHelper({ server, session, fastify: opts.fastify })

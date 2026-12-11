@@ -28,6 +28,7 @@ vi.mock("../../config.js", async (importOriginal) => {
   return { ...orig, hasCredits: () => credits }
 })
 const { buildMcpServer } = await import("../server.js")
+const { config } = await import("../../config.js")
 import { setLlmMeteredSchemaReadyForTesting } from "../../llm-metered-schema-gate.js"
 // What is measured is the hosted deployment, where metered LLM pricing is on (R33: its schema is applied).
 setLlmMeteredSchemaReadyForTesting(true)
@@ -38,6 +39,9 @@ const ALL_GRANTED: Scope[] = [
 ]
 /** Both editor-session scopes: every editor tool. */
 const EDITOR_GRANTED: Scope[] = ["editor:read", "editor:write"]
+/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, or crews on. */
+const NO_FEATURES: ReadonlyArray<"crew"> = []
+const CREW: ReadonlyArray<"crew"> = ["crew"]
 const here = dirname(fileURLToPath(import.meta.url))
 const FIXTURE = JSON.parse(readFileSync(resolve(here, "fixtures/tool-surface.json"), "utf8")) as Record<string, string[]>
 
@@ -2395,21 +2399,34 @@ async function list(scopes: Scope[]): Promise<ToolDef[]> {
 
 describe("tool surface — exact membership per edition × scope grant", () => {
   it.each([
-    ["cloud", "all", true, ALL_GRANTED],
-    ["cloud", "jobs", true, ["jobs:read"] as Scope[]],
-    ["cloud", "none", true, [] as Scope[]],
-    ["community", "all", false, ALL_GRANTED],
-    ["community", "none", false, [] as Scope[]],
+    ["cloud", "all", true, ALL_GRANTED, NO_FEATURES],
+    ["cloud", "jobs", true, ["jobs:read"] as Scope[], NO_FEATURES],
+    ["cloud", "none", true, [] as Scope[], NO_FEATURES],
+    ["community", "all", false, ALL_GRANTED, NO_FEATURES],
+    ["community", "none", false, [] as Scope[], NO_FEATURES],
     // Editor sessions: only an OAuth connection granted the editor scopes sees
     // them (ALL_GRANTED above holds neither, so cloud/all does not move), the
     // editing ones only with editor:write as well, and never off Cloud.
-    ["cloud", "editor", true, EDITOR_GRANTED],
-    ["cloud", "editor-read", true, ["editor:read"] as Scope[]],
-    ["community", "editor", false, EDITOR_GRANTED],
-  ])("%s edition, %s scopes: the fixture names, nothing more, nothing less", async (edition, grant, hasCredits, scopes) => {
+    ["cloud", "editor", true, EDITOR_GRANTED, NO_FEATURES],
+    ["cloud", "editor-read", true, ["editor:read"] as Scope[], NO_FEATURES],
+    ["community", "editor", false, EDITOR_GRANTED, NO_FEATURES],
+    // A deployment that turned crews on (EDITOR_AGENT_FEATURES=crew) adds the
+    // crew and show tools for editor:read, on Cloud only; nothing else moves.
+    ["cloud", "editor-crew", true, EDITOR_GRANTED, CREW],
+    ["cloud", "editor-read-crew", true, ["editor:read"] as Scope[], CREW],
+    ["community", "editor-crew", false, EDITOR_GRANTED, CREW],
+    // Every grant without the editor scopes lists exactly what it does with crews off.
+    ["cloud", "all", true, ALL_GRANTED, CREW],
+    ["cloud", "none", true, [] as Scope[], CREW],
+  ])("%s edition, %s scopes: the fixture names, nothing more, nothing less (features %j)", async (edition, grant, hasCredits, scopes, features) => {
     credits = hasCredits
-    const names = (await list(scopes)).map((t) => t.name).sort()
-    expect(names).toEqual(FIXTURE[`${edition}/${grant}`])
+    config.EDITOR_AGENT_FEATURES = [...features]
+    try {
+      const names = (await list(scopes)).map((t) => t.name).sort()
+      expect(names).toEqual(FIXTURE[`${edition}/${grant}`])
+    } finally {
+      config.EDITOR_AGENT_FEATURES = [...NO_FEATURES]
+    }
   })
 })
 
@@ -2431,26 +2448,40 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
   })
 })
 
-// The eight editor-session tools are listed only for a connection granted the
+// The editor-session tools are listed only for a connection granted the
 // editor scopes, so they are not in the cloud/all list the budget above
-// measures. They get a budget of their own: each tool under the per-tool cap,
-// and the family under its size as measured by this suite (2026-12-10:
-// 11_715 B, the largest editor_apply_edits at 2_630 B, after the edit tools'
-// `agent` said an id may not be one of the editor's own agents' names nor hold
-// the platform's name either, and their labels that a media file name is not a
-// web address, with a neutral example), with the same 85 B of headroom the
-// list above keeps, so a family that grows raises this on purpose.
+// measures. They get a budget of their own, one per state of the crew switch:
+// each tool under the per-tool cap, and the family under its size as measured
+// by this suite, with the same 85 B of headroom the list above keeps, so a
+// family that grows raises this on purpose.
+// - Crews off (EDITOR_AGENT_FEATURES without `crew`, the default): the eight
+//   tools, 11_715 B (2026-12-10), the largest editor_apply_edits at 2_630 B.
+// - Crews on: the ten tools, 19_517 B (2026-12-10), the largest editor_show at
+//   5_637 B: editor_set_crew (2_126 B) and editor_show join the family and
+//   get_editor_session names its crew. editor_show carries the editor's nine
+//   gestures; its ids, places, shares and durations are checked when it is
+//   called rather than listed as schema patterns and bounds, which kept it
+//   from 7_065 B.
 const EDITOR_SESSION_TOOLS_BYTES = 11_715 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_517 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
-  it("keeps every editor-session tool and the family under budget", async () => {
+  it.each([
+    ["crews off", NO_FEATURES, "cloud/editor", EDITOR_SESSION_TOOLS_BYTES],
+    ["crews on", CREW, "cloud/editor-crew", EDITOR_SESSION_TOOLS_WITH_CREW_BYTES],
+  ] as const)("%s: keeps every editor-session tool and the family under budget", async (_, features, fixture, budget) => {
     credits = true
-    const all = await list(EDITOR_GRANTED)
-    const unscoped = new Set(FIXTURE["cloud/none"])
-    const sizes = all.filter((t) => !unscoped.has(t.name)).map((t) => ({ name: t.name, bytes: JSON.stringify(t).length }))
-    expect(sizes.map((s) => s.name).sort()).toEqual(FIXTURE["cloud/editor"]!.filter((n) => !unscoped.has(n)))
-    expect(sizes.filter((s) => s.bytes > TOOL_WIRE_BUDGET.perToolBytes), `over the ${TOOL_WIRE_BUDGET.perToolBytes} B per-tool budget`).toEqual([])
-    const total = sizes.reduce((sum, s) => sum + s.bytes, 0)
-    expect(total, JSON.stringify(sizes)).toBeLessThanOrEqual(EDITOR_SESSION_TOOLS_BYTES)
+    config.EDITOR_AGENT_FEATURES = [...features]
+    try {
+      const all = await list(EDITOR_GRANTED)
+      const unscoped = new Set(FIXTURE["cloud/none"])
+      const sizes = all.filter((t) => !unscoped.has(t.name)).map((t) => ({ name: t.name, bytes: JSON.stringify(t).length }))
+      expect(sizes.map((s) => s.name).sort()).toEqual(FIXTURE[fixture]!.filter((n) => !unscoped.has(n)))
+      expect(sizes.filter((s) => s.bytes > TOOL_WIRE_BUDGET.perToolBytes), `over the ${TOOL_WIRE_BUDGET.perToolBytes} B per-tool budget`).toEqual([])
+      const total = sizes.reduce((sum, s) => sum + s.bytes, 0)
+      expect(total, JSON.stringify(sizes)).toBeLessThanOrEqual(budget)
+    } finally {
+      config.EDITOR_AGENT_FEATURES = [...NO_FEATURES]
+    }
   })
 })

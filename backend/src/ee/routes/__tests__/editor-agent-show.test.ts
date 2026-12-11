@@ -17,7 +17,8 @@ afterEach(async () => {
 async function testApp(): Promise<TestApp> {
   open = await buildTestApp(async (app, deps) => {
     await app.register(editorAgentRoutes, deps)
-    await app.register(editorAgentInternalRoutes, deps)
+    // Shows on, as on a deployment that turned crews on (EDITOR_AGENT_FEATURES=crew).
+    await app.register(editorAgentInternalRoutes, { ...deps, crew: true })
   })
   return open
 }

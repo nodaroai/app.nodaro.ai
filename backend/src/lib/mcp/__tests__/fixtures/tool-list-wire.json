@@ -33,5 +33,20 @@
     "tools": 10,
     "bytes": 11487,
     "sha256": "db423c9f8ab9b3c9eea7ab58958cdcf1a4cc09d52579095e31c700139eef9be3"
+  },
+  "cloud/every-scope+crew": {
+    "tools": 281,
+    "bytes": 611075,
+    "sha256": "63964408b93fe2080181291d377fcdbfdd59e886ade38727b9c74dd611bf6c6e"
+  },
+  "cloud/all+crew": {
+    "tools": 262,
+    "bytes": 582016,
+    "sha256": "2a25119b6634c9f9932fa389b6b52d85e2b2daaea067dd7c65026ecef83b3e7e"
+  },
+  "community/every-scope+crew": {
+    "tools": 204,
+    "bytes": 466632,
+    "sha256": "5442b28d66f1b5f15cbdc6b0a95f95fb567453079ab6c22181b199e57312a4f9"
   }
 }

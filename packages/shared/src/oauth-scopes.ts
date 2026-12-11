@@ -25,7 +25,9 @@ export const OAUTH_SCOPES = [
   "workspaces:write",
   // The person's video editor, through an editor session they open with a link
   // (the MCP editor tools): `editor:read` reads the projects and the timeline,
-  // `editor:write` edits and starts paid edits the person confirms.
+  // and shows the app's agents in the editor pointing at what they read,
+  // without changing the project; `editor:write` edits and starts paid edits
+  // the person confirms.
   "editor:read",
   "editor:write",
 ] as const

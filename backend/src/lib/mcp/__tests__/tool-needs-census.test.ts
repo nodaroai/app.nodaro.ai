@@ -44,6 +44,7 @@ const { routeNodeGate, isKnownNodeType } = await import("../../route-node-gate.j
 const { __availabilityUniverseReadyForTests } = await import("../../availability-override.js")
 const { RESOLVED_MODEL_OF_JOB, resolvedModelOfJob } = await import("../../job-resolved-model.js")
 const { buildMcpServer } = await import("../server.js")
+const { config, EDITOR_AGENT_FEATURE_NAMES } = await import("../../config.js")
 
 const here = dirname(fileURLToPath(import.meta.url))
 const MCP_DIR = resolve(here, "..")
@@ -186,9 +187,17 @@ beforeAll(async () => {
     if (site && !sites.has(name)) sites.set(name, site)
     return (original as (...a: unknown[]) => unknown).apply(this, args) as never
   })
-  for (const cloud of [true, false]) {
-    credits = cloud
-    await buildMcpServer({ userId: "u1", scopes: [...ALL_SCOPES], clientName: "Claude", fastify: Fastify() })
+  // With every editor agent feature on (EDITOR_AGENT_FEATURES): a tool that registers only where a deployment turns
+  // it on is held here too; with them off, the server registers a subset of these.
+  const featuresBefore = config.EDITOR_AGENT_FEATURES
+  config.EDITOR_AGENT_FEATURES = [...EDITOR_AGENT_FEATURE_NAMES]
+  try {
+    for (const cloud of [true, false]) {
+      credits = cloud
+      await buildMcpServer({ userId: "u1", scopes: [...ALL_SCOPES], clientName: "Claude", fastify: Fastify() })
+    }
+  } finally {
+    config.EDITOR_AGENT_FEATURES = featuresBefore
   }
   credits = true
   spy.mockRestore()

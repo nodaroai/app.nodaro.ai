@@ -7,7 +7,9 @@
 import { describe, expect, it } from "vitest"
 import { OAUTH_SCOPES } from "@nodaro/shared/apps"
 import * as core from "../../../../lib/mcp/editor-session-limits.js"
+import * as crew from "../crew.js"
 import * as ee from "../keys.js"
+import * as show from "../show.js"
 
 describe("the MCP editor tools' limits are the server's", () => {
   it("names the same scopes, and both are OAuth scopes", () => {
@@ -42,5 +44,30 @@ describe("the MCP editor tools' limits are the server's", () => {
     expect(core.FRAMES_COMMANDS_PER_MINUTE).toBe(ee.FRAMES_COMMANDS_PER_MINUTE)
     expect(core.LINK_TTL_S).toBe(ee.LINK_TTL_S)
     expect(core.SESSION_MAX_S).toBe(ee.SESSION_MAX_S)
+  })
+
+  it("states the crew's and the show's limits and shapes as the server checks them", () => {
+    expect(core.CREW_MAX).toBe(crew.CREW_MAX)
+    expect(core.CREW_NAME_MAX).toBe(crew.CREW_NAME_MAX)
+    expect(core.CREW_ROLE_MAX).toBe(crew.CREW_ROLE_MAX)
+    expect([...core.CREW_HOMES]).toEqual([...crew.CREW_HOMES])
+    expect(core.CREW_WRITES_PER_MINUTE).toBe(ee.CREW_WRITES_PER_MINUTE)
+    expect(core.SHOWS_PER_MINUTE).toBe(ee.SHOWS_PER_MINUTE)
+    expect(core.SHOW_DRAW_MAX_MS).toBe(ee.SHOW_DRAW_MAX_MS)
+    expect([...core.SHOW_MOODS]).toEqual([...show.SHOW_MOODS])
+    expect(core.SHOW_NOTE_MAX).toBe(show.SHOW_NOTE_MAX)
+    expect(core.SHOW_SAY_MAX).toBe(show.SHOW_SAY_MAX)
+    expect(core.SHOW_HIGHLIGHTS_MAX).toBe(show.SHOW_HIGHLIGHTS_MAX)
+    expect(core.SHOW_TYPED_MAX).toBe(show.SHOW_TYPED_MAX)
+    expect(core.SHOW_GESTURE_LABEL_MAX).toBe(show.SHOW_GESTURE_LABEL_MAX)
+    expect(core.SHOW_LASSO_POINTS_MAX).toBe(show.SHOW_LASSO_POINTS_MAX)
+    for (const [mine, theirs] of [
+      [core.CREW_COLOR_PATTERN, crew.CREW_COLOR_PATTERN],
+      [core.SHOW_TARGET_PATTERN, show.SHOW_TARGET_PATTERN],
+      [core.EDITOR_ID_PATTERN, show.EDITOR_ID_PATTERN],
+    ] as const) {
+      expect(mine.source).toBe(theirs.source)
+      expect(mine.flags).toBe(theirs.flags)
+    }
   })
 })
