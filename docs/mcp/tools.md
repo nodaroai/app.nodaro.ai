@@ -25,14 +25,18 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `presets:read` | `get_node_preset`, `list_node_presets` |
 | `workspaces:read` | `list_workspaces`† |
 | `workspaces:write` | `select_workspace`† |
-| `editor:read` | `close_editor_session`†, `editor_get_frames`†, `editor_get_timeline`†, `editor_set_crew`†, `editor_show`†, `get_editor_session`†, `open_editor_session`† |
+| `editor:read` | `close_editor_session`†, `editor_get_frames`†, `editor_get_run`†§, `editor_get_timeline`†, `editor_set_crew`†‡, `editor_show`†‡, `get_editor_session`†, `open_editor_session`† |
 | `workflows:write` + `workflows:execute` | `describe_studio_production`†, `generate_studio_clip`†, `generate_studio_keyframe`†, `generate_studio_still`†, `new_studio_shot_from_frame`†, `revoice_studio_clip`†, `score_studio_production`†, `voice_studio_shot`† |
-| `editor:read` + `editor:write` | `editor_add_media`†, `editor_apply_edits`†, `editor_undo`† |
+| `editor:read` + `editor:write` | `editor_add_media`†, `editor_answer_run`†§, `editor_apply_edits`†, `editor_run_ai_edit`†§, `editor_stop_run`†§, `editor_undo`† |
 | `workflows:execute` + `assets:write` | `train_character`† |
 
 **Always visible (no scope):** `build_ugc_cards`†, `build_ugc_clips`†, `build_ugc_creator`†, `get_node_skill`, `get_picker_catalog`, `get_recast_authoring_skill`†, `get_recipe`, `get_shot_shape`, `get_studio_production_skill`†, `list_brand_presets`, `list_models`, `list_shot_shapes`, `ping`, `start_film_director`†, `start_video_director`, `start_workflow_editor`, `ugc_finish_clips`†, `ugc_split_speech`†, `validate_recast_script`†
 
 † Nodaro Cloud only: self-hosted Community and Business installs do not offer this tool.
+
+‡ Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `crew`: none is on by default, and a deployment that leaves it off does not offer this tool.
+
+§ Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `runs`: none is on by default, and a deployment that leaves it off does not offer this tool.
 
 Every tool's parameters: [MCP tool parameters](tool-parameters.md).
 <!-- AUTO-GEN:END mcp-scopes -->
@@ -280,11 +284,14 @@ anything.
 **Nodaro Cloud only, and only for an MCP client connected through Nodaro's
 sign-in (OAuth).** These tools let an agent work in the video editor a person
 has open in their own browser: read its timeline, edit it, undo its own
-edits, add files from the person's media and look at frames, and show the
-person who is working and what each of its agents does. They are listed
-only for a connection granted `editor:read`; the three that change the
-timeline (`editor_apply_edits`, `editor_undo`, `editor_add_media`) need
-`editor:write` as well, and so does an `editor_show` that carries an edit.
+edits, add files from the person's media and look at frames, show the
+person who is working and what each of its agents does, and run the editor's
+own Edit with AI. They are listed only for a connection granted
+`editor:read`; the three that change the timeline (`editor_apply_edits`,
+`editor_undo`, `editor_add_media`) need `editor:write` as well, and so do an
+`editor_show` that carries an edit and the run tools that quote, start,
+answer or stop a run (`editor_run_ai_edit`, `editor_answer_run`,
+`editor_stop_run`).
 A personal API key is never given either scope, so a client connected with
 one does not see these tools. A connection made before the two scopes
 existed does not hold them: reconnect the client and allow the editor.
@@ -292,6 +299,10 @@ existed does not hold them: reconnect the client and allow the editor.
 `editor_set_crew` and `editor_show` are present only where the deployment has
 turned crews on ([`EDITOR_AGENT_FEATURES`](../deployment.md) lists `crew`);
 elsewhere they are not listed, and `get_editor_session` names no crew.
+`editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
+`editor_stop_run` are present only where it has turned runs on
+(`EDITOR_AGENT_FEATURES` lists `runs`); elsewhere they are not listed, and
+`get_editor_session` names no run.
 
 How a session goes:
 
@@ -307,23 +318,32 @@ How a session goes:
    passing the `revision` you read as `expect_revision`. Each batch is
    applied whole or not at all, and is one step in the person's undo
    history.
-5. `close_editor_session` when you are done. A session ends by itself after
+5. Where the deployment offers runs, run the editor's own Edit with AI on a
+   video: ask `editor_run_ai_edit` for a quote, show the person what it will
+   do and what it costs, start it with the quote's `quote_id` once they
+   accept, then follow it with `editor_get_run` and answer its question with
+   `editor_answer_run` or stop it with `editor_stop_run`.
+6. `close_editor_session` when you are done. A session ends by itself after
    24 hours at most. A reloaded editor tab rejoins it by itself; a tab away
    for more than 3 minutes ends it.
 
 Every tool takes the `session_id` the open answered, except the open itself.
-The tools cost no credits. Frames are limited per account (240 images an hour
-and 10 calls a minute). Anything in the editor that spends credits waits for
+The tools cost no credits, except an Edit with AI run, whose parts are charged
+to the person as their own run's are, only within a spending limit they allow
+in the editor. Frames are limited per account (240 images an hour and 10
+calls a minute). Anything else in the editor that spends credits waits for
 the person to confirm it there.
 
 **Answers.** The session's own keys come back in the tools' spelling
 (`session_id`, `batch_id`, `media_adds`) and its times as ISO 8601 dates.
 The editor's own data (`timeline`, `operations`, an edit's `results`) and a
 refusal's `details` come back exactly as the editor and the server wrote them,
-in their own spelling. The one exception: a `400 validation_error` of
-`editor_set_crew` or `editor_show` names the argument it is about as you
-wrote it (`args.highlights.0.track_id`), in its `message` and
-`details.issue`.
+in their own spelling. The exceptions: a `400 validation_error` of
+`editor_set_crew`, `editor_show` or a run tool names the argument it is about
+as you wrote it (`args.highlights.0.track_id`, `plan.music_style`), in its
+`message` and `details.issue`; and the new quote a `409 quote_changed`
+carries in `details.quote` reads as the quote `editor_run_ai_edit` answers
+(`quote_id`, `parts`, `total`, …).
 
 **Refusals.** A refusal is `isError: true` with
 `{ "error": { status, code, message, recovery, details? } }`, passed on as the
@@ -375,6 +395,25 @@ server wrote it (the codes are listed in
 - `403 editor_not_granted` with `details.scope: "editor:write"`: the
   connection may read the editor but not edit it, and the call carried an
   edit. A show without `edit` still works.
+- Edit with AI runs: `410 quote_expired` (the quote is unknown, was used, or
+  is older than 10 minutes: ask for a new one) and `409 quote_mismatch` (the
+  start sent another plan or video than its quote's); `409 quote_changed`
+  (the price went up: show the person the new quote in `details.quote`);
+  `409 run_busy` (a run is going in the tab, the person's own when
+  `details.by` is `person`); `409 video_not_listed` (no file the tab can run
+  on for that video: add it with `editor_add_media`, or leave `video` out);
+  `503 quote_unavailable` (the tab has not loaded a price yet: ask again in a
+  few seconds); `409 run_unavailable_here` (the tab's panel takes no runs:
+  ask the person to open the Edit with AI panel); `404 run_not_found` (not a
+  run of this session); `409 no_question` and `409 already_answered`
+  (`details.by` says who answered first); `409 needs_person` (a yes would
+  pass the person's limit: only they can answer it, in the editor);
+  `429 runs_rate_limited` (20 quotes and starts a minute per session: wait
+  `details.retryAfterSeconds`). When a start, an answer or a stop has an
+  unclear outcome (`502 outcome_unknown`, `504 tab_not_responding`,
+  `413 answer_too_large`, or `503 store_unavailable` with
+  `details.runId`), read the run first with `editor_get_run`, and start no
+  other run until it reads an end: the tab may have carried it out.
 - A connection or server with no editor sessions at all answers
   `404 not_available`.
 
@@ -433,6 +472,8 @@ is doing.
   "crew": [
     { "agent": "researcher", "name": "Researcher", "color": "#0d9488", "role": "Finds the best takes", "home": "lane.video" }
   ],
+  "run": { "run_id": "run_…", "state": "working" },
+  "person_run": false,
   "can_edit": true
 }
 ```
@@ -443,7 +484,10 @@ they apply: `link_expires_at` (still waiting for the tab), `rejoinable_until`
 `ended_reason` / `ended_by` (`person`, `agent` or `system`), and `crew` (the
 crew `editor_set_crew` declared, while there is one and the session has not
 ended). Each media item reads `requested`, `fetching`, `importing`, `added`,
-`placed` or `failed` (with a `reason`).
+`placed` or `failed` (with a `reason`). Where the deployment offers runs,
+`run` names the session's newest Edit with AI run (`null` before the first),
+also for the hour an ended session is kept, and `person_run` says whether the
+person's own run is going in the panel (no run of yours can start then).
 
 ---
 
@@ -738,6 +782,175 @@ older than shows answers `409 tab_outdated`; pointing at a named place or
 playing a gesture in an editor that cannot draw them answers
 `409 editor_too_old`, with nothing drawn. At most 60 shows a minute per
 session (`429 shows_rate_limited`): put several moves into one show.
+
+---
+
+### `editor_run_ai_edit`
+
+Run the editor's own Edit with AI on a video of the session's project: the
+abilities the panel's cards offer, at the prices the panel shows. Present
+only where the deployment has turned runs on (`EDITOR_AGENT_FEATURES` lists
+`runs`).
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `video` (optional: the video's `media_id` from
+`editor_get_timeline`, never an address; without it, the video chosen in the
+panel), `plan`, and, to start a quoted run, `confirm: true` with `quote_id`.
+
+The `plan` names what the run does (never words to be read):
+
+| Field | Taken with | What it is |
+|---|---|---|
+| `steps` | — | 1 to 16 of `pauses`, `fillers`, `mistakes`, `captions`, `music`, `broll`, `titles`, `picture`, `color`, `zoom`, `phone`, `layout`, `cameras`, `clips`, `trailer`, `chapters`, each once; the run takes them in this order |
+| `music_style` | `music` | How the music sounds, up to 200 characters, shown to the person |
+| `look` | `color` | `warm`, `cool`, `vivid` or `bw` |
+| `picture` | `picture` (required with it) | `{ "instruction": "…", "what": "…" }`: what to change in the picture, up to 300 characters, and the thing it touches, up to 80 (shown to the person) |
+| `picture_shots` | `picture` | How many shots in a row the change is made on, 1 to 6 |
+| `clips` | `clips` | How many short clips, 1 to 6 |
+| `layout` | `layout` | `stacked`, `side` (the speakers side by side in the wide frame), `grid` or `pip` |
+| `broll_count` | `broll` | How many pictures on the words, 1 to 40 |
+| `title_count`, `title_look` | `titles` | How many texts on screen, 1 to 20, and their look: `outline`, `clean` or `sticker` |
+
+A setting without its step, or an unknown step or field, is refused
+`400 validation_error` before anything reaches the tab. The texts hold no web
+address (a media file's name is fine), as every text shown to the person.
+
+**Two calls.** Without `confirm`, the call is a quote, and it is free:
+
+```json
+{
+  "quote_id": "q_…",
+  "expires_at": "2026-12-12T12:10:00.000Z",
+  "video": { "media_id": "…", "name": "talk.mp4", "seconds": 95 },
+  "will_do": [{ "step": "pauses", "agent": "cutter" }, { "step": "music", "agent": "sound" }],
+  "cannot": [{ "step": "cameras", "why": "no_second_camera" }],
+  "already_done": [],
+  "parts": [{ "part": "listen", "credits": 0, "estimate": false }],
+  "total": 0,
+  "estimate": false,
+  "limit": { "set": false, "left": 0 },
+  "within_limit": false,
+  "balance": { "sufficient": true },
+  "next": "Show the person …"
+}
+```
+
+What a run costs is in its quote: each paid part and the total. A part
+marked `estimate` is priced by use, and what it charges can settle above or
+below its figure. `balance.sufficient` says whether the person's balance
+covers the total; `balance.available`, the balance itself, only for a
+connection that also holds `credits:read`. Show the person the quote, and
+only once they accept it, call again with the same `plan` and `video`,
+`confirm: true` and its `quote_id`. A quote is used once and lives 10
+minutes; a start with another plan or video is refused `409 quote_mismatch`,
+and one whose price went up since is refused `409 quote_changed` with the
+new quote in `details.quote`. Sending `confirm: true` without `quote_id`, or
+`quote_id` without `confirm: true`, is refused before anything is sent.
+
+The start answers `{ "run_id": "run_…", "state": "starting", "limit": { "set": true, "left": 0 }, "next": "…" }`.
+
+**The person's spending limit.** The run spends the person's credits only
+within a spending limit they allow for the session, in the editor's Edit
+with AI panel: the first time a run of yours costs anything, the panel asks
+them, and a start above what is left asks them again. Until they allow it,
+the run reads `awaiting_person`, and nothing is debited: tell the person it
+waits for them in the editor. A run that costs nothing starts at once. A
+quote's `within_limit` says whether its start would begin at once.
+
+Then follow the run with `editor_get_run` every few seconds until it reads
+an end, and ask the person to keep the editor tab in front. When a start's
+outcome is unclear (`502 outcome_unknown`, `504 tab_not_responding`), the
+tab may have started it: read it first (`editor_get_run`, or the `run` of
+`get_editor_session`), and start nothing else until it reads an end. At most
+20 quotes and starts a minute per session (`429 runs_rate_limited`).
+
+---
+
+### `editor_get_run`
+
+Follow an Edit with AI run of this session. Present only where the
+deployment has turned runs on (`EDITOR_AGENT_FEATURES` lists `runs`).
+
+**Scope:** `editor:read`
+**Input:** `session_id`, `run_id`, `feed_after` (optional: only the log
+lines after this `seq`).
+
+**Response shape:**
+```json
+{
+  "run_id": "run_…",
+  "state": "working",
+  "tab": "connected",
+  "created_at": "2026-12-12T12:00:00.000Z",
+  "updated_at": "2026-12-12T12:01:10.000Z",
+  "video": { "media_id": "…", "name": "talk.mp4", "seconds": 95 },
+  "plan": { "steps": ["pauses", "music"], "music_style": "calm piano" },
+  "will_do": [], "cannot": [], "already_done": [], "parts": [],
+  "quoted": 0,
+  "estimate": false,
+  "stage": "working",
+  "steps": [{ "step": "pauses", "agent": "cutter", "state": "done", "says": "12 pauses cut" }],
+  "working": ["sound"],
+  "feed": [{ "seq": 4, "at_s": 12.5, "agent": "cutter", "text": "Cut 12 pauses" }],
+  "made": [],
+  "batches": ["p_…"],
+  "late_pictures": 0,
+  "charged": { "credits": 0, "settled": false }
+}
+```
+
+`state` is `awaiting_person` (the person must allow it in the editor's Edit
+with AI panel), `starting`, `reading`, `listening`, `working`,
+`awaiting_answer` (its `question` waits for an answer: `editor_answer_run`),
+or its end: `done`, `stopped`, `failed`, `declined` or `interrupted`, with
+`reason` when the server knows why. `tab` is `connected`, `tab_away`,
+`waiting_for_tab` or `ended`. `feed` holds the run's newest 50 log lines, in
+English. `made` lists the clips, trailer and chapters it made, `batches` its
+steps in the person's undo history, `summary` what the edit did once it is
+done, and `answered` who answered its question. `charged` is what the run's
+jobs really charged so far (`settled: false` while one is still open;
+`null` when it cannot be read), which can differ from what was quoted. The
+run is read from the server's record, so it answers while the tab is busy,
+hidden or gone, and for an hour after the session ended.
+
+---
+
+### `editor_answer_run`
+
+Answer an Edit with AI run's question. Present only where the deployment has
+turned runs on (`EDITOR_AGENT_FEATURES` lists `runs`).
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `run_id`, `answer` (`yes` or `no`).
+
+**Response shape:** `{ "run_id": "run_…", "question_id": "…", "answer": "yes" }`
+
+A run asks only when it finds a step it cannot do, or a part that would add
+to its charge (`question.extra_credits`). The first answer counts, the
+person's in the panel or yours (`409 already_answered`, with `details.by`).
+A yes that adds credits must fit what is left of the person's limit: when it
+does not, only the person can answer it, in the editor
+(`409 needs_person`). When the outcome is unclear, read the run first and do
+not send the answer again.
+
+---
+
+### `editor_stop_run`
+
+Stop an Edit with AI run of this session, as the panel's Stop button does.
+Present only where the deployment has turned runs on
+(`EDITOR_AGENT_FEATURES` lists `runs`).
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `run_id`
+
+**Response shape:** `{ "run_id": "run_…", "state": "stopping" }`
+
+`editor_get_run` then reads `stopped`, with what the run charged. A run
+waiting for the person ends `stopped` at once (`state: "stopped"`), a run the
+tab no longer holds ends `interrupted`, and a run that ended already answers
+its end. What the run already changed stays on the timeline; the person can
+undo it with Undo all in the panel.
 
 ---
 

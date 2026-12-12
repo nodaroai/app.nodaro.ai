@@ -10585,8 +10585,10 @@ not passed on.
 > had a run. Turned off while a run is going, it stops that run too: the
 > server ends it `interrupted` (`reason: "runs_off"`, keeping its debit), a
 > stream that attaches then says so (`editor_agent_runs_off`), and the tab
-> stops every run an agent started (never the person's own). No MCP tool
-> reaches these routes yet.
+> stops every run an agent started (never the person's own). The MCP tools
+> `editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
+> `editor_stop_run` reach the agent's routes below, and exist only where runs
+> are on (see [Editor session tools](mcp/tools.md#editor-session-tools)).
 
 An agent can run the editor's own Edit with AI on a video in the person's
 open project: the same abilities the panel's cards offer, at the same

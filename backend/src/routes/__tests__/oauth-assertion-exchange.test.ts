@@ -292,11 +292,26 @@ describe("the MCP assertion exchange, on the dedicated lane", () => {
     // One grant per person and app; the editor scopes reach a token only when
     // the consent screen issued it. The consent screen's token is minted by the
     // same function POST /v1/oauth/token calls after the person's click.
-    const EDITOR_TOOLS = ["close_editor_session", "editor_add_media", "editor_apply_edits", "editor_get_frames", "editor_get_timeline", "editor_set_crew", "editor_show", "editor_undo", "get_editor_session", "open_editor_session"]
-    // Crews on (EDITOR_AGENT_FEATURES=crew), so the crew and show tools are there to be withheld too.
+    const EDITOR_TOOLS = [
+      "close_editor_session",
+      "editor_add_media",
+      "editor_answer_run",
+      "editor_apply_edits",
+      "editor_get_frames",
+      "editor_get_run",
+      "editor_get_timeline",
+      "editor_run_ai_edit",
+      "editor_set_crew",
+      "editor_show",
+      "editor_stop_run",
+      "editor_undo",
+      "get_editor_session",
+      "open_editor_session",
+    ]
+    // Crews and runs on (EDITOR_AGENT_FEATURES=crew,runs), so the crew, show and run tools are there to be withheld too.
     const featuresBefore = config.EDITOR_AGENT_FEATURES
     beforeAll(() => {
-      config.EDITOR_AGENT_FEATURES = ["crew"]
+      config.EDITOR_AGENT_FEATURES = ["crew", "runs"]
     })
     afterAll(() => {
       config.EDITOR_AGENT_FEATURES = featuresBefore

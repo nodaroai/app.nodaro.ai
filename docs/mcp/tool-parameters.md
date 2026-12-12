@@ -4,7 +4,7 @@
 
 Every tool the Nodaro MCP server offers and every parameter it takes, read from the server's own input schemas. What each tool is for, and how the tools fit together, is in the [MCP Tool Reference](tools.md).
 
-This page shows Nodaro Cloud with every scope granted. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), and tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs.
+This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md)).
 
 A parameter written `a.b` is the field `b` of the object `a`, and `a[].b` is the field `b` of each item in the array `a`.
 
@@ -789,6 +789,16 @@ Needs `editor:read` and `editor:write` · Nodaro Cloud only.
 | `label` | string |  | The name of the step in the editor's history. Default "Add media". No web address (word.word reads as one unless a media file name: write "word word"). From 1 to 80 characters. |
 | `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes; not an id or name of the editor's own agents (lead, cutter, captions, sound, broll, picture, color, framer, director), nor hold the platform's name. Default "agent". |
 
+## `editor_answer_run`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `runs`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `run_id` | string | yes | The run_id the start answered. |
+| `answer` | string | yes | One of `yes`, `no`. |
+
 ## `editor_apply_edits`
 
 Needs `editor:read` and `editor:write` · Nodaro Cloud only.
@@ -813,6 +823,16 @@ Needs `editor:read` · Nodaro Cloud only.
 | `width` | number |  | Frame width in pixels. Default 640. One of `320`, `480`, `640`. |
 | `sheet` | boolean |  | Join several frames into one contact sheet image. Default: true for several times. |
 
+## `editor_get_run`
+
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `runs`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `run_id` | string | yes | The run_id the start answered. |
+| `feed_after` | integer |  | Only log lines after this seq. At least 0. |
+
 ## `editor_get_timeline`
 
 Needs `editor:read` · Nodaro Cloud only.
@@ -822,9 +842,33 @@ Needs `editor:read` · Nodaro Cloud only.
 | `session_id` | string | yes | The session_id open_editor_session returned. |
 | `with_operations` | boolean |  | Also list the operations editor_apply_edits takes. Default false. |
 
+## `editor_run_ai_edit`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `runs`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `video` | string |  | The video's media_id from editor_get_timeline. Default: the video chosen in the panel. |
+| `plan` | object | yes | steps run in this order. Each setting only with its step: music_style (music: how it sounds), look (color), picture (picture, required: instruction, what to change; what, the thing it touches), picture_shots (picture: shots in a row), clips, layout (side keeps the wide frame), broll_count (broll), title_count and title_look (titles). |
+| `plan.steps` | string[] | yes | From 1 to 16 items. |
+| `plan.music_style` | string |  | From 1 to 200 characters. |
+| `plan.look` | string |  | One of `warm`, `cool`, `vivid`, `bw`. |
+| `plan.picture` | object |  |  |
+| `plan.picture.instruction` | string | yes | From 1 to 300 characters. |
+| `plan.picture.what` | string |  | From 1 to 80 characters. |
+| `plan.picture_shots` | integer |  | From 1 to 6. |
+| `plan.clips` | integer |  | From 1 to 6. |
+| `plan.layout` | string |  | One of `stacked`, `side`, `grid`, `pip`. |
+| `plan.broll_count` | integer |  | From 1 to 40. |
+| `plan.title_count` | integer |  | From 1 to 20. |
+| `plan.title_look` | string |  | One of `outline`, `clean`, `sticker`. |
+| `confirm` | boolean |  | true with quote_id: start that quote's run, only once the person accepted it. |
+| `quote_id` | string |  | The quote the person accepted. |
+
 ## `editor_set_crew`
 
-Needs `editor:read` · Nodaro Cloud only.
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `crew`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -838,7 +882,7 @@ Needs `editor:read` · Nodaro Cloud only.
 
 ## `editor_show`
 
-Needs `editor:read` · Nodaro Cloud only.
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `crew`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -885,6 +929,15 @@ Needs `editor:read` · Nodaro Cloud only.
 | `edit.ops` | object[] | yes | From 1 to 200 items. |
 | `edit.ops[].op` | string | yes | From 1 to 64 characters. |
 | `edit.expect_revision` | integer | yes | The revision the batch is built on. At least 0. |
+
+## `editor_stop_run`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `runs`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `run_id` | string | yes | The run_id the start answered. |
 
 ## `editor_undo`
 

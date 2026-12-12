@@ -32,6 +32,10 @@ const EDITOR_SESSION_TOOLS = [
   "editor_add_media",
   "editor_set_crew",
   "editor_show",
+  "editor_run_ai_edit",
+  "editor_get_run",
+  "editor_answer_run",
+  "editor_stop_run",
 ]
 
 async function invokerWith(scopes: readonly Scope[], clientName: string) {
@@ -39,10 +43,10 @@ async function invokerWith(scopes: readonly Scope[], clientName: string) {
 }
 
 describe("the Copilot and the editor-session tools", () => {
-  // Crews on (EDITOR_AGENT_FEATURES=crew), so the crew and show tools are there to be withheld too.
+  // Crews and runs on (EDITOR_AGENT_FEATURES=crew,runs), so the crew, show and run tools are there to be withheld too.
   const featuresBefore = config.EDITOR_AGENT_FEATURES
   beforeAll(() => {
-    config.EDITOR_AGENT_FEATURES = ["crew"]
+    config.EDITOR_AGENT_FEATURES = ["crew", "runs"]
   })
   afterAll(() => {
     config.EDITOR_AGENT_FEATURES = featuresBefore

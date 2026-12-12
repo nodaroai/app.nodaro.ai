@@ -15,6 +15,23 @@ type Json = Record<string, unknown>
 /** How deep a parameter's own fields are listed (`a`, `a.b`, `a.b.c`). */
 const MAX_FIELD_DEPTH = 2
 const CLOUD_ONLY_MARK = "†"
+/** The marks of the editor agent features (`EDITOR_AGENT_FEATURES`) a tool is offered only with, in the features' order. */
+const FEATURE_MARKS = ["‡", "§", "¶", "‖"]
+
+/** The editor agent features any tool of `surface` needs, in the order the server lists them. */
+function featuresIn(surface: ToolSurface): string[] {
+  const needed = new Set(Object.values(surface.tools).flatMap((tool) => tool.features ?? []))
+  const ordered = (surface.features ?? []).filter((feature) => needed.has(feature))
+  return [...ordered, ...[...needed].filter((feature) => !ordered.includes(feature)).sort()]
+}
+
+/** A feature's footnote mark: one of FEATURE_MARKS, then numbered. */
+const featureMark = (index: number): string => FEATURE_MARKS[index] ?? `‡${index + 1}`
+
+/** Where a tool exists only with editor agent features on: the sentence the docs say it in. */
+function featuresText(features: readonly string[]): string {
+  return `only where \`EDITOR_AGENT_FEATURES\` lists ${features.map(code).join(" and ")}`
+}
 
 /** A `<` that does not open a price figure's invisible `<!-- credits: <id> -->` (`lib/mcp/tools/_credit-hint.ts`). */
 const LT_OUTSIDE_PRICE_ANNOTATION = /<(?!!--\s*credits(?:-rate)?:[^>]*-->)/g
@@ -257,12 +274,18 @@ export function renderToolParametersDoc(cloud: ToolSurface, community: ToolSurfa
     "",
     "Every tool the Nodaro MCP server offers and every parameter it takes, read from the server's own input schemas. What each tool is for, and how the tools fit together, is in the [MCP Tool Reference](tools.md).",
     "",
-    "This page shows Nodaro Cloud with every scope granted. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), and tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs.",
+    featuresIn(cloud).length
+      ? "This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md))."
+      : "This page shows Nodaro Cloud with every scope granted. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), and tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs.",
     "",
     "A parameter written `a.b` is the field `b` of the object `a`, and `a[].b` is the field `b` of each item in the array `a`.",
   ]
   for (const [name, tool] of Object.entries(cloud.tools)) {
-    const where = [gateText(tool.gate), ...(name in community.tools ? [] : ["Nodaro Cloud only"])].join(" · ")
+    const where = [
+      gateText(tool.gate),
+      ...(name in community.tools ? [] : ["Nodaro Cloud only"]),
+      ...(tool.features?.length ? [featuresText(tool.features)] : []),
+    ].join(" · ")
     lines.push("", `## \`${name}\``, "", `${where}.`, "")
     const rows: Row[] = []
     const required = new Set((tool.input.required ?? []) as string[])
@@ -283,7 +306,9 @@ export function renderToolParametersDoc(cloud: ToolSurface, community: ToolSurfa
 
 /** The Scopes block of docs/mcp/tools.md: which tools each scope unlocks. */
 export function renderScopesBlock(cloud: ToolSurface, community: ToolSurface): string {
-  const mark = (name: string) => `\`${name}\`${name in community.tools ? "" : CLOUD_ONLY_MARK}`
+  const features = featuresIn(cloud)
+  const featureMarks = (name: string) => (cloud.tools[name]?.features ?? []).map((feature) => featureMark(features.indexOf(feature))).join("")
+  const mark = (name: string) => `\`${name}\`${name in community.tools ? "" : CLOUD_ONLY_MARK}${featureMarks(name)}`
   const rows = new Map<string, string[]>()
   const always: string[] = []
   for (const [name, { gate }] of Object.entries(cloud.tools)) {
@@ -306,6 +331,10 @@ export function renderScopesBlock(cloud: ToolSurface, community: ToolSurface): s
     `**Always visible (no scope):** ${always.map(mark).join(", ")}`,
     "",
     `${CLOUD_ONLY_MARK} Nodaro Cloud only: self-hosted Community and Business installs do not offer this tool.`,
+    ...features.flatMap((feature, index) => [
+      "",
+      `${featureMark(index)} Only where the deployment's [\`EDITOR_AGENT_FEATURES\`](../deployment.md) lists ${code(feature)}: none is on by default, and a deployment that leaves it off does not offer this tool.`,
+    ]),
     "",
     "Every tool's parameters: [MCP tool parameters](tool-parameters.md).",
   )

@@ -39,9 +39,12 @@ const ALL_GRANTED: Scope[] = [
 ]
 /** Both editor-session scopes: every editor tool. */
 const EDITOR_GRANTED: Scope[] = ["editor:read", "editor:write"]
-/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, or crews on. */
-const NO_FEATURES: ReadonlyArray<"crew"> = []
-const CREW: ReadonlyArray<"crew"> = ["crew"]
+/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, crews on, runs on, or both. */
+type Feature = "crew" | "runs"
+const NO_FEATURES: ReadonlyArray<Feature> = []
+const CREW: ReadonlyArray<Feature> = ["crew"]
+const RUNS: ReadonlyArray<Feature> = ["runs"]
+const CREW_AND_RUNS: ReadonlyArray<Feature> = ["crew", "runs"]
 const here = dirname(fileURLToPath(import.meta.url))
 const FIXTURE = JSON.parse(readFileSync(resolve(here, "fixtures/tool-surface.json"), "utf8")) as Record<string, string[]>
 
@@ -2418,6 +2421,15 @@ describe("tool surface — exact membership per edition × scope grant", () => {
     // Every grant without the editor scopes lists exactly what it does with crews off.
     ["cloud", "all", true, ALL_GRANTED, CREW],
     ["cloud", "none", true, [] as Scope[], CREW],
+    // A deployment that turned runs on (EDITOR_AGENT_FEATURES=runs) adds the
+    // four run tools for editor:read + editor:write, and editor_get_run alone
+    // for editor:read, on Cloud only; nothing else moves.
+    ["cloud", "editor-runs", true, EDITOR_GRANTED, RUNS],
+    ["cloud", "editor-read-runs", true, ["editor:read"] as Scope[], RUNS],
+    ["community", "editor", false, EDITOR_GRANTED, RUNS],
+    ["cloud", "editor-crew-runs", true, EDITOR_GRANTED, CREW_AND_RUNS],
+    ["cloud", "all", true, ALL_GRANTED, CREW_AND_RUNS],
+    ["cloud", "none", true, [] as Scope[], CREW_AND_RUNS],
   ])("%s edition, %s scopes: the fixture names, nothing more, nothing less (features %j)", async (edition, grant, hasCredits, scopes, features) => {
     credits = hasCredits
     config.EDITOR_AGENT_FEATURES = [...features]
@@ -2450,7 +2462,7 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 
 // The editor-session tools are listed only for a connection granted the
 // editor scopes, so they are not in the cloud/all list the budget above
-// measures. They get a budget of their own, one per state of the crew switch:
+// measures. They get a budget of their own, one per state of the crew and run switches:
 // each tool under the per-tool cap, and the family under its size as measured
 // by this suite, with the same 85 B of headroom the list above keeps, so a
 // family that grows raises this on purpose.
@@ -2462,13 +2474,23 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 //   gestures; its ids, places, shares and durations are checked when it is
 //   called rather than listed as schema patterns and bounds, which kept it
 //   from 7_065 B.
+// - Runs on (EDITOR_AGENT_FEATURES lists `runs`): the twelve tools, 18_276 B
+//   (2026-12-12), the largest editor_run_ai_edit at 3_241 B: it, editor_get_run
+//   (1_250 B), editor_answer_run (1_058 B) and editor_stop_run (864 B) join the
+//   family, and get_editor_session names the run (148 B). The run, quote and
+//   video ids are checked when called rather than listed as schema patterns.
+// - Crews and runs on: the fourteen tools, 26_078 B (2026-12-12).
 const EDITOR_SESSION_TOOLS_BYTES = 11_715 + 85
 const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_517 + 85
+const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_276 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_078 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([
     ["crews off", NO_FEATURES, "cloud/editor", EDITOR_SESSION_TOOLS_BYTES],
     ["crews on", CREW, "cloud/editor-crew", EDITOR_SESSION_TOOLS_WITH_CREW_BYTES],
+    ["runs on", RUNS, "cloud/editor-runs", EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES],
+    ["crews and runs on", CREW_AND_RUNS, "cloud/editor-crew-runs", EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES],
   ] as const)("%s: keeps every editor-session tool and the family under budget", async (_, features, fixture, budget) => {
     credits = true
     config.EDITOR_AGENT_FEATURES = [...features]

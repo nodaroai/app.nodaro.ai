@@ -48,5 +48,25 @@
     "tools": 204,
     "bytes": 466632,
     "sha256": "5442b28d66f1b5f15cbdc6b0a95f95fb567453079ab6c22181b199e57312a4f9"
+  },
+  "cloud/every-scope+runs": {
+    "tools": 283,
+    "bytes": 609832,
+    "sha256": "718c68f9684318cc54889dc440dbdbb1232ab4077ba982e620a9652b19e5aca4"
+  },
+  "cloud/all+runs": {
+    "tools": 262,
+    "bytes": 582016,
+    "sha256": "2a25119b6634c9f9932fa389b6b52d85e2b2daaea067dd7c65026ecef83b3e7e"
+  },
+  "community/every-scope+runs": {
+    "tools": 204,
+    "bytes": 466632,
+    "sha256": "5442b28d66f1b5f15cbdc6b0a95f95fb567453079ab6c22181b199e57312a4f9"
+  },
+  "cloud/every-scope+crew+runs": {
+    "tools": 285,
+    "bytes": 617640,
+    "sha256": "9da2b9ce3aaf889db8f6ae46c8af8b8ddd7cb49dbc26a1408d3e8621d5d53406"
   }
 }
