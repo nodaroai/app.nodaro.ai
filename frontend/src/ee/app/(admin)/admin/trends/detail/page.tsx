@@ -82,6 +82,7 @@ import {
   faceMeshMinFaceHeightMissing,
   roleOutlinesOn,
   supportedTargetsFor,
+  trendMaskEffectAvailability,
   withClipPreparation,
 } from "../clip-preparation"
 import { FaceMaskPanel } from "../components/FaceMaskPanel"
@@ -569,6 +570,7 @@ export default function AdminTrendEditorPage() {
               source={preparation}
               supportedTargets={supportedTargets}
               faceMeshMinFaceHeightMissing={minFaceMissing}
+              {...trendMaskEffectAvailability(envs.data)}
               clipSec={form.source?.durationSec}
               envs={envs.data}
               offerRoleOutlines

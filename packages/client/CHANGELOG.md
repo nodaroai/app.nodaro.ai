@@ -1,5 +1,26 @@
 # @nodaro/sdk
 
+## 2.92.0
+
+### Minor Changes
+
+- 0397627: `UserBalance` gains an optional `firstGenerationAt: string | null`: when the account's first generation completed (the `completed_at` of its earliest completed job, ISO-8601 UTC). `null` means the account has no completed generation yet; the key is absent when the server could not read it, so treat only a string as a fact.
+- e67cf15: `BillingSurface` (the answer of `billing.surface()`, `GET /v1/billing/surface`) gains the optional `providerDetailsHidden: true`. A deployment sends it only when it hides which provider served a generation and what a generation cost it; everywhere else the field is absent, and the answer reads exactly as before.
+- 7d9e24d: Seed Audio 1.5 on the SDK and the CLI, where the platform already ran it:
+
+  - `audio.separate()` takes `provider` (`"demucs"` or `"seed-audio-1-5-separation"`), and for Seed Audio a `prompt` naming the tracks wanted and an `outputFormat` (`"mp3"` or `"wav"`).
+  - `voices.dub()` / `dubbing.create()` take `provider` (`"elevenlabs"` or `"seed-audio-1-5-dubbing"`) and, for Seed Audio, `outputFormat`.
+  - `voices.textToDialogue()` takes a Seed Audio 1.5 scene (`provider: "seed-audio-1-5"`, `prompt`, `referenceAudioUrls` or `referenceImageUrl`, `outputFormat`) beside a script; the input types are exported as `TextToDialogueInput`, `TextToDialogueScriptInput` and `TextToDialogueSeedAudioInput`.
+  - `nodes.run("video-sfx", …)` / `runAndWait` have a typed overload, `VideoSfxParams`, with `provider` `"replicate-mmaudio"` or `"seed-audio-1-5-v2a"`.
+  - CLI: `nodaro audio separate --provider --prompt --output-format`, `nodaro voice dub --provider --output-format` and `nodaro voice dialogue --model seed-audio-1-5 --prompt --reference-audio --reference-image --output-format`.
+
+- 23f474e: `media.splitIntoLayers` takes `provider` (`seedream-5.5`, the default, or `nano-banana-3`) and, for Nano Banana 3, `resolution` (`1K`, `2K`, `4K` or `8K`). New types `SplitIntoLayersModel` and `SplitIntoLayersResolution`.
+
+### Patch Changes
+
+- Updated dependencies [e67cf15]
+  - @nodaro/shared@3.85.0
+
 ## 2.91.0
 
 ### Minor Changes

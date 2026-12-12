@@ -25,7 +25,7 @@ vi.mock("@/ee/lib/editor-agent/tools-link.js", async (importOriginal) => {
 
 import { withJobSubmissionContext } from "../../../lib/job-submission-context.js"
 import { MCP_APP_HEADER, MCP_AUTH_KIND_HEADER } from "../../../lib/mcp-caller-auth.js"
-import { EditorAgentRefusal, EditorAgentStoreError } from "../../lib/editor-agent/errors.js"
+import { EditorAgentRefusal, EditorAgentStoreError, refusalOf } from "../../lib/editor-agent/errors.js"
 import { FramesNotStoredError } from "../../lib/editor-agent/frames-store.js"
 import { FRAME_BUDGET_PER_HOUR, newBatchId } from "../../lib/editor-agent/keys.js"
 import { editorAgentRoutes } from "../editor-agent.js"
@@ -523,6 +523,27 @@ describe("editor agent internal routes", () => {
     expect(busy.res.statusCode).toBe(409)
     expect(busy.res.json().error).toEqual(expect.objectContaining({ code: "tab_was_busy" }))
     expect(busy.res.json().error.details).toBeUndefined()
+    await s.detach()
+  })
+
+  it("an answer to an edit or a read that cannot be read is the editor_error it always was", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    for (const [kind, args, value] of [
+      ["apply", { label: "Trim intro", ops: [{ op: "trimItem", id: "i1" }], expectRevision: 3 }, "not an answer"],
+      ["timeline", {}, ["not", "an", "answer"]],
+    ] as const) {
+      const before = s.commands.length
+      const call = agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind, args } })
+      await until(() => s.commands.length > before)
+      const command = s.commands.at(-1)!
+      const pending = await t.otherProcess.takePending(s.sessionId, command.commandId, ME)
+      // Never one the replies route would send: delivered as it is.
+      await t.otherProcess.deliver(pending!, command.commandId, value as never)
+      const res = await call
+      expect(res.statusCode, kind).toBe(422)
+      expect(res.json(), kind).toEqual(refusalOf("editor_error").body)
+    }
     await s.detach()
   })
 

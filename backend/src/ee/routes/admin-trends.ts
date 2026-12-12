@@ -110,6 +110,7 @@
  * checks) (nodaro-motion-role-face-holds.ts).
  */
 import { CHILD_JOB_COLUMN } from "../../lib/public-job-data.js"
+import { carriesTrendMaskEffects, trendMaskEffectsPlatformHold } from "../lib/trends/mask-effects.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { LANGUAGES } from "@nodaro/shared/i18n"
@@ -726,13 +727,14 @@ export async function adminTrendsRoutes(app: FastifyInstance) {
       // is, or taken away, is never held.
       const faceChanged = faceChipChanged(valid.data, loaded.draft)
       const environments =
-        audioRequirements.length > 0 || pulseInChanged || speechChanged || faceChanged || faceMeshMinFaceHeightCarried(valid.data.faceMasking)
+        audioRequirements.length > 0 || pulseInChanged || speechChanged || faceChanged || faceMeshMinFaceHeightCarried(valid.data.faceMasking) || carriesTrendMaskEffects(valid.data.faceMasking)
           ? await listEngineEnvironments()
           : undefined
       // Full depth's smallest face with mesh lines, held while any environment's platform does not take it: trends are
       // in the database every environment shares, and an older platform keys the stored clip without it (its runs
       // refused).
-      const held = await platformHoldOfFaceMeshMinFaceHeight([valid.data.faceMasking], "trend", environments)
+      const held = (await platformHoldOfFaceMeshMinFaceHeight([valid.data.faceMasking], "trend", environments)) ??
+        await trendMaskEffectsPlatformHold(valid.data.faceMasking, environments)
       if (held) return reply.status(422).send({ error: held })
       // Prism's reference audio likewise, and its engine: an older platform reads the whole setting as never saved
       // (the full audio at every resolution), and its schema refuses this draft on every save.
@@ -1018,7 +1020,8 @@ export async function adminTrendsRoutes(app: FastifyInstance) {
       if (body.data?.revision !== undefined && body.data.revision !== loaded.revision) return draftConflict(reply)
       // The draft's saves hold the smallest face with mesh lines until every environment's platform takes it; so does
       // its publish (a draft saved while they did, then one going back to an older build), before anything is made.
-      const held = await platformHoldOfFaceMeshMinFaceHeight([loaded.draft.faceMasking], "publish")
+      const held = (await platformHoldOfFaceMeshMinFaceHeight([loaded.draft.faceMasking], "publish")) ??
+        await trendMaskEffectsPlatformHold(loaded.draft.faceMasking)
       if (held) return reply.status(422).send({ error: held })
       // Prism's reference audio, a value no id says, likewise; but only where this publish changes what is live: a value
       // the live version holds as it is goes out as it is (another edit of a live trend is never held for it). Live is

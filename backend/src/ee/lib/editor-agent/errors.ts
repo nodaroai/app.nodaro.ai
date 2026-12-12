@@ -10,8 +10,12 @@
  */
 import type { FastifyReply } from "fastify"
 import { CREW_WRITES_PER_MINUTE, MAX_ANSWER_BYTES, MAX_OPEN_PER_USER, SHOWS_PER_MINUTE, isEditCommand } from "./keys.js"
+import { RUN_ERRORS, isRunCommand, runLookFirst, runMaybe } from "./run-errors.js"
 
 export type Details = Readonly<Record<string, unknown>>
+
+/** One refusal of the catalogue (`run-errors.ts` holds the runs' own). */
+export type ErrorEntry = Entry
 
 interface Entry {
   /** A number, or, where it depends on the command (an edit is looked for first, a read is asked again), worked out from its details. */
@@ -38,8 +42,8 @@ const NEW_SESSION = "Call open_editor_session and give the person the new link."
 
 /** Whether the details are an edit's (its kind and ids): an apply, an undo, a media add, or a show with an edit's batch. */
 const isEdit = (d: Details): boolean => isEditCommand(d.kind, d)
-/** Said of a command whose outcome is not known, when it is an edit. */
-const maybeMade = (d: Details) => (isEdit(d) ? " The edit may or may not have been made." : "")
+/** Said of a command whose outcome is not known, when it is an edit (a run command says what may have happened to the run). */
+const maybeMade = (d: Details) => (isRunCommand(d) ? runMaybe(d) : isEdit(d) ? " The edit may or may not have been made." : "")
 
 /**
  * What to do when an edit's outcome is not known (the details carry its kind and
@@ -50,6 +54,8 @@ const maybeMade = (d: Details) => (isEdit(d) ? " The edit may or may not have be
  * the opposite of an apply's (gone = done).
  */
 const lookFirst = (d: Details): string => {
+  // A run command: the run is read first, never started again blind.
+  if (isRunCommand(d)) return runLookFirst(d)
   const batch = text(d.batchId)
   if (d.kind === "undo") {
     const agent = text(d.agent)
@@ -166,10 +172,11 @@ export const EDITOR_AGENT_ERRORS = {
     message: fixed("Editor sessions are not available on this server."),
     next: fixed("Tell the person editor sessions cannot be used here."),
   },
+  // With a run command's kind and run (a start the store failed after making): the run may hold its debit and the tab.
   store_unavailable: {
     status: 503,
-    message: fixed("Editor sessions cannot be reached right now."),
-    next: fixed("Try again in a minute."),
+    message: (d) => `Editor sessions cannot be reached right now.${isRunCommand(d) && text(d.runId) ? ` The run ${text(d.runId)} was made, and may hold its debit and the tab.` : ""}`,
+    next: (d) => (isRunCommand(d) && text(d.runId) ? runLookFirst(d) : "Try again in a minute."),
   },
   // ── The crew and shows (the agent's side) ───────────────────────────────
   reserved_agent: {
@@ -399,6 +406,8 @@ export const EDITOR_AGENT_ERRORS = {
     next: fixed("Try fewer frames or a smaller width; ask the person whether any clip shows as missing."),
     fromTab: true,
   },
+  // ── Agent-started Edit with AI runs (where the deployment turns them on) ─
+  ...RUN_ERRORS,
   frames_refused: {
     status: 422,
     message: fixed("The tab sent frames this server cannot take."),

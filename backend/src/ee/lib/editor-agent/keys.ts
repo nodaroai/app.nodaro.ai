@@ -69,7 +69,17 @@ export const INLINE_ANSWER_MAX_BYTES = 64 * 1024
 /** The largest answer passed on to an agent; a larger one is refused (`answer_too_large`). */
 export const MAX_ANSWER_BYTES = 2 * 1024 * 1024
 
-export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show"] as const
+/**
+ * The commands that run an Edit with AI run in the tab for an agent: quote a
+ * plan, start a quoted plan, answer the run's question, stop it. They exist
+ * only where the deployment turns runs on (`EDITOR_AGENT_FEATURES` lists
+ * `runs`), and reach the tab only through the runs routes
+ * (`ee/routes/editor-agent-internal-runs.ts`), never the commands route.
+ */
+export const RUN_COMMAND_KINDS = ["run_quote", "run_start", "run_answer", "run_stop"] as const
+export type RunCommandKind = (typeof RUN_COMMAND_KINDS)[number]
+
+export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", ...RUN_COMMAND_KINDS] as const
 export type CommandKind = (typeof COMMAND_KINDS)[number]
 
 /** What a session may do: read the editor, or read and edit it. */
@@ -105,8 +115,12 @@ export const FRAME_WIDTHS = [320, 480, 640] as const
 /** How many frames commands an account may send a minute. */
 export const FRAMES_COMMANDS_PER_MINUTE = 10
 
-/** The kinds a read-only session may not send. A `show` is one of them only when it carries an edit (`isEditCommand`). */
-export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media"])
+/**
+ * The kinds a read-only session may not send. A `show` is one of them only when
+ * it carries an edit (`isEditCommand`). Starting, answering and stopping a run
+ * spend or change the person's work, so they are edits; a quote changes nothing.
+ */
+export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media", "run_start", "run_answer", "run_stop"])
 
 /**
  * Whether a command changes the project: an apply, an undo, a media add, or a
@@ -129,6 +143,12 @@ export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
   frames: 40_000,
   // A show without an edit: the tab draws it at once.
   show: 10_000,
+  // The tab prices a plan from the prices it has loaded, and starts, answers or stops a run in a moment:
+  // the run itself goes on after the command is answered.
+  run_quote: 15_000,
+  run_start: 15_000,
+  run_answer: 10_000,
+  run_stop: 10_000,
 }
 /** No relayed call waits longer than this: MCP clients give up at about 60 s. */
 export const HARD_CAP_MS = 45_000
@@ -139,6 +159,23 @@ export const SHOW_EDIT_BUDGET_MS = COMMAND_BUDGET_MS.apply + SHOW_DRAW_MAX_MS
 /** How often a session's crew may be declared, and how many shows it may send, a minute. */
 export const CREW_WRITES_PER_MINUTE = 10
 export const SHOWS_PER_MINUTE = 60
+/** Quotes and starts of Edit with AI runs one session may ask for a minute (together). */
+export const RUNS_PER_MINUTE = 20
+/** A quote can be started for this long, once. */
+export const QUOTE_TTL_S = 600
+/** The quotes a session keeps at once (the oldest go first). */
+export const QUOTES_KEPT = 40
+/** The runs a session keeps the records of (the oldest that ended go first). */
+export const RUNS_KEPT = 20
+/** The newest lines of a run's log its record keeps. */
+export const RUN_FEED_MAX = 50
+/** The jobs one run's record may name, whose charges make up what the run charged. */
+export const RUN_JOB_IDS_MAX = 200
+/**
+ * The most credits a person may allow an agent to spend in one session. A
+ * figure above it is a mistake, never a limit (a run costs far less).
+ */
+export const RUN_LIMIT_MAX = 1_000_000
 /**
  * How much sooner than the server the tab gives up on a command. The server's
  * wait starts before it publishes the command; the tab counts its own budget
@@ -150,7 +187,8 @@ export const TAB_BUDGET_GRACE_MS = 5_000
 /**
  * The budget the tab is given for a command the server waits `budgetMs` for:
  * that wait less `TAB_BUDGET_GRACE_MS` (timeline 10 s, apply 25 s, undo 10 s,
- * add_media 20 s, frames 35 s, show 5 s, or 28 s with an edit). A wait shorter than twice the grace — only
+ * add_media 20 s, frames 35 s, show 5 s, or 28 s with an edit; run_quote and
+ * run_start 10 s, run_answer and run_stop 5 s). A wait shorter than twice the grace — only
  * tests use one — gives the tab half of it.
  */
 export function tabBudgetMs(budgetMs: number): number {
@@ -164,6 +202,9 @@ export const COMMAND_ID_PATTERN = /^cmd_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export const ADD_REQUEST_ID_PATTERN = /^add_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** A batch id the server made for an agent's edit (`newBatchId`): the only batches an undo can name. */
 export const BATCH_ID_PATTERN = /^b_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** An Edit with AI run an agent started (`newRunId`), and a quote of one (`newQuoteId`). */
+export const RUN_ID_PATTERN = /^run_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const QUOTE_ID_PATTERN = /^q_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Every key and channel starts `editor-agent:<host of the app's address>:`:
@@ -208,9 +249,18 @@ export interface EditorAgentKeys {
    * the commands one: a process older than crews never hears of them.
    */
   crewChanges(sessionId: string): string
-  /** String → count: one session's calls of a kind (`shows`, `crew-writes`) in one clock minute (minutes since the epoch). */
-  perMinute(name: "shows" | "crew-writes", sessionId: string, minute: number): string
+  /** String → count: one session's calls of a kind (`shows`, `crew-writes`, `runs`) in one clock minute (minutes since the epoch). */
+  perMinute(name: PerMinuteName, sessionId: string, minute: number): string
+  /**
+   * Hash: the session's Edit with AI runs an agent started — its quotes, its
+   * runs' records, the person's spending limit and what was spent against it
+   * (`run-store.ts`). Kept no longer than the session, and deleted when it ends.
+   */
+  runs(sessionId: string): string
 }
+
+/** The per-minute allowances a session's calls are counted against. */
+export type PerMinuteName = "shows" | "crew-writes" | "runs"
 
 export function keysFor(namespace: string): EditorAgentKeys {
   return {
@@ -228,6 +278,7 @@ export function keysFor(namespace: string): EditorAgentKeys {
     crew: (sid) => `${namespace}crew:${sid}`,
     crewChanges: (sid) => `${namespace}crew:${sid}`,
     perMinute: (name, sid, minute) => `${namespace}${name}:${sid}:${minute}`,
+    runs: (sid) => `${namespace}runs:${sid}`,
   }
 }
 
@@ -235,6 +286,8 @@ export const newSessionId = (): string => `eas_${randomBytes(16).toString("hex")
 export const newCommandId = (): string => `cmd_${randomUUID()}`
 export const newBatchId = (): string => `b_${randomUUID()}`
 export const newAddRequestId = (): string => `add_${randomUUID()}`
+export const newRunId = (): string => `run_${randomUUID()}`
+export const newQuoteId = (): string => `q_${randomUUID()}`
 /** A link token, a panel secret or a rejoin token: 32 random bytes, base64url. Only its hash is ever stored. */
 export const newSecret = (): string => randomBytes(32).toString("base64url")
 

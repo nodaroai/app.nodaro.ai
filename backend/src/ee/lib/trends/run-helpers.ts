@@ -18,6 +18,7 @@
  *   503 `not_available` (`unavailableOrInternal`).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
+import { unsupportedTrendMaskEffect } from "./mask-effects.js"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { CAST_SWAP_PROMPT_WORDING_PART_IDS, fullDepthSceneDescribes } from "@nodaro/render-rules"
 import { config } from "../../../lib/config.js"
@@ -519,6 +520,7 @@ export async function toTrendRuns(
 export function engineSupports(composed: ComposedTrendRun): boolean {
   const cs = getPluginSupports().castSwap
   if (!cs || cs.trendRun !== true) return false
+  if (unsupportedTrendMaskEffect(composed.body.faceMasking, cs)) return false
   if (!castSwapEnginesOf(cs).includes(composed.needs.engine)) return false
   // A Flash trend: the engine must run its Flash choice (whether it is offered is the engine hook's to say: 409 flash_not_offered).
   if (composed.needs.flash && !engineRunsFlashChoice(cs, videoRemakeFlashEngineOf(nodaroMotionEngineOf(composed.needs.engine)))) return false

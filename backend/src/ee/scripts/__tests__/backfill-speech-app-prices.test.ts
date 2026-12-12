@@ -21,6 +21,14 @@ vi.mock("@/lib/availability-override.js", async (importOriginal) => ({
     return avail.loaded
   },
 }))
+// The private plugins the server loads at boot (the UGC estimate, the plugin-priced ids): one loads by default.
+const plugins = vi.hoisted(() => ({ loaded: ["@nodaroai/cloud-plugins"] as string[], calls: 0 }))
+vi.mock("@/lib/private-plugins/load.js", () => ({
+  loadPrivatePlugins: async () => {
+    plugins.calls++
+    return { handlers: {}, loaded: plugins.loaded, engines: {}, prompts: {}, services: {}, recipes: {}, supports: {} }
+  },
+}))
 
 // R49 rows: the estimate refuses a graph naming "unpriced-model" (the real estimator is unit-tested in
 // workflow-estimate-metered.test.ts); every other row is priced at a fixed split.
@@ -126,11 +134,14 @@ describe("the edition gate", () => {
   it("refuses outside the Cloud edition, before any database read: the estimate would price unmarked, without the admin price overrides", async () => {
     flag.on = true
     flag.credits = false
+    plugins.calls = 0
     db.from.mockClear()
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined)
     const result = await runBackfill(opts)
     expect(result).toEqual({ ok: false, lines: [] })
     expect(db.from).not.toHaveBeenCalled()
+    // Refused before the plugins load: outside Cloud the loader loads nothing.
+    expect(plugins.calls).toBe(0)
     expect(error.mock.calls.flat().join(" ")).toContain("EDITION=cloud")
     error.mockRestore()
     flag.credits = true
@@ -149,6 +160,23 @@ describe("the edition gate", () => {
     expect(error.mock.calls.flat().join(" ")).toContain("Admin → Availability")
     error.mockRestore()
     avail.loaded = true
+  })
+
+  it("refuses when no private plugin loads, before anything is read: the ids only a plugin prices would price as 0", async () => {
+    flag.on = true
+    flag.credits = true
+    plugins.loaded = []
+    plugins.calls = 0
+    avail.calls = 0
+    db.from.mockClear()
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    expect(await runBackfill({ ...opts, apply: true })).toEqual({ ok: false, lines: [] })
+    expect(plugins.calls).toBe(1)
+    expect(avail.calls).toBe(0)
+    expect(db.from).not.toHaveBeenCalled()
+    expect(error.mock.calls.flat().join(" ")).toContain("no private plugin loaded")
+    error.mockRestore()
+    plugins.loaded = ["@nodaroai/cloud-plugins"]
   })
 
   it("the rollback path (--allow-flag-off) does not lift it", async () => {

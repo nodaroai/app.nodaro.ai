@@ -86,6 +86,18 @@ const keyOf = (m: FaceMaskingWithMarks) => faceMaskSettingsKeyOf(SRC, m, SLOTS)
 const baseOf = (m: FaceMaskingWithMarks) => faceMaskBaseKey({ source: { videoUrl: SRC, durationSec: 12 }, faceMasking: m })
 const entries = Object.entries(CASES) as Array<[keyof typeof CASES, FaceMaskingWithMarks]>
 
+it("a blurred depth fill reuses gray depth but needs a new finished mask when the blur or mesh changes", () => {
+  const fill = { ...CASES.facesDepth, faceMesh: true }
+  const blurred = { ...fill, depthBlur: 22 }
+  const layered = { ...blurred, faceMeshLayers: { eyes: true, irises: true } }
+  expect(keyOf({ ...fill, depthBlur: 0 })).toBe(keyOf(fill))
+  expect(keyOf(blurred)).not.toBe(keyOf(fill))
+  expect(keyOf(layered)).not.toBe(keyOf(blurred))
+  expect(baseOf(blurred)).not.toBe(baseOf(fill))
+  expect(baseOf(layered)).toBe(baseOf({ ...fill, depthColormap: "grayscale" }))
+  expect(faceMaskingRunSent(layered)).toMatchObject({ depthBlur: 22, faceMeshLayers: { eyes: true, irises: true } })
+})
+
 describe("nothing stored today changes meaning", () => {
   it("every source mode's keys are the ones pinned before the colormap existed", () => {
     for (const [name, m] of entries) {

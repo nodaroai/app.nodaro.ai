@@ -39,7 +39,8 @@
  * boot: they price parts of a graph — the UGC estimate, the ids only a plugin
  * prices — and without them those parts price as 0, so every UGC listing would
  * be rewritten far below what a republish stores. Once loaded they keep the
- * event loop alive, so the script exits explicitly after its report.
+ * event loop alive, so the script exits explicitly after its report. Both
+ * through the shared entry of the pricing scripts (`ee/lib/priced-script-entry.ts`).
  *
  * CANDIDATES. A graph with a node that makes a metered LLM call, or a UGC video
  * whose clip or creator part holds a reading. A template owned by the server's
@@ -76,7 +77,6 @@ import { listingRefusalSkip } from "../../lib/listing-refusal.js"
 import { SYSTEM_ACCOUNT_EMAIL_PATTERN } from "../../lib/system-account.js"
 import { leftOutChoicesWrite, ugcChains, type LeftOutChoices } from "@nodaro/render-rules"
 import { probeLlmMeteredSchemaNow } from "../../lib/llm-metered-schema-gate.js"
-import { loadPrivatePlugins } from "../../lib/private-plugins/load.js"
 import { resolveCanvasResultIds } from "../../lib/canvas-result-ids.js"
 import { exposedListNodeIds, exposedMediaNodeIds, exposedTextCaps } from "../../lib/exposed-text-caps.js"
 import { appListingMaxColumns, appListingPrice, type AppListingSplit } from "../../lib/app-listing-price.js"
@@ -86,6 +86,7 @@ import { LISTING_ESTIMATE_FLAG_COLUMN, estimateFlagColumn } from "../../lib/list
 import { estimateWorkflowListingCredits, nodeMakesMeteredLlmCall, type EstimateEdge, type EstimateNode, type ListingPublishType } from "../billing/credits.js"
 import { usecaseViewerForEveryone } from "../../lib/use-case/inner-availability.js"
 import { loadAvailabilityOverridesForScript } from "../../lib/availability-override.js"
+import { exitWhenDone, loadPricingPlugins } from "../lib/priced-script-entry.js"
 
 // ---------------------------------------------------------------------------
 // Pure parts (tested in __tests__/backfill-llm-listing-prices.test.ts)
@@ -284,12 +285,7 @@ export async function runLlmListingBackfill(
   }
   // The private plugins price parts of a graph (the UGC estimate, the ids only a plugin prices) — the
   // server loads them at boot, so a listing priced without them is not the listing a republish writes.
-  const plugins = await loadPrivatePlugins()
-  if (plugins.loaded.length === 0) {
-    console.error("Refusing: no private plugin loaded in this process (install @nodaroai/cloud-plugins at the deployment's CLOUD_PLUGINS_VERSION). Without them the UGC estimate and the plugin-priced ids price as 0.")
-    return refused
-  }
-  console.log(`[llm-listing-backfill] private plugins: ${plugins.loaded.length} loaded`)
+  if (!(await loadPricingPlugins("llm-listing-backfill"))) return refused
   // A fresh process has not asked the database yet: ask it, so "metered" below is this database's answer.
   await probeLlmMeteredSchemaNow()
   const metered = llmMeteredPricing()
@@ -378,11 +374,6 @@ export async function runLlmListingBackfill(
 
 const invokedDirectly = typeof process.argv[1] === "string" && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (invokedDirectly) {
-  runLlmListingBackfill(parseLlmListingArgs(process.argv.slice(2)))
-    // Exit explicitly: the loaded private plugins hold handles that keep the event loop alive.
-    .then((r) => process.exit(r.ok ? 0 : 1))
-    .catch((err) => {
-      console.error(err)
-      process.exit(1)
-    })
+  // Exits explicitly: the loaded private plugins hold handles that keep the event loop alive.
+  void exitWhenDone(() => runLlmListingBackfill(parseLlmListingArgs(process.argv.slice(2))))
 }

@@ -29,6 +29,9 @@
  * the answer, if one comes, to the process that takes it — which is how the
  * frames budget is settled exactly once: by the agent's route when withdrawn,
  * else by the replies route after `takePending` (GET+DEL in one step).
+ * Withdrawn is not "never reached the tab": a command the tab may have carried
+ * out is withdrawn on a plain timeout too. Only `tab_not_connected` says the
+ * tab never got it (`neverReachedTab`).
  *
  * When the outcome of an edit (apply, undo, add_media) is not known — the tab
  * did not answer in time, the PUBLISH itself failed and the tab did not answer
@@ -45,13 +48,14 @@
  */
 import { randomUUID } from "node:crypto"
 import { createChannelSubscriber, type ChannelSubscriber } from "./channel-subscriber.js"
-import { EditorAgentStoreError, type Details, type EditorAgentErrorCode } from "./errors.js"
+import { EditorAgentStoreError, isErrorCode, type Details, type EditorAgentErrorCode } from "./errors.js"
 import {
   AWAY_END_S,
   HARD_CAP_MS,
   INLINE_ANSWER_MAX_BYTES,
   MAX_ANSWER_BYTES,
   PENDING_TTL_S,
+  RUN_COMMAND_KINDS,
   editorAgentNamespace,
   keysFor,
   isEditCommand,
@@ -65,7 +69,9 @@ import { editorAgentRedis, editorAgentSubscriberConnection } from "./store-clien
 /**
  * What the tab answered: a result, or its refusal in its own words — or, when
  * this server could not take what the tab answered (frames it refused or a
- * policy denied), the server's own refusal, which only the replies route makes.
+ * policy denied, an answer too large to pass on), the server's own refusal,
+ * which the replies route makes, or the relay in place of an answer it cannot
+ * read. Only `error` is the tab's own words.
  */
 export type TabReply =
   | { ok: true; result?: unknown }
@@ -82,11 +88,24 @@ export type RelayOutcome =
       withdrawn: boolean
     }
 
-/** The ids a command is found by afterwards, read from its args: the batch an edit made or an undo names, the media request, the agent. */
+/**
+ * Whether the command provably never reached a tab: no stream was live, so
+ * nothing was published, or nobody received the PUBLISH (`tab_not_connected`).
+ * Only then does the relay's word alone say the tab did nothing with it.
+ * `withdrawn` does not say that: a plain timeout takes its entry back too, and
+ * the tab may have acted on the command just before its own budget ran out
+ * (its answer then comes too late, or is lost).
+ */
+export function neverReachedTab(outcome: RelayOutcome): outcome is Extract<RelayOutcome, { status: "refused" }> & { code: "tab_not_connected" } {
+  return outcome.status === "refused" && outcome.code === "tab_not_connected"
+}
+
+/** The ids a command is found by afterwards, read from its args: the batch an edit made or an undo names, the media request, the agent, the run. */
 export interface CommandIds {
   batchId?: string
   requestId?: string
   agent?: string
+  runId?: string
 }
 
 /**
@@ -169,7 +188,8 @@ export function commandIdsOf(args: Record<string, unknown>): CommandIds {
   const batchId = id(args.batchId)
   const requestId = id(args.requestId)
   const agent = id(args.agent)
-  return { ...(batchId ? { batchId } : {}), ...(requestId ? { requestId } : {}), ...(agent ? { agent } : {}) }
+  const runId = id(args.runId)
+  return { ...(batchId ? { batchId } : {}), ...(requestId ? { requestId } : {}), ...(agent ? { agent } : {}), ...(runId ? { runId } : {}) }
 }
 
 /** What an ambiguous outcome carries: the command's kind and ids, so its recovery can say where to look. */
@@ -177,10 +197,13 @@ function ambiguousDetails(kind: CommandKind, ids: CommandIds): Details {
   return { kind, ...ids }
 }
 
+function objectOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+}
+
 function parse(message: string): Record<string, unknown> | null {
   try {
-    const value = JSON.parse(message) as unknown
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+    return objectOf(JSON.parse(message) as unknown)
   } catch {
     return null
   }
@@ -206,8 +229,32 @@ export function createRelay(deps: {
   const waiters = new Map<string, Waiter>()
   let replies: Promise<unknown> | null = null
 
-  const replyOf = (value: unknown): TabReply =>
-    value && typeof value === "object" && !Array.isArray(value) ? (value as TabReply) : { ok: false, error: { code: "editor_error", message: "" } }
+  /**
+   * The tab's answer as it came back, read as a `TabReply`. Only the replies route sends one, always readable;
+   * anything else is never taken for the tab's own refusal (`error`: it did not carry the command out), so it never
+   * gives back what a run command debited (decided 2026-12-12). It becomes this server's refusal instead: for a run
+   * command `outcome_unknown` with the command's kind and ids (the tab may have carried it out: the run is read
+   * first), for any other command `editor_error`, as such an answer always was.
+   */
+  const replyOf = (value: unknown, ambiguous: Details): TabReply => {
+    const answer = objectOf(value)
+    if (answer?.ok === true) return answer.result === undefined ? { ok: true } : { ok: true, result: answer.result }
+    if (answer?.ok === false) {
+      const error = objectOf(answer.error)
+      if (error && typeof error.code === "string") {
+        const details = objectOf(error.details)
+        return { ok: false, error: { code: error.code, message: typeof error.message === "string" ? error.message : "", ...(details ? { details } : {}) } }
+      }
+      const refusal = objectOf(answer.refusal)
+      if (refusal && isErrorCode(refusal.code)) {
+        const details = objectOf(refusal.details)
+        return { ok: false, refusal: { code: refusal.code, ...(details ? { details: details as Details } : {}) } }
+      }
+    }
+    return (RUN_COMMAND_KINDS as readonly unknown[]).includes(ambiguous.kind)
+      ? { ok: false, refusal: { code: "outcome_unknown", details: ambiguous } }
+      : { ok: false, refusal: { code: "editor_error" } }
+  }
 
   /** Reads an answer stored under its key, once; null when it is not there (or Redis did not answer). */
   const takeStoredAnswer = async (commandId: string): Promise<unknown> => {
@@ -230,12 +277,12 @@ export function createRelay(deps: {
       // The answer's process took the command: it is never withdrawn from here.
       const lost: RelayOutcome = { status: "refused", code: "outcome_unknown", details: waiter.ambiguous, withdrawn: false }
       void takeStoredAnswer(commandId).then(
-        (value) => waiter.settle(value === null ? lost : { status: "answered", reply: replyOf(value) }),
+        (value) => waiter.settle(value === null ? lost : { status: "answered", reply: replyOf(value, waiter.ambiguous) }),
         () => waiter.settle(lost),
       )
       return
     }
-    waiter.settle({ status: "answered", reply: replyOf(m.reply) })
+    waiter.settle({ status: "answered", reply: replyOf(m.reply, waiter.ambiguous) })
   }
 
   /** This process's answer channel, subscribed once; a failed subscription is tried again by the next call. */

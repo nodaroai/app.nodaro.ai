@@ -6,11 +6,12 @@ import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
  * The editor agent routes exist only on Nodaro Cloud (registered under
  * isCloud() in app.ts, beside the editor projects): on any other edition
  * none of them is a route. The crew route exists only where the deployment
- * has turned crews on as well (EDITOR_AGENT_FEATURES=crew). On Cloud, the tab's routes need the person's own
+ * has turned crews on as well (EDITOR_AGENT_FEATURES=crew), and the runs'
+ * routes only where it has turned runs on (EDITOR_AGENT_FEATURES=runs). On Cloud, the tab's routes need the person's own
  * sign-in — the internal hop an MCP tool uses cannot pose as the tab.
  */
 
-const edition = vi.hoisted(() => ({ cloud: true, crew: true }))
+const edition = vi.hoisted(() => ({ cloud: true, crew: true, runs: true }))
 /** An internal caller acting for a user: how this test reaches a route through the real auth hook. */
 const SECRET = vi.hoisted(() => "editor-agent-registration-secret-0123456789")
 
@@ -24,7 +25,7 @@ vi.mock("@/lib/config.js", async (importOriginal) => {
     isBusiness: () => false,
     hasCredits: () => edition.cloud,
     hasAdmin: () => edition.cloud,
-    editorAgentFeatureOn: (feature: string) => feature === "crew" && edition.crew,
+    editorAgentFeatureOn: (feature: string) => (feature === "crew" && edition.crew) || (feature === "runs" && edition.runs),
   }
 })
 
@@ -55,28 +56,41 @@ const PANEL_ROUTES = [
 ] as const
 /** The crew route: registered only where crews are on (EDITOR_AGENT_FEATURES=crew). */
 const CREW_ROUTE = ["PUT", `/v1/editor-agent/internal/sessions/${SID}/crew`] as const
+const RID = "run_00000000-0000-4000-8000-000000000000"
+/** The runs' routes, the agent's and the tab's: registered only where runs are on (EDITOR_AGENT_FEATURES=runs). */
+const RUN_ROUTES = [
+  ["POST", `/v1/editor-agent/internal/sessions/${SID}/runs`],
+  ["GET", `/v1/editor-agent/internal/sessions/${SID}/runs/${RID}`],
+  ["POST", `/v1/editor-agent/internal/sessions/${SID}/runs/${RID}/answer`],
+  ["POST", `/v1/editor-agent/internal/sessions/${SID}/runs/${RID}/stop`],
+  ["POST", `/v1/editor-agent/sessions/${SID}/runs/${RID}`],
+  ["POST", `/v1/editor-agent/sessions/${SID}/limit`],
+  ["POST", `/v1/editor-agent/sessions/${SID}/held-run`],
+  ["POST", `/v1/editor-agent/sessions/${SID}/person-run`],
+] as const
 
-async function boot(cloud: boolean, crew = true): Promise<FastifyInstance> {
+async function boot(cloud: boolean, crew = true, runs = true): Promise<FastifyInstance> {
   edition.cloud = cloud
   edition.crew = crew
+  edition.runs = runs
   const { buildApp } = await import("../../../app.js")
   app = await buildApp()
   return app
 }
 
-const asRoute = (url: string) => url.replace(SID, ":sid")
+const asRoute = (url: string) => url.replace(SID, ":sid").replace(RID, ":rid")
 
 describe("editor agent route registration", () => {
   it("the routes are not registered on a community edition", async () => {
     const built = await boot(false)
-    for (const [method, url] of [...PANEL_ROUTES, CREW_ROUTE]) {
+    for (const [method, url] of [...PANEL_ROUTES, CREW_ROUTE, ...RUN_ROUTES]) {
       expect(built.hasRoute({ method, url: asRoute(url) }), `${method} ${url}`).toBe(false)
     }
   }, scaledTimeout(120_000))
 
   it("the routes are registered on Cloud; an anonymous call is 401, the internal hop cannot pose as the tab, and only the MCP hop reaches the agent side", async () => {
     const built = await boot(true)
-    for (const [method, url] of [...PANEL_ROUTES, CREW_ROUTE]) {
+    for (const [method, url] of [...PANEL_ROUTES, CREW_ROUTE, ...RUN_ROUTES]) {
       expect(built.hasRoute({ method, url: asRoute(url) }), `${method} ${url}`).toBe(true)
     }
     const anonymous = await built.inject({ method: "POST", url: "/v1/editor-agent/pair", payload: {} })
@@ -105,5 +119,15 @@ describe("editor agent route registration", () => {
       expect(built.hasRoute({ method, url: asRoute(url) }), `${method} ${url}`).toBe(true)
     }
     expect(built.hasRoute({ method: CREW_ROUTE[0], url: asRoute(CREW_ROUTE[1]) })).toBe(false)
+  }, scaledTimeout(120_000))
+
+  it("on Cloud with runs off (the default), every route is registered but the runs', which a call finds as no route", async () => {
+    const built = await boot(true, true, false)
+    for (const [method, url] of [...PANEL_ROUTES, CREW_ROUTE]) {
+      expect(built.hasRoute({ method, url: asRoute(url) }), `${method} ${url}`).toBe(true)
+    }
+    for (const [method, url] of RUN_ROUTES) {
+      expect(built.hasRoute({ method, url: asRoute(url) }), `${method} ${url}`).toBe(false)
+    }
   }, scaledTimeout(120_000))
 })

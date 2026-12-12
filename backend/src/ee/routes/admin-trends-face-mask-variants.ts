@@ -37,6 +37,7 @@
  * `admin_actions` row.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
+import { unsupportedTrendMaskEffect } from "../lib/trends/mask-effects.js"
 import { z } from "zod"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { config } from "../../lib/config.js"
@@ -301,6 +302,8 @@ export function registerTrendFaceMaskVariantRoutes(app: FastifyInstance, deps: T
       if (state.baseProblem === "no_raw_mask" || !reusableFaceMaskBase(draft, castSwap.faceMaskRecipe)) {
         return err(reply, 409, "no_raw_mask", "The approved face mask kept no copy from before its marks: make the face mask again first.")
       }
+      const unsupported = unsupportedTrendMaskEffect(draft.faceMasking, castSwap)
+      if (unsupported) return err(reply, 503, "engine_unsupported", `This environment's Cast Swap engine cannot make the requested trend mask (${unsupported}).`)
       const mask = draft.faceMask!
       // A set in the making ("making") is never started again: a repeated start pays nothing twice.
       const todo = state.variants.filter((v) => v.status === "missing" || v.status === "out_of_date" || v.status === "failed")
@@ -458,6 +461,11 @@ export function registerTrendFaceMaskVariantRoutes(app: FastifyInstance, deps: T
           const modelSize = depthModelSizeSent(pruned.data.faceMasking)
           if (modelSize !== undefined && !engineDrawsDepthModelSize(castSwap, modelSize)) {
             await fail(job, `This environment's Cast Swap engine cannot draw the depth with the ${modelSize} depth model: make the person masks where it can.`)
+            continue
+          }
+          const unsupported = unsupportedTrendMaskEffect(pruned.data.faceMasking, castSwap)
+          if (unsupported) {
+            await fail(job, `This environment's Cast Swap engine cannot make the requested trend mask (${unsupported}).`)
             continue
           }
           // Filled as the base was; with role outlines, ringed for the people it still covers only (those

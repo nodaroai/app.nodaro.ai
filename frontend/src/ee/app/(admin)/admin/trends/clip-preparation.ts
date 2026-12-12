@@ -543,6 +543,22 @@ export function environmentsThatCannotDrawFaceMeshLayers(
   }
 }
 
+/** Trend drafts are shared; both platforms must be able to read new mask settings. */
+export function trendMaskEffectAvailability(envs: readonly TrendEngineEnvironment[] | undefined) {
+  if (!envs) return undefined
+  const of = (name: string) => envs.find((e) => e.env === name)?.supports
+  const platform = SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.platform?.trendMaskEffects !== true)
+  const missing = (key: "depthBlur" | "trendDepthFillBlur" | "trendFaceMeshLayers") =>
+    SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.castSwap?.[key] !== true)
+  const withPlatform = (engine: string[]) => [...new Set([...engine, ...platform])]
+  const parts = environmentsThatCannotDrawFaceMeshParts(envs)!
+  return {
+    depthBlurMissingIn: withPlatform(missing("depthBlur")),
+    depthFillBlurMissingIn: withPlatform(missing("trendDepthFillBlur")),
+    faceMeshPartsMissingIn: { features: withPlatform(parts.features), mouth: withPlatform(parts.mouth) },
+    faceMeshLayersMissing: { engine: missing("trendFaceMeshLayers"), platform },
+  }
+}
 /**
  * Whether an engine's face grow (its own setting, `nodaro_motion_face_grow`)
  * changes anything with this Precise masking (the server's `faceGrowSent`
@@ -656,12 +672,12 @@ export function withClipPreparation(
   if (!m && source === "faces") return { masking: undefined, removedMain: 0 }
   const { source: _was, ...rest } = m ?? { mode: "always" as const }
   const next: AdminTrendFaceMasking = isDepthPreparation(source) ? { ...rest, mode: "always", source } : { ...rest }
-  // The scene source is Full depth's alone; so are the depth blur and the smallest face with mesh lines.
+  // The scene source and the smallest face with mesh lines are Full depth's alone.
   if (source !== "full-depth") {
     delete next.scene
-    delete next.depthBlur
     delete next.faceMeshMinFaceHeightPct
   }
+  if (depthBlurKindOf(next) === null) delete next.depthBlur
   // The face mesh (and what it draws) is never Keep people's; role outlines are Faces hidden's alone.
   if (source === "keep-people") {
     delete next.faceMesh

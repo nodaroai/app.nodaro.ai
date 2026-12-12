@@ -40,6 +40,10 @@ export type StreamEvent =
   // The session's declared crew (its agents' names, colours, roles and home
   // lanes), sent when the stream attaches and again after every change.
   | { type: "editor_crew"; data: { crew: Array<{ agent: string; name: string; color: string; role: string | null; home: string }> } }
+  // Edit with AI runs agents start were turned off on this server while the
+  // session had some: the tab stops every run an agent started (never the
+  // person's own); `interrupted` names the runs the server ended so.
+  | { type: "editor_agent_runs_off"; data: { interrupted: string[] } }
 
 // ---------------------------------------------------------------------------
 // SSE Controller

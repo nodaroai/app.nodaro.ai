@@ -56,6 +56,22 @@ describe("the editor agent error catalogue", () => {
       crew_rate_limited: 429,
       shows_rate_limited: 429,
       tab_outdated: 409,
+      // Agent-started Edit with AI runs.
+      run_busy: 409,
+      quote_expired: 410,
+      quote_mismatch: 409,
+      quote_changed: 409,
+      video_not_listed: 409,
+      quote_unavailable: 503,
+      run_not_found: 404,
+      run_ended: 409,
+      run_not_started: 409,
+      limit_below_run: 409,
+      no_question: 409,
+      already_answered: 409,
+      needs_person: 409,
+      runs_rate_limited: 429,
+      run_unavailable_here: 409,
     }
     for (const [code, status] of Object.entries(expected)) {
       expect(EDITOR_AGENT_ERRORS[code as EditorAgentErrorCode].status, code).toBe(status)
@@ -224,6 +240,63 @@ describe("the editor agent error catalogue", () => {
     expect(bare.body.error.recovery).toBe("Call editor_get_timeline and send the batch again with expect_revision set to its revision.")
     // Not look-first: nothing reached the editor.
     expect(bare.body.error.recovery).not.toMatch(/^First call/)
+  })
+
+  it("a run command whose outcome is not known reads the run first, and never starts again blind", () => {
+    const start = { kind: "run_start", runId: "run_1" }
+    // An answer too large to pass on is one the editor gave: the run may have started as well.
+    for (const code of ["tab_not_responding", "outcome_unknown", "answer_too_large"] as const) {
+      const lost = refusalOf(code, start).body.error
+      expect(lost.message, code).toMatch(/run may or may not have started/)
+      expect(lost.message, code).not.toMatch(/edit may/)
+      expect(lost.recovery, code).toMatch(/^First call editor_get_run with run_id run_1/)
+      // Such a start keeps its debit and its run (decided 2026-12-12): never a second run while the first may be going.
+      expect(lost.recovery, code).toMatch(/start no other run until it reads an end/)
+      expect(lost.recovery, code).toMatch(/stop it with editor_stop_run/)
+      // A stop the tab does not answer either still leaves a way to end the run.
+      expect(lost.recovery, code).toMatch(/If the stop gets no answer in time either, ask the person to reload the editor tab.*close_editor_session/)
+      expect(lost.recovery, code).toMatch(/Start again, with a new quote .*only once it reads an end/)
+      expect(lost.recovery, code).not.toBe("Call again.")
+      const answer = refusalOf(code, { kind: "run_answer", runId: "run_1" }).body.error.recovery
+      expect(answer, code).toMatch(/editor_get_run.*question is gone/)
+      // An answer whose outcome is not known stays given: it is not sent twice.
+      expect(answer, code).toMatch(/cannot be sent again/)
+      const stop = refusalOf(code, { kind: "run_stop", runId: "run_1" }).body.error.recovery
+      expect(stop, code).toMatch(/editor_get_run.*reads stopped/)
+      expect(stop, code).toMatch(/reload the editor tab.*close_editor_session/)
+      // Without its run id it says where to find the run.
+      expect(refusalOf(code, { kind: "run_start" }).body.error.recovery, code).toMatch(/get_editor_session/)
+      // A quote is a read: it is simply asked again (one too large to pass on, for less).
+      expect(refusalOf(code, { kind: "run_quote" }).body.error.recovery, code).toMatch(code === "answer_too_large" ? /Ask for less/ : /Ask for the quote again/)
+      expect(refusalOf(code, { kind: "run_quote" }).body.error.message, code).not.toMatch(/may or may not/)
+    }
+    // A start the editor could not be reached for is looked at first, as an edit is (502, never 503).
+    const unreachable = tabErrorOf({ code: "editor_unreachable" }, { kind: "run_start", runId: "run_2" })
+    expect(unreachable.status).toBe(502)
+    expect(unreachable.body.error.recovery).toContain("run_2")
+    expect(tabErrorOf({ code: "editor_unreachable" }, { kind: "run_quote" }).status).toBe(503)
+  })
+
+  it("the tab may answer a run command with the runs' own refusals, never the server's", () => {
+    for (const code of ["run_busy", "quote_changed", "video_not_listed", "quote_unavailable", "run_not_found", "no_question", "already_answered", "needs_person", "run_unavailable_here"]) {
+      expect(tabErrorOf({ code, message: "x" }).body.error.code, code).toBe(code)
+    }
+    for (const owned of ["quote_expired", "quote_mismatch", "runs_rate_limited", "run_ended", "run_not_started", "limit_below_run"]) {
+      expect(tabErrorOf({ code: owned, message: "x" }).body.error.code, owned).toBe("editor_error")
+    }
+    // A price that rose carries the new quote; a refused person's run says whose it is.
+    expect(refusalOf("quote_changed", { quote: { quoteId: "q_1" } }).body.error.recovery).toMatch(/details\.quote/)
+    expect(refusalOf("run_busy", { by: "person" }).body.error.message).toMatch(/person's own/)
+    expect(refusalOf("run_busy", { kind: "apply" }).body.error.message).toMatch(/no gap for this edit.*Nothing was applied/)
+    expect(refusalOf("already_answered", { by: "person" }).body.error.message).toMatch(/by the person/)
+  })
+
+  it("no run refusal states a credit figure: amounts travel in details only", () => {
+    for (const code of Object.keys(EDITOR_AGENT_ERRORS) as EditorAgentErrorCode[]) {
+      if (!/run|quote|limit|answer|question|person/.test(code)) continue
+      const { body } = refusalOf(code, { required: 120, quote: { total: 75 }, runId: "run_1" })
+      expect(`${body.error.message} ${body.error.recovery}`, code).not.toMatch(/\b(75|120)\b|credits?\b/)
+    }
   })
 
   it("an answer from the tab keeps its details; an unknown code becomes editor_error", () => {

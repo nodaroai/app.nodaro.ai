@@ -13001,6 +13001,8 @@ export interface TrendEngineEnvironment {
       faceMeshParts?: AdminFaceMeshParts[]
       /** The engine draws the face mesh layer by layer (`faceMasking.faceMeshLayers`); absent = it cannot. */
       faceMeshLayers?: boolean
+      trendDepthFillBlur?: boolean
+      trendFaceMeshLayers?: boolean
       /** The engine keeps the faces as filmed with only the face mesh (`faceMasking.fill: "none"`); absent = it cannot. */
       maskFillNone?: boolean
       /** The engine blurs a Faces hidden depth fill (`faceMasking.depthBlur` with `fill: "depth"`); absent = it cannot. */
@@ -13046,6 +13048,7 @@ export interface TrendEngineEnvironment {
       faceMeshLayers?: boolean
       /** The Precise setting's face mesh layers (`faceMasking.faceMeshLayers`): its Precise schema takes the key. */
       preciseFaceMeshLayers?: boolean
+      trendMaskEffects?: boolean
       /** The Precise art-style route's photographic path (`photographicStyles`): it keeps the key and answers it to its engine. */
       preciseStyleRoutePhotographic?: boolean
       /** The Precise art-style route's per-style map (`styleRoutes`): it keeps the map and answers it to its engine. */

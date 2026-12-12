@@ -31,12 +31,13 @@ describe("the schemas", () => {
     expect(faceMaskingMotionSchema.parse(FD)).toEqual(FD)
   })
 
-  it("the Precise setting takes the face mesh's parts but refuses the depth blur; a trend's refuses both (strict)", () => {
+  it("Precise only blurs a depth fill; trends also blur full depth and can choose face mesh parts", () => {
     expect(faceMaskingSchema.safeParse({ mode: "always", faceMesh: true, faceMeshParts: "mouth" }).success).toBe(true)
     expect(faceMaskingSchema.safeParse({ mode: "always", faceMesh: true, faceMeshParts: "nose" }).success).toBe(false)
     expect(faceMaskingSchema.safeParse({ mode: "always", depthBlur: 10 }).success).toBe(false)
-    expect(faceMaskingWithMarksSchema.safeParse({ ...FD, depthBlur: 10 }).success).toBe(false)
-    expect(faceMaskingWithMarksSchema.safeParse({ ...FD, faceMesh: true, faceMeshParts: "features" }).success).toBe(false)
+    expect(faceMaskingWithMarksSchema.safeParse({ ...FD, depthBlur: 10 }).success).toBe(true)
+    expect(faceMaskingWithMarksSchema.safeParse({ ...FD, faceMesh: true, faceMeshParts: "features" }).success).toBe(true)
+    expect(faceMaskingWithMarksSchema.safeParse({ mode: "always", source: "keep-people", depthBlur: 10 }).success).toBe(false)
   })
 })
 
@@ -78,7 +79,10 @@ describe("the normalisers", () => {
     expect(m).toEqual({ ...FD, faceMesh: true, depthBlur: 28, faceMeshParts: "features" })
   })
 
-  it("a trend's setting is sent as before: faceMaskingSent names neither key for full depth", () => {
+  it("sends only effective blur and mesh controls for a trend", () => {
     expect(faceMaskingSent({ ...FD, faceMesh: true })).toEqual({ ...FD, faceMesh: true })
+    expect(faceMaskingSent({ ...FD, faceMesh: true, depthBlur: 22, faceMeshLayers: { eyes: true, lips: true } }))
+      .toEqual({ ...FD, faceMesh: true, depthBlur: 22, faceMeshParts: "features" })
+    expect(faceMaskingSent({ ...FD, depthBlur: 0, faceMeshLayers: { irises: true } })).toEqual(FD)
   })
 })

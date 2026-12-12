@@ -29,6 +29,8 @@ import {
   type VideoFaceMeshParts,
   VIDEO_FACE_MESH_LAYERS,
   videoFaceMeshLayersDrawLines,
+  videoFaceMeshLayersOn,
+  videoFaceMeshPartsOfLayers,
 } from "@nodaro/shared/media"
 // Internal only (render-rules, not an Apache grant): a trend face mask's marks and source modes.
 import {
@@ -195,13 +197,11 @@ export interface FaceMasking {
    */
   depthModelSize?: FaceMaskingDepthModelSize
   /**
-   * The depth blur (decided 2026-11-02; the Video Remake settings' alone: a
-   * trend's setting refuses the key): the depth map is blurred before it is
+   * The depth blur: the depth map is blurred before it is
    * coloured and before the face mesh is drawn on it, the number being the
    * blur's sigma at 1080 px tall (whole steps, `CAST_SWAP_DEPTH_BLUR_BOUNDS`).
-   * Full depth's (the Motion setting), and a Faces hidden depth fill's (the
-   * Precise setting alone: the Motion setting's save refuses it;
-   * `depthBlurKindOf`). Absent or 0 =
+   * Applies to Full depth and Faces hidden depth fills (`depthBlurKindOf`).
+   * The Motion setting only offers it on Full depth. Absent or 0 =
    * off; read through `depthBlurSent` (on, full depth or a depth fill, above
    * 0), so 0, or a value where no depth is drawn, is never sent. An engine
    * blurs full depth only when it declares `castSwap.depthBlur`
@@ -211,8 +211,7 @@ export interface FaceMasking {
    */
   depthBlur?: number
   /**
-   * What the face mesh draws (decided 2026-11-02; the Video Remake settings',
-   * Precise and Motion, never a trend's): `"full"` (left out), `"features"` or
+   * What the face mesh draws: `"full"` (left out), `"features"` or
    * `"mouth"` (`FaceMaskingFaceMeshParts`). Read through `faceMeshPartsSent`
    * (the face mesh on, not `"full"`), so a full mesh is never sent the key.
    * An engine draws a part only when it lists it in `castSwap.faceMeshParts`
@@ -221,8 +220,7 @@ export interface FaceMasking {
   faceMeshParts?: FaceMaskingFaceMeshParts
   /**
    * What the face mesh draws, layer by layer (decided 2026-11-06 for the
-   * Motion setting — the Flex runs; the Precise setting too since 2026-12-03,
-   * never a trend's): any set of `VIDEO_FACE_MESH_LAYERS`
+   * Motion setting — the Flex runs): any set of `VIDEO_FACE_MESH_LAYERS`
    * (the wireframe, the eye outlines, the lip outline, the contours, the
    * irises, bold lines), in place of `faceMeshParts` (never both). Absent =
    * `faceMeshParts` decides, exactly as before the key existed. Read through
@@ -521,11 +519,19 @@ export const ROLE_OUTLINES_NEED_FACES = "role_outlines_need_faces"
 export const faceMaskingWithMarksSchema: z.ZodType<FaceMaskingWithMarks> = z
   .strictObject({
     ...faceMaskingShape,
+    depthBlur: nodaroMotionShape.depthBlur,
+    faceMeshParts: nodaroMotionShape.faceMeshParts,
+    faceMeshLayers: faceMeshLayersSchema.optional(),
     marks: z.array(faceMaskMarkSchema).max(CAST_SWAP_FACE_MASK_MARK_LIMITS.maxMarks).optional(),
     roleOutlines: z.boolean().optional(),
   })
   .refine(faceHeightsInOrder, faceHeightsMessage)
   .superRefine(sourceModeRules)
+  .superRefine(faceMeshLayersRules)
+  .refine((m) => !m.depthBlur || depthBlurKindOf(m) !== null, {
+    path: ["depthBlur"],
+    message: "Depth blur needs Full depth or a Faces hidden depth fill.",
+  })
   .superRefine((m, ctx) => {
     if (m.roleOutlines === true && faceMaskingSourceOf(m) !== "faces") {
       ctx.addIssue({
@@ -1136,11 +1142,26 @@ export function withResolvedZone(m: FaceMasking): FaceMasking {
     withDepthModelSizeNormalised(withDepthColormapNormalised(mesh, depthColormapSent(mesh)), depthModelSizeSent(mesh)),
     faceMeshMinFaceHeightSent(mesh),
   )
-  if (n.zone === undefined) return { ...n, zone: defaultFaceMaskingZone() }
-  if (n.zone === null) return { ...n, zone: { leftPct: 0, rightPct: 0, topPct: 0, bottomPct: 0 } }
-  return { ...n, zone: { ...n.zone } }
+  const { depthBlur: _blur, faceMeshParts: _parts, faceMeshLayers: _layers, ...rest } = n
+  const resolved = { ...rest, ...trendMaskEffects(n) }
+  if (n.zone === undefined) return { ...resolved, zone: defaultFaceMaskingZone() }
+  if (n.zone === null) return { ...resolved, zone: { leftPct: 0, rightPct: 0, topPct: 0, bottomPct: 0 } }
+  return { ...resolved, zone: { ...n.zone } }
 }
 
+function trendMaskEffects(m: FaceMasking): Pick<FaceMasking, "depthBlur" | "faceMeshParts" | "faceMeshLayers"> {
+  const depthBlur = depthBlurSent(m)
+  const layers = m.faceMeshLayers
+  const mesh = m.mode !== "off" && faceMeshOn(m)
+  const parts = mesh
+    ? m.faceMeshParts ?? (layers && videoFaceMeshPartsOfLayers(layers, FACE_MASKING_FACE_MESH_PARTS) as FaceMaskingFaceMeshParts | undefined)
+    : undefined
+  return {
+    ...(depthBlur !== undefined ? { depthBlur } : {}),
+    ...(parts && parts !== "full" ? { faceMeshParts: parts } : {}),
+    ...(mesh && !parts && layers ? { faceMeshLayers: videoFaceMeshLayersOn(layers) } : {}),
+  }
+}
 /**
  * The setting as the engine is sent it (a new object; marks are the caller's):
  *
@@ -1150,7 +1171,8 @@ export function withResolvedZone(m: FaceMasking): FaceMasking {
  *   `faceMesh: true` when it draws the face mesh, `depthColormap` when it
  *   names one (`depthColormapSent`), `depthModelSize` when it names one
  *   (`depthModelSizeSent`) and `faceMeshMinFaceHeightPct` when it sets one
- *   for its face mesh (`faceMeshMinFaceHeightSent`);
+ *   for its face mesh (`faceMeshMinFaceHeightSent`), and effective depth
+ *   blur and custom mesh lines;
  * - keep people: `withResolvedZone` without `fill` (and never a face mesh),
  *   with `source` and the target resolved (`"body"` when left out), named so
  *   an engine never applies a default of its own.
@@ -1173,8 +1195,8 @@ export function faceMaskingSent(m: FaceMasking): FaceMasking {
   // The scene is a run's, never a make's or the key's (`faceMaskingRunSent`).
   const { source: _source, scene: _scene, ...rest } = m
   if (source === "faces") return withResolvedZone(rest)
-  if (source === "full-depth") return { mode: m.mode, source, ...(faceMeshOn(m) ? { faceMesh: true } : {}), ...withColormap, ...withSize, ...withMinFace }
-  const { fill: _fill, faceMesh: _faceMesh, depthColormap: _colormap, depthModelSize: _size, ...kept } = withResolvedZone(rest)
+  if (source === "full-depth") return { mode: m.mode, source, ...(faceMeshOn(m) ? { faceMesh: true } : {}), ...withColormap, ...withSize, ...withMinFace, ...trendMaskEffects(m) }
+  const { fill: _fill, faceMesh: _faceMesh, depthColormap: _colormap, depthModelSize: _size, depthBlur: _blur, faceMeshParts: _parts, faceMeshLayers: _layers, ...kept } = withResolvedZone(rest)
   return { ...kept, source, target: faceMaskTargetOf(m)!, ...withColormap, ...withSize }
 }
 

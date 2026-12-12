@@ -13,6 +13,7 @@ import { createChannelSubscriber, type SubscriberConnection } from "../../lib/ed
 import { namespaceFor } from "../../lib/editor-agent/keys.js"
 import { createRelay, type Relay } from "../../lib/editor-agent/relay.js"
 import { createSessionStore, type EditorAgentRedis, type SessionStore } from "../../lib/editor-agent/sessions.js"
+import { createRunStore, type RunStore } from "../../lib/editor-agent/run-store.js"
 import { FakeRedisServer } from "../../lib/editor-agent/__tests__/fake-editor-agent-redis.js"
 
 export const ME = "00000000-0000-4000-8000-000000000001"
@@ -31,6 +32,8 @@ export interface TestApp {
   /** The in-memory twin (unused when the app runs on a real Redis). */
   server: FakeRedisServer
   store: SessionStore
+  /** The session's Edit with AI runs, on the same Redis. */
+  runs: RunStore
   /** The relay of the process the routes run in. */
   relay: Relay
   /** A relay standing for another process (the one an agent's call reached). */
@@ -44,7 +47,7 @@ export function jwt(userId = ME): Record<string, string> {
 }
 
 export async function buildTestApp(
-  register: (app: FastifyInstance, deps: { store: SessionStore; relay: Relay }) => Promise<void>,
+  register: (app: FastifyInstance, deps: { store: SessionStore; relay: Relay; runs: RunStore }) => Promise<void>,
   opts: { forceCloseConnections?: boolean; redis?: TestRedis; logStream?: Writable } = {},
 ): Promise<TestApp> {
   const server = new FakeRedisServer()
@@ -56,6 +59,7 @@ export async function buildTestApp(
   const now = () => Date.now() + shift
   const storeClient = command()
   const store = createSessionStore({ redis: async () => storeClient, namespace, now })
+  const runs = createRunStore({ redis: async () => storeClient, namespace, now })
   const relayFor = (processId: string) => {
     const client = command()
     return createRelay({ store, redis: async () => client, namespace, processId, now, subscriber: createChannelSubscriber(subscriber) })
@@ -89,9 +93,9 @@ export async function buildTestApp(
       req.apiToken = { id: "tok" } as never
     }
   })
-  await register(app, { store, relay })
+  await register(app, { store, relay, runs })
   await app.ready()
-  return { app, server, store, relay, otherProcess, advance: (ms) => void (shift += ms) }
+  return { app, server, store, runs, relay, otherProcess, advance: (ms) => void (shift += ms) }
 }
 
 export function panel(secret: string, userId = ME): Record<string, string> {

@@ -12,6 +12,14 @@ vi.mock("@/lib/availability-override.js", async (importOriginal) => ({
     return avail.loaded
   },
 }))
+// The private plugins the server loads at boot (the UGC estimate, the plugin-priced ids): one loads by default.
+const plugins = vi.hoisted(() => ({ loaded: ["@nodaroai/cloud-plugins"] as string[], calls: 0 }))
+vi.mock("@/lib/private-plugins/load.js", () => ({
+  loadPrivatePlugins: async () => {
+    plugins.calls++
+    return { handlers: {}, loaded: plugins.loaded, engines: {}, prompts: {}, services: {}, recipes: {}, supports: {} }
+  },
+}))
 
 // R49 rows: the estimate refuses a graph naming "unpriced-model" (the real estimator is unit-tested in
 // workflow-estimate-metered.test.ts); every other row is priced at a fixed split.
@@ -107,6 +115,21 @@ describe("backfill-listing-range — prices as a general user's run", () => {
     expect(error.mock.calls.flat().join(" ")).toContain("Admin → Availability")
     error.mockRestore()
     avail.loaded = true
+  })
+
+  it("refuses when no private plugin loads, before anything is read: the ids only a plugin prices would price as 0", async () => {
+    plugins.loaded = []
+    plugins.calls = 0
+    avail.calls = 0
+    db.from.mockClear()
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    expect(await runRangeBackfill({ apply: true, includeTemplates: true } as never)).toEqual({ ok: false, written: 0, rows: 0 })
+    expect(plugins.calls).toBe(1)
+    expect(avail.calls).toBe(0)
+    expect(db.from).not.toHaveBeenCalled()
+    expect(error.mock.calls.flat().join(" ")).toContain("no private plugin loaded")
+    error.mockRestore()
+    plugins.loaded = ["@nodaroai/cloud-plugins"]
   })
 })
 

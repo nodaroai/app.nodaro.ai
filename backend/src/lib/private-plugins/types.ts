@@ -6453,6 +6453,8 @@ export interface PluginSupports {
     readonly depthBlur?: boolean
     readonly faceMeshParts?: readonly ("full" | "features" | "mouth")[]
     readonly faceMeshLayers?: boolean
+    readonly trendDepthFillBlur?: boolean
+    readonly trendFaceMeshLayers?: boolean
     readonly maskFillNone?: boolean
     readonly depthFillBlur?: boolean
     readonly faceMeshMinFaceHeightPct?: boolean

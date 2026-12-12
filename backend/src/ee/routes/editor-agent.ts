@@ -12,9 +12,11 @@ import type { CrewEntry } from "../lib/editor-agent/crew.js"
 import { EditorAgentRefusal, refusalOf, sendRefusal } from "../lib/editor-agent/errors.js"
 import { giveBackFrames } from "../lib/editor-agent/frame-budget.js"
 import { editorAgentFrames, FramesNotStoredError, storedImageCount, type FrameImages, type FrameStore } from "../lib/editor-agent/frames-store.js"
-import { ADD_REQUEST_ID_PATTERN, COMMAND_ID_PATTERN, MAX_ANSWER_BYTES, MAX_FRAMES, PING_MS, SECRET_PATTERN, sha256Hex } from "../lib/editor-agent/keys.js"
+import { ADD_REQUEST_ID_PATTERN, COMMAND_ID_PATTERN, MAX_ANSWER_BYTES, MAX_FRAMES, PING_MS, RUN_COMMAND_KINDS, SECRET_PATTERN, sha256Hex } from "../lib/editor-agent/keys.js"
 import { closeEditorAgentRelay, editorAgentRelay, type FramesAsked, type Relay, type TabReply } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
+import { runsOn } from "../lib/editor-agent/run-kinds.js"
+import { editorAgentRuns, type RunStore } from "../lib/editor-agent/run-store.js"
 import { editorAgentSessions, type EndReason, type PanelCheck, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
 import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
 
@@ -27,8 +29,9 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  *        → { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt, crew }
  *   POST /v1/editor-agent/sessions/:sid/rejoin  { rejoinToken, projectId|null, editorReady, commandKinds?, drawsCrew? }
  *        → the same, with a new panel secret and rejoin token (the old ones stop working)
- *   GET  /v1/editor-agent/sessions/:sid/stream  SSE: editor_ping, editor_command, editor_crew, editor_session_ended
- *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId?, commandKinds?, drawsCrew? } → { state } | 410
+ *   GET  /v1/editor-agent/sessions/:sid/stream  SSE: editor_ping, editor_command, editor_crew, editor_session_ended,
+ *        editor_agent_runs_off
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId?, commandKinds?, drawsCrew? } → { state, agentRuns? } | 410
  *
  * What the tab says of itself — the command kinds its panel runs, and whether
  * it draws the crew in its view now — it says again with every heartbeat, and
@@ -38,6 +41,16 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * wrong. Where crews are off (`EDITOR_AGENT_FEATURES` without `crew`) the
  * pairing, the rejoin and the stream hand the tab an empty crew, even one
  * declared while crews were on; the stored crew is left as it is.
+ *
+ * Where agent-started Edit with AI runs are off (`EDITOR_AGENT_FEATURES`
+ * without `runs`, read at each request: the switch also stops runs already
+ * going), a tab that says it runs them is told so with every heartbeat
+ * (`agentRuns: "off"`): it stops every run an agent started, never the
+ * person's own. The session's runs still going end `interrupted` (reason
+ * `runs_off`, keeping their debits), and a stream that attaches while one was
+ * going says which (`editor_agent_runs_off`). A tab that names no run kind
+ * sees nothing new; the stream of a session with no run going (one that never
+ * had a run included) sends nothing new either.
  * `clientName` is "" and `agentName` null when the name cannot be shown
  * as it is (`builtin-agent-names.ts` `shownOutsideName`); the app's name may
  * be a dotted name, shown as text and never as a link.
@@ -138,7 +151,7 @@ const endBody = z.object({ reason: z.enum(["disconnect", "project_changed"]) })
 type SessionRequest = FastifyRequest<{ Params: { sid: string } }>
 
 /** The signed-in person, or null when the request was refused (anything but their own sign-in). */
-function personOf(req: FastifyRequest, reply: FastifyReply): string | null {
+export function personOf(req: FastifyRequest, reply: FastifyReply): string | null {
   const message = "Editor agent sessions are held by the person's own editor tab."
   if (rejectProgrammaticAuth(req, reply, message)) return null
   if (req.authKind !== "jwt" || !req.userId) {
@@ -149,11 +162,11 @@ function personOf(req: FastifyRequest, reply: FastifyReply): string | null {
 }
 
 /** Each route's first preHandler: anything but the person's own sign-in is refused before the rate limiter counts it. */
-async function onlyThePerson(req: FastifyRequest, reply: FastifyReply) {
+export async function onlyThePerson(req: FastifyRequest, reply: FastifyReply) {
   if (!personOf(req, reply)) return reply
 }
 
-function sendPanelRefusal(reply: FastifyReply, check: Exclude<PanelCheck, { ok: true }>) {
+export function sendPanelRefusal(reply: FastifyReply, check: Exclude<PanelCheck, { ok: true }>) {
   if (check.code === "session_ended") return sendEnded(reply, check.reason, check.by)
   return sendRefusal(reply, check.code)
 }
@@ -180,7 +193,7 @@ const perPerson = (name: string, max: number) => ({
  * a secret, and another account's requests (refused as not found) must never
  * use up the session's own allowance.
  */
-const perSession = (name: string, max: number) => ({
+export const perSession = (name: string, max: number) => ({
   rateLimit: {
     max,
     timeWindow: "1 minute",
@@ -197,7 +210,13 @@ export interface EditorAgentRouteDeps {
   pingMs?: number
   /** Whether crews are on; read from `EDITOR_AGENT_FEATURES` at each request, unless given. */
   crew?: boolean
+  /** The session's agent-started runs (ended when runs are off). */
+  runs?: RunStore
+  /** Whether agent-started runs are on; read from `EDITOR_AGENT_FEATURES` at each request, unless given. */
+  runsOn?: boolean
 }
+
+const RUN_KINDS: ReadonlySet<string> = new Set(RUN_COMMAND_KINDS)
 
 /**
  * The keys of a frames answer this server writes itself, from what it stored:
@@ -259,6 +278,24 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
   const frames = () => deps.frames ?? editorAgentFrames()
   // Where crews are off the tab is handed none, even one declared while they were on (left stored as it is).
   const crewHanded = (crew: CrewEntry[]): CrewEntry[] => ((deps.crew ?? editorAgentFeatureOn("crew")) ? crew : [])
+  // A caller that gives its own session store gives its own run store, or none (then no run is ended here).
+  const runs = (): RunStore | null => deps.runs ?? (deps.store ? null : editorAgentRuns())
+  const runsAreOn = () => deps.runsOn ?? runsOn()
+  /**
+   * Runs are off: every run of the session an agent started and that is still going ends interrupted, keeping its
+   * debit. Best effort: the tab is told to stop them whatever the store answers, and the next heartbeat tries again.
+   */
+  const endAgentRuns = async (req: FastifyRequest, sessionId: string): Promise<string[]> => {
+    const store = runs()
+    if (!store) return []
+    try {
+      const off = await store.switchOff(sessionId)
+      return typeof off === "object" ? off.interrupted : []
+    } catch (err) {
+      req.log.warn({ err: (err as Error).message }, "editor agent runs could not be ended where runs are off")
+      return []
+    }
+  }
 
   // The streams this process holds: a shutdown ends them first (the panel reconnects to
   // another instance), since the server waits for every open request before it closes.
@@ -398,6 +435,11 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       }
       // The crew before the first ping, so the tab draws the session's agents before it hears from them.
       await crew.refresh()
+      // Runs are off: what an agent started and still goes ends now, and the tab is told which (it stops them).
+      if (!runsAreOn()) {
+        const interrupted = await endAgentRuns(req, record.sessionId)
+        if (interrupted.length > 0 && !finished) sse.sendEvent({ type: "editor_agent_runs_off", data: { interrupted } })
+      }
       // The tab left while the end or the crew was read: `finish` has detached it, and nothing is pinged.
       if (finished) return reply
       // The pings the tab answers with heartbeats: the first at once, so the tab learns its stream id.
@@ -423,6 +465,11 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       const beat = await store().heartbeat(record, body.projectId, body.streamId ?? null, { commandKinds: body.commandKinds, drawsCrew: body.drawsCrew })
       if ("ended" in beat) return sendEnded(reply, beat.ended.reason, beat.ended.by)
       if ("missing" in beat) return sendRefusal(reply, "session_not_found")
+      // Runs are off and the tab runs them: it stops every run an agent started (the server ends the ones still going).
+      if (!runsAreOn() && body.commandKinds?.some((kind) => RUN_KINDS.has(kind))) {
+        await endAgentRuns(req, record.sessionId)
+        return reply.header("cache-control", "no-store").send({ ...beat, agentRuns: "off" })
+      }
       return reply.header("cache-control", "no-store").send(beat)
     }),
   )
