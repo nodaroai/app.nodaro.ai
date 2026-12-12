@@ -82,11 +82,12 @@ export type RelayOutcome =
       withdrawn: boolean
     }
 
-/** The ids a command is found by afterwards, read from its args: the batch an edit made or an undo names, the media request, the agent. */
+/** The ids a command is found by afterwards, read from its args: the batch an edit made or an undo names, the media request, the agent, the run. */
 export interface CommandIds {
   batchId?: string
   requestId?: string
   agent?: string
+  runId?: string
 }
 
 /**
@@ -169,7 +170,8 @@ export function commandIdsOf(args: Record<string, unknown>): CommandIds {
   const batchId = id(args.batchId)
   const requestId = id(args.requestId)
   const agent = id(args.agent)
-  return { ...(batchId ? { batchId } : {}), ...(requestId ? { requestId } : {}), ...(agent ? { agent } : {}) }
+  const runId = id(args.runId)
+  return { ...(batchId ? { batchId } : {}), ...(requestId ? { requestId } : {}), ...(agent ? { agent } : {}), ...(runId ? { runId } : {}) }
 }
 
 /** What an ambiguous outcome carries: the command's kind and ids, so its recovery can say where to look. */

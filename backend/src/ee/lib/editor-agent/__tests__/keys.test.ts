@@ -16,8 +16,14 @@ import {
   newCommandId,
   newSecret,
   newSessionId,
+  newQuoteId,
+  newRunId,
+  QUOTE_ID_PATTERN,
+  RUN_COMMAND_KINDS,
+  RUN_ID_PATTERN,
   sameSecret,
   sha256Hex,
+  tabMustList,
 } from "../keys.js"
 
 describe("editor agent keys", () => {
@@ -44,6 +50,8 @@ describe("editor agent keys", () => {
       keys.crewChanges(sid),
       keys.perMinute("shows", sid, 1),
       keys.perMinute("crew-writes", sid, 1),
+      keys.perMinute("runs", sid, 1),
+      keys.runs(sid),
     ]) {
       expect(key.startsWith(staging), key).toBe(true)
       expect(key.startsWith(production)).toBe(false)
@@ -60,6 +68,13 @@ describe("editor agent keys", () => {
     expect(newBatchId()).toMatch(BATCH_ID_PATTERN)
     for (const notOne of ["b_123", "b_mine", `x${newBatchId()}`, `${newBatchId()}x`]) expect(notOne).not.toMatch(BATCH_ID_PATTERN)
     expect(newAddRequestId()).toMatch(/^add_[0-9a-f-]{36}$/)
+    expect(newRunId()).toMatch(RUN_ID_PATTERN)
+    expect(newRunId()).toMatch(/^run_[0-9a-f-]{36}$/)
+    expect(newQuoteId()).toMatch(QUOTE_ID_PATTERN)
+    expect(newQuoteId()).toMatch(/^q_[0-9a-f-]{36}$/)
+    for (const notOne of ["run_1", "q_1", `x${newRunId()}`, `${newQuoteId()}x`, newQuoteId().replace("q_", "run_")]) {
+      expect(RUN_ID_PATTERN.test(notOne) && QUOTE_ID_PATTERN.test(notOne), notOne).toBe(false)
+    }
     // 32 random bytes in base64url.
     expect(newSecret()).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
@@ -73,7 +88,12 @@ describe("editor agent keys", () => {
       add_media: 20_000,
       frames: 35_000,
       show: 5_000,
+      run_quote: 10_000,
+      run_start: 10_000,
+      run_answer: 5_000,
+      run_stop: 5_000,
     })
+    for (const kind of COMMAND_KINDS) expect(COMMAND_BUDGET_MS[kind], kind).toBeLessThanOrEqual(HARD_CAP_MS)
     // A show with an edit waits as an apply does plus its gesture, under the hard cap.
     expect(SHOW_EDIT_BUDGET_MS).toBe(33_000)
     expect(SHOW_EDIT_BUDGET_MS).toBeLessThanOrEqual(HARD_CAP_MS)
@@ -89,6 +109,18 @@ describe("editor agent keys", () => {
     expect(isEditCommand("show", { edit: { label: "Trim", ops: [], expectRevision: 1 } })).toBe(true)
     expect(isEditCommand("show", { batchId: "b_1" })).toBe(true)
     expect(isEditCommand("show", { agent: "bot", note: "Looking" })).toBe(false)
+  })
+
+  it("the four run kinds are command kinds; starting, answering and stopping a run are edits, a quote is not", () => {
+    expect([...RUN_COMMAND_KINDS]).toEqual(["run_quote", "run_start", "run_answer", "run_stop"])
+    for (const kind of RUN_COMMAND_KINDS) expect(COMMAND_KINDS as readonly string[], kind).toContain(kind)
+    for (const kind of ["run_start", "run_answer", "run_stop"]) expect(isEditCommand(kind, {}), kind).toBe(true)
+    expect(isEditCommand("run_quote", {})).toBe(false)
+  })
+
+  it("a tab must say it runs a show or a run kind before one is sent; the first five kinds every panel runs", () => {
+    for (const kind of ["show", ...RUN_COMMAND_KINDS]) expect(tabMustList(kind), kind).toBe(true)
+    for (const kind of ["timeline", "apply", "undo", "add_media", "frames"]) expect(tabMustList(kind), kind).toBe(false)
   })
 
   it("compares a secret with a stored hash, and nothing else matches", () => {

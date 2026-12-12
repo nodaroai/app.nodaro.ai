@@ -94,9 +94,14 @@ function isBareHttpOrigin(value: string): boolean {
  * each a family of MCP editor-session tools, with the routes only they reach.
  * - `crew`: `editor_set_crew` and `editor_show`, the crew route
  *   (`PUT /v1/editor-agent/internal/sessions/:sid/crew`) and the `show` command.
+ * - `runs`: Edit with AI runs an agent quotes, starts, follows, answers and
+ *   stops in the person's editor tab, within a spending limit only the person
+ *   sets in the panel: the runs routes (`/v1/editor-agent/internal/sessions/:sid/runs…`
+ *   and the panel's `/v1/editor-agent/sessions/:sid/runs/:rid`, `/limit`,
+ *   `/person-run`) and the four run commands.
  * A family added later is a name of its own here.
  */
-export const EDITOR_AGENT_FEATURE_NAMES = ["crew"] as const
+export const EDITOR_AGENT_FEATURE_NAMES = ["crew", "runs"] as const
 export type EditorAgentFeature = (typeof EDITOR_AGENT_FEATURE_NAMES)[number]
 
 export const envSchema = z.object({
@@ -745,7 +750,8 @@ export const envSchema = z.object({
   /**
    * The editor agent features this deployment offers (`EDITOR_AGENT_FEATURE_NAMES`),
    * as a comma list: `crew` turns on the MCP tools `editor_set_crew` and
-   * `editor_show` and the routes they reach. Any case; spaces, blanks and
+   * `editor_show` and the routes they reach; `runs` turns on the routes and
+   * commands an agent's Edit with AI runs take. Any case; spaces, blanks and
    * repeats are ignored. Unset or blank: none, and those tools and routes do
    * not exist here (Cloud only either way: the editor sessions are). A name
    * that is not a feature stops the boot, so a typo never ships a deployment

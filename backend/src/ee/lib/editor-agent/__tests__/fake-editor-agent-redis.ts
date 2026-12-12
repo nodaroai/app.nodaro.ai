@@ -18,6 +18,7 @@ import {
   REJOIN_SCRIPT,
 } from "../scripts.js"
 import type { EditorAgentRedis } from "../sessions.js"
+import { runScriptTwin } from "./fake-run-scripts.js"
 
 type Stored = { kind: "string"; value: string } | { kind: "hash"; value: Map<string, string> } | { kind: "set"; value: Set<string> }
 
@@ -230,7 +231,7 @@ export class FakeRedisServer {
       return ["paired", s.get("clientName") ?? "", s.get("agentName") ?? "", s.get("grant") ?? "", s.get("expiresAt") ?? "", crew]
     }
     if (script === END_SCRIPT) {
-      const [sessionKey, liveKey, addsKey, crewKey] = keys
+      const [sessionKey, liveKey, addsKey, crewKey, runsKey] = keys
       const [reason, by, now, keep] = argv
       const s = this.hash(sessionKey, false)
       if (!s || !s.get("state")) return ["missing"]
@@ -238,7 +239,7 @@ export class FakeRedisServer {
       this.hset(sessionKey, { state: "ended", endedReason: reason, endedBy: by, endedAt: now, streamId: "" })
       this.expireMs(sessionKey, Number(keep) * 1000)
       this.expireMs(addsKey, Number(keep) * 1000)
-      this.del(liveKey, crewKey)
+      this.del(liveKey, crewKey, ...(runsKey ? [runsKey] : []))
       return ["ended", s.get("userId") ?? "", s.get("pairHash") ?? ""]
     }
     if (script === REJOIN_SCRIPT) {
@@ -291,6 +292,16 @@ export class FakeRedisServer {
       if (s && s.get("streamId") === streamId) s.set("streamId", "")
       return removed
     }
+    const run = runScriptTwin(
+      {
+        hash: (key, create) => this.hash(key, create),
+        pexpire: (key, ms) => this.expireMs(key, ms),
+      },
+      script,
+      keys,
+      argv,
+    )
+    if (run !== undefined) return run
     throw new Error("fake redis: unknown script")
   }
 

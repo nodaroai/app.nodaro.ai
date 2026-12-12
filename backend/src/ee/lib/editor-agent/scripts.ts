@@ -82,8 +82,9 @@ return {'paired', s[4] or '', s[5] or '', s[6] or '', s[7] or '', crew}
 `
 
 /**
- * Ends a session, once; its crew goes with it.
- * KEYS: session key, live key, adds key, crew key. ARGV: reason, by, now (ms), seconds to keep it.
+ * Ends a session, once; its crew and its runs (quotes, records, the person's
+ * spending limit: `run-scripts.ts`) go with it.
+ * KEYS: session key, live key, adds key, crew key, runs key. ARGV: reason, by, now (ms), seconds to keep it.
  * Answers {'ended', userId, pairHash}, {'already', reason, by} or {'missing'}.
  */
 export const END_SCRIPT = `
@@ -93,7 +94,7 @@ if s[1] == 'ended' then return {'already', s[2] or '', s[3] or ''} end
 redis.call('HSET', KEYS[1], 'state', 'ended', 'endedReason', ARGV[1], 'endedBy', ARGV[2], 'endedAt', ARGV[3], 'streamId', '')
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
 redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4]))
-redis.call('DEL', KEYS[2], KEYS[4])
+redis.call('DEL', KEYS[2], KEYS[4], KEYS[5])
 return {'ended', s[4] or '', s[5] or ''}
 `
 

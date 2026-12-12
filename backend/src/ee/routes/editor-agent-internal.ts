@@ -31,6 +31,8 @@ import {
 import { commandIdsOf, editorAgentRelay, type FramesAsked, type Relay } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { editorAgentSessions, type SessionStore, type SessionView } from "../lib/editor-agent/sessions.js"
+import { runsOn } from "../lib/editor-agent/run-kinds.js"
+import { editorAgentRuns, type RunStore } from "../lib/editor-agent/run-store.js"
 import { showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
 
@@ -70,7 +72,9 @@ import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
  *
  *   POST /v1/editor-agent/internal/sessions               { projectId?, clientName, agentName?, grant }
  *        → { sessionId, link, expiresAt, sessionExpiresAt, projectId, grant }
- *   GET  /v1/editor-agent/internal/sessions/:sid          → the session view
+ *   GET  /v1/editor-agent/internal/sessions/:sid          → the session view (where runs are on, with
+ *        `run`: the session's newest Edit with AI run `{ runId, state }` or null, and `personRun`:
+ *        whether the person's own run is on in the tab; `editor-agent-internal-runs.ts`)
  *   POST /v1/editor-agent/internal/sessions/:sid/close    → { closed: true, alreadyEnded }
  *   POST /v1/editor-agent/internal/sessions/:sid/commands { kind, args } → { result, batchId?, requestId?, renamed? }
  *   PUT  /v1/editor-agent/internal/sessions/:sid/crew     (`editor-agent-internal-crew.ts`)
@@ -192,12 +196,17 @@ export interface EditorAgentInternalRouteDeps {
   relay?: Relay
   /** Whether crews and shows are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
   crew?: boolean
+  runs?: RunStore
+  /** Whether agent-started Edit with AI runs are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
+  runsOn?: boolean
 }
 
 export async function editorAgentInternalRoutes(app: FastifyInstance, deps: EditorAgentInternalRouteDeps = {}): Promise<void> {
   const store = () => deps.store ?? editorAgentSessions()
   const relay = () => deps.relay ?? editorAgentRelay()
   const crewOn = deps.crew ?? editorAgentFeatureOn("crew")
+  const withRuns = deps.runsOn ?? runsOn()
+  const runs = () => deps.runs ?? editorAgentRuns()
   // Frames cost the tab a render and this server storage: a tighter limit than other commands, asked only of frames.
   const framesLimit = app.createRateLimit({
     max: FRAMES_COMMANDS_PER_MINUTE,
@@ -255,7 +264,11 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       if (!record) return reply
       const view = await store().view(record)
       // Where crews are off the view names none (one declared before they were turned off included).
-      return reply.header("cache-control", "no-store").send(crewOn ? view : withoutCrew(view))
+      const shown = crewOn ? view : withoutCrew(view)
+      if (!withRuns) return reply.header("cache-control", "no-store").send(shown)
+      // Where runs are on: the session's newest run, and whether the person's own run is on.
+      const { newest, personRun } = await runs().sessionRuns(record.sessionId)
+      return reply.header("cache-control", "no-store").send({ ...shown, run: newest, personRun })
     }),
   )
 

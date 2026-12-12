@@ -17,15 +17,16 @@ const { buildCorsOptions } = await import("../../../app.js")
 const { EDITOR_PANEL_HEADER } = await import("../../../lib/editor-agent-headers.js")
 
 describe("editor agent routes across origins", () => {
-  it("a preflight with the panel header succeeds from an allowed origin", async () => {
+  // The heartbeat, and the routes the panel reports an agent's Edit with AI runs on (where runs are on).
+  it.each(["heartbeat", "runs/:rid", "limit", "held-run", "person-run"])("a preflight with the panel header succeeds from an allowed origin (%s)", async (path) => {
     const app = Fastify({ logger: false })
     await app.register(cors, buildCorsOptions(MCP_IFRAME_RE) as never)
-    app.post("/v1/editor-agent/sessions/:sid/heartbeat", async () => ({ state: "connected" }))
+    app.post(`/v1/editor-agent/sessions/:sid/${path}`, async () => ({ ok: true }))
     await app.ready()
     expect(EDITOR_PANEL_HEADER).toBe("x-editor-panel")
     const res = await app.inject({
       method: "OPTIONS",
-      url: `/v1/editor-agent/sessions/eas_${"0".repeat(32)}/heartbeat`,
+      url: `/v1/editor-agent/sessions/eas_${"0".repeat(32)}/${path.replace(":rid", `run_${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}`)}`,
       headers: { origin: ORIGIN, "access-control-request-method": "POST", "access-control-request-headers": "authorization,content-type,x-editor-panel" },
     })
     await app.close()

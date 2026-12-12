@@ -15,7 +15,7 @@
  */
 import { crewFromJson, crewToJson, type CrewEntry } from "./crew.js"
 import { EditorAgentStoreError } from "./errors.js"
-import { SESSION_ID_PATTERN, type EditorAgentKeys } from "./keys.js"
+import { SESSION_ID_PATTERN, type EditorAgentKeys, type PerMinuteName } from "./keys.js"
 import { CREW_SET_SCRIPT } from "./scripts.js"
 import type { EditorAgentRedis } from "./sessions.js"
 
@@ -32,7 +32,7 @@ export interface CrewOps {
   /** The session's crew: `[]` when none is declared, or the session has ended. */
   crewOf(sessionId: string): Promise<CrewEntry[]>
   /** Counts one call of a kind against the session's allowance for this clock minute. */
-  countPerMinute(name: "shows" | "crew-writes", sessionId: string, limit: number): Promise<PerMinuteResult>
+  countPerMinute(name: PerMinuteName, sessionId: string, limit: number): Promise<PerMinuteResult>
 }
 
 async function io<T>(work: () => Promise<T>): Promise<T> {

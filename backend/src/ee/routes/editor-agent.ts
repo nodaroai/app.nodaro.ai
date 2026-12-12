@@ -138,7 +138,7 @@ const endBody = z.object({ reason: z.enum(["disconnect", "project_changed"]) })
 type SessionRequest = FastifyRequest<{ Params: { sid: string } }>
 
 /** The signed-in person, or null when the request was refused (anything but their own sign-in). */
-function personOf(req: FastifyRequest, reply: FastifyReply): string | null {
+export function personOf(req: FastifyRequest, reply: FastifyReply): string | null {
   const message = "Editor agent sessions are held by the person's own editor tab."
   if (rejectProgrammaticAuth(req, reply, message)) return null
   if (req.authKind !== "jwt" || !req.userId) {
@@ -149,11 +149,11 @@ function personOf(req: FastifyRequest, reply: FastifyReply): string | null {
 }
 
 /** Each route's first preHandler: anything but the person's own sign-in is refused before the rate limiter counts it. */
-async function onlyThePerson(req: FastifyRequest, reply: FastifyReply) {
+export async function onlyThePerson(req: FastifyRequest, reply: FastifyReply) {
   if (!personOf(req, reply)) return reply
 }
 
-function sendPanelRefusal(reply: FastifyReply, check: Exclude<PanelCheck, { ok: true }>) {
+export function sendPanelRefusal(reply: FastifyReply, check: Exclude<PanelCheck, { ok: true }>) {
   if (check.code === "session_ended") return sendEnded(reply, check.reason, check.by)
   return sendRefusal(reply, check.code)
 }
@@ -180,7 +180,7 @@ const perPerson = (name: string, max: number) => ({
  * a secret, and another account's requests (refused as not found) must never
  * use up the session's own allowance.
  */
-const perSession = (name: string, max: number) => ({
+export const perSession = (name: string, max: number) => ({
   rateLimit: {
     max,
     timeWindow: "1 minute",

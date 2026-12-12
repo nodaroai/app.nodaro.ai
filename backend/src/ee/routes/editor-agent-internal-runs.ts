@@ -1,0 +1,295 @@
+import type { FastifyInstance, FastifyReply } from "fastify"
+import { z } from "zod"
+import { agentOf, onlyTheMcpHop, ownSessionOf, perUser, type Agent, type SessionRequest } from "../lib/editor-agent/agent-gate.js"
+import { sendRefusal, tabErrorOf, type Details } from "../lib/editor-agent/errors.js"
+import {
+  AWAY_END_S,
+  COMMAND_BUDGET_MS,
+  EDITOR_WRITE_SCOPE,
+  QUOTE_ID_PATTERN,
+  QUOTE_TTL_S,
+  RUN_ID_PATTERN,
+  RUNS_PER_MINUTE,
+  newQuoteId,
+  newRunId,
+  type RunCommandKind,
+} from "../lib/editor-agent/keys.js"
+import { editorAgentRelay, type Relay, type RelayOutcome } from "../lib/editor-agent/relay.js"
+import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
+import { quoteBalanceOf, runChargeOf } from "../lib/editor-agent/run-charge.js"
+import { runsOn } from "../lib/editor-agent/run-kinds.js"
+import { normalizedPlan, planHash, runPlan, runVideo, type RunPlan } from "../lib/editor-agent/run-plan.js"
+import { editorAgentRuns, isEndState, type RunQuote, type RunStore } from "../lib/editor-agent/run-store.js"
+import { jobIdsOf, quoteView, runCommandArgs, runView, tabQuoteOf, type RunCharge } from "../lib/editor-agent/run-wire.js"
+import { editorAgentSessions, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
+
+/**
+ * An agent's Edit with AI runs in the person's editor tab (Cloud), where the
+ * deployment turns them on (`EDITOR_AGENT_FEATURES` lists `runs`; elsewhere
+ * none of these routes is registered, and a call finds no route, 404).
+ * Reached only by the MCP hop, checked as every route of the agent's side is
+ * (`ee/lib/editor-agent/agent-gate.ts`): an OAuth app's MCP session, on a
+ * session of its own account AND app that has not ended. Quoting, starting,
+ * answering and stopping a run need the grant's `editor:write` and a session
+ * opened for editing; reading a run needs `editor:read`. An agent sees and
+ * controls only its own session's runs: another's reads as not found.
+ *
+ *   POST /v1/editor-agent/internal/sessions/:sid/runs
+ *        { action: "quote", plan, video? }           → the quote (free: nothing is charged)
+ *        { action: "start", quoteId, plan, video? }  → { runId, state: "starting" | "awaiting_person", limit }
+ *   GET  /v1/editor-agent/internal/sessions/:sid/runs/:rid?feedAfter=<seq> → the run
+ *   POST /v1/editor-agent/internal/sessions/:sid/runs/:rid/answer { answer: "yes" | "no" } → { runId, questionId, answer }
+ *   POST /v1/editor-agent/internal/sessions/:sid/runs/:rid/stop {}                   → { runId, state }
+ *
+ * The run itself is the panel's, in the person's browser: the tab prices a
+ * plan (`run_quote`), starts it (`run_start`), takes an answer (`run_answer`)
+ * and stops it (`run_stop`), each a command answered within its budget; then
+ * the run goes on, and the panel posts its state to the server
+ * (`editor-agent-runs.ts`), which is what reading a run answers, whether the
+ * tab is busy, hidden or gone.
+ *
+ * Credits are spent only within the spending limit the person allowed for
+ * the session, in the panel (`run-store.ts`): a start names a quote, bound to
+ * its plan and video and used once, and debits the quote's total against the
+ * limit in the same step that makes the run — or, when what is left does not
+ * cover it, the run waits for the person (`awaiting_person`) and nothing is
+ * debited. The tab prices the plan again before it starts and refuses a
+ * higher price (`quote_changed`, with the new quote). A start that cannot read
+ * the limit refuses (503 `store_unavailable`): nothing starts without it.
+ *
+ * Quotes and starts are held to `RUNS_PER_MINUTE` together per session
+ * (`runs_rate_limited`; a refused one is not counted). Nothing is logged of a
+ * request's body: plans and texts can be personal.
+ */
+
+const startOrQuote = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("quote"), plan: runPlan, video: runVideo.optional() }).strict(),
+  z.object({ action: z.literal("start"), quoteId: z.string().regex(QUOTE_ID_PATTERN), plan: runPlan, video: runVideo.optional() }).strict(),
+])
+const answerBody = z.object({ answer: z.enum(["yes", "no"]) }).strict()
+const stopBody = z.object({}).strict()
+const readQuery = z.object({ feedAfter: z.coerce.number().int().min(0).optional() }).strict()
+
+type RunRequest = SessionRequest & { params: { sid: string; rid: string } }
+
+export interface EditorAgentInternalRunsRouteDeps {
+  store?: SessionStore
+  relay?: Relay
+  runs?: RunStore
+  /** Whether runs are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
+  runsOn?: boolean
+  /** What a run's jobs charged (tests give their own). */
+  charge?: (userId: string, jobIds: readonly string[]) => Promise<RunCharge | null>
+  /** Whether the balance covers a quote (tests give their own). */
+  balance?: (userId: string, total: number) => Promise<{ available: number | null; sufficient: boolean | null }>
+}
+
+export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: EditorAgentInternalRunsRouteDeps = {}): Promise<void> {
+  if (!(deps.runsOn ?? runsOn())) return
+  const store = () => deps.store ?? editorAgentSessions()
+  const relay = () => deps.relay ?? editorAgentRelay()
+  const runs = () => deps.runs ?? editorAgentRuns()
+  const charge = deps.charge ?? runChargeOf
+  const balance = deps.balance ?? quoteBalanceOf
+  const ownSession = ownSessionOf(store)
+
+  /** A run command may be sent: the grant and the session may edit, the tab is paired, ready, and says it runs the kind. Answered here when not. */
+  const mayRun = async (reply: FastifyReply, agent: Agent, record: SessionRecord, kind: RunCommandKind): Promise<boolean> => {
+    if (!agent.mayEdit) return void (await sendRefusal(reply, "editor_not_granted", { scope: EDITOR_WRITE_SCOPE })), false
+    if (record.grant !== "edit") return void (await sendRefusal(reply, "read_only_session")), false
+    if (record.state !== "paired") return void (await sendRefusal(reply, "not_paired_yet", { linkExpiresAt: record.linkExpiresAt })), false
+    if (!record.editorReady) return void (await sendRefusal(reply, "editor_too_old")), false
+    // A tab that did not say it runs the kind (a panel older than runs) would refuse one it does not know.
+    if (!record.panelKinds.includes(kind)) return void (await sendRefusal(reply, "tab_outdated")), false
+    return true
+  }
+
+  /** The tab's answer to a run command that was not a result: its refusal, or the relay's, with the command's kind and run. */
+  const refuseOutcome = (reply: FastifyReply, outcome: RelayOutcome, command: Details) => {
+    if (outcome.status === "refused") return sendRefusal(reply, outcome.code, { ...outcome.details, ...command })
+    const answer = outcome.reply
+    if (answer.ok) return sendRefusal(reply, "editor_error")
+    if ("refusal" in answer) return sendRefusal(reply, answer.refusal.code, answer.refusal.details)
+    const { status, body } = tabErrorOf(answer.error, command)
+    return reply.status(status).header("cache-control", "no-store").send(body)
+  }
+
+  const send = <T>(reply: FastifyReply, body: T) => reply.header("cache-control", "no-store").send(body)
+
+  /** A quote kept for its start, made from the tab's answer for `plan` on `video`. */
+  const keepQuote = async (sessionId: string, plan: RunPlan, video: string | null, result: unknown): Promise<RunQuote | null | "ended"> => {
+    const tab = tabQuoteOf(result)
+    if (!tab) return null
+    const at = Date.now()
+    const quote: RunQuote = { ...tab, quoteId: newQuoteId(), planHash: planHash(plan, video), plan, asked: video, createdAt: at, expiresAt: at + QUOTE_TTL_S * 1000 }
+    const kept = await runs().putQuote(sessionId, quote)
+    return kept === "set" ? quote : "ended"
+  }
+
+  const quoteAnswer = async (record: SessionRecord, quote: RunQuote) => {
+    const { limit } = await runs().sessionRuns(record.sessionId)
+    return quoteView(quote, limit, await balance(record.userId, quote.total))
+  }
+
+  app.post<{ Params: { sid: string } }>(
+    "/v1/editor-agent/internal/sessions/:sid/runs",
+    { preHandler: [onlyTheMcpHop], config: perUser("runs", 120) },
+    editorAgentHandler("Failed to quote or start the Edit with AI run", async (req: SessionRequest, reply) => {
+      const agent = agentOf(req, reply)
+      if (!agent) return reply
+      const body = bodyOf(startOrQuote, req, reply)
+      if (!body) return reply
+      const record = await ownSession(req, reply, agent, { live: true })
+      if (!record) return reply
+      const kind = body.action === "quote" ? "run_quote" : "run_start"
+      if (!(await mayRun(reply, agent, record, kind))) return reply
+      const plan = normalizedPlan(body.plan)
+      const video = body.video ?? null
+      let quote: RunQuote | null = null
+      if (body.action === "start") {
+        // Cheap refusals first: none of them may use up the quote or count against the allowance.
+        // (The start itself checks the quote again, in the step that uses it.)
+        quote = await runs().quoteOf(record.sessionId, body.quoteId)
+        if (!quote) return sendRefusal(reply, "quote_expired", { quoteId: body.quoteId })
+        if (quote.planHash !== planHash(plan, video)) return sendRefusal(reply, "quote_mismatch", { quoteId: body.quoteId })
+        if (!(await store().liveStream(record.sessionId))) {
+          return sendRefusal(reply, "tab_not_connected", { rejoinableUntil: (record.lastSeenAt ?? record.pairedAt ?? Date.now()) + AWAY_END_S * 1000 })
+        }
+      }
+      // Counted last, so a call refused above costs the session none of its allowance.
+      const counted = await store().countPerMinute("runs", record.sessionId, RUNS_PER_MINUTE)
+      if (!counted.ok) return sendRefusal(reply, "runs_rate_limited", { retryAfterSeconds: counted.retryAfterSeconds })
+
+      if (body.action === "quote" || !quote) {
+        const outcome = await relay().send(record, "run_quote", runCommandArgs.quote(plan, video), { budgetMs: COMMAND_BUDGET_MS.run_quote })
+        if (outcome.status !== "answered" || !outcome.reply.ok) return refuseOutcome(reply, outcome, { kind: "run_quote" })
+        const quote = await keepQuote(record.sessionId, plan, video, outcome.reply.result)
+        if (quote === null) return sendRefusal(reply, "editor_error", { editorMessage: "The editor tab answered with a quote this server cannot read." })
+        if (quote === "ended") return sendEndedOf(reply, store(), record.sessionId)
+        return send(reply, await quoteAnswer(record, quote))
+      }
+
+      const runId = newRunId()
+      const started = await runs().start(record.sessionId, {
+        quoteId: body.quoteId,
+        planHash: planHash(plan, video),
+        meta: { runId, quote, by: { sessionId: record.sessionId, userId: record.userId, appId: record.appId, clientName: record.clientName }, createdAt: Date.now() },
+      })
+      if ("refused" in started) {
+        if (started.refused === "run_busy") return sendRefusal(reply, "run_busy", { runId: started.runId })
+        if (started.refused === "session_ended") return sendEndedOf(reply, store(), record.sessionId)
+        if (started.refused === "session_not_found") return sendRefusal(reply, "session_not_found")
+        return sendRefusal(reply, started.refused, { quoteId: body.quoteId })
+      }
+      const { limit } = await runs().sessionRuns(record.sessionId)
+      const outcome = await relay().send(record, "run_start", runCommandArgs.start(runId, quote, started.state === "awaiting_person", limit), {
+        budgetMs: COMMAND_BUDGET_MS.run_start,
+      })
+      if (outcome.status === "refused") {
+        // Never reached the tab: the run did not start, nothing it debited stays, and its quote may start again.
+        if (outcome.withdrawn) await runs().abort(record.sessionId, runId, outcome.code, quote)
+        // Otherwise it may have started: its debit stays until the panel reports the run.
+        return refuseOutcome(reply, outcome, { kind: "run_start", runId })
+      }
+      if (!outcome.reply.ok) {
+        // The tab answered: it did not start the run, so nothing it debited stays.
+        const code = "error" in outcome.reply ? outcome.reply.error.code : outcome.reply.refusal.code
+        await runs().abort(record.sessionId, runId, typeof code === "string" ? code.slice(0, 64) : "editor_error")
+        if ("error" in outcome.reply && outcome.reply.error.code === "quote_changed") {
+          // The price went up: the tab's new quote is kept for the same plan, for the person to see and confirm.
+          const fresh = await keepQuote(record.sessionId, plan, video, outcome.reply.error.details?.quote)
+          if (fresh && fresh !== "ended") return sendRefusal(reply, "quote_changed", { runId, quote: await quoteAnswer(record, fresh) })
+          return sendRefusal(reply, "quote_changed", { runId })
+        }
+        return refuseOutcome(reply, outcome, { kind: "run_start", runId })
+      }
+      return send(reply, { runId, state: started.state, limit: { set: started.limitSet, left: started.left } })
+    }),
+  )
+
+  app.get<{ Params: { sid: string; rid: string } }>(
+    "/v1/editor-agent/internal/sessions/:sid/runs/:rid",
+    { preHandler: [onlyTheMcpHop], config: perUser("run-read", 600) },
+    editorAgentHandler("Failed to read the Edit with AI run", async (req: RunRequest, reply) => {
+      const agent = agentOf(req, reply)
+      if (!agent) return reply
+      const query = readQuery.safeParse(req.query ?? {})
+      if (!query.success) return sendRefusal(reply, "validation_error", { issue: "feedAfter: a whole number of 0 or more" })
+      const record = await ownSession(req, reply, agent, { live: true })
+      if (!record) return reply
+      const rid = req.params.rid
+      const run = RUN_ID_PATTERN.test(rid) ? await runs().runOf(record.sessionId, rid) : null
+      if (!run) return sendRefusal(reply, "run_not_found", { runId: rid })
+      const live = record.state === "paired" ? await store().liveStream(record.sessionId) : null
+      const tab = record.state === "waiting" ? "waiting_for_tab" : live ? "connected" : "tab_away"
+      const charged = await charge(record.userId, jobIdsOf(run)).catch(() => null)
+      return send(reply, runView(run, tab, charged, query.data.feedAfter ?? 0))
+    }),
+  )
+
+  app.post<{ Params: { sid: string; rid: string } }>(
+    "/v1/editor-agent/internal/sessions/:sid/runs/:rid/answer",
+    { preHandler: [onlyTheMcpHop], config: perUser("run-answer", 60) },
+    editorAgentHandler("Failed to answer the Edit with AI run", async (req: RunRequest, reply) => {
+      const agent = agentOf(req, reply)
+      if (!agent) return reply
+      const body = bodyOf(answerBody, req, reply)
+      if (!body) return reply
+      const record = await ownSession(req, reply, agent, { live: true })
+      if (!record) return reply
+      if (!(await mayRun(reply, agent, record, "run_answer"))) return reply
+      const rid = req.params.rid
+      if (!RUN_ID_PATTERN.test(rid)) return sendRefusal(reply, "run_not_found", { runId: rid })
+      const yes = body.answer === "yes"
+      // First, or not at all: a yes that adds credits is debited against the person's limit in the same step.
+      const answered = await runs().answer(record.sessionId, rid, yes)
+      if ("refused" in answered) {
+        if (answered.refused === "session_ended") return sendEndedOf(reply, store(), record.sessionId)
+        if (answered.refused === "already_answered") return sendRefusal(reply, "already_answered", { runId: rid, by: answered.by })
+        return sendRefusal(reply, answered.refused, { runId: rid })
+      }
+      const outcome = await relay().send(record, "run_answer", runCommandArgs.answer(rid, answered.questionId, yes), { budgetMs: COMMAND_BUDGET_MS.run_answer })
+      if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId: rid, questionId: answered.questionId, answer: body.answer })
+      // The answer did not count: never reached the tab, or the tab says the person answered first or the question is gone.
+      const tabCode = outcome.status === "answered" && !outcome.reply.ok && "error" in outcome.reply ? outcome.reply.error.code : null
+      const by = tabCode === "already_answered" && outcome.status === "answered" && !outcome.reply.ok && "error" in outcome.reply ? outcome.reply.error.details?.by : null
+      if ((outcome.status === "refused" && outcome.withdrawn) || (outcome.status === "answered" && !outcome.reply.ok)) {
+        await runs().unanswer(record.sessionId, rid, answered.questionId, by === "person" ? "person" : null)
+        if (tabCode === "run_not_found") await runs().interrupt(record.sessionId, rid)
+      }
+      return refuseOutcome(reply, outcome, { kind: "run_answer", runId: rid })
+    }),
+  )
+
+  app.post<{ Params: { sid: string; rid: string } }>(
+    "/v1/editor-agent/internal/sessions/:sid/runs/:rid/stop",
+    { preHandler: [onlyTheMcpHop], config: perUser("run-stop", 60) },
+    editorAgentHandler("Failed to stop the Edit with AI run", async (req: RunRequest, reply) => {
+      const agent = agentOf(req, reply)
+      if (!agent) return reply
+      if (!bodyOf(stopBody, req, reply)) return reply
+      const record = await ownSession(req, reply, agent, { live: true })
+      if (!record) return reply
+      if (!(await mayRun(reply, agent, record, "run_stop"))) return reply
+      const rid = req.params.rid
+      const run = RUN_ID_PATTERN.test(rid) ? await runs().runOf(record.sessionId, rid) : null
+      if (!run) return sendRefusal(reply, "run_not_found", { runId: rid })
+      // A run that ended is stopped already: stopping it again changes nothing.
+      if (isEndState(run.state)) return send(reply, { runId: rid, state: run.state })
+      const outcome = await relay().send(record, "run_stop", runCommandArgs.stop(rid), { budgetMs: COMMAND_BUDGET_MS.run_stop })
+      if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId: rid, state: "stopping" })
+      if (outcome.status === "answered" && !outcome.reply.ok && "error" in outcome.reply && outcome.reply.error.code === "run_not_found") {
+        // The tab no longer holds the run (its page was reloaded): it ended there.
+        await runs().interrupt(record.sessionId, rid)
+        return send(reply, { runId: rid, state: "interrupted" })
+      }
+      return refuseOutcome(reply, outcome, { kind: "run_stop", runId: rid })
+    }),
+  )
+}
+
+/** The session ended while the call was made: said with why, as every route of the agent's side says it. */
+async function sendEndedOf(reply: FastifyReply, store: SessionStore, sessionId: string) {
+  const ended = await store.load(sessionId)
+  return sendRefusal(reply, "session_ended", { reason: ended?.endedReason ?? "ended", by: ended?.endedBy ?? "system" })
+}

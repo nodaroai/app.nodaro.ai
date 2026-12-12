@@ -1,0 +1,409 @@
+/**
+ * Agent-started Edit with AI runs in Redis, beside their session: the quotes
+ * a session's agent asked for, each run's record (what the server fixed when
+ * it was made, and the panel's newest report of it), the spending limit the
+ * person allowed for the session, and what was debited against it.
+ *
+ * The limit is the person's: only the panel's limit route sets it
+ * (`allow`, from the person's own click), and every step that debits it runs
+ * as one Lua step (`run-scripts.ts`), so no path — two starts at once, a start
+ * after the limit was lowered or the session ended, a quote used twice, a
+ * quote of another plan or an expired one — debits past it. A run is debited
+ * its quote's total when it starts (each part's price, a part priced by use at
+ * its hold), or waits for the person (`awaiting_person`) when what is left
+ * does not cover it. What is debited is not a cap on what the run's jobs are
+ * charged: each job is charged by its own route, and a part priced by use can
+ * settle above its hold.
+ *
+ * Every Redis failure becomes an `EditorAgentStoreError` (503): a start never
+ * goes on without reading the limit. Everything is kept no longer than the
+ * session and deleted when it ends; a session that ended (even by a process
+ * older than runs, which deletes nothing here) reads as having no runs.
+ */
+import { EditorAgentStoreError } from "./errors.js"
+import { QUOTES_KEPT, RUNS_KEPT, SESSION_ID_PATTERN, editorAgentNamespace, keysFor, type EditorAgentKeys } from "./keys.js"
+import type { EditStep, RunPlan } from "./run-plan.js"
+import {
+  PERSON_RUN_SCRIPT,
+  RUN_ABORT_SCRIPT,
+  RUN_ALLOW_SCRIPT,
+  RUN_ANSWER_SCRIPT,
+  RUN_END_STATES,
+  RUN_INTERRUPT_SCRIPT,
+  RUN_QUOTE_SCRIPT,
+  RUN_REPORT_SCRIPT,
+  RUN_START_SCRIPT,
+  RUN_UNANSWER_SCRIPT,
+} from "./run-scripts.js"
+import type { EditorAgentRedis } from "./sessions.js"
+import { editorAgentRedis } from "./store-client.js"
+
+/** The states a run's record goes through. The first two are the server's; the panel reports the rest. */
+export const RUN_STATES = ["awaiting_person", "starting", "reading", "listening", "working", "awaiting_answer", ...RUN_END_STATES] as const
+export type RunState = (typeof RUN_STATES)[number]
+/** The states the panel may report. */
+export const REPORTED_STATES = ["reading", "listening", "working", "awaiting_answer", ...RUN_END_STATES] as const
+export type ReportedState = (typeof REPORTED_STATES)[number]
+const ENDS: ReadonlySet<string> = new Set(RUN_END_STATES)
+export const isEndState = (state: string): boolean => ENDS.has(state)
+
+/** One paid part of a quote: what it is (a short key), what it is charged at most, and whether it is priced by use (it may settle lower). */
+export interface QuotePart {
+  part: string
+  credits: number
+  estimate: boolean
+}
+
+/** The video a quote was priced on, as the tab knows it. */
+export interface QuotedVideo {
+  mediaId: string
+  name: string
+  seconds: number
+}
+
+/** What the tab answers a quote with. */
+export interface TabQuote {
+  video: QuotedVideo | null
+  willDo: Array<{ step: EditStep; agent: string }>
+  cannot: Array<{ step: EditStep; why: string }>
+  alreadyDone: EditStep[]
+  parts: QuotePart[]
+  /** The sum of its parts (a part priced by use at its hold): debited against the person's limit when it starts. */
+  total: number
+  /** Some part is priced by use: it may settle below its hold, or above it. */
+  estimate: boolean
+}
+
+/** A quote as kept for its start: bound to its plan and the video asked for (`planHash`), used once, for `QUOTE_TTL_S`. */
+export interface RunQuote extends TabQuote {
+  quoteId: string
+  planHash: string
+  plan: RunPlan
+  /** The media id the agent asked for; null for the video chosen in the panel. */
+  asked: string | null
+  createdAt: number
+  expiresAt: number
+}
+
+/** Who started a run: kept on its record, for the person's usage history to name the app. */
+export interface RunAttribution {
+  sessionId: string
+  userId: string
+  appId: string
+  clientName: string
+}
+
+/** What the server fixed when the run was made. */
+export interface RunMeta {
+  runId: string
+  quote: RunQuote
+  by: RunAttribution
+  createdAt: number
+}
+
+/** The run's record as stored: the server's part, and the panel's newest report (null until the first). */
+export interface RunRecord {
+  runId: string
+  state: RunState
+  /** Why a run the server ended failed (the refusal's code), or null. */
+  reason: string | null
+  /** The quote's total, and what is debited against the limit for the run now. */
+  total: number
+  reserved: number
+  seq: number
+  createdAt: number
+  updatedAt: number
+  meta: RunMeta
+  report: Record<string, unknown> | null
+  question: { id: string; extra: number } | null
+  answered: { questionId: string; by: "person" | "agent" } | null
+}
+
+export interface LimitState {
+  /** Whether the person allowed a limit in this session. */
+  set: boolean
+  /** The limit (0 while none is set), what was debited against it, and what is left (never below 0). */
+  credits: number
+  spent: number
+  left: number
+}
+
+export type StartResult =
+  | { state: "starting" | "awaiting_person"; left: number; limitSet: boolean }
+  | { refused: "quote_expired" | "quote_mismatch" }
+  | { refused: "run_busy"; runId: string }
+  | { refused: "session_not_found" | "session_ended" }
+
+export type AllowResult =
+  | { state: "set" | "starting"; left: number }
+  | { refused: "limit_below_run"; required: number }
+  | { refused: "not_awaiting"; state: string | null }
+  | { refused: "session_not_found" | "session_ended" }
+
+export type ReportResult =
+  | { state: "kept" | "stale" | "not_started" | "run_not_found" }
+  | { state: "run_ended"; ended: string }
+  | { refused: "session_not_found" | "session_ended" }
+
+export type AnswerResult =
+  | { state: "answered"; questionId: string; debited: number }
+  | { refused: "no_question" | "needs_person" | "run_not_found" }
+  | { refused: "already_answered"; by: string }
+  | { refused: "session_not_found" | "session_ended" }
+
+/** What the panel reports of a run, as the store keeps it (`editor-agent-runs.ts` checks its shape). */
+export interface RunReport {
+  seq: number
+  state: ReportedState
+  /** The report as kept and read back: every field the panel sent. */
+  body: Record<string, unknown>
+  /** The question the run asks now, and what a yes to it adds. */
+  question?: { id: string; extraCredits: number }
+  /** A question answered in the panel (by the person), or the agent's answer the panel took. */
+  answered?: { questionId: string; by: "person" | "agent" }
+  /** How many jobs the run started: a run declined with none is credited back. */
+  jobCount: number
+}
+
+export interface SessionRuns {
+  /** The session's newest run and its state, or null for none. */
+  newest: { runId: string; state: RunState } | null
+  /** The run that holds the tab (waiting for the person, starting or going), or null. */
+  active: string | null
+  /** Whether the person's own Edit with AI run is on in the tab, as the tab said. */
+  personRun: boolean
+  limit: LimitState
+}
+
+export interface RunStore {
+  putQuote(sessionId: string, quote: RunQuote): Promise<"set" | "session_not_found" | "session_ended">
+  /** The quote, while it can still be started (unexpired, unused). */
+  quoteOf(sessionId: string, quoteId: string): Promise<RunQuote | null>
+  start(sessionId: string, input: { quoteId: string; planHash: string; meta: RunMeta }): Promise<StartResult>
+  /** A run the tab refused to start, or never got: failed, credited back; with `restore`, its quote is kept again. */
+  abort(sessionId: string, runId: string, reason: string, restore?: RunQuote): Promise<"aborted" | "kept" | "session_not_found" | "session_ended">
+  allow(sessionId: string, credits: number, runId: string | null): Promise<AllowResult>
+  report(sessionId: string, runId: string, report: RunReport): Promise<ReportResult>
+  answer(sessionId: string, runId: string, yes: boolean): Promise<AnswerResult>
+  /**
+   * The tab says the agent's answer did not count: what that answer itself
+   * debited is credited back (never an amount the caller gives), once, and the
+   * answer is kept as the other's (`by`), or none. Answers what was credited back.
+   */
+  unanswer(sessionId: string, runId: string, questionId: string, by: "person" | null): Promise<number>
+  interrupt(sessionId: string, runId: string): Promise<"interrupted" | "kept" | "run_not_found" | "session_not_found" | "session_ended">
+  setPersonRun(sessionId: string, on: boolean): Promise<"set" | "session_not_found" | "session_ended">
+  /** A run of the session, or null (none such, or the session ended). */
+  runOf(sessionId: string, runId: string): Promise<RunRecord | null>
+  sessionRuns(sessionId: string): Promise<SessionRuns>
+  /** Who started a run, while the session is open: for the person's usage history (a job's run label is checked against it). */
+  attributionOf(sessionId: string, runId: string): Promise<RunAttribution | null>
+}
+
+async function io<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (err) {
+    throw err instanceof EditorAgentStoreError ? err : new EditorAgentStoreError(err)
+  }
+}
+
+/** A transaction's replies, or a store error for the first command that failed. */
+function repliesOf(results: Array<[Error | null, unknown]> | null): unknown[] {
+  if (!results) throw new EditorAgentStoreError(new Error("Redis discarded the transaction"))
+  for (const [error] of results) if (error) throw new EditorAgentStoreError(error)
+  return results.map(([, reply]) => reply)
+}
+
+const OPEN: ReadonlySet<unknown> = new Set(["waiting", "paired"])
+const STATES: ReadonlySet<string> = new Set(RUN_STATES)
+const str = (v: unknown): string => (typeof v === "string" ? v : "")
+const int = (v: unknown): number => {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : 0
+}
+function json<T>(raw: unknown): T | null {
+  if (typeof raw !== "string" || raw === "") return null
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return null
+  }
+}
+/** A script's refusal of the session itself, as the routes answer it. */
+const sessionRefusal = (outcome: string): "session_not_found" | "session_ended" | null =>
+  outcome === "missing" ? "session_not_found" : outcome === "ended" ? "session_ended" : null
+
+const RUN_FIELDS = ["meta", "state", "total", "reserved", "seq", "created", "updated", "reason", "qid", "qextra", "answered", "panel"] as const
+
+export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; namespace: string; now?: () => number }): RunStore {
+  const keys: EditorAgentKeys = keysFor(opts.namespace)
+  const now = opts.now ?? Date.now
+  const client = () => io(opts.redis)
+  const run = async (script: string, sessionId: string, ...argv: Array<string | number>): Promise<string[]> => {
+    const r = await client()
+    const reply = await io(() => r.eval(script, 2, keys.session(sessionId), keys.runs(sessionId), ...argv.map(String)))
+    return (Array.isArray(reply) ? reply : [reply]).map(str)
+  }
+  /** Reads fields of the session's runs hash, with the session's state and lifetime: none when it is not open. */
+  const read = async (sessionId: string, fields: readonly string[]): Promise<unknown[] | null> => {
+    if (!SESSION_ID_PATTERN.test(sessionId)) return null
+    const r = await client()
+    let chain = r.multi().hget(keys.session(sessionId), "state").hget(keys.session(sessionId), "expiresAt")
+    for (const field of fields) chain = chain.hget(keys.runs(sessionId), field)
+    const [state, expiresAt, ...values] = repliesOf(await io(() => chain.exec()))
+    if (!OPEN.has(state) || int(expiresAt) <= now()) return null
+    return values
+  }
+  const limitOf = (limitRaw: unknown, spentRaw: unknown): LimitState => {
+    const limit = typeof limitRaw === "string" && limitRaw !== "" && Number.isFinite(Number(limitRaw)) ? Number(limitRaw) : null
+    const spent = int(spentRaw)
+    return { set: limit !== null, credits: limit ?? 0, spent, left: Math.max(0, (limit ?? 0) - spent) }
+  }
+
+  const store: RunStore = {
+    async putQuote(sessionId, quote) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return "session_not_found"
+      const [outcome] = await run(RUN_QUOTE_SCRIPT, sessionId, quote.quoteId, JSON.stringify(quote), now(), QUOTES_KEPT)
+      return sessionRefusal(outcome!) ?? "set"
+    },
+
+    async quoteOf(sessionId, quoteId) {
+      const values = await read(sessionId, [`q:${quoteId}`])
+      const quote = values ? json<RunQuote>(values[0]) : null
+      return quote && quote.expiresAt > now() ? quote : null
+    },
+
+    async start(sessionId, { quoteId, planHash, meta }) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
+      const [outcome, a, b] = await run(RUN_START_SCRIPT, sessionId, quoteId, planHash, now(), meta.runId, JSON.stringify(meta), RUNS_KEPT)
+      const session = sessionRefusal(outcome!)
+      if (session) return { refused: session }
+      if (outcome === "starting" || outcome === "awaiting_person") return { state: outcome, left: Math.max(0, int(a)), limitSet: b === "1" }
+      if (outcome === "run_busy") return { refused: "run_busy", runId: a ?? "" }
+      if (outcome === "quote_mismatch") return { refused: "quote_mismatch" }
+      return { refused: "quote_expired" }
+    },
+
+    async abort(sessionId, runId, reason, restore) {
+      const [outcome] = await run(RUN_ABORT_SCRIPT, sessionId, runId, reason, now(), restore?.quoteId ?? "", restore ? JSON.stringify(restore) : "")
+      return sessionRefusal(outcome!) ?? (outcome === "aborted" ? "aborted" : "kept")
+    },
+
+    async allow(sessionId, credits, runId) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
+      const [outcome, a] = await run(RUN_ALLOW_SCRIPT, sessionId, credits, runId ?? "", now())
+      const session = sessionRefusal(outcome!)
+      if (session) return { refused: session }
+      if (outcome === "set" || outcome === "starting") return { state: outcome, left: Math.max(0, int(a)) }
+      if (outcome === "limit_below_run") return { refused: "limit_below_run", required: int(a) }
+      return { refused: "not_awaiting", state: a ? a : null }
+    },
+
+    async report(sessionId, runId, report) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
+      const [outcome, a] = await run(
+        RUN_REPORT_SCRIPT,
+        sessionId,
+        runId,
+        report.seq,
+        report.state,
+        JSON.stringify(report.body),
+        now(),
+        report.question?.id ?? "",
+        report.question?.extraCredits ?? 0,
+        report.answered?.questionId ?? "",
+        report.answered?.by ?? "",
+        report.jobCount,
+      )
+      const session = sessionRefusal(outcome!)
+      if (session) return { refused: session }
+      if (outcome === "run_ended") return { state: "run_ended", ended: a ?? "" }
+      if (outcome === "kept" || outcome === "stale" || outcome === "not_started") return { state: outcome }
+      return { state: "run_not_found" }
+    },
+
+    async answer(sessionId, runId, yes) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
+      const [outcome, a, b] = await run(RUN_ANSWER_SCRIPT, sessionId, runId, yes ? "1" : "0", now())
+      const session = sessionRefusal(outcome!)
+      if (session) return { refused: session }
+      if (outcome === "answered") return { state: "answered", questionId: a ?? "", debited: int(b) }
+      if (outcome === "already_answered") return { refused: "already_answered", by: a ?? "" }
+      if (outcome === "needs_person" || outcome === "run_not_found") return { refused: outcome }
+      return { refused: "no_question" }
+    },
+
+    async unanswer(sessionId, runId, questionId, by) {
+      const [outcome, back] = await run(RUN_UNANSWER_SCRIPT, sessionId, runId, questionId, by ?? "", now())
+      return outcome === "undone" ? int(back) : 0
+    },
+
+    async interrupt(sessionId, runId) {
+      const [outcome] = await run(RUN_INTERRUPT_SCRIPT, sessionId, runId, now())
+      const session = sessionRefusal(outcome!)
+      if (session) return session
+      return outcome === "interrupted" ? "interrupted" : outcome === "run_not_found" ? "run_not_found" : "kept"
+    },
+
+    async setPersonRun(sessionId, on) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return "session_not_found"
+      const [outcome] = await run(PERSON_RUN_SCRIPT, sessionId, on ? "1" : "0", now())
+      return sessionRefusal(outcome!) ?? "set"
+    },
+
+    async runOf(sessionId, runId) {
+      const values = await read(
+        sessionId,
+        RUN_FIELDS.map((field) => `r:${runId}:${field}`),
+      )
+      if (!values) return null
+      const at = Object.fromEntries(RUN_FIELDS.map((field, i) => [field, values[i]])) as Record<(typeof RUN_FIELDS)[number], unknown>
+      const meta = json<RunMeta>(at.meta)
+      const state = str(at.state)
+      if (!meta || !STATES.has(state)) return null
+      const [questionId, by] = str(at.answered).split("|")
+      return {
+        runId,
+        state: state as RunState,
+        reason: str(at.reason) || null,
+        total: int(at.total),
+        reserved: int(at.reserved),
+        seq: int(at.seq),
+        createdAt: int(at.created),
+        updatedAt: int(at.updated),
+        meta,
+        report: json<Record<string, unknown>>(at.panel),
+        question: str(at.qid) ? { id: str(at.qid), extra: int(at.qextra) } : null,
+        answered: questionId && (by === "person" || by === "agent") ? { questionId, by } : null,
+      }
+    },
+
+    async sessionRuns(sessionId) {
+      const values = await read(sessionId, ["newest", "personRun", "limit", "spent", "active"])
+      if (!values) return { newest: null, active: null, personRun: false, limit: limitOf(null, null) }
+      const [newest, personRun, limit, spent, active] = values
+      let newestRun: SessionRuns["newest"] = null
+      if (typeof newest === "string" && newest !== "") {
+        const state = await read(sessionId, [`r:${newest}:state`])
+        const value = str(state?.[0])
+        if (STATES.has(value)) newestRun = { runId: newest, state: value as RunState }
+      }
+      return { newest: newestRun, active: typeof active === "string" && active !== "" ? active : null, personRun: personRun === "1", limit: limitOf(limit, spent) }
+    },
+
+    async attributionOf(sessionId, runId) {
+      const values = await read(sessionId, [`r:${runId}:meta`])
+      return json<RunMeta>(values?.[0])?.by ?? null
+    },
+  }
+  return store
+}
+
+let defaultStore: RunStore | null = null
+
+/** This deployment's run store, on the editor agent sessions' command connection. */
+export function editorAgentRuns(): RunStore {
+  defaultStore ??= createRunStore({ redis: editorAgentRedis, namespace: editorAgentNamespace() })
+  return defaultStore
+}

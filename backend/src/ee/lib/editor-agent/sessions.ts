@@ -24,7 +24,6 @@ import {
   AGENT_TITLE_MAX,
   AWAY_END_S,
   CLIENT_NAME_MAX,
-  COMMAND_KINDS,
   ENDED_KEEP_S,
   FRAME_BUDGET_PER_HOUR,
   LINK_TTL_S,
@@ -46,6 +45,7 @@ import {
 import { EditorAgentRefusal, EditorAgentStoreError } from "./errors.js"
 import { ATTACH_SCRIPT, CREATE_SCRIPT, DETACH_SCRIPT, END_SCRIPT, FRAME_BUDGET_SCRIPT, FRAME_RELEASE_SCRIPT, HEARTBEAT_SCRIPT, PAIR_SCRIPT, REJOIN_SCRIPT } from "./scripts.js"
 import { editorAgentRedis } from "./store-client.js"
+import { knownCommandKinds } from "./run-kinds.js"
 
 export type EditorAgentRedis = Pick<
   Redis,
@@ -250,11 +250,11 @@ function repliesOf(results: Array<[Error | null, unknown]> | null): unknown[] {
   return results.map(([, reply]) => reply)
 }
 
-const KNOWN_KINDS: ReadonlySet<string> = new Set(COMMAND_KINDS)
-
-/** The kinds a tab named that this server knows, each once, as stored (a comma list). */
-const storedKinds = (kinds: readonly string[] | null | undefined): string =>
-  [...new Set((kinds ?? []).filter((kind) => KNOWN_KINDS.has(kind)))].join(",")
+/** The kinds a tab named that this server knows now (`run-kinds.ts`), each once, as stored (a comma list). */
+const storedKinds = (kinds: readonly string[] | null | undefined): string => {
+  const known = knownCommandKinds()
+  return [...new Set((kinds ?? []).filter((kind) => known.has(kind)))].join(",")
+}
 /** What a tab says of itself, as the scripts store it: its kinds, and '1'/'0' for drawing the crew. */
 const storedTab = (tab: TabSays | undefined): [string, string] => [storedKinds(tab?.commandKinds), tab?.drawsCrew === true ? "1" : "0"]
 
@@ -285,7 +285,7 @@ function recordOf(sessionId: string, h: Record<string, string>): SessionRecord {
     editorReady: h.editorReady === "1",
     lastSeenAt: num(h.lastSeenAt),
     streamId: h.streamId ? h.streamId : null,
-    panelKinds: (h.panelKinds ?? "").split(",").filter((kind) => KNOWN_KINDS.has(kind)),
+    panelKinds: (h.panelKinds ?? "").split(",").filter((kind) => knownCommandKinds().has(kind)),
     drawsCrew: h.drawsCrew === "1",
   }
 }
@@ -521,7 +521,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       if (!SESSION_ID_PATTERN.test(sessionId)) return { found: false, alreadyEnded: false, reason: null, by: null }
       const r = await client()
       const reply = (await io(() =>
-        r.eval(END_SCRIPT, 4, keys.session(sessionId), keys.live(sessionId), keys.adds(sessionId), keys.crew(sessionId), reason, by, String(now()), String(ENDED_KEEP_S)),
+        r.eval(END_SCRIPT, 5, keys.session(sessionId), keys.live(sessionId), keys.adds(sessionId), keys.crew(sessionId), keys.runs(sessionId), reason, by, String(now()), String(ENDED_KEEP_S)),
       )) as string[]
       if (reply[0] === "missing") return { found: false, alreadyEnded: false, reason: null, by: null }
       if (reply[0] === "already") {

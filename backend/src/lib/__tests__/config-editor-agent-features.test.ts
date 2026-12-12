@@ -1,6 +1,7 @@
 // EDITOR_AGENT_FEATURES: the editor agent features a deployment offers, as a
 // comma list of feature names (today `crew`: the crew and show tools and the
-// routes they reach).
+// routes they reach; and `runs`: Edit with AI runs an agent starts, with the
+// person's own spending limit, and the routes they reach).
 //
 // Unset means none, so a release that carries a feature changes nothing until
 // a deployment lists it. The parse is strict: a name that is not a feature
@@ -31,13 +32,17 @@ describe("EDITOR_AGENT_FEATURES parsing", () => {
     [" Crew ", ["crew"]],
     ["crew,crew", ["crew"]],
     ["crew, ,", ["crew"]],
+    ["runs", ["runs"]],
+    [" RUNS ", ["runs"]],
+    ["crew,runs", ["crew", "runs"]],
+    ["runs, crew, runs", ["runs", "crew"]],
   ])("reads %j as %j (a blank line in an env file is unset)", (raw, want) => {
     const result = parse(raw)
     expect(result.success).toBe(true)
     expect(result.data).toEqual(want)
   })
 
-  it.each(["on", "true", "1", "crews", "crew,runs", "crew;show", "all"])("refuses %j: the boot fails rather than guess what was meant", (raw) => {
+  it.each(["on", "true", "1", "crews", "run", "crew,run", "crew;runs", "crew;show", "all"])("refuses %j: the boot fails rather than guess what was meant", (raw) => {
     expect(parse(raw).success).toBe(false)
   })
 
@@ -52,5 +57,9 @@ describe("EDITOR_AGENT_FEATURES parsing", () => {
     expect(editorAgentFeatureOn("crew")).toBe(false)
     config.EDITOR_AGENT_FEATURES = ["crew"]
     expect(editorAgentFeatureOn("crew")).toBe(true)
+    expect(editorAgentFeatureOn("runs")).toBe(false)
+    config.EDITOR_AGENT_FEATURES = ["runs"]
+    expect(editorAgentFeatureOn("runs")).toBe(true)
+    expect(editorAgentFeatureOn("crew")).toBe(false)
   })
 })
