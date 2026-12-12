@@ -52,8 +52,8 @@ export function FaceMeshLinesChoice({ value, set, faceMeshPartsMissingIn, faceMe
         // the layers" starts from what is drawn now.
         onValueChange={(p) =>
           set(
-            p === "layers"
-              ? { faceMeshParts: undefined, faceMeshLayers: layersOfSetting(value) }
+            p === "layers" || p === "contours"
+              ? { faceMeshParts: undefined, faceMeshLayers: p === "contours" ? videoFaceMeshLayersOfParts("contours") : layersOfSetting(value) }
               : { faceMeshParts: p === "full" ? undefined : (p as AdminFaceMeshParts), faceMeshLayers: undefined },
           )
         }
@@ -69,6 +69,12 @@ export function FaceMeshLinesChoice({ value, set, faceMeshPartsMissingIn, faceMe
               {!meshPartOffered(p.value) ? " (not supported yet)" : ""}
             </SelectItem>
           ))}
+          {faceMeshLayersMissing && (
+            <SelectItem value="contours" disabled={faceMeshLayersMissing.engine.length > 0 || faceMeshLayersMissing.platform.length > 0}>
+              <FaceMeshThumbnail thumbnail={faceMeshLayersThumbnail(videoFaceMeshLayersOfParts("contours"))} decorative />
+              Contours
+            </SelectItem>
+          )}
           {faceMeshLayersMissing && (
             <SelectItem value="layers">
               <FaceMeshThumbnail thumbnail={faceMeshLayersThumbnail(layersOfSetting(value))} decorative />

@@ -7841,6 +7841,12 @@ installs (SDK: [`client.trends`](./sdk-reference.md#clienttrends), MCP: the
 Only **published** trends exist here: a draft, an unpublished, an archived or
 an unknown slug is a `404` on every route.
 
+In **Admin → Trends**, Face masking supports depth blur on a Faces hidden
+depth fill or a Full depth map, before colouring and mesh drawing. With the
+face mesh on, admins can select a preset or choose individual mesh layers.
+After changing either control, make and approve a new mask before publishing.
+The new options require support in both the platform and the Video Remake engine.
+
 **Guests read the catalog.** `GET /v1/trends`, `GET /v1/trends/tags` and
 `GET /v1/trends/:slug` take no credential, so an app can show every published
 trend to a visitor and ask them to sign in only to run one. A guest gets the

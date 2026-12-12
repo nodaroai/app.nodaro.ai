@@ -143,6 +143,7 @@
  * trend, like one with erased marks, needs `storedFaceMaskRequired`.
  */
 import { VIDEO_DEPTH_MODEL_SIZES } from "@nodaro/shared/media"
+import { supportsTrendMaskEffect, trendMaskEffectNeeds } from "./mask-effects.js"
 import type { EngineEnvironment } from "../engine-environments.js"
 import {
   PRISM_REFERENCE_AUDIO_REQUIREMENTS,
@@ -417,6 +418,7 @@ function needsOf(data: TrendVersionData, livePrismReferenceAudio?: unknown): str
     ...depthColormapNeeds(data),
     // A depth model size: an engine from before it is sent none, and draws with the large model.
     ...depthModelSizeNeeds(data),
+    ...trendMaskEffectNeeds(data.faceMasking),
     // Prism's reference audio beyond what every engine takes: an engine from before it is sent the full audio.
     ...prismReferenceAudioModeNeeds(data, livePrismReferenceAudio),
     // Pulse's reference audio off the default of its audio out: an engine from before it is never sent the key.
@@ -494,6 +496,8 @@ function missingNeeds(env: EngineEnvironment, needs: string[]): string[] {
     if (need === BODY_NEED) return !faceMaskTargetsOf(cs).includes("body")
     if (need === HIDE_BODY_NEED) return !engineMasksTarget(cs, "body", "faces")
     if (need === FACE_MESH_NEED) return !engineDrawsFaceMesh(cs)
+    const supportsMaskEffect = supportsTrendMaskEffect(need, cs)
+    if (supportsMaskEffect !== undefined) return !supportsMaskEffect
     if (need === ROLE_OUTLINES_NEED) return !engineDrawsRoleOutlines(cs)
     const colormap = depthColormapOfNeed(need)
     if (colormap !== null) return !engineDrawsDepthColormap(cs, colormap)

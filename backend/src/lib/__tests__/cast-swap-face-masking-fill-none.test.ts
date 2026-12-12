@@ -49,14 +49,14 @@ describe("the schemas", () => {
     expect(faceMaskingMotionSchema.safeParse({ ...FD, fill: "none" }).success).toBe(true)
   })
 
-  it("Precise takes the depth blur on the depth fill only; Motion on Full depth and the depth fill; a trend's on neither", () => {
+  it("Precise takes depth blur on the depth fill; Motion and trends take it on Full depth and the depth fill", () => {
     expect(faceMaskingSchema.parse({ ...FILL, depthBlur: 12 })).toEqual({ ...FILL, depthBlur: 12 })
     for (const fill of [undefined, "blur", "none"]) {
       expect(faceMaskingSchema.safeParse({ mode: "always", faceMesh: true, ...(fill ? { fill } : {}), depthBlur: 12 }).success, String(fill)).toBe(false)
     }
     for (const depthBlur of [41, -1, 1.5]) expect(faceMaskingSchema.safeParse({ ...FILL, depthBlur }).success, String(depthBlur)).toBe(false)
     expect(faceMaskingMotionSchema.parse({ ...FILL, depthBlur: 12 })).toEqual({ ...FILL, depthBlur: 12 })
-    expect(faceMaskingWithMarksSchema.safeParse({ ...FILL, depthBlur: 12 }).success).toBe(false)
+    expect(faceMaskingWithMarksSchema.parse({ ...FILL, depthBlur: 12 })).toEqual({ ...FILL, depthBlur: 12 })
   })
 
   it("every setting without them parses exactly as before", () => {

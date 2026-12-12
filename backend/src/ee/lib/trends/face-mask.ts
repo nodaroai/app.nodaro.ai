@@ -34,6 +34,7 @@ import { CAST_SWAP_FACE_MASKING_DEFAULTS } from "@nodaro/shared/models"
 import { isErasedFaceMaskMark } from "@nodaro/render-rules"
 import {
   depthColormapSent,
+  depthBlurSent,
   faceMaskTargetOf,
   faceMaskingOn,
   faceMaskingSent,
@@ -173,11 +174,10 @@ export function faceMaskSettingsKey(data: Pick<TrendVersionData, "source" | "fac
  * A chosen depth colormap (`depthColormapSent`) is never hashed here: an
  * engine that draws one renders the depth GRAY once and colours it with the
  * map for the clip it makes, so its depth view is the gray render whatever
- * the map (Full depth and Keep people render gray today too), and another map
- * re-colours the same base. A faces-hidden depth fill with a colormap is
- * therefore the gray view, hashed as role outlines' (`depthColormap:
- * "grayscale"`): today's turbo depth view (no colormap) is never the base of
- * one with a colormap, nor the other way round.
+ * the map (Full depth and Keep people render gray too), and another map
+ * re-colours the same base. A Faces hidden depth fill with a colormap or blur
+ * uses the gray base, as role outlines do. Blur and mesh lines are drawn
+ * later, so their values only change the finished mask's key.
  *
  * The depth model's size (`depthModelSizeSent`) IS hashed here, unlike the
  * colormap: it changes the depth render itself, so a raw mask and depth view
@@ -189,8 +189,8 @@ export function faceMaskBaseKey(data: Pick<TrendVersionData, "source" | "faceMas
   if (!data.source || !faceMaskingOn(data.faceMasking)) return null
   const m = data.faceMasking
   const depthFill = faceMaskingSourceOf(m) === "faces" && (m.fill ?? CAST_SWAP_FACE_MASKING_DEFAULTS.fill) === "depth"
-  const grayDepth = depthFill && (roleOutlinesOn(m) || depthColormapSent(m) !== undefined)
-  const { depthColormap: _colormap, ...base } = withoutMarks(m)
+  const grayDepth = depthFill && (roleOutlinesOn(m) || depthColormapSent(m) !== undefined || depthBlurSent(m) !== undefined)
+  const { depthColormap: _colormap, depthBlur: _blur, faceMeshParts: _parts, faceMeshLayers: _layers, ...base } = withoutMarks(m)
   return settingsHash(data.source.videoUrl, base, grayDepth ? { depthColormap: "grayscale" } : {})
 }
 
@@ -221,15 +221,15 @@ export function faceMaskHasErasedMarks(data: Pick<TrendVersionData, "faceMasking
 /**
  * Whether every run must use the draft's stored clip (`storedFaceMask` with
  * `required: true`), never masking per run: a depth mode's clip (made once and
- * approved, never per run), a face mask with erased marks, or one with role
- * outlines (a mask made per run draws none, decided 2026-11-01: a box edited
- * after approval makes runs refuse `face_mask_required` until it is made again).
+ * approved, never per run), a face mask with erased marks or role outlines,
+ * or a mask with depth blur or custom mesh lines. An edit that changes the
+ * finished mask makes runs refuse `face_mask_required` until it is made again.
  */
 export function faceMaskStoredRequired(data: Pick<TrendVersionData, "faceMasking">): boolean {
-  return (
-    faceMaskingOn(data.faceMasking) &&
-    (faceMaskingSourceOf(data.faceMasking) !== "faces" || faceMaskHasErasedMarks(data) || roleOutlinesOn(data.faceMasking))
-  )
+  if (!faceMaskingOn(data.faceMasking)) return false
+  const sent = faceMaskingSent(data.faceMasking)
+  return faceMaskingSourceOf(data.faceMasking) !== "faces" || faceMaskHasErasedMarks(data) ||
+    roleOutlinesOn(data.faceMasking) || sent.depthBlur !== undefined || sent.faceMeshParts !== undefined || sent.faceMeshLayers !== undefined
 }
 
 /**

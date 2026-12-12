@@ -107,6 +107,7 @@ import {
   withoutMarks,
 } from "../../lib/cast-swap-face-masking.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
+import { unsupportedTrendMaskEffect } from "../lib/trends/mask-effects.js"
 import { loadedEngineTakesSteps, sceneStepKeyOf } from "../../lib/cast-swap-steps.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { TREND_PUBLISH_ENVIRONMENTS, listEngineEnvironments, type EngineEnvironment } from "../lib/engine-environments.js"
@@ -340,6 +341,8 @@ export function registerTrendFaceMaskRoutes(app: FastifyInstance, deps: TrendFac
           "This environment's Cast Swap engine cannot set the smallest face with mesh lines yet: empty it, or wait for the engine.",
         )
       }
+      const unsupported = unsupportedTrendMaskEffect(draft.faceMasking, castSwap)
+      if (unsupported) return err(reply, 503, "engine_unsupported", `This environment's Cast Swap engine cannot make the requested trend mask (${unsupported}).`)
       const settingsKey = faceMaskSettingsKey(draft)!
       // Full depth on an engine that describes the original clip as it makes it: the roles to name
       // its people by (scene-description.ts; never the preview's start: no preview text is made, a

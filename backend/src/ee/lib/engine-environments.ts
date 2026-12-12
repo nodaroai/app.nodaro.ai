@@ -76,6 +76,8 @@ export interface PlatformSupports {
    * Precise entry (that engine's direct runs then mask nothing).
    */
   readonly preciseFaceMeshLayers?: boolean
+  /** This build reads trend depth blur and face mesh lines in saved versions. */
+  readonly trendMaskEffects?: boolean
   /**
    * The Precise art-style route's photographic path (`photographicStyles` of
    * `nodaro_motion_precise_style_route`, lib/nodaro-motion-precise-style-route.ts):
@@ -149,6 +151,7 @@ export const PLATFORM_SUPPORTS: PlatformSupports = Object.freeze({
   pulseReferenceAudio: true,
   faceMeshLayers: true,
   preciseFaceMeshLayers: true,
+  trendMaskEffects: true,
   preciseStyleRoutePhotographic: true,
   preciseStyleRoutePerStyle: true,
   preciseStyleRouteFilmedFallback: true,

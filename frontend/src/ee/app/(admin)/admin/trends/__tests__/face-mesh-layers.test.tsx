@@ -114,6 +114,17 @@ describe("the switches, in the Motion column's editor", () => {
     expect(screen.queryAllByRole("switch")).toHaveLength(0)
   })
 
+  it("the Contours shortcut starts the layer editor with contours, eyes and lips", async () => {
+    const user = userEvent.setup()
+    const seen: Array<AdminTrendFaceMasking | undefined> = []
+    render(<Harness initial={FD} layersMissing={ALL_TAKE} onValue={(m) => seen.push(m)} />)
+    await user.click(linesSelect())
+    await user.click(screen.getByRole("option", { name: "Contours" }))
+    expect(seen.at(-1)).toEqual({ ...FD, faceMeshLayers: { eyes: true, lips: true, contours: true } })
+    expect(layer("Contours")).toBeChecked()
+    expect(layer("Wireframe")).not.toBeChecked()
+  })
+
   it("bold alone draws nothing: said in place", async () => {
     const user = userEvent.setup()
     render(<Harness initial={{ ...FD, faceMeshLayers: { lips: true, bold: true } }} layersMissing={ALL_TAKE} />)
