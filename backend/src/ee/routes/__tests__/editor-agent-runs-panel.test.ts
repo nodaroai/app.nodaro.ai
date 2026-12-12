@@ -174,9 +174,10 @@ describe("the panel's report of a run", () => {
     for (const res of [await report(t, tab, runId, { seq: 1, state: "done" }), await allow(t, tab, 900)]) {
       expect([res.statusCode, res.json().error.code]).toEqual([410, "session_ended"])
     }
-    // Ended with the session: the agent reads the session's end, never a run.
+    // Ended with the session (interrupted, keeping its debit): the agent still reads it, for the hour the ended session is kept.
     const read = await agentInject(t, { method: "GET", url: `${runsUrl(tab.sessionId)}/${runId}` })
-    expect([read.statusCode, read.json().error.code]).toEqual([410, "session_ended"])
+    expect(read.statusCode, read.body).toBe(200)
+    expect(read.json()).toMatchObject({ runId, state: "interrupted", reason: "session_ended", tab: "ended" })
     await tab.detach()
   })
 })

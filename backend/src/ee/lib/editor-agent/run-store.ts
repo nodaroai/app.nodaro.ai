@@ -16,12 +16,16 @@
  * settle above its hold.
  *
  * Every Redis failure becomes an `EditorAgentStoreError` (503): a start never
- * goes on without reading the limit. Everything is kept no longer than the
- * session and deleted when it ends; a session that ended (even by a process
- * older than runs, which deletes nothing here) reads as having no runs.
+ * goes on without reading the limit. Everything is kept as long as the
+ * session's own record. When the session ends, every run still going ends
+ * `interrupted` (keeping its debit) and everything that could still be spent
+ * (the quotes, the limit) is deleted; the runs' records stay readable, only by
+ * `runOf` and `sessionRuns` asked `afterEnd`, for the hour the ended session is
+ * kept, and no step writes to them again. Every other read of an ended session
+ * (or of one an older process ended) finds no runs.
  */
 import { EditorAgentStoreError } from "./errors.js"
-import { QUOTES_KEPT, RUNS_KEPT, SESSION_ID_PATTERN, editorAgentNamespace, keysFor, type EditorAgentKeys } from "./keys.js"
+import { ENDED_KEEP_S, QUOTES_KEPT, RUNS_KEPT, SESSION_ID_PATTERN, editorAgentNamespace, keysFor, type EditorAgentKeys } from "./keys.js"
 import type { EditStep, RunPlan } from "./run-plan.js"
 import {
   PERSON_RUN_SCRIPT,
@@ -33,6 +37,8 @@ import {
   RUN_QUOTE_SCRIPT,
   RUN_REPORT_SCRIPT,
   RUN_START_SCRIPT,
+  RUN_STOP_WAITING_SCRIPT,
+  RUN_SWITCH_OFF_SCRIPT,
   RUN_UNANSWER_SCRIPT,
 } from "./run-scripts.js"
 import type { EditorAgentRedis } from "./sessions.js"
@@ -129,7 +135,8 @@ export interface LimitState {
 }
 
 export type StartResult =
-  | { state: "starting" | "awaiting_person"; left: number; limitSet: boolean }
+  /** `limit`: the limit as the start left it, read in the same step. */
+  | { state: "starting" | "awaiting_person"; left: number; limitSet: boolean; limit: LimitState }
   | { refused: "quote_expired" | "quote_mismatch" }
   | { refused: "run_busy"; runId: string }
   | { refused: "session_not_found" | "session_ended" }
@@ -175,6 +182,14 @@ export interface SessionRuns {
   limit: LimitState
 }
 
+/** Reading after the session ended: its runs' records, kept the hour the ended session is (`afterEnd`). */
+export interface ReadOpts {
+  afterEnd?: boolean
+}
+
+/** What turning runs off did to a session's runs: none ever, none going, or the ones it ended. */
+export type SwitchOffResult = "none" | "idle" | { interrupted: string[] } | "session_not_found" | "session_ended"
+
 export interface RunStore {
   putQuote(sessionId: string, quote: RunQuote): Promise<"set" | "session_not_found" | "session_ended">
   /** The quote, while it can still be started (unexpired, unused). */
@@ -191,11 +206,21 @@ export interface RunStore {
    * answer is kept as the other's (`by`), or none. Answers what was credited back.
    */
   unanswer(sessionId: string, runId: string, questionId: string, by: "person" | null): Promise<number>
-  interrupt(sessionId: string, runId: string): Promise<"interrupted" | "kept" | "run_not_found" | "session_not_found" | "session_ended">
+  /** `kept` (with its end) when the run had already ended. */
+  interrupt(sessionId: string, runId: string): Promise<"interrupted" | { kept: string } | "run_not_found" | "session_not_found" | "session_ended">
+  /**
+   * The agent stops a run waiting for the person: it ends `stopped` on the
+   * server, credited back what the store recorded for it (nothing, for a run
+   * that waits). `kept` (with its state) when it no longer waits.
+   */
+  stopWaiting(sessionId: string, runId: string): Promise<"stopped" | { kept: string } | "run_not_found" | "session_not_found" | "session_ended">
+  /** Runs are turned off: every run of the session still going ends interrupted (`runs_off`), keeping its debit. */
+  switchOff(sessionId: string): Promise<SwitchOffResult>
   setPersonRun(sessionId: string, on: boolean): Promise<"set" | "session_not_found" | "session_ended">
-  /** A run of the session, or null (none such, or the session ended). */
-  runOf(sessionId: string, runId: string): Promise<RunRecord | null>
-  sessionRuns(sessionId: string): Promise<SessionRuns>
+  /** A run of the session, or null (none such, or the session ended — unless `afterEnd`, within the hour it is kept). */
+  runOf(sessionId: string, runId: string, opts?: ReadOpts): Promise<RunRecord | null>
+  /** The session's runs; after its end (with `afterEnd`) only its newest run: nothing is left to spend or hold. */
+  sessionRuns(sessionId: string, opts?: ReadOpts): Promise<SessionRuns>
   /** Who started a run, while the session is open: for the person's usage history (a job's run label is checked against it). */
   attributionOf(sessionId: string, runId: string): Promise<RunAttribution | null>
 }
@@ -245,15 +270,21 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
     const reply = await io(() => r.eval(script, 2, keys.session(sessionId), keys.runs(sessionId), ...argv.map(String)))
     return (Array.isArray(reply) ? reply : [reply]).map(str)
   }
-  /** Reads fields of the session's runs hash, with the session's state and lifetime: none when it is not open. */
-  const read = async (sessionId: string, fields: readonly string[]): Promise<unknown[] | null> => {
+  /**
+   * Reads fields of the session's runs hash, with the session's state and
+   * lifetime: none when it is not open — or, with `afterEnd`, when it is
+   * neither open nor ended within the hour an ended session is kept.
+   */
+  const read = async (sessionId: string, fields: readonly string[], opts: ReadOpts = {}): Promise<unknown[] | null> => {
     if (!SESSION_ID_PATTERN.test(sessionId)) return null
     const r = await client()
-    let chain = r.multi().hget(keys.session(sessionId), "state").hget(keys.session(sessionId), "expiresAt")
+    const session = keys.session(sessionId)
+    let chain = r.multi().hget(session, "state").hget(session, "expiresAt").hget(session, "endedAt")
     for (const field of fields) chain = chain.hget(keys.runs(sessionId), field)
-    const [state, expiresAt, ...values] = repliesOf(await io(() => chain.exec()))
-    if (!OPEN.has(state) || int(expiresAt) <= now()) return null
-    return values
+    const [state, expiresAt, endedAt, ...values] = repliesOf(await io(() => chain.exec()))
+    if (OPEN.has(state) && int(expiresAt) > now()) return values
+    if (opts.afterEnd && state === "ended" && int(endedAt) + ENDED_KEEP_S * 1000 > now()) return values
+    return null
   }
   const limitOf = (limitRaw: unknown, spentRaw: unknown): LimitState => {
     const limit = typeof limitRaw === "string" && limitRaw !== "" && Number.isFinite(Number(limitRaw)) ? Number(limitRaw) : null
@@ -276,17 +307,19 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
 
     async start(sessionId, { quoteId, planHash, meta }) {
       if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
-      const [outcome, a, b] = await run(RUN_START_SCRIPT, sessionId, quoteId, planHash, now(), meta.runId, JSON.stringify(meta), RUNS_KEPT)
+      const [outcome, a, b, limit, spent] = await run(RUN_START_SCRIPT, sessionId, quoteId, planHash, now(), meta.runId, JSON.stringify(meta), RUNS_KEPT)
       const session = sessionRefusal(outcome!)
       if (session) return { refused: session }
-      if (outcome === "starting" || outcome === "awaiting_person") return { state: outcome, left: Math.max(0, int(a)), limitSet: b === "1" }
+      if (outcome === "starting" || outcome === "awaiting_person") {
+        return { state: outcome, left: Math.max(0, int(a)), limitSet: b === "1", limit: limitOf(b === "1" ? limit : null, spent) }
+      }
       if (outcome === "run_busy") return { refused: "run_busy", runId: a ?? "" }
       if (outcome === "quote_mismatch") return { refused: "quote_mismatch" }
       return { refused: "quote_expired" }
     },
 
     async abort(sessionId, runId, reason, restore) {
-      const [outcome] = await run(RUN_ABORT_SCRIPT, sessionId, runId, reason, now(), restore?.quoteId ?? "", restore ? JSON.stringify(restore) : "")
+      const [outcome] = await run(RUN_ABORT_SCRIPT, sessionId, runId, reason, now(), restore?.quoteId ?? "", restore ? JSON.stringify(restore) : "", QUOTES_KEPT)
       return sessionRefusal(outcome!) ?? (outcome === "aborted" ? "aborted" : "kept")
     },
 
@@ -340,10 +373,28 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
     },
 
     async interrupt(sessionId, runId) {
-      const [outcome] = await run(RUN_INTERRUPT_SCRIPT, sessionId, runId, now())
+      const [outcome, state] = await run(RUN_INTERRUPT_SCRIPT, sessionId, runId, now())
       const session = sessionRefusal(outcome!)
       if (session) return session
-      return outcome === "interrupted" ? "interrupted" : outcome === "run_not_found" ? "run_not_found" : "kept"
+      if (outcome === "interrupted" || outcome === "run_not_found") return outcome
+      return { kept: state ?? "" }
+    },
+
+    async stopWaiting(sessionId, runId) {
+      const [outcome, state] = await run(RUN_STOP_WAITING_SCRIPT, sessionId, runId, now())
+      const session = sessionRefusal(outcome!)
+      if (session) return session
+      if (outcome === "stopped" || outcome === "run_not_found") return outcome
+      return { kept: state ?? "" }
+    },
+
+    async switchOff(sessionId) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return "session_not_found"
+      const [outcome, ids] = await run(RUN_SWITCH_OFF_SCRIPT, sessionId, now())
+      const session = sessionRefusal(outcome!)
+      if (session) return session
+      if (outcome === "interrupted") return { interrupted: (ids ?? "").split(",").filter((id) => id !== "") }
+      return outcome === "idle" ? "idle" : "none"
     },
 
     async setPersonRun(sessionId, on) {
@@ -352,10 +403,11 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
       return sessionRefusal(outcome!) ?? "set"
     },
 
-    async runOf(sessionId, runId) {
+    async runOf(sessionId, runId, opts) {
       const values = await read(
         sessionId,
         RUN_FIELDS.map((field) => `r:${runId}:${field}`),
+        opts,
       )
       if (!values) return null
       const at = Object.fromEntries(RUN_FIELDS.map((field, i) => [field, values[i]])) as Record<(typeof RUN_FIELDS)[number], unknown>
@@ -379,16 +431,20 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
       }
     },
 
-    async sessionRuns(sessionId) {
-      const values = await read(sessionId, ["newest", "personRun", "limit", "spent", "active"])
-      if (!values) return { newest: null, active: null, personRun: false, limit: limitOf(null, null) }
-      const [newest, personRun, limit, spent, active] = values
+    async sessionRuns(sessionId, opts) {
+      const none: SessionRuns = { newest: null, active: null, personRun: false, limit: limitOf(null, null) }
+      const open = await read(sessionId, ["newest", "personRun", "limit", "spent", "active"])
+      // After the end: the newest run only, read-only (the session's end deleted the limit and let go of the tab).
+      const values = open ?? (opts?.afterEnd ? await read(sessionId, ["newest"], opts) : null)
+      if (!values) return none
+      const [newest, personRun, limit, spent, active] = open ? values : [values[0], null, null, null, null]
       let newestRun: SessionRuns["newest"] = null
       if (typeof newest === "string" && newest !== "") {
-        const state = await read(sessionId, [`r:${newest}:state`])
+        const state = await read(sessionId, [`r:${newest}:state`], open ? {} : opts)
         const value = str(state?.[0])
         if (STATES.has(value)) newestRun = { runId: newest, state: value as RunState }
       }
+      if (!open) return { ...none, newest: newestRun }
       return { newest: newestRun, active: typeof active === "string" && active !== "" ? active : null, personRun: personRun === "1", limit: limitOf(limit, spent) }
     },
 

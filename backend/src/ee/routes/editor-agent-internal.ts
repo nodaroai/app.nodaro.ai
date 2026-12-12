@@ -266,8 +266,8 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       // Where crews are off the view names none (one declared before they were turned off included).
       const shown = crewOn ? view : withoutCrew(view)
       if (!withRuns) return reply.header("cache-control", "no-store").send(shown)
-      // Where runs are on: the session's newest run, and whether the person's own run is on.
-      const { newest, personRun } = await runs().sessionRuns(record.sessionId)
+      // Where runs are on: the session's newest run (still named the hour an ended session is kept), and whether the person's own run is on.
+      const { newest, personRun } = await runs().sessionRuns(record.sessionId, { afterEnd: record.state === "ended" })
       return reply.header("cache-control", "no-store").send({ ...shown, run: newest, personRun })
     }),
   )

@@ -10,6 +10,7 @@ import { editorAgentInternalRoutes } from "../editor-agent-internal.js"
 import { editorAgentInternalRunsRoutes } from "../editor-agent-internal-runs.js"
 import { editorAgentRunsRoutes } from "../editor-agent-runs.js"
 import type { RunCharge } from "../../lib/editor-agent/run-wire.js"
+import type { RunStore } from "../../lib/editor-agent/run-store.js"
 import type { Relay, RelayOutcome, TabReply } from "../../lib/editor-agent/relay.js"
 import { ME, buildTestApp, jwt, until, type TestApp } from "./editor-agent-test-app.js"
 import { agentInject, pairedTab, type Tab, type Who } from "./editor-agent-agent-kit.js"
@@ -41,20 +42,29 @@ export interface RunsApp extends TestApp {
 }
 
 export async function runsApp(
-  opts: { runsOn?: boolean; logStream?: PassThrough; relay?: Relay; relayOf?: (real: Relay) => Relay; charge?: RunCharge | null } = {},
+  opts: {
+    runsOn?: boolean
+    logStream?: PassThrough
+    relay?: Relay
+    relayOf?: (real: Relay) => Relay
+    /** Wraps the run store the agent's run routes use (the panel's routes and the tests read the real one). */
+    runsOf?: (real: RunStore) => RunStore
+    charge?: RunCharge | null
+  } = {},
 ): Promise<RunsApp> {
   const charges: RunsApp["charges"] = []
   const runsOn = opts.runsOn ?? true
   const t = await buildTestApp(async (app, deps) => {
     // `relayOf` wraps the routes' own relay (the one the tab's stream is attached to).
     const relay = opts.relay ?? (opts.relayOf ? opts.relayOf(deps.relay) : deps.relay)
-    await app.register(editorAgentRoutes, { store: deps.store, relay: deps.relay })
+    // The tab's routes read whether runs are on at each request (EDITOR_AGENT_FEATURES), as the kill switch does.
+    await app.register(editorAgentRoutes, { store: deps.store, relay: deps.relay, runs: deps.runs })
     await app.register(editorAgentInternalRoutes, { store: deps.store, relay, crew: true, runs: deps.runs, runsOn })
     await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn })
     await app.register(editorAgentInternalRunsRoutes, {
       store: deps.store,
       relay,
-      runs: deps.runs,
+      runs: opts.runsOf ? opts.runsOf(deps.runs) : deps.runs,
       runsOn,
       charge: async (userId: string, jobIds: readonly string[]) => {
         charges.push({ userId, jobIds })

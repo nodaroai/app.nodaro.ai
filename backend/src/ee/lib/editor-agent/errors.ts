@@ -172,10 +172,11 @@ export const EDITOR_AGENT_ERRORS = {
     message: fixed("Editor sessions are not available on this server."),
     next: fixed("Tell the person editor sessions cannot be used here."),
   },
+  // With a run command's kind and run (a start the store failed after making): the run may hold its debit and the tab.
   store_unavailable: {
     status: 503,
-    message: fixed("Editor sessions cannot be reached right now."),
-    next: fixed("Try again in a minute."),
+    message: (d) => `Editor sessions cannot be reached right now.${isRunCommand(d) && text(d.runId) ? ` The run ${text(d.runId)} was made, and may hold its debit and the tab.` : ""}`,
+    next: (d) => (isRunCommand(d) && text(d.runId) ? runLookFirst(d) : "Try again in a minute."),
   },
   // ── The crew and shows (the agent's side) ───────────────────────────────
   reserved_agent: {

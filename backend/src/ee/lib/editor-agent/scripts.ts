@@ -1,3 +1,5 @@
+import { interruptGoingLua } from "./run-scripts.js"
+
 /**
  * The session store's atomic steps, as Lua run in Redis. Each one checks and
  * writes in a single step, so two tabs claiming one link, or an end racing a
@@ -82,8 +84,12 @@ return {'paired', s[4] or '', s[5] or '', s[6] or '', s[7] or '', crew}
 `
 
 /**
- * Ends a session, once; its crew and its runs (quotes, records, the person's
- * spending limit: `run-scripts.ts`) go with it.
+ * Ends a session, once; its crew goes with it. Of its runs (`run-scripts.ts`),
+ * nothing that could still be spent outlives it: every run still going ends
+ * `interrupted` (reason `session_ended`, keeping what was debited for it), and
+ * the quotes, the spending limit, the run holding the tab and the person's run
+ * flag are deleted. The runs' records are kept, read-only, as long as the
+ * ended session itself (no run script writes to an ended session).
  * KEYS: session key, live key, adds key, crew key, runs key. ARGV: reason, by, now (ms), seconds to keep it.
  * Answers {'ended', userId, pairHash}, {'already', reason, by} or {'missing'}.
  */
@@ -94,7 +100,16 @@ if s[1] == 'ended' then return {'already', s[2] or '', s[3] or ''} end
 redis.call('HSET', KEYS[1], 'state', 'ended', 'endedReason', ARGV[1], 'endedBy', ARGV[2], 'endedAt', ARGV[3], 'streamId', '')
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
 redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4]))
-redis.call('DEL', KEYS[2], KEYS[4], KEYS[5])
+redis.call('DEL', KEYS[2], KEYS[4])
+if redis.call('EXISTS', KEYS[5]) == 1 then
+${interruptGoingLua("KEYS[5]", "'session_ended'", "ARGV[3]")}
+  local spendable = {'limit', 'qorder', 'personRun', 'personRunAt'}
+  for _, field in ipairs(redis.call('HKEYS', KEYS[5])) do
+    if string.sub(field, 1, 2) == 'q:' then spendable[#spendable + 1] = field end
+  end
+  redis.call('HDEL', KEYS[5], unpack(spendable))
+  redis.call('EXPIRE', KEYS[5], tonumber(ARGV[4]))
+end
 return {'ended', s[4] or '', s[5] or ''}
 `
 

@@ -10072,8 +10072,8 @@ there, so ending tells nothing about a session to anyone without its secret.
 |---|---|---|---|
 | `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**) |
 | `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
-| `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_crew { crew }` (first), `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }` |
-| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }`, or `410 session_ended` with `{ reason, by }` |
+| `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_crew { crew }` (first), `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }`; where agent-started runs are turned off while one was going, `editor_agent_runs_off { interrupted: [runId] }` before the first ping (**Edit with AI runs an agent starts**, below) |
+| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }` (with `agentRuns: "off"` for a tab whose `commandKinds` name a run command, where agent-started runs are off), or `410 session_ended` with `{ reason, by }` |
 | `POST` | `/v1/editor-agent/sessions/:sid/replies` | `{ commandId, ok, result?, error?: { code, message, details? }, images?: { frames: string[], sheet?: string } }` (at most 4 MB) | `204`; `410 late_answer` when nobody waits for the answer any more; `413 answer_too_large` when the answer is over 2 MB (the agent is told the same) |
 | `POST` | `/v1/editor-agent/sessions/:sid/media` | `{ requestId, items: [{ assetId, ref, state, mediaId?, reason? }] }` | `204`, or `404 unknown_request` |
 | `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` (any signed-in person, with the session's `X-Editor-Panel` secret) | `204` (also for a session that already ended); `404 session_not_found` for an unknown session or a missing or wrong secret |
@@ -10580,8 +10580,13 @@ not passed on.
 > **Only where the deployment turns them on** (`EDITOR_AGENT_FEATURES` lists
 > `runs`; see [Deployment](deployment.md)). Elsewhere none of the routes below
 > is registered (`404`), a tab's run kinds are stored as kinds the server does
-> not know, and the session view names no run. No MCP tool reaches these
-> routes yet.
+> not know, and the session view names no run; a tab whose heartbeat names a
+> run command is answered `agentRuns: "off"`, whether or not its session ever
+> had a run. Turned off while a run is going, it stops that run too: the
+> server ends it `interrupted` (`reason: "runs_off"`, keeping its debit), a
+> stream that attaches then says so (`editor_agent_runs_off`), and the tab
+> stops every run an agent started (never the person's own). No MCP tool
+> reaches these routes yet.
 
 An agent can run the editor's own Edit with AI on a video in the person's
 open project: the same abilities the panel's cards offer, at the same
@@ -10636,8 +10641,9 @@ part priced by use at its hold (the quote marks such a part, and the run, as
 an `estimate`). The limit holds what is debited, not what the jobs are
 charged: each job is charged by its own route, and a part priced by use can
 settle below its hold or above it, so a run's charge (`charged`, below) can
-differ from its quote. A run declined before it started a job is credited
-back, and so is a start the tab refused, or one that never reached a tab
+differ from its quote. A run declined while still `starting` (before the
+panel reported it going, and before it started a job) is credited back, and
+so is a start the tab refused, or one that never reached a tab
 (`409 tab_not_connected`, its quote kept for another start). Any other run
 keeps its debit, as jobs it started may still be charged. That includes a
 start whose outcome the server could not tell (`504 tab_not_responding`,
@@ -10647,8 +10653,13 @@ debit and the tab (another start is `409 run_busy`), and the panel's reports
 of it are kept. It ends when the panel reports its end; when it is stopped
 (a tab that does not hold it says so, and it ends `interrupted`, keeping its
 debit); when a reloaded tab names another run, or none, as the one it holds;
-or with the session. The limit, the quotes and the runs live with the session
-in Redis and are deleted when it ends.
+or with the session, which ends it `interrupted` (`reason: "session_ended"`,
+keeping its debit). If the server could not tell the agent the run's id at
+all (its store failed once the run was made), the refusal still names it:
+`503 store_unavailable` with `details: { kind: "run_start", runId }`, to be
+read first. The limit and the quotes live with the session in Redis and are
+deleted when it ends; the runs' records are kept, read-only, for the hour an
+ended session is kept (below).
 
 **The agent's routes.** Held like every route of the agent's side (the MCP
 hop, an OAuth app's connection, the session's own account and app). Quoting,
@@ -10658,28 +10669,33 @@ reading a run needs `editor:read`. A tab that has not said it runs a run kind
 is refused `409 tab_outdated` before anything is sent. An agent sees and
 controls only its own session's runs: another session's run is
 `404 run_not_found`, another account's or app's session `404 session_not_found`.
+Once the session ended, its runs can still be read for an hour; every other
+call is refused `410 session_ended`.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate }], total, estimate, limit: { set, left }, withinLimit, balance: { available, sufficient } }`. Free. `withinLimit` says whether a start would begin at once; `balance` is what the person's balance covers (`null`s when it cannot be told) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate }], total, estimate, limit: { set, left }, withinLimit, balance: { available?, sufficient } }`. Free. `withinLimit` says whether a start would begin at once; `balance.sufficient` whether the person's balance covers the total, and `balance.available` the balance itself, only for a grant that also holds `credits:read` (`null`s when it cannot be told) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "start", quoteId, plan, video? }` | `{ runId, state: "starting" \| "awaiting_person", limit: { set, left } }`. The plan and video must be the quote's (`409 quote_mismatch`); a quote is used once and lives 10 minutes (`410 quote_expired`) |
-| `GET` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid?feedAfter=<seq>` | — | The run (below), read from the server's record: it answers while the tab is busy, hidden or gone |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid?feedAfter=<seq>` | — | The run (below), read from the server's record: it answers while the tab is busy, hidden or gone, and for an hour after the session ended (`tab: "ended"`) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/answer` | `{ answer: "yes" \| "no" }` | `{ runId, questionId, answer }` |
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/stop` | `{}` | `{ runId, state: "stopping" }`; `interrupted` when the tab no longer holds the run; a run that ended is answered with its end |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/stop` | `{}` | `{ runId, state: "stopping" }`; `stopped` at once for a run waiting for the person (it ends on the server, holding nothing, and the tab is told, to close its question); `interrupted` when the tab no longer holds the run; a run that ended is answered with its end |
 
 Quotes and starts are held to 20 a minute per session together
 (`429 runs_rate_limited`, `details.retryAfterSeconds`; a refused one is not
 counted).
 
-**A run as the agent reads it:** `{ runId, state, reason?, tab: "connected" | "tab_away" | "waiting_for_tab", createdAt, updatedAt, video, plan, willDo, cannot, alreadyDone, parts, quoted, estimate, stage?, steps: [{ step, agent, state, says?, progress? }], working: [agent], feed: [{ seq, atS, agent, text }], question?, answered?, made: [{ kind, name, seconds?, sequenceId?, chapters? }], batches, summary?, latePictures, charged: { credits, settled } | null }`.
+**A run as the agent reads it:** `{ runId, state, reason?, tab: "connected" | "tab_away" | "waiting_for_tab" | "ended", createdAt, updatedAt, video, plan, willDo, cannot, alreadyDone, parts, quoted, estimate, stage?, steps: [{ step, agent, state, says?, progress? }], working: [agent], feed: [{ seq, atS, agent, text }], question?, answered?, made: [{ kind, name, seconds?, sequenceId?, chapters? }], batches, summary?, latePictures, charged: { credits, settled } | null }`.
 `state` is one of `awaiting_person`, `starting`, `reading`, `listening`,
 `working`, `awaiting_answer`, `done`, `stopped`, `failed`, `declined` and
 `interrupted` (the last five are its end). `feed` holds the run's newest 50
 log lines, in English, those after `feedAfter`. `charged` is what the run
 really charged: the sum over the jobs the run started, of the session's own
 account only, as the person's usage shows them (`settled: false` while a job's
-charge is still open; `null` when it cannot be read). The run's record is
-deleted with its session: read its end before closing the session.
+charge is still open; `null` when it cannot be read). When the session ends,
+a run still going ends `interrupted` (`reason: "session_ended"`), and the
+record stays readable, by the same app and account only, for the hour the
+ended session is kept (`tab: "ended"`); nothing in it changes after that, and
+the session view still names it as the session's newest run.
 
 **The run's question.** A run asks only when it finds, at run time, a step it
 cannot do, or a part that would add to its charge. Whoever answers first
@@ -10730,7 +10746,9 @@ knows), never dropped. Reads, and shows without an edit, pass at once.
   without it the server keeps the agent's answer), `no_question` or
   `needs_person` (the tab checks the limit again).
 - `run_stop { runId }`: stops it as the Stop button does; `run_not_found` when
-  the tab no longer holds it.
+  the tab no longer holds it. For a run waiting for the person, the server has
+  ended it `stopped` already: the tab closes the question asking to allow it
+  (its Allow would find the run ended, `409 run_ended`).
 
 **The tab's routes.** Held like the tab's other routes: the person's own
 sign-in only (an app token, an API key or the internal lane is refused
@@ -10738,7 +10756,7 @@ sign-in only (an app token, an API key or the internal lane is refused
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`). `jobIds` names every job the run started, its model calls included |
+| `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`; the same end may be reported again). `jobIds` names every job the run started, its model calls included |
 | `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
 | `POST` | `/v1/editor-agent/sessions/:sid/held-run` | `{ runId: string \| null }` | `{ interrupted: runId \| null }`: after a reload, the run the tab still holds (none: a reloaded page holds none); the session's run that is going and is not that one ends `interrupted`, keeping its debit |
 | `POST` | `/v1/editor-agent/sessions/:sid/person-run` | `{ on }` | `204`: whether the person's own run is on (the session view's `personRun`) |
@@ -10816,7 +10834,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 500 | `render_failed` | The editor could not render the frames. |
 | 502 | `outcome_unknown` | The server lost track of the command, or could not read the tab's answer to a run command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again: for a run command, read the run first, as for `tab_not_responding`. |
 | 503 | `not_available` | Editor sessions are not available on this deployment. |
-| 503 | `store_unavailable` | The session store cannot be reached right now. |
+| 503 | `store_unavailable` | The session store cannot be reached right now. With `details: { kind: "run_start", runId }`, the run was made and may hold its debit and the tab: read it first, as for `tab_not_responding`. |
 | 503 | `quote_unavailable` | The tab has not loaded every price the plan needs yet: ask again in a few seconds. |
 | 503 | `frames_not_stored` | The frames could not be stored: try again. |
 | 504 | `tab_not_responding` | The tab did not answer in time; `details` carries the command's kind and ids. For an edit, look for its batch in the timeline before sending it again. For a run command, read the run first (`details.runId`): the tab may have acted on it, so a start keeps its run and its debit, and an answer stays given. |

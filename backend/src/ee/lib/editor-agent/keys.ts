@@ -82,15 +82,6 @@ export type RunCommandKind = (typeof RUN_COMMAND_KINDS)[number]
 export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", ...RUN_COMMAND_KINDS] as const
 export type CommandKind = (typeof COMMAND_KINDS)[number]
 
-/**
- * Whether a tab must have said it runs a kind before one is sent to it. Every
- * panel runs the first five kinds; a show or a run command goes only to a tab
- * that named it (`tab_outdated` otherwise).
- */
-export function tabMustList(kind: string): boolean {
-  return kind === "show" || (RUN_COMMAND_KINDS as readonly string[]).includes(kind)
-}
-
 /** What a session may do: read the editor, or read and edit it. */
 export type Grant = "read" | "edit"
 

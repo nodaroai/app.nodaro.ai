@@ -1,10 +1,11 @@
 // Agent-started Edit with AI runs where the deployment has not turned them on (EDITOR_AGENT_FEATURES without
 // `runs`, the default), and as a kill switch: none of their routes exists, no run command is known or sent, and
-// everything an agent or a tab sees is what it was before runs existed.
+// everything an agent or a tab sees is what it was before runs existed — but for a tab that says it runs them,
+// which is told they are off (and stops what an agent started: editor-agent-runs-end.test.ts).
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { config } from "../../../lib/config.js"
-import { jwt, type TestApp } from "./editor-agent-test-app.js"
-import { agentInject, pairedTab } from "./editor-agent-agent-kit.js"
+import { jwt, openStream, panel, until, type TestApp } from "./editor-agent-test-app.js"
+import { agentInject, heartbeatOf, pairedTab } from "./editor-agent-agent-kit.js"
 import { PLAN, RUN_KINDS, runsApp, runsUrl } from "./editor-agent-runs-kit.js"
 
 const featuresBefore = config.EDITOR_AGENT_FEATURES
@@ -70,5 +71,25 @@ describe("where runs are off", () => {
     config.EDITOR_AGENT_FEATURES = ["crew"]
     expect((await on.store.load(tab.sessionId))!.panelKinds).not.toContain("run_start")
     await tab.detach()
+  })
+
+  it("a tab's heartbeat and stream are as before unless the tab says it runs them, which is told they are off; a session that never had a run is not written to", async () => {
+    const t = await runsApp({ runsOn: false })
+    open = t
+    const base = await t.app.listen({ port: 0, host: "127.0.0.1" })
+    const KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show"]
+    const older = await pairedTab(t, { commandKinds: KINDS })
+    expect((await heartbeatOf(t, older, { commandKinds: KINDS })).json()).toEqual({ state: "connected" })
+    expect((await heartbeatOf(t, older)).json()).toEqual({ state: "connected" })
+    const runner = await pairedTab(t, { commandKinds: RUN_KINDS })
+    expect((await heartbeatOf(t, runner, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected", agentRuns: "off" })
+    // The stream: the crew, then the pings, as before.
+    await older.detach()
+    const stream = await openStream(base, older.sessionId, panel(older.panelSecret))
+    await until(() => stream.pingedId() !== null)
+    expect(stream.events.map((e) => e.type)).toEqual(["editor_crew", "editor_ping"])
+    stream.close()
+    expect(t.server.dump().filter((key) => key.endsWith(`runs:${older.sessionId}`) || key.endsWith(`runs:${runner.sessionId}`))).toEqual([])
+    await runner.detach()
   })
 })

@@ -162,8 +162,13 @@ export const runCommandArgs = {
   stop: (runId: string) => ({ runId }),
 }
 
-/** A quote as the agent is answered it. */
-export function quoteView(quote: RunQuote, limit: LimitState, balance: { available: number | null; sufficient: boolean | null }) {
+/**
+ * A quote as the agent is answered it. `balance.available` (the person's
+ * credit balance itself) only when `showAvailable`: the agent's grant holds
+ * `credits:read`, as reading the balance does. Otherwise only whether it
+ * covers the quote.
+ */
+export function quoteView(quote: RunQuote, limit: LimitState, balance: { available: number | null; sufficient: boolean | null }, showAvailable: boolean) {
   return {
     quoteId: quote.quoteId,
     expiresAt: quote.expiresAt,
@@ -177,7 +182,7 @@ export function quoteView(quote: RunQuote, limit: LimitState, balance: { availab
     // Whether the person's limit covers it: a run it does not cover waits for the person when it is started.
     limit: { set: limit.set, left: limit.left },
     withinLimit: quote.total === 0 || quote.total <= limit.left,
-    balance,
+    balance: showAvailable ? { available: balance.available, sufficient: balance.sufficient } : { sufficient: balance.sufficient },
   }
 }
 
@@ -199,8 +204,11 @@ export interface RunCharge {
   settled: boolean
 }
 
+/** How the tab stands, as a run's reader is told: `ended` once the session ended (its records are kept, read-only, for an hour). */
+export type RunTab = "connected" | "tab_away" | "waiting_for_tab" | "ended"
+
 /** A run as the agent reads it: what the server fixed, what the panel last reported, what it charged, and how the tab stands. */
-export function runView(record: RunRecord, tab: "connected" | "tab_away" | "waiting_for_tab", charged: RunCharge | null, feedAfter: number) {
+export function runView(record: RunRecord, tab: RunTab, charged: RunCharge | null, feedAfter: number) {
   const report = (record.report ?? {}) as Partial<RunReportBody>
   const quote = record.meta.quote
   return {

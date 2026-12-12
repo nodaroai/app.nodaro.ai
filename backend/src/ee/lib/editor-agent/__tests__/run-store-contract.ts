@@ -9,7 +9,7 @@ import { expect, it } from "vitest"
 import { RUN_END_STATES } from "../run-scripts.js"
 import { scaledTimeout } from "../../../../../../tools/vitest/ci-limits.mjs"
 import { EditorAgentStoreError } from "../errors.js"
-import { QUOTE_TTL_S, RUNS_KEPT, SESSION_MAX_S, newQuoteId, newRunId, sha256Hex } from "../keys.js"
+import { ENDED_KEEP_S, QUOTE_TTL_S, RUNS_KEPT, SESSION_MAX_S, newQuoteId, newRunId, sha256Hex } from "../keys.js"
 import { planHash, type RunPlan } from "../run-plan.js"
 import type { RunQuote, RunStore } from "../run-store.js"
 import type { SessionStore } from "../sessions.js"
@@ -26,17 +26,17 @@ export interface RunEnv {
   hgetall(key: string): Promise<Record<string, string>>
 }
 
-const ME = "00000000-0000-4000-8000-000000000001"
+export const ME = "00000000-0000-4000-8000-000000000001"
 const PROJECT = "00000000-0000-4000-8000-0000000000a1"
 const PLAN: RunPlan = { steps: ["pauses", "captions"] }
 
-async function pairedSession(sessions: SessionStore) {
+export async function pairedSession(sessions: SessionStore) {
   const created = await sessions.create({ userId: ME, appId: "app-1", clientName: "Example App", agentName: null, grant: "edit", projectId: PROJECT })
   await sessions.pair({ tokenHash: sha256Hex(created.token), userId: ME, projectId: PROJECT, editorReady: true, commandKinds: ["run_quote", "run_start"] })
   return created
 }
 
-function quoteFor(env: RunEnv, total: number, opts: { plan?: RunPlan; video?: string | null; estimate?: boolean } = {}): RunQuote {
+export function quoteFor(env: RunEnv, total: number, opts: { plan?: RunPlan; video?: string | null; estimate?: boolean } = {}): RunQuote {
   const plan = opts.plan ?? PLAN
   const video = opts.video ?? null
   return {
@@ -56,7 +56,7 @@ function quoteFor(env: RunEnv, total: number, opts: { plan?: RunPlan; video?: st
   }
 }
 
-const metaFor = (sessionId: string, quote: RunQuote, runId = newRunId()) => ({
+export const metaFor = (sessionId: string, quote: RunQuote, runId = newRunId()) => ({
   runId,
   quote,
   by: { sessionId, userId: ME, appId: "app-1", clientName: "Example App" },
@@ -64,7 +64,7 @@ const metaFor = (sessionId: string, quote: RunQuote, runId = newRunId()) => ({
 })
 
 /** Quotes `total` and starts it: the run id and what the start answered. */
-async function quoteAndStart(env: RunEnv, runs: RunStore, sessionId: string, total: number) {
+export async function quoteAndStart(env: RunEnv, runs: RunStore, sessionId: string, total: number) {
   const quote = quoteFor(env, total)
   expect(await runs.putQuote(sessionId, quote)).toBe("set")
   const runId = newRunId()
@@ -72,7 +72,7 @@ async function quoteAndStart(env: RunEnv, runs: RunStore, sessionId: string, tot
 }
 
 /** The panel's report of a run ending (or going on) with `jobCount` jobs started. */
-const reportOf = (seq: number, state: Parameters<RunStore["report"]>[2]["state"], jobCount = 1, extra: Partial<Parameters<RunStore["report"]>[2]> = {}) => ({
+export const reportOf = (seq: number, state: Parameters<RunStore["report"]>[2]["state"], jobCount = 1, extra: Partial<Parameters<RunStore["report"]>[2]> = {}) => ({
   seq,
   state,
   body: { seq, state },
@@ -85,7 +85,7 @@ const reportOf = (seq: number, state: Parameters<RunStore["report"]>[2]["state"]
  * debited for runs no longer kept plus every kept run's hold, and nothing is
  * below 0.
  */
-async function expectBalanced(env: RunEnv, sessions: SessionStore, sessionId: string, label = ""): Promise<{ spent: number; limit: number | null }> {
+export async function expectBalanced(env: RunEnv, sessions: SessionStore, sessionId: string, label = ""): Promise<{ spent: number; limit: number | null }> {
   const h = await env.hgetall(sessions.keys.runs(sessionId))
   const held = Object.entries(h)
     .filter(([field]) => /^r:run_[^:]+:reserved$/.test(field))
@@ -99,7 +99,7 @@ async function expectBalanced(env: RunEnv, sessions: SessionStore, sessionId: st
 }
 
 /** A run asking a question whose yes adds `extra`, answered yes by the agent (debited): its id and question. */
-async function answeredYes(env: RunEnv, runs: RunStore, sessionId: string, total: number, extra: number) {
+export async function answeredYes(env: RunEnv, runs: RunStore, sessionId: string, total: number, extra: number) {
   const run = await quoteAndStart(env, runs, sessionId, total)
   await runs.report(sessionId, run.runId, reportOf(1, "awaiting_answer", 0, { question: { id: "q1", extraCredits: extra } }))
   expect(await runs.answer(sessionId, run.runId, true)).toEqual({ state: "answered", questionId: "q1", debited: extra })
@@ -107,7 +107,7 @@ async function answeredYes(env: RunEnv, runs: RunStore, sessionId: string, total
 }
 
 /** A small seeded random source, so a failing order can be run again. */
-function seeded(seed: number): () => number {
+export function seeded(seed: number): () => number {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) >>> 0
@@ -157,10 +157,10 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     const { sessions, runs } = env.makeStores()
     const { sessionId } = await pairedSession(sessions)
     const free = await quoteAndStart(env, runs, sessionId, 0)
-    expect(free.started).toEqual({ state: "starting", left: 0, limitSet: false })
+    expect(free.started).toEqual({ state: "starting", left: 0, limitSet: false, limit: { set: false, credits: 0, spent: 0, left: 0 } })
     await runs.report(sessionId, free.runId, reportOf(1, "done", 0))
     const paid = await quoteAndStart(env, runs, sessionId, 40)
-    expect(paid.started).toEqual({ state: "awaiting_person", left: 0, limitSet: false })
+    expect(paid.started).toEqual({ state: "awaiting_person", left: 0, limitSet: false, limit: { set: false, credits: 0, spent: 0, left: 0 } })
     expect((await runs.runOf(sessionId, paid.runId))!).toMatchObject({ state: "awaiting_person", total: 40, reserved: 0 })
     expect((await runs.sessionRuns(sessionId)).limit).toEqual({ set: false, credits: 0, spent: 0, left: 0 })
   })
@@ -188,13 +188,13 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     const { sessionId } = await pairedSession(sessions)
     expect(await runs.allow(sessionId, 100, null)).toEqual({ state: "set", left: 100 })
     const a = await quoteAndStart(env, runs, sessionId, 60)
-    expect(a.started).toEqual({ state: "starting", left: 40, limitSet: true })
+    expect(a.started).toEqual({ state: "starting", left: 40, limitSet: true, limit: { set: true, credits: 100, spent: 60, left: 40 } })
     await runs.report(sessionId, a.runId, reportOf(1, "done"))
     const b = await quoteAndStart(env, runs, sessionId, 41)
-    expect(b.started).toEqual({ state: "awaiting_person", left: 40, limitSet: true })
+    expect(b.started).toEqual({ state: "awaiting_person", left: 40, limitSet: true, limit: { set: true, credits: 100, spent: 60, left: 40 } })
     await runs.report(sessionId, b.runId, reportOf(1, "declined", 0))
     const c = await quoteAndStart(env, runs, sessionId, 40)
-    expect(c.started).toEqual({ state: "starting", left: 0, limitSet: true })
+    expect(c.started).toEqual({ state: "starting", left: 0, limitSet: true, limit: { set: true, credits: 100, spent: 100, left: 0 } })
     await runs.report(sessionId, c.runId, reportOf(1, "done"))
     // The person lowers the limit below what was debited: nothing is left, and only a free run starts.
     expect(await runs.allow(sessionId, 50, null)).toEqual({ state: "set", left: 0 })
@@ -246,7 +246,7 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     expect((await quoteAndStart(env, runs, sessionId, 0)).started).toMatchObject({ state: "starting" })
   })
 
-  it("a start after the session ended is refused, and nothing is written; its runs, quotes and limit end with it", async () => {
+  it("a start after the session ended is refused, and nothing is written; its quotes and limit end with it", async () => {
     const env = envOf()
     const { sessions, runs } = env.makeStores()
     const { sessionId } = await pairedSession(sessions)
@@ -256,15 +256,16 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     await runs.putQuote(sessionId, quote)
     expect(await env.dump()).toContain(`r:${live.runId}:state`)
     await sessions.end(sessionId, "closed_by_agent", "agent")
-    // The script that ends a session deletes the runs with it.
-    expect((await env.dump()).some((value) => value.includes(live.runId) || value === `q:${quote.quoteId}`)).toBe(false)
+    // The script that ends a session deletes everything that could still be spent: the quotes, the limit, the tab's hold.
+    const left = Object.keys(await env.hgetall(sessions.keys.runs(sessionId)))
+    expect(left.filter((field) => field.startsWith("q:") || ["limit", "qorder", "active", "personRun", "personRunAt"].includes(field))).toEqual([])
     expect(await runs.start(sessionId, { quoteId: quote.quoteId, planHash: quote.planHash, meta: metaFor(sessionId, quote) })).toEqual({ refused: "session_ended" })
     expect(await runs.putQuote(sessionId, quote)).toBe("session_ended")
     expect(await runs.allow(sessionId, 500, null)).toEqual({ refused: "session_ended" })
     expect(await runs.setPersonRun(sessionId, true)).toBe("session_ended")
+    // Only a read that asks for an ended session's records finds them (run-store-end-contract.ts).
     expect(await runs.runOf(sessionId, live.runId)).toBeNull()
     expect(await runs.sessionRuns(sessionId)).toEqual({ newest: null, active: null, personRun: false, limit: { set: false, credits: 0, spent: 0, left: 0 } })
-    expect((await env.dump()).filter((key) => key.endsWith(`runs:${sessionId}`))).toEqual([])
     expect(await runs.start("eas_" + "0".repeat(32), { quoteId: quote.quoteId, planHash: quote.planHash, meta: metaFor(sessionId, quote) })).toEqual({ refused: "session_not_found" })
   })
 
@@ -281,17 +282,18 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     expect((await runs.sessionRuns(sessionId)).limit.set).toBe(false)
   })
 
-  it("everything is kept no longer than the session has left", async () => {
+  it("everything is kept no longer than the session's own record: its time left and the hour an ended session is kept", async () => {
     const env = envOf()
     const { sessions, runs } = env.makeStores()
     const created = await pairedSession(sessions)
     await runs.allow(created.sessionId, 100, null)
     const ttl = await env.ttl(sessions.keys.runs(created.sessionId))
-    expect(ttl).toBeGreaterThan(SESSION_MAX_S - 5)
-    expect(ttl).toBeLessThanOrEqual(SESSION_MAX_S)
+    expect(ttl).toBeGreaterThan(SESSION_MAX_S + ENDED_KEEP_S - 5)
+    expect(ttl).toBeLessThanOrEqual(SESSION_MAX_S + ENDED_KEEP_S)
+    expect(ttl).toBeLessThanOrEqual(await env.ttl(sessions.keys.session(created.sessionId)))
     env.clock.now = created.expiresAt - 5_000
     await quoteAndStart(env, runs, created.sessionId, 10)
-    expect(await env.ttl(sessions.keys.runs(created.sessionId))).toBeLessThanOrEqual(5)
+    expect(await env.ttl(sessions.keys.runs(created.sessionId))).toBeLessThanOrEqual(5 + ENDED_KEEP_S)
     env.clock.now = created.expiresAt + 1
     expect(await runs.allow(created.sessionId, 100, null)).toEqual({ refused: "session_ended" })
   })
@@ -344,7 +346,7 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     expect((await quoteAndStart(env, runs, sessionId, 0)).started).toMatchObject({ state: "starting" })
   })
 
-  it("a run declined with no job started is credited back; one that started a job keeps its debit", async () => {
+  it("a run declined while starting with no job started is credited back; one that started a job keeps its debit", async () => {
     const env = envOf()
     const { sessions, runs } = env.makeStores()
     const { sessionId } = await pairedSession(sessions)
@@ -433,19 +435,21 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     await expectBalanced(env, sessions, sessionId, "twice")
     await runs.report(sessionId, twice.runId, reportOf(2, "done", 1))
 
-    // Un-answered, then declined with no job: the two credit back what the run held, no more.
+    // Un-answered, then declined with no job from a run reported going: the decline credits back nothing more.
     const thenDeclined = await answeredYes(env, runs, sessionId, 60, 40)
     expect(await runs.unanswer(sessionId, thenDeclined.runId, "q1", "person")).toBe(40)
     await runs.report(sessionId, thenDeclined.runId, reportOf(2, "declined", 0))
-    expect((await runs.runOf(sessionId, thenDeclined.runId))!.reserved).toBe(0)
-    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(60)
+    expect((await runs.runOf(sessionId, thenDeclined.runId))!.reserved).toBe(60)
+    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(120)
     await expectBalanced(env, sessions, sessionId, "unanswer then decline")
 
-    // Declined first (everything credited back): the un-answer finds nothing.
+    // Declined first (a run reported going keeps its debit): the un-answer credits back what the answer debited, once.
     const declinedFirst = await answeredYes(env, runs, sessionId, 60, 40)
     await runs.report(sessionId, declinedFirst.runId, reportOf(2, "declined", 0))
-    expect(await runs.unanswer(sessionId, declinedFirst.runId, "q1", "person")).toBe(0)
-    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(60)
+    expect(await runs.unanswer(sessionId, declinedFirst.runId, "q1", "person")).toBe(40)
+    expect(await runs.unanswer(sessionId, declinedFirst.runId, "q1", null)).toBe(0)
+    expect((await runs.runOf(sessionId, declinedFirst.runId))!.reserved).toBe(60)
+    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(180)
     await expectBalanced(env, sessions, sessionId, "decline then unanswer")
 
     // A recorded debit above what the run holds (a value this code never writes) is credited back only up to the hold.
@@ -470,12 +474,13 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     const elsewhere = await pairedSession(sessions)
     expect(await runs.unanswer(elsewhere.sessionId, other.runId, "q1", null)).toBe(0)
     const spent = (await runs.sessionRuns(sessionId)).limit.spent
-    // Still held: the first run (60), the raced one (60, its answer credited back once) and the last answer (40).
-    expect(spent).toBe(60 + 60 + 40)
+    // Still held: the first three runs (60 each: two declined after they were reported going), the raced one (60, its
+    // answer credited back once) and the last answer (40).
+    expect(spent).toBe(60 + 60 + 60 + 60 + 40)
     await expectBalanced(env, sessions, sessionId, "others")
   })
 
-  it("whatever order quotes, starts, Allows, answers, un-answers, reports, aborts and interrupts come in, nothing is debited past the limit and every credit-back is one the run held", async () => {
+  it("whatever order quotes, starts, Allows, answers, un-answers, reports, aborts, interrupts, stops of a waiting run and runs turned off come in, nothing is debited past the limit and every credit-back is one the run held", async () => {
     const env = envOf()
     const { sessions, runs } = env.makeStores()
     const states = ["reading", "working", "awaiting_answer", ...RUN_END_STATES] as const
@@ -495,7 +500,7 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
       let limitsSet: number[] = []
       const step = async (): Promise<string> => {
         const runId = made.length > 0 && random() < 0.8 ? made.at(-1)! : made.length > 0 ? pick(made) : newRunId()
-        switch (pick(["allow", "allowRun", "start", "start", "report", "ask", "answer", "unanswer", "abort", "interrupt"] as const)) {
+        switch (pick(["allow", "allowRun", "start", "start", "report", "ask", "answer", "unanswer", "abort", "interrupt", "stopWaiting", "switchOff"] as const)) {
           case "allow": {
             const credits = pick([0, 30, 70, 100, 250])
             limitsSet.push(credits)
@@ -529,6 +534,12 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
           case "abort":
             await runs.abort(sessionId, runId, "quote_changed")
             return "abort"
+          case "stopWaiting":
+            await runs.stopWaiting(sessionId, runId)
+            return "stopWaiting"
+          case "switchOff":
+            await runs.switchOff(sessionId)
+            return "switchOff"
           default:
             await runs.interrupt(sessionId, runId)
             return "interrupt"
@@ -557,7 +568,7 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     await runs.allow(sessionId, 100, null)
     const run = await quoteAndStart(env, runs, sessionId, 30)
     expect(await runs.interrupt(sessionId, run.runId)).toBe("interrupted")
-    expect(await runs.interrupt(sessionId, run.runId)).toBe("kept")
+    expect(await runs.interrupt(sessionId, run.runId)).toEqual({ kept: "interrupted" })
     expect(await runs.interrupt(sessionId, newRunId())).toBe("run_not_found")
     expect((await runs.runOf(sessionId, run.runId))!.state).toBe("interrupted")
     expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(30)

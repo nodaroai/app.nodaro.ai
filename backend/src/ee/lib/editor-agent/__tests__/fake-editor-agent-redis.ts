@@ -18,7 +18,7 @@ import {
   REJOIN_SCRIPT,
 } from "../scripts.js"
 import type { EditorAgentRedis } from "../sessions.js"
-import { runScriptTwin } from "./fake-run-scripts.js"
+import { endRunsTwin, runScriptTwin } from "./fake-run-scripts.js"
 
 type Stored = { kind: "string"; value: string } | { kind: "hash"; value: Map<string, string> } | { kind: "set"; value: Set<string> }
 
@@ -239,7 +239,14 @@ export class FakeRedisServer {
       this.hset(sessionKey, { state: "ended", endedReason: reason, endedBy: by, endedAt: now, streamId: "" })
       this.expireMs(sessionKey, Number(keep) * 1000)
       this.expireMs(addsKey, Number(keep) * 1000)
-      this.del(liveKey, crewKey, ...(runsKey ? [runsKey] : []))
+      this.del(liveKey, crewKey)
+      // The runs' records stay, read-only, as long as the ended session; nothing spendable does.
+      const runs = runsKey ? this.hash(runsKey, false) : undefined
+      if (runs && runsKey) {
+        endRunsTwin(runs, now)
+        if (runs.size === 0) this.del(runsKey)
+        else this.expireMs(runsKey, Number(keep) * 1000)
+      }
       return ["ended", s.get("userId") ?? "", s.get("pairHash") ?? ""]
     }
     if (script === REJOIN_SCRIPT) {

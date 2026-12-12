@@ -20,10 +20,11 @@ const runNamed = (d: Details): string => (text(d.runId) ? `editor_get_run with r
 
 /**
  * What ends a run whose stop the tab does not answer either: a reloaded tab holds no run, so the run ends
- * interrupted (keeping its debit) and the tab is free; the session's end deletes its runs and its limit.
+ * interrupted (keeping its debit) and the tab is free; the session's end ends it interrupted too, and deletes the
+ * limit and the quotes (the run's record stays readable for an hour).
  */
 const STOP_UNANSWERED =
-  "If the stop gets no answer in time either, ask the person to reload the editor tab: the run then ends interrupted, still holding its debit. Or end the session with close_editor_session: its runs and its limit are deleted with it."
+  "If the stop gets no answer in time either, ask the person to reload the editor tab: the run then ends interrupted, still holding its debit. Or end the session with close_editor_session: the run then ends interrupted too, still holding its debit, nothing more can be spent in the session, and the run can still be read for an hour."
 
 /** Whether the details are a run command's (its kind as the server sent it). */
 export const isRunCommand = (d: Details): boolean => (RUN_COMMAND_KINDS as readonly unknown[]).includes(d.kind)

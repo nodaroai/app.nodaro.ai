@@ -6,7 +6,7 @@
  */
 import { expect, it } from "vitest"
 import { AWAY_END_S, COMMAND_BUDGET_MS, INLINE_ANSWER_MAX_BYTES, MAX_ANSWER_BYTES, TAB_BUDGET_GRACE_MS, sha256Hex, tabBudgetMs } from "../keys.js"
-import type { Delivery, Relay, RelayCommand, TabReply } from "../relay.js"
+import { neverReachedTab, type Delivery, type Relay, type RelayCommand, type TabReply } from "../relay.js"
 import type { SessionRecord, SessionStore } from "../sessions.js"
 
 export interface RelayEnv {
@@ -302,6 +302,31 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
       expect(edit).toEqual({ status: "refused", code: "outcome_unknown", details: { kind: "add_media", requestId: "add_1", agent: "bot" }, withdrawn: true })
       const undo = await env.relay("a").send(record, "undo", { batchId: "b_7", agent: "bot" }, { budgetMs: 1_000 })
       expect(undo).toEqual({ status: "refused", code: "outcome_unknown", details: { kind: "undo", batchId: "b_7", agent: "bot" }, withdrawn: true })
+      env.failCommandPublish("a", false)
+      await tab.detach()
+    } finally {
+      await env.close()
+    }
+  })
+
+  it("a PUBLISH that fails on a run's start, answer or stop: never taken for a tab that was not reached, but outcome_unknown once the budget ran out", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1", { silent: true })
+      env.failCommandPublish("a", true)
+      for (const [kind, args] of [
+        ["run_start", { runId: "run_1" }],
+        ["run_answer", { runId: "run_1", questionId: "q1", answer: "yes" }],
+        ["run_stop", { runId: "run_1" }],
+      ] as const) {
+        const started = Date.now()
+        const outcome = await env.relay("a").send(record, kind, { ...args }, { budgetMs: 600 })
+        expect(Date.now() - started, kind).toBeGreaterThanOrEqual(550)
+        expect(outcome, kind).toEqual({ status: "refused", code: "outcome_unknown", details: { kind, runId: "run_1" }, withdrawn: true })
+        // Only a command no tab received lets a run's debit go: this one may have been received.
+        expect(neverReachedTab(outcome), kind).toBe(false)
+      }
       env.failCommandPublish("a", false)
       await tab.detach()
     } finally {

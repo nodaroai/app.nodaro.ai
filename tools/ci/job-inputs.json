@@ -420,6 +420,7 @@
         "backend/src/ee/lib/editor-agent/__tests__/relay-env.ts",
         "backend/src/ee/lib/editor-agent/__tests__/relay.redis.test.ts",
         "backend/src/ee/lib/editor-agent/__tests__/run-store-contract.ts",
+        "backend/src/ee/lib/editor-agent/__tests__/run-store-end-contract.ts",
         "backend/src/ee/lib/editor-agent/__tests__/run-store.redis.test.ts",
         "backend/src/ee/lib/editor-agent/__tests__/session-store-contract.ts",
         "backend/src/ee/lib/editor-agent/__tests__/sessions.redis.test.ts",

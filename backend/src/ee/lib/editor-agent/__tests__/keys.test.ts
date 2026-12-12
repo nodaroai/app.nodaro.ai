@@ -23,7 +23,6 @@ import {
   RUN_ID_PATTERN,
   sameSecret,
   sha256Hex,
-  tabMustList,
 } from "../keys.js"
 
 describe("editor agent keys", () => {
@@ -116,11 +115,6 @@ describe("editor agent keys", () => {
     for (const kind of RUN_COMMAND_KINDS) expect(COMMAND_KINDS as readonly string[], kind).toContain(kind)
     for (const kind of ["run_start", "run_answer", "run_stop"]) expect(isEditCommand(kind, {}), kind).toBe(true)
     expect(isEditCommand("run_quote", {})).toBe(false)
-  })
-
-  it("a tab must say it runs a show or a run kind before one is sent; the first five kinds every panel runs", () => {
-    for (const kind of ["show", ...RUN_COMMAND_KINDS]) expect(tabMustList(kind), kind).toBe(true)
-    for (const kind of ["timeline", "apply", "undo", "add_media", "frames"]) expect(tabMustList(kind), kind).toBe(false)
   })
 
   it("compares a secret with a stored hash, and nothing else matches", () => {

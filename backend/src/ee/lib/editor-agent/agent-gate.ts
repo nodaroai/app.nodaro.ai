@@ -9,7 +9,8 @@
  *    own sign-in, no credential, no app named) is a 404;
  *  - the MCP session's own grant (`callerGrantOf`) holds `editor:read`, else
  *    `editor_not_granted`; whether it also holds `editor:write` is what an
- *    edit asks again;
+ *    edit asks again, and whether it holds `credits:read` decides whether the
+ *    person's credit balance is ever shown to it (a quote's `balance`);
  *  - a session belongs to the account AND the OAuth app that opened it:
  *    another account's session, or one another app opened, reads as not found.
  */
@@ -17,6 +18,7 @@ import type { FastifyReply, FastifyRequest } from "fastify"
 import { importViaOf } from "../../../lib/import-via.js"
 import { callerGrantOf } from "../../../lib/job-submission-context.js"
 import { mcpCallerAppOf, mcpCallerAuthKindOf } from "../../../lib/mcp-caller-auth.js"
+import { hasScope } from "../../../lib/scopes.js"
 import { sendRefusal } from "./errors.js"
 import { EDITOR_READ_SCOPE, EDITOR_WRITE_SCOPE } from "./keys.js"
 import type { SessionRecord, SessionStore } from "./sessions.js"
@@ -25,11 +27,13 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 export type SessionRequest = FastifyRequest<{ Params: { sid: string } }>
 
-/** The agent a call comes from: the MCP session's user, the OAuth app it was opened with, and whether its grant may edit. */
+/** The agent a call comes from: the MCP session's user, the OAuth app it was opened with, whether its grant may edit, and whether it may read the person's credits. */
 export interface Agent {
   userId: string
   appId: string
   mayEdit: boolean
+  /** The grant holds `credits:read`, as the balance tool asks: only then is the person's balance itself shown. */
+  mayReadCredits: boolean
 }
 
 /**
@@ -53,10 +57,10 @@ function callerOf(req: FastifyRequest): { userId: string; appId: string } | "not
  * request carries counts: an unknown one (`undefined`) or a first-party one
  * (`null`, which an OAuth app's session never has) allows nothing.
  */
-function editorScopesOf(req: FastifyRequest): { read: boolean; write: boolean } {
+function editorScopesOf(req: FastifyRequest): { read: boolean; write: boolean; credits: boolean } {
   const grant = callerGrantOf(req)
-  if (!Array.isArray(grant)) return { read: false, write: false }
-  return { read: grant.includes(EDITOR_READ_SCOPE), write: grant.includes(EDITOR_WRITE_SCOPE) }
+  if (!Array.isArray(grant)) return { read: false, write: false, credits: false }
+  return { read: grant.includes(EDITOR_READ_SCOPE), write: grant.includes(EDITOR_WRITE_SCOPE), credits: hasScope(grant, "credits:read") }
 }
 
 /** The agent behind the call, or null when it is refused (answered here). */
@@ -75,7 +79,7 @@ export function agentOf(req: FastifyRequest, reply: FastifyReply): Agent | null 
     void sendRefusal(reply, "editor_not_granted", { scope: EDITOR_READ_SCOPE })
     return null
   }
-  return { ...caller, mayEdit: scopes.write }
+  return { ...caller, mayEdit: scopes.write, mayReadCredits: scopes.credits }
 }
 
 /** Each route's first preHandler: a refused caller is answered before the rate limiter counts it. */

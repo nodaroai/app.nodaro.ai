@@ -1,7 +1,7 @@
-import type { FastifyInstance, FastifyReply } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { agentOf, onlyTheMcpHop, ownSessionOf, perUser, type Agent, type SessionRequest } from "../lib/editor-agent/agent-gate.js"
-import { sendRefusal, tabErrorOf, type Details } from "../lib/editor-agent/errors.js"
+import { EditorAgentStoreError, sendRefusal, tabErrorOf, type Details } from "../lib/editor-agent/errors.js"
 import {
   AWAY_END_S,
   COMMAND_BUDGET_MS,
@@ -19,7 +19,7 @@ import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { quoteBalanceOf, runChargeOf } from "../lib/editor-agent/run-charge.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
 import { normalizedPlan, planHash, runPlan, runVideo, type RunPlan } from "../lib/editor-agent/run-plan.js"
-import { editorAgentRuns, isEndState, type RunQuote, type RunStore } from "../lib/editor-agent/run-store.js"
+import { editorAgentRuns, isEndState, type RunQuote, type RunStore, type StartResult } from "../lib/editor-agent/run-store.js"
 import { jobIdsOf, quoteView, runCommandArgs, runView, tabQuoteOf, type RunCharge } from "../lib/editor-agent/run-wire.js"
 import { editorAgentSessions, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
 
@@ -59,7 +59,19 @@ import { editorAgentSessions, type SessionRecord, type SessionStore } from "../l
  * What a start or an agent's answer debited is credited back only when the
  * command never reached a tab, or the tab refused it: when the outcome is not
  * known (no answer in time, an answer lost), the tab may have carried it out,
- * so the debit stays and the run stays the panel's to report.
+ * so the debit stays and the run stays the panel's to report. When the store
+ * fails once the run is made, the agent is told the run's id (503
+ * `store_unavailable` with it), to read the run first: it may hold its debit.
+ *
+ * Stopping a run that waits for the person ends it on the server at once
+ * (`stopped`, credited back what was recorded for it: nothing), and the tab is
+ * told, to close the question it shows. A run is read the same way after its
+ * session ended, for the hour the ended session is kept (`tab: "ended"`):
+ * read-only, as every other call on an ended session is refused.
+ *
+ * A quote's `balance` says whether the person's balance covers it; the
+ * balance itself (`available`) only to a grant holding `credits:read`, as
+ * reading the balance asks.
  *
  * Quotes and starts are held to `RUNS_PER_MINUTE` together per session
  * (`runs_rate_limited`; a refused one is not counted). Nothing is logged of a
@@ -130,9 +142,51 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
     return kept === "set" ? quote : "ended"
   }
 
-  const quoteAnswer = async (record: SessionRecord, quote: RunQuote) => {
+  const quoteAnswer = async (record: SessionRecord, quote: RunQuote, agent: Agent) => {
     const { limit } = await runs().sessionRuns(record.sessionId)
-    return quoteView(quote, limit, await balance(record.userId, quote.total))
+    return quoteView(quote, limit, await balance(record.userId, quote.total), agent.mayReadCredits)
+  }
+
+  /** The store failed once a run was made: the agent is told the run's id, to read it first (it may hold its debit and the tab). */
+  const madeRunUnreachable = (req: FastifyRequest, reply: FastifyReply, err: unknown, runId: string) => {
+    req.log.warn({ err: err instanceof Error ? err.message : "unknown" }, "editor agent store did not answer after a run was made")
+    return sendRefusal(reply, "store_unavailable", { kind: "run_start", runId })
+  }
+
+  /** Tells the tab to start a run the store made, and answers the agent from what the tab did. */
+  const startInTab = async (
+    reply: FastifyReply,
+    agent: Agent,
+    record: SessionRecord,
+    run: { runId: string; quote: RunQuote; plan: RunPlan; video: string | null; started: Extract<StartResult, { state: string }> },
+    outcome: RelayOutcome,
+    /** Set once the run is settled (credited back, or ended by the session): a store error after it is a plain 503. */
+    progress: { settled: boolean },
+  ) => {
+    const { runId, quote, plan, video, started } = run
+    if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId, state: started.state, limit: { set: started.limitSet, left: started.left } })
+    if (neverReachedTab(outcome)) {
+      // Never reached a tab: the run did not start, nothing it debited stays, and its quote may start again.
+      progress.settled = (await runs().abort(record.sessionId, runId, outcome.code, quote)) !== "kept"
+      return refuseOutcome(reply, outcome, { kind: "run_start", runId })
+    }
+    const refused = tabRefusalOf(outcome)
+    if (refused) {
+      // The tab answered that it did not start the run: nothing it debited stays.
+      progress.settled = (await runs().abort(record.sessionId, runId, typeof refused.code === "string" ? refused.code.slice(0, 64) : "editor_error")) !== "kept"
+      if (refused.code === "quote_changed") {
+        // The price went up: the tab's new quote is kept for the same plan, for the person to see and confirm.
+        const fresh = await keepQuote(record.sessionId, plan, video, refused.details?.quote)
+        if (fresh && fresh !== "ended") return sendRefusal(reply, "quote_changed", { runId, quote: await quoteAnswer(record, fresh, agent) })
+        return sendRefusal(reply, "quote_changed", { runId })
+      }
+      return refuseOutcome(reply, outcome, { kind: "run_start", runId })
+    }
+    // Any other outcome may hide a run the tab started (decided 2026-12-12): no answer in time (its pending entry
+    // taken back or not), an answer lost, or one this server could not pass on. The run keeps its debit and stays as
+    // it is, the panel's to report, until a report ends it, a stop does (the tab no longer holding it: interrupted),
+    // a reloaded tab names another run as the one it holds, or the session ends. Its refusal says to read it first.
+    return refuseOutcome(reply, outcome, { kind: "run_start", runId })
   }
 
   app.post<{ Params: { sid: string } }>(
@@ -170,7 +224,7 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
         const quote = await keepQuote(record.sessionId, plan, video, outcome.reply.result)
         if (quote === null) return sendRefusal(reply, "editor_error", { editorMessage: "The editor tab answered with a quote this server cannot read." })
         if (quote === "ended") return sendEndedOf(reply, store(), record.sessionId)
-        return send(reply, await quoteAnswer(record, quote))
+        return send(reply, await quoteAnswer(record, quote, agent))
       }
 
       const runId = newRunId()
@@ -185,43 +239,33 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
         if (started.refused === "session_not_found") return sendRefusal(reply, "session_not_found")
         return sendRefusal(reply, started.refused, { quoteId: body.quoteId })
       }
+      // From here the run exists, maybe with its debit: nothing is read before the tab is told (the limit is the start's own).
       let outcome: RelayOutcome
       try {
-        const { limit } = await runs().sessionRuns(record.sessionId)
-        outcome = await relay().send(record, "run_start", runCommandArgs.start(runId, quote, started.state === "awaiting_person", limit), {
+        outcome = await relay().send(record, "run_start", runCommandArgs.start(runId, quote, started.state === "awaiting_person", started.limit), {
           budgetMs: COMMAND_BUDGET_MS.run_start,
         })
       } catch (err) {
         // Nothing was sent (the relay throws only before it publishes): the run did not start, nothing it debited
-        // stays, and its quote may start again. Should the store fail here too, the run is kept as below.
-        await runs()
+        // stays, and its quote may start again.
+        const undone = await runs()
           .abort(record.sessionId, runId, "store_unavailable", quote)
-          .catch(() => undefined)
+          .then(
+            () => true,
+            () => false,
+          )
+        if (undone) throw err
+        // The store did not undo it either: the run may still hold its debit and the tab, so the agent is told its id.
+        return madeRunUnreachable(req, reply, err, runId)
+      }
+      const progress = { settled: false }
+      try {
+        return await startInTab(reply, agent, record, { runId, quote, plan, video, started }, outcome, progress)
+      } catch (err) {
+        // Only while the run may still hold its debit and the tab is the agent told it was made.
+        if (err instanceof EditorAgentStoreError && !progress.settled) return madeRunUnreachable(req, reply, err, runId)
         throw err
       }
-      if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId, state: started.state, limit: { set: started.limitSet, left: started.left } })
-      if (neverReachedTab(outcome)) {
-        // Never reached a tab: the run did not start, nothing it debited stays, and its quote may start again.
-        await runs().abort(record.sessionId, runId, outcome.code, quote)
-        return refuseOutcome(reply, outcome, { kind: "run_start", runId })
-      }
-      const refused = tabRefusalOf(outcome)
-      if (refused) {
-        // The tab answered that it did not start the run: nothing it debited stays.
-        await runs().abort(record.sessionId, runId, typeof refused.code === "string" ? refused.code.slice(0, 64) : "editor_error")
-        if (refused.code === "quote_changed") {
-          // The price went up: the tab's new quote is kept for the same plan, for the person to see and confirm.
-          const fresh = await keepQuote(record.sessionId, plan, video, refused.details?.quote)
-          if (fresh && fresh !== "ended") return sendRefusal(reply, "quote_changed", { runId, quote: await quoteAnswer(record, fresh) })
-          return sendRefusal(reply, "quote_changed", { runId })
-        }
-        return refuseOutcome(reply, outcome, { kind: "run_start", runId })
-      }
-      // Any other outcome may hide a run the tab started (decided 2026-12-12): no answer in time (its pending entry
-      // taken back or not), an answer lost, or one this server could not pass on. The run keeps its debit and stays as
-      // it is, the panel's to report, until a report ends it, a stop does (the tab no longer holding it: interrupted),
-      // a reloaded tab names another run as the one it holds, or the session ends. Its refusal says to read it first.
-      return refuseOutcome(reply, outcome, { kind: "run_start", runId })
     }),
   )
 
@@ -233,13 +277,15 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
       if (!agent) return reply
       const query = readQuery.safeParse(req.query ?? {})
       if (!query.success) return sendRefusal(reply, "validation_error", { issue: "feedAfter: a whole number of 0 or more" })
-      const record = await ownSession(req, reply, agent, { live: true })
+      // An ended session's runs stay readable (only read) for the hour the ended session is kept.
+      const record = await ownSession(req, reply, agent, { live: false })
       if (!record) return reply
+      const ended = record.state === "ended"
       const rid = req.params.rid
-      const run = RUN_ID_PATTERN.test(rid) ? await runs().runOf(record.sessionId, rid) : null
+      const run = RUN_ID_PATTERN.test(rid) ? await runs().runOf(record.sessionId, rid, { afterEnd: ended }) : null
       if (!run) return sendRefusal(reply, "run_not_found", { runId: rid })
       const live = record.state === "paired" ? await store().liveStream(record.sessionId) : null
-      const tab = record.state === "waiting" ? "waiting_for_tab" : live ? "connected" : "tab_away"
+      const tab = ended ? "ended" : record.state === "waiting" ? "waiting_for_tab" : live ? "connected" : "tab_away"
       const charged = await charge(record.userId, jobIdsOf(run)).catch(() => null)
       return send(reply, runView(run, tab, charged, query.data.feedAfter ?? 0))
     }),
@@ -307,12 +353,33 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
       if (!run) return sendRefusal(reply, "run_not_found", { runId: rid })
       // A run that ended is stopped already: stopping it again changes nothing.
       if (isEndState(run.state)) return send(reply, { runId: rid, state: run.state })
+      if (run.state === "awaiting_person") {
+        // The panel has not started it (it waits for the person's Allow): it ends on the server at once, so it no
+        // longer holds the tab, credited back what the store recorded for it (nothing, for a run that waits).
+        const stopped = await runs().stopWaiting(record.sessionId, rid)
+        if (stopped === "session_ended") return sendEndedOf(reply, store(), record.sessionId)
+        if (stopped === "session_not_found") return sendRefusal(reply, "session_not_found")
+        if (stopped === "run_not_found") return sendRefusal(reply, "run_not_found", { runId: rid })
+        if (stopped === "stopped") {
+          // The tab is told too, to close the question it shows the person; whatever it answers, the run has ended.
+          await relay()
+            .send(record, "run_stop", runCommandArgs.stop(rid), { budgetMs: COMMAND_BUDGET_MS.run_stop })
+            .catch(() => null)
+          return send(reply, { runId: rid, state: "stopped" })
+        }
+        // It ended another way meanwhile (the person declined it, a reload interrupted it): that end is the answer.
+        if (isEndState(stopped.kept)) return send(reply, { runId: rid, state: stopped.kept })
+        // The person allowed it meanwhile: it is starting, and is stopped in the tab as any run that started.
+      }
       const outcome = await relay().send(record, "run_stop", runCommandArgs.stop(rid), { budgetMs: COMMAND_BUDGET_MS.run_stop })
       if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId: rid, state: "stopping" })
       if (outcome.status === "answered" && !outcome.reply.ok && "error" in outcome.reply && outcome.reply.error.code === "run_not_found") {
-        // The tab no longer holds the run (its page was reloaded): it ended there.
-        await runs().interrupt(record.sessionId, rid)
-        return send(reply, { runId: rid, state: "interrupted" })
+        // The tab no longer holds the run (its page was reloaded): it ended there, unless it had ended otherwise first.
+        const done = await runs().interrupt(record.sessionId, rid)
+        if (done === "session_ended") return sendEndedOf(reply, store(), record.sessionId)
+        if (done === "session_not_found") return sendRefusal(reply, "session_not_found")
+        if (done === "run_not_found") return sendRefusal(reply, "run_not_found", { runId: rid })
+        return send(reply, { runId: rid, state: done === "interrupted" ? "interrupted" : done.kept })
       }
       return refuseOutcome(reply, outcome, { kind: "run_stop", runId: rid })
     }),
