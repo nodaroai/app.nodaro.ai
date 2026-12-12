@@ -22,6 +22,7 @@ import { redactStoragePath } from "./reserved-storage-paths.js"
 import { r2KeyFromPublicUrl } from "./r2-public-key.js"
 import { templateKeptKey, templatePreviewKey } from "./template-preview-key.js"
 import { IMAGE_HEADER_MAX_READ_BYTES, forgetStoredImage, noteStoredImage } from "./image-dimensions.js"
+import { sniffInputType } from "./media-sniff.js"
 import { RASTER_SIGNATURE_BYTES, sniffRasterImageFormat, type RasterImageFormat } from "./image-format-sniff.js"
 import { IMAGE_OUTPUT_FORMAT_EXT, IMAGE_OUTPUT_FORMAT_MIME } from "@nodaro/shared/models"
 import type { TransferRateLimits } from "./transfer-watchdog.js"
@@ -258,6 +259,24 @@ function isAudioContainerExt(ext: string | undefined): ext is AudioContainerExt 
 /** The audio container a local file's name declares, if it is one we store. */
 function audioExtOf(filePath: string): AudioContainerExt | undefined {
   const ext = extname(filePath).slice(1).toLowerCase()
+  return isAudioContainerExt(ext) ? ext : undefined
+}
+
+/** How much of a file names its audio container (`sniffInputType`: an `ftyp` or RIFF form at bytes 8 to 12). */
+const AUDIO_SIGNATURE_BYTES = 12
+
+/**
+ * AUDIO COPIED FROM A LINK IS STORED AS WHAT ITS BYTES ARE. A provider's
+ * result (Suno's MP3, a model's FLAC or M4A) was keyed `audios/<id>.wav` and
+ * served as `audio/wav` whatever it held. It is keyed and typed by its own
+ * signature, never the link's name nor the server's word for it. A file with
+ * no audio signature listed here, or a container this store has no audio name
+ * for (WebM), keeps the `.wav` stamp. Two finalizers of one job store the same
+ * bytes, so they pick the same key. Objects stored before this rule keep
+ * their names.
+ */
+function audioExtOfHead(head: Buffer): AudioContainerExt | undefined {
+  const ext = sniffInputType(head, "audio")?.ext
   return isAudioContainerExt(ext) ? ext : undefined
 }
 
@@ -668,12 +687,15 @@ export async function uploadToR2(
   const body = response.body as import("stream/web").ReadableStream<Uint8Array>
   let source: Readable
   let imageFormat: RasterImageFormat | undefined
-  // An image is keyed and typed by its own leading bytes (IMAGES ARE STORED AS WHAT THEIR BYTES ARE).
-  if (type === "image") {
+  let audioExt: AudioContainerExt | undefined
+  // An image, and a sound, is keyed and typed by its own leading bytes (IMAGES
+  // ARE STORED AS WHAT THEIR BYTES ARE; AUDIO COPIED FROM A LINK likewise).
+  if (type === "image" || type === "audio") {
     try {
-      const peeked = await peekBodyHead(body, RASTER_SIGNATURE_BYTES)
+      const peeked = await peekBodyHead(body, type === "image" ? RASTER_SIGNATURE_BYTES : AUDIO_SIGNATURE_BYTES)
       source = peeked.source
-      imageFormat = sniffRasterImageFormat(peeked.head)
+      if (type === "image") imageFormat = sniffRasterImageFormat(peeked.head)
+      else audioExt = audioExtOfHead(peeked.head)
     } catch (err) {
       if (reserved) await refundStorage(trackUserId!, effectiveCap).catch((refundErr) => {
         console.error("[uploadToR2] reservation refund failed:", refundErr)
@@ -683,7 +705,7 @@ export async function uploadToR2(
   } else {
     source = Readable.fromWeb(body)
   }
-  const { key, contentType } = mediaTarget(jobId, type, opts.ext, imageFormat)
+  const { key, contentType } = mediaTarget(jobId, type, type === "audio" ? audioExt : opts.ext, imageFormat)
   // An image keeps its header as it streams past, so its size can be noted
   // below from the bytes that were stored (lib/image-dimensions.ts).
   const counter = new SizeLimitedStream(effectiveCap, type === "image" ? IMAGE_HEADER_MAX_READ_BYTES : 0)
