@@ -5,7 +5,7 @@
  */
 import { config } from "../config.js"
 import { r2KeyFromPublicUrl } from "../r2-public-key.js"
-import { redactPrivateJobOutput } from "../public-job-data.js"
+import { jobOutputShown, redactPrivateJobOutput } from "../public-job-data.js"
 import { findOwnerJob, isRestrictedAddress } from "./job-reads.js"
 import { ownerSession, readPublicShare, sessionSummaries, sharedJobOf } from "./public-reads.js"
 import { jobCardContent, projectCardContent, sessionCardContent, type CardSources, type ShareCardContent } from "./card.js"
@@ -23,9 +23,10 @@ export async function readShareCardContent(share: ShareLinkRow): Promise<ShareCa
   const locale = cardLocaleOf(share.locale)
   if (share.kind === "job") {
     const row = await findOwnerJob(share.owner_id, share.target_id)
-    // A card never hands out references, whatever the link allows.
+    // A card never hands out references, whatever the link allows. Its output is read as the
+    // link's (shared-job.ts): redacted, its sentences as every served job answer gives them.
     const job = row ? sharedJobOf(row, false) : null
-    return row && job ? jobCardContent(job, redactPrivateJobOutput(row.output_data), CARD_SOURCES, locale) : null
+    return row && job ? jobCardContent(job, jobOutputShown(redactPrivateJobOutput(row.output_data)), CARD_SOURCES, locale) : null
   }
   if (share.kind === "session") {
     const session = await ownerSession(share.owner_id, share.target_id)

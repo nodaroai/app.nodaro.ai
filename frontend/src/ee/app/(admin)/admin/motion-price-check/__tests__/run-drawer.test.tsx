@@ -61,6 +61,9 @@ vi.mock("@/ee/lib/motion-price-check-api", () => ({
   fetchMotionPriceRun: h.fetchMotionPriceRun,
   fetchKieReal: h.fetchKieReal,
 }))
+// A deployment that shows its provider details (the hidden one: provider-detail-page.test.tsx).
+vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => false }))
 
 import type {
   KieRealResult,

@@ -43,6 +43,12 @@ export interface RoutedQuote {
   readonly billedSeconds: number
   /** The correction factor applied to the hold. */
   readonly factor: number
+  /**
+   * The key that factor was read under: the run's own key, the one a price
+   * correction learned from this run is saved under (never re-derived from a
+   * price id, which may not say whether the run carried a reference video).
+   */
+  readonly factorKey: string
   /** Base credits held: `routeUsdToBaseCredits(usd × factor)`. */
   readonly baseCredits: number
   /** The base credits marked up at the platform id: what is held. */
@@ -80,7 +86,7 @@ export function routedQuote(args: {
   }
   const factor = priceFactorOf(args.factors, args.factorKey)
   const baseCredits = routeUsdToBaseCredits(usd * factor)
-  return { usd, billedSeconds, factor, baseCredits, chargedCredits: routedChargedCredits(baseCredits, priceId, args.settings) }
+  return { usd, billedSeconds, factor, factorKey: args.factorKey, baseCredits, chargedCredits: routedChargedCredits(baseCredits, priceId, args.settings) }
 }
 
 /** Convert the confirmed task cost at the same price id used to quote the run. */

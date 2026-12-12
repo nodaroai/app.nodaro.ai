@@ -914,3 +914,39 @@ describe("POST /v1/download-video on a deployment that turned link imports off",
     expect(res.statusCode).toBe(200)
   })
 })
+
+// The progress stream is written raw (past lib/sse.ts), so each event passes the rule the stream
+// funnel applies to an event's data: where the deployment hides its provider details, a failure
+// names no provider; otherwise every byte as before.
+describe("GET /v1/download-video/progress/:id — a failure's words where provider details are hidden", () => {
+  const ID = "progress-hidden-1"
+  const progress = () => app.inject({ method: "GET", url: `/v1/download-video/progress/${ID}` })
+  const failed = () =>
+    activeDownloads.set(ID, { userId: TEST_USER_ID, percent: 40, phase: "failed", error: "Apify actor failed: KIE_API_KEY is not set (https://api.apify.com/v2/x)" })
+
+  afterEach(() => {
+    activeDownloads.delete(ID)
+    vi.unstubAllEnvs()
+  })
+
+  it("unset: the event as the download holds it", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "")
+    failed()
+    const res = await progress()
+    expect(res.body).toBe(`data: ${JSON.stringify({ phase: "failed", percent: 40, error: "Apify actor failed: KIE_API_KEY is not set (https://api.apify.com/v2/x)" })}\n\n`)
+  })
+
+  it("hidden: the failure names no provider; its phase and percent as they were", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    failed()
+    const res = await progress()
+    expect(res.body).toBe(`data: ${JSON.stringify({ phase: "failed", percent: 40, error: "The provider actor failed: The provider key is not set (the provider)" })}\n\n`)
+  })
+
+  it("hidden: a finished download's links go on as they were", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    activeDownloads.set(ID, { userId: TEST_USER_ID, percent: 100, phase: "completed", videoUrl: "https://cdn.nodaro.test/videos/a.mp4", thumbnailUrl: "https://cdn.nodaro.test/images/a.jpg" })
+    const res = await progress()
+    expect(res.body).toBe(`data: ${JSON.stringify({ phase: "completed", percent: 100, videoUrl: "https://cdn.nodaro.test/videos/a.mp4", thumbnailUrl: "https://cdn.nodaro.test/images/a.jpg" })}\n\n`)
+  })
+})

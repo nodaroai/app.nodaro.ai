@@ -248,6 +248,22 @@ describe("generateSoundEffect — failures", () => {
     expect(providerDetailOf(err)).not.toContain("fetch failed")
   })
 
+  it("a connection that drops while the sound arrives is never sent again, carries the mark, and stores no transport words", async () => {
+    const res = new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "audio/mpeg" } })
+    vi.spyOn(res, "arrayBuffer").mockRejectedValue(
+      Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) }),
+    )
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(res)
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const err = await generateSoundEffect("x").catch((e: unknown) => e)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(err).toBeInstanceOf(SoundEffectError)
+    expect(mayHaveStartedProviderWork(err)).toBe(true)
+    expect(isDeterministicJobError(err)).toBe(false)
+    expect(providerDetailOf(err)).toContain("answer cut")
+    for (const word of ["terminated", "other side closed", "UND_ERR"]) expect(providerDetailOf(err)).not.toContain(word)
+  })
+
   it("a 200 with an empty body is a failure, not an empty audio file", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(audioResponse([]))
     await expect(generateSoundEffect("x")).rejects.toBeInstanceOf(SoundEffectError)

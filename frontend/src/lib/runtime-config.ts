@@ -369,6 +369,25 @@ export function runtimePreviewStopRule(): boolean {
 }
 
 /**
+ * Does this deployment hide its provider details? (`HIDE_PROVIDER_DETAILS`,
+ * read by the server's rule and handed over by /config.js.) The answer from the
+ * first render, before `GET /v1/billing/surface` has said anything:
+ *   - `true`: the file says so (`providerDetailsHidden: true`);
+ *   - `false`: the file was written at boot (it names other keys) and does not
+ *     say so, as the writer always says it where they are hidden;
+ *   - `undefined`: there is no written file to ask, so the caller waits for the
+ *     surface: no file at all (a write that failed leaves it empty), the empty
+ *     stand-in a dev server or a plain build serves (`public/config.js`), or a
+ *     value other than `true`.
+ */
+export function runtimeProviderDetailsHidden(): boolean | undefined {
+  const cfg: unknown = typeof window !== "undefined" ? window.__NODARO_RUNTIME__ : undefined
+  if (cfg === null || typeof cfg !== "object") return undefined
+  if ("providerDetailsHidden" in cfg) return cfg.providerDetailsHidden === true ? true : undefined
+  return Object.keys(cfg).length > 0 ? false : undefined
+}
+
+/**
  * The https origin this deployment serves user media from, as `/config.js`
  * names it, or undefined: only a white-label deployment's `/config.js` carries
  * one, and a value that is not an https origin is no value (the shared

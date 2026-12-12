@@ -6,6 +6,9 @@ import { streamR2Object } from "../../lib/storage.js"
 import { resolveHeldJob } from "../../lib/job-policy-review.js"
 import { MAX_HELD_OBJECTS, extractJobOutputs, isOwnedOrRelayedObjectKey } from "../../lib/job-policy-outputs.js"
 import { mediaKindFor, type MediaKind } from "../../lib/job-media-kind.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
+import { withoutProviderNames } from "../../lib/provider-names.js"
+import { nonAdminJobInputData, redactPrivateJobData } from "../../lib/public-job-data.js"
 
 /**
  * The review surface — six routes under `/v1/admin/review` (spec §8).
@@ -50,6 +53,12 @@ import { mediaKindFor, type MediaKind } from "../../lib/job-media-kind.js"
  * "admin" reading this page is the customer, and our USD unit cost is exactly
  * what 347 was written to stop showing them) and any delete verb (the preview
  * is read-only; rejection deletes, through `resolveHeldJob`).
+ *
+ * WHERE THE DEPLOYMENT HIDES ITS PROVIDER DETAILS (lib/provider-details.ts):
+ * the detail's `inputData` is the request as the job's owner reads it (no
+ * routing record, no served model), and a reason a policy wrote reads without
+ * provider names; a reason an admin typed is theirs and stays. Off, every
+ * answer is as before.
  */
 
 // ---------------------------------------------------------------------------
@@ -192,10 +201,31 @@ function toQueueRow(job: HeldJobRow, decision: DecisionRow | undefined, now: num
     heldAt,
     heldForMinutes: heldAt ? Math.max(0, Math.floor((now - new Date(heldAt).getTime()) / 60_000)) : 0,
     policyId: decision?.policy_id ?? null,
-    reason: decision?.reason ?? null,
+    reason: decision ? reasonShown(decision) ?? null : null,
     source: job.source,
     sourceDetail: job.source_detail,
   }
+}
+
+/**
+ * A decision's reason as served. A reason a policy wrote (the `request` and
+ * `result` hooks) reads without provider names where the deployment hides its
+ * provider details (`withoutProviderNames` returns it unchanged otherwise); a
+ * reason an admin typed (`review`) is theirs and is served as they wrote it.
+ */
+function reasonShown(row: Pick<DecisionRow, "hook_point" | "reason">): string | null {
+  return row.hook_point === "review" ? row.reason : withoutProviderNames(row.reason)
+}
+
+/**
+ * The request of a held job as the detail serves it: as stored, or, where the
+ * deployment hides its provider details, as the job's owner reads it (its
+ * routing records and server-only keys dropped, then the keys only an admin
+ * reads, such as the model it was served by).
+ */
+function inputDataShown(input: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!providerDetailsHidden()) return input
+  return nonAdminJobInputData(redactPrivateJobData({ input_data: input }).input_data)
 }
 
 function toDecisionRow(row: DecisionRow) {
@@ -205,7 +235,7 @@ function toDecisionRow(row: DecisionRow) {
     hookPoint: row.hook_point,
     policyId: row.policy_id,
     verdict: row.verdict,
-    reason: row.reason,
+    reason: reasonShown(row),
     resolverEmail: row.resolver_email,
     createdAt: row.created_at,
   }
@@ -437,8 +467,8 @@ export async function adminReviewRoutes(app: FastifyInstance): Promise<void> {
         // Raw, for an admin — the same stance `sanitizeJobForPublic`'s admin
         // branch takes. It is on the DETAIL route only: it can carry the
         // prompt that produced the held content and the queue is a 25-row
-        // render.
-        inputData: job.input_data,
+        // render. Where provider details are hidden, as its owner reads it (inputDataShown).
+        inputData: inputDataShown(job.input_data),
         // The manifest names the FILE. The key is what the preview route reads
         // server-side; handing it to the browser would invite a client-chosen
         // key on the way back.

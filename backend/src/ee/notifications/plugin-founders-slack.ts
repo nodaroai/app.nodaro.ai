@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto"
 import { z } from "zod"
 import type { PluginFoundersSlackMessage, PluginFoundersSlackResult } from "../../lib/private-plugins/types.js"
+import { HIDE_PROVIDER_DETAILS, providerDetailsHidden } from "../../lib/provider-details.js"
 import { isStandbySender } from "./founder-notify.js"
 import { getNotifyConfig } from "./notify-config.js"
 import { isSlackWebhookValid, sendSlack, type SlackMessage, type SlackResult } from "./slack-client.js"
@@ -19,6 +20,12 @@ import { isSlackWebhookValid, sendSlack, type SlackMessage, type SlackResult } f
  * through: a rare double beats a lost alert. Never throws but on a malformed
  * message; no webhook, a standby sender, a repeat, the allowance and a Slack
  * failure each resolve with `{ sent: false, reason }`.
+ *
+ * Where the deployment hides its provider details (lib/provider-details.ts),
+ * no plugin message is posted: its words are the plugin's own and may name a
+ * provider, a cost or a route, which the host cannot tell apart. The message
+ * is held and answered as on an install with no webhook (`not_configured`),
+ * and the log says so in one line (`holdPost`). Off, every post is as before.
  */
 
 export const PLUGIN_SLACK_TEXT_MAX = 3_000
@@ -103,6 +110,21 @@ function cut(text: string): string {
 }
 
 /**
+ * A message held where the deployment hides its provider details: not posted,
+ * and answered as on an install with no webhook. The log says one line naming
+ * the plugin, never the text or the key, once per key for the key's window: a
+ * claim of its own, apart from a posted key's, so a plugin that repeats a
+ * message (and leaves the repeats to the dedupe) does not fill the log, and a
+ * message held while the setting is on can be posted once it is off.
+ */
+async function holdPost(store: PluginSlackStore, keyDigest: string, windowSeconds: number, pluginName: string): Promise<PluginFoundersSlackResult> {
+  if (await store.claimOnce(`notify:plugin-slack:held:${keyDigest}`, windowSeconds)) {
+    console.warn(`[plugin-slack] a message from plugin "${pluginName}" was held, not posted: this deployment hides its provider details (${HIDE_PROVIDER_DETAILS})`)
+  }
+  return { sent: false, reason: "not_configured" }
+}
+
+/**
  * Posts a plugin's message. `pluginName` is the plugin the host handed this
  * toolkit to (bound by the loader, `toolkitForPlugin`), never one the message
  * names: a key is deduplicated within its own plugin, so two plugins using the
@@ -129,8 +151,13 @@ export async function postPluginFoundersSlack(
   if (deps.isStandby()) return { sent: false, reason: "standby" }
 
   // The plugin's name and the key, each length-prefixed so no two pairs collide.
-  const dedupeKey = `notify:plugin-slack:key:${digest(`${pluginName.length}:${pluginName}:${key}`)}`
-  if (!(await deps.store.claimOnce(dedupeKey, (dedupeMinutes ?? PLUGIN_SLACK_DEDUPE_DEFAULT_MINUTES) * 60))) {
+  const keyDigest = digest(`${pluginName.length}:${pluginName}:${key}`)
+  const windowSeconds = (dedupeMinutes ?? PLUGIN_SLACK_DEDUPE_DEFAULT_MINUTES) * 60
+  // Where provider details are hidden, held: a plugin's words may name what the deployment hides.
+  if (providerDetailsHidden()) return await holdPost(deps.store, keyDigest, windowSeconds, pluginName)
+
+  const dedupeKey = `notify:plugin-slack:key:${keyDigest}`
+  if (!(await deps.store.claimOnce(dedupeKey, windowSeconds))) {
     return { sent: false, reason: "duplicate" }
   }
 

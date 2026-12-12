@@ -154,6 +154,26 @@ describe("syncNodeStatesToStore — a finished node's named side outputs", () =>
     expect(byId.gen.outputKieTaskId).toBeUndefined()
   })
 
+  it("a run served by a deployment that hides its provider details (each task as providerTaskId alone) lands the same tasks", () => {
+    mockNodes = [
+      { id: "ext", type: "extend-video", data: { executionStatus: "running", provider: "veo-extend", kieTaskId: "orig-veo-task" } },
+      { id: "gen", type: "generate-video", data: { executionStatus: "running", provider: "grok-i2v" } },
+      { id: "img", type: "generate-image", data: { executionStatus: "running", provider: "grok" } },
+    ]
+    streamBackendExecution("exec-1", ctx, vi.fn(), vi.fn())
+    const byId = sync({
+      ext: { status: "completed", output: { videoUrl: "https://cdn.test/ext.mp4", providerTaskId: "task-ext1" } },
+      gen: { status: "completed", output: { videoUrl: "https://cdn.test/gen.mp4", providerTaskId: "task-gen", recordedResolution: "480p" } },
+      img: { status: "completed", output: { imageUrl: "https://cdn.test/img.png", providerTaskId: "task-img" } },
+    })
+    expect(byId.ext.outputKieTaskId).toBe("task-ext1")
+    expect(byId.ext.kieTaskId).toBe("orig-veo-task")
+    expect(byId.gen.kieTaskId).toBe("task-gen")
+    expect(byId.img.kieTaskId).toBe("task-img")
+    expect((byId.gen.generatedResults as Array<Record<string, unknown>>)[0]).toMatchObject({ kieTaskId: "task-gen", recordedResolution: "480p" })
+    for (const id of ["ext", "gen", "img"]) expect(byId[id], id).not.toHaveProperty("providerTaskId")
+  })
+
   it("a server run's takes carry no task of their own, as before, unless a Grok Imagine video's job recorded its resolution", () => {
     mockNodes = [
       { id: "ext", type: "extend-video", data: { executionStatus: "running", provider: "veo-extend", kieTaskId: "orig-veo-task" } },

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
+import { withoutProviderNames } from "../../lib/provider-names.js"
 import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 
@@ -91,7 +92,9 @@ export async function adminStuckPipelinesRoutes(app: FastifyInstance) {
         stuckForMinutes: Math.floor(
           (now - new Date(row.updated_at as string).getTime()) / 60_000,
         ),
-        failureReason: (row.failure_reason as string | null) ?? null,
+        // The platform's failure sentence, without the provider's names where
+        // the deployment hides its provider details (lib/provider-names.ts).
+        failureReason: withoutProviderNames((row.failure_reason as string | null) ?? null),
       }))
 
       return {

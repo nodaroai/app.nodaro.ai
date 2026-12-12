@@ -18,6 +18,7 @@
  */
 import { isRenderNodeType, renderResultStamp, type RenderQuality, type RunResultRowStamp } from "@nodaro/shared/nodes"
 import { deliveredVideoClips, type DeliveredVideoClip, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, REPLACE_AUDIO_NODE_TYPE, runResultTaskFields, usecaseListsItsResult } from "@nodaro/render-rules"
+import { withOutputTaskAsKieTaskId } from "./job-output-task"
 
 export { deliveredVideoClips, type DeliveredVideoClip }
 
@@ -88,8 +89,9 @@ export function runResultIdentity(nodeType: string | null | undefined, output: u
     ...(isRenderNodeType(nodeType) || isUseCaseNodeType(nodeType) || RECORDED_OUTPUT_LENGTH_NODE_TYPES.has(nodeType ?? "") ? recordedVideoLengthField(o) : {}),
     // The task that made the take, and the resolution its job recorded, on a
     // node whose own task it is: a reader of the node's task (a Grok Extend's
-    // quote) finds the very take it names, and the fact its charge reads.
-    ...runResultTaskFields(nodeType, o),
+    // quote) finds the very take it names, and the fact its charge reads. The
+    // task is read under either of its names (lib/job-output-task.ts).
+    ...runResultTaskFields(nodeType, withOutputTaskAsKieTaskId(o)),
     // Replace Audio: the speech, music and mix it made, beside its video.
     ...(nodeType === REPLACE_AUDIO_NODE_TYPE ? replaceAudioTakeTracks(o) : {}),
   }

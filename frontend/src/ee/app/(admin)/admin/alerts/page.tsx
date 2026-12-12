@@ -25,6 +25,7 @@ import {
   useUpdateAlertMutation,
   useDeleteAlertMutation,
 } from "@/ee/hooks/queries/use-admin-queries"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 
 interface Alert {
   readonly id: string
@@ -41,15 +42,47 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
   usage_spike: "Usage Spike",
 }
 
+/** An alert on what generations cost the platform, in dollars. */
+const COST_ALERT = "cost_overrun"
+
+/**
+ * What the page offers and says, by whether the deployment hides its provider
+ * details: there, what generations cost the platform is told nowhere, so no
+ * alert is set on it and none is listed.
+ */
+function alertsCopy(providerDetailsHidden: boolean) {
+  return providerDetailsHidden
+    ? {
+        title: "Alerts",
+        createTitle: "New Alert",
+        firstType: "credit_low",
+        types: ["credit_low", "usage_spike"],
+        empty: "Create alerts to monitor low credits and usage spikes.",
+      }
+    : {
+        title: "Cost Alerts",
+        createTitle: "Create Cost Alert",
+        firstType: COST_ALERT,
+        types: [COST_ALERT, "credit_low", "usage_spike"],
+        empty: "Create alerts to monitor cost overruns, low credits, and usage spikes.",
+      }
+}
+
 export default function AdminAlertsPage() {
+  const providerDetailsHidden = useProviderDetailsHidden()
+  const copy = alertsCopy(providerDetailsHidden)
   const { data: alertsResult, isLoading: loading, error: queryError } = useAdminAlerts()
-  const alerts: ReadonlyArray<Alert> = (alertsResult?.data ?? []) as ReadonlyArray<Alert>
+  const alerts: ReadonlyArray<Alert> = ((alertsResult?.data ?? []) as ReadonlyArray<Alert>).filter(
+    (alert) => !providerDetailsHidden || alert.alert_type !== COST_ALERT,
+  )
   const [error, setError] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  // Form state
-  const [newAlertType, setNewAlertType] = useState<string>("cost_overrun")
+  // Form state. Null until a type is picked: the first type offered, which the
+  // deployment's answer can change after the first render.
+  const [pickedAlertType, setPickedAlertType] = useState<string | null>(null)
+  const newAlertType = pickedAlertType !== null && copy.types.includes(pickedAlertType) ? pickedAlertType : copy.firstType
   const [newThreshold, setNewThreshold] = useState("100")
 
   const createAlertMut = useCreateAlertMutation()
@@ -66,7 +99,7 @@ export default function AdminAlertsPage() {
         isEnabled: true,
       })
       setDialogOpen(false)
-      setNewAlertType("cost_overrun")
+      setPickedAlertType(null)
       setNewThreshold("100")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create alert")
@@ -106,7 +139,7 @@ export default function AdminAlertsPage() {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-2">
           <Bell className="h-5 w-5 text-primary-ink" />
-          <h1 className="text-xl font-bold">Cost Alerts</h1>
+          <h1 className="text-xl font-bold">{copy.title}</h1>
         </div>
 
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -118,19 +151,21 @@ export default function AdminAlertsPage() {
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create Cost Alert</DialogTitle>
+              <DialogTitle>{copy.createTitle}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 pt-2">
               <div className="space-y-2">
                 <Label htmlFor="alert-type">Alert Type</Label>
-                <Select value={newAlertType} onValueChange={setNewAlertType}>
+                <Select value={newAlertType} onValueChange={setPickedAlertType}>
                   <SelectTrigger id="alert-type">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cost_overrun">Cost Overrun</SelectItem>
-                    <SelectItem value="credit_low">Low Credits</SelectItem>
-                    <SelectItem value="usage_spike">Usage Spike</SelectItem>
+                    {copy.types.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {ALERT_TYPE_LABELS[type]}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -172,9 +207,7 @@ export default function AdminAlertsPage() {
         <div className="border rounded-lg p-8 bg-card text-center">
           <Bell className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
           <p className="text-muted-foreground">No alerts configured yet.</p>
-          <p className="text-sm text-muted-foreground mt-1">
-            Create alerts to monitor cost overruns, low credits, and usage spikes.
-          </p>
+          <p className="text-sm text-muted-foreground mt-1">{copy.empty}</p>
         </div>
       ) : (
         <div className="space-y-3">

@@ -2,6 +2,7 @@ import { DEFAULT_VOICE_CHANGER_MODEL } from "@nodaro/shared/models"
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders, fetchAudioFromUrl } from "./client.js"
 import { resolveDirectVoiceId } from "./direct-tts.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { readProviderBytes } from "../transport-error.js"
 import { isVoiceNotFoundResponse, VoiceNotFoundError } from "./voice-not-found.js"
 
 export interface VoiceChangerOptions {
@@ -95,8 +96,9 @@ export async function directVoiceChanger(
     throw new Error(`ElevenLabs Voice Changer failed (${response.status}): ${errorText}`)
   }
 
-  const arrayBuffer = await response.arrayBuffer()
-  return Buffer.from(arrayBuffer)
+  // A connection that drops while the audio arrives is typed by the egress (readProviderBytes):
+  // the conversion was made and billed, so it is never sent again.
+  return readProviderBytes(response)
 }
 
 export async function voiceChangerFromUrl(

@@ -139,6 +139,23 @@ describe("usageSummaryFor", () => {
     for (const list of Object.values(made)) for (const t of list) for (const [name, args] of t.calls) if (name === "select") expect(String(args[0])).not.toMatch(/cost|usd|margin/i)
   })
 
+  it("where the deployment hides its provider details: no provider named, and a call on a lane adds up with the same call off it", async () => {
+    const rows = [
+      { job_id: null, created_at: "2026-10-26T16:07:00.000Z", action: "llm-chat:premium", provider: "kie", status: "committed", credits_used: 10, credits_charged: 10, reservation_mode: null },
+      { job_id: null, created_at: "2026-10-26T16:08:00.000Z", action: "llm-chat:premium-direct", provider: "anthropic", status: "committed", credits_used: 30, credits_charged: 30, reservation_mode: null },
+    ]
+    try {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      tables({ usage_logs: { data: rows, error: null }, credit_transactions: { data: [], error: null } })
+      const s = await usageSummaryFor(USER, PERIOD)
+      if ("error" in s) throw new Error("unexpected error")
+      expect(s.mostUsed).toEqual({ model: "llm-chat:premium", provider: null, credits: 40, runs: 2, share: 1 })
+      expect(JSON.stringify(s)).not.toMatch(/premium-direct|kie|anthropic/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("is empty but whole for a period with nothing in it", async () => {
     tables({ usage_logs: { data: [], error: null }, credit_transactions: { data: [], error: null } })
     const s = await usageSummaryFor(USER, { ...PERIOD, bucket: "month" })

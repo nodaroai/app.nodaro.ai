@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
+import { useShownCatalogText } from "@/lib/catalog-model-text"
 import { otherJobTypes, typesOfKind, type JobKind } from "./job-kinds"
 import { modelLines } from "./model-lines"
 import { ACCOUNT_SUGGESTIONS, AccountSuggestions } from "./account-suggestions"
@@ -80,7 +81,8 @@ function typeOptions(kind: JobKindFilter | undefined): Option[] {
   return types.map((t) => ({ value: t, label: t }))
 }
 
-function modelOptions(line: string | undefined): Option[] {
+/** `shownText`: a model's name as this deployment shows it (`useShownCatalogText`). */
+function modelOptions(line: string | undefined, shownText: (text: string) => string): Option[] {
   const seen = new Set<string>()
   const out: Option[] = []
   for (const l of modelLines()) {
@@ -88,7 +90,8 @@ function modelOptions(line: string | undefined): Option[] {
     for (const m of l.models) {
       if (seen.has(m.id) || !LIST_ITEM.test(m.id)) continue
       seen.add(m.id)
-      out.push({ value: m.id, label: m.label, hint: m.label === m.id ? undefined : m.id })
+      const label = shownText(m.label)
+      out.push({ value: m.id, label, hint: label === m.id ? undefined : m.id })
     }
   }
   return out
@@ -278,7 +281,8 @@ export function JobsFilterBar({ filters, onChange, sources }: JobsFilterBarProps
   const setDay = (key: "from" | "to", value: string) => set({ [key]: DAY_TEXT.test(value) ? value : undefined })
 
   const types = useMemo(() => typeOptions(filters.kind), [filters.kind])
-  const models = useMemo(() => modelOptions(filters.line), [filters.line])
+  const shownText = useShownCatalogText()
+  const models = useMemo(() => modelOptions(filters.line, shownText), [filters.line, shownText])
   const lines = useMemo(() => modelLines().map((l) => l.line), [])
   const sourceOptions = useMemo<Option[]>(
     () => sources.filter((s) => LIST_ITEM.test(s.key)).map((s) => ({ value: s.key, label: s.label, hint: String(s.count) })),

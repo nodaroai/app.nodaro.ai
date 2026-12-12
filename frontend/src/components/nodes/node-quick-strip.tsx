@@ -8,7 +8,7 @@ import { nodeHasPromptField } from "@/lib/prompt-fields"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useWiredSettings, wiredFieldSources } from "@/hooks/use-wired-settings"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
-import { getModel } from "@nodaro/shared/model-catalog"
+import { useCatalogModelLabel } from "@/lib/catalog-model-text"
 import { useT } from "@/lib/i18n"
 
 /**
@@ -57,10 +57,11 @@ export function NodeQuickStrip({ nodeId, credits, creditsEstimate, isRunning, ch
   const localizeNode = useLocalizeNodeLabel()
   const settings = useWiredSettings(nodeId, node?.type ?? "", data)
   const wiredFrom = wiredFieldSources(settings, localizeNode)
+  const catalogLabel = useCatalogModelLabel()
   const refused = settings.problem
   const refusedReason = refused
     ? t("node.settingsProviderRefused", {
-        model: getModel(refused.value)?.label ?? refused.value,
+        model: catalogLabel(refused.value),
         source: localizeNode(settings.labels[refused.sourceId] ?? "provider"),
       })
     : undefined

@@ -20,9 +20,16 @@
 // behalf. The reads carry addresses and what people run, so they answer an
 // admin signed in to the app only (never an API or app token), and never list
 // the deployment's payer account except to itself, as on the users page.
+//
+// Where provider details are hidden (lib/provider-details.ts), nothing here
+// names a provider: no ceiling per provider and no bound for one in the
+// configuration, no provider rows in live usage, no provider on a user's
+// entries, no providers view of the history (asked for, it is a view that does
+// not exist), and the ceiling route is not registered (404).
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { config, hasCredits } from "../../lib/config.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { cancelOwnedJob, cancelRunningChildJobs } from "../../lib/cancel-job.js"
 import { deploymentPayerId } from "../../lib/deployment-payer.js"
 import { noteLaneColumnError } from "../../lib/concurrency-lanes/columns.js"
@@ -152,11 +159,34 @@ const NOT_THIS_ENVIRONMENT = {
 }
 
 const jobParams = z.object({ jobId: z.string().uuid() })
+// Longer windows are clamped to what the history keeps.
+const historyDays = z.coerce.number().int().min(1).optional().transform((d) => Math.min(d ?? HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS))
 const historyQuery = z.object({
-  // Longer windows are clamped to what the history keeps.
-  days: z.coerce.number().int().min(1).optional().transform((d) => Math.min(d ?? HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS)),
+  days: historyDays,
   view: z.enum(["users", "providers"]).default("users"),
 }).strict()
+/** With provider details hidden the providers view does not exist: asking for it is refused as any unknown view is. */
+const usersOnlyHistoryQuery = z.object({ days: historyDays, view: z.enum(["users"]).default("users") }).strict()
+
+type LaneUser = NonNullable<Awaited<ReturnType<LiveUsage["user"]>>>
+
+/** The configuration without the ceiling of each provider (keyed by its name) or the bound of one. */
+function configWithoutProviders<T extends { readonly providerCeilings: unknown; readonly bounds: typeof CONFIG_BOUNDS }>(answer: T) {
+  const { providerCeilings: _ceilings, bounds, ...rest } = answer
+  const { providerCeiling: _bound, ...otherBounds } = bounds
+  return { ...rest, bounds: otherBounds }
+}
+
+/** Live usage without its rows per provider. */
+function liveWithoutProviders<T extends { readonly providers: unknown }>(report: T): Omit<T, "providers"> {
+  const { providers: _providers, ...rest } = report
+  return rest
+}
+
+/** One user's entries without the provider each runs on. */
+function userWithoutProviders(user: LaneUser) {
+  return { ...user, lines: user.lines.map((line) => ({ ...line, entries: line.entries.map(({ provider: _provider, ...entry }) => entry) })) }
+}
 
 /** The deployment's payer account when the caller is not that account: hidden from it. */
 function hiddenPayerFor(req: FastifyRequest): string | null {
@@ -167,6 +197,37 @@ function hiddenPayerFor(req: FastifyRequest): string | null {
 export interface AdminLanesRoutesOptions {
   /** Test seams for Live usage; production uses this process's gate, Redis and database. */
   live?: Partial<LiveUsageDeps>
+}
+
+/** PUT /v1/admin/lanes/providers/:provider: one provider's platform ceiling (null removes it). */
+function registerCeilingRoute(app: FastifyInstance): void {
+  app.put("/v1/admin/lanes/providers/:provider", { preHandler: requirePlatformOperator }, async (req, reply) => {
+    const params = providerParams.safeParse(req.params)
+    if (!params.success) return reply.status(400).send(invalid(params.error))
+    const body = ceilingBody.safeParse(req.body)
+    if (!body.success) return reply.status(400).send(invalid(body.error))
+    const { provider } = params.data
+    const { ceiling } = body.data
+    const { error } = ceiling === null
+      ? await supabase.from("lane_provider_ceilings").delete().eq("provider", provider)
+      : await supabase.from("lane_provider_ceilings").upsert({ provider, ceiling, updated_at: new Date().toISOString() }, { onConflict: "provider" })
+    if (error) return sendInternalError(reply, req, error, "Failed to save the provider ceiling")
+    // Drop the cached table first, so the gate gets the ceilings just written.
+    invalidateLaneConfigCache()
+    let applied = true
+    try {
+      // A failed read leaves the gate's ceilings as they are (never cleared to
+      // `{}`); the mirror copies the table within 30 s.
+      const ceilings = await providerCeilingsForGate()
+      if (ceilings === null) applied = false
+      else await concurrencyGate().setProviderCeilings(ceilings)
+    } catch (err) {
+      // Saved; the enforcement mirror copies it into the gate within 30 s.
+      req.log.warn({ err }, "provider ceiling saved but not yet copied into the gate")
+      applied = false
+    }
+    return { provider, ceiling, applied }
+  })
 }
 
 /** This environment's switch: the setting, or the gate's flag when the database cannot be read. */
@@ -190,7 +251,7 @@ export async function adminLanesRoutes(app: FastifyInstance, opts: AdminLanesRou
         enforcedNow(),
         enforcementPreconditions(),
       ])
-      return {
+      const answer = {
         plans,
         envSizes: editable ? null : envLaneSizes(),
         providerCeilings: ceilings,
@@ -209,6 +270,7 @@ export async function adminLanesRoutes(app: FastifyInstance, opts: AdminLanesRou
         sharedAcrossEnvironments: true,
         bounds: CONFIG_BOUNDS,
       }
+      return providerDetailsHidden() ? configWithoutProviders(answer) : answer
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to read the lane configuration")
     }
@@ -280,7 +342,8 @@ export async function adminLanesRoutes(app: FastifyInstance, opts: AdminLanesRou
   app.get("/v1/admin/lanes/live", { preHandler: requireAdmin, config: LIVE_LIMIT }, async (req, reply) => {
     if (req.authKind !== "jwt") return reply.status(403).send(IN_APP_ONLY)
     try {
-      return await live.live({ hiddenUserId: hiddenPayerFor(req) })
+      const report = await live.live({ hiddenUserId: hiddenPayerFor(req) })
+      return providerDetailsHidden() ? liveWithoutProviders(report) : report
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to read live lane usage")
     }
@@ -312,7 +375,7 @@ export async function adminLanesRoutes(app: FastifyInstance, opts: AdminLanesRou
       const user = await live.user(params.data.id, entries ?? [], { hiddenUserId })
       if (!user) return reply.status(404).send(NO_SUCH_USER)
       return {
-        ...user,
+        ...(providerDetailsHidden() ? userWithoutProviders(user) : user),
         env: history.env(),
         linesAvailable: entries !== null,
         // Cloud only (null elsewhere, or when it could not be read): the user's own override row.
@@ -326,7 +389,8 @@ export async function adminLanesRoutes(app: FastifyInstance, opts: AdminLanesRou
 
   app.get("/v1/admin/lanes/history", { preHandler: requireAdmin, config: LIVE_LIMIT }, async (req, reply) => {
     if (req.authKind !== "jwt") return reply.status(403).send(IN_APP_ONLY)
-    const query = historyQuery.safeParse(req.query ?? {})
+    const raw = req.query ?? {}
+    const query = providerDetailsHidden() ? usersOnlyHistoryQuery.safeParse(raw) : historyQuery.safeParse(raw)
     if (!query.success) return reply.status(400).send(invalid(query.error))
     try {
       return query.data.view === "providers"
@@ -414,33 +478,9 @@ export async function adminLanesRoutes(app: FastifyInstance, opts: AdminLanesRou
   })
 
   // --------------------------------------------------------- ceilings
-  app.put("/v1/admin/lanes/providers/:provider", { preHandler: requirePlatformOperator }, async (req, reply) => {
-    const params = providerParams.safeParse(req.params)
-    if (!params.success) return reply.status(400).send(invalid(params.error))
-    const body = ceilingBody.safeParse(req.body)
-    if (!body.success) return reply.status(400).send(invalid(body.error))
-    const { provider } = params.data
-    const { ceiling } = body.data
-    const { error } = ceiling === null
-      ? await supabase.from("lane_provider_ceilings").delete().eq("provider", provider)
-      : await supabase.from("lane_provider_ceilings").upsert({ provider, ceiling, updated_at: new Date().toISOString() }, { onConflict: "provider" })
-    if (error) return sendInternalError(reply, req, error, "Failed to save the provider ceiling")
-    // Drop the cached table first, so the gate gets the ceilings just written.
-    invalidateLaneConfigCache()
-    let applied = true
-    try {
-      // A failed read leaves the gate's ceilings as they are (never cleared to
-      // `{}`); the mirror copies the table within 30 s.
-      const ceilings = await providerCeilingsForGate()
-      if (ceilings === null) applied = false
-      else await concurrencyGate().setProviderCeilings(ceilings)
-    } catch (err) {
-      // Saved; the enforcement mirror copies it into the gate within 30 s.
-      req.log.warn({ err }, "provider ceiling saved but not yet copied into the gate")
-      applied = false
-    }
-    return { provider, ceiling, applied }
-  })
+  // A ceiling is set per provider, by its name: where provider details are
+  // hidden the route is not there at all.
+  if (!providerDetailsHidden()) registerCeilingRoute(app)
 
   // --------------------------------------------------------- overrides
   app.put("/v1/admin/lanes/users/:id", { preHandler: requirePlatformOperator }, async (req, reply) => {

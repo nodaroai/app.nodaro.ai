@@ -8,7 +8,8 @@ import { ImageIcon, Loader2, AlertCircle, ShieldAlert, X, Scissors, LayoutGrid, 
 import { HandleWithPopover, HANDLE_COLORS, TEXT_HANDLE_COLOR } from "./handle-with-popover"
 import { isValidGenerateImageConnection } from "@/lib/generate-image-handles"
 import { VISUAL_PARAMETER_PICKER_NODE_TYPES } from "@/lib/parameter-picker-types"
-import { IMAGE_MODEL_ROLE_DEFAULTS, getModel } from "@nodaro/shared/model-catalog"
+import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import { useCatalogModelLabel } from "@/lib/catalog-model-text"
 
 // Stable, module-level `accepts` predicates for each typed handle. Defining
 // these outside the component avoids creating fresh arrow refs on every
@@ -106,9 +107,8 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
   // no non-null assertions (a policy block has no other provider to try).
   const suggestedProvider =
     hint?.kind === "safety-block" ? hint.suggestedProvider : undefined
-  const suggestedProviderLabel = suggestedProvider
-    ? (getModel(suggestedProvider)?.label ?? suggestedProvider)
-    : undefined
+  const catalogLabel = useCatalogModelLabel()
+  const suggestedProviderLabel = suggestedProvider ? catalogLabel(suggestedProvider) : undefined
   const openImageEdit = useWorkflowStore((s) => s.openImageEdit)
   const addCharacterDefinition = useWorkflowStore((s) => s.addCharacterDefinition)
   useWorkflowStore((s) => s.characterDefinitions)

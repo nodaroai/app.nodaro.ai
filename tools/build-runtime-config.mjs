@@ -56,6 +56,18 @@ export function movedPages(env) {
 }
 
 /**
+ * HIDE_PROVIDER_DETAILS read by the server's rule (providerDetailsHidden in
+ * backend/src/lib/provider-details.ts), restated (this file imports no
+ * package); the contract test holds the two equal. Off for unset, blank,
+ * `false` or `0` (any case, spaces around ignored); any other value is on, so
+ * a typo never shows what it was meant to hide.
+ */
+export function hidesProviderDetails(value) {
+  const read = (typeof value === "string" ? value : "").trim().toLowerCase()
+  return read !== "" && read !== "false" && read !== "0"
+}
+
+/**
  * The surface block is a VERBATIM pass-through (SAI-3 / H10). RUNTIME_SURFACE_PROFILE
  * is no longer the operator's NODARO_SURFACE_PROFILE env: start.sh fills it from
  * backend/dist/lib/print-surface-profile.js — the backend's OWN resolved profile
@@ -99,6 +111,11 @@ export function buildRuntimeConfig(env) {
     // strict way as config.ts. Off → no key, so the editor keeps the rule off.
     previewStopRule:
       env.RUNTIME_PREVIEW_STOP_RULE === "true" || env.RUNTIME_PREVIEW_STOP_RULE === "1" ? true : undefined,
+    // The deployment hides its provider details: start.sh passes the server's
+    // own HIDE_PROVIDER_DETAILS, read by the server's rule, so the browser knows
+    // it from its first render instead of once GET /v1/billing/surface answers.
+    // Off → no key, so every other /config.js is unchanged.
+    providerDetailsHidden: hidesProviderDetails(env.RUNTIME_HIDE_PROVIDER_DETAILS) ? true : undefined,
     // The backend's answer, carried as it is (print-surface-profile.js
     // --media-origin): the https origin of the deployment's media host on a
     // white-label surface, "" everywhere else, so no other /config.js changes.

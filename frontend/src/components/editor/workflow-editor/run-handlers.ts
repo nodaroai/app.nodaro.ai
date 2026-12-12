@@ -59,6 +59,7 @@ import { applyEdlRunCutFields, applyEdlTakeTranscriptField } from "@/lib/apply-e
 import { runOutputTaskFields, usecaseResultIsText } from "@nodaro/render-rules"
 import { usecaseFailedRunFields, usecaseRestoredResults, usecaseTextRunPatch } from "@/lib/use-case-run-result"
 import { carriesRowStamps, runMediaRows, runResultIdentity, runResultRowIdentity } from "@/lib/run-result-identity"
+import { outputTaskIdOf } from "@/lib/job-output-task"
 import { isJsonRunResultType, jobRunOutput, jsonRunResultPatch, unitBatchClearFields, unitSideJobFields, unitSideListRowFields, unitSideRunFields } from "@/lib/json-run-result"
 import { UNIT_BATCH_FIELDS } from "@/lib/unit-compose"
 import { UGC_JOB_RESULT_TYPES, UGC_PATCH_REPLACES_GENERIC, isUgcFinishNode, ugcCreatorShowsRun, ugcJobMayLand, ugcJobNoOutputMessage, ugcJobResultPatch, ugcRunPatch, ugcStopPatch } from "@/lib/ugc-run-patch"
@@ -2186,6 +2187,8 @@ export interface NodeExecutionState {
     sunoTaskId?: string;
     /** Every Suno track's id (#819) — `sunoTrackId` alone is always track #1. */
     sunoTracks?: Array<{ id?: string }>;
+    /** The run's provider task where the deployment hides its provider details, in place of `kieTaskId` (lib/job-output-task.ts). */
+    providerTaskId?: string;
     kieTaskId?: string;
     thumbnailUrl?: string;
     paramOutputs?: Record<string, string>;
@@ -2522,10 +2525,12 @@ function syncNodeStatesToStore(
         // The run's own output task: a generation's on `kieTaskId`; an Extend
         // or Upscale Video node's on `outputKieTaskId` — its `kieTaskId` is the
         // task it works ON, never overwritten (render-rules upstream-task.ts).
-        if (state.output.kieTaskId) {
-          const ownTask = runOutputTaskFields(nodeType, state.output.kieTaskId);
+        // The output names it `providerTaskId` or `kieTaskId` (lib/job-output-task.ts).
+        const outputTask = outputTaskIdOf(state.output);
+        if (outputTask) {
+          const ownTask = runOutputTaskFields(nodeType, outputTask);
           if (Object.keys(ownTask).length > 0) Object.assign(updates, ownTask);
-          else updates.kieTaskId = state.output.kieTaskId;
+          else updates.kieTaskId = outputTask;
         }
         if (state.output.previewItems)
           updates.previewItems = state.output.previewItems;

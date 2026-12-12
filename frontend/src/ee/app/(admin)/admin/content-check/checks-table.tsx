@@ -14,6 +14,8 @@
  * - Held files: on a blocked result with at least one file held for review
  *   (its hold's state and held count, read by the server with the page),
  *   opened in a dialog (held-files-dialog.tsx).
+ * - Supplier: shown only where the page names suppliers (never where the
+ *   deployment hides its provider details).
  * - In its own scroll box, so a phone scrolls the table and never the page.
  */
 import { Link } from "react-router-dom"
@@ -47,12 +49,14 @@ function accountLabel(row: ContentCheckListRow): string {
 function CheckRow({
   row,
   showCharge,
+  showSupplier,
   reviewing,
   onReview,
   onOnlyAccount,
 }: {
   row: ContentCheckListRow
   showCharge: boolean
+  showSupplier: boolean
   reviewing: boolean
   onReview(review: ContentCheckReviewValue | null): void
   onOnlyAccount(user: { id: string; label: string }): void
@@ -72,7 +76,7 @@ function CheckRow({
       </td>
       <td className={CELL}>{row.level ?? NONE}</td>
       <td className={CELL}>{row.checkerVerdict ?? NONE}</td>
-      <td className={CELL}>{supplierLabel(row.supplier)}</td>
+      {showSupplier && <td className={CELL}>{supplierLabel(row.supplier)}</td>}
       <td className={CELL}>
         <span className="inline-block max-w-40 truncate align-bottom" title={row.model ?? undefined}>{row.model ?? NONE}</span>
       </td>
@@ -138,6 +142,7 @@ export function ChecksTable({
   offset,
   limit,
   showCharge,
+  showSupplier,
   reviewingId,
   onPage,
   onReview,
@@ -148,13 +153,15 @@ export function ChecksTable({
   offset: number
   limit: number
   showCharge: boolean
+  /** Whether to show each check's supplier: never where the deployment hides its provider details. */
+  showSupplier: boolean
   /** The check whose review is being saved, if any. */
   reviewingId: string | null
   onPage(offset: number): void
   onReview(id: string, review: ContentCheckReviewValue | null): void
   onOnlyAccount(user: { id: string; label: string }): void
 }) {
-  const columns = ["Time", "Hook", "Decision", "Level", "Checker verdict", "Supplier", "Model", "User", "Job", ...(showCharge ? ["Charge kept"] : []), "Review"]
+  const columns = ["Time", "Hook", "Decision", "Level", "Checker verdict", ...(showSupplier ? ["Supplier"] : []), "Model", "User", "Job", ...(showCharge ? ["Charge kept"] : []), "Review"]
   const last = Math.min(offset + limit, total)
   return (
     <div className="space-y-2">
@@ -176,6 +183,7 @@ export function ChecksTable({
                   key={row.id}
                   row={row}
                   showCharge={showCharge}
+                  showSupplier={showSupplier}
                   reviewing={reviewingId === row.id}
                   onReview={(review) => onReview(row.id, review)}
                   onOnlyAccount={onOnlyAccount}

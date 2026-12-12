@@ -151,6 +151,11 @@ export interface BillingSurface {
   mountCostTab: boolean
   /** One billing account pays for every user here. */
   deploymentPayer: boolean
+  /**
+   * Present, and `true`, only on a deployment that hides which provider served
+   * a generation and what a generation cost it; absent everywhere else.
+   */
+  providerDetailsHidden?: true
 }
 
 /** One row of {@link BillingAccountSummary.byCategory}. */

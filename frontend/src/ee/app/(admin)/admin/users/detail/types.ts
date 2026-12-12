@@ -164,19 +164,31 @@ export interface ProfitResponse {
   /** Whether what the app recorded is what the payment provider has; null or absent while it cannot be said. */
   readonly provider?: { readonly until: string; readonly recorded: number; readonly provider: number; readonly matches: boolean } | null
   readonly netRevenue: number
-  readonly cost: { readonly succeeded: number; readonly failed: number; readonly open: number; readonly total: number }
-  readonly freeCreditCost: number
+  /**
+   * What their jobs cost the platform, and what is worked out from it (the free
+   * credits' cost, the profit; the cost of each kind and month below): all
+   * absent where the deployment hides its provider details.
+   */
+  readonly cost?: { readonly succeeded: number; readonly failed: number; readonly open: number; readonly total: number }
+  readonly freeCreditCost?: number
   /** `not-paid-yet`: the account has not paid, so the free credits paid for every job. */
-  readonly freeCreditCostBasis: "jobs-before-first-payment" | "not-paid-yet"
-  readonly profit: number
-  readonly profitExcludesFees: boolean
+  readonly freeCreditCostBasis?: "jobs-before-first-payment" | "not-paid-yet"
+  readonly profit?: number
+  readonly profitExcludesFees?: boolean
   readonly credits: {
     readonly received: { readonly plan: number; readonly topUps: number; readonly freeGrant: number; readonly other: number }
     readonly used: number
   }
-  readonly byKind: readonly { readonly kind: MediaKind; readonly count: number; readonly credits: number; readonly cost: number }[]
-  readonly trend: readonly { readonly month: string; readonly revenue: number; readonly refunds: number; readonly cost: number }[]
+  readonly byKind: readonly { readonly kind: MediaKind; readonly count: number; readonly credits: number; readonly cost?: number }[]
+  readonly trend: readonly { readonly month: string; readonly revenue: number; readonly refunds: number; readonly cost?: number }[]
   readonly truncated: boolean
+}
+
+/** The same, with what their jobs cost the platform in it. */
+export type CostedProfit = ProfitResponse & {
+  readonly cost: NonNullable<ProfitResponse["cost"]>
+  readonly freeCreditCost: number
+  readonly profit: number
 }
 
 export type PurchaseKind = "plan" | "credits" | "auto-recharge" | "refund"

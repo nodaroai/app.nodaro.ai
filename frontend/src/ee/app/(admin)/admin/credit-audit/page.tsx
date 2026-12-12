@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { getAuthHeaders } from "@/lib/api"
+import { ProviderDetailPage } from "@/ee/components/admin/provider-detail-page"
 import { Loader2, AlertTriangle, CheckCircle, HelpCircle, TrendingDown, TrendingUp, Download, Trash2 } from "lucide-react"
 import { LlmAuditTable, LLM_AUDIT_DAYS, type LlmAuditResult } from "./llm-audit-table"
 
@@ -135,7 +136,19 @@ function formatPeriod(minutes: number): string {
   return `${Math.round(minutes / 1440)}d`
 }
 
+/**
+ * Not served where the deployment hides its provider details: the page then says so, asks for nothing, and neither
+ * reads nor shows the audit an earlier visit kept in this browser (`STORAGE_KEY`), which weighs providers' costs.
+ */
 export default function AdminCreditAudit() {
+  return (
+    <ProviderDetailPage title="Credit Audit">
+      <CreditAuditScreen />
+    </ProviderDetailPage>
+  )
+}
+
+function CreditAuditScreen() {
   const [token, setToken] = useState("")
   const [lookbackMinutes, setLookbackMinutes] = useState(10080) // 7 days
   const fieldId = useId()

@@ -172,7 +172,7 @@ here for each one anyway.
 | `EDITOR_PROJECTS_S3_ENDPOINT` / `EDITOR_PROJECTS_S3_REGION` | existing R2 settings | S3-compatible endpoint and region for the editor-projects bucket. |
 | `EDITOR_PROJECTS_S3_ACCESS_KEY_ID` / `EDITOR_PROJECTS_S3_SECRET_ACCESS_KEY` | existing R2 credentials | Server-side credentials for the editor-projects bucket. Prefer credentials restricted to that bucket. |
 | `EDITOR_PROJECTS_S3_FORCE_PATH_STYLE` | existing R2 setting | Enable with `true` or `1` for an S3-compatible store that requires path-style addressing. |
-| `RUNTIME_ENV` | `RAILWAY_ENVIRONMENT_NAME`, else `local` | Names this deployment. Only matters when two installs share ONE database but have SEPARATE Redis instances (a staging + production pair): each install's stale-execution sweeps then reconcile only the runs it created or its own orchestrator claimed, instead of marking the other install's healthy executions "orphaned". On Railway, `RAILWAY_ENVIRONMENT_NAME` already supplies it — set `RUNTIME_ENV` yourself only elsewhere. Every container of one install (API, workers, orchestrator) must use the SAME value. A [webhook endpoint](./webhooks.md) belongs to the install that created it (only that install lists it, sends to it and can open its secret), so renaming `RUNTIME_ENV` hides the endpoints created under the old name. It also decides which install settles a duplicate subscription: only where the runtime environment is `production` (an install off Railway sets `RUNTIME_ENV=production`) is a second subscription for an account that already has a live one cancelled and its first invoice refunded, and only one the checkout sold within the last seven days; any other is granted nothing, stays recorded as unpaid (`incomplete`) and is left to a person. |
+| `RUNTIME_ENV` | `RAILWAY_ENVIRONMENT_NAME`, else `local` | Names this deployment. Only matters when two installs share ONE database but have SEPARATE Redis instances (a staging + production pair): each install's stale-execution sweeps then reconcile only the runs it created or its own orchestrator claimed, instead of marking the other install's healthy executions "orphaned". On Railway, `RAILWAY_ENVIRONMENT_NAME` already supplies it — set `RUNTIME_ENV` yourself only elsewhere. Every container of one install (API, workers, orchestrator) must use the SAME value. A [webhook endpoint](./webhooks.md) belongs to the install that created it (only that install lists it, sends to it and can open its secret), so renaming `RUNTIME_ENV` hides the endpoints created under the old name. It also decides which install settles a duplicate subscription: only where the runtime environment is `production` (an install off Railway sets `RUNTIME_ENV=production`) is a second subscription for an account that already has a live one cancelled and its first invoice refunded, and only one the checkout sold within the last seven days; any other is granted nothing, stays recorded as unpaid (`incomplete`) and is left to a person. And it decides which install writes the database's copy of `HIDE_PROVIDER_DETAILS`: only one whose runtime environment is `production` (see [Hiding provider details](#hiding-provider-details-hide_provider_details)). |
 | `SCHEDULE_TRIGGERS_ENABLED` | on — except on a Railway environment not named `production` | Whether this install fires scheduled workflows (Schedule Trigger nodes and schedule triggers made through the API). Unset: an install off Railway fires them, and on Railway only the environment named `production` does — a staging environment that shares production's database must not run production users' schedules on its own build. `true` / `1` turns it on anywhere, `false` / `0` turns it off anywhere; any other value stops the API from starting. Two installs that both fire the same database are still safe: each tick is claimed atomically, so only one of them starts the run. Restart to apply |
 | `DEFAULT_SEND_COST_CHECK` | `enforce` | Cloud edition only. Before a video run of a model that can be routed is sent to its default provider, its charge is held to what that provider bills for it. `enforce` (the default): a run charged below that cost is stopped before anything is generated, and its hold is returned in full. `report`: nothing is stopped; each such run is logged on one line starting `[default-send-cost] BELOW_COST`, with the model, its price id, its charge and the cost. `off`: no check. Every run the check finds is logged the same way, whichever of the first two is set. A run whose length the model picks is checked at the model's longest length, the length it is priced at. A run with a reference video is checked only where the reference clips' lengths are known and the model's price has no reference dimension; any other is not checked. Any other value stops the API from starting. Restart to apply |
 | `CLIENT_IP_HEADER` | unset (Railway: `x-real-ip`, set by the image) | A header your platform's edge proxy uses to state the real client address. Trusted only from `CLIENT_IP_HEADER_FROM` hops — see §3, "How the backend picks the client address". `none` (or empty) switches it off, also on Railway |
@@ -242,7 +242,8 @@ here for each one anyway.
 | `FIGMA_PLUGIN_OAUTH_CLIENT_ID` | `""` = plugin connect off | client_id of the developer app the Figma plugin connects through; the app must list `<PUBLIC_URL>/v1/oauth/plugin/callback` in its redirect URIs and request `jobs:read`, `assets:read`, `assets:write`, `credits:read` — see the [plugin connect handshake](./oauth-flow.md#plugin-connect-handshake-figma) |
 | `COMMUNITY_CONNECT_ENABLED` | off | **Cloud side only** — accept community-instance connections |
 | `PLATFORM_OWNER_EMAIL` | `""` | Business/Cloud — the super_admin no other admin can demote; empty = none |
-| `PLATFORM_OPERATOR_EMAILS` | `""` | Comma-separated emails allowed to reach the **money** admin routes (credit grants, tier/role changes, model pricing and cost settings) on a deployment that sets `billing.payerAccount`. Those routes additionally require a non-federated account, so an identity the deployment's own SSO provider asserts can never reach them — and on such a deployment an SSO assertion for an address on this list is refused rather than newly linked, so the operator account cannot become federated and lock itself out (an operator account already linked to the provider is unaffected). Empty falls back to `PLATFORM_OWNER_EMAIL`; empty with no owner closes the money routes to everyone. Inert on deployments with no payer account. |
+| `PLATFORM_OPERATOR_EMAILS` | `""` | Comma-separated emails allowed to reach the **money** admin routes (credit grants, tier/role changes, model pricing and cost settings) on a deployment that sets `billing.payerAccount`. Those routes additionally require a non-federated account, so an identity the deployment's own SSO provider asserts can never reach them — and on such a deployment an SSO assertion for an address on this list is refused rather than newly linked, so the operator account cannot become federated and lock itself out (an operator account already linked to the provider is unaffected). Empty falls back to `PLATFORM_OWNER_EMAIL`; empty with no owner closes the money routes to everyone. Inert on deployments with no payer account, except where the deployment hides its provider details (`HIDE_PROVIDER_DETAILS`): there the admins it names, and no one else (not `PLATFORM_OWNER_EMAIL`), decide a run held for its settlement, payer or not. |
+| `HIDE_PROVIDER_DETAILS` | off | Made for a white-label deployment whose admins are a customer's people. `true` or `1` hides from everyone who uses the deployment, its admins included, which provider served each generation, what a generation cost the platform, and the routing between providers: those admin screens are not served (a 404), the admin answers that include them leave them out, and every error a user or an admin reads says "the provider" instead of a provider's name. What runs is unchanged: routing, prices and charges work the same either way. `false`, `0`, unset or blank changes nothing; any other value stops the API from starting. Set it on every service of the deployment (the API, which also serves the site, and every worker); a self-hosted install also sets `RUNTIME_ENV=production` so the database side applies. See [Hiding provider details](#hiding-provider-details-hide_provider_details). Restart to apply |
 | `SITE_ANALYTICS_SERVICE_ACCOUNT_JSON` · `SITE_ANALYTICS_GA4_PROPERTY_ID` · `SITE_ANALYTICS_SEARCH_CONSOLE_SITE` | `""` (the page explains the setup) | Business/Cloud — the admin panel's **Site Analytics** page: the site's Google Analytics traffic and Search Console search data, read on the server so every admin sees them without a Google login. In order: the key file of a Google service account (the JSON as downloaded, or its base64), the GA4 property **number** (not the `G-…` measurement id), and the Search Console site as Search Console names it (`sc-domain:example.com` or `https://example.com/`). One-time setup: turn on the Google Analytics Data API and the Google Search Console API in the service account's project, add its email as a **Viewer** on the GA4 property, and add it as a user (Restricted is enough) on the Search Console site. Read on first use, so a wrong value shows on the page instead of stopping the API |
 | `ANALYTICS_WAREHOUSE_SERVICE_ACCOUNT_JSON` · `ANALYTICS_WAREHOUSE_PROJECT_ID` · `ANALYTICS_WAREHOUSE_DATASET` · `ANALYTICS_WAREHOUSE_LOCATION` | `""` (nothing is copied) · `""` (the key's own project) · `analytics` · `EU` | Cloud only — the BigQuery dataset the nightly run copies the customer numbers' rows to: see [Customer numbers (Cloud)](#customer-numbers-cloud). In order: the key file of a Google service account (the JSON as downloaded, or its base64), the Google Cloud project's id, the dataset's name (lower case letters, digits and `_`), and where it is kept (`EU`, `US` or a region such as `europe-west1`), which cannot be changed once it exists. The numbers themselves need none of these. Read on first use, so a wrong value shows on Admin → Numbers instead of stopping the API |
 | `CLARITY_EXPORT_TOKEN` | `""` (not read) | Cloud only — Microsoft Clarity's own daily totals, beside the customer numbers: the Data Export API token of the site's project (Clarity → Settings → Data Export; a project admin makes it). Four of the ten requests a day are used, once a night; nobody is named in them |
@@ -1116,6 +1117,124 @@ old address keeps serving the old file from the cache. To withdraw a mark, take
 its id out of the declaration (its `logoUrl` returns to `null` once the
 declaration is read again, within a minute) or delete the file (within the
 same five-minute window).
+
+### Hiding provider details (`HIDE_PROVIDER_DETAILS`)
+
+For a white-label deployment whose admins are a customer's people. With
+`HIDE_PROVIDER_DETAILS=true`, nobody who uses the deployment, its admins
+included, can see which provider served a generation, what a generation cost
+the platform, or that generations are routed between providers.
+
+- **Admin screens that are not served.** Their routes are not registered, so
+  they answer 404 like any route that does not exist, and the admin menu leaves
+  them out: Video Route, the provider credit balance, Credit Audit, the motion
+  price check, Provider Safety, Credit Anomalies, the provider invoices on
+  Numbers, and the per-provider ceilings of Live Usage. Screens a private
+  plugin adds about providers and routing are left out the same way (see
+  below).
+- **Admin answers that leave fields out.** Jobs and the review queue (the
+  provider, its task and its cost, how the job was routed, its recovery notes,
+  and the run's price breakdown), app reports, Models and pricing (each price
+  is shown and typed as what users are charged: the price list's own price,
+  the provider's cost and every figure derived from them are left out, a price
+  the platform sets is shown but cannot be changed there, and a price named
+  for the lane a call runs on is not listed), Content Check (which supplier a
+  check was for), Live Usage (per-provider rows), Settings (the provider,
+  routing and cost settings are absent, and a request for one answers 404),
+  Numbers and the admin's analytics (cost figures and their exports; the
+  customers at risk are ordered by what they paid, and a run whose model is
+  known only by its provider reads "other"), the nightly copy to the data
+  warehouse (the provider and cost columns and tables are left out) and a
+  user's money page. A filter by provider is read as if it were not there, and
+  the jobs search never finds a job by a provider's name. Wherever a price id
+  is served (the admin Usage page, the warehouse copy, a person's own credit
+  history and usage summary, the paying account's billing usage and price
+  list), one named for the lane a call ran on reads as the same call with no
+  lane named, and no provider is named beside it; the billing price list
+  leaves such prices out.
+- **Held settlements.** A routed run held for its settlement is listed and
+  decided only by the admins `PLATFORM_OPERATOR_EMAILS` names, whether or not
+  the deployment has a payer account: `GET /v1/admin/video-route/holds` lists
+  the held runs with what each decision would charge, and
+  `POST /v1/admin/video-route/holds/:jobId` decides one. To every other admin
+  those routes do not exist. With no one named, a held run stays held.
+- **Text a user or an admin reads.** A job's error and its details, the
+  notice beside a result that was cut short or came back unchanged, a node's
+  or a run's error, an error answer, the error event of a stream, a webhook's
+  body (one sent now or one recorded earlier), a shared result, a trend run,
+  what a plugin reads of a job, and the job views of the MCP tools say "the
+  provider" where they would name one, and the model and node lists name none.
+  A model's name drops a "(via …)" that names the provider serving it, a
+  message that names a provider's key (`KIE_API_KEY`, …) says "the provider
+  key", and a sentence that only says a run was routed reads without it.
+- **The keys of a served job.** A job's input and result carry the task they
+  continue from, or made, as `providerTaskId` alone, never under a provider's
+  name, and none of a provider's own flags; a long video's progress keeps only
+  how far it got and its plan; and no job carries its price breakdown. A job
+  someone else made carries no task at all, whether an admin reads it (the
+  jobs routes, the run lists, gallery reports) or anyone reads it from the
+  public gallery: only its owner continues it.
+- **Messages that leave the deployment.** A plugin's Slack posts are not sent
+  (the plugin is answered `not_configured`), and the deployment's own
+  notices (the credits digest included) carry no provider's name, cost or
+  balance.
+- **What runs is unchanged.** Routing, price lookups, holds, charges,
+  settlement and recovery read nothing of this setting (a test keeps it that
+  way). Nothing stored changes either: the rows keep what they keep, and
+  turning the setting off shows everything again.
+- **Where it is read.** Set it on every service of the deployment: the API,
+  which also serves the site, and every worker. The API logs
+  `[provider-details] server: provider details are hidden on this deployment (HIDE_PROVIDER_DETAILS)`
+  at boot. The container also writes it into the site's `/config.js` at boot
+  (`providerDetailsHidden: true`), so the editor and the admin site hide the
+  details from their first screen, and `GET /v1/billing/surface` answers
+  `providerDetailsHidden: true` as well. Off (`false`, `0`, unset or blank),
+  every answer is the same as on a deployment without the setting; any other
+  value stops the API from starting.
+- **Database side.** A signed-in browser can also read some tables straight
+  from the database, without the API. While the setting is on, an admin who
+  reads them that way gets no rows of the settings, the model prices and their
+  history, the credit anomalies, the credit cost audit, app reports or admin
+  alerts; people get none of their own Copilot turn records; and the admin
+  Usage read leaves out each row's provider. The database keeps its own copy
+  of the setting, written each time the API starts, only where the variable is
+  set, and only by an install whose runtime environment is `production`
+  (`RUNTIME_ENV`, or the environment name Railway gives): a staging or local
+  backend that shares the database never changes it, and its log says so when
+  its own setting differs from the copy. A self-hosted install therefore sets
+  `RUNTIME_ENV=production` too. A write that fails (before the database has
+  the update that adds the copy) is tried again for a while. To turn the
+  setting off, start the production API once with it set to `false`; removing
+  the variable leaves the database's copy as it was. Apply the database
+  updates before turning the setting on: the customers-at-risk list needs them
+  too. One limit remains: run node states and saved nodes, which people read
+  for their own runs and the workflows they can open and admins for
+  everyone's, can hold a provider's own wording of an error.
+- **Private plugins.** A plugin is told through `features.providerDetailsHidden`
+  and then serves none of its own screens about providers and routing, and a
+  screen it marks as about providers also answers 404 from the platform
+  itself; a plugin release from before this setting does not know it, so pair
+  the setting with a plugin release that does. A plugin may also name the
+  suppliers it talks to (`services().providerNames`), and those names are
+  replaced in served text like the providers the platform knows itself.
+- **What it does not hide.** A model's id can name the provider that serves
+  it, and the add-node search matches ids, so typing a provider's name can
+  still find such a model. A saved workflow keeps the editor's own field
+  names, three of which name a provider (`kieTaskId`, `outputKieTaskId` and
+  `generateKieTaskId`: the tasks Extend Video, Video Upscale and a voice set
+  up for the music tools continue from), and the editor sends that name when
+  it continues such a result. The price screens answer which prices can be
+  charged exactly, so an admin who asks about many prices in a row can work
+  out the price list's own price behind each one. A person's own result keeps
+  the task it can be continued from, and not every way a model is run gives
+  one, so its owner can tell such results apart. The Schedule Trigger offers
+  to retry on the cheaper lanes only, and its help (served to agents too)
+  says a call can be served on more than one lane. On an install that is not Cloud, the first-run setup and the
+  provider keys page name the providers whose keys they take. A result's link
+  is served as stored and is never rewritten, whatever host it points to.
+  Words a model wrote (a caption, a script, an answer) are served as written,
+  even when they name a provider. And how long an admin's job search takes
+  can still differ with how many stored errors name a provider.
 
 ## Surface profile (`NODARO_SURFACE_PROFILE`)
 
@@ -2617,12 +2736,19 @@ logo is dropped with a warning and the rest of `brand` is kept.
     this site or an `https://` URL. An example may also give `ask` (the words
     the person typed, shown between the two pictures, at most 200
     characters), `title` (at most 80) and `text` (one line under the title,
-    at most 240). At most 6 examples an app, for at most 200 apps: the first
-    6 usable examples of an app, and the first 200 apps that have one. A key
-    that is not an app id, a value that is not a list and an example without
-    both pictures are each dropped alone, with a warning. An `ask`, `title`
-    or `text` that is empty or over its limit is left out, with a warning,
-    and its example is kept. Leave the key out for none.
+    at most 240). A video app's example may give its two clips as well:
+    `beforeVideo` and `afterVideo`, an mp4 each, as a path on this site or
+    an `https://` URL. Each plays over its picture, which stays its poster
+    and what shows when the clip does not load. Add `"phone": true` when the
+    result is upright (9:16), to draw it in a phone's shape; it is read only
+    with `afterVideo`. At most 6 examples an app, for at most 200 apps: the
+    first 6 usable examples of an app, and the first 200 apps that have one.
+    A key that is not an app id, a value that is not a list and an example
+    without both pictures are each dropped alone, with a warning. An `ask`,
+    `title` or `text` that is empty or over its limit, a clip at any other
+    address and a `phone` that is neither `true` nor `false` are each left
+    out, with a warning, and the example is kept. Leave the key out for
+    none.
   - `apps`: the mini apps the deployment offers, by id (`image-upscale`). As
     with `worlds.allow`, **presence is what narrows**: a list offers exactly
     its apps (each still only while the viewer may run it), and `[]` offers

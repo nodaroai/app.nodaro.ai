@@ -1,5 +1,6 @@
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { readProviderJson } from "../transport-error.js"
 
 export interface VoiceRemixOptions {
   outputFormat?: string
@@ -49,7 +50,9 @@ export async function remixVoice(
     throw new Error(`ElevenLabs Voice Remix failed (${response.status}): ${errorText}`)
   }
 
-  const result = (await response.json()) as CreatePreviewsResponse
+  // A connection that drops while the answer arrives is typed by the egress (readProviderJson):
+  // a send that started paid work is never sent again.
+  const result = await readProviderJson<CreatePreviewsResponse>(response)
 
   if (!result.previews || result.previews.length === 0) {
     throw new Error("ElevenLabs Voice Remix returned no previews")

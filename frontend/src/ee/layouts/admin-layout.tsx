@@ -4,6 +4,7 @@ import { useGalleryReportCount } from "@/hooks/queries/use-gallery-queries"
 import { useQuery } from "@tanstack/react-query"
 import { listHeldJobs } from "@/ee/lib/review-api"
 import { ProviderAlertsBanner } from "@/ee/components/admin/provider-alerts-banner"
+import { useProviderDetailsShown } from "@/ee/components/admin/provider-detail-page"
 import { useT } from "@/lib/i18n"
 import type { MessageKey } from "@/lib/i18n/en"
 import {
@@ -76,6 +77,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
 import { useBillingSurface } from "@/hooks/use-billing-surface"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { hasCredits, hasOrganizations, isCloud, isFeatureEnabled } from "@/lib/edition"
 
 const STORAGE_KEY = "nodaro-admin-sidebar-collapsed"
@@ -164,6 +166,20 @@ function useHeldJobCount(enabled: boolean): number {
 /** The company's money and customers: not shown where a deployment pays for everybody, as on the Users page. */
 const COMPANY_NUMBERS: ReadonlySet<string> = new Set(["/admin/numbers", "/admin/weekly"])
 
+/**
+ * The pages whose every figure names a provider, what it cost or the routing between providers: listed only once the
+ * deployment is known to show its provider details (`useProviderDetailsShown`), so never where it hides them, since
+ * the server serves none of them there, and not for a moment while that is still unknown.
+ */
+const PROVIDER_DETAIL_PAGES: ReadonlySet<string> = new Set([
+  "/admin/video-route",
+  "/admin/kie-credits",
+  "/admin/credit-audit",
+  "/admin/motion-price-check",
+  "/admin/provider-safety",
+  "/admin/credit-anomalies",
+])
+
 interface AdminNavItem {
   readonly href: string
   readonly label: string
@@ -190,13 +206,17 @@ function usePluginPanelNav(enabled: boolean): readonly AdminNavItem[] {
 
 export default function AdminLayout() {
   const { surface } = useBillingSurface()
+  const providerDetailsHidden = useProviderDetailsHidden()
+  const providerDetailsShown = useProviderDetailsShown()
   const location = useLocation()
   const pathname = location.pathname
   const navigate = useNavigate()
   const { user, isAdmin, loading, roleLoaded, signOut } = useAuth()
   const panelNav = usePluginPanelNav(Boolean(user?.id) && isAdmin)
   const [panelLang] = usePanelLanguage()
-  const fixedNav: readonly AdminNavItem[] = surface.deploymentPayer === true ? ADMIN_NAV.filter((item) => !COMPANY_NUMBERS.has(item.href)) : ADMIN_NAV
+  const leftOut = (href: string): boolean =>
+    (surface.deploymentPayer === true && COMPANY_NUMBERS.has(href)) || (!providerDetailsShown && PROVIDER_DETAIL_PAGES.has(href))
+  const fixedNav: readonly AdminNavItem[] = ADMIN_NAV.filter((item) => !leftOut(item.href))
   const nav: readonly AdminNavItem[] = [...fixedNav, ...panelNav]
   const [checked, setChecked] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
@@ -537,7 +557,10 @@ export default function AdminLayout() {
             </div>
           </header>
           <main className="flex-1 overflow-auto">
-            <ProviderAlertsBanner enabled={Boolean(user?.id) && isAdmin && hasCredits()} />
+            {/* The alerts name provider accounts: asked for only once the deployment is known to show them. */}
+            {!providerDetailsHidden && (
+              <ProviderAlertsBanner enabled={Boolean(user?.id) && isAdmin && hasCredits() && providerDetailsShown} />
+            )}
             <Outlet />
           </main>
         </div>

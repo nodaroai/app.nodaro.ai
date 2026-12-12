@@ -29,7 +29,7 @@ import { NODE_CREDIT_COSTS, estimateNodeCredits, getCostFactors, isExecutableNod
 import { previewRunnable } from "./preview-gate"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
-import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { isExpandedClone } from "@nodaro/shared/workflow"
 import { USE_CASE_FEE_STATIC_CREDITS, expandUseCaseNodes, isUseCaseNodeType, usecaseFeeCreditId, withUseCaseMembers, type UseCaseExpansion } from "@nodaro/render-rules"
 import { speechPriceIdsFor } from "@/lib/speech-estimate"
@@ -181,7 +181,7 @@ function extend4kRefusal(node: WorkflowNode, allNodes: WorkflowNode[], edges: Wo
   const frame = geminiOmniExtendEstimateSource(node, allNodes, edges, rerunIds).frame
   if (!frame || seedanceExtend4kSourceProblem(provider, data.resolution, frame) === undefined) return undefined
   return tx("vidcfg.extend4kNeeds4kSource", {
-    model: MODEL_CATALOG[provider]?.label ?? provider,
+    model: catalogModelLabel(provider),
     min: SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE,
     w: frame.width,
     h: frame.height,

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { ChevronDown, ChevronUp, Image as ImageIcon, Link2, Loader2, Lock, MonitorSmartphone, QrCode, Square, Trash2, Type, Upload } from "lucide-react"
+import { ChevronDown, ChevronUp, Eye, EyeOff, Image as ImageIcon, Link2, Loader2, Lock, MonitorSmartphone, QrCode, Square, Trash2, Type, Upload } from "lucide-react"
 import { useT } from "@/lib/i18n"
 import { isEditableTarget } from "@/lib/dom-editable"
 import { escapeIsTheStages } from "@/lib/overlay-stage-keys"
@@ -75,6 +75,9 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const upstream = useImageOverlayUpstream(nodeId)
   const [selected, setSelected] = useState<number | null>(initialSelected === undefined ? 0 : initialSelected)
+  /** Layers hidden while editing (the eye on a row): a working aid only, never saved and never applied to the run. */
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set())
+  const toggleHidden = (i: number) => setHidden((h) => { const next = new Set(h); if (next.has(i)) next.delete(i); else next.add(i); return next })
   useEffect(() => {
     if (open && focusContent && initialSelected !== null && initialSelected !== undefined) focusLayerField(initialSelected)
     // Only on open: the caller's intent, not every re-render.
@@ -226,6 +229,8 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
                     onSelect={() => setSelected(i)}
                     onReorder={(d) => reorder(i, d)}
                     onDelete={hasContent(i) ? () => deleteLayer(i) : undefined}
+                    hidden={hidden.has(i)}
+                    onToggleHidden={hasContent(i) ? () => toggleHidden(i) : undefined}
                   />
                 ))}
                 <li className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground rounded-md">
@@ -261,6 +266,7 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
                 onLayerChange={setLayer}
                 onReorder={reorder}
                 onRemove={deleteLayer}
+                hidden={hidden}
                 onEditContent={editContent}
                 qrText={upstream.qrText}
                 canvas={nodeData.canvas}
@@ -366,7 +372,7 @@ function QrAddCard({ disabled, onAdd }: { disabled?: boolean; onAdd: (text: stri
 }
 
 /** One row of the stack: thumbnail, type tag, what it carries, reorder + delete. */
-function LayerRow({ index, layer, url, qrText, selected, onSelect, onReorder, onDelete }: {
+function LayerRow({ index, layer, url, qrText, selected, onSelect, onReorder, onDelete, hidden, onToggleHidden }: {
   index: number
   layer: OverlayLayerConfig
   url: string | undefined
@@ -375,6 +381,8 @@ function LayerRow({ index, layer, url, qrText, selected, onSelect, onReorder, on
   onSelect: () => void
   onReorder: (direction: "up" | "down") => void
   onDelete?: () => void
+  hidden?: boolean
+  onToggleHidden?: () => void
 }) {
   const t = useT()
   const kind = layer.kind ?? "image"
@@ -405,6 +413,13 @@ function LayerRow({ index, layer, url, qrText, selected, onSelect, onReorder, on
           {kind === "qr" && <span className="block text-[11px] text-primary-ink">{layer.qr?.fromInput ? t("overlayEditor.linkFromWorkflow") : t("overlayEditor.editableLink")}</span>}
         </span>
       </button>
+      {onToggleHidden ? (
+        <button type="button" aria-pressed={hidden} className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-primary-ink hover:bg-muted/60" aria-label={hidden ? t("overlayEditor.showLayer") : t("overlayEditor.hideLayer")} title={hidden ? t("overlayEditor.showLayer") : t("overlayEditor.hideLayer")} onClick={onToggleHidden}>
+          {hidden ? <EyeOff className="w-3 h-3" aria-hidden /> : <Eye className="w-3 h-3" aria-hidden />}
+        </button>
+      ) : (
+        <span className="w-6" aria-hidden />
+      )}
       <span className="flex flex-col">
         <button type="button" className="h-3.5 hover:text-primary-ink" aria-label={t("overlayEditor.bringForward")} title={t("overlayEditor.bringForward")} onClick={() => onReorder("up")}>
           <ChevronUp className="w-3 h-3" aria-hidden />

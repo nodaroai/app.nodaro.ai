@@ -10,6 +10,9 @@ import type { AtRiskPage, AtRiskRow } from "@/ee/components/admin/numbers/types"
 import { ApiError } from "@/ee/components/admin/numbers/errors"
 import { AtRiskList } from "../at-risk-list"
 
+const surface = vi.hoisted(() => ({ providerDetailsHidden: false }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => surface.providerDetailsHidden }))
+
 const row = (over: Partial<AtRiskRow> = {}): AtRiskRow => ({
   userId: "u-1", email: "dana@x.test", fullName: null, tier: "pro", score: 22, risk: "high", stage: "active", asOf: "2026-11-29", lastActiveOn: "2026-11-21",
   mainReason: { rule: "recency", points: -20, text: { en: "Last ran something 8 days ago.", he: "ההרצה האחרונה לפני 8 ימים." } }, netUsd: 41.2, valueUsd: 12.5, source: "direct", ...over,
@@ -22,6 +25,7 @@ beforeEach(() => {
   localStorage.setItem("nodaro-admin-numbers-language", "en")
   onOpen.mockReset()
   onPage.mockReset()
+  surface.providerDetailsHidden = false
 })
 
 const renderList = (data: AtRiskPage | undefined, over: { isLoading?: boolean; isWaiting?: boolean; error?: Error | null; blocked?: readonly string[]; page?: number } = {}) =>
@@ -120,5 +124,30 @@ describe("the customers at risk of leaving", () => {
     expect(line).toHaveTextContent("שווי $12.50")
     expect(screen.getByText("לקוח אחד עלול לעזוב, נכון ל־29 בנובמבר 2026.")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "English" }))
+  })
+
+  it("tell nothing of what each is worth where the deployment hides its provider details", () => {
+    surface.providerDetailsHidden = true
+    // As such a deployment serves them: without what each is worth.
+    const { valueUsd: _value, ...served } = row()
+    renderList({ total: 352, rows: [served as AtRiskRow], asOf: "2026-11-29" })
+    expect(screen.getByText("352 may leave, as of 29 Nov 2026.")).toBeInTheDocument()
+    const line = screen.getByRole("link", { name: "dana@x.test" }).closest("tr")!
+    expect(line).toHaveTextContent("$41.20")
+    expect(line).not.toHaveTextContent("worth")
+    expect(screen.getByRole("columnheader", { name: "Net paid" })).toHaveAttribute("title", "After fees and refunds.")
+    expect(document.body).not.toHaveTextContent(/cost us|worth/)
+  })
+
+  it("tell nothing of it either where a row still has it, once the deployment's answer came", () => {
+    surface.providerDetailsHidden = true
+    renderList({ total: 2, rows: [row()], asOf: "2026-11-29" })
+    expect(screen.getByRole("link", { name: "dana@x.test" }).closest("tr")!).not.toHaveTextContent("worth")
+  })
+
+  it("off: say what each is worth, and that the list is sorted by it", () => {
+    renderList({ total: 352, rows: [row()], asOf: "2026-11-29" })
+    expect(screen.getByRole("columnheader", { name: "Net paid" }).getAttribute("title")).toMatch(/less what their runs cost us/)
+    expect(screen.getByRole("link", { name: "dana@x.test" }).closest("tr")!).toHaveTextContent("worth $12.50")
   })
 })

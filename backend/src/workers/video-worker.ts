@@ -550,16 +550,21 @@ export function createVideoWorker() {
       await settleAskedRunRelease(jobId)
 
       // Record execution duration for progress bar estimation
-      // (started_at was set on the job record at the start of processing above)
+      // (started_at was set on the job record at the start of processing above).
+      // A handler can return after ending its own run failed or cancelled (a
+      // plugin that fails and refunds a job itself, then returns): that
+      // run's few seconds are no run time, so only a row that did not end so
+      // is recorded.
       try {
         const statsKey = buildStatsKey(job.name, job.data as Record<string, unknown>)
         if (statsKey) {
           const { data: completedJob } = await supabase
             .from("jobs")
-            .select("started_at")
+            .select("started_at, status")
             .eq("id", jobId)
             .single()
-          if (completedJob?.started_at) {
+          const endedWithoutResult = completedJob?.status === "failed" || completedJob?.status === "cancelled"
+          if (completedJob?.started_at && !endedWithoutResult) {
             const durationMs = Date.now() - new Date(completedJob.started_at).getTime()
             upsertExecutionStats(statsKey, durationMs).catch(() => {})
           }

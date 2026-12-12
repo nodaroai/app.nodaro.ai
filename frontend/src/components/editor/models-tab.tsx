@@ -3,6 +3,7 @@ import { buildModelTree, type ModelTreeVariant } from "@nodaro/shared/models"
 import { Folder, ChevronRight, ArrowLeft, Image as ImageIcon, Film, Music } from "lucide-react"
 import { NODE_DEF_MAP } from "@/types/nodes"
 import { cn } from "@/lib/utils"
+import { shownCatalogText, useShownCatalogText } from "@/lib/catalog-model-text"
 import { useT } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import { useAppDir } from "@/lib/locale-store"
@@ -20,7 +21,7 @@ export const variantToSelection = (v: ModelTreeVariant): ModelSelection => ({
   nodeType: v.nodeType,
   field: v.field,
   value: v.value,
-  label: v.label,
+  label: shownCatalogText(v.label),
 })
 
 const kindIcon = (k: string) =>
@@ -153,11 +154,12 @@ export function ModelsTab({
 export function VariantRow({ v, active, onHover, onPick }: { v: ModelTreeVariant; active?: boolean; onHover?: () => void; onPick: (v: ModelTreeVariant) => void }) {
   const t = useT()
   const localizeNode = useLocalizeNodeLabel()
+  const shownText = useShownCatalogText()
   return (
     <button type="button" onClick={() => onPick(v)} onMouseEnter={onHover} data-active={active ? "true" : undefined} className={rowCn(!!active)}>
       <span className={cn("flex", kindColor(v.kind))}>{kindIcon(v.kind)}</span>
       <div className="flex-1 min-w-0">
-        <div className="text-base font-medium text-[#1E293B] dark:text-white truncate">{v.label}</div>
+        <div className="text-base font-medium text-[#1E293B] dark:text-white truncate">{shownText(v.label)}</div>
         <div className="text-sm text-[#94A3B8]">{t("addnode.createsNode", { node: localizeNode(NODE_DEF_MAP.get(v.nodeType)?.label ?? v.nodeType) })}</div>
       </div>
     </button>

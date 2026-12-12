@@ -570,6 +570,8 @@ describe("extend-video: the run's own output task", () => {
     const extraOutputFields = mockPollJobWithNodeUpdate.mock.calls[0][5] as (od: Record<string, unknown>) => Record<string, unknown>
     expect(extraOutputFields({ videoUrl: "http://ext.mp4", kieTaskId: "task-ext1" })).toEqual({ outputKieTaskId: "task-ext1" })
     expect(extraOutputFields({ videoUrl: "http://ext.mp4" })).toEqual({})
+    // As a deployment that hides its provider details serves it: providerTaskId alone.
+    expect(extraOutputFields({ videoUrl: "http://ext.mp4", providerTaskId: "task-ext1" })).toEqual({ outputKieTaskId: "task-ext1" })
   })
 })
 

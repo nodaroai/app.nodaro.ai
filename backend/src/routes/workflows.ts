@@ -3,6 +3,8 @@ import { hasCredits, hasOrganizations } from "../lib/config.js"
 import { findCloudOnlyNodeTypes, cloudOnlyRejectionMessage } from "../lib/cloud-only-nodes.js"
 import { deniedNodeRejectionMessage } from "../lib/surface-deny.js"
 import { surfaceAllowsPublicOutputs } from "../lib/surface-profile.js"
+import { providerDetailsHidden } from "../lib/provider-details.js"
+import { savedNodesProviderWords } from "../lib/provider-words.js"
 import { findDeniedNodeTypesForUser } from "../lib/availability-viewer.js"
 import { z } from "zod"
 import {
@@ -391,11 +393,26 @@ function toWorkflowMeta(row: Record<string, unknown>) {
   }
 }
 
+/** Where a deployment hides its provider details nobody reads a failure's provider words, so no reader is told they may. */
+const NO_PROVIDER_WORDS_READER = { isAdmin: false, canRead: false } as const
+
+/**
+ * A workflow's saved nodes as every answer here serves them. Where the
+ * deployment hides its provider details, the failure text a node saved (a
+ * result's, an upload's, a download's) loses the provider's names and the
+ * provider's own words are left out (`savedNodesProviderWords`); an editor that
+ * saves the graph back keeps the replaced text. Otherwise the nodes exactly as
+ * stored, the same value.
+ */
+function savedNodesShown<T>(nodes: T): T {
+  return providerDetailsHidden() ? savedNodesProviderWords(nodes, NO_PROVIDER_WORDS_READER) : nodes
+}
+
 function toWorkflowFull(row: Record<string, unknown>) {
   return {
     ...toWorkflowMeta(row),
     sourcePrompt: row.source_prompt,
-    nodes: row.nodes,
+    nodes: savedNodesShown(row.nodes),
     edges: row.edges,
     settings: row.settings,
     parentWorkflowId: row.parent_workflow_id ?? null,
@@ -2193,8 +2210,9 @@ export async function workflowRoutes(app: FastifyInstance) {
       name: wf.name as string,
       // The asset bundle keeps node data verbatim, EXCEPT the pointers an
       // importer cannot own (a webhook's credentialId, a publisher's
-      // connectionId) — those come off on every export shape.
-      nodes: (includeAssets ? stripUnownedRefs(rawNodes as any) : stripExportContent(rawNodes as any)) as any,
+      // connectionId) — those come off on every export shape. Saved failure
+      // text is served as every other answer here serves it.
+      nodes: savedNodesShown(includeAssets ? stripUnownedRefs(rawNodes as any) : stripExportContent(rawNodes as any)) as any,
       edges: (wf.edges ?? []) as any,
       settings: (settings ?? {}) as Record<string, unknown>,
     }

@@ -85,6 +85,19 @@ describe("who is at risk", () => {
     h.tables.analytics_results = { as_of: "2026-11-28", computed_at: "", data: {} }
     expect((await readAtRisk({ risks: ["high"], page: 0, pageSize: 20 })).asOf).toBe("2026-11-28")
   })
+
+  it("where provider details are hidden, is a page of those who paid most first, so neither order nor page tells what anyone is worth", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    try {
+      await readAtRisk({ risks: ["high"], page: 2, pageSize: 20 })
+      expect(h.rpcCalls[0]).toEqual(["analytics_at_risk", { p_risks: ["high"], p_search: null, p_limit: 20, p_offset: 40, p_from: null, p_to: null, p_source: null, p_order: "net" }])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    // Unset, the call is the one the function took before it had an order.
+    await readAtRisk({ risks: ["high"], page: 2, pageSize: 20 })
+    expect(h.rpcCalls[1]![1]).not.toHaveProperty("p_order")
+  })
 })
 
 describe("the company's numbers", () => {

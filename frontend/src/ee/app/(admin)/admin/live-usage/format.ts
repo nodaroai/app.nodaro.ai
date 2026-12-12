@@ -22,7 +22,11 @@ const REASON_LABELS: Record<WaitReason, string> = {
   server_busy: "server share",
 }
 
-export function reasonLabel(reason: WaitReason | null): string {
+/** A provider's ceiling, said without the word where the deployment hides its provider details. */
+const PLATFORM_LIMIT = "platform limit"
+
+export function reasonLabel(reason: WaitReason | null, providerDetailsHidden = false): string {
+  if (providerDetailsHidden && reason === "provider_ceiling") return PLATFORM_LIMIT
   return reason ? REASON_LABELS[reason] ?? reason : "waiting"
 }
 

@@ -66,6 +66,7 @@ import { pluginNodeVoiceReaderOf, pluginNodeVoiceReadersLoaded, _resetPluginNode
 import { getPluginAdminPanels, _resetPluginAdminPanelsForTests } from "../admin-panels-registry.js"
 import { clearContentChecker, contentCheckToolsLoader, getContentChecker, getContentCheckSupplierLabels } from "@/lib/content-check.js"
 import { clearUgcClipCeiling, registeredUgcClipCeilingSec } from "../ugc-clip-ceiling-registry.js"
+import { adoptPluginProviderNames, pluginProviderNames } from "@/lib/provider-names.js"
 import { longestClipOfVideoModels } from "@nodaro/render-rules"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import type { NodaroPrivatePlugin, PluginAdminPanel, PluginJobLaneClass, PluginNodeVoiceReader, PluginToolkit } from "../types.js"
@@ -429,6 +430,45 @@ describe("services — the content checker is registered where plugins load", ()
     await loadWith({ contentChecker: checker })
     await loadPrivatePlugins({ importer: async () => { throw new Error("unavailable") }, exit: vi.fn() as unknown as (code: number) => never, toolkit: fakeToolkit })
     expect(getContentChecker()).toBeNull()
+  })
+})
+
+describe("services — the provider names every plugin gives are kept, all of them", () => {
+  const loadWith = (...lists: Array<unknown>) =>
+    loadPrivatePlugins({
+      importer: async () => ({
+        contractVersion: 1,
+        plugins: lists.map((providerNames, i) => ({ name: `p${i}`, services: () => ({ providerNames }) as never })) as NodaroPrivatePlugin[],
+      }),
+      exit: vi.fn() as unknown as (code: number) => never,
+      toolkit: fakeToolkit,
+    })
+
+  beforeEach(() => {
+    mockHasCreditsRef.value = true
+  })
+
+  afterEach(() => {
+    adoptPluginProviderNames(undefined)
+  })
+
+  it("the union of every plugin's list, in plugin order, each name once (a later plugin's services never drop an earlier one's names)", async () => {
+    await loadWith(["Acme Route", "acme-route.example"], ["Other Supplier", "Acme Route"], undefined, "not a list", ["Third One"])
+    expect(pluginProviderNames()).toEqual(["Acme Route", "acme-route.example", "Other Supplier", "Third One"])
+  })
+
+  it("a name that is not plain text is dropped, the rest kept", async () => {
+    await loadWith(["Acme Route", 7, ""], ["x", "Other Supplier"])
+    expect(pluginProviderNames()).toEqual(["Acme Route", "Other Supplier"])
+  })
+
+  it("a load with no names, and a failed load, keep none", async () => {
+    await loadWith(["Acme Route"])
+    await loadWith()
+    expect(pluginProviderNames()).toEqual([])
+    await loadWith(["Acme Route"])
+    await loadPrivatePlugins({ importer: async () => { throw new Error("unavailable") }, exit: vi.fn() as unknown as (code: number) => never, toolkit: fakeToolkit })
+    expect(pluginProviderNames()).toEqual([])
   })
 })
 

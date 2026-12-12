@@ -2,8 +2,9 @@
 
 import { memo } from "react"
 import { AlertCircle, SlidersHorizontal } from "lucide-react"
-import { getModel } from "@nodaro/shared/model-catalog"
 import type { WiredSetting } from "@nodaro/shared/nodes"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
+import { providerDetailsHiddenNow } from "@/lib/provider-details-cache"
 import { labelOf, useT, type MessageKey } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import type { WiredSettingsView } from "@/hooks/use-wired-settings"
@@ -16,13 +17,14 @@ const MOTION_LABELS: Readonly<Record<"subtle" | "moderate" | "dynamic", MessageK
 }
 
 /** A wired setting as the node's chip and settings panel print it: the value the node runs with. */
-export function wiredSettingText(w: WiredSetting, data: Readonly<Record<string, unknown>>): string {
+export function wiredSettingText(
+  w: WiredSetting,
+  data: Readonly<Record<string, unknown>>,
+  providerDetailsHidden: boolean = providerDetailsHiddenNow(),
+): string {
   const value = (w.field ? data[w.field] : undefined) ?? w.value
   if (w.sourceType === "duration") return `${String(value ?? "")}s`
-  if (w.sourceType === "provider") {
-    const id = String(value ?? "")
-    return getModel(id)?.label ?? id
-  }
+  if (w.sourceType === "provider") return catalogModelLabel(String(value ?? ""), providerDetailsHidden)
   return String(value ?? "")
 }
 

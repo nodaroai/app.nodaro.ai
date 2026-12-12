@@ -3,7 +3,7 @@ import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 import { Choices, Pager, Table, type Column } from "@/ee/components/admin/numbers/parts"
 import { PanelLinkText, splitAtLink } from "@/ee/components/admin/panels/panel-link"
 import { PANEL_CHROME } from "@/ee/components/admin/panels/panel-style"
-import type { PriceSheetRow, PriceSheetTone } from "@/ee/lib/price-sheet-types"
+import { isChargedRow, type PriceSheetTone, type ServedSheetRow } from "@/ee/lib/price-sheet-types"
 import { cellOf, markChipOf, nameOf, paysOf, type SheetNote, type SheetView } from "./beside"
 import { COLUMNS, FILTERS, LIST_LABEL, NO_ROWS, OPEN, OPENED, ROUTED, STATE, creditsFor, creditsOrNone, inPanel, shownOf } from "./copy"
 import { unitOf, type KindFilter } from "./logic"
@@ -80,7 +80,19 @@ export function PriceFilters({
 
 const UNDER = "mt-0.5 block text-xs text-muted-foreground"
 
-/** One price's line: its name, what the customer pays for what one price buys, its lock, the columns shown beside it and the mark. */
+/** A row's state: its lock; in the sheet in charged prices, a price the platform sets says it cannot be changed here. */
+function StateChip({ row }: { readonly row: ServedSheetRow }) {
+  const { say } = useNumbersLanguage()
+  if (isChargedRow(row) && !row.priceEditable) return <span className={`${CHIP} ${LOCK_TONE.free}`}>{say(STATE.fixed)}</span>
+  return <span className={`${CHIP} ${row.adminLocked ? LOCK_TONE.locked : LOCK_TONE.free}`}>{say(row.adminLocked ? STATE.locked : STATE.systemSets)}</span>
+}
+
+/**
+ * One price's line: its name, what the customer pays for what one price buys,
+ * its lock, the columns shown beside it and the mark. A row of the sheet in
+ * charged prices has no price in the panel to show beside what is charged,
+ * and no route.
+ */
 function PriceLine({
   row,
   view,
@@ -88,7 +100,7 @@ function PriceLine({
   selected,
   onOpen,
 }: {
-  readonly row: PriceSheetRow
+  readonly row: ServedSheetRow
   readonly view: SheetView
   /** The price reads the same as another: its id is shown too. */
   readonly withId: boolean
@@ -109,11 +121,11 @@ function PriceLine({
       <td className={cell}>
         {say(row.chargedCredits === null ? creditsOrNone(null) : creditsFor(row.chargedCredits, unitOf(row)))}
         {pays && <span className={UNDER}>{say(pays)}</span>}
-        {row.chargedCredits !== row.baseCredits && <span className={UNDER}>{say(inPanel(row.baseCredits))}</span>}
-        {row.routed && <span className={`${CHIP} mt-1 ${ROUTED_TONE}`}>{say(ROUTED)}</span>}
+        {!isChargedRow(row) && row.chargedCredits !== row.baseCredits && <span className={UNDER}>{say(inPanel(row.baseCredits))}</span>}
+        {!view.bare && !isChargedRow(row) && row.routed && <span className={`${CHIP} mt-1 ${ROUTED_TONE}`}>{say(ROUTED)}</span>}
       </td>
       <td className={cell}>
-        <span className={`${CHIP} ${row.adminLocked ? LOCK_TONE.locked : LOCK_TONE.free}`}>{say(row.adminLocked ? STATE.locked : STATE.systemSets)}</span>
+        <StateChip row={row} />
       </td>
       {view.columns.map((column) => {
         const shown = cellOf(view, row.id, column.key)
@@ -124,9 +136,11 @@ function PriceLine({
           </td>
         )
       })}
-      <td className={cell}>
-        <span className={`${CHIP} ${MARK_TONE[mark.tone]}`}>{say(mark.label)}</span>
-      </td>
+      {!view.bare && (
+        <td className={cell}>
+          <span className={`${CHIP} ${MARK_TONE[mark.tone]}`}>{say(mark.label)}</span>
+        </td>
+      )}
       <td className={`${cell} text-end`}>
         <button
           type="button"
@@ -172,8 +186,8 @@ export function PriceList({
   onOpen,
   onPage,
 }: {
-  readonly rows: readonly PriceSheetRow[]
-  /** What is shown beside the prices (`sheetViewOf`): an installed plugin's words, or the floor. */
+  readonly rows: readonly ServedSheetRow[]
+  /** What is shown beside the prices (`sheetViewOf`): an installed plugin's words, or the floor; nothing (`BARE_VIEW`) for the sheet in charged prices. */
   readonly view: SheetView
   /** The ids of the prices that read the same as another of the sheet (`sameReadingIds`). */
   readonly sameReading: ReadonlySet<string>
@@ -189,7 +203,8 @@ export function PriceList({
     { key: "state", label: say(COLUMNS.state) },
     // A plugin's keys are its own: kept apart from the screen's.
     ...view.columns.map((column) => ({ key: `beside-${column.key}`, label: say(column.label) })),
-    { key: "mark", label: say(COLUMNS.mark) },
+    // Nothing is marked where nothing stands beside the prices.
+    ...(view.bare ? [] : [{ key: "mark", label: say(COLUMNS.mark) }]),
     { key: "action", label: say(COLUMNS.action), end: true, hidden: true },
   ]
   const pageRows = rows.slice(page * LIST_PAGE_SIZE, (page + 1) * LIST_PAGE_SIZE)

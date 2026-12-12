@@ -8,6 +8,9 @@ vi.mock("@/ee/hooks/queries/use-provider-safety", () => ({
   useSaveProviderSafety: () => ({ mutateAsync: h.save, isPending: false }),
 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// A deployment that shows its provider details (the hidden one: provider-detail-page.test.tsx).
+vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => false }))
 vi.mock("@/components/ui/select", async () => {
   const React = await import("react")
   return {

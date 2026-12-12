@@ -21,8 +21,8 @@ export const NO_DATA: Words = { he: "אין נתון", en: "No data" }
 
 export const credits = (n: number): Words => ({ he: `${amount(n)} קרדיטים`, en: `${amount(n)} credits` })
 
-/** Credits, or "No data" where there is no figure: never 0 in its place. */
-export const creditsOrNone = (n: number | null): Words => (n === null ? NO_DATA : credits(n))
+/** Credits, or "No data" where there is no figure (none, or none sent): never 0 in its place. */
+export const creditsOrNone = (n: number | null | undefined): Words => (n == null ? NO_DATA : credits(n))
 
 /** What one price buys, after the credits: "per 10 seconds", "per image", "per 1,000 characters". */
 export function unitWords(unit: PriceUnit): Words {
@@ -84,7 +84,28 @@ export const inPanel = (n: number): Words => ({ he: `המחיר בלוח: ${amou
 export const STATE = {
   locked: { he: "נעול", en: "Locked" },
   systemSets: { he: "המערכת קובעת", en: "Set by the system" },
+  /** A price the platform sets, in the sheet in charged prices: it cannot be changed here. */
+  fixed: { he: "אי אפשר לשנות כאן", en: "Cannot be changed here" },
 } as const satisfies Readonly<Record<string, Words>>
+
+/** The open price, where the platform sets it (the sheet in charged prices). Names no route and no supplier. */
+export const FIXED_PRICE: Words = {
+  he: "המחיר הזה נקבע בפלטפורמה, ואי אפשר לשנות אותו כאן.",
+  en: "This price is set by the platform and cannot be changed here.",
+}
+
+/** A charged price typed that no saved price is charged exactly. */
+export const notChargeable = (n: number): Words => ({
+  he: `אי אפשר לגבות מחיר של ${amount(n)} קרדיטים בדיוק.`,
+  en: `A price of exactly ${amount(n)} credits cannot be charged.`,
+})
+
+/** Before the nearest prices that can be charged, offered as buttons: one of them, or two. */
+export const nearestLead = (count: number): Words =>
+  count === 1 ? { he: "המחיר הקרוב שאפשר לגבות:", en: "The nearest price that can be charged:" } : { he: "המחירים הקרובים שאפשר לגבות:", en: "The nearest prices that can be charged:" }
+
+/** A nearest price's button, for a screen reader: it puts that price in the box. */
+export const pickNearest = (n: number): Words => ({ he: `הכנסת ${amount(n)} קרדיטים לתיבה`, en: `Put ${amount(n)} credits in the box` })
 
 /** A model on the alternate route: what is charged is the route's price, not the row's. Saving the row is never refused. */
 export const ROUTED: Words = { he: "מנותב: המחיר נקבע במסלול", en: "Routed: the route sets the price" }
@@ -120,6 +141,11 @@ export const EDITOR = {
   note: {
     he: "מקלידים מחיר ורואים מיד את הסימון ואת המנויים למטה. שום דבר לא נשמר עד שלוחצים \"שמירה\". שמירה נרשמת בהיסטוריה ונועלת את המחיר.",
     en: "Type a price and see the mark and the plans below at once. Nothing is saved until you press \"Save\". A save is recorded in the history and locks the price.",
+  },
+  /** The note where nothing is marked beside the price (a deployment that hides its provider details). */
+  plainNote: {
+    he: "מקלידים מחיר ורואים מיד את המנויים למטה. שום דבר לא נשמר עד שלוחצים \"שמירה\". שמירה נרשמת בהיסטוריה ונועלת את המחיר.",
+    en: "Type a price and see the plans below at once. Nothing is saved until you press \"Save\". A save is recorded in the history and locks the price.",
   },
   lockedChip: { he: "נעול: עדכון של המערכת לא ידרוס", en: "Locked: a system update will not overwrite it" },
   freeChip: { he: "המערכת קובעת", en: "Set by the system" },
@@ -217,6 +243,11 @@ export const PLANS = {
     he: "לפי המחיר שבתיבה למעלה, מעוגל כלפי מטה. מנוי חודשי ומנוי שנתי נותנים אותם קרדיטים בחודש.",
     en: "By the price in the box above, rounded down. Monthly and yearly plans give the same credits each month.",
   },
+  /** For a price with no box (one the platform sets). */
+  subSaved: {
+    he: "לפי המחיר שלמעלה, מעוגל כלפי מטה. מנוי חודשי ומנוי שנתי נותנים אותם קרדיטים בחודש.",
+    en: "By the price above, rounded down. Monthly and yearly plans give the same credits each month.",
+  },
   fromTiers: {
     he: "התוכניות שבמכירה לא נקראו עכשיו, ולכן אלה הקרדיטים של דרגות המנוי.",
     en: "The plans on sale could not be read just now, so these are the plan tiers’ credits.",
@@ -279,6 +310,11 @@ export const HISTORY = {
     en: "An undo is a new change: it is recorded here too, and can itself be undone. An undo locks the price, like any save.",
   },
   none: { he: "אין עדיין שינויים במחיר הזה.", en: "No changes to this price yet." },
+  /** The sheet in charged prices: each price of a change is what it charges today. */
+  atToday: {
+    he: "כל מחיר כאן מוצג לפי מה שהוא גובה היום, ולא לפי מה שנגבה בזמן השינוי.",
+    en: "Each price here is what it charges today, not what was charged at the time of the change.",
+  },
   notReady: {
     he: "ההיסטוריה עוד לא זמינה במסד הנתונים הזה. היא תתחיל אחרי העדכון הבא.",
     en: "The history is not in this database yet. It starts after the next release.",

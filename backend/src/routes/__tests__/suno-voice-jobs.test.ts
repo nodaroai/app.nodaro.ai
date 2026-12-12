@@ -188,3 +188,30 @@ describe("the voice flow on real jobs columns", () => {
     expect(mockRefund).toHaveBeenCalledWith(failed.id)
   })
 })
+
+describe("the generate answer names the task the record-info poll asks about", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  async function generateAnswer(): Promise<Record<string, unknown>> {
+    await as(ME).post("/v1/suno/voice/validate", { voiceUrl: "https://cdn.test/v.mp3", vocalStartS: 0, vocalEndS: 20 })
+    const res = await as(ME).post("/v1/suno/voice/generate", { taskId: "kie-validate-1", verifyUrl: "https://cdn.test/verify.mp3" })
+    expect(res.statusCode).toBe(200)
+    return res.json() as Record<string, unknown>
+  }
+
+  it("under both its names, as before", async () => {
+    const answer = await generateAnswer()
+    expect(Object.keys(answer)).toEqual(["jobId", "providerTaskId", "kieTaskId"])
+    expect(answer).toMatchObject({ providerTaskId: "kie-generate-1", kieTaskId: "kie-generate-1" })
+  })
+
+  it("as providerTaskId alone where the deployment hides its provider details; the row is stored as before", async () => {
+    vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+    const answer = await generateAnswer()
+    expect(Object.keys(answer)).toEqual(["jobId", "providerTaskId"])
+    expect(answer.providerTaskId).toBe("kie-generate-1")
+    expect(row(answer.jobId as string)).toMatchObject({ status: "processing", provider_task_id: "kie-generate-1" })
+  })
+})

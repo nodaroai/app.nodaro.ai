@@ -7,7 +7,7 @@ import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/la
 import { AskFirst, Panel, Table } from "@/ee/components/admin/numbers/parts"
 import { providerWords } from "@/ee/components/admin/numbers/provider-names"
 import type { Check, ExperimentAnswer, ExperimentResult, ExperimentSettings, NumbersResponse, Numbers, RunRow } from "@/ee/components/admin/numbers/types"
-import { byCheckOrder, checkDetail, checkState, checkTitle, countedAt, examplesOf, isAnswered, lastMade, missingChecks, newestChecks, resultOf, STATE_WORDS, verdictNow, verdictWords } from "./derive"
+import { byCheckOrder, checkDetail, checkState, checkTitle, checksTold, countedAt, examplesOf, isAnswered, lastMade, missingChecks, newestChecks, resultOf, STATE_WORDS, verdictNow, verdictWords } from "./derive"
 
 /** What keeps the numbers honest and running: the checks, the invoices, the experiment and the nightly runs. */
 
@@ -27,17 +27,35 @@ function LastMade({ on }: { readonly on: string }) {
   )
 }
 
-export function ChecksPanel({ checks, asOf }: { readonly checks: readonly Check[]; /** The day the numbers were counted. */ readonly asOf: string | null }) {
+/**
+ * What the numbers were checked against. Without `withCost` (where the
+ * deployment hides its provider details) there is no check of the cost and no
+ * invoices to enter: the server does not serve them there.
+ */
+export function ChecksPanel({
+  checks,
+  asOf,
+  withCost,
+}: {
+  readonly checks: readonly Check[]
+  /** The day the numbers were counted. */
+  readonly asOf: string | null
+  readonly withCost: boolean
+}) {
   const { say } = useNumbersLanguage()
+  const providerDetailsHidden = !withCost
   const [invoices, setInvoices] = useState(false)
-  const shown = [...newestChecks(checks, countedAt(asOf).toISOString().slice(0, 7))].sort(byCheckOrder)
+  const told = checksTold(checks, providerDetailsHidden)
+  const shown = [...newestChecks(told, countedAt(asOf).toISOString().slice(0, 7))].sort(byCheckOrder)
   return (
     <Panel
       title={say({ en: "Checked against the outside", he: "נבדק מול המציאות" })}
       aside={
-        <button type="button" onClick={() => setInvoices(true)} className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">
-          {say({ en: "Enter provider invoices", he: "הזנת חשבוניות ספקים" })}
-        </button>
+        providerDetailsHidden ? undefined : (
+          <button type="button" onClick={() => setInvoices(true)} className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+            {say({ en: "Enter provider invoices", he: "הזנת חשבוניות ספקים" })}
+          </button>
+        )
       }
     >
       {shown.length === 0 ? (
@@ -53,7 +71,7 @@ export function ChecksPanel({ checks, asOf }: { readonly checks: readonly Check[
               {lastMade(c, asOf) !== null && <LastMade on={lastMade(c, asOf) ?? ""} />}
             </li>
           ))}
-          {missingChecks(checks).map((name) => (
+          {missingChecks(told, providerDetailsHidden).map((name) => (
             <li key={name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-sm">
               <span className={`flex-none rounded-full px-2 py-0.5 text-xs font-medium ${STATE_TONES.waits}`}>{say(STATE_WORDS.waits)}</span>
               <strong>{say(checkTitle(name))}</strong>
@@ -65,7 +83,7 @@ export function ChecksPanel({ checks, asOf }: { readonly checks: readonly Check[
       {shown.filter((c) => c.name === "model-cost" && c.ok !== null).map((c) => (
         <InvoiceLanes key={c.period} check={c} />
       ))}
-      {invoices && <AmountsDialog book="provider-invoices" onClose={() => setInvoices(false)} />}
+      {invoices && !providerDetailsHidden && <AmountsDialog book="provider-invoices" onClose={() => setInvoices(false)} />}
     </Panel>
   )
 }

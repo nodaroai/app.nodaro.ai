@@ -14,6 +14,16 @@ import { isWorldId, type SurfaceWorlds, type WorldId } from "./worlds.js"
  * value; this parser only refuses to hand a reader a value of the wrong type.
  */
 
+// The products whose UI strings a deployment may override, and the key manifest each one's build emits.
+export {
+  UI_STRING_PRODUCTS,
+  buildUiStringManifest,
+  uiStringManifestFile,
+  uiStringPlaceholders,
+  type UiStringManifest,
+  type UiStringProduct,
+} from "./ui-strings.js"
+
 /** The global `/config.js` assigns. */
 export const RUNTIME_CONFIG_GLOBAL = "__NODARO_RUNTIME__"
 
@@ -33,6 +43,7 @@ export const RUNTIME_CONFIG_KEYS = Object.freeze([
   "flowUiOrigin",
   "legacyUiHosts",
   "linkOrigin",
+  "providerDetailsHidden",
 ] as const)
 export type RuntimeConfigKey = (typeof RUNTIME_CONFIG_KEYS)[number]
 
@@ -110,10 +121,14 @@ export const MAX_APP_EXAMPLE_TEXT = 240
 /**
  * One example of a deployment's own for a mini app, shown on the app's page:
  * a picture before the app ran and the picture it made. Each address is a path
- * on the deployment's own site or an https address.
+ * on the deployment's own site or an https address. A video app's example may
+ * give its two clips too (`beforeVideo`, `afterVideo`, the same kind of
+ * address), each played over its picture, and `phone` for an upright result.
  */
 export interface SurfaceAppExample {
+  /** The picture the run started from. */
   readonly before: string
+  /** The picture it made. */
   readonly after: string
   /** The words the person typed, shown between the two pictures. */
   readonly ask?: string
@@ -121,6 +136,12 @@ export interface SurfaceAppExample {
   readonly title?: string
   /** One line under the title. */
   readonly text?: string
+  /** The clip the run started from (an mp4), played over `before`, its poster and what shows if the clip does not load. */
+  readonly beforeVideo?: string
+  /** The clip it made, played over `after` the same way. */
+  readonly afterVideo?: string
+  /** The result clip is upright (9:16): drawn in a phone's shape. Read only with `afterVideo`. */
+  readonly phone?: true
 }
 export const MAX_SURFACE_SAMPLES = 12
 
@@ -265,6 +286,8 @@ export interface NodaroRuntimeConfig {
    * apps, embeds, API examples). Absent: the page's own origin, as ever.
    */
   readonly linkOrigin?: string
+  /** The deployment hides its provider details from its admins and users. */
+  readonly providerDetailsHidden?: boolean
 }
 
 // ── Rules shared by the platform and its readers ─────────────────────────────
@@ -314,60 +337,6 @@ const HTML_SPECIAL_CHARS = /["'<>`]/
  */
 export function isSameSitePath(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("/") && !HTML_SPECIAL_CHARS.test(value) && isBrandLogoRef(value)
-}
-
-/**
- * The products whose UI strings a deployment may override, each keyed in
- * `surface.strings` by its id and checked against that product's own
- * dictionary. `flow`: the platform's workflow editor; `tools`: the tools app;
- * `voice`: the voice app. One profile words them all. A product adopts the
- * overrides by adding its id here and giving the platform its key manifest
- * (`uiStringManifestFile`), which a deployment composing the app into one
- * image copies next to Flow's own.
- */
-export const UI_STRING_PRODUCTS = Object.freeze(["flow", "tools", "voice"] as const)
-export type UiStringProduct = (typeof UI_STRING_PRODUCTS)[number]
-
-/**
- * What a product's build emits beside its output so the platform can check a
- * deployment's overrides at boot: every key of its base (English) dictionary
- * with the placeholder names that key's text uses, and the locales the product
- * offers. Keys and names only, never the text.
- */
-export interface UiStringManifest {
-  /** The `surface.strings` namespace the dictionary answers to (`UI_STRING_PRODUCTS`). */
-  readonly product: string
-  /** The locales overrides may target when the deployment sets no `locale.offered`. */
-  readonly locales: readonly string[]
-  /** Every key a deployment may override → the placeholder names its base text uses, sorted. */
-  readonly keys: Readonly<Record<string, readonly string[]>>
-}
-
-/** The manifest's file name, at the root of the product's build output. */
-export function uiStringManifestFile(product: string): string {
-  return `ui-strings-manifest.${product}.json`
-}
-
-// `{name}`: anything else in braces (`{{now}}`, `{image:1}`, `{ variables`) is
-// text, the same way the dictionaries' interpolation reads it.
-const UI_STRING_PLACEHOLDER = /\{(\w+)\}/g
-
-/** The placeholder names `text` uses, each once, sorted. */
-export function uiStringPlaceholders(text: string): string[] {
-  return [...new Set(Array.from(text.matchAll(UI_STRING_PLACEHOLDER), (m) => m[1]))].sort()
-}
-
-/**
- * The manifest of a base dictionary. A key whose base text is blank is left
- * out: it is grammar data (a word's grammatical gender, the gap between two
- * joined fragments), not wording, and overriding it would only break the
- * sentences built from it.
- */
-export function buildUiStringManifest(product: string, dict: Readonly<Record<string, string>>, locales: readonly string[]): UiStringManifest {
-  const keys = Object.entries(dict)
-    .filter(([, text]) => text.trim() !== "")
-    .map(([key, text]): [string, string[]] => [key, uiStringPlaceholders(text)])
-  return { product, locales: [...locales], keys: Object.fromEntries(keys) }
 }
 
 /** The deployment's text for `key` in `locale` of `product`, or undefined. */
@@ -614,7 +583,13 @@ const nonEmpty = (value: unknown, max: number): string | undefined => {
   return text.length > 0 && text.length <= max ? text : undefined
 }
 
-/** One mini app's own examples: an entry without a before and an after a deployment may name is left out, and so is an ask, a title or a text that is empty or over its limit. */
+/**
+ * One mini app's own examples: an entry without a before and an after a
+ * deployment may name is left out, and so is an ask, a title or a text that is
+ * empty or over its limit. Its clips (`beforeVideo`, `afterVideo`) are kept by
+ * the pictures' rule, each left out alone when it is no such address, and
+ * `phone` only when it is `true`.
+ */
 function appExamplesOf(value: unknown): readonly SurfaceAppExample[] {
   if (!Array.isArray(value)) return []
   const out: SurfaceAppExample[] = []
@@ -630,6 +605,9 @@ function appExamplesOf(value: unknown): readonly SurfaceAppExample[] {
       ...optional("ask", nonEmpty(given.ask, MAX_APP_EXAMPLE_ASK)),
       ...optional("title", nonEmpty(given.title, MAX_APP_EXAMPLE_TITLE)),
       ...optional("text", nonEmpty(given.text, MAX_APP_EXAMPLE_TEXT)),
+      ...optional("beforeVideo", ownPictureAddress(given.beforeVideo)),
+      ...optional("afterVideo", ownPictureAddress(given.afterVideo)),
+      ...(given.phone === true ? { phone: true as const } : {}),
     })
   }
   return out
@@ -775,6 +753,7 @@ export function parseRuntimeConfig(raw: unknown): NodaroRuntimeConfig {
     if (hosts.length > 0) out.legacyUiHosts = hosts
   }
   if (isHttpsOrigin(raw.linkOrigin)) out.linkOrigin = raw.linkOrigin
+  if (raw.providerDetailsHidden === true) out.providerDetailsHidden = true
   return out
 }
 

@@ -59,6 +59,7 @@ import {
   type StyleRefsOutput,
 } from "../../lib/cast-swap-steps.js"
 import { REMAKE_FAULTS_KEY, readRemakeFaults, type RemakeFault } from "../lib/remake-faults.js"
+import { withoutProviderNamesDeep } from "../../lib/provider-names.js"
 
 /** What the admin reads of one Cast Swap run's steps. */
 export interface JobCastSwapSteps {
@@ -234,7 +235,9 @@ export async function adminCastSwapStepsRoutes(app: FastifyInstance): Promise<vo
     const output = isRec(row.output_data) ? row.output_data : {}
     const input = isRec(row.input_data) ? row.input_data : {}
     const stepOutputs = readStepOutputs(output.__castSwapStepOutputs)
-    const faults = readRemakeFaults(output[REMAKE_FAULTS_KEY])
+    // What the engine recorded, without the provider's names where the
+    // deployment hides its provider details (lib/provider-names.ts).
+    const faults = withoutProviderNamesDeep(readRemakeFaults(output[REMAKE_FAULTS_KEY]))
     const out: JobCastSwapSteps = {
       stepOutputs,
       sceneText: typeof output.__castSwapSceneText === "string" ? output.__castSwapSceneText : null,

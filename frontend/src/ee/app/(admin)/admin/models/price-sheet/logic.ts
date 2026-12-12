@@ -5,11 +5,17 @@ import { detectCategory } from "../../pricing/pricing-data"
  * The price sheet's reckoning, pure: how a price is named and what one price
  * buys, which rows a filter shows, what a typed price reads as, the mark
  * beside a price, and how a recorded change is shown.
- * Nothing here decides whether a price may be saved: every price is.
+ * Nothing here decides whether a price may be saved: the server does. In
+ * stored prices every price is; in charged prices (a deployment that hides its
+ * provider details) a price no stored price is charged exactly is refused,
+ * with the nearest prices that can be.
  */
 
 /** The type filter: every price, or the video or the image ones. */
 export type KindFilter = "all" | "video" | "image"
+
+/** What a price is named and filtered by, in either form of the sheet (in stored prices, or in charged prices). */
+export type NamedRow = Pick<PriceSheetRow, "id" | "category" | "what">
 
 /** The row's category as the price list keeps it; where it keeps none, read from its id as the Models table reads it. */
 export function categoryOf(row: Pick<PriceSheetRow, "id" | "category">): string {
@@ -21,19 +27,29 @@ export function categoryOf(row: Pick<PriceSheetRow, "id" | "category">): string 
  * their order. `names` are the names an installed plugin hands by price id:
  * a row is found by either of its two too.
  */
-export function filterRows(
-  rows: readonly PriceSheetRow[],
+export function filterRows<R extends NamedRow>(
+  rows: readonly R[],
   kind: KindFilter,
   query: string,
   names: Readonly<Record<string, { readonly en: string; readonly he: string }>> = {},
-): PriceSheetRow[] {
+): R[] {
   const q = query.trim().toLowerCase()
-  const named = (row: PriceSheetRow): boolean => {
+  const named = (row: R): boolean => {
     const name = names[row.id]
     return name !== undefined && (name.en.toLowerCase().includes(q) || name.he.toLowerCase().includes(q))
   }
-  const holds = (row: PriceSheetRow): boolean => row.id.toLowerCase().includes(q) || (row.what?.modelName.toLowerCase().includes(q) ?? false) || named(row)
+  const holds = (row: R): boolean => row.id.toLowerCase().includes(q) || (row.what?.modelName.toLowerCase().includes(q) ?? false) || named(row)
   return rows.filter((row) => (kind === "all" || categoryOf(row) === kind) && (q === "" || holds(row)))
+}
+
+/**
+ * The price a row is typed, saved and recorded in: its stored price, or, in
+ * the sheet in charged prices (a deployment that hides its provider details),
+ * what a run is charged; null where that cannot be priced. The row's history
+ * and an undo of it speak in the same price.
+ */
+export function savedPriceOf(row: { readonly baseCredits: number } | { readonly chargedCredits: number | null }): number | null {
+  return "baseCredits" in row ? row.baseCredits : row.chargedCredits
 }
 
 /**
@@ -62,7 +78,7 @@ export function readingOf(row: Pick<PriceSheetRow, "id" | "what">): PriceReading
  * request, same thing made): each of them is shown with its id, which alone
  * tells them apart. Rows named by their id, or by the rest of it, already are.
  */
-export function sameReadingIds(rows: readonly PriceSheetRow[]): ReadonlySet<string> {
+export function sameReadingIds(rows: readonly NamedRow[]): ReadonlySet<string> {
   const read = rows.flatMap((row) => {
     const reading = readingOf(row)
     return reading.by === "request" ? [{ id: row.id, key: JSON.stringify([reading.model, reading.size, reading.seconds, categoryOf(row)]) }] : []
@@ -145,8 +161,9 @@ export type Mark =
   | { readonly level: "above"; readonly gap: number }
   | { readonly level: "none" }
 
-export function markOf(price: number | null, floor: number | null): Mark {
-  if (price === null || floor === null) return { level: "none" }
+export function markOf(price: number | null | undefined, floor: number | null | undefined): Mark {
+  // A figure the server did not send (undefined) is no figure, as null is.
+  if (price == null || floor == null) return { level: "none" }
   return price < floor ? { level: "below", gap: floor - price } : { level: "above", gap: price - floor }
 }
 
@@ -154,8 +171,9 @@ export function markOf(price: number | null, floor: number | null): Mark {
  * The price the mark weighs against the floor: for a model on the alternate
  * route, the route's price (what is charged); else the price as typed.
  */
-export function markedPrice(row: { readonly routed: boolean; readonly routeBaseCredits: number | null }, typed: number | null): number | null {
-  return row.routed ? row.routeBaseCredits : typed
+export function markedPrice(row: { readonly routed?: boolean; readonly routeBaseCredits?: number | null }, typed: number | null): number | null {
+  // A row sent without its route (provider details hidden) is weighed at the price typed; such a sheet marks nothing anyway.
+  return row.routed === true ? (row.routeBaseCredits ?? null) : typed
 }
 
 /** What the plan counts are read from: the charged price, and by plan id how many results its monthly credits give at it. */
@@ -171,18 +189,23 @@ export interface PlanFigures {
  * before, as `waiting` (not this price's); when it could not be read, the
  * saved price's, still as not this price's. The screen never counts a typed
  * price itself: what a run is charged for it is the server's to say.
+ *
+ * `savedBase` and `typed` are in the price the box holds (`savedPriceOf`): the
+ * stored price, or, in the sheet in charged prices, the charged one. An answer
+ * says the price it is for in the same: its `baseCredits`, or, in charged
+ * prices (no `baseCredits`), its `chargedCredits`.
  */
 export function plansShown(input: {
   readonly saved: PlanFigures
   readonly savedBase: number
   readonly typed: number
   /** The server's last answer for a typed price; it may be for an earlier one. */
-  readonly answer: (PlanFigures & { readonly baseCredits: number }) | undefined
+  readonly answer: (PlanFigures & { readonly baseCredits?: number }) | undefined
   /** The count for the price typed could not be read. */
   readonly failed: boolean
 }): { readonly figures: PlanFigures; readonly differs: boolean; readonly waiting: boolean } {
   if (input.typed === input.savedBase) return { figures: input.saved, differs: false, waiting: false }
-  if (input.answer?.baseCredits === input.typed) return { figures: input.answer, differs: true, waiting: false }
+  if (input.answer !== undefined && (input.answer.baseCredits ?? input.answer.chargedCredits) === input.typed) return { figures: input.answer, differs: true, waiting: false }
   return { figures: input.failed ? input.saved : (input.answer ?? input.saved), differs: true, waiting: true }
 }
 
@@ -207,13 +230,22 @@ export function isPriceChange(change: PriceChange): boolean {
  *   - `relock`: the change moved no price and cleared a lock the row has not
  *     been given again: it is locked again;
  *   - `none`: nothing to undo here (the change only locked the row, or it
- *     created the row: turning that back would delete it).
+ *     created the row: turning that back would delete it), or the row's price
+ *     cannot be priced now (nothing to weigh the price before against).
+ *
+ * The row's price is read in the history's own price (`savedPriceOf`).
  */
 export type UndoState = "undo" | "at-price" | "relock" | "none"
 
-export function undoStateOf(change: PriceChange, row: { readonly baseCredits: number; readonly adminLocked: boolean }): UndoState {
+export function undoStateOf(
+  change: PriceChange,
+  row: ({ readonly baseCredits: number } | { readonly chargedCredits: number | null }) & { readonly adminLocked: boolean },
+): UndoState {
   const { old_credit_cost: before, new_credit_cost: after } = change
-  if (change.change_kind === "updated" && before !== null && after !== null && before !== after) return row.baseCredits === before ? "at-price" : "undo"
+  if (change.change_kind === "updated" && before !== null && after !== null && before !== after) {
+    const now = savedPriceOf(row)
+    return now === null ? "none" : now === before ? "at-price" : "undo"
+  }
   const lockCleared = change.change_kind === "updated" && change.old_admin_locked === true && change.new_admin_locked !== true
   return lockCleared && !row.adminLocked ? "relock" : "none"
 }

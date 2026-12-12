@@ -6,7 +6,7 @@
  * cloud provider silently miss registration on every community boot — the
  * read raced the container's own proxy and looked like "not connected".
  */
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const { maybeSingleMock, upsertMock, mockConfig } = vi.hoisted(() => ({
   maybeSingleMock: vi.fn<() => Promise<{ data: unknown; error: { message: string } | null }>>(),
@@ -48,9 +48,13 @@ import {
   getNodaroConnection,
   getNodaroCredential,
   isNodaroConnected,
+  NodaroConnectionUnreadableError,
+  nodaroCloudFetch,
   readNodaroConnectionState,
   saveNodaroConnection,
 } from "../nodaro-connect.js"
+import { ProviderTransportError, readProviderJson } from "../../providers/transport-error.js"
+import { mayHaveStartedProviderWork } from "../network-errors.js"
 import { resetInstanceCipherForTests } from "../instance-cipher.js"
 
 const TEST_KEY = "a".repeat(64)
@@ -349,5 +353,67 @@ describe("connection row is sealed with the instance cipher (#864)", () => {
     const wire = JSON.stringify(writtenValue())
     expect(wire).not.toContain("ndr_app_tok")
     expect((writtenValue() as { sealed: number }).sealed).toBe(2)
+  })
+})
+
+// The relay's own fetch (decided 2026-12-11): a network failure is typed like a
+// provider's, so no raw transport words reach a job, and only a create on the
+// cloud (`startsPaidWork`) is marked as one that may have started paid work.
+describe("nodaroCloudFetch types its network failures", () => {
+  const terminated = () => Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) })
+  beforeEach(() => {
+    setEnvProviderKeys({ nodaro: "ndr_personal_key" })
+    maybeSingleMock.mockResolvedValue({ data: null, error: null })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it("a dropped create is marked; a dropped read, stop or cancel is not", async () => {
+    const dropped = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET", syscall: "read" }) })
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(dropped)
+    const create = await nodaroCloudFetch("/v1/generate-image", { method: "POST", body: "{}" }, { startsPaidWork: true }).catch((e: unknown) => e)
+    expect(create).toBeInstanceOf(ProviderTransportError)
+    expect(mayHaveStartedProviderWork(create)).toBe(true)
+    const stop = await nodaroCloudFetch("/v1/jobs/j1/cancel", { method: "POST" }).catch((e: unknown) => e)
+    expect(stop).toBeInstanceOf(ProviderTransportError)
+    expect(mayHaveStartedProviderWork(stop)).toBe(false)
+    expect((stop as Error).message).not.toMatch(/fetch failed|ECONNRESET/)
+  })
+
+  it("a create's answer cut while it arrives is marked (the cloud job may exist)", async () => {
+    const res = new Response("{}", { status: 200 })
+    vi.spyOn(res, "json").mockRejectedValue(terminated())
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(res)
+    const answer = await nodaroCloudFetch("/v1/generate-image", { method: "POST", body: "{}" }, { startsPaidWork: true })
+    const err = await readProviderJson(answer).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ProviderTransportError)
+    expect(mayHaveStartedProviderWork(err)).toBe(true)
+  })
+})
+
+// A connection that could not be READ is not one that is gone (decided
+// 2026-12-11): the relay's job wait counts it as a missed poll, so a short
+// database blip never ends a long render as "not connected".
+describe("nodaroCloudFetch tells an unreadable connection from a missing one", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it("an unreadable connection throws NodaroConnectionUnreadableError and sends nothing", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    maybeSingleMock.mockResolvedValue({ data: null, error: { message: "TypeError: fetch failed" } })
+    const err = await nodaroCloudFetch("/v1/jobs/j1").catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(NodaroConnectionUnreadableError)
+    // The mark the relay's job wait reads (providers/nodaro/client.ts).
+    expect((err as { connectionUnreadable?: unknown }).connectionUnreadable).toBe(true)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    // The credential readers keep null-on-failure.
+    expect(await getNodaroCredential()).toBeNull()
+  })
+
+  it("a connection that is not there still fails as not connected", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    maybeSingleMock.mockResolvedValue({ data: null, error: null })
+    const err = await nodaroCloudFetch("/v1/jobs/j1").catch((e: unknown) => e)
+    expect(err).not.toBeInstanceOf(NodaroConnectionUnreadableError)
+    expect((err as Error).message).toBe("nodaro.ai is not connected")
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 })

@@ -20,6 +20,7 @@ import type { UnitJsonLanding } from "@/lib/unit-compose";
 import { JSON_JOB_NO_RESULT, handleJsonJobCompleted, jsonLandingReset } from "./poll-json-landing";
 import { buildVariantResults } from "./variant-results";
 import { sunoVariantFields } from "@/lib/suno-ids";
+import { outputTaskIdOf } from "@/lib/job-output-task";
 import { shouldAbandonNode } from "./abandon-guard";
 import { isInputWarningCode } from "@/lib/input-warning-codes";
 import { tx } from "@/lib/i18n";
@@ -752,11 +753,9 @@ export function pollImageRefineToNode(
                   Record<string, unknown>)?.generatedResults as
                   readonly GeneratedResult[] | undefined) ?? [];
               // Carry the provider task id per-result (and node-level) so
-              // grok task-chained ops can keep chaining off a refined result.
-              const kieTaskId =
-                typeof job.output_data?.kieTaskId === "string"
-                  ? job.output_data.kieTaskId
-                  : undefined;
+              // grok task-chained ops can keep chaining off a refined result
+              // (read under either of its names: lib/job-output-task.ts).
+              const kieTaskId = outputTaskIdOf(job.output_data);
               updateNodeData(nodeId, {
                 executionStatus: "completed",
                 generatedImageUrl: url,

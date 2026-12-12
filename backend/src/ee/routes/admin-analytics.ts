@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { config } from "../../lib/config.js"
 import { sendInternalError } from "../../lib/http-errors.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { requireOwnCredential } from "../middleware/own-credential.js"
 import { requireAdminInApp } from "../middleware/require-admin-in-app.js"
 import { requireAdmin } from "../middleware/require-admin.js"
@@ -10,6 +11,16 @@ import { runAnalytics } from "../analytics/cron.js"
 import { startDetached } from "../analytics/detached.js"
 import { AD_SPEND, isOfBook, PROVIDER_INVOICES, readAmounts, saveAmount, type Book } from "../analytics/inputs.js"
 import { finalAnswer, FIRST_EXPERIMENT, type ExperimentResult } from "../analytics/models/experiment.js"
+import {
+  atRiskAsServed,
+  checksAsServed,
+  exportAsServed,
+  healthAsServed,
+  healthMapAsServed,
+  numbersAsServed,
+  runsAsServed,
+  sourcesAsServed,
+} from "../analytics/provider-details-view.js"
 import { MAX_HEALTH_IDS, readAtRisk, readChecks, readExperimentsOf, readHealthDays, readHealthOf, readNewestRuns, readNumbers } from "../analytics/read.js"
 import { runWithoutWords } from "../analytics/run-log.js"
 import { runsHere } from "../analytics/runs-here.js"
@@ -43,6 +54,10 @@ import { readCreditUnitChange } from "../analytics/warehouse/source-reader.js"
  * own key, never an app's token; a key is told how a run went without its
  * words. What is about one person (at risk, an account, an export), and
  * whatever changes something, answers an admin signed in to the app alone.
+ *
+ * Where provider details are hidden (lib/provider-details.ts) the provider
+ * invoices are not registered (404), and every answer leaves out what runs cost
+ * the platform and what is worked out from it (ee/analytics/provider-details-view.ts).
  */
 
 const READ_LIMIT = { rateLimit: { max: 60, timeWindow: "1 minute" } }
@@ -133,7 +148,16 @@ function registerNumbers(app: FastifyInstance): void {
   app.get("/v1/admin/analytics/numbers", NUMBERS, async (req, reply) => {
     try {
       const [numbers, checks, runs, experiment] = await Promise.all([readNumbers(), readChecks(), readNewestRuns(), readExperiment()])
-      return { data: { numbers, checks, runs: req.authKind === "jwt" ? runs : runs.map(runWithoutWords), experiment, setup: setupView() } }
+      return {
+        data: {
+          numbers: numbersAsServed(numbers),
+          checks: checksAsServed(checks),
+          // Served before a key's runs lose their words: a step's status is told from them.
+          runs: req.authKind === "jwt" ? runsAsServed(runs) : runsAsServed(runs).map(runWithoutWords),
+          experiment,
+          setup: setupView(),
+        },
+      }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load the numbers")
     }
@@ -141,7 +165,8 @@ function registerNumbers(app: FastifyInstance): void {
 
   app.get("/v1/admin/analytics/sources", NUMBERS, async (req, reply) => {
     try {
-      const { asOf, computedAt, revenue, sources, retention } = await readNumbers()
+      const { asOf, computedAt, revenue, sources: read, retention } = await readNumbers()
+      const sources = sourcesAsServed(read)
       return { data: { asOf, computedAt, until: revenue?.until ?? null, sources: sources?.sources ?? [], totals: sources?.totals ?? null, retention } }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load what the sources are worth")
@@ -179,7 +204,7 @@ function registerAtRisk(app: FastifyInstance): void {
     if (!parsed.success) return badRequest(reply, parsed.error)
     const { risk: asked, search, from, to, source, page, pageSize } = parsed.data
     try {
-      return { data: await readAtRisk({ risks: Array.isArray(asked) ? asked : [asked], ...(search ? { search } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(source ? { source } : {}), page, pageSize }) }
+      return { data: atRiskAsServed(await readAtRisk({ risks: Array.isArray(asked) ? asked : [asked], ...(search ? { search } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(source ? { source } : {}), page, pageSize })) }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load who is at risk")
     }
@@ -189,7 +214,7 @@ function registerAtRisk(app: FastifyInstance): void {
     const parsed = idsQuery.safeParse(req.query ?? {})
     if (!parsed.success) return badRequest(reply, parsed.error)
     try {
-      return { data: await readHealthOf(parsed.data.ids) }
+      return { data: healthMapAsServed(await readHealthOf(parsed.data.ids)) }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load the health scores")
     }
@@ -204,7 +229,8 @@ function registerCustomer(app: FastifyInstance): void {
     const since = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString().slice(0, 10)
     try {
       const [health, days, experiments] = await Promise.all([readHealthOf([id]), readHealthDays(id, since), readExperimentsOf(id)])
-      return { data: { health: health[id] ?? null, days, experiments } }
+      const one = health[id]
+      return { data: { health: one === undefined ? null : healthAsServed(one), days, experiments } }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load the account's scores")
     }
@@ -215,7 +241,7 @@ function registerCustomer(app: FastifyInstance): void {
     if (!params.success) return badRequest(reply, params.error)
     try {
       const [whole, changedAt] = await Promise.all([wholeWarehouseTables(), readCreditUnitChange()])
-      const result = await exportPerson(params.data.id, WAREHOUSE_TABLES, { store: warehouseStore(), whole, context: { creditUnit: { changedAt }, names: null, toThemself: true } })
+      const result = exportAsServed(await exportPerson(params.data.id, WAREHOUSE_TABLES, { store: warehouseStore(), whole, context: { creditUnit: { changedAt }, names: null, toThemself: true } }))
       req.log.info({ admin: req.userId, person: params.data.id }, "a person's data was exported")
       return reply
         .header("content-type", "application/json; charset=utf-8")
@@ -253,8 +279,11 @@ const writeAmountOf = (book: Book, name: string) => async (req: FastifyRequest, 
 function registerInputs(app: FastifyInstance): void {
   app.get("/v1/admin/analytics/ad-spend", NUMBERS, amountsOf(AD_SPEND, "the ad spend"))
   app.put("/v1/admin/analytics/ad-spend", { preHandler: requireAdminInApp, config: WRITE_LIMIT }, writeAmountOf(AD_SPEND, "the ad spend"))
-  app.get("/v1/admin/analytics/provider-invoices", NUMBERS, amountsOf(PROVIDER_INVOICES, "the provider invoices"))
-  app.put("/v1/admin/analytics/provider-invoices", { preHandler: requireAdminInApp, config: WRITE_LIMIT }, writeAmountOf(PROVIDER_INVOICES, "the provider invoices"))
+  // An invoice names its provider and what runs cost the platform: where provider details are hidden the book is not there at all.
+  if (!providerDetailsHidden()) {
+    app.get("/v1/admin/analytics/provider-invoices", NUMBERS, amountsOf(PROVIDER_INVOICES, "the provider invoices"))
+    app.put("/v1/admin/analytics/provider-invoices", { preHandler: requireAdminInApp, config: WRITE_LIMIT }, writeAmountOf(PROVIDER_INVOICES, "the provider invoices"))
+  }
 
   app.put("/v1/admin/analytics/experiment", { preHandler: requireAdminInApp, config: WRITE_LIMIT }, async (req, reply) => {
     const parsed = experimentBody.safeParse(req.body)

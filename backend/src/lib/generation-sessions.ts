@@ -5,7 +5,7 @@
  */
 import type { FastifyRequest } from "fastify"
 import { supabase } from "./supabase.js"
-import { TRASHED_JOB_COLUMN, redactPrivateJobData } from "./public-job-data.js"
+import { TRASHED_JOB_COLUMN, jobOutputShown, redactPrivateJobData } from "./public-job-data.js"
 import { titleSelect } from "./jobs-title-column.js"
 import { coverSelect } from "./jobs-cover-column.js"
 
@@ -150,9 +150,10 @@ export async function ownsProjectHere(
 /* --------------------------------------------------------------- previews */
 
 /** The image links of one job's output, through the same redaction every
- *  public job read applies. Images only: a thumbnail, else the image itself. */
+ *  public job read applies (and its sentences as every served job answer
+ *  gives them, `jobOutputShown`). Images only: a thumbnail, else the image itself. */
 export function previewUrlOf(outputData: unknown): string | null {
-  const out = redactPrivateJobData(outputData)
+  const out = jobOutputShown(redactPrivateJobData(outputData))
   if (!out || typeof out !== "object" || Array.isArray(out)) return null
   const o = out as Record<string, unknown>
   for (const key of ["thumbnailUrl", "imageUrl"] as const) {

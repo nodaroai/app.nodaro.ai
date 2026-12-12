@@ -122,6 +122,7 @@ const WORDS: Readonly<Record<string, Lane<WordsKind>>> = {
   "lib/workflow-view/project.ts": lane("serves", "a workflow view link's canvas, card and copy: the saved nodes pass savedNodesProviderWords as a reader who may not read the words, and the scrub then drops every errorDetail key it finds at any depth"),
   "lib/mcp/tools/diagnose.ts": lane("serves", "diagnose_run's providerReason (the job's words, else the node state's) goes through maskTrendRunError; on a run through providerWordsShownTo with the reader's relation to the run's workflow, on a job through runJobsProviderWords"),
   "ee/routes/admin-jobs.ts": lane("admin", "the admin one-job and child-jobs reads, behind requireAdmin: admins keep the words"),
+  "ee/routes/admin-app-reports.ts": lane("admin", "the app reports list, behind requireAdmin: a job-failure report's payload carries the failed job's words (errorDetail), served to admins, and dropped from what it serves where provider details are hidden"),
   "lib/job-failure.ts": lane("writes", "markJobFailed writes the column a failure's caller hands it"),
   "lib/reconcile/alternate-route.ts": lane("writes", "writes the upstream failure a reconcile finds on an alternate route's job, through providerDetailOf"),
   "lib/reconcile/bump-attempts.ts": lane("writes", "writes the redacted reason an exhausted reconcile gives up on"),

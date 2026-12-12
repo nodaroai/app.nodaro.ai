@@ -1,7 +1,7 @@
 import { config } from "../../lib/config.js"
 import { requireProviderKey } from "../provider-keys.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
-import { providerDeadline } from "../transport-error.js"
+import { providerDeadline, readProviderBytes, readProviderJsonOrUndefined } from "../transport-error.js"
 import { ELEVENLABS_BASE_URL } from "./client.js"
 import { resolveDirectVoiceId } from "./direct-tts.js"
 import { normalizeElevenLabsLanguageCode } from "./language-code.js"
@@ -166,13 +166,16 @@ export async function directElevenLabsDialogue(
   }
 
   if (!withTimestamps) {
-    return { audio: Buffer.from(await response.arrayBuffer()) }
+    // A connection that drops while the audio arrives is typed by the egress
+    // (readProviderBytes): the dialogue was made and billed, so it is never sent again.
+    return { audio: await readProviderBytes(response) }
   }
 
   // JSON branch: the audio must be there — a body without it delivered nothing,
   // so fail HERE, before any upload. The timings are best-effort: a shape the
   // builder cannot read leaves `transcript` absent and the audio still ships.
-  const json = (await response.json().catch(() => undefined)) as DialogueTimestampsResponse | undefined
+  // A malformed body reads as none; a dropped connection is typed (readProviderJsonOrUndefined).
+  const json = await readProviderJsonOrUndefined<DialogueTimestampsResponse>(response)
   if (!json || typeof json.audio_base64 !== "string" || json.audio_base64.length === 0) {
     throw new Error("ElevenLabs dialogue (with-timestamps) returned no audio")
   }

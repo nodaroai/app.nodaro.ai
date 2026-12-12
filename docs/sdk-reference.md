@@ -4231,7 +4231,7 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > - `EditImageParams` is one of two forms: `imageUrl` for every provider except
 >   the Grok task ops, or `taskId` plus `provider: "grok-2-edit" |
 >   "grok-2-segment"` (a prior Grok 2 generation's task id, its job's
->   `output_data.kieTaskId`). A body typed as `EditImageParams` that sends both,
+>   `output_data.providerTaskId`). A body typed as `EditImageParams` that sends both,
 >   or a `taskId` on another provider, does not compile. The provider defaults
 >   to `recraft-upscale`; `prompt` is required for `nano-banana-edit` and
 >   `grok-2-edit` (a `400` without one); `maskIndexes` is for `grok-2-edit` only.

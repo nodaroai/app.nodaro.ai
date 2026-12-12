@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { hasCredits } from "@/lib/edition"
 import { cn } from "@/lib/utils"
 import { LANE_LABELS, formatDuration, isCancellable, payerLabel, personLabel, reasonLabel, sourceLabel, tierLabel } from "./format"
@@ -24,7 +25,7 @@ function cancelText(a: CancelAnswer): string {
   return "It left the line before the cancel reached it; nothing was cancelled."
 }
 
-function State({ e }: { e: LaneUserEntry }) {
+function State({ e, providerDetailsHidden }: { e: LaneUserEntry; providerDetailsHidden: boolean }) {
   if (e.state === "running") {
     return (
       <span className={cn(e.overLimit && "font-medium text-rose-500")}>
@@ -34,9 +35,15 @@ function State({ e }: { e: LaneUserEntry }) {
   }
   return (
     <span className="font-medium text-amber-500">
-      Waiting{e.position !== null ? ` · ${ordinal(e.position)} in line` : ""} · {reasonLabel(e.reason)}
+      Waiting{e.position !== null ? ` · ${ordinal(e.position)} in line` : ""} · {reasonLabel(e.reason, providerDetailsHidden)}
     </span>
   )
+}
+
+/** The entry's lane, with its provider unless the deployment hides its provider details (the server then sends none). */
+function laneText(e: LaneUserEntry, providerDetailsHidden: boolean): string {
+  const lane = LANE_LABELS[e.lane] ?? e.lane
+  return !providerDetailsHidden && e.provider ? `${lane} · ${e.provider}` : lane
 }
 
 /** What the cancel asks first: the refund is said only where there are credits. */
@@ -52,6 +59,7 @@ function Entries({ report, asking, onAsk, onDismiss, onCancel, cancelling, resul
   cancelling: string | null
   result: { jobId: string; text: string; failed: boolean } | null
 }) {
+  const providerDetailsHidden = useProviderDetailsHidden()
   const lines = report.lines.filter((l) => l.entries.length > 0)
   if (lines.length === 0) return <p className="text-xs text-muted-foreground">Nothing running or waiting right now.</p>
   return (
@@ -79,8 +87,8 @@ function Entries({ report, asking, onAsk, onDismiss, onCancel, cancelling, resul
               <tbody>
                 {line.entries.map((e) => (
                   <tr key={e.jobId} className="border-t align-top">
-                    <td className="px-2 py-1.5"><State e={e} /></td>
-                    <td className="px-2 py-1.5">{LANE_LABELS[e.lane] ?? e.lane}{e.provider ? ` · ${e.provider}` : ""}</td>
+                    <td className="px-2 py-1.5"><State e={e} providerDetailsHidden={providerDetailsHidden} /></td>
+                    <td className="px-2 py-1.5">{laneText(e, providerDetailsHidden)}</td>
                     <td className="px-2 py-1.5">{e.jobType ?? "—"}</td>
                     <td className="px-2 py-1.5">{e.model ?? "—"}</td>
                     <td className="px-2 py-1.5">{sourceLabel(e.source, e.sourceDetail)}</td>

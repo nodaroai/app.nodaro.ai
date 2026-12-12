@@ -1,3 +1,4 @@
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { supabase } from "../../lib/supabase.js"
 import type { Results } from "./compute.js"
 import type { Check } from "./checks/compare.js"
@@ -111,7 +112,13 @@ export interface AtRiskQuery {
 
 type AtRiskRpcRow = HealthRow & { readonly email: string | null; readonly full_name: string | null; readonly tier: string | null; readonly created_at: string }
 
-/** The customers at risk of leaving, the ones worth most first. */
+/**
+ * The customers at risk of leaving, the ones worth most first. Where provider
+ * details are hidden (lib/provider-details.ts) a customer's worth is not served,
+ * and the order and the pages would still tell it: there they are the ones who
+ * paid most first (migration 947). Only then is the order asked for, so the
+ * call is otherwise the one migration 873's function takes.
+ */
 export async function readAtRisk(query: AtRiskQuery): Promise<AtRiskPage> {
   const [{ data, error }, overview] = await Promise.all([
     supabase.rpc("analytics_at_risk", {
@@ -122,6 +129,7 @@ export async function readAtRisk(query: AtRiskQuery): Promise<AtRiskPage> {
       p_from: query.from ?? null,
       p_to: query.to ?? null,
       p_source: query.source === undefined ? null : safeSource(query.source),
+      ...(providerDetailsHidden() ? { p_order: "net" } : {}),
     }),
     readResult("overview"),
   ])

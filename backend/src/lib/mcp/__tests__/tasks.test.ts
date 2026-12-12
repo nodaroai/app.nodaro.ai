@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest"
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest"
 import { GetTaskPayloadRequestSchema, GetTaskRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 import {
   registerTask,
@@ -210,6 +210,43 @@ describe("task lifecycle", () => {
     registerTask({ taskId: "j-collection", userId: "u1", kind: "workflow" })
     const result = await handlersFor("u1").get(GetTaskPayloadRequestSchema)!({ params: { taskId: "j-collection" } }) as { output?: Record<string, unknown> }
     expect(result.output).toMatchObject({ text: "- First · 2026-10-06 · https://a.test/1", generatedText: "- First · 2026-10-06 · https://a.test/1" })
+  })
+
+  describe("tasks/result's output where provider details are hidden (HIDE_PROVIDER_DETAILS)", () => {
+    /** A finished job's output: its result, and the sentences it carries for its reader. */
+    const stored = () => ({
+      videoUrl: "https://public.example/final.mp4",
+      generatedText: "KIE and Replicate are companies.",
+      providerTaskId: "task-123",
+      error: "KIE returned 500 on the third part",
+      partial: { deliveredSec: 48.25, sourceSec: 120, parts: { delivered: 2, planned: 5 }, reason: "part_failed", message: "Replicate stopped: we remade the first 0:48 of 2:00." },
+      unchanged: { message: "fal refused the face." },
+    })
+
+    async function payload(): Promise<{ output?: Record<string, unknown> }> {
+      taskDb.row = { status: "completed", job_type: "cast-swap", user_id: "u1", output_data: stored(), error_message: null }
+      registerTask({ taskId: "j-shown", userId: "u1", kind: "video" })
+      return (await handlersFor("u1").get(GetTaskPayloadRequestSchema)!({ params: { taskId: "j-shown" } })) as { output?: Record<string, unknown> }
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it.each(["", "0"])("HIDE_PROVIDER_DETAILS=%j: the output as the row holds it", async (value) => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", value)
+      expect((await payload()).output).toStrictEqual(stored())
+    })
+
+    it("hidden: its failure and its notices name no provider; the result, the link and the task id as made", async () => {
+      vi.stubEnv("HIDE_PROVIDER_DETAILS", "true")
+      expect((await payload()).output).toStrictEqual({
+        ...stored(),
+        error: "The provider returned 500 on the third part",
+        partial: { ...stored().partial, message: "The provider stopped: we remade the first 0:48 of 2:00." },
+        unchanged: { message: "The provider refused the face." },
+      })
+    })
   })
 
   /** Wire the four tasks/* handlers and hand back the map, keyed by schema. */

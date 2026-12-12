@@ -20,7 +20,11 @@ vi.mock("../../../lib/nodaro-connect.js", () => ({
   nodaroCloudBase: () => "https://cloud.test",
 }))
 
-const { waitForCloudJob, createCloudJob } = await import("../client.js")
+const { waitForCloudJob, createCloudJob, NodaroCloudError } = await import("../client.js")
+/** What nodaroCloudFetch throws when this install's connection could not be read (its mark, as lib/nodaro-connect.ts sets it). */
+class NodaroConnectionUnreadableError extends Error {
+  readonly connectionUnreadable = true as const
+}
 
 function jsonResponse(status: number, body: unknown): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response
@@ -56,6 +60,98 @@ describe("waitForCloudJob — the cost passthrough", () => {
     const job = await waitForCloudJob("cloud-9")
     expect(job.credits ?? null).toBeNull()
     expect(job.credits).not.toBe(0)
+  })
+})
+
+describe("createCloudJob — which creates carry the may-have-started-work mark", () => {
+  it("a create is sent as one that starts paid work, unless it carries an idempotency key (a repeat is answered with the same job)", async () => {
+    const calls: unknown[][] = []
+    mockFetch.mockImplementation(async (...args: unknown[]) => {
+      calls.push(args)
+      return jsonResponse(200, { jobId: "cloud-1" })
+    })
+    await createCloudJob("/v1/generate-image", {})
+    await createCloudJob("/v1/scrape", {}, { idempotencyKey: "relay:job-1" })
+    expect(calls[0]![2]).toEqual({ startsPaidWork: true })
+    expect(calls[1]![2]).toEqual({ startsPaidWork: false })
+  })
+})
+
+describe("waitForCloudJob — a dropped poll read", () => {
+  it("is missed and read again (providers/poll-read.ts), never ending the wait", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined)
+      mockFetch
+        .mockRejectedValueOnce(new TypeError("fetch failed"))
+        .mockResolvedValueOnce(jsonResponse(200, { data: { id: "cloud-9", status: "completed", output_data: {} } }))
+      const waiting = waitForCloudJob("cloud-9")
+      await vi.advanceTimersByTimeAsync(5_000)
+      await expect(waiting).resolves.toMatchObject({ status: "completed" })
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+})
+
+// Each poll reads this install's connection before it is sent. A read of it
+// that failed is a missed poll on the 5xx allowance (decided 2026-12-11), so one
+// short database blip never ends a long relay render as "not connected".
+describe("waitForCloudJob — this install's connection could not be read", () => {
+  const completed = () => jsonResponse(200, { data: { id: "cloud-9", status: "completed", output_data: {} } })
+
+  it("is a missed poll: the wait reads again", async () => {
+    vi.useFakeTimers()
+    try {
+      mockFetch.mockRejectedValueOnce(new NodaroConnectionUnreadableError()).mockResolvedValueOnce(completed())
+      const waiting = waitForCloudJob("cloud-9")
+      await vi.advanceTimersByTimeAsync(5_000)
+      await expect(waiting).resolves.toMatchObject({ status: "completed" })
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("more than five in a row end the wait, on the same allowance as a 5xx", async () => {
+    vi.useFakeTimers()
+    try {
+      mockFetch.mockRejectedValue(new NodaroConnectionUnreadableError())
+      const waiting = waitForCloudJob("cloud-9").catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(60_000)
+      const err = await waiting
+      expect(err).toBeInstanceOf(NodaroCloudError)
+      expect((err as Error).message).toMatch(/polling job cloud-9 failed repeatedly/)
+      expect(mockFetch).toHaveBeenCalledTimes(6)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a good read in between starts the count again", async () => {
+    vi.useFakeTimers()
+    try {
+      const unreadable = () => new NodaroConnectionUnreadableError()
+      const running = () => jsonResponse(200, { data: { id: "cloud-9", status: "running" } })
+      for (let i = 0; i < 5; i++) mockFetch.mockRejectedValueOnce(unreadable())
+      mockFetch.mockResolvedValueOnce(running())
+      for (let i = 0; i < 5; i++) mockFetch.mockRejectedValueOnce(unreadable())
+      mockFetch.mockResolvedValueOnce(completed())
+      const waiting = waitForCloudJob("cloud-9")
+      await vi.advanceTimersByTimeAsync(120_000)
+      await expect(waiting).resolves.toMatchObject({ status: "completed" })
+      expect(mockFetch).toHaveBeenCalledTimes(12)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a connection that is not there fails at once", async () => {
+    mockFetch.mockRejectedValueOnce(new Error("nodaro.ai is not connected"))
+    await expect(waitForCloudJob("cloud-9")).rejects.toThrow("nodaro.ai is not connected")
+    expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 })
 

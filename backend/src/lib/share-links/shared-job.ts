@@ -18,7 +18,8 @@
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { CAST_SWAP_ENGINE_WHEN_OMITTED, NODARO_MOTION_ENGINE_NAMES, VIDEO_REMAKE_FLASH_ENGINE_NAMES, nodaroMotionEngineFrom, videoRemakeFlashEngineFrom } from "@nodaro/shared/models"
 import { isPromptBlocked } from "../../config/content-filter.js"
-import { redactPrivateJobOutput } from "../public-job-data.js"
+import { jobOutputShown, redactPrivateJobOutput } from "../public-job-data.js"
+import { discoveryText } from "../discovery-text.js"
 import { isShareableAddress, publicSettingsOf, referencesOf } from "./settings.js"
 import { displayPromptOf } from "./display-prompt.js"
 import { effectiveJobCover } from "../job-cover/effective-cover.js"
@@ -60,6 +61,11 @@ function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
+/** A job's output as a link reads it: redacted, and its sentences as every served job answer gives them (lib/public-job-data.ts). */
+function shownOutputOf(outputData: unknown): Record<string, unknown> {
+  return record(jobOutputShown(redactPrivateJobOutput(outputData)))
+}
+
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null)
 
 /** A file address a link may hand out: http(s), never signed. */
@@ -76,7 +82,7 @@ export interface JobMedia {
 
 /** The media a job's output shows: its video, else its image, else its sound. */
 export function mediaOf(outputData: unknown): JobMedia | null {
-  const out = record(redactPrivateJobOutput(outputData))
+  const out = shownOutputOf(outputData)
   for (const [kind, one, many] of MEDIA_OUTPUT_KEYS) {
     const list = Array.isArray(out[many]) ? (out[many] as unknown[]).filter(isOutputAddress) : []
     const first = isOutputAddress(out[one]) ? out[one] : list[0]
@@ -136,7 +142,9 @@ export function sharedModelOf(inputData: unknown): { id: string; name: string } 
     if (!id || !Object.hasOwn(MODEL_CATALOG, id)) continue
     const entry = MODEL_CATALOG[id]!
     if (entry.pickerHidden === true) continue
-    return { id: entry.id, name: entry.label }
+    // Its name as discovery serves it: "Runway (via X)" reads "Runway" where the deployment
+    // hides its provider details (lib/discovery-text.ts); the id is an id and stays.
+    return { id: entry.id, name: discoveryText(entry.label) }
   }
   return null
 }
@@ -175,7 +183,7 @@ export function toSharedJob(
   const media = mediaOf(row.output_data)
   if (!media) return null
   const input = record(row.input_data)
-  const out = record(redactPrivateJobOutput(row.output_data))
+  const out = shownOutputOf(row.output_data)
   const trend = isTrendRunInput(input) ? record(input.trend) : null
   const { prompt, fromText } = trend ? { prompt: null, fromText: false } : promptOf(input)
   const negativePrompt = trend ? null : str(input.negativePrompt)

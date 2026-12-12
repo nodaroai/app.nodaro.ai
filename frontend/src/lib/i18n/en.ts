@@ -6902,6 +6902,8 @@ export const en = {
   "node.videoOverlayPreviewUnavailable": "Preview unavailable — the run still works",
   "node.videoOverlayNoBase": "Connect a base video",
   "overlayEditor.deleteLayer": "Delete layer",
+  "overlayEditor.hideLayer": "Hide layer",
+  "overlayEditor.showLayer": "Show layer",
   "overlayEditor.deleteLayerHint": "Delete layer (Delete key) — an uploaded image stays on the canvas, only the wire goes",
   "overlayPreview.resize": "Resize",
   "overlayPreview.rotate": "Rotate",
@@ -13806,6 +13808,14 @@ export const en = {
   "adminExpunge.untaggedNote": "At least {count} of the erased runs started before runs were tagged. If any of them was re-run back then, its earlier executions were not found and their content stays.",
   "adminExpunge.auditWarning": "The audit log entry failed. Record this action in admin_actions manually.",
   "adminExpunge.failed": "Expunge failed: {message}",
+  // Admin → Models, the table, where every price is what a run is charged (a deployment that hides its provider details)
+  "adminModels.chargedNote": "Every price here is what a run is charged.",
+  "adminModels.priceFixed": "This price is set by the platform and cannot be changed here.",
+  "adminModels.notChargeable": "A price of exactly {n} credits cannot be charged.",
+  "adminModels.nearestOne": "The nearest price that can be charged:",
+  "adminModels.nearestMany": "The nearest prices that can be charged:",
+  "adminModels.nearestCredits": "{n} credits",
+  "adminModels.useNearest": "Use {n} credits as the price",
   // Speaker View (C3.2)
   "speakerView.hint": "Renders an edit with its speakers on screen: a layout, a switch at each speaker change and an emphasis on who is speaking. Wire an EDL (Edit Plan's or Camera Switch's) into EDL and a transcript with speakers into Transcript. A cloud feature.",
   "speakerView.notPriced": "Not priced yet — runs are refused until its price is set.",

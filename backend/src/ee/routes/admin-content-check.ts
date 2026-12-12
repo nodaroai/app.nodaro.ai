@@ -63,6 +63,11 @@
  * here is a job's, on its own read: the texts a rewritten request sent in
  * place of its own (`lib/content-check-sent-texts.ts`, migration 933), for
  * admins alone; a read that fails leaves the job's checks on the page.
+ *
+ * Where the deployment hides its provider details (lib/provider-details.ts),
+ * no answer names a supplier or what the checks cost upstream, the list takes
+ * no supplier filter, and a save may name no supplier (its stored switches
+ * are kept): ee/lib/content-check-served.ts. The checks run the same.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
@@ -70,9 +75,11 @@ import { invalidateSettingsCache } from "../../lib/app-settings.js"
 import { hasCredits } from "../../lib/config.js"
 import { contentCheckerServes, getContentChecker } from "../../lib/content-check.js"
 import { readSentTexts, type StoredSentTexts } from "../../lib/content-check-sent-texts.js"
-import { contentCheckSettingsSchema, settingsOfSave, type ContentCheckSettings } from "../../lib/content-check-settings.js"
+import { contentCheckSettingsSchema, settingsOfSave, type ContentCheckSettings, type ContentCheckSettingsSave } from "../../lib/content-check-settings.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
+import { withoutProviderNames } from "../../lib/provider-names.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { supabase } from "../../lib/supabase.js"
 import { formatZodError } from "../../lib/zod-error.js"
@@ -102,6 +109,15 @@ import {
   contentCheckReviewOf,
   contentCheckSummaryOf,
 } from "../lib/content-check-reports.js"
+import {
+  contentCheckJobRowsServed,
+  contentCheckListQueryServed,
+  contentCheckListServed,
+  contentCheckSettingsViewServed,
+  contentCheckSummaryServed,
+  databaseUpdatePendingServed,
+  stuckChargesServed,
+} from "../lib/content-check-served.js"
 
 const SAVE_LIMIT = { rateLimit: { max: 30, timeWindow: "1 minute" } }
 /** An admin works down a page of checks, one call each. */
@@ -109,6 +125,17 @@ const REVIEW_LIMIT = { rateLimit: { max: 120, timeWindow: "1 minute" } }
 
 /** The list function's offset is an INT. */
 const MAX_OFFSET = 2_147_483_647
+
+/**
+ * A charge action's outcome as answered. Where provider details are hidden, a
+ * kept hold still waiting on the alternate route (`routed`) is answered as any
+ * other hold whose settle has not landed yet (`pending`,
+ * lib/content-check-charge.ts `KeptChargeOutcome`), so the answer never says the
+ * run was routed. The outcome row in `admin_actions` keeps what the action found.
+ */
+function stuckChargeOutcomeServed(outcome: string): string {
+  return outcome === "routed" && providerDetailsHidden() ? "pending" : outcome
+}
 /** The widest range a report reads: 31 days, plus the hour a daylight-saving change adds to a range of local days (migration 929 holds the same). */
 const MAX_RANGE_MS = 31 * 24 * 3_600_000 + 3_600_000
 
@@ -225,6 +252,29 @@ export const contentCheckSettingsBody = z.strictObject({
   expectedUpdatedAt: z.string().nullable(),
 })
 
+/**
+ * A save where provider details are hidden (ee/lib/content-check-served.ts):
+ * the page is told no supplier, so the settings it saves have none. A body
+ * naming `suppliers` is refused as a key the settings do not have, and the
+ * stored switches are kept as they are.
+ */
+export const contentCheckSettingsBodyWithoutSuppliers = z.strictObject({
+  settings: contentCheckSettingsSchema.omit({ suppliers: true }).strict(),
+  expectedUpdatedAt: z.string().nullable(),
+})
+
+/** A save's body as the PUT reads it: the suppliers' switches only where the deployment shows them. */
+interface ContentCheckSettingsSaveBody {
+  readonly settings: Omit<ContentCheckSettingsSave, "suppliers"> & { readonly suppliers?: ContentCheckSettingsSave["suppliers"] }
+  readonly expectedUpdatedAt: string | null
+}
+
+/** A save's body read by the schema this deployment takes: with the suppliers, or without them where provider details are hidden. */
+function parseSettingsSave(body: unknown): { ok: true; data: ContentCheckSettingsSaveBody } | { ok: false; error: z.ZodError } {
+  const parsed = providerDetailsHidden() ? contentCheckSettingsBodyWithoutSuppliers.safeParse(body) : contentCheckSettingsBody.safeParse(body)
+  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: parsed.error }
+}
+
 function badRequest(reply: FastifyReply, error: z.ZodError): FastifyReply {
   return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(error) } })
 }
@@ -239,7 +289,7 @@ function refusedArgument(error: unknown): string | null {
 /** A report read that failed: 400 for an argument the function refuses, 503 while the function is not in the database yet (logged), else the generic 500. */
 function readFailed(reply: FastifyReply, req: FastifyRequest, error: unknown, failed: string): FastifyReply {
   const refused = refusedArgument(error)
-  if (refused !== null) return reply.status(400).send({ error: { code: "validation_error", message: refused } })
+  if (refused !== null) return reply.status(400).send({ error: { code: "validation_error", message: withoutProviderNames(refused) } })
   if (isMissingFunctionError(error)) {
     req.log.warn({ route: req.routeOptions.url, err: error }, "Content check: the database function is missing")
     return reply.status(503).send({ error: UNAVAILABLE })
@@ -301,20 +351,21 @@ async function withHeldStates<T extends { rows: Array<{ id: string; hook: string
 export async function adminContentCheckRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/admin/content-check/settings", { preHandler: requireAdmin }, async (req, reply) => {
     try {
-      return { data: await contentCheckSettingsView(await canSave(req)) }
+      return { data: contentCheckSettingsViewServed(await contentCheckSettingsView(await canSave(req))) }
     } catch (e) {
       return sendInternalError(reply, req, e, "Failed to read the content check settings")
     }
   })
 
   app.put("/v1/admin/content-check/settings", { preHandler: requirePlatformOperator, config: SAVE_LIMIT }, async (req, reply) => {
-    const parsed = contentCheckSettingsBody.safeParse(req.body)
-    if (!parsed.success) return badRequest(reply, parsed.error)
+    // Where provider details are hidden the page names no supplier, and a save may not either.
+    const parsed = parseSettingsSave(req.body)
+    if (!parsed.ok) return badRequest(reply, parsed.error)
     const checker = getContentChecker()
     const asked = parsed.data.settings
     // With no checker installed, the one save that means anything is turning the checks off (the default
-    // provider's own mode included, when the page names it).
-    if (!checker && !(asked.request === "off" && asked.result === "off" && (asked.suppliers.kie ?? "off") === "off")) {
+    // provider's own mode included, when the page names it; a save without suppliers names none).
+    if (!checker && !(asked.request === "off" && asked.result === "off" && (asked.suppliers?.kie ?? "off") === "off")) {
       return reply.status(409).send({ error: NO_CHECKER })
     }
     // No checker: no setting of its can be named (any key is refused).
@@ -326,16 +377,25 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       const current = await readContentCheckSettingsRow()
       if (!sameRevision(current.updatedAt, expected)) return reply.status(409).send({ error: STALE })
       const before = current.saved ? current.settings : null
-      // The default provider's mode, when the page leaves it out (one from before it existed), keeps what is stored.
-      const merged = settingsOfSave(asked, current.settings)
-      // A change to a mode that checks, for a provider the installed checker does not judge: it could never
-      // act (and would write the replacements mark for nothing). A stored mode left as it is never blocks a save.
-      if (merged.suppliers.kie !== "off" && merged.suppliers.kie !== current.settings.suppliers.kie && !contentCheckerServes("kie")) {
+      // The default provider's mode, when the page leaves it out (one from before it existed), keeps what is stored;
+      // a save without suppliers keeps every stored switch.
+      const merged = settingsOfSave({ ...asked, suppliers: asked.suppliers ?? current.settings.suppliers }, current.settings)
+      // A change of the default provider's mode to one that checks. A stored mode left as it is never blocks
+      // a save: where provider details are hidden every save carries the stored mode as it is, and a refusal
+      // of it would refuse a save of anything at all, and say a supplier is set.
+      const kieChangedToChecking = merged.suppliers.kie !== "off" && merged.suppliers.kie !== current.settings.suppliers.kie
+      // For a provider the installed checker does not judge, such a change could never act (and would write
+      // the replacements mark for nothing).
+      if (kieChangedToChecking && !contentCheckerServes("kie")) {
         return reply.status(409).send({ error: SUPPLIER_NOT_JUDGED })
       }
-      // Its checks are recorded under its own supplier: refused, before anything is written, until the
-      // database takes it (migration 943). A cached probe; off needs none.
-      if (merged.suppliers.kie !== "off" && !(await databaseTakesKieSupplier())) return reply.status(409).send({ error: DATABASE_UPDATE_PENDING })
+      // Its checks are recorded under its own supplier: a mode that checks is refused, before anything is
+      // written, until the database takes it (migration 943). A cached probe; off needs none. Where provider
+      // details are hidden only a change to such a mode is: every save there carries the stored mode.
+      const asksDatabase = providerDetailsHidden() ? kieChangedToChecking : merged.suppliers.kie !== "off"
+      if (asksDatabase && !(await databaseTakesKieSupplier())) {
+        return reply.status(409).send({ error: databaseUpdatePendingServed(DATABASE_UPDATE_PENDING) })
+      }
       // With no checker installed, its saved settings stay as they are: nothing here can read them.
       const after: ContentCheckSettings = checker ? merged : { ...merged, checker: current.settings.checker }
       // Written first and required, so a save can never stand unaudited.
@@ -356,7 +416,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       invalidateSettingsCache()
       // What was just written, never a second read: a saved change is never answered as a failure. The
       // gate above is the platform operator's, so the caller may save.
-      return { data: contentCheckSettingsViewOf(after, written.updatedAt, true) }
+      return { data: contentCheckSettingsViewServed(contentCheckSettingsViewOf(after, written.updatedAt, true)) }
     } catch (e) {
       return sendInternalError(reply, req, e, "Failed to save the content check settings")
     }
@@ -368,7 +428,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
     const failed = "Failed to read the content check summary"
     const res = await callReport(req, reply, "admin_content_check_summary", { p_env: getRuntimeEnv(), p_from: parsed.data.from, p_to: parsed.data.to }, failed)
     if (!res) return reply
-    return reply.send({ data: contentCheckSummaryOf(res.data) })
+    return reply.send({ data: contentCheckSummaryServed(contentCheckSummaryOf(res.data)) })
   })
 
   app.get("/v1/admin/content-check/daily", { preHandler: requireAdmin }, async (req, reply) => {
@@ -382,7 +442,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
   })
 
   app.get("/v1/admin/content-check/checks", { preHandler: requireAdmin }, async (req, reply) => {
-    const parsed = contentCheckListQuery.safeParse(req.query ?? {})
+    const parsed = contentCheckListQuery.safeParse(contentCheckListQueryServed(req.query ?? {}))
     if (!parsed.success) return badRequest(reply, parsed.error)
     const q = parsed.data
     const failed = "Failed to read the content checks"
@@ -403,7 +463,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       p_limit: q.limit ?? 50,
     }, failed)
     if (!res) return reply
-    return reply.send({ data: await withHeldStates(req, contentCheckListOf(res.data)) })
+    return reply.send({ data: contentCheckListServed(await withHeldStates(req, contentCheckListOf(res.data))) })
   })
 
   app.get("/v1/admin/content-check/models", { preHandler: requireAdmin }, async (req, reply) => {
@@ -449,7 +509,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
     if (!parsed.success) return badRequest(reply, parsed.error)
     try {
       const [rows, canAct] = await Promise.all([listStuckCharges(parsed.data.limit ?? 100), canActOnCharges(req)])
-      return reply.send({ data: { rows, canAct } })
+      return reply.send({ data: { rows: stuckChargesServed(rows), canAct } })
     } catch (e) {
       return sendInternalError(reply, req, e, "Failed to read the stuck charges")
     }
@@ -490,7 +550,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       }
       const outcome = await act(charge.jobId, checkId)
       await recordStuckChargeOutcome(req.userId!, action, charge.jobId, checkId, outcome)
-      return reply.send({ data: { outcome } })
+      return reply.send({ data: { outcome: stuckChargeOutcomeServed(outcome) } })
     } catch (e) {
       return sendInternalError(reply, req, e, "Failed to act on the stuck charge")
     }
@@ -575,6 +635,6 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       req.log.error({ route: req.routeOptions.url, err: e }, "Content check: the texts sent could not be read")
       sentTexts = null
     }
-    return reply.send({ data: { rows: contentCheckJobRowsOf(res.data), sentTexts } })
+    return reply.send({ data: { rows: contentCheckJobRowsServed(contentCheckJobRowsOf(res.data)), sentTexts } })
   })
 }

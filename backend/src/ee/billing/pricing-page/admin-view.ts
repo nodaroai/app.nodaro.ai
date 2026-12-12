@@ -8,7 +8,7 @@
 import { modelMakerOf } from "@nodaro/shared/model-catalog"
 import type { PricingPageKind, PricingPageMaker, PricingPageSetting, PricingPageUnit } from "@nodaro/shared/pricing-page"
 import type { PricingPageRow } from "./content.js"
-import { countsOf, requestsOf, resolveCardRow, type CardRowProblem, type ModelsContext } from "./models.js"
+import { countsOf, labelOf, requestsOf, resolveCardRow, type CardRowProblem, type ModelsContext } from "./models.js"
 import { kindOf } from "./setting.js"
 
 export interface PricingPageRequestOption {
@@ -37,7 +37,7 @@ export function modelOptions(ctx: ModelsContext): PricingPageModelOption[] {
     const requests = requestsOf(entry, ctx).map((r) => ({ priceId: r.priceId, setting: r.read.setting, unit: r.read.unit, clean: r.read.clean, credits: r.credits, enabled: r.enabled }))
     if (requests.length === 0) return []
     const maker = modelMakerOf(entry)
-    return [{ id: entry.id, name: entry.label, maker: maker ? { id: maker.id, name: maker.name } : null, kind: kindOf(entry), requests }]
+    return [{ id: entry.id, name: labelOf(entry), maker: maker ? { id: maker.id, name: maker.name } : null, kind: kindOf(entry), requests }]
   })
 }
 

@@ -58,7 +58,7 @@ function CounterCoverage({ counters }: { counters: LiveReport["counters"] }) {
 
 /** One row per provider: in flight vs its ceiling, who drives it, failures over the last 15 minutes. Unlimited and ungated work apart. */
 export function ProvidersView({ report, onOpenUser }: { report: LiveReport; onOpenUser: (userId: string) => void }) {
-  const providers = [...report.providers].sort((a, b) => b.running - a.running || (a.provider < b.provider ? -1 : 1))
+  const providers = [...(report.providers ?? [])].sort((a, b) => b.running - a.running || (a.provider < b.provider ? -1 : 1))
   return (
     <div className="space-y-6">
       {providers.length === 0 ? (

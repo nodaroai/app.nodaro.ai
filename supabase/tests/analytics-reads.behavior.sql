@@ -1,13 +1,14 @@
 -- ============================================================================
 -- Behavioral proof: what the admin reads of customers and organizations
--- (migration 873).
+-- (migration 873; the order of the customers at risk, 947).
 --
 -- Runs AFTER the whole migration chain, as `postgres`, in a transaction that
 -- rolls back. Its own uuid range (...-000000080101 upward).
 --
 -- What it pins:
 --   at risk        - only the risks asked for, nobody who already left, the ones
---                    worth most first, found by address or name, a page at a time.
+--                    worth most first, found by address or name, a page at a time;
+--                    with any order but the value, the ones who paid most first.
 --   an organization - who is active, how many seats are in use (ran something or
 --                    visited in the last 30 days, not what a schedule ran for
 --                    them), what it spent in the last 30 days and in the 30 before
@@ -43,11 +44,11 @@ INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role) VALUES
   ('00000000-0000-4000-8000-000000080104', 'ar-low@ar.test', '{}', 'authenticated', 'authenticated');
 UPDATE public.profiles SET full_name = 'Rich Person' WHERE id = '00000000-0000-4000-8000-000000080101';
 
-INSERT INTO public.customer_health (user_id, as_of, score, stage, risk, next_action, value_usd, source) VALUES
-  ('00000000-0000-4000-8000-000000080101', '2026-11-28', 35, 'active', 'high', 'win-back', 500, 'direct'),
-  ('00000000-0000-4000-8000-000000080102', '2026-11-28', 10, 'active', 'high', 'win-back', NULL, 'organic-search:google'),
-  ('00000000-0000-4000-8000-000000080103', '2026-11-28', 5, 'left', NULL, 'win-back', 900, 'direct'),
-  ('00000000-0000-4000-8000-000000080104', '2026-11-28', 90, 'active', 'low', 'none', 50, 'direct');
+INSERT INTO public.customer_health (user_id, as_of, score, stage, risk, next_action, value_usd, net_usd, source) VALUES
+  ('00000000-0000-4000-8000-000000080101', '2026-11-28', 35, 'active', 'high', 'win-back', 500, 100, 'direct'),
+  ('00000000-0000-4000-8000-000000080102', '2026-11-28', 10, 'active', 'high', 'win-back', NULL, 300, 'organic-search:google'),
+  ('00000000-0000-4000-8000-000000080103', '2026-11-28', 5, 'left', NULL, 'win-back', 900, 900, 'direct'),
+  ('00000000-0000-4000-8000-000000080104', '2026-11-28', 90, 'active', 'low', 'none', 50, 50, 'direct');
 UPDATE public.profiles SET created_at = '2026-11-01T00:00:00Z' WHERE id = '00000000-0000-4000-8000-000000080101';
 UPDATE public.profiles SET created_at = '2026-11-20T00:00:00Z' WHERE id = '00000000-0000-4000-8000-000000080102';
 
@@ -70,6 +71,21 @@ SELECT pg_temp.assert_eq('only from a source, or who signed up in a range',
   'ar-rich@ar.test | ar-poor@ar.test | ar-rich@ar.test');
 SELECT pg_temp.assert_eq('a page at a time, and how many there are',
   concat_ws(' | ', pg_temp.emails(public.analytics_at_risk(ARRAY['high'], '@ar.test', 1, 1)), public.analytics_at_risk(ARRAY['high'], '@ar.test', 1, 1) ->> 'total'), 'ar-poor@ar.test | 2');
+-- Where provider details are hidden the value is not served (migration 947):
+-- the order and the pages are by what they paid, so neither tells it.
+SELECT pg_temp.assert_eq('by what they paid, where the order asked for is not the value',
+  concat_ws(' | ', pg_temp.emails(public.analytics_at_risk(ARRAY['high', 'medium'], '@ar.test', p_order => 'net')),
+    pg_temp.emails(public.analytics_at_risk(ARRAY['high'], '@ar.test', 1, 0, p_order => 'net')),
+    pg_temp.emails(public.analytics_at_risk(ARRAY['high'], '@ar.test', 1, 1, p_order => 'net')),
+    pg_temp.emails(public.analytics_at_risk(ARRAY['high'], '@ar.test', p_order => 'a word it does not know')),
+    pg_temp.emails(public.analytics_at_risk(ARRAY['high'], '@ar.test', p_order => NULL))),
+  'ar-poor@ar.test ar-rich@ar.test | ar-poor@ar.test | ar-rich@ar.test | ar-poor@ar.test ar-rich@ar.test | ar-poor@ar.test ar-rich@ar.test');
+SELECT pg_temp.assert_eq('by the value when asked for it, as without an order',
+  concat_ws(' | ', pg_temp.emails(public.analytics_at_risk(ARRAY['high'], '@ar.test', p_order => 'value')),
+    pg_temp.emails(public.analytics_at_risk(ARRAY['high'], '@ar.test', 1, 0, p_order => 'value'))),
+  'ar-rich@ar.test ar-poor@ar.test | ar-rich@ar.test');
+SELECT pg_temp.assert_eq('one function, so a call without an order is not ambiguous',
+  (SELECT count(*)::text FROM pg_proc WHERE proname = 'analytics_at_risk' AND pronamespace = 'public'::regnamespace), '1');
 
 -- ── An organization ─────────────────────────────────────────────────────────
 INSERT INTO public.organizations (id, slug, name, kind, owner_user_id, status) VALUES
@@ -193,14 +209,14 @@ SELECT pg_temp.assert_eq('nor while some of it was not read', pg_temp.money_unti
 -- ── Who may ─────────────────────────────────────────────────────────────────
 SELECT pg_temp.assert_eq('nobody but the server may ask',
   (SELECT concat_ws(' ',
-     has_function_privilege('authenticated', 'public.analytics_at_risk(text[],text,integer,integer,timestamptz,timestamptz,text)', 'EXECUTE'),
-     has_function_privilege('anon', 'public.analytics_at_risk(text[],text,integer,integer,timestamptz,timestamptz,text)', 'EXECUTE'),
+     has_function_privilege('authenticated', 'public.analytics_at_risk(text[],text,integer,integer,timestamptz,timestamptz,text,text)', 'EXECUTE'),
+     has_function_privilege('anon', 'public.analytics_at_risk(text[],text,integer,integer,timestamptz,timestamptz,text,text)', 'EXECUTE'),
      has_function_privilege('authenticated', 'public.analytics_organization(uuid,date)', 'EXECUTE'),
      has_function_privilege('authenticated', 'public.analytics_organizations(date)', 'EXECUTE'),
      has_function_privilege('authenticated', 'public.analytics_person_money(uuid,timestamptz,timestamptz)', 'EXECUTE'),
      has_table_privilege('authenticated', 'public.customer_health', 'SELECT'),
      has_table_privilege('anon', 'public.weekly_people', 'SELECT'),
-     has_function_privilege('service_role', 'public.analytics_at_risk(text[],text,integer,integer,timestamptz,timestamptz,text)', 'EXECUTE'))), 'f f f f f f f t');
+     has_function_privilege('service_role', 'public.analytics_at_risk(text[],text,integer,integer,timestamptz,timestamptz,text,text)', 'EXECUTE'))), 'f f f f f f f t');
 
 DO $$ BEGIN RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED'; END $$;
 ROLLBACK;

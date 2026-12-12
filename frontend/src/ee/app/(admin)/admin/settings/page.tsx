@@ -1,11 +1,13 @@
 import { useState, useEffect } from "react"
-import { Loader2, Settings, Percent, Check, AlertCircle, Film, Plus, Trash2, Bot, Mail, Bell, ShieldCheck } from "lucide-react"
+import { Loader2, Settings, Percent, Check, Film, Plus, Trash2, Bot, Mail, Bell, ShieldCheck } from "lucide-react"
 import { useAdminSettings } from "@/ee/hooks/queries/use-admin-queries"
 import { ImportShareCard } from "./import-share-card"
 import { ImportSourcesCard } from "./import-sources-card"
 import { CostShortfallAutoPauseCard } from "./cost-shortfall-auto-pause-card"
 import { EmailOptInCountriesCard } from "./email-optin-countries-card"
+import { SelfHostedNotice } from "./self-hosted-notice"
 import { useUpdateSettingMutation } from "@/hooks/queries/use-app-settings-queries"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { isFeatureEnabled, isCloud } from "@/lib/edition"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -46,6 +48,12 @@ type CopilotTierCaps = Record<string, Partial<Record<TierCapField, number>>>
 export default function AdminSettingsPage() {
   const { data: settings, isLoading: loading, error: queryError } = useAdminSettings()
   const updateSettingMut = useUpdateSettingMutation()
+  // Where the deployment hides its provider details the server serves none of
+  // the provider, markup, margin and cost-shortfall settings and refuses a
+  // write of one: they are neither shown nor saved here, whatever was typed.
+  const providerDetailsHidden = useProviderDetailsHidden()
+  const providerSelectionShown = isFeatureEnabled("providerSelection") && !providerDetailsHidden
+  const costMarkupShown = isFeatureEnabled("costMarkup") && !providerDetailsHidden
   const [provider, setProvider] = useState<"replicate" | "kie">("replicate")
   // Neutral placeholder matching the app_settings seed; the real value is
   // DB-synced on load (and Save is disabled until settings have loaded).
@@ -166,15 +174,15 @@ export default function AdminSettingsPage() {
 
     const updates: Array<{ key: string; value: unknown }> = []
 
-    if (isFeatureEnabled("providerSelection") && provider !== settings?.ai_provider) {
+    if (providerSelectionShown && provider !== settings?.ai_provider) {
       updates.push({ key: "ai_provider", value: provider })
     }
 
-    if (isFeatureEnabled("costMarkup") && markup !== settings?.cost_markup_percent) {
+    if (costMarkupShown && markup !== settings?.cost_markup_percent) {
       updates.push({ key: "cost_markup_percent", value: markup })
     }
 
-    if (isFeatureEnabled("costMarkup") && marginsDirty) {
+    if (costMarkupShown && marginsDirty) {
       updates.push({ key: "service_margin_percent", value: marginsAsObject(serviceMargins) })
     }
 
@@ -267,9 +275,9 @@ export default function AdminSettingsPage() {
     JSON.stringify(publicEmailDomainList) !== JSON.stringify(settings?.signup_grant_public_email_domains ?? [])
 
   const hasChanges = settings != null && (
-    (isFeatureEnabled("providerSelection") && provider !== settings.ai_provider) ||
-    (isFeatureEnabled("costMarkup") && markup !== settings.cost_markup_percent) ||
-    (isFeatureEnabled("costMarkup") && marginsDirty) ||
+    (providerSelectionShown && provider !== settings.ai_provider) ||
+    (costMarkupShown && markup !== settings.cost_markup_percent) ||
+    (costMarkupShown && marginsDirty) ||
     carouselAutoplay !== settings.carousel_video_autoplay ||
     appsPageAutoplay !== settings.apps_page_video_autoplay ||
     copilotEnabled !== settings.copilot_enabled ||
@@ -312,32 +320,8 @@ export default function AdminSettingsPage() {
   }
 
   // Self-hosted edition: show message that settings are pre-configured
-  if (!isCloud()) {
-    return (
-      <div className="p-6 max-w-2xl mx-auto">
-        <div className="flex items-center gap-2 mb-6">
-          <Settings className="h-5 w-5 text-primary-ink" />
-          <h1 className="text-xl font-bold">Settings</h1>
-        </div>
+  if (!isCloud()) return <SelfHostedNotice providerDetailsHidden={providerDetailsHidden} />
 
-        <div className="border rounded-lg p-6 bg-card">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-muted-foreground mt-0.5" />
-            <div>
-              <p className="font-medium">Self-Hosted Edition</p>
-              <p className="text-sm text-muted-foreground mt-1">
-                Provider selection is not available in the self-hosted edition.
-                All AI requests use your configured API token.
-              </p>
-              <p className="text-sm text-muted-foreground mt-2">
-                Configure your API token in the <code className="bg-muted px-1 rounded">.env</code> file.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div className="p-6 max-w-2xl mx-auto">
@@ -390,7 +374,7 @@ export default function AdminSettingsPage() {
         */}
 
         {/* Cost Markup */}
-        {isFeatureEnabled("costMarkup") && (
+        {costMarkupShown && (
           <div className="border rounded-lg p-4 bg-card">
             <div className="flex items-center gap-2 mb-4">
               <Percent className="h-4 w-4 text-muted-foreground" />
@@ -472,7 +456,7 @@ export default function AdminSettingsPage() {
           </div>
         )}
 
-        <CostShortfallAutoPauseCard />
+        {!providerDetailsHidden && <CostShortfallAutoPauseCard />}
 
         {/* Workflow Copilot — runtime pause. Its own card because it is not a
             display preference; it is the switch that stops an assistant that
@@ -871,9 +855,15 @@ export default function AdminSettingsPage() {
             <div className="pr-4">
               <Label htmlFor="notify-credits-digest">Daily credits digest</Label>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Once a day, at the digest hour: yesterday&apos;s charged credits per user with what those runs cost
-                us in USD, the totals, and the KIE.ai balance movement (burned, topped up, balance). Sends on
-                zero-credit days too.
+                {providerDetailsHidden ? (
+                  "Once a day, at the digest hour: yesterday's charged credits per user and the totals. Sends on zero-credit days too."
+                ) : (
+                  <>
+                    Once a day, at the digest hour: yesterday&apos;s charged credits per user with what those runs cost
+                    us in USD, the totals, and the KIE.ai balance movement (burned, topped up, balance). Sends on
+                    zero-credit days too.
+                  </>
+                )}
               </p>
             </div>
             <Switch id="notify-credits-digest" checked={notifyCreditsDigestEnabled} onCheckedChange={setNotifyCreditsDigestEnabled} />

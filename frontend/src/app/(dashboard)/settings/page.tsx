@@ -21,6 +21,7 @@ import { StandingAuthorizationCard } from "@/components/content-rights/standing-
 import { ContentRestrictionsCard } from "@/components/content-rights/content-restrictions-card"
 import { hasAdmin, hasCredits, isCloud } from "@/lib/edition"
 import { useBillingSurface } from "@/hooks/use-billing-surface"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { toast } from "sonner"
 import { Link } from "react-router-dom"
 import {
@@ -64,6 +65,8 @@ export default function SettingsPage() {
   // gates below read exactly as they did before.
   const { surface: billingSurface } = useBillingSurface()
   const deploymentPayerInstance = billingSurface.deploymentPayer === true
+  // Provider keys are the operators' on a deployment that hides its provider details.
+  const providerDetailsHidden = useProviderDetailsHidden()
   const [localTemplates, setLocalTemplates] = useState<Record<string, string>>({})
   const [savedTemplates, setSavedTemplates] = useState<Record<string, string>>({})
   const [editingKey, setEditingKey] = useState<string | null>(null)
@@ -377,8 +380,9 @@ export default function SettingsPage() {
 
       {/* Provider keys — self-hosted editions manage them under Integrations
           (next to the nodaro.ai connection); this is the pointer for anyone
-          who looks here first. Cloud has no keys to manage. */}
-      {!isCloud() && (
+          who looks here first. Cloud has no keys to manage, and neither does a
+          deployment that hides its provider details (its operators hold them). */}
+      {!isCloud() && !providerDetailsHidden && (
         <Link
           to="/integrations"
           className="mt-6 flex items-center justify-between rounded-lg border border-zinc-200 dark:border-zinc-800 bg-card p-6 hover:bg-muted/50 transition-colors"

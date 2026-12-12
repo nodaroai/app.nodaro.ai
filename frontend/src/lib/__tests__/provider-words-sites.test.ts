@@ -71,7 +71,8 @@ const SENTENCE_ELSEWHERE: Record<string, { readonly reads: number; readonly reje
   "ee/app/(admin)/admin/trends/components/UpscalePanel.tsx": { reads: 1, rejections: 0, reason: "a trend job: the job read withholds a trend run's words" },
   "ee/app/(admin)/admin/jobs/page.tsx": { reads: 2, rejections: 0, reason: "a list row's cut sentence; the job's dialog on the same page shows the words" },
   "ee/hooks/queries/use-admin-queries.ts": { reads: 1, rejections: 0, reason: "maps a list row; the job's dialog reads the whole job, words included" },
-  "ee/app/(admin)/admin/app-reports/page.tsx": { reads: 3, rejections: 0, reason: "a report's job sentence; the report's full payload, shown below it, carries the words" },
+  "ee/app/(admin)/admin/app-reports/page.tsx": { reads: 2, rejections: 0, reason: "a report's job sentence; the report's full payload, shown below it, carries the words (without them where the deployment hides its provider details)" },
+  "ee/app/(admin)/admin/app-reports/reports-markdown.ts": { reads: 1, rejections: 0, reason: "the same sentence in the page's export; the full payload written below it carries the words (without them where the deployment hides its provider details)" },
   "components/editor/config-panels/refine-regions-section.tsx": { reads: 1, rejections: 1, reason: "region detection: the panel shows its own message, and the node does not fail" },
   "lib/youtube-audio-extraction.ts": { reads: 1, rejections: 1, reason: "a link's audio extraction: the node shows an extraction status, never the job's sentence" },
 }

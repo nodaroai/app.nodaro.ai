@@ -176,6 +176,23 @@ describe("GET /v1/admin/remake-faults", () => {
     expect(body).not.toContain("input_data")
     expect(body).not.toContain("__castSwapFaults")
   })
+
+  it("serves a fault's words as recorded, and without the provider's names where provider details are hidden (HIDE_PROVIDER_DETAILS)", async () => {
+    const original = process.env.HIDE_PROVIDER_DETAILS
+    const named = [{ kind: "send_failed", severity: "blocked", detail: { why: "the kie task failed" } }]
+    state.rpc.mockResolvedValue({ data: { total: 1, rows: [row({ faults: named })], kinds: ["send_failed"] }, error: null })
+    try {
+      delete process.env.HIDE_PROVIDER_DETAILS
+      expect((await get({ from: FROM, to: TO })).json().data.runs[0].faults).toEqual(named)
+      process.env.HIDE_PROVIDER_DETAILS = "true"
+      const hidden = (await get({ from: FROM, to: TO })).json().data
+      expect(hidden.runs[0].faults).toEqual([{ kind: "send_failed", severity: "blocked", detail: { why: "the provider task failed" } }])
+      expect(hidden.runs[0].worst).toBe("blocked")
+    } finally {
+      if (original === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = original
+    }
+  })
 })
 
 describe("answers 503 remake_faults_unavailable while the function is not in the database", () => {

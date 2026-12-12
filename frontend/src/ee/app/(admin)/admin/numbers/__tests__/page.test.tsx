@@ -10,13 +10,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { __forgetLanguage } from "@/ee/components/admin/numbers/language"
 import type { Check, ExperimentResult, ExperimentSettings, MoneyMonth, Numbers, NumbersResponse, RevenueMonth } from "@/ee/components/admin/numbers/types"
-import { checkDetail, countedAt, examplesOf, lastMade, lastWholeMonth, missingChecks, moneyOf, moneyUntil, monthsOf, newestChecks, verdictNow, verdictWords } from "../derive"
+import { checkDetail, checksTold, countedAt, examplesOf, lastMade, lastWholeMonth, missingChecks, moneyOf, moneyUntil, monthsOf, newestChecks, verdictNow, verdictWords } from "../derive"
 import { actionOf } from "../operations-panels"
 
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
 const payer = vi.hoisted(() => ({ on: false, loading: false }))
 vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: { deploymentPayer: payer.on }, isLoading: payer.loading }) }))
 vi.mock("@/lib/edition", async (orig) => ({ ...(await orig<object>()), hasAdmin: () => true, hasCredits: () => true }))
+const surface = vi.hoisted(() => ({ providerDetailsHidden: false }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => surface.providerDetailsHidden }))
 
 import AdminNumbersPage from "../page"
 
@@ -58,6 +60,15 @@ const RESPONSE: NumbersResponse = {
   setup: { runsHere: true, warehouse: { on: true, problems: [] }, recordings: { on: false }, mailing: { on: true } },
 }
 
+/** The numbers as a deployment that hides its provider details serves them: no cost by month. */
+const { costs: _costs, ...NUMBERS_WITHOUT_COST } = NUMBERS
+
+/** One channel of "Value by channel", with every figure. */
+const VALUE_SOURCE = {
+  source: "direct", signedUp: 3, payers: 1, paid: 12, net: 10, cost: 1, payersCost: 1, freeCost: 0, value: 9, valuePerSignup: 3, valuePerPayer: 9, marginPerPayer: 9,
+  spend: 40, payersOfSpend: 1, costPerPayer: 40, paybackMonths: 4.4, neverPaysBack: false,
+}
+
 const h = {
   response: RESPONSE as NumbersResponse, sources: {} as object, down: false, calls: [] as { url: string; method: string; body: unknown }[],
   /** How every write is refused. */
@@ -69,6 +80,7 @@ beforeEach(() => {
   __forgetLanguage("en")
   payer.on = false
   payer.loading = false
+  surface.providerDetailsHidden = false
   h.response = RESPONSE
   h.sources = { asOf: null, computedAt: null, until: null, sources: [], totals: null, retention: null }
   h.down = false
@@ -365,6 +377,69 @@ describe("the Numbers page", () => {
     await userEvent.click(screen.getByRole("button", { name: "English" }))
   })
 
+  it("where the deployment hides its provider details: no cost, no margin, no cost checks and no invoices", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-29T12:00:00Z"), toFake: ["Date"] })
+    onTestFinished(() => { vi.useRealTimers() })
+    surface.providerDetailsHidden = true
+    // The numbers without their cost, as such a deployment answers them; a cost check is left out even if one still came.
+    h.response = { ...RESPONSE, numbers: NUMBERS_WITHOUT_COST }
+    h.sources = { asOf: "2026-11-28", computedAt: "2026-11-28T02:40:00Z", until: "2026-11-28T02:31:00Z", sources: [VALUE_SOURCE], totals: null, retention: null }
+    renderPage()
+    const checks = await screen.findByRole("region", { name: "Checked against the outside" })
+    expect(within(checks).queryByRole("button", { name: "Enter provider invoices" })).toBeNull()
+    expect(within(checks).queryByText("Model cost against provider invoices")).toBeNull()
+    expect(within(checks).queryByText("Cost, counted two ways")).toBeNull()
+    expect(within(checks).queryByRole("rowheader", { name: "KIE" })).toBeNull()
+    expect(within(checks).getAllByText("Revenue against the payment provider").length).toBeGreaterThan(0)
+    expect(tile("Net revenue")).toHaveTextContent("$412.00")
+    expect(screen.queryByText("Model cost", { selector: "dt" })).toBeNull()
+    expect(screen.queryByText("Gross margin", { selector: "dt" })).toBeNull()
+    expect(tile("Paying customers")).toBeInTheDocument()
+
+    const value = await screen.findByRole("table", { name: "Value by channel" })
+    const heads = within(value).getAllByRole("columnheader").map((c) => c.textContent)
+    expect(heads.some((t) => /Model cost|^Value|Left per paying customer|Months to pay back/.test(t ?? ""))).toBe(false)
+    expect(heads.some((t) => /Cost per customer/.test(t ?? ""))).toBe(true)
+    expect(within(value).getAllByRole("row")[1]!.querySelectorAll("td")).toHaveLength(5)
+    const region = screen.getByRole("region", { name: "Value by channel" })
+    expect(region).not.toHaveTextContent("what their runs cost us")
+    expect(region).not.toHaveTextContent("payback")
+    expect(region).not.toHaveTextContent("providers")
+    // Nothing was asked of the invoices.
+    expect(h.calls.some((c) => c.url.includes("provider-invoices"))).toBe(false)
+  })
+
+  it("reads numbers without their cost the same way, before the deployment's answer came", async () => {
+    h.response = { ...RESPONSE, numbers: NUMBERS_WITHOUT_COST, checks: RESPONSE.checks.filter((c) => c.name !== "model-cost") }
+    const { cost: _cost, payersCost: _payers, freeCost: _free, value: _value, valuePerSignup: _signup, valuePerPayer: _payer, marginPerPayer: _margin, paybackMonths: _payback, neverPaysBack: _never, ...withoutCost } = VALUE_SOURCE
+    h.sources = { asOf: "2026-11-28", computedAt: "2026-11-28T02:40:00Z", until: "2026-11-28T02:31:00Z", sources: [withoutCost], totals: null, retention: null }
+    renderPage()
+    const value = await screen.findByRole("table", { name: "Value by channel" })
+    expect(within(value).queryByRole("columnheader", { name: /Model cost/ })).toBeNull()
+    expect(within(value).getAllByRole("row")[1]!.querySelectorAll("td")).toHaveLength(5)
+    const checks = await screen.findByRole("region", { name: "Checked against the outside" })
+    expect(within(checks).queryByRole("button", { name: "Enter provider invoices" })).toBeNull()
+    expect(within(checks).queryByText("Cost, counted two ways")).toBeNull()
+    expect(screen.queryByText("Model cost", { selector: "dt" })).toBeNull()
+    expect(screen.queryByText("Gross margin", { selector: "dt" })).toBeNull()
+  })
+
+  it("with provider details shown the cost, the margin, the cost checks and the invoices are there", async () => {
+    h.sources = { asOf: "2026-11-28", computedAt: "2026-11-28T02:40:00Z", until: "2026-11-28T02:31:00Z", sources: [VALUE_SOURCE], totals: null, retention: null }
+    renderPage()
+    const checks = await screen.findByRole("region", { name: "Checked against the outside" })
+    expect(within(checks).getByRole("button", { name: "Enter provider invoices" })).toBeInTheDocument()
+    expect(within(checks).getByText("Model cost against provider invoices")).toBeInTheDocument()
+    expect(within(checks).getByText("Cost, counted two ways").closest("li")!).toHaveTextContent("Not made yet")
+    expect(tile("Model cost")).toBeInTheDocument()
+    expect(tile("Gross margin")).toBeInTheDocument()
+    const value = await screen.findByRole("table", { name: "Value by channel" })
+    expect(within(value).getByRole("columnheader", { name: /Model cost/ })).toBeInTheDocument()
+    expect(within(value).getByRole("columnheader", { name: /Months to pay back/ })).toBeInTheDocument()
+    expect(within(value).getAllByRole("row")[1]!.querySelectorAll("td")).toHaveLength(9)
+    expect(screen.getByRole("region", { name: "Value by channel" })).toHaveTextContent("what their runs cost us")
+  })
+
   it("counts one payment as one", () => {
     const one = (over: object) => checkDetail(check({ name: "payments", period: "now", ...over }))
     expect(one({ ok: true, ours: 1, theirs: 1, detail: { missing: 0, days: 3 } })).toEqual({ en: "The one payment of the last 3 days is there", he: "התשלום היחיד מ־3 הימים האחרונים נמצא" })
@@ -514,5 +589,14 @@ describe("what the page works out", () => {
     expect(verdictNow({ ...settings, endedOn: "2026-11-29" }, null)).toBe("ending")
     expect(verdictNow({ ...settings, endedOn: "2026-12-20" }, result)).toBe("ending")
     expect(verdictNow({ ...settings, endedOn: "2026-12-20" }, { ...result, verdict: "helps" })).toBe("helps")
+  })
+
+  it("tells of no cost check where the deployment hides its provider details, and of every one elsewhere", () => {
+    const all = [check({ name: "revenue" }), check({ name: "model-cost" }), check({ name: "cost-agrees" })]
+    expect(checksTold(all, false)).toBe(all)
+    expect(checksTold(all, true).map((c) => c.name)).toEqual(["revenue"])
+    expect(missingChecks([], true)).toEqual(["revenue", "payments", "recurring", "old-credits", "risk"])
+    expect(missingChecks([])).toContain("model-cost")
+    expect(missingChecks([], false)).toContain("cost-agrees")
   })
 })

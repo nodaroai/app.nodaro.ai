@@ -27,7 +27,8 @@ export interface HealthView {
   readonly nextAction: { readonly kind: string; readonly label: Words }
   readonly lastActiveOn: string | null
   readonly reachedAha: boolean | null
-  readonly valueUsd: number | null
+  /** What they paid less what their runs cost. Absent where the deployment hides its provider details. */
+  readonly valueUsd?: number | null
   readonly netUsd: number | null
   readonly source: string | null
 }
@@ -85,33 +86,39 @@ export interface AhaModel {
   readonly candidate: string | null
 }
 
+/**
+ * What the customers of one source are worth. The fields worked out from what
+ * their runs cost the platform are absent where the deployment hides its
+ * provider details.
+ */
 export interface SourceValue {
   readonly source: string
   readonly signedUp: number
   readonly payers: number
   readonly paid: number
   readonly net: number
-  readonly cost: number
-  readonly payersCost: number
-  readonly freeCost: number
-  readonly value: number
-  readonly valuePerSignup: number | null
-  readonly valuePerPayer: number | null
-  readonly marginPerPayer: number | null
+  readonly cost?: number
+  readonly payersCost?: number
+  readonly freeCost?: number
+  readonly value?: number
+  readonly valuePerSignup?: number | null
+  readonly valuePerPayer?: number | null
+  readonly marginPerPayer?: number | null
   readonly spend: number | null
   /** Who signed up in a month money was spent in, and paid. */
   readonly payersOfSpend: number
   readonly costPerPayer: number | null
-  readonly paybackMonths: number | null
-  readonly neverPaysBack: boolean
+  readonly paybackMonths?: number | null
+  readonly neverPaysBack?: boolean
 }
 
 export interface ValueTotals {
   readonly customers: number
   readonly payers: number
   readonly net: number
-  readonly cost: number
-  readonly value: number
+  /** Absent where the deployment hides its provider details, with `value`. */
+  readonly cost?: number
+  readonly value?: number
   readonly spend: number
 }
 
@@ -204,7 +211,8 @@ export interface Numbers {
   /** `until`: when the payments were read last; nothing is told of them later than that. */
   readonly revenue: { readonly currency: string; readonly until: string; readonly months: readonly RevenueMonth[]; readonly listMonthlyMinor: number | null; readonly liveMonthlyMinor: number } | null
   readonly money: readonly MoneyMonth[] | null
-  readonly costs: readonly CostMonth[] | null
+  /** What runs cost by month. Absent where the deployment hides its provider details. */
+  readonly costs?: readonly CostMonth[] | null
   readonly risk: RiskCheck | null
   readonly experiment: ExperimentResult | null
 }

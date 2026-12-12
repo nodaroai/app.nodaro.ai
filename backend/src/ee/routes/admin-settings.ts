@@ -24,6 +24,8 @@ import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsKey } from "../../l
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { markupSettingError } from "../billing/service-margin.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
+import { isProviderDetailSetting } from "../lib/provider-detail-settings.js"
 
 const updateSettingBody = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.unknown()), z.record(z.string(), z.unknown())]),
@@ -59,6 +61,16 @@ const settingKeyParams = z.object({
   key: z.string().min(1),
 })
 
+const settingNotFound = (key: string) => ({ error: { code: "not_found", message: `Setting '${key}' not found` } })
+
+/**
+ * Whether `key` is served here: where provider details are hidden, a setting
+ * that tells which provider serves a generation, what it costs the platform or
+ * how generations are routed (ee/lib/provider-detail-settings.ts) is answered
+ * as a setting that does not exist.
+ */
+const isServed = (key: string): boolean => !(providerDetailsHidden() && isProviderDetailSetting(key))
+
 export async function adminSettingsRoutes(app: FastifyInstance) {
   // Get all settings
   app.get("/v1/admin/settings", { preHandler: requireAdmin }, async (req, reply) => {
@@ -76,6 +88,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
     // Transform to key-value object
     const settings: Record<string, unknown> = {}
     for (const row of data ?? []) {
+      if (!isServed(row.key)) continue
       settings[row.key] = row.value
     }
 
@@ -99,6 +112,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
     }
 
     const { key } = parsed.data
+    if (!isServed(key)) return reply.status(404).send(settingNotFound(key))
 
     const { data, error } = await supabase
       .from("app_settings")
@@ -108,9 +122,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
 
     if (error) {
       if (error.code === "PGRST116") {
-        return reply.status(404).send({
-          error: { code: "not_found", message: `Setting '${key}' not found` },
-        })
+        return reply.status(404).send(settingNotFound(key))
       }
       return reply.status(500).send({
         error: { code: "internal_error", message: error.message },
@@ -135,6 +147,8 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
         },
       })
     }
+    // Before the value is looked at, so nothing in the answer tells such a setting exists.
+    if (!isServed(paramsResult.data.key)) return reply.status(404).send(settingNotFound(paramsResult.data.key))
 
     const bodyResult = updateSettingBody.safeParse(req.body)
     if (!bodyResult.success) {

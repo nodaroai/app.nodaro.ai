@@ -1,7 +1,8 @@
 import { SEED_AUDIO_LIMITS, SEED_AUDIO_V2A_ID } from "@nodaro/shared/models"
 import { imageReferenceLimit, VIDEO_REF_LIMITS_BY_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, videoProviderAppendsFrames, videoKeyframesMiddleCap } from "@nodaro/shared/models"
-import { getModel, hasFeature, IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import { hasFeature, IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 import { isAnalyzablePicker } from "@nodaro/prompts/picker-catalogs"
+import { catalogModelLabel } from "@/lib/catalog-model-text"
 import {
   PROVIDERS_WITH_END_FRAME,
   PROVIDERS_WITH_REFERENCES,
@@ -185,7 +186,7 @@ export function getHandleConnectionLimit(
     // Use the catalog label if available so the tooltip reads naturally
     // ("Beyond Kling 2.6's max" rather than "Beyond kling's max"); fall
     // back to the raw provider id when the catalog has no entry yet.
-    const providerLabel = getModel(provider)?.label ?? provider
+    const providerLabel = catalogModelLabel(provider)
     const caps = VIDEO_REF_LIMITS_BY_PROVIDER[provider]
     // Every handle is gated ONLY by provider capability — never by an input
     // "mode". Seedance 2 used to force a frames-vs-references choice here, but
@@ -262,7 +263,7 @@ export function getHandleConnectionLimit(
   if (node.type === "generate-video-pro") {
     const data = node.data as { provider?: string } | undefined
     const provider = data?.provider ?? "seedance-2"
-    const providerLabel = getModel(provider)?.label ?? provider
+    const providerLabel = catalogModelLabel(provider)
     switch (handleId) {
       case "startFrame":
       case "endFrame":
@@ -314,7 +315,7 @@ export function getHandleConnectionLimit(
       case "imageReferences": {
         const data = node.data as { provider?: string } | undefined
         const provider = data?.provider ?? "seedance-2"
-        const providerLabel = getModel(provider)?.label ?? provider
+        const providerLabel = catalogModelLabel(provider)
         const cap = VIDEO_REF_LIMITS_BY_PROVIDER[provider]?.images ?? 9
         return { limit: cap, providerLabel, isMultiProviderMin: false }
       }
@@ -338,7 +339,7 @@ export function getHandleConnectionLimit(
   if (node.type === "video-to-video" && (handleId === "imageReferences" || handleId === "audioReferences")) {
     // A node that stores no model runs the default (Seedance 2.5 edit).
     const provider = videoToVideoProviderOf((node.data as { provider?: string } | undefined)?.provider)
-    const providerLabel = getModel(provider)?.label ?? provider
+    const providerLabel = catalogModelLabel(provider)
     if (!isSeedanceVideoEditProvider(provider)) {
       return { limit: 0, providerLabel, isMultiProviderMin: false }
     }

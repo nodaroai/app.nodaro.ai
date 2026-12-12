@@ -14,7 +14,9 @@ import {
   type AppReportsUserScope,
 } from "@/ee/hooks/queries/use-admin-queries"
 import { useAdminAccounts, useAdminUserSearch, useDebouncedValue, type AdminUserLite } from "@/ee/hooks/queries/use-admin-user-lookup"
-import { downloadMarkdown, exportDateStamp, exportPreamble, fetchAllRows } from "@/ee/lib/admin-export"
+import { downloadMarkdown, exportDateStamp, fetchAllRows } from "@/ee/lib/admin-export"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
+import { reportSource, reportsMarkdown, shownPayload } from "./reports-markdown"
 
 /** The generic diagnostic inbox: reports written by platform nodes on behalf
  *  of apps (missing pickers with the image link, provider content rejections,
@@ -29,22 +31,6 @@ const SEVERITY_VARIANT: Record<AppReport["severity"], string> = {
   error: "text-red-500",
 }
 
-/** Where the failing work originated: a published app run, a direct-job calling
- *  surface (jobs.source: mcp / web / cli / sdk / api / …), or a workflow run's
- *  trigger. Priority: the resolved app beats the raw surface — an app run's
- *  jobs are orchestrated, so the two never actually compete. */
-function reportSource(r: AppReport): { label: string; detail?: string } {
-  const appSlug = r.job?.app_slug ?? r.execution?.app_slug ?? r.app_slug
-  if (appSlug) return { label: `app: ${appSlug}` }
-  if (r.job?.source) return { label: r.job.source, detail: r.job.source_detail ?? undefined }
-  const trigger = r.job?.execution_trigger ?? r.execution?.trigger_type
-  if (trigger) {
-    if (trigger === "mcp") return { label: "mcp", detail: r.job?.mcp_client ?? r.execution?.mcp_client ?? undefined }
-    return { label: trigger === "manual" ? "workflow" : `workflow: ${trigger}` }
-  }
-  return { label: "—" }
-}
-
 function DetailItem({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <p className="min-w-0 truncate" title={value}>
@@ -54,42 +40,9 @@ function DetailItem({ label, value, mono }: { label: string; value: string; mono
   )
 }
 
-function reportsMarkdown(rows: AppReport[], total: number, filters: Record<string, string>): string {
-  const sections = rows.map((r) => {
-    const source = reportSource(r)
-    const meta = [
-      `source: ${source.label}${source.detail ? ` (${source.detail})` : ""}`,
-      `node: ${r.node}`,
-      `severity: ${r.severity}`,
-      `status: ${r.status}`,
-      `created: ${r.created_at}`,
-      ...(r.job_id ? [`job: ${r.job_id}`] : []),
-      ...(r.user_email || r.user_id ? [`user: ${r.user_email ?? r.user_id}`] : []),
-    ].join(" · ")
-    return [
-      `## [${r.kind}] ${r.title}`,
-      "",
-      meta,
-      ...(r.job?.error_message ? ["", `Job error: ${r.job.error_message}`] : []),
-      "",
-      "```json",
-      JSON.stringify(r.payload, null, 2),
-      "```",
-    ].join("\n")
-  })
-  return (
-    exportPreamble({
-      title: "App reports",
-      description:
-        "Diagnostic reports from Nodaro apps and platform nodes. Each section is one report; the JSON block is its full payload (image links, observed-vs-chosen picker gaps, provider errors, prompts).",
-      filters,
-      rowCount: rows.length,
-      total,
-    }) + sections.join("\n\n")
-  )
-}
-
 export default function AdminAppReportsPage() {
+  // Which provider ran a report's job, and its own words, are not shown where the deployment hides them.
+  const providerDetailsHidden = useProviderDetailsHidden()
   const [offset, setOffset] = useState(0)
   const [kind, setKind] = useState("all")
   const [appSlug, setAppSlug] = useState("all")
@@ -135,12 +88,17 @@ export default function AdminAppReportsPage() {
       )
       downloadMarkdown(
         `app-reports-${exportDateStamp()}.md`,
-        reportsMarkdown(rows, all, {
-          kind,
-          app: appSlug,
-          status,
-          user: userFilter.kind === "user" ? (pickedUser?.id === userFilter.id ? pickedUser.email : userFilter.id) : userFilter.kind,
-        }),
+        reportsMarkdown(
+          rows,
+          all,
+          {
+            kind,
+            app: appSlug,
+            status,
+            user: userFilter.kind === "user" ? (pickedUser?.id === userFilter.id ? pickedUser.email : userFilter.id) : userFilter.kind,
+          },
+          providerDetailsHidden,
+        ),
       )
     } finally {
       setExporting(false)
@@ -255,7 +213,7 @@ export default function AdminAppReportsPage() {
                             {r.job_id && <DetailItem label="Job" value={r.job_id} mono />}
                             {r.job?.status && <DetailItem label="Job status" value={r.job.status} />}
                             {r.job?.model_identifier && <DetailItem label="Model" value={r.job.model_identifier} mono />}
-                            {r.job?.provider && <DetailItem label="Provider" value={r.job.provider} mono />}
+                            {!providerDetailsHidden && r.job?.provider && <DetailItem label="Provider" value={r.job.provider} mono />}
                             {(r.job?.workflow_execution_id ?? r.execution_id) && (
                               <DetailItem label="Execution" value={(r.job?.workflow_execution_id ?? r.execution_id) as string} mono />
                             )}
@@ -273,7 +231,7 @@ export default function AdminAppReportsPage() {
                               </a>
                             )}
                             <pre className="min-w-0 flex-1 overflow-x-auto rounded bg-background/60 p-3 text-xs leading-relaxed">
-                              {JSON.stringify(r.payload, null, 2)}
+                              {JSON.stringify(shownPayload(r.payload, providerDetailsHidden), null, 2)}
                             </pre>
                           </div>
                         </td>

@@ -147,9 +147,12 @@ request is decided, priced and sent the same way:
   listed figure: the run's own estimate and its hold are quoted on the
   measured reference.
 - **Prices follow what runs cost.** When runs keep billing more than they
-  were quoted, the price of that model, resolution and kind rises on its
-  own, one small step at a time, up to a ceiling. An admin can set or reset
-  each one under **Price correction factors**.
+  were quoted, the price of that model, resolution, reference video or not,
+  and kind rises on its own, one small step at a time, up to a ceiling. A
+  rise applies to the runs it was learned from: where the route bills a
+  run's reference video, a run with one raises the price of runs with one,
+  never of runs without. An admin can set or reset each one under **Price
+  correction factors**.
 
 ## Stopping a run
 

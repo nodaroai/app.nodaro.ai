@@ -8,6 +8,7 @@ import { Choices, Loaded, NumbersPage } from "@/ee/components/admin/numbers/part
 import { RetentionPanel } from "@/ee/components/admin/numbers/retention-table"
 import { SourceValueTable } from "@/ee/components/admin/numbers/source-value-table"
 import type { NumbersResponse } from "@/ee/components/admin/numbers/types"
+import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
 import { countedAt, type Period } from "./derive"
 import { AssistantPanel } from "./assistant-panel"
 import { MoneyFromBefore, MoneyTiles, NetByMonth, RevenueKept } from "./money-panels"
@@ -26,6 +27,10 @@ const TITLE: Words = { en: "Numbers", he: "מספרים" }
 function Body({ data, period }: { readonly data: NumbersResponse; readonly period: Period }) {
   const { say } = useNumbersLanguage()
   const { numbers } = data
+  // What runs cost is told nowhere where the deployment hides its provider
+  // details. The server then sends no cost at all, so an answer without it is
+  // read the same way, should the deployment's own answer not have come.
+  const withCost = !useProviderDetailsHidden() && numbers.costs !== undefined
   if (numbers.asOf === null) {
     return (
       <>
@@ -42,9 +47,9 @@ function Body({ data, period }: { readonly data: NumbersResponse; readonly perio
   }
   return (
     <>
-      <ChecksPanel checks={data.checks} asOf={numbers.asOf} />
+      <ChecksPanel checks={data.checks} asOf={numbers.asOf} withCost={withCost} />
       <MoneyFromBefore numbers={numbers} />
-      <MoneyTiles numbers={numbers} period={period} />
+      <MoneyTiles numbers={numbers} period={period} withCost={withCost} />
       {numbers.overview && <PeopleTiles overview={numbers.overview} />}
       <NetByMonth numbers={numbers} />
       <RevenueKept numbers={numbers} />

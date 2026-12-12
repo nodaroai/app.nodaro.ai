@@ -4476,7 +4476,8 @@ export interface PluginFoundersSlackMessage {
 /**
  * What became of one post. `sent: false` never throws:
  *  - `not_configured`: no Slack webhook is set on this install (Admin →
- *    notifications), or it is not a webhook address;
+ *    notifications), or it is not a webhook address, or this deployment
+ *    hides its provider details (`features.providerDetailsHidden`);
  *  - `standby`: this server is a standby (staging) sender, which never posts;
  *  - `duplicate`: the same key was posted within its window;
  *  - `rate_limited`: the plugins' shared allowance for the window is used up;
@@ -4513,6 +4514,17 @@ export interface PluginFeatures {
   organizations: boolean
   scene3dAdvanced?: boolean
   scene3dLocal?: boolean
+  /**
+   * Additive: `true` where this deployment hides its PROVIDER DETAILS from
+   * everyone who uses it, its own admins included (`HIDE_PROVIDER_DETAILS`,
+   * `lib/provider-details.ts`) — which provider or supplier served a
+   * generation, what it cost, and the routing between providers. A plugin then
+   * registers none of its routes whose only purpose is to show them (a 404),
+   * leaves those details out of everything else it answers an admin or a user,
+   * and marks such panels `providerDetails: true`. What it RUNS is unchanged.
+   * Absent (an older host) or `false`: nothing is hidden.
+   */
+  providerDetailsHidden?: boolean
 }
 
 /**
@@ -7379,6 +7391,17 @@ export interface PluginServices {
    * labels.
    */
   contentCheckSupplierLabels?: Readonly<Partial<Record<ContentCheckSupplier, string>>>
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — an older host never reads it.
+   * The names of the providers and suppliers this plugin talks to (a name, or
+   * a host such as `api.example.com`): where the deployment hides its provider
+   * details (`features.providerDetailsHidden`), the host replaces them in the
+   * text it serves — a failure sentence, a node's error — as it does the
+   * providers it knows itself (`lib/provider-names.ts`). This repository names
+   * none of them. Each is 2 to 60 characters of plain text; anything else is
+   * dropped (never a load failure). Read once at load.
+   */
+  providerNames?: readonly string[]
 }
 
 // ============================================================================
@@ -8423,6 +8446,14 @@ export interface PluginAdminPanel {
   readonly route: string
   /** Additive: the admin menu marks the panel "New". Only `true` marks it. */
   readonly isNew?: boolean
+  /**
+   * Additive: the panel exists to show provider details (which provider served
+   * a generation, what it cost, the routing between providers). Where the
+   * deployment hides them (`features.providerDetailsHidden`) the host leaves it
+   * out of the admin menu, and the plugin registers none of its routes there.
+   * Only `true` marks it; it is never sent to the admin site.
+   */
+  readonly providerDetails?: boolean
 }
 
 /** What a panel route answers (GET and POST alike). The host keeps nothing but `state` between answers. */

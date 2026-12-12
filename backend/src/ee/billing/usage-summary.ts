@@ -2,6 +2,8 @@ import { supabase } from "../../lib/supabase.js"
 import { usageAmount } from "../../lib/usage-amount.js"
 import { deploymentPayerActive, deploymentPayerId } from "../../lib/deployment-payer.js"
 import { usageCategoryOf } from "./nodaro-cloud-provider.js"
+import { priceIdShown } from "../../lib/price-id-shown.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
 
 /**
  * The person's credit usage over a period, summed the way a billing screen
@@ -249,9 +251,10 @@ function add(map: Map<string, Agg>, key: string, row: UsageRow, credits: number,
   const a = map.get(key) ?? agg()
   a.credits += credits
   if (run) a.runs += 1
-  a.provider ??= row.provider
+  // Where the deployment hides its provider details, no provider is named (lib/provider-details.ts).
+  a.provider ??= providerDetailsHidden() ? null : row.provider
   if (row.created_at > a.lastAt) a.lastAt = row.created_at
-  const model = row.action ?? "unknown"
+  const model = priceIdShown(row.action ?? "unknown")
   a.models.set(model, (a.models.get(model) ?? 0) + credits)
   map.set(key, a)
 }
@@ -326,7 +329,8 @@ export async function usageSummaryFor(userId: string, period: SummaryPeriod, rep
     const run = row.reservation_mode !== "side"
     used += credits
     if (run) runCount += 1
-    add(byModel, row.action ?? "unknown", row, credits, run)
+    // A price id named for a lane reads, and adds up, as the same call with no lane named (lib/price-id-shown.ts).
+    add(byModel, priceIdShown(row.action ?? "unknown"), row, credits, run)
     const job = row.job_id ? jobOf.get(row.job_id) : undefined
     // The node type names the category outright (`generate-image`, `image-to-video`); the model id is the fallback.
     add(byCategory, usageCategoryOf(job?.job_type ?? row.action ?? ""), row, credits, run)

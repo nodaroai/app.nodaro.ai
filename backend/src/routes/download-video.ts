@@ -17,6 +17,7 @@ import { importViaOf } from "../lib/import-via.js"
 import { requireAppWriteScope } from "../lib/scope-prehandler.js"
 import { precheckRemoteVideo } from "../lib/media-import-precheck.js"
 import { MediaImportLengthError } from "../lib/media-import-length.js"
+import { failureTextShown } from "../lib/failure-text-shown.js"
 
 const downloadVideoBody = z
   .object({
@@ -240,8 +241,11 @@ export async function downloadVideoRoutes(app: FastifyInstance) {
       ...corsHeaders,
     })
 
+    // Written raw, so past lib/sse.ts: each event's words pass the rule the stream funnel applies
+    // to an event's data (lib/stream-event-shown.ts → lib/failure-text-shown.ts). Where the
+    // deployment hides its provider details a failure names no provider; otherwise the same bytes.
     const sendEvent = (data: Record<string, unknown>) => {
-      reply.raw.write(`data: ${JSON.stringify(data)}\n\n`)
+      reply.raw.write(`data: ${JSON.stringify(failureTextShown(data))}\n\n`)
     }
 
     // Send progress updates every 500ms

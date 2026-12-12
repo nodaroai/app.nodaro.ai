@@ -19,6 +19,9 @@ vi.mock("@/lib/edition", async (orig) => ({
   hasCredits: () => h.credits,
 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
+// A deployment that shows its provider details (the hidden one: page-beside.test.tsx).
+vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => false }))
 
 import { toast } from "sonner"
 import { __forgetLanguage } from "@/ee/components/admin/numbers/language"

@@ -1,8 +1,7 @@
 import { Fragment } from "react"
 import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/language"
-import type { PriceSheetRow } from "@/ee/lib/price-sheet-types"
 import { categoryWords, secondsWords } from "./copy"
-import { categoryOf, readingOf } from "./logic"
+import { categoryOf, readingOf, type NamedRow } from "./logic"
 
 /**
  * How a price is named on the price sheet: by its model and, after it, the
@@ -25,7 +24,7 @@ const code = (text: string): Part => ({ text, code: true })
  * the model's name an installed plugin hands for the price, in each language:
  * said in the model's place where it is handed.
  */
-function partsOf(row: PriceSheetRow, say: (words: Words) => string, name?: Words): { readonly head: Part; readonly rest: readonly Part[] } {
+function partsOf(row: NamedRow, say: (words: Words) => string, name?: Words): { readonly head: Part; readonly rest: readonly Part[] } {
   const reading = readingOf(row)
   const makes = words(say(categoryWords(categoryOf(row))))
   const model = (catalog: string): Part => words(name ? say(name) : catalog)
@@ -57,7 +56,7 @@ function Parts({ parts }: { readonly parts: readonly Part[] }) {
 }
 
 /** The price's name in one line, as its heading and its buttons say it: "Model · 1080 · 10 seconds". */
-export function priceTitle(row: PriceSheetRow, say: (words: Words) => string, name?: Words): string {
+export function priceTitle(row: NamedRow, say: (words: Words) => string, name?: Words): string {
   const { head, rest } = partsOf(row, say, name)
   return [head, ...rest].map((part) => part.text).join(" · ")
 }
@@ -75,7 +74,7 @@ function IdUnder({ id }: { readonly id: string }) {
 }
 
 /** The heading of the open price. `withId` adds the id under it, for a price that reads the same as another, so it is clear which one is open. */
-export function PriceHeading({ row, name, withId }: { readonly row: PriceSheetRow; readonly name?: Words; readonly withId: boolean }) {
+export function PriceHeading({ row, name, withId }: { readonly row: NamedRow; readonly name?: Words; readonly withId: boolean }) {
   const { say } = useNumbersLanguage()
   const { head, rest } = partsOf(row, say, name)
   return (
@@ -95,7 +94,7 @@ export function PriceHeading({ row, name, withId }: { readonly row: PriceSheetRo
  * A price's cell in the list: its model, and under it its request. `withId`
  * adds the id under them, for a price that reads the same as another.
  */
-export function PriceName({ row, name, withId }: { readonly row: PriceSheetRow; readonly name?: Words; readonly withId: boolean }) {
+export function PriceName({ row, name, withId }: { readonly row: NamedRow; readonly name?: Words; readonly withId: boolean }) {
   const { say } = useNumbersLanguage()
   const { head, rest } = partsOf(row, say, name)
   return (

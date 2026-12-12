@@ -190,18 +190,75 @@ export function providerTransportErrorOf(
   return null
 }
 
+/** Which call an answer came from, and whether that call starts paid work. */
+export interface AnswerOrigin {
+  readonly call: TransportCall
+  readonly createsWork: boolean
+}
+
+/** The call each answer the egress returned came from (`noteProviderAnswer`). */
+const answerOrigins = new WeakMap<Response, AnswerOrigin>()
+
 /**
- * An answer's body, read whole. The connection can still drop while the body
- * arrives (`TypeError("terminated")`): for a call that starts paid work the
- * provider answered, so the task may exist, and the failure is a
- * `ProviderTransportError` that is never sent again; for a read it is a drop
- * like any other.
+ * Notes which call `res` answered, so a body read later is typed by the same
+ * rule its send was (`readProviderBody`). The egress notes every answer it
+ * returns; nothing else needs to.
  */
-export async function readProviderAnswer(call: TransportCall, res: Response, createsWork = true): Promise<string> {
+export function noteProviderAnswer(res: Response, origin: AnswerOrigin): Response {
+  // A stub `fetch` in a test may answer something that is not an object.
+  if (typeof res === "object" && res !== null) answerOrigins.set(res, origin)
+  return res
+}
+
+/**
+ * An answer's body, read by `read`. The connection can still drop while the
+ * body arrives (`TypeError("terminated")`): for a call that starts paid work
+ * the provider answered, so the task may exist, and the failure is a
+ * `ProviderTransportError` that is never sent again; for a read it is a drop
+ * like any other. Whether the call starts work is `origin` when given, else
+ * what the egress decided when it sent the call; an answer that came from
+ * neither is not a provider's, and its failure is thrown as itself.
+ */
+export async function readProviderBody<T>(res: Response, read: (res: Response) => Promise<T>, origin?: AnswerOrigin): Promise<T> {
   try {
-    return await res.text()
+    return await read(res)
   } catch (err) {
-    throw providerTransportErrorOf(call, err, createsWork) ?? err
+    const from = origin ?? answerOrigins.get(res)
+    if (!from) throw err
+    throw providerTransportErrorOf(from.call, err, from.createsWork) ?? err
+  }
+}
+
+/** An answer's body as text (see {@link readProviderBody}). */
+export async function readProviderAnswer(call: TransportCall, res: Response, createsWork = true): Promise<string> {
+  return readProviderBody(res, (r) => r.text(), { call, createsWork })
+}
+
+/** An answer's body as bytes (see {@link readProviderBody}). */
+export async function readProviderBytes(res: Response, origin?: AnswerOrigin): Promise<Buffer> {
+  return Buffer.from(await readProviderBody(res, (r) => r.arrayBuffer(), origin))
+}
+
+/**
+ * An answer's body as JSON (see {@link readProviderBody}). A body that is not
+ * JSON throws the parser's `SyntaxError`, which is not a network failure and
+ * reaches the caller as itself.
+ */
+export async function readProviderJson<T = unknown>(res: Response, origin?: AnswerOrigin): Promise<T> {
+  return readProviderBody(res, (r) => r.json() as Promise<T>, origin)
+}
+
+/**
+ * An answer's body as JSON, or `undefined` when the body is not JSON. A
+ * connection that drops while the body arrives still throws (typed as in
+ * {@link readProviderBody}): only a malformed body reads as `undefined`.
+ */
+export async function readProviderJsonOrUndefined<T = unknown>(res: Response, origin?: AnswerOrigin): Promise<T | undefined> {
+  try {
+    return await readProviderJson<T>(res, origin)
+  } catch (err) {
+    if (err instanceof SyntaxError) return undefined
+    throw err
   }
 }
 

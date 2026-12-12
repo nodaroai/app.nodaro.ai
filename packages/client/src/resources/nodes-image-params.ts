@@ -165,7 +165,7 @@ export interface EditImageFromUrlParams extends EditImageCommonParams {
  * (`TASK_CHAINED_EDIT_PROVIDER_IDS`).
  */
 export interface EditImageFromTaskParams extends EditImageCommonParams {
-  /** The prior Grok generation's task id — its job's `output_data.kieTaskId`. 1–200 characters. */
+  /** The prior Grok generation's task id — its job's `output_data.providerTaskId`. 1–200 characters. */
   taskId: string
   provider: TaskChainedEditProvider
   imageUrl?: never

@@ -12,6 +12,12 @@ vi.mock("@/ee/hooks/queries/use-content-check", () => ({
   // The section's supplier names (the installed plugin's, else the neutral labels): none given here.
   useContentCheckSettings: () => ({ data: undefined }),
 }))
+// Whether the deployment hides its provider details (the server's HIDE_PROVIDER_DETAILS).
+const deployment = vi.hoisted(() => ({ hidesProviderDetails: false }))
+vi.mock("@/hooks/use-provider-details-hidden", () => ({ useProviderDetailsHidden: () => deployment.hidesProviderDetails }))
+vi.mock("@/hooks/use-billing-surface", () => ({
+  useBillingSurface: () => ({ surface: deployment.hidesProviderDetails ? { providerDetailsHidden: true } : {}, isLoading: false }),
+}))
 // The Cast Swap steps box reads its own route; nothing here is a Cast Swap run.
 vi.mock("../../jobs/job-generation-details", () => ({
   JobGenerationDetails: () => null,
@@ -59,6 +65,7 @@ function renderAt(url: string) {
 }
 
 beforeEach(() => {
+  deployment.hidesProviderDetails = false
   vi.mocked(useAdminChildJobs).mockReturnValue({ data: undefined, isError: false } as unknown as ReturnType<typeof useAdminChildJobs>)
   vi.mocked(useJobContentChecks).mockReturnValue({ data: { rows: [], sentTexts: [] }, isError: false } as unknown as ReturnType<typeof useJobContentChecks>)
 })
@@ -133,6 +140,79 @@ describe("AdminJobPage", () => {
     pageReturns({ data: { kind: "found", job: job() }, isError: false })
     renderAt(`/admin/job/${ID}`)
     expect(screen.queryByRole("region", { name: "Error" })).toBeNull()
+  })
+
+  describe("where the deployment hides its provider details", () => {
+    beforeEach(() => {
+      deployment.hidesProviderDetails = true
+    })
+
+    it("shows the platform's sentence and never the provider's words, and no error for a job that kept only the words", () => {
+      const words = "Request blocked: The uploaded image may contain protected or restricted IP content."
+      pageReturns({
+        data: { kind: "found", job: job({ status: "failed", error_message: "The model declined one of your pictures.", error_detail: words }) },
+        isError: false,
+      })
+      renderAt(`/admin/job/${ID}`)
+      const error = screen.getByRole("region", { name: "Error" })
+      expect(within(error).getByText("The model declined one of your pictures.")).toBeTruthy()
+      expect(within(error).queryByText("Provider's words")).toBeNull()
+      expect(screen.queryByText(words)).toBeNull()
+      cleanup()
+      pageReturns({ data: { kind: "found", job: job({ status: "failed", error_detail: "Internal Error" }) }, isError: false })
+      renderAt(`/admin/job/${ID}`)
+      expect(screen.queryByRole("region", { name: "Error" })).toBeNull()
+      expect(screen.queryByText("Internal Error")).toBeNull()
+    })
+
+    it("names no provider among the job's facts", () => {
+      pageReturns({ data: { kind: "found", job: job({ provider_cost: 0.2, display_cost: 0.26 }) }, isError: false })
+      renderAt(`/admin/job/${ID}`)
+      expect(screen.getByText("dana@x.test")).toBeTruthy()
+      expect(screen.queryByText("Provider")).toBeNull()
+      expect(screen.queryByText("kie")).toBeNull()
+      expect(screen.queryByText("Provider Cost")).toBeNull()
+      expect(screen.queryByText("$0.2000")).toBeNull()
+    })
+
+    it("names no supplier among the job's content checks, and no other provider in the note on the text sent", () => {
+      // A row as an older server would still send it: the page leaves the supplier out all the same.
+      checksReturn({ rows: [checkRow()], sentTexts: [] })
+      pageReturns({ data: { kind: "found", job: job() }, isError: false })
+      renderAt(`/admin/job/${ID}`)
+      const section = screen.getByRole("region", { name: "Content check" })
+      expect(within(section).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Took"])
+      expect(within(section).queryByText("fal")).toBeNull()
+      const sent = screen.getByRole("region", { name: "Text prepared to send" })
+      expect(within(sent).getByText("Admins only. The request was prepared with these texts, and any send of it carries them. The job keeps the text its owner wrote (Input).")).toBeTruthy()
+      expect(within(sent).queryByText(/provider/)).toBeNull()
+    })
+
+    it("reads a check the server sent without its supplier", () => {
+      const { supplier: _supplier, ...bare } = checkRow({ decision: "pass" })
+      checksReturn({ rows: [bare], sentTexts: [] })
+      pageReturns({ data: { kind: "found", job: job() }, isError: false })
+      renderAt(`/admin/job/${ID}`)
+      expect(within(screen.getByRole("region", { name: "Content check" })).getByText("Pass")).toBeTruthy()
+    })
+  })
+
+  it("names each content check's supplier, and the fallback in the note, where the deployment shows them", () => {
+    checksReturn({ rows: [checkRow()], sentTexts: [] })
+    pageReturns({ data: { kind: "found", job: job() }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    const section = screen.getByRole("region", { name: "Content check" })
+    expect(within(section).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Supplier", "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Took"])
+    expect(within(section).getByText("fal")).toBeTruthy()
+    expect(within(screen.getByRole("region", { name: "Text prepared to send" })).getByText(/a fallback to another provider included/)).toBeTruthy()
+  })
+
+  it("names the provider among the job's facts where the deployment shows it", () => {
+    pageReturns({ data: { kind: "found", job: job({ provider_cost: 0.2, display_cost: 0.26 }) }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    expect(screen.getByText("Provider")).toBeTruthy()
+    expect(screen.getByText("kie")).toBeTruthy()
+    expect(screen.getByText("$0.2000")).toBeTruthy()
   })
 
   it("shows the job's content checks right after its error, for the page's own job only", () => {
@@ -283,6 +363,24 @@ describe("AdminJobPage", () => {
       expect(within(error).getByText("The image model had a problem on its side.")).toBeTruthy()
       expect(within(error).getByText("Provider's words")).toBeTruthy()
       expect(within(error).getByText(words)).toBeTruthy()
+    })
+
+    it("names the provider of each step where the deployment shows it, and of none where it hides it", () => {
+      pageReturns({ data: { kind: "found", job: job({ child_count: 2 }) }, isError: false })
+      vi.mocked(useAdminChildJobs).mockReturnValue({
+        data: { jobs: CHILDREN, truncated: false },
+        isError: false,
+      } as unknown as ReturnType<typeof useAdminChildJobs>)
+      renderAt(`/admin/job/${ID}?children=1`)
+      for (const c of CHILDREN) expect(within(document.getElementById(`job-${c.id}`)!).getAllByText("kie").length).toBeGreaterThan(0)
+      cleanup()
+      deployment.hidesProviderDetails = true
+      renderAt(`/admin/job/${ID}?children=1`)
+      for (const c of CHILDREN) {
+        const card = document.getElementById(`job-${c.id}`)!
+        expect(within(card).queryByText("kie")).toBeNull()
+        expect(within(card).queryByText("Provider")).toBeNull()
+      }
     })
 
     it("says when the child jobs could not be read, or when the run lists more than the page shows", () => {

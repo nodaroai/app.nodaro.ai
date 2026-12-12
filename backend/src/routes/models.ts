@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { listModels, groupByKindAndFamily, MODEL_RECOMMENDATIONS, MODEL_CATALOG, MODEL_MAKERS, type ModelKind, type ModelMakerId, type ModelMode } from "@nodaro/shared/model-catalog"
-import { projectModel } from "../lib/mcp/tools/models.js"
+import { discoveredRecommendation, projectModel } from "../lib/mcp/tools/models.js"
 import { isModelDenied, recommendationsServedHere } from "../lib/surface-deny.js"
 import { loadChargedPrices } from "../lib/pricing/charged-prices.js"
 import { makerLogoUrls } from "../lib/maker-logos.js"
@@ -63,9 +63,11 @@ export async function modelsRoutes(app: FastifyInstance) {
 
     // A house model this install does not serve is recommended nowhere.
     const allRecs = recommendationsServedHere(MODEL_RECOMMENDATIONS)
-    const recommendations = kind
+    // In this deployment's words where it hides its provider details (the same objects otherwise).
+    const recommendations = (kind
       ? allRecs.filter((r) => r.modelIds.some((id) => MODEL_CATALOG[id]?.kind === kind))
       : allRecs
+    ).map(discoveredRecommendation)
 
     // Public + read-only: cache generously. The prices are the admin's and
     // change rarely; the Run button reads them live when it matters.

@@ -13,6 +13,8 @@ import { ANSWERED_REQUEST_FAILURE_MESSAGE, providerWordsShownTo, type ProviderWo
 import { runJobsProviderWords, runWordsReadable } from "../../provider-words-readers.js"
 import { amountsNote, statedAmount, unitFields } from "../amounts.js"
 import { statedName } from "../deployment-name.js"
+import { providerDetailsHidden } from "../../provider-details.js"
+import { withoutProviderNames } from "../../provider-names.js"
 
 const diagnoseGate: ToolGate = { required: ["jobs:read"] }
 
@@ -96,8 +98,13 @@ function jobErrorCode(job: JobRow | undefined): string | undefined {
   return typeof code === "string" && code.trim() !== "" ? code : undefined
 }
 
+/**
+ * The model a failed job asked for, as its `provider` field: null where the
+ * deployment hides its provider details (lib/provider-details.ts), as the job
+ * view leaves that key out there (_job-view.ts).
+ */
 function providerOf(input: Record<string, unknown> | null | undefined): string | null {
-  if (!input || typeof input !== "object") return null
+  if (providerDetailsHidden() || !input || typeof input !== "object") return null
   const p = input["provider"] ?? input["model"]
   return typeof p === "string" ? p : null
 }
@@ -320,7 +327,8 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
                   status: execution.status,
                   outcome,
                   summary,
-                  executionError: execution.error_message == null ? null : statedName(execution.error_message),
+                  // The run's failure as the platform worded it, without the provider's names where the deployment hides them.
+                  executionError: execution.error_message == null ? null : withoutProviderNames(statedName(execution.error_message)),
                   ...(resumeHint ? { resumeHint } : {}),
                   nodes,
                   failures,

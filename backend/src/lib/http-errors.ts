@@ -5,6 +5,8 @@ import { CLIENT_ORIGIN_RULE, isInvalidClientOrigin } from "./client-origin-error
 import { RetainedImageInUseError, RetainedVideoInUseError } from "./retained-image-errors.js"
 import { UploadBlockedError, uploadBlockedBody } from "./upload-policy.js"
 import { firstRemakeRunRefusal } from "./first-remake-run-refusal.js"
+import { providerDetailsHidden } from "./provider-details.js"
+import { failureTextShown } from "./failure-text-shown.js"
 
 /** The single generic string every unmarked `internal_error` 500 collapses to. */
 const GENERIC_INTERNAL_MESSAGE = "Internal server error"
@@ -504,45 +506,84 @@ function reportStructuredFailure(
  * `reportStructuredFailure`. Every other structured error (403 `forbidden`,
  * 409 `name_taken`, …) passes straight through untouched. SSE responses write
  * to `reply.raw` and bypass `onSend` entirely, so streams are unaffected.
+ *
+ * Then, on a deployment that hides its provider details, every error body
+ * leaves without provider names (`errorBodyWithoutProviderNames`).
  */
 export function registerInternalErrorSanitizer(app: FastifyInstance): void {
-  app.addHook("onSend", async (req, reply, payload) => {
-    if (!TELEMETRY_STATUSES.has(reply.statusCode)) return payload
-    if (typeof payload !== "string") return payload
+  app.addHook("onSend", async (req, reply, payload) =>
+    errorBodyWithoutProviderNames(reply, sanitizeInternalErrorBody(req, reply, payload)),
+  )
+}
 
-    let body: { error?: { code?: string; message?: string; issues?: unknown }; required?: unknown; balance?: unknown }
-    try {
-      body = JSON.parse(payload)
-    } catch {
-      return payload // not JSON — leave as-is
-    }
-    if (!body || typeof body !== "object") return payload
+/** The 500 sanitize and the structured-failure telemetry (see `registerInternalErrorSanitizer`). */
+function sanitizeInternalErrorBody(req: FastifyRequest, reply: FastifyReply, payload: unknown): unknown {
+  if (!TELEMETRY_STATUSES.has(reply.statusCode)) return payload
+  if (typeof payload !== "string") return payload
 
-    if (reply.statusCode !== 500) {
-      reportStructuredFailure(req, reply.statusCode, body)
-      return payload
-    }
+  let body: { error?: { code?: string; message?: string; issues?: unknown }; required?: unknown; balance?: unknown }
+  try {
+    body = JSON.parse(payload)
+  } catch {
+    return payload // not JSON — leave as-is
+  }
+  if (!body || typeof body !== "object") return payload
 
-    if (sanitizedReplies.has(reply)) return payload
-    if (body.error?.code !== "internal_error") return payload
+  if (reply.statusCode !== 500) {
+    reportStructuredFailure(req, reply.statusCode, body)
+    return payload
+  }
 
-    const raw = body.error.message
-    if (raw && raw !== GENERIC_INTERNAL_MESSAGE) {
-      // Keep full diagnostics in the logs; strip them from the wire.
-      req.log.error({ rawMessage: raw, path: req.url }, "sanitized internal_error response body")
-    }
-    // Marked replies were already reported at the sendInternalError site; this
-    // covers routes that composed an internal_error 500 by hand. No throwable
-    // reaches here, so `isClientAbort` can never match on this path — a
-    // hand-composed internal_error 500 during a client abort is still reported
-    // (the 8 observed abort rows arrived via "uncaught", which IS covered).
-    reportServerError(req, raw ?? GENERIC_INTERNAL_MESSAGE, "sanitizer-net")
-    body.error.message = GENERIC_INTERNAL_MESSAGE
+  if (sanitizedReplies.has(reply)) return payload
+  if (body.error?.code !== "internal_error") return payload
 
-    const out = JSON.stringify(body)
-    // onSend does not recompute content-length after a payload change — set it
-    // explicitly or the shorter body is sent under a stale (larger) length.
-    reply.header("content-length", Buffer.byteLength(out))
-    return out
-  })
+  const raw = body.error.message
+  if (raw && raw !== GENERIC_INTERNAL_MESSAGE) {
+    // Keep full diagnostics in the logs; strip them from the wire.
+    req.log.error({ rawMessage: raw, path: req.url }, "sanitized internal_error response body")
+  }
+  // Marked replies were already reported at the sendInternalError site; this
+  // covers routes that composed an internal_error 500 by hand. No throwable
+  // reaches here, so `isClientAbort` can never match on this path — a
+  // hand-composed internal_error 500 during a client abort is still reported
+  // (the 8 observed abort rows arrived via "uncaught", which IS covered).
+  reportServerError(req, raw ?? GENERIC_INTERNAL_MESSAGE, "sanitizer-net")
+  body.error.message = GENERIC_INTERNAL_MESSAGE
+
+  const out = JSON.stringify(body)
+  // onSend does not recompute content-length after a payload change — set it
+  // explicitly or the shorter body is sent under a stale (larger) length.
+  reply.header("content-length", Buffer.byteLength(out))
+  return out
+}
+
+/**
+ * On a deployment that hides its provider details (lib/provider-details.ts),
+ * a JSON body answered with any status outside 2xx names no provider: every
+ * sentence it carries (lib/failure-text-shown.ts: a string `error`, the
+ * message and details of an `error` object and of its `issues`, and the
+ * top-level message of Fastify's own error shape) reads "the provider" where
+ * a forwarded provider failure named one. Codes, ids and every other field
+ * are kept. Runs after the 500 sanitize, so a body it genericized stays
+ * generic.
+ *
+ * Off, the payload leaves as it came: never parsed, never re-serialized. A
+ * body that names no provider (or is not a JSON object) leaves as it came too.
+ */
+function errorBodyWithoutProviderNames(reply: FastifyReply, payload: unknown): unknown {
+  if (reply.statusCode >= 200 && reply.statusCode < 300) return payload
+  if (typeof payload !== "string" || !providerDetailsHidden()) return payload
+  let body: unknown
+  try {
+    body = JSON.parse(payload)
+  } catch {
+    return payload
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return payload
+  const shown = failureTextShown(body as Record<string, unknown>)
+  if (shown === body) return payload
+  const out = JSON.stringify(shown)
+  // The rewritten body has its own length (see sanitizeInternalErrorBody).
+  reply.header("content-length", Buffer.byteLength(out))
+  return out
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("../queue.js", () => ({ videoQueue: {}, tryRemoveFromQueue: vi.fn(), redis: {} }))
@@ -9,6 +9,7 @@ import { ALTERNATE_ROUTE_KEY } from "../alternate-route-request.js"
 import { sanitizeJobForPublic, type JobRecord } from "../../routes/jobs.js"
 import { jobView } from "../mcp/tools/_job-view.js"
 import { publicSettingsOf, referencesOf } from "../share-links/settings.js"
+import { adminJobRowShown } from "../../ee/routes/admin-job-provider-details.js"
 
 /**
  * The routing records on a job hold the route's own figures (its quote in USD,
@@ -54,7 +55,10 @@ describe("routing records never leave the server", () => {
  * older resend's saved default request and the route's own words). The job's
  * owner reads none of them anywhere. An admin reads them on the admin job page
  * (`GET /v1/admin/jobs/:jobId`, ee/routes/__tests__/admin-jobs.test.ts), which
- * returns the raw row; the reads below drop them for every caller.
+ * returns the raw row — except where the deployment hides its provider details
+ * (lib/provider-details.ts), where that page serves the row as its owner reads
+ * it (ee/routes/admin-job-provider-details.ts); the reads below drop them for
+ * every caller.
  */
 describe("a routed video's records reach none of its owner's reads", () => {
   const JOB = "11111111-2222-4333-8444-555555555555"
@@ -118,8 +122,28 @@ describe("a routed video's records reach none of its owner's reads", () => {
     sanitizeJobForPublic(row as unknown as JobRecord, false)
     jobView(row as never)
     redactPrivateJobData(row)
+    adminJobRowShown(row)
     expect(row.input_data).toHaveProperty(VIDEO_ROUTE_STAMP_KEY)
     expect(row.input_data).toHaveProperty("__videoRouteOutcome")
     expect(row.input_data).toHaveProperty(ALTERNATE_ROUTE_KEY)
+  })
+
+  describe("where the deployment hides its provider details", () => {
+    const ORIGINAL = process.env.HIDE_PROVIDER_DETAILS
+    afterEach(() => {
+      if (ORIGINAL === undefined) delete process.env.HIDE_PROVIDER_DETAILS
+      else process.env.HIDE_PROVIDER_DETAILS = ORIGINAL
+    })
+
+    it("the admin job page serves the row as its owner reads it, and so does every admin read", () => {
+      process.env.HIDE_PROVIDER_DETAILS = "true"
+      const page = adminJobRowShown(routedRow()) as Record<string, unknown>
+      expectNoRecords(page)
+      // The served model goes too: an admin reads the request its owner reads.
+      expect(page.input_data).toEqual({ type: "image-to-video", prompt: "a cat" })
+      const admin = sanitizeJobForPublic(routedRow() as unknown as JobRecord, true) as unknown as Record<string, unknown>
+      expectNoRecords(admin)
+      expect(admin.input_data).toEqual({ type: "image-to-video", prompt: "a cat" })
+    })
   })
 })

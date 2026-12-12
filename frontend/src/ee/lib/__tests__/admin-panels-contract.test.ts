@@ -58,7 +58,10 @@ describe("the panel contract mirror", () => {
     const mirror = membersOf(readFileSync(join(__dirname, "..", "admin-panels-types.ts"), "utf8"))
     // The body the admin site POSTs is its own: the backend contract describes it in words.
     const POST_BODY_ONLY = ["changed", "changedAll", "lang"]
-    expect([...backend].filter((m) => !mirror.has(m)).sort()).toEqual([])
+    // What the host reads of a declared panel and never sends to the admin site
+    // (`GET /v1/admin/panels` answers id, title, route and isNew only).
+    const HOST_ONLY = ["providerDetails"]
+    expect([...backend].filter((m) => !mirror.has(m)).sort()).toEqual(HOST_ONLY)
     expect([...mirror].filter((m) => !backend.has(m)).sort()).toEqual(POST_BODY_ONLY)
     for (const member of ["labelHidden", "nameField", "wide", "boxed", "chip", "chipUnder", "aside", "selected", "captionHidden", "frame", "spread", "back", "hideLanguage", "to", "items", "status", "button", "field", "group", "flow", "end", "width", "columnWidths", "subLines", "link", "columns", "dialog", "close", "footer"]) {
       expect(backend, member).toContain(member)

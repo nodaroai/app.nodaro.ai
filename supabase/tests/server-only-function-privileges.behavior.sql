@@ -73,6 +73,8 @@ INSERT INTO browser_callable (name, anon_allowed, reason) VALUES
    'RLS policy helper. Returns the caller''s own role. Trusts p_user_id when auth.uid() is NULL, so anon stays closed.'),
   ('org_setting', false,
    'Organization setting read, gated on the caller''s membership. Treats a NULL auth.uid() as the server, so anon stays closed.'),
+  ('provider_details_hidden', true,
+   'RLS policy helper, used by admin policies that apply to anon, as is_admin is. Takes no input and returns only whether this deployment hides its provider details.'),
   ('workflow_access', false,
    'RLS policy helper. Resolves access for the caller. Trusts p_user_id when auth.uid() is NULL, so anon stays closed.'),
   ('workspace_member_status', false,

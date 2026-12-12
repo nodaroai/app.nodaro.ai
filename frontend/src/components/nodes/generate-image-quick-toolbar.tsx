@@ -19,7 +19,7 @@ import { useNodeVisuallyCompact } from "@/lib/node-visual-compact"
 import type { GenerateImageData } from "@/types/nodes"
 import { useT } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
-import { getModel } from "@nodaro/shared/model-catalog"
+import { useCatalogModelLabel } from "@/lib/catalog-model-text"
 import { wiredFieldSources, type WiredSettingsView } from "@/hooks/use-wired-settings"
 import { SettingsPriceNote } from "./settings-chips"
 
@@ -71,10 +71,11 @@ export function GenerateImageQuickToolbar({
   const stripData = (settings?.data ?? data) as GenerateImageData
   // A field its Settings input sets → the wired node's label (the control is fixed).
   const wiredFrom = wiredFieldSources(settings, localizeNode)
+  const catalogLabel = useCatalogModelLabel()
   const refused = settings?.problem
   const runDisabledReason = refused
     ? t("node.settingsProviderRefused", {
-        model: getModel(refused.value)?.label ?? refused.value,
+        model: catalogLabel(refused.value),
         source: localizeNode(settings?.labels[refused.sourceId] ?? "provider"),
       })
     : undefined

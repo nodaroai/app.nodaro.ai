@@ -14,8 +14,16 @@
  *
  * Settings belong to this environment. New jobs follow its selected supplier;
  * an unavailable selected supplier refuses admission without a supplier switch.
+ *
+ * Where a deployment hides its provider details, app.ts registers
+ * `adminVideoRouteHoldRoutes` instead, for the operators
+ * `PLATFORM_OPERATOR_EMAILS` names only, with or without a deployment payer
+ * (anyone else: not found):
+ *
+ *   GET  /v1/admin/video-route/holds          the held settlements, read only: each with what its decision needs
+ *   POST /v1/admin/video-route/holds/:jobId   the decision, as above, answered without the page
  */
-import type { FastifyInstance } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { formatZodError } from "../../lib/zod-error.js"
@@ -50,6 +58,7 @@ import {
 } from "../../lib/video-route-policy-store.js"
 import { modelOfPriceId, routeUsdToBaseCredits, routedChargedCredits, routedPriceIdOf } from "../billing/video-route-pricing.js"
 import { requireAdmin } from "../middleware/require-admin.js"
+import { isListedPlatformOperator } from "../middleware/require-platform-operator.js"
 import { getChargedPriceTable } from "../billing/credits.js"
 import { defaultChargedForListedId } from "../billing/video-route-default-price.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
@@ -73,6 +82,12 @@ const holdBody = z.strictObject({ decision: z.enum(["confirm", "quote", "reject"
   .refine((b) => b.decision === "reject" || b.expectedChargedCredits !== undefined, { path: ["expectedChargedCredits"], message: "State the total you were shown" })
 const HOLD_DECISIONS = { confirm: "confirmed", quote: "quote", reject: "rejected" } as const
 const HOLD_AUDIT_ACTIONS = { confirm: "confirm_video_route_hold", quote: "settle_video_route_hold_at_quote", reject: "reject_video_route_hold" } as const
+type HoldDecision = keyof typeof HOLD_DECISIONS
+/** The decisions a held settlement of each kind takes: a held bill is confirmed, an unbilled run is settled at its quote; either is released. */
+const DECISIONS_OF_KIND: Readonly<Record<HeldRouteSettle["kind"], readonly HoldDecision[]>> = {
+  anomaly: ["confirm", "reject"],
+  unbilled: ["quote", "reject"],
+}
 
 /** Every save of this deployment-wide setting is filed under this fixed id. */
 export const VIDEO_ROUTE_AUDIT_TARGET = "00000000-0000-4000-8000-00000000d0e1"
@@ -89,9 +104,14 @@ const putPolicyBody = z.strictObject({
   /** The page's `updatedAt` the edit was made on (null: never saved): a save over a newer policy is refused (409), never allowed to overwrite it. */
   expectedUpdatedAt: z.string().nullable(),
 })
-/** A factor key, as `priceFactorKey` writes it: model:resolution:ref|noref:kind, the model a routable one. */
+/**
+ * A factor key, as `priceFactorKey` writes it: model:resolution:ref|noref:kind, the model a routable one.
+ * The resolution is the one the run's request carried, spelled as it carried it (MiniMax H3's `2K` and
+ * `768P`, `default` when none), since a rise is saved under the key its run was read with (decided
+ * 2026-12-11): any key a rise can write is one an admin can edit, and the page saves the whole table.
+ */
 const routableModelPattern = ROUTABLE_VIDEO_MODELS.map((m) => m.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&")).join("|")
-const FACTOR_KEY = new RegExp(`^(${routableModelPattern}):(360p|480p|720p|1080p|4k|default):(ref|noref):(generate|draft-finalize|extend)$`)
+const FACTOR_KEY = new RegExp(`^(${routableModelPattern}):([0-9A-Za-z]{1,12}):(ref|noref):(generate|draft-finalize|extend)$`)
 const putFactorsBody = z.strictObject({
   factors: z.record(z.string().regex(FACTOR_KEY, "not a price factor key"), priceFactorSchema.omit({ updatedAt: true, by: true })),
   /** The table's `factorsUpdatedAt` the edit was made on: a save over a newer table (an automatic raise since) is refused (409). */
@@ -218,6 +238,18 @@ function legacyRoutingOf(services: ReadonlySet<string>): { recognised: VideoRout
   }
 }
 
+/**
+ * The held settlements as the page lists them (`VideoRouteAdminView.holds`):
+ * each with what a decision would do right now, from the same computation the
+ * settlement uses. A preview that fails leaves its figures null; never fails.
+ */
+function withDecisionPreviews(holds: readonly HeldRouteSettle[]): Promise<VideoRouteAdminView["holds"]> {
+  return Promise.all(holds.map(async (hold) => {
+    const preview = await previewRoutedSettlement(hold.jobId).catch(() => null)
+    return { ...hold, wouldCharge: preview?.credits ?? null, wouldLose: preview?.loss?.credits ?? null, totalAnomalous: preview?.anomalous === true }
+  }))
+}
+
 async function view(): Promise<VideoRouteAdminView> {
   const [{ policy, updatedAt }, { factors, updatedAt: factorsUpdatedAt }, settings, outcomes, balances, spendRaw, alerts, holds, accountDays] = await Promise.all([
     readVideoRoutePolicy(),
@@ -262,11 +294,8 @@ async function view(): Promise<VideoRouteAdminView> {
     alerts,
     spendDays: spendDaysOf(spendRaw),
     accountDays,
-    holds: await Promise.all(holds.map(async (hold) => {
-      // What each action would do now, from the same computation the settlement uses. Never fails the page.
-      const preview = await previewRoutedSettlement(hold.jobId).catch(() => null)
-      return { ...hold, wouldCharge: preview?.credits ?? null, wouldLose: preview?.loss?.credits ?? null, totalAnomalous: preview?.anomalous === true }
-    })),
+    // What each action would do now. Never fails the page.
+    holds: await withDecisionPreviews(holds),
     legacyRouting: legacy.recognised,
     legacyRoutingUnrecognised: legacy.unrecognised,
     environmentNameable: RUNTIME_ENV_NAMEABLE,
@@ -375,69 +404,7 @@ export async function adminVideoRouteRoutes(app: FastifyInstance): Promise<void>
     }
   })
 
-  app.post("/v1/admin/video-route/holds/:jobId", { preHandler: requireAdmin }, async (req, reply) => {
-    const params = holdParams.safeParse(req.params)
-    const body = holdBody.safeParse(req.body)
-    if (!params.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(params.error) } })
-    if (!body.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(body.error) } })
-    const { jobId } = params.data
-    const decision = HOLD_DECISIONS[body.data.decision]
-    try {
-      // By its own job id: a hold past the listed page can be decided too.
-      const held = await readHeldRouteSettle(jobId)
-      // Compare-and-set: one decision per hold, whoever clicks first.
-      // Each kind takes its own decision: a held bill is confirmed, an unbilled run is settled at its quote; either is released.
-      if (held && body.data.decision !== "reject" && (held.kind === "unbilled") !== (body.data.decision === "quote")) {
-        return reply.status(409).send({ error: { code: "wrong_decision", message: held.kind === "unbilled" ? "This run has no bill to confirm. Settle it at its quote, or release it." : "This run has a bill. Confirm it, or reject it." } })
-      }
-      // A confirm or a settle-at-quote is for the total the admin SAW. The route is read once more
-      // (nothing reads it while a settlement is held), the total is computed again by the
-      // settlement's own computation, and a total that is no longer the one shown is not decided
-      // by this click: it stays held, with its new figures, for the admin to look at again.
-      const expected = body.data.expectedChargedCredits
-      if (held && expected !== undefined && body.data.decision !== "reject") {
-        const seen = await previewRoutedSettlement(jobId)
-        if (seen.routeId) await resolveRouteLedger(jobId, seen.routeId)
-        const now = await previewRoutedSettlement(jobId)
-        if (now.credits === null || Math.abs(now.credits - expected) > CONFIRM_ROUNDING_CREDITS) {
-          // The new figures go only on a row still waiting for this decision (a row that moved on is not rewritten).
-          if (now.credits !== null) await patchRouteSettle(jobId, {}, { credits: now.credits, billed_usd: now.billedUsd, quoted_usd: now.quotedUsd }, { onlyStates: [held.kind === "unbilled" ? "unbilled" : "hold"] })
-          return reply.status(409).send({
-            error: { code: "total_changed", message: now.credits === null ? "The total of this run cannot be computed right now. Nothing was decided; try again." : `The total of this run is now ${now.credits} credits, not the ${expected} you were shown. Nothing was decided; look at it again.` },
-            data: { ...(await view()), changed: { jobId, expectedChargedCredits: expected, wouldCharge: now.credits, totalAnomalous: now.anomalous } },
-          })
-        }
-      }
-      // Pinned to the kind checked above: a row that changed kind since is not decided by this click.
-      if (!held || !(await decideRouteSettleHold(jobId, decision, req.userId!, held.kind, body.data.decision === "reject" ? undefined : expected))) {
-        return reply.status(409).send({ error: { code: "not_held", message: "This settlement is not waiting for a decision." } })
-      }
-      await audit(req, HOLD_AUDIT_ACTIONS[body.data.decision], "job", jobId, { env: getRuntimeEnv(), held })
-      // The decision is durable; the one settlement applies it. A failure here is retried by the sweep.
-      let settled = false
-      // A run settled "at its quote" whose total is far above the quote is not charged: it becomes a held bill, to be confirmed on its own.
-      let heldForTotal = false
-      try {
-        settled = await recoverRoutedSettlement(jobId)
-      } catch (e) {
-        if (e instanceof RoutedSettleHeld) heldForTotal = true
-        else req.log.error({ err: e, jobId }, "applying a decided video route hold failed; the settlement sweep retries it")
-      }
-      // What the settlement actually did, as computed at that moment (not the figure shown while it was held).
-      let chargedCredits: number | null = null
-      if (settled) {
-        try {
-          const settle = (await readRouteLedger(jobId)).settle
-          chargedCredits = settle && (settle.state === "done" || settle.state === "shortfall" || settle.state === "waived") ? settle.credits : null
-        } catch {
-          chargedCredits = null
-        }
-      }
-      return { data: { ...(await view()), decided: { jobId, decision, settled, chargedCredits, heldForTotal } } }
-    } catch (e) {
-      return sendInternalError(reply, req, e, "Failed to decide the held settlement")
-    }
-  })
+  app.post("/v1/admin/video-route/holds/:jobId", { preHandler: requireAdmin }, decideHold(view))
 
   app.put("/v1/admin/video-route/factors", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = putFactorsBody.safeParse(req.body)
@@ -471,4 +438,151 @@ export async function adminVideoRouteRoutes(app: FastifyInstance): Promise<void>
       return sendInternalError(reply, req, e, "Failed to save the video route price factors")
     }
   })
+}
+
+/**
+ * The decision on one held settlement. `page` is what its answers carry beside
+ * the decision: the whole page (`view`) where the page is served, nothing where
+ * the decision is served alone (adminVideoRouteHoldRoutes).
+ */
+function decideHold(page: () => Promise<object>) {
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    const params = holdParams.safeParse(req.params)
+    const body = holdBody.safeParse(req.body)
+    if (!params.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(params.error) } })
+    if (!body.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(body.error) } })
+    const { jobId } = params.data
+    const decision = HOLD_DECISIONS[body.data.decision]
+    try {
+      // By its own job id: a hold past the listed page can be decided too.
+      const held = await readHeldRouteSettle(jobId)
+      // Compare-and-set: one decision per hold, whoever clicks first.
+      // Each kind takes its own decision: a held bill is confirmed, an unbilled run is settled at its quote; either is released.
+      if (held && !DECISIONS_OF_KIND[held.kind].includes(body.data.decision)) {
+        return reply.status(409).send({ error: { code: "wrong_decision", message: held.kind === "unbilled" ? "This run has no bill to confirm. Settle it at its quote, or release it." : "This run has a bill. Confirm it, or reject it." } })
+      }
+      // A confirm or a settle-at-quote is for the total the admin SAW. The route is read once more
+      // (nothing reads it while a settlement is held), the total is computed again by the
+      // settlement's own computation, and a total that is no longer the one shown is not decided
+      // by this click: it stays held, with its new figures, for the admin to look at again.
+      const expected = body.data.expectedChargedCredits
+      if (held && expected !== undefined && body.data.decision !== "reject") {
+        const seen = await previewRoutedSettlement(jobId)
+        if (seen.routeId) await resolveRouteLedger(jobId, seen.routeId)
+        const now = await previewRoutedSettlement(jobId)
+        if (now.credits === null || Math.abs(now.credits - expected) > CONFIRM_ROUNDING_CREDITS) {
+          // The new figures go only on a row still waiting for this decision (a row that moved on is not rewritten).
+          if (now.credits !== null) await patchRouteSettle(jobId, {}, { credits: now.credits, billed_usd: now.billedUsd, quoted_usd: now.quotedUsd }, { onlyStates: [held.kind === "unbilled" ? "unbilled" : "hold"] })
+          return reply.status(409).send({
+            error: { code: "total_changed", message: now.credits === null ? "The total of this run cannot be computed right now. Nothing was decided; try again." : `The total of this run is now ${now.credits} credits, not the ${expected} you were shown. Nothing was decided; look at it again.` },
+            data: { ...(await page()), changed: { jobId, expectedChargedCredits: expected, wouldCharge: now.credits, totalAnomalous: now.anomalous } },
+          })
+        }
+      }
+      // Pinned to the kind checked above: a row that changed kind since is not decided by this click.
+      if (!held || !(await decideRouteSettleHold(jobId, decision, req.userId!, held.kind, body.data.decision === "reject" ? undefined : expected))) {
+        return reply.status(409).send({ error: { code: "not_held", message: "This settlement is not waiting for a decision." } })
+      }
+      await audit(req, HOLD_AUDIT_ACTIONS[body.data.decision], "job", jobId, { env: getRuntimeEnv(), held })
+      // The decision is durable; the one settlement applies it. A failure here is retried by the sweep.
+      let settled = false
+      // A run settled "at its quote" whose total is far above the quote is not charged: it becomes a held bill, to be confirmed on its own.
+      let heldForTotal = false
+      try {
+        settled = await recoverRoutedSettlement(jobId)
+      } catch (e) {
+        if (e instanceof RoutedSettleHeld) heldForTotal = true
+        else req.log.error({ err: e, jobId }, "applying a decided video route hold failed; the settlement sweep retries it")
+      }
+      // What the settlement actually did, as computed at that moment (not the figure shown while it was held).
+      let chargedCredits: number | null = null
+      if (settled) {
+        try {
+          const settle = (await readRouteLedger(jobId)).settle
+          chargedCredits = settle && (settle.state === "done" || settle.state === "shortfall" || settle.state === "waived") ? settle.credits : null
+        } catch {
+          chargedCredits = null
+        }
+      }
+      return { data: { ...(await page()), decided: { jobId, decision, settled, chargedCredits, heldForTotal } } }
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to decide the held settlement")
+    }
+  }
+}
+
+/** Nothing beside the decision: where the page is not served, its answers do not carry it either. */
+async function noPage(): Promise<object> {
+  return {}
+}
+
+/** The act the operator gate names in its refusal's log line: the route asked, by its pattern (as requirePlatformOperator names one). */
+function actOf(req: FastifyRequest): string {
+  return req.routeOptions.url ?? req.url.split("?")[0] ?? ""
+}
+
+/**
+ * Whether the caller may list or decide the held settlements where they are
+ * served alone: an operator `PLATFORM_OPERATOR_EMAILS` names, on an unfederated
+ * account, with or without a deployment payer (`isListedPlatformOperator`;
+ * never the owner fallback, which can be one of a customer's own people).
+ * Without a payer `isPlatformOperator` admits every admin, and these routes'
+ * answers (the held runs; a total that moved, a wrong decision, nothing held)
+ * would tell any of them which jobs were routed. A standing that cannot be read
+ * is a no (logged): the gate fails closed.
+ */
+async function callerIsPlatformOperator(req: FastifyRequest): Promise<boolean> {
+  try {
+    return await isListedPlatformOperator(req.userId ?? "", actOf(req))
+  } catch (err) {
+    req.log.error({ err }, "could not read whether the caller is a platform operator; the held settlement route answered not found")
+    return false
+  }
+}
+
+/**
+ * Anyone who is not a platform operator is answered as if the route did not
+ * exist: the server's own not-found answer (`callNotFound`), never a 401/403
+ * that would show the route is there. Returning the reply makes Fastify wait
+ * for that answer before it would go on to the handler.
+ */
+async function onlyPlatformOperators(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> {
+  if (await callerIsPlatformOperator(req)) return
+  reply.callNotFound()
+  return reply
+}
+
+/**
+ * A held settlement as the operators' list answers it where the page is not
+ * served: the page's entry (`VideoRouteAdminView.holds`: the job, when it began
+ * waiting, its kind and held figures, and what each decision would do now) and
+ * the decisions its kind takes. A confirm or a settle at the quote states
+ * `wouldCharge` as its `expectedChargedCredits`; while `wouldCharge` is null
+ * only a release (`reject`) can be made.
+ */
+export type HeldSettlementToDecide = VideoRouteAdminView["holds"][number] & { readonly decisions: readonly HoldDecision[] }
+
+/** This environment's held settlements, oldest first, from the read the page lists them with, each with what its decision needs. */
+async function heldToDecide(): Promise<HeldSettlementToDecide[]> {
+  const holds = await withDecisionPreviews(await readHeldRouteSettles())
+  return holds.map((hold) => ({ ...hold, decisions: DECISIONS_OF_KIND[hold.kind] }))
+}
+
+/**
+ * Registered by app.ts in place of `adminVideoRouteRoutes` where a deployment
+ * hides its provider details. A held settlement is never swept: it waits for
+ * a decision, and the user's reservation stays reserved until it is made, so
+ * for platform operators the held runs stay listed (read only) and the
+ * decision stays, each answered without the page. The page and its edits are
+ * not served there.
+ */
+export async function adminVideoRouteHoldRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/v1/admin/video-route/holds", { preHandler: onlyPlatformOperators }, async (req, reply) => {
+    try {
+      return { data: { holds: await heldToDecide() } }
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to read the held settlements")
+    }
+  })
+  app.post("/v1/admin/video-route/holds/:jobId", { preHandler: onlyPlatformOperators }, decideHold(noPage))
 }

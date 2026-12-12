@@ -12,6 +12,7 @@
 import { config } from "../../lib/config.js"
 import { requireProviderKey } from "../provider-keys.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { readProviderBody } from "../transport-error.js"
 
 const BASE_URL = "https://api.beeble.ai"
 
@@ -81,7 +82,10 @@ export async function beebleFetch<T>(path: string, init?: RequestInit, meta?: Eg
     },
   )
 
-  const text = await res.text()
+  // A connection that drops while the answer arrives is typed by the egress
+  // (readProviderBody types it by the rule its send was made under):
+  // a create that may have started paid work is never sent again.
+  const text = await readProviderBody(res, (r) => r.text())
   const body = text ? JSON.parse(text) : {}
 
   if (!res.ok || body?.error) {

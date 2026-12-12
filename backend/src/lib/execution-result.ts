@@ -10,6 +10,7 @@ import { getNodeLabel, getOutputNodes, getOutputType } from "@nodaro/shared/apps
 import type { GenericEdge, GenericNode } from "@nodaro/shared/types"
 import { normalizeLegacyNodeTypes } from "../services/workflow-engine/normalize-node-types.js"
 import type { NodeExecutionState, NodeOutput } from "../services/workflow-engine/types.js"
+import { withoutProviderNames } from "./provider-names.js"
 
 export interface NodeMediaRef {
   readonly kind: "image" | "video" | "audio"
@@ -107,7 +108,9 @@ export function summarizeNodeStates(
       nodeType: node?.type ?? state.nodeType ?? null,
       status: state.status,
       ...(state.skipReason ? { skipReason: state.skipReason } : {}),
-      ...(state.error ? { error: state.error } : {}),
+      // The platform's failure sentence, with the provider's names replaced
+      // where the deployment hides them (the same text otherwise).
+      ...(state.error ? { error: withoutProviderNames(state.error) } : {}),
       ...(state.jobId ? { jobId: state.jobId } : {}),
       ...(text !== undefined ? { text } : {}),
       ...(fullText !== undefined && text !== fullText ? { textTruncated: true } : {}),
@@ -166,7 +169,9 @@ export function formatExecutionResult(
     ...(outcome ? { outcome } : {}),
     creditsUsed: execution.total_credits_used ?? 0,
     durationMs,
-    errorMessage: execution.error_message,
+    // The run's own failure line, with the provider's names replaced where
+    // the deployment hides them (the same text otherwise).
+    errorMessage: typeof execution.error_message === "string" ? withoutProviderNames(execution.error_message) : execution.error_message,
     outputs,
   }
 }

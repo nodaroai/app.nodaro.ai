@@ -39,6 +39,9 @@
  *   POST   /v1/admin/trends/catalog/refresh          drop every kept copy of the guest catalog (admin-trends-catalog.ts)
  *
  * Replies use the platform's `{ data }` envelope; errors `{ error: { code, message, … } }`.
+ * Where provider details are hidden, every sentence an answer carries (a
+ * step's stored failure, a run's failure text) names no provider
+ * (lib/trends/served-failure-text.ts, the first hook of this scope).
  *
  * Admins may see a trend's hidden data (source, roleName, references, trend
  * prompt, the engine prompt); nothing here is reachable by a user.
@@ -190,6 +193,7 @@ import { withServerOwnedFields } from "../lib/trends/server-owned.js"
 import { pendingSourceCrop } from "../lib/trends/crop.js"
 import { pendingUpscaleJobs } from "../lib/trends/upscale.js"
 import { ensurePreviewClip } from "../lib/trends/preview-clip-media.js"
+import { serveTrendFailureTextWithoutProviderNames } from "../lib/trends/served-failure-text.js"
 
 // ── shapes ──────────────────────────────────────────────────────────────────
 
@@ -552,6 +556,9 @@ function mediaFailure(reply: FastifyReply, req: FastifyRequest, e: unknown, tren
 // ── routes ──────────────────────────────────────────────────────────────────
 
 export async function adminTrendsRoutes(app: FastifyInstance) {
+  // First, so every route of this scope (each admin-trends-*.ts file registers its own here) serves through it.
+  serveTrendFailureTextWithoutProviderNames(app)
+
   app.get("/v1/admin/trends", { preHandler: requireAdmin }, async (req, reply) => {
     try {
       return { data: (await listAllTrends()).map(toListItem) }

@@ -1,4 +1,5 @@
 import { CHILD_JOB_COLUMN, TRASHED_JOB_COLUMN } from "./public-job-data.js"
+import { providerDetailsHidden } from "./provider-details.js"
 import { supabase } from "./supabase.js"
 import { bannedGalleryUsersFilter, galleryHides, type GalleryModeration } from "./gallery-moderation.js"
 import { titleSelect } from "./jobs-title-column.js"
@@ -275,7 +276,9 @@ function toGalleryRow(job: GalleryJobRow, q: GalleryPageQuery, ownerView: boolea
       thumbnailUrl: (outputData.thumbnailUrl as string) ?? null,
       createdAt: job.completed_at,
       prompt: (inputData.prompt as string) ?? (inputData.text as string) ?? null,
-      model: (inputData.provider as string) ?? job.provider ?? null,
+      // The job's own model choice; the column that names what served it only
+      // when the deployment shows who serves a generation.
+      model: (inputData.provider as string) ?? (providerDetailsHidden() ? null : job.provider) ?? null,
       title,
       ...(isPreviewListing(job) ? { preview: true as const } : {}),
     },

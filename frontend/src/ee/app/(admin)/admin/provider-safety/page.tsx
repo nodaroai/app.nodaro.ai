@@ -3,6 +3,7 @@ import { Loader2, ShieldAlert } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ProviderDetailPage } from "@/ee/components/admin/provider-detail-page"
 import { useProviderSafety, useSaveProviderSafety } from "@/ee/hooks/queries/use-provider-safety"
 import type {
   LeverValueLock,
@@ -83,7 +84,16 @@ function LeverControl({
   )
 }
 
+/** Not served where the deployment hides its provider details: the page then says so and asks for nothing. */
 export default function AdminProviderSafetyPage() {
+  return (
+    <ProviderDetailPage title="Provider safety">
+      <ProviderSafetyScreen />
+    </ProviderDetailPage>
+  )
+}
+
+function ProviderSafetyScreen() {
   const { data, isLoading, isError } = useProviderSafety()
   const save = useSaveProviderSafety()
   const [draft, setDraft] = useState<ProviderSafetyOverrides>({})

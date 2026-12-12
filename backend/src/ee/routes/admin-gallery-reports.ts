@@ -3,6 +3,20 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { redactPrivateJobData } from "../../lib/public-job-data.js"
+import { providerDetailsHidden } from "../../lib/provider-details.js"
+import { adminJobRowShown } from "./admin-job-provider-details.js"
+
+/**
+ * A report with its job as the admin Jobs page shows a job where the deployment
+ * hides its provider details (admin-job-provider-details.ts): no provider, no
+ * task, no price breakdown. A report without a job is served as it is.
+ */
+function reportJobShown<T>(report: T): T {
+  if (typeof report !== "object" || report === null) return report
+  const job = (report as { jobs?: unknown }).jobs
+  if (typeof job !== "object" || job === null || Array.isArray(job)) return report
+  return { ...report, jobs: adminJobRowShown(job) }
+}
 
 // ---- Zod Schemas ----
 
@@ -51,7 +65,7 @@ export async function adminGalleryReportsRoutes(app: FastifyInstance) {
     }
 
     return reply.send({
-      data: redactPrivateJobData(reports ?? []),
+      data: providerDetailsHidden() ? redactPrivateJobData(reports ?? []).map(reportJobShown) : redactPrivateJobData(reports ?? []),
       total: count ?? 0,
       page,
       limit,

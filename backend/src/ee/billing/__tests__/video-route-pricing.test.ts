@@ -73,13 +73,13 @@ describe("routeUsdToBaseCredits — the one USD → credits rule", () => {
 })
 
 describe("routedQuote — the admission hold", () => {
-  it("holds the quote times the key's factor", () => {
+  it("holds the quote times the key's factor, and names the key it read", () => {
     const q = routedQuote({
       service: service(() => ({ billedSeconds: 8, usd: CREDIT_BASE_USD * 100 })),
       request, priceId: "seedance-2-5:8s:720p", factorKey: "k",
       factors: { k: { factor: 1.2, updatedAt: "x", by: "admin" } }, settings,
     })
-    expect(q).toEqual({ usd: CREDIT_BASE_USD * 100, billedSeconds: 8, factor: 1.2, baseCredits: 120, chargedCredits: 144 })
+    expect(q).toEqual({ usd: CREDIT_BASE_USD * 100, billedSeconds: 8, factor: 1.2, factorKey: "k", baseCredits: 120, chargedCredits: 144 })
   })
 
   it("hard-fails (price_not_configured) with no quote — never the default price", () => {

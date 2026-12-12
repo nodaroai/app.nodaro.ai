@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders } from "./client.js"
 import { providerFetch } from "../egress.js"
+import { readProviderJson } from "../transport-error.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import type { DubbingOptions, DubbingSource, DubbingStartResult, DubbingStatus } from "./dubbing.js"
 import { mergeVideoAudio } from "../video/merge-video-audio.js"
@@ -61,7 +62,7 @@ async function projectGet<T>(path: string): Promise<T> {
     { method: "GET", headers: getElevenLabsHeaders() },
   )
   if (!res.ok) throw new Error(`ElevenLabs dubbing project status failed (${res.status})`)
-  return await res.json() as T
+  return readProviderJson<T>(res)
 }
 
 async function readProject(id: string): Promise<{ project: Project; language?: Language }> {
@@ -97,7 +98,9 @@ export async function addDubbingProjectLanguage(
     const errorText = await response.text().catch(() => "Unknown error")
     throw new Error(`ElevenLabs Dubbing start failed (${response.status}): ${errorText}`)
   }
-  const result = await response.json() as { language_id?: string }
+  // A connection that drops while the answer arrives is typed by the egress (readProviderJson):
+  // the language may have started, so it is never sent again.
+  const result = await readProviderJson<{ language_id?: string }>(response)
   if (!result.language_id) throw new Error("ElevenLabs dubbing project response omitted language_id")
   const dubbingId = projectTaskId(projectId, result.language_id)
   await fireOnTaskCreated(reconcileOpts, dubbingId, "[elevenlabs/dubbing]")
