@@ -27,6 +27,7 @@
 import { EditorAgentStoreError } from "./errors.js"
 import { ENDED_KEEP_S, QUOTES_KEPT, RUNS_KEPT, SESSION_ID_PATTERN, editorAgentNamespace, keysFor, type EditorAgentKeys } from "./keys.js"
 import type { EditStep, RunPlan } from "./run-plan.js"
+import type { PricedPart, UnpricedPart } from "./run-pricing.js"
 import {
   PERSON_RUN_SCRIPT,
   RUN_ABORT_SCRIPT,
@@ -53,12 +54,13 @@ export type ReportedState = (typeof REPORTED_STATES)[number]
 const ENDS: ReadonlySet<string> = new Set(RUN_END_STATES)
 export const isEndState = (state: string): boolean => ENDS.has(state)
 
-/** One paid part of a quote: what it is (a short key), what it is charged at most, and whether it is priced by use (it may settle lower). */
-export interface QuotePart {
-  part: string
-  credits: number
-  estimate: boolean
-}
+/**
+ * One paid part of a quote, as this server priced it (`run-pricing.ts`): what
+ * it is, the most it can cost (what its jobs may hold together), whether it
+ * settles at what it uses (it may settle lower), what the tab said it needs,
+ * and the charge ids its jobs may be held under (absent: any).
+ */
+export type QuotePart = PricedPart
 
 /** The video a quote was priced on, as the tab knows it. */
 export interface QuotedVideo {
@@ -67,16 +69,18 @@ export interface QuotedVideo {
   seconds: number
 }
 
-/** What the tab answers a quote with. */
+/** What the tab answers a quote with, priced by this server. */
 export interface TabQuote {
   video: QuotedVideo | null
   willDo: Array<{ step: EditStep; agent: string }>
   cannot: Array<{ step: EditStep; why: string }>
   alreadyDone: EditStep[]
   parts: QuotePart[]
-  /** The sum of its parts (a part priced by use at its hold): debited against the person's limit when it starts. */
+  /** The parts this server could not price: an agent cannot start a run whose quote lists one. */
+  unpriced: UnpricedPart[]
+  /** The sum of its parts (a part priced by use at its ceiling): debited against the person's limit when it starts. */
   total: number
-  /** Some part is priced by use: it may settle below its hold, or above it. */
+  /** Some part is priced by use: it may settle below its ceiling, never above it. */
   estimate: boolean
 }
 

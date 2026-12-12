@@ -14,6 +14,7 @@ import { z } from "zod"
 import { BUILTIN_AGENT_IDS } from "./builtin-agent-names.js"
 import { RUN_FEED_MAX, RUN_JOB_IDS_MAX, RUN_LIMIT_MAX } from "./keys.js"
 import { EDIT_STEPS, LOOKS, type RunPlan } from "./run-plan.js"
+import { priceQuoteParts, tabQuotePart, type RunPricing } from "./run-pricing.js"
 import { REPORTED_STATES, type LimitState, type RunQuote, type RunRecord, type TabQuote } from "./run-store.js"
 import { EDITOR_ID_PATTERN } from "./show.js"
 
@@ -32,10 +33,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /**
  * What the tab answers a `run_quote` with (its `result`): the video it priced
  * on, what the run will do (each step and the agent that does it), what it
- * cannot do and why, what was done already and is not done again, each paid
- * part, and the total. The total is the sum of its parts — a part priced by
- * use at its hold, which it may settle above or below — and is what the
- * person's limit is debited when the run starts.
+ * cannot do and why, what was done already and is not done again, and each
+ * paid part with what that part needs (`run-pricing.ts` `tabQuotePart`): a
+ * part's code, and its credit ids and counts, or the model of its call. The
+ * tab states no figure: this server prices every part (`priceTabQuote`), and
+ * the total of those prices is what the person's limit is debited when the
+ * run starts. A part code this server does not price is refused here.
  */
 export const tabQuoteBody = z
   .object({
@@ -43,13 +46,25 @@ export const tabQuoteBody = z
     willDo: z.array(z.object({ step, agent }).strict()).max(EDIT_STEPS.length),
     cannot: z.array(z.object({ step, why: code }).strict()).max(EDIT_STEPS.length),
     alreadyDone: z.array(step).max(EDIT_STEPS.length),
-    parts: z.array(z.object({ part: code, credits, estimate: z.boolean() }).strict()).max(40),
-    total: credits,
-    estimate: z.boolean(),
+    parts: z.array(tabQuotePart).max(40),
   })
   .strict()
-  .refine((quote) => quote.parts.reduce((sum, part) => sum + part.credits, 0) === quote.total, { message: "the total is the sum of the parts", path: ["total"] })
-  .refine((quote) => quote.estimate === quote.parts.some((part) => part.estimate), { message: "estimate says whether a part is priced by use", path: ["estimate"] })
+export type TabQuoteAnswer = z.infer<typeof tabQuoteBody>
+
+/** A tab's quote, priced by this server: its parts at the server's prices, its total their sum. */
+export async function priceTabQuote(answer: TabQuoteAnswer, pricing?: RunPricing): Promise<TabQuote> {
+  const { parts, unpriced } = await priceQuoteParts(answer.parts, answer.video?.seconds ?? null, pricing)
+  return {
+    video: answer.video,
+    willDo: answer.willDo,
+    cannot: answer.cannot,
+    alreadyDone: answer.alreadyDone,
+    parts,
+    unpriced,
+    total: parts.reduce((sum, part) => sum + part.credits, 0),
+    estimate: parts.some((part) => part.estimate),
+  }
+}
 
 const summary = z
   .object({
@@ -144,8 +159,8 @@ export type RunReportBody = z.infer<typeof runReportBody>
 
 /** The quote as the run_start command hands it to the tab: everything the tab priced, bound to its id. */
 export function quoteForTab(quote: RunQuote) {
-  const { quoteId, plan, asked, video, willDo, cannot, alreadyDone, parts, total, estimate } = quote
-  return { quoteId, plan, asked, video, willDo, cannot, alreadyDone, parts, total, estimate }
+  const { quoteId, plan, asked, video, willDo, cannot, alreadyDone, parts, unpriced, total, estimate } = quote
+  return { quoteId, plan, asked, video, willDo, cannot, alreadyDone, parts, unpriced: unpriced ?? [], total, estimate }
 }
 
 /** The args of each run command, as the tab reads them. */
@@ -177,6 +192,7 @@ export function quoteView(quote: RunQuote, limit: LimitState, balance: { availab
     cannot: quote.cannot,
     alreadyDone: quote.alreadyDone,
     parts: quote.parts,
+    unpriced: quote.unpriced ?? [],
     total: quote.total,
     estimate: quote.estimate,
     // Whether the person's limit covers it: a run it does not cover waits for the person when it is started.
@@ -187,9 +203,14 @@ export function quoteView(quote: RunQuote, limit: LimitState, balance: { availab
 }
 
 /** A tab's quote, checked; null when it is not one (the agent is told the editor's answer could not be read). */
-export function tabQuoteOf(result: unknown): TabQuote | null {
+export function tabQuoteOf(result: unknown): TabQuoteAnswer | null {
   const parsed = tabQuoteBody.safeParse(result)
   return parsed.success ? parsed.data : null
+}
+
+/** Whether a kept quote was priced by this server, part by part (a quote kept by an older process was not). */
+export function serverPriced(quote: RunQuote): boolean {
+  return Array.isArray(quote.unpriced) && quote.parts.every((part) => typeof part.price === "object" && part.price !== null)
 }
 
 /** The jobs a run's report names (at most `RUN_JOB_IDS_MAX`, each once). */

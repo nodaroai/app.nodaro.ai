@@ -50,7 +50,8 @@ describe("covered steps cannot be charged above their 0 hold", () => {
     const body = credits.slice(start, credits.indexOf("\n  }\n", start))
     expect(body.indexOf("coveredMarkOf(")).toBeGreaterThan(-1)
     expect(body.indexOf("coveredMarkOf(")).toBeLessThan(body.indexOf("supabase.rpc("))
-    expect(body).toContain("p_actual_credits: covered ? 0 : actualCredits")
+    // The figure sent is the cover's 0, else the actual (held to the hold for an agent-started run's job: agent-run-cap-totality.test.ts).
+    expect(body).toContain("p_actual_credits: covered ? 0 : charge")
     expect(credits.match(/rpc\(\s*(?:routedJobId \? "commit_video_route_credits" : )?"commit_credits_metered"/g)).toHaveLength(1)
   })
 

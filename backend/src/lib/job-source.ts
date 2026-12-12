@@ -166,6 +166,23 @@ function parseClientHeader(raw: string | undefined): DerivedJobSource | null {
   return { source: name, sourceDetail: detail(value) }
 }
 
+/** What `source_detail` says after the caller's detail for a job of an agent-started editor run. */
+export const EDITOR_AGENT_RUN_DETAIL = "editor agent"
+
+/**
+ * The source detail of a job bound to an agent-started editor run
+ * (`ee/lib/editor-agent/run-job-binding.ts`, once the server bound its hold to
+ * the run): `<caller detail> · editor agent <appId>`, kept within the storage
+ * cap by shortening the caller's part, since the app is what the usage history
+ * names. The coarse `source` stays the caller's.
+ */
+export function withEditorAgentRun(callerDetail: string | null, appId: string): string {
+  const suffix = appId ? `${EDITOR_AGENT_RUN_DETAIL} ${appId}`.slice(0, DETAIL_MAX) : EDITOR_AGENT_RUN_DETAIL
+  if (!callerDetail) return suffix
+  const room = DETAIL_MAX - suffix.length - " · ".length
+  return room > 0 ? `${callerDetail.slice(0, room)} · ${suffix}` : suffix
+}
+
 /**
  * Derive the calling surface for a job about to be inserted.
  *

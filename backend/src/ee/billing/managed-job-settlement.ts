@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
+import { agentRunMarkOf } from "../../lib/editor-agent-run.js"
 import type { PluginJobSettlementCheckpoint } from "../../lib/private-plugins/types.js"
 
 const result = z.discriminatedUnion("managed", [
@@ -21,6 +22,8 @@ export interface SettledLogRead {
   readonly job_id: string | null
   /** The reservation is marked routed (a routed run's own mode, or the mark a routed job's admission writes). */
   readonly routed: boolean
+  /** The reservation is a job of an agent-started editor run (`metadata.agent_run`): never charged more than its hold. */
+  readonly agentRun: boolean
 }
 
 /**
@@ -38,6 +41,7 @@ export async function trySettleManagedJobOrReadLog(usageLogId: string): Promise<
       log: r ? {
         action: typeof r.action === "string" ? r.action : null, credits_used: typeof r.credits_used === "number" ? r.credits_used : null, job_id: typeof r.job_id === "string" ? r.job_id : null,
         routed: row?.metadata?.reservation_mode === "video-route" || row?.metadata?.video_route === true,
+        agentRun: agentRunMarkOf(row?.metadata) !== null,
       } : null,
     }
   }

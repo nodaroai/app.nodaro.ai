@@ -3546,7 +3546,8 @@ export interface PluginLlmSideHoldRefusal {
    * `subscription_required`, `free_video_limit`, `model_disabled` (an admin
    * switched the model off — not a balance problem), `model_not_available`
    * (the deployment does not offer the model), `consent_required`,
-   * `invalid_request`, a reserve refusal (`budget_exceeded`,
+   * `run_part_refused` (the job belongs to an agent-started editor run whose
+   * quote does not cover this hold), `invalid_request`, a reserve refusal (`budget_exceeded`,
    * `member_cap_exceeded`, `user_allowance_exceeded`, `access_blocked`, …)
    * or `reservation_failed`.
    */

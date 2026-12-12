@@ -50,6 +50,7 @@ const LOG = "log lines (console / alert text for operators), never saved with a 
  * its sentence is not a saved failure a deployment's user reads.
  */
 const NOT_A_SAVED_FAILURE: Readonly<Record<string, { count: number; why: string; balance?: string }>> = {
+  "ee/billing/agent-run-cap.ts": { count: 1, why: LOG },
   "ee/billing/auto-recharge.ts": { count: 1, why: LOG },
   "ee/billing/cleanup-cron.ts": { count: 1, why: LOG },
   "ee/billing/cleanup-service.ts": { count: 1, why: LOG },

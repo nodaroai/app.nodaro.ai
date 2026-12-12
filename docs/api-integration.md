@@ -10640,28 +10640,30 @@ the panel sends it only from the person's Allow. Then:
 
 What is debited is the run's **quoted total**: each paid part at its price, a
 part priced by use at its hold (the quote marks such a part, and the run, as
-an `estimate`). The limit holds what is debited, not what the jobs are
-charged: each job is charged by its own route, and a part priced by use can
-settle below its hold or above it, so a run's charge (`charged`, below) can
-differ from its quote. A run declined while still `starting` (before the
-panel reported it going, and before it started a job) is credited back, and
-so is a start the tab refused, or one that never reached a tab
-(`409 tab_not_connected`, its quote kept for another start). Any other run
-keeps its debit, as jobs it started may still be charged. That includes a
-start whose outcome the server could not tell (`504 tab_not_responding`,
-`502 outcome_unknown`, `413 answer_too_large`): the tab may have started it
-just before its own time ran out, so the run stays `starting`, holding its
-debit and the tab (another start is `409 run_busy`), and the panel's reports
-of it are kept. It ends when the panel reports its end; when it is stopped
-(a tab that does not hold it says so, and it ends `interrupted`, keeping its
-debit); when a reloaded tab names another run, or none, as the one it holds;
-or with the session, which ends it `interrupted` (`reason: "session_ended"`,
-keeping its debit). If the server could not tell the agent the run's id at
-all (its store failed once the run was made), the refusal still names it:
-`503 store_unavailable` with `details: { kind: "run_start", runId }`, to be
-read first. The limit and the quotes live with the session in Redis and are
-deleted when it ends; the runs' records are kept, read-only, for the hour an
-ended session is kept (below).
+an `estimate`). Each job is charged by its own route, and **a job of the run
+is never charged more than its hold**: a part priced by use settles at its
+real use when that is below its hold (the rest goes back to the balance), and
+at its hold when it would be above. So a run's charge (`charged`, below) is
+at most its quote, plus what an agent's yes to its question added (see **The
+run's jobs** below for which jobs count as the run's). A run declined while
+still `starting` (before the panel reported it going, and before it started a
+job) is credited back, and so is a start the tab refused, or one that never
+reached a tab (`409 tab_not_connected`, its quote kept for another start). Any
+other run keeps its debit, as jobs it started may still be charged. That
+includes a start whose outcome the server could not tell
+(`504 tab_not_responding`, `502 outcome_unknown`, `413 answer_too_large`):
+the tab may have started it just before its own time ran out, so the run
+stays `starting`, holding its debit and the tab (another start is
+`409 run_busy`), and the panel's reports of it are kept. It ends when the
+panel reports its end; when it is stopped (a tab that does not hold it says
+so, and it ends `interrupted`, keeping its debit); when a reloaded tab names
+another run, or none, as the one it holds; or with the session, which ends it
+`interrupted` (`reason: "session_ended"`, keeping its debit). If the server
+could not tell the agent the run's id at all (its store failed once the run
+was made), the refusal still names it: `503 store_unavailable` with
+`details: { kind: "run_start", runId }`, to be read first. The limit and the
+quotes live with the session in Redis and are deleted when it ends; the runs'
+records are kept, read-only, for the hour an ended session is kept (below).
 
 **The agent's routes.** Held like every route of the agent's side (the MCP
 hop, an OAuth app's connection, the session's own account and app). Quoting,
@@ -10676,8 +10678,8 @@ call is refused `410 session_ended`.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate }], total, estimate, limit: { set, left }, withinLimit, balance: { available?, sufficient } }`. Free. `withinLimit` says whether a start would begin at once; `balance.sufficient` whether the person's balance covers the total, and `balance.available` the balance itself, only for a grant that also holds `credits:read` (`null`s when it cannot be told) |
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "start", quoteId, plan, video? }` | `{ runId, state: "starting" \| "awaiting_person", limit: { set, left } }`. The plan and video must be the quote's (`409 quote_mismatch`); a quote is used once and lives 10 minutes (`410 quote_expired`) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate, price, chargeIds? }], unpriced: [{ part, why }], total, estimate, limit: { set, left }, withinLimit, balance: { available?, sufficient } }`, every part priced by the server (**How a run is priced**). Free. `withinLimit` says whether a start would begin at once; `balance.sufficient` whether the person's balance covers the total, and `balance.available` the balance itself, only for a grant that also holds `credits:read` (`null`s when it cannot be told) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "start", quoteId, plan, video? }` | `{ runId, state: "starting" \| "awaiting_person", limit: { set, left } }`. The plan and video must be the quote's (`409 quote_mismatch`); a quote is used once and lives 10 minutes (`410 quote_expired`); a quote with an `unpriced` part is not started (`409 run_unpriced`) |
 | `GET` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid?feedAfter=<seq>` | — | The run (below), read from the server's record: it answers while the tab is busy, hidden or gone, and for an hour after the session ended (`tab: "ended"`) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/answer` | `{ answer: "yes" \| "no" }` | `{ runId, questionId, answer }` |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/stop` | `{}` | `{ runId, state: "stopping" }`; `stopped` at once for a run waiting for the person (it ends on the server, holding nothing, and the tab is told, to close its question); `interrupted` when the tab no longer holds the run; a run that ended is answered with its end |
@@ -10727,15 +10729,18 @@ knows), never dropped. Reads, and shows without an edit, pass at once.
 
 **What the tab runs.** The commands carry, in `args`:
 
-- `run_quote { plan, video }`: the tab prices the plan as its price line does
-  and answers `{ video, willDo, cannot, alreadyDone, parts, total, estimate }`
-  (`total` is the sum of `parts`, a part priced by use at its hold;
-  `estimate` says whether a part is priced by use; credits are whole numbers), or refuses `video_not_listed` (no file it
-  can run on for that video), `quote_unavailable` (a price not loaded yet) or
+- `run_quote { plan, video }`: the tab answers what the plan needs, and states
+  no price: `{ video, willDo, cannot, alreadyDone, parts }`, each part
+  `{ part, price }` (see **How a run is priced** below). The server prices
+  every part and answers the agent its own figures. Or the tab refuses
+  `video_not_listed` (no file it can run on for that video),
+  `quote_unavailable` (it cannot say yet what a part needs) or
   `run_unavailable_here` (a panel that takes no runs).
-- `run_start { runId, quote, awaitingPerson, limit: { set, credits, spent, left } }`:
-  the tab prices the plan again and refuses `quote_changed` (with the new
-  quote in `details.quote`) when it went up, `run_busy` when a run is going
+- `run_start { runId, quote, awaitingPerson, limit: { set, credits, spent, left } }`
+  (`quote` as the server priced it):
+  the tab works out what the plan needs again and refuses `quote_changed`
+  (with what it needs now in `details.quote`, priced by the server again) when
+  a part or what a part needs changed, `run_busy` when a run is going
   (`details.by: "person"` for the person's own). Otherwise, with
   `awaitingPerson: false`, it starts the run (already debited); with
   `awaitingPerson: true`, it asks the person to allow a limit of at least
@@ -10762,6 +10767,81 @@ sign-in only (an app token, an API key or the internal lane is refused
 | `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
 | `POST` | `/v1/editor-agent/sessions/:sid/held-run` | `{ runId: string \| null }` | `{ interrupted: runId \| null }`: after a reload, the run the tab still holds (none: a reloaded page holds none); the session's run that is going and is not that one ends `interrupted`, keeping its debit |
 | `POST` | `/v1/editor-agent/sessions/:sid/person-run` | `{ on }` | `204`: whether the person's own run is on (the session view's `personRun`) |
+
+**How a run is priced.** The server prices every paid part of a quote, from
+what the tab says the part needs and with the prices the part's routes hold
+with; the tab never states a figure (a quote part carrying one, or a part
+code below that the server does not price, is an editor error). A part's
+credits are the most it can cost, and its jobs may hold no more together. The
+parts are held to the plan: each at most once, none for a step the plan does
+not take (`choose` needs `broll`, `titles` or `zoom`; `pack` needs `clips`,
+`trailer` or `chapters`; every paid step needs itself; `listen` any plan), no
+`read` (an agent's run names its plan), and no more credit ids or times than
+the step can use (`broll` at most `brollCount`, `picture` at most two credit
+ids each `pictureShots` times, `music` at most twice, every other part one
+credit id once). A quote that does not fit its plan is an editor error.
+
+| Part | What the tab sends (`price`) | How the server prices it |
+|---|---|---|
+| `choose` | `{ kind: "llm", model, effort? }` | One model call, at its ceiling: what the call is held at for a request as large as the run can make for the video's length (`video.seconds`), at most the largest request the route accepts. It is charged what it uses, never more. Without a video length it cannot be priced |
+| every other part | `{ kind: "fixed", items: [{ creditId, count }] }` (at most eight items, each a whole number of times, up to a hundred) | Each credit id at the price its route reserves, `count` times; a part priced per unit names its whole-run unit id (`<rate>:<units>u`) |
+
+A part the server cannot price (no price set, a model with no rate, a price
+of nothing, no video length for a model call) is listed in the quote's
+`unpriced` (`[{ part, why }]`), and a start of that quote is refused
+`409 run_unpriced`: an agent cannot start a run with a part that cannot be
+priced.
+
+**The run's jobs.** The panel starts each paid part as one of the person's own
+jobs, on the part's ordinary route, and names the run on that request with
+the `X-Editor-Run: <sessionId>/<runId>` header beside the session's
+`X-Editor-Panel` secret. The name is dropped (the job is an ordinary one,
+charged as any job is) only where it cannot name one of the person's runs:
+runs are off, the request is not the person's own sign-in (an app token, an
+API key or the internal lane never names a run), the name is not
+`<sessionId>/<runId>`, or the route is not one a run's part is started on
+(below). Any other name that does not check out is refused
+`409 run_part_refused` before anything is held: no panel secret or a wrong one
+(`not_this_panel`), a session that ended or is not the person's
+(`session_closed`), or a run that is not one of the session's going runs
+(`not_live`).
+
+Before a kept name's job holds anything, its hold is claimed for one of the
+run's quoted parts: its route can be that part, a model call's part admits
+only the model it was priced for, the hold fits what is left of the part's
+credits, and what is held for the run's jobs stays within what is debited for
+the run. Each job counts once, two jobs started at once never both take what
+is left of a part, and a hold of nothing is never claimed. A hold that was
+refunded since (its job failed, was cancelled or undone) is given back before
+a job is refused for room. **A job the claim refuses is refused**
+(`409 run_part_refused`, `details: { runId, reason }`, reason `not_in_plan`,
+`part_spent`, `total_spent`, `not_live`, `session_closed`, `not_this_panel` or
+`zero_hold`):
+nothing is held, and nothing of an agent's run runs outside its quote. A
+model call a job makes beside its own hold (a side hold) is claimed under the
+job's own part in the same way, and refused `run_part_refused` when it does
+not fit.
+
+| Part | Route its jobs are started on |
+|---|---|
+| `read`, `choose` | `POST /v1/llm/structured` |
+| `listen` | `POST /v1/transcribe` |
+| `pack` | `POST /v1/podcast-pack` |
+| `mistakes` | `POST /v1/edit-plan` |
+| `music` | `POST /v1/suno/generate` |
+| `broll` | `POST /v1/generate-image` |
+| `picture` | `POST /v1/trim-video`, `POST /v1/video-to-video` |
+| `phone`, `layout`, `clips` | `POST /v1/speaker-frames` |
+| `cameras` | `POST /v1/camera-switch` |
+| `extra` | up to what an agent's yes to the run's question added: only a route whose hold is its price (not `/v1/llm/structured`, `/v1/transcribe` or `/v1/video-to-video`) |
+
+A job that counts as the run's is never charged more than its hold, and its
+recorded source names the app that started the run (`… · editor agent
+<appId>` after the caller's own detail). A run whose name
+cannot be checked at that moment (the server's store does not answer) is
+refused `503 store_unavailable` before anything is started or held, and a
+hold that cannot be claimed or bound is refused `503 credit_reservation_failed`
+with its hold released.
 
 **Older tabs and servers.** A run command goes only to a tab that said it runs
 that kind (`409 tab_outdated` otherwise: ask the person to reload). During an
@@ -10811,6 +10891,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 409 | `quote_changed` | The run would now cost more than its quote: nothing was started; `details.quote` is the new quote, to show the person and confirm. |
 | 409 | `video_not_listed` | The tab has no file it can run on for that video: add it, or leave `video` out. |
 | 409 | `run_unavailable_here` | The tab's panel takes no runs now: ask the person to open its Edit with AI panel, or reload. |
+| 409 | `run_unpriced` | The quote has a part the server could not price (`details.parts`: `[{ part, why }]`): nothing was started. Leave out the abilities that part belongs to and ask for a new quote. |
 | 409 | `no_question`, `already_answered` | The run asks nothing now; or its question was answered first (`details.by`: `person` or `agent`). |
 | 409 | `needs_person` | A yes would take the run past the person's limit: only the person can answer it, in the panel. |
 | 409 | `run_not_started`, `run_ended`, `run_not_waiting`, `limit_below_run` | The tab's run routes: a waiting run reported as going; a report changing an ended run; an Allow of a run that no longer waits; a limit below the waiting run's total (`details.required`). |

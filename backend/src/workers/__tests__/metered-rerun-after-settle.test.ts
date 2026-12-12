@@ -155,6 +155,19 @@ describe("a metered worker job re-run after a CONFIRMED settle", () => {
     expect(h.report).not.toHaveBeenCalled()
   })
 
+  it("a job of an agent-started editor run files only what its hold could have charged (never more than the hold)", async () => {
+    // The hold carries the run's mark (ee/billing/agent-run-cap.ts): a settle of it sends the hold at most.
+    h.log.metadata = { agent_run: { session_id: `eas_${"a".repeat(32)}`, run_id: "run_11111111-2222-4333-8444-555555555555", app_id: "app-1" } }
+    await firstRunSettlesThenDies()
+    const run2 = await workerLlmBilling(ctx, only)
+    run2.recorder.add(MODEL, request, { response: answer(0.01) })
+    await run2.noteSpend()
+    expect(await run2.settle()).toMatchObject({ metered: true, outcome: "charged", charged: 10 })
+    // It would charge 15 — the hold (12) at most: 2 over what was charged, not 5.
+    expect(h.anomalies).toHaveLength(1)
+    expect(h.anomalies[0]).toMatchObject({ credits_actual: 12, diff: 2, anomaly_type: "uncollected_overrun" })
+  })
+
   it("final-attempt failure: the net treats the committed hold as settled — no false 'metered-hold-unsettled-on-failure' report, no refund", async () => {
     await firstRunSettlesThenDies()
 

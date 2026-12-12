@@ -17,7 +17,7 @@ import { CLIENT_HEADER } from "./lib/job-source.js"
 import { IDEMPOTENCY_HEADER } from "./lib/idempotency-header.js"
 import { WORKSPACE_HEADER } from "@nodaro/shared/organizations"
 import { EDITOR_PROJECT_REQUEST_HEADERS } from "./lib/editor-project-headers.js"
-import { EDITOR_PANEL_HEADER } from "./lib/editor-agent-headers.js"
+import { EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER } from "./lib/editor-agent-headers.js"
 
 /**
  * The CORS options the app registers. Exported so a test can register them on
@@ -49,8 +49,9 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
     // The video editor saves projects from another origin (`/v1/editor-projects/:id/file`):
     // its save headers must pass the preflight. (The revision its file read answers with is
     // exposed by that route itself, so no other response changes.) Its Edit with AI panel names
-    // its paired agent session with EDITOR_PANEL_HEADER (`/v1/editor-agent/sessions/:sid/*`).
-    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS, EDITOR_PANEL_HEADER],
+    // its paired agent session with EDITOR_PANEL_HEADER (`/v1/editor-agent/sessions/:sid/*`), and
+    // names an agent-started run with EDITOR_RUN_HEADER on that run's job requests (lib/editor-agent-run.ts).
+    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS, EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER],
     credentials: true,
     maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS,
   }
@@ -244,6 +245,8 @@ import { editorAgentInternalRoutes } from "./ee/routes/editor-agent-internal.js"
 import { editorAgentInternalCrewRoutes } from "./ee/routes/editor-agent-internal-crew.js"
 import { editorAgentInternalRunsRoutes } from "./ee/routes/editor-agent-internal-runs.js"
 import { editorAgentRunsRoutes } from "./ee/routes/editor-agent-runs.js"
+import { verifyEditorAgentRun } from "./ee/lib/editor-agent/run-label.js"
+import { registerEditorAgentRunHook, registerEditorAgentRunVerifier } from "./lib/editor-agent-run.js"
 import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
 import { consentRegionRoutes } from "./ee/routes/consent-region.js"
@@ -680,6 +683,10 @@ export async function buildApp() {
   // judged before every route's own preHandlers — its credit guard, its probes,
   // its holds. Inert (one env read) on a deployment that has not set it.
   registerInputLinkJudge(app)
+  // The agent-started editor run a job request names (lib/editor-agent-run.ts): checked
+  // before every route's own preHandlers, so the job's provenance and its hold know it.
+  // Inert (no read) without the header, and where no verifier is registered.
+  registerEditorAgentRunHook(app)
   // Who is signed in right now, for the admin list (ee/lib/presence.ts): after
   // the response, in the background, at most one note per user and surface per
   // 30 s. Only where an admin panel can show it.
@@ -1068,6 +1075,9 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
     await app.register(editorAgentInternalCrewRoutes)
     await app.register(editorAgentRunsRoutes)
     await app.register(editorAgentInternalRunsRoutes)
+    // The check behind a job request's run label; it answers null before reading anything
+    // where EDITOR_AGENT_FEATURES does not list `runs` (ee/lib/editor-agent/run-label.ts).
+    registerEditorAgentRunVerifier(verifyEditorAgentRun)
   }
   await app.register(aiWriterRoutes)
   await app.register(llmChatRoutes)
