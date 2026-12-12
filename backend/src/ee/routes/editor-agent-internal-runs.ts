@@ -14,7 +14,7 @@ import {
   newRunId,
   type RunCommandKind,
 } from "../lib/editor-agent/keys.js"
-import { editorAgentRelay, type Relay, type RelayOutcome } from "../lib/editor-agent/relay.js"
+import { editorAgentRelay, neverReachedTab, type Relay, type RelayOutcome } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { quoteBalanceOf, runChargeOf } from "../lib/editor-agent/run-charge.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
@@ -56,6 +56,10 @@ import { editorAgentSessions, type SessionRecord, type SessionStore } from "../l
  * debited. The tab prices the plan again before it starts and refuses a
  * higher price (`quote_changed`, with the new quote). A start that cannot read
  * the limit refuses (503 `store_unavailable`): nothing starts without it.
+ * What a start or an agent's answer debited is credited back only when the
+ * command never reached a tab, or the tab refused it: when the outcome is not
+ * known (no answer in time, an answer lost), the tab may have carried it out,
+ * so the debit stays and the run stays the panel's to report.
  *
  * Quotes and starts are held to `RUNS_PER_MINUTE` together per session
  * (`runs_rate_limited`; a refused one is not counted). Nothing is logged of a
@@ -181,29 +185,43 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
         if (started.refused === "session_not_found") return sendRefusal(reply, "session_not_found")
         return sendRefusal(reply, started.refused, { quoteId: body.quoteId })
       }
-      const { limit } = await runs().sessionRuns(record.sessionId)
-      const outcome = await relay().send(record, "run_start", runCommandArgs.start(runId, quote, started.state === "awaiting_person", limit), {
-        budgetMs: COMMAND_BUDGET_MS.run_start,
-      })
-      if (outcome.status === "refused") {
-        // Never reached the tab: the run did not start, nothing it debited stays, and its quote may start again.
-        if (outcome.withdrawn) await runs().abort(record.sessionId, runId, outcome.code, quote)
-        // Otherwise it may have started: its debit stays until the panel reports the run.
+      let outcome: RelayOutcome
+      try {
+        const { limit } = await runs().sessionRuns(record.sessionId)
+        outcome = await relay().send(record, "run_start", runCommandArgs.start(runId, quote, started.state === "awaiting_person", limit), {
+          budgetMs: COMMAND_BUDGET_MS.run_start,
+        })
+      } catch (err) {
+        // Nothing was sent (the relay throws only before it publishes): the run did not start, nothing it debited
+        // stays, and its quote may start again. Should the store fail here too, the run is kept as below.
+        await runs()
+          .abort(record.sessionId, runId, "store_unavailable", quote)
+          .catch(() => undefined)
+        throw err
+      }
+      if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId, state: started.state, limit: { set: started.limitSet, left: started.left } })
+      if (neverReachedTab(outcome)) {
+        // Never reached a tab: the run did not start, nothing it debited stays, and its quote may start again.
+        await runs().abort(record.sessionId, runId, outcome.code, quote)
         return refuseOutcome(reply, outcome, { kind: "run_start", runId })
       }
-      if (!outcome.reply.ok) {
-        // The tab answered: it did not start the run, so nothing it debited stays.
-        const code = "error" in outcome.reply ? outcome.reply.error.code : outcome.reply.refusal.code
-        await runs().abort(record.sessionId, runId, typeof code === "string" ? code.slice(0, 64) : "editor_error")
-        if ("error" in outcome.reply && outcome.reply.error.code === "quote_changed") {
+      const refused = tabRefusalOf(outcome)
+      if (refused) {
+        // The tab answered that it did not start the run: nothing it debited stays.
+        await runs().abort(record.sessionId, runId, typeof refused.code === "string" ? refused.code.slice(0, 64) : "editor_error")
+        if (refused.code === "quote_changed") {
           // The price went up: the tab's new quote is kept for the same plan, for the person to see and confirm.
-          const fresh = await keepQuote(record.sessionId, plan, video, outcome.reply.error.details?.quote)
+          const fresh = await keepQuote(record.sessionId, plan, video, refused.details?.quote)
           if (fresh && fresh !== "ended") return sendRefusal(reply, "quote_changed", { runId, quote: await quoteAnswer(record, fresh) })
           return sendRefusal(reply, "quote_changed", { runId })
         }
         return refuseOutcome(reply, outcome, { kind: "run_start", runId })
       }
-      return send(reply, { runId, state: started.state, limit: { set: started.limitSet, left: started.left } })
+      // Any other outcome may hide a run the tab started (decided 2026-12-12): no answer in time (its pending entry
+      // taken back or not), an answer lost, or one this server could not pass on. The run keeps its debit and stays as
+      // it is, the panel's to report, until a report ends it, a stop does (the tab no longer holding it: interrupted),
+      // a reloaded tab names another run as the one it holds, or the session ends. Its refusal says to read it first.
+      return refuseOutcome(reply, outcome, { kind: "run_start", runId })
     }),
   )
 
@@ -248,15 +266,28 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
         if (answered.refused === "already_answered") return sendRefusal(reply, "already_answered", { runId: rid, by: answered.by })
         return sendRefusal(reply, answered.refused, { runId: rid })
       }
-      const outcome = await relay().send(record, "run_answer", runCommandArgs.answer(rid, answered.questionId, yes), { budgetMs: COMMAND_BUDGET_MS.run_answer })
-      if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId: rid, questionId: answered.questionId, answer: body.answer })
-      // The answer did not count: never reached the tab, or the tab says the person answered first or the question is gone.
-      const tabCode = outcome.status === "answered" && !outcome.reply.ok && "error" in outcome.reply ? outcome.reply.error.code : null
-      const by = tabCode === "already_answered" && outcome.status === "answered" && !outcome.reply.ok && "error" in outcome.reply ? outcome.reply.error.details?.by : null
-      if ((outcome.status === "refused" && outcome.withdrawn) || (outcome.status === "answered" && !outcome.reply.ok)) {
-        await runs().unanswer(record.sessionId, rid, answered.questionId, by === "person" ? "person" : null)
-        if (tabCode === "run_not_found") await runs().interrupt(record.sessionId, rid)
+      let outcome: RelayOutcome
+      try {
+        outcome = await relay().send(record, "run_answer", runCommandArgs.answer(rid, answered.questionId, yes), { budgetMs: COMMAND_BUDGET_MS.run_answer })
+      } catch (err) {
+        // Nothing was sent (the relay throws only before it publishes): the answer did not count.
+        await runs()
+          .unanswer(record.sessionId, rid, answered.questionId, null)
+          .catch(() => 0)
+        throw err
       }
+      if (outcome.status === "answered" && outcome.reply.ok) return send(reply, { runId: rid, questionId: answered.questionId, answer: body.answer })
+      const refused = tabRefusalOf(outcome)
+      // A question answered first is credited back only when the tab names the person (decided 2026-12-12): the
+      // agent's own answer counted, and one the tab does not name may be the agent's, so either keeps its debit.
+      const by = refused?.code === "already_answered" ? refused.details?.by : null
+      if (neverReachedTab(outcome) || (refused && (refused.code !== "already_answered" || by === "person"))) {
+        // The answer did not count: it never reached a tab, or the tab says the person answered first or the question is gone.
+        await runs().unanswer(record.sessionId, rid, answered.questionId, by === "person" ? "person" : null)
+        if (refused?.code === "run_not_found") await runs().interrupt(record.sessionId, rid)
+      }
+      // Any other outcome (no answer in time, an answer lost or too large to pass on) may hide an answer the tab took
+      // (decided 2026-12-12): it stays the agent's, with what its yes debited, and is not sent again.
       return refuseOutcome(reply, outcome, { kind: "run_answer", runId: rid })
     }),
   )
@@ -286,6 +317,17 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
       return refuseOutcome(reply, outcome, { kind: "run_stop", runId: rid })
     }),
   )
+}
+
+/**
+ * The tab's own refusal of a run command, in its words: it did not carry the
+ * command out. Null for anything else — a result, a refusal the relay made, or
+ * one this server put in place of the tab's answer (an answer too large to pass
+ * on, which may have been a result).
+ */
+function tabRefusalOf(outcome: RelayOutcome): { code: string; details?: Record<string, unknown> } | null {
+  if (outcome.status !== "answered" || outcome.reply.ok || !("error" in outcome.reply)) return null
+  return outcome.reply.error
 }
 
 /** The session ended while the call was made: said with why, as every route of the agent's side says it. */

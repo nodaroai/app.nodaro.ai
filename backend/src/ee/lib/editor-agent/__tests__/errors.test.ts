@@ -244,19 +244,30 @@ describe("the editor agent error catalogue", () => {
 
   it("a run command whose outcome is not known reads the run first, and never starts again blind", () => {
     const start = { kind: "run_start", runId: "run_1" }
-    for (const code of ["tab_not_responding", "outcome_unknown"] as const) {
+    // An answer too large to pass on is one the editor gave: the run may have started as well.
+    for (const code of ["tab_not_responding", "outcome_unknown", "answer_too_large"] as const) {
       const lost = refusalOf(code, start).body.error
       expect(lost.message, code).toMatch(/run may or may not have started/)
       expect(lost.message, code).not.toMatch(/edit may/)
       expect(lost.recovery, code).toMatch(/^First call editor_get_run with run_id run_1/)
-      expect(lost.recovery, code).toMatch(/only if it says it failed or never started/)
+      // Such a start keeps its debit and its run (decided 2026-12-12): never a second run while the first may be going.
+      expect(lost.recovery, code).toMatch(/start no other run until it reads an end/)
+      expect(lost.recovery, code).toMatch(/stop it with editor_stop_run/)
+      // A stop the tab does not answer either still leaves a way to end the run.
+      expect(lost.recovery, code).toMatch(/If the stop gets no answer in time either, ask the person to reload the editor tab.*close_editor_session/)
+      expect(lost.recovery, code).toMatch(/Start again, with a new quote .*only once it reads an end/)
       expect(lost.recovery, code).not.toBe("Call again.")
-      expect(refusalOf(code, { kind: "run_answer", runId: "run_1" }).body.error.recovery, code).toMatch(/editor_get_run.*question is gone/)
-      expect(refusalOf(code, { kind: "run_stop", runId: "run_1" }).body.error.recovery, code).toMatch(/editor_get_run.*reads stopped/)
+      const answer = refusalOf(code, { kind: "run_answer", runId: "run_1" }).body.error.recovery
+      expect(answer, code).toMatch(/editor_get_run.*question is gone/)
+      // An answer whose outcome is not known stays given: it is not sent twice.
+      expect(answer, code).toMatch(/cannot be sent again/)
+      const stop = refusalOf(code, { kind: "run_stop", runId: "run_1" }).body.error.recovery
+      expect(stop, code).toMatch(/editor_get_run.*reads stopped/)
+      expect(stop, code).toMatch(/reload the editor tab.*close_editor_session/)
       // Without its run id it says where to find the run.
       expect(refusalOf(code, { kind: "run_start" }).body.error.recovery, code).toMatch(/get_editor_session/)
-      // A quote is a read: it is simply asked again.
-      expect(refusalOf(code, { kind: "run_quote" }).body.error.recovery, code).toMatch(/Ask for the quote again/)
+      // A quote is a read: it is simply asked again (one too large to pass on, for less).
+      expect(refusalOf(code, { kind: "run_quote" }).body.error.recovery, code).toMatch(code === "answer_too_large" ? /Ask for less/ : /Ask for the quote again/)
       expect(refusalOf(code, { kind: "run_quote" }).body.error.message, code).not.toMatch(/may or may not/)
     }
     // A start the editor could not be reached for is looked at first, as an edit is (502, never 503).

@@ -10636,10 +10636,19 @@ part priced by use at its hold (the quote marks such a part, and the run, as
 an `estimate`). The limit holds what is debited, not what the jobs are
 charged: each job is charged by its own route, and a part priced by use can
 settle below its hold or above it, so a run's charge (`charged`, below) can
-differ from its quote. A run declined before it started a job,
-or one the tab refused to start, is credited back; any other run keeps its
-debit, as jobs it started may still be charged. The limit, the quotes and the
-runs live with the session in Redis and are deleted when it ends.
+differ from its quote. A run declined before it started a job is credited
+back, and so is a start the tab refused, or one that never reached a tab
+(`409 tab_not_connected`, its quote kept for another start). Any other run
+keeps its debit, as jobs it started may still be charged. That includes a
+start whose outcome the server could not tell (`504 tab_not_responding`,
+`502 outcome_unknown`, `413 answer_too_large`): the tab may have started it
+just before its own time ran out, so the run stays `starting`, holding its
+debit and the tab (another start is `409 run_busy`), and the panel's reports
+of it are kept. It ends when the panel reports its end; when it is stopped
+(a tab that does not hold it says so, and it ends `interrupted`, keeping its
+debit); when a reloaded tab names another run, or none, as the one it holds;
+or with the session. The limit, the quotes and the runs live with the session
+in Redis and are deleted when it ends.
 
 **The agent's routes.** Held like every route of the agent's side (the MCP
 hop, an OAuth app's connection, the session's own account and app). Quoting,
@@ -10677,8 +10686,15 @@ cannot do, or a part that would add to its charge. Whoever answers first
 decides: the person in the panel, or the agent. An agent's yes to a question
 that adds credits is debited against what is left of the limit in the same
 step (`409 needs_person` when it does not fit: only the person can answer
-then); an answer that did not count (the person answered first,
-`409 already_answered` with `details.by`) is credited back.
+then); an answer that did not count is credited back: the tab says the person
+answered first (`409 already_answered` with `details.by: "person"`), or the
+question is gone. A tab saying the agent answered first, or not saying who
+did, keeps the answer the agent's, with its debit: it may be the one that
+counted. An answer whose outcome the server could not tell
+(`504 tab_not_responding`, `502 outcome_unknown`, `413 answer_too_large`)
+stays given, with what its yes debited, and cannot be sent again: the tab may
+have taken it. If it did not, the question still waits for the person in the
+panel.
 
 **Edits while a run is going.** The run computes its edits from the timeline
 as it last read it, so an agent's own edit (an apply, an undo, a media add,
@@ -10706,10 +10722,13 @@ knows), never dropped. Reads, and shows without an edit, pass at once.
   `awaitingPerson: false`, it starts the run (already debited); with
   `awaitingPerson: true`, it asks the person to allow a limit of at least
   `limit.spent + quote.total`, and starts the run only once the limit route
-  answers that it is starting.
+  answers that it is starting. A run the tab started is reported even when
+  its answer came too late (`410 late_answer`): the server keeps such a run
+  `starting`, with its debit, for its reports.
 - `run_answer { runId, questionId, answer: "yes" | "no" }`: answered first, or
-  refused `already_answered` (`details.by`), `no_question` or `needs_person`
-  (the tab checks the limit again).
+  refused `already_answered` (`details.by`: `person` or `agent`, always sent:
+  without it the server keeps the agent's answer), `no_question` or
+  `needs_person` (the tab checks the limit again).
 - `run_stop { runId }`: stops it as the Stop button does; `run_not_found` when
   the tab no longer holds it.
 
@@ -10784,7 +10803,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 410 | `quote_expired` | The quote is unknown, used already (a quote starts one run), or older than 10 minutes: ask for a new one. |
 | 410 | `late_answer` | An answer arrived after its call gave up. |
 | 413 | `too_large` | A file too large to add this way. |
-| 413 | `answer_too_large` | The editor answered, but the answer is over 2 MB and was not passed on; `details.limitBytes`, and for an edit the ids to look for. |
+| 413 | `answer_too_large` | The editor answered, but the answer is over 2 MB and was not passed on; `details.limitBytes`, and for an edit the ids to look for. For a run's start, answer or stop, read the run first, as for `tab_not_responding`: a start keeps its run and its debit, and an answer stays given. |
 | 422 | `op_failed`, `out_of_range`, `unsupported_media`, `editor_error` | The editor could not do the command. |
 | 422 | `revision_required` | The tab got an edit without the timeline revision it was built on, so it did not hand the batch to the editor. Nothing was applied: read the timeline and send the batch again with `expect_revision`. |
 | 422 | `frames_refused` | The tab sent frames the server cannot take. |
@@ -10795,12 +10814,12 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 429 | `runs_rate_limited` | More than 20 quotes and starts a minute in the session; `details.retryAfterSeconds`. |
 | 429 | `shows_rate_limited` | Too many shows (60 a minute per session); `details.retryAfterSeconds`. One show can move, gesture, highlight and say at once. |
 | 500 | `render_failed` | The editor could not render the frames. |
-| 502 | `outcome_unknown` | The server lost track of the command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again. |
+| 502 | `outcome_unknown` | The server lost track of the command, or could not read the tab's answer to a run command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again: for a run command, read the run first, as for `tab_not_responding`. |
 | 503 | `not_available` | Editor sessions are not available on this deployment. |
 | 503 | `store_unavailable` | The session store cannot be reached right now. |
 | 503 | `quote_unavailable` | The tab has not loaded every price the plan needs yet: ask again in a few seconds. |
 | 503 | `frames_not_stored` | The frames could not be stored: try again. |
-| 504 | `tab_not_responding` | The tab did not answer in time; `details` carries the command's kind and ids. For an edit, look for its batch in the timeline before sending it again. |
+| 504 | `tab_not_responding` | The tab did not answer in time; `details` carries the command's kind and ids. For an edit, look for its batch in the timeline before sending it again. For a run command, read the run first (`details.runId`): the tab may have acted on it, so a start keeps its run and its debit, and an answer stays given. |
 
 ## Voice, Voice Changer Pro & media endpoints
 

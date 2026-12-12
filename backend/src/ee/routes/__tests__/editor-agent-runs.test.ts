@@ -2,12 +2,30 @@
 // spending limit, following it, answering its question and stopping it (the agent's side, over the MCP hop).
 import { PassThrough } from "node:stream"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { config } from "../../../lib/config.js"
-import { COMMAND_BUDGET_MS, RUNS_PER_MINUTE, tabBudgetMs } from "../../lib/editor-agent/keys.js"
+import { EditorAgentStoreError } from "../../lib/editor-agent/errors.js"
+import { COMMAND_BUDGET_MS, MAX_ANSWER_BYTES, RUNS_PER_MINUTE, tabBudgetMs } from "../../lib/editor-agent/keys.js"
 import type { Relay, RelayOutcome } from "../../lib/editor-agent/relay.js"
-import { OTHER, jwt, type TestApp } from "./editor-agent-test-app.js"
+import { OTHER, jwt, until, type TestApp } from "./editor-agent-test-app.js"
 import { agentInject, pairedTab } from "./editor-agent-agent-kit.js"
-import { PLAN, TAB_QUOTE, allow, answeredAs, quoted, report, runsApp, runsTab, runsUrl, started, type RunsApp } from "./editor-agent-runs-kit.js"
+import {
+  PLAN,
+  TAB_QUOTE,
+  TAB_QUOTE_80,
+  allow,
+  answeredAs,
+  answerAsTab,
+  deliverUnreadable,
+  quoted,
+  report,
+  runsApp,
+  runsTab,
+  runsUrl,
+  shortWait,
+  started,
+  type RunsApp,
+} from "./editor-agent-runs-kit.js"
 
 // Runs on (EDITOR_AGENT_FEATURES=runs): the store keeps a tab's run kinds only then.
 const featuresBefore = config.EDITOR_AGENT_FEATURES
@@ -210,37 +228,199 @@ describe("starting a quoted plan within the person's limit", () => {
   })
 })
 
-describe("a start whose outcome the relay could not tell", () => {
-  /** A relay answering every run_start with `outcome`, and every other call as the real one. */
-  const relayAnswering = (t: { relay: Relay }, outcome: RelayOutcome): Relay => ({
-    ...t.relay,
-    send: async (record, kind, args, opts) => (kind === "run_start" ? outcome : t.relay.send(record, kind, args, opts)),
+describe("a start or an answer whose outcome the relay could not tell", () => {
+  // The tab is given half of a short wait (`shortWait`): it gets the command, and does not answer in time.
+  // What the relay itself answers then (decided 2026-12-12): `tab_not_responding`, its pending entry taken back
+  // (`withdrawn: true`), although the tab may have started the run, or taken the answer, just before its own budget ran out.
+
+  it("a start the tab did not answer in time keeps its debit and its run: a late report is kept, and the person's limit holds whatever the agent does next", async () => {
+    const wait = shortWait(["run_start"])
+    const t = await testApp({ relayOf: wait.relayOf })
+    const tab = await runsTab(t)
+    expect((await allow(t, tab, 100)).statusCode).toBe(200)
+    const quote = await quoted(t, tab, TAB_QUOTE_80)
+    const res = await agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: quote.quoteId, plan: PLAN } })
+    expect(wait.outcomes).toEqual([expect.objectContaining({ status: "refused", code: "tab_not_responding", withdrawn: true })])
+    const command = tab.commands.at(-1)!
+    expect(command.kind).toBe("run_start")
+    expect([res.statusCode, res.json().error.code]).toEqual([504, "tab_not_responding"])
+    const runId = res.json().error.details.runId as string
+    expect(command.args).toMatchObject({ runId })
+    // The tab may have started it: what it debited stays, the run waits for the panel's report, and its quote is used.
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 80, left: 20 })
+    expect((await t.runs.runOf(tab.sessionId, runId))!).toMatchObject({ state: "starting", reserved: 80, reason: null })
+    expect(await t.runs.quoteOf(tab.sessionId, quote.quoteId)).toBeNull()
+    // The agent is told to read the run, never to start another while this one may be going.
+    expect(res.json().error.recovery).toMatch(new RegExp(`^First call editor_get_run with run_id ${runId}, and start no other run until it reads an end`))
+    // The tab did start it: its answer comes too late, and its reports are kept.
+    expect((await answerAsTab(t, tab, command, { ok: true, result: { started: true } })).statusCode).toBe(410)
+    expect((await report(t, tab, runId, { seq: 1, state: "reading" })).statusCode).toBe(204)
+    const read = await agentInject(t, { method: "GET", url: `${runsUrl(tab.sessionId)}/${runId}` }, { scopes: ["editor:read"] })
+    expect(read.json()).toMatchObject({ runId, state: "reading" })
+    // A second start while it goes debits nothing.
+    wait.active = false
+    const second = await quoted(t, tab, TAB_QUOTE_80)
+    const busy = await agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: second.quoteId, plan: PLAN } })
+    expect(busy.json().error).toMatchObject({ code: "run_busy", details: { runId } })
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(80)
+    // Once it ended, the next 80 does not fit the 20 left: it waits for the person, with nothing debited.
+    expect((await report(t, tab, runId, { seq: 2, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(204)
+    const third = await quoted(t, tab, TAB_QUOTE_80)
+    expect((await started(t, tab, third.quoteId, { ok: true, result: { asking: true } })).res.json()).toMatchObject({ state: "awaiting_person" })
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ credits: 100, spent: 80 })
+    await tab.detach()
+  }, scaledTimeout(20_000))
+
+  it("a start the tab never got, unanswered, stays the run that holds the tab until it is stopped: the tab no longer holding it ends it interrupted, keeping its debit", async () => {
+    const wait = shortWait(["run_start"])
+    const t = await testApp({ relayOf: wait.relayOf })
+    const tab = await runsTab(t)
+    await allow(t, tab, 100)
+    const res = await agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: (await quoted(t, tab, TAB_QUOTE_80)).quoteId, plan: PLAN } })
+    expect(wait.outcomes).toEqual([expect.objectContaining({ code: "tab_not_responding", withdrawn: true })])
+    const runId = res.json().error.details.runId as string
+    expect((await t.runs.runOf(tab.sessionId, runId))!).toMatchObject({ state: "starting", reserved: 80 })
+    wait.active = false
+    const stop = await answeredAs(t, tab, { method: "POST", url: `${runsUrl(tab.sessionId)}/${runId}/stop`, payload: {} }, { ok: false, error: { code: "run_not_found", message: "not here" } })
+    expect(stop.res.json()).toEqual({ runId, state: "interrupted" })
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 80, left: 20 })
+    // The tab is free again: the next start is the person's to allow (20 left).
+    expect((await started(t, tab, (await quoted(t, tab, TAB_QUOTE_80)).quoteId, { ok: true, result: { asking: true } })).res.json()).toMatchObject({ state: "awaiting_person" })
+    await tab.detach()
+  }, scaledTimeout(20_000))
+
+  it("an agent's yes the tab did not confirm in time stays given, with its debit: it cannot be sent twice, and the panel's report of it is kept", async () => {
+    const wait = shortWait(["run_answer"])
+    const t = await testApp({ relayOf: wait.relayOf })
+    const tab = await runsTab(t)
+    await allow(t, tab, 100)
+    const runId = (await started(t, tab, (await quoted(t, tab)).quoteId)).res.json().runId as string
+    expect((await report(t, tab, runId, { seq: 1, state: "awaiting_answer", question: { id: "q1", kind: "extra", text: "Add the creative pass?", extraCredits: 40 } })).statusCode).toBe(204)
+    const answer = () => agentInject(t, { method: "POST", url: `${runsUrl(tab.sessionId)}/${runId}/answer`, payload: { answer: "yes" } })
+    const res = await answer()
+    expect(wait.outcomes).toEqual([expect.objectContaining({ status: "refused", code: "tab_not_responding", withdrawn: true })])
+    expect(tab.commands.at(-1)).toMatchObject({ kind: "run_answer", args: { runId, questionId: "q1", answer: "yes" } })
+    expect([res.statusCode, res.json().error.code]).toEqual([504, "tab_not_responding"])
+    // The tab may have taken it: the yes stays the agent's, with what it debited.
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 100, left: 0 })
+    expect((await t.runs.runOf(tab.sessionId, runId))!.answered).toEqual({ questionId: "q1", by: "agent" })
+    expect(res.json().error.recovery).toMatch(/cannot be sent again/)
+    const again = await answer()
+    expect(again.json().error).toMatchObject({ code: "already_answered", details: { runId, by: "agent" } })
+    expect(wait.outcomes).toHaveLength(1)
+    // The tab did take it: its answer comes too late, and the run goes on with the yes, still within the limit.
+    expect((await answerAsTab(t, tab, tab.commands.at(-1)!, { ok: true, result: { answered: true } })).statusCode).toBe(410)
+    expect((await report(t, tab, runId, { seq: 2, state: "working", answered: { questionId: "q1", by: "agent" } })).statusCode).toBe(204)
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 100, left: 0 })
+    await tab.detach()
+  }, scaledTimeout(20_000))
+
+  it("a tab saying the agent's answer came first keeps it: it counted, so its debit is never credited back", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 100)
+    const runId = (await started(t, tab, (await quoted(t, tab)).quoteId)).res.json().runId as string
+    expect((await report(t, tab, runId, { seq: 1, state: "awaiting_answer", question: { id: "q1", kind: "extra", text: "Add the creative pass?", extraCredits: 40 } })).statusCode).toBe(204)
+    const res = await answeredAs(
+      t,
+      tab,
+      { method: "POST", url: `${runsUrl(tab.sessionId)}/${runId}/answer`, payload: { answer: "yes" } },
+      { ok: false, error: { code: "already_answered", message: "answered", details: { by: "agent" } } },
+    )
+    expect(res.res.json().error).toMatchObject({ code: "already_answered", details: { by: "agent" } })
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 100, left: 0 })
+    expect((await t.runs.runOf(tab.sessionId, runId))!.answered).toEqual({ questionId: "q1", by: "agent" })
+    await tab.detach()
   })
 
-  it("a start that never reached the tab is credited back and gives its quote back; one that may have started keeps its debit and says to read the run first", async () => {
-    // Built twice: once to learn the real relay, once with the relay answering the start.
-    for (const [outcome, kept] of [
-      [{ status: "refused", code: "tab_not_connected", details: {}, withdrawn: true }, false],
-      [{ status: "refused", code: "tab_not_responding", details: { seconds: 15 }, withdrawn: false }, true],
+  it("a tab saying the question was answered first without naming who keeps the agent's answer and its debit; a question gone is credited back", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 100)
+    const runId = (await started(t, tab, (await quoted(t, tab)).quoteId)).res.json().runId as string
+    const asking = (seq: number, id: string) => report(t, tab, runId, { seq, state: "awaiting_answer", question: { id, kind: "extra", text: "Add the creative pass?", extraCredits: 40 } })
+    const yes = (answer: Record<string, unknown>) => answeredAs(t, tab, { method: "POST", url: `${runsUrl(tab.sessionId)}/${runId}/answer`, payload: { answer: "yes" } }, answer)
+    expect((await asking(1, "q1")).statusCode).toBe(204)
+    // It may be the agent's answer that counted: only one naming the person is credited back.
+    const unnamed = await yes({ ok: false, error: { code: "already_answered", message: "answered" } })
+    expect([unnamed.res.statusCode, unnamed.res.json().error.code]).toEqual([409, "already_answered"])
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 100, left: 0 })
+    expect((await t.runs.runOf(tab.sessionId, runId))!.answered).toEqual({ questionId: "q1", by: "agent" })
+    // A question the run no longer asks: the yes did not count, and what it debited is credited back.
+    await allow(t, tab, 140)
+    expect((await asking(2, "q2")).statusCode).toBe(204)
+    const gone = await yes({ ok: false, error: { code: "no_question", message: "nothing asked" } })
+    expect([gone.res.statusCode, gone.res.json().error.code]).toEqual([409, "no_question"])
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 100, left: 40 })
+    expect((await t.runs.runOf(tab.sessionId, runId))!.answered).toBeNull()
+    await tab.detach()
+  })
+
+  it("an answer to a start or to an agent's yes that cannot be read is never taken for the tab's refusal: the debit stays, and the run is read first", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 100)
+    const quote = await quoted(t, tab)
+    /** The agent's call, answered by what cannot be read. */
+    const unread = async (request: Parameters<typeof agentInject>[1], value: unknown) => {
+      const before = tab.commands.length
+      const call = agentInject(t, request)
+      await until(() => tab.commands.length > before)
+      await deliverUnreadable(t, tab, tab.commands.at(-1)!, value)
+      return call
+    }
+    const start = await unread({ method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: quote.quoteId, plan: PLAN } }, "not an answer")
+    const runId = (await t.runs.sessionRuns(tab.sessionId)).newest!.runId
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(60)
+    expect((await t.runs.runOf(tab.sessionId, runId))!.state).toBe("starting")
+    expect([start.statusCode, start.json().error.code]).toEqual([502, "outcome_unknown"])
+    expect(start.json().error.recovery).toMatch(new RegExp(`^First call editor_get_run with run_id ${runId}`))
+    // Still the panel's to report.
+    expect((await report(t, tab, runId, { seq: 1, state: "awaiting_answer", question: { id: "q1", kind: "extra", text: "Add the creative pass?", extraCredits: 40 } })).statusCode).toBe(204)
+    // An error with no code is not the tab's words either: the yes stays given, with its debit.
+    const yes = await unread({ method: "POST", url: `${runsUrl(tab.sessionId)}/${runId}/answer`, payload: { answer: "yes" } }, { ok: false, error: { message: "no code" } })
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ spent: 100, left: 0 })
+    expect((await t.runs.runOf(tab.sessionId, runId))!.answered).toEqual({ questionId: "q1", by: "agent" })
+    expect([yes.statusCode, yes.json().error.code]).toEqual([502, "outcome_unknown"])
+    expect(yes.json().error.recovery).toMatch(/cannot be sent again/)
+    await tab.detach()
+  })
+
+  /** A relay answering every run_start with `outcome` (as the relay itself answers it), and every other call as the real one. */
+  const answering = (outcome: RelayOutcome) => (real: Relay): Relay => ({
+    ...real,
+    send: async (record, kind, args, opts) => (kind === "run_start" ? outcome : real.send(record, kind, args, opts)),
+  })
+
+  it("only a start that provably never reached a tab is credited back, with its quote; any outcome the relay could not tell keeps its debit", async () => {
+    for (const [outcome, back] of [
+      // No live stream, or nobody received the command.
+      [{ status: "refused", code: "tab_not_connected", details: { rejoinableUntil: 1 }, withdrawn: true }, true],
+      // This process shut down while waiting; an answer that could not be read.
+      [{ status: "refused", code: "tab_not_responding", details: { kind: "run_start" }, withdrawn: false }, false],
+      [{ status: "refused", code: "outcome_unknown", details: { kind: "run_start" }, withdrawn: true }, false],
+      [{ status: "refused", code: "outcome_unknown", details: { kind: "run_start" }, withdrawn: false }, false],
     ] as const) {
-      const holder: { relay?: Relay } = {}
-      const relay = new Proxy({} as Relay, { get: (_, key) => (relayAnswering(holder as { relay: Relay }, outcome as RelayOutcome) as unknown as Record<string, unknown>)[key as string] })
-      const t = await testApp({ relay })
-      holder.relay = t.relay
+      const t = await testApp({ relayOf: answering(outcome as RelayOutcome) })
       const tab = await runsTab(t)
       await allow(t, tab, 500)
       const quote = await quoted(t, tab)
       const res = await agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: quote.quoteId, plan: PLAN } })
       const runId = (await t.runs.sessionRuns(tab.sessionId)).newest!.runId
-      if (kept) {
-        expect(res.statusCode).toBe(504)
-        expect(res.json().error.recovery).toMatch(new RegExp(`^First call editor_get_run with run_id ${runId}`))
-        expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(60)
-        expect(await t.runs.quoteOf(tab.sessionId, quote.quoteId)).toBeNull()
+      const label = `${outcome.code} withdrawn: ${outcome.withdrawn}`
+      expect(res.json().error.code, label).toBe(outcome.code)
+      if (back) {
+        expect(res.statusCode, label).toBe(409)
+        expect((await t.runs.runOf(tab.sessionId, runId))!, label).toMatchObject({ state: "failed", reason: "tab_not_connected" })
+        expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent, label).toBe(0)
+        expect(await t.runs.quoteOf(tab.sessionId, quote.quoteId), label).not.toBeNull()
       } else {
-        expect(res.statusCode).toBe(409)
-        expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(0)
-        expect(await t.runs.quoteOf(tab.sessionId, quote.quoteId)).not.toBeNull()
+        expect(res.json().error.recovery, label).toMatch(new RegExp(`^First call editor_get_run with run_id ${runId}`))
+        expect((await t.runs.runOf(tab.sessionId, runId))!.state, label).toBe("starting")
+        expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent, label).toBe(60)
+        expect(await t.runs.quoteOf(tab.sessionId, quote.quoteId), label).toBeNull()
+        // Still the panel's to report.
+        expect((await report(t, tab, runId, { seq: 1, state: "reading" })).statusCode, label).toBe(204)
       }
       await tab.detach()
       await t.relay.close()
@@ -248,6 +428,65 @@ describe("a start whose outcome the relay could not tell", () => {
       await t.app.close()
       open = null
     }
+  })
+
+  it("a start whose answer the server could not pass on (too large) keeps its debit: the tab may have started it", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 500)
+    const quote = await quoted(t, tab)
+    const before = tab.commands.length
+    const call = agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: quote.quoteId, plan: PLAN } })
+    await until(() => tab.commands.length > before)
+    const tooLarge = await answerAsTab(t, tab, tab.commands.at(-1)!, { ok: true, result: { started: true, note: "x".repeat(MAX_ANSWER_BYTES + 1) } })
+    // The panel is told so too.
+    expect(tooLarge.json().error.code).toBe("answer_too_large")
+    const res = await call
+    expect([res.statusCode, res.json().error.code]).toEqual([413, "answer_too_large"])
+    const runId = res.json().error.details.runId as string
+    expect((await t.runs.runOf(tab.sessionId, runId))!.state).toBe("starting")
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(60)
+    // Read first, as any start whose outcome is not known: never started again blind.
+    expect(res.json().error.recovery).toMatch(new RegExp(`^First call editor_get_run with run_id ${runId}`))
+    await tab.detach()
+  })
+
+  it("a start or an answer the relay could not send (it throws before anything is published) never reached the tab: it is credited back", async () => {
+    let failing: string | null = null
+    const t = await testApp({
+      relayOf: (real) => ({
+        ...real,
+        send: async (record, kind, args, opts) => {
+          if (kind === failing) throw new EditorAgentStoreError(new Error("subscriber down"))
+          return real.send(record, kind, args, opts)
+        },
+      }),
+    })
+    const tab = await runsTab(t)
+    await allow(t, tab, 100)
+    const quote = await quoted(t, tab)
+    failing = "run_start"
+    const res = await agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: quote.quoteId, plan: PLAN } })
+    expect([res.statusCode, res.json().error.code]).toEqual([503, "store_unavailable"])
+    const unsent = (await t.runs.sessionRuns(tab.sessionId)).newest!.runId
+    expect((await t.runs.runOf(tab.sessionId, unsent))!).toMatchObject({ state: "failed", reserved: 0 })
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(0)
+    // Its quote may start again, and the tab is free for it.
+    failing = null
+    const runId = (await started(t, tab, quote.quoteId)).res.json().runId as string
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(60)
+    // An answer the relay could not send did not count: its debit is credited back, and it may be given again.
+    expect((await report(t, tab, runId, { seq: 1, state: "awaiting_answer", question: { id: "q1", kind: "extra", text: "Add the creative pass?", extraCredits: 40 } })).statusCode).toBe(204)
+    failing = "run_answer"
+    const answered = await agentInject(t, { method: "POST", url: `${runsUrl(tab.sessionId)}/${runId}/answer`, payload: { answer: "yes" } })
+    expect([answered.statusCode, answered.json().error.code]).toEqual([503, "store_unavailable"])
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(60)
+    expect((await t.runs.runOf(tab.sessionId, runId))!.answered).toBeNull()
+    failing = null
+    const yes = await answeredAs(t, tab, { method: "POST", url: `${runsUrl(tab.sessionId)}/${runId}/answer`, payload: { answer: "yes" } }, { ok: true, result: { answered: true } })
+    expect(yes.res.json()).toEqual({ runId, questionId: "q1", answer: "yes" })
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(100)
+    await tab.detach()
   })
 })
 

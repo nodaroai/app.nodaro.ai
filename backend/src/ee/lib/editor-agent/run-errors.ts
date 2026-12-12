@@ -18,21 +18,43 @@ const fixed = (s: string) => () => s
 const READ_RUN = "Call editor_get_run with the run_id the start answered (get_editor_session names the session's newest run)."
 const runNamed = (d: Details): string => (text(d.runId) ? `editor_get_run with run_id ${text(d.runId)}` : "get_editor_session, whose run names the session's newest run, then editor_get_run")
 
+/**
+ * What ends a run whose stop the tab does not answer either: a reloaded tab holds no run, so the run ends
+ * interrupted (keeping its debit) and the tab is free; the session's end deletes its runs and its limit.
+ */
+const STOP_UNANSWERED =
+  "If the stop gets no answer in time either, ask the person to reload the editor tab: the run then ends interrupted, still holding its debit. Or end the session with close_editor_session: its runs and its limit are deleted with it."
+
 /** Whether the details are a run command's (its kind as the server sent it). */
 export const isRunCommand = (d: Details): boolean => (RUN_COMMAND_KINDS as readonly unknown[]).includes(d.kind)
 
 /**
  * What to do when a run command's outcome is not known: read the run first.
- * A start is never sent again blind: that could start a second, paid run.
+ * A start is never sent again blind: that could start a second, paid run. Such
+ * a start keeps its run and its debit, and such an answer stays given, until
+ * the panel's report, a stop or the session's end settles it (decided
+ * 2026-12-12): the tab may have carried either out.
  */
 export function runLookFirst(d: Details): string {
   switch (d.kind) {
     case "run_start":
-      return `First call ${runNamed(d)}: the run started if it reads anything but failed. Start again (with a new quote: a quote is used once) only if it says it failed or never started.`
+      return (
+        `First call ${runNamed(d)}, and start no other run until it reads an end (done, stopped, failed, declined or interrupted): ` +
+        "the editor tab may have started it, and it holds its debit against the person's limit until then. " +
+        "Once it reads reading, listening, working or awaiting_answer, the tab started it: follow it. " +
+        "If it still reads starting a minute from now (or awaiting_person while the person sees nothing to allow in the panel), stop it with editor_stop_run. " +
+        `${STOP_UNANSWERED} ` +
+        "Start again, with a new quote (a quote is used once), only once it reads an end."
+      )
     case "run_answer":
-      return `First call ${runNamed(d)}: your answer went through if the question is gone. Answer again only if the same question still waits.`
+      return (
+        `First call ${runNamed(d)}: if the question is gone, the run took an answer (answered says whose). ` +
+        "If the same question still waits and answered names it as yours, your answer stays given, with what a yes holds of the person's limit, and cannot be sent again: " +
+        "the editor tab may not have taken it, so tell the person the question waits for them in the editor's Edit with AI panel. " +
+        "Answer again only if answered does not name that question."
+      )
     case "run_stop":
-      return `First call ${runNamed(d)}: it reads stopped once the run stopped. Send the stop again only if the run is still going.`
+      return `First call ${runNamed(d)}: it reads stopped once the run stopped. Send the stop again only if the run is still going. ${STOP_UNANSWERED}`
     default:
       return "Ask for the quote again: a quote is free."
   }

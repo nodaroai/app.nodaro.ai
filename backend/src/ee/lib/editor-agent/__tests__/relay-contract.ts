@@ -257,6 +257,38 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
     }
   })
 
+  it("an answer that cannot be read is never the tab's own refusal: a run command's is outcome_unknown with its ids, any other's editor_error", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      // None of them is an answer the replies route would send; the last one travels through the store.
+      const unreadable: unknown[] = ["not an answer", ["a list"], { ok: false }, { ok: false, error: { message: "no code" } }, { ok: "yes" }, "z".repeat(INLINE_ANSWER_MAX_BYTES + 10)]
+      let next = 0
+      const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1", { answer: () => unreadable[next] as TabReply })
+      for (; next < unreadable.length; next++) {
+        const label = String(next)
+        expect(await env.relay("a").send(record, "run_start", { runId: "run_1" }, { budgetMs: 5_000 }), label).toEqual({
+          status: "answered",
+          reply: { ok: false, refusal: { code: "outcome_unknown", details: { kind: "run_start", runId: "run_1" } } },
+        })
+        expect(await env.relay("a").send(record, "apply", { label: "Trim", batchId: "b_9", agent: "bot" }, { budgetMs: 5_000 }), label).toEqual({
+          status: "answered",
+          reply: { ok: false, refusal: { code: "editor_error" } },
+        })
+      }
+      // The tab's own refusal, in its words, still comes back as its own.
+      next = 0
+      unreadable[0] = { ok: false, error: { code: "quote_changed", message: "The price went up.", details: { quote: { total: 70 } } } }
+      expect(await env.relay("a").send(record, "run_start", { runId: "run_1" }, { budgetMs: 5_000 })).toEqual({
+        status: "answered",
+        reply: { ok: false, error: { code: "quote_changed", message: "The price went up.", details: { quote: { total: 70 } } } },
+      })
+      await tab.detach()
+    } finally {
+      await env.close()
+    }
+  })
+
   it("a PUBLISH that fails on an edit: the call waits its budget out, and is answered outcome_unknown only then", async () => {
     const env = await envOf()
     try {

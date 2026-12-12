@@ -10,8 +10,8 @@ import { editorAgentInternalRoutes } from "../editor-agent-internal.js"
 import { editorAgentInternalRunsRoutes } from "../editor-agent-internal-runs.js"
 import { editorAgentRunsRoutes } from "../editor-agent-runs.js"
 import type { RunCharge } from "../../lib/editor-agent/run-wire.js"
-import type { Relay } from "../../lib/editor-agent/relay.js"
-import { buildTestApp, jwt, until, type TestApp } from "./editor-agent-test-app.js"
+import type { Relay, RelayOutcome, TabReply } from "../../lib/editor-agent/relay.js"
+import { ME, buildTestApp, jwt, until, type TestApp } from "./editor-agent-test-app.js"
 import { agentInject, pairedTab, type Tab, type Who } from "./editor-agent-agent-kit.js"
 
 /** What a tab that runs Edit with AI for agents names. */
@@ -40,11 +40,14 @@ export interface RunsApp extends TestApp {
   charges: Array<{ userId: string; jobIds: readonly string[] }>
 }
 
-export async function runsApp(opts: { runsOn?: boolean; logStream?: PassThrough; relay?: Relay; charge?: RunCharge | null } = {}): Promise<RunsApp> {
+export async function runsApp(
+  opts: { runsOn?: boolean; logStream?: PassThrough; relay?: Relay; relayOf?: (real: Relay) => Relay; charge?: RunCharge | null } = {},
+): Promise<RunsApp> {
   const charges: RunsApp["charges"] = []
   const runsOn = opts.runsOn ?? true
   const t = await buildTestApp(async (app, deps) => {
-    const relay = opts.relay ?? deps.relay
+    // `relayOf` wraps the routes' own relay (the one the tab's stream is attached to).
+    const relay = opts.relay ?? (opts.relayOf ? opts.relayOf(deps.relay) : deps.relay)
     await app.register(editorAgentRoutes, { store: deps.store, relay: deps.relay })
     await app.register(editorAgentInternalRoutes, { store: deps.store, relay, crew: true, runs: deps.runs, runsOn })
     await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn })
@@ -107,6 +110,60 @@ export function allow(t: TestApp, tab: Pick<Tab, "sessionId" | "panelSecret">, c
     headers: { ...headers, "x-editor-panel": tab.panelSecret },
     payload: { credits, ...(runId ? { runId } : {}) },
   })
+}
+
+/**
+ * The routes' real relay, waiting only `waitMs` for the kinds named (the tab is
+ * given half of it) while `active`, with every outcome it answered them with: a
+ * tab that does not answer meets the relay's own timeout, as it comes in
+ * production, without a test waiting the full budget.
+ */
+export function shortWait(kinds: readonly string[], waitMs = 1_500) {
+  const outcomes: RelayOutcome[] = []
+  const wait = {
+    outcomes,
+    active: true,
+    relayOf: (real: Relay): Relay => ({
+      ...real,
+      send: async (record, kind, args, sendOpts) => {
+        if (!wait.active || !kinds.includes(kind)) return real.send(record, kind, args, sendOpts)
+        const outcome = await real.send(record, kind, args, { ...sendOpts, budgetMs: waitMs })
+        outcomes.push(outcome)
+        return outcome
+      },
+    }),
+  }
+  return wait
+}
+
+/** A quote of PLAN the tab prices at 80. */
+export const TAB_QUOTE_80 = {
+  ...TAB_QUOTE,
+  parts: [
+    { part: "listen", credits: 25, estimate: false },
+    { part: "music", credits: 55, estimate: false },
+  ],
+  total: 80,
+}
+
+/** The tab's answer to `command`, posted as the panel posts it (whether or not its call still waits). */
+export function answerAsTab(t: TestApp, tab: Pick<Tab, "sessionId" | "panelSecret">, command: { commandId: string }, answer: Record<string, unknown>) {
+  return t.app.inject({
+    method: "POST",
+    url: `/v1/editor-agent/sessions/${tab.sessionId}/replies`,
+    headers: { ...jwt(), "x-editor-panel": tab.panelSecret },
+    payload: { commandId: command.commandId, ...answer },
+  })
+}
+
+/**
+ * `value` delivered as the answer to `command`, as it is: what the agent's call gets when the answer that comes
+ * back is not one the replies route would send (it always sends a readable one).
+ */
+export async function deliverUnreadable(t: TestApp, tab: Pick<Tab, "sessionId">, command: { commandId: string }, value: unknown) {
+  const pending = await t.otherProcess.takePending(tab.sessionId, command.commandId, ME)
+  expect(pending).not.toBeNull()
+  return t.otherProcess.deliver(pending!, command.commandId, value as TabReply)
 }
 
 /** The panel's report of a run. */
