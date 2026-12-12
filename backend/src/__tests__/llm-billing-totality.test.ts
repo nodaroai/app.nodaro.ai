@@ -250,9 +250,13 @@ const CHAIN_PINS: ReadonlyMap<string, readonly string[]> = new Map<string, reado
   ["lib/mcp/server.ts", ["routes/mcp.ts", "ee/copilot/turn-runner.ts", "lib/mcp/tools-built-once.ts", "scripts/compare-mcp-built-once.ts"]],
   ["lib/mcp/tools-built-once.ts", ["routes/mcp.ts", "scripts/compare-mcp-built-once.ts"]],
   ["routes/mcp.ts", ["app.ts"]],
-  // plugins: the loader and the daemons. The listing backfill loads them only for the
-  // estimate seam and the plugin-priced ids; it starts no plugin and makes no LLM call.
-  ["lib/private-plugins/load.ts", ["app.ts", "ee/scripts/backfill-llm-listing-prices.ts", "ee/workers/pipeline-worker.ts", "plugin-daemons.ts", "scripts/probe-script-critic.ts", "workers/video-worker.ts"]],
+  // plugins: the loader and the daemons. The listing backfills load them (through their shared
+  // entry, ee/lib/priced-script-entry.ts) only for the estimate seam and the plugin-priced ids;
+  // they start no plugin and make no LLM call.
+  ["lib/private-plugins/load.ts", ["app.ts", "ee/lib/priced-script-entry.ts", "ee/workers/pipeline-worker.ts", "plugin-daemons.ts", "scripts/probe-script-critic.ts", "workers/video-worker.ts"]],
+  // The pricing scripts' entry lives outside ee/scripts/ (every file there is an entry point, whose
+  // callers the walk never reads), so this pin holds: only a script loads the plugins through it.
+  ["ee/lib/priced-script-entry.ts", ["ee/scripts/"]],
   // D4 copilot: only its route enters it
   ["ee/copilot/", ["ee/routes/copilot.ts"]],
   ["ee/routes/copilot.ts", ["app.ts"]],

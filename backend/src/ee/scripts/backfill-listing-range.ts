@@ -37,6 +37,8 @@
  *
  * ENVIRONMENT: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, INTERNAL_ORCHESTRATOR_SECRET
  * (32+ characters), EDITION=cloud (the estimate prices the charged table only there).
+ * RUN IT where @nodaroai/cloud-plugins is installed (the app container): it loads
+ * the private plugins first and refuses without them (`ee/lib/priced-script-entry.ts`).
  *
  * Usage (dry run is the DEFAULT):
  *   cd backend && npm run backfill:listing-range -- --report ./listing-range.json
@@ -57,6 +59,7 @@ import { usecaseViewerForEveryone } from "../../lib/use-case/inner-availability.
 import { loadAvailabilityOverridesForScript } from "../../lib/availability-override.js"
 import { listingRefusalSkip } from "../../lib/listing-refusal.js"
 import { leftOutChoicesWrite, type LeftOutChoices } from "@nodaro/render-rules"
+import { exitWhenDone, loadPricingPlugins } from "../lib/priced-script-entry.js"
 
 // ---------------------------------------------------------------------------
 // Pure parts (tested in __tests__/backfill-listing-range.test.ts)
@@ -188,6 +191,9 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
     console.error("Refusing: this environment is not the Cloud edition (set EDITION=cloud). Outside it the estimate prices unmarked and without the admin price overrides.")
     return { ok: false, written: 0, rows: 0 }
   }
+  // The private plugins price parts of a graph (the UGC estimate, the ids only a plugin prices) — the
+  // server loads them at boot, so a ceiling priced without them is not the one a republish writes.
+  if (!(await loadPricingPlugins("range-backfill"))) return { ok: false, written: 0, rows: 0 }
   // A listing is priced as a general user's run (usecaseViewerForEveryone: Speaker Map and
   // Speaker Frames): read the deployment's availability first — a cold cache would read both as released.
   if (!(await loadAvailabilityOverridesForScript())) {
@@ -261,12 +267,6 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
 
 const invokedDirectly = typeof process.argv[1] === "string" && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (invokedDirectly) {
-  runRangeBackfill(parseRangeArgs(process.argv.slice(2)))
-    .then((r) => {
-      if (!r.ok) process.exitCode = 1
-    })
-    .catch((err) => {
-      console.error(err)
-      process.exitCode = 1
-    })
+  // Exits explicitly: the loaded private plugins hold handles that keep the event loop alive.
+  void exitWhenDone(() => runRangeBackfill(parseRangeArgs(process.argv.slice(2))))
 }
