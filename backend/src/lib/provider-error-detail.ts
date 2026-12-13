@@ -17,6 +17,7 @@
 import { ERROR_DETAIL_MAX } from "./error-detail-max.js"
 import { adminOnlyDetail } from "./admin-only-detail.js"
 import { isProgramFailureText, stackHeadOf } from "./network-errors.js"
+import { engineFailureWords, pluginEngineFailureIn } from "./plugin-engine-failure.js"
 
 export { ERROR_DETAIL_MAX }
 
@@ -60,13 +61,28 @@ export function redactProviderDetail(raw: string | null | undefined): string | n
  *  (`isProgramFailureText`: a bug of ours, which the person reads as a plain
  *  sentence) answers its name, message and first stack lines instead, marked
  *  as kept for admins (`adminOnlyDetail`): where it was thrown, for the people
- *  who fix it, never for the job's owner. */
+ *  who fix it, never for the job's owner.
+ *
+ *  A failure thrown out of a private plugin's ENGINE function
+ *  (lib/plugin-engine-failure.ts: a built-in step called the engine in its own
+ *  job) is the engine's own, written for operators: its detail is marked as
+ *  kept for admins too, whichever link of the chain carries it, and an engine
+ *  error with no `internalDetails` answers its own name and message that way,
+ *  so admins still read what the engine said. */
 export function providerDetailOf(err: unknown): string | null {
+  const engineFailure = pluginEngineFailureIn(err)
   let cur: unknown = err
   for (let depth = 0; cur && typeof cur === "object" && depth < 8; depth++) {
     const details = (cur as { internalDetails?: unknown }).internalDetails
-    if (typeof details === "string") return redactProviderDetail(details)
+    if (typeof details === "string") {
+      const redacted = redactProviderDetail(details)
+      return engineFailure ? adminOnlyDetail(redacted) : redacted
+    }
     cur = (cur as { cause?: unknown }).cause
+  }
+  if (engineFailure) {
+    const words = engineFailureWords(engineFailure)
+    if (words !== null) return adminOnlyDetail(redactProviderDetail(words))
   }
   return programFailureDetailOf(err)
 }

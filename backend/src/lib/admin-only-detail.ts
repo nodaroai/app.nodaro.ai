@@ -25,7 +25,10 @@ import { ERROR_DETAIL_MAX } from "./error-detail-max.js"
  * toolkit's failure writers (`tk.jobs.markJobFailed*`). And in one more for
  * words that are not a plugin's: the jobs failure writer (`job-failure.ts`)
  * keeps the JavaScript engine's own error text this way when its caller gave
- * no detail. `provider-words-totality.test.ts` holds all three.
+ * no detail. And where an error becomes a job's detail (`providerDetailOf`,
+ * provider-error-detail.ts), for a failure thrown out of a private plugin's
+ * engine function in a built-in step's job (lib/plugin-engine-failure.ts).
+ * `provider-words-totality.test.ts` holds them all.
  */
 export const ADMIN_ONLY_DETAIL_PREFIX = "[admin only] "
 

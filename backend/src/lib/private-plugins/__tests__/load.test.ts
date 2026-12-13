@@ -62,6 +62,7 @@ vi.mock(import("@/lib/concurrency-lanes/registry.js"), async (importOriginal) =>
 // ---------------------------------------------------------------------------
 
 import { getPluginEngines, getPluginRecipes, getPluginServices, getPluginSupports, loadPrivatePlugins } from "../load.js"
+import { isPluginEngineFailure } from "../../plugin-engine-failure.js"
 import { pluginNodeVoiceReaderOf, pluginNodeVoiceReadersLoaded, _resetPluginNodeVoiceReadersForTests } from "../node-voices-registry.js"
 import { getPluginAdminPanels, _resetPluginAdminPanelsForTests } from "../admin-panels-registry.js"
 import { clearContentChecker, contentCheckToolsLoader, getContentChecker, getContentCheckSupplierLabels } from "@/lib/content-check.js"
@@ -208,8 +209,12 @@ describe("loadPrivatePlugins", () => {
     expect(result.handlers["voice-changer-pro"]).toBe(handlerFn)
     expect(result.loaded).toEqual(["voice-changer-pro"])
     expect(mockRegisterStaticCreditCosts).toHaveBeenCalledWith({ "some-plugin-node": 3 })
-    expect(result.engines.surround?.buildSurroundComposite).toBe(buildSurroundComposite)
-    expect(result.engines.surround?.harmonizeSurround).toBe(harmonizeSurround)
+    // The engines are handed out through functions that note a failure as the
+    // engine's own (lib/plugin-engine-failure.ts): each calls the plugin's.
+    await result.engines.surround?.buildSurroundComposite({ jobId: "j" } as never)
+    await result.engines.surround?.harmonizeSurround({ jobId: "k" } as never)
+    expect(buildSurroundComposite).toHaveBeenCalledWith({ jobId: "j" })
+    expect(harmonizeSurround).toHaveBeenCalledWith({ jobId: "k" })
     expect(result.prompts).toEqual({ "some.prompt.key": "You are a test prompt." })
     expect(mockRegisterPipelinePrompts).toHaveBeenCalledWith({
       "some.prompt.key": "You are a test prompt.",
@@ -234,7 +239,9 @@ describe("loadPrivatePlugins", () => {
 
     expect(exit).not.toHaveBeenCalled()
     expect(result.loaded).toEqual(["plugin-a", "plugin-b"])
-    expect(result.engines.surround).toBe(surroundEngine)
+    await result.engines.surround?.buildSurroundComposite({ jobId: "j" } as never)
+    expect(surroundEngine.buildSurroundComposite).toHaveBeenCalledWith({ jobId: "j" })
+    expect(Object.keys(result.engines.surround ?? {}).sort()).toEqual(["buildSurroundComposite", "harmonizeSurround"])
     expect(result.prompts).toEqual({ "shared.key": "from B", "a.only": "only A", "b.only": "only B" })
     // registerPipelinePrompts is called once PER PLUGIN with that plugin's own
     // slice (not the merged accumulator) — the registry itself does the
@@ -250,12 +257,35 @@ describe("loadPrivatePlugins", () => {
     })
   })
 
+  it("every engine function, from the result and from the registry, notes what it throws as an engine failure", async () => {
+    const boom = new Error("engine: an internal step failed")
+    const later = new Error("engine: another internal step failed")
+    const thrown = new Error("engine: thrown at once")
+    const plugin = makePlugin({
+      engines: () => ({
+        surround: { buildSurroundComposite: vi.fn().mockRejectedValue(boom), harmonizeSurround: vi.fn().mockRejectedValue(later) },
+        smartCut: { findBoundary: vi.fn(() => { throw thrown }) },
+      }),
+    })
+    const result = await loadPrivatePlugins({ toolkit: fakeToolkit, importer: async () => ({ contractVersion: 1, plugins: [plugin] }) })
+    expect(isPluginEngineFailure(boom)).toBe(false)
+    await expect(result.engines.surround!.buildSurroundComposite({} as never)).rejects.toBe(boom)
+    expect(isPluginEngineFailure(boom)).toBe(true)
+    // The registry hands out the same objects, so a step that reads it is covered alike.
+    expect(getPluginEngines().surround).toBe(result.engines.surround)
+    await expect(getPluginEngines().surround!.harmonizeSurround({} as never)).rejects.toBe(later)
+    expect(isPluginEngineFailure(later)).toBe(true)
+    expect(() => (result.engines.smartCut!.findBoundary as unknown as () => unknown)()).toThrow(thrown)
+    expect(isPluginEngineFailure(thrown)).toBe(true)
+  })
+
   it("publishes optional scene engines and clears them after a degraded reload", async () => {
     const scene3d = { capabilities: vi.fn(), generate: vi.fn(), edit: vi.fn() }
     await loadPrivatePlugins({ toolkit: fakeToolkit, importer: async () => ({
       contractVersion: 1, plugins: [makePlugin({ engines: () => ({ scene3d }) })],
     }) })
-    expect(getPluginEngines().scene3d).toBe(scene3d)
+    await (getPluginEngines().scene3d as unknown as { generate: (input: unknown) => unknown }).generate({ scene: 1 })
+    expect(scene3d.generate).toHaveBeenCalledWith({ scene: 1 })
     process.env.PRIVATE_MODULES = "optional"
     await loadPrivatePlugins({ toolkit: fakeToolkit, importer: async () => { throw new Error("unavailable") } })
     expect(getPluginEngines().scene3d).toBeUndefined()

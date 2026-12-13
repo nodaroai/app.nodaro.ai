@@ -133,6 +133,7 @@ export { getPluginServices } from "./services-registry.js"
 import { setPluginJobTypes, setPluginServices } from "./services-registry.js"
 export { getPluginEngines } from "./engine-registry.js"
 import { setPluginEngines } from "./engine-registry.js"
+import { markingEngineFailures } from "../plugin-engine-failure.js"
 export { getPluginRecipes } from "./recipe-registry.js"
 import { setPluginRecipes } from "./recipe-registry.js"
 export { getPluginSupports } from "./supports-registry.js"
@@ -320,7 +321,7 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   const getToolkit = makeToolkitGetter(opts.toolkit, workerApp ? { workerApp } : {})
   const handlers: Record<string, PluginHandlerFn> = {}
   const loaded: string[] = []
-  const engines: PluginEngines = {}
+  const contributedEngines: PluginEngines = {}
   const prompts: PromptTable = {}
   const services: PluginServices = {}
   const recipes: RecipeTable = {}
@@ -367,7 +368,7 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
         await applyStaticCreditCosts(plugin.staticCreditCosts())
       }
       if (plugin.engines) {
-        Object.assign(engines, plugin.engines(toolkitForPlugin(getToolkit(), plugin.name)))
+        Object.assign(contributedEngines, plugin.engines(toolkitForPlugin(getToolkit(), plugin.name)))
       }
       if (plugin.services) {
         const pluginServices = plugin.services(toolkitForPlugin(getToolkit(), plugin.name))
@@ -405,6 +406,12 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   }
 
   applyJobLanes(Object.keys(handlers), jobLanes)
+
+  // The engines as every caller receives them, from the result and from the
+  // registry alike: each function notes what it throws as an engine failure
+  // (lib/plugin-engine-failure.ts), so a built-in step that calls one keeps
+  // the engine's words for admins. Made once: both hand out the same objects.
+  const engines = markingEngineFailures(contributedEngines)
 
   setPluginServices(services)
   // The content check's registry: in every process that loads plugins (the API

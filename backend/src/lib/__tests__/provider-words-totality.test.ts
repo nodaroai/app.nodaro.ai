@@ -73,6 +73,15 @@
  *     handler ran, and the plugin toolkit's failure writers) mark it, and no
  *     other file spells the mark; and a read of a workflow serves its saved
  *     nodes through the one shape that leaves marked words out.
+ * 11. A PRIVATE ENGINE'S WORDS IN A BUILT-IN STEP'S JOB (decided 2026-12-14):
+ *     a plugin's engine functions are called by built-in steps in jobs of
+ *     built-in types, which rule 10's job-type test never sees. So the loader
+ *     hands every engine out through `markingEngineFailures`
+ *     (lib/plugin-engine-failure.ts), from its result and from the registry
+ *     alike, and nothing else publishes an engine; `providerDetailOf` marks
+ *     the detail of a failure thrown out of one as kept for admins; and
+ *     `userFacingMessage` reads an engine error's raw message as a plain
+ *     sentence.
  *
  * What the nets cannot see, stated: a column list built in one file and
  * selected in another (the file that spells the column is the one classified,
@@ -1180,6 +1189,28 @@ describe("a private plugin's words are kept for admins (decided 2026-12-13)", ()
     // lib/job-failure.ts keeps it for a writer that passed only the text and
     // no detail of its own.
     expect(marking, "a new writer of words kept for admins: say here why its words are a plugin's").toEqual(["lib/job-failure.ts", "lib/private-plugins/toolkit.ts", "lib/provider-error-detail.ts", "workers/video-worker.ts"])
+  }, SCAN_TIMEOUT_MS)
+
+  it("a private engine's failure in a built-in step's job: every engine is handed out noting its failures, and the two error-to-text helpers read the note", () => {
+    const loader = codeOf("lib/private-plugins/load.ts")
+    // One place makes the engines callers receive, and both ways out of the loader hand out that one value.
+    expect(loader.match(/\bmarkingEngineFailures\(/g) ?? [], "the loader wraps the contributed engines once").toHaveLength(1)
+    expect(loader).toMatch(/const engines = markingEngineFailures\(contributedEngines\)/)
+    expect(loader).toMatch(/Object\.assign\(contributedEngines, plugin\.engines\(/)
+    expect(loader, "the registry receives the wrapped engines").toMatch(/setPluginEngines\(engines\)/)
+    expect(loader, "nothing hands out the engines as the plugin contributed them").not.toMatch(/setPluginEngines\(contributedEngines\)|engines: contributedEngines/)
+    // No other file publishes an engine, or reads a plugin's `engines(` itself.
+    const publishers = shipped().filter((f) => /\bsetPluginEngines\s*\(/.test(f.code)).map((f) => f.rel).sort()
+    expect(publishers, "an engine reaches a caller through the loader only").toEqual(["lib/private-plugins/engine-registry.ts", "lib/private-plugins/load.ts"])
+    const readers = shipped().filter((f) => /\bplugin\.engines\s*\(/.test(f.code)).map((f) => f.rel)
+    expect(readers).toEqual(["lib/private-plugins/load.ts"])
+    // The detail: marked for a failure on the chain that an engine function threw.
+    const detail = bodyOf(codeOf("lib/provider-error-detail.ts"), "providerDetailOf")
+    expect(detail).toMatch(/const engineFailure = pluginEngineFailureIn\(err\)/)
+    expect(detail).toMatch(/return engineFailure \? adminOnlyDetail\(redacted\) : redacted/)
+    expect(detail).toMatch(/adminOnlyDetail\(redactProviderDetail\(words\)\)/)
+    // The sentence: an engine error's raw message is never the owner's.
+    expect(bodyOf(codeOf("lib/user-facing-error.ts"), "userFacingMessage")).toMatch(/engineMessageIsRaw\(err\) \? PROGRAM_FAILURE_MESSAGE : undefined/)
   }, SCAN_TIMEOUT_MS)
 
   it("a read of a workflow serves its saved nodes through the shape that leaves marked words out", () => {
