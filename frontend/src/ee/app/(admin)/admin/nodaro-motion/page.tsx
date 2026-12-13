@@ -119,7 +119,7 @@ import { PrismReferenceAudioSelect } from "../trends/components/PrismReferenceAu
 import { prismReferenceAudioHeldIssues, prismReferenceAudioSaved } from "../trends/prism-reference-audio"
 import { PulseReferenceAudioSelect } from "../trends/components/PulseReferenceAudioSelect"
 import { pulseReferenceAudioHeldIssues, pulseReferenceAudioSaved } from "../trends/pulse-reference-audio"
-import { maskingIssues } from "../trends/model"
+import { PRECISE_BLUR_STRENGTH_PCT_BOUNDS, maskingIssues } from "../trends/model"
 import { layersOfSetting } from "../trends/face-mesh-layers"
 import {
   environmentsThatCannotBlurDepth,
@@ -128,8 +128,10 @@ import {
   environmentsThatCannotDrawModelSizes,
   environmentsThatCannotDrawFaceMesh,
   environmentsThatCannotDrawFaceMeshParts,
+  environmentsThatCannotBlurTo,
   environmentsThatCannotFillNone,
   environmentsThatCannotForceStyle,
+  fillSolidMissing as fillSolidMissingOf,
   environmentsThatCannotHideBodies,
   faceMeshMinFaceHeightMissing,
   environmentsThatCannotDrawFaceMeshLayers,
@@ -229,6 +231,10 @@ export default function AdminNodaroMotionPage() {
   // The Precise column's fill None (the faces as filmed, the face mesh alone) and a depth fill's blur, likewise
   // (the Motion column never offers them: a direct Motion run does not draw them).
   const fillNoneMissingIn = environmentsThatCannotFillNone(envs.data)
+  // The Precise column's fill Solid (flat grey) and a blur above 5 % likewise, by engine and by platform (an older app's
+  // Precise schema would drop the engine's whole entry).
+  const fillSolidMissing = fillSolidMissingOf(envs.data)
+  const heavyBlur = { bounds: PRECISE_BLUR_STRENGTH_PCT_BOUNDS, missingFor: (pct: number) => environmentsThatCannotBlurTo(envs.data, pct) }
   const depthFillBlurMissingIn = environmentsThatCannotBlurDepthFill(envs.data)
   const saveMotion = useSaveNodaroMotionMotion()
   const pulseQuery = useNodaroMotionPulseAudio()
@@ -368,7 +374,8 @@ export default function AdminNodaroMotionPage() {
   const issues = [
     ...(data?.engines ?? []).flatMap((e) => {
       const m = draft[e.id]
-      return [...(m ? maskingIssues(m) : []), ...motionIssues(motionDraft[e.id])].map((i) => `${e.name}: ${i}`)
+      // The Precise setting takes the heavier blur (up to 20 %); the Motion setting a trend's bound (`motionIssues`).
+      return [...(m ? maskingIssues(m, { blurStrengthPct: PRECISE_BLUR_STRENGTH_PCT_BOUNDS }) : []), ...motionIssues(motionDraft[e.id])].map((i) => `${e.name}: ${i}`)
     }),
     // A setting every environment shares, held only at a resolution it changed (the server would refuse it): a stored
     // value an environment lost never holds the other resolutions or the page's other saves.
@@ -602,6 +609,8 @@ export default function AdminNodaroMotionPage() {
                       faceMeshLayersMissing={preciseFaceMeshLayersMissing}
                       fillNoneMissingIn={fillNoneMissingIn}
                       depthFillBlurMissingIn={depthFillBlurMissingIn}
+                      fillSolidMissing={fillSolidMissing}
+                      heavyBlur={heavyBlur}
                       onChange={(m) =>
                         setDraft((d) => {
                           const out = { ...d }

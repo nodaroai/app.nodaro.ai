@@ -517,7 +517,7 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
 const handleMaskComposite: HandlerFn = async function handleMaskComposite(job, ctx) {
   const data = job.data as { jobId: string; foregroundUrl?: string; backgroundUrl: string; maskUrl: string } & Record<string, unknown>
   const settings = resolveMaskCompositeSettings(data)
-  // Pixelate / blur fill from the background: no foreground is needed (one sent is ignored).
+  // Pixelate / blur / solid fill from the background: no foreground is needed (one sent is ignored).
   const usesForeground = maskCompositeUsesForeground(settings.fill)
   if ((usesForeground && !data.foregroundUrl) || !data.backgroundUrl || !data.maskUrl) {
     throw new DeterministicJobError(
@@ -526,7 +526,7 @@ const handleMaskComposite: HandlerFn = async function handleMaskComposite(job, c
         : "Mask Composite needs a background video and a mask video.",
     )
   }
-  // The audio the render carries (pixelate / blur: always the background's), not the stored choice.
+  // The audio the render carries (pixelate / blur / solid: always the background's), not the stored choice.
   console.log(`[worker] mask-composite ${ctx.jobId} (fill ${settings.fill}, fit ${settings.backgroundFit}, audio ${maskCompositeEffectiveAudioSource(settings)}${settings.invertMask ? ", inverted" : ""})`)
   const result = await maskComposite({
     ...(usesForeground ? { foregroundUrl: data.foregroundUrl } : {}),

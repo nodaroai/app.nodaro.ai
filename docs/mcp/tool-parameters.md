@@ -2465,9 +2465,9 @@ Needs `workflows:execute`.
 | `feather` | integer |  | Edge softening, px (default 2). From 0 to 20. |
 | `grow` | integer |  | Grow (+) or shrink (−) the foreground region, px (default 0). From -10 to 10. |
 | `opacity` | number |  | How strongly the fill covers the background inside the mask, 0–1 (default 1 = fully). From 0 to 1. |
-| `fill` | string |  | What fills the mask (default video). One of `video`, `pixelate`, `blur`. |
+| `fill` | string |  | What fills the mask (default video); solid = flat mid grey. One of `video`, `pixelate`, `blur`, `solid`. |
 | `pixel_size_pct` | number |  | Pixelate block size, % of frame width (default 1.25). From 0.2 to 10. |
-| `blur_strength_pct` | number |  | Blur sigma, % of frame width (default 2). From 0.1 to 5. |
+| `blur_strength_pct` | number |  | Blur sigma, % of frame width (default 2). From 0.1 to 20. |
 | `background_fit` | string |  | How the background fills the foreground's frame (default cover). One of `cover`, `contain`, `stretch`. |
 | `audio_source` | string |  | Which sound the result carries (default foreground). One of `foreground`, `background`, `mix`, `none`. |
 | `user_request` | string |  | The user's latest message to you, word for word. At most 4000 characters. |

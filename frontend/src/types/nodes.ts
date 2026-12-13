@@ -5426,8 +5426,9 @@ export type MaskCompositeData = {
   /** How strongly the foreground covers the background inside the mask,
    *  0–1 (1 = fully). The panel shows it as a percent. */
   opacity?: number
-  /** What fills the masked area: `video` (the foreground; the default) or the
-   *  background itself, `pixelate`d or `blur`red — no foreground then. Optional:
+  /** What fills the masked area: `video` (the foreground; the default), the
+   *  background itself, `pixelate`d or `blur`red, or one flat mid grey
+   *  (`solid`) — no foreground for the last three. Optional:
    *  older saved nodes lack it, the normaliser defaults it. */
   fill?: MaskCompositeFill
   /** Pixelate block size, % of the frame width. */

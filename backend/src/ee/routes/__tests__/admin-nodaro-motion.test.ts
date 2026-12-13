@@ -288,6 +288,64 @@ describe("PUT /v1/admin/video-remake/masking", () => {
     expect(res.json().data.masking).toEqual(masking)
   })
 
+  it("saves the fill solid and a blur above 5 % only once every environment's engine and platform take them (the row is shared)", async () => {
+    const NEW = { castSwap: { ...HIDES.castSwap, maskFills: ["blur", "depth", "none", "solid"], blurStrengthPctMax: 20 } }
+    const TAKES = { preciseFillSolid: true, preciseBlurStrength20: true }
+    const put = (masking: unknown) => app.inject({ method: "PUT", url: "/v1/admin/video-remake/masking", headers: as, payload: { masking } })
+    const solid = { "nodaro-prism": { mode: "always", fill: "solid", target: "face" } }
+    const heavy = { "nodaro-pulse": { mode: "always", fill: "blur", blurStrengthPct: 20 } }
+    // Engines from before them (no maskFills, no blurStrengthPctMax), every platform taking them: refused, naming the engines.
+    h.envs = [envRow("production", HIDES, TAKES), envRow("staging", NEW, TAKES)]
+    const engineSolid = await put(solid)
+    expect(engineSolid.statusCode).toBe(409)
+    expect(engineSolid.json().error).toMatchObject({ code: "engine_unsupported", envs: ["production"], message: expect.stringMatching(/cannot cover the faces with a solid grey/) })
+    const engineBlur = await put(heavy)
+    expect(engineBlur.statusCode).toBe(409)
+    expect(engineBlur.json().error).toMatchObject({ code: "engine_unsupported", envs: ["production"], message: expect.stringMatching(/cannot blur faces by 20 %/) })
+    // An engine whose ceiling is lower than the blur asked for: refused too; one at or under it: saved.
+    h.envs = [envRow("production", { castSwap: { ...NEW.castSwap, blurStrengthPctMax: 12 } }, TAKES), envRow("staging", NEW, TAKES)]
+    expect((await put(heavy)).statusCode).toBe(409)
+    expect((await put({ "nodaro-pulse": { mode: "always", fill: "blur", blurStrengthPct: 12 } })).statusCode).toBe(200)
+    // Engines that take them, a platform that does not claim them: held (an older app's schema drops the whole entry).
+    h.envs = [envRow("production", NEW), envRow("staging", NEW, TAKES)]
+    const held = await put(solid)
+    expect(held.statusCode).toBe(422)
+    expect(held.json().error).toMatchObject({ code: "platform_unsupported", envs: ["production"], message: expect.stringMatching(/does not take the fill "Solid"/) })
+    h.envs = [envRow("production", NEW, { preciseFillSolid: true }), envRow("staging", NEW, TAKES)]
+    const heldBlur = await put(heavy)
+    expect(heldBlur.statusCode).toBe(422)
+    expect(heldBlur.json().error).toMatchObject({ code: "platform_unsupported", envs: ["production"], message: expect.stringMatching(/does not take a blur above 5 %/) })
+    // Carried where it is not read (masking off; a heavy blur kept under the depth fill): no engine is asked, but a
+    // platform that does not claim them still holds the save.
+    h.envs = [envRow("production", HIDES), envRow("staging", NEW, TAKES)]
+    expect((await put({ "nodaro-prism": { mode: "off", fill: "solid" } })).statusCode).toBe(422)
+    expect((await put({ "nodaro-prism": { mode: "always", fill: "depth", blurStrengthPct: 20 } })).statusCode).toBe(422)
+    h.envs = [envRow("production", HIDES, TAKES), envRow("staging", NEW, TAKES)]
+    expect((await put({ "nodaro-prism": { mode: "off", fill: "solid" } })).statusCode).toBe(200)
+    expect((await put({ "nodaro-prism": { mode: "always", fill: "depth", blurStrengthPct: 20 } })).statusCode).toBe(200)
+    const count = h.upserts.length
+    // Everything takes them: both saved as sent.
+    h.envs = [envRow("production", NEW, TAKES), envRow("staging", NEW, TAKES)]
+    const both = { ...solid, ...heavy }
+    const saved = await put(both)
+    expect(saved.statusCode).toBe(200)
+    expect(saved.json().data.masking).toEqual(both)
+    expect(h.upserts).toHaveLength(count + 1)
+    // 21 % is past the setting's own bound: 400, whatever the environments.
+    expect((await put({ "nodaro-pulse": { mode: "always", blurStrengthPct: 21 } })).statusCode).toBe(400)
+  })
+
+  it("a blur within 5 % and the other fills ask no engine about them (an unrecorded environment does not block them)", async () => {
+    h.envs = [envRow("production", HIDES)]
+    const res = await app.inject({
+      method: "PUT",
+      url: "/v1/admin/video-remake/masking",
+      headers: as,
+      payload: { masking: { "nodaro-pulse": { mode: "always", fill: "blur", blurStrengthPct: 5 }, "nodaro-prism": { mode: "always", fill: "depth" } } },
+    })
+    expect(res.statusCode).toBe(200)
+  })
+
   it("refuses the fill none without the face mesh (400 fill_none_needs_face_mesh), writing nothing", async () => {
     const res = await app.inject({ method: "PUT", url: "/v1/admin/video-remake/masking", headers: as, payload: { masking: { "nodaro-pulse": { mode: "always", fill: "none" } } } })
     expect(res.statusCode).toBe(400)

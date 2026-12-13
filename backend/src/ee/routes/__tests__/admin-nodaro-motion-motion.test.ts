@@ -388,6 +388,24 @@ describe("PUT /v1/admin/video-remake/motion", () => {
     }
   })
 
+  it("refuses the fill solid on Faces hidden and a blur above 5 % (the Precise setting's alone), writing nothing", async () => {
+    const NEW = { ...HIDES, maskFills: ["blur", "depth", "none", "solid"], blurStrengthPctMax: 20 }
+    h.envs = [envRow("production", NEW), envRow("staging", NEW)]
+    const solid = await put({ "nodaro-pulse": { masking: { mode: "auto", fill: "solid" } } })
+    expect(solid.statusCode).toBe(400)
+    expect(solid.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/^motion\.nodaro-pulse\.masking\.fill: The fill "solid" .* is the Precise setting's alone/) })
+    const heavy = await put({ "nodaro-prism": { masking: { mode: "always", blurStrengthPct: 12 } } })
+    expect(heavy.statusCode).toBe(400)
+    expect(heavy.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/blurStrengthPct: A blur above 5 % is the Precise setting's alone/) })
+    expect(h.upserts).toEqual([])
+    // Refused carried at all, even where not read (an older platform would drop the shared row's entry for it).
+    expect((await put({ "nodaro-prism": { masking: { mode: "always", source: "full-depth", fill: "solid" } } })).statusCode).toBe(400)
+    expect((await put({ "nodaro-prism": { masking: { mode: "off", fill: "depth", blurStrengthPct: 20 } } })).statusCode).toBe(400)
+    expect(h.upserts).toEqual([])
+    // Not refused: a blur within 5 %.
+    expect((await put({ "nodaro-prism": { masking: { mode: "always", fill: "blur", blurStrengthPct: 5 } } })).statusCode).toBe(200)
+  })
+
   it("refuses a depth blur past 40, below 0 or not whole, and an unknown part, writing nothing", async () => {
     for (const masking of [
       { mode: "always", source: "full-depth", depthBlur: 41 },

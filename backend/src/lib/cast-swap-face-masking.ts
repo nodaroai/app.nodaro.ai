@@ -34,6 +34,8 @@ import {
 } from "@nodaro/shared/media"
 // Internal only (render-rules, not an Apache grant): a trend face mask's marks and source modes.
 import {
+  CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX,
+  CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS,
   CAST_SWAP_DEPTH_BLUR_BOUNDS,
   CAST_SWAP_FACE_MASK_MARK_LABELS,
   CAST_SWAP_FACE_MASK_MARK_LIMITS,
@@ -57,9 +59,16 @@ export type FaceMaskingMode = "off" | "always" | "auto"
  * Precise setting's alone, never a trend's; the Motion setting's save
  * refuses it, `motionMaskingPreciseOnlyProblem`): found exactly the same way but NOT
  * covered — the clip keeps them as filmed and only the face mesh is drawn on
- * them, so it needs `faceMesh: true` (`FILL_NONE_NEEDS_FACE_MESH`).
+ * them, so it needs `faceMesh: true` (`FILL_NONE_NEEDS_FACE_MESH`). And
+ * `"solid"` (decided 2026-12-13; the Precise setting's alone too, refused by
+ * the Motion setting's save and never a trend's): the faces covered with one
+ * flat mid grey, nothing of them left to read. Sent only to an engine that
+ * declares it in `castSwap.maskFills` (`withFillSolidFor`).
  */
-export type FaceMaskingFill = "blur" | "depth" | "none"
+export type FaceMaskingFill = "blur" | "depth" | "none" | "solid"
+
+/** The fills a Video Remake setting may name (Precise; the Motion setting's save refuses `"none"` and `"solid"`). */
+export const FACE_MASKING_FILLS = ["blur", "depth", "none", "solid"] as const satisfies readonly FaceMaskingFill[]
 /** What a mask covers: `"head"` (default: hair and people seen from behind too), `"face"` (the hair stays visible) or `"body"` (the whole person: hidden with faces hidden, kept with keep people; never full depth). */
 export type FaceMaskingTarget = CastSwapFaceMaskTarget
 /**
@@ -150,7 +159,12 @@ export interface FaceMasking {
    * (or all 0) = no margins.
    */
   zone?: FaceMaskingZone | null
-  /** The blur's strength, 0.1–5 % of the frame's width. */
+  /**
+   * The blur's strength, a % of the frame's width: 0.1–5 in a trend's and the
+   * Motion setting (`CAST_SWAP_FACE_MASKING_BOUNDS.blurStrengthPct`), 0.1–20
+   * in the Precise setting (`CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS`),
+   * sent no higher than the engine takes (`withBlurStrengthFor`).
+   */
   blurStrengthPct?: number
   /** How sure the face finder must be, 0.05–0.95. */
   threshold?: number
@@ -355,6 +369,7 @@ const faceMaskingShape = {
   minFaceHeightPct: pct.optional(),
   maxFaceHeightPct: pct.optional(),
   zone: faceMaskingZoneSchema.nullable().optional(),
+  // A trend's blur stays within what every engine takes; the Precise setting's goes higher (`nodaroMotionShape`).
   blurStrengthPct: within(CAST_SWAP_FACE_MASKING_BOUNDS.blurStrengthPct).optional(),
   threshold: within(CAST_SWAP_FACE_MASKING_BOUNDS.threshold).optional(),
   faceMesh: z.boolean().optional(),
@@ -440,8 +455,11 @@ function fillNoneRules(m: FaceMasking, ctx: z.RefinementCtx): void {
 
 /** The Video Remake settings' own keys (Precise and Motion; a trend's setting takes none of them). */
 const nodaroMotionShape = {
-  // Beside the blur and the depth fill, `"none"`: the faces found but kept as filmed (`fillNoneRules`).
-  fill: z.enum(["blur", "depth", "none"]).optional(),
+  // Beside the blur and the depth fill, `"none"`: the faces found but kept as filmed (`fillNoneRules`), and
+  // `"solid"`: the faces covered with flat grey. Both the Precise setting's alone (the Motion save refuses them).
+  fill: z.enum(FACE_MASKING_FILLS).optional(),
+  // Up to 20 % (the Motion save refuses above `CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX`); sent no higher than the engine takes.
+  blurStrengthPct: within(CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS).optional(),
   depthBlur: z.int().min(CAST_SWAP_DEPTH_BLUR_BOUNDS.min).max(CAST_SWAP_DEPTH_BLUR_BOUNDS.max).optional(),
   faceMeshParts: z.enum(FACE_MASKING_FACE_MESH_PARTS).optional(),
 }
@@ -472,8 +490,9 @@ function faceMeshLayersRules(m: FaceMasking, ctx: z.RefinementCtx): void {
  * a depth mode is a trend's (a direct run picks `style` instead), so any
  * `source` but `"faces"` is refused here. Beside the shared keys it takes the
  * face mesh's `faceMeshParts`, or (2026-12-03) its `faceMeshLayers` in their
- * place, the fill `"none"` (with the face mesh on) and the depth fill's
- * `depthBlur` (only with the fill `"depth"`: the one depth it draws).
+ * place, the fill `"none"` (with the face mesh on), the fill `"solid"` and a
+ * blur up to 20 % (2026-12-13), and the depth fill's `depthBlur` (only with
+ * the fill `"depth"`: the one depth it draws).
  */
 export const faceMaskingSchema: z.ZodType<FaceMasking> = z
   // Never `growPct`: the face grow is its own row (nodaro-motion-face-grow-setting.ts), merged in only where an engine is answered.
@@ -495,8 +514,8 @@ export const faceMaskingSchema: z.ZodType<FaceMasking> = z
  * ones (decided 2026-11-02): full depth's `depthBlur` (whole steps within
  * `CAST_SWAP_DEPTH_BLUR_BOUNDS`) and the face mesh's `faceMeshParts`, or
  * (2026-11-06) its `faceMeshLayers` in their place (the Precise setting's too since 2026-12-03). The
- * shape also reads the fill `"none"` and a depth fill's blur (the Precise
- * setting's keys), but its save refuses both on Faces hidden (400,
+ * shape also reads the fills `"none"` and `"solid"`, a blur above 5 % and a
+ * depth fill's blur (the Precise setting's), but its save refuses them on Faces hidden (400,
  * `motionMaskingPreciseOnlyProblem` in ee/lib/nodaro-motion-fill-none.ts): a
  * direct Motion run does not draw them.
  */
@@ -1019,6 +1038,73 @@ export function withFillNoneFor<T extends FaceMasking>(m: T, cs: { readonly mask
 }
 
 /**
+ * Whether the setting covers the faces it finds with flat grey: on (not
+ * "off"), faces hidden, `fill: "solid"`.
+ */
+export function fillSolidOn(m: Pick<FaceMasking, "mode" | "source" | "fill"> | undefined): boolean {
+  return !!m && m.mode !== "off" && faceMaskingSourceOf(m) === "faces" && m.fill === "solid"
+}
+
+/**
+ * Whether a (loaded or recorded) Cast Swap engine draws the fill `"solid"`
+ * (`"solid"` in `castSwap.maskFills`, the fills it lists). Absent ⇒ an engine
+ * from before the list, whose strict schema refuses the value (the whole
+ * entry): it is never sent one.
+ */
+export function engineDrawsFillSolid(cs: { readonly maskFills?: readonly FaceMaskingFill[] } | undefined): boolean {
+  return (cs?.maskFills ?? []).includes("solid")
+}
+
+/**
+ * The setting as an engine is sent it, solid-fill-wise: a `"solid"` fill goes
+ * as it is to an engine that draws it (`engineDrawsFillSolid`); to any other
+ * the `fill` key is left out, so the faces are still covered by that engine's
+ * default fill, the blur (never `{ mode: "off" }`: a grey asked for is a
+ * stronger cover, never none). Any other setting is returned unchanged.
+ */
+export function withFillSolidFor<T extends FaceMasking>(m: T, cs: { readonly maskFills?: readonly FaceMaskingFill[] } | undefined): T {
+  if (m.fill !== "solid" || engineDrawsFillSolid(cs)) return m
+  const { fill: _fill, ...rest } = m
+  return rest as T
+}
+
+/**
+ * The heaviest blur (`blurStrengthPct`) a (loaded or recorded) Cast Swap
+ * engine takes (`castSwap.blurStrengthPctMax`), never above the setting's
+ * own bound. Absent (or below the old bound) ⇒ an engine from before it,
+ * whose strict schema refuses a blur above
+ * `CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX` (the whole entry).
+ */
+export function engineBlurStrengthPctMaxOf(cs: { readonly blurStrengthPctMax?: number } | undefined): number {
+  const declared = cs?.blurStrengthPctMax
+  if (typeof declared !== "number" || !Number.isFinite(declared) || declared < CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX) {
+    return CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX
+  }
+  return Math.min(declared, CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS[1])
+}
+
+/**
+ * The blur a setting draws (`blurStrengthPct`, where the blur is the fill:
+ * on, faces hidden, `fill` blur or left out), or undefined.
+ */
+export function blurStrengthPctOfSetting(m: Pick<FaceMasking, "mode" | "source" | "fill" | "blurStrengthPct"> | undefined): number | undefined {
+  if (!m || m.mode === "off" || faceMaskingSourceOf(m) !== "faces" || (m.fill !== undefined && m.fill !== "blur")) return undefined
+  return typeof m.blurStrengthPct === "number" ? m.blurStrengthPct : undefined
+}
+
+/**
+ * The setting as an engine is sent it, blur-wise: a `blurStrengthPct` above
+ * what the engine takes (`engineBlurStrengthPctMaxOf`) is sent as that
+ * heaviest blur, read or not, so an engine's strict schema never refuses the
+ * entry for it. Any other setting is returned unchanged; else a new object.
+ */
+export function withBlurStrengthFor<T extends FaceMasking>(m: T, cs: { readonly blurStrengthPctMax?: number } | undefined): T {
+  const max = engineBlurStrengthPctMaxOf(cs)
+  if (typeof m.blurStrengthPct !== "number" || m.blurStrengthPct <= max) return m
+  return { ...m, blurStrengthPct: max }
+}
+
+/**
  * The setting as an engine is sent it, face-mesh-parts-wise: `faceMeshParts`
  * only when it is not the full mesh (`faceMeshPartsSent`) AND the engine
  * draws that part (`engineDrawsFaceMeshParts`); else no key at all (the full
@@ -1083,8 +1169,8 @@ export function withFaceMeshMinFaceHeightFor<T extends FaceMasking>(
 /**
  * THE normaliser of `growPct`: the face grow where it changes what is sent —
  * on (not "off"), faces hidden, target `"face"` (a head or a whole person is
- * covered whole already), a covering fill (blur, the default, or depth: the
- * fill `"none"` covers nothing to grow) and above 0. Undefined otherwise (no
+ * covered whole already), a covering fill (blur, the default, depth or
+ * solid: the fill `"none"` covers nothing to grow) and above 0. Undefined otherwise (no
  * grow: never sent), so a setting without it, or with 0, is sent exactly as
  * before the key existed.
  */

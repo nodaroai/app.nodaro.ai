@@ -295,6 +295,43 @@ describe("tk.settings: the depth colormap", () => {
   })
 })
 
+describe("tk.settings: the solid fill and the heavier blur", () => {
+  beforeEach(() => {
+    h.masking = null
+    h.motion = null
+    h.faceGrow = null
+    h.failed = false
+  })
+
+  it("answers the fill solid and a blur up to 20 % only to an engine that declares them; to any other, its default blur and at most 5 %", async () => {
+    h.masking = {
+      "nodaro-prism": { mode: "always", fill: "solid", target: "face", blurStrengthPct: 18 },
+      "nodaro-pulse": { mode: "always", fill: "blur", blurStrengthPct: 15 },
+    }
+    try {
+      setPluginSupports({ castSwap: { ...CS, maskFills: ["blur", "depth", "none", "solid"], blurStrengthPctMax: 20 } } as never)
+      const masking = await buildToolkit().settings!.nodaroMotionMasking!()
+      expect(masking!["nodaro-prism"]).toEqual({ mode: "always", fill: "solid", target: "face", blurStrengthPct: 18 })
+      expect(masking!["motion-pro"]).toEqual(masking!["nodaro-prism"])
+      expect(masking!["nodaro-pulse"]).toEqual({ mode: "always", fill: "blur", blurStrengthPct: 15 })
+      // An engine from before either: the faces still covered (its default blur), never off, and never more blur than it takes.
+      for (const castSwap of [CS, { ...CS, maskFills: ["blur", "depth", "none"] }]) {
+        setPluginSupports({ castSwap } as never)
+        const older = await buildToolkit().settings!.nodaroMotionMasking!()
+        expect(older!["nodaro-prism"], JSON.stringify(castSwap)).toEqual({ mode: "always", target: "face", blurStrengthPct: 5 })
+        expect(older!["nodaro-pulse"]).toEqual({ mode: "always", fill: "blur", blurStrengthPct: 5 })
+      }
+      // One that declares a lower ceiling than 20 gets that one.
+      setPluginSupports({ castSwap: { ...CS, maskFills: ["blur", "depth", "solid"], blurStrengthPctMax: 12 } } as never)
+      const lower = await buildToolkit().settings!.nodaroMotionMasking!()
+      expect(lower!["nodaro-prism"]).toEqual({ mode: "always", fill: "solid", target: "face", blurStrengthPct: 12 })
+      expect(lower!["nodaro-pulse"]).toEqual({ mode: "always", fill: "blur", blurStrengthPct: 12 })
+    } finally {
+      _resetPluginSupportsForTests()
+    }
+  })
+})
+
 describe("tk.settings: the depth model size", () => {
   beforeEach(() => {
     h.masking = null

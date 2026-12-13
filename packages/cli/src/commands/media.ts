@@ -1271,13 +1271,13 @@ clip's length. Feed the mask to \`nodaro media mask-composite\`.`)
 
   cmd
     .command("mask-composite <urls...>")
-    .description("put a foreground video over a background video through a mask video (white = foreground) — local compositor, no AI. Takes <foregroundUrl> <backgroundUrl> <maskUrl>; with --fill pixelate|blur, <backgroundUrl> <maskUrl>")
+    .description("put a foreground video over a background video through a mask video (white = foreground) — local compositor, no AI. Takes <foregroundUrl> <backgroundUrl> <maskUrl>; with --fill pixelate|blur|solid, <backgroundUrl> <maskUrl>")
     .option("--invert", "swap which side of the mask shows the foreground")
     .option("--feather <px>", `edge softening ${MASK_COMPOSITE_BOUNDS.FEATHER_MIN}–${MASK_COMPOSITE_BOUNDS.FEATHER_MAX} px (default ${MASK_COMPOSITE_DEFAULTS.feather})`, (v) => parseInt(v, 10))
     .option("--grow <px>", `grow (+) or shrink (−) the foreground region, ${MASK_COMPOSITE_BOUNDS.GROW_MIN}–${MASK_COMPOSITE_BOUNDS.GROW_MAX} px (default 0)`, (v) => parseInt(v, 10))
     .option("--background-fit <fit>", `${MASK_COMPOSITE_BACKGROUND_FITS.join(" | ")} (default ${MASK_COMPOSITE_DEFAULTS.backgroundFit})`)
     .option("--audio <source>", `${MASK_COMPOSITE_AUDIO_SOURCES.join(" | ")} (default ${MASK_COMPOSITE_DEFAULTS.audioSource})`)
-    .option("--fill <fill>", `what fills the mask: ${MASK_COMPOSITE_FILLS.join(" | ")} (default ${MASK_COMPOSITE_DEFAULTS.fill}; pixelate / blur use the background itself and take no foreground)`)
+    .option("--fill <fill>", `what fills the mask: ${MASK_COMPOSITE_FILLS.join(" | ")} (default ${MASK_COMPOSITE_DEFAULTS.fill}; pixelate / blur use the background itself, solid covers it with one flat grey, and the three take no foreground)`)
     .option("--pixel-size-pct <pct>", `pixelate block size, % of the frame width, ${MASK_COMPOSITE_BOUNDS.PIXEL_SIZE_PCT_MIN}–${MASK_COMPOSITE_BOUNDS.PIXEL_SIZE_PCT_MAX} (default ${MASK_COMPOSITE_DEFAULTS.pixelSizePct})`, (v) => Number(v))
     .option("--blur-strength-pct <pct>", `blur strength (sigma), % of the frame width, ${MASK_COMPOSITE_BOUNDS.BLUR_STRENGTH_PCT_MIN}–${MASK_COMPOSITE_BOUNDS.BLUR_STRENGTH_PCT_MAX} (default ${MASK_COMPOSITE_DEFAULTS.blurStrengthPct})`, (v) => Number(v))
     .option("--watch", "poll until the job completes")
@@ -1292,7 +1292,8 @@ Example:
 The result follows the FOREGROUND's size, frame rate and length; the background
 is fitted to that frame and loops when shorter; the mask holds its last frame.
 With --fill pixelate or blur the masked area is the background itself,
-pixelated or blurred, and the result follows the background.`)
+pixelated or blurred; with --fill solid it is one flat mid grey. Either way
+the result follows the background.`)
     .action(
       async (
         urls: string[],

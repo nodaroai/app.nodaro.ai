@@ -58,9 +58,10 @@
  * carries the key (`platformHoldOfFaceMeshMinFaceHeight`). An absent field is
  * never held.
  *
- * A save whose Faces hidden masking names the fill `"none"` or a blur on the
- * depth fill is 400 `validation_error`: both are the Precise setting's alone
- * (`motionMaskingPreciseOnlyProblem`), never kept here to be ignored.
+ * A save whose Faces hidden masking names the fill `"none"` or `"solid"`, a
+ * blur on the depth fill, or a blur above 5 % is 400 `validation_error`: they
+ * are the Precise setting's alone (`motionMaskingPreciseOnlyProblem`), never
+ * kept here to be ignored.
  *
  * Each save writes an `admin_actions` row (`update_nodaro_motion_motion`)
  * with the setting before and after.
@@ -167,7 +168,8 @@ export const NODARO_MOTION_MOTION_SECTION = defineNodaroMotionSettingsSection({
   prepare: (body) => {
     // A set of face mesh layers a parts value names is saved as that value (the full mesh: neither key).
     const motion = canonicalLayersOf(body.motion)
-    // The fill "none" and a depth fill's blur are the Precise setting's alone: refused here, never stored unused.
+    // The fills "none" and "solid", a depth fill's blur and a blur above 5 % are the Precise setting's alone:
+    // refused here, never stored unused.
     const preciseOnly = NODARO_MOTION_ENGINES.flatMap((engine) => {
       const problem = motionMaskingPreciseOnlyProblem(motion[engine]?.masking)
       return problem ? [{ path: `motion.${engine}.masking.${problem.field}`, message: problem.message }] : []

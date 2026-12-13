@@ -304,7 +304,7 @@ export function videoMaskClipSec(
 /**
  * The length, in seconds, a RUN estimate prices a Mask Composite at: its
  * leading video's (`maskCompositeLeadHandle`). The video fill reads the
- * foreground exactly as {@link videoSfxClipSec} does; pixelate / blur read
+ * foreground exactly as {@link videoSfxClipSec} does; pixelate / blur / solid read
  * the `background-video` wire only (a wired foreground is ignored by those
  * fills). `undefined` when that length is not known: the 300-second cap.
  */
@@ -315,7 +315,7 @@ export function maskCompositeLeadSec(
 ): number | undefined {
   const lead = maskCompositeLeadHandle(data)
   const wire = inputs.findIndex((e) => e.targetHandle === lead)
-  // The video fill falls back to the first wire with a known length (Video SFX's reading); pixelate / blur read the background only.
+  // The video fill falls back to the first wire with a known length (Video SFX's reading); pixelate / blur / solid read the background only.
   const sec = wire >= 0 ? secs[wire] : lead === "video" ? secs.find((s) => s !== undefined) : undefined
   // Mask Composite's own cap (the same 300 s as Video SFX today, but never tied to it).
   return sec === undefined ? undefined : Math.min(sec, MASK_COMPOSITE_BOUNDS.MAX_DURATION_SEC)

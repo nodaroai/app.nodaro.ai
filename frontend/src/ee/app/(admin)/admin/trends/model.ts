@@ -24,6 +24,7 @@ import {
 } from "@nodaro/shared/models"
 import {
   CAST_SWAP_DEPTH_BLUR_BOUNDS,
+  CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS,
   castSwapImagesSent,
   faceMaskMarkSlot,
   previewMayUseStoredRoleNames,
@@ -130,6 +131,13 @@ export function previewPromptBudget(
  */
 export const FACE_MASKING_DEFAULTS = CAST_SWAP_FACE_MASKING_DEFAULTS
 export const FACE_MASKING_BOUNDS = CAST_SWAP_FACE_MASKING_BOUNDS
+/**
+ * The blur strength a trend's and the Motion setting take (`[0.1, 5]` %,
+ * what every engine takes), and the Precise setting's heavier one (`[0.1, 20]`):
+ * the server's schemas read the same.
+ */
+export const TREND_BLUR_STRENGTH_PCT_BOUNDS = FACE_MASKING_BOUNDS.blurStrengthPct
+export const PRECISE_BLUR_STRENGTH_PCT_BOUNDS = CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS
 /** A full-depth setting's depth blur: whole steps, 0 (off) to 40 (`@nodaro/render-rules`, which the server's schema reads too). */
 export const DEPTH_BLUR_BOUNDS = CAST_SWAP_DEPTH_BLUR_BOUNDS
 export const ZONE_SIDES = ["leftPct", "rightPct", "topPct", "bottomPct"] as const satisfies ReadonlyArray<keyof AdminTrendFaceMaskingZone>
@@ -654,8 +662,14 @@ export function personMarkIssues(form: Pick<TrendForm, "slots" | "faceMasking">)
   return out
 }
 
-/** A face masking setting's out-of-range values, as sentences (Save is held on any). Also Admin → Video Remake's. */
-export function maskingIssues(m: AdminTrendFaceMasking): string[] {
+/**
+ * A face masking setting's out-of-range values, as sentences (Save is held on any). Also Admin → Video Remake's: its
+ * Precise column passes its heavier blur bound (`PRECISE_BLUR_STRENGTH_PCT_BOUNDS`); left out, a trend's.
+ */
+export function maskingIssues(
+  m: AdminTrendFaceMasking,
+  { blurStrengthPct = TREND_BLUR_STRENGTH_PCT_BOUNDS }: { blurStrengthPct?: readonly [number, number] } = {},
+): string[] {
   const out: string[] = []
   // Full depth reads the mode (its depth blur, and its face mesh's smallest face) only: whatever else is kept (from Faces
   // hidden) is neither shown nor sent.
@@ -671,7 +685,7 @@ export function maskingIssues(m: AdminTrendFaceMasking): string[] {
   }
   const outside = (v: number | undefined, [lo, hi]: readonly [number, number]) => v !== undefined && !(v >= lo && v <= hi)
   const range = ([lo, hi]: readonly [number, number]) => `${lo}–${hi}`
-  const { faceHeightPct, zonePct, blurStrengthPct, threshold } = FACE_MASKING_BOUNDS
+  const { faceHeightPct, zonePct, threshold } = FACE_MASKING_BOUNDS
   if (outside(m.minFaceHeightPct, faceHeightPct)) out.push(`Face masking: the smallest face height is ${range(faceHeightPct)} %.`)
   if (outside(m.maxFaceHeightPct, faceHeightPct)) out.push(`Face masking: the largest face height is ${range(faceHeightPct)} %.`)
   else if (m.maxFaceHeightPct !== undefined && m.maxFaceHeightPct > 0) {

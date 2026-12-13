@@ -6977,7 +6977,7 @@ function estimateNodeCredits(
   }
   // Mask Composite: its one-unit row × one unit per started 5 s of the result
   // (its leading video's length — the foreground's `video` wire, or the
-  // `background-video` wire with a pixelate / blur fill — as the measured walk
+  // `background-video` wire with a pixelate / blur / solid fill — as the measured walk
   // reads it, the editor's own reading; else the 300-second cap: an upper bound
   // on what the run measures). Marked up once as a whole, the way the route's
   // creditGuard and the workflow run reserve it (`unitRateBaseCredits`).

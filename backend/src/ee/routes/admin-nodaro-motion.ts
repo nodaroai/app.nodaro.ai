@@ -63,9 +63,14 @@
  * one whose face mesh draws only some of its parts (`faceMeshParts`) while any
  * environment's engine does not list them, one whose depth fill is blurred
  * (`depthBlur` above 0) while any environment's engine cannot blur it
- * (`nodaro-motion-depth-blur.ts`), and one whose fill is `"none"` (the faces
+ * (`nodaro-motion-depth-blur.ts`), one whose fill is `"none"` (the faces
  * as filmed, only the face mesh drawn) while any environment's engine cannot
- * draw it (`nodaro-motion-fill-none.ts`).
+ * draw it (`nodaro-motion-fill-none.ts`), and one whose fill is `"solid"` (flat
+ * grey) or whose blur is heavier than an environment's engine takes
+ * (`nodaro-motion-fill-solid.ts`). One that carries the fill `"solid"` or a
+ * blur above 5 % at all is 422 `platform_unsupported` while any environment's
+ * PLATFORM does not claim it takes them (an older app's strict schema drops
+ * the whole entry).
  *
  * Each save writes an `admin_actions` row (`update_nodaro_motion_masking`)
  * with the setting before and after.
@@ -110,6 +115,17 @@ import {
 import { cannotDrawColormapsMessage, depthColormapOfSetting, environmentsThatCannotDrawColormaps } from "../lib/nodaro-motion-depth-colormap.js"
 import { cannotBlurDepthFillMessage, depthFillBlurOfSetting, environmentsThatCannotBlurDepthFill } from "../lib/nodaro-motion-depth-blur.js"
 import { cannotFillNoneMessage, environmentsThatCannotFillNone, fillsNone } from "../lib/nodaro-motion-fill-none.js"
+import {
+  cannotBlurToMessage,
+  cannotFillSolidMessage,
+  environmentsThatCannotBlurTo,
+  environmentsThatCannotFillSolid,
+  fillSolidCarried,
+  fillsSolid,
+  heavyBlurCarried,
+  heavyBlurOfSettings,
+  platformHoldOfFillSolidOrHeavyBlur,
+} from "../lib/nodaro-motion-fill-solid.js"
 import { cannotDrawModelSizesMessage, depthModelSizeOfSetting, environmentsThatCannotDrawModelSizes } from "../lib/nodaro-motion-depth-model-size.js"
 import { NODARO_MOTION_FACE_GROW_SECTION, registerNodaroMotionFaceGrowRoutes } from "./admin-nodaro-motion-face-grow.js"
 import { withCanonicalFaceMeshLayers } from "../../lib/cast-swap-face-mesh-layers.js"
@@ -180,14 +196,18 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
     // A blurred depth fill, and the fill "none" (the faces as filmed, the face mesh alone), likewise.
     const fillBlurs = NODARO_MOTION_ENGINES.some((engine) => depthFillBlurOfSetting(masking[engine]) !== undefined)
     const nones = NODARO_MOTION_ENGINES.some((engine) => fillsNone(masking[engine]))
+    // The fill "solid" (flat grey) and a blur heavier than 5 % likewise; carried at all, the platform must take them.
+    const solids = NODARO_MOTION_ENGINES.some((engine) => fillsSolid(masking[engine]))
     // Face mesh layers no parts value names: the engine must draw them, and (carried at all) the platform take them.
     const layers = NODARO_MOTION_ENGINES.some((engine) => faceMeshLayersOfSetting(masking[engine]) !== undefined)
     const maskings = NODARO_MOTION_ENGINES.map((engine) => masking[engine])
     const carried = maskings.some(faceMeshLayersCarried)
-    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried) {
+    const heavyBlur = heavyBlurOfSettings(maskings)
+    const newValuesCarried = maskings.some((m) => fillSolidCarried(m) || heavyBlurCarried(m))
+    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried || solids || newValuesCarried) {
       const environments = await listEngineEnvironments()
       // The platform hold: this row is shared, and an older platform drops an entry that carries the key.
-      const held = platformHoldOfFaceMeshLayers(maskings, environments, Date.now(), "precise")
+      const held = platformHoldOfFaceMeshLayers(maskings, environments, Date.now(), "precise") ?? platformHoldOfFillSolidOrHeavyBlur(maskings, environments)
       if (held) return { status: 422, error: held }
       const bodies = hides ? environmentsThatCannotHideBodies(environments) : []
       if (bodies.length > 0) {
@@ -220,6 +240,14 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
       const layersLacking = layers ? environmentsThatCannotDrawFaceMeshLayers(environments) : []
       if (layersLacking.length > 0) {
         return { status: 409, error: { code: "engine_unsupported", message: cannotDrawFaceMeshLayersMessage(layersLacking), envs: layersLacking } }
+      }
+      const solid = solids ? environmentsThatCannotFillSolid(environments) : []
+      if (solid.length > 0) {
+        return { status: 409, error: { code: "engine_unsupported", message: cannotFillSolidMessage(solid), envs: solid } }
+      }
+      const blurLacking = heavyBlur !== undefined ? environmentsThatCannotBlurTo(environments, heavyBlur) : []
+      if (heavyBlur !== undefined && blurLacking.length > 0) {
+        return { status: 409, error: { code: "engine_unsupported", message: cannotBlurToMessage(heavyBlur, blurLacking), envs: blurLacking } }
       }
     }
     return null

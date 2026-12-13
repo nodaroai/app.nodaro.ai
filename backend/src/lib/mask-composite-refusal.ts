@@ -3,7 +3,7 @@ import type { MaskCompositeLead } from "./mask-composite-length.js"
 
 /**
  * Mask Composite: the render's check that a run was charged for the leading
- * video it renders (the foreground, or the background with a pixelate / blur
+ * video it renders (the foreground, or the background with a pixelate / blur / solid
  * fill). Pure: no I/O — the worker calls it after its own download and probe,
  * before ffmpeg runs.
  */

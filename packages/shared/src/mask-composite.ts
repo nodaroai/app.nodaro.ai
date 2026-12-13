@@ -12,8 +12,10 @@
  *
  * `fill` picks what fills the masked area. `"video"` (the default) is the
  * foreground, as above. `"pixelate"` and `"blur"` fill it with the BACKGROUND
- * itself, pixelated or blurred: there is no foreground then (a sent
- * `foregroundUrl` is ignored), so the render follows the BACKGROUND (its size,
+ * itself, pixelated or blurred; `"solid"` covers it with one flat mid grey
+ * (#808080), nothing of the background showing through. None of the three
+ * takes a foreground (a sent `foregroundUrl` is ignored), so the render
+ * follows the BACKGROUND (its size,
  * frame rate and length; `backgroundFit` has nothing to fit), and the run is
  * priced on the background's length. With no foreground the result always
  * carries the background's sound — `audioSource` is ignored there
@@ -33,8 +35,12 @@ import { pricedClipSeconds } from "./priced-clip-seconds.js"
 export const MASK_COMPOSITE_BACKGROUND_FITS = ["cover", "contain", "stretch"] as const
 export type MaskCompositeBackgroundFit = (typeof MASK_COMPOSITE_BACKGROUND_FITS)[number]
 
-/** What fills the masked area: the foreground video, or the background itself pixelated or blurred. */
-export const MASK_COMPOSITE_FILLS = ["video", "pixelate", "blur"] as const
+/**
+ * What fills the masked area: the foreground video, the background itself
+ * pixelated or blurred, or one flat mid grey (`solid`, #808080: a fixed colour,
+ * no setting of its own).
+ */
+export const MASK_COMPOSITE_FILLS = ["video", "pixelate", "blur", "solid"] as const
 export type MaskCompositeFill = (typeof MASK_COMPOSITE_FILLS)[number]
 
 /** Which sound the result carries. `mix` blends both tracks at equal level. */
@@ -57,9 +63,10 @@ export const MASK_COMPOSITE_BOUNDS = {
    *  max(2, round(width × pct / 100)) px. 1.25 % = 16 px on a 1280-wide frame. */
   PIXEL_SIZE_PCT_MIN: 0.2,
   PIXEL_SIZE_PCT_MAX: 10,
-  /** Blur: the gaussian's sigma as a % of the frame's WIDTH (2 % ≈ sigma 25 px on a 1280-wide frame). */
+  /** Blur: the gaussian's sigma as a % of the frame's WIDTH (2 % ≈ sigma 25 px on a 1280-wide frame,
+   *  20 % = sigma 256 px there: nothing of a face stays readable). */
   BLUR_STRENGTH_PCT_MIN: 0.1,
-  BLUR_STRENGTH_PCT_MAX: 5,
+  BLUR_STRENGTH_PCT_MAX: 20,
   /** The longest leading video (the foreground; the background when `fill` is not video) a run accepts, seconds. */
   MAX_DURATION_SEC: 300,
 } as const
@@ -159,7 +166,7 @@ export function maskCompositeFillOf(data: Readonly<Record<string, unknown>> | nu
   return (MASK_COMPOSITE_FILLS as readonly string[]).includes(f as string) ? (f as MaskCompositeFill) : MASK_COMPOSITE_DEFAULTS.fill
 }
 
-/** Does this fill take a foreground video? Only `video` does; pixelate and blur fill from the background. */
+/** Does this fill take a foreground video? Only `video` does; pixelate, blur and solid fill from the background. */
 export function maskCompositeUsesForeground(fill: MaskCompositeFill): boolean {
   return fill === "video"
 }
@@ -167,7 +174,7 @@ export function maskCompositeUsesForeground(fill: MaskCompositeFill): boolean {
 /**
  * The input whose size, rate and length the result has (and so the one a run
  * is measured and priced on): the canvas handle — `video` (the foreground) for
- * the video fill, `background-video` for pixelate and blur. The one rule the
+ * the video fill, `background-video` for pixelate, blur and solid. The one rule the
  * route, the workflow run, the run estimates and the length walks read.
  */
 export function maskCompositeLeadHandle(data: Readonly<Record<string, unknown>> | null | undefined): "video" | "background-video" {
@@ -175,7 +182,7 @@ export function maskCompositeLeadHandle(data: Readonly<Record<string, unknown>> 
 }
 
 /**
- * The sound a render actually carries. With no foreground (pixelate / blur) it
+ * The sound a render actually carries. With no foreground (pixelate / blur / solid) it
  * is ALWAYS the background's — the only track there is — whatever
  * `audioSource` says (the canvas hides that control for these fills, so a
  * stored `none` from the Video fill can never silently mute the result).
@@ -188,7 +195,7 @@ export function maskCompositeEffectiveAudioSource(s: Pick<MaskCompositeSettings,
 /** `POST /v1/mask-composite` request body. */
 export interface MaskCompositeRequest extends Partial<MaskCompositeSettings> {
   /** The video whose white-masked region is kept (its size, rate and length lead).
-   *  Required when `fill` is `video` (the default); not used by `pixelate` / `blur`. */
+   *  Required when `fill` is `video` (the default); not used by `pixelate` / `blur` / `solid`. */
   readonly foregroundUrl?: string
   /** The video shown where the mask is black. */
   readonly backgroundUrl: string

@@ -8861,7 +8861,7 @@ function executeNodeCore(
     // The foreground rides the ordinary `video` handle; `background` and
     // `mask-video` are routed by handle in node-input-resolver (mirrors the
     // backend input-resolver + payload-builder `case "mask-composite"`).
-    // Pixelate / blur fill from the background: no foreground is required or
+    // Pixelate / blur / solid fill from the background: no foreground is required or
     // sent (a wired one, or a media override, is ignored — the override names
     // the foreground, which those fills do not use).
     const settings = resolveMaskCompositeSettings(d);

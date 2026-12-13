@@ -596,11 +596,12 @@ nodaro media video-mask <videoUrl> <prompt> [--threshold <n>] [--model sam-3.1|s
                                                          # --per-shot), catching someone who enters or turns to camera mid-shot; slower, same price. See
                                                          # docs/nodes/ai-video/video-mask.md.
 nodaro media mask-composite <foregroundUrl> <backgroundUrl> <maskUrl> [--invert] [--feather <px>] [--grow <px>] [--background-fit cover|contain|stretch] [--audio foreground|background|mix|none] [--watch] [--poll-interval <ms>] [--json]
-nodaro media mask-composite <backgroundUrl> <maskUrl> --fill pixelate|blur [--pixel-size-pct <pct>] [--blur-strength-pct <pct>] [--invert] [--feather <px>] [--grow <px>] [--audio …] [--watch] [--json]
+nodaro media mask-composite <backgroundUrl> <maskUrl> --fill pixelate|blur|solid [--pixel-size-pct <pct>] [--blur-strength-pct <pct>] [--invert] [--feather <px>] [--grow <px>] [--audio …] [--watch] [--json]
                                                          # the foreground over the background through the mask (white = foreground), local FFmpeg, priced per started 5 s of the result (foreground up to 300 s).
                                                          # The result follows the foreground's size, rate and length; the background loops, the mask holds its
                                                          # last frame. --feather 0-20 px, --grow -10..10 px. --fill pixelate|blur fills the mask with the
-                                                         # background itself (--pixel-size-pct 0.2-10 % of the width, default 1.25; --blur-strength-pct 0.1-5 %, default 2) and takes
+                                                         # background itself (--pixel-size-pct 0.2-10 % of the width, default 1.25; --blur-strength-pct 0.1-20 %, default 2),
+                                                         # --fill solid with one flat mid grey; all three take
                                                          # no foreground: two URLs, the result follows the background. See docs/nodes/processing-video/mask-composite.md.
 nodaro media save <url> [--filename <name>] [--type image|video|audio] [--watch] [--poll-interval <ms>] [--json]
 

@@ -4,7 +4,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync } from "node:child_process"
 import { resolveMaskCompositeSettings } from "@nodaro/shared/media"
-import { buildMaskCompositeArgs, buildMaskCompositeFillArgs, maskCompositePixelBlockPx, maskCompositeTimeoutMs, type MaskCompositeProbe } from "../mask-composite.js"
+import {
+  GBLUR_SIGMA_MAX,
+  buildMaskCompositeArgs,
+  buildMaskCompositeFillArgs,
+  maskCompositeBlurSigma,
+  maskCompositeFillEffect,
+  maskCompositePixelBlockPx,
+  maskCompositeTimeoutMs,
+  type MaskCompositeProbe,
+} from "../mask-composite.js"
 import { runFfmpeg } from "../ffmpeg-utils.js"
 
 const PROBE: MaskCompositeProbe = { width: 641, height: 361, frameRate: "30/1", durationSec: 2, foregroundHasAudio: true, backgroundHasAudio: true }
@@ -79,11 +88,15 @@ describe("buildMaskCompositeArgs", () => {
     expect(s).toEqual({ invertMask: false, feather: 20, grow: -10, opacity: 1, fill: "video", pixelSizePct: 1.25, blurStrengthPct: 2, backgroundFit: "cover", audioSource: "foreground" })
     expect(resolveMaskCompositeSettings({ fill: "mosaic" }).fill).toBe("video")
     expect(resolveMaskCompositeSettings({ fill: "blur" }).fill).toBe("blur")
+    expect(resolveMaskCompositeSettings({ fill: "solid" }).fill).toBe("solid")
     expect(resolveMaskCompositeSettings({ pixelSizePct: 0.05 }).pixelSizePct).toBe(0.2)
     expect(resolveMaskCompositeSettings({ pixelSizePct: 50 }).pixelSizePct).toBe(10)
     expect(resolveMaskCompositeSettings({ pixelSizePct: 3.3 }).pixelSizePct).toBe(3.3)
     expect(resolveMaskCompositeSettings({ blurStrengthPct: 0 }).blurStrengthPct).toBe(0.1)
-    expect(resolveMaskCompositeSettings({ blurStrengthPct: 9 }).blurStrengthPct).toBe(5)
+    // Up to 20 % of the width (a blur heavy enough that nothing of a face stays readable).
+    expect(resolveMaskCompositeSettings({ blurStrengthPct: 9 }).blurStrengthPct).toBe(9)
+    expect(resolveMaskCompositeSettings({ blurStrengthPct: 20 }).blurStrengthPct).toBe(20)
+    expect(resolveMaskCompositeSettings({ blurStrengthPct: 25 }).blurStrengthPct).toBe(20)
     expect(resolveMaskCompositeSettings({ blurStrengthPct: "1" }).blurStrengthPct).toBe(2)
     expect(resolveMaskCompositeSettings({ opacity: 1.5 }).opacity).toBe(1)
     expect(resolveMaskCompositeSettings({ opacity: -0.2 }).opacity).toBe(0)
@@ -132,7 +145,7 @@ describe("buildMaskCompositeArgs", () => {
   })
 })
 
-describe("buildMaskCompositeFillArgs (pixelate / blur)", () => {
+describe("buildMaskCompositeFillArgs (pixelate / blur / solid)", () => {
   const BG_PROBE: MaskCompositeProbe = { ...PROBE, foregroundHasAudio: false }
   const fillBuild = (data: Record<string, unknown>, probe: MaskCompositeProbe = BG_PROBE) =>
     buildMaskCompositeFillArgs({ backgroundPath: "bg.mp4", maskPath: "m.mp4", outputPath: "o.mp4", settings: resolveMaskCompositeSettings(data), probe })
@@ -167,6 +180,42 @@ describe("buildMaskCompositeFillArgs (pixelate / blur)", () => {
     expect(graphOf(fillBuild({ fill: "blur" }, { ...BG_PROBE, width: 1280, height: 720 }))).toContain("[src]gblur=sigma=25.60,")
     expect(graphOf(fillBuild({ fill: "blur", blurStrengthPct: 0.1 }))).toContain("[src]gblur=sigma=0.64,")
     expect(graphOf(fillBuild({ fill: "blur", blurStrengthPct: 5 }))).toContain("[src]gblur=sigma=32.00,")
+    // The ceiling, 20 %: sigma 128 on 640, 256 on 1280.
+    expect(graphOf(fillBuild({ fill: "blur", blurStrengthPct: 20 }))).toContain("[src]gblur=sigma=128.00,")
+    expect(graphOf(fillBuild({ fill: "blur", blurStrengthPct: 20 }, { ...BG_PROBE, width: 1280, height: 720 }))).toContain("[src]gblur=sigma=256.00,")
+  })
+  it("blur never asks gblur for more than its own ceiling (a wider frame than 5120 px at 20 % would fail the render)", () => {
+    expect(GBLUR_SIGMA_MAX).toBe(1024)
+    expect(maskCompositeBlurSigma({ blurStrengthPct: 20 }, 5120)).toBe(1024)
+    expect(maskCompositeBlurSigma({ blurStrengthPct: 20 }, 7680)).toBe(1024)
+    expect(graphOf(fillBuild({ fill: "blur", blurStrengthPct: 20 }, { ...BG_PROBE, width: 7680, height: 4320 }))).toContain("[src]gblur=sigma=1024.00,")
+  })
+  it("solid: one copy painted one flat mid grey in place (frame, rate, size and format the background's), laid over the other through the mask", () => {
+    const argv = fillBuild({ fill: "solid" })
+    expect(argv.slice(0, 5)).toEqual(["-y", "-i", "bg.mp4", "-i", "m.mp4"])
+    expect(argv).not.toContain("-stream_loop")
+    expect(graphOf(argv)).toBe(
+      "[0:v]fps=30/1,scale=640:360,setsar=1,format=yuv420p,split=2[bg][src];" +
+        "[src]drawbox=x=0:y=0:w=iw:h=ih:color=0x808080:t=fill,format=yuva420p[fx];" +
+        "[1:v]setpts=PTS-STARTPTS,scale=640:360,setsar=1,format=gray,lut=c0='clip((val-24)*255/206,0,255)',gblur=sigma=1.00,fps=30/1,tpad=stop_mode=clone:stop=-1[m];" +
+        "[fx][m]alphamerge[fxa];[bg][fxa]overlay=format=yuv420:shortest=1,format=yuv420p[vout]",
+    )
+    // Pixel size and blur strength are inert on it: one fixed colour, no setting of its own.
+    expect(fillBuild({ fill: "solid", pixelSizePct: 7, blurStrengthPct: 15 })).toEqual(argv)
+  })
+  it("solid differs from blur in its effect alone: the same frame, mask chain (opacity included), clock, length and sound", () => {
+    const every = { invertMask: true, grow: 2, feather: 4, opacity: 0.7, audioSource: "none" }
+    const probe = { ...BG_PROBE, startSec: 0.1, frameRate: "24000/1001" }
+    const solid = fillBuild({ ...every, fill: "solid" }, probe)
+    const blur = fillBuild({ ...every, fill: "blur" }, probe)
+    const effect = (argv: string[]) => /;\[src\](.*?),format=yuva420p\[fx\]/.exec(graphOf(argv))![1]
+    expect(effect(solid)).toBe("drawbox=x=0:y=0:w=iw:h=ih:color=0x808080:t=fill")
+    expect(solid.map((a) => a.replace(effect(solid)!, "EFFECT"))).toEqual(blur.map((a) => a.replace(effect(blur)!, "EFFECT")))
+    expect(graphOf(solid)).toContain("lut=c0='val*0.7000'")
+    expect(solid).toEqual(expect.arrayContaining(["-map", "0:a:0", "-c:a", "aac"]))
+  })
+  it("the video fill has no effect of its own (it composites the foreground)", () => {
+    expect(() => maskCompositeFillEffect(resolveMaskCompositeSettings({ fill: "video" }), 640, 360)).toThrow(/video fill/)
   })
   it("the mask chain is the video fill's: invert / grow / feather, and opacity scales it", () => {
     const g = graphOf(fillBuild({ fill: "pixelate", invertMask: true, grow: 2, feather: 4, opacity: 0.85 }))
@@ -225,8 +274,8 @@ describe("mask composite (real ffmpeg)", () => {
           settings: resolveMaskCompositeSettings({ invertMask: true, backgroundFit: "stretch" }), probe,
         }), 60_000)
         expect(frameCount(out)).toBe(25)
-        for (const fill of ["blur", "pixelate"]) {
-          // Pixelate / blur follow the BACKGROUND: here the 25-frame clip is the background.
+        for (const fill of ["blur", "pixelate", "solid"]) {
+          // Pixelate / blur / solid follow the BACKGROUND: here the 25-frame clip is the background.
           await runFfmpeg(buildMaskCompositeFillArgs({ backgroundPath: fg, maskPath: mask, outputPath: out, settings: resolveMaskCompositeSettings({ fill, invertMask: true }), probe }), 60_000)
           expect(frameCount(out)).toBe(25)
         }
@@ -410,6 +459,70 @@ describe("mask composite (real ffmpeg)", () => {
       }
     },
   )
+
+  it("solid: the masked half is one flat mid grey, nothing of the background showing through, and the rest untouched", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mask-composite-solid-"))
+    try {
+      const { at } = await fillScene(dir, "168x90", { fill: "solid" })
+      // Inside the mask: every pixel the same grey (#808080 reads 128 as gray), the columns gone.
+      const inside = [2, 20, 21, 22, 40, 60, 80].flatMap((x) => [10, 45, 80].map((y) => at(x, y)))
+      expect(Math.max(...inside) - Math.min(...inside)).toBeLessThanOrEqual(3)
+      expect(Math.abs(inside[0]! - 128)).toBeLessThanOrEqual(3)
+      // Outside the mask: the plain background, as it was.
+      expect(Math.abs(at(150, 45) - at(160, 45))).toBeLessThan(6)
+      expect(Math.abs(at(150, 45) - 128)).toBeGreaterThan(20)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("blur at 20 % flattens what a 5 % blur leaves readable (stripes 20 px wide)", async () => {
+    const stripes = async (pct: number) => {
+      const dir = await mkdtemp(join(tmpdir(), "mask-composite-blur-ceiling-"))
+      try {
+        const bg = join(dir, "bg.mp4"), mask = join(dir, "mask.mp4"), out = join(dir, "out.mp4")
+        execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=10:d=1", "-vf",
+          "geq=lum='if(mod(floor(X/20),2),235,16)':cb=128:cr=128", "-c:v", "libx264", "-pix_fmt", "yuv444p", "-crf", "0", bg])
+        execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=320x180:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", mask])
+        await runFfmpeg(buildMaskCompositeFillArgs({
+          backgroundPath: bg, maskPath: mask, outputPath: out,
+          settings: resolveMaskCompositeSettings({ fill: "blur", blurStrengthPct: pct, feather: 0 }),
+          probe: { width: 320, height: 180, frameRate: "10/1", durationSec: 1, foregroundHasAudio: false, backgroundHasAudio: false },
+        }), 60_000)
+        const g = execFileSync("ffmpeg", ["-v", "error", "-i", out, "-vf", "select=eq(n\\,5)", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        // Two neighbouring stripes' centres, mid-frame.
+        return Math.abs(g[90 * 320 + 150]! - g[90 * 320 + 170]!)
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    }
+    expect(await stripes(5)).toBeGreaterThan(40)
+    expect(await stripes(20)).toBeLessThan(10)
+  })
+
+  it.each(["yuv420p", "yuv422p", "yuv444p"] as const)("solid keeps a %s working copy's format and frames, and paints it grey", async (pixFmt) => {
+    const dir = await mkdtemp(join(tmpdir(), "mask-composite-solid-wc-"))
+    try {
+      const src = join(dir, "src.mp4"), mask = join(dir, "mask.mp4"), out = join(dir, "out.mp4")
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24", "-frames:v", "24", "-c:v", "libx264", "-crf", "0", "-pix_fmt", pixFmt, src])
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=160x90:r=24", "-frames:v", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", mask])
+      await runFfmpeg(buildMaskCompositeFillArgs({
+        backgroundPath: src, maskPath: mask, outputPath: out,
+        settings: resolveMaskCompositeSettings({ fill: "solid", feather: 0 }),
+        probe: { width: 160, height: 90, frameRate: "24/1", durationSec: 1, frameCount: 24, foregroundHasAudio: false, backgroundHasAudio: false },
+        workingCopy: { pixFmt },
+      }), 60_000)
+      const info = execFileSync("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt,nb_read_frames", "-of", "csv=p=0", out]).toString().trim()
+      expect(info).toBe(`${pixFmt},24`)
+      const rgb = execFileSync("ffmpeg", ["-v", "error", "-i", out, "-vf", "select=eq(n\\,12)", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+      for (const [x, y] of [[5, 5], [80, 45], [150, 85]] as const) {
+        const px = [...rgb.subarray((y * 160 + x) * 3, (y * 160 + x) * 3 + 3)]
+        for (const c of px) expect(Math.abs(c - 128)).toBeLessThanOrEqual(4)
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 
   it("opacity applies to a pixelate fill: half the effect, half the original background", async () => {
     const dir = await mkdtemp(join(tmpdir(), "mask-composite-fill-opacity-"))

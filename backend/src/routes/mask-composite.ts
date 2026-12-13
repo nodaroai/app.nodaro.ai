@@ -5,7 +5,7 @@
  * foreground). Local ffmpeg (providers/video/mask-composite.ts) — no provider,
  * runs keyless in every edition. Priced per started 5 seconds of the result
  * (the leading video's length — the foreground, or the background when `fill`
- * is pixelate / blur — measured by the preHandler with the rule the workflow
+ * is pixelate / blur / solid — measured by the preHandler with the rule the workflow
  * run shares — lib/mask-composite-length.ts). The measured units ride the job
  * row and the queue payload (`billedUnits`); the render re-measures the file it
  * downloads and refuses one that needs more (lib/mask-composite-refusal.ts).
@@ -60,7 +60,7 @@ const b = MASK_COMPOSITE_BOUNDS
 const d = MASK_COMPOSITE_DEFAULTS
 
 export const maskCompositeBody = z.object({
-  // Required by the video fill (checked after the parse, in the handler); unused by pixelate / blur.
+  // Required by the video fill (checked after the parse, in the handler); unused by pixelate / blur / solid.
   foregroundUrl: safeUrlSchema.optional(),
   backgroundUrl: safeUrlSchema,
   maskUrl: safeUrlSchema,
@@ -100,7 +100,7 @@ async function faceGrowChildOnly(req: FastifyRequest, reply: FastifyReply): Prom
 
 /**
  * Measures the leading video before the credit guard prices it — the
- * foreground, or the background when `fill` is pixelate / blur (the URL is
+ * foreground, or the background when `fill` is pixelate / blur / solid (the URL is
  * validated first, so nothing unsafe is probed) — refuses one that can't be
  * read or is over the cap (400, before anything is reserved), and keeps the
  * unit count on the server-side request (`setRequestMeasure`, never the body)
@@ -143,7 +143,7 @@ export async function maskCompositeRoutes(app: FastifyInstance) {
     const { __maskCompositeUnits: _clientUnits, ...raw } = (req.body ?? {}) as Record<string, unknown>
     // The units the preHandler measured (server-side only); undefined when it measured nothing.
     const billedUnits = requestMeasure<number>(req, UNITS_MEASURE)
-    // Pixelate / blur never read a foreground: one sent is ignored outright —
+    // Pixelate / blur / solid never read a foreground: one sent is ignored outright —
     // dropped before the parse, so even a malformed value is no reason to refuse.
     const { foregroundUrl: _unused, ...withoutForeground } = raw
     const toParse = maskCompositeLeadOf(raw).lead === "background" ? withoutForeground : raw

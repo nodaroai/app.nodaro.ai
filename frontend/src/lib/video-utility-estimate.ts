@@ -382,7 +382,7 @@ export function videoUtilityPricingUnits(
 /**
  * The length, in seconds, a Mask Composite is QUOTED at, or `null` when it is
  * not known (the 300 s cap): its leading video's — the foreground on its
- * `video` wire, or, with a pixelate / blur fill, the background on its
+ * `video` wire, or, with a pixelate / blur / solid fill, the background on its
  * `background-video` wire — as the measured walk reads it
  * ({@link measuredWireReader}, `maskCompositeLeadSec`), exactly the server's
  * workflow estimate's reading on every graph. A video another node makes in

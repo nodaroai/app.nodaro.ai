@@ -8580,9 +8580,9 @@ maskComposite(input: {
   feather?: number                // 0..20 px, default 2
   grow?: number                   // -10..10 px, default 0
   opacity?: number                // 0..1, default 1 (how strongly the fill covers the background inside the mask)
-  fill?: "video" | "pixelate" | "blur"                       // default video (the foreground)
+  fill?: "video" | "pixelate" | "blur" | "solid"             // default video (the foreground); solid = one flat mid grey
   pixelSizePct?: number           // pixelate: block size, 0.2..10 % of the width, default 1.25
-  blurStrengthPct?: number        // blur: sigma, 0.1..5 % of the width, default 2
+  blurStrengthPct?: number        // blur: sigma, 0.1..20 % of the width, default 2
   backgroundFit?: "cover" | "contain" | "stretch"           // default cover
   audioSource?: "foreground" | "background" | "mix" | "none" // default foreground
 }): Promise<{ jobId: string }>
@@ -8593,7 +8593,8 @@ Place a foreground video over a background video through a mask video
 the result (the video it follows up to 300 s). The result follows
 the foreground's size, frame rate and length; the background is fitted and
 loops when shorter, the mask holds its last frame. With `fill: "pixelate"`
-or `"blur"` the masked area is the background itself, pixelated or blurred:
+or `"blur"` the masked area is the background itself, pixelated or blurred,
+and with `"solid"` one flat mid grey (`#808080`, no setting of its own):
 no `foregroundUrl` is needed (one sent is ignored), the result follows the
 background and is priced on its length, and it always carries the
 background's sound (`audioSource` is ignored). Full reference:

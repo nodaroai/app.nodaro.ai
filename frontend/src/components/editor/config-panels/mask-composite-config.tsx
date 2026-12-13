@@ -27,6 +27,7 @@ export const MASK_COMPOSITE_FILL_LABEL_KEYS: Record<MaskCompositeFill, MessageKe
   video: "proccfg.maskCompositeFillVideo",
   pixelate: "proccfg.maskCompositeFillPixelate",
   blur: "proccfg.maskCompositeFillBlur",
+  solid: "proccfg.maskCompositeFillSolid",
 }
 
 export const MASK_COMPOSITE_AUDIO_LABEL_KEYS: Record<MaskCompositeAudioSource, MessageKey> = {
@@ -153,7 +154,7 @@ export function MaskCompositeConfig({ data, onUpdate }: { data: MaskCompositeDat
         <p className="text-[11px] text-muted-foreground mt-1">{t("proccfg.maskCompositeOpacityHint")}</p>
       </div>
 
-      {/* Pixelate / blur: the background is the frame (nothing to fit) and the only sound — both controls do nothing there. */}
+      {/* Pixelate / blur / solid: the background is the frame (nothing to fit) and the only sound — both controls do nothing there. */}
       {maskCompositeUsesForeground(s.fill) && (
         <>
           <div>

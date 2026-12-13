@@ -18,6 +18,7 @@
  * those states.
  */
 import { CAST_SWAP_FACE_MASKING_DEFAULTS } from "@nodaro/shared/models"
+import { CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX, CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS } from "@nodaro/render-rules"
 import { VIDEO_DEPTH_MODEL_SIZES, resolveVideoDepthModelSize, videoDepthColormaps, type VideoDepthColormap, type VideoDepthModelSize } from "@nodaro/shared/media"
 import type { AdminFaceMeshParts, AdminTrendFaceMasking, AdminTrendFaceMaskingSource, AdminTrendFaceMaskingTarget, TrendEngineEnvironment } from "@/lib/api"
 
@@ -488,6 +489,63 @@ export function environmentsThatCannotFillNone(envs: readonly TrendEngineEnviron
   })
 }
 
+/** The environments that cannot take a value of the Precise setting yet: by their engine, and by their platform. */
+export interface PreciseValueMissing {
+  readonly engine: readonly string[]
+  readonly platform: readonly string[]
+}
+
+/**
+ * Admin → Video Remake's Precise column: the environments (of
+ * `SHARED_SETTING_ENVIRONMENTS`, in that order) that cannot take the fill
+ * "solid" (the faces covered with flat grey) yet, by their engine (`"solid"`
+ * in `castSwap.maskFills`) and by their platform (`platform.preciseFillSolid`:
+ * an older app's Precise schema refuses the value). Unknown while the
+ * environments are (undefined). "Solid" is offered only when both are empty
+ * (the server refuses the save otherwise, 409 `engine_unsupported`, 422
+ * `platform_unsupported`).
+ */
+export function fillSolidMissing(envs: readonly TrendEngineEnvironment[] | undefined): PreciseValueMissing | undefined {
+  if (!envs) return undefined
+  const of = (name: string) => envs.find((e) => e.env === name)?.supports
+  return {
+    engine: SHARED_SETTING_ENVIRONMENTS.filter((name) => !(of(name)?.castSwap?.maskFills ?? []).includes("solid")),
+    platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.platform?.preciseFillSolid !== true),
+  }
+}
+
+/**
+ * The heaviest blur (`blurStrengthPct`, % of the width) an environment's
+ * engine takes (the server's `engineBlurStrengthPctMaxOf`):
+ * `castSwap.blurStrengthPctMax`, never above the setting's own bound; absent
+ * (or below the old bound) = 5.
+ */
+export function engineBlurStrengthPctMaxOf(cs: { readonly blurStrengthPctMax?: number } | undefined): number {
+  const declared = cs?.blurStrengthPctMax
+  if (typeof declared !== "number" || !Number.isFinite(declared) || declared < CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX) {
+    return CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX
+  }
+  return Math.min(declared, CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS[1])
+}
+
+/**
+ * Admin → Video Remake's Precise column: the environments (of
+ * `SHARED_SETTING_ENVIRONMENTS`, in that order) that cannot take a blur of
+ * `pct` % yet, by their engine (its heaviest, `engineBlurStrengthPctMaxOf`)
+ * and by their platform (`platform.preciseBlurStrength20`, for a blur above
+ * 5 %). Both empty for a blur within 5 % (every engine and app takes it).
+ * Unknown while the environments are (undefined).
+ */
+export function environmentsThatCannotBlurTo(envs: readonly TrendEngineEnvironment[] | undefined, pct: number): PreciseValueMissing | undefined {
+  if (!envs) return undefined
+  if (!(pct > CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX)) return { engine: [], platform: [] }
+  const of = (name: string) => envs.find((e) => e.env === name)?.supports
+  return {
+    engine: SHARED_SETTING_ENVIRONMENTS.filter((name) => pct > engineBlurStrengthPctMaxOf(of(name)?.castSwap)),
+    platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.platform?.preciseBlurStrength20 !== true),
+  }
+}
+
 /**
  * Which depth a depth blur would blur (the server's `depthBlurKindOf`): Full
  * depth's map, a Faces hidden depth fill, or none (null: a blur fill, the
@@ -562,7 +620,7 @@ export function trendMaskEffectAvailability(envs: readonly TrendEngineEnvironmen
 /**
  * Whether an engine's face grow (its own setting, `nodaro_motion_face_grow`)
  * changes anything with this Precise masking (the server's `faceGrowSent`
- * rules): on, Faces hidden, target "face", a blur or depth fill.
+ * rules): on, Faces hidden, target "face", a blur, depth or solid fill.
  */
 export function faceGrowApplies(m: AdminTrendFaceMasking | undefined): boolean {
   return !!m && m.mode !== "off" && clipPreparationOf(m) === "faces" && m.target === "face" && m.fill !== "none"

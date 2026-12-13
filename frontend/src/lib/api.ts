@@ -4570,7 +4570,7 @@ export async function fadeVideoApi(videoUrl: string, fadeIn: boolean, fadeInDura
  *  background video through a mask video (white = foreground). Settings are the
  *  normalised `resolveMaskCompositeSettings` output (bounds in @nodaro/shared). */
 export async function maskCompositeApi(params: {
-  /** Required by the video fill; pixelate / blur take none. */
+  /** Required by the video fill; pixelate / blur / solid take none. */
   foregroundUrl?: string
   backgroundUrl: string
   maskUrl: string
@@ -12255,11 +12255,12 @@ export interface AdminTrendSource {
 export type AdminTrendFaceMaskingMode = "off" | "always" | "auto"
 /**
  * How Faces hidden covers the faces it finds: "blur" (the default), "depth"
- * (depth colours), or "none" (Admin → Video Remake only, never a trend's:
- * the faces found but kept as filmed, only the face mesh drawn on them, so it
- * needs `faceMesh: true`).
+ * (depth colours), "none" (Admin → Video Remake's Precise column only, never a
+ * trend's: the faces found but kept as filmed, only the face mesh drawn on
+ * them, so it needs `faceMesh: true`), or "solid" (the Precise column's only
+ * too: the faces covered with one flat mid grey).
  */
-export type AdminTrendFaceMaskingFill = "blur" | "depth" | "none"
+export type AdminTrendFaceMaskingFill = "blur" | "depth" | "none" | "solid"
 /**
  * What a mask covers: "head" (the default; hair and people seen from behind
  * too), "face" (the face only), or "body" (the whole person: Keep people only,
@@ -12313,7 +12314,7 @@ export interface AdminTrendFaceMasking {
    * out of a given zone = 0; null = no margins.
    */
   zone?: AdminTrendFaceMaskingZone | null
-  /** 0.1–5 % of the frame's width; default 2. */
+  /** 0.1–5 % of the frame's width (Admin → Video Remake's Precise column: up to 20); default 2. */
   blurStrengthPct?: number
   /** 0.05–0.95; default 0.5. Lower finds more faces. */
   threshold?: number
@@ -13005,6 +13006,10 @@ export interface TrendEngineEnvironment {
       trendFaceMeshLayers?: boolean
       /** The engine keeps the faces as filmed with only the face mesh (`faceMasking.fill: "none"`); absent = it cannot. */
       maskFillNone?: boolean
+      /** The faces hidden fills the engine draws; read for "solid" (`faceMasking.fill: "solid"`); absent = blur and depth only. */
+      maskFills?: AdminTrendFaceMaskingFill[]
+      /** The heaviest blur the engine takes (`faceMasking.blurStrengthPct`, % of the width); absent = 5. */
+      blurStrengthPctMax?: number
       /** The engine blurs a Faces hidden depth fill (`faceMasking.depthBlur` with `fill: "depth"`); absent = it cannot. */
       depthFillBlur?: boolean
       /** Full depth's face mesh takes a smallest face (`faceMasking.faceMeshMinFaceHeightPct`); absent = it draws every face. */
@@ -13061,6 +13066,10 @@ export interface TrendEngineEnvironment {
       roleFace?: boolean
       /** The Precise setting's face grow (`faceMasking.growPct`): its Precise schema takes the key. */
       faceGrow?: boolean
+      /** The Precise setting's fill "solid" (`faceMasking.fill`): its Precise schema takes the value. */
+      preciseFillSolid?: boolean
+      /** The Precise setting's blur above 5 % (`faceMasking.blurStrengthPct` up to 20): its Precise schema takes it. */
+      preciseBlurStrength20?: boolean
     }
   } & Record<string, unknown>
   updatedAt: string

@@ -2118,6 +2118,12 @@ const SPLIT_INTO_LAYERS_NB3_BYTES = 441
 // fixture: cloud/all 577_988 B, then 581_575 B, 3_587 B more, of which 3_586 B are the tools themselves (the one
 // more separator is the list's), so the headroom before it is kept. No tool reaches the per-tool budget.
 const SEED_AUDIO_SURFACES_BYTES = 3_586
+// RAISED by Mask Composite's solid fill and its heavier blur (decided 2026-12-13): `mask_composite`'s `fill`
+// enum gains `solid`, its `blur_strength_pct` maximum goes from 5 to 20, and its description and `fill` line say
+// what solid draws. No tool was added, so the membership fixtures do NOT move (tool-list-wire.json does). Measured
+// by this suite on the same tree before and after: 580_357 B, then 580_414 B, 57 B more, all of it
+// `mask_composite`, with 4 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
+const MASK_COMPOSITE_SOLID_FILL_BYTES = 57
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2385,7 +2391,8 @@ export const TOOL_WIRE_BUDGET = {
     HAPPYWAN_EXTEND_BYTES +
     HAPPYWAN_EDIT_BYTES +
     SPLIT_INTO_LAYERS_NB3_BYTES +
-    SEED_AUDIO_SURFACES_BYTES,
+    SEED_AUDIO_SURFACES_BYTES +
+    MASK_COMPOSITE_SOLID_FILL_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }
