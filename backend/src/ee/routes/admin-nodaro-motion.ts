@@ -146,7 +146,8 @@ import {
   platformHoldOfMaskModel,
   platformHoldOfMaskModelAuto,
 } from "../lib/nodaro-motion-mask-model.js"
-import { maskModelAutoCarried, withCanonicalMaskModel } from "../../lib/cast-swap-face-masking.js"
+import { headCoverCarried, maskModelAutoCarried, withCanonicalMaskModel } from "../../lib/cast-swap-face-masking.js"
+import { cannotCoverHeadsWideMessage, environmentsThatCannotCoverHeadsWide, platformHoldOfHeadCover } from "../lib/nodaro-motion-head-cover.js"
 import { NODARO_MOTION_FACE_GROW_SECTION, registerNodaroMotionFaceGrowRoutes } from "./admin-nodaro-motion-face-grow.js"
 import { withCanonicalFaceMeshLayers } from "../../lib/cast-swap-face-mesh-layers.js"
 import {
@@ -233,7 +234,9 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
     const maskModelsCarried = maskings.some(maskModelCarried)
     // Its conditional mode (a person-role count), in any mode likewise.
     const maskModelAutos = maskings.some(maskModelAutoCarried)
-    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried || solids || newValuesCarried || maskModelsCarried || maskModelAutos) {
+    // The wide head cover, in any mode likewise.
+    const headCovers = maskings.some(headCoverCarried)
+    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried || solids || newValuesCarried || maskModelsCarried || maskModelAutos || headCovers) {
       const environments = await listEngineEnvironments()
       // The platform hold: this row is shared, and an older platform drops an entry that carries the key (the mask
       // model: reads past it, so masks with the default).
@@ -241,7 +244,8 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
         platformHoldOfFaceMeshLayers(maskings, environments, Date.now(), "precise") ??
         platformHoldOfFillSolidOrHeavyBlur(maskings, environments) ??
         platformHoldOfMaskModel(maskings, environments) ??
-        platformHoldOfMaskModelAuto(maskings, environments)
+        platformHoldOfMaskModelAuto(maskings, environments) ??
+        platformHoldOfHeadCover(maskings, environments)
       if (held) return { status: 422, error: held }
       const bodies = hides ? environmentsThatCannotHideBodies(environments) : []
       if (bodies.length > 0) {
@@ -290,6 +294,10 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
       const autoLacking = maskModelAutos ? environmentsThatCannotTakeMaskModelAuto(environments) : []
       if (autoLacking.length > 0) {
         return { status: 409, error: { code: "engine_unsupported", message: cannotTakeMaskModelAutoMessage(autoLacking), envs: autoLacking } }
+      }
+      const coverLacking = headCovers ? environmentsThatCannotCoverHeadsWide(environments) : []
+      if (coverLacking.length > 0) {
+        return { status: 409, error: { code: "engine_unsupported", message: cannotCoverHeadsWideMessage(coverLacking), envs: coverLacking } }
       }
     }
     return null

@@ -79,6 +79,15 @@
 // A third choice picks the model by the run's person roles (SAM 3 for few,
 // SAM 3.1 from a count set beside it, 3 to start): saved as that count
 // (`maskModelAutoMinRoles`), never with a model; greyed out the same way.
+//
+// Admin → Video Remake's Precise column only: the head cover, under Covers
+// Head with the Blur or Solid grey fill. As found (the default, no key), or
+// Wide (`headCover: "wide"`): the head of each person whose hair comes from
+// their photo is covered with a plain rounded shape sized from the face, so
+// the video model is not shown the filmed hairstyle. Offered once every
+// environment's engine and platform take it, greyed out naming those that
+// cannot; one already chosen stays shown (Off too), to be set back. Choosing
+// another target or a fill it cannot go with sets it back to As found.
 
 import { useId, useState } from "react"
 import { CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS, ROLE_OUTLINE_PALETTE } from "@nodaro/render-rules"
@@ -110,7 +119,7 @@ import type {
   AdminTrendFaceMaskingZone,
   AdminTrendFullDepthScene,
 } from "@/lib/api"
-import { DEPTH_BLUR_BOUNDS, FACE_MASKING_BOUNDS, FACE_MASKING_DEFAULTS, TREND_BLUR_STRENGTH_PCT_BOUNDS, ZONE_SIDES, maskingUsesBlur } from "../model"
+import { DEPTH_BLUR_BOUNDS, FACE_MASKING_BOUNDS, FACE_MASKING_DEFAULTS, TREND_BLUR_STRENGTH_PCT_BOUNDS, ZONE_SIDES, headCoverApplies, maskingUsesBlur } from "../model"
 import {
   DEPTH_COLORMAPS,
   DEPTH_MODEL_SIZES,
@@ -175,6 +184,17 @@ function preciseValueLackingSentence(missing: PreciseValueMissing, engineCannot:
   const said = parts.join(", and ")
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}, and this setting is shared by every environment`
 }
+
+/** The head cover's choices (the Precise column's): as found is no key. */
+const HEAD_COVER_AS_FOUND = "as-found"
+const HEAD_COVERS: ReadonlyArray<{ value: typeof HEAD_COVER_AS_FOUND | "wide"; label: string; hint: string }> = [
+  { value: HEAD_COVER_AS_FOUND, label: "As found (default)", hint: "Each covered head keeps the outline the mask found: the filmed hair's shape." },
+  {
+    value: "wide",
+    label: "Wide, for new hair",
+    hint: "For each person whose hair comes from their photo, a plain rounded shape from above the head to about the shoulders, sized from the face, so the video model is not shown the filmed hairstyle. Everyone else keeps the head as found.",
+  },
+]
 
 /** The mask model's third choice, by the run's person roles: the select's value alone (saved as its count, `maskModelAutoMinRoles`). */
 const MASK_MODEL_BY_ROLES = "by-person-roles"
@@ -329,6 +349,14 @@ interface Props {
    * take it yet (`maskModelAutoMissing`). Left out: not offered, unless set.
    */
   readonly maskModelAutoMissing?: PreciseValueMissing
+  /**
+   * Admin → Video Remake's Precise column: offer the head cover's Wide choice
+   * (a plain shape sized from the face over a head whose hair comes from a
+   * photo), with the environments whose engine or platform cannot take it yet
+   * (`headCoverMissing`). Left out (a trend's editor, the Motion column, or
+   * the environments still loading): not offered, unless one is set.
+   */
+  readonly headCoverMissing?: PreciseValueMissing
   /** The source clip's length, when known: Full depth's original scene takes up to 27.5 s. */
   readonly clipSec?: number
   /** Each environment's engine, as reported (Full depth's scene names those that can't take it). */
@@ -359,6 +387,7 @@ export function FaceMaskingEditor({
   heavyBlur,
   maskModelMissingFor,
   maskModelAutoMissing,
+  headCoverMissing,
   clipSec,
   envs,
   offerRoleOutlines = false,
@@ -432,6 +461,12 @@ export function FaceMaskingEditor({
   const maskModelShown = !depth && (value?.maskModel !== undefined || maskModelAuto || (maskModelMissingFor !== undefined && mode !== "off"))
   const maskModelLackingOf = (model: VideoMaskProvider) => lackingOf(maskModelMissingFor?.(model))
   const maskModelAutoLacking = lackingOf(maskModelAutoMissing)
+  // The head cover (the Precise column's): offered under Covers Head with Blur or Solid grey while masking is on; one
+  // already chosen stays shown wherever it is (Off too), to be set back.
+  const headCover = value?.headCover
+  const headCoverShown = source === "faces" && (headCover !== undefined || (headCoverMissing !== undefined && mode !== "off" && headCoverApplies({ source, target, fill })))
+  const headCoverLacking = lackingOf(headCoverMissing)
+  const headCoverHint = HEAD_COVERS.find((c) => c.value === (headCover ?? HEAD_COVER_AS_FOUND))?.hint
   // Role outlines: a trend's, Faces hidden only. One already on stays shown (and can be turned off).
   const outlinesOn = value?.roleOutlines === true
   const outlinesUnsupported = !someEngineDrawsRoleOutlines(envs)
@@ -493,6 +528,7 @@ export function FaceMaskingEditor({
   const colormapId = `${id}-depth-colormap`
   const modelSizeId = `${id}-depth-model-size`
   const maskModelId = `${id}-mask-model`
+  const headCoverId = `${id}-head-cover`
 
   return (
     <div className="flex flex-col gap-3">
@@ -524,7 +560,13 @@ export function FaceMaskingEditor({
             <Select
               value={fill}
               // None draws only the face mesh: choosing it turns the mesh on (the server refuses None without it).
-              onValueChange={(f) => set(f === "none" ? { fill: "none", faceMesh: true } : { fill: f as AdminTrendFaceMaskingFill })}
+              // A fill the wide head cover cannot go with (depth, none) sets the cover back to As found.
+              onValueChange={(f) =>
+                set({
+                  ...(f === "none" ? { fill: "none", faceMesh: true } : { fill: f as AdminTrendFaceMaskingFill }),
+                  ...(f !== "blur" && f !== "solid" ? { headCover: undefined } : {}),
+                })
+              }
             >
               <SelectTrigger id={fillId} className="h-9" aria-describedby={fillNone ? `${fillId}-hint` : fillSolid ? `${fillId}-solid-hint` : undefined}>
                 <SelectValue />
@@ -628,6 +670,45 @@ export function FaceMaskingEditor({
             emptyValue={MASK_MODEL_AUTO_MIN_ROLES.default}
             onChange={(v) => set({ maskModelAutoMinRoles: v ?? MASK_MODEL_AUTO_MIN_ROLES.default })}
           />
+        )}
+        {headCoverShown && (
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor={headCoverId} className="font-medium">
+              Head cover
+            </label>
+            <Select
+              value={headCover ?? HEAD_COVER_AS_FOUND}
+              // As found is no key: a setting without it is saved exactly as before the choice existed.
+              onValueChange={(v) => set({ headCover: v === "wide" ? "wide" : undefined })}
+            >
+              <SelectTrigger id={headCoverId} className="h-9" aria-describedby={`${headCoverId}-hint`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {HEAD_COVERS.map((c) => {
+                  const lacking = c.value === "wide" && headCover !== "wide" ? headCoverLacking : []
+                  return (
+                    <SelectItem key={c.value} value={c.value} disabled={lacking.length > 0}>
+                      {lacking.length > 0 ? `${c.label} (not supported yet: ${lacking.join(", ")})` : c.label}
+                    </SelectItem>
+                  )
+                })}
+              </SelectContent>
+            </Select>
+            <span id={`${headCoverId}-hint`} className="text-xs text-muted-foreground">
+              {headCoverHint}
+            </span>
+            {headCover === "wide" && headCoverLacking.length > 0 && (
+              <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                {`${preciseValueLackingSentence(headCoverMissing!, "cannot cover heads wide", "does not take it")}: choose As found to save.`}
+              </span>
+            )}
+            {headCover === "wide" && !headCoverApplies({ source, target, fill }) && (
+              <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                The wide head cover needs Covers Head and the fill Blur or Solid grey: choose As found to save.
+              </span>
+            )}
+          </div>
         )}
       </div>
       {hint && (
@@ -853,7 +934,8 @@ export function FaceMaskingEditor({
             <label htmlFor={targetId} className="font-medium">
               {keepPeople ? "Keeps" : "Covers"}
             </label>
-            <Select value={target} onValueChange={(t) => set({ target: t as AdminTrendFaceMaskingTarget })}>
+            {/* Another target than Head sets the wide head cover back to As found (it covers heads). */}
+            <Select value={target} onValueChange={(t) => set({ target: t as AdminTrendFaceMaskingTarget, ...(t !== "head" ? { headCover: undefined } : {}) })}>
               <SelectTrigger id={targetId} className="h-9" aria-describedby={targetHint ? targetHintId : undefined}>
                 <SelectValue />
               </SelectTrigger>

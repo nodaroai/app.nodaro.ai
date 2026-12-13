@@ -157,3 +157,50 @@ export const CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS = [0.1, 20] as const
  * when an admin first chooses it.
  */
 export const CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS = { min: 2, max: 15, default: 3 } as const
+
+/**
+ * Admin → Video Remake's Precise setting: how a covered head is covered
+ * (`faceMasking.headCover`, decided 2026-12-13). Absent: the head as the mask
+ * found it (its outline the filmed hair's). `"wide"`: for a person whose hair
+ * comes from their photo, a plain rounded shape sized from the face in place
+ * of that outline (`CAST_SWAP_WIDE_HEAD_COVER`), so the cover no longer tells
+ * the video model the filmed hairstyle. Target "head", a blur or solid fill.
+ */
+export const CAST_SWAP_HEAD_COVERS = ["wide"] as const
+export type CastSwapHeadCover = (typeof CAST_SWAP_HEAD_COVERS)[number]
+
+/**
+ * The wide head cover's shape (Mask Composite's internal `headCover`,
+ * backend/src/providers/video/mask-head-cover.ts), every length in heights of
+ * the face box the face detector finds (about brow to chin; never the masked
+ * head, whose box is the filmed hair's): a superellipse
+ * `|dx / a|^exponent + |dy / b|^exponent <= 1` — a rounded box, no corner or
+ * straight edge to read as a hairline or a fringe, and nearly its full width
+ * down to its lower part, where hair resting on the shoulders is widest (an
+ * ellipse, exponent 2, would have to reach far down the chest to hold it).
+ * Centred on the face's centre column; its top `aboveFaceHeights` above the
+ * face box's top (the skull and up to a bun or an updo above it), its bottom
+ * `belowChinFaceHeights` below the chin (shoulder-length hair), its half width
+ * `halfWidthFaceHeights` (full hair at the sides). It never covers another
+ * person's face: a face found that is not the covered person's is kept clear
+ * with a margin of `otherFaceMarginFaceHeights` of its own height. The
+ * covered person's face is followed over time: held or interpolated across
+ * the frames it is not found on (never across a shot cut), its size held
+ * within `faceHeightRange` of its track's median, and its place averaged over
+ * `smoothFrames` frames each side. Where the masked head reaches past the
+ * shape (hair longer, wider or higher than it), the shape is grown, about its
+ * own centre and keeping its own proportions, until it holds the head — at
+ * most `growToContainMax` times its size, so its outline stays the plain
+ * shape's; only what still reaches past that is covered in the mask's own
+ * outline.
+ */
+export const CAST_SWAP_WIDE_HEAD_COVER = {
+  aboveFaceHeights: 1,
+  belowChinFaceHeights: 1.2,
+  halfWidthFaceHeights: 1.25,
+  exponent: 3,
+  otherFaceMarginFaceHeights: 0.15,
+  faceHeightRange: [0.75, 1.33],
+  smoothFrames: 3,
+  growToContainMax: 1.5,
+} as const

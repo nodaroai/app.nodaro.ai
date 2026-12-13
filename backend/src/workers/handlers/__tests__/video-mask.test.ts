@@ -1309,6 +1309,20 @@ describe("mask-composite handler", () => {
     expect(mocks.completeFfmpegVideoJob).toHaveBeenLastCalledWith("/tmp/mc/output.mp4", ctx, { width: 640, height: 360, durationSec: 3 })
   })
 
+  it("headCover reaches the render, and what it drew is answered in output_data.headCover; without it (or malformed), neither", async () => {
+    const headCover = { shape: "wide", frames: 49, coveredFrames: 49, tracks: 1, widenedTracks: 1, faceFrames: 45, heldFrames: 4, areaRatio: 3.1, detector: "yunet" }
+    const base = { backgroundUrl: "https://x/bg.mp4", maskUrl: "https://x/m.mp4", fill: "solid" }
+    mocks.maskComposite.mockResolvedValueOnce({ outputPath: "/tmp/mc/output.mp4", width: 640, height: 360, durationSec: 3, headCover } as never)
+    await videoMaskHandlers["mask-composite"]!(job({ ...base, headCover: { shape: "wide", tracks: [{ frame: 2, xPct: 40, yPct: 30 }], cutFrames: [20] } }), ctx)
+    expect(mocks.maskComposite).toHaveBeenLastCalledWith(expect.objectContaining({ headCover: { shape: "wide", tracks: [{ frame: 2, xPct: 40, yPct: 30 }], cutFrames: [20] } }))
+    expect(mocks.completeFfmpegVideoJob).toHaveBeenLastCalledWith("/tmp/mc/output.mp4", ctx, { width: 640, height: 360, durationSec: 3, headCover })
+    for (const data of [base, { ...base, headCover: { shape: "narrow" } }]) {
+      await videoMaskHandlers["mask-composite"]!(job(data), ctx)
+      expect((mocks.maskComposite.mock.lastCall as unknown[] | undefined)?.[0]).not.toHaveProperty("headCover")
+      expect(mocks.completeFfmpegVideoJob).toHaveBeenLastCalledWith("/tmp/mc/output.mp4", ctx, { width: 640, height: 360, durationSec: 3 })
+    }
+  })
+
   it("workingCopy: true reaches the render, with the same output fields; absent or anything else, the render is called without it", async () => {
     const base = { backgroundUrl: "https://x/bg.mp4", maskUrl: "https://x/m.mp4", fill: "blur" }
     await videoMaskHandlers["mask-composite"]!(job({ ...base, workingCopy: true }), ctx)

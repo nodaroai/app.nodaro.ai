@@ -371,6 +371,9 @@ export function cleanMasking(m: AdminTrendFaceMasking): AdminTrendFaceMasking {
       : m.maskModel !== undefined && m.maskModel !== DEFAULT_VIDEO_MASK_PROVIDER
         ? { maskModel: m.maskModel }
         : {}),
+    // The wide head cover (Admin → Video Remake's Precise setting alone): only when chosen (as found is no key, as
+    // before it existed), in any mode (the Precise setting is read whatever its mode).
+    ...(m.headCover === "wide" ? { headCover: "wide" as const } : {}),
     // The trend's face mask marks, kept as they are (none = no key, as before marks existed).
     ...(m.marks && m.marks.length > 0 ? { marks: m.marks.map((mark) => ({ ...mark })) } : {}),
   }
@@ -725,7 +728,21 @@ export function maskingIssues(
   if (clipPreparationOf(m) === "faces" && m.fill === "none" && m.faceMesh !== true) {
     out.push('Face masking: the fill "None" draws only the face mesh, so it needs the face mesh on.')
   }
+  // The wide head cover (Admin → Video Remake's Precise setting) covers heads with a fill that carries nothing of the hair.
+  if (m.headCover !== undefined && !headCoverApplies(m)) {
+    out.push('Face masking: the wide head cover needs Covers "Head" and the fill Blur or Solid grey.')
+  }
   return out
+}
+
+/**
+ * Where the wide head cover (`headCover`) can be set: Faces hidden, the target Head (left out: Head) and the fill
+ * Blur (left out) or Solid grey — the server refuses it anywhere else (a depth fill would draw the covered hair's
+ * relief inside the cover).
+ */
+export function headCoverApplies(m: Pick<AdminTrendFaceMasking, "source" | "target" | "fill">): boolean {
+  const fill = m.fill ?? FACE_MASKING_DEFAULTS.fill
+  return clipPreparationOf(m) === "faces" && (m.target ?? FACE_MASKING_DEFAULTS.target) === "head" && (fill === "blur" || fill === "solid")
 }
 
 const NEED_LABELS: Readonly<Record<string, string>> = {

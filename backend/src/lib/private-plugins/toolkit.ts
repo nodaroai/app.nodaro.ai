@@ -160,6 +160,7 @@ import {
   withFaceGrowFor,
   withFillNoneFor,
   withFillSolidFor,
+  withHeadCoverFor,
   withMaskModelAutoFor,
   withMaskModelFor,
   type FaceMasking,
@@ -1919,10 +1920,12 @@ function assertNotLeaseKey(key: string): void {
  * step's model only when it is not the default and the engine lists it
  * (`castSwap.maskModels`, `withMaskModelFor`), and its conditional mode only
  * to an engine that resolves it (`castSwap.maskModelAuto`,
- * `withMaskModelAutoFor`); else no key (the default model). A new object.
+ * `withMaskModelAutoFor`); else no key (the default model). The wide head
+ * cover only to an engine that lists it (`castSwap.headCovers`,
+ * `withHeadCoverFor`); else no key (every head as found). A new object.
  */
 function forLoadedEngine<T extends FaceMasking>(m: T, drawsFaceMesh: boolean, cs: ReturnType<typeof getPluginSupports>["castSwap"]): T {
-  const fill = withMaskModelAutoFor(withMaskModelFor(withBlurStrengthFor(withFillSolidFor(withFillNoneFor(m, cs, drawsFaceMesh), cs), cs), cs), cs)
+  const fill = withHeadCoverFor(withMaskModelAutoFor(withMaskModelFor(withBlurStrengthFor(withFillSolidFor(withFillNoneFor(m, cs, drawsFaceMesh), cs), cs), cs), cs), cs)
   const parts = withFaceMeshPartsFor(withDepthBlurFor(withDepthModelSizeFor(withDepthColormapFor(withFaceMeshFor(fill, drawsFaceMesh), cs), cs), cs), cs)
   return withFaceGrowFor(withFaceMeshMinFaceHeightFor(withFaceMeshLayersFor(parts, cs), cs), cs)
 }
@@ -2036,6 +2039,9 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   // POST /v1/mask-composite takes `faceGrowPct` from a child (the face mask widened onto the face's own skin before
   // the render) and answers `output_data.faceGrow` (routes/mask-composite.ts, providers/video/mask-face-grow.ts).
   maskCompositeFaceGrow: true,
+  // POST /v1/mask-composite takes `headCover` from a child (the heads of the tracks named covered with a plain rounded
+  // shape sized from each face) and answers `output_data.headCover` (routes/mask-composite.ts, providers/video/mask-head-cover.ts).
+  maskCompositeHeadCover: true,
   // POST /v1/mask-composite and POST /v1/video-face-mesh take `workingCopy: true` from a child: the output video
   // encoded near-lossless for the next step (lib/working-copy-request.ts, providers/video/working-copy-encode.ts).
   workingCopyEncode: true,

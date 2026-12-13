@@ -437,6 +437,18 @@ describe("PUT /v1/admin/video-remake/motion", () => {
     expect(h.upserts).toEqual([])
   })
 
+  it("refuses the wide head cover too (the Precise setting's alone), in any mode, writing nothing", async () => {
+    const NEW = { ...HIDES, headCovers: ["wide"] }
+    const TAKES = { preciseHeadCover: true }
+    h.envs = [envRow("production", NEW, TAKES), envRow("staging", NEW, TAKES)]
+    for (const masking of [{ mode: "always", headCover: "wide" }, { mode: "off", headCover: "wide" }]) {
+      const res = await put({ "nodaro-prism": { masking } })
+      expect(res.statusCode, JSON.stringify(masking)).toBe(400)
+      expect(res.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/headCover/) })
+    }
+    expect(h.upserts).toEqual([])
+  })
+
   it("refuses a depth blur past 40, below 0 or not whole, and an unknown part, writing nothing", async () => {
     for (const masking of [
       { mode: "always", source: "full-depth", depthBlur: 41 },
