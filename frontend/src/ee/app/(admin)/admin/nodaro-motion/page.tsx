@@ -87,6 +87,7 @@
 // held through `useSectionDraft` and bound in `bindings`, one per section of
 // settings-sections.ts: a section left out there does not compile.
 
+import type { VideoMaskProvider } from "@nodaro/shared/media"
 import { useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
@@ -132,6 +133,7 @@ import {
   environmentsThatCannotFillNone,
   environmentsThatCannotForceStyle,
   fillSolidMissing as fillSolidMissingOf,
+  maskModelMissing,
   environmentsThatCannotHideBodies,
   faceMeshMinFaceHeightMissing,
   environmentsThatCannotDrawFaceMeshLayers,
@@ -235,6 +237,8 @@ export default function AdminNodaroMotionPage() {
   // Precise schema would drop the engine's whole entry).
   const fillSolidMissing = fillSolidMissingOf(envs.data)
   const heavyBlur = { bounds: PRECISE_BLUR_STRENGTH_PCT_BOUNDS, missingFor: (pct: number) => environmentsThatCannotBlurTo(envs.data, pct) }
+  // Offered once the environments are known (as Solid is): a model none of them was asked about is never offered.
+  const maskModelMissingFor = envs.data ? (model: VideoMaskProvider) => maskModelMissing(envs.data, model) : undefined
   const depthFillBlurMissingIn = environmentsThatCannotBlurDepthFill(envs.data)
   const saveMotion = useSaveNodaroMotionMotion()
   const pulseQuery = useNodaroMotionPulseAudio()
@@ -611,6 +615,7 @@ export default function AdminNodaroMotionPage() {
                       depthFillBlurMissingIn={depthFillBlurMissingIn}
                       fillSolidMissing={fillSolidMissing}
                       heavyBlur={heavyBlur}
+                      maskModelMissingFor={maskModelMissingFor}
                       onChange={(m) =>
                         setDraft((d) => {
                           const out = { ...d }

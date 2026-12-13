@@ -31,6 +31,9 @@ import {
   videoFaceMeshLayersDrawLines,
   videoFaceMeshLayersOn,
   videoFaceMeshPartsOfLayers,
+  DEFAULT_VIDEO_MASK_PROVIDER,
+  VIDEO_MASK_PROVIDERS,
+  type VideoMaskProvider,
 } from "@nodaro/shared/media"
 // Internal only (render-rules, not an Apache grant): a trend face mask's marks and source modes.
 import {
@@ -287,6 +290,19 @@ export interface FaceMasking {
    * the key is stripped for one that does not.
    */
   growPct?: number
+  /**
+   * The mask step's model (decided 2026-12-13; the Video Remake Precise
+   * setting's alone, never a trend's or the Motion setting's): which of the
+   * platform's Video Mask models (`VIDEO_MASK_PROVIDERS`) an engine's DIRECT
+   * runs find the faces with. Absent = the default (`DEFAULT_VIDEO_MASK_PROVIDER`);
+   * the default is never stored (`withCanonicalMaskModel`). Read whatever the
+   * mode, as the Precise setting is (a Flex Full depth run's retry masking,
+   * a no-person run's masked retry). Sent only when it is not the default
+   * (`maskModelSent`) and only to an engine that lists it in
+   * `castSwap.maskModels` (`withMaskModelFor`); an engine admits a direct run
+   * with it and prices, sends and records it there. A trend run never reads it.
+   */
+  maskModel?: VideoMaskProvider
 }
 
 /**
@@ -491,12 +507,14 @@ function faceMeshLayersRules(m: FaceMasking, ctx: z.RefinementCtx): void {
  * `source` but `"faces"` is refused here. Beside the shared keys it takes the
  * face mesh's `faceMeshParts`, or (2026-12-03) its `faceMeshLayers` in their
  * place, the fill `"none"` (with the face mesh on), the fill `"solid"` and a
- * blur up to 20 % (2026-12-13), and the depth fill's `depthBlur` (only with
- * the fill `"depth"`: the one depth it draws).
+ * blur up to 20 % (2026-12-13), the depth fill's `depthBlur` (only with
+ * the fill `"depth"`: the one depth it draws), and the mask step's model
+ * `maskModel` (2026-12-13; its own alone, `FaceMasking.maskModel`).
  */
 export const faceMaskingSchema: z.ZodType<FaceMasking> = z
   // Never `growPct`: the face grow is its own row (nodaro-motion-face-grow-setting.ts), merged in only where an engine is answered.
-  .strictObject({ ...faceMaskingShape, ...nodaroMotionShape, faceMeshLayers: faceMeshLayersSchema.optional() })
+  // The mask step's model here alone: the Motion schema and a trend's never take it (strict, so either refuses it).
+  .strictObject({ ...faceMaskingShape, ...nodaroMotionShape, faceMeshLayers: faceMeshLayersSchema.optional(), maskModel: z.enum(VIDEO_MASK_PROVIDERS).optional() })
   .refine(faceHeightsInOrder, faceHeightsMessage)
   .superRefine(sourceModeRules)
   .superRefine(fillNoneRules)
@@ -1065,6 +1083,52 @@ export function engineDrawsFillSolid(cs: { readonly maskFills?: readonly FaceMas
 export function withFillSolidFor<T extends FaceMasking>(m: T, cs: { readonly maskFills?: readonly FaceMaskingFill[] } | undefined): T {
   if (m.fill !== "solid" || engineDrawsFillSolid(cs)) return m
   const { fill: _fill, ...rest } = m
+  return rest as T
+}
+
+/**
+ * The mask step's model a setting names when it is not the default
+ * (`FaceMasking.maskModel`), whatever its mode; undefined for none, the
+ * default, or a value that is not one of the models.
+ */
+export function maskModelSent(m: Pick<FaceMasking, "maskModel"> | undefined): VideoMaskProvider | undefined {
+  const model = m?.maskModel
+  return model !== undefined && model !== DEFAULT_VIDEO_MASK_PROVIDER && (VIDEO_MASK_PROVIDERS as readonly string[]).includes(model) ? model : undefined
+}
+
+/**
+ * Whether a (loaded or recorded) Cast Swap engine masks with `model`
+ * (`castSwap.maskModels`, the models it lists). Absent ⇒ an engine from
+ * before the list: it reads past the key and masks with the default, so it
+ * is never sent one.
+ */
+export function engineTakesMaskModel(cs: { readonly maskModels?: readonly VideoMaskProvider[] } | undefined, model: VideoMaskProvider): boolean {
+  return (cs?.maskModels ?? []).includes(model)
+}
+
+/**
+ * The setting with its mask step's model as it is stored: the default (or
+ * no model) as no key at all, so only another model ever travels. Any other
+ * setting is returned unchanged; else a new object.
+ */
+export function withCanonicalMaskModel<T extends FaceMasking>(m: T): T {
+  if (m.maskModel === undefined || maskModelSent(m) !== undefined) return m
+  const { maskModel: _maskModel, ...rest } = m
+  return rest as T
+}
+
+/**
+ * The setting as an engine is sent it, mask-model-wise: `maskModel` only when
+ * it is not the default (`maskModelSent`) AND the engine lists it
+ * (`engineTakesMaskModel`); else no key at all (the default model, the
+ * setting before the key existed). Any other setting is returned unchanged;
+ * else a new object.
+ */
+export function withMaskModelFor<T extends FaceMasking>(m: T, cs: { readonly maskModels?: readonly VideoMaskProvider[] } | undefined): T {
+  if (m.maskModel === undefined) return m
+  const model = maskModelSent(m)
+  if (model !== undefined && engineTakesMaskModel(cs, model)) return m
+  const { maskModel: _maskModel, ...rest } = m
   return rest as T
 }
 

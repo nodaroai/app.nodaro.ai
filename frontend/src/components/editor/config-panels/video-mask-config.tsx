@@ -1,12 +1,13 @@
 "use client"
 
-import { VIDEO_MASK_LIMITS, VIDEO_MASK_PROVIDERS, resolveVideoMaskProvider, resolveVideoMaskRedetectSec, resolveVideoMaskZone, type VideoMaskProvider, type VideoMaskZone } from "@nodaro/shared/media"
+import { VIDEO_MASK_LIMITS, VIDEO_MASK_PROVIDERS, resolveVideoMaskProvider, resolveVideoMaskRedetectSec, resolveVideoMaskZone, type VideoMaskZone } from "@nodaro/shared/media"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ClampedNumberInput } from "@/components/ui/clamped-number-input"
 import { PromptEditor } from "@/lib/picker-ui"
 import { usePromptEditorRefs } from "@/components/nodes/inline-node-prompt/use-prompt-editor-refs"
 import { usePromptFieldMode } from "@/hooks/use-prompt-field-mode"
 import { useT } from "@/lib/i18n"
+import { VIDEO_MASK_PROVIDER_LABELS } from "@/lib/video-mask-provider-labels"
 import { isModelUnavailable, useSurfaceAvailability } from "@/lib/surface-availability"
 import { CompareModelsLink } from "@/components/editor/node-docs/compare-models-link"
 import { SnippetMenuButton } from "./snippet-menu-button"
@@ -15,11 +16,6 @@ import { useFinalPromptSegments } from "./use-final-prompt-segments"
 import type { VideoMaskNodeData } from "@/types/nodes"
 import type { ConfigProps } from "./types"
 
-/** Display names of the segmentation models (brand names — not translated). */
-const VIDEO_MASK_PROVIDER_LABELS: Record<VideoMaskProvider, string> = {
-  "sam-3.1": "SAM 3.1",
-  "sam-3": "SAM 3",
-}
 
 /** The zone's four margins, in the order the panel lays them out (i18n key, field). */
 const ZONE_SIDES = [

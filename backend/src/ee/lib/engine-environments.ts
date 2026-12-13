@@ -159,6 +159,16 @@ export interface PlatformSupports {
    * reads the row.
    */
   readonly preciseBlurStrength20?: boolean
+  /**
+   * The Precise setting's mask step's model (`faceMasking.maskModel`,
+   * decided 2026-12-13, lib/cast-swap-face-masking.ts): its Precise schema
+   * takes the key, and it is sent to an engine that lists the model in
+   * `castSwap.maskModels`. A build from before reads past the key (an
+   * unknown key is stripped, the rest of the entry read), so its engine's
+   * direct runs would mask with the default model: the choice quietly
+   * ignored in that environment.
+   */
+  readonly preciseMaskModel?: boolean
 }
 
 /** This build's `PlatformSupports`, claimed by the heartbeat (frozen: a fact about this build). */
@@ -178,6 +188,7 @@ export const PLATFORM_SUPPORTS: PlatformSupports = Object.freeze({
   faceGrow: true,
   preciseFillSolid: true,
   preciseBlurStrength20: true,
+  preciseMaskModel: true,
 })
 
 /**

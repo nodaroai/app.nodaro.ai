@@ -332,6 +332,42 @@ describe("tk.settings: the solid fill and the heavier blur", () => {
   })
 })
 
+describe("tk.settings: the mask step's model", () => {
+  beforeEach(() => {
+    h.masking = null
+    h.motion = null
+    h.faceGrow = null
+    h.failed = false
+  })
+
+  it("answers another model only to an engine that lists it, in any mode; to any other (and the default always) no key: the default model", async () => {
+    h.masking = {
+      "nodaro-prism": { mode: "always", target: "face", maskModel: "sam-3" },
+      "nodaro-pulse": { mode: "off", maskModel: "sam-3" },
+    }
+    try {
+      setPluginSupports({ castSwap: { ...CS, maskModels: ["sam-3.1", "sam-3"] } } as never)
+      const masking = await buildToolkit().settings!.nodaroMotionMasking!()
+      expect(masking!["nodaro-prism"]).toEqual({ mode: "always", target: "face", maskModel: "sam-3" })
+      expect(masking!["motion-pro"]).toEqual(masking!["nodaro-prism"])
+      expect(masking!["nodaro-pulse"]).toEqual({ mode: "off", maskModel: "sam-3" })
+      // An engine from before the list, or one that lists only the default: the entry without the key, masked as before.
+      for (const castSwap of [CS, { ...CS, maskModels: ["sam-3.1"] }]) {
+        setPluginSupports({ castSwap } as never)
+        const older = await buildToolkit().settings!.nodaroMotionMasking!()
+        expect(older!["nodaro-prism"], JSON.stringify(castSwap)).toEqual({ mode: "always", target: "face" })
+        expect(older!["nodaro-pulse"]).toEqual({ mode: "off" })
+      }
+      // The default (never saved, but a row written by hand): never sent, whatever the engine lists.
+      h.masking = { "nodaro-prism": { mode: "always", maskModel: "sam-3.1" } }
+      setPluginSupports({ castSwap: { ...CS, maskModels: ["sam-3.1", "sam-3"] } } as never)
+      expect((await buildToolkit().settings!.nodaroMotionMasking!())!["nodaro-prism"]).toEqual({ mode: "always" })
+    } finally {
+      _resetPluginSupportsForTests()
+    }
+  })
+})
+
 describe("tk.settings: the depth model size", () => {
   beforeEach(() => {
     h.masking = null

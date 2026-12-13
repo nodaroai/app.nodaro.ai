@@ -15,6 +15,7 @@
  * does.
  */
 import { LANGUAGES } from "@nodaro/shared/i18n"
+import { DEFAULT_VIDEO_MASK_PROVIDER } from "@nodaro/shared/media"
 import {
   CAST_SWAP_FACE_MASKING_BOUNDS,
   CAST_SWAP_FACE_MASKING_DEFAULTS,
@@ -361,6 +362,9 @@ export function cleanMasking(m: AdminTrendFaceMasking): AdminTrendFaceMasking {
     // Full depth's smallest face with mesh lines: only with the mesh on, and only when set (empty is the engine's default,
     // no key, as before it existed; 0 and 10 are values).
     ...(faceMeshMinFaceHeightSaved(m) !== undefined ? { faceMeshMinFaceHeightPct: faceMeshMinFaceHeightSaved(m) } : {}),
+    // The mask step's model (Admin → Video Remake's Precise setting alone): only when it is not the default (the
+    // default is no key, as before it existed), in any mode (the Precise setting is read whatever its mode).
+    ...(m.maskModel !== undefined && m.maskModel !== DEFAULT_VIDEO_MASK_PROVIDER ? { maskModel: m.maskModel } : {}),
     // The trend's face mask marks, kept as they are (none = no key, as before marks existed).
     ...(m.marks && m.marks.length > 0 ? { marks: m.marks.map((mark) => ({ ...mark })) } : {}),
   }

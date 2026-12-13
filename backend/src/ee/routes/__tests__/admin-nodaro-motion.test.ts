@@ -335,6 +335,43 @@ describe("PUT /v1/admin/video-remake/masking", () => {
     expect((await put({ "nodaro-pulse": { mode: "always", blurStrengthPct: 21 } })).statusCode).toBe(400)
   })
 
+  it("saves a mask model only once every environment's engine lists it and its platform takes the key, in any mode; the default is saved as no key", async () => {
+    const NEW = { castSwap: { ...HIDES.castSwap, maskModels: ["sam-3.1", "sam-3"] } }
+    const TAKES = { preciseMaskModel: true }
+    const put = (masking: unknown) => app.inject({ method: "PUT", url: "/v1/admin/video-remake/masking", headers: as, payload: { masking } })
+    const sam3 = { "nodaro-prism": { mode: "always", maskModel: "sam-3" } }
+    // An engine from before it (no maskModels), every platform taking the key: refused, naming the engine.
+    h.envs = [envRow("production", HIDES, TAKES), envRow("staging", NEW, TAKES)]
+    const engine = await put(sam3)
+    expect(engine.statusCode).toBe(409)
+    expect(engine.json().error).toMatchObject({ code: "engine_unsupported", envs: ["production"], message: expect.stringMatching(/cannot mask with the chosen mask model/) })
+    // An engine that lists only the default: refused too.
+    h.envs = [envRow("production", { castSwap: { ...HIDES.castSwap, maskModels: ["sam-3.1"] } }, TAKES), envRow("staging", NEW, TAKES)]
+    expect((await put(sam3)).statusCode).toBe(409)
+    // Off still asks: the Precise setting is read whatever its mode (a Full depth retry, a no-person run's retry).
+    h.envs = [envRow("production", HIDES, TAKES), envRow("staging", NEW, TAKES)]
+    expect((await put({ "nodaro-prism": { mode: "off", maskModel: "sam-3" } })).statusCode).toBe(409)
+    // Engines that take it, a platform that does not claim the key: held (an older app reads past it, masking with the default).
+    h.envs = [envRow("production", NEW), envRow("staging", NEW, TAKES)]
+    const held = await put(sam3)
+    expect(held.statusCode).toBe(422)
+    expect(held.json().error).toMatchObject({ code: "platform_unsupported", envs: ["production"], message: expect.stringMatching(/does not take the mask model/) })
+    expect(h.upserts).toEqual([])
+    // The default asks nothing (no key travels), whatever the environments: saved as no key.
+    h.envs = [envRow("production", HIDES)]
+    const def = await put({ "nodaro-prism": { mode: "always", maskModel: "sam-3.1" } })
+    expect(def.statusCode).toBe(200)
+    expect(def.json().data.masking).toEqual({ "nodaro-prism": { mode: "always" } })
+    expect(h.upserts.at(-1)).toMatchObject({ value: { "nodaro-prism": { mode: "always" } } })
+    // Everything takes it: saved as sent.
+    h.envs = [envRow("production", NEW, TAKES), envRow("staging", NEW, TAKES)]
+    const saved = await put({ ...sam3, "nodaro-pulse": { mode: "auto", maskModel: "sam-3" } })
+    expect(saved.statusCode).toBe(200)
+    expect(saved.json().data.masking).toEqual({ ...sam3, "nodaro-pulse": { mode: "auto", maskModel: "sam-3" } })
+    // Not one of the models: 400, whatever the environments.
+    expect((await put({ "nodaro-prism": { mode: "always", maskModel: "sam-2" } })).statusCode).toBe(400)
+  })
+
   it("a blur within 5 % and the other fills ask no engine about them (an unrecorded environment does not block them)", async () => {
     h.envs = [envRow("production", HIDES)]
     const res = await app.inject({

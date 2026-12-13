@@ -5284,6 +5284,14 @@ export interface PluginFaceMasking {
    * declares `supports.castSwap.faceGrow`.
    */
   growPct?: number
+  /**
+   * The mask step's model (the Video Remake Precise setting's alone): which of
+   * the platform's Video Mask models the engine's direct runs find the faces
+   * with (`VIDEO_MASK_PROVIDERS`). Answered by `tk.settings` only when it is
+   * not the default, and only to an engine that lists it in
+   * `supports.castSwap.maskModels`; absent = the default model.
+   */
+  maskModel?: "sam-3.1" | "sam-3"
 }
 
 /**
@@ -6312,6 +6320,16 @@ export interface PluginSupports {
    *   a heavier blur as that heaviest one and refuses to save a shared Video
    *   Remake setting with a heavier one while any environment lacks it
    *   (lib/cast-swap-face-masking.ts `engineBlurStrengthPctMaxOf`).
+   * - `maskModels`: the mask step's models the engine masks with (the Video
+   *   Remake Precise setting's `maskModel`, through `tk.settings`), of the
+   *   platform's Video Mask models, its default among them. A direct run is
+   *   then admitted with that model, quoted (its Video Mask nodes priced at
+   *   the model's rows), sent and recorded with it; a trend run never.
+   *   Additive-optional: absent (or without the model) ⇒ an engine from
+   *   before it — the platform answers such an entry without `maskModel` (the
+   *   default model) and refuses to save a shared Video Remake setting with
+   *   the model while any environment lacks it (lib/cast-swap-face-masking.ts
+   *   `engineTakesMaskModel`).
    * - `depthFillBlur`: a faces hidden DEPTH fill (the Video Remake Precise
    *   setting) takes `depthBlur` (whole,
    *   0–40; absent or 0 = off) as full depth does: the engine blurs the depth
@@ -6484,6 +6502,7 @@ export interface PluginSupports {
     readonly maskFillNone?: boolean
     readonly maskFills?: readonly ("blur" | "depth" | "none" | "solid")[]
     readonly blurStrengthPctMax?: number
+    readonly maskModels?: readonly ("sam-3.1" | "sam-3")[]
     readonly depthFillBlur?: boolean
     readonly faceMeshMinFaceHeightPct?: boolean
     readonly promptWordings?: readonly ("current" | "new")[]
