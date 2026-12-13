@@ -690,6 +690,7 @@ export function SunoCoverConfig({ data, onUpdate, sources, fieldMappings, onMapF
   })
   return (
     <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted-foreground">{t("audiocfg.hintCoverReleased")}</p>
       <MappableField field="prompt" label={t("node.prompt")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} labelAction={<span className="inline-flex items-center gap-0.5">
         <PromptFieldModeToggle mode={promptFieldMode.mode} onToggle={promptFieldMode.toggle} />
       </span>}>

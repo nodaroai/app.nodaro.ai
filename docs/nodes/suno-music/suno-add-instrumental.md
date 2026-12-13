@@ -36,6 +36,10 @@ With none of these, the run stops before it starts and nothing is charged.
 - **Inputs:** `audio` -- the vocal track to accompany (any audio; a Suno node also passes its track ids)
 - **Outputs:** `audio` -- audio URL with added instrumental
 
+## When Suno refuses
+
+Suno will not add an instrumental to a recording it recognises as **commercially released**. The run fails with a message that says so and is refunded in full. Use a song you made here, your own recording, or audio you have the rights to.
+
 ## Price
 
 The price is unchanged by the direction fields: style, title, lyrics, voice and weights do not change what a run costs. The Run button shows the charge for the selected version.

@@ -39,6 +39,10 @@ With none of these, the run stops before it starts and nothing is charged.
   - `prompt` -- text for the lyrics or the vocal direction (Text, LLM Chat, Suno Lyrics, …); replaces the typed field
 - **Outputs:** `audio` -- audio URL with added vocals
 
+## When Suno refuses
+
+Suno will not add vocals to a recording it recognises as **commercially released**. The run fails with a message that says so and is refunded in full. Use a song you made here, your own recording, or audio you have the rights to.
+
 ## Price
 
 The price is unchanged by the direction fields: style, title, lyrics, voice and weights do not change what a run costs. The Run button shows the charge for the selected version.

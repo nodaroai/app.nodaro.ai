@@ -810,14 +810,18 @@ export function copyrightSubjectOf(failMsg: string): CopyrightSubject | null {
 /** The user-facing sentence for a copyright refusal of one of the job's
  *  inputs. The vendor is never named, like every other message here. The
  *  words "as possibly copyrighted" are matched by `lib/mcp/tools/_job-error.ts`
- *  (non-retryable, copyright rejection) — keep them. */
+ *  (non-retryable, copyright rejection) — keep them. The audio sentence says
+ *  the credits came back (the failed job is refunded, as every failed job is;
+ *  stated unconditionally, like the reconcile's dead-send sentences) and
+ *  points at audio the user may use: "a different audio file" sent people to
+ *  try another released song. */
 export const INPUT_COPYRIGHT_MESSAGES: Readonly<Record<CopyrightSubject, string>> = {
   input_image:
     "The video model declined one of your pictures as possibly copyrighted. Try a different picture.",
   input_video:
     "The video model declined one of your videos as possibly copyrighted. Try a different video.",
   input_audio:
-    "The model declined one of your audio files as possibly copyrighted: it matches a released recording. Try a different audio file.",
+    "The model declined one of your audio files as possibly copyrighted: it matches a released recording. Your credits were returned. Use your own recording, or a song made here.",
 }
 
 /** Boolean twin, kept for the existing call sites and the plugin contract. */

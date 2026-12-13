@@ -41,6 +41,11 @@ Nothing is ever shortened or dropped to make a cover go by id: a request that do
 
 - **Inputs:** `in` -- source audio URL from an upstream audio node
 - **Outputs:** `audio` -- generated cover audio URL
+
+## When Suno refuses
+
+Suno will not cover a recording it recognises as **commercially released**. The run fails with a message that says so and is refunded in full. Use a song you made here, your own recording, or audio you have the rights to.
+
 ## Best Practices
 
 - Provide a clear prompt describing the target style for the cover (e.g., "acoustic folk version" or "80s synthwave remix").

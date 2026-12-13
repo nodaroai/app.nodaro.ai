@@ -139,10 +139,11 @@ describe("copyright / likeness messages are rejections (W0)", () => {
     }
   })
 
-  it("the input-image / input-video copyright sentences are copyright rejections, not retryable", () => {
+  it("the input-image / input-video / input-audio copyright sentences are copyright rejections, not retryable", () => {
     for (const m of [
       "The video model declined one of your pictures as possibly copyrighted. Try a different picture.",
       "The video model declined one of your videos as possibly copyrighted. Try a different video.",
+      "The model declined one of your audio files as possibly copyrighted: it matches a released recording. Your credits were returned. Use your own recording, or a song made here.",
     ]) {
       expect(isContentRejection(m)).toBe(true)
       expect(isRetryableFailure(m)).toBe(false)

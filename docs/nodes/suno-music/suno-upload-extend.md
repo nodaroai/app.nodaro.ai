@@ -22,6 +22,11 @@ Suno Upload Extend takes any audio file via URL and extends it using Suno AI. Un
 
 - **Inputs:** `audio` -- audio URL from any upstream audio node (upload, TTS, generate music, etc.)
 - **Outputs:** `audio` -- extended audio URL
+
+## When Suno refuses
+
+Suno will not extend a recording it recognises as **commercially released**. The run fails with a message that says so and is refunded in full. Use a song you made here, your own recording, or audio you have the rights to.
+
 ## Best Practices
 
 - Use this node instead of Suno Extend when your source audio is not from a Suno node.
