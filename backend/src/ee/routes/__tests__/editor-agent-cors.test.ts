@@ -19,7 +19,7 @@ const { RUN_PART_ROUTES } = await import("../../lib/editor-agent/run-parts.js")
 
 describe("editor agent routes across origins", () => {
   // The heartbeat, and the routes the panel reports an agent's Edit with AI runs on (where runs are on).
-  it.each(["heartbeat", "runs/:rid", "limit", "held-run", "person-run"])("a preflight with the panel header succeeds from an allowed origin (%s)", async (path) => {
+  it.each(["heartbeat", "runs/:rid", "limit", "limit/lower", "held-run", "person-run"])("a preflight with the panel header succeeds from an allowed origin (%s)", async (path) => {
     const app = Fastify({ logger: false })
     await app.register(cors, buildCorsOptions(MCP_IFRAME_RE) as never)
     app.post(`/v1/editor-agent/sessions/:sid/${path}`, async () => ({ ok: true }))

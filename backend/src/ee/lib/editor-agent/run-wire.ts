@@ -178,12 +178,14 @@ export const runCommandArgs = {
 }
 
 /**
- * A quote as the agent is answered it. `balance.available` (the person's
- * credit balance itself) only when `showAvailable`: the agent's grant holds
- * `credits:read`, as reading the balance does. Otherwise only whether it
- * covers the quote.
+ * A quote as the agent is answered it. `balance` (the person's credit balance,
+ * and whether it covers the quote) only when the server read it for this
+ * agent: its grant holds `credits:read`, as reading the balance does. Without
+ * it the quote says nothing of the balance, not even whether it covers the
+ * run (`balance` is absent): a run its balance cannot cover is refused later,
+ * by its jobs' own credit checks, with their usual answer.
  */
-export function quoteView(quote: RunQuote, limit: LimitState, balance: { available: number | null; sufficient: boolean | null }, showAvailable: boolean) {
+export function quoteView(quote: RunQuote, limit: LimitState, balance: { available: number | null; sufficient: boolean | null } | null) {
   return {
     quoteId: quote.quoteId,
     expiresAt: quote.expiresAt,
@@ -198,7 +200,7 @@ export function quoteView(quote: RunQuote, limit: LimitState, balance: { availab
     // Whether the person's limit covers it: a run it does not cover waits for the person when it is started.
     limit: { set: limit.set, left: limit.left },
     withinLimit: quote.total === 0 || quote.total <= limit.left,
-    balance: showAvailable ? { available: balance.available, sufficient: balance.sufficient } : { sufficient: balance.sufficient },
+    ...(balance ? { balance: { available: balance.available, sufficient: balance.sufficient } } : {}),
   }
 }
 

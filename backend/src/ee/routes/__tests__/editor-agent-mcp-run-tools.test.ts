@@ -140,10 +140,10 @@ describe("an Edit with AI run through the MCP tools, on the real routes", () => 
       total: 60,
       limit: { set: false, left: 0 },
       within_limit: false,
-      // No credits:read in the grant: whether the balance covers it, never the balance.
-      balance: { sufficient: true },
     })
-    expect(quote.balance).not.toHaveProperty("available")
+    // No credits:read in the grant: nothing of the person's balance, and the next step promises none.
+    expect(quote).not.toHaveProperty("balance")
+    expect(quote.next).not.toMatch(/balance/)
     expect(quote.next).toMatch(/awaiting_person/)
 
     // No limit yet: the start waits for the person, with nothing debited.
@@ -191,8 +191,10 @@ describe("an Edit with AI run through the MCP tools, on the real routes", () => 
   it("a grant holding credits:read is told the person's balance, as the server gives it", async () => {
     const t = await testApp()
     const tab = await runsTab(t)
-    const { quote } = await quoteOf(t, tab, toolsOn(t, mcpSession([...BOTH, "credits:read"])))
+    const call = toolsOn(t, mcpSession([...BOTH, "credits:read"]))
+    const { quote } = await quoteOf(t, tab, call)
     expect(quote.balance).toEqual({ available: 500, sufficient: true })
+    expect(quote.next).not.toMatch(/balance/)
     await tab.detach()
   })
 
@@ -316,7 +318,7 @@ describe("every refusal a run tool can meet names its next step", () => {
   const NEXT = /\b(editor_[a-z_]+|get_editor_session|the person|ask for|wait|confirm with)\b/i
 
   it("holds every agent-side run code of the catalogue", () => {
-    const tabOnly = ["run_ended", "run_not_started", "run_not_waiting", "limit_below_run"]
+    const tabOnly = ["run_ended", "run_not_started", "run_not_waiting", "limit_below_run", "limit_not_lower"]
     expect([...AGENT_CODES, ...tabOnly].sort()).toEqual(Object.keys(RUN_ERRORS).sort())
   })
 

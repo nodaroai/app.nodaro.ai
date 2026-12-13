@@ -114,12 +114,14 @@ const PART_REFUSED: Readonly<Record<string, MessageKey>> = {
   not_live: "freecutAi.partRefused.ended",
   session_closed: "freecutAi.partRefused.ended",
   not_this_panel: "freecutAi.partRefused.ended",
+  // Runs were turned off on the server while this one went: it is over, as the heartbeat will say too.
+  runs_off: "freecutAi.partRefused.ended",
 }
 
 /** The reasons a job of an agent's run is refused that mean the run itself is no longer going on the server. */
-const RUN_GONE: ReadonlySet<string> = new Set(["not_live", "session_closed", "not_this_panel"])
+const RUN_GONE: ReadonlySet<string> = new Set(["not_live", "session_closed", "not_this_panel", "runs_off"])
 
-/** A job refused because the agent's run is no longer going (stopped, interrupted, its session ended): the run stops rather than try each step left. */
+/** A job refused because the agent's run is no longer going (stopped, interrupted, its session ended, runs turned off): the run stops rather than try each step left. */
 export const runGone = (error: unknown): boolean => error instanceof RunPartRefusedError && RUN_GONE.has(error.reason)
 
 /**

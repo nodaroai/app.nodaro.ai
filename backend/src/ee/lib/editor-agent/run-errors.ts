@@ -163,6 +163,11 @@ export const RUN_ERRORS = {
     message: fixed("The limit allowed is below what the waiting run may cost. Nothing was changed, and the run still waits."),
     next: fixed("Allow at least the run's quoted total (details.required), or decline the run."),
   },
+  limit_not_lower: {
+    status: 409,
+    message: fixed("The session's spending limit can only be lowered or cleared here, and this would not lower it (it is above the limit, or no limit is set). Nothing was changed."),
+    next: fixed("Send a figure at most the limit in details.limit, or clear it. A limit is raised only by the person's Allow in the panel's dialog, when a run asks for more."),
+  },
   no_question: {
     status: 409,
     message: fixed("The run is not waiting for an answer."),

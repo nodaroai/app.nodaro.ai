@@ -33,21 +33,24 @@ const tabPost = (t: TestApp, tab: { sessionId: string; panelSecret: string }, pa
   t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${tab.sessionId}/${path}`, headers: panel(tab.panelSecret), payload: payload as never })
 
 describe("the person's balance in a quote", () => {
-  it("is shown only to a grant holding credits:read; any other is told whether it covers the quote, in a quote and in the new quote of a start refused quote_changed", async () => {
+  it("is shown only to a grant holding credits:read (the balance and whether it covers the quote); any other is told nothing of it, in a quote and in the new quote of a start refused quote_changed", async () => {
     const t = await testApp()
     const tab = await runsTab(t)
     const credits = { scopes: [...EDITOR_SCOPES, "credits:read"] }
     const ask = (who = {}) => answeredAs(t, tab, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "quote", plan: PLAN } }, { ok: true, result: TAB_QUOTE }, who)
     expect((await ask(credits)).res.json().balance).toEqual({ available: 500, sufficient: true })
+    expect(t.balanceReads).toEqual([60])
     const without = (await ask()).res.json()
-    expect(without.balance).toEqual({ sufficient: true })
-    expect(JSON.stringify(without)).not.toContain("available")
+    expect(without).not.toHaveProperty("balance")
+    expect(JSON.stringify(without)).not.toMatch(/available|sufficient/)
+    // Not even read for it.
+    expect(t.balanceReads).toEqual([60])
 
     await allow(t, tab, 500)
     const higher = { ok: false, error: { code: "quote_changed", message: "went up", details: { quote: TAB_QUOTE_80 } } }
     const changed = await answeredAs(t, tab, startOf(tab.sessionId, (await quoted(t, tab)).quoteId), higher)
-    expect(changed.res.json().error).toMatchObject({ code: "quote_changed", details: { quote: { total: 80, balance: { sufficient: true } } } })
-    expect(changed.res.json().error.details.quote.balance).not.toHaveProperty("available")
+    expect(changed.res.json().error).toMatchObject({ code: "quote_changed", details: { quote: { total: 80 } } })
+    expect(changed.res.json().error.details.quote).not.toHaveProperty("balance")
     const changedForCredits = await answeredAs(t, tab, startOf(tab.sessionId, (await quoted(t, tab)).quoteId), higher, credits)
     expect(changedForCredits.res.json().error.details.quote.balance).toEqual({ available: 500, sufficient: true })
     await tab.detach()
@@ -265,9 +268,9 @@ describe("runs turned off while one is going", () => {
     // Said again with every heartbeat of a tab that runs them; a tab that names no run kind hears nothing of it.
     expect((await heartbeatOf(t, tab, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected", agentRuns: "off" })
     expect((await heartbeatOf(t, tab, { commandKinds: ["timeline", "apply"] })).json()).toEqual({ state: "connected" })
-    // On again: nothing is said, and the run keeps its end.
+    // On again: runs are not said off (the session's limit is told, as to every tab that runs them), and the run keeps its end.
     config.EDITOR_AGENT_FEATURES = ["crew", "runs"]
-    expect((await heartbeatOf(t, tab, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected" })
+    expect((await heartbeatOf(t, tab, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected", runLimit: { set: true, credits: 500, spent: 60, left: 440 } })
     expect((await t.runs.runOf(tab.sessionId, runId))!.state).toBe("interrupted")
     await tab.detach()
   })

@@ -11,15 +11,19 @@
  * span under the dub's whole-request id (`<per-minute row>:<N>u`).
  */
 
+import { startedLengthUnits } from "@nodaro/shared/credits"
 import { gracedMeasuredSec } from "@nodaro/shared/media"
 
 /** The longest span a dub may cover, in whole minutes (the route refuses longer). */
 export const DUBBING_MAX_SPAN_MINUTES = 30
 
 /** The dubbed span in seconds: the start/end window when set (never longer
- *  than the source when its length is known), else the whole source. */
+ *  than the source when its length is known), else the whole source. The
+ *  window is its started seconds, counted on whole milliseconds
+ *  (`startedLengthUnits`), so the noise of `endTime − startTime` in floating
+ *  point (66.1 − 6.1 is 60.00000000000001) never adds a second, nor a minute. */
 export function effectiveDubbedSeconds(probedSec: number | undefined, startTime?: number, endTime?: number): number | undefined {
-  const window = startTime != null && endTime != null ? Math.ceil(endTime - startTime) : undefined
+  const window = startTime != null && endTime != null ? startedLengthUnits(endTime - startTime, 1) : undefined
   if (window != null && window > 0) {
     return probedSec != null ? Math.min(probedSec, window) : window
   }

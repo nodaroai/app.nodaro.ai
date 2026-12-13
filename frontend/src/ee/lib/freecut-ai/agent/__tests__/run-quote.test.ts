@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { pictureCreditId, pictureRateId, quoteOf, sameParts, type QuoteFacts } from "../run-quote"
+import { speakerFramesBareVideoFrames, speakerFramesBlocks, videoUtilityUnitsOf } from "@nodaro/render-rules"
+import { editPlanReserveCreditId } from "@nodaro/shared/edl"
+import { MEASURE_MARGIN_MS, PICTURE_TRIM_UNITS, pictureCreditId, pictureRateId, quoteOf, sameParts, type QuoteFacts } from "../run-quote"
+import { packUnits } from "../../run/pack"
 import { readRunPlan, editPlanOf, planWords } from "../run-plan"
+import { PICTURE_MAX_SECONDS, pictureSpans } from "../../run/picture"
 
 const FACTS: QuoteFacts = {
   video: { mediaId: "media-1", name: "take.mp4", seconds: 60 },
@@ -35,11 +39,11 @@ describe("the quote the tab answers run_quote with", () => {
     expect(of("listen")).toEqual({ kind: "fixed", items: [{ creditId: "elevenlabs-stt", count: 1 }] })
     expect(of("broll")).toEqual({ kind: "fixed", items: [{ creditId: "nano-banana-2-lite", count: 3 }] })
     expect(of("cameras")).toEqual({ kind: "fixed", items: [{ creditId: "camera-switch", count: 1 }] })
-    // One block of face tracking for a minute (120 frames sampled), as the route counts it, quoted ONCE for the phone version, the layout and the clips.
+    // One block of face tracking for a minute (121 frames sampled at 60.5 s), as the route counts it, quoted ONCE for the phone version, the layout and the clips.
     expect(of("faces")).toEqual({ kind: "fixed", items: [{ creditId: "speaker-frames", count: 1 }] })
     expect(answer.parts.filter((p) => p.part === "faces")).toHaveLength(1)
-    // Clips, a trailer and chapters: one podcast pack, per started 15 seconds.
-    expect(of("pack")).toEqual({ kind: "fixed", items: [{ creditId: "podcast-pack:per-15s:4u", count: 1 }] })
+    // Clips, a trailer and chapters: one podcast pack, per started 15 seconds of 60.5 s (the route measures the file itself).
+    expect(of("pack")).toEqual({ kind: "fixed", items: [{ creditId: "podcast-pack:per-15s:5u", count: 1 }] })
     expect(of("mistakes")).toMatchObject({ kind: "fixed", items: [{ count: 1 }] })
     expect((of("mistakes") as { readonly items: ReadonlyArray<{ readonly creditId: string }> }).items[0]!.creditId).toMatch(/^edit-plan:tighten:economy/)
   })
@@ -85,6 +89,85 @@ describe("the quote the tab answers run_quote with", () => {
         { creditId: pictureRateId(), count: 2 },
       ],
     })
+  })
+
+  it("quotes each changed shot's trim at the units its route holds for it, whatever second the shot starts on", () => {
+    // Decimal seconds do not subtract exactly (a 10-second shot from 6.1 s is 10.000000000000002 s): the route counts on whole milliseconds.
+    expect(6.1 + 10 - 6.1).toBeGreaterThan(10)
+    const answer = quote({ steps: ["picture"], picture: { instruction: "a beach" } })
+    if (answer === "quote_unavailable") throw new Error("unavailable")
+    const trim = (answer.parts.find((p) => p.part === "picture")!.price as { items: ReadonlyArray<{ creditId: string }> }).items[0]!.creditId
+    expect(trim).toBe(`trim-video:${PICTURE_TRIM_UNITS}u`)
+    expect(PICTURE_TRIM_UNITS).toBe(2)
+    const media = 75
+    const cutSets = [[], [{ start: 12.345, end: 13.01 }, { start: 31.7, end: 33.333 }, { start: 47.06, end: 47.9 }]]
+    let full = 0
+    // Every 1/30 s over a minute, with and without cuts, up to six shots each.
+    for (const cuts of cutSets) {
+      for (let frame = 0; frame <= 30 * 60; frame++) {
+        for (const span of pictureSpans(media, cuts, frame / 30, 6)) {
+          // The request as the trim is sent (`trimVideoApi`: a time cut), read back from its JSON as the route reads it.
+          const body = JSON.parse(JSON.stringify({ videoUrl: "https://cdn.example.com/take.mp4", startTime: span.start, endTime: span.end })) as Record<string, unknown>
+          // The route measures the video itself; a measure a little longer than the editor's changes nothing.
+          for (const measured of [media, media + 0.02]) {
+            const held = videoUtilityUnitsOf("trim-video", body, [measured], [30])
+            expect(held, `${frame}/30 s ${JSON.stringify(span)}`).toBeLessThanOrEqual(PICTURE_TRIM_UNITS)
+            if (Math.abs(span.end - span.start - PICTURE_MAX_SECONDS) < 1e-9) {
+              expect(held, `${frame}/30 s ${JSON.stringify(span)}`).toBe(PICTURE_TRIM_UNITS)
+              full += 1
+            }
+          }
+          expect(span.end - span.start).toBeLessThanOrEqual(PICTURE_MAX_SECONDS + 1e-9)
+        }
+      }
+    }
+    // Most shots are the full ten seconds: the boundary is what was checked.
+    expect(full).toBeGreaterThan(10_000)
+  })
+
+  it("quotes each part its route prices by the measured length half a second longer, so a route that measures a little more still fits", () => {
+    expect(MEASURE_MARGIN_MS).toBe(500)
+    const unitsOf = (id: string | undefined, rate: RegExp): number => {
+      if (id === undefined) throw new Error("no id")
+      const m = rate.exec(id)
+      return m ? Number(m[1]) : 1
+    }
+    const lengths = [1, 14.5, 14.999, 15, 15.001, 44.5, 59.5, 59.501, 59.999, 60, 60.02, 89.75, 119.5, 120, 499.5, 499.75, 500, 500.25, 1234.567, 3599.5, 3600, 10_799.5, 10_800]
+    for (const perMinute of [false, true]) {
+      for (const seconds of lengths) {
+        const answer = quote({ steps: ["mistakes", "clips", "phone"] }, { video: { mediaId: "m", name: "take.mp4", seconds }, perMinute })
+        if (answer === "quote_unavailable") throw new Error("unavailable")
+        const idOf = (part: string) => (answer.parts.find((p) => p.part === part)!.price as { items: ReadonlyArray<{ creditId: string }> }).items[0]!.creditId
+        const pack = unitsOf(idOf("pack"), /^podcast-pack:per-15s:(\d+)u$/)
+        const plan = unitsOf(idOf("mistakes"), /^edit-plan:tighten:economy:(\d+)m$/)
+        const blocks = unitsOf(idOf("faces"), /^speaker-frames:(\d+)u$/)
+        // The video's length is reported as the editor has it.
+        expect(answer.video?.seconds).toBe(seconds)
+        // Any length a route may measure, from the editor's to half a second more, is held at most the units quoted.
+        for (let ms = 0; ms <= MEASURE_MARGIN_MS; ms += 5) {
+          const m = seconds + ms / 1000
+          const at = `${seconds} s measured ${m} s${perMinute ? " per minute" : ""}`
+          expect(packUnits(m), at).toBeLessThanOrEqual(pack)
+          expect(unitsOf(editPlanReserveCreditId("tighten", "economy", m, perMinute), /:(\d+)m$/), at).toBeLessThanOrEqual(plan)
+          expect(speakerFramesBlocks(speakerFramesBareVideoFrames(m)), at).toBeLessThanOrEqual(blocks)
+        }
+        // And no more than half a second's margin: what the route holds at the editor's length plus 0.5 s.
+        expect(pack).toBe(packUnits(seconds + 0.5))
+        expect(blocks).toBe(speakerFramesBlocks(speakerFramesBareVideoFrames(seconds + 0.5)))
+      }
+    }
+    // At a unit's edge: 59.5 s is quoted the four 15-second units of 60 s; a millisecond more, five.
+    const packAt = (seconds: number) => {
+      const answer = quote({ steps: ["clips"] }, { video: { mediaId: "m", name: "take.mp4", seconds }, heard: true, framed: true })
+      if (answer === "quote_unavailable") throw new Error("unavailable")
+      return (answer.parts[0]!.price as { items: ReadonlyArray<{ creditId: string }> }).items[0]!.creditId
+    }
+    expect(packAt(59.5)).toBe("podcast-pack:per-15s:4u")
+    expect(packAt(59.501)).toBe("podcast-pack:per-15s:5u")
+    // The edit plan stays within its longest source (180 minutes).
+    const longest = quote({ steps: ["mistakes"] }, { video: { mediaId: "m", name: "take.mp4", seconds: 10_800 }, perMinute: true, heard: true })
+    if (longest === "quote_unavailable") throw new Error("unavailable")
+    expect((longest.parts.find((p) => p.part === "mistakes")!.price as { items: ReadonlyArray<{ creditId: string }> }).items[0]!.creditId).toBe("edit-plan:tighten:economy:180m")
   })
 
   it("is unavailable while the video's length is not known", () => {

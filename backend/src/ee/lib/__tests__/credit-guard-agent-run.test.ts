@@ -327,11 +327,43 @@ describe("the reservation of a job of an agent-started editor run", () => {
     expect(h.claim).toHaveBeenCalledWith(RUN, expect.objectContaining({ route: "/v1/trim-video", claimKey: JOB }))
     expect(h.bind).toHaveBeenCalled()
 
-    // Dropped by the verifier (runs off, another sign-in): an ordinary job.
+    // Dropped by the verifier (another sign-in, a label not in a run's shape): an ordinary job.
     h.claim.mockClear()
     registerEditorAgentRunVerifier(async () => null)
     expect(await reserveCreditsForJobImpl(labelled(PART_ROUTE) as never, reply() as never, JOB, PRICE)).toMatchObject({ usageLogId: LOG })
     expect(h.claim).not.toHaveBeenCalled()
+  })
+
+  it("where runs were turned off, refuses the person's job that names a run (runs_off), with nothing read and nothing held", async () => {
+    const { verifyEditorAgentRun } = await import("../editor-agent/run-label.js")
+    const featuresBefore = config.EDITOR_AGENT_FEATURES
+    config.EDITOR_AGENT_FEATURES = []
+    try {
+      registerEditorAgentRunVerifier((r, label) => verifyEditorAgentRun(r, label))
+      const label = { "x-editor-run": `${RUN.sessionId}/${RUN.runId}` }
+      const reasonOf = (out: Record<string, unknown>) => (out.body as { error: { details: { reason: string } } }).error.details.reason
+      // On a route a run's part is started on: answered before the route runs.
+      const part = { ...req(label), authKind: "jwt" }
+      const hook = reply()
+      await checkEditorAgentRun(part as never, hook as never)
+      expect([hook.statusCode, reasonOf(hook)]).toEqual([409, "runs_off"])
+      // On any other: let on (it may reserve nothing), and refused where it would hold.
+      const other = { ...req(label), authKind: "jwt", url: "/v1/generate-video", routeOptions: { url: "/v1/generate-video" } }
+      const passed = reply()
+      await checkEditorAgentRun(other as never, passed as never)
+      expect(passed.sent).toBe(false)
+      const out = reply()
+      expect(await reserveCreditsForJobImpl(other as never, out as never, JOB, PRICE)).toBeUndefined()
+      expect([out.statusCode, reasonOf(out)]).toEqual([409, "runs_off"])
+      expect(String((out.body as { error: { message: string } }).error.message)).toMatch(/turned off/)
+      expect(h.claim).not.toHaveBeenCalled()
+      expect(reserve).not.toHaveBeenCalled()
+      // Without the label nothing changes: an ordinary job.
+      expect(await reserveCreditsForJobImpl({ ...req(), authKind: "jwt" } as never, reply() as never, JOB, PRICE)).toMatchObject({ usageLogId: LOG })
+      expect(h.claim).not.toHaveBeenCalled()
+    } finally {
+      config.EDITOR_AGENT_FEATURES = featuresBefore
+    }
   })
 
   describe("a child job a job of the run starts from its worker (a step on its own hold)", () => {

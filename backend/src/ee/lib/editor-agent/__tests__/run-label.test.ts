@@ -2,7 +2,8 @@
  * The check behind a job request's run label (run-label.ts): the label is
  * kept only for the person's own sign-in, with the session's panel secret, on
  * a run the server made in that session for that account and app, while the
- * run is going. Every other label is dropped (the job is an ordinary one), and
+ * run is going and runs are on. A label that cannot name a run of the
+ * person's is dropped (the job is an ordinary one); any other is refused, and
  * a store that does not answer refuses the request rather than run it unchecked.
  */
 import type { FastifyRequest } from "fastify"
@@ -72,11 +73,24 @@ describe("a job request's run label", () => {
     for (const ended of ["done", "stopped", "failed", "declined", "interrupted"] as const) expect(LIVE_RUN_STATES.has(ended)).toBe(false)
   })
 
-  it("is dropped before anything is read where runs are off", async () => {
+  it("is refused, before anything is read, where runs are off: a run's jobs never go on outside its limit once they are turned off", async () => {
     const { d, checkPanel, runOf } = deps({ on: false })
-    expect(await verifyEditorAgentRun(req(), LABEL, d)).toBeNull()
+    expect(await verifyEditorAgentRun(req(), LABEL, d)).toEqual({ refused: "runs_off", runId: RID, atOnce: true })
+    // Without the panel secret too: nothing is read to refuse it.
+    expect(await verifyEditorAgentRun(req({}, {}), LABEL, d)).toEqual({ refused: "runs_off", runId: RID, atOnce: true })
+    // On a route no part of a run is started on, where the request would hold (a read goes on).
+    const read = { url: "/v1/jobs/:id", routeOptions: { url: "/v1/jobs/:id" } }
+    expect(await verifyEditorAgentRun(req(read), LABEL, d)).toEqual({ refused: "runs_off", runId: RID, atOnce: false })
     expect(checkPanel).not.toHaveBeenCalled()
     expect(runOf).not.toHaveBeenCalled()
+  })
+
+  it("where runs are off, is still dropped for anything but the person's own sign-in and for a label not in a run's shape", async () => {
+    const { d, checkPanel } = deps({ on: false })
+    expect(await verifyEditorAgentRun(req({ authKind: "app_token", appAuthorization: { appId: APP } }), LABEL, d)).toBeNull()
+    expect(await verifyEditorAgentRun(req({ isInternalCall: true }), LABEL, d)).toBeNull()
+    expect(await verifyEditorAgentRun(req(), `${SID}/run_x`, d)).toBeNull()
+    expect(checkPanel).not.toHaveBeenCalled()
   })
 
   it("is dropped for anything but the person's own sign-in: an app token, an API key, a billing key, the internal hop", async () => {

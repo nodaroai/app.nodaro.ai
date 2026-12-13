@@ -10227,10 +10227,10 @@ there, so ending tells nothing about a session to anyone without its secret.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**) |
+| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**); with `runLimit: { set, credits, spent, left }` for a tab whose `commandKinds` name a run command, where agent-started runs are on (**The person's spending limit**, below) |
 | `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
 | `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_crew { crew }` (first), `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }`; where agent-started runs are turned off while one was going, `editor_agent_runs_off { interrupted: [runId] }` before the first ping (**Edit with AI runs an agent starts**, below) |
-| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }` (with `agentRuns: "off"` for a tab whose `commandKinds` name a run command, where agent-started runs are off), or `410 session_ended` with `{ reason, by }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }` (for a tab whose `commandKinds` name a run command: with `agentRuns: "off"` where agent-started runs are off, and with `runLimit: { set, credits, spent, left }` where they are on), or `410 session_ended` with `{ reason, by }` |
 | `POST` | `/v1/editor-agent/sessions/:sid/replies` | `{ commandId, ok, result?, error?: { code, message, details? }, images?: { frames: string[], sheet?: string } }` (at most 4 MB) | `204`; `410 late_answer` when nobody waits for the answer any more; `413 answer_too_large` when the answer is over 2 MB (the agent is told the same) |
 | `POST` | `/v1/editor-agent/sessions/:sid/media` | `{ requestId, items: [{ assetId, ref, state, mediaId?, reason? }] }` | `204`, or `404 unknown_request` |
 | `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` (any signed-in person, with the session's `X-Editor-Panel` secret) | `204` (also for a session that already ended); `404 session_not_found` for an unknown session or a missing or wrong secret |
@@ -10742,7 +10742,9 @@ not passed on.
 > had a run. Turned off while a run is going, it stops that run too: the
 > server ends it `interrupted` (`reason: "runs_off"`, keeping its debit), a
 > stream that attaches then says so (`editor_agent_runs_off`), and the tab
-> stops every run an agent started (never the person's own). The MCP tools
+> stops every run an agent started (never the person's own). Until the tab
+> hears it, each job request of that run is refused `409 run_part_refused`
+> (`reason: "runs_off"`), and the tab stops the run on that answer too. The MCP tools
 > `editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
 > `editor_stop_run` reach the agent's routes below, and exist only where runs
 > are on (see [Editor session tools](mcp/tools.md#editor-session-tools)).
@@ -10792,8 +10794,20 @@ the panel sends it only from the person's Allow. Then:
   person again. Allow sets the new limit and starts the run in one step, or
   changes nothing when it would not cover the run; Not now declines it;
 - a run that costs nothing starts whatever the limit;
-- the person may lower the limit at any time: nothing more is then debited
-  until what is left covers it.
+- the person may lower the limit at any time, or clear it, from the panel's
+  limit line (below): nothing more is then debited until what is left covers
+  it, and a cleared limit makes every next run that costs anything ask the
+  person again. Only the Allow dialog raises it.
+
+The tab is told the limit as it stands (`runLimit: { set, credits, spent,
+left }`) with its pairing, its rejoin and every heartbeat, when it names a run
+command and runs are on; a limit that cannot be read just then is left out of
+that answer (the next heartbeat tells it). So after a reload the panel shows
+the standing limit, for as long as one is set, as a line: "This app may spend
+up to *credits* in this session — *left* left", with **Lower** and **Clear**.
+Lowering below what was already spent is allowed and leaves nothing; it is one
+atomic step on the server, which refuses a figure above the limit (or any
+figure while no limit is set) with `409 limit_not_lower` and changes nothing.
 
 What is debited is the run's **quoted total**: each paid part at its price, a
 part priced by use at its hold (the quote marks such a part, and the run, as
@@ -10838,7 +10852,7 @@ call is refused `410 session_ended`.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate, price, chargeIds? }], unpriced: [{ part, why }], total, estimate, limit: { set, left }, withinLimit, balance: { available?, sufficient } }`, every part priced by the server (**How a run is priced**). Free. `withinLimit` says whether a start would begin at once; `balance.sufficient` whether the person's balance covers the total, and `balance.available` the balance itself, only for a grant that also holds `credits:read` (`null`s when it cannot be told) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate, price, chargeIds? }], unpriced: [{ part, why }], total, estimate, limit: { set, left }, withinLimit, balance?: { available, sufficient } }`, every part priced by the server (**How a run is priced**). Free. `withinLimit` says whether a start would begin at once. `balance` is there only for a grant that also holds `credits:read`: the person's balance (`available`) and whether it covers the total (`sufficient`), `null`s when it cannot be told. For any other grant the quote carries no `balance` key and says nothing of the balance; a run the balance cannot cover is refused as its jobs start, with their usual answer for too little balance. The same holds for the new quote a `409 quote_changed` carries |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "start", quoteId, plan, video? }` | `{ runId, state: "starting" \| "awaiting_person", limit: { set, left } }`. The plan and video must be the quote's (`409 quote_mismatch`); a quote is used once and lives 10 minutes (`410 quote_expired`); a quote with an `unpriced` part is not started (`409 run_unpriced`) |
 | `GET` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid?feedAfter=<seq>` | — | The run (below), read from the server's record: it answers while the tab is busy, hidden or gone, and for an hour after the session ended (`tab: "ended"`) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/answer` | `{ answer: "yes" \| "no" }` | `{ runId, questionId, answer }` |
@@ -10929,6 +10943,7 @@ sign-in only (an app token, an API key or the internal lane is refused
 |---|---|---|---|
 | `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`; the same end may be reported again). `jobIds` names every job the run started, its model calls included, for the panel's own record: the run's charge is never read from it. A kept report of the run's end gives back what it did not use once its holds have settled (**What an ended run gives back**), and is answered `200 { limit: { set, credits, spent, left } }`, the limit as it stands after that |
 | `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`, with what ended runs did not use given back first; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
+| `POST` | `/v1/editor-agent/sessions/:sid/limit/lower` | `{ credits: number \| null }` (from the panel's limit line; `null` clears it) | `{ limit: { set, credits, spent, left } }`, with what ended runs did not use given back first: the limit lowered to `credits` (below what was spent leaves `left: 0`), or cleared (`set: false`: every next run that costs anything asks the person again). Never raises it: a figure above the limit, or any figure while none is set, is `409 limit_not_lower` (`details.limit`, the limit as it stands) and changes nothing |
 | `POST` | `/v1/editor-agent/sessions/:sid/held-run` | `{ runId: string \| null }` | `{ interrupted: runId \| null }`: after a reload, the run the tab still holds (none: a reloaded page holds none); the session's run that is going and is not that one ends `interrupted`, keeping its debit |
 | `POST` | `/v1/editor-agent/sessions/:sid/person-run` | `{ on }` | `204`: whether the person's own run is on (the session view's `personRun`) |
 
@@ -10953,6 +10968,15 @@ credit id once). A quote that does not fit its plan is an editor error.
 | `choose` | `{ kind: "llm", model, effort? }` | One model call, at its ceiling: what the call is held at for a request as large as the run can make for the video's length (`video.seconds`), at most the largest request the route accepts. It is charged what it uses, never more. Without a video length it cannot be priced |
 | every other part | `{ kind: "fixed", items: [{ creditId, count }] }` (at most eight items, each a whole number of times, up to a hundred) | Each credit id at the price its route reserves, `count` times; a part priced per unit names its whole-run unit id (`<rate>:<units>u`) |
 
+A part whose route measures the video's file itself and charges per started
+unit of its length (`pack` per 15 seconds, `mistakes` per minute, `faces` per
+block of sampled frames) is quoted by the tab at the editor's length plus half
+a second: a file the route measures up to half a second longer than the editor
+says (60.02 s for a 60 s video) still fits its part, where one more unit than
+quoted would be refused. The quote's `video.seconds` stays the editor's length.
+What a part does not use comes back to the limit once the run's jobs have
+settled.
+
 A part the server cannot price (no price set, a model with no rate, a price
 of nothing, no video length for a model call) is listed in the quote's
 `unpriced` (`[{ part, why }]`), and a start of that quote is refused
@@ -10964,13 +10988,16 @@ jobs, on the part's ordinary route, and names the run on that request with
 the `X-Editor-Run: <sessionId>/<runId>` header beside the session's
 `X-Editor-Panel` secret. The name is dropped (the request goes on as an
 ordinary one, charged as any job is) only where it cannot name one of the
-person's runs: runs are off, the request is not the person's own sign-in (an
-app token, an API key or the internal lane never names a run), or the name is
-not `<sessionId>/<runId>`. Any other name that does not check out is refused
-`409 run_part_refused` with nothing held: no panel secret or a wrong one
-(`not_this_panel`), a session that ended or is not the person's
-(`session_closed`), or a run that is not one of the session's going runs
-(`not_live`). On a route a run's part is started on (below) the refusal comes
+person's runs: the request is not the person's own sign-in (an app token, an
+API key or the internal lane never names a run), or the name is not
+`<sessionId>/<runId>`. Any other name that does not check out is refused
+`409 run_part_refused` with nothing held: runs turned off on the server while
+the tab still runs one (`runs_off`, answered before anything is read: a run's
+jobs never go on outside its limit until the tab hears that runs are off),
+no panel secret or a wrong one (`not_this_panel`), a session that ended or is
+not the person's (`session_closed`), or a run that is not one of the
+session's going runs (`not_live`). A request without the header is never
+looked into, whether runs are on or off. On a route a run's part is started on (below) the refusal comes
 before the route runs; on any other route it comes where the request would
 hold credits, before anything is held, so a request that holds nothing (a
 read, an upload, the panel's own reports) goes on. A name that checks out on
@@ -10989,8 +11016,8 @@ undone) gives its claim back, and one charged below its hold keeps only its
 charge; a hold still open keeps all it claimed. **A job the claim refuses is
 refused** (`409 run_part_refused`, `details: { runId, reason }`, reason
 `not_in_plan`, `part_spent`, `total_spent`, `not_live`, `session_closed`,
-`not_this_panel`, `not_a_run_route` or `zero_hold`, each told in a sentence of
-its own): nothing is held, and nothing of an agent's run runs outside its
+`not_this_panel`, `not_a_run_route`, `runs_off` or `zero_hold`, each told in a
+sentence of its own): nothing is held, and nothing of an agent's run runs outside its
 quote. A model call a job makes beside its own hold (a side hold), and a job
 a job of the run starts from its worker on a hold of its own (a step), are
 claimed under the job's own part in the same way, held to it like the job's

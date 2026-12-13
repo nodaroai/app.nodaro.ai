@@ -8,6 +8,7 @@
  * which go on and land in the person's library.
  */
 import { getWorkflowExecution, podcastPack } from "@/lib/api"
+import { startedLengthUnits } from "@nodaro/shared/credits"
 import { unwrapEditPlanOutput } from "@nodaro/shared/edl"
 import { CHAPTERS_NODE_IDS, CLIP_PACK_NODE_IDS, TRAILER_NODE_IDS, USE_CASE_NODE_TYPES, usecaseDescriptor, type UseCaseNodeType, type UseCaseResultKind } from "@nodaro/render-rules"
 import type { RunContext } from "./context"
@@ -19,7 +20,7 @@ const PACK_UNIT_SECONDS = 15
 
 /** The units a recording of `seconds` is charged, as the server counts them: every started 15 seconds, at least one. */
 export function packUnits(seconds: number): number {
-  return Math.max(1, Math.ceil(Math.round(seconds * 1000) / (PACK_UNIT_SECONDS * 1000)))
+  return Math.max(1, startedLengthUnits(seconds, PACK_UNIT_SECONDS))
 }
 
 export type PackMade = "clips" | "trailer" | "chapters"

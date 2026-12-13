@@ -90,6 +90,10 @@ function setup() {
     clientName: "Example Desktop",
     report: vi.fn(async (_runId: string, body: { state: string }) => ({ ok: true as const, value: ["done", "stopped", "failed", "declined"].includes(body.state) ? { limit: { set: true, credits: 60, spent: 20, left: 40 } } : null })),
     limit: vi.fn(async () => ({ ok: true as const, value: { limit: { set: true, credits: 60, spent: 55, left: 5 }, starting: true } })),
+    lowerLimit: vi.fn(async (credits: number | null) => ({
+      ok: true as const,
+      value: { limit: credits === null ? { set: false, credits: 0, spent: 60, left: 0 } : { set: true, credits, spent: 60, left: Math.max(0, credits - 60) } },
+    })),
     heldRun: vi.fn(async () => ({ ok: true as const, value: { interrupted: null } })),
     personRun: vi.fn(async () => ({ ok: true as const, value: null })),
     jobHeaders: (runId) => ({ "X-Editor-Panel": "secret", "X-Editor-Run": `eas_1/${runId}` }),
@@ -263,7 +267,101 @@ describe("an agent's Edit with AI run in the panel", () => {
     const { port } = setup()
     await waitFor(() => expect(port.controls()).not.toBeNull())
     await port.controls()!.start({ runId: RUN, quote: await quoted(port), awaitingPerson: false, limit: LIMIT })
-    expect(await screen.findByText(/Left of this session's spending limit/, undefined, { timeout: 4_000 })).toHaveTextContent("40")
+    expect(await screen.findByText(/This app may spend up to 60 .* in this session/, undefined, { timeout: 4_000 })).toHaveTextContent(/40 .* left/)
+  })
+})
+
+describe("the session's spending limit, shown in the panel", () => {
+  const STANDING = { set: true, credits: 500, spent: 60, left: 440 }
+  const line = () => screen.findByRole("group", { name: "Spending limit for this session" })
+
+  it("is shown as the server told it (after a reload too), while a run goes as well, and not while none is set or runs are not known on", async () => {
+    run.hold = true
+    const { port } = setup()
+    await waitFor(() => expect(port.controls()).not.toBeNull())
+    expect(screen.queryByRole("group", { name: "Spending limit for this session" })).toBeNull()
+    act(() => port.setLimit(STANDING))
+    expect(await line()).toHaveTextContent("This app may spend up to 500")
+    expect(await line()).toHaveTextContent(/440 .* left/)
+    expect(screen.getByRole("button", { name: "Lower this session's spending limit" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: /^Clear this session's spending limit/ })).toBeEnabled()
+    // While an app's run goes, it stays.
+    await port.controls()!.start({ runId: RUN, quote: await quoted(port), awaitingPerson: false, limit: STANDING })
+    await screen.findByText(/Asked by/)
+    expect(await line()).toHaveTextContent("500")
+    act(() => port.setLimit({ ...STANDING, set: false }))
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Spending limit for this session" })).toBeNull())
+    act(() => port.setLimit(STANDING))
+    await line()
+    act(() => port.setOffered("off"))
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Spending limit for this session" })).toBeNull())
+    run.release?.()
+  })
+
+  it("shows the limit as the start of an app's run left it (its total debited), without waiting for a heartbeat", async () => {
+    run.hold = true
+    const { port } = setup()
+    await waitFor(() => expect(port.controls()).not.toBeNull())
+    act(() => port.setLimit(STANDING))
+    await line()
+    await port.controls()!.start({ runId: RUN, quote: await quoted(port), awaitingPerson: false, limit: { set: true, credits: 500, spent: 120, left: 380 } })
+    expect(await line()).toHaveTextContent(/380 .* left/)
+    run.release?.()
+  })
+
+  it("lowers it to a figure typed in the unit shown, never above it, and clears it", async () => {
+    const { port, server } = setup()
+    await waitFor(() => expect(port.controls()).not.toBeNull())
+    act(() => port.setLimit(STANDING))
+    await line()
+    fireEvent.click(screen.getByRole("button", { name: "Lower this session's spending limit" }))
+    const field = screen.getByLabelText(/New limit/)
+    expect(field).toHaveFocus()
+    const save = screen.getByRole("button", { name: "Set limit" })
+    // Above the limit: refused here, nothing sent (only the Allow dialog raises it).
+    fireEvent.change(field, { target: { value: "600" } })
+    expect(field).toHaveAttribute("aria-invalid", "true")
+    expect(await line()).toHaveTextContent(/below the current limit of 500/)
+    expect(save).toBeDisabled()
+    fireEvent.submit(field.closest("form")!)
+    expect(server.lowerLimit).not.toHaveBeenCalled()
+    fireEvent.change(field, { target: { value: "abc" } })
+    expect(await line()).toHaveTextContent(/Type an amount from 0 to 500/)
+    // Below what was spent is fine: nothing is then left.
+    fireEvent.change(field, { target: { value: "30" } })
+    expect(field).toHaveAttribute("aria-invalid", "false")
+    await act(async () => {
+      fireEvent.click(save)
+    })
+    expect(server.lowerLimit).toHaveBeenCalledWith(30)
+    expect(await line()).toHaveTextContent("This app may spend up to 30")
+    expect(await line()).toHaveTextContent(/0 .* left/)
+    expect(screen.queryByLabelText(/New limit/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Lower this session's spending limit" })).toHaveFocus()
+    // Cleared: every next run asks again, and no limit is shown.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Clear this session's spending limit/ }))
+    })
+    expect(server.lowerLimit).toHaveBeenLastCalledWith(null)
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Spending limit for this session" })).toBeNull())
+  })
+
+  it("says so when the server finds the figure no longer lower, and shows the limit as it stands", async () => {
+    const { port, server } = setup()
+    await waitFor(() => expect(port.controls()).not.toBeNull())
+    act(() => port.setLimit(STANDING))
+    await line()
+    vi.mocked(server.lowerLimit).mockResolvedValueOnce({ ok: false, status: 409, code: "limit_not_lower", transient: false, details: { limit: { set: true, credits: 200, spent: 60, left: 140 } } } as never)
+    fireEvent.click(screen.getByRole("button", { name: "Lower this session's spending limit" }))
+    fireEvent.change(screen.getByLabelText(/New limit/), { target: { value: "300" } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set limit" }))
+    })
+    expect(await line()).toHaveTextContent("This app may spend up to 200")
+    expect(await line()).toHaveTextContent(/below the current limit of 200/)
+    // Escape closes the field without changing anything.
+    fireEvent.keyDown(screen.getByLabelText(/New limit/), { key: "Escape" })
+    expect(screen.queryByLabelText(/New limit/)).toBeNull()
   })
 })
 
@@ -294,6 +392,37 @@ describe("the dialog asking the person to allow a limit", () => {
     // Its own press is the one meant.
     fireEvent.pointerDown(allow)
     expect(allow).toHaveAttribute("aria-disabled", "false")
+  })
+
+  it("starts its wait over on a press or key on Allow itself while Allow does not work yet, so pressing again and again never allows", async () => {
+    const { allow, server } = await open()
+    // Pressed where Allow is, every 0.3 s for 1.5 s: never half a second without a press, so it never works.
+    for (let i = 0; i < 5; i++) {
+      fireEvent.pointerDown(allow)
+      fireEvent.click(allow)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+      })
+      expect(allow, `press ${i + 1}`).toHaveAttribute("aria-disabled", "true")
+    }
+    expect(server.limit).not.toHaveBeenCalled()
+    // A key on Allow, and a key that only moves the focus, start it over too while it does not work.
+    fireEvent.keyDown(allow, { key: " " })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    })
+    fireEvent.keyDown(allow, { key: "Tab" })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    })
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+    // Half a second with nothing pressed: it works, and the press on it then is the one meant.
+    await steadied(allow)
+    await act(async () => {
+      fireEvent.pointerDown(allow)
+      fireEvent.click(allow)
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
   })
 
   it("shows the change in the picture as the agent wrote it, since that is what runs", async () => {

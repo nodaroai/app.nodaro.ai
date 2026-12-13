@@ -1032,7 +1032,7 @@ The optional `loopTrim` post-process (PSNR-based smart-loop-cut) adds:
 11 × (ceil(duration / 5) + ceil(framesToTest / 24))
 ```
 
-credits on top of the clip's price, at least 11 for each part — the same unit as Trim Video's smart loop cut: 11 credits<!-- credits-rate: trim-video --> per started 5 seconds of output and 11 per started 24 frames searched. The clip and the add-on are priced as one run, so the add-on adds exactly this. If smart-loop-cut fails after generation succeeded, the un-trimmed clip is kept and only the add-on is refunded. The add-on applies to a single-node run, MCP and SDK calls; inside a workflow the trim runs without it.
+credits on top of the clip's price, at least 11 for each part, the duration counted to the millisecond (a hair past a 5-second mark through floating-point arithmetic is not a unit more) — the same unit as Trim Video's smart loop cut: 11 credits<!-- credits-rate: trim-video --> per started 5 seconds of output and 11 per started 24 frames searched. The clip and the add-on are priced as one run, so the add-on adds exactly this. If smart-loop-cut fails after generation succeeded, the un-trimmed clip is kept and only the add-on is refunded. The add-on applies to a single-node run, MCP and SDK calls; inside a workflow the trim runs without it.
 
 | Configuration | Add-on |
 |---|---|

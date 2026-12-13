@@ -131,11 +131,12 @@ describe("a request's agent-started editor run", () => {
   })
 
   it("says why in a sentence of its own for every reason", () => {
-    const reasons = ["not_in_plan", "part_spent", "total_spent", "zero_hold", "not_live", "session_closed", "not_this_panel", "not_a_run_route"]
+    const reasons = ["not_in_plan", "part_spent", "total_spent", "zero_hold", "not_live", "session_closed", "not_this_panel", "not_a_run_route", "runs_off"]
     const messages = reasons.map((reason) => runPartRefusedBody(RUN.runId, reason).error.message)
     expect(new Set(messages).size).toBe(reasons.length)
     for (const message of messages) expect(message).toMatch(/, so it was not started\. Nothing was charged\.$/)
     expect(runPartRefusedBody(RUN.runId, "not_live").error.message).toMatch(/is not going/)
+    expect(runPartRefusedBody(RUN.runId, "runs_off").error.message).toMatch(/turned off/)
     expect(runPartRefusedBody(RUN.runId, "session_closed").error.message).toMatch(/session .* has ended/)
     expect(runPartRefusedBody(RUN.runId, "something_new").error).toMatchObject({ code: "run_part_refused", details: { reason: "something_new" } })
   })

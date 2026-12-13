@@ -67,6 +67,7 @@ describe("the editor agent error catalogue", () => {
       run_ended: 409,
       run_not_started: 409,
       limit_below_run: 409,
+      limit_not_lower: 409,
       no_question: 409,
       already_answered: 409,
       needs_person: 409,
@@ -281,7 +282,7 @@ describe("the editor agent error catalogue", () => {
     for (const code of ["run_busy", "quote_changed", "video_not_listed", "quote_unavailable", "run_not_found", "no_question", "already_answered", "needs_person", "run_unavailable_here"]) {
       expect(tabErrorOf({ code, message: "x" }).body.error.code, code).toBe(code)
     }
-    for (const owned of ["quote_expired", "quote_mismatch", "runs_rate_limited", "run_ended", "run_not_started", "limit_below_run"]) {
+    for (const owned of ["quote_expired", "quote_mismatch", "runs_rate_limited", "run_ended", "run_not_started", "limit_below_run", "limit_not_lower"]) {
       expect(tabErrorOf({ code: owned, message: "x" }).body.error.code, owned).toBe("editor_error")
     }
     // A price that rose carries the new quote; a refused person's run says whose it is.

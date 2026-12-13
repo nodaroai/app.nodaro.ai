@@ -22,6 +22,7 @@
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { dubbingHeldMinutes, effectiveDubbedSeconds } from "@nodaro/render-rules"
+import { startedLengthUnits } from "@nodaro/shared/credits"
 import { CLIP_PRICE_GRACE_SEC } from "@nodaro/shared/media"
 import { DeterministicJobError } from "./deterministic-job-error.js"
 import { withinCapGrace } from "./measured-cap-grace.js"
@@ -58,10 +59,14 @@ export function dubbingSentLimitSec(held: DubbingHeldSpan): number {
   return dubbingHeldSeconds(held) + DUBBING_SENT_LENGTH_TOLERANCE_SEC
 }
 
-/** A window set on both ends that fits the hold bounds the dub, whatever the file's length: nothing to measure. */
+/**
+ * A window set on both ends that fits the hold bounds the dub, whatever the
+ * file's length: nothing to measure. The window is its started seconds counted
+ * on whole milliseconds, as the route priced it (`effectiveDubbedSeconds`).
+ */
 export function dubbingWindowFitsHold(held: DubbingHeldSpan): boolean {
   if (held.startTime == null || held.endTime == null) return false
-  const window = Math.ceil(held.endTime - held.startTime)
+  const window = startedLengthUnits(held.endTime - held.startTime, 1)
   return window > 0 && window <= dubbingSentLimitSec(held)
 }
 

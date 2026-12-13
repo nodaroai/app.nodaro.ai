@@ -61,6 +61,8 @@ export const PRICED_PARTS = [
 
 export interface RunsApp extends TestApp {
   charges: Array<{ userId: string; sessionId: string; runId: string }>
+  /** Each read of the person's balance for a quote (its total). */
+  balanceReads: number[]
 }
 
 export async function runsApp(
@@ -76,6 +78,7 @@ export async function runsApp(
   } = {},
 ): Promise<RunsApp> {
   const charges: RunsApp["charges"] = []
+  const balanceReads: number[] = []
   const runsOn = opts.runsOn ?? true
   const t = await buildTestApp(async (app, deps) => {
     // `relayOf` wraps the routes' own relay (the one the tab's stream is attached to).
@@ -95,11 +98,14 @@ export async function runsApp(
       runs: opts.runsOf ? opts.runsOf(deps.runs) : deps.runs,
       runsOn,
       runCharge,
-      balance: async (_userId: string, total: number) => ({ available: 500, sufficient: total <= 500 }),
+      balance: async (_userId: string, total: number) => {
+        balanceReads.push(total)
+        return { available: 500, sufficient: total <= 500 }
+      },
       pricing: TEST_PRICING,
     })
   }, opts.logStream ? { logStream: opts.logStream } : {})
-  return Object.assign(t, { charges })
+  return Object.assign(t, { charges, balanceReads })
 }
 
 export const runsUrl = (sid: string) => `/v1/editor-agent/internal/sessions/${sid}/runs`

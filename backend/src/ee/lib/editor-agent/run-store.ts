@@ -4,8 +4,9 @@
  * it was made, and the panel's newest report of it), the spending limit the
  * person allowed for the session, and what was debited against it.
  *
- * The limit is the person's: only the panel's limit route sets it
- * (`allow`, from the person's own click), and every step that debits it runs
+ * The limit is the person's: only the panel's limit routes set it (`allow`,
+ * from the person's own click in the Allow dialog; `lower`, which can only
+ * lower or clear it), and every step that debits it runs
  * as one Lua step (`run-scripts.ts`), so no path — two starts at once, a start
  * after the limit was lowered or the session ended, a quote used twice, a
  * quote of another plan or an expired one — debits past it. A run is debited
@@ -35,6 +36,7 @@ import {
   RUN_ANSWER_SCRIPT,
   RUN_END_STATES,
   RUN_INTERRUPT_SCRIPT,
+  RUN_LOWER_SCRIPT,
   RUN_QUOTE_SCRIPT,
   RUN_REPORT_SCRIPT,
   RUN_SETTLE_SCRIPT,
@@ -163,6 +165,13 @@ export type AllowResult =
   | { refused: "not_awaiting"; state: string | null }
   | { refused: "session_not_found" | "session_ended" }
 
+/** What lowering or clearing the limit did, with the limit as it stands after (`RUN_LOWER_SCRIPT`). */
+export type LowerResult =
+  | { state: "lowered" | "cleared"; limit: LimitState }
+  /** Above the limit, or no limit set: nothing changed (raising is the Allow dialog's). */
+  | { refused: "limit_not_lower"; limit: LimitState }
+  | { refused: "session_not_found" | "session_ended" }
+
 export type ReportResult =
   | { state: "kept" | "stale" | "not_started" | "run_not_found" }
   | { state: "run_ended"; ended: string }
@@ -214,6 +223,12 @@ export interface RunStore {
   /** A run the tab refused to start, or never got: failed, credited back; with `restore`, its quote is kept again. */
   abort(sessionId: string, runId: string, reason: string, restore?: RunQuote): Promise<"aborted" | "kept" | "session_not_found" | "session_ended">
   allow(sessionId: string, credits: number, runId: string | null): Promise<AllowResult>
+  /**
+   * The person lowers the limit to `credits` (below what was debited leaves
+   * nothing left), or clears it (`null`: every next run that costs anything
+   * asks them again). Never raises it.
+   */
+  lower(sessionId: string, credits: number | null): Promise<LowerResult>
   report(sessionId: string, runId: string, report: RunReport): Promise<ReportResult>
   answer(sessionId: string, runId: string, yes: boolean): Promise<AnswerResult>
   /**
@@ -245,6 +260,8 @@ export interface RunStore {
   runIdsOf(sessionId: string): Promise<string[]>
   /** The session's runs; after its end (with `afterEnd`) only its newest run: nothing is left to spend or hold. */
   sessionRuns(sessionId: string, opts?: ReadOpts): Promise<SessionRuns>
+  /** The session's limit as it stands, in one read; null while the session is not open. */
+  sessionLimit(sessionId: string): Promise<LimitState | null>
   /** Who started a run, while the session is open: for the person's usage history (a job's run label is checked against it). */
   attributionOf(sessionId: string, runId: string): Promise<RunAttribution | null>
 }
@@ -355,6 +372,16 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
       if (outcome === "set" || outcome === "starting") return { state: outcome, left: Math.max(0, int(a)) }
       if (outcome === "limit_below_run") return { refused: "limit_below_run", required: int(a) }
       return { refused: "not_awaiting", state: a ? a : null }
+    },
+
+    async lower(sessionId, credits) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
+      const [outcome, limit, spent] = await run(RUN_LOWER_SCRIPT, sessionId, credits === null ? "" : credits, now())
+      const session = sessionRefusal(outcome!)
+      if (session) return { refused: session }
+      const after = limitOf(limit, spent)
+      if (outcome === "lowered" || outcome === "cleared") return { state: outcome, limit: after }
+      return { refused: "limit_not_lower", limit: after }
     },
 
     async report(sessionId, runId, report) {
@@ -492,6 +519,11 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
       }
       if (!open) return { ...none, newest: newestRun }
       return { newest: newestRun, active: typeof active === "string" && active !== "" ? active : null, personRun: personRun === "1", limit: limitOf(limit, spent) }
+    },
+
+    async sessionLimit(sessionId) {
+      const values = await read(sessionId, ["limit", "spent"])
+      return values ? limitOf(values[0], values[1]) : null
     },
 
     async attributionOf(sessionId, runId) {

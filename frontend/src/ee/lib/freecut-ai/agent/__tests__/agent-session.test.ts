@@ -67,6 +67,7 @@ function setup() {
     // The run routes: a panel with no run port never calls them.
     runReport: vi.fn<AgentApi["runReport"]>(async () => okv(null)),
     runLimit: vi.fn<AgentApi["runLimit"]>(async () => okv({ limit: { set: false, credits: 0, spent: 0, left: 0 }, starting: false })),
+    runLimitLower: vi.fn<AgentApi["runLimitLower"]>(async () => okv({ limit: { set: false, credits: 0, spent: 0, left: 0 } })),
     heldRun: vi.fn<AgentApi["heldRun"]>(async () => okv({ interrupted: null })),
     personRun: vi.fn<AgentApi["personRun"]>(async () => okv(null)),
   }

@@ -19,6 +19,12 @@
  * registered), and when it turns off the panel stops every run an agent
  * started, never the person's own.
  *
+ * The session's spending limit for agent runs is kept here as the server last
+ * told it (the pairing or rejoin, a heartbeat, a run's end, the person's Allow,
+ * or their lowering or clearing it): one figure the panel's limit line shows.
+ * It is never what a start may spend (the server decides that). A new session
+ * (or none) knows none until the server says.
+ *
  * The port also keeps the videos an agent added to the editor (their media id,
  * address and name, from the session's own `add_media`), so a run can be asked
  * on one: an agent never gives an address. And it holds the gate that keeps an
@@ -54,6 +60,8 @@ export interface RunServer {
   /** A run's report; its end is answered the person's limit after what the run did not use was given back. */
   report(runId: string, body: RunReport): Promise<ApiResult<{ readonly limit: LimitState } | null>>
   limit(credits: number, runId: string): Promise<ApiResult<{ readonly limit: LimitState; readonly starting: boolean }>>
+  /** The person's limit line: the limit lowered to `credits`, or cleared (`null`). Never raises it. */
+  lowerLimit(credits: number | null): Promise<ApiResult<{ readonly limit: LimitState }>>
   heldRun(runId: string | null): Promise<ApiResult<unknown>>
   personRun(on: boolean): Promise<ApiResult<null>>
   /** The headers each job request of an agent's run carries: the panel and the run. */
@@ -95,6 +103,9 @@ export interface RunPort {
   offered(): RunsOffered
   /** The server calls, only while agent runs are known on. */
   liveServer(): RunServer | null
+  /** The session's spending limit as the server last told it (null: not told, or another session). */
+  setLimit(limit: LimitState | null): void
+  limit(): LimitState | null
   /** A video an agent added to the editor (from the session's own add). */
   addVideo(video: { readonly mediaId: string; readonly url: string; readonly name: string }): void
   /** The videos agents added, while agent runs are known on (none otherwise). */
@@ -120,6 +131,7 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
   let controls: RunControls | null = null
   let server: RunServer | null = null
   let offered: RunsOffered = "unknown"
+  let limit: LimitState | null = null
   let videos: readonly AgentVideo[] = []
   let shownVideos: readonly AgentVideo[] = NO_VIDEOS
   const asked = new Set<string>()
@@ -142,8 +154,9 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
     setServer: (next) => {
       if (server === next) return
       server = next
-      // A new session (or none) has said nothing of runs yet.
+      // A new session (or none) has said nothing of runs yet, nor of its limit.
       offered = "unknown"
+      limit = null
       changed()
     },
     server: () => server,
@@ -154,6 +167,12 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
     },
     offered: () => offered,
     liveServer: () => (offered === "on" ? server : null),
+    setLimit: (next) => {
+      if (sameLimit(limit, next)) return
+      limit = next
+      changed()
+    },
+    limit: () => limit,
     addVideo: (video) => {
       videos = [...videos.filter((v) => v.mediaId !== video.mediaId), { mediaId: video.mediaId, url: video.url, name: video.name }]
       changed()
@@ -174,4 +193,10 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
     },
     gate: createEditGate(clock),
   }
+}
+
+/** Whether two limits say the same: a heartbeat that repeats the figure changes nothing on screen. */
+function sameLimit(a: LimitState | null, b: LimitState | null): boolean {
+  if (a === null || b === null) return a === b
+  return a.set === b.set && a.credits === b.credits && a.spent === b.spent && a.left === b.left
 }

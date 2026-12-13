@@ -41,6 +41,9 @@
  *   at once, never the person's own. After a rejoin, once runs are known on,
  *   the server is told which run this page still holds (none after a reload),
  *   and ends the one it lost. The session's end stops the agent's runs too.
+ *   Where they are on, the pairing, the rejoin and every such heartbeat say
+ *   the session's spending limit (`runLimit`): handed to the port, for the
+ *   panel's limit line.
  *
  * The panel secret and the rejoin credential live in this object only.
  */
@@ -201,9 +204,10 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
   const unwatchRuns = deps.runs?.subscribe(() => {
     if (!disposed) recheck()
   })
-  /** Agent runs are off on the server: every run an agent started stops now, never the person's own. */
+  /** Agent runs are off on the server: every run an agent started stops now, never the person's own; no limit is shown. */
   const runsOff = () => {
     deps.runs?.setOffered("off")
+    deps.runs?.setLimit(null)
     deps.runs?.controls()?.stopAgentRuns()
   }
 
@@ -327,7 +331,11 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         const result = await api.heartbeat(sessionId, secret, { projectId: reported(), streamId, ...says })
         const over = endReasonOf(result)
         if (over && live?.sessionId === sessionId) ended(over)
-        else if (result.ok && says.commandKinds === WITH_RUN_KINDS && live?.sessionId === sessionId) heardRuns(result.value.agentRuns === "off")
+        else if (result.ok && says.commandKinds === WITH_RUN_KINDS && live?.sessionId === sessionId) {
+          heardRuns(result.value.agentRuns === "off")
+          // The limit as it stands (an answer without one, as from an older server, leaves the last one said).
+          if (result.value.agentRuns !== "off" && result.value.runLimit) deps.runs?.setLimit(result.value.runLimit)
+        }
       },
     })
     /**
@@ -379,6 +387,8 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     })
     live = { sessionId, secret, grant, origin, user, held: requested ?? project, stacks, runner, heartbeat, stream, crew, lastAction: null, notice: null, tellHeld: rejoined ? "due" : "no" }
     deps.runs?.setServer(runServerOf(api, sessionId, secret, grant.clientName))
+    // The session's limit, as the pairing or rejoin said it (the panel shows it once runs are known on).
+    if (grant.runLimit) deps.runs?.setLimit(grant.runLimit)
     // The credential first: a reload a moment later rejoins with it.
     if (!disposed) deps.post(NODARO_AGENT_REJOIN, { sessionId, credential: grant.rejoinToken })
     tell("connected", { clientName: grant.clientName })
@@ -569,6 +579,7 @@ function runServerOf(api: AgentApi, sessionId: string, secret: string, clientNam
     clientName,
     report: (runId, body) => api.runReport(sessionId, secret, runId, body),
     limit: (credits, runId) => api.runLimit(sessionId, secret, { credits, runId }),
+    lowerLimit: (credits) => api.runLimitLower(sessionId, secret, credits),
     heldRun: (runId) => api.heldRun(sessionId, secret, runId),
     personRun: (on) => api.personRun(sessionId, secret, on),
     jobHeaders: (runId) => ({ [EDITOR_PANEL_HEADER]: secret, [EDITOR_RUN_HEADER]: `${sessionId}/${runId}` }),

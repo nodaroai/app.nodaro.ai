@@ -4,7 +4,7 @@
 // which is told they are off (and stops what an agent started: editor-agent-runs-end.test.ts).
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { config } from "../../../lib/config.js"
-import { jwt, openStream, panel, until, type TestApp } from "./editor-agent-test-app.js"
+import { PROJECT, jwt, openStream, panel, until, type TestApp } from "./editor-agent-test-app.js"
 import { agentInject, heartbeatOf, pairedTab } from "./editor-agent-agent-kit.js"
 import { PLAN, RUN_KINDS, runsApp, runsUrl } from "./editor-agent-runs-kit.js"
 
@@ -37,7 +37,7 @@ describe("where runs are off", () => {
     ]) {
       expect((await agentInject(t, request)).statusCode, request.url).toBe(404)
     }
-    for (const [path, payload] of [[`runs/${RID}`, { seq: 1, state: "done" }], ["limit", { credits: 100 }], ["held-run", { runId: null }], ["person-run", { on: true }]] as const) {
+    for (const [path, payload] of [[`runs/${RID}`, { seq: 1, state: "done" }], ["limit", { credits: 100 }], ["limit/lower", { credits: null }], ["held-run", { runId: null }], ["person-run", { on: true }]] as const) {
       const res = await t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${tab.sessionId}/${path}`, headers: { ...jwt(), "x-editor-panel": tab.panelSecret }, payload })
       expect(res.statusCode, path).toBe(404)
     }
@@ -82,7 +82,11 @@ describe("where runs are off", () => {
     expect((await heartbeatOf(t, older, { commandKinds: KINDS })).json()).toEqual({ state: "connected" })
     expect((await heartbeatOf(t, older)).json()).toEqual({ state: "connected" })
     const runner = await pairedTab(t, { commandKinds: RUN_KINDS })
+    // No limit is told where runs are off, whatever the tab runs.
     expect((await heartbeatOf(t, runner, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected", agentRuns: "off" })
+    const rejoined = await t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${runner.sessionId}/rejoin`, headers: jwt(), payload: { rejoinToken: runner.rejoinToken, projectId: PROJECT, editorReady: true, commandKinds: RUN_KINDS } })
+    expect(rejoined.statusCode, rejoined.body).toBe(200)
+    expect(Object.keys(rejoined.json())).not.toContain("runLimit")
     // The stream: the crew, then the pings, as before.
     await older.detach()
     const stream = await openStream(base, older.sessionId, panel(older.panelSecret))

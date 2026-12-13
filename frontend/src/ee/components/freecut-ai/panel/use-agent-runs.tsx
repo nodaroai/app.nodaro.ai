@@ -24,21 +24,22 @@
  *
  * While runs are known on, the server is told when the person's own run starts
  * and ends (an agent's start is then refused), and the videos agents added are
- * offered beside the host's. After an agent's run ends, the panel says what is
- * left of the session's limit, as the server answered the run's end (what the
- * run did not use is given back).
+ * offered beside the host's. For as long as the session has a spending limit,
+ * the panel shows it (`run-limit-line.tsx`): what the app may spend and what is
+ * left, as the server last told it (the pairing or rejoin, every heartbeat, a
+ * run's end, the Allow), with Lower and Clear; raising stays the dialog's.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { AiPanelVideo } from "@nodaro/shared/media"
 import { WAN_VIDEOEDIT_FLOOR_CREDIT_ID } from "@nodaro/shared/credits"
-import { formatNumber, translate, type TFunction } from "@/lib/i18n"
-import { creditUnitLabel, creditUnits } from "@/lib/credit-units"
+import { translate, type TFunction } from "@/lib/i18n"
 import { fetchModelCredits } from "@/hooks/use-model-credit-cost"
 import { editPlanPerMinuteReported } from "@/lib/edit-plan-modes"
 import { RunStopped } from "@/ee/lib/freecut-ai/run/types"
 import { readTimelineView, type EditStep } from "@/ee/lib/freecut-ai/edit-plan"
 import type { EditorLink } from "@/ee/lib/freecut-ai/editor-link"
 import { lockedSteps } from "@/ee/lib/freecut-ai/panel-model"
+import { limitStateOf } from "@/ee/lib/freecut-ai/agent/agent-api"
 import type { RunPort, RunControls, ServerQuote, LimitState, RunAnswer } from "@/ee/lib/freecut-ai/agent/run-port"
 import { editPlanOf, planWords, type AgentRunPlan } from "@/ee/lib/freecut-ai/agent/run-plan"
 import { pictureRateId, quoteOf, sameParts, type TabQuoteAnswer } from "@/ee/lib/freecut-ai/agent/run-quote"
@@ -46,6 +47,7 @@ import { createRunReporter, reasonOf, type RunReporter } from "@/ee/lib/freecut-
 import { runVideoOf } from "@/ee/lib/freecut-ai/agent/run-video"
 import { AgentRunAttribution } from "../agent/agent-run-attribution"
 import { RunLimitDialog, type WaitingRun } from "../agent/run-limit-dialog"
+import { RunLimitLine, type LowerOutcome } from "../agent/run-limit-line"
 import type { EditSession } from "./use-edit-session"
 
 const refuse = <T,>(code: string, message: string, details?: Readonly<Record<string, unknown>>): RunAnswer<T> => ({ ok: false, code, message, ...(details ? { details } : {}) })
@@ -87,8 +89,8 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
   const version = usePortVersion(port)
   const [waiting, setWaiting] = useState<WaitingRun | null>(null)
   const [active, setActive] = useState<{ readonly runId: string; readonly clientName: string } | null>(null)
-  /** The session's limit as the server last answered it (an Allow, a run's end); never kept as what a start may spend. */
-  const [limit, setLimit] = useState<LimitState | null>(null)
+  /** The session's limit as the server last told it (the port keeps it); never kept as what a start may spend. */
+  const limit = useSyncExternalStore(port?.subscribe ?? noop, () => port?.limit() ?? null)
   const activeRef = useRef<ActiveRun | null>(null)
   const waitingRef = useRef<WaitingRun | null>(null)
   /** Every reporter still posting (an ended run's last report may still be going out): dropped when runs turn off or the session ends. */
@@ -102,12 +104,15 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
     setWaiting(next)
   }
 
-  /** A run's reporter, posting while the session's runs are known on; the end's answer updates the limit shown. */
+  /** A run's reporter, posting while the session's runs are known on; the end's answer updates the limit shown (for its own session). */
   const reporterOf = useCallback(
     (runId: string, silenced: () => boolean = () => false): RunReporter => {
+      const owner = port?.server() ?? null
       const reporter = createRunReporter({
         post: (body) => (silenced() || !port ? null : port.liveServer()?.report(runId, body) ?? null),
-        onLimit: setLimit,
+        onLimit: (next) => {
+          if (port && owner && port.server() === owner) port.setLimit(next)
+        },
         english,
         now: () => Date.now(),
         setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -243,6 +248,8 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
         if (again) return again
         const clientName = port.server()?.clientName ?? ""
         const video = { url: found.video.url, name: found.video.name, mediaId: found.video.mediaId }
+        // The limit as the start left it (its total debited, or nothing while it waits for the person): what the line shows.
+        port.setLimit(limit)
         if (awaitingPerson) {
           showWaiting({ runId, quote, limit, clientName, start: () => begin(runId, quote, found.quote, video, clientName) })
           port.needsYou(`allow:${runId}`)
@@ -315,7 +322,7 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
     const answer = await server.limit(credits, run.runId)
     // Stopped, or runs turned off, while the limit was set: nothing starts.
     if (waitingRef.current?.runId !== run.runId) return null
-    if (answer.ok) setLimit(answer.value.limit)
+    if (answer.ok && port?.server() === server) port.setLimit(answer.value.limit)
     if (answer.ok && answer.value.starting) {
       showWaiting(null)
       // Allowed, but the person's own run took the panel first: it never starts, and is declined (given back).
@@ -332,24 +339,32 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
     return { failed: true }
   }
 
-  // The limit shown is the live session's, while runs are on: a session that ended, or runs turned off, shows none.
+  /** The person's limit line: the limit lowered, or cleared (`null`), in the live session; never raised here. */
+  const lowerLimit = async (credits: number | null): Promise<LowerOutcome> => {
+    const server = port?.liveServer()
+    if (!port || !server) return "failed"
+    const answer = await server.lowerLimit(credits)
+    // Another session (or none) since: nothing of this one is shown any more.
+    if (port.server() !== server) return "ok"
+    if (answer.ok) {
+      port.setLimit(answer.value.limit)
+      return "ok"
+    }
+    if (answer.code === "limit_not_lower") {
+      // Lowered meanwhile (another tab, or the server's own figure): show it as it stands.
+      const now = limitStateOf(answer.details?.limit)
+      if (now) port.setLimit(now)
+      return "above"
+    }
+    return "failed"
+  }
+
+  // The limit shown is the live session's, while runs are known on: a session that ended, or runs turned off, shows none.
   const server = port?.liveServer() ?? null
-  const lastServer = useRef(server)
-  useEffect(() => {
-    if (lastServer.current === server) return
-    lastServer.current = server
-    setLimit(null)
-  }, [server, version])
-  const unit = creditUnitLabel(say("credits.unitShort"))
   return {
     dialog: waiting ? <RunLimitDialog run={waiting} port={port!} onAllow={(credits) => allow(waiting, credits)} onDecline={() => decline(waiting)} /> : null,
     attribution: active && session.running ? <AgentRunAttribution clientName={active.clientName} /> : null,
-    limitLine:
-      limit?.set && server && !waiting && !session.running ? (
-        <p className="text-[11px] text-white/60" role="status">
-          {say("freecutAi.agent.run.limitLeft", { n: formatNumber(creditUnits(limit.left)), u: unit })}
-        </p>
-      ) : null,
+    limitLine: limit?.set && server ? <RunLimitLine limit={limit} onLower={lowerLimit} /> : null,
   }
 }
 

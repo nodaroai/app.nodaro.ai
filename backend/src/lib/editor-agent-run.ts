@@ -17,10 +17,11 @@
  *    is going (started, and not ended).
  *
  * A label is dropped (the request goes on exactly as without the header)
- * only where it cannot name a run of this person's: runs are off, the request
- * is not the person's own sign-in, or the label is not `<sessionId>/<runId>`.
- * Any other label that does not check out (a run that ended or was never made,
- * a session that ended, a wrong panel secret), and one that checks out on a
+ * only where it cannot name a run of this person's: the request is not the
+ * person's own sign-in, or the label is not `<sessionId>/<runId>`. Any other
+ * label that does not check out (runs turned off while the tab still runs one,
+ * a run that ended or was never made, a session that ended, a wrong panel
+ * secret), and one that checks out on a
  * route no part of a run is started on, refuses the request
  * `409 run_part_refused` WHERE A HOLD WOULD BE RESERVED: the caller chose to
  * name a run, and nothing of an agent's run is held outside it. A request that
@@ -36,10 +37,12 @@
  * than what was held (`ee/billing/agent-run-cap.ts`). Nothing a client sends
  * reaches either except through the check here.
  *
- * Inert by default: with no verifier registered (Community, Business, or a
- * Cloud deployment whose `EDITOR_AGENT_FEATURES` does not list `runs`, where
- * the verifier answers null before reading anything) and on every request
- * without the header, the hook returns at once.
+ * Inert by default: with no verifier registered (Community, Business) and on
+ * every request without the header, the hook returns at once. A Cloud
+ * deployment whose `EDITOR_AGENT_FEATURES` does not list `runs` reads nothing
+ * for a label either: a panel only names a run it got from a server that had
+ * runs on, so the label reaches it only when runs were turned off while a run
+ * was going, and is refused (`runs_off`) where the request would hold.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { EDITOR_RUN_HEADER } from "./editor-agent-headers.js"
@@ -77,6 +80,7 @@ const REFUSED_BECAUSE: Readonly<Record<string, string>> = {
   session_closed: "The editor session of the agent's Edit with AI run this step names has ended",
   not_this_panel: "This step names an agent's Edit with AI run without the editor tab's key for that session",
   not_a_run_route: "This step names an agent's Edit with AI run, but no part of a run is made this way",
+  runs_off: "Agent-started Edit with AI runs are turned off here, so the run this step names cannot go on",
 }
 
 /** The answer to a refused job of an agent's run (409). No credit figure is stated. */

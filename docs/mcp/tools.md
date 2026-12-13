@@ -830,16 +830,18 @@ address (a media file's name is fine), as every text shown to the person.
   "estimate": false,
   "limit": { "set": false, "left": 0 },
   "within_limit": false,
-  "balance": { "sufficient": true },
   "next": "Show the person …"
 }
 ```
 
 What a run costs is in its quote: each paid part and the total. A part
 marked `estimate` is priced by use, and what it charges can settle above or
-below its figure. `balance.sufficient` says whether the person's balance
-covers the total; `balance.available`, the balance itself, only for a
-connection that also holds `credits:read`. Show the person the quote, and
+below its figure. Only for a connection that also holds `credits:read` does
+the quote carry `balance`: the person's balance (`available`) and whether it
+covers the total (`sufficient`). Without that scope the quote has no
+`balance` key and says nothing of the balance: a run the balance cannot
+cover is refused as its jobs start, with the usual answer for too little
+balance. Show the person the quote, and
 only once they accept it, call again with the same `plan` and `video`,
 `confirm: true` and its `quote_id`. A quote is used once and lives 10
 minutes; a start with another plan or video is refused `409 quote_mismatch`,
