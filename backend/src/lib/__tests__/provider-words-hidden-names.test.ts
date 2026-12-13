@@ -166,12 +166,13 @@ describe("jobRowWithoutProviderNames", () => {
 
 describe("the decision where the details are hidden", () => {
   it("no reader sees the words, admins included; a kept copy is decided as it was", () => {
-    expect(providerWordsShownTo({ isAdmin: true, canRead: false })).toBe(true)
+    const words = { text: "words" }
+    expect(providerWordsShownTo({ isAdmin: true, canRead: false }, words)).toBe(true)
     hide()
-    expect(providerWordsShownTo({ isAdmin: true, canRead: false })).toBe(false)
-    expect(providerWordsShownTo({ isAdmin: false, canRead: true })).toBe(false)
-    expect(providerWordsShownTo({ isAdmin: true, canRead: false }, "kept")).toBe(true)
-    expect(providerWordsShownTo({ isAdmin: false, canRead: true }, "kept")).toBe(true)
+    expect(providerWordsShownTo({ isAdmin: true, canRead: false }, words)).toBe(false)
+    expect(providerWordsShownTo({ isAdmin: false, canRead: true }, words)).toBe(false)
+    expect(providerWordsShownTo({ isAdmin: true, canRead: false }, words, "kept")).toBe(true)
+    expect(providerWordsShownTo({ isAdmin: false, canRead: true }, words, "kept")).toBe(true)
   })
 
   it("whether a stored copy's text could reach a reader does not move with the setting", () => {

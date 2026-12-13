@@ -97,6 +97,7 @@ import { isRelayOwnedObject } from "../asset-delete.js"
 import { markJobFailed } from "../job-failure.js"
 import { IN_FLIGHT_JOB_STATUSES } from "../job-status.js"
 import { redactProviderDetail } from "../provider-error-detail.js"
+import { adminOnlyDetail } from "../admin-only-detail.js"
 import { config } from "../config.js"
 import { redis } from "../queue.js"
 import { acquireLease, LEASE_KEY_PREFIX, releaseLease, renewLease } from "../redis-lease.js"
@@ -1356,9 +1357,11 @@ async function pluginMarkJobFailed(jobId: string, errorMessage: string, detail?:
   // contract bump. `redactProviderDetail(undefined)` is coalesced to null on
   // purpose: this writer has always written the column unconditionally, and
   // omitting the key would mean "leave whatever is there" instead.
+  // A plugin's detail is its own, written for operators: kept for admins
+  // (lib/admin-only-detail.ts, decided 2026-12-13).
   return markJobFailed(jobId, {
     error_message: errorMessage,
-    error_detail: redactProviderDetail(detail) ?? null,
+    error_detail: adminOnlyDetail(redactProviderDetail(detail)),
   })
 }
 
@@ -1394,7 +1397,8 @@ async function pluginMarkJobFailedWithOutput(jobId: string, errorMessage: string
   }
   return markJobFailed(jobId, {
     error_message: errorMessage,
-    error_detail: redactProviderDetail(detail) ?? null,
+    // Kept for admins, as `pluginMarkJobFailed`'s.
+    error_detail: adminOnlyDetail(redactProviderDetail(detail)),
     extra: { output_data: pluginOutputToWrite(jobId, withoutVideoRouteSecrets(outputData), { request: row?.input_data, stored: row?.output_data }) },
   })
 }

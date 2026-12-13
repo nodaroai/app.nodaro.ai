@@ -479,6 +479,8 @@ describe("video worker — an ffmpeg failure's detail", () => {
     await processor(makeBullJob("cast-swap")).catch(() => {})
 
     const stored = failedUpdate()?.error_detail as string
+    // A plugin's handler ran this job: its detail is kept for admins (decided 2026-12-13).
+    expect(stored.startsWith("[admin only] ")).toBe(true)
     expect(stored).toContain("malloc of size 1638400 failed")
     expect(stored).toContain("…/out.mp4")
     expect(stored).not.toContain("/tmp/nodaro-work-1")
@@ -487,5 +489,32 @@ describe("video worker — an ffmpeg failure's detail", () => {
     expect(line).toContain("/tmp/nodaro-work-1/chunks/out.mp4")
     expect(line).not.toContain("my secret caption")
     logged.mockRestore()
+  })
+})
+
+// A job a private plugin's handler ran fails with the plugin's own detail,
+// written for operators: kept for admins by its mark (lib/admin-only-detail.ts,
+// decided 2026-12-13). A built-in handler's detail is stored as before.
+describe("video worker — whose technical detail a failure keeps", () => {
+  it("a job a plugin's handler ran stores its detail marked as kept for admins", async () => {
+    createVideoWorker()
+    const processor = mocks.getCapturedProcessor()!
+    mocks.mockPluginHandler.mockRejectedValueOnce(
+      Object.assign(new Error("The clip could not be made."), { internalDetails: "step two: the second model refused the request" }),
+    )
+
+    await processor(makeBullJob("cast-swap")).catch(() => {})
+
+    expect(failedUpdate()?.error_detail).toBe("[admin only] step two: the second model refused the request")
+  })
+
+  it("a job a built-in handler ran stores its detail as before, unmarked", async () => {
+    createVideoWorker()
+    const processor = mocks.getCapturedProcessor()!
+    mocks.mockHandler.mockRejectedValueOnce(Object.assign(new Error("The video could not be upscaled."), { internalDetails: "upstream said no" }))
+
+    await processor(makeBullJob("video-upscale")).catch(() => {})
+
+    expect(failedUpdate()?.error_detail).toBe("upstream said no")
   })
 })

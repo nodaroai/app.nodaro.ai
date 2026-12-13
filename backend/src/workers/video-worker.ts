@@ -15,6 +15,7 @@ import { ALTERNATE_ROUTE_PROVIDER_KIND, alternateRouteRecordOf } from "../lib/al
 import { isDeterministicJobError } from "../lib/deterministic-job-error.js"
 import { declaredJobBudgetMs } from "../lib/job-budget.js"
 import { providerDetailOf, redactDetailText } from "../lib/provider-error-detail.js"
+import { adminOnlyDetail } from "../lib/admin-only-detail.js"
 import { transportDetailsOf } from "../lib/network-errors.js"
 import { endsOnAmbiguousSend } from "./ambiguous-send.js"
 import { ffmpegFailureLogOf } from "../providers/video/ffmpeg-failure-detail.js"
@@ -816,7 +817,12 @@ export function createVideoWorker() {
           error_message: errorMessage,
           // W0: the provider's own error, redacted — the sanitized message
           // above is what the user sees; this is what the operator needs.
-          error_detail: providerDetailOf(err),
+          // A job a private plugin's handler ran fails with the plugin's own
+          // detail, written for operators: marked as kept for admins
+          // (lib/admin-only-detail.ts, decided 2026-12-13), so its owner reads
+          // the sentence and the hint, and every copy of the words carries the
+          // mark. The test is the job type's, as `keepOwnMessage`'s above.
+          error_detail: Object.hasOwn(privatePluginHandlers, job.name) ? adminOnlyDetail(providerDetailOf(err)) : providerDetailOf(err),
           // Migration 376: a user-safe, machine-readable hint the editor/MCP
           // can act on (offer the fallback model, say "top up") without
           // parsing prose. A classified content-policy block, else a

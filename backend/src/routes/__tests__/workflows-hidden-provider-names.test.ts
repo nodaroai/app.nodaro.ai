@@ -52,7 +52,7 @@ const savedNodes = () => [
   },
 ]
 
-const row = () => ({
+const row = (nodes: unknown[] = savedNodes()) => ({
   id: TEST_WORKFLOW_ID,
   project_id: TEST_PROJECT_ID,
   user_id: TEST_USER_ID,
@@ -67,14 +67,14 @@ const row = () => ({
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   source_prompt: null,
-  nodes: savedNodes(),
+  nodes,
   edges: [],
   settings: {},
 })
 
 /** Every read of the workflow answers `row()`. */
-function mockWorkflowRead() {
-  const maybeSingle = vi.fn().mockResolvedValue({ data: row(), error: null })
+function mockWorkflowRead(nodes?: unknown[]) {
+  const maybeSingle = vi.fn().mockResolvedValue({ data: row(nodes), error: null })
   const eq = vi.fn().mockReturnValue({ maybeSingle })
   vi.mocked(supabase.from).mockReturnValue({ select: vi.fn().mockReturnValue({ eq }) } as never)
 }
@@ -99,8 +99,8 @@ afterEach(async () => {
   await app.close()
 })
 
-async function read(path: string) {
-  mockWorkflowRead()
+async function read(path: string, nodes?: unknown[]) {
+  mockWorkflowRead(nodes)
   const res = await app.inject({ method: "GET", url: path })
   expect(res.statusCode).toBe(200)
   return res
@@ -126,6 +126,17 @@ describe("GET /v1/workflows/:id", () => {
     expect(failed!.data).toStrictEqual({ prompt: "a slow pan over the city", errorMessage: "The provider task failed: the model is overloaded" })
     expect(upload!.data).toStrictEqual({ uploadError: "Could not fetch the provider" })
     expect(res.body).not.toMatch(/\bkie\b|aiquickdraw/i)
+  })
+
+  // Words kept for admins (a private plugin's, by their mark; decided
+  // 2026-12-13) that an admin's editor saved are left out for every reader of
+  // the workflow; every other node's words stay as saved.
+  it("unset: a node's words kept for admins are left out, every other node as saved", async () => {
+    const kept = { id: "n3", type: "image-to-video", data: { errorMessage: "The clip could not be made.", errorDetail: "[admin only] step two: the model refused" } }
+    const res = await read(path, [...savedNodes(), kept])
+    const nodes = nodesOf(res.body, path)
+    expect(nodes.slice(0, 2)).toStrictEqual(savedNodes())
+    expect(nodes[2]).toStrictEqual({ id: "n3", type: "image-to-video", data: { errorMessage: "The clip could not be made." } })
   })
 
   it("hidden: the rest of the answer is as it was", async () => {

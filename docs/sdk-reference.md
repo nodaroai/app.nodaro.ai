@@ -1622,8 +1622,9 @@ callers receive an explicit allowlist of job fields — `id`, `status`,
 provider's own words for a failure, links cut to their host and secrets
 removed; `null` when the failure had none, on a job of a workflow run whose
 workflow you cannot open — someone else's share link or published app you
-ran — and on a deployment that keeps these words for its administrators —
-display it beside `error_message`, branch on `error_hint`), `error_hint`,
+ran — on a deployment that keeps these words for its administrators, and on
+a job of a feature whose technical detail is kept for the deployment's
+administrators — display it beside `error_message`, branch on `error_hint`), `error_hint`,
 `created_at`, `started_at`, `completed_at`, `user_id`, `credits`, `job_type`,
 `source`, `source_detail`, `title` (the owner's own name for the job —
 [`rename()`](#renameid-title) — or `null` until named), plus `favorited`

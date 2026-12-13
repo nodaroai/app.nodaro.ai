@@ -2,6 +2,8 @@ import { providerDetailsHidden } from "./provider-details.js"
 import { withoutProviderNames, withoutProviderNamesDeep } from "./provider-names.js"
 import { nodeStateProviderMetaShown } from "./provider-meta-shown.js"
 import { surfaceJobErrorDetailReaders } from "./surface-profile.js"
+import { isAdminOnlyDetail } from "./admin-only-detail.js"
+import { isPluginJobType } from "./private-plugins/services-registry.js"
 
 /**
  * A failed job's PROVIDER WORDS — what the provider itself said about the
@@ -25,6 +27,12 @@ import { surfaceJobErrorDetailReaders } from "./surface-profile.js"
  * so a person running someone else's share link or published app never
  * receives them), and a share page's saved node data to the workflow's
  * creator. Admins read them on every read that treats them as admins.
+ *
+ * Whatever the setting, the words of a job a PRIVATE PLUGIN's handler ran are
+ * kept for admins (decided 2026-12-13, `providerWordsKeptForAdmins`): they are
+ * the plugin's own detail, written for operators. Each decision is therefore
+ * asked about the words themselves (`ProviderWords`), never about a reader
+ * alone.
  *
  * "Admin" is the reader as each surface already decides it: a public job or
  * run read takes its route's own test (`req.userRole` is admin or super_admin,
@@ -55,9 +63,61 @@ export interface ProviderWordsReader {
 }
 
 /**
- * THE decision: does this reader see a failed job's provider words? An admin
- * does; any other reader only when the words are theirs to read and the
- * deployment lets owners read them. Reads the setting only for such a reader.
+ * The words a decision is asked about: the text, and the type of the job they
+ * are about when the read carries it (a job row's `job_type`).
+ */
+export interface ProviderWords {
+  /** The words themselves: `jobs.error_detail`, or a node state's / a saved node's `errorDetail`. */
+  readonly text: unknown
+  /** The job's type, when the read carries it (a job row's `job_type`); absent on a node state or a saved node. */
+  readonly jobType?: unknown
+}
+
+/**
+ * Whether these words are kept for the deployment's admins, whatever it lets a
+ * job's owner read (decided 2026-12-13): the words of a job whose handler a
+ * private plugin contributed (lib/private-plugins/load.ts) are the plugin's own
+ * detail, written for operators — the engine's internal steps, the models
+ * underneath. Its owner reads the failure's sentence and hint; admins read
+ * the detail.
+ *
+ *  - The words carry the mark (lib/admin-only-detail.ts): written where a
+ *    plugin's text enters the column (the worker, for a job a plugin's handler
+ *    ran; the plugin toolkit's failure writers). The mark travels with every
+ *    copy (a run's node state, a saved node, a webhook body), so a copy is
+ *    judged exactly as the job is, in any process.
+ *  - Or, served from a job row read with its `job_type`, the job is of a type
+ *    the loaded plugins handle (`isPluginJobType`): what covers a row written
+ *    before the mark, in a process that loaded the plugins (the API server).
+ *
+ * Asked `"kept"` (a copy the platform keeps, `jobRowFailureTextReachesNonAdmin`),
+ * the mark alone answers: a copy must come out the same in every process, and
+ * only some load the plugins.
+ */
+export function providerWordsKeptForAdmins(words: ProviderWords, judging: "served" | "kept" = "served"): boolean {
+  if (isAdminOnlyDetail(words.text)) return true
+  return judging === "served" && typeof words.jobType === "string" && isPluginJobType(words.jobType)
+}
+
+/**
+ * The deployment's half of the decision: whether a reader who is not an admin,
+ * and may read a job's words, is shown words that are not kept for admins.
+ * Reads the setting (the one place that does). For a question that is asked
+ * before any words are at hand — whether a reader's relation to a run is worth
+ * looking up for the states a live run may still write — never to serve:
+ * serving asks {@link providerWordsShownTo} with the words.
+ */
+export function providerWordsReachOwners(judging: "served" | "kept" = "served"): boolean {
+  if (judging === "served" && providerDetailsHidden()) return false
+  return surfaceJobErrorDetailReaders() === "owner"
+}
+
+/**
+ * THE decision: does this reader see these provider words? An admin does; any
+ * other reader only when the words are theirs to read, are not kept for admins
+ * (`providerWordsKeptForAdmins`: a private plugin's), and the deployment lets
+ * owners read them (`providerWordsReachOwners`). Reads the setting only for
+ * such a reader.
  *
  * Where the deployment hides its provider details (`HIDE_PROVIDER_DETAILS`,
  * lib/provider-details.ts) nobody does, admins included: the words are the
@@ -70,17 +130,23 @@ export interface ProviderWordsReader {
  * the deployment shows, so the hiding is left out there. Every serving of the
  * copy withholds the words again where it applies.
  */
-export function providerWordsShownTo(reader: ProviderWordsReader, judging: "served" | "kept" = "served"): boolean {
+export function providerWordsShownTo(reader: ProviderWordsReader, words: ProviderWords, judging: "served" | "kept" = "served"): boolean {
   if (judging === "served" && providerDetailsHidden()) return false
-  return reader.isAdmin || (reader.canRead && surfaceJobErrorDetailReaders() === "owner")
+  if (reader.isAdmin) return true
+  return reader.canRead && !providerWordsKeptForAdmins(words, judging) && providerWordsReachOwners(judging)
 }
 
 /**
  * The decision for a reader of their own jobs: every job read that pins its
  * rows to the reader (or reads any job only as an admin).
  */
-export function providerWordsShown(isAdmin: boolean): boolean {
-  return providerWordsShownTo({ isAdmin, canRead: true })
+export function providerWordsShown(isAdmin: boolean, words: ProviderWords): boolean {
+  return providerWordsShownTo({ isAdmin, canRead: true }, words)
+}
+
+/** A job row's words: its `error_detail`, about its `job_type` when the read carries it. */
+function jobRowWords(rec: Record<string, unknown>): ProviderWords {
+  return { text: rec.error_detail, jobType: rec.job_type }
 }
 
 /**
@@ -92,7 +158,7 @@ export function providerWordsShown(isAdmin: boolean): boolean {
  */
 export function jobRowProviderWords<T extends object>(row: T, isAdmin: boolean): T {
   const rec = row as unknown as Record<string, unknown>
-  if (rec.error_detail == null || providerWordsShown(isAdmin)) return row
+  if (rec.error_detail == null || providerWordsShown(isAdmin, jobRowWords(rec))) return row
   return { ...rec, error_detail: null } as unknown as T
 }
 
@@ -105,7 +171,7 @@ export function jobRowProviderWords<T extends object>(row: T, isAdmin: boolean):
 export function jobRowProviderWordsFor<T extends object>(row: T, reader: { readonly isAdmin: boolean; readonly userId: string }): T {
   const rec = row as unknown as Record<string, unknown>
   if (rec.error_detail == null) return row
-  if (providerWordsShownTo({ isAdmin: reader.isAdmin, canRead: rec.user_id === reader.userId })) return row
+  if (providerWordsShownTo({ isAdmin: reader.isAdmin, canRead: rec.user_id === reader.userId }, jobRowWords(rec))) return row
   return { ...rec, error_detail: null } as unknown as T
 }
 
@@ -116,7 +182,7 @@ export function jobRowProviderWordsFor<T extends object>(row: T, reader: { reado
  */
 export function jobRowProviderWordsTo<T extends object>(row: T, reader: ProviderWordsReader): T {
   const rec = row as unknown as Record<string, unknown>
-  if (rec.error_detail == null || providerWordsShownTo(reader)) return row
+  if (rec.error_detail == null || providerWordsShownTo(reader, jobRowWords(rec))) return row
   return { ...rec, error_detail: null } as unknown as T
 }
 
@@ -144,12 +210,14 @@ function failureSentenceOf(rec: Record<string, unknown>): boolean {
  * stored copy is decided by this answer (`STORED_COPY`), on the side that runs
  * work, and must come out the same whether or not the deployment hides its
  * provider details. For a reader that costs at most one more look-up while
- * they are hidden, and the words reach nobody then anyway.
+ * they are hidden, and the words reach nobody then anyway. Words kept for
+ * admins by their mark (a private plugin's, `providerWordsKeptForAdmins`)
+ * reach no such reader, in a copy or out of one.
  */
 export function jobRowFailureTextReachesNonAdmin(row: object, isAdmin: boolean): boolean {
   if (isAdmin) return false
   const rec = row as Record<string, unknown>
-  return failureSentenceOf(rec) || (rec.error_detail != null && providerWordsShownTo({ isAdmin: false, canRead: true }, "kept"))
+  return failureSentenceOf(rec) || (rec.error_detail != null && providerWordsShownTo({ isAdmin: false, canRead: true }, jobRowWords(rec), "kept"))
 }
 
 /** The row as a reader who is not an admin reads it when its failure text is withheld: no words, and {@link ANSWERED_REQUEST_FAILURE_MESSAGE} for a failed job's sentence. */
@@ -168,12 +236,13 @@ export function jobRowFailureTextWithheld<T extends object>(row: T): T {
  * Whether serving this job row depends on its reader's relation to the RUN it
  * belongs to: true only when the row carries words, belongs to a run (its
  * `workflow_execution_id`), the reader is not an admin, and the deployment
- * lets a reader who may read them do so. When false, no lookup is needed —
- * the answer is the same either way (a job with no run is its owner's).
+ * lets a reader who may read them do so (words kept for admins never are).
+ * When false, no lookup is needed — the answer is the same either way (a job
+ * with no run is its owner's).
  */
 export function jobRowNeedsRunRelation(row: object, isAdmin: boolean): boolean {
   const rec = row as Record<string, unknown>
-  return !isAdmin && rec.error_detail != null && runIdOf(rec) !== null && providerWordsShown(false)
+  return !isAdmin && rec.error_detail != null && runIdOf(rec) !== null && providerWordsShown(false, jobRowWords(rec))
 }
 
 /** The run a job row belongs to (its `workflow_execution_id`), or null for a job with no run. */
@@ -187,23 +256,24 @@ export function runIdOf(row: object): string | null {
  * event's `nodeStates`) as this reader may read them: each state's
  * `errorDetail` dropped when the words are withheld — the orchestrator writes
  * the key only for a failure that had words, so a state without it is exactly
- * a failure the provider said nothing about. The states as they came (the
- * same object) when the reader sees the words.
+ * a failure the provider said nothing about. Asked state by state: a state
+ * whose words are kept for admins (a private plugin's) loses them for a reader
+ * who is not one. The states as they came (the same object) when the reader
+ * sees every state's words.
  */
 export function runStatesProviderWords<T>(states: T, reader: ProviderWordsReader): T {
-  if (providerWordsShownTo(reader)) return states
-  return withoutNodeStateProviderWords(states)
+  return nodeStatesWithWordsDropped(states, (words) => !providerWordsShownTo(reader, words))
 }
 
 /**
  * Whether serving these states to a reader depends on who the reader is —
- * true only when a state carries the words, the reader is not an admin, and
- * the deployment lets a reader who may read them do so. When false, no lookup
- * of the reader's relation to the run is needed: the answer is the same
- * either way.
+ * true only when a state carries words a reader who is not an admin could be
+ * shown (not kept for admins, and the deployment lets such a reader read
+ * them), and the reader is not an admin. When false, no lookup of the reader's
+ * relation to the run is needed: the answer is the same either way.
  */
 export function runStatesNeedReaderRelation(states: unknown, isAdmin: boolean): boolean {
-  return !isAdmin && nodeStatesCarryProviderWords(states) && providerWordsShown(false)
+  return !isAdmin && isRecord(states) && Object.values(states).some((state) => isRecord(state) && "errorDetail" in state && providerWordsShown(false, nodeStateWords(state)))
 }
 
 /** Does any state in this map carry a failure's provider words? */
@@ -211,24 +281,58 @@ export function nodeStatesCarryProviderWords(states: unknown): boolean {
   return isRecord(states) && Object.values(states).some((state) => isRecord(state) && "errorDetail" in state)
 }
 
+/** A run's node state's words (its `errorDetail`), or a saved node's (its data's): about no job type, so judged by their mark alone. */
+function nodeStateWords(state: Record<string, unknown>): ProviderWords {
+  return { text: state.errorDetail }
+}
+
 /**
  * A workflow's saved nodes (`workflows.nodes`, as a share page serves them) as
  * this reader may read them: each node's `data.errorDetail` — the words its
  * creator's editor saved with a failed result — dropped when the words are
- * withheld. The nodes as they came (the same array) when the reader sees them,
- * or when no node carries them.
+ * withheld (node by node: words kept for admins are withheld from a reader who
+ * is not one). The nodes as they came (the same array) when the reader sees
+ * them, or when no node carries them.
  *
  * Where the deployment hides its provider details, every node's saved failure
  * text also loses the provider's names (`savedNodesWithoutProviderNames`),
  * words or none.
  */
 export function savedNodesProviderWords<T>(nodes: T, reader: ProviderWordsReader): T {
+  return savedNodesWithWordsDropped(nodes, (words) => !providerWordsShownTo(reader, words))
+}
+
+/** The reader of a deployment that hides its provider details: nobody may read a failure's provider words there. */
+const NO_PROVIDER_WORDS_READER: ProviderWordsReader = Object.freeze({ isAdmin: false, canRead: false })
+
+/**
+ * A workflow's saved nodes as a READ OF THE WORKFLOW serves them (its editor's
+ * load, its export, the MCP workflow tools): every reader of one can open the
+ * workflow, and the words a node saved are those its editor was shown, so
+ * they stay — except words kept for admins (`providerWordsKeptForAdmins`: a
+ * private plugin's, by their mark). An admin's editor is shown those and saves
+ * them, into a workflow that a workspace's members open or that is copied for
+ * someone else; a read of a workflow never treats its reader as an admin, so
+ * they are left out for every reader (an admin reads them on the job and the
+ * run). Where the deployment hides its provider details, no node's words stay
+ * and its failure text loses the provider's names (`savedNodesProviderWords`
+ * with a reader who may read none). The nodes as they came (the same array)
+ * whenever nothing is left out.
+ */
+export function workflowSavedNodesProviderWords<T>(nodes: T): T {
+  if (providerDetailsHidden()) return savedNodesProviderWords(nodes, NO_PROVIDER_WORDS_READER)
+  return savedNodesWithWordsDropped(nodes, (words) => providerWordsKeptForAdmins(words))
+}
+
+/** Saved nodes with each node's `data.errorDetail` dropped where `drops` says so; the same array when none is, provider names aside. */
+function savedNodesWithWordsDropped<T>(nodes: T, drops: (words: ProviderWords) => boolean): T {
   if (!Array.isArray(nodes)) return nodes
   const named = savedNodesWithoutProviderNames(nodes)
-  if (!named.some((node) => isRecord(node) && isRecord(node.data) && "errorDetail" in node.data)) return named as unknown as T
-  if (providerWordsShownTo(reader)) return named as unknown as T
+  const dropsFrom = (node: unknown): node is Record<string, unknown> & { data: Record<string, unknown> } =>
+    isRecord(node) && isRecord(node.data) && "errorDetail" in node.data && drops(nodeStateWords(node.data))
+  if (!named.some(dropsFrom)) return named as unknown as T
   return named.map((node: unknown) => {
-    if (!isRecord(node) || !isRecord(node.data) || !("errorDetail" in node.data)) return node
+    if (!dropsFrom(node)) return node
     const { errorDetail: _words, ...data } = node.data
     return { ...node, data }
   }) as unknown as T
@@ -248,11 +352,16 @@ export function savedNodesProviderWords<T>(nodes: T, reader: ProviderWordsReader
  * is served through here then, since nobody sees the words.
  */
 export function withoutNodeStateProviderWords<T>(states: T): T {
+  return nodeStatesWithWordsDropped(states, () => true)
+}
+
+/** Run states with each state's `errorDetail` dropped where `drops` says so, then their provider names (where hidden); the same map when nothing changes. */
+function nodeStatesWithWordsDropped<T>(states: T, drops: (words: ProviderWords) => boolean): T {
   if (!isRecord(states)) return states
-  const carrying = Object.entries(states).filter(([, state]) => isRecord(state) && "errorDetail" in state)
-  if (carrying.length === 0) return nodeStatesWithoutProviderNames(states) as T
+  const dropping = Object.entries(states).filter(([, state]) => isRecord(state) && "errorDetail" in state && drops(nodeStateWords(state)))
+  if (dropping.length === 0) return nodeStatesWithoutProviderNames(states) as T
   const out: Record<string, unknown> = { ...states }
-  for (const [nodeId, state] of carrying) {
+  for (const [nodeId, state] of dropping) {
     const { errorDetail: _words, ...rest } = state as Record<string, unknown>
     out[nodeId] = rest
   }
@@ -367,7 +476,8 @@ function savedNodesWithoutProviderNames(nodes: readonly unknown[]): readonly unk
  * `sanitizeJobForPublic`. Still the same text when no name is in it.
  */
 export function webhookBodyProviderWords(body: string, canRead = true): string {
-  if (providerWordsShownTo({ isAdmin: false, canRead })) return body
+  // Judged by its job, as a fresh body is: a body that carries words is read to
+  // ask about them (words kept for admins are withheld from every delivery).
   const event = providerDetailsHidden() ? jobEventOf(body) : jobEventCarryingWords(body)
   if (!event) return body
   const job = jobRowWithoutProviderNames(jobRowProviderWordsTo(event.data.job, { isAdmin: false, canRead }))
@@ -378,10 +488,13 @@ export function webhookBodyProviderWords(body: string, canRead = true): string {
 /**
  * Whether serving a recorded webhook body depends on whether its job belongs
  * to a run its owner cannot open: true only when the body's job carries words
- * and the deployment lets an owner read them. When false, no lookup is needed.
+ * an owner could be shown (not kept for admins, and the deployment lets an
+ * owner read them). When false, no lookup is needed.
  */
 export function webhookBodyNeedsRunRelation(body: unknown): boolean {
-  return typeof body === "string" && providerWordsShown(false) && jobEventCarryingWords(body) !== null
+  if (typeof body !== "string" || !providerWordsReachOwners()) return false
+  const event = jobEventCarryingWords(body)
+  return event !== null && providerWordsShown(false, jobRowWords(event.data.job))
 }
 
 /** A recorded job event, parsed. */

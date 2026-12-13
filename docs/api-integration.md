@@ -2401,7 +2401,11 @@ words for its administrators (`jobs.errorDetail` in its surface profile, see
 [deployment.md](./deployment.md#surface-profile-nodaro_surface_profile)): there
 every caller who is not an administrator gets `error_detail: null` on each of
 these payloads and no `errorDetail` on a node's entry — exactly what a failure
-with no provider text looks like, so a client needs no change.
+with no provider text looks like, so a client needs no change. For some
+features a failed job's technical detail is always kept for the deployment's
+administrators, whatever that setting says: such a job reaches every other
+caller the same way, with its failure told by `error_message` and `error_hint`,
+and an administrator reads the detail with `[admin only]` at its start.
 
 `POST /v1/text-to-video` takes an optional `contentPolicyRewrite` boolean. Absent
 or `true`, a `copyright` refusal is retried once with a reworded prompt (the job's
