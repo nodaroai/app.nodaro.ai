@@ -2,30 +2,48 @@ import { supabase } from "../../lib/supabase.js"
 
 /**
  * An account's FIRST GENERATION: the earliest `completed_at` among its jobs
- * whose status is `completed` (and `completed_at` is set). ONE definition,
- * read by the founder alert's first-generation poll (`notifications/founder-notify.ts`)
- * and by `GET /v1/user/credits` → `firstGenerationAt` (the shared header's
- * "first generation" event). Every job of the account counts, whatever started
- * it (a single node, a workflow run, a child job).
+ * whose status is `completed` (and `completed_at` is set) and that are a
+ * result of their own. ONE definition, read by the founder alert's
+ * first-generation poll (`notifications/founder-notify.ts`) and by
+ * `GET /v1/user/credits` → `firstGenerationAt` (the shared header's "first
+ * generation" event).
+ *
+ * A job counts whatever started it (a single node, a workflow run, a tool),
+ * except a CHILD job (`parent_job_id` set): a step a run made inside itself.
+ * Its owner never sees a child (the lists leave it out and a read by id
+ * answers as if it did not exist, `lib/public-job-data.ts`), so it is nobody's
+ * result. Its work counts when the run it belongs to completes. A run that
+ * fails after some of its steps finished is therefore no generation: the
+ * person received nothing (decided 2026-12-13; before, the first finished
+ * step of a failed run was read as the account's first generation).
  *
  * LEAF: imports only the supabase client, so the balance route and the
  * notifier both reach it without loading each other.
  */
 
 /**
- * The filter that makes a `jobs` query read completed generations only. Takes
+ * The column that makes a job a child: `CHILD_JOB_COLUMN` of
+ * `lib/public-job-data.ts`. Named here and not imported, so this module stays
+ * a leaf; its test holds the two to one name.
+ */
+const CHILD_COLUMN = "parent_job_id"
+
+/**
+ * The filter that makes a `jobs` query read completed generations only:
+ * completed, with a completion time, and no child of another job. Takes
  * and returns the PostgREST builder as it is (its `eq`/`not` return the same
  * builder); the type is left open because checking the builder against a
  * structural constraint is deeper than the compiler instantiates.
  */
 export function completedGenerations<Q extends object>(query: Q): Q {
   const filterable = query as unknown as CompletedFilterable
-  return filterable.eq("status", "completed").not("completed_at", "is", null) as unknown as Q
+  return filterable.eq("status", "completed").not("completed_at", "is", null).is(CHILD_COLUMN, null) as unknown as Q
 }
 
 interface CompletedFilterable {
   eq(column: string, value: string): CompletedFilterable
   not(column: string, operator: string, value: null): CompletedFilterable
+  is(column: string, value: null): CompletedFilterable
 }
 
 /**
@@ -52,7 +70,7 @@ function remember(userId: string, iso: string): void {
  * (the caller leaves the field out, so a failed read never looks like "none").
  *
  * One indexed read: `jobs (user_id, status)` narrows to the account's completed
- * rows, and the earliest is taken.
+ * rows, and the earliest that is no child is taken.
  */
 export async function readFirstGenerationAt(userId: string): Promise<string | null | undefined> {
   const kept = found.get(userId)
