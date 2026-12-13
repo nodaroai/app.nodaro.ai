@@ -75,6 +75,15 @@ describe("GET /v1/models — the sizes a ratio renders", () => {
     expect(m.resolutions).toEqual(["1K", "2K", "4K"])
   })
 
+  it("GPT Image 2's edit is served its six ratios, not the wider set 'auto' may resolve to", () => {
+    // `autoAspectRatios` is read only where "auto" is resolved from a photo:
+    // a client offers exactly the ratios it offered before.
+    const m = byId("gpt-image-2-i2i") as ServedModel & { aspectRatios?: string[] }
+    expect(MODEL_CATALOG["gpt-image-2-i2i"]?.autoAspectRatios).toBeDefined()
+    expect(m.aspectRatios).toEqual(["auto", "1:1", "16:9", "9:16", "4:3", "3:4"])
+    for (const model of served) expect(model, model.id).not.toHaveProperty("autoAspectRatios")
+  })
+
   it("is served exactly as the catalog declares it, and left out on every other model", () => {
     expect(served.length).toBeGreaterThan(50)
     const carrying = served.filter((m) => m.resolutionsByAspectRatio !== undefined).map((m) => m.id)

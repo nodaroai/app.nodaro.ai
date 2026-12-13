@@ -41,10 +41,17 @@ describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a M
     expect(imageToImageAspectRatio(provider, "auto")).toBe("auto")
   })
 
-  it("GPT Image 2's edit keeps its own auto: no source-photo ratio is read for it", () => {
-    // Its native auto keeps the photo's shape; only GPT Image 2.6's goes square.
+  it("GPT Image 2's edit resolves its 'auto' from the photo, among the provider's fifteen ratios", () => {
+    // Its own auto turned a phone screenshot (about 9:19.5) into 3:4, so "auto"
+    // with a photo is the nearest of the provider's ratios that renders at the
+    // size asked (`autoAspectRatios`); 2.6 resolves among its listed ratios.
     expect(imageToImageAspectRatio("gpt-image-2-i2i", undefined)).toBe("auto")
-    expect(MODEL_CATALOG["gpt-image-2-i2i"]?.autoAspectFromSourceImage).toBeUndefined()
+    expect(MODEL_CATALOG["gpt-image-2-i2i"]?.autoAspectFromSourceImage).toBe(true)
+    expect(Object.keys(MODEL_CATALOG["gpt-image-2-i2i"]?.autoAspectRatios ?? {})).toHaveLength(15)
+    // 2.5 still sends its own "auto".
+    for (const id of ["gpt-image-2-5-flare-i2i", "gpt-image-2-5-sunburst-i2i"]) {
+      expect(MODEL_CATALOG[id]?.autoAspectFromSourceImage, id).toBeUndefined()
+    }
   })
 
   it("leaves every other model's unset ratio unset", () => {
@@ -59,8 +66,8 @@ describe("imageToImageAspectRatio — no ratio on a GPT Image 2, 2.5 or 2.6, a M
     const entry = MODEL_CATALOG[provider]
     expect(entry, provider).toBeDefined()
     expect(entry!.modes).toContain("i2i")
-    // "auto" stays on offer on every one of them (2.6 resolves it from the
-    // photo, `autoAspectFromSourceImage`; 2.5 sends its own).
+    // "auto" stays on offer on every one of them (GPT Image 2's edit and 2.6
+    // resolve it from the photo, `autoAspectFromSourceImage`; 2.5 sends its own).
     expect(entry!.aspectRatios).toContain("auto")
     expect(MODIFY_IMAGE_PROVIDERS as readonly string[]).toContain(provider)
   })

@@ -417,13 +417,32 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
 
     it("passes a native 'auto' through untouched", () => {
       const result = buildPayload(
-        node("modify-image", { provider: "gpt-image-2-i2i", prompt: "x", aspectRatio: "auto" }),
+        node("modify-image", { provider: "gpt-image-2-5-flare-i2i", prompt: "x", aspectRatio: "auto" }),
         "job-1",
         { imageUrl: SOURCE },
         undefined,
         { sourceImage: landscape },
       )
       expect(result.payload.aspectRatio).toBe("auto")
+    })
+
+    it("GPT Image 2's edit: 'auto' is the nearest of its provider's ratios that renders at the size set, the price unmoved", () => {
+      const build = (resolution: string, sourceImage?: { width: number; height: number }) => buildPayload(
+        node("modify-image", { provider: "gpt-image-2-i2i", prompt: "x", aspectRatio: "auto", resolution }),
+        "job-1",
+        { imageUrl: SOURCE },
+        undefined,
+        sourceImage ? { sourceImage } : undefined,
+      )
+      const phone = { width: 512, height: 1112 }
+      expect(build("1K", landscape).payload.aspectRatio).toBe("16:9")
+      expect(build("1K", phone).payload.aspectRatio).toBe("9:21")
+      expect(build("2K", phone).payload.aspectRatio).toBe("1:2")
+      expect(build("2K", phone).payload.resolution).toBe("2K")
+      expect(build("2K", phone).modelIdentifier).toBe(build("2K").modelIdentifier)
+      expect(build("4K", phone).modelIdentifier).toBe("gpt-image-2-i2i:4K")
+      // With no size read, its own auto, as before.
+      expect(build("2K").payload.aspectRatio).toBe("auto")
     })
 
   })
@@ -528,7 +547,7 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
     it("names nothing when the size would not be used", () => {
       const inputs = { imageUrl: SOURCE }
       // A native auto, a concrete ratio, a type with no source photo, no image at all.
-      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "gpt-image-2-i2i", aspectRatio: "auto" }), inputs)).toBeUndefined()
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "gpt-image-2-i2i", aspectRatio: "16:9" }), inputs)).toBeUndefined()
       expect(autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-pro-i2i", aspectRatio: "16:9" }), inputs)).toBeUndefined()
       expect(autoAspectSourceImageUrl(node("generate-image", { provider: "seedream-5-pro", aspectRatio: "auto" }), inputs)).toBeUndefined()
       expect(autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-pro-i2i", aspectRatio: "auto" }), {})).toBeUndefined()
@@ -536,6 +555,10 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
       // upscaler, which has no ratio lever.
       expect(autoAspectSourceImageUrl(node("modify-image", { provider: "gpt-image-2-5-flare-i2i", aspectRatio: "auto" }), inputs)).toBeUndefined()
       expect(autoAspectSourceImageUrl(node("upscale-image", { aspectRatio: "auto" }), inputs)).toBeUndefined()
+    })
+
+    it("names the photo for GPT Image 2's edit, whose own auto does not keep every photo's shape", () => {
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "gpt-image-2-i2i", aspectRatio: "auto" }), { imageUrl: SOURCE })).toBe(SOURCE)
     })
 
     it("names the photo for the edit default, GPT Image 2.6, whose own auto renders square", () => {

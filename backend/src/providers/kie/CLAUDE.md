@@ -1482,6 +1482,19 @@ Six SKUs on the standard `createTask` lane. Flare and Sunburst are billed by
   nearest it (`autoAspectNeedsSourceImage` → the routes' and the workflow's photo
   probe). Only a request with no photo, or one whose size cannot be read, still
   sends `auto`.
+- **GPT Image 2's edit (`gpt-image-2-i2i`): its own `auto` does not keep every
+  photo's shape either.** A 3:4 photo kept 3:4 (2026-11-10), but a phone
+  screenshot (512x1112, about 9:19.5) came back 1086x1448, 3:4. Its schema takes
+  `auto` plus fifteen ratios (1:1, 3:2, 2:3, 4:3, 3:4, 5:4, 4:5, 16:9, 9:16, 2:1,
+  1:2, 3:1, 1:3, 21:9, 9:21); 2K renders none of 5:4, 4:5, 3:1, 1:3 and 9:21, 4K
+  none of 3:1, 1:3 and 9:21 (docs.kie.ai/market/gpt/gpt-image-2-image-to-image.md).
+  The menus keep its six ratios; the catalog entry carries
+  `autoAspectFromSourceImage` and `autoAspectRatios` (the fifteen, each with the
+  sizes it renders at), so "auto" with a photo is sent as the nearest of those
+  that renders at the size sent: that screenshot goes 9:21 at 1K and 1:2 at 2K
+  and 4K. The size, and so the price, is never moved. A ratio named in a request
+  is still held to the six. GPT Image 2.5's edits still send their own `auto`,
+  measured on a 3:4 photo only.
 - Up to 16 input images on Flare and Sunburst; the routes hold a model with no
   row of its own to 14 (`requestImageLimit`, separate from `REF_IMAGE_MAX_LIMITS`;
   Economy has none). A request that would send Flare or Sunburst more

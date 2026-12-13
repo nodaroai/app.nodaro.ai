@@ -178,8 +178,8 @@ describe("/v1/generate-image — 'auto' with a wired photo", () => {
   })
 
   it("leaves a native 'auto' alone and reads nothing", async () => {
-    const { queued } = await post({ provider: "gpt-image-2", referenceImageUrls: [LANDSCAPE], aspectRatio: "auto" })
-    expect(queued.provider).toBe("gpt-image-2-i2i")
+    const { queued } = await post({ provider: "gpt-image-2-5-sunburst", referenceImageUrls: [LANDSCAPE], aspectRatio: "auto" })
+    expect(queued.provider).toBe("gpt-image-2-5-sunburst-i2i")
     expect(queued.aspectRatio).toBe("auto")
     expect(fetched()).toEqual([])
   })
@@ -254,6 +254,39 @@ describe("/v1/generate-image — GPT Image 2.6 with a reference sends the photo'
   it("2.5 keeps its own 'auto' with a reference and reads nothing", async () => {
     const { queued } = await post({ provider: "gpt-image-2-5-flare", referenceImageUrls: [PORTRAIT], aspectRatio: "auto" })
     expect(queued.provider).toBe("gpt-image-2-5-flare-i2i")
+    expect(queued.aspectRatio).toBe("auto")
+    expect(fetched()).toEqual([])
+  })
+})
+
+/**
+ * GPT Image 2 with a reference runs on its edit, whose own "auto" does not keep
+ * every photo's shape: "auto" is sent as the nearest of the provider's fifteen
+ * ratios that renders at the size asked, at the price of the size asked. With
+ * no photo the text to image keeps its own "auto".
+ */
+describe("/v1/generate-image — GPT Image 2 with a reference sends the photo's ratio at the size asked", () => {
+  const PHONE = "https://cdn.example.com/phone.png"
+
+  it.each([
+    [undefined, "9:21"], ["1K", "9:21"], ["2K", "1:2"], ["4K", "1:2"],
+  ] as const)("a phone screenshot reference at %s → %s on the edit, the size and price as asked", async (resolution, ratio) => {
+    images.set(PHONE, await png(512, 1112))
+    const payload = { userId: USER, prompt: "a lighthouse at dusk", provider: "gpt-image-2", referenceImageUrls: [PHONE], aspectRatio: "auto", ...(resolution ? { resolution } : {}) }
+    const { queued, inputData } = await post(payload)
+    expect(queued.provider).toBe("gpt-image-2-i2i")
+    expect(queued.aspectRatio).toBe(ratio)
+    expect(inputData.aspectRatio).toBe(ratio)
+    expect(queued.resolution).toBe(resolution)
+    expect(fetched()).toEqual([PHONE])
+    const debit = vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3]
+    expect(resolveImageCreditIdentifier({ body: payload } as FastifyRequest)).toBe(debit)
+    expect(debit).toBe(resolution && resolution !== "1K" ? `gpt-image-2-i2i:${resolution}` : "gpt-image-2-i2i")
+  })
+
+  it("with no photo the text to image still sends its own 'auto' and reads nothing", async () => {
+    const { queued } = await post({ provider: "gpt-image-2", aspectRatio: "auto", resolution: "2K" })
+    expect(queued.provider).toBe("gpt-image-2")
     expect(queued.aspectRatio).toBe("auto")
     expect(fetched()).toEqual([])
   })

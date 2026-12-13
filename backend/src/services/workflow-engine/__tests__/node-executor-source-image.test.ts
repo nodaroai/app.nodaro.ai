@@ -128,7 +128,7 @@ describe("node-executor reads the source image's size before the build", () => {
   it("reads nothing when the size would not be used", async () => {
     const unused: Array<[string, Record<string, unknown>]> = [
       // A native auto, a concrete ratio, and a Generate Image whose build sends no photo.
-      ["image-to-image", { provider: "gpt-image-2-i2i", aspectRatio: "auto" }],
+      ["image-to-image", { provider: "gpt-image-2-5-flare-i2i", aspectRatio: "auto" }],
       ["image-to-image", { provider: "seedream-5-pro-i2i", aspectRatio: "16:9" }],
       ["generate-image", { provider: "seedream-5-pro", aspectRatio: "auto" }],
     ]

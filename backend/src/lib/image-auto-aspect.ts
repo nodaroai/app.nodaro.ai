@@ -35,11 +35,16 @@ export function aspectRatioForLoraModel(aspectRatio: unknown): string | undefine
  * ratio runs at "auto": GPT Image 2, 2.5 and 2.6. Their provider config sends
  * 16:9 when a request names no ratio (`providers/kie/models.ts`), so an edit
  * of a square photo came back wide. "Keep the photo's shape" is what such a
- * request means, so it runs exactly as a request that names "auto": GPT
- * Image 2 and 2.5 receive their own auto, which keeps the shape (GPT Image 2,
- * 2026-11-10: a 768x1024 photo at 2K came back 1536x2048), and GPT Image 2.6,
- * whose own auto renders a portrait square, the listed ratio nearest the photo
- * (`autoAspectFromSourceImage` on its catalog entries, and on no other).
+ * request means, so it runs exactly as a request that names "auto". GPT
+ * Image 2.6, whose own auto renders a portrait square, gets the listed ratio
+ * nearest the photo. GPT Image 2's edit, whose own auto kept a 3:4 photo at
+ * 3:4 but turned a phone screenshot (about 9:19.5) into 3:4, gets the nearest
+ * of the provider's fifteen ratios that renders at the size asked (9:21 at 1K,
+ * 1:2 at 2K and 4K for that screenshot), so the size and the price never move
+ * (`autoAspectFromSourceImage`, and `autoAspectRatios` on GPT Image 2's edit).
+ * With no photo, or one whose size cannot be read, both send their own auto.
+ * GPT Image 2.5 receives its own auto; it is measured keeping a 3:4 photo
+ * only, not a taller or wider one.
  * MiniMax H3 Image's edit is here too: its own auto follows the first image.
  * Seedream 5.5's edit receives its own auto (KIE's default there); whether it
  * keeps a portrait photo's shape is to be checked on a real run. So does FLUX

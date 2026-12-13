@@ -1100,8 +1100,21 @@ changed:
   of `imageUrl` and uses the supported ratio closest to it — a 1104x1472
   portrait sent to `seedream-5-pro-i2i` renders at `3:4`, a 768x1024 one sent
   to `gpt-image-2-6-flare-i2i` at `3:4` — and reports the choice in
-  `adjustments`. If the image's size cannot be read, `auto` falls back to the
-  model's first listed ratio, or to the model's own `auto` on GPT Image 2.6.
+  `adjustments`.
+  - **GPT Image 2's edit (`gpt-image-2-i2i`)** does the same, choosing from
+    the fifteen ratios the model renders, wider than the six it lists:
+    `1:1`, `3:2`, `2:3`, `4:3`, `3:4`, `5:4`, `4:5`, `16:9`, `9:16`, `2:1`,
+    `1:2`, `3:1`, `1:3`, `21:9` and `9:21`. It takes the closest one that
+    renders at the size you asked for. At 2K the model renders none of `5:4`,
+    `4:5`, `3:1`, `1:3` and `9:21`; at 4K none of `3:1`, `1:3` and `9:21`.
+    So a 512x1112 phone screenshot renders at `9:21` at 1K (or with no size
+    named) and at `1:2` at 2K and 4K. The size you asked for, and its price,
+    are never changed by this. A ratio you name yourself is still one of the
+    six the model lists.
+  - If the image's size cannot be read, `auto` falls back to the model's first
+    listed ratio, or to the model's own `auto` on GPT Image 2.6 and GPT Image
+    2's edit.
+
   The ratio never changes the price on these models. `auto` stays a choice on
   every model that lists it (`GET /v1/models`); only what is sent changes.
 - **`/v1/generate-image` does the same when a photo is wired in**: the photo is
@@ -1109,7 +1122,8 @@ changed:
   refine) when set, else the first reference image (`referenceImageUrls`, or
   the first one assembled from `connectedReferences`). Without a photo, `auto`
   on a model without a native one gives its first listed ratio, as before, and
-  GPT Image 2.6 receives its own `auto`.
+  GPT Image 2.6 receives its own `auto`. A reference moves a `gpt-image-2` run
+  onto `gpt-image-2-i2i`, so its `auto` is chosen from the photo as above.
 - **No `aspectRatio` on a GPT Image 2, 2.5 or 2.6 edit model, or on MiniMax
   H3 Image's, Seedream 5.5's or FLUX 3 Klein's, is `auto`.** On
   `/v1/image-to-image`, a request to
@@ -1117,11 +1131,11 @@ changed:
   `gpt-image-2-6-economy-i2i`, `gpt-image-2-5-flare-i2i`,
   `gpt-image-2-5-sunburst-i2i`, `gpt-image-2-i2i`, `minimax-h3-image-i2i`,
   `seedream-5-5-i2i` or `flux-3-klein-i2i` that names no ratio runs exactly as
-  one that sends `"auto"`, instead of the model's 16:9 default: GPT Image 2 and
-  2.5 receive their own `auto`, which keeps the photo's shape, MiniMax H3 Image
-  its own `auto`, which follows the first image, Seedream 5.5 its own `auto`
-  (KIE's default there), FLUX 3 Klein its own `auto`, the first image's shape,
-  and GPT Image 2.6 the ratio closest to the photo, as above.
+  one that sends `"auto"`, instead of the model's 16:9 default: GPT Image 2.5
+  receives its own `auto`, MiniMax H3 Image its own `auto`, which follows the
+  first image, Seedream 5.5 its own `auto` (KIE's default there), FLUX 3 Klein
+  its own `auto`, the first image's shape, and GPT Image 2 and 2.6 the ratio
+  closest to the photo, as above.
   The job records the ratio sent. It costs the same: these models price by
   quality, size and the number of input images, not by ratio, and render every
   size at `auto`. Every other model keeps its own default when no ratio is
