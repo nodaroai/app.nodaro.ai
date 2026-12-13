@@ -10255,7 +10255,7 @@ there, so ending tells nothing about a session to anyone without its secret.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**); with `runLimit: { set, credits, spent, left }` for a tab whose `commandKinds` name a run command, where agent-started runs are on (**The person's spending limit**, below) |
+| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean, versionOutcome?: "restored" \| "kept_latest" \| "not_restored", versionReason?: "storage_full" \| "held_elsewhere" \| "failed", version?: number }` (`versionOutcome`, `versionReason` and `version` only where project reads are on: see **The person's projects, and a session on a version**) | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**); with `runLimit: { set, credits, spent, left }` for a tab whose `commandKinds` name a run command, where agent-started runs are on (**The person's spending limit**, below) |
 | `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
 | `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_crew { crew }` (first), `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }`; where agent-started runs are turned off while one was going, `editor_agent_runs_off { interrupted: [runId] }` before the first ping (**Edit with AI runs an agent starts**, below) |
 | `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }` (for a tab whose `commandKinds` name a run command: with `agentRuns: "off"` where agent-started runs are off, and with `runLimit: { set, credits, spent, left }` where they are on), or `410 session_ended` with `{ reason, by }` |
@@ -10449,11 +10449,13 @@ app (Nodaro's sign-in for apps). Every call is checked:
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/internal/sessions` | `{ projectId?, clientName, agentName?, grant: "read" \| "edit" }` | `{ sessionId, link, expiresAt, sessionExpiresAt, projectId, grant }` |
-| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds, crew?, run?, personRun? }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back; `crew` while one is declared and the session has not ended; `run` — the session's newest Edit with AI run `{ runId, state }`, or `null` — and `personRun` only where the deployment turns runs on) |
+| `POST` | `/v1/editor-agent/internal/sessions` | `{ projectId?, version?, clientName, agentName?, grant: "read" \| "edit" }` (`version` only where project reads are on, and only with `projectId`) | `{ sessionId, link, expiresAt, sessionExpiresAt, projectId, grant, version? }` |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds, crew?, run?, personRun? }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back; `crew` while one is declared and the session has not ended; `run` — the session's newest Edit with AI run `{ runId, state }`, or `null` — and `personRun` only where the deployment turns runs on; `version: { asked, outcome, reason? }` only where project reads are on, for a session opened on a version) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/close` | — | `{ closed: true, alreadyEnded }` |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId?, renamed? }` |
 | `PUT` | `/v1/editor-agent/internal/sessions/:sid/crew` | `{ agents: [{ agent, name, color?, role?, home? }] }` (at most 8; `[]` clears the crew) | `{ crew, shown, note? }` |
+| `GET` | `/v1/editor-agent/internal/projects` | `?limit&before&nameContains` (`before`: a page's `nextBefore`; only where project reads are on) | `{ projects: [{ projectId, name, updatedAt, revision, sizeBytes, openInTab }], nextBefore }` |
+| `GET` | `/v1/editor-agent/internal/projects/:id` | `?version&withFile` (only where project reads are on) | `{ projectId, name, revision, updatedAt, openInTab, versions, versionsMore?, content: { version, media, mediaMore?, file?, removedAddresses? } }` |
 
 Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
 expectRevision }` (`expectRevision` is required: the revision the batch was
@@ -11101,6 +11103,144 @@ told as `tab_outdated`; a tab that paired through an older process says what
 it runs again with its next heartbeat. An older process has none of the tab's
 run routes: the panel keeps the run going and posts its report again.
 
+### The person's projects, and a session on a version
+
+Where the deployment turns them on (`EDITOR_AGENT_FEATURES` lists `projects`,
+see [Deployment](deployment.md); elsewhere neither project route is
+registered, `404`, and a session cannot be opened on a version), an agent can
+read the person's editor projects without a tab open, and open a session on a
+named version of one. Both routes are the agent's side: only an MCP
+connection made with an OAuth app's token, whose grant holds `editor:read`
+(the same checks as every agent route above). They read only the caller's own
+live projects: another account's project, a deleted one and a malformed id
+all answer `404 project_not_found`, exactly as one that does not exist.
+
+**The list.** `GET /v1/editor-agent/internal/projects` answers the person's
+projects, newest first (by `updatedAt`, then by id): `limit` (1 to 50, default
+20); `before`, the `nextBefore` of the page before, passed back as it was
+answered and percent-encoded (it reads `<updatedAt>|<projectId>`; a raw `+`
+arrives as a space and is refused `400`; a time alone, with its offset, reads
+the projects updated before it); and `nameContains` (1 to 120 printable
+characters, case and width ignored, every character taken as written: none is
+a wildcard). `nextBefore` is `null` when there is no next page, and projects
+updated at the same moment are never skipped at a page's edge. A name filter
+matches only the names the agent is shown: a name answered as `null` (below)
+never matches, and the match is read on the name as shown, cut to its length,
+so nothing an agent is not shown decides which projects come back. `openInTab`
+says whether a tab is editing the project now. A name is the person's own text
+and is passed as data.
+
+**One project.** `GET /v1/editor-agent/internal/projects/:id` answers its
+`versions`, newest first (`{ number, label, author, createdAt, sizeBytes }`,
+at most 50; `versionsMore` counts the rest), and its `content`: `version`
+(`null` for the saved content, or the version read), and `media`, the files
+the project uses, `{ mediaId, name, type, assetId, onOneDeviceOnly }` (at most
+50; `mediaMore` counts the rest). `mediaId` is the editor's own id, the one
+the timeline names; `assetId` is the file's id in the person's Media (`null`
+for a file on one device only). With `version=n` the content is that
+version's, rebuilt and checked (`404 version_not_found` when the project has
+none such). With `withFile=true` the content adds `file`, the editor's project
+file, and `removedAddresses`, how many values were removed from it. `media` is
+`null` when the saved content is not a project file the editor saves; a
+project never saved has no media and, asked for, `file: null`.
+
+**No address leaves.** Neither answer holds a web, `blob:` or `data:`
+address, a Media address, a storage key, a content hash, or a digest of one of
+the person's files. Every string of the file, and every key, at every depth,
+is kept only when it is one of these:
+
+- a media type, whole (`video/mp4`);
+- one of two editor ids that read like a scheme, whole: an effect's keyframe
+  property (`effect:<type>:<effect id>:<parameter>`) and a project's cover
+  picture (`project:<project id>:cover`);
+- plain text, read with compatibility forms undone and invisible characters
+  dropped. Plain text holds none of these:
+  - a slash, or a look-alike of one (`⁄`, `∕`, `⧸`), except between two digits,
+    as in "1/2";
+  - a backslash;
+  - a scheme: a word straight before a colon with no space after it, as in
+    `https:` or `data:`;
+  - a percent escape or a character reference;
+  - an IPv6 form;
+  - a `user@host`;
+  - a web address as **Text the person is shown** reads one, also once a
+    written-out dot ("example[.]com") is read as a dot (a bare media file name
+    is plain text).
+
+Whatever else it is, a string is withheld when it is, whole, a digest (32, 40,
+56, 64, 96 or 128 hex digits) or a number IPv4 can be written as (eight to ten
+digits, a hex number, a dotted form with a hex or octal part, or `127.` and one
+or two parts). It is also withheld when it holds a token: three dot-joined
+base64url parts, or a run of 40 or more base64url characters that does not
+read as words joined by `-` or `_`.
+
+A string over 4,096 characters is withheld without being read: what a person
+writes or names in a project is far shorter, and longer strings are embedded
+data, such as a picture written as a `data:` address. Any other string becomes
+`null`, any other key is dropped with its value, and each is counted in
+`removedAddresses`. This removes some ordinary text too:
+"and/or", "Intro/Outro", "St.Louis", "Visit example.com", "logo@2x.png", a
+file name whose extension is not on the media list, or a long CamelCase name.
+An agent that needs every word opens a session and reads the timeline. A name,
+a version's label or author, or a file's name that is not kept is answered
+`null`. The file is at most 96 KB of JSON once its addresses are removed, a
+removed key counting as if it had stayed. A larger one answers
+`413 file_too_large` (`details: { limit }`); the walk stops as soon as the cap
+is passed, and the project can still be read without the file.
+
+**What one account may read**, counted on each server instance (the limiter
+keeps its counts in each process). Lists and reads together, 60 a minute; of
+those, reads with `version` or `withFile`, 10 a minute
+(`429 projects_rate_limited`, `details: { retryAfterSeconds, scope }`, with a
+`Retry-After` header). A refused request counts too. A read of the stored
+content runs one at a time per account, and takes one of the agent-read slots
+the instance shares between accounts: one fewer than the workers everyone's
+saves share (one today), so a save never waits behind more than one agent read.
+The slot goes to accounts in arrival order, and an account that just had it
+does not get it again while another account waits. A read holds it at most as
+long as its jobs' own time limits allow. Each wait lasts a moment, then
+`429 busy` (`Retry-After: 1`), and a read never takes the turn the person's own
+saves use. A read without the file answers from a summary
+kept for its content, by its content hash, when the instance has one (content
+never changes under its hash): it reads nothing stored and waits for no turn.
+Nothing is logged of these requests: the name filter is redacted from the
+request log, and no name or file content is written to a log.
+
+**A session on a version.** `POST /v1/editor-agent/internal/sessions` takes
+`version` (a whole number from 1) together with `projectId`: a version the
+project has (`404 version_not_found` otherwise; without `projectId`,
+`400 validation_error`). Nothing is restored by the server. The session's link
+names the version in its query (`?cut=<project>&v=<number>`; the token stays in
+the fragment), and the editor asks the person, as the project opens, whether
+to restore that version or keep the latest. When the person restores it, the
+editor restores it as its own History does, then pairs.
+
+The tab says what the person chose with its pairing:
+
+- `versionOutcome` is `restored`, `kept_latest` or `not_restored` (the restore
+  was refused).
+- `not_restored` may carry `versionReason`: `storage_full`, `held_elsewhere`
+  (another tab held the project and the person did not take it over) or
+  `failed`.
+- The pairing names the version the page asked the person about (`version`, a
+  whole number from 1). The outcome is kept only when that is the version the
+  session was opened on. Without it, or with another number, the outcome is
+  ignored and the view reads `unknown`.
+- Any other value, or a reason with another outcome, is ignored and never fails
+  a pairing.
+- It is stored in the pairing's own step, only on a session opened on a
+  version, and is final from then on. A rejoin never says it (a reloaded page
+  no longer knows what the person chose), so what an agent reads never changes
+  once the tab has paired, and an agent is never told one thing and later
+  another about whether a restore happened.
+- No route of the agent's side can set it.
+
+The session view then carries `version: { asked, outcome, reason? }`. `outcome`
+is one of those three, `pending` until a tab has paired, or `unknown` when a tab
+paired without saying: an editor older than version links opens the latest and
+says nothing, and `unknown` stays `unknown`, so read the timeline to see what
+is open.
+
 ### Errors
 
 Every refusal is `{ error: { code, message, recovery, details? } }`:
@@ -11124,6 +11264,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 403 | `editor_not_granted` | The MCP connection's grant does not hold the editor (`details.scope`: `editor:read`), or editing (`editor:write`) for an edit. Reconnect the client and allow it. |
 | 404 | `session_not_found` | No such session of the caller's. On the tab's end route, also a missing or wrong `X-Editor-Panel` secret, whoever is signed in. |
 | 404 | `project_not_found` | No such project of the caller's. |
+| 404 | `version_not_found` | The project has no version with that number (where project reads are on). |
 | 404 | `unknown_request` | A media report for a request the server did not make. |
 | 404 | `run_not_found` | No such run in the session (another session's included), or the tab no longer holds it. |
 | 404 | `asset_not_found` | The editor could not find a file it was asked to add. |
@@ -11154,6 +11295,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 410 | `quote_expired` | The quote is unknown, used already (a quote starts one run), or older than 10 minutes: ask for a new one. |
 | 410 | `late_answer` | An answer arrived after its call gave up. |
 | 413 | `too_large` | A file too large to add this way. |
+| 413 | `file_too_large` | A project's file is over 96 KB once its addresses are removed (a removed key counting as if it stayed); `details: { limit }`. Read the project without `withFile`, or open a session and read the timeline. |
 | 413 | `answer_too_large` | The editor answered, but the answer is over 2 MB and was not passed on; `details.limitBytes`, and for an edit the ids to look for. For a run's start, answer or stop, read the run first, as for `tab_not_responding`: a start keeps its run and its debit, and an answer stays given. |
 | 422 | `op_failed`, `out_of_range`, `unsupported_media`, `editor_error` | The editor could not do the command. |
 | 422 | `revision_required` | The tab got an edit without the timeline revision it was built on, so it did not hand the batch to the editor. Nothing was applied: read the timeline and send the batch again with `expect_revision`. |
@@ -11164,7 +11306,10 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 429 | `crew_rate_limited` | The crew was declared too often (10 a minute per session); `details.retryAfterSeconds` says when to declare it again. |
 | 429 | `runs_rate_limited` | More than 20 quotes and starts a minute in the session; `details.retryAfterSeconds`. |
 | 429 | `shows_rate_limited` | Too many shows (60 a minute per session); `details.retryAfterSeconds`. One show can move, gesture, highlight and say at once. |
+| 429 | `projects_rate_limited` | The person's projects were read too often: 60 lists and reads a minute per server instance, of which 10 with a file or a version (`details.scope`: `reads` or `file`); `details.retryAfterSeconds`. |
+| 429 | `busy` | The account's own read of stored project content is running, or the instance's shared agent-read slots stayed taken for the whole wait; ask again after `details.retryAfterSeconds`. |
 | 500 | `render_failed` | The editor could not render the frames. |
+| 500 | `project_unreadable` | A project's saved file, or the version asked for, could not be read back (never other content). |
 | 502 | `outcome_unknown` | The server lost track of the command, or could not read the tab's answer to a run command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again: for a run command, read the run first, as for `tab_not_responding`. |
 | 503 | `not_available` | Editor sessions are not available on this deployment. |
 | 503 | `store_unavailable` | The session store cannot be reached right now. With `details: { kind: "run_start", runId }`, the run was made and may hold its debit and the tab: read it first, as for `tab_not_responding`. |

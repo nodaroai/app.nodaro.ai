@@ -78,6 +78,46 @@ export async function listProjects(userId: string, limit: number): Promise<Proje
   return (data ?? []) as ProjectSummary[]
 }
 
+/** A project as an agent's list reads it: the summary, and whether a tab holds it now (never the claim's holder). */
+export interface ProjectListEntry extends ProjectSummary {
+  open_in_tab: boolean
+}
+
+/**
+ * The caller's live projects for an agent's list, newest first (`updated_at`,
+ * then `id`, both descending), from a cursor on: those after (`updatedAt`,
+ * `id`) in that order, or, with no id, updated before `updatedAt` (compared as
+ * the database stores it). At most `limit` rows are read; `cut` says whether
+ * more may follow the last one read (`lastRead`, the cursor to go on from).
+ * Nothing is filtered here: the names hold text an agent may not be shown, so
+ * what an agent's filter may match is the caller's to decide on what it shows.
+ * The claim's holder is read only to answer `open_in_tab` (`isHeld`), and never
+ * leaves this function.
+ */
+export async function listProjectsAfter(
+  userId: string,
+  opts: { after?: { updatedAt: string; id?: string }; limit: number },
+): Promise<{ rows: ProjectListEntry[]; cut: boolean; lastRead: { updatedAt: string; id: string } | null }> {
+  let query = supabase
+    .from(PROJECTS)
+    .select("id, name, updated_at, size_bytes, revision, holder_id, holder_seen_at")
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+  const after = opts.after
+  if (after) query = after.id === undefined ? query.lt("updated_at", after.updatedAt) : query.lte("updated_at", after.updatedAt)
+  const { data, error } = await query.order("updated_at", { ascending: false }).order("id", { ascending: false }).limit(opts.limit)
+  if (error) throw error
+  const read = (data ?? []) as Array<ProjectSummary & Pick<ProjectRow, "holder_id" | "holder_seen_at">>
+  // Of the projects updated at the cursor's own moment, only those after its id (ids descending) follow it.
+  const following = after?.id === undefined ? read : read.filter((row) => row.updated_at !== after.updatedAt || row.id < after.id!)
+  const last = read.at(-1)
+  return {
+    rows: following.map((row) => ({ id: row.id, name: row.name, updated_at: row.updated_at, size_bytes: row.size_bytes, revision: Number(row.revision), open_in_tab: isHeld(row) })),
+    cut: read.length >= opts.limit,
+    lastRead: last ? { updatedAt: last.updated_at, id: last.id } : null,
+  }
+}
+
 /** How many live projects the person has (an exact count; no rows are read). */
 export async function countLiveProjects(userId: string): Promise<number> {
   const { count, error } = await supabase.from(PROJECTS).select("id", { count: "exact", head: true }).eq("user_id", userId).is("deleted_at", null)

@@ -1,0 +1,203 @@
+/**
+ * What an agent is told of an editor project's saved content
+ * (`get_editor_project`, where the deployment turns `projects` on): the
+ * media the project uses, by the editor's id, name and type, and, only when
+ * asked, the editor's project file. Pure, with no server imports: it runs on
+ * the editor projects' heavy-work thread, loaded only by an agent's read
+ * (`editor-projects/heavy-jobs.ts`).
+ *
+ * NO ADDRESS LEAVES THE PLATFORM THROUGH IT. A saved project holds the
+ * person's Media addresses (the page's `assetUrl`), the editor's `blob:`
+ * and `data:` sources and pictures, digests of the person's files, and any
+ * text the person typed. So what may stay is decided by what a value IS,
+ * never by the name of the field it sits in: every string, and every object
+ * key, at every depth, is kept only when the allowlist passes it
+ * (`address-allowlist.ts`, `mayStay`). A string that does not is replaced by
+ * `null`, a key that does not is dropped with its value, and each is counted
+ * (`removedAddresses`). Field names are never trusted: a new field holding an
+ * address is removed the day it appears.
+ */
+import { AGENT_LEAF_MAX_CHARS, MEDIA_TYPE, mayStay, shownText } from "./address-allowlist.js"
+
+export { AGENT_TEXT_MAX_CHARS, mayStay, shownText } from "./address-allowlist.js"
+
+/** The most JSON text the project file may be once its addresses are removed (a client's tool answer stays readable). */
+export const AGENT_FILE_MAX_BYTES = 96 * 1024
+/** The most media items listed; the rest are counted (`mediaMore`). */
+export const AGENT_MEDIA_LISTED_MAX = 50
+
+type Container = unknown[] | Record<string, unknown>
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+
+/** Sets an own property, whatever its name ("__proto__" included): never a prototype. */
+function put(target: Container, key: string, value: unknown): void {
+  if (Array.isArray(target)) target.push(value)
+  else Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
+
+/** The bytes of a value's JSON text (a leaf's, or a key's as written before its colon). */
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? "null", "utf8")
+
+export type Stripped = { value: unknown; removed: number; bytes: number } | { overLimit: true }
+
+/**
+ * `root` with every string and key that may not stay removed (`mayStay`): a
+ * string becomes null, a key is dropped with its value. A parsed JSON value
+ * in, a new one out (`root` is untouched); walked without recursion, so no
+ * depth of nesting can overflow the stack. `bytes` is the copy's JSON text
+ * size, counted as it is built. The walk stops at once, answering `overLimit`,
+ * when that count, with every removed key counted as if it had stayed, passes
+ * `maxBytes`: a large file is never copied whole only to be refused, and no
+ * file makes the walk read more than about `maxBytes` of keys and strings
+ * (a file of many keys that are all removed included). The count comes first:
+ * a key, or a string that would pass the cap if it stayed, stops the walk
+ * before the allowlist reads it, and a string longer than the allowlist reads
+ * is removed unread (`AGENT_LEAF_MAX_CHARS`).
+ */
+export function withoutAddresses(root: unknown, opts: { maxBytes?: number } = {}): Stripped {
+  const maxBytes = opts.maxBytes ?? Number.POSITIVE_INFINITY
+  let removed = 0
+  let bytes = 0
+  /** `bytes`, and the bytes of every key removed: what the walk has handled, held to `maxBytes`. */
+  let spent = 0
+  const seen = new Map<string, boolean>()
+  const keep = (text: string): boolean => {
+    let verdict = seen.get(text)
+    if (verdict === undefined) {
+      verdict = mayStay(text)
+      if (text.length <= 256 && seen.size < 50_000) seen.set(text, verdict)
+    }
+    return verdict
+  }
+  /** A leaf as it is given on, or a new empty container to fill; its bytes counted (a container's two brackets). Throws `OVER` past the cap. */
+  const copy = (value: unknown): { leaf: unknown } | { container: Container } => {
+    // Counted before it is read: a string that would pass the cap if it stayed is never read.
+    if (typeof value === "string" && value.length <= AGENT_LEAF_MAX_CHARS && bytes + spent + jsonBytes(value) > maxBytes) throw OVER
+    if (Array.isArray(value)) {
+      bytes += 2
+      return { container: [] }
+    }
+    if (isRecord(value)) {
+      bytes += 2
+      return { container: {} }
+    }
+    let leaf = value === undefined ? null : value
+    if (typeof value === "string" && !keep(value)) {
+      removed++
+      leaf = null
+    }
+    bytes += jsonBytes(leaf)
+    return { leaf }
+  }
+  try {
+    return walk()
+  } catch (err) {
+    if (err === OVER) return { overLimit: true }
+    throw err
+  }
+
+  function walk(): Stripped {
+  const first = copy(root)
+  if ("leaf" in first) return bytes > maxBytes ? { overLimit: true } : { value: first.leaf, removed, bytes }
+  const stack: Array<{ source: Container; target: Container; keys: string[]; next: number; written: number }> = [
+    { source: root as Container, target: first.container, keys: Object.keys(root as Container), next: 0, written: 0 },
+  ]
+  while (stack.length > 0) {
+    if (bytes + spent > maxBytes) return { overLimit: true }
+    const frame = stack[stack.length - 1]!
+    if (frame.next >= frame.keys.length) {
+      stack.pop()
+      continue
+    }
+    const key = frame.keys[frame.next++]!
+    const isArray = Array.isArray(frame.source)
+    // A comma before every entry but the first, and an object's key and colon: counted before the key is read.
+    const entryBytes = (frame.written > 0 ? 1 : 0) + (isArray ? 0 : jsonBytes(key) + 1)
+    if (bytes + spent + entryBytes > maxBytes) return { overLimit: true }
+    if (!isArray && !keep(key)) {
+      removed++
+      spent += entryBytes
+      continue
+    }
+    frame.written++
+    bytes += entryBytes
+    const value = (frame.source as Record<string, unknown>)[key]
+    const made = copy(value)
+    if ("leaf" in made) {
+      put(frame.target, key, made.leaf)
+      continue
+    }
+    put(frame.target, key, made.container)
+    stack.push({ source: value as Container, target: made.container, keys: Object.keys(value as Container), next: 0, written: 0 })
+  }
+  return bytes + spent > maxBytes ? { overLimit: true } : { value: first.container, removed, bytes }
+  }
+}
+
+/** Thrown inside the walk the moment its count passes the cap. */
+const OVER = new Error("over the cap")
+
+/** One media item of a project as an agent is told it: never its address, nor the page's own reference to the file. */
+export interface AgentMediaItem {
+  /** The editor's id for the item, the one `editor_get_timeline` names. */
+  mediaId: string
+  name: string | null
+  type: string | null
+  /** The file's id in the person's Media, when it is there. */
+  assetId: string | null
+  /** The file is on the device that saved the project only. */
+  onOneDeviceOnly: boolean
+}
+
+export interface AgentProjectContent {
+  /** The media the project uses; null when the saved content is not a project file the page saves (format 1). */
+  media: AgentMediaItem[] | null
+  /** Media items past `AGENT_MEDIA_LISTED_MAX`, not listed. */
+  mediaMore?: number
+  /** Only when the file was asked for and fits: the editor's project file, every address removed. */
+  file?: unknown
+  /** Only with `file`: how many strings and keys were removed from it. */
+  removedAddresses?: number
+  /** The file was asked for, and is over `limit` bytes of JSON text once its addresses are removed (a removed key counted as if it stayed). */
+  fileTooLarge?: { limit: number }
+}
+
+const ASSET_ID = /^[A-Za-z0-9_-]{1,64}$/
+const MEDIA_ID_MAX_CHARS = 200
+
+/** A media entry of the page's file, read as the page reads it: in the person's Media only with an address, else on one device. */
+function mediaItem(mediaId: string, raw: unknown): AgentMediaItem | null {
+  if (mediaId.length === 0 || mediaId.length > MEDIA_ID_MAX_CHARS || !mayStay(mediaId)) return null
+  const entry = isRecord(raw) ? raw : {}
+  const inMedia = typeof entry.ref === "string" && typeof entry.name === "string" && typeof entry.type === "string" && typeof entry.assetUrl === "string"
+  const type = typeof entry.type === "string" && MEDIA_TYPE.test(entry.type) ? entry.type.toLowerCase() : null
+  return {
+    mediaId,
+    name: shownText(entry.name),
+    type,
+    assetId: inMedia && typeof entry.assetId === "string" && ASSET_ID.test(entry.assetId) && mayStay(entry.assetId) ? entry.assetId : null,
+    onOneDeviceOnly: !inMedia,
+  }
+}
+
+/** The media part of a content: what a read without the file answers (and what is kept for the next one, by content hash). */
+export const mediaPartOf = (content: AgentProjectContent): AgentProjectContent => ({ media: content.media, ...(content.mediaMore !== undefined ? { mediaMore: content.mediaMore } : {}) })
+
+/**
+ * The content an agent is told, from a project's saved text parsed: its media
+ * (from the page's format-1 envelope: `{ format: 1, projectJson, media }`),
+ * and with `withFile` the editor's project file (`projectJson`; the whole
+ * document when it is not such an envelope) with every address removed, or
+ * `fileTooLarge` as soon as that passes `fileMaxBytes` of JSON text.
+ */
+export function agentProjectContent(doc: unknown, opts: { withFile: boolean; fileMaxBytes: number }): AgentProjectContent {
+  const envelope = isRecord(doc) && doc.format === 1 && Object.hasOwn(doc, "projectJson") && isRecord(doc.media) ? doc : null
+  const items = envelope ? Object.entries(envelope.media as Record<string, unknown>).map(([id, raw]) => mediaItem(id, raw)).filter((m): m is AgentMediaItem => m !== null) : null
+  const media = items === null ? null : items.slice(0, AGENT_MEDIA_LISTED_MAX)
+  const content: AgentProjectContent = { media, ...(items !== null && items.length > AGENT_MEDIA_LISTED_MAX ? { mediaMore: items.length - AGENT_MEDIA_LISTED_MAX } : {}) }
+  if (!opts.withFile) return content
+  const stripped = withoutAddresses(envelope ? envelope.projectJson : doc, { maxBytes: opts.fileMaxBytes })
+  if ("overLimit" in stripped) return { ...content, fileTooLarge: { limit: opts.fileMaxBytes } }
+  return { ...content, file: stripped.value, removedAddresses: stripped.removed }
+}

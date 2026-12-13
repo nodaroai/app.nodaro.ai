@@ -10,6 +10,7 @@
  */
 import type { FastifyReply } from "fastify"
 import { CREW_WRITES_PER_MINUTE, MAX_ANSWER_BYTES, MAX_OPEN_PER_USER, SHOWS_PER_MINUTE, isEditCommand } from "./keys.js"
+import { PROJECT_ERRORS } from "./project-errors.js"
 import { RUN_ERRORS, isRunCommand, runLookFirst, runMaybe } from "./run-errors.js"
 
 export type Details = Readonly<Record<string, unknown>>
@@ -408,6 +409,8 @@ export const EDITOR_AGENT_ERRORS = {
   },
   // ── Agent-started Edit with AI runs (where the deployment turns them on) ─
   ...RUN_ERRORS,
+  // ── The person's projects read by an agent, and a session on a version (where the deployment turns projects on) ─
+  ...PROJECT_ERRORS,
   frames_refused: {
     status: 422,
     message: fixed("The tab sent frames this server cannot take."),

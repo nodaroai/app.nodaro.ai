@@ -132,6 +132,8 @@ describe("the rule every editor-project route declares for a connected app", () 
     "ee/routes/editor-projects-versions.ts": "The REST version routes: a connected app passes only with the editor scopes (app-scopes.ts, held above).",
     "ee/routes/editor-agent-internal.ts":
       "The editor-session routes, reached only by the MCP hop for an OAuth app's session holding editor:read (agentOf); it reads one of the caller's own projects to open a session on it.",
+    "ee/lib/editor-agent/project-reads.ts":
+      "An agent's reads of the caller's own projects (EDITOR_AGENT_FEATURES lists `projects`), reached only from the editor-session routes the MCP hop calls for an OAuth app's session holding editor:read (agentOf); it reads, never writes, and answers no address, key or hash.",
     "app.ts": "Resolves the private bucket once at boot so a misconfiguration is logged; reads no project.",
     "ee/lib/editor-projects/store.ts": "The data layer itself: stored file keys and reads over the bucket.",
     "ee/lib/editor-projects/version-store.ts": "The data layer itself: versions over the rows and the stored files.",

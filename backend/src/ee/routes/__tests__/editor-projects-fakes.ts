@@ -139,7 +139,10 @@ function from(table: string) {
     op: "select" as "select" | "insert" | "update" | "delete",
     columns: null as string | null,
     filters: [] as Filter[],
-    order: null as { column: string; ascending: boolean } | null,
+    /** `lt(column, value)` / `lte(column, value)`: rows whose value comes before it, or is it (timestamps compared as times). */
+    below: [] as Array<Filter & { orEqual: boolean }>,
+    /** Every `order()`, in turn: the first decides, the next breaks its ties. */
+    orders: [] as Array<{ column: string; ascending: boolean }>,
     limit: null as number | null,
     values: null as Record<string, unknown> | null,
     /** `select(…, { count: "exact", head: true })`: the count, and no rows. */
@@ -154,7 +157,12 @@ function from(table: string) {
       if (failure) return { data: null, error: failure }
     }
     const rows = tableRows(table)
-    const matches = (row: Record<string, unknown>) => state.filters.every((f) => (f.value === null ? row[f.column] == null : row[f.column] === f.value))
+    const matches = (row: Record<string, unknown>) =>
+      state.filters.every((f) => (f.value === null ? row[f.column] == null : row[f.column] === f.value)) &&
+      state.below.every((f) => {
+        const [a, b] = [Date.parse(String(row[f.column])), Date.parse(String(f.value))]
+        return f.orEqual ? a <= b : a < b
+      })
     if (state.op === "insert" && table === "editor_project_versions") return insertVersion(state.values!, state.columns)
     if (state.op === "insert") {
       const values = state.values!
@@ -178,11 +186,16 @@ function from(table: string) {
         db.projects = db.projects.filter((p) => !gone.has(p as unknown as Record<string, unknown>))
       }
     }
-    if (state.order) {
-      const { column, ascending } = state.order
+    if (state.orders.length > 0) {
       const compare = (a: unknown, b: unknown) =>
         typeof a === "number" && typeof b === "number" ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0
-      hit = [...hit].sort((a, b) => compare(a[column], b[column]) * (ascending ? 1 : -1))
+      hit = [...hit].sort((a, b) => {
+        for (const { column, ascending } of state.orders) {
+          const c = compare(a[column], b[column]) * (ascending ? 1 : -1)
+          if (c !== 0) return c
+        }
+        return 0
+      })
     }
     if (state.limit !== null) hit = hit.slice(0, state.limit)
     if (state.count) return { data: state.head ? null : hit.map((r) => pick(r, state.columns)), error: null, count: hit.length }
@@ -217,8 +230,16 @@ function from(table: string) {
       state.filters.push({ column, value })
       return builder
     },
+    lt(column: string, value: unknown) {
+      state.below.push({ column, value, orEqual: false })
+      return builder
+    },
+    lte(column: string, value: unknown) {
+      state.below.push({ column, value, orEqual: true })
+      return builder
+    },
     order(column: string, opts: { ascending?: boolean } = {}) {
-      state.order = { column, ascending: opts.ascending ?? true }
+      state.orders.push({ column, ascending: opts.ascending ?? true })
       return builder
     },
     limit(n: number) {

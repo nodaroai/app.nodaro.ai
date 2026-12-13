@@ -2,7 +2,7 @@
  * The Edit with AI panel's calls to the editor agent routes
  * (`backend/src/ee/routes/editor-agent.ts`), as the signed-in person:
  *
- *   POST /v1/editor-agent/pair                    { token, projectId, editorReady, commandKinds, drawsCrew } → grant
+ *   POST /v1/editor-agent/pair                    { token, projectId, editorReady, commandKinds, drawsCrew, versionOutcome?, versionReason?, version? } → grant
  *   POST /v1/editor-agent/sessions/:sid/rejoin    { rejoinToken, projectId, editorReady, commandKinds, drawsCrew } → grant
  *   GET  /v1/editor-agent/sessions/:sid/stream    SSE (editor_crew, editor_ping, editor_command, editor_session_ended)
  *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId?, commandKinds, drawsCrew } → { state, agentRuns?, runLimit? }
@@ -44,6 +44,7 @@ import { runtimeApiUrl } from "@/lib/runtime-config"
 import { streamGet } from "@/lib/sse-client"
 import { readCrew, type CrewEntry } from "../crew/crew-looks"
 import { shownText } from "../crew/shown-text"
+import type { AgentVersionOutcome, AgentVersionReason } from "./agent-protocol"
 
 export const EDITOR_PANEL_HEADER = "X-Editor-Panel"
 /** Beside the panel secret on each job request of an agent-started run: `<sessionId>/<runId>` (never on any other request). */
@@ -62,6 +63,14 @@ export interface PanelGrant {
   readonly crew: readonly CrewEntry[]
   /** The session's spending limit for agent runs, where the server offers them and the panel said it runs them. */
   readonly runLimit?: LimitState
+}
+
+/** What the person chose for the version an agent's link named, said with the pairing when the page told it (`agentVersionOutcome`, `agentVersionReason`). */
+export interface VersionSaid {
+  readonly versionOutcome?: AgentVersionOutcome
+  readonly versionReason?: AgentVersionReason
+  /** The version the page asked the person about (the server keeps the outcome only when it is the session's own). */
+  readonly version?: number
 }
 
 /** What the panel says of itself with its pairing, its rejoin and every heartbeat; what it said last holds. */
@@ -105,7 +114,7 @@ export interface MediaItemState {
 }
 
 export interface AgentApi {
-  pair(input: { readonly token: string; readonly projectId: string | null; readonly editorReady: boolean } & TabSays): Promise<ApiResult<PanelGrant>>
+  pair(input: { readonly token: string; readonly projectId: string | null; readonly editorReady: boolean } & TabSays & VersionSaid): Promise<ApiResult<PanelGrant>>
   rejoin(sessionId: string, input: { readonly rejoinToken: string; readonly projectId: string | null; readonly editorReady: boolean } & TabSays): Promise<ApiResult<PanelGrant>>
   heartbeat(sessionId: string, secret: string, input: { readonly projectId: string | null; readonly streamId: string | null } & TabSays): Promise<ApiResult<HeartbeatAnswer>>
   reply(sessionId: string, secret: string, body: ReplyBody, options?: { readonly timeoutMs?: number }): Promise<ApiResult<null>>

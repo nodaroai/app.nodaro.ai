@@ -20,6 +20,13 @@ import {
 import type { EditorAgentRedis } from "../sessions.js"
 import { endRunsTwin, runScriptTwin } from "./fake-run-scripts.js"
 
+/** `VERSION_OUTCOME_LUA`: the outcome (and reason) a pairing said, written only when the version it asked about is the session's and none is held. */
+function versionOutcomeTwin(session: Map<string, string>, said: string | undefined, reason: string | undefined, asked: string | undefined): void {
+  if (!said || asked === undefined || (session.get("version") ?? "") !== asked || (session.get("versionOutcome") ?? "") !== "") return
+  session.set("versionOutcome", said)
+  if (reason) session.set("versionReason", reason)
+}
+
 type Stored = { kind: "string"; value: string } | { kind: "hash"; value: Map<string, string> } | { kind: "set"; value: Set<string> }
 
 export class FakeRedisServer {
@@ -208,7 +215,7 @@ export class FakeRedisServer {
     }
     if (script === PAIR_SCRIPT) {
       const [pairKey, sessionKey, crewKey] = keys
-      const [sid, userId, projectId, editorReady, secretHash, now, rejoinHash, panelKinds, drawsCrew] = argv
+      const [sid, userId, projectId, editorReady, secretHash, now, rejoinHash, panelKinds, drawsCrew, versionOutcome, versionReason, versionAsked] = argv
       if (this.string(pairKey) !== sid) return ["gone"]
       const s = this.hash(sessionKey, false)
       if (!s || s.get("state") !== "waiting") return ["gone"]
@@ -228,6 +235,7 @@ export class FakeRedisServer {
         panelKinds,
         drawsCrew,
       })
+      versionOutcomeTwin(s, versionOutcome, versionReason, versionAsked)
       return ["paired", s.get("clientName") ?? "", s.get("agentName") ?? "", s.get("grant") ?? "", s.get("expiresAt") ?? "", crew]
     }
     if (script === END_SCRIPT) {

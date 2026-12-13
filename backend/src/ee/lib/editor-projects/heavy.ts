@@ -311,6 +311,23 @@ export async function versionContent(
 }
 
 /**
+ * An agent's read of a stored project or version file (gzip), verified against
+ * `hash`: what it is told of the content (`editor-agent/project-content.ts`),
+ * every address removed, as JSON text; null when the file is not readable as
+ * that content. A read past the work's limits is 500 `file_unreadable`.
+ */
+export async function agentReadContent(file: Uint8Array, hash: string, opts: { withFile: boolean; fileMaxBytes: number }): Promise<Buffer | null> {
+  const copy = owned(file)
+  try {
+    const result = await run({ kind: "agentRead", file: copy, hash, withFile: opts.withFile, fileMaxBytes: opts.fileMaxBytes }, [copy.buffer as ArrayBuffer])
+    if (result.kind !== "agentRead") throw new Error("unexpected job result")
+    return result.content ? asBuffer(result.content) : null
+  } catch (err) {
+    throw overLimits(err) ? refuse(500, "file_unreadable") : err
+  }
+}
+
+/**
  * The names of our stored files a stored project or version file's text holds
  * (lib/named-file-tokens.ts): null when the file does not inflate within the
  * project cap (no editor can read it either). Throws when the work itself

@@ -101,9 +101,15 @@ function isBareHttpOrigin(value: string): boolean {
  *   (`/v1/editor-agent/internal/sessions/:sid/runs…` and the panel's
  *   `/v1/editor-agent/sessions/:sid/runs/:rid`, `/limit`, `/person-run`) and the
  *   four run commands.
+ * - `projects`: the person's editor projects read by an agent without a tab
+ *   (`GET /v1/editor-agent/internal/projects` and `/projects/:id`: names,
+ *   versions, media and, on request, the project file with every address
+ *   removed), and a session opened on a named version of a project (`version`
+ *   on the session, `&v=` in its link, and the outcome the person's tab
+ *   reports with its pairing: restored, or the latest kept).
  * A family added later is a name of its own here.
  */
-export const EDITOR_AGENT_FEATURE_NAMES = ["crew", "runs"] as const
+export const EDITOR_AGENT_FEATURE_NAMES = ["crew", "runs", "projects"] as const
 export type EditorAgentFeature = (typeof EDITOR_AGENT_FEATURE_NAMES)[number]
 
 export const envSchema = z.object({
@@ -755,7 +761,8 @@ export const envSchema = z.object({
    * `editor_show` and the routes they reach; `runs` turns on the MCP tools
    * `editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
    * `editor_stop_run`, and the routes and commands an agent's Edit with AI
-   * runs take. Any case; spaces, blanks and
+   * runs take; `projects` turns on the routes that read the person's editor
+   * projects for an agent and a session opened on a project's version. Any case; spaces, blanks and
    * repeats are ignored. Unset or blank: none, and those tools and routes do
    * not exist here (Cloud only either way: the editor sessions are). A name
    * that is not a feature stops the boot, so a typo never ships a deployment

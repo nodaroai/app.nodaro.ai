@@ -73,9 +73,21 @@ describe("the editor agent error catalogue", () => {
       needs_person: 409,
       runs_rate_limited: 429,
       run_unavailable_here: 409,
+      // The person's projects read by an agent, and a session on a version.
+      version_not_found: 404,
+      file_too_large: 413,
+      projects_rate_limited: 429,
+      busy: 429,
+      project_unreadable: 500,
     }
     for (const [code, status] of Object.entries(expected)) {
       expect(EDITOR_AGENT_ERRORS[code as EditorAgentErrorCode].status, code).toBe(status)
+    }
+  })
+
+  it("no tab may answer with a refusal of the project reads: they are the server's own", () => {
+    for (const code of ["version_not_found", "file_too_large", "projects_rate_limited", "busy", "project_unreadable"]) {
+      expect(tabErrorOf({ code, message: "x" }).body.error.code, code).toBe("editor_error")
     }
   })
 

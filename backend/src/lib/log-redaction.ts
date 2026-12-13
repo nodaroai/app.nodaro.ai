@@ -24,8 +24,10 @@
 // (`/v1/content-complaints/verify?token=…`, good for 72 hours): logged, it
 // would let a log reader verify a complaint in the complainant's place.
 // `search`, `email`, `user` and `userEmail` are what an admin looks a person up
-// by: a name or an address, which has no place in a log.
-const SENSITIVE_QUERY_PARAMS = new Set(["code", "state", "access_token", "assertion", "sso_token", "token", "search", "email", "user", "useremail"])
+// by: a name or an address, which has no place in a log. `nameContains` is
+// what an agent looks a person's editor projects up by: words of a project's
+// name, the person's own text.
+const SENSITIVE_QUERY_PARAMS = new Set(["code", "state", "access_token", "assertion", "sso_token", "token", "search", "email", "user", "useremail", "namecontains"])
 
 const REDACTED = "[redacted]"
 

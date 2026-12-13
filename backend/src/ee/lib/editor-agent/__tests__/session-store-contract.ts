@@ -523,4 +523,69 @@ export function sessionStoreContract(envOf: () => StoreEnv): void {
     expect(outcomes.filter((o) => o.ok)).toHaveLength(1)
     for (const o of outcomes.filter((o) => !o.ok)) expect(o).toEqual({ ok: false, code: "rejoin_refused" })
   })
+
+  it("a session opened on a version keeps it; what the person chose is stored with the pairing and stays through a rejoin", async () => {
+    const env = envOf()
+    const store = env.makeStore()
+    const user = someone()
+    const created = await store.create({ userId: user, appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: PROJECT, version: 7 })
+    const before = (await store.load(created.sessionId))!
+    expect(before.version).toBe(7)
+    expect(before.versionOutcome).toBeUndefined()
+    const paired = await store.pair({ tokenHash: sha256Hex(created.token), userId: user, projectId: PROJECT, editorReady: true, versionOutcome: "restored", versionAsked: 7 })
+    if (!paired.ok) throw new Error("unreachable")
+    expect((await store.load(created.sessionId))!.versionOutcome).toBe("restored")
+    const again = await store.rejoin({ sessionId: created.sessionId, rejoinToken: paired.rejoinToken, userId: user, projectId: PROJECT, editorReady: true })
+    expect(again).toMatchObject({ ok: true })
+    expect((await store.load(created.sessionId))!.versionOutcome).toBe("restored")
+  })
+
+  it("a refused pairing stores nothing; a pairing that said nothing leaves none, and nothing later writes one", async () => {
+    const env = envOf()
+    const store = env.makeStore()
+    const user = someone()
+    const created = await store.create({ userId: user, appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: PROJECT, version: 2 })
+    expect(await store.pair({ tokenHash: sha256Hex(created.token), userId: OTHER, projectId: PROJECT, editorReady: true, versionOutcome: "restored", versionAsked: 2 })).toEqual({ ok: false, code: "wrong_account" })
+    expect((await store.load(created.sessionId))!.versionOutcome).toBeUndefined()
+    const paired = await store.pair({ tokenHash: sha256Hex(created.token), userId: user, projectId: PROJECT, editorReady: true })
+    if (!paired.ok) throw new Error("unreachable")
+    await store.rejoin({ sessionId: created.sessionId, rejoinToken: paired.rejoinToken, userId: user, projectId: PROJECT, editorReady: true })
+    expect((await store.load(created.sessionId))!.versionOutcome).toBeUndefined()
+    expect((await env.dump()).join("\n")).not.toContain("versionOutcome")
+  })
+
+  it("a refused restore's reason is stored with its outcome, in the pairing's step", async () => {
+    const env = envOf()
+    const store = env.makeStore()
+    const user = someone()
+    const created = await store.create({ userId: user, appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: PROJECT, version: 3 })
+    const paired = await store.pair({ tokenHash: sha256Hex(created.token), userId: user, projectId: PROJECT, editorReady: true, versionOutcome: "not_restored", versionReason: "held_elsewhere", versionAsked: 3 })
+    expect(paired).toMatchObject({ ok: true })
+    expect(await store.load(created.sessionId)).toMatchObject({ version: 3, versionOutcome: "not_restored", versionReason: "held_elsewhere" })
+  })
+
+  it("an outcome is stored only for the version the session was opened on: one said for another version, or for none, is not", async () => {
+    const env = envOf()
+    const store = env.makeStore()
+    for (const asked of [8, undefined]) {
+      const user = someone()
+      const created = await store.create({ userId: user, appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: PROJECT, version: 7 })
+      const paired = await store.pair({ tokenHash: sha256Hex(created.token), userId: user, projectId: PROJECT, editorReady: true, versionOutcome: "restored", ...(asked !== undefined ? { versionAsked: asked } : {}) })
+      expect(paired, String(asked)).toMatchObject({ ok: true })
+      expect((await store.load(created.sessionId))!.versionOutcome, String(asked)).toBeUndefined()
+    }
+  })
+
+  it("a session opened on no version names none and stores nothing a pairing says of one", async () => {
+    const env = envOf()
+    const store = env.makeStore()
+    const user = someone()
+    const created = await opened(store, { userId: user })
+    const paired = await store.pair({ tokenHash: sha256Hex(created.token), userId: user, projectId: PROJECT, editorReady: true, versionOutcome: "restored", versionAsked: 7 })
+    expect(paired).toMatchObject({ ok: true })
+    const record = (await store.load(created.sessionId))!
+    expect("version" in record || "versionOutcome" in record).toBe(false)
+    const session = (await env.dump()).join("\n")
+    expect(session).not.toContain("versionOutcome")
+  })
 }

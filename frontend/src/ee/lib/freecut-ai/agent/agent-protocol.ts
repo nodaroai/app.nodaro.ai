@@ -4,13 +4,21 @@
  * with the editor (FreeCut). Every message is `{ type, payload }`.
  *
  * Page → panel:
- * - INIT (`NODARO_AI_PANEL_INIT`) may carry four more fields (`FramedInit`):
+ * - INIT (`NODARO_AI_PANEL_INIT`) may carry seven more fields (`FramedInit`):
  *   `agentLink`, an agent's single-use pairing token; `agentRejoin`
  *   `{ sessionId, credential }`, the session a reloaded tab was in and the
  *   credential to rejoin it with; `cloudProjectId`, the account project the
  *   tab saves to (null: none yet, or a saved version is being looked at); and
  *   `pageLayout` `{ device, panelShown, editorCrewShown }`, the page's own
- *   word on what is on screen (sent again when it changes; none: unknown).
+ *   word on what is on screen (sent again when it changes; none: unknown);
+ *   and `agentVersionOutcome`, what the person chose when the link named a
+ *   version of the project (`restored`, `kept_latest` or `not_restored`: the
+ *   page asks before it hands the link over), with `agentVersionReason` when a
+ *   restore was refused (`storage_full`, `held_elsewhere` or `failed`) and
+ *   `agentVersion`, the version the page asked the person about, which the
+ *   panel says with its pairing (`versionOutcome`, `versionReason`, `version`;
+ *   never with a rejoin; a server that does not read them ignores them, and one
+ *   that does keeps the outcome only when `version` is the session's own).
  *   Without the first two the panel does nothing of an agent session's.
  * - NODARO_AGENT_DISCONNECT `{}`: the person ended the session from the page.
  *
@@ -66,12 +74,21 @@ export interface PageLayout {
   readonly editorCrewShown: boolean
 }
 
+/** What the person chose when an agent's link named a version of the project, and why a restore was refused. */
+export type AgentVersionOutcome = "restored" | "kept_latest" | "not_restored"
+export type AgentVersionReason = "storage_full" | "held_elsewhere" | "failed"
+const VERSION_OUTCOMES: ReadonlySet<string> = new Set<AgentVersionOutcome>(["restored", "kept_latest", "not_restored"])
+const VERSION_REASONS: ReadonlySet<string> = new Set<AgentVersionReason>(["storage_full", "held_elsewhere", "failed"])
+
 /** INIT as a page with an agent session sends it. */
 export type FramedInit = AiPanelInitPayload & {
   readonly agentLink?: string
   readonly agentRejoin?: AgentRejoinGrant
   readonly cloudProjectId?: string | null
   readonly pageLayout?: PageLayout
+  readonly agentVersionOutcome?: AgentVersionOutcome
+  readonly agentVersionReason?: AgentVersionReason
+  readonly agentVersion?: number
 }
 
 export type AgentStateWord = "connecting" | "connected" | "refused" | "ended"
@@ -93,7 +110,9 @@ function readPageLayout(value: unknown): PageLayout | undefined {
 }
 
 /** The agent fields of an INIT payload, each only when well formed (anything else is left out). */
-export function readAgentFields(value: Record<string, unknown>): Pick<FramedInit, "agentLink" | "agentRejoin" | "cloudProjectId" | "pageLayout"> {
+export function readAgentFields(
+  value: Record<string, unknown>,
+): Pick<FramedInit, "agentLink" | "agentRejoin" | "cloudProjectId" | "pageLayout" | "agentVersionOutcome" | "agentVersionReason" | "agentVersion"> {
   const link = typeof value.agentLink === "string" && TOKEN.test(value.agentLink) ? value.agentLink : undefined
   const rejoin = isRecord(value.agentRejoin) ? value.agentRejoin : null
   const grant =
@@ -103,10 +122,18 @@ export function readAgentFields(value: Record<string, unknown>): Pick<FramedInit
   const project =
     value.cloudProjectId === null ? null : typeof value.cloudProjectId === "string" && PROJECT_ID.test(value.cloudProjectId) ? value.cloudProjectId.toLowerCase() : undefined
   const layout = readPageLayout(value.pageLayout)
+  const outcome = typeof value.agentVersionOutcome === "string" && VERSION_OUTCOMES.has(value.agentVersionOutcome) ? (value.agentVersionOutcome as AgentVersionOutcome) : undefined
+  // A reason only beside the outcome it explains.
+  const reason = outcome === "not_restored" && typeof value.agentVersionReason === "string" && VERSION_REASONS.has(value.agentVersionReason) ? (value.agentVersionReason as AgentVersionReason) : undefined
+  // The version asked about: a whole number from 1, as a version is numbered.
+  const version = typeof value.agentVersion === "number" && Number.isInteger(value.agentVersion) && value.agentVersion >= 1 && value.agentVersion <= 2_147_483_647 ? value.agentVersion : undefined
   return {
     ...(link ? { agentLink: link } : {}),
     ...(grant ? { agentRejoin: grant } : {}),
     ...(project !== undefined ? { cloudProjectId: project } : {}),
     ...(layout ? { pageLayout: layout } : {}),
+    ...(outcome ? { agentVersionOutcome: outcome } : {}),
+    ...(reason ? { agentVersionReason: reason } : {}),
+    ...(version !== undefined ? { agentVersion: version } : {}),
   }
 }

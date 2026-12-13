@@ -1,0 +1,355 @@
+// What an agent is told of a project's saved content: no address of the person's, at any depth, under any key,
+// in any spelling; the media by id, name and type; the file only on request, and only under its cap.
+import { describe, expect, it } from "vitest"
+import { AGENT_MEDIA_LISTED_MAX, AGENT_TEXT_MAX_CHARS, agentProjectContent, mayStay, shownText, withoutAddresses, type Stripped } from "../project-content.js"
+
+/** A walk that stayed under its cap. */
+function done(stripped: Stripped): { value: unknown; removed: number; bytes: number } {
+  if ("overLimit" in stripped) throw new Error("the walk passed its cap")
+  return stripped
+}
+
+/** Addresses, in every spelling the allowlist must refuse: each is removed wherever it sits. */
+const ADDRESSES = [
+  "https://cdn.example.com/user-uploads/abc/1.mp4",
+  "  HTTPS://CDN.EXAMPLE.COM/x.mp4",
+  "http:example.com",
+  "blob:https://tools.example.com/0b7c6a2e",
+  "data:image/png;base64,iVBORw0KGgo=",
+  "data:,hello",
+  "javascript:alert(1)",
+  "JavaScript:void(0)",
+  "file:///Users/someone/video.mov",
+  "//cdn.example.com/a.mp4",
+  "www.example.org",
+  "ｈｔｔｐｓ：／／ｅｘａｍｐｌｅ．ｏｒｇ",
+  "ht\u200Btps://example.org/a",
+  "https%3A%2F%2Fexample.org%2Fa.mp4",
+  "https&#58;&#47;&#47;example.org",
+  '{"src":"https:\\/\\/cdn.example.com\\/a.mp4"}',
+  "cdn.example.com/a.mp4",
+  "user-uploads/abc/def.mp4",
+  "C:\\Users\\someone\\a.mov",
+  "mailto:someone@example.org",
+  "Visit example.org today",
+  "192.168.0.1",
+  "wss://x.example.org/socket",
+  "tel:+15551234567",
+  "see https://a.example/c in the notes",
+  "image/x.evil.example.org",
+  // IPv6, whole or inside text.
+  "2001:4860:4860::8888",
+  "[::1]",
+  "[2001:db8::1]:443",
+  "fe80:0:0:0:200:f8ff:fe21:67cf",
+  "host ::ffff:7f00:1 here",
+  // Look-alike slashes.
+  "cdn⁄example⁄a",
+  "drive∕secret",
+  "a⧸b",
+  // IPv4 written as a number, or with a hex or octal part, or the loopback shortened.
+  "3232235777",
+  "0x7f000001",
+  "127.1",
+  "127.0.1",
+  "0x7f.1",
+  "0177.0.0.1",
+  // Hosts with the dot written out, or behind an at sign.
+  "user@localhost",
+  "example[.]com",
+  "evil(dot)example",
+  // Tokens: three dot-joined base64url parts, and a long run that is not words.
+  "partOneAbc12.partTwoDef34.partThreeGh56", // gitleaks:allow (a made-up three-part shape, no credential)
+  "run Zq8Xw2Lm9Pt4Vb7Nc1Rd6Hy3Kj5Gs0Fa8Ue2IoWn4Pq here", // gitleaks:allow (a made-up long run, no credential)
+  "c2VjcmV0LWtleS1mb3ItdGhlLXNoYXJlZC1kcml2ZQ",
+  // Digests, whole.
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "d41d8cd98f00b204e9800998ecf8427e",
+  "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+  "ＤＡ３９Ａ３ＥＥ５Ｅ６Ｂ４Ｂ０Ｄ３２５５ＢＦＥＦ９５６０１８９０ＡＦＤ８０７０９",
+]
+
+/** Text that is plain, odd as some of it looks: each stays as it is. */
+const PLAIN = [
+  "Wedding cut",
+  "Note: the intro runs long",
+  "16:9",
+  "10:00:05",
+  "1/2",
+  "30000/1001",
+  "2026-12-13T10:00:00.000Z",
+  "intro.mov",
+  "interview.raw.mp4",
+  "video/mp4",
+  "application/vnd.ms-excel",
+  "שלום עולם",
+  "日本語のテキスト",
+  "rgba(0,0,0,0.5)",
+  "#ff00aa",
+  "50% off",
+  "Tom & Jerry",
+  "a,b;c",
+  "",
+  "track-1",
+  "Q2 results",
+  // The editor's own ids that read like a scheme, whole.
+  "effect:gaussian-blur:3f2a6b1c-1234-4abc-8def-0123456789ab:radius",
+  "project:3f2a6b1c-1234-4abc-8def-0123456789ab:cover",
+  // Ordinary numbers and ids that look like little else.
+  "2026",
+  "1234567",
+  "12.5",
+  "1.0.0",
+  "01.12.2026",
+  "1⁄2",
+  "3f2a6b1c-1234-4abc-8def-0123456789ab",
+  "item-3f2a6b1c-1234-4abc-8def-0123456789ab",
+  "my_wedding_video_final_cut_for_the_family_2026.mp4",
+  "a1b2c3",
+]
+
+describe("what may stay", () => {
+  it.each(ADDRESSES)("an address never stays: %j", (text) => {
+    expect(mayStay(text)).toBe(false)
+  })
+
+  it.each(PLAIN)("plain text stays: %j", (text) => {
+    expect(mayStay(text)).toBe(true)
+  })
+
+  it("a name is cut to its length and passed as data; one holding an address is not passed at all", () => {
+    expect(shownText("word ".repeat(AGENT_TEXT_MAX_CHARS))).toHaveLength(AGENT_TEXT_MAX_CHARS)
+    expect(shownText("Promo cut")).toBe("Promo cut")
+    expect(shownText("Promo for www.shop.example")).toBeNull()
+    expect(shownText(42)).toBeNull()
+  })
+})
+
+/** A small seeded generator, so a failure names the seed that made it. */
+function prng(seed: number) {
+  let s = seed >>> 0
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = s
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/**
+ * A random document, and what it must become: an address string becomes null, an address key goes with its
+ * value, everything else stays. Built side by side, so the oracle never asks the allowlist itself.
+ */
+function generate(random: () => number, depth: number): { input: unknown; expected: unknown; addresses: number } {
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!
+  const leaf = (): { input: unknown; expected: unknown; addresses: number } => {
+    const roll = random()
+    if (roll < 0.3) {
+      const address = pick(ADDRESSES)
+      return { input: address, expected: null, addresses: 1 }
+    }
+    if (roll < 0.7) {
+      const text = pick(PLAIN)
+      return { input: text, expected: text, addresses: 0 }
+    }
+    const other = pick([0, 1.5, -3, true, false, null, 123456789])
+    return { input: other, expected: other, addresses: 0 }
+  }
+  if (depth <= 0 || random() < 0.25) return leaf()
+  const size = Math.floor(random() * 5)
+  if (random() < 0.5) {
+    const items = Array.from({ length: size }, () => generate(random, depth - 1))
+    return { input: items.map((i) => i.input), expected: items.map((i) => i.expected), addresses: items.reduce((n, i) => n + i.addresses, 0) }
+  }
+  const input: Record<string, unknown> = {}
+  const expected: Record<string, unknown> = {}
+  let addresses = 0
+  for (let n = 0; n < size; n++) {
+    const child = generate(random, depth - 1)
+    const asKey = random() < 0.15 ? pick(ADDRESSES) : null
+    if (asKey !== null && !Object.hasOwn(input, asKey)) {
+      // An address used as a key, as it is: dropped with its value, counted once.
+      input[asKey] = child.input
+      addresses += 1
+    } else {
+      const key = `${pick(["src", "url", "assetUrl", "thumbnailUrl", "label", "name", "text", "id", "__proto__", "items", "media"])}${n}`
+      input[key] = child.input
+      expected[key] = child.expected
+      addresses += child.addresses
+    }
+  }
+  return { input, expected, addresses }
+}
+
+/**
+ * A second, broader reader of the answer as it goes out: nothing in it may look like an address, a host, a token or a
+ * digest at all (never the allowlist itself).
+ */
+const LOOKS_LIKE_AN_ADDRESS = new RegExp(
+  [
+    String.raw`[a-z][a-z0-9+.-]*:\/\/`,
+    String.raw`\/\/`,
+    String.raw`\b(?:https?|blob|data|javascript|vbscript|file|mailto|tel|wss?|ftp):`,
+    String.raw`www\.`,
+    String.raw`%[0-9a-f]{2}`,
+    "&#",
+    String.raw`\.(?:com|org|example)\b`,
+    String.raw`\d+\.\d+\.\d+\.\d+`,
+    String.raw`\\\\`,
+    String.raw`[0-9a-f]::|::[0-9a-f]`,
+    String.raw`(?<!\d)[⁄∕⧸]|[⁄∕⧸](?!\d)`,
+    String.raw`"(?:\d{8,10}|0x[0-9a-f]+|127\.\d[\d.]*)"`,
+    String.raw`@localhost|\[\.\]|\(dot\)`,
+    String.raw`[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`,
+    String.raw`"[0-9a-f]{32,128}"`,
+    String.raw`[A-Za-z0-9]{40,}`,
+  ].join("|"),
+  "i",
+)
+const asWritten = (value: unknown) => JSON.stringify(value).normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+
+describe("an address-free copy of a document", () => {
+  it("removes every address, at every depth and under every key, keeps every other value, and counts what it removed (property, 500 documents)", () => {
+    for (let seed = 1; seed <= 500; seed++) {
+      const random = prng(seed)
+      const doc = generate(random, 6)
+      const before = JSON.stringify(doc.input)
+      const { value, removed, bytes } = done(withoutAddresses(doc.input))
+      expect(value, `seed ${seed}`).toEqual(doc.expected)
+      // The size counted as the copy was built is its JSON text's.
+      expect(bytes, `seed ${seed}`).toBe(Buffer.byteLength(JSON.stringify(value), "utf8"))
+      expect(removed, `seed ${seed}`).toBe(doc.addresses)
+      expect(asWritten(value), `seed ${seed}`).not.toMatch(LOOKS_LIKE_AN_ADDRESS)
+      // The input is never changed.
+      expect(JSON.stringify(doc.input), `seed ${seed}`).toBe(before)
+    }
+  })
+
+  it("never sets a prototype: a __proto__ key is an own property of the copy", () => {
+    const input = JSON.parse('{"__proto__":{"polluted":"yes"},"a":"https://x.example/y"}') as unknown
+    const { value } = done(withoutAddresses(input))
+    expect(Object.getPrototypeOf(value)).toBe(Object.prototype)
+    expect(Object.hasOwn(value as object, "__proto__")).toBe(true)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+
+  it("walks nesting far deeper than a recursive walk could", () => {
+    let deep: unknown = "https://cdn.example.com/a.mp4"
+    for (let n = 0; n < 100_000; n++) deep = [deep]
+    const { removed } = done(withoutAddresses(deep))
+    expect(removed).toBe(1)
+  })
+
+  it("stops as soon as the copy passes its cap, without walking the rest", () => {
+    // 200,000 kept values: the cap is passed after a few thousand, and nothing past it is read.
+    const values = Array.from({ length: 200_000 }, (_, n) => `כיתוב ${n}`)
+    let reads = 0
+    const watched = new Proxy(values, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads++
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    expect(withoutAddresses(watched, { maxBytes: 8 * 1024 })).toEqual({ overLimit: true })
+    expect(reads).toBeLessThan(1_000)
+  })
+
+  it("counts every removed key toward the cap, so a file of many keys that are all removed is not walked whole either", () => {
+    const keys: Record<string, number> = {}
+    for (let n = 0; n < 50_000; n++) keys[`שם${n}.קום/${n}`] = n
+    const started = performance.now()
+    expect(withoutAddresses(keys, { maxBytes: 8 * 1024 })).toEqual({ overLimit: true })
+    expect(performance.now() - started).toBeLessThan(2_000)
+    // Under the cap they are all removed and counted, and the copy is empty.
+    expect(withoutAddresses({ "https://a.example/1": 1, "https://a.example/2": 2 }, { maxBytes: 8 * 1024 })).toEqual({ value: {}, removed: 2, bytes: 2 })
+  })
+})
+
+const ENVELOPE = {
+  format: 1,
+  projectJson: {
+    name: "Wedding",
+    thumbnail: "data:image/jpeg;base64,/9j/4AAQ",
+    items: [
+      { id: "i1", mediaId: "m1", src: "blob:https://tools.example.com/77", label: "Intro" },
+      { id: "i2", type: "text", text: "Visit www.shop.example now" },
+    ],
+    mediaReferences: [{ id: "m1", fileName: "intro.mov", mimeType: "video/quicktime" }],
+  },
+  media: {
+    m1: { ref: "r1", name: "intro.mov", type: "video/quicktime", assetUrl: "https://cdn.example.com/user-uploads/u/1.mov", assetId: "asset-1" },
+    m2: { ref: "r2", name: "phone.mp4", type: "video/mp4", deviceOnly: true },
+    m3: { name: "broken.mp4", type: "video/mp4", assetUrl: "https://cdn.example.com/3.mp4", assetId: "asset-3" },
+    m4: { ref: "r4", name: "https://evil.example.org/x.mp4", type: "video/mp4; codecs=avc1", assetUrl: "https://cdn.example.com/4.mp4", assetId: "https://x" },
+  },
+}
+
+describe("the content an agent is told", () => {
+  it("lists the media by the editor's id, name and type, with the Media id only of a file in Media, and never an address or the page's own reference", () => {
+    const content = agentProjectContent(ENVELOPE, { withFile: false, fileMaxBytes: 96 * 1024 })
+    expect(content).toEqual({
+      media: [
+        { mediaId: "m1", name: "intro.mov", type: "video/quicktime", assetId: "asset-1", onOneDeviceOnly: false },
+        { mediaId: "m2", name: "phone.mp4", type: "video/mp4", assetId: null, onOneDeviceOnly: true },
+        // An entry the page reads as on one device (no reference of its own), as the page reads it.
+        { mediaId: "m3", name: "broken.mp4", type: "video/mp4", assetId: null, onOneDeviceOnly: true },
+        { mediaId: "m4", name: null, type: null, assetId: null, onOneDeviceOnly: false },
+      ],
+    })
+    expect(JSON.stringify(content)).not.toMatch(/https?:|blob:|data:|"ref"|assetUrl/)
+  })
+
+  it("gives the editor's project file only when asked, every address removed and counted", () => {
+    const content = agentProjectContent(ENVELOPE, { withFile: true, fileMaxBytes: 96 * 1024 })
+    expect(content.file).toEqual({
+      name: "Wedding",
+      thumbnail: null,
+      items: [
+        { id: "i1", mediaId: "m1", src: null, label: "Intro" },
+        { id: "i2", type: "text", text: null },
+      ],
+      mediaReferences: [{ id: "m1", fileName: "intro.mov", mimeType: "video/quicktime" }],
+    })
+    expect(content.removedAddresses).toBe(3)
+    expect(asWritten(content)).not.toMatch(LOOKS_LIKE_AN_ADDRESS)
+  })
+
+  it("a file over the cap once its addresses are removed is not given: its cap is said", () => {
+    const big = { format: 1, projectJson: { text: Array.from({ length: 2_000 }, (_, n) => `caption number ${n} of a long talk`) }, media: {} }
+    const content = agentProjectContent(big, { withFile: true, fileMaxBytes: 32 * 1024 })
+    expect(content.file).toBeUndefined()
+    expect(content.fileTooLarge).toEqual({ limit: 32 * 1024 })
+  })
+
+  it("withholds the digest of a file and keeps the editor's own ids that read like a scheme", () => {
+    const doc = {
+      format: 1,
+      projectJson: {
+        mediaReferences: [{ id: "m1", fileName: "intro.mov", contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }],
+        thumbnailId: "project:3f2a6b1c-1234-4abc-8def-0123456789ab:cover",
+        keyframes: [{ property: "effect:gaussian-blur:3f2a6b1c-1234-4abc-8def-0123456789ab:radius" }, { property: "effect:x:y" }],
+      },
+      media: {},
+    }
+    const content = agentProjectContent(doc, { withFile: true, fileMaxBytes: 96 * 1024 })
+    expect(content.file).toEqual({
+      mediaReferences: [{ id: "m1", fileName: "intro.mov", contentHash: null }],
+      thumbnailId: "project:3f2a6b1c-1234-4abc-8def-0123456789ab:cover",
+      keyframes: [{ property: "effect:gaussian-blur:3f2a6b1c-1234-4abc-8def-0123456789ab:radius" }, { property: null }],
+    })
+    expect(content.removedAddresses).toBe(2)
+  })
+
+  it("lists at most 50 media items and counts the rest", () => {
+    const media = Object.fromEntries(Array.from({ length: AGENT_MEDIA_LISTED_MAX + 7 }, (_, n) => [`m${String(n).padStart(3, "0")}`, { ref: "r", name: `clip ${n}.mp4`, type: "video/mp4", deviceOnly: true }]))
+    const content = agentProjectContent({ format: 1, projectJson: {}, media }, { withFile: false, fileMaxBytes: 1 })
+    expect(content.media).toHaveLength(AGENT_MEDIA_LISTED_MAX)
+    expect(content.mediaMore).toBe(7)
+  })
+
+  it("content that is not the page's project file lists no media, and its file is the whole document, addresses removed", () => {
+    const content = agentProjectContent({ format: 2, data: "https://x.example/y", n: 1 }, { withFile: true, fileMaxBytes: 96 * 1024 })
+    expect(content).toEqual({ media: null, file: { format: 2, data: null, n: 1 }, removedAddresses: 1 })
+  })
+})
