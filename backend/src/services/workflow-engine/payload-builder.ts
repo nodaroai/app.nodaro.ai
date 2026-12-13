@@ -317,10 +317,14 @@ import {
   resolveVideoReferenceCore,
   buildSeedanceVideoEditPrompt,
   composeVideoPromptText,
+  effectiveVideoPromptCeiling,
+  videoPromptCeilingFor,
+  foldVideoPrompt,
   type CharacterMeta,
+  type VideoPromptHint,
 } from "@nodaro/prompts/assembly"
-import { readDirectionFields, readStructuredFields, readSubjectFields, buildImagePrompt, buildScenePrompt, type DirectionFields, type StructuredPromptFields, type SubjectFields } from "@nodaro/prompts/prompt-builder"
-import { getParameterPromptHint, isMinorAge, containsMinorAgeHint } from "@nodaro/prompts/picker-catalogs"
+import { readDirectionFields, readStructuredFields, readSubjectFields, buildImagePrompt, buildScenePrompt, subjectVideoHintModeFor, type DirectionFields, type StructuredPromptFields, type SubjectFields } from "@nodaro/prompts/prompt-builder"
+import { getParameterPromptHint, isMinorAge, containsMinorAgeHint, wiredPickerHint } from "@nodaro/prompts/picker-catalogs"
 import { hookPlateCaptionSegments, CAPTION_SEGMENT_LEVER_KEYS } from "@nodaro/prompts/presets"
 import { labelRefHintContext } from "./label-ref-hint-context.js"
 import type { CharacterDef, ConnectedReference, SceneData } from "@nodaro/shared/types"
@@ -2554,14 +2558,31 @@ const STILL_IMAGE_EXCLUDE_TYPES: ReadonlySet<string> = VIDEO_ONLY_PARAMETER_NODE
 function collectCinematographyHints(
   consumerNodeId: string,
   ctx: PayloadBuildContext | undefined,
-  options?: {
-    excludeTypes?: ReadonlySet<string>
-    excludeCharacterElements?: boolean
-    /** `"video"` for a video consumer: a Style node injects its video wording. */
-    surface?: "image" | "video"
-  },
+  options?: CinematographyHintOptions,
 ): string[] {
-  const hints: string[] = []
+  return collectCinematographyHintEntries(consumerNodeId, ctx, options).map((h) => h.text)
+}
+
+interface CinematographyHintOptions {
+  excludeTypes?: ReadonlySet<string>
+  excludeCharacterElements?: boolean
+  /** `"video"` for a video consumer: a Style node injects its video wording. */
+  surface?: "image" | "video"
+}
+
+/**
+ * `collectCinematographyHints` with what a video consumer's fold needs of each
+ * wired picker over the model's limit — its shorter form, its drop group and
+ * the pre/post text that stays when it is dropped — built by the shared
+ * `wiredPickerHint` (`@nodaro/prompts`). Mirror of the editor's
+ * `collectCinematographyHintEntries` (cinematography-hints.ts).
+ */
+function collectCinematographyHintEntries(
+  consumerNodeId: string,
+  ctx: PayloadBuildContext | undefined,
+  options?: CinematographyHintOptions,
+): VideoPromptHint[] {
+  const hints: VideoPromptHint[] = []
   const nodes = ctx?.nodes ?? []
   // Prompt Injection off switches (mirror of FE cinematography-hints.ts), gated
   // BY HANDLE: injectLook === false drops the Look family (look / cinematography
@@ -2610,12 +2631,12 @@ function collectCinematographyHints(
       // name; preText/postText are applied by withCustomText. (The old
       // composeCameraMotionHintForNode bypassed custom text and dropped
       // everything when no motion was set.)
-      const composed = getParameterPromptHint(srcNode, { nodes, edges }, options?.surface ? { surface: options.surface } : undefined)
+      const composed = wiredPickerHint(srcNode, { nodes, edges }, options?.surface)
       if (composed) hints.push(composed)
       continue
     }
 
-    const hint = getNodePromptHint(srcNode, options?.surface)
+    const hint = wiredPickerHint(srcNode, undefined, options?.surface)
     if (hint) hints.push(hint)
   }
 
@@ -2638,7 +2659,7 @@ function collectCinematographyHints(
     })
     if (hasWiredCharacter) {
       for (const frag of collectCharacterElementInjections(consumerNodeId, ctx).values()) {
-        if (frag.trim()) hints.push(frag.trim())
+        if (frag.trim()) hints.push({ text: frag.trim() })
       }
     }
   }
@@ -2758,33 +2779,81 @@ function composeVideoPrompt(args: {
   direction?: DirectionFields | undefined
   subject?: SubjectFields | undefined
   structured?: StructuredPromptFields | undefined
+  /**
+   * The run's LANE for the subject fold: a start frame carries identity
+   * (compact), a frame-less run carries it only in the prompt (full). Omitted →
+   * the package default (compact).
+   */
+  hasStartFrame?: boolean | undefined
+  /**
+   * The model's limit for this prompt (`effectiveVideoPromptCeiling`) and the
+   * text the run adds after the fold (its mention resolution), so an over-limit
+   * prompt shortens and then sheds its own clauses (`foldVideoPrompt`) instead
+   * of being cut by the provider clamp. Omitted → no limit, as before.
+   */
+  cap?: number | undefined
+  frame?: ((body: string | undefined) => string | undefined) | undefined
 }): string | undefined {
-  let p = args.rawPrompt
-  const hints: string[] = []
-  if (args.motionHint) hints.push(args.motionHint)
   // Video gen is a bullet consumer (stamps character elements onto the video
   // ref) → exclude them here to avoid a prompt-tail dup.
-  const cinematographyHints = collectCinematographyHints(args.nodeId, args.buildCtx, { excludeCharacterElements: true, surface: "video" })
-  for (const h of cinematographyHints) hints.push(h)
-  if (hints.length > 0) {
-    p = appendPromptHints(p, hints)
-  }
+  const hints: VideoPromptHint[] = [
+    ...(args.motionHint ? [{ text: args.motionHint }] : []),
+    ...collectCinematographyHintEntries(args.nodeId, args.buildCtx, { excludeCharacterElements: true, surface: "video" }),
+  ]
   const identityClause = collectIdentityLockClause(args.nodeId, args.buildCtx)
-  if (identityClause) p = p ? `${p} ${identityClause}` : identityClause
-  // Stored cinematic-direction / structured ids fold LAST — on the fully
-  // graph-composed body, AFTER the wired picker hints and the identity clause
-  // and BEFORE the prompt policy. That is exactly where the image side folds
-  // them (`assembleImageInput` runs on the graph-composed `rawPrompt`, inside
-  // `withImagePromptPolicy`), and it is before `resolveVideoPromptMentions`
-  // frames the body with identity directives — see `assemble-video-input.ts`.
-  p = composeVideoPromptText(p, args.direction, args.structured, {
-    ...(args.subject !== undefined ? { subject: args.subject } : {}),
-  })
   // B4b: apply any registered PromptPolicy at the single orchestrator video
   // funnel (i2v/t2v/generate-video/gvp all pass through here). An absent prompt stays
   // undefined — no policy on nothing. No policy registered = identity.
-  if (p === undefined) return p
-  return applyPromptPolicies({ prompt: p, negativePrompt: "", kind: "video" }).prompt
+  const policed = (p: string | undefined): string | undefined =>
+    p === undefined ? p : applyPromptPolicies({ prompt: p, negativePrompt: "", kind: "video" }).prompt
+  // The wired picker hints and the identity clause join the prompt first; the
+  // stored cinematic-direction / structured ids fold LAST — on the fully
+  // graph-composed body, BEFORE the prompt policy. That is exactly where the
+  // image side folds them (`assembleImageInput` runs on the graph-composed
+  // `rawPrompt`, inside `withImagePromptPolicy`), and it is before
+  // `resolveVideoPromptMentions` frames the body with identity directives — see
+  // `assemble-video-input.ts`. One shared fold, the editor's too.
+  const frame = args.frame
+  return policed(foldVideoPrompt({
+    prompt: args.rawPrompt,
+    hints,
+    ...(identityClause ? { identityClause } : {}),
+    ...(args.direction !== undefined ? { direction: args.direction } : {}),
+    ...(args.structured !== undefined ? { structured: args.structured } : {}),
+    ...(args.subject !== undefined ? { subject: args.subject } : {}),
+    ...(args.hasStartFrame !== undefined
+      ? { subjectHintMode: subjectVideoHintModeFor({ hasStartFrame: args.hasStartFrame }) }
+      : {}),
+    ...(args.cap !== undefined ? { cap: args.cap, frame: (b: string | undefined) => (frame ? frame(policed(b)) : policed(b)) } : {}),
+  }))
+}
+
+/**
+ * The prompt of a video case that folds only its wired hints and the identity
+ * clause (video-to-video, speech-to-video, extend-video): `foldVideoPrompt`
+ * with no catalog ids, so an over-limit prompt takes each wired motion picker's
+ * bare term instead of being cut by the clamp. No prompt policy, as before.
+ */
+function foldWiredVideoPrompt(args: {
+  rawPrompt: string | undefined
+  nodeId: string
+  buildCtx: PayloadBuildContext | undefined
+  excludeCharacterElements: boolean
+  /** The model's limit (`videoPromptCeiling`); undefined → no limit. */
+  cap: number | undefined
+  frame?: (body: string | undefined) => string | undefined
+}): string | undefined {
+  const identityClause = collectIdentityLockClause(args.nodeId, args.buildCtx)
+  return foldVideoPrompt({
+    prompt: args.rawPrompt,
+    hints: collectCinematographyHintEntries(args.nodeId, args.buildCtx, {
+      ...(args.excludeCharacterElements ? { excludeCharacterElements: true } : {}),
+      surface: "video",
+    }),
+    ...(identityClause ? { identityClause } : {}),
+    ...(args.cap !== undefined ? { cap: args.cap } : {}),
+    ...(args.frame ? { frame: args.frame } : {}),
+  })
 }
 
 /**
@@ -3949,17 +4018,9 @@ function buildPayloadOf(
       // `@kira-smile` for "Kira" + prepends a "Use these characters:" block
       // + returns variant/canonical URLs to slot into the worker payload.
       const i2vRawPrompt = promptFor("image-to-video")
-      let i2vPrompt = composeVideoPrompt({
-        rawPrompt: i2vRawPrompt,
-        nodeId: node.id,
-        buildCtx,
-        motionHint: ownMotionHint("image-to-video", data),
-        // Node-data cinematic direction / structured ids (P4b). Narrow-read:
-        // `data` is untrusted persisted JSON. A generate-video node re-typed to
-        // i2v by the FE lands in THIS case's frontend twin, so the legacy
-        // standalone node must honor the same stored ids or the two diverge.
-        ...readNodeDirectionLevers(data),
-      })
+      // The wired / stored start frame (a mention may still fill an empty slot
+      // below). Read here so the subject fold knows its lane.
+      const i2vBaseImage = resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || data.imageUrl as string | undefined
       // Resolve `{image:N}` body tokens for ref-capable providers (FE↔BE parity
       // with execute-node.ts / video-prompt-assembly.ts). Pass the per-handle
       // EDGE count so in-range tokens bind to `@image_N`; non-ref → 0 so the core
@@ -3980,7 +4041,6 @@ function buildPayloadOf(
       // `references` handle AND the canonical `imageReferences` one a generate-video
       // re-typed to i2v wires) — frame (start/end) connections (modality null) are
       // never touched.
-      const i2vBaseImage = resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || data.imageUrl as string | undefined
       const i2vOrderedRefs = applyOrderToReferenceUrls(
         node.id,
         data.connectedRefImageOrder as string[] | undefined,
@@ -3995,9 +4055,9 @@ function buildPayloadOf(
       // caption per clip seat, a scoping line per still seat, and the rule-2
       // figure warning — see scene3d-reference-scoping.ts.
       const i2vScene3D = collectScene3DLayoutReferences(node, resolvedInputs, buildCtx, i2vBaseRefs)
-      const i2vMention = resolveVideoPromptMentions(i2vPrompt, node.id, buildCtx, readExtraRefs(data), {
+      const resolveI2vMentions = (body: string | undefined) => resolveVideoPromptMentions(body, node.id, buildCtx, readExtraRefs(data), {
         referenceOrder: readStringArray(data.referenceOrder),
-        videoCaptions: scene3DLayoutVideoCaptions(i2vScene3D, i2vPrompt),
+        videoCaptions: scene3DLayoutVideoCaptions(i2vScene3D, body),
         suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
         // Ref-capable: assets number AFTER the leading image-refs (ordinalOffset =
         // EDGE count, for FE↔BE parity) + entities attach. Non-ref: legacy
@@ -4008,7 +4068,25 @@ function buildPayloadOf(
         videoRefCount: i2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
         audioRefCount: i2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
       })
-      i2vPrompt = appendScene3DStillScopingLines(i2vMention.prompt, i2vScene3D)
+      const i2vComposed = composeVideoPrompt({
+        rawPrompt: i2vRawPrompt,
+        nodeId: node.id,
+        buildCtx,
+        motionHint: ownMotionHint("image-to-video", data),
+        // Node-data cinematic direction / structured ids (P4b). Narrow-read:
+        // `data` is untrusted persisted JSON. A generate-video node re-typed to
+        // i2v by the FE lands in THIS case's frontend twin, so the legacy
+        // standalone node must honor the same stored ids or the two diverge.
+        ...readNodeDirectionLevers(data),
+        // The subject fold's lane: a start frame carries identity (compact).
+        hasStartFrame: Boolean(i2vBaseImage),
+        // The model's limit, measured on the prompt the mention step below
+        // hands the worker.
+        cap: videoPromptCeilingFor(provider, data.negativePrompt),
+        frame: (body) => appendScene3DStillScopingLines(resolveI2vMentions(body).prompt, i2vScene3D),
+      })
+      const i2vMention = resolveI2vMentions(i2vComposed)
+      const i2vPrompt = appendScene3DStillScopingLines(i2vMention.prompt, i2vScene3D)
       let i2vImageUrl = i2vBaseImage
       let i2vReferenceImageUrls = i2vBaseRefs
       // A keyframes model's Image References are its in-between FRAMES (Kling
@@ -4165,7 +4243,7 @@ function buildPayloadOf(
       // `referenceImageUrls`, merged with whatever upstream already provided.
       const t2vRawPrompt = promptFor("text-to-video")
       // Node-data cinematic direction / structured ids (P4b) — see the i2v case.
-      let t2vPrompt = composeVideoPrompt({ rawPrompt: t2vRawPrompt, motionHint: ownMotionHint("text-to-video", data), nodeId: node.id, buildCtx, ...readNodeDirectionLevers(data) })
+      // No start frame on t2v → the subject folds at full verbosity.
       // `{image:N}` token resolution — see i2v note. Same gate + edge counts.
       const t2vSupportsRefs = !!provider && hasFeature(provider, "reference-image")
       // A keyframes model's in-between frames are exactly what is wired into its
@@ -4187,9 +4265,9 @@ function buildPayloadOf(
       const t2vLeadingRefs = t2vOrderedRefs ?? (t2vKeyframesModel ? resolvedInputs.imageReferenceHandleUrls : resolvedInputs.referenceImageUrls)
       // Scene3D layout references — see the i2v case.
       const t2vScene3D = collectScene3DLayoutReferences(node, resolvedInputs, buildCtx, t2vLeadingRefs)
-      const t2vMention = resolveVideoPromptMentions(t2vPrompt, node.id, buildCtx, readExtraRefs(data), {
+      const resolveT2vMentions = (body: string | undefined) => resolveVideoPromptMentions(body, node.id, buildCtx, readExtraRefs(data), {
         referenceOrder: readStringArray(data.referenceOrder),
-        videoCaptions: scene3DLayoutVideoCaptions(t2vScene3D, t2vPrompt),
+        videoCaptions: scene3DLayoutVideoCaptions(t2vScene3D, body),
         suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
         // Ref-capable: asset directives number AFTER the leading image-refs
         // (ordinalOffset = the EDGE count, for FE↔BE parity — the FE preview has no
@@ -4201,7 +4279,19 @@ function buildPayloadOf(
         videoRefCount: t2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
         audioRefCount: t2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
       })
-      t2vPrompt = appendScene3DStillScopingLines(t2vMention.prompt, t2vScene3D)
+      const t2vComposed = composeVideoPrompt({
+        rawPrompt: t2vRawPrompt,
+        motionHint: ownMotionHint("text-to-video", data),
+        nodeId: node.id,
+        buildCtx,
+        ...readNodeDirectionLevers(data),
+        hasStartFrame: false,
+        // The model's limit, measured on the prompt the mention step hands the worker.
+        cap: videoPromptCeilingFor(provider, data.negativePrompt),
+        frame: (body) => appendScene3DStillScopingLines(resolveT2vMentions(body).prompt, t2vScene3D),
+      })
+      const t2vMention = resolveT2vMentions(t2vComposed)
+      const t2vPrompt = appendScene3DStillScopingLines(t2vMention.prompt, t2vScene3D)
       // image-refs-first (D5): leading plain refs, then the asset URLs (deduped).
       let t2vReferenceImageUrls = t2vLeadingRefs
       if (t2vMention.additionalUrls.length > 0 && !t2vKeyframesModel) {
@@ -4373,6 +4463,11 @@ function buildPayloadOf(
                 ...(gvDirectionLevers.subject !== undefined
                   ? { subject: gvDirectionLevers.subject }
                   : {}),
+                // Only the image_to_video task sends the start frame to LTX.
+                subjectHintMode: subjectVideoHintModeFor({ hasStartFrame: task === "image_to_video" }),
+                // The model's limit: an over-limit prompt shortens, then sheds,
+                // instead of being cut (the editor's fold reads the same ceiling).
+                ...(provider ? { cap: effectiveVideoPromptCeiling(provider, typeof data.negativePrompt === "string" ? data.negativePrompt : undefined) } : {}),
               },
             ),
             ...(task === "image_to_video" && {
@@ -4451,7 +4546,6 @@ function buildPayloadOf(
       // hints + optional motion-hint + identity-lock.
       const rawPrompt = promptFor("generate-video", true)
       const motionHint = ownMotionHint("generate-video", data)
-      let composedPrompt = composeVideoPrompt({ rawPrompt, motionHint, nodeId: node.id, buildCtx, ...gvDirectionLevers })
 
       // Mention resolution + ref-image merging (mirrors i2v case). Extras /
       // suppressed-canonicals stay opt-in via the same node-data fields.
@@ -4481,14 +4575,14 @@ function buildPayloadOf(
       // Scene3D layout references — see the i2v case. The leading image list
       // is the one `@image_N` numbers from, so a still seat indexes into it.
       const gvScene3D = collectScene3DLayoutReferences(node, resolvedInputs, buildCtx, referenceImageUrls)
-      const mentionResult = resolveVideoPromptMentions(
-        composedPrompt,
+      const resolveGvMentions = (body: string | undefined) => resolveVideoPromptMentions(
+        body,
         node.id,
         buildCtx,
         readExtraRefs(data),
         {
           referenceOrder: readStringArray(data.referenceImageOrder),
-          videoCaptions: scene3DLayoutVideoCaptions(gvScene3D, composedPrompt),
+          videoCaptions: scene3DLayoutVideoCaptions(gvScene3D, body),
           suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
           // Ref-capable: assets number AFTER the leading image-refs (ordinalOffset =
           // EDGE count, for FE↔BE parity) + entities attach — except on a
@@ -4501,7 +4595,19 @@ function buildPayloadOf(
           audioRefCount: gvSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
         },
       )
-      composedPrompt = appendScene3DStillScopingLines(mentionResult.prompt, gvScene3D)
+      const gvComposed = composeVideoPrompt({
+        rawPrompt,
+        motionHint,
+        nodeId: node.id,
+        buildCtx,
+        ...gvDirectionLevers,
+        hasStartFrame: hasStart,
+        // The model's limit, measured on the prompt the mention step hands the worker.
+        cap: videoPromptCeilingFor(resolvedProvider, composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined),
+        frame: (body) => appendScene3DStillScopingLines(resolveGvMentions(body).prompt, gvScene3D),
+      })
+      const mentionResult = resolveGvMentions(gvComposed)
+      const composedPrompt = appendScene3DStillScopingLines(mentionResult.prompt, gvScene3D)
       // A keyframes model's Image References are its in-between FRAMES: a
       // wired asset's image must not join them (the provider runner drops the
       // `@` from any seat this leaves undeclared).
@@ -5211,26 +5317,47 @@ function buildPayloadOf(
       // accept exactly one reference image and silently ignore the rest, so
       // there's no payload key to plumb them into. Prompt token replacement
       // still happens so the LLM sees the character names regardless.
-      let v2vPrompt: string | undefined = (() => {
-        let p: string | undefined = promptFor("video-to-video")
-        {
-          // Bullet consumer (stamps character elements onto the video ref) → exclude here.
-          const cinematographyHints = collectCinematographyHints(node.id, buildCtx, { excludeCharacterElements: true, surface: "video" })
-          if (cinematographyHints.length > 0) {
-            p = appendPromptHints(p, cinematographyHints)
-          }
-        }
-        const identityClause = collectIdentityLockClause(node.id, buildCtx)
-        if (identityClause) p = p ? `${p} ${identityClause}` : identityClause
-        return p
-      })()
+      // The two lanes' mention steps, read by the fold's limit below and run on
+      // its result: the Seedance edit lane frames the prompt in the edit
+      // instruction first, the plain lane resolves it as written.
+      const resolveEditMentions = (body: string | undefined) => resolveVideoPromptMentions(buildSeedanceVideoEditPrompt(body), node.id, buildCtx, readExtraRefs(data), {
+        referenceOrder: readStringArray(data.referenceOrder),
+        suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
+        imageRefCount: countRefModalityEdges(node.id, "image", buildCtx),
+        videoRefCount: 1,
+        audioRefCount: countRefModalityEdges(node.id, "audio", buildCtx),
+      })
+      // `{image:N}` token resolution — see i2v note. Mirrors the FE v2v run
+      // (execute-node.ts: `v2vProviderSupportsRefs` gate). Wan 2.6 et al. are
+      // non-ref → 0 → bare-label (the FE strips for the same case).
+      const v2vSupportsRefs = !!v2vProvider && hasFeature(v2vProvider, "reference-image")
+      const resolveV2vMentions = (body: string | undefined) => resolveVideoPromptMentions(body, node.id, buildCtx, readExtraRefs(data), {
+        referenceOrder: readStringArray(data.referenceOrder),
+        suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
+        imageRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "image", buildCtx) : 0,
+        videoRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
+        audioRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
+      })
+      const v2vEdit = isSeedanceVideoEditProvider(v2vProvider)
+      const v2vNegative = resolvedInputs.negativePrompt || (data.negativePrompt as string | undefined)
+      // Bullet consumer (stamps character elements onto the video ref) → exclude here.
+      let v2vPrompt = foldWiredVideoPrompt({
+        rawPrompt: promptFor("video-to-video"),
+        nodeId: node.id,
+        buildCtx,
+        excludeCharacterElements: true,
+        // The model's limit, measured on the prompt the lane's mention step
+        // hands the worker (the edit lane sends no negative prompt).
+        cap: videoPromptCeilingFor(v2vProvider, v2vEdit ? undefined : v2vNegative),
+        frame: (body) => (v2vEdit ? resolveEditMentions(body) : resolveV2vMentions(body)).prompt,
+      })
       // Seedance edits a REFERENCE video — there is no v2v endpoint for it — so
       // this node's Seedance lane is a `text-to-video` job in edit shape, riding
       // the one Seedance reference-video lane (clip bounds, unit×(input+output)
       // reservation, measured settlement, edit-mode retry, reconcile recovery).
       // The source clip is reference video 1, which is what `{video:1}` in the
       // edit instruction resolves against. Mirrors the FE run (execute-node.ts).
-      if (isSeedanceVideoEditProvider(v2vProvider)) {
+      if (v2vEdit) {
         // An edit needs an instruction, as the route refuses one without (and
         // so does the editor): the bare "edit @video_1 as follows:" frame would
         // run, and charge for, an edit of nothing.
@@ -5240,13 +5367,7 @@ function buildPayloadOf(
           throw err
         }
         const editVideoUrl = (resolvedInputs.videoUrl || data.videoUrl) as string | undefined
-        const editMention = resolveVideoPromptMentions(buildSeedanceVideoEditPrompt(v2vPrompt), node.id, buildCtx, readExtraRefs(data), {
-          referenceOrder: readStringArray(data.referenceOrder),
-          suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
-          imageRefCount: countRefModalityEdges(node.id, "image", buildCtx),
-          videoRefCount: 1,
-          audioRefCount: countRefModalityEdges(node.id, "audio", buildCtx),
-        })
+        const editMention = resolveEditMentions(v2vPrompt)
         const wiredImages = typeof resolvedInputs.referenceImageUrls === "string"
           ? [resolvedInputs.referenceImageUrls]
           : Array.isArray(resolvedInputs.referenceImageUrls) ? (resolvedInputs.referenceImageUrls as string[]) : []
@@ -5275,17 +5396,7 @@ function buildPayloadOf(
           },
         }
       }
-      // `{image:N}` token resolution — see i2v note. Mirrors the FE v2v run
-      // (execute-node.ts: `v2vProviderSupportsRefs` gate). Wan 2.6 et al. are
-      // non-ref → 0 → bare-label (the FE strips for the same case).
-      const v2vSupportsRefs = !!v2vProvider && hasFeature(v2vProvider, "reference-image")
-      const v2vMention = resolveVideoPromptMentions(v2vPrompt, node.id, buildCtx, readExtraRefs(data), {
-        referenceOrder: readStringArray(data.referenceOrder),
-        suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
-        imageRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "image", buildCtx) : 0,
-        videoRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
-        audioRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
-      })
+      const v2vMention = resolveV2vMentions(v2vPrompt)
       v2vPrompt = v2vMention.prompt
       const v2vUpstreamRef = (typeof resolvedInputs.referenceImageUrls === "string"
         ? resolvedInputs.referenceImageUrls
@@ -5318,7 +5429,7 @@ function buildPayloadOf(
           aspectRatio: data.aspectRatio as string | undefined,
           seed: data.seed as number | undefined,
           referenceImageUrl: v2vReferenceImageUrl,
-          negativePrompt: resolvedInputs.negativePrompt || (data.negativePrompt as string | undefined),
+          negativePrompt: v2vNegative,
           videoEditDuration: data.videoEditDuration as string | undefined,
           audioSetting: data.audioSetting as string | undefined,
           promptExtend: data.promptExtend as boolean | undefined,
@@ -5934,21 +6045,19 @@ function buildPayloadOf(
       // the prompt the editor sends the route) + "Avoid: …" negative
       // injection (no extend provider accepts native negative_prompt).
       // Mirrors the /v1/extend-video route's behavior.
-      const composeExtendPrompt = (): string | undefined => {
-        let p: string | undefined = promptFor("extend-video")
-        {
-          const cinematographyHints = collectCinematographyHints(node.id, buildCtx, { surface: "video" })
-          if (cinematographyHints.length > 0) {
-            p = appendPromptHints(p, cinematographyHints)
-          }
-        }
-        const identityClause = collectIdentityLockClause(node.id, buildCtx)
-        if (identityClause) p = p ? `${p} ${identityClause}` : identityClause
-        return p
-      }
+      // The fold reads the clamp's own ceiling, so an over-limit prompt takes
+      // each wired motion picker's bare term instead of losing its tail.
+      const extendNegative = resolvedInputs.negativePrompt || (data.negativePrompt as string | undefined)
+      const composeExtendPrompt = (): string | undefined =>
+        foldWiredVideoPrompt({
+          rawPrompt: promptFor("extend-video"),
+          nodeId: node.id,
+          buildCtx,
+          excludeCharacterElements: false,
+          cap: videoPromptCeilingFor(evProvider, extendNegative),
+        })
       const buildExtendPrompt = (composed: string | undefined = composeExtendPrompt()): string | undefined => {
-        const neg = (resolvedInputs.negativePrompt || (data.negativePrompt as string | undefined))
-        const { prompt: pWithNeg } = applyVideoNegativePrompt(composed, neg, evProvider)
+        const { prompt: pWithNeg } = applyVideoNegativePrompt(composed, extendNegative, evProvider)
         return pWithNeg
       }
 

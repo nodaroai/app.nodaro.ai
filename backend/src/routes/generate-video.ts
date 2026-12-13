@@ -44,7 +44,7 @@ import { videoCharacterRefProblem, FRAME_FITS, FRAME_DELIVERIES } from "@nodaro/
 import type { ConnectedReference, DescribedReference } from "@nodaro/shared/types"
 import { imageRequiredError } from "../lib/video-image-required.js"
 import { resolveVideoReferenceCore, resolveReferenceTokens, resolveRefIdTokens, composeVideoPromptText, type VideoExtraRef, type CharacterMeta } from "@nodaro/prompts/assembly"
-import { appendReferenceLines, renderDescribedReferenceLines, renderReferenceCaptionLines } from "@nodaro/prompts/prompt-builder"
+import { appendReferenceLines, renderDescribedReferenceLines, renderReferenceCaptionLines, subjectVideoHintModeFor } from "@nodaro/prompts/prompt-builder"
 import { namedMentionsToRefIdTokens } from "../lib/named-reference-mentions.js"
 import { connectedReferenceSchema, describedReferenceSchema, referenceCaptionSchema, DESCRIBED_REFERENCE_LIMIT } from "../lib/connected-reference-schema.js"
 import { directionSchema } from "../lib/direction-schema.js"
@@ -1368,13 +1368,17 @@ export async function generateVideoRoutes(app: FastifyInstance) {
 
     if (parsed.data.direction || parsed.data.subject) {
       // TRUNCATION ORDERING: pass the ceiling + the framing so the composer
-      // sheds its own hint clauses (last-folded first) instead of letting the
+      // shortens, then sheds its own hint clauses from the end of the text
+      // (look clauses before motion, the subject last), instead of letting the
       // order-blind clamp sever a reference binding or the end of the prose.
       // A prompt that already fits is byte-identical to the capless fold.
-      // Both catalog channels ride the one sheddable list, subject ahead of
-      // direction, so a subject-only fold is budgeted the same way.
+      // Both catalog channels ride the one sheddable list, so a subject-only
+      // fold is budgeted the same way.
       const composed = composeVideoPromptText(prompt, parsed.data.direction, undefined, {
         ...(parsed.data.subject !== undefined ? { subject: parsed.data.subject } : {}),
+        // Lane-aware subject verbosity: a start frame carries identity (compact
+        // name), a references-only run has only the prompt to say who it is (full).
+        subjectHintMode: subjectVideoHintModeFor({ hasStartFrame: parsed.data.imageUrl !== undefined }),
         cap: promptCeiling,
         frame: frameWithReferences,
       })

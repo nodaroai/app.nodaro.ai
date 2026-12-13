@@ -472,8 +472,8 @@ function assembleOnce(input: AssembleImageInput): BuildImagePromptResult {
   // Fold everything first (the under-cap byte-parity pass), then shed hints
   // from the tail of the COMBINED fold order (subject clauses first in the list,
   // therefore last to leave) while the assembled prompt overflows the provider
-  // cap. `keepableDirectionHints` — the one shed arithmetic, shared with
-  // `composeVideoPromptText` — strictly decreases `kept` whenever there IS an
+  // cap. `keepableDirectionHints` (the video fold drops by kind instead, see
+  // `foldVideoPrompt`) strictly decreases `kept` whenever there IS an
   // overflow, so this terminates at `kept === 0` in the worst case, at which
   // point the body overflows on its own and the builder's clamp stands.
   let kept = pieces.hintClauses.length

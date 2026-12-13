@@ -9,7 +9,7 @@ import {
 import { getStyleTerm, getStyleVideoPromptHint } from "../style.js"
 import { joinSentences } from "../hint-join.js"
 import { renderTransitionBases } from "../transitions.js"
-import { getCameraMotionPromptHint, getCameraMotionTerm } from "../camera-motions.js"
+import { getCameraMotionTerm, getCameraMotionVideoHint, renderCameraMotionVideoHints } from "../camera-motions.js"
 import { getFramingPromptHint } from "../framing.js"
 import { getLightingPromptHint } from "../lighting.js"
 import { buildMoodHints } from "../mood.js"
@@ -28,9 +28,9 @@ import { renderStructuredFields } from "../prompt-builder-structured-fields.js"
  *     no connectedReferences → prompt + flat refs pass through unchanged" in
  *     `backend/src/routes/__tests__/generate-video.test.ts`), and it is what
  *     makes this whole leg land dark.
- *  2. THE VERBOSITY POLICY — look dimensions render their full clause, motion
- *     dimensions their compact professional term. That split moved from the
- *     client to the platform, so it is pinned in both directions.
+ *  2. THE VERBOSITY POLICY — look dimensions render their full clause; every
+ *     motion dimension renders `term (hint)` in EVERY mode (a bare term did not
+ *     steer the video model in side-by-side tests). Pinned in both directions.
  *  3. THE `[style]` SECTION — the look clauses read in a trailing block, not
  *     inline; the motion family and the structured fragment stay in the body.
  *     The header is written as a LITERAL in every expectation here so a typo in
@@ -49,6 +49,8 @@ const TIME_OF_DAY = "dawn" // look, lighting catalog (time-of-day category)
 const LIGHTING_STYLE = "three-point" // look, lighting catalog (style category)
 const PHOTOGRAPHER = "tim-walker" // IMAGE-ONLY dimension
 const NO_SUCH_ID = "__no_such_id__"
+/** The camera move as the video fold renders it: `term (hint)`. */
+const CAM = renderCameraMotionVideoHints([CAMERA_MOTION])[0]!
 
 describe("composeVideoPromptText — the no-op contract", () => {
   it("returns a prompt verbatim when no direction is passed", () => {
@@ -78,10 +80,15 @@ describe("composeVideoPromptText — the verbosity policy", () => {
     )
   })
 
-  it("renders a MOTION dimension as its compact term, not its full hint", () => {
+  it("renders a MOTION dimension as `term (hint)`, whatever the mode", () => {
+    // A long camera paragraph folds as its authored `videoHint`.
+    expect(CAM).toBe(`${getCameraMotionTerm(CAMERA_MOTION)} (${getCameraMotionVideoHint(CAMERA_MOTION)})`)
     const out = composeVideoPromptText("a knight", { cameraMotion: CAMERA_MOTION })
-    expect(out).toBe(`a knight. ${getCameraMotionTerm(CAMERA_MOTION)}`)
-    expect(out).not.toContain(getCameraMotionPromptHint(CAMERA_MOTION))
+    expect(out).toBe(`a knight. ${CAM}`)
+    expect(CAM.startsWith(`${getCameraMotionTerm(CAMERA_MOTION)} (`)).toBe(true)
+    for (const hintMode of ["full", "compact", { look: "full", motion: "full" }] as const) {
+      expect(composeVideoPromptText("a knight", { cameraMotion: CAMERA_MOTION }, undefined, { hintMode })).toBe(`a knight. ${CAM}`)
+    }
   })
 
   it("renders a TRANSITION as `term (hint)` in every mode — the bare term did not steer the model", () => {
@@ -98,19 +105,13 @@ describe("composeVideoPromptText — the verbosity policy", () => {
       cameraMotion: CAMERA_MOTION,
     })
     expect(out).toContain(getStyleVideoPromptHint(STYLE))
-    expect(out).toContain(getCameraMotionTerm(CAMERA_MOTION))
-    expect(out).not.toContain(getCameraMotionPromptHint(CAMERA_MOTION))
+    expect(out).toContain(CAM)
   })
 
-  it("honors a whole-fold `hintMode` override in both directions", () => {
-    // "full" promotes the motion family to its full clause…
-    expect(
-      composeVideoPromptText("a knight", { cameraMotion: CAMERA_MOTION }, undefined, {
-        hintMode: "full",
-      }),
-    ).toBe(`a knight. ${getCameraMotionPromptHint(CAMERA_MOTION)}`)
-    // …and "compact" demotes the look family to its term. Verbosity does not
-    // move a clause: the look term still reads in the section.
+  it("honors a whole-fold `hintMode` override on the LOOK family", () => {
+    // "compact" demotes the look family to its term. Verbosity does not move a
+    // clause: the look term still reads in the section. (The motion family is
+    // mode-invariant — see above.)
     expect(
       composeVideoPromptText("a knight", { style: STYLE }, undefined, {
         hintMode: "compact",
@@ -133,7 +134,7 @@ describe("composeVideoPromptText — what stays in the body", () => {
       transition: TRANSITION,
     })
     expect(out).toBe(
-      `a knight. ${getCameraMotionTerm(CAMERA_MOTION)}. ${renderTransitionBases([TRANSITION])[0]}`,
+      `a knight. ${CAM}. ${renderTransitionBases([TRANSITION])[0]}`,
     )
     expect(out).not.toContain("[style]")
   })
@@ -142,7 +143,7 @@ describe("composeVideoPromptText — what stays in the body", () => {
     expect(
       composeVideoPromptText("a knight", { cameraMotion: CAMERA_MOTION, style: STYLE }),
     ).toBe(
-      `a knight. ${getCameraMotionTerm(CAMERA_MOTION)}\n\n[style]:\n${getStyleVideoPromptHint(STYLE)}`,
+      `a knight. ${CAM}\n\n[style]:\n${getStyleVideoPromptHint(STYLE)}`,
     )
   })
 })
@@ -153,11 +154,9 @@ describe("composeVideoPromptText — ordering", () => {
       style: STYLE,
       cameraMotion: CAMERA_MOTION,
     })!
-    expect(out.indexOf(getCameraMotionTerm(CAMERA_MOTION))).toBeLessThan(
+    expect(out.indexOf(CAM)).toBeLessThan(
       out.indexOf(getStyleVideoPromptHint(STYLE)),
     )
-    // Compact motion again — the camera-motion row is `family: "motion"`.
-    expect(out).not.toContain(getCameraMotionPromptHint(CAMERA_MOTION))
   })
 
   it("folds in TABLE order, not the caller's object order", () => {
@@ -190,7 +189,7 @@ describe("composeVideoPromptText — ordering", () => {
       structured,
     )!
     expect(out).toBe(
-      `a knight. ${getCameraMotionTerm(CAMERA_MOTION)}. ${fragment}` +
+      `a knight. ${CAM}. ${fragment}` +
         `\n\n[style]:\n${getStyleVideoPromptHint(STYLE)}`,
     )
   })

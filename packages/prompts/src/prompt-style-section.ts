@@ -153,9 +153,10 @@ export function asBodyClauses(texts: readonly string[]): SlottedPromptClause[] {
 
 /**
  * Fold a direction bag and tag each clause with its slot, in registry table
- * order. The ORDER is the fold/survival order, not the string order — the
- * composers slice this list from the tail when a cap forces a shed, and only
- * then hand the surviving prefix to `composeSectionedPrompt`.
+ * order. The ORDER is the fold order, not the string order. When a cap forces a
+ * shed the image composer slices this list from the tail and hands the surviving
+ * prefix to `composeSectionedPrompt`. (The video fold drops by kind instead and
+ * renders whatever stays in this same fold order — see `foldVideoPrompt`.)
  */
 export function partitionStyleClauses(
   direction: DirectionFields | undefined,

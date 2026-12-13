@@ -40,6 +40,41 @@ form only dilutes it. `preText` / `postText` are appended in both modes.
 its description in parentheses, in both modes, because video models did not
 perform a transition from its term alone. See [Transition](./transition.md).
 
+**Video — every motion picker.** For the same reason, an id in a video
+request's `direction` field for Camera Motion, Action FX, Temporal, Transition or
+Loop Subject is written as `term (description)`. Wired into a video node's Look,
+Elements or Cinematography input, the Camera Motion, Action FX, Temporal and
+Loop Subject picker nodes keep their hint mode with one change: `compact` there
+is that same `term (description)` instead of the bare term, so a compact picker
+and a stored `direction` word a pick identically; `full` is the full
+description, as everywhere. Only the picker wired into the video node changes:
+a picker wired into another picker's start or end state keeps its own text.
+See each picker's page for its exact rule; Camera Motion uses a concise video
+description for its long entries.
+
+**Video — over the model's prompt limit.** A picker wired into a video node is
+not always sent whole. When the prompt is too long for the model, every pick
+shortens before any is dropped, looks first, then scene and framing, then
+motion: a look picker (Style, Mood, Color Look and the other look pickers) set
+to `full` falls back to its `compact` form, then a `full` scene or framing
+picker, then a `full` motion picker (Camera Motion, Action FX, Temporal, Loop
+Subject) to its compact `term (description)` and then to the term alone, a
+`compact` one straight to the term. Then the looks are dropped, before any
+other pick. Scene pickers (Setting, Atmosphere, Era, Backdrop), framing pickers
+(Framing, Pose, Lens) and motion pickers rank together after every look, the
+same way as the ids stored on the node: the fewest picks that make the prompt
+fit go, and among sets as large the scene picks go first, then framing, then
+effects (Action FX, Temporal, Loop Subject, Transition), the camera move last.
+A Lighting picker ranks with the scene picks when it sets a time of day, with
+the looks otherwise. Your own
+text is never shortened or dropped: a picker's `preText` / `postText`, and
+what is wired into a Camera Motion's or Transition's start and end state that
+is not a picker's catalog text — a Text Prompt, a Tone, a picker with no drop
+group (Person, Styling and the like) — stays when the picker goes, in the
+order it read. Under the limit nothing changes.
+The full order is in
+[Cinematic direction on the video routes](../../api-integration.md#cinematic-direction-on-the-video-routes).
+
 **Where to set it.** Two places, same lever. On the canvas: hover (or select)
 any picker node — the control row at the top of the card carries a **Prompt
 hint** toggle on the left — `Full` / `Compact` — beside the existing Picks /

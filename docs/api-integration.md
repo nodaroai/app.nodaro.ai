@@ -4368,8 +4368,9 @@ freezing whatever text your client wrote the day it was saved.
   ZERO hints left — very long prose, or many bound references on their own —
   does the last-resort tail clamp cut mid-text and end the prompt with `...`.
   Send the dimensions that carry the shot rather than everything at once and
-  you will never reach either stage. **The video routes shed the same way**, at
-  much tighter caps and with one extra thing in the budget; see
+  you will never reach either stage. **The video routes shorten first and shed
+  in their own order** (look clauses before scene, framing and motion picks), at much tighter caps
+  and with one extra thing in the budget; see
   [the next section](#cinematic-direction-on-the-video-routes).
 
 ### Cinematic direction on the video routes
@@ -4396,18 +4397,44 @@ stills-only key sent to a video route is **accepted and simply contributes no
 clause** — surface is a rendering concern, not a validation one — so one
 client-side look map can be sent to either route unchanged.
 
-**Motion dimensions render compact, and stay in the body.** Look dimensions
-inject their full clause; motion dimensions inject their short professional term
-(`"cross-dissolve"`, not the sentence describing what a cross-dissolve does).
-Motion cues read better to a video model as terse directives, and video prompt
-ceilings are far tighter than image ones.
+**Motion dimensions render `term (hint)`, and stay in the body.** Look
+dimensions inject their full clause. Every motion dimension injects its short
+professional term FOLLOWED by the model-facing description in parentheses —
+`"crane up (the camera rises on a jib arm in a sweeping arc, … no zoom, no
+sideways drift)"`, `"avalanche (a massive avalanche tumbling down a
+mountainside, …)"`, `"slow motion (footage slowed down with smooth deliberate
+movement)"`. The term alone is not enough to steer a video model: in side-by-side
+tests a bare `"truck left"` was read as a vehicle driving into frame, `"crane up"`
+as the camera sinking, `"avalanche"` and `"bullet time"` produced no recognisable
+effect, and the same picks with their description rendered the move or the
+effect as intended. The rule is per catalog:
+
+| Dimension | What the prompt reads |
+|---|---|
+| `cameraMotion` | `term (hint)`. Moves whose catalog description is a long physics paragraph use a concise video description instead (at most 300 characters: direction of travel, fixed or changing focal length, parallax, and what must NOT happen), so no camera fragment exceeds ~350 characters. The long description is unchanged and is what a canvas Camera Motion picker in `full` mode still injects; a `compact` picker wired into a video node injects the same `term (hint)` as this field. |
+| `actionFx` | `term (hint)` per pick (up to 2). |
+| `temporalSpeed` / `temporalFreeze` / `temporalDirection` / `temporalShutter` | `term (hint)`. |
+| `transition` | `term (hint)`; a pick made only of instant cuts also carries an explicit anti-blend clause (see [Transition](nodes/parameters/transition.md)). |
+| `loopSubject` | `term (hint)`. |
+
+Inside the parentheses, a leading `"<label>:"` heading and any comma item that
+only restates the term are dropped, so the term is not said twice. The motion
+rendering is the same whatever verbosity is requested — only the look family is
+verbosity-sensitive. (Character FX, which is not a `direction` key, keeps its
+compact term.) Over the model's prompt limit, `cameraMotion`, `actionFx`, the
+`temporal*` keys and `loopSubject` shorten back to the bare term, after the look,
+scene and framing clauses have taken their compact forms (see the truncation
+rules below).
 
 That same split decides WHERE a clause reads. Camera motion is part of the
 shot, not part of the look, so the motion clauses stay in the prompt body with
-your prose — `". "`-joined, after it, before the `structured` fragment — and
+your prose — `". "`-joined (a single space instead when the text before already
+ends a sentence, so a prompt ending in a period never reads `..`), after it,
+before the `structured` fragment — and
 only the look clauses lift into the trailing `[style]` section described above.
-One dimension is never compact in the body and full in the section: the two
-rules read the same column, deliberately, so they cannot drift apart.
+The two rules read the same column (`family`),
+deliberately, so a dimension can never be body prose for one and look for the
+other.
 
 **`style` folds its video wording.** Every style carries two wordings: the image
 wording generate-image folds (the option's `promptHint` in the
@@ -4448,15 +4475,106 @@ halves: `prompt` is what the model received, `userPrompt` is the text you
 submitted (empty string if you sent `direction` with no prompt at all), and
 `direction` is your ids verbatim.
 
-**Truncation is the fourth thing that differs — in the budget, not the rule.**
-Video prompt ceilings are provider-specific and far lower than image ones (kling
-clamps at 1000 characters), so a broad `direction` can exceed one on its own.
-The shed described for generate-image applies here too: over the ceiling, the
-route drops hint clauses from the END of the fold order until the prompt fits,
-and your prose, your references and the role phrases that bind them all survive
-intact. `subject` clauses ([below](#structured-subject-subject)) are in the same
-budget on this surface too, folded ahead of `direction` and therefore shed last
-— and a `subject`-only request is budgeted exactly the same way.
+**Truncation is the fourth thing that differs — the budget, and a shortening
+step before the shed.** Video prompt ceilings are provider-specific and far lower
+than image ones (kling clamps at 1000 characters), so a broad `direction` can
+exceed one on its own. Over the ceiling the route SHORTENS before it drops
+anything, then drops in a fixed order, then puts back whatever fits again. Each
+step is taken only while the prompt is still too long:
+
+1. **Every pick takes its shorter form, in three stages**: first the look
+   clauses take their compact form (`cinematic` instead of the full style
+   paragraph); then the scene and framing clauses (`close-up` instead of
+   `close-up shot, the subject's face fills the frame`); then motion falls back
+   to its bare term (a `cameraMotion`, `actionFx`, `temporal*` or `loopSubject`
+   clause reads `crane up` instead of `crane up (…)`). Within a stage, of every
+   combination of these swaps, the route takes the one that keeps the most
+   text and fits; a tie goes to fewer swaps, then to the clauses later in the
+   prompt. When no combination fits, every one of them takes its shorter form
+   and the next stage goes on. With more than eight shorter forms in one stage
+   (possible when many look dimensions, or many scene and framing dimensions,
+   are set) the swaps are taken one at a time instead: of those that make the
+   prompt fit, the one that saves the least; when none fits alone, the one that
+   saves the most. That can keep less text than weighing them all would. A
+   clause whose compact form is its full text has nothing to give and stays as
+   it is.
+2. **A `subject` folded in full** ([below](#structured-subject-subject); a run
+   without a start frame) falls back to its short term.
+3. **Whole clauses are dropped, by kind**, until it fits:
+   - **Looks first**: `style`, `lightingStyle`, `colorLook`, `mood` and every
+     other look key, from the end of the prompt as it reads (the `[style]`
+     section's scene line, then its film line, each from its last clause back).
+   - **Then scene, framing and motion, as one rank: the fewest picks.** The
+     route drops the fewest of these picks that make the prompt fit. Among sets
+     of the same size it follows a fixed order of importance, first to go to
+     last to go:
+     1. scene picks: `timeOfDay`, `atmosphere`, `era`, `setting`, `backdrop`,
+        and the older `lightingId` when its id is a time of day (`golden-hour`;
+        any other Lighting id there drops with the looks);
+     2. framing: `shotSize`, `angle`, `coverage`, `composition`, `vantage`,
+        `pose`, `lens`;
+     3. effects: `loopSubject`, `transition`, the `temporal*` keys, `actionFx`;
+     4. the camera move, `cameraMotion`, last.
+
+     Within one of these kinds the clause later in the prompt goes first. Of
+     the sets that fit, the route keeps the one whose most important dropped
+     pick is the least important (then the next, and so on), so a camera move
+     outlasts every other pick of a set as large. Length never decides. Fewest
+     comes first, though: when the camera move is the only single pick whose
+     loss makes the prompt fit, it goes, even if two scene picks together would
+     also have made room. The search tries every set of one pick, then of two,
+     and so on, up to 255 sets: with eight such picks or fewer it is always
+     exact, and with more it is exact while the fewest drops that fit are few
+     (up to four of nine picks, three of ten or eleven, two of twelve to
+     twenty-two). Past that the picks go one at a time in the fixed order
+     until the prompt fits.
+   - **The `subject` last of all**, from the end. A `subject`-only request is
+     budgeted the same way.
+4. **What fits again is put back**: every dropped clause that fits in the room
+   left, in the reverse of the order they were dropped (the subject, then the
+   scene, framing and motion picks, then looks from the start of the prompt);
+   then every shortened clause's fuller form that fits, the most important
+   first (the subject, the camera move, effects, framing, scene picks, looks),
+   each from the start of the prompt and the fullest form first. A clause
+   dropped late can leave room for a short one dropped before it, or for a
+   fuller form.
+
+This differs from generate-image, which drops from the end of its fold order: on
+video every look clause is dropped before any scene, framing or motion pick (a
+short look clause can then come back in step 4, in room a later drop left).
+
+No clause is ever cut in the middle, and your prose, your references and the
+role phrases that bind them are never dropped, with one exception: when the
+prose and the reference framing alone are over the ceiling, the route drops
+every clause it can and the provider's tail clamp then cuts the end of what is
+left, a binding included (see the end of this section). Every length is measured
+on the prompt as the model receives it, so the steps are deterministic: the same
+request always sends the same text.
+
+The canvas (a workflow run, a single-node run and the editor's final-prompt
+preview) folds through the same steps with the same ceiling, so an over-limit
+canvas video prompt shortens the same way instead of being cut at the limit. A
+picker wired into the video node ranks with the stored keys of its kind, and
+shortens before it is dropped. A wired look picker (Style, Mood, Color Look and
+the like) first takes its compact form when it was set to full, together with
+the stored looks, and is dropped with the looks. A wired Setting, Atmosphere,
+Era or Backdrop ranks with the scene picks, a wired Framing, Pose or Lens with
+framing; each takes its compact form together with the stored scene and
+framing keys. A wired Lighting ranks with the scene picks when it sets a time of
+day, and with the looks otherwise. A wired Action FX, Temporal, Loop Subject or
+Transition ranks with the effects, a wired Camera Motion with the camera move:
+every motion clause's first step down is weighed together (a stored clause's
+bare term, a full motion picker's compact `term (description)`, a compact one's
+bare term, a full Transition's compact form), and only then does a full motion
+picker go to its bare term. Your own words in a wired picker are never shortened or dropped, and
+stay, in the order they read, when the picker goes: its pre/post text, and
+whatever is wired into a Camera Motion's or Transition's start and end state
+that is not a picker's catalog text — a Text Prompt or a Tone whole, a picker
+with no drop group (Person, Styling and the like) whole, and a nested look,
+framing or motion picker's own pre/post text. Never dropped: the node's own
+Motion setting, a character's elements, a text node or an AI Writer wired in,
+and anything you placed with a `{Label}` reference, since those are your
+words, not a picker's.
 
 Two video-specific details are worth knowing:
 
@@ -4464,7 +4582,7 @@ Two video-specific details are worth knowing:
   assembly (above), and the resolver then ADDS text — the `Use these characters:`
   block, or, in the hybrid format, the lock lines and the canonical role phrases
   that end the body. None of it is sheddable and all of it counts, so the shed is
-  decided on the length AFTER framing. Reference text is never what gets dropped.
+  decided on the length AFTER framing. The fold never drops reference text.
 - **The ceiling is the one the negative prompt leaves.** For a provider with no
   native `negative_prompt` parameter the negative is folded into the prompt as an
   `Avoid: …` suffix whose room is reserved FIRST, so the base prompt's real
@@ -4550,9 +4668,14 @@ in frame) which the platform folds into the prompt as its own clauses.
   are authored as compound clauses, not sentences. Overlapping selections
   collapse rather than doubling (picking the Person `lip-state-bold-red` and
   the Styling `makeup-bold-lips` emits the lipstick once).
-- **Verbosity is per surface.** generate-image folds the full clause for every
-  dimension; the video routes fold the short professional term, because the
-  start frame already carries the subject's identity into the clip.
+- **Verbosity is per surface, and on video per lane.** generate-image folds the
+  full clause for every dimension. On the video routes it depends on whether
+  the run carries a start frame: with one (`/v1/generate-video` with
+  `imageUrl`), the subject folds as its short professional term, because the
+  frame already carries the subject's identity into the clip; without one
+  (`/v1/text-to-video`, or `/v1/generate-video` driven by references alone),
+  the prompt is the only place the subject is described, so it folds the full
+  clause. The canvas video nodes follow the same rule.
 - **Absent ≠ empty**, and a `subject` that renders no clause leaves your
   `prompt` byte-for-byte untouched. Under a provider's prompt cap — on
   generate-image and on both video routes alike — subject clauses ARE shed

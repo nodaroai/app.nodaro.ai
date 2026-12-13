@@ -550,10 +550,12 @@ hint text your client wrote, and re-generating it never double-bakes.
   render no clause.
 - **Camera motion leads**, then the rest in the platform's canonical order —
   not your object's key order.
-- **Motion dimensions render as short terms, look dimensions as full clauses.**
-  `transition: "cross-dissolve"` injects the term, not the sentence explaining
-  it: terse motion cues read better to a video model, and video prompt ceilings
-  are tight.
+- **Motion dimensions render as `term (description)`, look dimensions as full
+  clauses.** `cameraMotion: "crane-up"` injects `crane up (the camera rises on a
+  jib arm …)`, not the bare term: in side-by-side tests the term alone did not
+  steer a video model reliably. Over the model's prompt limit every motion
+  clause but `transition` shortens back to its bare term, after the look,
+  scene and framing clauses have taken their compact forms (below).
 - **Motion stays in the prompt body; the look moves to a `[style]:` section.**
   Camera motion is part of the shot, so it reads with your prose. The look
   clauses land after a blank line under a `[style]:` header — a film line
@@ -571,9 +573,28 @@ hint text your client wrote, and re-generating it never double-bakes.
 - **Absent ≠ empty.** A missing key means "no hint", never a default; a
   `direction` that renders nothing leaves your prompt byte-for-byte untouched.
 - The clauses fold into the prompt **before** reference assembly, so a bound
-  character's identity directives still wrap the whole description. The final
-  prompt is then clamped to the provider's ceiling (Kling 2.x: 1000 characters; Kling 4.0: 8,000) and
-  the clamp cuts the tail, so send the dimensions that carry the shot.
+  character's identity directives still wrap the whole description.
+- **Over the model's prompt limit** (Kling 2.6: 1000 characters; Kling 4.0:
+  8,000) the prompt shortens before it loses anything. First the look clauses
+  take their compact form (`cinematic`), then the scene and framing clauses
+  (`close-up`), then the motion clauses (`cameraMotion`, `actionFx`, the
+  `temporal*` keys, `loopSubject`) fall back to their bare terms, each stage
+  choosing the combination that keeps the most text; then a `subject` folded in
+  full (a run without a start frame) falls back to its short term. Only then
+  are whole clauses dropped: every look clause first (from the end of the
+  `[style]` section); then the scene picks (`timeOfDay`, `atmosphere`, `era`,
+  `setting`, `backdrop`), framing (`shotSize`, `angle` and the other framing
+  keys) and motion as one rank — the fewest picks that make the prompt fit, and
+  among sets as large a fixed order: scene picks go first, then framing, then
+  effects (`loopSubject`, `transition`, the `temporal*` keys, `actionFx`), the
+  camera move last; within a kind the later clause first, never by length —
+  with the `subject` last of all. Any dropped clause that fits again
+  afterwards is put back, and then any shortened clause's fuller form that
+  fits, the most important first. No clause is cut in the middle, your prose
+  and your references are never dropped (unless they alone are over the limit,
+  when the provider's clamp cuts the end), and a prompt under the limit is
+  unchanged.
+  Details: [Cinematic direction on the video routes](../../api-integration.md#cinematic-direction-on-the-video-routes).
 
 [Extend Video](./extend-video.md) deliberately has no `direction` field — its
 prompt continues an existing clip, where re-stating the look is the wrong lever.
@@ -599,8 +620,34 @@ and without reaching the prompt. Only `POST /v1/generate-image` accepts
 `structured` on the wire. On a video **node** it folds as described here; over
 the video wire, put the same content in `prompt`.
 
-The **video** verbosity policy applies exactly as it does on the wire: motion
-dimensions render their compact term, look dimensions their full clause.
+The **video** rendering applies exactly as it does on the wire: motion
+dimensions render as `term (description)` (camera motion with its concise video
+description), look dimensions as their full clause, and a stored `subject` folds
+as its short term when the node runs from a start frame and as its full clause
+when it runs without one. See
+[Cinematic direction on the video routes](../../api-integration.md#cinematic-direction-on-the-video-routes).
+
+The canvas reads the same prompt limit as the routes. A single-node run, a
+whole-workflow run and the final-prompt preview all shorten an over-limit
+prompt the same way, measured on the prompt the run actually sends (reference
+bindings included). A wired picker ranks with the same kind of stored id: a
+wired look picker (Style, Mood, Color Look and the like) set to `full` first
+takes its `compact` form with the stored looks, and is dropped with the looks,
+before any scene, framing or motion pick. A wired Setting, Atmosphere, Era or
+Backdrop picker ranks with the scene picks, a wired Framing, Pose or Lens
+picker with framing; each first takes its `compact` form. A wired Lighting
+picker ranks with the scene picks when it sets a time of day, with the looks
+otherwise. A wired Camera Motion, Action FX, Temporal or Loop Subject picker
+shortens step by step with the stored motion ids — a `full` one to its compact
+`term (description)`, then to its bare term; a `compact` one to its bare term —
+and is dropped in their rank: a Camera Motion as the camera move, the others as
+effects. Your own words in a
+dropped picker stay, in the order they read: its pre/post text, and what is
+wired into a Camera Motion's or Transition's start and end state that is not a
+picker's catalog text (a Text Prompt, a Tone, a Person picker). The node's own
+Motion setting, a character's elements, a text node or AI Writer wired in, and
+anything placed with a `{Label}` reference are never dropped. The same applies
+to Video to Video and Extend Video, which fold only their wired pickers.
 
 Stored ids are **additive** to any wired parameter-picker node: the wired hint
 lands first, the stored ids after, exactly as two wired pickers of one family

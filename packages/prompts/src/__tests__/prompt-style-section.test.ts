@@ -26,7 +26,7 @@ import { getEraPromptHint } from "../era.js"
 import { getCameraFormatPromptHint } from "../camera-format.js"
 import { getFramingPromptHint } from "../framing.js"
 import { getLightingPromptHint } from "../lighting.js"
-import { getCameraMotionTerm } from "../camera-motions.js"
+import { renderCameraMotionVideoHints } from "../camera-motions.js"
 import { renderTransitionBases } from "../transitions.js"
 
 /**
@@ -96,7 +96,7 @@ describe("partitionStyleClauses — which slot a clause lands in", () => {
         VIDEO,
       ).map((c) => [c.text, c.slot]),
     )
-    expect(slots.get(getCameraMotionTerm(CAMERA_MOTION))).toBe("body")
+    expect(slots.get(renderCameraMotionVideoHints([CAMERA_MOTION])[0])).toBe("body")
     expect(slots.get(renderTransitionBases([TRANSITION])[0])).toBe("body")
     expect(slots.get(getStyleVideoPromptHint(STYLE))).toBe("film")
     expect(slots.get(getFramingPromptHint(SHOT_SIZE))).toBe("scene")

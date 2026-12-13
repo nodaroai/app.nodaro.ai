@@ -91,8 +91,10 @@ import {
   getStyleVideoPromptHint,
   getStyleTerm,
   getTransitionTerm,
-  getCameraMotionPromptHint,
   getCameraMotionTerm,
+  getActionFxTerm,
+  getTemporalTerm,
+  renderCameraMotionVideoHints,
   renderTransitionBases,
   buildAtmosphereHints,
   buildPhotographerHints,
@@ -102,6 +104,7 @@ import {
   renderSubjectHints,
   SUBJECT_VIDEO_HINT_MODE_DEFAULT,
   renderDirectionHints,
+  directionDropGroup,
   VIDEO_HINT_MODE_DEFAULT,
 } from "@nodaro/prompts/prompt-builder"
 import {
@@ -242,7 +245,7 @@ describe("POST /v1/generate-video — the direction channel", () => {
     expect(inputData!.direction).toEqual({ style: STYLE, transition: TRANSITION })
   })
 
-  it("applies the verbosity policy: look full, motion compact", async () => {
+  it("applies the verbosity policy: look full, motion `term (hint)`", async () => {
     const { queued } = await post({
       ...BASE,
       prompt: "a knight rides",
@@ -250,8 +253,8 @@ describe("POST /v1/generate-video — the direction channel", () => {
     })
     const prompt = queued!.prompt as string
     expect(prompt).toContain(getStyleVideoPromptHint(STYLE))
-    expect(prompt).toContain(getCameraMotionTerm(CAMERA_MOTION))
-    expect(prompt).not.toContain(getCameraMotionPromptHint(CAMERA_MOTION))
+    expect(prompt).toContain(renderCameraMotionVideoHints([CAMERA_MOTION])[0])
+    expect(prompt).toContain(`${getCameraMotionTerm(CAMERA_MOTION)} (`)
   })
 })
 
@@ -461,14 +464,14 @@ describe("POST /v1/generate-video — wire tolerance", () => {
     expect(queued).toBeUndefined()
   })
 
-  it("honors the compact term when the whole fold is a motion dimension", async () => {
+  it("folds a motion-only direction as `term (hint)`", async () => {
     const { queued } = await post({
       ...BASE,
       prompt: "a knight rides",
       direction: { cameraMotion: CAMERA_MOTION },
     })
-    expect(queued!.prompt).toBe(`a knight rides. ${getCameraMotionTerm(CAMERA_MOTION)}`)
-    // …and the look family is NOT compacted along with it.
+    expect(queued!.prompt).toBe(`a knight rides. ${renderCameraMotionVideoHints([CAMERA_MOTION])[0]}`)
+    // The look family keeps its own (full) policy — the two are independent.
     expect(getStyleTerm(STYLE)).not.toBe(getStylePromptHint(STYLE))
   })
 
@@ -509,6 +512,18 @@ describe("POST /v1/generate-video — the subject channel", () => {
     expect(inputData!.prompt).toBe(queued!.prompt)
     // Non-vacuity: the compact term really is a different string from the clause.
     expect(getPersonTerm("woman")).not.toBe(getPersonPromptHint("woman"))
+  })
+
+  it("folds the subject FULL on a references-only run — no start frame carries identity", async () => {
+    const { res, queued } = await post({
+      userId: USER,
+      provider: "seedance-2",
+      prompt: "a knight rides",
+      referenceImageUrls: ["https://cdn.example/ref.png"],
+      subject: { type: "woman" },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(queued!.prompt).toBe(`a knight rides. ${getPersonPromptHint("woman")}`)
   })
 
   it("records the submitted ids in input_data.subject, normalized to platform keys", async () => {
@@ -632,13 +647,13 @@ describe("POST /v1/generate-video — over-cap direction sheds hints, never bind
     mood: ["happy", "joyful"],
     setting: "forest",
   }
-  // 239 is TUNED, not arbitrary: it puts the shed decision inside the window
+  // 241 is TUNED, not arbitrary: it puts the shed decision inside the window
   // where the resolver's appended role phrases are what tips the prompt over the
   // ceiling. Drop the frame from the route wiring and this case really does
   // overflow (and severs the trailing binding) rather than passing by luck. The
   // window is not an interval — shedding is clause-granular, so neighbouring
   // counts miss it; retune by scanning, not by nudging.
-  const TAIL = "The waves are loud. ".repeat(239)
+  const TAIL = "The waves are loud. ".repeat(241)
   const PROSE = `@kira:1 walks the seawall at dusk. ${TAIL}`
   const REFS = [
     {
@@ -689,8 +704,8 @@ describe("POST /v1/generate-video — over-cap direction sheds hints, never bind
    * not vacuous: how much a frame-BLIND shed would still overflow by is the
    * entire signal that `frame` (as opposed to `cap` alone) is wired at all.
    *
-   * On this provider that margin is THIN — 36 characters in the plain hybrid
-   * case and 22 in the `Avoid` one (hybrid framing appends only short role
+   * On this provider that margin is THIN — 37 characters in the plain hybrid
+   * case and 33 in the `Avoid` one (hybrid framing appends only short role
    * phrases, ~21 chars each, and `TAIL`'s repeat count is tuned to land inside
    * that window). Thin is fine as long as it is ASSERTED: a catalog wording
    * change that closes it now fails here, loudly, instead of quietly
@@ -741,7 +756,7 @@ describe("POST /v1/generate-video — over-cap direction sheds hints, never bind
     // of the BODY, after the folded hints and ahead of the `[style]` section.
     expect(prompt).toContain("@image_1")
     expect(prompt).toContain("@image_2")
-    expect(prompt.lastIndexOf("@image_2")).toBeGreaterThan(prompt.indexOf(HINTS[0]))
+    expect(prompt.lastIndexOf("@image_2")).toBeGreaterThan(prompt.indexOf(getCameraMotionTerm("handheld")))
     // …and it reads as a BINDING, not as a look clause: nothing under the
     // header but the clauses the fold put there. (The ordering assertion above
     // cannot tell "after the section" from "the first line inside it" — the
@@ -755,9 +770,21 @@ describe("POST /v1/generate-video — over-cap direction sheds hints, never bind
     // The user's prose survives in full.
     expect(prompt).toContain(TAIL.trim())
 
-    // Trailing hints went; the first-folded one stayed.
-    expect(prompt).not.toContain(HINTS[HINTS.length - 1])
-    expect(prompt).toContain(HINTS[0])
+    // Every pick shortened before any was dropped, and only looks were dropped
+    // (decided 2026-12-13: looks leave before scene, framing and motion): every
+    // other pick stayed, at least in its short form — the camera move in its
+    // bare term.
+    const keys = Object.keys(BIG_DIRECTION) as (keyof typeof BIG_DIRECTION)[]
+    const reads = (key: keyof typeof BIG_DIRECTION) =>
+      [
+        renderDirectionHints({ [key]: BIG_DIRECTION[key] }, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT }),
+        renderDirectionHints({ [key]: BIG_DIRECTION[key] }, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT, bareRows: new Set([key]), compactRows: new Set([key]) }),
+      ].some((texts) => texts.every((t) => prompt.includes(t)))
+    const dropped = keys.filter((key) => !reads(key))
+    expect(dropped.length).toBeGreaterThan(0)
+    expect(dropped.map((key) => directionDropGroup(key))).toEqual(dropped.map(() => "look"))
+    expect(prompt).not.toContain(HINTS[0])
+    expect(prompt).toContain(getCameraMotionTerm("handheld"))
   })
 
   it("an under-cap run on the same direction is byte-identical to the capless fold", async () => {
@@ -810,4 +837,56 @@ describe("POST /v1/generate-video — over-cap direction sheds hints, never bind
     // …and the prose is still untouched: only hints paid for the suffix.
     expect(prompt).toContain(TAIL.trim())
   })
+})
+
+/**
+ * OVER THE LIMIT, SHORTEN BEFORE DROPPING (decided 2026-12-12), at the route:
+ * the measured worst case — 325 characters of prose, an orbit, two Action FX,
+ * two temporal picks, a style, a lighting style and a subject — on the three
+ * short-limit models. In full it is about 1,500 characters; with every look in
+ * its compact form and every motion clause in its bare term it is far less,
+ * which fits all three, so every pick stays (at least in its short form) and no
+ * clause is dropped.
+ */
+describe("POST /v1/generate-video — the worst case at 1000 / 1500 / 1800", () => {
+  const PROSE = ("A lone rider crosses a windswept ridge at dusk, cloak snapping in the gusts, the horse picking its way between broken stones while storm light gathers over the valley below. ").repeat(3).slice(0, 325)
+  const DIRECTION = {
+    cameraMotion: "orbit-360",
+    actionFx: ["avalanche", "tornado"],
+    temporalSpeed: "slow-motion",
+    temporalFreeze: "bullet-time",
+    style: "cinematic",
+    lightingStyle: "rembrandt",
+  }
+  const SUBJECT = { type: "woman" }
+  const TERMS = [
+    getCameraMotionTerm("orbit-360"),
+    getActionFxTerm("avalanche"),
+    getActionFxTerm("tornado"),
+    getTemporalTerm("slow-motion"),
+    getTemporalTerm("bullet-time"),
+  ]
+  /** Each look pick in its short (compact) form, which step 1 takes before anything is dropped. */
+  const LOOKS = renderDirectionHints(
+    { style: "cinematic", lightingStyle: "rembrandt" },
+    { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT, compactRows: new Set(["style", "lightingStyle"]) },
+  )
+
+  it("overflows the two shorter limits in full (non-vacuity)", () => {
+    const full = composeVideoPromptText(PROSE, DIRECTION, undefined, { subject: SUBJECT })!
+    expect(full.length).toBeGreaterThan(1500)
+  })
+
+  for (const [provider, cap] of [["kling", 1000], ["minimax", 1500], ["runway-kie", 1800]] as const) {
+    it(`${provider} (${cap}): fits, keeps the prose, every motion pick and every look pick (at least its short form)`, async () => {
+      expect(getMaxVideoPromptChars(provider)).toBe(cap)
+      const { res, queued } = await post({ ...BASE, provider, prompt: PROSE, direction: DIRECTION, subject: SUBJECT })
+      expect(res.statusCode).toBe(200)
+      const prompt = queued!.prompt as string
+      expect(prompt.length).toBeLessThanOrEqual(cap)
+      expect(prompt.startsWith(PROSE.trim())).toBe(true)
+      for (const term of TERMS) expect(prompt).toContain(term)
+      for (const look of LOOKS) expect(prompt.toLowerCase()).toContain(look.toLowerCase())
+    })
+  }
 })

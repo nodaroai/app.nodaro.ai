@@ -43,10 +43,10 @@
  */
 import type { PickerHintMode } from "./term.js"
 import { getFramingPromptHint, getFramingTerm } from "./framing.js"
-import { getLightingPromptHint, getLightingTerm } from "./lighting.js"
+import { LIGHTING_FIELD_BY_CATEGORY, getLighting, getLightingPromptHint, getLightingTerm } from "./lighting.js"
 import { getLensPromptHint, getLensTerm } from "./lens.js"
 import { getCameraFormatPromptHint, getCameraFormatTerm } from "./camera-format.js"
-import { getCameraMotionPromptHint, getCameraMotionTerm } from "./camera-motions.js"
+import { getCameraMotionPromptHint, getCameraMotionTerm, renderCameraMotionVideoHints } from "./camera-motions.js"
 import { getPosePromptHint, getPoseTerm } from "./pose.js"
 import {
   getCompositionEffectPromptHint,
@@ -65,16 +65,17 @@ import { getRenderQualityPromptHint, getRenderQualityTerm } from "./render-quali
 import { getSettingPromptHint, getSettingTerm } from "./setting.js"
 import { getEraPromptHint, getEraTerm } from "./era.js"
 import { getBackdropPromptHint, getBackdropTerm } from "./backdrop.js"
-import { buildActionFxHints } from "./action-fx.js"
-import { getTemporalPromptHint, getTemporalTerm } from "./temporal.js"
+import { buildActionFxHints, buildActionFxVideoHints } from "./action-fx.js"
+import { getTemporalPromptHint, getTemporalTerm, renderTemporalVideoHints } from "./temporal.js"
 import { renderTransitionBases } from "./transitions.js"
-import { getLoopSubjectPromptHint, getLoopSubjectTerm } from "./loop-subject.js"
+import { getLoopSubjectPromptHint, getLoopSubjectTerm, renderLoopSubjectVideoHints } from "./loop-subject.js"
 import { parseUserDirectionRef, type UserDirectionRefKind } from "./user-direction-refs.js"
 
 /** Which generation stages fold a dimension. */
 export type DirectionSurface = "image" | "video" | "both"
 /**
- * Verbosity family — the video policy folds `motion` compact, `look` full.
+ * Verbosity family — the video policy folds `look` full; every `motion` row
+ * renders `term (hint)` whatever the mode (its catalog's own video adapter).
  *
  * It is ALSO the body/section split (`prompt-style-section.ts`): `motion` stays
  * in the prompt body as shot prose, `look` moves to the `[style]` section. The
@@ -91,6 +92,36 @@ export type DirectionFamily = "look" | "motion"
  */
 export type DirectionStyleGroup = "film"
 
+/**
+ * What a row's clause is to a VIDEO prompt over its model's limit, which must
+ * shorten and then drop clauses (decided 2026-12-13), least important first
+ * ({@link DIRECTION_DROP_ORDER}):
+ *
+ *  - `look` — style, lighting, mood, colour, render, post-process and the like.
+ *    Every look clause shortens, then goes, before any other.
+ *  - `scene` — when and where: time of day, atmosphere, era, setting, backdrop.
+ *  - `framing` — what the frame holds: shot size, angle, coverage,
+ *    composition, vantage, pose, lens.
+ *  - `effect` — Loop Subject, Transition, the Temporal rows, Action FX.
+ *  - `camera` — the camera move, the last to go.
+ *
+ * Scene, framing, effect and camera are one rank: the fold drops the FEWEST of
+ * their clauses that make the prompt fit, and this order only decides between
+ * sets of as many clauses. `effect` and `camera` are exactly the motion family
+ * (`direction-registry.test.ts` pins every row). Read only by the video fold
+ * (`assemble-video-input.ts`); it changes no rendered text, and the image cap
+ * shed keeps the table order.
+ */
+export type DirectionDropGroup = "look" | "scene" | "framing" | "effect" | "camera"
+
+/** The drop groups, least important first: the order a video prompt over its limit gives them up in. */
+export const DIRECTION_DROP_ORDER: readonly DirectionDropGroup[] = ["look", "scene", "framing", "effect", "camera"]
+
+/** A drop group's place in {@link DIRECTION_DROP_ORDER}: higher = more important, kept longer. */
+export function directionDropImportance(group: DirectionDropGroup): number {
+  return DIRECTION_DROP_ORDER.indexOf(group)
+}
+
 export interface DirectionFieldSpec {
   /**
    * Wire key — also the `DirectionFields` property name and the canvas
@@ -103,7 +134,7 @@ export interface DirectionFieldSpec {
    * `/v1/generate-video` is accepted and simply contributes no hint.
    */
   readonly surface: DirectionSurface
-  /** Verbosity family. The video policy folds `motion` compact, `look` full. */
+  /** Verbosity family. The video policy folds `look` full; `motion` rows render `term (hint)` in every mode. */
   readonly family: DirectionFamily
   /**
    * `[style]`-section line for a `look` row. Omitted = the scene line. Meaningless
@@ -111,6 +142,18 @@ export interface DirectionFieldSpec {
    * rather than a required column with a null member.
    */
   readonly styleGroup?: DirectionStyleGroup
+  /**
+   * Which clauses a video prompt over its model's limit drops first
+   * ({@link DirectionDropGroup}). Required on every row, so a new dimension
+   * states where it stands rather than inheriting a default.
+   */
+  readonly dropGroup: DirectionDropGroup
+  /**
+   * A whole-catalog row whose ids span drop groups: the group of one id, read
+   * from its catalog entry's own field ({@link directionDropGroupFor}).
+   * `dropGroup` stays the row's group for an id the catalog does not have.
+   */
+  readonly dropGroupOfId?: (id: string) => DirectionDropGroup | undefined
   /** Ids honored per dimension. Extras are SLICED at render, never a 400. */
   readonly maxPicks: number
   /**
@@ -132,6 +175,14 @@ export interface DirectionFieldSpec {
    * `"image"`.
    */
   readonly render: (ids: readonly string[], mode: PickerHintMode, surface?: "image" | "video") => string[]
+  /**
+   * The row's shorter text, for a video prompt over its model's limit: what the
+   * row rendered before it read `term (hint)` — a compact pick as its bare term.
+   * Only the `motion` rows whose `render` gained the hint carry one. The video
+   * composer swaps a row to it before it drops any clause
+   * (`assemble-video-input.ts`, `bareRows` below). Absent = no shorter form.
+   */
+  readonly bare?: (ids: readonly string[], mode: PickerHintMode, surface?: "image" | "video") => string[]
 }
 
 // ── Render adapters (module-private) ────────────────────────────────────────
@@ -186,8 +237,38 @@ const viaMood = (ids: readonly string[], mode: PickerHintMode): string[] =>
 
 const framing = perId(getFramingPromptHint, getFramingTerm)
 const lighting = perId(getLightingPromptHint, getLightingTerm)
+
+/**
+ * A Lighting id's drop group: the group of the row its catalog entry belongs
+ * to (a time of day is a `timeOfDay` entry, so it ranks as a scene pick; every
+ * other Lighting entry is a look). The legacy `lightingId` takes any Lighting
+ * id, so its group follows the id (decided 2026-12-13), as `timeOfDay` and a
+ * wired Lighting picker do.
+ */
+function lightingIdDropGroup(id: string): DirectionDropGroup | undefined {
+  const entry = getLighting(id)
+  return entry === undefined ? undefined : directionDropGroup(LIGHTING_FIELD_BY_CATEGORY[entry.category])
+}
 const exposure = perId(getExposurePromptHint, getExposureTerm)
-const temporal = perId(getTemporalPromptHint, getTemporalTerm)
+/** The temporal rows' `bare` form: the bare term in compact, the hint in full. */
+const temporalBare = perId(getTemporalPromptHint, getTemporalTerm)
+
+/**
+ * THE MOTION FAMILY RENDERS `term (hint)` IN BOTH MODES. Every `motion` row below
+ * is wired to its catalog's own video adapter (`renderCameraMotionVideoHints`,
+ * `buildActionFxVideoHints`, `renderTemporalVideoHints`, `renderTransitionBases`,
+ * `renderLoopSubjectVideoHints`), each of which ignores the mode: in side-by-side
+ * video tests a bare compact term did not steer the model (a "truck left" became
+ * a pickup truck, "avalanche" did nothing), and the term followed by its
+ * model-facing hint did. These rows are `surface: "video"` only, so the image
+ * fold is untouched. The consequence is deliberate: `VIDEO_HINT_MODE_DEFAULT`'s
+ * `motion` half (and a caller's `hintMode` override) no longer changes any
+ * motion row — only the `look` half is mode-sensitive — and
+ * `direction-registry.test.ts` pins that invariance. Each of these rows (bar
+ * `transition`, which already read this way) keeps its earlier text as `bare`:
+ * the shorter form a video prompt over its model's limit falls back to before
+ * any clause is dropped (`assemble-video-input.ts`).
+ */
 
 /**
  * THE TABLE. Declaration order IS fold order (`DIRECTION_KEYS`), pinned by
@@ -205,88 +286,84 @@ const temporal = perId(getTemporalPromptHint, getTemporalTerm)
  * would wrongly suppress a legal second selection. Overlap is handled instead
  * by the exact-string dedupe in `renderDirectionHints`.
  *
- * SECOND MEANING OF POSITION — SURVIVAL, NOT STRING POSITION: BOTH cap-aware
- * assemblers — `assembleImageInput` (stills) and `composeVideoPromptText`
- * (video) — shed hint clauses from the TAIL of this order when a provider's
- * prompt cap overflows, through the one shared arithmetic in
- * `hint-shedding.ts`. So a row's position is its survival order under the cap on
- * EVERY surface: reordering rows for one surface silently changes what the other
- * drops first, and the row a video-surface reorder would most likely touch
- * (`cameraMotion`) leads the fold. What position is NOT any more is the clause's
- * place in the assembled STRING: every `look` row is lifted out of the body into
- * the trailing `[style]` section (`prompt-style-section.ts`), so a look clause
- * reads after every motion clause however early it folds. That is a consequence
- * of reusing the fold order, not a ranking — this table stays a compatibility
- * order; anything that needs a real importance ranking should add an explicit
- * priority column rather than reorder these rows.
+ * SECOND MEANING OF POSITION, ON STILLS ONLY — SURVIVAL: `assembleImageInput`
+ * sheds hint clauses from the TAIL of this order when a provider's prompt cap
+ * overflows (`hint-shedding.ts`), so on a still a row's position is its survival
+ * order. What position is NOT any more is the clause's place in the assembled
+ * STRING: every `look` row is lifted out of the body into the trailing `[style]`
+ * section (`prompt-style-section.ts`), so a look clause reads after every motion
+ * clause however early it folds. That is a consequence of reusing the fold
+ * order, not a ranking — this table stays a compatibility order, and the one
+ * real importance ranking is the `dropGroup` column (the priority column this
+ * note used to ask for): the video fold drops by it, never by row position.
  *
  * WHERE THIS TABLE SITS IN THE COMBINED ORDER: both assemblers fold the SUBJECT
- * channel (`subject-registry.ts`) BEFORE this one and shed the combined list
- * tail-first, so every direction row here is dropped before any subject clause.
- * Deliberate — see `hint-shedding.ts` for the argument.
+ * channel (`subject-registry.ts`) BEFORE this one, and both drop every direction
+ * clause here before any subject clause. Deliberate — see `hint-shedding.ts` for
+ * the argument.
  */
 export const DIRECTION_FIELDS = [
-  { key: "cameraMotion", surface: "video", family: "motion", maxPicks: 1, render: perId(getCameraMotionPromptHint, getCameraMotionTerm) },
+  { key: "cameraMotion", surface: "video", family: "motion", dropGroup: "camera", maxPicks: 1, render: renderCameraMotionVideoHints, bare: perId(getCameraMotionPromptHint, getCameraMotionTerm) },
 
   // Composition (the Framing catalog, one row per category).
-  { key: "shotSize", surface: "both", family: "look", maxPicks: 1, render: framing },
-  { key: "angle", surface: "both", family: "look", maxPicks: 1, render: framing },
-  { key: "coverage", surface: "both", family: "look", maxPicks: 1, render: framing },
-  { key: "composition", surface: "both", family: "look", maxPicks: 2, render: framing },
-  { key: "vantage", surface: "both", family: "look", maxPicks: 1, render: framing },
-  { key: "pose", surface: "both", family: "look", maxPicks: 1, render: perId(getPosePromptHint, getPoseTerm) },
-  { key: "compositionEffect", surface: "both", family: "look", maxPicks: 1, render: perId(getCompositionEffectPromptHint, getCompositionEffectTerm) },
+  { key: "shotSize", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: framing },
+  { key: "angle", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: framing },
+  { key: "coverage", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: framing },
+  { key: "composition", surface: "both", family: "look", dropGroup: "framing", maxPicks: 2, render: framing },
+  { key: "vantage", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: framing },
+  { key: "pose", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: perId(getPosePromptHint, getPoseTerm) },
+  { key: "compositionEffect", surface: "both", family: "look", dropGroup: "look", maxPicks: 1, render: perId(getCompositionEffectPromptHint, getCompositionEffectTerm) },
 
   // Camera.
-  { key: "cameraFormat", surface: "both", family: "look", styleGroup: "film", maxPicks: 1, render: perId(getCameraFormatPromptHint, getCameraFormatTerm) },
-  { key: "lens", surface: "both", family: "look", maxPicks: 1, render: perId(getLensPromptHint, getLensTerm) },
+  { key: "cameraFormat", surface: "both", family: "look", styleGroup: "film", dropGroup: "look", maxPicks: 1, render: perId(getCameraFormatPromptHint, getCameraFormatTerm) },
+  { key: "lens", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: perId(getLensPromptHint, getLensTerm) },
 
   // Exposure (stills only — a video's exposure rides its own temporal levers).
-  { key: "aperture", surface: "image", family: "look", maxPicks: 1, render: exposure },
-  { key: "shutterSpeed", surface: "image", family: "look", maxPicks: 1, render: exposure },
-  { key: "isoValue", surface: "image", family: "look", maxPicks: 1, render: exposure },
+  { key: "aperture", surface: "image", family: "look", dropGroup: "look", maxPicks: 1, render: exposure },
+  { key: "shutterSpeed", surface: "image", family: "look", dropGroup: "look", maxPicks: 1, render: exposure },
+  { key: "isoValue", surface: "image", family: "look", dropGroup: "look", maxPicks: 1, render: exposure },
 
   // Light (the Lighting catalog, one row per category).
-  { key: "timeOfDay", surface: "both", family: "look", maxPicks: 1, render: lighting },
-  { key: "lightingStyle", surface: "both", family: "look", maxPicks: 2, render: lighting },
-  { key: "lightingDirection", surface: "both", family: "look", maxPicks: 1, render: lighting },
-  { key: "lightingRatio", surface: "both", family: "look", maxPicks: 1, render: lighting },
-  { key: "colorTemperature", surface: "both", family: "look", maxPicks: 1, render: lighting },
-  { key: "colorLook", surface: "both", family: "look", styleGroup: "film", maxPicks: 1, userRef: "palette", render: perId(getColorLookPromptHint, getColorLookTerm) },
-  { key: "atmosphere", surface: "both", family: "look", maxPicks: 2, render: viaListBuilder(buildAtmosphereHints) },
-  { key: "postProcess", surface: "image", family: "look", maxPicks: 2, render: viaListBuilder(buildPostProcessHints) },
+  { key: "timeOfDay", surface: "both", family: "look", dropGroup: "scene", maxPicks: 1, render: lighting },
+  { key: "lightingStyle", surface: "both", family: "look", dropGroup: "look", maxPicks: 2, render: lighting },
+  { key: "lightingDirection", surface: "both", family: "look", dropGroup: "look", maxPicks: 1, render: lighting },
+  { key: "lightingRatio", surface: "both", family: "look", dropGroup: "look", maxPicks: 1, render: lighting },
+  { key: "colorTemperature", surface: "both", family: "look", dropGroup: "look", maxPicks: 1, render: lighting },
+  { key: "colorLook", surface: "both", family: "look", styleGroup: "film", dropGroup: "look", maxPicks: 1, userRef: "palette", render: perId(getColorLookPromptHint, getColorLookTerm) },
+  { key: "atmosphere", surface: "both", family: "look", dropGroup: "scene", maxPicks: 2, render: viaListBuilder(buildAtmosphereHints) },
+  { key: "postProcess", surface: "image", family: "look", dropGroup: "look", maxPicks: 2, render: viaListBuilder(buildPostProcessHints) },
 
   // Style.
-  { key: "style", surface: "both", family: "look", styleGroup: "film", maxPicks: 1, userRef: "moodboard", render: perIdBySurface(getStylePromptHint, getStyleVideoPromptHint, getStyleTerm) },
-  { key: "mood", surface: "both", family: "look", maxPicks: 2, render: viaMood },
-  { key: "aesthetic", surface: "both", family: "look", maxPicks: 2, render: viaStringBuilder(buildAestheticHints) },
-  { key: "photoGenre", surface: "image", family: "look", maxPicks: 1, render: perId(getPhotoGenrePromptHint, getPhotoGenreTerm) },
-  { key: "photographer", surface: "image", family: "look", maxPicks: 2, render: viaStringBuilder(buildPhotographerHints) },
-  { key: "renderQuality", surface: "image", family: "look", maxPicks: 1, render: perId(getRenderQualityPromptHint, getRenderQualityTerm) },
+  { key: "style", surface: "both", family: "look", styleGroup: "film", dropGroup: "look", maxPicks: 1, userRef: "moodboard", render: perIdBySurface(getStylePromptHint, getStyleVideoPromptHint, getStyleTerm) },
+  { key: "mood", surface: "both", family: "look", dropGroup: "look", maxPicks: 2, render: viaMood },
+  { key: "aesthetic", surface: "both", family: "look", dropGroup: "look", maxPicks: 2, render: viaStringBuilder(buildAestheticHints) },
+  { key: "photoGenre", surface: "image", family: "look", dropGroup: "look", maxPicks: 1, render: perId(getPhotoGenrePromptHint, getPhotoGenreTerm) },
+  { key: "photographer", surface: "image", family: "look", dropGroup: "look", maxPicks: 2, render: viaStringBuilder(buildPhotographerHints) },
+  { key: "renderQuality", surface: "image", family: "look", dropGroup: "look", maxPicks: 1, render: perId(getRenderQualityPromptHint, getRenderQualityTerm) },
 
   // Scene.
-  { key: "setting", surface: "both", family: "look", maxPicks: 1, render: perId(getSettingPromptHint, getSettingTerm) },
-  { key: "era", surface: "both", family: "look", styleGroup: "film", maxPicks: 1, render: perId(getEraPromptHint, getEraTerm) },
-  { key: "backdrop", surface: "both", family: "look", maxPicks: 1, render: perId(getBackdropPromptHint, getBackdropTerm) },
+  { key: "setting", surface: "both", family: "look", dropGroup: "scene", maxPicks: 1, render: perId(getSettingPromptHint, getSettingTerm) },
+  { key: "era", surface: "both", family: "look", styleGroup: "film", dropGroup: "scene", maxPicks: 1, render: perId(getEraPromptHint, getEraTerm) },
+  { key: "backdrop", surface: "both", family: "look", dropGroup: "scene", maxPicks: 1, render: perId(getBackdropPromptHint, getBackdropTerm) },
 
   // Motion & time.
-  { key: "actionFx", surface: "video", family: "motion", maxPicks: 2, render: viaListBuilder(buildActionFxHints) },
-  { key: "temporalSpeed", surface: "video", family: "motion", maxPicks: 1, render: temporal },
-  { key: "temporalFreeze", surface: "video", family: "motion", maxPicks: 1, render: temporal },
-  { key: "temporalDirection", surface: "video", family: "motion", maxPicks: 1, render: temporal },
-  { key: "temporalShutter", surface: "video", family: "motion", maxPicks: 1, render: temporal },
+  { key: "actionFx", surface: "video", family: "motion", dropGroup: "effect", maxPicks: 2, render: viaListBuilder(buildActionFxVideoHints), bare: viaListBuilder(buildActionFxHints) },
+  { key: "temporalSpeed", surface: "video", family: "motion", dropGroup: "effect", maxPicks: 1, render: renderTemporalVideoHints, bare: temporalBare },
+  { key: "temporalFreeze", surface: "video", family: "motion", dropGroup: "effect", maxPicks: 1, render: renderTemporalVideoHints, bare: temporalBare },
+  { key: "temporalDirection", surface: "video", family: "motion", dropGroup: "effect", maxPicks: 1, render: renderTemporalVideoHints, bare: temporalBare },
+  { key: "temporalShutter", surface: "video", family: "motion", dropGroup: "effect", maxPicks: 1, render: renderTemporalVideoHints, bare: temporalBare },
   // Wrapped: `renderTransitionBases`' third parameter is a row's option values,
   // not the surface `render` is handed.
-  { key: "transition", surface: "video", family: "motion", maxPicks: 2, render: (ids, mode) => renderTransitionBases(ids, mode) },
-  { key: "loopSubject", surface: "video", family: "motion", maxPicks: 1, render: perId(getLoopSubjectPromptHint, getLoopSubjectTerm) },
+  { key: "transition", surface: "video", family: "motion", dropGroup: "effect", maxPicks: 2, render: (ids, mode) => renderTransitionBases(ids, mode) },
+  { key: "loopSubject", surface: "video", family: "motion", dropGroup: "effect", maxPicks: 1, render: renderLoopSubjectVideoHints, bare: perId(getLoopSubjectPromptHint, getLoopSubjectTerm) },
 
   // ── LEGACY BLOCK — see the table doc above. Placed LAST, in today's exact
   //    `composePromptText` order, so every pre-registry caller is byte-identical.
-  { key: "framingId", surface: "both", family: "look", maxPicks: 1, render: framing },
-  { key: "framingAngleId", surface: "both", family: "look", maxPicks: 1, render: framing },
-  { key: "lightingId", surface: "both", family: "look", maxPicks: 1, render: lighting },
-  { key: "lensId", surface: "both", family: "look", maxPicks: 1, render: perId(getLensPromptHint, getLensTerm) },
-  { key: "cameraFormatId", surface: "both", family: "look", styleGroup: "film", maxPicks: 1, render: perId(getCameraFormatPromptHint, getCameraFormatTerm) },
+  { key: "framingId", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: framing },
+  { key: "framingAngleId", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: framing },
+  { key: "lightingId", surface: "both", family: "look", dropGroup: "look", dropGroupOfId: lightingIdDropGroup, maxPicks: 1, render: lighting },
+  { key: "lensId", surface: "both", family: "look", dropGroup: "framing", maxPicks: 1, render: perId(getLensPromptHint, getLensTerm) },
+  { key: "cameraFormatId", surface: "both", family: "look", styleGroup: "film", dropGroup: "look", maxPicks: 1, render: perId(getCameraFormatPromptHint, getCameraFormatTerm) },
 ] as const satisfies ReadonlyArray<DirectionFieldSpec>
 
 /**
@@ -360,12 +437,29 @@ export interface DirectionRenderOptions {
    * exactly like an unknown catalog id. Absent = no reference resolves.
    */
   readonly refs?: ReadonlyMap<string, string>
+  /**
+   * Keys of the rows to render in their shorter `bare` form — the video
+   * composer's over-limit fallback (`assemble-video-input.ts`). A row with no
+   * `bare` form ignores it. Absent = every row renders as usual.
+   */
+  readonly bareRows?: ReadonlySet<string>
+  /**
+   * Keys of the `look`-family rows to render `compact` whatever `mode` says —
+   * the video composer's over-limit shorter form for a stored look, scene or
+   * framing pick (`close-up` for `close-up shot, the subject's face fills the
+   * frame`). Absent = every row renders in `mode`.
+   */
+  readonly compactRows?: ReadonlySet<string>
 }
 
 /** Image policy: full clause for every dimension (today's behavior). */
 export const IMAGE_HINT_MODE_DEFAULT: DirectionHintMode = "full"
 
-/** Video policy: full look clauses, compact motion terms. */
+/**
+ * Video policy: full look clauses. The `motion` half is kept for the type and
+ * for callers that pass it through, but no motion row reads it any more — each
+ * renders `term (hint)` in both modes (see the note above the table).
+ */
 export const VIDEO_HINT_MODE_DEFAULT: DirectionHintMode = { look: "full", motion: "compact" }
 
 export function modeForFamily(mode: DirectionHintMode, family: DirectionFamily): PickerHintMode {
@@ -427,16 +521,92 @@ function renderRow(
   mode: PickerHintMode,
   surface: "image" | "video",
   refs: ReadonlyMap<string, string> | undefined,
+  bare: boolean,
 ): string[] {
+  const render = bare && spec.bare !== undefined ? spec.bare : spec.render
   if (spec.userRef === undefined || !ids.some((id) => parseUserDirectionRef(id) !== null)) {
-    return spec.render(ids, mode, surface)
+    return render(ids, mode, surface)
   }
   return ids.flatMap((id) => {
     const ref = parseUserDirectionRef(id)
-    if (ref === null) return spec.render([id], mode, surface)
+    if (ref === null) return render([id], mode, surface)
     const clause = ref.kind === spec.userRef ? refs?.get(id) : undefined
     return clause ? [clause] : []
   })
+}
+
+/**
+ * The `look`-family rows of `direction` that `surface` folds, in table order —
+ * the rows the video composer may render `compact` (`compactRows`), one row at
+ * a time, when a prompt is over its model's limit. A row with no picks is left
+ * out; a row whose compact text is no shorter is the caller's to skip.
+ */
+export function compactableDirectionKeys(
+  direction: DirectionFields | undefined,
+  surface: "image" | "video",
+): string[] {
+  if (!direction) return []
+  const keys: string[] = []
+  for (const spec of DIRECTION_SPECS) {
+    if (spec.family !== "look") continue
+    if (spec.surface !== "both" && spec.surface !== surface) continue
+    const ids = normalizeDirectionIds((direction as Record<string, unknown>)[spec.key], spec.maxPicks)
+    if (ids.length > 0) keys.push(spec.key)
+  }
+  return keys
+}
+
+/**
+ * The rows of `direction` that `surface` folds and that have a shorter `bare`
+ * form, in table order — what the video composer may swap, one row at a time,
+ * when a prompt is over its model's limit. A row with no picks is left out.
+ */
+export function bareDirectionKeys(
+  direction: DirectionFields | undefined,
+  surface: "image" | "video",
+): string[] {
+  if (!direction) return []
+  const keys: string[] = []
+  for (const spec of DIRECTION_SPECS) {
+    if (spec.bare === undefined) continue
+    if (spec.surface !== "both" && spec.surface !== surface) continue
+    const ids = normalizeDirectionIds((direction as Record<string, unknown>)[spec.key], spec.maxPicks)
+    if (ids.length > 0) keys.push(spec.key)
+  }
+  return keys
+}
+
+const DROP_GROUP_BY_KEY: ReadonlyMap<string, DirectionDropGroup> = new Map(
+  DIRECTION_SPECS.map((spec) => [spec.key, spec.dropGroup]),
+)
+
+/**
+ * The drop group of a registry row, by key — `undefined` for a key the table
+ * does not have. The video fold reads it per rendered clause
+ * (`DirectionHintClause.key`), and the wired-picker hint builder per picker
+ * value field.
+ */
+export function directionDropGroup(key: string): DirectionDropGroup | undefined {
+  return DROP_GROUP_BY_KEY.get(key)
+}
+
+const SPEC_BY_KEY: ReadonlyMap<string, DirectionFieldSpec> = new Map(DIRECTION_SPECS.map((spec) => [spec.key, spec]))
+
+/**
+ * The drop group of a row as `direction` fills it: its `dropGroup`, except on
+ * a whole-catalog row whose ids span groups (`lightingId`), where each picked
+ * id takes its own catalog entry's group and the row the most important of
+ * them. The video fold reads this per rendered clause.
+ */
+export function directionDropGroupFor(key: string, direction: DirectionFields | undefined): DirectionDropGroup | undefined {
+  const spec = SPEC_BY_KEY.get(key)
+  if (spec === undefined) return undefined
+  if (spec.dropGroupOfId === undefined || direction === undefined) return spec.dropGroup
+  const groups = normalizeDirectionIds((direction as Record<string, unknown>)[key], spec.maxPicks)
+    .map((id) => spec.dropGroupOfId!(id))
+    .filter((group): group is DirectionDropGroup => group !== undefined)
+  if (groups.length === 0) return spec.dropGroup
+  return groups.reduce((a, b) => (directionDropImportance(b) > directionDropImportance(a) ? b : a))
 }
 
 /** The rows a given generation stage folds, in table order. */
@@ -475,7 +645,9 @@ export function renderDirectionHintClauses(
       spec.maxPicks,
     )
     if (ids.length === 0) continue
-    for (const hint of renderRow(spec, ids, modeForFamily(mode, spec.family), opts.surface, opts.refs)) {
+    const bare = opts.bareRows?.has(spec.key) === true
+    const rowMode = opts.compactRows?.has(spec.key) === true ? "compact" : modeForFamily(mode, spec.family)
+    for (const hint of renderRow(spec, ids, rowMode, opts.surface, opts.refs, bare)) {
       if (hint.length > 0 && !seen.has(hint)) {
         seen.add(hint)
         out.push({

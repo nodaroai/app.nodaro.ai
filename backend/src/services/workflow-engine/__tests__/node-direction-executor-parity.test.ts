@@ -99,15 +99,24 @@ describe("canvas node-data direction: the VIDEO executors fold the stored ids", 
       expect(source, `execute-node must call \`${lever}\`. ${VIDEO_FIX_HINT}`).toContain(lever)
     }
     // Reading them without folding them is the silent half of the failure.
-    const folds = source.split("composeVideoPromptText(").length - 1
-    expect(folds, `execute-node must fold via composeVideoPromptText twice. ${VIDEO_FIX_HINT}`)
-      .toBeGreaterThanOrEqual(2)
+    // `foldVideoPrompt` is the one video fold (the orchestrator's too): i2v,
+    // t2v, v2v and extend-video each call it.
+    const folds = source.split("foldVideoPrompt(").length - 1
+    expect(folds, `execute-node must fold via foldVideoPrompt in i2v, t2v, v2v and extend. ${VIDEO_FIX_HINT}`)
+      .toBeGreaterThanOrEqual(4)
+    // …and every one of them against the model's limit, read from the one
+    // source the routes and the orchestrator read: a fold without it hands an
+    // over-limit prompt to the order-blind provider clamp.
+    const limits = source.split("videoPromptCeilingFor(").length - 1
+    expect(limits, `execute-node must read the limit through videoPromptCeilingFor in i2v, t2v, v2v and extend. ${VIDEO_FIX_HINT}`)
+      .toBeGreaterThanOrEqual(4)
   })
 
-  it("the video preview assembler folds through the same composer", () => {
+  it("the video preview assembler folds through the same composer, with the same limit", () => {
     const source = readFileSync(join(REPO_ROOT, "frontend/src/lib/video-prompt-assembly.ts"), "utf8")
     for (const call of [
-      "composeVideoPromptText(",
+      "foldVideoPrompt(",
+      "videoPromptCeilingFor(",
       "readDirectionFields(data.direction)",
       "readStructuredFields(data.structured)",
     ]) {

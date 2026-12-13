@@ -19,6 +19,7 @@
 
 import { resolveTerm, type PickerHintMode } from "./term.js"
 import { overlayEntry } from "./catalog-overlay.js"
+import { renderTermWithHint } from "./term-with-hint.js"
 
 export type ActionFxCategory =
   | "disaster"
@@ -290,6 +291,23 @@ export function buildActionFxHints(value: unknown, mode: PickerHintMode = "full"
     if (hint) hints.push(hint)
   }
   return hints
+}
+
+/**
+ * The Action FX picks as a VIDEO prompt reads them — the same 1–2 distinct ids
+ * as `buildActionFxHints`, each rendered `<term> (<hint body>)` (see
+ * `term-with-hint.ts`), the same text in both hint modes. The bare term is a
+ * noun the model reads as a scenery tag ("avalanche" rendered nothing in
+ * side-by-side video tests); the hint describes the EVENT, and with it the
+ * model performs it. Wired into the direction registry's `actionFx` row.
+ */
+export function buildActionFxVideoHints(value: unknown, _mode: PickerHintMode = "full"): string[] {
+  const out: string[] = []
+  for (const id of pickActionFxIds(value)) {
+    const fragment = renderTermWithHint(getActionFxTerm(id), getActionFxPromptHint(id))
+    if (fragment.length > 0) out.push(fragment)
+  }
+  return out
 }
 
 /**

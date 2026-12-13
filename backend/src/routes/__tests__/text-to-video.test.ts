@@ -80,12 +80,15 @@ import { assembleVideoConnectedReferences } from "../generate-video.js"
 import {
   getStylePromptHint,
   getStyleVideoPromptHint,
+  getCameraMotionTerm,
 } from "@nodaro/prompts/pickers"
+import { getPersonPromptHint, getPersonTerm } from "@nodaro/prompts/person"
 import {
   composeVideoPromptText,
 } from "@nodaro/prompts/assembly"
 import {
   renderDirectionHints,
+  directionDropGroup,
   VIDEO_HINT_MODE_DEFAULT,
 } from "@nodaro/prompts/prompt-builder"
 import { getMaxVideoPromptChars } from "@nodaro/shared/models"
@@ -588,6 +591,21 @@ describe("POST /v1/text-to-video — the direction channel", () => {
     )
   })
 
+  it("folds a subject at FULL verbosity — no start frame on this lane, the prompt is the only carrier", async () => {
+    mockJobInsert({ data: { id: "job-subj" }, error: null })
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/text-to-video",
+      payload: { prompt: "a knight rides", userId: USER, subject: { type: "woman" } },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(vi.mocked(videoQueue.add).mock.calls.at(-1)![1].prompt).toBe(
+      `a knight rides. ${getPersonPromptHint("woman")}`,
+    )
+    // Non-vacuity: the start-frame lane's compact term is a different string.
+    expect(getPersonTerm("woman")).not.toBe(getPersonPromptHint("woman"))
+  })
+
   it("is byte-identical when `direction` is absent", async () => {
     mockJobInsert({ data: { id: "job-nodir" }, error: null })
     await app.inject({
@@ -721,10 +739,11 @@ describe("POST /v1/text-to-video — the direction channel", () => {
           "a grizzled dockworker in his sixties, close-cropped white beard, deep crow's feet, an oilskin jacket patched at both elbows, forearms tattooed with faded anchors",
       },
     ]
-    // Sized so that the PROSE plus the framing fits well under 7000 on its own —
-    // the overflow is the direction fold's doing, and the shed's job is to give
-    // exactly it back.
-    const TAIL = "The waves are loud. ".repeat(280)
+    // Sized so that the PROSE plus the framing fits under 7000 on its own (by
+    // 124) — the overflow is the direction fold's doing, and the shed's job is
+    // to give exactly it back. Every pick in its short form still overflows, so
+    // the shed drops looks too.
+    const TAIL = "The waves are loud. ".repeat(297)
     const REF_PROSE = `@kira:1 walks the seawall at dusk. ${TAIL}`
     const CAP = getMaxVideoPromptChars("minimax-h3")
     const HINTS = renderDirectionHints(BIG_DIRECTION, {
@@ -741,6 +760,19 @@ describe("POST /v1/text-to-video — the direction channel", () => {
         referenceVideoCount: 0,
         referenceAudioCount: 0,
       }).prompt
+
+    /** Every pick the fold dropped is a look; every other pick stayed, at least in its short form. */
+    const expectOnlyLooksDropped = (prompt: string) => {
+      const keys = Object.keys(BIG_DIRECTION) as (keyof typeof BIG_DIRECTION)[]
+      const reads = (key: keyof typeof BIG_DIRECTION) =>
+        [
+          renderDirectionHints({ [key]: BIG_DIRECTION[key] }, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT }),
+          renderDirectionHints({ [key]: BIG_DIRECTION[key] }, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT, bareRows: new Set([key]), compactRows: new Set([key]) }),
+        ].some((texts) => texts.every((t) => prompt.includes(t)))
+      const dropped = keys.filter((key) => !reads(key))
+      expect(dropped.length).toBeGreaterThan(0)
+      expect(dropped.map((key) => directionDropGroup(key))).toEqual(dropped.map(() => "look"))
+    }
 
     it("sheds on the FRAMED length, so the bindings and the prose both survive", async () => {
       // NON-VACUITY (1): the unshed fold really would have overflowed.
@@ -777,9 +809,14 @@ describe("POST /v1/text-to-video — the direction channel", () => {
 
       // The user's prose survives in full…
       expect(prompt).toContain(TAIL.trim())
-      // …and only trailing hints paid: the first-folded one stayed.
-      expect(prompt).toContain(HINTS[0])
-      expect(prompt).not.toContain(HINTS[HINTS.length - 1])
+      // …the camera move stayed, shortened to its bare term first (an over-limit
+      // prompt shortens before it drops)…
+      expect(prompt).not.toContain(HINTS[0])
+      expect(prompt).toContain(getCameraMotionTerm("handheld"))
+      // …and only looks paid (decided 2026-12-13): the time of day, the
+      // atmosphere and the setting are scene picks and stayed, like the shot
+      // size and the angle, each at least in its short form.
+      expectOnlyLooksDropped(prompt)
     })
 
     it("leaves an under-cap framed run byte-identical to the capless fold", async () => {

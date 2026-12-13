@@ -4442,8 +4442,11 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > render no clause — only base-catalog ids fold). The video runs take the same
 > object and add the motion dimensions (`cameraMotion`, which folds first,
 > `actionFx`, the `temporal*` keys, `transition`, `loopSubject`); motion
-> dimensions render as short terms and stay in the prompt body, where look
-> dimensions render full clauses in the `[style]:` section, and
+> dimensions render as `term (description)` and stay in the prompt body (over the
+> model's prompt limit every look, scene and framing clause takes its compact
+> form and all motion but `transition` falls back to the bare term before any
+> clause is dropped; every look clause is dropped before a scene, framing or
+> motion clause, and of those the fewest go, the camera move last), where look dimensions render full clauses in the `[style]:` section, and
 > a stills-only key sent to a video run is accepted and simply contributes
 > nothing, so one look map serves both surfaces. `run("extend-video", …)` has no
 > `direction` — its prompt continues an existing clip. Full key list and

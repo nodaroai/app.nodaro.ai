@@ -5,6 +5,10 @@ import {
   DIRECTION_ARRAY_CEILING,
   IMAGE_HINT_MODE_DEFAULT,
   VIDEO_HINT_MODE_DEFAULT,
+  DIRECTION_DROP_ORDER,
+  directionDropGroup,
+  directionDropGroupFor,
+  directionDropImportance,
   directionFieldsForSurface,
   modeForFamily,
   renderDirectionHints,
@@ -17,7 +21,7 @@ import {
   FRAMING_FIELD_BY_CATEGORY,
   type FramingCategory,
 } from "../framing.js"
-import { buildLightingHints, getLightingPromptHint } from "../lighting.js"
+import { LIGHTINGS, LIGHTING_FIELD_BY_CATEGORY, buildLightingHints, getLightingPromptHint } from "../lighting.js"
 import { buildExposureHints } from "../exposure-settings.js"
 import { getLensPromptHint } from "../lens.js"
 import { getCameraFormatPromptHint } from "../camera-format.js"
@@ -26,7 +30,7 @@ import { buildAestheticHints } from "../aesthetic.js"
 import { buildPhotographerHints } from "../photographer.js"
 import { buildAtmosphereHints } from "../atmosphere.js"
 import { getStylePromptHint, getStyleTerm, getStyleVideoPromptHint } from "../style.js"
-import { getCameraMotionPromptHint, getCameraMotionTerm } from "../camera-motions.js"
+import { getCameraMotionPromptHint, getCameraMotionTerm, getCameraMotionVideoHint, renderCameraMotionVideoHints } from "../camera-motions.js"
 
 /**
  * The direction registry is the platform-owned contract for the flat
@@ -177,6 +181,91 @@ describe("DIRECTION_FIELDS — table integrity", () => {
     for (const [category, field] of Object.entries(FRAMING_FIELD_BY_CATEGORY)) {
       expect(byKey.get(field), field).toBe(getFramingCategoryLimit(category as FramingCategory))
     }
+  })
+
+  // ── DROP GROUPS (decided 2026-12-13) ─────────────────────────────────────
+  // A video prompt over its model's limit shortens, then drops, every `look`
+  // clause before any other; then scene, framing, effects and the camera move
+  // rank together, the fewest picks first and this order between sets as
+  // large. The effect and camera groups ARE the motion family. Every row is
+  // pinned below, so a new row must take a side here, and a move between groups
+  // is a behaviour change the changeset has to say.
+  it("orders the groups least important first, the camera move last", () => {
+    expect(DIRECTION_DROP_ORDER).toEqual(["look", "scene", "framing", "effect", "camera"])
+    expect(DIRECTION_DROP_ORDER.map(directionDropImportance)).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it("puts exactly the motion family in the effect and camera groups, and every row's group in the order", () => {
+    for (const spec of DIRECTION_FIELDS) {
+      expect(DIRECTION_DROP_ORDER, spec.key).toContain(spec.dropGroup)
+      expect(spec.dropGroup === "effect" || spec.dropGroup === "camera", spec.key).toBe(spec.family === "motion")
+      expect(directionDropGroup(spec.key), spec.key).toBe(spec.dropGroup)
+    }
+    expect(directionDropGroup("not-a-row")).toBeUndefined()
+  })
+
+  it("gives lightingId, and only it, a group per id, from each Lighting entry's own field", () => {
+    expect(DIRECTION_FIELDS.filter((f) => "dropGroupOfId" in f).map((f) => f.key)).toEqual(["lightingId"])
+    for (const entry of LIGHTINGS) {
+      const group = directionDropGroupFor("lightingId", { lightingId: entry.id })
+      expect(group, entry.id).toBe(directionDropGroup(LIGHTING_FIELD_BY_CATEGORY[entry.category]))
+      expect(group, entry.id).toBe(entry.category === "time-of-day" ? "scene" : "look")
+    }
+    // An id the catalog does not have, or no pick: the row's own group.
+    expect(directionDropGroupFor("lightingId", { lightingId: "not-a-lighting" })).toBe("look")
+    expect(directionDropGroupFor("lightingId", undefined)).toBe("look")
+    expect(directionDropGroupFor("timeOfDay", { timeOfDay: "night" })).toBe("scene")
+  })
+
+  it("pins every row's group", () => {
+    const byGroup = (group: string) => DIRECTION_FIELDS.filter((f) => f.dropGroup === group).map((f) => f.key)
+    expect(byGroup("camera")).toEqual(["cameraMotion"])
+    expect(byGroup("effect")).toEqual([
+      "actionFx",
+      "temporalSpeed",
+      "temporalFreeze",
+      "temporalDirection",
+      "temporalShutter",
+      "transition",
+      "loopSubject",
+    ])
+    expect(byGroup("framing")).toEqual([
+      "shotSize",
+      "angle",
+      "coverage",
+      "composition",
+      "vantage",
+      "pose",
+      "lens",
+      // The legacy whole-catalog keys follow their canonical rows: framingId is
+      // the whole Framing catalog, lensId the Lens catalog.
+      "framingId",
+      "framingAngleId",
+      "lensId",
+    ])
+    expect(byGroup("scene")).toEqual(["timeOfDay", "atmosphere", "setting", "era", "backdrop"])
+    // Everything else is a look; the list is pinned so a new row is placed on purpose.
+    expect(byGroup("look")).toEqual([
+      "compositionEffect",
+      "cameraFormat",
+      "aperture",
+      "shutterSpeed",
+      "isoValue",
+      "lightingStyle",
+      "lightingDirection",
+      "lightingRatio",
+      "colorTemperature",
+      "colorLook",
+      "postProcess",
+      "style",
+      "mood",
+      "aesthetic",
+      "photoGenre",
+      "photographer",
+      "renderQuality",
+      "lightingId",
+      "cameraFormatId",
+    ])
   })
 })
 
@@ -386,8 +475,33 @@ describe("hint modes", () => {
       { cameraMotion: "handheld", style: "anime" },
       { ...VIDEO, mode: VIDEO_HINT_MODE_DEFAULT },
     )
-    // cameraMotion leads (motion → compact term); style follows (look → full).
-    expect(hints).toEqual([getCameraMotionTerm("handheld"), getStyleVideoPromptHint("anime")])
+    // cameraMotion leads (motion → `term (hint)`); style follows (look → full).
+    expect(hints).toEqual([renderCameraMotionVideoHints(["handheld"])[0], getStyleVideoPromptHint("anime")])
     expect(hints[0]).not.toBe(getCameraMotionPromptHint("handheld"))
+    expect(hints[0]).toBe(
+      `${getCameraMotionTerm("handheld")} (${getCameraMotionVideoHint("handheld")})`,
+    )
+  })
+
+  it("renders EVERY motion row identically in every mode — only the look half is mode-sensitive", () => {
+    // The motion family renders `term (hint)` through each catalog's own video
+    // adapter, so neither `VIDEO_HINT_MODE_DEFAULT.motion` nor a caller's
+    // `hintMode` override can change it. One real id per motion row.
+    const motion = {
+      cameraMotion: "truck-left",
+      actionFx: ["avalanche", "lightning-bolt"],
+      temporalSpeed: "speed-ramp",
+      temporalFreeze: "bullet-time",
+      temporalDirection: "reverse",
+      temporalShutter: "motion-blur",
+      transition: "match-cut",
+      loopSubject: "ocean-waves",
+    } as const
+    const modes = ["full", "compact", { look: "full", motion: "compact" }, { look: "compact", motion: "full" }] as const
+    const renders = modes.map((mode) => renderDirectionHints(motion, { ...VIDEO, mode }))
+    for (const r of renders) expect(r).toEqual(renders[0])
+    // Every motion fragment is `term (…)`, never the bare term.
+    expect(renders[0]!.length).toBe(9)
+    for (const fragment of renders[0]!) expect(fragment).toMatch(/^[^()]+ \(.+\)$/s)
   })
 })

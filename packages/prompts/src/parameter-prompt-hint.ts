@@ -25,16 +25,16 @@ import { getLensPromptHint, getLensTerm } from "./lens.js"
 import { getCameraFormatPromptHint, getCameraFormatTerm } from "./camera-format.js"
 import { getColorLookPromptHint, getColorLookTerm } from "./color-look.js"
 import { buildAtmosphereHints } from "./atmosphere.js"
-import { buildActionFxHints } from "./action-fx.js"
+import { buildActionFxHints, buildActionFxVideoHints } from "./action-fx.js"
 import { getStylePromptHint, getStyleTerm, getStyleVideoPromptHint } from "./style.js"
 import { getSettingPromptHint, getSettingTerm } from "./setting.js"
-import { getLoopSubjectPromptHint, getLoopSubjectTerm } from "./loop-subject.js"
+import { getLoopSubjectPromptHint, getLoopSubjectTerm, renderLoopSubjectVideoHints } from "./loop-subject.js"
 import { buildPersonHints } from "./person.js"
 import { buildMoodHints } from "./mood.js"
 import { buildPoseHints } from "./pose.js"
 import { buildStylingHints } from "./styling.js"
-import { buildTemporalHints } from "./temporal.js"
-import { composeCameraMotionHintFromConnections } from "./camera-motions.js"
+import { buildTemporalHints, buildTemporalVideoHints } from "./temporal.js"
+import { composeCameraMotionHintFromConnections, composeCameraMotionVideoHintFromConnections } from "./camera-motions.js"
 import { joinHintFragments } from "./hint-join.js"
 import { composeTransitionHintFromConnections, readTransitionOptionValues, type TransitionDuration, type TransitionIntensity, type TransitionPosition, type TransitionTiming } from "./transitions.js"
 import { composeCharacterFxHintFromConnections, type CharacterFxDuration, type CharacterFxIntensity, type CharacterFxPosition, type CharacterFxTiming } from "./character-fx.js"
@@ -59,6 +59,25 @@ import { buildVoiceCharacterHints } from "./voice-character.js"
 import { buildVoiceDeliveryHints } from "./voice-delivery.js"
 import { getPickerCatalog } from "./picker-catalogs.js"
 import { resolveTerm, type PickerHintMode } from "./term.js"
+import { renderTermWithHint } from "./term-with-hint.js"
+
+/**
+ * The picker node types that read differently on a video consumer in `compact`
+ * mode: `term (hint)` instead of the bare term (see `getParameterPromptHint`'s
+ * SURFACE note). A picker's own "will inject" preview asks this set before it
+ * previews on the video surface, so no other picker's preview changes.
+ */
+export const VIDEO_TERM_WITH_HINT_PICKER_TYPES: ReadonlySet<string> = new Set([
+  "camera-motion",
+  "action-fx",
+  "temporal",
+  "loop-subject",
+])
+
+/** The single-dimension picker types whose pick renders `term (hint)` on a video
+ *  consumer (the multi-dimension ones — Action FX, Temporal — and Camera Motion
+ *  are dispatched by their own builders). */
+const VIDEO_TERM_WITH_HINT_SINGLE_DIM: ReadonlySet<string> = new Set(["loop-subject"])
 
 
 function asStr(v: unknown): string {
@@ -140,6 +159,17 @@ function withCustomText(data: Record<string, unknown>, mainHint: string): string
 }
 
 /**
+ * A picker node's own free text — its `preText` and `postText`, joined exactly
+ * as {@link getParameterPromptHint} joins them around the catalog fragment
+ * (`""` when the node has neither). What a video prompt over its model's limit
+ * keeps of a wired picker it drops: the catalog fragment goes, the words the
+ * user typed stay (`wired-video-hint.ts`).
+ */
+export function getParameterCustomText(node: HintNodeLike | undefined): string {
+  return withCustomText((node?.data ?? {}) as Record<string, unknown>, "")
+}
+
+/**
  * The node-level hint mode a picker declares via `data.hintMode`.
  *
  * Only the two documented values count; anything else (a stale value, a typo,
@@ -181,24 +211,141 @@ const MOTION_INTENSITY_HINTS: Readonly<Record<string, { readonly full: string; r
  * same way in both modes.
  *
  * SURFACE — `opts.surface: "video"` is for a caller folding the hint into ONE
- * video consumer's prompt (the canvas's video nodes): a Style node then injects
- * its video wording (`getStyleVideoPromptHint`). Absent (or `"image"`) is the
- * output this function always returned — what a still, a `{Label}` reference
- * and every preview of the node's own text read, since a node's own output
- * text has no single consumer. Every other node type ignores it.
+ * video consumer's prompt (the canvas's video nodes). Two node families read it:
+ *  - a Style node injects its video wording (`getStyleVideoPromptHint`);
+ *  - a COMPACT motion picker (Camera Motion, Action FX, Temporal, Loop Subject)
+ *    injects `term (hint)` (Camera Motion: `term (videoHint)`), the fragment the
+ *    direction registry's video rows fold for a stored `direction.<field>`,
+ *    because a bare term did not steer the video model. A `full` motion picker
+ *    sends its full text on video too, byte for byte what it sent before (the
+ *    approved camera paragraphs included), so the Full / Compact lever means the
+ *    same on every surface. Only the picker wired into the consumer reads it
+ *    this way: one nested in a composer's start/end state keeps its own text.
+ * Absent (or `"image"`) is the output this function always returned — what a
+ * still, a `{Label}` reference and every preview of the node's own text read,
+ * since a node's own output text has no single consumer. Every other node type
+ * ignores it.
  */
 export function getParameterPromptHint(
   node: HintNodeLike | undefined,
   ctx?: HintGraphContext,
   opts?: ParameterHintOptions,
 ): string {
-  return resolveParameterHint(node, ctx, undefined, opts?.surface === "video" ? "video" : "image")
+  return resolveParameterHint(
+    node,
+    ctx,
+    undefined,
+    opts?.surface === "video" ? "video" : "image",
+    opts?.bareMotionTerms === true,
+  )
 }
 
 /** How `getParameterPromptHint` resolves a node. */
 export interface ParameterHintOptions {
   /** The stage the hint is folded into. Absent = `"image"`. */
   readonly surface?: "image" | "video"
+  /**
+   * On `surface: "video"`, a compact motion picker (Camera Motion, Action FX,
+   * Temporal, Loop Subject) reads its bare term instead of `term (hint)` — the
+   * text it read before the video form, and what a video prompt over its
+   * model's limit falls back to before any clause is dropped
+   * (`assemble-video-input.ts`). Every other node, and every other surface,
+   * ignores it.
+   */
+  readonly bareMotionTerms?: boolean
+}
+
+/** The node types whose hint composes the nodes wired into their start and end state. */
+const STATE_COMPOSER_TYPES: ReadonlySet<string> = new Set(["camera-motion", "transition"])
+
+/**
+ * The hints of the nodes wired into a composer's `startState` / `endState`, in
+ * edge order, each resolved by `resolve` (an empty hint contributes nothing).
+ * The walk passes no graph to a nested node — the start/end inputs are
+ * themselves parameter nodes, and not recursing keeps it cycle-safe.
+ */
+function collectStateHints(
+  node: HintNodeLike,
+  ctx: HintGraphContext,
+  resolve: (src: HintNodeLike) => string,
+): { start: string[]; end: string[] } {
+  const start: string[] = []
+  const end: string[] = []
+  for (const edge of ctx.edges) {
+    if (edge.target !== node.id) continue
+    if (edge.targetHandle !== "startState" && edge.targetHandle !== "endState") continue
+    const src = ctx.nodes.find((n) => n.id === edge.source)
+    if (!src) continue
+    const hint = resolve(src)
+    if (!hint) continue
+    ;(edge.targetHandle === "startState" ? start : end).push(hint)
+  }
+  return { start, end }
+}
+
+/**
+ * The nodes wired into a composer's start/end state that keep their own text
+ * whatever the composer reads: they resolve in `mode` (the composer's own mode)
+ * when `keeps` says so, while the composer itself reads another form. Internal
+ * to the package, like the two helpers below: the `picker-catalogs` entry
+ * re-exports this module by name and leaves the three out.
+ */
+export interface KeepNestedForm {
+  readonly mode: PickerHintMode
+  readonly keeps: (node: HintNodeLike) => boolean
+}
+
+/**
+ * A picker's hint as {@link getParameterPromptHint} resolves it, with the nodes
+ * `keepNested` names held at their own form inside a composer (Camera Motion,
+ * Transition). The video fold's shorter forms of a wired composer
+ * (`wired-video-hint.ts`) read it, so text the user wired into a start or end
+ * state reads the same in every form. Internal to the package.
+ */
+export function getParameterPromptHintKeepingNested(
+  node: HintNodeLike | undefined,
+  ctx: HintGraphContext | undefined,
+  opts: ParameterHintOptions,
+  keepNested: KeepNestedForm,
+): string {
+  return resolveParameterHint(
+    node,
+    ctx,
+    undefined,
+    opts.surface === "video" ? "video" : "image",
+    opts.bareMotionTerms === true,
+    keepNested,
+  )
+}
+
+/**
+ * What a picker's hint keeps of the user's own words, in the order the hint
+ * reads them: its pre text, then — for a composer (Camera Motion, Transition)
+ * given the graph — each node wired into its start state, then its end state,
+ * then its post text. A wired node `keeps` names counts whole (its hint as the
+ * composer resolves it); any other counts only its own pre/post text. Joined as
+ * the hint joins its fragments; `""` when there is none. Internal to the
+ * package (`wiredPickerHint` reads it).
+ */
+export function getParameterKeptText(
+  node: HintNodeLike | undefined,
+  ctx: HintGraphContext | undefined,
+  opts: ParameterHintOptions,
+  keeps: (node: HintNodeLike) => boolean,
+): string {
+  const data = (node?.data ?? {}) as Record<string, unknown>
+  const pre = asStr(data.preText).trim()
+  const post = asStr(data.postText).trim()
+  const nested: string[] = []
+  if (node?.type !== undefined && STATE_COMPOSER_TYPES.has(node.type) && ctx !== undefined) {
+    const mode = readHintMode(data) ?? "full"
+    const surface = opts.surface === "video" ? "video" : "image"
+    const { start, end } = collectStateHints(node, ctx, (src) =>
+      keeps(src) ? resolveParameterHint(src, undefined, mode, surface) : resolveParameterHint(src, undefined, mode, surface) && getParameterCustomText(src),
+    )
+    nested.push(...start, ...end)
+  }
+  return joinHintFragments([pre, ...nested, post].filter((t) => t.length > 0))
 }
 
 /**
@@ -213,30 +360,34 @@ function resolveParameterHint(
   ctx?: HintGraphContext,
   inherited?: PickerHintMode,
   surface: "image" | "video" = "image",
+  bareMotionTerms = false,
+  keepNested?: KeepNestedForm,
 ): string {
   if (!node?.type) return ""
   const data = (node.data ?? {}) as Record<string, unknown>
   const mode: PickerHintMode = readHintMode(data) ?? inherited ?? "full"
+  // The mode a node wired into this composer's start/end state resolves in.
+  const nestedMode = (src: HintNodeLike): PickerHintMode =>
+    keepNested !== undefined && keepNested.keeps(src) ? keepNested.mode : mode
+  // A COMPACT motion picker on a video consumer reads `term (hint)` — the
+  // direction registry's video fragment. `full` keeps its full (approved) text
+  // on every surface, so the Full / Compact lever means the same on video. Only
+  // the top-level picker (`inherited` unset): a picker nested in a composer's
+  // start/end state keeps its own text, so a full composer stays byte-identical.
+  const video =
+    surface === "video" && mode === "compact" && inherited === undefined && !bareMotionTerms &&
+    VIDEO_TERM_WITH_HINT_PICKER_TYPES.has(node.type)
 
   if (node.type === "camera-motion") {
     const motionId = asStr(data.cameraMotion) || undefined
-    if (!ctx) return withCustomText(data, composeCameraMotionHintFromConnections(motionId, [], [], mode))
-    const startHints: string[] = []
-    const endHints: string[] = []
-    for (const edge of ctx.edges) {
-      if (edge.target !== node.id) continue
-      const src = ctx.nodes.find((n) => n.id === edge.source)
-      if (!src) continue
-      // Pass no ctx for nested resolution: startState/endState inputs are
-      // themselves parameter nodes (framing/tone/etc.) that don't need graph
-      // context, and avoiding recursion keeps the walk cycle-safe. The mode
-      // rides down so the composed clause stays at one level of detail.
-      const hint = resolveParameterHint(src, undefined, mode, surface)
-      if (!hint) continue
-      if (edge.targetHandle === "startState") startHints.push(hint)
-      else if (edge.targetHandle === "endState") endHints.push(hint)
-    }
-    return withCustomText(data, composeCameraMotionHintFromConnections(motionId, startHints, endHints, mode))
+    const compose = (start: string[], end: string[]): string =>
+      video
+        ? composeCameraMotionVideoHintFromConnections(motionId, start, end)
+        : composeCameraMotionHintFromConnections(motionId, start, end, mode)
+    if (!ctx) return withCustomText(data, compose([], []))
+    // The mode rides down so the composed clause stays at one level of detail.
+    const { start, end } = collectStateHints(node, ctx, (src) => resolveParameterHint(src, undefined, nestedMode(src), surface))
+    return withCustomText(data, compose(start, end))
   }
 
   if (node.type === "transition") {
@@ -256,18 +407,8 @@ function resolveParameterHint(
     if (!ctx) {
       return withCustomText(data, composeTransitionHintFromConnections(transitionId, [], [], timing, mode, hintOptions))
     }
-    const startHints: string[] = []
-    const endHints: string[] = []
-    for (const edge of ctx.edges) {
-      if (edge.target !== node.id) continue
-      const src = ctx.nodes.find((n) => n.id === edge.source)
-      if (!src) continue
-      const hint = resolveParameterHint(src, undefined, mode, surface) // no ctx — cycle-safe
-      if (!hint) continue
-      if      (edge.targetHandle === "startState") startHints.push(hint)
-      else if (edge.targetHandle === "endState")   endHints.push(hint)
-    }
-    return withCustomText(data, composeTransitionHintFromConnections(transitionId, startHints, endHints, timing, mode, hintOptions))
+    const { start, end } = collectStateHints(node, ctx, (src) => resolveParameterHint(src, undefined, nestedMode(src), surface))
+    return withCustomText(data, composeTransitionHintFromConnections(transitionId, start, end, timing, mode, hintOptions))
   }
 
   if (node.type === "character-fx") {
@@ -316,7 +457,7 @@ function resolveParameterHint(
     )
   }
 
-  const base = resolveBaseHint(node.type, data, mode, surface)
+  const base = resolveBaseHint(node.type, data, mode, surface, video)
   if (base) return base
   // Pack-extend fallback: a single-dim pack entry the per-catalog getter (which
   // reads the frozen base array) can't resolve. Resolve it against the
@@ -328,7 +469,14 @@ function resolveParameterHint(
   if (cat?.kind === "single" && cat.valueField) {
     const id = typeof data[cat.valueField] === "string" ? (data[cat.valueField] as string) : ""
     const opt = cat.options?.find((o) => o.id === id)
-    if (opt) return byMode(mode, surface === "video" ? (opt.videoPromptHint ?? opt.promptHint) : opt.promptHint, resolveTerm(opt))
+    if (opt) {
+      const hint = surface === "video" ? (opt.videoPromptHint ?? opt.promptHint) : opt.promptHint
+      // A pack-added Loop Subject id, compact on a video consumer, reads
+      // `term (hint)` like every stock id (`VIDEO_TERM_WITH_HINT_SINGLE_DIM`).
+      return video && VIDEO_TERM_WITH_HINT_SINGLE_DIM.has(node.type)
+        ? renderTermWithHint(resolveTerm(opt), hint)
+        : byMode(mode, hint, resolveTerm(opt))
+    }
   }
   return base
 }
@@ -343,12 +491,17 @@ function resolveParameterHint(
  * wrapper, the builders' own pre/post composition, and the free-text node
  * types (tone / style-guide / text-prompt — user prose, not catalog copy) are
  * identical in both modes.
+ *
+ * `motionVideo` is set for a COMPACT motion picker folded into a video
+ * consumer (see `resolveParameterHint`): Action FX, Temporal and Loop Subject
+ * then render through their catalog's `term (hint)` video adapter.
  */
 function resolveBaseHint(
   type: string,
   data: Record<string, unknown>,
   mode: PickerHintMode = "full",
   surface: "image" | "video" = "image",
+  motionVideo = false,
 ): string {
   switch (type) {
     case "framing":
@@ -387,13 +540,18 @@ function resolveBaseHint(
     case "atmosphere":
       return withCustomText(data, buildAtmosphereHints(data.atmosphere, mode).join(", "))
     case "action-fx":
-      return withCustomText(data, buildActionFxHints(data.actionFx, mode).join(", "))
+      return withCustomText(data, (motionVideo ? buildActionFxVideoHints(data.actionFx) : buildActionFxHints(data.actionFx, mode)).join(", "))
     case "style":
       return withCustomText(data, byMode(mode, surface === "video" ? getStyleVideoPromptHint : getStylePromptHint, getStyleTerm)(asStr(data.style)))
     case "setting":
       return withCustomText(data, byMode(mode, getSettingPromptHint, getSettingTerm)(asStr(data.setting)))
     case "loop-subject":
-      return withCustomText(data, byMode(mode, getLoopSubjectPromptHint, getLoopSubjectTerm)(asStr(data.loopSubject)))
+      return withCustomText(
+        data,
+        motionVideo
+          ? renderLoopSubjectVideoHints([asStr(data.loopSubject)]).join(", ")
+          : byMode(mode, getLoopSubjectPromptHint, getLoopSubjectTerm)(asStr(data.loopSubject)),
+      )
     case "material":
       return withCustomText(data, buildMaterialHints(data.material, mode))
     // The four object-entity catalogs are owned by @nodaro/shared and overlaid
@@ -427,7 +585,7 @@ function resolveBaseHint(
     case "era":
       return withCustomText(data, byMode(mode, getEraPromptHint, getEraTerm)(asStr(data.era)))
     case "temporal":
-      return withCustomText(data, buildTemporalHints(data, mode).join(", "))
+      return withCustomText(data, (motionVideo ? buildTemporalVideoHints(data) : buildTemporalHints(data, mode)).join(", "))
     case "exposure-settings":
       return withCustomText(data, buildExposureHints(data, mode).join(", "))
     case "render-quality":

@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { Position, useUpdateNodeInternals } from "@xyflow/react"
 import { Eye, FileText, Layers as LayersIcon } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
-import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
+import { getParameterPromptHint, VIDEO_TERM_WITH_HINT_PICKER_TYPES } from "@nodaro/prompts/picker-catalogs"
+import { pickerInjectionOptions } from "@/lib/cinematography-hints"
 import { useT } from "@/lib/i18n"
 import { BaseNode, type HandleConfig } from "./base-node"
 import { EditableNodeLabel } from "./editable-node-label"
@@ -126,7 +127,7 @@ export function ParameterNodeShell({ id, label, icon, handleId, selected, childr
   // short-circuits re-renders for mutations elsewhere on the graph — this
   // shell underpins all ~46 parameter pickers, so the whole-array subscription
   // was re-rendering every picker on a single keystroke anywhere.
-  const { node, hasDownstream, incomingFingerprint } = useWorkflowStore(
+  const { node, hasDownstream, incomingFingerprint, outgoingFingerprint } = useWorkflowStore(
     useShallow((s) => {
       const n = s.nodes.find((nn) => nn.id === id)
       let downstream = false
@@ -136,8 +137,19 @@ export function ParameterNodeShell({ id, label, icon, handleId, selected, childr
       // fingerprint is irrelevant, so skip the upstream walk entirely.
       const composes = n?.type === "camera-motion" || n?.type === "transition" || n?.type === "character-motion"
       let fp = ""
+      // What a motion picker feeds decides how its card reads it
+      // (`pickerInjectionOptions`: wired only into video consumers → `term
+      // (hint)` in compact mode), so its consumers' ids, types and handles are
+      // fingerprinted too. Every other picker skips this walk.
+      const readsConsumers = VIDEO_TERM_WITH_HINT_PICKER_TYPES.has(n?.type ?? "")
+      let ofp = ""
       for (const e of s.edges) {
-        if (e.source === id) downstream = true
+        if (e.source === id) {
+          downstream = true
+          if (readsConsumers) {
+            ofp += `${e.id}\x01${e.targetHandle ?? ""}\x01${s.nodes.find((tn) => tn.id === e.target)?.type ?? ""}\x02`
+          }
+        }
         if (composes && e.target === id) {
           const src = s.nodes.find((sn) => sn.id === e.source)
           // The connected start/end state can be ANY parameter picker, and
@@ -147,7 +159,7 @@ export function ParameterNodeShell({ id, label, icon, handleId, selected, childr
           fp += `${e.id}\x01${e.targetHandle ?? ""}\x01${src?.type ?? ""}\x01${JSON.stringify(src?.data ?? {})}\x02`
         }
       }
-      return { node: n, hasDownstream: downstream, incomingFingerprint: fp }
+      return { node: n, hasDownstream: downstream, incomingFingerprint: fp, outgoingFingerprint: ofp }
     }),
   )
 
@@ -306,8 +318,9 @@ export function ParameterNodeShell({ id, label, icon, handleId, selected, childr
     // memo re-runs (via the dep array) when `incomingFingerprint` changes. Read
     // live arrays at compute time so we don't hold a whole-array subscription.
     const { nodes, edges } = useWorkflowStore.getState()
-    return getParameterPromptHint(node, { nodes, edges })
-  }, [node, incomingFingerprint])
+    // A motion picker wired only into video consumers reads as they fold it.
+    return getParameterPromptHint(node, { nodes, edges }, pickerInjectionOptions(node, nodes, edges))
+  }, [node, incomingFingerprint, outgoingFingerprint])
 
   return (
     <div
