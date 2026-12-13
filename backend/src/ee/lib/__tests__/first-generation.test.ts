@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 /**
  * `readFirstGenerationAt` — the one definition of an account's first
- * generation (its earliest completed job that is no step of another job)
- * behind `GET /v1/user/credits` → `firstGenerationAt`. Pinned:
+ * generation (its earliest completed job that is no step of another job and
+ * no message to the assistant) behind `GET /v1/user/credits` →
+ * `firstGenerationAt`. Pinned:
  *  - the query: the account's jobs, completed with a completion time, no
  *    child of another job (a failed run's finished step is no generation),
- *    earliest first, one row;
+ *    no assistant turn (a reply is no result the person made), earliest
+ *    first, one row;
  *  - the three answers: an ISO string (normalized to `…Z`), `null` (none yet),
  *    `undefined` (could not read — the route leaves the key out);
  *  - a found value is kept for the process (the polled read stops asking), a
@@ -20,7 +22,7 @@ const { calls, result } = vi.hoisted(() => ({
 
 vi.mock("@/lib/supabase.js", () => {
   const chain: Record<string, unknown> = {}
-  for (const m of ["from", "select", "eq", "not", "is", "order", "limit", "gt", "lte"]) {
+  for (const m of ["from", "select", "eq", "not", "is", "or", "order", "limit", "gt", "lte"]) {
     chain[m] = vi.fn((...args: unknown[]) => {
       calls.push([m, args])
       return chain
@@ -56,6 +58,7 @@ describe("readFirstGenerationAt", () => {
       ["eq", ["status", "completed"]],
       ["not", ["completed_at", "is", null]],
       ["is", ["parent_job_id", null]],
+      ["or", ["provider_kind.is.null,provider_kind.neq.copilot-turn"]],
       ["order", ["completed_at", { ascending: true }]],
       ["limit", [1]],
     ])
@@ -101,16 +104,50 @@ describe("readFirstGenerationAt", () => {
   })
 })
 
+/** A query builder that records what the filter asks of it. */
+function recordingQuery() {
+  const q = { eq: vi.fn(), not: vi.fn(), is: vi.fn(), or: vi.fn() }
+  q.eq.mockReturnValue(q)
+  q.not.mockReturnValue(q)
+  q.is.mockReturnValue(q)
+  q.or.mockReturnValue(q)
+  return q
+}
+
 describe("completedGenerations", () => {
-  it("is the completed, with a completion time, no child of another job filter", () => {
-    const q = { eq: vi.fn(), not: vi.fn(), is: vi.fn() }
-    q.eq.mockReturnValue(q)
-    q.not.mockReturnValue(q)
-    q.is.mockReturnValue(q)
+  it("is the completed, with a completion time, no child of another job, no assistant turn filter", () => {
+    const q = recordingQuery()
     expect(completedGenerations(q)).toBe(q)
     expect(q.eq).toHaveBeenCalledWith("status", "completed")
     expect(q.not).toHaveBeenCalledWith("completed_at", "is", null)
     expect(q.is).toHaveBeenCalledWith("parent_job_id", null)
+    expect(q.or).toHaveBeenCalledWith("provider_kind.is.null,provider_kind.neq.copilot-turn")
+  })
+
+  it("asks nothing else: four conditions, each once", () => {
+    // A reader that restates the rule elsewhere (a database function) is held
+    // to exactly these, so a fifth condition added here must be added there.
+    const q = recordingQuery()
+    completedGenerations(q)
+    expect([q.eq, q.not, q.is, q.or].map((f) => f.mock.calls.length)).toEqual([1, 1, 1, 1])
+  })
+
+  it("keeps a job with no kind: the assistant-turn condition is null-safe", () => {
+    // `provider_kind <> 'copilot-turn'` alone is NULL for a job that never
+    // stamped a kind, and such a row would be dropped: every generation whose
+    // lane writes no kind would stop counting.
+    const q = recordingQuery()
+    completedGenerations(q)
+    const [filters] = q.or.mock.calls[0] as [string]
+    expect(filters.split(",")).toContain("provider_kind.is.null")
+  })
+
+  it("names the kind the assistant's own recovery knows its turns by", async () => {
+    const { COPILOT_KINDS } = await import("@/lib/reconcile/types.js")
+    const q = recordingQuery()
+    completedGenerations(q)
+    const [filters] = q.or.mock.calls[0] as [string]
+    expect([...COPILOT_KINDS].map((kind) => `provider_kind.neq.${kind}`)).toEqual([filters.split(",")[1]])
   })
 
   it("names the child column the job reads hide a child by", async () => {
@@ -118,10 +155,7 @@ describe("completedGenerations", () => {
     // leave such a row out with this same column, so a job its owner cannot
     // see can never be their first generation.
     const { CHILD_JOB_COLUMN } = await import("@/lib/public-job-data.js")
-    const q = { eq: vi.fn(), not: vi.fn(), is: vi.fn() }
-    q.eq.mockReturnValue(q)
-    q.not.mockReturnValue(q)
-    q.is.mockReturnValue(q)
+    const q = recordingQuery()
     completedGenerations(q)
     expect(q.is).toHaveBeenCalledWith(CHILD_JOB_COLUMN, null)
   })

@@ -17,6 +17,11 @@ import { supabase } from "../../lib/supabase.js"
  * person received nothing (decided 2026-12-13; before, the first finished
  * step of a failed run was read as the account's first generation).
  *
+ * A message to the in-app assistant is no generation either (an ASSISTANT
+ * TURN, `provider_kind` `copilot-turn`): its job holds a reply to a question,
+ * not a result the person made, so an account that only chatted has no first
+ * generation (decided 2026-12-13; before, a finished turn was read as one).
+ *
  * LEAF: imports only the supabase client, so the balance route and the
  * notifier both reach it without loading each other.
  */
@@ -29,21 +34,41 @@ import { supabase } from "../../lib/supabase.js"
 const CHILD_COLUMN = "parent_job_id"
 
 /**
+ * The kind an assistant turn's job is stamped with when its model call starts
+ * and keeps for good: the one member of `COPILOT_KINDS`
+ * (`lib/reconcile/types.ts`). Named here and not imported, for the same
+ * reason; its test holds the two together.
+ */
+const ASSISTANT_TURN_KIND = "copilot-turn"
+
+/**
+ * No assistant turn, as a PostgREST `or`: a job with no kind at all is kept
+ * (a plain `neq` would drop it, since NULL is neither equal nor unequal).
+ */
+const NO_ASSISTANT_TURN = `provider_kind.is.null,provider_kind.neq.${ASSISTANT_TURN_KIND}`
+
+/**
  * The filter that makes a `jobs` query read completed generations only:
- * completed, with a completion time, and no child of another job. Takes
+ * completed, with a completion time, no child of another job, and no
+ * assistant turn. Takes
  * and returns the PostgREST builder as it is (its `eq`/`not` return the same
  * builder); the type is left open because checking the builder against a
  * structural constraint is deeper than the compiler instantiates.
  */
 export function completedGenerations<Q extends object>(query: Q): Q {
   const filterable = query as unknown as CompletedFilterable
-  return filterable.eq("status", "completed").not("completed_at", "is", null).is(CHILD_COLUMN, null) as unknown as Q
+  return filterable
+    .eq("status", "completed")
+    .not("completed_at", "is", null)
+    .is(CHILD_COLUMN, null)
+    .or(NO_ASSISTANT_TURN) as unknown as Q
 }
 
 interface CompletedFilterable {
   eq(column: string, value: string): CompletedFilterable
   not(column: string, operator: string, value: null): CompletedFilterable
   is(column: string, value: null): CompletedFilterable
+  or(filters: string): CompletedFilterable
 }
 
 /**
@@ -70,7 +95,7 @@ function remember(userId: string, iso: string): void {
  * (the caller leaves the field out, so a failed read never looks like "none").
  *
  * One indexed read: `jobs (user_id, status)` narrows to the account's completed
- * rows, and the earliest that is no child is taken.
+ * rows, and the earliest that is no child and no assistant turn is taken.
  */
 export async function readFirstGenerationAt(userId: string): Promise<string | null | undefined> {
   const kept = found.get(userId)
