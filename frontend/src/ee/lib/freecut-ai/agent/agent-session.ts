@@ -33,10 +33,20 @@
  * - The session's crew (from pairing or rejoin, then the stream's
  *   `editor_crew`) is drawn in the editor through `stage` (`agent-crew.ts`),
  *   and goes from it the moment the session ends here.
+ * - With the page's run port (`run-port.ts`) and the panel's run controls
+ *   registered on it, the run kinds are listed too, and the port is handed the
+ *   session's server calls. A heartbeat that lists them learns whether the
+ *   server offers agent runs (`agentRuns: "off"` says not; so does the stream's
+ *   `editor_agent_runs_off`): where it is off, every run an agent started stops
+ *   at once, never the person's own. After a rejoin, once runs are known on,
+ *   the server is told which run this page still holds (none after a reload),
+ *   and ends the one it lost. The session's end stops the agent's runs too.
  *
  * The panel secret and the rejoin credential live in this object only.
  */
-import type { AgentApi, ApiResult, PanelGrant, TabSays } from "./agent-api"
+import { EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER, type AgentApi, type ApiResult, type PanelGrant, type TabSays } from "./agent-api"
+import { RUN_COMMAND_KINDS } from "./agent-runs"
+import type { RunPort, RunServer } from "./run-port"
 import { COMMAND_KINDS_RUN, createCommandRunner, type AgentActivity, type CommandRunner } from "./agent-commands"
 import { createSessionCrew, type CrewCard, type CrewStage, type SessionCrew } from "./agent-crew"
 import { AGENT_SESSION_CAPABILITY, NODARO_AGENT_REJOIN, NODARO_AGENT_STATE, type AgentStateWord, type FramedInit } from "./agent-protocol"
@@ -85,6 +95,8 @@ export interface AgentSessionDeps {
   readonly outsideName?: () => string
   /** Whether an agent's note may be drawn now, the editor never logging it (none: always). */
   readonly notesShown?: () => boolean
+  /** The page's run port: agent-started Edit with AI runs in the panel beside it (none: no runs here). */
+  readonly runs?: RunPort
 }
 
 export interface AgentSession {
@@ -106,6 +118,9 @@ const END_TRIES = 5
 const SIGN_IN_TRIES = 3
 const REASON_MAX = 64
 const NO_STAGE: CrewStage = { presence: () => undefined, activity: () => undefined }
+const WITH_RUN_KINDS: readonly string[] = [...COMMAND_KINDS_RUN, ...RUN_COMMAND_KINDS]
+/** The waits before the run this page holds is told again after a rejoin (the last one repeats). */
+const HELD_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const
 
 interface Attempt {
   readonly key: string
@@ -135,6 +150,8 @@ interface Live {
   readonly crew: SessionCrew
   lastAction: AgentActivity | null
   notice: "tab_busy" | null
+  /** Rejoined: the run this page holds is told once runs are known on (`heldRun`), until the server took it. */
+  tellHeld: "no" | "due" | "telling"
 }
 
 export function createAgentSession(deps: AgentSessionDeps): AgentSession {
@@ -169,13 +186,25 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
   const drawsCrewNow = () => deps.drawsCrew?.(init) ?? false
   /** What the last pairing, rejoin or heartbeat said of `drawsCrew`. */
   let saidDraws: boolean | null = null
+  /** The panel can carry out agent runs: the port has its run controls. */
+  const runsServed = () => !!deps.runs?.controls()
+  let saidRuns: boolean | null = null
   const tabSays = (): TabSays => {
     saidDraws = drawsCrewNow()
-    return { commandKinds: COMMAND_KINDS_RUN, drawsCrew: saidDraws }
+    saidRuns = runsServed()
+    return { commandKinds: saidRuns ? WITH_RUN_KINDS : COMMAND_KINDS_RUN, drawsCrew: saidDraws }
   }
-  /** A `drawsCrew` other than the one last said goes out with a heartbeat as soon as one may. */
+  /** A `drawsCrew`, or run kinds, other than the ones last said go out with a heartbeat as soon as one may. */
   const recheck = () => {
-    if (live && saidDraws !== null && drawsCrewNow() !== saidDraws) live.heartbeat.soonest()
+    if (live && saidDraws !== null && (drawsCrewNow() !== saidDraws || runsServed() !== saidRuns)) live.heartbeat.soonest()
+  }
+  const unwatchRuns = deps.runs?.subscribe(() => {
+    if (!disposed) recheck()
+  })
+  /** Agent runs are off on the server: every run an agent started stops now, never the person's own. */
+  const runsOff = () => {
+    deps.runs?.setOffered("off")
+    deps.runs?.controls()?.stopAgentRuns()
   }
 
   const wait = (ms: number, owner: Attempt) =>
@@ -201,6 +230,9 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
 
   function stopLive() {
     if (!live) return
+    // The session's agent runs stop with it, and nothing more is posted for them.
+    deps.runs?.controls()?.stopAgentRuns()
+    deps.runs?.setServer(null)
     live.crew.stop()
     live.stream.stop()
     live.heartbeat.stop()
@@ -239,7 +271,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
    * named. When the page has moved to another project meanwhile, the session is ended at once rather than held for
    * the wrong one.
    */
-  function connect(grant: PanelGrant, origin: string, requested: string | null, user: string | null) {
+  function connect(grant: PanelGrant, origin: string, requested: string | null, user: string | null, rejoined = false) {
     attempt = null
     if (requested && project && project !== requested) {
       decline(grant.sessionId, origin, grant.rejoinToken)
@@ -280,6 +312,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       fetchMedia: deps.fetchMedia ?? fetchMedia,
       composeSheet: deps.composeSheet ?? composeSheet,
       newId: deps.newId ?? (() => crypto.randomUUID()),
+      ...(deps.runs ? { runs: deps.runs } : {}),
       onActivity: (activity) => {
         if (!live || live.sessionId !== sessionId) return
         live.lastAction = activity
@@ -290,11 +323,37 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     const heartbeat = createHeartbeat({
       clock,
       send: async (streamId) => {
-        const result = await api.heartbeat(sessionId, secret, { projectId: reported(), streamId, ...tabSays() })
+        const says = tabSays()
+        const result = await api.heartbeat(sessionId, secret, { projectId: reported(), streamId, ...says })
         const over = endReasonOf(result)
         if (over && live?.sessionId === sessionId) ended(over)
+        else if (result.ok && says.commandKinds === WITH_RUN_KINDS && live?.sessionId === sessionId) heardRuns(result.value.agentRuns === "off")
       },
     })
+    /**
+     * After a rejoin, the run this page still holds (none after a reload): told until the server takes it, so a run
+     * the page lost never stays going there. Tried again while the session lasts, waiting longer each time.
+     */
+    const tellHeld = async () => {
+      for (let tries = 0; live?.sessionId === sessionId && live.tellHeld === "telling" && !disposed; tries += 1) {
+        const told = await api.heldRun(sessionId, secret, deps.runs?.controls()?.held() ?? null)
+        if (live?.sessionId !== sessionId) return
+        if (told.ok || !told.transient) {
+          live.tellHeld = "no"
+          return
+        }
+        await new Promise<void>((resolve) => clock.setTimeout(resolve, HELD_RETRY_MS[Math.min(tries, HELD_RETRY_MS.length - 1)]!))
+      }
+    }
+    /** A heartbeat that listed the run kinds was answered: runs are on, or off. */
+    const heardRuns = (off: boolean) => {
+      if (off) return runsOff()
+      deps.runs?.setOffered("on")
+      if (live?.tellHeld === "due") {
+        live.tellHeld = "telling"
+        void tellHeld()
+      }
+    }
     const stream = runAgentStream({
       clock,
       open: (signal) => api.openStream(sessionId, secret, signal),
@@ -313,9 +372,13 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         onCrew: (entries) => {
           if (live?.sessionId === sessionId) crew.declare(entries)
         },
+        onRunsOff: () => {
+          if (live?.sessionId === sessionId) runsOff()
+        },
       },
     })
-    live = { sessionId, secret, grant, origin, user, held: requested ?? project, stacks, runner, heartbeat, stream, crew, lastAction: null, notice: null }
+    live = { sessionId, secret, grant, origin, user, held: requested ?? project, stacks, runner, heartbeat, stream, crew, lastAction: null, notice: null, tellHeld: rejoined ? "due" : "no" }
+    deps.runs?.setServer(runServerOf(api, sessionId, secret, grant.clientName))
     // The credential first: a reload a moment later rejoins with it.
     if (!disposed) deps.post(NODARO_AGENT_REJOIN, { sessionId, credential: grant.rejoinToken })
     tell("connected", { clientName: grant.clientName })
@@ -344,7 +407,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         }
         return
       }
-      if (result.ok) return connect(result.value, current.secret, requested, current.user)
+      if (result.ok) return connect(result.value, current.secret, requested, current.user, current.kind === "rejoin")
       signIns = result.status === 401 ? signIns + 1 : 0
       if (signIns >= SIGN_IN_TRIES) {
         attempt = null
@@ -489,6 +552,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     },
     dispose() {
       disposed = true
+      unwatchRuns?.()
       stopLive()
       attempt?.wake?.()
     },
@@ -496,5 +560,17 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     recheck: () => {
       if (!disposed) recheck()
     },
+  }
+}
+
+/** The session's server calls a run needs, held in closures: the panel secret is never handed out as a value. */
+function runServerOf(api: AgentApi, sessionId: string, secret: string, clientName: string): RunServer {
+  return {
+    clientName,
+    report: (runId, body) => api.runReport(sessionId, secret, runId, body),
+    limit: (credits, runId) => api.runLimit(sessionId, secret, { credits, runId }),
+    heldRun: (runId) => api.heldRun(sessionId, secret, runId),
+    personRun: (on) => api.personRun(sessionId, secret, on),
+    jobHeaders: (runId) => ({ [EDITOR_PANEL_HEADER]: secret, [EDITOR_RUN_HEADER]: `${sessionId}/${runId}` }),
   }
 }

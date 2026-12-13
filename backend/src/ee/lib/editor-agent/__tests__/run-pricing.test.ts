@@ -6,8 +6,9 @@
  * why, and the wire refuses a part priced another way than its code is.
  */
 import { describe, expect, it, vi } from "vitest"
-import { LLM_CEILING_FIXED_TOKENS, LLM_CEILING_TOKENS_PER_SECOND, llmCeilingChars, priceQuoteParts, tabQuotePart, type RunPricing, type TabQuotePart } from "../run-pricing.js"
-import { QUOTABLE_PART_CODES, RUN_PART_PRICING } from "../run-parts.js"
+import { LLM_CEILING_FIXED_TOKENS, LLM_CEILING_TOKENS_PER_SECOND, llmCeilingChars, planProblemOf, priceQuoteParts, tabQuotePart, type RunPricing, type TabQuotePart } from "../run-pricing.js"
+import { QUOTABLE_PART_CODES, RUN_PART_PRICING, runPartsOfRoute } from "../run-parts.js"
+import { runPlan } from "../run-plan.js"
 
 const PRICES: Record<string, number> = { "elevenlabs-stt": 25, "nano-banana-2-lite": 4, "podcast-pack:per-15s:7u": 70, free: 0 }
 
@@ -75,5 +76,17 @@ describe("a quote's parts priced on the server", () => {
       expect(tabQuotePart.safeParse({ part, price: right, credits: 500_000 }).success, part).toBe(false)
     }
     expect(tabQuotePart.safeParse({ part: "extra", price: { kind: "fixed", items: [{ creditId: "x", count: 1 }] } }).success).toBe(false)
+  })
+
+  it("quotes the face tracking the phone version, the speaker layout and clips share once, for any of them", () => {
+    const faces = fixed("faces", ["speaker-frames:2u", 1])
+    for (const steps of [["phone"], ["layout"], ["clips"], ["phone", "layout", "clips"]]) {
+      expect(planProblemOf([faces], runPlan.parse({ steps })), steps.join(",")).toBeNull()
+    }
+    expect(planProblemOf([faces], runPlan.parse({ steps: ["captions"] }))).not.toBeNull()
+    expect(planProblemOf([faces, faces], runPlan.parse({ steps: ["phone", "clips"] }))).not.toBeNull()
+    // The shared job is the one part its route can be: claimable whichever step the run makes first.
+    expect(runPartsOfRoute("/v1/speaker-frames").filter((part) => part !== "extra")).toEqual(["faces"])
+    for (const old of ["phone", "layout", "clips"]) expect(tabQuotePart.safeParse({ part: old, price: { kind: "fixed", items: [{ creditId: "speaker-frames", count: 1 }] } }).success, old).toBe(false)
   })
 })

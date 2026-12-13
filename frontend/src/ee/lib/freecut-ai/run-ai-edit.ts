@@ -34,7 +34,8 @@ import { CAPTIONS_LABEL, runCaptions } from "./run/captions"
 import { RunContext } from "./run/context"
 import { creativePass, type CreativeChoices } from "./run/creative"
 import { joinCuts, mistakeRanges, runCuts, speechCuts, type CutRange } from "./run/cut"
-import { JobUnreadable, keyOf, untilStopped, wordsOf } from "./run/jobs"
+import type { RunGate } from "./run/gate"
+import { JobUnreadable, keyOf, runGone, untilStopped, wordsOf, type RunJobLabel } from "./run/jobs"
 import { listen } from "./run/listen"
 import { runColor, runZoom } from "./run/look"
 import { buildChapters, buildClips, buildTrailer } from "./run/make"
@@ -92,6 +93,12 @@ export interface RunAiEditOptions extends VideoState {
   /** How fast the show runs: 1 is the normal pace; `SKIP_PACE` lands everything at once. */
   readonly pace?: () => number
   readonly confirmPartial?: (plan: EditPlan, extra: ExtraCharge) => Promise<boolean>
+  /** An agent's run: the plan it names, run as given (no request is read), on the video it names by its media id. */
+  readonly plan?: EditPlan
+  readonly mediaId?: string
+  /** An agent's run: how its job requests are named and its jobs heard of, and the agent edits held to its safe points. */
+  readonly jobs?: RunJobLabel
+  readonly gate?: RunGate
 }
 
 const sameName = (a: string | undefined, b: string | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -130,10 +137,16 @@ export function openedVideoMedia(timeline: TimelineView, media: readonly MediaVi
   throw new RunFailed("freecutAi.manyVideos")
 }
 
+/** The video an agent's run names by its media id: refused when it is not on the timeline. */
+function mediaOnTimeline(view: TimelineView, mediaId: string): MediaView | null {
+  if (!view.items.some((i) => i.type === "video" && i.mediaId === mediaId)) return null
+  return (view.media ?? []).find((m) => m.id === mediaId) ?? { id: mediaId }
+}
+
 /** The planner's reading of a request in the person's own words; the words alone when it cannot answer. */
-async function readPlan(request: string, signal: AbortSignal): Promise<EditPlan> {
+async function readPlan(ctx: RunContext, request: string, signal: AbortSignal): Promise<EditPlan> {
   try {
-    const { output } = await llmStructuredApi({
+    const { output } = await ctx.jobs.call(() => llmStructuredApi({
       system: plannerSystemPrompt(),
       input: request,
       jsonSchema: PLANNER_SCHEMA,
@@ -141,7 +154,7 @@ async function readPlan(request: string, signal: AbortSignal): Promise<EditPlan>
       llmModel: PLANNER_MODEL,
       reasoningEffort: PLANNER_EFFORT,
       signal,
-    })
+    }))
     const plan = parseModelPlan(output)
     if (plan) return plan
     console.warn("[Edit with AI] the planner's answer was not a plan; reading the request directly")
@@ -175,7 +188,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
   const readStage = async () => {
     const view = readTimelineView(await link.getTimeline())
     if (!view) throw new RunFailed("freecutAi.noVideo")
-    const video = openedVideoMedia(view, view.media ?? [], opts.videoUrl, opts.videoName, true)
+    const video = opts.mediaId ? mediaOnTimeline(view, opts.mediaId) : openedVideoMedia(view, view.media ?? [], opts.videoUrl, opts.videoName, true)
     if (!video) throw new RunFailed("freecutAi.noVideo")
     const clip = view.items.find((i) => i.mediaId === video.id)
     const seconds = video.duration ?? (clip?.sourceEnd !== undefined ? clip.sourceEnd / (clip.sourceFps ?? view.fps) : timelineSeconds(view))
@@ -184,7 +197,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
   }
   const first = await readStage()
   const ctx = new RunContext(
-    { link, signal, capabilities: opts.capabilities, names: opts.names, stepLabels: opts.stepLabels, onEvent, pace: opts.pace ?? (() => 1), userId, say: opts.say },
+    { link, signal, capabilities: opts.capabilities, names: opts.names, stepLabels: opts.stepLabels, onEvent, pace: opts.pace ?? (() => 1), userId, say: opts.say, jobs: opts.jobs, gate: opts.gate },
     first,
   )
   /** The background tickers that show the agents waiting on their jobs. */
@@ -194,7 +207,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     // ── reading the request: nothing paid starts before the plan has a step ──
     onEvent({ type: "phase", phase: "reading" })
     ctx.show.at("lead", { preview: { x: 0.5, y: 0.42 } }, { note: opts.say("freecutAi.note.reading") })
-    const read = cardOnlyPlan(opts.request, opts.phrases) ?? (await readPlan(opts.request, signal))
+    const read = opts.plan ?? cardOnlyPlan(opts.request, opts.phrases) ?? (await readPlan(ctx, opts.request, signal))
     if (signal.aborted) throw new RunStopped()
     const once = (step: EditStep) => !ABILITY_OF[step]?.again && !!opts.done?.includes(step)
     // Steps this editor cannot do yet, and Switch cameras without a second camera, are said plainly.
@@ -241,6 +254,8 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
       } catch (error) {
         if (error instanceof RunStopped || signal.aborted) throw new RunStopped()
         if (error instanceof JobUnreadable) throw new RunFailed("freecutAi.signedOut")
+        // An agent's run the server no longer has going: no step left could start.
+        if (runGone(error)) throw new RunFailed("freecutAi.partRefused.ended", undefined, wordsOf(error))
         if (error instanceof EditorLinkError) throw error
         // The video gone, or the editor left on another tab: nothing more can land where it should.
         if (error instanceof RunFailed && FATAL_KEYS.has(error.key)) throw error
@@ -249,6 +264,11 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
           ctx.step(s, "failed", error instanceof InsufficientCreditsError ? "freecutAi.noCreditsStep" : keyOf(error), undefined, 1, wordsOf(error))
         }
       }
+    }
+    /** One turn of the edit, then a safe point: agents' edits held for the run go through between its turns. */
+    const turn = async (step: EditStep | readonly EditStep[], work: () => Promise<void>) => {
+      await attempt(step, work)
+      await ctx.safePoint()
     }
     const refused = (step: EditStep, reason: string | undefined) => ctx.step(step, "failed", "freecutAi.editorRefused", undefined, 1, reason)
     const count = (step: EditStep, n: number, one: MessageKey, many: MessageKey, vars: Vars = {}) => ctx.step(step, "done", n === 1 ? one : many, { n, ...vars }, 1)
@@ -352,7 +372,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
 
     // ── the Director: other cameras first, so every later step lands on the switched edit ──
     if (steps.has("cameras") && listened) {
-      await attempt("cameras", async () => {
+      await turn("cameras", async () => {
         const out = await runCameras(ctx, listened, opts.videoUrl, angles)
         if (out.refused) return refused("cameras", out.refused)
         summary.switches = out.switches
@@ -417,6 +437,8 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     if (colorLane) await colorLane
     // Music already under the edit (from an earlier run) is fitted to the new length, and ducked again.
     if (cutAny && !steps.has("music")) await refitMusic(ctx, words).catch(() => undefined)
+    // The Cutter, Captions and Color are all done: the first safe point after them.
+    await ctx.safePoint()
 
     // ── the Framer: the phone version, before anything laid in the frame ──
     let framing = opts.framing ?? null
@@ -432,7 +454,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     /** Where the finished edit is shown from: the first shot in parts, when the speakers were laid out. */
     let landAt = 0
     if (steps.has("layout") && faces) {
-      await attempt("layout", async () => {
+      await turn("layout", async () => {
         await clearEarlierLayout(ctx, "layout")
         const set = await faces
         onEvent({ type: "faces", set, layout: plan.params.layout })
@@ -457,8 +479,8 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     // ── the Framer: the phone version, before anything laid in the frame ──
     if ((steps.has("phone") || alone) && tracking) {
       const asked = steps.has("phone")
-      await attempt(asked ? "phone" : "layout", async () => {
-        framing = await tracking
+      await turn(asked ? "phone" : "layout", async () => {
+        framing = await ctx.waitOpen(tracking)
         await clearEarlierLayout(ctx, asked ? "phone" : "layout")
         const out = await applyPhone(ctx, framing, asked ? "phone" : "layout")
         if (!out.applied) return refused(asked ? "phone" : "layout", out.refused)
@@ -473,8 +495,8 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
 
     // ── zooms, b-roll and the picture change, in the final frame ──
     if (steps.has("zoom")) {
-      await attempt("zoom", async () => {
-        zoomLines = (await creative)?.zoom ?? []
+      await turn("zoom", async () => {
+        zoomLines = (await ctx.waitOpen(creative))?.zoom ?? []
         const out = await runZoom(ctx, zoomLines)
         if (out.refused && out.zooms === 0) return refused("zoom", out.refused)
         summary.zooms = out.zooms
@@ -483,8 +505,8 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
       })
     }
     if (shots) {
-      await attempt("broll", async () => {
-        const out = await placeShots(ctx, await shots)
+      await turn("broll", async () => {
+        const out = await placeShots(ctx, await ctx.waitOpen(shots))
         onEvent({ type: "pictures", pictures: out.pictures })
         if (out.placed === 0 && out.refused) return refused("broll", out.refused)
         if (out.placed === 0) return ctx.step("broll", "failed", "freecutAi.jobFailed", undefined, 1)
@@ -494,8 +516,8 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     }
     // ── the texts on the screen, after the pictures: a text keeps to the speaker's part of the frame ──
     if (steps.has("titles")) {
-      await attempt("titles", async () => {
-        const chosen = await creative
+      await turn("titles", async () => {
+        const chosen = await ctx.waitOpen(creative)
         if (!chosen) return ctx.step("titles", "failed", "freecutAi.jobFailed", undefined, 1)
         const out = await placeTitles(ctx, chosen.titles, opts.titleLook ?? DEFAULT_TITLE_LOOK)
         if (out.placed === 0 && out.refused !== undefined) return refused("titles", out.refused)
@@ -507,8 +529,8 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     }
     // ── Sound: the music, on the beat and under the voice ──
     if (music) {
-      await attempt("music", async () => {
-        const out = await placeMusic(ctx, music, listened)
+      await turn("music", async () => {
+        const out = await placeMusic(ctx, ctx.waitOpen(music), listened)
         if (!out.placed) return refused("music", out.refused)
         summary.music = true
         summary.bpm = out.bpm
@@ -519,7 +541,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     // ── Picture: last of the edit, since its model is the slowest and nothing should wait behind it ──
     if (pictures.length > 0 && whole && plan.params.picture) {
       const change = plan.params.picture
-      await attempt("picture", async () => {
+      await turn("picture", async () => {
         let placed = 0
         let late = 0
         let refusal: string | undefined
@@ -549,21 +571,21 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
 
     // ── made from the video: kept when the edit is undone ──
     if (chaptersPlan) {
-      await attempt("chapters", async () => {
+      await turn("chapters", async () => {
         const out = await buildChapters(ctx, chaptersPlan)
         summary.chapters = out.made[0]?.chapters?.length ?? 0
         count("chapters", summary.chapters, "freecutAi.chaptersDoneOne", "freecutAi.chaptersDone")
       })
     }
     if (clipsPlan && listened) {
-      await attempt("clips", async () => {
+      await turn("clips", async () => {
         const out = await buildClips(ctx, clipsPlan, listened, plan.params.clips, framing, (n) => opts.say("freecutAi.made.clip", { n }))
         summary.clips = out.made.length
         count("clips", out.made.length, "freecutAi.clipsDoneOne", "freecutAi.clipsDone")
       })
     }
     if (trailerPlan && listened) {
-      await attempt("trailer", async () => {
+      await turn("trailer", async () => {
         const out = await buildTrailer(ctx, trailerPlan, listened, opts.say("freecutAi.made.trailer"))
         summary.trailer = out.made.length > 0
         ctx.step("trailer", "done", "freecutAi.trailerDone", undefined, 1)

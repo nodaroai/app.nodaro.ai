@@ -221,15 +221,17 @@ export async function creativePass(ctx: RunContext, words: readonly TimedWord[],
   const empty: CreativeChoices = { musicStyle: null, broll: [], titles: [], zoom: [], trailer: [] }
   if (sentences.length === 0) return empty
   const input = [`Request: ${needs.request}`, "", ...sentences.map((s) => `${s.index}. [${clock(s.start)}] ${s.text}`)].join("\n").slice(0, 60_000)
-  const { output } = await llmStructuredApi({
-    system: systemPrompt(needs, sentences.length),
-    input,
-    jsonSchema: SCHEMA,
-    schemaName: "edit_choices",
-    llmModel: CREATIVE_MODEL,
-    reasoningEffort: CREATIVE_EFFORT,
-    signal: ctx.signal,
-  })
+  const { output } = await ctx.jobs.call(() =>
+    llmStructuredApi({
+      system: systemPrompt(needs, sentences.length),
+      input,
+      jsonSchema: SCHEMA,
+      schemaName: "edit_choices",
+      llmModel: CREATIVE_MODEL,
+      reasoningEffort: CREATIVE_EFFORT,
+      signal: ctx.signal,
+    }),
+  )
   const parsed = answer.safeParse(output)
   if (!parsed.success) return empty
   const at = (i: number) => sentences[Math.round(i)]

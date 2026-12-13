@@ -88,6 +88,16 @@ Something that is not in the video, or that needs an ability the editor does not
 - **A request for only such things** stops right after it is read. The panel says what cannot be done and what it can do. Nothing is edited, and only the reading is charged.
 - **A request that mixes them with what it can do** stops before anything else is charged. The panel names what it would leave out and asks first. You can run the part it can do, or change your request.
 
+### A run a connected app asks for
+
+An app you connected to the editor through an agent session can ask for an Edit with AI run on a video in the open project. The run plays in this panel exactly like your own, with the same rows, status line, **Stop** and **Undo all**, and the app is named above the request (**Asked by ‹app›**). The app first asks for a quote: what the run will do, what it cannot do here and why, and each paid part, priced by the platform at the same prices as your own runs (the face tracking the phone version, the speaker layout and clips share is one part, priced once). A quote charges nothing.
+
+Before an app spends any of your credits, you allow a **spending limit for this session**, in the panel. When a run the app asks for does not fit the limit (or no limit is set yet), a dialog opens: **‹app› asks to run Edit with AI on your video**, with what the run will do (the change in the picture as the app wrote it, when there is one) and its price, and a choice of limits that cover it, or a field to type your own. **Allow** sets the limit and starts the run; later runs the app asks for within the limit start without asking you again, and one above it asks you again. **Not now** declines the run, and nothing is charged. When the panel is closed as the app asks, it asks the editor page to show it, where the page supports it; elsewhere it stays closed, and the app is told the run waits for you. So that the dialog cannot be timed under a click you were already making, **Allow** works only once the dialog has been on screen for a moment with nothing else pressed, and the Enter key never presses it. After an app's run ends, the panel says what is left of the session's limit: what a run did not use comes back to it once its jobs have settled.
+
+A question the run asks (a step it finds it cannot do once it started) is yours to answer, as for your own runs; the app may answer it too, and the first answer counts. You can stop the run at any time, and so can the app. While the run goes, the app's own edits wait for the gaps between the run's steps. Each paid job of the run is held to the part of the quote it belongs to: a job beyond what was quoted is not started, and its row says so.
+
+Runs an app asks for are off unless the deployment turns them on (the server setting `EDITOR_AGENT_FEATURES` lists `runs`). Where they are off, an app can still read and edit the timeline, but not start a run.
+
 ## Best Practices
 
 - Place Manual Edit nodes at points where human review is essential

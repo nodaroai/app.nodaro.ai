@@ -122,9 +122,8 @@ const PART_NEEDS: Readonly<Record<QuotablePart, readonly EditStep[] | "any">> = 
   music: ["music"],
   broll: ["broll"],
   picture: ["picture"],
-  phone: ["phone"],
-  layout: ["layout"],
-  clips: ["clips"],
+  // The face tracking one job makes for any of them: quoted once, whichever of them the plan takes.
+  faces: ["phone", "layout", "clips"],
   cameras: ["cameras"],
 }
 

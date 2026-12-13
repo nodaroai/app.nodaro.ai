@@ -17,6 +17,8 @@ import type { BatchStacks } from "./batch-stacks"
 import type { Clock } from "./agent-stream"
 import type { composeSheet } from "./contact-sheet"
 import type { fetchMedia } from "./media-fetch"
+import type { RunPort } from "./run-port"
+import type { GateSlot } from "../run/gate"
 import { isAgentId } from "../crew/crew-looks"
 
 export type Outcome =
@@ -68,6 +70,8 @@ export interface CommandContext {
   readonly newId: () => string
   /** The session's crew, drawn in the editor (`agent-crew.ts`); a runner without one draws nothing. */
   readonly crew?: SessionCrew
+  /** The page's run port (`run-port.ts`): agent runs, and the gate an agent's edits wait at during one. None: no runs here. */
+  readonly runs?: RunPort
 }
 
 /** Kept back from the agent's budget, so the answer reaches the server before the agent stops waiting. */
@@ -129,6 +133,25 @@ export const EDIT_MIN_LEFT_MS = 17_000
 /** Whether an edit may still be posted to the editor now: while its `commitBy` is ahead when it keeps the deadline, else the floor. */
 export const mayPostEdit = (ctx: CommandContext, deadline: Deadline) =>
   keepsDeadline(ctx) ? deadline.left() > COMMIT_MARGIN_MS : deadline.left() >= EDIT_MIN_LEFT_MS
+
+/**
+ * An edit's turn while an agent's Edit with AI run is going (`run/gate.ts`):
+ * at once with no such run, else at the run's next safe point, waited for
+ * while enough of the command's time is left to make the edit; null when none
+ * came in time (the edit is refused `run_busy`, nothing applied).
+ */
+export function holdForRun(ctx: CommandContext, deadline: Deadline): Promise<GateSlot | null> {
+  const gate = ctx.runs?.gate
+  if (!gate?.holding()) return Promise.resolve({ release: () => undefined })
+  const reserve = keepsDeadline(ctx) ? COMMIT_MARGIN_MS + REPLY_MARGIN_MS : EDIT_MIN_LEFT_MS
+  return gate.whenSafe(Math.max(0, deadline.left() - reserve))
+}
+
+/** An edit an agent's run left no gap for: its refusal, naming the run. */
+export const heldBack = (ctx: CommandContext): Outcome => {
+  const runId = ctx.runs?.controls()?.held()
+  return fail("run_busy", "An Edit with AI run in the editor tab left no gap for this edit in time. Nothing was applied.", { ...(runId ? { runId } : {}), retryAfterSeconds: 10 })
+}
 
 /** The editor refused an edit or an undo as past its `commitBy` (`reason: "too_late"`): nothing changed. */
 export const refusedAsLate = (answer: Readonly<Record<string, unknown>> | OpsResult): boolean => (answer as { readonly reason?: unknown }).reason === "too_late"

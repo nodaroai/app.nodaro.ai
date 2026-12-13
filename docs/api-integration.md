@@ -10782,7 +10782,10 @@ code below that the server does not price, is an editor error). A part's
 credits are the most it can cost, and its jobs may hold no more together. The
 parts are held to the plan: each at most once, none for a step the plan does
 not take (`choose` needs `broll`, `titles` or `zoom`; `pack` needs `clips`,
-`trailer` or `chapters`; every paid step needs itself; `listen` any plan), no
+`trailer` or `chapters`; `faces`, the one face-tracking job the phone version,
+the speaker layout and vertical clips share, needs any of `phone`, `layout` or
+`clips` and is quoted once whichever of them the plan takes; every other paid
+step needs itself; `listen` any plan), no
 `read` (an agent's run names its plan), and no more credit ids or times than
 the step can use (`broll` at most `brollCount`, `picture` at most two credit
 ids each `pictureShots` times, `music` at most twice, every other part one
@@ -10848,7 +10851,7 @@ its part and of the run.
 | `music` | `POST /v1/suno/generate` |
 | `broll` | `POST /v1/generate-image` |
 | `picture` | `POST /v1/trim-video`, `POST /v1/video-to-video` |
-| `phone`, `layout`, `clips` | `POST /v1/speaker-frames` |
+| `faces` (the face tracking `phone`, `layout` and `clips` share: one job, whichever runs first) | `POST /v1/speaker-frames` |
 | `cameras` | `POST /v1/camera-switch` |
 | `extra` | up to what an agent's yes to the run's question added: only a route whose hold is its price (not `/v1/llm/structured`, `/v1/transcribe` or `/v1/video-to-video`) |
 

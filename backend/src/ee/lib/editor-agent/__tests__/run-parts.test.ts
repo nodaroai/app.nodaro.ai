@@ -15,8 +15,8 @@ const FRONTEND = join(__dirname, "../../../../../../frontend/src")
 const RUN_DIR = join(FRONTEND, "ee/lib/freecut-ai/run")
 const API = readFileSync(join(FRONTEND, "lib/api.ts"), "utf8")
 
-/** The API client functions a run file imports that start no job: reads, cancels, errors. */
-const NOT_A_JOB = new Set(["InsufficientCreditsError", "cancelJob", "getJobStatusLean", "getCurrentUserId", "getWorkflowExecution", "getAuthHeaders"])
+/** The API client functions a run file imports that start no job: reads, cancels, errors, and the run label's own seam. */
+const NOT_A_JOB = new Set(["InsufficientCreditsError", "RunPartRefusedError", "cancelJob", "getJobStatusLean", "getCurrentUserId", "getWorkflowExecution", "getAuthHeaders", "withJobHeaders"])
 
 function apiImportsOf(path: string): string[] {
   const source = readFileSync(path, "utf8")

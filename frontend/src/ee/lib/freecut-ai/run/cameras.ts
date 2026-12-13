@@ -7,7 +7,7 @@
  */
 import { cameraSwitch } from "@/lib/api"
 import { cameraSwitchSettingsPayload } from "@nodaro/shared/edl"
-import { timelineFrameOf, type TimelineItemView } from "../edit-plan"
+import { timelineFrameOf, type TimelineItemView, type TimelineView } from "../edit-plan"
 import type { RunContext } from "./context"
 import { JobFailed } from "./jobs"
 import type { HeardVideo } from "./types"
@@ -28,14 +28,19 @@ export interface Angle {
  * are none (one camera).
  */
 export function anglesOf(ctx: RunContext, urlOfName: (fileName: string) => string | undefined): Angle[] {
-  const main = ctx.pieces()
+  return anglesIn(ctx.timeline, ctx.mediaId, urlOfName)
+}
+
+/** The other cameras of the video `mediaId` on `timeline` (`anglesOf`), read before a run has its context (an agent's quote). */
+export function anglesIn(timeline: TimelineView, mediaId: string, urlOfName: (fileName: string) => string | undefined): Angle[] {
+  const main = timeline.items.filter((i) => i.type === "video" && i.mediaId === mediaId).sort((a, b) => a.from - b.from)
   if (main.length === 0) return []
   const span = { from: main[0]!.from, to: main.at(-1)!.from + main.at(-1)!.durationInFrames }
-  const order = new Map((ctx.timeline.tracks ?? []).map((t, i) => [t.id, t.order ?? i]))
-  const media = new Map((ctx.timeline.media ?? []).map((m) => [m.id, m]))
+  const order = new Map((timeline.tracks ?? []).map((t, i) => [t.id, t.order ?? i]))
+  const media = new Map((timeline.media ?? []).map((m) => [m.id, m]))
   const byMedia = new Map<string, TimelineItemView[]>()
-  for (const item of ctx.timeline.items) {
-    if (item.type !== "video" || !item.mediaId || item.mediaId === ctx.mediaId) continue
+  for (const item of timeline.items) {
+    if (item.type !== "video" || !item.mediaId || item.mediaId === mediaId) continue
     byMedia.set(item.mediaId, [...(byMedia.get(item.mediaId) ?? []), item])
   }
   const angles: Angle[] = []

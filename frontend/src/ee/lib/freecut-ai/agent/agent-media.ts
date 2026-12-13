@@ -23,6 +23,11 @@
  * the time runs out first, the agent is answered at once with each file's state; the
  * import goes on and is reported, and nothing is ever placed after that
  * answer (the agent places the files itself with `placeMedia { ref }`).
+ * Placing waits for an agent's Edit with AI run to reach a safe point
+ * (`run/gate.ts`); when none comes in time the files are only added.
+ *
+ * A video added here is kept on the page's run port (its media id, address and
+ * name), so an agent can ask for a run on it: an agent never gives an address.
  */
 import { EditorLinkError } from "../editor-link"
 import type { MediaItemState } from "./agent-api"
@@ -30,6 +35,7 @@ import {
   commitByOf,
   fail,
   filedAgentOf,
+  holdForRun,
   isRecord,
   keepsDeadline,
   lateAnswerTimeout,
@@ -152,7 +158,10 @@ export async function addMedia(args: Readonly<Record<string, unknown>>, ctx: Com
         )
         const imported = (Array.isArray(answer.imported) ? answer.imported : []).filter(isRecord).find((entry) => entry.ref === ref)
         const failed = (Array.isArray(answer.failed) ? answer.failed : []).filter(isRecord).find((entry) => entry.ref === ref)
-        if (imported && text(imported.mediaId)) set(ref, { state: "added", mediaId: text(imported.mediaId)! })
+        if (imported && text(imported.mediaId)) {
+          set(ref, { state: "added", mediaId: text(imported.mediaId)! })
+          if (mime.startsWith("video/")) ctx.runs?.addVideo({ mediaId: text(imported.mediaId)!, url, name })
+        }
         else set(ref, { state: "failed", reason: IMPORT_REASONS[String(failed?.reason)] ?? "import_failed" })
       } catch (error) {
         set(ref, { state: "failed", reason: error instanceof EditorLinkError && error.reason === "no-answer" ? "editor_not_answering" : "import_failed" })
@@ -188,7 +197,13 @@ export async function addMedia(args: Readonly<Record<string, unknown>>, ctx: Com
     return ok({ requestId, placed: false, items: items.map(shown) })
   }
 
-  const placed = await placeAll(items, place, { label, agent }, ctx, deadline)
+  const slot = await holdForRun(ctx, deadline)
+  let placed: Placement
+  try {
+    placed = slot ? await placeAll(items, place, { label, agent }, ctx, deadline) : { kind: "refused", message: `An Edit with AI run in the editor tab left no gap to place the files in time. ${PLACE_YOURSELF}` }
+  } finally {
+    slot?.release()
+  }
   if (placed.kind === "placed") {
     items = items.map((item, index) => ({ ...item, state: "placed" as const, ...(placed.itemIds[index] ? { itemId: placed.itemIds[index] } : {}) }))
     post(items)

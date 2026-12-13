@@ -355,6 +355,11 @@ function throwApiError(errJson: Record<string, unknown> | null, fallback: Messag
   if (errObj?.code === "subscription_required") {
     throw new SubscriptionRequiredError(message)
   }
+  if (errObj?.code === "run_part_refused") {
+    const details = errObj.details as Record<string, unknown> | undefined
+    // The server's own sentence for the reason (each reason has its own); the reason itself is what callers branch on.
+    throw new RunPartRefusedError(serverMessage ?? message, typeof details?.reason === "string" ? details.reason : "refused")
+  }
   // Track A (D10). `required` and `remaining` sit BESIDE `error` in the body,
   // not inside it — the same place the existing `required` has always been.
   if (errObj?.code === "user_allowance_exceeded") {
@@ -584,6 +589,44 @@ export function setUserPromptTemplate(template: string | undefined) {
 }
 
 /**
+ * Headers a run names its own job requests with (an editor agent's Edit with
+ * AI run: its panel and its run, `X-Editor-Panel` + `X-Editor-Run`), and the
+ * routes they may go to, set only while `withJobHeaders` calls its `start`.
+ */
+let _jobHeaders: { readonly headers: Readonly<Record<string, string>>; readonly routes: ReadonlySet<string> } | null = null
+
+/**
+ * Calls `start` with `headers` on every job request it makes before its first
+ * await to one of `routes`, and on nothing else: a job call builds its request
+ * as it starts (`apiJson` takes them before it waits for anything), and they
+ * are cleared the moment `start` returns, so they never reach a later call,
+ * the person's own included. A request to any other route goes without them
+ * (the server refuses a run's label on a route that is no part of a run). Null
+ * headers: `start` is called as it is.
+ */
+export function withJobHeaders<T>(headers: Readonly<Record<string, string>> | null | undefined, start: () => T, routes: ReadonlySet<string>): T {
+  if (!headers) return start()
+  const before = _jobHeaders
+  _jobHeaders = { headers, routes }
+  try {
+    return start()
+  } finally {
+    _jobHeaders = before
+  }
+}
+
+/** A job an agent-started editor run asked for that its quote does not cover (`run_part_refused`): nothing was held, and the same job will not fit. */
+export class RunPartRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string,
+  ) {
+    super(message)
+    this.name = "RunPartRefusedError"
+  }
+}
+
+/**
  * Spread workflowId / forcePrivate / userPrompt / nodeId into a body object.
  * Call it before the request's first `await`: the one-shot values are the
  * starting node's only until another node's run sets its own, which can happen
@@ -643,10 +686,13 @@ export async function apiJson<T>(
 ): Promise<T> {
   const { method = "POST", body, label, labelVars, workflowId, idempotencyKey, signal } = opts
   const payload = body !== undefined ? JSON.stringify(workflowId ? withWorkflowId(body) : body) : undefined
+  // A job request takes its run's headers as it starts, before it waits for anything (`withJobHeaders`).
+  const jobHeaders = workflowId && _jobHeaders?.routes.has(path) ? _jobHeaders.headers : null
   const authHeaders = await getAuthHeaders()
   let headers: Record<string, string> = payload !== undefined
     ? { "Content-Type": "application/json", ...authHeaders }
     : authHeaders
+  if (jobHeaders) headers = { ...headers, ...jobHeaders }
   if (idempotencyKey) headers = withIdempotencyHeader(headers, idempotencyKey)
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method,

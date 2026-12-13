@@ -26,6 +26,10 @@ export const ACTIONS: Readonly<Record<string, MessageKey>> = {
   undo: "freecutAi.agent.action.undo",
   add_media: "freecutAi.agent.action.addMedia",
   show: "freecutAi.agent.action.show",
+  run_quote: "freecutAi.agent.action.runQuote",
+  run_start: "freecutAi.agent.action.runStart",
+  run_answer: "freecutAi.agent.action.runAnswer",
+  run_stop: "freecutAi.agent.action.runStop",
 }
 
 /** What a command did, in words: its edit's label when it has one. */

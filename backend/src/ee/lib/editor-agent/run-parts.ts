@@ -11,7 +11,10 @@
  *
  * The part codes are the panel's price line's (`panel-model.ts` `costOf`):
  * reading the request, listening, the creative pass, the podcast pack, and the
- * paid steps. `extra` is what an agent's yes to the run's question added
+ * paid steps, but for one: the face tracking the phone version, the speaker
+ * layout and vertical clips share is ONE job, whichever of them the run makes,
+ * so it is one part (`faces`, decided 2026-12-13), quoted once: the limit is
+ * debited what the run can really cost. `extra` is what an agent's yes to the run's question added
  * beyond the quote (`RUN_ANSWER_SCRIPT`'s debit). That figure is the panel's
  * own, priced nowhere on the server, so only a route that holds the price of
  * its credit id (a job that cannot settle above its hold) may be bound to it.
@@ -38,9 +41,7 @@ export const RUN_PART_PRICING = {
   music: "fixed",
   broll: "fixed",
   picture: "fixed",
-  phone: "fixed",
-  layout: "fixed",
-  clips: "fixed",
+  faces: "fixed",
   cameras: "fixed",
 } as const satisfies Record<string, "llm" | "fixed">
 
@@ -61,8 +62,8 @@ export const RUN_PART_ROUTES: Readonly<Record<string, readonly QuotablePart[]>> 
   // The changed shot: trimmed, then changed by the video model.
   "/v1/trim-video": ["picture"],
   "/v1/video-to-video": ["picture"],
-  // Face tracking: the phone version, the speaker layout and vertical clips.
-  "/v1/speaker-frames": ["phone", "layout", "clips"],
+  // Face tracking, one job the phone version, the speaker layout and vertical clips share.
+  "/v1/speaker-frames": ["faces"],
   "/v1/camera-switch": ["cameras"],
 }
 

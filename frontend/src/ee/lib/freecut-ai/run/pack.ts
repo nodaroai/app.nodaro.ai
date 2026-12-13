@@ -110,7 +110,7 @@ async function planOf(ctx: RunContext, run: ToolRun, made: PackMade): Promise<un
 export function startPack(ctx: RunContext, videoUrl: string, ask: PackAsk): Partial<Record<PackMade, Promise<unknown>>> {
   const tools = packTools(ask)
   if (Object.keys(tools).length === 0) return {}
-  const started = untilStopped(podcastPack({ mediaUrls: [videoUrl], tools }), ctx.signal)
+  const started = untilStopped(ctx.jobs.call(() => podcastPack({ mediaUrls: [videoUrl], tools })), ctx.signal)
   const plans: Partial<Record<PackMade, Promise<unknown>>> = {}
   for (const made of ["clips", "trailer", "chapters"] as const) {
     if (!(packTool(made) in tools)) continue

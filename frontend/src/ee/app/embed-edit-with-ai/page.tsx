@@ -17,6 +17,11 @@
  *
  * What the panel's run and an agent session draw over the editor goes out
  * through one presence board, so neither wipes out the other's picture.
+ *
+ * One run port, made here beside the board, lets the agent session hand the
+ * panel an Edit with AI run an agent asked for (`run-port.ts`). When such a run
+ * waits for the person (its spending limit, its question) while the page does
+ * not show the panel, the page is asked to show it (NODARO_AI_PANEL_NEEDS_YOU).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
@@ -28,6 +33,9 @@ import { useT, type MessageKey } from "@/lib/i18n"
 import AiEditPanel from "@/ee/components/freecut-ai/ai-edit-panel"
 import { PRESENCE_NOTES_UNLOGGED_CAPABILITY, presencePoster } from "@/ee/lib/freecut-ai/editor-link"
 import { createPresenceBoard } from "@/ee/lib/freecut-ai/presence-board"
+import { createRunPort } from "@/ee/lib/freecut-ai/agent/run-port"
+import { NODARO_AI_PANEL_NEEDS_YOU } from "@/ee/lib/freecut-ai/agent/agent-protocol"
+import { browserClock } from "@/ee/lib/freecut-ai/agent/agent-stream"
 import { useAiPanelHost } from "@/ee/components/freecut-ai/frame/use-ai-panel-host"
 import AgentBadge from "@/ee/components/freecut-ai/agent/agent-badge"
 import { useAgentSession } from "@/ee/components/freecut-ai/agent/use-agent-session"
@@ -39,17 +47,39 @@ export default function EditWithAiFramePage() {
   const { user, loading } = useAuth()
   const parent = useCallback(() => window.parent, [])
   const hostOrigin = host.kind === "ready" ? host.origin : null
-  // What the editor can do now, read by the board at each post.
+  // What the editor can do now, read by the board at each post; whether the page shows the panel, read by the run port.
   const capabilities = useRef<readonly string[]>([])
+  const panelShown = useRef<boolean | undefined>(undefined)
   useEffect(() => {
-    if (host.kind === "ready") capabilities.current = host.init.capabilities
+    if (host.kind === "ready") {
+      capabilities.current = host.init.capabilities
+      panelShown.current = host.init.pageLayout?.panelShown
+    }
   })
   const board = useMemo(
     () => (hostOrigin ? createPresenceBoard(presencePoster(parent, hostOrigin), { notesUnlogged: () => capabilities.current.includes(PRESENCE_NOTES_UNLOGGED_CAPABILITY) }) : undefined),
     [parent, hostOrigin],
   )
+  const runPort = useMemo(
+    () =>
+      hostOrigin
+        ? createRunPort({
+            clock: browserClock,
+            panelShown: () => panelShown.current !== false,
+            needsYou: () => {
+              if (panelShown.current !== true) window.parent.postMessage({ type: NODARO_AI_PANEL_NEEDS_YOU, payload: {} }, hostOrigin)
+            },
+          })
+        : undefined,
+    [hostOrigin],
+  )
+  // The page's word on whether the panel is on screen changed: a dialog asking the person starts its wait over.
+  const shownNow = host.kind === "ready" ? host.init.pageLayout?.panelShown : undefined
+  useEffect(() => {
+    runPort?.layoutChanged()
+  }, [runPort, shownNow])
   // Every view of this page with an agent session shows its badge, and with it the crew's cards.
-  const agent = useAgentSession({ host: host.kind === "ready" && hasCredits() ? host : null, userId: user?.id ?? null, board, cardsInView: host.kind === "ready" && hasCredits() })
+  const agent = useAgentSession({ host: host.kind === "ready" && hasCredits() ? host : null, userId: user?.id ?? null, board, cardsInView: host.kind === "ready" && hasCredits(), runs: runPort })
   const badge = agent.view.phase === "idle" ? null : <AgentBadge view={agent.view} onDisconnect={agent.disconnect} />
   const close = useCallback(() => {
     if (hostOrigin) window.parent.postMessage({ type: NODARO_AI_PANEL_CLOSE, payload: {} }, hostOrigin)
@@ -90,6 +120,7 @@ export default function EditWithAiFramePage() {
             className="w-full"
             noVideoNote={t("freecutAi.frame.noVideos")}
             presenceBoard={board}
+            runPort={runPort}
           />
         </div>
       </div>
