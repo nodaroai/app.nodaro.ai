@@ -12446,6 +12446,18 @@ export interface AdminTrendFaceMasking {
    */
   maskModel?: VideoMaskProvider
   /**
+   * The mask model chosen by the run (Admin → Video Remake's Precise setting
+   * alone, never beside `maskModel`): a direct run with fewer person roles
+   * than this count masks with SAM 3, one with at least that many with the
+   * default (SAM 3.1). A whole number within
+   * `CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS`. Offered only where every
+   * environment's engine declares `castSwap.maskModelAuto` (with SAM 3 in
+   * `castSwap.maskModels`; else 409 `engine_unsupported`) and its platform
+   * records it takes the key (`supports.platform.preciseMaskModelAuto`, else
+   * 422 `platform_unsupported`). Never a trend's.
+   */
+  maskModelAutoMinRoles?: number
+  /**
    * Boxes on the trend's stored face mask (at most 50). `"erased"`: the faces
    * centred in the box, on its frames, are left unmasked. Only the stored mask
    * is made with them: a trend with erased marks runs on its approved mask
@@ -13068,6 +13080,8 @@ export interface TrendEngineEnvironment {
       blurStrengthPctMax?: number
       /** The mask step's models the engine masks with (`faceMasking.maskModel`); absent = the default model only. */
       maskModels?: VideoMaskProvider[]
+      /** The engine chooses the mask model by the run's person roles (`faceMasking.maskModelAutoMinRoles`); absent = it cannot. */
+      maskModelAuto?: boolean
       /** The engine blurs a Faces hidden depth fill (`faceMasking.depthBlur` with `fill: "depth"`); absent = it cannot. */
       depthFillBlur?: boolean
       /** Full depth's face mesh takes a smallest face (`faceMasking.faceMeshMinFaceHeightPct`); absent = it draws every face. */
@@ -13130,6 +13144,8 @@ export interface TrendEngineEnvironment {
       preciseBlurStrength20?: boolean
       /** The Precise setting's mask step's model (`faceMasking.maskModel`): its Precise schema takes the key. */
       preciseMaskModel?: boolean
+      /** The Precise setting's mask model chosen by person roles (`faceMasking.maskModelAutoMinRoles`): its Precise schema takes the key. */
+      preciseMaskModelAuto?: boolean
     }
   } & Record<string, unknown>
   updatedAt: string

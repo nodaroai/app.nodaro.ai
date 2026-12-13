@@ -26,14 +26,35 @@ export const MB = 1024 * 1024
  * request at a time, its own), so a request made from inside another
  * request's hook goes to the peer (`onAnotherInstance`).
  */
-export const harness = { app: null as unknown as FastifyInstance, peer: null as unknown as FastifyInstance, target: null as FastifyInstance | null }
+export const harness = {
+  app: null as unknown as FastifyInstance,
+  peer: null as unknown as FastifyInstance,
+  target: null as FastifyInstance | null,
+  /** The credential every helper below names (`asCaller`); none: a bare signed-in caller, as the auth hook leaves a session. */
+  caller: {} as Record<string, string>,
+}
+
+/** A credential the stand-in auth hook sets as the real one would: a person's session, their personal API key, the MCP server's internal hop, or a connected app's token with these scopes. */
+export type Caller = { kind: "session" } | { kind: "api_token" } | { kind: "internal" } | { kind: "app"; scopes: readonly string[] }
 
 async function instance(): Promise<FastifyInstance> {
   const app = Fastify({ logger: false })
-  // Stand-in for the auth hook: the caller from a header.
+  // Stand-in for the auth hook: the caller from a header, and the credential from another (`asCaller`).
   app.addHook("preHandler", async (req) => {
     const user = req.headers["x-user-id"]
     if (typeof user === "string") req.userId = user
+    const kind = req.headers["x-test-credential"]
+    if (kind === "session") req.authKind = "jwt"
+    if (kind === "api_token") req.authKind = "api_token"
+    if (kind === "internal") {
+      req.authKind = "internal"
+      req.isInternalCall = true
+    }
+    if (kind === "app") {
+      req.authKind = "app_token"
+      const scopes = String(req.headers["x-test-app-scopes"] ?? "").split(" ").filter((s) => s.length > 0)
+      req.appAuthorization = { appId: "app-1", authorizationId: "grant-1", scopes, appKind: "user", monthlySpendCapCredits: null }
+    }
   })
   await app.register(editorProjectRoutes)
   await app.ready()
@@ -47,6 +68,7 @@ export async function startApp(): Promise<void> {
   harness.app = await instance()
   harness.peer = await instance()
   harness.target = null
+  harness.caller = {}
 }
 
 export async function stopApp(): Promise<void> {
@@ -63,6 +85,17 @@ export async function onAnotherInstance<T>(fn: () => Promise<T>): Promise<T> {
     return await fn()
   } finally {
     harness.target = before
+  }
+}
+
+/** Runs `fn` with every helper below sending as `caller`. */
+export async function asCaller<T>(caller: Caller, fn: () => Promise<T>): Promise<T> {
+  const before = harness.caller
+  harness.caller = { "x-test-credential": caller.kind, ...(caller.kind === "app" ? { "x-test-app-scopes": caller.scopes.join(" ") } : {}) }
+  try {
+    return await fn()
+  } finally {
+    harness.caller = before
   }
 }
 
@@ -94,7 +127,7 @@ export function putFile(id: string, gz: Buffer, hash: string, headers: Record<st
   return target().inject({
     method: "PUT",
     url: `/v1/editor-projects/${id}/file`,
-    headers: { "x-user-id": user, "content-type": "application/gzip", "x-holder": TAB, "x-content-hash": hash, ...headers },
+    headers: { "x-user-id": user, ...harness.caller, "content-type": "application/gzip", "x-holder": TAB, "x-content-hash": hash, ...headers },
     payload: gz,
   })
 }
@@ -104,13 +137,13 @@ export function patchFile(id: string, ops: unknown, baseHash: string, hash: stri
   return target().inject({
     method: "PATCH",
     url: `/v1/editor-projects/${id}/file`,
-    headers: { "x-user-id": user, "content-type": "application/gzip", "x-holder": TAB, "x-base-hash": baseHash, "x-content-hash": hash, ...headers },
+    headers: { "x-user-id": user, ...harness.caller, "content-type": "application/gzip", "x-holder": TAB, "x-base-hash": baseHash, "x-content-hash": hash, ...headers },
     payload: gz,
   })
 }
 
-export const json = (method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: unknown, user = ME) =>
-  target().inject({ method, url, headers: { "x-user-id": user }, ...(payload === undefined ? {} : { payload: payload as object }) })
+export const json = (method: "GET" | "HEAD" | "POST" | "PATCH" | "DELETE", url: string, payload?: unknown, user = ME) =>
+  target().inject({ method, url, headers: { "x-user-id": user, ...harness.caller }, ...(payload === undefined ? {} : { payload: payload as object }) })
 
 /** Saves `value` through the PUT route as the holder. */
 export async function saveWhole(p: ProjectRow, value: unknown, headers: Record<string, string> = {}) {

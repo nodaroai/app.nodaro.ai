@@ -3,8 +3,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { config } from "../../../lib/config.js"
 import { OTHER, PROJECT, jwt, type TestApp } from "./editor-agent-test-app.js"
-import { agentInject } from "./editor-agent-agent-kit.js"
-import { allow, quoted, report, runsApp, runsTab, runsUrl, started } from "./editor-agent-runs-kit.js"
+import { agentInject, heartbeatOf, type Tab } from "./editor-agent-agent-kit.js"
+import { RUN_KINDS, allow, quoted, report, runsApp, runsTab, runsUrl, started } from "./editor-agent-runs-kit.js"
 
 const featuresBefore = config.EDITOR_AGENT_FEATURES
 beforeAll(() => {
@@ -36,6 +36,7 @@ describe("who may post the panel's run routes", () => {
     const routes = [
       { url: `/v1/editor-agent/sessions/${tab.sessionId}/runs/${RUN}`, payload: { seq: 1, state: "working" } },
       { url: `/v1/editor-agent/sessions/${tab.sessionId}/limit`, payload: { credits: 1_000 } },
+      { url: `/v1/editor-agent/sessions/${tab.sessionId}/limit/lower`, payload: { credits: null } },
       { url: `/v1/editor-agent/sessions/${tab.sessionId}/held-run`, payload: { runId: null } },
       { url: `/v1/editor-agent/sessions/${tab.sessionId}/person-run`, payload: { on: true } },
     ]
@@ -100,6 +101,74 @@ describe("the person's limit", () => {
     const read = (await agentInject(t, { method: "GET", url: `${runsUrl(tab.sessionId)}/${runId}` })).json()
     expect(read).toMatchObject({ state: "declined", reason: "not_now", charged: { credits: 12, settled: false } })
     expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(0)
+    await tab.detach()
+  })
+})
+
+/** The panel's limit line: lower the limit to `credits`, or clear it (`null`). */
+const lower = (t: TestApp, tab: Pick<Tab, "sessionId" | "panelSecret">, credits: unknown) =>
+  t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${tab.sessionId}/limit/lower`, headers: { ...jwt(), "x-editor-panel": tab.panelSecret }, payload: { credits } })
+
+describe("the session's limit, as the panel shows it and lets the person lower or clear it", () => {
+  it("is told the tab that runs agent runs with the pairing, the rejoin and every heartbeat; a tab that runs none is told nothing new", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    const none = { set: false, credits: 0, spent: 0, left: 0 }
+    expect((await heartbeatOf(t, tab, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected", runLimit: none })
+    await allow(t, tab, 500)
+    await started(t, tab, (await quoted(t, tab)).quoteId)
+    const limit = { set: true, credits: 500, spent: 60, left: 440 }
+    expect((await heartbeatOf(t, tab, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected", runLimit: limit })
+    // A tab that names no run kind: the answer is as it was.
+    expect((await heartbeatOf(t, tab, { commandKinds: ["timeline", "apply"] })).json()).toEqual({ state: "connected" })
+    expect((await heartbeatOf(t, tab)).json()).toEqual({ state: "connected" })
+    // After a reload: the rejoin says it, so the panel shows it before any run ends.
+    await tab.detach()
+    const rejoin = (commandKinds?: string[]) =>
+      t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${tab.sessionId}/rejoin`, headers: jwt(), payload: { rejoinToken, projectId: PROJECT, editorReady: true, ...(commandKinds ? { commandKinds } : {}) } })
+    let rejoinToken = tab.rejoinToken
+    const rejoined = await rejoin(RUN_KINDS)
+    expect(rejoined.json()).toMatchObject({ sessionId: tab.sessionId, runLimit: limit })
+    rejoinToken = rejoined.json().rejoinToken as string
+    const older = await rejoin(["timeline", "apply"])
+    expect(older.statusCode, older.body).toBe(200)
+    expect(Object.keys(older.json())).not.toContain("runLimit")
+  })
+
+  it("is lowered (below what was debited too, leaving nothing) or cleared from the panel; never raised there; the next paid run then asks the person", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 500)
+    const runId = (await started(t, tab, (await quoted(t, tab)).quoteId)).res.json().runId as string
+    expect((await report(t, tab, runId, { seq: 1, state: "done" })).statusCode).toBe(200)
+    // The ended run's charge is read first (12 so far, not all settled: nothing given back yet).
+    expect((await lower(t, tab, 100)).json()).toEqual({ limit: { set: true, credits: 100, spent: 60, left: 40 } })
+    const raised = await lower(t, tab, 101)
+    expect([raised.statusCode, raised.json().error]).toEqual([409, expect.objectContaining({ code: "limit_not_lower", details: { limit: { set: true, credits: 100, spent: 60, left: 40 } } })])
+    expect((await lower(t, tab, 30)).json()).toEqual({ limit: { set: true, credits: 30, spent: 60, left: 0 } })
+    expect((await quoted(t, tab)).withinLimit).toBe(false)
+    expect((await lower(t, tab, null)).json()).toEqual({ limit: { set: false, credits: 0, spent: 60, left: 0 } })
+    expect((await heartbeatOf(t, tab, { commandKinds: RUN_KINDS })).json()).toEqual({ state: "connected", runLimit: { set: false, credits: 0, spent: 60, left: 0 } })
+    // No limit now: lowering would give the app one, so it is refused; clearing again changes nothing.
+    expect((await lower(t, tab, 0)).json().error.code).toBe("limit_not_lower")
+    expect((await lower(t, tab, null)).statusCode).toBe(200)
+    // The next paid run waits for the person's Allow.
+    const waiting = await started(t, tab, (await quoted(t, tab)).quoteId, { ok: true, result: { asking: true } })
+    expect(waiting.res.json()).toMatchObject({ state: "awaiting_person" })
+    expect(waiting.command.args).toMatchObject({ awaitingPerson: true, limit: { set: false, spent: 60 } })
+    for (const credits of [-1, 1.5, 1_000_001, "100", undefined]) expect((await lower(t, tab, credits)).statusCode, String(credits)).toBe(400)
+    const extra = await t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${tab.sessionId}/limit/lower`, headers: { ...jwt(), "x-editor-panel": tab.panelSecret }, payload: { credits: 5, runId } })
+    expect(extra.statusCode).toBe(400)
+    await tab.detach()
+  })
+
+  it("once the session ended, lowering is refused as the session's end", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 500)
+    await t.store.end(tab.sessionId, "closed_by_agent", "agent")
+    const res = await lower(t, tab, 0)
+    expect([res.statusCode, res.json().error.code]).toEqual([410, "session_ended"])
     await tab.detach()
   })
 })

@@ -497,7 +497,9 @@ describe("the worker path's fields are the video worker's own", () => {
   it("its final catch still writes error_message, error_detail and error_hint as this test computes them", () => {
     const src = readFileSync(fileURLToPath(new URL("../../workers/video-worker.ts", import.meta.url)), "utf8")
     expect(src).toContain(": userFacingMessage(err, message)")
-    expect(src).toContain("error_detail: providerDetailOf(err),")
+    // A plugin-served job's detail is marked as kept for admins (decided 2026-12-13); "edit-image" is
+    // no plugin-served job type, so the worker writes the detail unmarked, as this test computes it.
+    expect(src).toContain("error_detail: Object.hasOwn(privatePluginHandlers, job.name) ? adminOnlyDetail(providerDetailOf(err)) : providerDetailOf(err),")
     expect(src).toContain(
       "refusalHintFor(block, safetyRetried, inputVideoRefused, inputImageRefusedOf(err), requestRefusedHintOf(err, job.data), promptRefusedOf(err), audioRefusedOf(err)) ?? creditsHintOf(err) ?? queueTimeoutHintOf(err) ?? jobBlockHintOf(err) ?? inputUnusableHintOf(err)",
     )

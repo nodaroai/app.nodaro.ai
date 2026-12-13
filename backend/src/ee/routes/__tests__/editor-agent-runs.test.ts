@@ -72,10 +72,9 @@ describe("quoting a plan", () => {
       estimate: false,
       limit: { set: false, left: 0 },
       withinLimit: false,
-      // The grant holds no credits:read: whether the balance covers it, never the balance itself.
-      balance: { sufficient: true },
     })
-    expect(quote.balance).not.toHaveProperty("available")
+    // The grant holds no credits:read: nothing of the person's balance, not even whether it covers the quote.
+    expect(quote).not.toHaveProperty("balance")
     expect(quote.expiresAt).toBeGreaterThan(Date.now() + 9 * 60_000)
     expect(await t.runs.quoteOf(tab.sessionId, quote.quoteId)).toMatchObject({ total: 60, asked: "m_1" })
     await tab.detach()

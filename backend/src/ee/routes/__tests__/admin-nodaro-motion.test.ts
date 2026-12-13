@@ -372,6 +372,48 @@ describe("PUT /v1/admin/video-remake/masking", () => {
     expect((await put({ "nodaro-prism": { mode: "always", maskModel: "sam-2" } })).statusCode).toBe(400)
   })
 
+  it("saves the conditional mask model only once every environment's engine resolves it and its platform takes the key, in any mode", async () => {
+    const MODELS = { ...HIDES.castSwap, maskModels: ["sam-3.1", "sam-3"] }
+    const AUTO = { castSwap: { ...MODELS, maskModelAuto: true } }
+    const TAKES = { preciseMaskModel: true, preciseMaskModelAuto: true }
+    const put = (masking: unknown) => app.inject({ method: "PUT", url: "/v1/admin/video-remake/masking", headers: as, payload: { masking } })
+    const auto = { "nodaro-prism": { mode: "always", maskModelAutoMinRoles: 3 } }
+    // An engine that masks with SAM 3 but does not resolve the count (the build from before it): refused, naming it.
+    h.envs = [envRow("production", { castSwap: MODELS }, TAKES), envRow("staging", AUTO, TAKES)]
+    const engine = await put(auto)
+    expect(engine.statusCode).toBe(409)
+    expect(engine.json().error).toMatchObject({ code: "engine_unsupported", envs: ["production"], message: expect.stringMatching(/cannot choose the mask model by person roles/) })
+    // One that declares it but cannot mask with SAM 3: refused too.
+    h.envs = [envRow("production", { castSwap: { ...HIDES.castSwap, maskModels: ["sam-3.1"], maskModelAuto: true } }, TAKES), envRow("staging", AUTO, TAKES)]
+    expect((await put(auto)).statusCode).toBe(409)
+    // Off still asks: the Precise setting is read whatever its mode.
+    h.envs = [envRow("production", { castSwap: MODELS }, TAKES), envRow("staging", AUTO, TAKES)]
+    expect((await put({ "nodaro-prism": { mode: "off", maskModelAutoMinRoles: 3 } })).statusCode).toBe(409)
+    // Engines that resolve it, a platform that takes `maskModel` but not the count: held (it reads past the count, so
+    // its runs would mask with the default).
+    h.envs = [envRow("production", AUTO, { preciseMaskModel: true }), envRow("staging", AUTO, TAKES)]
+    const held = await put(auto)
+    expect(held.statusCode).toBe(422)
+    expect(held.json().error).toMatchObject({ code: "platform_unsupported", envs: ["production"], message: expect.stringMatching(/does not take the mask model by person roles/) })
+    expect(h.upserts).toEqual([])
+    // Everything takes it: saved as sent.
+    h.envs = [envRow("production", AUTO, TAKES), envRow("staging", AUTO, TAKES)]
+    const saved = await put({ ...auto, "nodaro-pulse": { mode: "auto", maskModelAutoMinRoles: 15 } })
+    expect(saved.statusCode).toBe(200)
+    expect(saved.json().data.masking).toEqual({ ...auto, "nodaro-pulse": { mode: "auto", maskModelAutoMinRoles: 15 } })
+    expect(h.upserts.at(-1)).toMatchObject({ value: { ...auto, "nodaro-pulse": { mode: "auto", maskModelAutoMinRoles: 15 } } })
+    // Out of its bounds, not whole, or beside a fixed model: 400, whatever the environments.
+    for (const entry of [
+      { mode: "always", maskModelAutoMinRoles: 1 },
+      { mode: "always", maskModelAutoMinRoles: 16 },
+      { mode: "always", maskModelAutoMinRoles: 2.5 },
+      { mode: "always", maskModelAutoMinRoles: 3, maskModel: "sam-3" },
+      { mode: "always", maskModelAutoMinRoles: 3, maskModel: "sam-3.1" },
+    ]) {
+      expect((await put({ "nodaro-prism": entry })).statusCode, JSON.stringify(entry)).toBe(400)
+    }
+  })
+
   it("a blur within 5 % and the other fills ask no engine about them (an unrecorded environment does not block them)", async () => {
     h.envs = [envRow("production", HIDES)]
     const res = await app.inject({

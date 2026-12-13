@@ -13,6 +13,7 @@ import {
   RUN_ANSWER_SCRIPT,
   RUN_END_STATES,
   RUN_INTERRUPT_SCRIPT,
+  RUN_LOWER_SCRIPT,
   RUN_QUOTE_SCRIPT,
   RUN_REPORT_SCRIPT,
   RUN_SETTLE_SCRIPT,
@@ -39,6 +40,7 @@ const NOW_AT = new Map<string, number>([
   [RUN_START_SCRIPT, 2],
   [RUN_ABORT_SCRIPT, 2],
   [RUN_ALLOW_SCRIPT, 2],
+  [RUN_LOWER_SCRIPT, 1],
   [RUN_ANSWER_SCRIPT, 2],
   [RUN_REPORT_SCRIPT, 4],
   [RUN_UNANSWER_SCRIPT, 3],
@@ -239,6 +241,22 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
     }
     set({ limit })
     return done(["set", String(limit - spent)])
+  }
+
+  if (script === RUN_LOWER_SCRIPT) {
+    const [lowerRaw] = argv as [string]
+    const limitRaw = get("limit")
+    const limit = limitRaw !== undefined && limitRaw !== "" && Number.isFinite(Number(limitRaw)) ? Number(limitRaw) : null
+    const spent = String(num(get("spent")))
+    if (lowerRaw === "") {
+      if (limit === null) return ["cleared", "", spent]
+      h.delete("limit")
+      return done(["cleared", "", spent])
+    }
+    const lower = Number(lowerRaw)
+    if (limit === null || !Number.isFinite(lower) || lower > limit) return ["not_lower", limit === null ? "" : String(limit), spent]
+    set({ limit: lower })
+    return done(["lowered", String(lower), spent])
   }
 
   if (script === RUN_REPORT_SCRIPT) {

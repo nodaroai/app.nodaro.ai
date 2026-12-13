@@ -45,20 +45,32 @@ export function setPluginServices(services: PluginServices): void {
 }
 
 let pluginJobTypes: readonly string[] = []
+let pluginJobTypeSet: ReadonlySet<string> = new Set()
 
 /** The job types the loaded plugins handle (their handlers' names): the services an admin may route a plugin's child jobs for. */
 export function getPluginJobTypes(): readonly string[] {
   return pluginJobTypes
 }
 
+/**
+ * Whether the loaded plugins handle jobs of this type (one of their handlers'
+ * names). False in a process that loaded no plugin: community and business,
+ * a failed load, and the standalone orchestrator, which never loads them.
+ */
+export function isPluginJobType(type: string): boolean {
+  return pluginJobTypeSet.has(type)
+}
+
 /** Written only by load.ts, with every load outcome. */
 export function setPluginJobTypes(types: readonly string[]): void {
   pluginJobTypes = Object.freeze([...types].sort())
+  pluginJobTypeSet = new Set(pluginJobTypes)
 }
 
 /** Test seam: back to a process that never loaded the plugins (the standalone orchestrator). */
 export function _resetPluginServicesForTests(): void {
   pluginServices = {}
   pluginJobTypes = []
+  pluginJobTypeSet = new Set()
   loaded = false
 }

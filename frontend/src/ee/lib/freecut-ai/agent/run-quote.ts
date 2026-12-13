@@ -10,7 +10,9 @@
  * Each part names the credit id the job's own route reserves under, and how
  * many times: the server holds the part's jobs to that price, and refuses a job
  * of the run that does not fit (`run_part_refused`). Where a route prices by
- * length, the id is the most the run's job can be held for.
+ * length, the id is the most the run's job can be held for: a route that
+ * measures the video itself is quoted half a second longer than the editor
+ * says (`MEASURE_MARGIN_MS`).
  *
  * The face tracking the phone version, the speaker layout and vertical clips
  * need is ONE job, whichever of them the run makes: it is one part (`faces`),
@@ -18,9 +20,9 @@
  * (decided 2026-12-13). The person's own price line is unchanged.
  */
 import { DEFAULT_SUNO_MODEL } from "@nodaro/shared/models"
-import { sunoCreditType, videoToVideoBilledSeconds, videoToVideoClipRateOf, WAN_VIDEOEDIT_FLOOR_CREDIT_ID, isClipPricedV2vProvider } from "@nodaro/shared/credits"
+import { sunoCreditType, startedLengthUnits, videoToVideoBilledSeconds, videoToVideoClipRateOf, WAN_VIDEOEDIT_FLOOR_CREDIT_ID, isClipPricedV2vProvider } from "@nodaro/shared/credits"
 import { editPlanReserveCreditId } from "@nodaro/shared/edl"
-import { SPEAKER_FRAMES_CREDIT_ID } from "@nodaro/render-rules"
+import { SPEAKER_FRAMES_CREDIT_ID, speakerFramesBareVideoFrames, speakerFramesBlocks } from "@nodaro/render-rules"
 import { unitQuoteIdFor } from "@/lib/unit-quote"
 import { ABILITY_OF, listensFor, type AgentId } from "../abilities"
 import type { EditStep } from "../edit-plan"
@@ -83,12 +85,27 @@ export interface QuoteFacts {
 
 const MUSIC_CREDIT_ID = sunoCreditType(DEFAULT_SUNO_MODEL, "suno-generate")
 const CAMERA_SWITCH_ID = "camera-switch"
-/** Trim Video is charged per started five seconds of what it keeps: the changed shot is at most `PICTURE_MAX_SECONDS`. */
+/**
+ * Trim Video is charged per started five seconds of what it keeps (`end − start`
+ * of the request), counted on whole milliseconds (`startedLengthUnits`, the
+ * route's own rule): the changed shot is at most `PICTURE_MAX_SECONDS`, so the
+ * units quoted are the units its route holds, whatever second the shot starts on.
+ */
 const TRIM_ID = "trim-video"
 const TRIM_UNIT_SECONDS = 5
-/** Face tracking is charged per started block of this many sampled frames, sampled 2 a second. */
-const FRAMES_PER_BLOCK = 1000
-const SAMPLES_PER_SECOND = 2
+export const PICTURE_TRIM_UNITS = startedLengthUnits(PICTURE_MAX_SECONDS, TRIM_UNIT_SECONDS)
+/**
+ * How much longer than the editor says a route may measure a video (its file's
+ * own length: 60.02 s for a 60 s video, say). The parts priced per started
+ * unit of the video's length (the podcast pack per 15 s, the edit plan per
+ * minute, the face tracking per block of sampled frames) are quoted at the
+ * editor's length and this much more, so a job measured up to half a second
+ * longer still fits its part: one unit more than quoted would be refused. What
+ * a part does not use goes back to the limit once the run's jobs have settled.
+ */
+export const MEASURE_MARGIN_MS = 500
+/** The length a part priced per unit of length is quoted at: whole milliseconds, plus the margin. */
+export const quotedLengthSeconds = (seconds: number): number => (Math.round(seconds * 1000) + MEASURE_MARGIN_MS) / 1000
 const PACK_STEPS: readonly EditStep[] = ["clips", "trailer", "chapters"]
 const CHOOSES: readonly EditStep[] = ["broll", "titles", "zoom"]
 
@@ -139,17 +156,19 @@ export function quoteOf(plan: AgentRunPlan, facts: QuoteFacts): TabQuoteAnswer |
   const parts: Array<TabQuoteAnswer["parts"][number]> = []
   if (!facts.heard && listensFor(will)) parts.push({ part: "listen", price: fixed(LISTEN_PROVIDER) })
   if (will.some((step) => CHOOSES.includes(step))) parts.push({ part: "choose", price: { kind: "llm", model: CREATIVE_MODEL, ...(CREATIVE_EFFORT ? { effort: CREATIVE_EFFORT } : {}) } })
-  if (will.some((step) => PACK_STEPS.includes(step))) parts.push({ part: "pack", price: fixed(wholeRun(PACK_RATE_ID, packUnits(seconds))) })
-  const tracking = wholeRun(SPEAKER_FRAMES_CREDIT_ID, Math.max(1, Math.ceil((seconds * SAMPLES_PER_SECOND) / FRAMES_PER_BLOCK)))
+  // Measured by their routes: quoted with the margin a measure may add (the video's own length is reported as it is).
+  const measured = quotedLengthSeconds(seconds)
+  if (will.some((step) => PACK_STEPS.includes(step))) parts.push({ part: "pack", price: fixed(wholeRun(PACK_RATE_ID, packUnits(measured))) })
+  const tracking = wholeRun(SPEAKER_FRAMES_CREDIT_ID, speakerFramesBlocks(speakerFramesBareVideoFrames(measured)))
   for (const step of will) {
-    if (step === "mistakes") parts.push({ part: "mistakes", price: fixed(editPlanReserveCreditId("tighten", "economy", seconds, facts.perMinute)) })
+    if (step === "mistakes") parts.push({ part: "mistakes", price: fixed(editPlanReserveCreditId("tighten", "economy", measured, facts.perMinute)) })
     else if (step === "music") parts.push({ part: "music", price: fixed(MUSIC_CREDIT_ID) })
     else if (step === "broll") parts.push({ part: "broll", price: fixed(BROLL_IMAGE_MODEL, brollCount(seconds, plan.brollCount)) })
     else if (step === "picture") {
       const video = pictureCreditId(facts.pictureRows)
       if (!video) return "quote_unavailable"
       const shots = Math.min(PICTURE_MAX_SHOTS, Math.max(1, plan.pictureShots ?? 1))
-      parts.push({ part: "picture", price: { kind: "fixed", items: [{ creditId: wholeRun(TRIM_ID, Math.ceil(PICTURE_MAX_SECONDS / TRIM_UNIT_SECONDS)), count: shots }, { creditId: video, count: shots }] } })
+      parts.push({ part: "picture", price: { kind: "fixed", items: [{ creditId: wholeRun(TRIM_ID, PICTURE_TRIM_UNITS), count: shots }, { creditId: video, count: shots }] } })
     } else if (step === "phone" || step === "layout" || (step === "clips" && !facts.framed)) {
       // One face-tracking job for all of them (vertical clips need it only while the phone framing is not known yet).
       if (!parts.some((p) => p.part === "faces")) parts.push({ part: "faces", price: fixed(tracking) })

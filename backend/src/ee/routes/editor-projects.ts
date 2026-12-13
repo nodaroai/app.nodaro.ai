@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { rateLimitKeyGenerator } from "../../lib/rate-limit-key.js"
-import { requireAppScope } from "../../lib/scope-prehandler.js"
+import { editorProjectReadScope, editorProjectWriteScope } from "../lib/editor-projects/app-scopes.js"
 import { createEditorProjectGates, type EditorProjectGates } from "../lib/editor-projects/gates.js"
 import { failureOf, refuse, sendEditorProjectError } from "../lib/editor-projects/errors.js"
 import { EDITOR_PROJECT_EXPOSED_HEADERS, REVISION_HEADER, VERSION_HEADER } from "../../lib/editor-project-headers.js"
@@ -29,7 +29,8 @@ import { CUT_RATE_LIMIT, CUT_WINDOW_MS, editorProjectVersionRoutes } from "./edi
  * Video-editor projects saved to a person's account (Cloud; migration 703).
  * Every route needs a signed-in caller and acts only on the caller's own live
  * projects: another person's project, a deleted one and a malformed id are
- * all 404 `not_found`. Refusals are `{ error: "<code>" }`, mapped in one place
+ * all 404 `not_found`. A connected app's token also needs the editor scopes
+ * (`ee/lib/editor-projects/app-scopes.ts`). Refusals are `{ error: "<code>" }`, mapped in one place
  * (`ee/lib/editor-projects/errors.ts`); a database without the tables yet
  * answers 503 `not_available` on every route.
  *
@@ -128,10 +129,10 @@ async function readVersionFile(req: FastifyRequest, reply: FastifyReply, userId:
 export async function editorProjectRoutes(app: FastifyInstance) {
   // This registration's own: one instance of the routes, one set of per-user turns and cut counts.
   const gates: EditorProjectGates = createEditorProjectGates({ max: CUT_RATE_LIMIT.max, windowMs: CUT_WINDOW_MS })
-  // OAuth app tokens, as the house pattern scopes a person's files: reads need
-  // assets:read, writes assets:write (no-ops for first-party sessions and personal keys).
-  const read = { preHandler: requireAppScope("assets:read") }
-  const write = { preHandler: requireAppScope("assets:write") }
+  // OAuth app tokens need the consent-only editor scopes (app-scopes.ts): reads editor:read,
+  // writes editor:write with it (no-ops for a person's own session and personal keys).
+  const read = { preHandler: editorProjectReadScope }
+  const write = { preHandler: editorProjectWriteScope }
 
   app.get("/v1/editor-projects", read, route("Failed to list projects", async (req, reply, userId) => {
     const query = listQuery.safeParse(req.query ?? {})

@@ -91,6 +91,17 @@ describe("tk.jobs revise-lane members", () => {
       state.result = { data: [], error: null }
       await expect(tk.jobs.markJobFailed!("job-2", "x")).resolves.toBe(false)
     })
+
+    // A plugin's detail is its own, written for operators: kept for admins by
+    // its mark (lib/admin-only-detail.ts, decided 2026-12-13). No detail stays null.
+    it("writes the plugin's detail redacted and marked as kept for admins; no detail writes null", async () => {
+      state.result = { data: [{ id: "job-5" }], error: null }
+      await tk.jobs.markJobFailed!("job-5", "The run failed.", "step two: the model refused   the request")
+      expect((lastChain().update.mock.calls[0]![0] as Record<string, unknown>).error_detail)
+        .toBe("[admin only] step two: the model refused the request")
+      await tk.jobs.markJobFailed!("job-6", "The run failed.")
+      expect((lastChain().update.mock.calls[0]![0] as Record<string, unknown>).error_detail).toBeNull()
+    })
   })
 
   /**
@@ -115,6 +126,12 @@ describe("tk.jobs revise-lane members", () => {
       expect(update.error_message).toBe("SCENE_QUALITY_FAILED: refused")
       expect(update.output_data).toEqual(retained)
       expect(lastChain().in).toHaveBeenCalledWith("status", ["pending", "queued", "processing"])
+    })
+
+    it("marks the plugin's detail as kept for admins, as the plain failure does", async () => {
+      state.result = { data: [{ id: "job-7" }], error: null }
+      await tk.jobs.markJobFailedWithOutput!("job-7", "SCENE_QUALITY_FAILED: refused", retained, "reviewer pass 3 refused")
+      expect((lastChain().update.mock.calls[0]![0] as Record<string, unknown>).error_detail).toBe("[admin only] reviewer pass 3 refused")
     })
 
     it("reports false without writing output when the row was already terminal", async () => {

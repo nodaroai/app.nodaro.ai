@@ -1100,8 +1100,21 @@ changed:
   of `imageUrl` and uses the supported ratio closest to it — a 1104x1472
   portrait sent to `seedream-5-pro-i2i` renders at `3:4`, a 768x1024 one sent
   to `gpt-image-2-6-flare-i2i` at `3:4` — and reports the choice in
-  `adjustments`. If the image's size cannot be read, `auto` falls back to the
-  model's first listed ratio, or to the model's own `auto` on GPT Image 2.6.
+  `adjustments`.
+  - **GPT Image 2's edit (`gpt-image-2-i2i`)** does the same, choosing from
+    the fifteen ratios the model renders, wider than the six it lists:
+    `1:1`, `3:2`, `2:3`, `4:3`, `3:4`, `5:4`, `4:5`, `16:9`, `9:16`, `2:1`,
+    `1:2`, `3:1`, `1:3`, `21:9` and `9:21`. It takes the closest one that
+    renders at the size you asked for. At 2K the model renders none of `5:4`,
+    `4:5`, `3:1`, `1:3` and `9:21`; at 4K none of `3:1`, `1:3` and `9:21`.
+    So a 512x1112 phone screenshot renders at `9:21` at 1K (or with no size
+    named) and at `1:2` at 2K and 4K. The size you asked for, and its price,
+    are never changed by this. A ratio you name yourself is still one of the
+    six the model lists.
+  - If the image's size cannot be read, `auto` falls back to the model's first
+    listed ratio, or to the model's own `auto` on GPT Image 2.6 and GPT Image
+    2's edit.
+
   The ratio never changes the price on these models. `auto` stays a choice on
   every model that lists it (`GET /v1/models`); only what is sent changes.
 - **`/v1/generate-image` does the same when a photo is wired in**: the photo is
@@ -1109,7 +1122,8 @@ changed:
   refine) when set, else the first reference image (`referenceImageUrls`, or
   the first one assembled from `connectedReferences`). Without a photo, `auto`
   on a model without a native one gives its first listed ratio, as before, and
-  GPT Image 2.6 receives its own `auto`.
+  GPT Image 2.6 receives its own `auto`. A reference moves a `gpt-image-2` run
+  onto `gpt-image-2-i2i`, so its `auto` is chosen from the photo as above.
 - **No `aspectRatio` on a GPT Image 2, 2.5 or 2.6 edit model, or on MiniMax
   H3 Image's, Seedream 5.5's or FLUX 3 Klein's, is `auto`.** On
   `/v1/image-to-image`, a request to
@@ -1117,11 +1131,11 @@ changed:
   `gpt-image-2-6-economy-i2i`, `gpt-image-2-5-flare-i2i`,
   `gpt-image-2-5-sunburst-i2i`, `gpt-image-2-i2i`, `minimax-h3-image-i2i`,
   `seedream-5-5-i2i` or `flux-3-klein-i2i` that names no ratio runs exactly as
-  one that sends `"auto"`, instead of the model's 16:9 default: GPT Image 2 and
-  2.5 receive their own `auto`, which keeps the photo's shape, MiniMax H3 Image
-  its own `auto`, which follows the first image, Seedream 5.5 its own `auto`
-  (KIE's default there), FLUX 3 Klein its own `auto`, the first image's shape,
-  and GPT Image 2.6 the ratio closest to the photo, as above.
+  one that sends `"auto"`, instead of the model's 16:9 default: GPT Image 2.5
+  receives its own `auto`, MiniMax H3 Image its own `auto`, which follows the
+  first image, Seedream 5.5 its own `auto` (KIE's default there), FLUX 3 Klein
+  its own `auto`, the first image's shape, and GPT Image 2 and 2.6 the ratio
+  closest to the photo, as above.
   The job records the ratio sent. It costs the same: these models price by
   quality, size and the number of input images, not by ratio, and render every
   size at `auto`. Every other model keeps its own default when no ratio is
@@ -2401,7 +2415,11 @@ words for its administrators (`jobs.errorDetail` in its surface profile, see
 [deployment.md](./deployment.md#surface-profile-nodaro_surface_profile)): there
 every caller who is not an administrator gets `error_detail: null` on each of
 these payloads and no `errorDetail` on a node's entry — exactly what a failure
-with no provider text looks like, so a client needs no change.
+with no provider text looks like, so a client needs no change. For some
+features a failed job's technical detail is always kept for the deployment's
+administrators, whatever that setting says: such a job reaches every other
+caller the same way, with its failure told by `error_message` and `error_hint`,
+and an administrator reads the detail with `[admin only]` at its start.
 
 `POST /v1/text-to-video` takes an optional `contentPolicyRewrite` boolean. Absent
 or `true`, a `copyright` refusal is retried once with a reworded prompt (the job's
@@ -5244,7 +5262,7 @@ described in [Price list history and locks](./features/admin-price-history.md).
 | Method | Path | Query | Purpose |
 |---|---|---|---|
 | `GET` | `/v1/credits/balance` | — | Return `{ total, subscription, topup, tier, effectiveTier }`. `total = subscription + topup`. `effectiveTier` is the entitlement tier actually enforced — `"payg"` = no subscription but purchased credits (all models unlocked, no watermark, no daily cap). On a deployment-payer instance this is the caller's own pool, which does not fund their runs — read the allowance below instead; `tier` and `effectiveTier` there are the deployment's plan, the billing account's grade (a pay-as-you-go billing account reads `free` / `payg`). |
-| `GET` | `/v1/user/credits` | — | The fuller balance payload. It carries `firstGenerationAt`: when the account's first generation completed (the `completed_at` of its earliest completed job, ISO-8601 UTC; a step a run makes inside itself counts only through that run, so a run that fails is no generation; it never changes once set), `null` while it has none, and absent when it could not be read this time — treat only a string as a fact, never absent as `null`. It carries `freeVideoLimits: { enabled, maxSeconds }` only while the free-credit video limits apply to the account (it never paid, and the deployment has them on): lock the video options they refuse with `@nodaro/shared/free-video-limits` ([Free credits § Video on free credits](./features/free-credits.md#video-on-free-credits)); absent, nothing is locked. On a deployment-payer instance `tier`, `effectiveTier` and `features` report the deployment's plan (the billing account's grade, `tier` in its stored form), `dailyLimit` is `null` (no daily cap applies there), and it adds `allowance: { granted, remaining, enforced } \| null` — the caller's per-user allowance in credits, `enforced` telling you whether the deployment refuses runs beyond it (`false` = shown, not enforced). `null` for the billing account itself (it holds the real pool) or when the figure could not be read; never treat `null` as zero. On a deployment that shows its own unit instead of credits it also carries `display`: the same figures converted by the server, `{ unit, decimals, total, subscription, topup, dailySpent, dailyLimit, monthlyAllocation, appCreditsAllowance }` plus `allowance: { granted, remaining }`, `externalWallet: { available }` and `welcomeOffer: { credits }` exactly when the raw keys are present. `unit` is the unit's label and `decimals` the places its figures carry; render them as they are and never convert credits yourself (`null` = unavailable). Where the deployment names its unit per interface language it also carries `unitLabels` (locale id → word): show the entry for your interface language, else `unit`. Absent where no unit is configured, and for the billing account's own read on a deployment-payer instance (its balance is the deployment's pool, kept in credits). Every raw field is unchanged. |
+| `GET` | `/v1/user/credits` | — | The fuller balance payload. It carries `firstGenerationAt`: when the account's first generation completed (the `completed_at` of its earliest completed job, ISO-8601 UTC; a step a run makes inside itself counts only through that run, so a run that fails is no generation; a message to the in-app assistant is no generation either; it never changes once set), `null` while it has none, and absent when it could not be read this time — treat only a string as a fact, never absent as `null`. It carries `freeVideoLimits: { enabled, maxSeconds }` only while the free-credit video limits apply to the account (it never paid, and the deployment has them on): lock the video options they refuse with `@nodaro/shared/free-video-limits` ([Free credits § Video on free credits](./features/free-credits.md#video-on-free-credits)); absent, nothing is locked. On a deployment-payer instance `tier`, `effectiveTier` and `features` report the deployment's plan (the billing account's grade, `tier` in its stored form), `dailyLimit` is `null` (no daily cap applies there), and it adds `allowance: { granted, remaining, enforced } \| null` — the caller's per-user allowance in credits, `enforced` telling you whether the deployment refuses runs beyond it (`false` = shown, not enforced). `null` for the billing account itself (it holds the real pool) or when the figure could not be read; never treat `null` as zero. On a deployment that shows its own unit instead of credits it also carries `display`: the same figures converted by the server, `{ unit, decimals, total, subscription, topup, dailySpent, dailyLimit, monthlyAllocation, appCreditsAllowance }` plus `allowance: { granted, remaining }`, `externalWallet: { available }` and `welcomeOffer: { credits }` exactly when the raw keys are present. `unit` is the unit's label and `decimals` the places its figures carry; render them as they are and never convert credits yourself (`null` = unavailable). Where the deployment names its unit per interface language it also carries `unitLabels` (locale id → word): show the entry for your interface language, else `unit`. Absent where no unit is configured, and for the billing account's own read on a deployment-payer instance (its balance is the deployment's pool, kept in credits). Every raw field is unchanged. |
 | `GET` | `/v1/credits/transactions` | `limit` (1–50, default 20), `cursor` (ISO timestamp for page-forward) | Return `{ data: Transaction[], nextCursor }`. Cursor is the `created_at` of the last row; pass it as `?cursor=` on the next request. `nextCursor` is `null` when there are no more rows. |
 | `GET` | `/v1/credits/usage-summary` | `from` / `to` (an ISO timestamp, or a date alone — `2026-10-01` is that whole UTC day; inclusive; default the last 30 days up to now; at most a year apart, else `400`), `bucket` (`day`, `week` or `month`; default `day`) | The period's usage summed for a billing screen: `{ data: UsageSummary }`. On a deployment-payer instance the billing account's own session only (`403 payer_balance_jwt_only` to its tokens). |
 
@@ -7755,7 +7773,7 @@ Refusals, all before anything is charged (bodies are
 | `401` | `unauthorized` | No authenticated user. |
 | `402` | `insufficient_credits` | Your credits cannot cover the run (`POST /v1/video-remake` only; with a `privacyCredits` in the quote, the hold plus it). In a workspace the cap that refused it may answer instead: `budget_exceeded`, `member_cap_exceeded` or `user_allowance_exceeded`. An account that never bought anything is not refused for that: the [free-credit video limits](features/free-credits.md#video-on-free-credits) do not apply to a Video Remake run or its Full Quality. An account that may still take its [first Remake on us](#first-remake-on-us) is not refused either when the run is one the offer covers. |
 | `402` | `first_remake_in_progress` | Any run, on any route, while your [first Remake on us](#first-remake-on-us) covers part of a run still going: your credits are held for it. Start the run again once it has finished. |
-| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism or Nodaro Pulse; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
+| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism or Nodaro Pulse, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
 | `404` | `not_found` | `sessionId` names a session you may not use (`POST /v1/video-remake` only). |
 | `409` | `resolution_unavailable` | A `resolution` the engine choice offers that this request cannot have (both routes): choose a smaller one. |
 | `422` | `job_blocked` | The request was blocked by the job policy (`POST /v1/video-remake` only). |
@@ -7780,7 +7798,14 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   in the style choice), and on a trend whose page does not say
   `deliveredResolution`, `resolution` is the engine's size and the covered runs
   are Nodaro Prism at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
-  art style and every extra step, whatever they cost.
+  art style and every extra step, as long as the run stays under the price limit below.
+- **Only a run estimated at under 800 credits<!-- credits: n/a -->.** The
+  estimate's `expectedCredits` (the "about" figure shown for the run) must be
+  below 800. A covered preview whose roles and steps bring it to 800 or more is
+  answered as any other run the offer does not cover (`402
+  first_remake_option_locked`). This also bounds what the offer can cover in
+  one run. A run whose estimate carries no `expectedCredits` is held to its
+  `totalCredits`.
 - **It is your first run, needed or not.** Your first Video Remake run that
   finishes uses the offer, also when your credits paid all of it (the offer
   then covered nothing). A first run your credits can pay is paid with them,
@@ -7803,16 +7828,32 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   less (`settlesLower`). What a step leaves unused goes back to the offer, and
   once the run's last charge settles the part of the offer it did not need is
   dropped, so your balance ends at 0 (or a little above), never below.
-- **A run that fails or is cancelled.** Whatever the offer had not spent is
-  dropped; your own credits are never touched. A run whose last step has not
-  settled 24 hours after the run ended is closed then: the offer is used if
-  that step drew on it, and the step, when it settles, gives back only what
-  your own credits paid. If the offer paid nothing yet,
-  the run does not use it and your next run can. If it had already paid for
-  part of the run (a step the run had sent out billed itself), the offer is
-  used. The credits your own balance paid for a step delivered before the run
-  failed (a prepared reference picture, for example) stay charged, as on any
-  run.
+- **A first run that fails costs you nothing.** When the run that took the
+  offer fails (`status: "failed"`), everything your own credits paid in it —
+  its fee, every step it ran (a prepared reference picture, for example), an
+  overrun of a step's hold included — goes back to your balance, to the
+  credits it came from, once its last charge has settled. Your balance is then
+  what it was before the run (plus any credits that arrived meanwhile), your
+  credit history shows one `refund` row per charge given back, and the run's
+  job reads `credits_charged: 0` with `credit_status: "refunded"`
+  (`GET /v1/jobs/:id`, `GET /v1/jobs`). This happens for at most 3 failed first
+  runs per account (the deployment may set another number, or turn it off);
+  after that, a failed first run keeps what its finished steps cost, as any
+  run. It applies only to a run estimated at under 800 credits<!-- credits: n/a -->
+  (its `expectedCredits`, the offer's price limit): a first run estimated at
+  800 or more, which only your own credits can pay, keeps what its finished
+  steps cost when it fails, as any run, and does not count toward the 3.
+  Whatever the offer had not spent is dropped. If the offer paid nothing
+  yet, the run does not use it and your next run can. If it had already paid
+  for part of the run (a step the run had sent out billed itself), the offer
+  is used.
+- **A first run you cancel.** It keeps what its finished steps cost your own
+  credits, as any run; whatever the offer had not spent is dropped, and the
+  offer is used or left for your next run by the same rule as a failed run.
+- **A run whose last step never settles.** One still open 24 hours after the
+  run ended is closed then: the offer is used if that step drew on it, the
+  step, when it settles, gives back only what your own credits paid, and the
+  run is not given back as a failed first run is.
 - **Until the offer has ended, the run cannot be moved to the Trash or
   deleted** — also a cancelled run, while a step it started is still
   finishing: `DELETE /v1/jobs/:id` answers `409 first_remake_run_active`, and
@@ -7823,14 +7864,20 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
 - **In your credit history** the offer is one grant row when the run ends
   (`first_remake_cover`, under the `grant` kind of `GET /v1/credits/history`):
   what the offer paid for that run, naming its job. Your balance does not move
-  with it.
+  with it. A failed first run given back adds its `refund` rows, each naming
+  the job it was charged for.
 - Only your own credits: a run paid by a workspace or by a deployment's single
   payer is never covered.
 
 While the offer is yours to take:
 
 - `GET /v1/user/credits` carries `firstRemakeOffer: { status, allowed, allowedDelivered? }` —
-  `status` is `"available"`, or `"in_use"` while a run holds it.
+  `status` is `"available"`, `"in_use"` while a run holds it, or
+  `"needs_claim"` while the account has not claimed its
+  [signup credits](features/free-credits.md) yet: it gets the offer once it
+  does, and until then no run is covered (the estimate carries no
+  `firstRemakeOffer`, and a run its credits cannot pay is refused with `402
+  insufficient_credits`).
   `allowedDelivered` lists the runs it covers by the size delivered
   (`[{ engine: "nodaro-prism", resolution: "720p", preview: true }, { engine: "nodaro-pulse", resolution: "720p", preview: true }]`):
   read it for requests that name the size delivered. It is present only where
@@ -7841,10 +7888,11 @@ While the offer is yours to take:
   page offers only those runs while it is present; the others are shown and
   disabled until the account has credits.
 - `POST /v1/video-remake/estimate` and `POST /v1/trends/:slug/estimate` carry
-  `firstRemakeOffer: { allowed, coverCredits }`: whether this request's options
-  are a covered run, and the credits the offer would cover of this quote — its
+  `firstRemakeOffer: { allowed, coverCredits }`: whether this request is a
+  covered run (its options are covered, and its `expectedCredits` is below
+  800<!-- credits: n/a -->), and the credits the offer would cover of this quote — its
   `totalCredits` plus `privacyCredits` and `referencesRetryCredits`, less your
-  balance (0 when your balance covers it, or the options are not covered).
+  balance (0 when your balance covers it, or the run is not covered).
 - A run that needs the offer but is not a covered run is refused with `402
   first_remake_option_locked` (see the refusals above).
 
@@ -8128,7 +8176,7 @@ with their OWN codes and fixed messages; the engine's message and any
 | `400` | `raw_reference_token` | `details` contains `{image:`, `{video:` or `{audio:`. |
 | `400` | `resolution_unsupported` | (a trend with `deliveredResolution`) The size is not delivered for the trend's engine choice on this deployment right now. |
 | `402` | `insufficient_credits` | Your credits (or a workspace cap: `budget_exceeded`, `member_cap_exceeded`, `user_allowance_exceeded`) cannot cover the run. Passed on as the engine gave it. |
-| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on either). Passed on as the engine gave it. |
+| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on either), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
 | `409` | `resolution_unavailable` | (a trend with `deliveredResolution`) The size is offered but cannot be made for this run right now: choose a smaller one, or try again later. |
 | `413` | `storage_limit_exceeded` | Your storage is full. |
 | `422` | `job_blocked` | The job policy blocked the run. |
@@ -9803,10 +9851,25 @@ curl -s -X POST "$BASE/v1/freecut-export" \
 > answers `503 not_available`.
 
 Every route needs a signed-in caller (a session, an API token or an OAuth app
-token) and acts only on the caller's own projects. Another person's project, a
-deleted one and a malformed id all answer `404 not_found`, never `403`. OAuth
-app tokens need `assets:read` for the reads (`GET`) and `assets:write` for
-everything else.
+token) and acts only on the caller's own projects. Once a route lets the
+caller in, another person's project, a deleted one and a malformed id all
+answer `404 not_found`, so a project that is not yours looks the same as one
+that does not exist. An OAuth app token without the editor scope a route needs
+is refused `403 insufficient_scope` before that, whatever the id (below).
+
+**OAuth apps need the editor scopes.** An OAuth app token needs `editor:read`
+for the reads (`GET`), and `editor:write` together with `editor:read` for
+everything else: creating, renaming, deleting, claiming, releasing, saving,
+cutting versions and restoring. These are
+[consent-only scopes](oauth-flow.md#consent-only-scopes): a person grants them
+only on the consent screen, so an app must ask for them there. The library
+scopes `assets:read` and `assets:write` do not open these routes. A token
+without the scope a route needs is refused `403 insufficient_scope`, naming the
+missing scope (`missingScope`), and nothing changes. Your own session and a
+full-access personal API token (one without a workflow limit) are not
+scope-checked and reach every route; a personal API token
+[limited to some workflows](#tokens-limited-to-some-workflows) is refused
+`403 forbidden` on every one.
 
 ### One tab at a time
 
@@ -10073,7 +10136,7 @@ the rate-limit envelope (too many requests this minute; retry after
 | 400 | `invalid_content` | An `x-content-hash` or `x-base-hash` that is not 64 lowercase hex characters. |
 | 400 | `invalid_gzip` / `invalid_json` | A save body that is not gzip, or does not inflate to JSON. |
 | 401 | `unauthorized` | No signed-in caller (in the general envelope). |
-| 403 | `insufficient_scope` | An OAuth app token without the scope the route needs (in the general envelope). |
+| 403 | `insufficient_scope` | An OAuth app token without the editor scope the route needs: `editor:read` for a read, `editor:write` and `editor:read` for any other route. `missingScope` names the one to ask for (in the general envelope). |
 | 404 | `not_found` | No such project of the caller's (including another person's), no such version, or content not saved yet. |
 | 409 | `not_holder` | This holder does not hold the project: claim it (or take it over) first. |
 | 409 | `held_elsewhere` | The claim was refused: another live tab holds the project. |
@@ -10193,10 +10256,10 @@ there, so ending tells nothing about a session to anyone without its secret.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**) |
+| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName: string \| null, grant: "read" \| "edit", expiresAt, crew }` (`clientName` is `""` and `agentName` `null` when the name cannot be shown: see **The names the tab is shown**); with `runLimit: { set, credits, spent, left }` for a tab whose `commandKinds` name a run command, where agent-started runs are on (**The person's spending limit**, below) |
 | `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean, commandKinds?: string[], drawsCrew?: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
 | `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_crew { crew }` (first), `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }`; where agent-started runs are turned off while one was going, `editor_agent_runs_off { interrupted: [runId] }` before the first ping (**Edit with AI runs an agent starts**, below) |
-| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }` (with `agentRuns: "off"` for a tab whose `commandKinds` name a run command, where agent-started runs are off), or `410 session_ended` with `{ reason, by }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string, commandKinds?: string[], drawsCrew?: boolean }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }` (for a tab whose `commandKinds` name a run command: with `agentRuns: "off"` where agent-started runs are off, and with `runLimit: { set, credits, spent, left }` where they are on), or `410 session_ended` with `{ reason, by }` |
 | `POST` | `/v1/editor-agent/sessions/:sid/replies` | `{ commandId, ok, result?, error?: { code, message, details? }, images?: { frames: string[], sheet?: string } }` (at most 4 MB) | `204`; `410 late_answer` when nobody waits for the answer any more; `413 answer_too_large` when the answer is over 2 MB (the agent is told the same) |
 | `POST` | `/v1/editor-agent/sessions/:sid/media` | `{ requestId, items: [{ assetId, ref, state, mediaId?, reason? }] }` | `204`, or `404 unknown_request` |
 | `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` (any signed-in person, with the session's `X-Editor-Panel` secret) | `204` (also for a session that already ended); `404 session_not_found` for an unknown session or a missing or wrong secret |
@@ -10708,7 +10771,9 @@ not passed on.
 > had a run. Turned off while a run is going, it stops that run too: the
 > server ends it `interrupted` (`reason: "runs_off"`, keeping its debit), a
 > stream that attaches then says so (`editor_agent_runs_off`), and the tab
-> stops every run an agent started (never the person's own). The MCP tools
+> stops every run an agent started (never the person's own). Until the tab
+> hears it, each job request of that run is refused `409 run_part_refused`
+> (`reason: "runs_off"`), and the tab stops the run on that answer too. The MCP tools
 > `editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
 > `editor_stop_run` reach the agent's routes below, and exist only where runs
 > are on (see [Editor session tools](mcp/tools.md#editor-session-tools)).
@@ -10758,8 +10823,20 @@ the panel sends it only from the person's Allow. Then:
   person again. Allow sets the new limit and starts the run in one step, or
   changes nothing when it would not cover the run; Not now declines it;
 - a run that costs nothing starts whatever the limit;
-- the person may lower the limit at any time: nothing more is then debited
-  until what is left covers it.
+- the person may lower the limit at any time, or clear it, from the panel's
+  limit line (below): nothing more is then debited until what is left covers
+  it, and a cleared limit makes every next run that costs anything ask the
+  person again. Only the Allow dialog raises it.
+
+The tab is told the limit as it stands (`runLimit: { set, credits, spent,
+left }`) with its pairing, its rejoin and every heartbeat, when it names a run
+command and runs are on; a limit that cannot be read just then is left out of
+that answer (the next heartbeat tells it). So after a reload the panel shows
+the standing limit, for as long as one is set, as a line: "This app may spend
+up to *credits* in this session — *left* left", with **Lower** and **Clear**.
+Lowering below what was already spent is allowed and leaves nothing; it is one
+atomic step on the server, which refuses a figure above the limit (or any
+figure while no limit is set) with `409 limit_not_lower` and changes nothing.
 
 What is debited is the run's **quoted total**: each paid part at its price, a
 part priced by use at its hold (the quote marks such a part, and the run, as
@@ -10804,7 +10881,7 @@ call is refused `410 session_ended`.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate, price, chargeIds? }], unpriced: [{ part, why }], total, estimate, limit: { set, left }, withinLimit, balance: { available?, sufficient } }`, every part priced by the server (**How a run is priced**). Free. `withinLimit` says whether a start would begin at once; `balance.sufficient` whether the person's balance covers the total, and `balance.available` the balance itself, only for a grant that also holds `credits:read` (`null`s when it cannot be told) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate, price, chargeIds? }], unpriced: [{ part, why }], total, estimate, limit: { set, left }, withinLimit, balance?: { available, sufficient } }`, every part priced by the server (**How a run is priced**). Free. `withinLimit` says whether a start would begin at once. `balance` is there only for a grant that also holds `credits:read`: the person's balance (`available`) and whether it covers the total (`sufficient`), `null`s when it cannot be told. For any other grant the quote carries no `balance` key and says nothing of the balance; a run the balance cannot cover is refused as its jobs start, with their usual answer for too little balance. The same holds for the new quote a `409 quote_changed` carries |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "start", quoteId, plan, video? }` | `{ runId, state: "starting" \| "awaiting_person", limit: { set, left } }`. The plan and video must be the quote's (`409 quote_mismatch`); a quote is used once and lives 10 minutes (`410 quote_expired`); a quote with an `unpriced` part is not started (`409 run_unpriced`) |
 | `GET` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid?feedAfter=<seq>` | — | The run (below), read from the server's record: it answers while the tab is busy, hidden or gone, and for an hour after the session ended (`tab: "ended"`) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/answer` | `{ answer: "yes" \| "no" }` | `{ runId, questionId, answer }` |
@@ -10895,6 +10972,7 @@ sign-in only (an app token, an API key or the internal lane is refused
 |---|---|---|---|
 | `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`; the same end may be reported again). `jobIds` names every job the run started, its model calls included, for the panel's own record: the run's charge is never read from it. A kept report of the run's end gives back what it did not use once its holds have settled (**What an ended run gives back**), and is answered `200 { limit: { set, credits, spent, left } }`, the limit as it stands after that |
 | `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`, with what ended runs did not use given back first; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
+| `POST` | `/v1/editor-agent/sessions/:sid/limit/lower` | `{ credits: number \| null }` (from the panel's limit line; `null` clears it) | `{ limit: { set, credits, spent, left } }`, with what ended runs did not use given back first: the limit lowered to `credits` (below what was spent leaves `left: 0`), or cleared (`set: false`: every next run that costs anything asks the person again). Never raises it: a figure above the limit, or any figure while none is set, is `409 limit_not_lower` (`details.limit`, the limit as it stands) and changes nothing |
 | `POST` | `/v1/editor-agent/sessions/:sid/held-run` | `{ runId: string \| null }` | `{ interrupted: runId \| null }`: after a reload, the run the tab still holds (none: a reloaded page holds none); the session's run that is going and is not that one ends `interrupted`, keeping its debit |
 | `POST` | `/v1/editor-agent/sessions/:sid/person-run` | `{ on }` | `204`: whether the person's own run is on (the session view's `personRun`) |
 
@@ -10919,6 +10997,15 @@ credit id once). A quote that does not fit its plan is an editor error.
 | `choose` | `{ kind: "llm", model, effort? }` | One model call, at its ceiling: what the call is held at for a request as large as the run can make for the video's length (`video.seconds`), at most the largest request the route accepts. It is charged what it uses, never more. Without a video length it cannot be priced |
 | every other part | `{ kind: "fixed", items: [{ creditId, count }] }` (at most eight items, each a whole number of times, up to a hundred) | Each credit id at the price its route reserves, `count` times; a part priced per unit names its whole-run unit id (`<rate>:<units>u`) |
 
+A part whose route measures the video's file itself and charges per started
+unit of its length (`pack` per 15 seconds, `mistakes` per minute, `faces` per
+block of sampled frames) is quoted by the tab at the editor's length plus half
+a second: a file the route measures up to half a second longer than the editor
+says (60.02 s for a 60 s video) still fits its part, where one more unit than
+quoted would be refused. The quote's `video.seconds` stays the editor's length.
+What a part does not use comes back to the limit once the run's jobs have
+settled.
+
 A part the server cannot price (no price set, a model with no rate, a price
 of nothing, no video length for a model call) is listed in the quote's
 `unpriced` (`[{ part, why }]`), and a start of that quote is refused
@@ -10930,13 +11017,16 @@ jobs, on the part's ordinary route, and names the run on that request with
 the `X-Editor-Run: <sessionId>/<runId>` header beside the session's
 `X-Editor-Panel` secret. The name is dropped (the request goes on as an
 ordinary one, charged as any job is) only where it cannot name one of the
-person's runs: runs are off, the request is not the person's own sign-in (an
-app token, an API key or the internal lane never names a run), or the name is
-not `<sessionId>/<runId>`. Any other name that does not check out is refused
-`409 run_part_refused` with nothing held: no panel secret or a wrong one
-(`not_this_panel`), a session that ended or is not the person's
-(`session_closed`), or a run that is not one of the session's going runs
-(`not_live`). On a route a run's part is started on (below) the refusal comes
+person's runs: the request is not the person's own sign-in (an app token, an
+API key or the internal lane never names a run), or the name is not
+`<sessionId>/<runId>`. Any other name that does not check out is refused
+`409 run_part_refused` with nothing held: runs turned off on the server while
+the tab still runs one (`runs_off`, answered before anything is read: a run's
+jobs never go on outside its limit until the tab hears that runs are off),
+no panel secret or a wrong one (`not_this_panel`), a session that ended or is
+not the person's (`session_closed`), or a run that is not one of the
+session's going runs (`not_live`). A request without the header is never
+looked into, whether runs are on or off. On a route a run's part is started on (below) the refusal comes
 before the route runs; on any other route it comes where the request would
 hold credits, before anything is held, so a request that holds nothing (a
 read, an upload, the panel's own reports) goes on. A name that checks out on
@@ -10955,8 +11045,8 @@ undone) gives its claim back, and one charged below its hold keeps only its
 charge; a hold still open keeps all it claimed. **A job the claim refuses is
 refused** (`409 run_part_refused`, `details: { runId, reason }`, reason
 `not_in_plan`, `part_spent`, `total_spent`, `not_live`, `session_closed`,
-`not_this_panel`, `not_a_run_route` or `zero_hold`, each told in a sentence of
-its own): nothing is held, and nothing of an agent's run runs outside its
+`not_this_panel`, `not_a_run_route`, `runs_off` or `zero_hold`, each told in a
+sentence of its own): nothing is held, and nothing of an agent's run runs outside its
 quote. A model call a job makes beside its own hold (a side hold), and a job
 a job of the run starts from its worker on a hold of its own (a step), are
 claimed under the job's own part in the same way, held to it like the job's

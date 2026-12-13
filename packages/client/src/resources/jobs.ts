@@ -263,9 +263,11 @@ export interface Job {
    *  no provider text (a platform refusal, a timeout, a queue wait that ran
    *  out), on a job of a workflow run whose workflow you cannot open (someone
    *  else's share link or published app you ran — the words can quote its
-   *  prompt), and on a deployment that keeps these words for its administrators.
-   *  Display it beside `error_message`; branch on `error_hint`, never on
-   *  these words. Absent on an older server. */
+   *  prompt), on a deployment that keeps these words for its administrators,
+   *  and on a job of a feature whose technical detail is kept for the
+   *  deployment's administrators (who read it with `[admin only]` at its
+   *  start). Display it beside `error_message`; branch on `error_hint`, never
+   *  on these words. Absent on an older server. */
   error_detail?: string | null
   /** Present on a failed job the worker classified as a provider
    *  content-policy block (`kind: "safety-block"`) or that a deployment's job

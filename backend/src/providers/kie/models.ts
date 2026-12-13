@@ -737,7 +737,12 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai/market/gpt/gpt-image-2-text-to-image.md, gpt-image-2-image-to-image.md
   // Every ratio offered (auto, 1:1, 16:9, 9:16, 4:3, 3:4) renders at 1K, 2K and
   // 4K, so the catalog entries declare no `resolutionsByAspectRatio`: a run is
-  // sent, and priced, at the size it asks for.
+  // sent, and priced, at the size it asks for. The edit's own `auto` does not
+  // keep every photo's shape (a phone screenshot, about 9:19.5, came back 3:4),
+  // so "auto" with a photo reaches this provider already resolved to the nearest
+  // of the schema's fifteen ratios that renders at the size sent
+  // (`autoAspectRatios` on the catalog entry: 9:21 renders at 1K only, so the
+  // same screenshot goes 1:2 at 2K and 4K).
   "gpt-image-2": {
     model: "gpt-image-2-text-to-image",
     credits: 6,
@@ -754,7 +759,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     imageParam: "input_urls",  // Array, max 16
     // The 16:9 default is never what /v1/image-to-image sends: a request naming
     // no ratio goes as "auto" (`imageToImageAspectRatio`, lib/image-auto-aspect.ts),
-    // which keeps the photo's shape. It still applies to a Generate Image run
+    // resolved from the photo as above. It still applies to a Generate Image run
     // whose references move `gpt-image-2` onto this id with no ratio.
     extraParams: { aspect_ratio: "16:9", resolution: "1K" },
   },

@@ -76,9 +76,12 @@
 // masking is on; another model is greyed out, naming the environments whose
 // engine or platform cannot take it yet. One already chosen stays shown
 // (Off too: the Precise setting is read whatever its mode), to be set back.
+// A third choice picks the model by the run's person roles (SAM 3 for few,
+// SAM 3.1 from a count set beside it, 3 to start): saved as that count
+// (`maskModelAutoMinRoles`), never with a model; greyed out the same way.
 
-import { useId } from "react"
-import { ROLE_OUTLINE_PALETTE } from "@nodaro/render-rules"
+import { useId, useState } from "react"
+import { CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS, ROLE_OUTLINE_PALETTE } from "@nodaro/render-rules"
 import {
   DEFAULT_VIDEO_MASK_PROVIDER,
   VIDEO_MASK_PROVIDERS,
@@ -172,6 +175,11 @@ function preciseValueLackingSentence(missing: PreciseValueMissing, engineCannot:
   const said = parts.join(", and ")
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}, and this setting is shared by every environment`
 }
+
+/** The mask model's third choice, by the run's person roles: the select's value alone (saved as its count, `maskModelAutoMinRoles`). */
+const MASK_MODEL_BY_ROLES = "by-person-roles"
+const MASK_MODEL_BY_ROLES_LABEL = `By person roles: ${VIDEO_MASK_PROVIDER_LABELS["sam-3"]} for few, ${VIDEO_MASK_PROVIDER_LABELS["sam-3.1"]} for many`
+const MASK_MODEL_AUTO_MIN_ROLES = CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS
 
 const COLORMAP_LABELS: Readonly<Record<VideoDepthColormap, string>> = {
   grayscale: "Grayscale",
@@ -315,6 +323,12 @@ interface Props {
    * not offered, unless one is set.
    */
   readonly maskModelMissingFor?: (model: VideoMaskProvider) => PreciseValueMissing | undefined
+  /**
+   * Admin → Video Remake's Precise column: offer the mask model chosen by the
+   * run's person roles, with the environments whose engine or platform cannot
+   * take it yet (`maskModelAutoMissing`). Left out: not offered, unless set.
+   */
+  readonly maskModelAutoMissing?: PreciseValueMissing
   /** The source clip's length, when known: Full depth's original scene takes up to 27.5 s. */
   readonly clipSec?: number
   /** Each environment's engine, as reported (Full depth's scene names those that can't take it). */
@@ -344,6 +358,7 @@ export function FaceMaskingEditor({
   fillSolidMissing,
   heavyBlur,
   maskModelMissingFor,
+  maskModelAutoMissing,
   clipSec,
   envs,
   offerRoleOutlines = false,
@@ -411,8 +426,12 @@ export function FaceMaskingEditor({
   // The mask model (the Precise column's, once the environments are known): offered while masking is on; one already
   // chosen stays shown wherever it is (Off too, or the environments still loading), to be set back.
   const maskModel = value?.maskModel ?? DEFAULT_VIDEO_MASK_PROVIDER
-  const maskModelShown = !depth && (value?.maskModel !== undefined || (maskModelMissingFor !== undefined && mode !== "off"))
+  // Chosen by the run's person roles: the count is the choice (no model beside it).
+  const autoCount = value?.maskModelAutoMinRoles
+  const maskModelAuto = autoCount !== undefined
+  const maskModelShown = !depth && (value?.maskModel !== undefined || maskModelAuto || (maskModelMissingFor !== undefined && mode !== "off"))
   const maskModelLackingOf = (model: VideoMaskProvider) => lackingOf(maskModelMissingFor?.(model))
+  const maskModelAutoLacking = lackingOf(maskModelAutoMissing)
   // Role outlines: a trend's, Faces hidden only. One already on stays shown (and can be turned off).
   const outlinesOn = value?.roleOutlines === true
   const outlinesUnsupported = !someEngineDrawsRoleOutlines(envs)
@@ -549,16 +568,23 @@ export function FaceMaskingEditor({
               Mask model
             </label>
             <Select
-              value={maskModel}
-              // The default is no key: a setting without a model is saved exactly as before the choice existed.
-              onValueChange={(v) => set({ maskModel: v === DEFAULT_VIDEO_MASK_PROVIDER ? undefined : (v as VideoMaskProvider) })}
+              value={maskModelAuto ? MASK_MODEL_BY_ROLES : maskModel}
+              // The default is no key: a setting without a model is saved exactly as before the choice existed. By person
+              // roles is its count alone (3 to start, or the one already set), never beside a model.
+              onValueChange={(v) =>
+                set(
+                  v === MASK_MODEL_BY_ROLES
+                    ? { maskModel: undefined, maskModelAutoMinRoles: autoCount ?? MASK_MODEL_AUTO_MIN_ROLES.default }
+                    : { maskModelAutoMinRoles: undefined, maskModel: v === DEFAULT_VIDEO_MASK_PROVIDER ? undefined : (v as VideoMaskProvider) },
+                )
+              }
             >
               <SelectTrigger id={maskModelId} className="h-9" aria-describedby={`${maskModelId}-hint`}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {VIDEO_MASK_PROVIDERS.map((p) => {
-                  const lacking = p !== maskModel ? maskModelLackingOf(p) : []
+                  const lacking = maskModelAuto || p !== maskModel ? maskModelLackingOf(p) : []
                   const label = `${VIDEO_MASK_PROVIDER_LABELS[p]}${p === DEFAULT_VIDEO_MASK_PROVIDER ? " (default)" : ""}`
                   return (
                     <SelectItem key={p} value={p} disabled={lacking.length > 0}>
@@ -566,17 +592,42 @@ export function FaceMaskingEditor({
                     </SelectItem>
                   )
                 })}
+                {(maskModelAutoMissing !== undefined || maskModelAuto) && (
+                  <SelectItem value={MASK_MODEL_BY_ROLES} disabled={!maskModelAuto && maskModelAutoLacking.length > 0}>
+                    {!maskModelAuto && maskModelAutoLacking.length > 0
+                      ? `${MASK_MODEL_BY_ROLES_LABEL} (not supported yet: ${maskModelAutoLacking.join(", ")})`
+                      : MASK_MODEL_BY_ROLES_LABEL}
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
             <span id={`${maskModelId}-hint`} className="text-xs text-muted-foreground">
               {`${VIDEO_MASK_PROVIDER_LABELS["sam-3"]} is the cheaper model: half the mask step's price, slower when many people are in the clip.`}
             </span>
-            {maskModel !== DEFAULT_VIDEO_MASK_PROVIDER && maskModelLackingOf(maskModel).length > 0 && (
+            {!maskModelAuto && maskModel !== DEFAULT_VIDEO_MASK_PROVIDER && maskModelLackingOf(maskModel).length > 0 && (
               <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
                 {`${preciseValueLackingSentence(maskModelMissingFor!(maskModel)!, `cannot mask with ${VIDEO_MASK_PROVIDER_LABELS[maskModel]}`, "does not take it")}: choose the default to save.`}
               </span>
             )}
+            {maskModelAuto && maskModelAutoLacking.length > 0 && (
+              <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                {`${preciseValueLackingSentence(maskModelAutoMissing!, "cannot choose the mask model by person roles", "does not take it")}: choose one mask model to save.`}
+              </span>
+            )}
           </div>
+        )}
+        {maskModelShown && maskModelAuto && (
+          <NumberField
+            label="SAM 3.1 from this many person roles"
+            help="Runs with fewer person roles use SAM 3."
+            value={autoCount}
+            placeholder={MASK_MODEL_AUTO_MIN_ROLES.default}
+            bounds={[MASK_MODEL_AUTO_MIN_ROLES.min, MASK_MODEL_AUTO_MIN_ROLES.max]}
+            step={1}
+            // Emptied: the count to start (the field stays empty, its placeholder the count), never another choice.
+            emptyValue={MASK_MODEL_AUTO_MIN_ROLES.default}
+            onChange={(v) => set({ maskModelAutoMinRoles: v ?? MASK_MODEL_AUTO_MIN_ROLES.default })}
+          />
         )}
       </div>
       {hint && (
@@ -932,13 +983,21 @@ interface NumberFieldProps {
   readonly bounds: readonly [number, number]
   readonly step: number
   readonly disabled?: boolean
+  /**
+   * Given: emptying the field sets this value instead of none (a value that must stay set); the field stays empty,
+   * its placeholder showing it, until another is typed.
+   */
+  readonly emptyValue?: number
   readonly onChange: (v: number | undefined) => void
 }
 
-/** Empty = the engine's default (never NaN). */
-function NumberField({ label, help, value, placeholder, bounds: [min, max], step, disabled, onChange }: NumberFieldProps) {
+/** Empty = the engine's default (never NaN), or `emptyValue` when given. */
+function NumberField({ label, help, value, placeholder, bounds: [min, max], step, disabled, emptyValue, onChange }: NumberFieldProps) {
   const invalid = value !== undefined && !(value >= min && value <= max)
   const id = useId()
+  // Emptied to `emptyValue`: shown empty while the value is still it.
+  const [emptied, setEmptied] = useState(false)
+  const shown = emptyValue !== undefined && emptied && value === emptyValue ? "" : (value ?? "")
   return (
     <div className="flex min-w-0 flex-col gap-1 text-sm">
       <label htmlFor={id} className="font-medium">
@@ -953,14 +1012,15 @@ function NumberField({ label, help, value, placeholder, bounds: [min, max], step
         min={min}
         max={max}
         step={step}
-        value={value ?? ""}
+        value={shown}
         placeholder={String(placeholder)}
         disabled={disabled}
         aria-invalid={invalid}
         onChange={(e) => {
           const raw = e.target.value
           const n = raw === "" ? undefined : Number(raw)
-          onChange(n === undefined || Number.isNaN(n) ? undefined : n)
+          setEmptied(raw === "")
+          onChange(n === undefined || Number.isNaN(n) ? emptyValue : n)
         }}
       />
       {help && (

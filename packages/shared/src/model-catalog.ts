@@ -475,13 +475,29 @@ export interface ModelCatalogEntryFields {
   aspectRatios?: readonly string[]
   /**
    * The model lists "auto", but its own auto does not keep the photo's shape
-   * (GPT Image 2.6 renders a portrait square). "auto" with a photo is then
-   * resolved as on a model without a native auto: to the listed ratio nearest
-   * the photo (`autoAspectNeedsSourceImage`, `normalizeModelInput`). With no
+   * (GPT Image 2.6 renders a portrait square; GPT Image 2's edit rendered a
+   * phone screenshot 3:4). "auto" with a photo is then resolved as on a model
+   * without a native auto: to the listed ratio nearest the photo, or the
+   * nearest of `autoAspectRatios` where the model declares them
+   * (`autoAspectNeedsSourceImage`, `normalizeModelInput`). With no
    * photo, or one whose size cannot be read, the model's own "auto" is sent,
    * as before. "auto" stays in `aspectRatios`, so every menu still offers it.
    */
   autoAspectFromSourceImage?: true
+  /**
+   * The ratios "auto" with a photo may be resolved to, where the provider
+   * renders more ratios than the menus offer (`aspectRatios`), each with the
+   * sizes (catalog spelling) it renders at. Read only where "auto" is resolved
+   * from the photo (`autoAspectNeedsSourceImage`, `normalizeModelInput`): the
+   * nearest of these ratios to the photo's shape that renders at the size the
+   * run is sent at, so resolving "auto" never moves the size, and so never the
+   * price. Absent: `aspectRatios`, as before. Never offered by a menu, never
+   * served by `GET /v1/models` or MCP `list_models`, and a ratio named in a
+   * request is still held to `aspectRatios`. Declared from the provider's own
+   * schema (GPT Image 2's edit: its fifteen ratios, three of them not at 2K or
+   * 4K and two more not at 2K; docs.kie.ai/market/gpt/gpt-image-2-image-to-image.md).
+   */
+  autoAspectRatios?: Readonly<Record<string, readonly string[]>>
   /**
    * The provider's endpoint refuses an aspect ratio this model does not list.
    * Set only when that was read from the provider's own schema: a ratio field
@@ -887,6 +903,30 @@ const GPT_IMAGE_RATIOS = ["1:1", "3:2", "2:3"] as const
 // `resolutionsByAspectRatio`. The provider's docs limit 2K and 4K only at ratios
 // it does not offer here (5:4, 4:5, 3:1, 1:3, 9:21).
 const GPT_IMAGE_2_RATIOS = ["auto", "1:1", "16:9", "9:16", "4:3", "3:4"] as const
+// What "auto" with a photo resolves to on GPT Image 2's edit (`autoAspectRatios`):
+// the fifteen ratios of the provider's schema, in its order, each with the sizes
+// it renders at. 2K renders none of 5:4, 4:5, 3:1, 1:3 and 9:21; 4K none of 3:1,
+// 1:3 and 9:21 (docs.kie.ai/market/gpt/gpt-image-2-image-to-image.md, fetched
+// 2026-12-13). The edit's own "auto" does not keep every photo's shape: a phone
+// screenshot (about 9:19.5) came back 3:4, so "auto" with a photo is sent as the
+// nearest of these that renders at the size asked. The menus keep the six above.
+const GPT_IMAGE_2_EDIT_AUTO_RATIOS = {
+  "1:1": ["1K", "2K", "4K"],
+  "3:2": ["1K", "2K", "4K"],
+  "2:3": ["1K", "2K", "4K"],
+  "4:3": ["1K", "2K", "4K"],
+  "3:4": ["1K", "2K", "4K"],
+  "5:4": ["1K", "4K"],
+  "4:5": ["1K", "4K"],
+  "16:9": ["1K", "2K", "4K"],
+  "9:16": ["1K", "2K", "4K"],
+  "2:1": ["1K", "2K", "4K"],
+  "1:2": ["1K", "2K", "4K"],
+  "3:1": ["1K"],
+  "1:3": ["1K"],
+  "21:9": ["1K", "2K", "4K"],
+  "9:21": ["1K"],
+} as const satisfies Record<string, readonly string[]>
 // GPT Image 2.5 (Flare + Sunburst) widen the set to thirteen — the GPT Image 2
 // six plus 3:2/2:3, ultra-wide 21:9/27:16, ultra-tall 16:27 and near-square
 // 9:8/8:9 (docs.kie.ai/market/gpt/gpt-image-2-5-*).
@@ -1539,6 +1579,10 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     useCases: ["edit", "high-res"],
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_RATIOS,
+    // "auto" with a photo is the nearest of the provider's fifteen ratios that
+    // renders at the size asked; the menus keep the six above.
+    autoAspectFromSourceImage: true,
+    autoAspectRatios: GPT_IMAGE_2_EDIT_AUTO_RATIOS,
     resolutions: ["1K", "2K", "4K"],
     // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
     defaultResolution: "1K",
@@ -6308,6 +6352,42 @@ export function autoAspectNeedsSourceImage(modelId: string | undefined, aspectRa
 }
 
 /**
+ * The ratio "auto" with a photo is sent as on a model with ratios of its own
+ * for "auto" (`autoAspectRatios`): the one nearest the photo's shape among
+ * those that render at the size the run is sent at, so the size, and with it
+ * the price, is never moved by the resolution. That size is the one
+ * `normalizeModelInput` sends without a ratio (the asked size, snapped), or
+ * the model's default when none is asked; with neither known, only a ratio
+ * that renders every size is picked. `nearerNotAt` names the size when a
+ * ratio nearer the photo was passed over because it does not render there.
+ * When no ratio of the map renders that size, the listed ratios decide, as
+ * on a model without the map.
+ */
+function autoAspectRatioAtSize(
+  modelId: string,
+  m: ModelCatalogEntry,
+  sized: Readonly<Record<string, readonly string[]>>,
+  source: SourceImageSize,
+  input: { resolution?: string; background?: string; outputFormat?: string },
+): { ratio: string | undefined; nearerNotAt?: string } {
+  const size =
+    normalizeModelInput(modelId, { resolution: input.resolution, background: input.background, outputFormat: input.outputFormat }).resolution ??
+    defaultResolutionFor(modelId)
+  const ratios = Object.keys(sized)
+  const rendersSize = (ratio: string): boolean => {
+    const sizes = sized[ratio]!
+    return size !== undefined ? sizes.includes(size) : (m.resolutions ?? []).every((r) => sizes.includes(r))
+  }
+  const fitting = ratios.filter(rendersSize)
+  if (fitting.length === 0) {
+    return { ratio: nearestCatalogAspectRatio(source.width, source.height, m.aspectRatios ?? []) }
+  }
+  const ratio = nearestCatalogAspectRatio(source.width, source.height, fitting)
+  const nearest = nearestCatalogAspectRatio(source.width, source.height, ratios)
+  return ratio !== nearest && size !== undefined ? { ratio, nearerNotAt: size } : { ratio }
+}
+
+/**
  * The sizes `modelId` renders at `aspectRatio`, in the catalog's order: its
  * `resolutions`, narrowed where `resolutionsByAspectRatio` lists that ratio.
  * `undefined` for an unknown model or one with no size setting. What a menu
@@ -6441,8 +6521,10 @@ function normalizeImageSetCount(
  *  - "auto" on a model whose list lacks it, or whose own auto does not keep
  *    the photo's shape (`autoAspectFromSourceImage`), with a known
  *    `context.sourceImage` → the listed ratio nearest the source's shape
- *    (`nearestCatalogAspectRatio`). "auto" asks to keep the source photo's
- *    shape; the first listed ratio would reframe every source of another shape.
+ *    (`nearestCatalogAspectRatio`), or, on a model with ratios of its own for
+ *    "auto" (`autoAspectRatios`), the nearest of those that renders at the size
+ *    asked. "auto" asks to keep the source photo's shape; the first listed
+ *    ratio would reframe every source of another shape.
  *  - Value outside the model's allow-list → snap to the model's default
  *    (`defaultResolutionFor`) or the first valid option.
  *  - Then apply the cross-field constraints the catalog declares: a size the
@@ -6527,10 +6609,16 @@ export function normalizeModelInput(
   const followsSource = !gif && maskEditMatchesSource(modelId, context.masked)
   const askedRatio = followsSource ? "auto" : input.aspectRatio
 
-  const sourceRatio =
+  // A model with ratios of its own for "auto" (`autoAspectRatios`) picks among
+  // those that render at the size the run is sent at; a masked edit that
+  // follows its photo keeps the listed ratios (its size follows the ratio).
+  const fromSource =
     !gif && autoAspectNeedsSourceImage(modelId, askedRatio) && usableSize(context.sourceImage)
-      ? nearestCatalogAspectRatio(context.sourceImage.width, context.sourceImage.height, m.aspectRatios ?? [])
+      ? !followsSource && m.autoAspectRatios
+        ? autoAspectRatioAtSize(modelId, m, m.autoAspectRatios, context.sourceImage, input)
+        : { ratio: nearestCatalogAspectRatio(context.sourceImage.width, context.sourceImage.height, m.aspectRatios ?? []) }
       : undefined
+  const sourceRatio = fromSource?.ratio
   if (followsSource && input.aspectRatio !== undefined && !isAutoAspectToken(input.aspectRatio)) {
     const to = sourceRatio ?? "auto"
     if (to !== input.aspectRatio) {
@@ -6563,11 +6651,14 @@ export function normalizeModelInput(
     const why = m.autoAspectFromSourceImage === true
       ? `${m.label}'s own "auto" does not keep the photo's shape`
       : `${m.label} has no "auto" aspect ratio`
+    const limitedAt = fromSource?.nearerNotAt
     adjustments.push({
       field: "aspectRatio",
       from: input.aspectRatio ?? askedRatio,
       to: sourceRatio,
-      reason: `${why} — using "${sourceRatio}", the supported ratio closest to the source image's shape (${width}x${height}).`,
+      reason: limitedAt !== undefined
+        ? `${why} — using "${sourceRatio}", the ratio closest to the source image's shape (${width}x${height}) that ${m.label} renders at ${limitedAt}.`
+        : `${why} — using "${sourceRatio}", the supported ratio closest to the source image's shape (${width}x${height}).`,
     })
     out.aspectRatio = sourceRatio
   } else {

@@ -330,6 +330,8 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos: hostVi
             </label>
           ) : null}
 
+          {/* The session's spending limit for an app's runs, for as long as one is set, whether or not a run goes. */}
+          {agentRuns.limitLine}
           {session.running ? (
             <>
               {agentRuns.attribution}
@@ -348,7 +350,6 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos: hostVi
               ) : null}
               {phase.kind === "failed" && phase.detail ? <p className="text-[11px] text-white/60" dir="auto">{phase.detail}</p> : null}
               {session.note ? <p className="text-xs text-white/75" role="status">{t(session.note.key, session.note.vars)}</p> : null}
-              {agentRuns.limitLine}
               <Results made={session.current.made} onOpen={(id) => linkRef.current?.openSequence(id)} />
               {view === "edited" ? <LayoutShots link={linkOf} refreshKey={`${session.videoUrl}|${project}|${phase.kind}|${session.busy}`} faces={session.current.faces?.set} busy={session.busy} onChange={(rows, choice) => void session.changeShots(rows, choice)} /> : null}
               {view === "edited" ? <Pictures link={linkOf} refreshKey={`${session.videoUrl}|${project}|${phase.kind}|${session.busy}`} records={session.current.pictures ?? []} busy={session.busy} price={listed.brollPicture === undefined ? undefined : t("freecutAi.price", credits(listed.brollPicture))} onChange={(row, choice) => void session.changePicture(row, choice)} onAdd={(choice) => void session.addPicture(choice)} /> : null}

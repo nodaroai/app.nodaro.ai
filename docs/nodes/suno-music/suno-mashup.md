@@ -47,6 +47,10 @@ The listening detects the song's language by itself. Words are counted by that l
 - **Inputs:** `audio1`, `audio2` -- the two songs to blend (both required). Song 1 is always the one on `audio1` and song 2 the one on `audio2`, whatever order they were connected in. A run with only one song connected stops before anything is charged. `field-lyrics` -- a text to sing when Vocals is **My own lyrics**.
 - **Outputs:** `audio` -- the mashup. Both takes stay on the node; switch between them on the node, and the output follows.
 
+## When Suno refuses
+
+Suno will not mash up a recording it recognises as **commercially released**. The run fails with a message that says so and is refunded in full. Use a song you made here, your own recording, or audio you have the rights to.
+
 ## Pricing
 
 A run is priced by its Vocals choice, for both takes. Lines per turn does not change the price.

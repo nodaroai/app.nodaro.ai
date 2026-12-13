@@ -16,6 +16,7 @@ import {
   runIdOf,
   webhookBodyNeedsRunRelation,
   nodeStatesCarryProviderWords,
+  providerWordsReachOwners,
   providerWordsShown,
   providerWordsShownTo,
   runStatesNeedReaderRelation,
@@ -131,11 +132,14 @@ describe("the funnel", () => {
   const failed = { id: "j1", status: "failed", error_message: "Generation failed.", error_detail: WORDS, error_hint: null }
 
   it("the decision: every reader sees the words unless the deployment keeps them for admins", () => {
-    expect(providerWordsShown(false)).toBe(true)
-    expect(providerWordsShown(true)).toBe(true)
+    const words = { text: WORDS }
+    expect(providerWordsShown(false, words)).toBe(true)
+    expect(providerWordsShown(true, words)).toBe(true)
+    expect(providerWordsReachOwners()).toBe(true)
     setProfile({ jobs: { errorDetail: "admin" } })
-    expect(providerWordsShown(false)).toBe(false)
-    expect(providerWordsShown(true)).toBe(true)
+    expect(providerWordsShown(false, words)).toBe(false)
+    expect(providerWordsShown(true, words)).toBe(true)
+    expect(providerWordsReachOwners()).toBe(false)
   })
 
   it("a job row: the same object when shown; the same keys with error_detail null when withheld", () => {
@@ -219,12 +223,13 @@ describe("the funnel", () => {
   })
 
   it("the decision with a relation: an admin always; anyone else only for words that are theirs, where the deployment lets them", () => {
-    expect(providerWordsShownTo({ isAdmin: false, canRead: true })).toBe(true)
-    expect(providerWordsShownTo({ isAdmin: false, canRead: false })).toBe(false)
-    expect(providerWordsShownTo({ isAdmin: true, canRead: false })).toBe(true)
+    const words = { text: WORDS }
+    expect(providerWordsShownTo({ isAdmin: false, canRead: true }, words)).toBe(true)
+    expect(providerWordsShownTo({ isAdmin: false, canRead: false }, words)).toBe(false)
+    expect(providerWordsShownTo({ isAdmin: true, canRead: false }, words)).toBe(true)
     setProfile({ jobs: { errorDetail: "admin" } })
-    expect(providerWordsShownTo({ isAdmin: false, canRead: true })).toBe(false)
-    expect(providerWordsShownTo({ isAdmin: true, canRead: false })).toBe(true)
+    expect(providerWordsShownTo({ isAdmin: false, canRead: true }, words)).toBe(false)
+    expect(providerWordsShownTo({ isAdmin: true, canRead: false }, words)).toBe(true)
   })
 
   describe("a job row from a read that can return someone else's job", () => {

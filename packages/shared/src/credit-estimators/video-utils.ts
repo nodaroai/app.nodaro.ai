@@ -9,7 +9,17 @@
  * credits: a unit is 5 seconds of output, ~24 frames a smart loop cut
  * searches, each combine input beyond two, and each step of Assemble Narrated
  * Video (3 + 1 per 6 blocks).
+ *
+ * The 5-second units are counted on whole milliseconds (`startedLengthUnits`):
+ * an output length worked out from decimal seconds (a cut's end less its
+ * start, a clip less its trims, copies of a clip, clips joined less their
+ * overlaps) is rounded to the millisecond first, so floating-point noise never
+ * starts another unit, while 10.001 s still does.
  */
+import { startedLengthUnits } from "./length-units.js"
+
+/** The started 5-second units of an output length, on whole milliseconds. */
+const fiveSecondUnits = (seconds: number): number => startedLengthUnits(seconds, 5)
 
 export const VIDEO_UTIL_PRICING = {
   /** Base credits per pricing unit. The node's own `model_pricing` row is one unit. */
@@ -94,7 +104,7 @@ export function estimateLoopVideoCredits(
       ? (data.targetDuration ?? fallback)
       : (data.repeatCount ?? 2) * inputDuration
 
-  const base = Math.ceil(output / 5)
+  const base = fiveSecondUnits(output)
   const cut = data.smartLoopCutBeforeRepeat
     ? Math.ceil((data.smartLoopCutLookback ?? 16) / VIDEO_UTIL_PRICING.FRAMES_PER_CREDIT)
     : 0
@@ -110,7 +120,7 @@ export function estimateTrimVideoCredits(
   const inputDuration = upstreamDuration ?? fallback
 
   if (data.trimMode === "smart-loop-cut") {
-    const base = Math.ceil(inputDuration / 5)
+    const base = fiveSecondUnits(inputDuration)
     const cut = Math.ceil((data.smartLoopCutLookback ?? 16) / VIDEO_UTIL_PRICING.FRAMES_PER_CREDIT)
     return unitsToCredits(base + cut)
   }
@@ -120,27 +130,27 @@ export function estimateTrimVideoCredits(
     const startSec = (data.trimStartFrames ?? 0) / VIDEO_UTIL_PRICING.FRAMES_PER_CREDIT
     const endSec = (data.trimEndFrames ?? 0) / VIDEO_UTIL_PRICING.FRAMES_PER_CREDIT
     const output = Math.max(0, inputDuration - startSec - endSec)
-    return unitsToCredits(Math.ceil(output / 5))
+    return unitsToCredits(fiveSecondUnits(output))
   }
 
   if (data.trimMode === "seconds") {
     const output = Math.max(0, inputDuration - (data.trimStartSeconds ?? 0) - (data.trimEndSeconds ?? 0))
-    return unitsToCredits(Math.ceil(output / 5))
+    return unitsToCredits(fiveSecondUnits(output))
   }
 
   if (data.trimMode === "keep-first-seconds") {
     const output = Math.min(inputDuration, Math.max(0, data.keepFirstSeconds ?? 0))
-    return unitsToCredits(Math.ceil(output / 5))
+    return unitsToCredits(fiveSecondUnits(output))
   }
 
   if (data.trimMode === "keep-last-seconds") {
     const output = Math.min(inputDuration, Math.max(0, data.keepLastSeconds ?? 0))
-    return unitsToCredits(Math.ceil(output / 5))
+    return unitsToCredits(fiveSecondUnits(output))
   }
 
   // "time" mode (default)
   const output = (data.endTime ?? 0) - (data.startTime ?? 0)
-  return unitsToCredits(Math.ceil(output / 5))
+  return unitsToCredits(fiveSecondUnits(output))
 }
 
 export function estimateCombineVideosCredits(
@@ -180,7 +190,7 @@ export function estimateCombineVideosCredits(
   const maxOverlap = Math.max(0, Math.min(...clips) * COMBINE_MAX_OVERLAP_SHARE)
   for (let k = 0; k < n - 1; k++) total -= Math.min(overrides.get(k) ?? globalOverlap, maxOverlap)
 
-  const base = Math.ceil(Math.max(0, total) / 5)
+  const base = fiveSecondUnits(Math.max(0, total))
   const inputAdder = Math.max(0, n - 2)
   return unitsToCredits(base + inputAdder)
 }
@@ -192,7 +202,8 @@ export interface LoopTrimEstimatorInput {
 
 /** Add-on credits charged for the smart-loop-cut post-process applied to an
  *  image-to-video output. Returns 0 when loopTrim is undefined or disabled.
- *  Formula: CREDIT_UNIT × (ceil(duration / 5) + ceil(framesToTest / 24)) —
+ *  Formula: CREDIT_UNIT × (ceil(duration / 5) + ceil(framesToTest / 24)), the
+ *  duration counted on whole milliseconds —
  *  the same units as Trim Video's smart loop cut, so 8 s at 16 frames → 30. */
 export function estimateLoopTrimAddonCredits(
   loopTrim: LoopTrimEstimatorInput | undefined,
@@ -201,7 +212,7 @@ export function estimateLoopTrimAddonCredits(
   if (!loopTrim?.enabled) return 0
   const frames = Math.max(1, Math.min(loopTrim.framesToTest ?? 16, 64))
   return unitsToCredits(
-    Math.ceil(outputDurationSeconds / 5) + Math.ceil(frames / VIDEO_UTIL_PRICING.FRAMES_PER_CREDIT),
+    fiveSecondUnits(outputDurationSeconds) + Math.ceil(frames / VIDEO_UTIL_PRICING.FRAMES_PER_CREDIT),
   )
 }
 

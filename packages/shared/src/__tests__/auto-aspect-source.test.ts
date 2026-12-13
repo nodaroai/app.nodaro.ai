@@ -101,7 +101,7 @@ describe("autoAspectNeedsSourceImage", () => {
     expect(autoAspectNeedsSourceImage("seedream-5-pro-i2i", "auto")).toBe(true)
     expect(autoAspectNeedsSourceImage("seedream-5-pro-i2i", " Auto ")).toBe(true)
     // A native auto goes to the provider untouched.
-    expect(autoAspectNeedsSourceImage("gpt-image-2-i2i", "auto")).toBe(false)
+    expect(autoAspectNeedsSourceImage("gpt-image-2-5-flare-i2i", "auto")).toBe(false)
     // A concrete ratio is not asking for the source's shape.
     expect(autoAspectNeedsSourceImage("seedream-5-pro-i2i", "16:9")).toBe(false)
     expect(autoAspectNeedsSourceImage("seedream-5-pro-i2i", undefined)).toBe(false)
@@ -132,10 +132,10 @@ describe("GPT Image 2.6 — 'auto' is resolved from the photo, never sent as the
     }
   })
 
-  it("asks for the photo's size on every 2.6 id, and not on 2.5 or GPT Image 2", () => {
+  it("asks for the photo's size on every 2.6 id, and not on 2.5 or GPT Image 2's text to image", () => {
     for (const id of GPT_IMAGE_2_6) expect(autoAspectNeedsSourceImage(id, "auto"), id).toBe(true)
     for (const id of GPT_IMAGE_2_6) expect(autoAspectNeedsSourceImage(id, "3:4"), id).toBe(false)
-    for (const id of ["gpt-image-2-5-flare-i2i", "gpt-image-2-5-sunburst-i2i", "gpt-image-2-5-flare", "gpt-image-2-i2i"]) {
+    for (const id of ["gpt-image-2-5-flare-i2i", "gpt-image-2-5-sunburst-i2i", "gpt-image-2-5-flare", "gpt-image-2"]) {
       expect(autoAspectNeedsSourceImage(id, "auto"), id).toBe(false)
     }
   })
@@ -229,7 +229,7 @@ describe("normalizeModelInput — 'auto' with a source image", () => {
   })
 
   it("leaves a native 'auto' alone even when the source size is known", () => {
-    const out = normalizeModelInput("gpt-image-2-i2i", { aspectRatio: "auto" }, { sourceImage: portrait })
+    const out = normalizeModelInput("gpt-image-2-5-flare-i2i", { aspectRatio: "auto" }, { sourceImage: portrait })
     expect(out.aspectRatio).toBe("auto")
     expect(out.adjustments).toEqual([])
   })
@@ -252,7 +252,7 @@ describe("normalizeModelInput — 'auto' with a source image", () => {
     expect(out.aspectRatio).toBe("16:9")
   })
 
-  it("INVARIANT: every image model without a native auto resolves to one of its own ratios", () => {
+  it("INVARIANT: every image model without a native auto resolves to one of its own ratios (or of its ratios for \"auto\")", () => {
     const sources = [
       { width: 1104, height: 1472 },
       { width: 1920, height: 1080 },
@@ -265,7 +265,10 @@ describe("normalizeModelInput — 'auto' with a source image", () => {
       if (m.kind !== "image" || !autoAspectNeedsSourceImage(id, "auto")) continue
       for (const sourceImage of sources) {
         const out = normalizeModelInput(id, { aspectRatio: "auto" }, { sourceImage })
-        const issue = validateModelInput(id, { aspectRatio: out.aspectRatio })
+        // A model with ratios of its own for "auto" (`autoAspectRatios`) may
+        // resolve to one of those; every other model to one of its listed ratios.
+        const ownForAuto = m.autoAspectRatios && out.aspectRatio !== undefined && Object.hasOwn(m.autoAspectRatios, out.aspectRatio)
+        const issue = ownForAuto ? null : validateModelInput(id, { aspectRatio: out.aspectRatio })
         if (issue || out.aspectRatio === "auto") failures.push(`${id} ${sourceImage.width}x${sourceImage.height} → ${out.aspectRatio}`)
       }
     }
@@ -346,7 +349,9 @@ describe("resolveNormalizedImageGen — source image", () => {
     expect(needs("grok", 0)).toBe(true)
     expect(needs("grok", 1)).toBe(false)
     expect(needs("seedream-5-pro", 1)).toBe(true)
-    expect(needs("gpt-image-2", 1)).toBe(false)
+    // GPT Image 2's edit resolves its "auto" from the photo (`autoAspectFromSourceImage`).
+    expect(needs("gpt-image-2", 1)).toBe(true)
+    expect(needs("gpt-image-2", 0)).toBe(false)
     expect(needs("nano-banana-2", 2)).toBe(autoAspectNeedsSourceImage("nano-banana-2", "auto"))
     expect(needs("seedream-5-pro", 1, "16:9")).toBe(false)
     // Before assembly (no count): either model, since references may yet attach.
@@ -366,12 +371,13 @@ describe("resolveNormalizedImageGen — source image", () => {
    * untouched — so a ratio a model lists but the shared vocabulary lacks would
    * send the caller's "auto" on to a model that cannot take it.
    */
-  it("INVARIANT: every ratio an image model lists is in the routes' ratio vocabulary", () => {
+  it("INVARIANT: every ratio an image model lists, or resolves \"auto\" to, is in the routes' ratio vocabulary", () => {
     const vocabulary = new Set<string>(IMAGE_ASPECT_RATIO_VALUES)
     const missing: string[] = []
     for (const [id, m] of Object.entries(MODEL_CATALOG)) {
       if (m.kind !== "image") continue
       for (const ratio of m.aspectRatios ?? []) if (!vocabulary.has(ratio)) missing.push(`${id}:${ratio}`)
+      for (const ratio of Object.keys(m.autoAspectRatios ?? {})) if (!vocabulary.has(ratio)) missing.push(`${id}:${ratio} (for "auto")`)
     }
     expect(missing).toEqual([])
   })

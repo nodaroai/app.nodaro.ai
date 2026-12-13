@@ -22,12 +22,16 @@ import { onlyThePerson, perSession, personOf, sendPanelRefusal } from "./editor-
  *
  *   POST /v1/editor-agent/sessions/:sid/runs/:rid   the run's report → 204; a kept end → { limit } (after what the run did not use went back)
  *   POST /v1/editor-agent/sessions/:sid/limit       { credits, runId? } → { limit, run? }
+ *   POST /v1/editor-agent/sessions/:sid/limit/lower { credits | null } → { limit }
  *   POST /v1/editor-agent/sessions/:sid/held-run    { runId | null } → { interrupted }
  *   POST /v1/editor-agent/sessions/:sid/person-run  { on } → 204
  *
  * The limit is the person's: the panel sends it only from the person's own
  * Allow in its dialog, which no agent command can press; an agent never
- * reaches this route (its connection is an app token or the internal hop).
+ * reaches these routes (its connection is an app token or the internal hop).
+ * The panel's limit line can only lower the limit or clear it (`limit/lower`:
+ * a figure above the limit changes nothing, `409 limit_not_lower`); raising it
+ * stays the dialog's, behind its wait for a deliberate press.
  * With a waiting run named, setting the limit and starting that run are one
  * step: the panel starts a paid run of an agent's only once this route, or
  * the run_start command, says it is starting.
@@ -43,6 +47,8 @@ import { onlyThePerson, perSession, personOf, sendPanelRefusal } from "./editor-
 const REPORT_BODY_LIMIT = 128 * 1024
 
 const limitBody = z.object({ credits: z.number().int().min(0).max(RUN_LIMIT_MAX), runId: z.string().regex(RUN_ID_PATTERN).optional() }).strict()
+/** A lower limit, or `null` to clear it (every next run that costs anything asks the person again). */
+const lowerBody = z.object({ credits: z.number().int().min(0).max(RUN_LIMIT_MAX).nullable() }).strict()
 const heldBody = z.object({ runId: z.string().regex(RUN_ID_PATTERN).nullable() }).strict()
 const personRunBody = z.object({ on: z.boolean() }).strict()
 
@@ -135,6 +141,27 @@ export async function editorAgentRunsRoutes(app: FastifyInstance, deps: EditorAg
       }
       const { limit } = await runs().sessionRuns(record.sessionId)
       return reply.header("cache-control", "no-store").send({ limit, ...(body.runId && allowed.state === "starting" ? { run: { runId: body.runId, state: "starting" } } : {}) })
+    }),
+  )
+
+  app.post<{ Params: { sid: string } }>(
+    "/v1/editor-agent/sessions/:sid/limit/lower",
+    { preHandler: [onlyThePerson], config: perSession("run-limit-lower", 20) },
+    editorAgentHandler("Failed to lower the session's spending limit", async (req, reply) => {
+      const userId = personOf(req, reply)
+      if (!userId) return reply
+      const body = bodyOf(lowerBody, req, reply)
+      if (!body) return reply
+      const record = await panelSession((req.params as { sid: string }).sid, req.headers, reply, userId)
+      if (!record) return reply
+      // What ended runs did not use is back in the limit first, so the answer says what is really left.
+      await settleEndedRuns(runs(), runCharge, record.userId, record.sessionId)
+      const lowered = await runs().lower(record.sessionId, body.credits)
+      if ("refused" in lowered) {
+        if (lowered.refused === "limit_not_lower") return sendRefusal(reply, "limit_not_lower", { limit: lowered.limit })
+        return ended(reply, record.sessionId, lowered.refused)
+      }
+      return reply.header("cache-control", "no-store").send({ limit: lowered.limit })
     }),
   )
 

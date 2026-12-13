@@ -593,6 +593,37 @@ function cleanSignals(v: unknown): Record<string, number | string> | null {
   return kept.size > 0 ? Object.fromEntries(kept) : null
 }
 
+/**
+ * What the item that decided a check's answer was (migration 950): its kind,
+ * and the request field it came from. A key, never a value: the record holds
+ * no text, no address and no picture.
+ */
+export interface ContentCheckDecidingItem {
+  readonly kind: ContentCheckItem["kind"]
+  /** The field the item came from (`prompt`, `turns[].text`, an output's `imageUrl`); null when it is not a short key. */
+  readonly role: string | null
+}
+
+/**
+ * A field's key as the record keeps it: letters, digits and the marks a
+ * declared key or an output's field is spelled with (`_ . - [ ]`), 1 to 64 of
+ * them. The column's CHECK holds the same (migration 950), so no text and no
+ * address can be written there.
+ */
+export const DECIDING_ITEM_ROLE = /^[A-Za-z0-9_.[\]-]{1,64}$/
+
+/**
+ * The item a checker's record points at: `worstItem` is an index in the items
+ * the check was asked about (`ContentCheckRecord.worstItem`). Null when the
+ * record names none, or names one the request did not have.
+ */
+export function decidingItemOf(items: readonly ContentCheckItem[], worstItem: number | null | undefined): ContentCheckDecidingItem | null {
+  if (typeof worstItem !== "number" || !Number.isInteger(worstItem) || worstItem < 0) return null
+  const item = items[worstItem]
+  if (!item) return null
+  return { kind: item.kind, role: typeof item.role === "string" && DECIDING_ITEM_ROLE.test(item.role) ? item.role : null }
+}
+
 export function cleanContentCheckRecord(record: unknown): CleanContentCheckRecord {
   const r = (typeof record === "object" && record !== null ? record : {}) as Record<string, unknown>
   const categories = Array.isArray(r.categories)

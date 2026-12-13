@@ -761,6 +761,22 @@ the checker adds to the record is kept only as short words (a slug) and
 figures, a few named ones at most; anything else is dropped before the row is
 written, so no text or address can be stored there.
 
+A checker may say which of the items it was asked about decided its answer, as
+the item's position among them (`worst_item`, counted from 0: a request's
+texts, then its pictures, then its videos; a result's files in their order).
+The platform records beside it what that item was (`worst_item_kind`: `text`,
+`image` or `video`) and the request field it came from (`worst_item_role`: a
+key such as `prompt`, never the value; migration 950), read from the items it
+asked the check about. Admin → Content Check and the admin job page show it as
+**Deciding item** ("Picture, item 3", with the field under it), so an admin
+reading a blocked request knows where to look in the job's own input. A record
+written before migration 950 shows the item's place alone. A checker that reads
+a request's texts together points at the first of them, so a deciding text
+means "one of the request's texts", and the pages say so. The item itself is
+never kept. The two columns are read beside the report functions, by check id,
+and written tolerantly: a database that does not have them yet gets the record
+without them.
+
 The texts a request was prepared with in place of its own are kept in two
 places, both server-only. When a request check ends `rewritten`, they are
 written to `content_check_sent_texts` (migration 933;

@@ -6,7 +6,9 @@
  *
  * Kept only when ALL hold:
  *  - runs are on here (`EDITOR_AGENT_FEATURES` lists `runs`): elsewhere the
- *    label is dropped before anything is read;
+ *    person's own request naming a run is refused `runs_off` before anything
+ *    is read (runs were turned off while the tab still runs one: its jobs never
+ *    run outside the limit until the tab hears it);
  *  - the request is the person's own sign-in: an OAuth app's token (the agent's
  *    own connection), an API key, a billing key or the internal hop never
  *    names a run, so an agent cannot get a job of its own treated as a run's;
@@ -20,9 +22,9 @@
  *    (not waiting for the person's say-so) and not ended.
  *
  * The label is dropped (null: the job is an ordinary one) only where it cannot
- * name a run of this person's: runs are off, not the person's own sign-in, or
- * not `<sessionId>/<runId>`. Every other label that does not check out is
- * refused (`not_this_panel`, `session_closed`, `not_live`): the caller chose
+ * name a run of this person's: not the person's own sign-in, or not
+ * `<sessionId>/<runId>`. Every other label that does not check out is
+ * refused (`runs_off`, `not_this_panel`, `session_closed`, `not_live`): the caller chose
  * to name a run, and nothing of an agent's run is held outside it. On a route
  * a run's part is started on the refusal is answered at once (`atOnce`); on
  * any other, where the request would reserve a hold, so one that reserves
@@ -71,7 +73,6 @@ function personsOwnSignIn(req: FastifyRequest): req is FastifyRequest & { userId
 }
 
 export async function verifyEditorAgentRun(req: FastifyRequest, label: string, deps: RunLabelDeps = {}): Promise<EditorAgentRun | EditorAgentRunRefused | null> {
-  if (!(deps.runsOn ?? runsOn)()) return null
   if (!personsOwnSignIn(req)) return null
   const named = parseRunLabel(label)
   if (!named) return null
@@ -79,6 +80,9 @@ export async function verifyEditorAgentRun(req: FastifyRequest, label: string, d
   // request would reserve a hold (a read, an upload, the panel's own reports reserve none, and go on).
   const atOnce = runPartsOfRoute(req.routeOptions?.url ?? req.url.split("?")[0] ?? "").length > 0
   const refused = (why: string): EditorAgentRunRefused => ({ refused: why, runId: named.runId, atOnce })
+  // Runs were turned off while the tab still runs one: its jobs are refused, never run outside its limit. Nothing is
+  // read for it (a tab that never ran one never sends the label).
+  if (!(deps.runsOn ?? runsOn)()) return refused("runs_off")
   const panelSecret = firstHeaderValue(req.headers[EDITOR_PANEL_HEADER] as string | string[] | undefined)
   if (!panelSecret) return refused("not_this_panel")
   try {

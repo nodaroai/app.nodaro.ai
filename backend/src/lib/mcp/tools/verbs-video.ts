@@ -31,7 +31,7 @@ import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
 import { MODEL_CATALOG, modelIdsByKindMode, SEEDANCE_DRAFT_FINALIZE_PROVIDER, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
 import { EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
-import { VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
 import { type VideoAnalysisTier, VIDEO_ANALYSIS_TIER_LABELS, resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -73,6 +73,30 @@ import { MOTION_TRANSFER_REMAKE_POINTER, RECAST_POINTER, recastOffered, videoRem
 // handler (per the "tool calls should never reject" principle).
 const T2V_MODEL_IDS = modelIdsByKindMode(null, ["t2v"], { includeHidden: true })
 const I2V_MODEL_IDS = modelIdsByKindMode("video", ["i2v"], { includeHidden: true })
+
+/**
+ * The listed models of a lane, by how `sound` reaches them (`VIDEO_AUDIO_CAPABILITY`):
+ * a sound switch (the tools map `sound` onto both route levers); sound always on
+ * with no switch (e.g. Kling 4.0, VEO 3.x), where `sound: false` changes nothing;
+ * or no sound at all, where `sound: true` changes nothing.
+ */
+const soundModels = (ids: readonly string[], kind: "switch" | "always"): string =>
+  ids
+    .filter((id) => !MODEL_CATALOG[id]?.docsHidden)
+    .filter((id) => {
+      const cap = getVideoAudioCapability(id)
+      return kind === "switch" ? cap.field !== undefined : cap.mode !== "none" && !cap.field
+    })
+    .join(", ")
+
+/** The `sound` argument of a video tool: what each value does, on which models, and what to do where it cannot. */
+const soundArg = (ids: readonly string[]) =>
+  z.boolean().optional().describe(
+    `true = with a sound track, false = without, on models with a sound switch: ${soundModels(ids, "switch")}. ` +
+    `These always make sound, so false does nothing: ${soundModels(ids, "always")}. Every other model is silent. ` +
+    "For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video " +
+    "(silent: true, trim_end_frames: 0).",
+  )
 
 // The ONE analysis quality the video_analysis tool runs. This tool offers no
 // tier choice, so every video_analysis call is Smart, the accuracy tier; the
@@ -246,6 +270,11 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "hasn't specified one — its recommendations say which is best for cinematic / cheap-batch / " +
         "audio-synced, and pricing is duration-tiered for most providers, so check the chosen model's " +
         "`pricing` before quoting a cost.\n\n" +
+        "**First try of a shot**: short and at 720p, or `draft: true` on `seedance-2-5`. " +
+        "Spend on 1080p or a long run once it works, and build a long hold from a clip that works with `extend_video`.\n\n" +
+        "**Exact composition** (where the subject starts, the framing, exact lettering): do not rely on the prompt. " +
+        "Make that frame with `generate_image`, then animate it with `animate_image` from a start frame, a start and " +
+        "an end frame, or keyframes (`kling-4-keyframes`).\n\n" +
         "**Prompting** (Seedance is the default family): storyboard multi-moment videos as " +
         "`Shot 1: … Shot 2: …`, one camera move per shot, native audio cued inline. The per-family " +
         "doctrine — timestamps, audio cues, closing quality line — is `get_node_skill(\"generate-video\")`; " +
@@ -289,7 +318,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .string()
           .optional()
           .describe("Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k."),
-        sound: z.boolean().optional(),
+        sound: soundArg(modelIdsByKindMode(null, ["t2v"])),
         fps: z.union([z.number(), z.string()]).optional().describe("Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most."),
         negative_prompt: z.string().max(8000).optional(),
         seed: z.number().int().min(0).max(2147483647).optional(),
@@ -332,7 +361,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             "(seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1). Wan 3.0 takes each clip at 1-15s and " +
             "≤15s combined, and input video seconds + output duration must stay ≤30s; HappyWan 2-45s each, ≤45s combined, ≤90s with the output. " +
-            "Dropped on models without video-reference support.",
+            "Dropped on models without video-reference support. A reference video carries its light, time of day, framing and " +
+            "camera move into the result: attach one only when that look is wanted, and say what each clip is for in reference_video_captions.",
           ),
         reference_video_captions: z
           .array(z.string().max(500))
@@ -537,10 +567,12 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         duration,
         aspectRatio,
         resolution,
-        // Map the single `sound` toggle onto BOTH route levers: Kling-family
-        // models read `sound`, but Seedance (the default) + VEO read
-        // `generateAudio` (which defaults ON). Without forwarding both, a
-        // `sound: false` was silently ignored on the default/VEO models.
+        // Map the single `sound` toggle onto BOTH route levers: Kling 2.6 / 3.0
+        // read `sound`, but Seedance (the default) reads `generateAudio` (which
+        // defaults ON). Without forwarding both, a `sound: false` was silently
+        // ignored on the default model. VEO 3.x, Kling 4.0 and the other
+        // always-on models have no switch (VIDEO_AUDIO_CAPABILITY): either
+        // lever changes nothing there.
         sound: effective.sound as boolean | undefined,
         generateAudio: effective.sound as boolean | undefined,
         negativePrompt: effective.negative_prompt as string | undefined,
@@ -608,13 +640,15 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "Returns a job_id.\n\n" +
         "**Picking a model**: call `list_models { kind: \"video\", mode: \"i2v\" }` for capability sheets " +
         "and recommendations. With a start AND end frame, pick a model whose `features` includes " +
-        "`end-frame`. Prefer the newer `gemini-omni-flash-1-2` over `veo3.1`: native audio.\n\n" +
+        "`end-frame`. `kling-4-keyframes` also takes up to 8 in-between frames, in time order, as " +
+        "`reference_image_urls` beside image_url and the end frame. Prefer the newer `gemini-omni-flash-1-2` over `veo3.1`: native audio.\n\n" +
+        "**First try**: short and at 720p, or `draft: true` on `seedance-2-5`; build a long hold from a clip that works with `extend_video`.\n\n" +
         "**Reference modes** (auto-selected from the inputs you provide): `frames` — image_url is the " +
         "first frame, end_frame_url optionally the last; `references` — reference_image_urls / " +
         "reference_video_urls / reference_audio_urls at each model's own caps (image_url and " +
         "end_frame_url are ignored; reference video/audio cannot combine with end_frame_url). " +
         "Per-model caps, reference ordering, edit-versus-reference phrasing and the perfect-loop recipe " +
-        "(the same image as start and end frame, sound off, then combine_videos and merge_video_audio) " +
+        "(the same image as start and end frame, then combine_videos with the sound removed and merge_video_audio) " +
         "are in `get_node_skill(\"image-to-video\")` — read it before a references or loop render.",
       inputSchema: {
         prompt: z.string().max(8000).optional(),
@@ -637,7 +671,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             "Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k. " +
             "Unknown values fall back to the model's default.",
           ),
-        sound: z.boolean().optional(),
+        sound: soundArg(modelIdsByKindMode("video", ["i2v"])),
         fps: z.union([z.number(), z.string()]).optional().describe("Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most."),
         draft: z.boolean().optional().describe("seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd."),
         // End-frame face source. Pass ONE of:
@@ -677,6 +711,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             "up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s; HappyWan 2-45s, ≤45s, ≤90s), " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1; " +
             "dropped on models without video-reference support. Ignored in 'frames' mode. " +
+            "A reference video carries its light, time of day, framing and camera move into the result: attach one only when that look is wanted. " +
             "Accepts an array; a lone URL or JSON-stringified array is coerced.",
           ),
         reference_audio_urls: z
@@ -840,9 +875,10 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         resolution: callResolution,
         ...(args.fps !== undefined ? { fps: args.fps } : {}),
         ...(args.draft === true && isSeedanceDraftCapable(model) ? { draft: true } : {}),
-        // Map the single `sound` toggle onto BOTH route levers — Kling reads
-        // `sound`, Seedance (default) + VEO read `generateAudio` (default ON);
-        // forwarding only `sound` silently ignored `sound:false` on those.
+        // Map the single `sound` toggle onto BOTH route levers — Kling 2.6 / 3.0
+        // read `sound`, Seedance (default) reads `generateAudio` (default ON);
+        // forwarding only `sound` silently ignored `sound:false` there. VEO 3.x,
+        // Kling 4.0 and the other always-on models have no switch.
         sound: args.sound,
         generateAudio: args.sound,
         ...(refImageUrls.length ? { referenceImageUrls: refImageUrls } : {}),

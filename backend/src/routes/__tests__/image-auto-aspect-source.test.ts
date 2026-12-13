@@ -142,7 +142,7 @@ describe("/v1/image-to-image — 'auto' keeps the source photo's shape", () => {
   it("does not read the source for a model with a native auto", async () => {
     await servePng(1920, 1080)
     const { queued } = await post("/v1/image-to-image", {
-      imageUrl: SOURCE, prompt: "make it dusk", provider: "gpt-image-2-i2i", aspectRatio: "auto",
+      imageUrl: SOURCE, prompt: "make it dusk", provider: "gpt-image-2-5-flare-i2i", aspectRatio: "auto",
     })
     expect(queued.aspectRatio).toBe("auto")
     expect(vi.mocked(fetchOwnMedia)).not.toHaveBeenCalled()
@@ -249,6 +249,77 @@ describe("/v1/image-to-image — GPT Image 2.6 sends the photo's ratio, never it
     expect(run.payload.aspectRatio).toBe(queued.aspectRatio)
     expect(run.payload.aspectRatio).toBe("3:4")
     expect(run.modelIdentifier).toBe(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3])
+  })
+})
+
+/**
+ * GPT Image 2's own "auto" turned a phone screenshot (about 9:19.5) into 3:4,
+ * so its edit sends "auto" as the nearest of the provider's fifteen ratios that
+ * renders at the size asked (`autoAspectRatios`): 9:21 at 1K, 1:2 at 2K and
+ * 4K, where 9:21 does not render. The size, and the price, are never moved.
+ */
+describe("/v1/image-to-image — GPT Image 2's edit sends the photo's ratio at the size asked", () => {
+  const PROVIDER = "gpt-image-2-i2i"
+
+  it.each([
+    [undefined, "9:21"], ["1K", "9:21"], ["2K", "1:2"], ["4K", "1:2"],
+  ] as const)("a phone screenshot at %s is sent %s, at the size asked", async (resolution, ratio) => {
+    await servePng(512, 1112)
+    for (const levers of [{ aspectRatio: "auto" }, {}]) {
+      const payload = { imageUrl: SOURCE, prompt: "make it dusk", provider: PROVIDER, ...levers, ...(resolution ? { resolution } : {}) }
+      const { queued, inputData, body } = await post("/v1/image-to-image", payload)
+      expect(queued.aspectRatio).toBe(ratio)
+      expect(inputData.aspectRatio).toBe(ratio)
+      expect(queued.resolution).toBe(resolution)
+      expect(body.adjustments).toEqual([expect.objectContaining({ field: "aspectRatio", from: "auto", to: ratio })])
+      // Quote = charge, at the price of the size asked.
+      const debit = vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3]
+      expect(resolveImageToImageCreditIdentifier({ body: { ...payload, userId: USER } } as FastifyRequest)).toBe(debit)
+      expect(debit).toBe(resolution && resolution !== "1K" ? `${PROVIDER}:${resolution}` : PROVIDER)
+    }
+  })
+
+  it.each([
+    ["3:4", 768, 1024], ["1:1", 1000, 1000], ["16:9", 1920, 1080],
+  ] as const)("a %s photo (%ix%i) is sent at its own ratio", async (ratio, width, height) => {
+    await servePng(width, height)
+    for (const resolution of ["1K", "2K", "4K"]) {
+      const { queued } = await post("/v1/image-to-image", { imageUrl: SOURCE, prompt: "make it dusk", provider: PROVIDER, aspectRatio: "auto", resolution })
+      expect(queued.aspectRatio).toBe(ratio)
+      expect(queued.resolution).toBe(resolution)
+    }
+  })
+
+  it("a photo whose size cannot be read keeps the model's own 'auto', as before", async () => {
+    vi.mocked(fetchOwnMedia).mockResolvedValue(new Response("gone", { status: 404 }))
+    const { queued, body } = await post("/v1/image-to-image", { imageUrl: SOURCE, prompt: "make it dusk", provider: PROVIDER, aspectRatio: "auto", resolution: "2K" })
+    expect(queued.aspectRatio).toBe("auto")
+    expect(queued.resolution).toBe("2K")
+    expect(body.adjustments).toBeUndefined()
+  })
+
+  it("a named ratio is sent as named and nothing is read", async () => {
+    await servePng(512, 1112)
+    const { queued } = await post("/v1/image-to-image", { imageUrl: SOURCE, prompt: "make it dusk", provider: PROVIDER, aspectRatio: "9:16" })
+    expect(queued.aspectRatio).toBe("9:16")
+    expect(vi.mocked(fetchOwnMedia)).not.toHaveBeenCalled()
+  })
+
+  it("a Modify Image node in a workflow run sends what the route sends", async () => {
+    await servePng(512, 1112)
+    const { queued } = await post("/v1/image-to-image", { imageUrl: SOURCE, prompt: "make it dusk", provider: PROVIDER, aspectRatio: "auto", resolution: "2K" })
+    const run = await buildPayloadWithSourceSize(
+      { id: "n1", type: "modify-image", data: { prompt: "make it dusk", provider: PROVIDER, aspectRatio: "auto", resolution: "2K" } },
+      "job-1",
+      { imageUrl: SOURCE },
+      undefined,
+      {},
+    )
+    expect(run.payload.aspectRatio).toBe(queued.aspectRatio)
+    expect(run.payload.aspectRatio).toBe("1:2")
+    expect(run.payload.resolution).toBe("2K")
+    expect(run.modelIdentifier).toBe(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3])
+    expect(run.modelIdentifier).toBe(`${PROVIDER}:2K`)
   })
 })
 

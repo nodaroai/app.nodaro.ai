@@ -6,6 +6,7 @@
  * per-unit rate), else its `STATIC_CREDIT_COSTS` row; a pack of N units is
  * quoted as `podcast-pack:per-15s:<N>u` (lib/unit-quote-rates.ts).
  */
+import { startedLengthUnits } from "@nodaro/shared/credits"
 import { USE_CASE_NODE_TYPES } from "@nodaro/render-rules"
 export { PODCAST_PACK_JOB_TYPE } from "./pack-job-type.js"
 
@@ -26,8 +27,8 @@ export type PodcastPackTool = (typeof PODCAST_PACK_TOOLS)[number]
 /** The units a recording of `durationSec` is charged: every started 15 seconds, at least one. */
 export function podcastPackUnits(durationSec: number): number {
   if (!Number.isFinite(durationSec) || durationSec <= 0) throw new RangeError(`A pack needs the recording's length (got ${durationSec})`)
-  // A length a hair over a whole unit through float noise (60.000000001 s) is that unit, not the next.
-  return Math.max(1, Math.ceil(Math.round(durationSec * 1000) / (PODCAST_PACK_UNIT_SECONDS * 1000)))
+  // Counted on whole milliseconds: a length a hair over a whole unit through float noise (60.000000001 s) is that unit, not the next.
+  return Math.max(1, startedLengthUnits(durationSec, PODCAST_PACK_UNIT_SECONDS))
 }
 
 /** The tools a raw request body names (the route gate reads it before the body is parsed). */

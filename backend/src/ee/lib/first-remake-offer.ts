@@ -5,6 +5,7 @@ import { castSwapSpelling } from "../../lib/video-remake-paths.js"
 import { loadedEngineDeliversResolution, loadedEngineDeliversTrendResolution } from "../../lib/video-remake-delivered-resolution.js"
 import { invalidateBalanceCache } from "../billing/balance-cache.js"
 import type { BillingContext } from "../../lib/billing-context.js"
+import { readQuoteRecord } from "./motion-price-check/records.js"
 
 /**
  * "First Remake on us" (migration 684): an account that never paid gets its
@@ -38,6 +39,24 @@ import type { BillingContext } from "../../lib/billing-context.js"
  * Only a personal payer: a workspace or a deployment pays for its members'
  * runs. Only a run admitted for its cover is refused when the offer cannot be
  * taken; any other run pays and runs as before.
+ *
+ * Three rules from migration 948 (decided 2026-12-13), each off until it lands:
+ *
+ *  - The offer covers a run only when its expected price is below the price
+ *    ceiling the database answers with the offer's status
+ *    (`first_remake_price_ceiling`). `firstRemakeRunCovered` is that rule, the
+ *    one the estimate answers with and the run's fee reservation grants by.
+ *  - An account that has not claimed its signup credits yet, and would get the
+ *    offer once it does, reads `needs_claim`: shown on the balance, never taken.
+ *  - A run that took the offer and FAILED costs the account nothing: the
+ *    database gives back everything it charged, a limited number of times per
+ *    account (948 `first_remake_return_failed_run`). Nothing here asks for it.
+ *    Only a run expected under the price ceiling is given back (migration 949,
+ *    decided 2026-12-13): the offer is also taken by a first run the account
+ *    pays itself, at any price, and a failed one far above what the offer
+ *    covers keeps what its finished steps cost. The database reads the run's
+ *    expected price from the same record, by the same rule, as
+ *    `expectedCreditsOfRecord` below (949 `first_remake_run_expected_credits`).
  */
 
 /** The 402 code for a run the offer would have to cover but does not take. */
@@ -49,6 +68,17 @@ export const FIRST_REMAKE_OPTION_LOCKED_MESSAGE =
 /** The same refusal for a request whose `resolution` is the size delivered (lib/video-remake-delivered-resolution.ts). */
 export const FIRST_REMAKE_OPTION_LOCKED_MESSAGE_DELIVERED =
   "Your first Remake on us covers a 4-second preview at 720p with Nodaro Prism or Nodaro Pulse. Add credits to run this one."
+
+/**
+ * The refusal's sentence: the runs the offer covers, named by the engine's size or by the size delivered, and, once
+ * the database has a price ceiling (948), the price they must be estimated under. Without one, the text of before.
+ */
+export function firstRemakeLockedMessage(delivered: boolean, priceCeiling: number | null): string {
+  const base = delivered ? FIRST_REMAKE_OPTION_LOCKED_MESSAGE_DELIVERED : FIRST_REMAKE_OPTION_LOCKED_MESSAGE
+  if (priceCeiling === null) return base
+  const runs = base.replace(/\. Add credits to run this one\.$/, "")
+  return `${runs}, estimated at under ${priceCeiling} credits. Add credits to run this one.`
+}
 
 /** One run the offer covers. */
 export interface FirstRemakeAllowedRun {
@@ -79,12 +109,17 @@ export const FIRST_REMAKE_ALLOWED_DELIVERED_RUNS: readonly FirstRemakeAllowedDel
   { engine: "nodaro-pulse", resolution: "720p", preview: true },
 ]
 
-/** The state of an account's offer (684 `first_remake_offer_state`). */
-export type FirstRemakeOfferState = "available" | "in_use" | "used" | "not_eligible"
+/**
+ * The state of an account's offer (684 `first_remake_offer_state`; 948 adds `needs_claim`: every fact of
+ * `available` but the signup credits, still to be claimed — it is never taken, like `not_eligible`).
+ */
+export type FirstRemakeOfferState = "available" | "in_use" | "needs_claim" | "used" | "not_eligible"
 
-/** What `GET /v1/user/credits` carries while an account may still take the offer. */
+const OFFER_STATES: ReadonlySet<string> = new Set<FirstRemakeOfferState>(["available", "in_use", "needs_claim", "used", "not_eligible"])
+
+/** What `GET /v1/user/credits` carries while an account may still take the offer (or will, once it claims its signup credits). */
 export interface FirstRemakeOfferBalanceField {
-  readonly status: "available" | "in_use"
+  readonly status: "available" | "in_use" | "needs_claim"
   /** By the engine's size: what a request carrying `upscale` (or any request, on an engine before delivered sizes) names. */
   readonly allowed: readonly FirstRemakeAllowedRun[]
   /** By the size delivered: present only while the engine reads a request without `upscale` that way. */
@@ -93,7 +128,7 @@ export interface FirstRemakeOfferBalanceField {
 
 /** What a Video Remake estimate carries while an account may still take the offer. */
 export interface FirstRemakeOfferEstimateField {
-  /** Whether this request's options are ones the offer covers. */
+  /** Whether the offer covers this run: its options, and its expected price below the ceiling (`firstRemakeRunCovered`). */
   readonly allowed: boolean
   /** What the offer would cover of this quote: 0 when the balance pays it, or the options are not covered. */
   readonly coverCredits: number
@@ -215,6 +250,28 @@ export function readsDeliveredResolution(body: Record<string, unknown>): boolean
   return isRecord(body.trendRun) && body.trendRun.delivered === true && loadedEngineDeliversTrendResolution()
 }
 
+/**
+ * THE rule of what the offer covers, the one the estimate answers with and the run's fee reservation grants the
+ * cover by: a run whose options are covered (`firstRemakeRunAllowed`) and whose expected price — the quote's
+ * `expectedCredits`, the "about N" a client shows (`expectedCreditsOf`) — is below the database's price ceiling.
+ * `priceCeiling` null (a database before 948): the options alone, as before.
+ */
+export function firstRemakeRunCovered(body: unknown, expectedCredits: number, priceCeiling: number | null): boolean {
+  if (!firstRemakeRunAllowed(body)) return false
+  return priceCeiling === null || expectedCredits < priceCeiling
+}
+
+/**
+ * The price the ceiling is held to, from a Video Remake quote: its `expectedCredits`, else (a quote without one) its
+ * `totalCredits` — the hold, never below what the run is expected to cost. Null when the quote has neither.
+ */
+export function expectedCreditsOf(quote: { readonly expectedCredits?: unknown; readonly totalCredits?: unknown }): number | null {
+  for (const figure of [quote.expectedCredits, quote.totalCredits]) {
+    if (typeof figure === "number" && Number.isFinite(figure) && figure >= 0) return figure
+  }
+  return null
+}
+
 /** Whether the request is a Video Remake RUN (either prefix), the one route the offer admits. */
 export function isVideoRemakeRunRequest(req: FastifyRequest): boolean {
   if (req.method !== "POST") return false
@@ -234,29 +291,43 @@ export function personalPayer(ctx: BillingContext | undefined): boolean {
   return ctx === undefined || ctx.payer === "user"
 }
 
+/** The account's offer as the database answers it (`first_remake_offer_status`). */
+export interface FirstRemakeOfferStatus {
+  readonly state: FirstRemakeOfferState
+  /** The spendable balance (subscription + top-up credits). */
+  readonly balance: number
+  /** The price ceiling (948): the offer covers a run expected under it. Null before 948: no ceiling, as before. */
+  readonly priceCeiling: number | null
+}
+
 /**
- * The account's offer and spendable balance, or null when it cannot be read
- * (a failed read offers nothing: the safe direction for credits).
+ * The account's offer, spendable balance and price ceiling, or null when it
+ * cannot be read (a failed read offers nothing: the safe direction for credits).
  */
-export async function firstRemakeOfferStatus(userId: string): Promise<{ state: FirstRemakeOfferState; balance: number } | null> {
+export async function firstRemakeOfferStatus(userId: string): Promise<FirstRemakeOfferStatus | null> {
   try {
     const { data, error, absent } = await offerRpc("first_remake_offer_status", { p_user_id: userId })
     if (absent || error || !isRecord(data)) return null
     const state = data.state
     const balance = data.balance
-    if (state !== "available" && state !== "in_use" && state !== "used" && state !== "not_eligible") return null
+    if (typeof state !== "string" || !OFFER_STATES.has(state)) return null
     if (typeof balance !== "number" || !Number.isFinite(balance)) return null
-    return { state, balance }
+    const ceiling = data.price_ceiling
+    const priceCeiling = typeof ceiling === "number" && Number.isFinite(ceiling) && ceiling > 0 ? ceiling : null
+    return { state: state as FirstRemakeOfferState, balance, priceCeiling }
   } catch {
     return null
   }
 }
 
-/** The balance route's field: present only while the account may still take the offer. */
+/**
+ * The balance route's field: present only while the account may still take the offer, or will once it claims its
+ * signup credits (`needs_claim`: a client may say so; the offer is not taken until then).
+ */
 export async function firstRemakeOfferForBalance(userId: string, ctx: BillingContext | undefined): Promise<FirstRemakeOfferBalanceField | null> {
   if (!personalPayer(ctx)) return null
   const status = await firstRemakeOfferStatus(userId)
-  if (!status || (status.state !== "available" && status.state !== "in_use")) return null
+  if (!status || (status.state !== "available" && status.state !== "in_use" && status.state !== "needs_claim")) return null
   return {
     status: status.state,
     allowed: FIRST_REMAKE_ALLOWED_RUNS,
@@ -276,8 +347,13 @@ export function coverNeeded(quote: number, balance: number): number {
 // injected request likewise. Never on the wire: a caller cannot set it.
 // ---------------------------------------------------------------------------
 interface PendingCover {
+  /** The run's whole quote, as its balance check asked it. */
   readonly quote: number
   readonly cover: number
+  /** The balance the cover was sized from. */
+  readonly balance: number
+  /** The price ceiling read with the offer's status (null before 948): the take holds the run's expected price to it. */
+  readonly priceCeiling: number | null
 }
 const pending = new WeakMap<FastifyRequest, PendingCover>()
 
@@ -290,10 +366,27 @@ export type FirstRemakeAdmit =
   | { readonly kind: "cover"; readonly cover: number }
   | { readonly kind: "locked"; readonly statusCode: 402; readonly body: unknown }
 
+/** The 402 a run the offer does not cover is refused with (`first_remake_option_locked`). */
+function lockedRefusal(body: unknown, required: number, balance: number, priceCeiling: number | null) {
+  return {
+    statusCode: 402 as const,
+    body: {
+      error: {
+        code: FIRST_REMAKE_OPTION_LOCKED,
+        message: firstRemakeLockedMessage(isRecord(body) && readsDeliveredResolution(body), priceCeiling),
+      },
+      required,
+      balance,
+    },
+  }
+}
+
 /**
  * The run's balance check failed (`credits` = the run's whole quote, as the
  * engine asks it: the holds plus what may run beside them). Null = the offer
- * changes nothing (the refusal of before is sent).
+ * changes nothing (the refusal of before is sent). A run whose options the
+ * offer does not cover is refused here; its price is held to the ceiling at
+ * the take (`takeFirstRemakeOffer`), where the run's expected price is known.
  */
 export async function firstRemakeAdmit(
   req: FastifyRequest,
@@ -307,21 +400,55 @@ export async function firstRemakeAdmit(
   const cover = coverNeeded(credits, status.balance)
   if (cover <= 0) return null
   if (!firstRemakeRunAllowed(req.body)) {
-    return {
-      kind: "locked",
-      statusCode: 402,
-      body: {
-        error: {
-          code: FIRST_REMAKE_OPTION_LOCKED,
-          message: isRecord(req.body) && readsDeliveredResolution(req.body) ? FIRST_REMAKE_OPTION_LOCKED_MESSAGE_DELIVERED : FIRST_REMAKE_OPTION_LOCKED_MESSAGE,
-        },
-        required: Math.ceil(credits),
-        balance: status.balance,
-      },
-    }
+    return { kind: "locked", ...lockedRefusal(req.body, Math.ceil(credits), status.balance, status.priceCeiling) }
   }
-  pending.set(req, { quote: Math.ceil(credits), cover })
+  pending.set(req, { quote: Math.ceil(credits), cover, balance: status.balance, priceCeiling: status.priceCeiling })
   return { kind: "cover", cover }
+}
+
+/** What the run's fee reservation does with the offer: go on, or refuse the run with this answer. */
+export type FirstRemakeTake =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly statusCode: 402; readonly body: unknown }
+
+const TAKE_OK: FirstRemakeTake = { ok: true }
+
+/** A run admitted for its cover that could not take the offer: refused as the balance check would have refused it. */
+function insufficientRefusal(cover: PendingCover): FirstRemakeTake {
+  return { ok: false, statusCode: 402, body: { error: { code: "insufficient_credits", message: "Insufficient credits" }, required: cover.quote } }
+}
+
+/**
+ * The expected price a run's recorded quote states (`input_data.__castSwapQuote` as stored): `expectedCreditsOf` of
+ * the record `readQuoteRecord` reads, null when it reads none (another version, no total of 0 or more, no record).
+ *
+ * The database reads the same record by this same rule when it decides a failed first run's return (migration 949
+ * `first_remake_run_expected_credits`). A change here is a change there, in a new migration: the test of this
+ * function and supabase/tests/first-remake-failed-run-return.behavior.sql (section J) hold the same records.
+ */
+export function expectedCreditsOfRecord(value: unknown): number | null {
+  const record = readQuoteRecord(value)
+  return record ? expectedCreditsOf(record) : null
+}
+
+/**
+ * The run's expected price as its job recorded the quote it was admitted on (`input_data.__castSwapQuote`, the
+ * same quote the estimate answers): `expectedCreditsOfRecord` of it. Null when the job has no readable record.
+ */
+async function recordedExpectedCredits(userId: string, jobId: string): Promise<number | null> {
+  try {
+    // trash-read: the reservation's own read of the run it is about to reserve, a job this request just inserted.
+    const { data, error } = await supabase
+      .from("jobs")
+      .select("quote:input_data->__castSwapQuote")
+      .eq("id", jobId)
+      .eq("user_id", userId)
+      .maybeSingle()
+    if (error || !isRecord(data)) return null
+    return expectedCreditsOfRecord(data.quote)
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -329,32 +456,44 @@ export async function firstRemakeAdmit(
  * reservation of the run job `jobId`, before the fee is reserved): with the
  * request's pending cover, or with none (a cover of 0) for a run the balance
  * paid. Only the Video Remake run route, model `cast-swap`, a personal payer.
- * False only when a run admitted FOR its cover could not take the offer (it
- * was taken meanwhile): the caller refuses that run. Any other failure is
- * logged and the run goes on as before. Idempotent per job.
+ *
+ * A run admitted FOR its cover is refused (`ok: false`, the caller sends the
+ * answer) when the offer does not cover it — its expected price, as its job
+ * recorded the quote, at or above the price ceiling (`first_remake_option_locked`;
+ * a job without a readable record is held to its whole quote, never less) —
+ * or when it could not take the offer (it was taken meanwhile:
+ * `insufficient_credits`). Any other failure is logged and the run goes on as
+ * before. Idempotent per job.
  */
-export async function takeFirstRemakeOffer(req: FastifyRequest, jobId: string, modelIdentifier: string): Promise<boolean> {
+export async function takeFirstRemakeOffer(req: FastifyRequest, jobId: string, modelIdentifier: string): Promise<FirstRemakeTake> {
   const cover = pending.get(req)
   pending.delete(req)
   const userId = req.userId
-  if (!userId || modelIdentifier !== "cast-swap" || !isVideoRemakeRunRequest(req) || !personalPayer(req.billingContext)) return cover === undefined
+  const notTaken = (): FirstRemakeTake => (cover === undefined ? TAKE_OK : insufficientRefusal(cover))
+  if (!userId || modelIdentifier !== "cast-swap" || !isVideoRemakeRunRequest(req) || !personalPayer(req.billingContext)) return notTaken()
+  if (cover && cover.priceCeiling !== null) {
+    const expected = (await recordedExpectedCredits(userId, jobId)) ?? cover.quote
+    if (!firstRemakeRunCovered(req.body, expected, cover.priceCeiling)) {
+      return { ok: false, ...lockedRefusal(req.body, cover.quote, cover.balance, cover.priceCeiling) }
+    }
+  }
   try {
     const { error, absent } = await offerRpc("grant_first_remake_cover", {
       p_user_id: userId,
       p_job_id: jobId,
       p_quote: cover ? cover.quote : null,
     })
-    if (absent) return cover === undefined
+    if (absent) return notTaken()
     invalidateBalanceCache(userId)
     if (error) {
       console.warn(`[first-remake] the offer was not taken user=${userId} job=${jobId}: ${error.message}`)
-      return cover === undefined
+      return notTaken()
     }
-    return true
+    return TAKE_OK
   } catch (err) {
     invalidateBalanceCache(userId)
     console.warn(`[first-remake] taking the offer failed user=${userId} job=${jobId}: ${(err as Error).message}`)
-    return cover === undefined
+    return notTaken()
   }
 }
 
@@ -438,7 +577,11 @@ export function quoteCreditsOf(quote: Record<string, unknown>): number | null {
   return total + extra("privacyCredits") + extra("referencesRetryCredits")
 }
 
-/** The estimate's field for `userId`, or null while the account may not take the offer. */
+/**
+ * The estimate's field for `userId`, or null while the account may not take the offer. An account that has not
+ * claimed its signup credits (`needs_claim`) gets none either: what the offer would cover depends on a claim that
+ * may yet be withheld, and on the balance it would bring.
+ */
 export async function firstRemakeOfferForEstimate(
   userId: string,
   ctx: BillingContext | undefined,
@@ -447,10 +590,11 @@ export async function firstRemakeOfferForEstimate(
 ): Promise<FirstRemakeOfferEstimateField | null> {
   if (!personalPayer(ctx)) return null
   const credits = quoteCreditsOf(quote)
-  if (credits === null) return null
+  const expected = expectedCreditsOf(quote)
+  if (credits === null || expected === null) return null
   const status = await firstRemakeOfferStatus(userId)
   if (!status || status.state !== "available") return null
-  const allowed = firstRemakeRunAllowed(body)
+  const allowed = firstRemakeRunCovered(body, expected, status.priceCeiling)
   return { allowed, coverCredits: allowed ? coverNeeded(credits, status.balance) : 0 }
 }
 

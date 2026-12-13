@@ -89,6 +89,8 @@ interface JobRow {
   input_data?: Record<string, unknown> | null
   credits_actual?: number | null
   output_data?: Record<string, unknown> | null
+  /** Read so that the words of a job a private plugin ran are judged by its type too (lib/provider-words.ts). */
+  job_type?: string | null
 }
 
 /** The stable code a failed UGC Clip job recorded in `output_data.clipError.code`. */
@@ -160,11 +162,13 @@ function buildFailure(
  *  keeps them for its admins — `maskTrendRunError` applies that setting
  *  (lib/provider-words.ts) to both texts. A run's are the reader's only when
  *  they can open its workflow (`reader`, lib/provider-words-readers.ts); a
- *  job of the reader's own is theirs (the default). */
-function providerReasonOf(detail: string | null | undefined, inputData: unknown, reader: ProviderWordsReader = { isAdmin: false, canRead: true }): string | undefined {
-  const masked = maskTrendRunError({ error_detail: detail ?? null, input_data: inputData ?? null }, false)
+ *  job of the reader's own is theirs (the default). Words a private plugin's
+ *  job keeps for admins are withheld: by their mark, and by the job's type
+ *  (`jobType`) when the job was read. */
+function providerReasonOf(detail: string | null | undefined, inputData: unknown, jobType: unknown, reader: ProviderWordsReader = { isAdmin: false, canRead: true }): string | undefined {
+  const masked = maskTrendRunError({ error_detail: detail ?? null, input_data: inputData ?? null, job_type: jobType ?? null }, false)
   const words = typeof masked.error_detail === "string" && masked.error_detail !== "" ? masked.error_detail : undefined
-  return words !== undefined && providerWordsShownTo(reader) ? words : undefined
+  return words !== undefined && providerWordsShownTo(reader, { text: words, jobType }) ? words : undefined
 }
 
 /** The jobs whose words a reader who is not an admin is not shown in this read (lib/content-check-replaced.ts); loaded only when asked. */
@@ -240,7 +244,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
           // and never a child job (CHILD_JOB_COLUMN).
           const { data: jobs } = await supabase
             .from("jobs")
-            .select("id, status, error_message, error_detail, input_data, credits_actual, output_data")
+            .select("id, status, error_message, error_detail, input_data, credits_actual, output_data, job_type")
             .in("id", jobIds)
             .eq("user_id", session.userId)
             .is(CHILD_JOB_COLUMN, null)
@@ -262,7 +266,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
         // run, none where the deployment keeps them for its admins.)
         const anyWords = failedEntries.some(([, s]) => {
           const job = s.jobId ? jobMap.get(s.jobId) : undefined
-          return providerReasonOf(job?.error_detail ?? s.errorDetail, job?.input_data) !== undefined
+          return providerReasonOf(job?.error_detail ?? s.errorDetail, job?.input_data, job?.job_type) !== undefined
         })
         const runReader: ProviderWordsReader = {
           isAdmin: false,
@@ -290,7 +294,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
             // In the deployment's unit when it has one (lib/mcp/amounts.ts).
             statedAmount(withSideCharge(job?.credits_actual ?? null, job?.id, sideCharges)),
             s.errorCode ?? jobErrorCode(job),
-            answered ? undefined : providerReasonOf(job?.error_detail ?? s.errorDetail, job?.input_data, runReader),
+            answered ? undefined : providerReasonOf(job?.error_detail ?? s.errorDetail, job?.input_data, job?.job_type, runReader),
           )
         })
 
@@ -392,7 +396,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
                 // In the deployment's unit when it has one (lib/mcp/amounts.ts).
                 statedAmount(withSideCharge(j.credits_actual ?? null, j.id, sideCharges)),
                 jobErrorCode(j),
-                providerReasonOf((j as JobRow).error_detail, j.input_data),
+                providerReasonOf((j as JobRow).error_detail, j.input_data, j.job_type),
               ),
             ]
           : []

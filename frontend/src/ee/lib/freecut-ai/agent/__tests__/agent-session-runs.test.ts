@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AgentApi, ApiResult, PanelGrant } from "../agent-api"
+import type { AgentApi, ApiResult, HeartbeatAnswer, PanelGrant } from "../agent-api"
 import { createAgentSession } from "../agent-session"
 import { browserClock } from "../agent-stream"
 import type { FramedInit } from "../agent-protocol"
@@ -50,11 +50,11 @@ function streamFeed() {
   }
 }
 
-function setup({ controls = true, heartbeat = okv({ state: "connected" }) }: { controls?: boolean; heartbeat?: ApiResult<{ state: string; agentRuns?: "off" }> } = {}) {
+function setup({ controls = true, heartbeat = okv({ state: "connected" }), grant = GRANT }: { controls?: boolean; heartbeat?: ApiResult<HeartbeatAnswer>; grant?: PanelGrant } = {}) {
   const feed = streamFeed()
   const api = {
-    pair: vi.fn<AgentApi["pair"]>(async () => okv(GRANT)),
-    rejoin: vi.fn<AgentApi["rejoin"]>(async () => okv(GRANT)),
+    pair: vi.fn<AgentApi["pair"]>(async () => okv(grant)),
+    rejoin: vi.fn<AgentApi["rejoin"]>(async () => okv(grant)),
     heartbeat: vi.fn<AgentApi["heartbeat"]>(async () => heartbeat),
     reply: vi.fn<AgentApi["reply"]>(async () => okv(null)),
     media: vi.fn<AgentApi["media"]>(async () => okv(null)),
@@ -62,6 +62,7 @@ function setup({ controls = true, heartbeat = okv({ state: "connected" }) }: { c
     openStream: vi.fn<AgentApi["openStream"]>((_sid, _secret, signal) => feed.open(signal)),
     runReport: vi.fn<AgentApi["runReport"]>(async () => okv(null)),
     runLimit: vi.fn<AgentApi["runLimit"]>(async () => okv({ limit: { set: true, credits: 10, spent: 0, left: 10 }, starting: true })),
+    runLimitLower: vi.fn<AgentApi["runLimitLower"]>(async () => okv({ limit: { set: false, credits: 0, spent: 0, left: 0 } })),
     heldRun: vi.fn<AgentApi["heldRun"]>(async () => okv({ interrupted: null })),
     personRun: vi.fn<AgentApi["personRun"]>(async () => okv(null)),
   }
@@ -87,7 +88,7 @@ function setup({ controls = true, heartbeat = okv({ state: "connected" }) }: { c
     feed.push({ type: "editor_ping", data: { streamId: `st-${n}`, seq: n } })
     await vi.advanceTimersByTimeAsync(0)
   }
-  const runRoutes = () => api.runReport.mock.calls.length + api.runLimit.mock.calls.length + api.heldRun.mock.calls.length + api.personRun.mock.calls.length
+  const runRoutes = () => api.runReport.mock.calls.length + api.runLimit.mock.calls.length + api.runLimitLower.mock.calls.length + api.heldRun.mock.calls.length + api.personRun.mock.calls.length
   return { api, feed, port, panel, session, ping, runRoutes }
 }
 
@@ -189,6 +190,39 @@ describe("an agent session beside a panel that can carry out agent runs", () => 
     await flush()
     expect(s.panel.stopAgentRuns).toHaveBeenCalled()
     expect(s.port.server()).toBeNull()
+  })
+
+  it("hands the port the session's limit as the rejoin and every heartbeat say it, and keeps the last one through an answer without it", async () => {
+    const told = { set: true, credits: 500, spent: 60, left: 440 }
+    const s = setup({ grant: { ...GRANT, runLimit: told } })
+    s.session.update(base({ agentRejoin: { sessionId: SID, credential: "C".repeat(43) } }), USER)
+    await flush()
+    // Told at once (shown once runs are known on).
+    expect(s.port.limit()).toEqual(told)
+    s.api.heartbeat.mockResolvedValueOnce(okv({ state: "connected", runLimit: { ...told, spent: 100, left: 400 } }))
+    await s.ping()
+    expect(s.port.offered()).toBe("on")
+    expect(s.port.limit()).toEqual({ ...told, spent: 100, left: 400 })
+    // A heartbeat that says nothing of it (an older server) leaves it as it was.
+    await s.ping(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(s.port.limit()).toEqual({ ...told, spent: 100, left: 400 })
+    // Lowered or cleared from the panel's line, through the session's own server call.
+    await s.port.server()!.lowerLimit(null)
+    expect(s.api.runLimitLower).toHaveBeenCalledWith(SID, GRANT.panelSecret, null)
+  })
+
+  it("shows no limit once runs are off, nor after the session ends", async () => {
+    const s = setup({ grant: { ...GRANT, runLimit: { set: true, credits: 500, spent: 0, left: 500 } } })
+    s.session.update(base({ agentLink: LINK }), USER)
+    await flush()
+    expect(s.port.limit()).not.toBeNull()
+    s.api.heartbeat.mockResolvedValueOnce(okv({ state: "connected", agentRuns: "off" }))
+    await s.ping()
+    expect(s.port.limit()).toBeNull()
+    s.feed.push({ type: "editor_session_ended", data: { reason: "closed_by_agent", by: "agent" } })
+    await flush()
+    expect(s.port.limit()).toBeNull()
   })
 
   it("names an agent run's job requests with the panel and the run, and nothing else", async () => {

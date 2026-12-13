@@ -133,9 +133,9 @@ describe("buildPayloadWithSourceSize", () => {
   it("a node that would not use the size: one build, nothing read", async () => {
     mockBuildPayload.mockReturnValue(built({ referenceImageUrls: [PHOTO] }))
     const unused: Array<[string, Record<string, unknown>]> = [
-      ["generate-image", { provider: "gpt-image-2", aspectRatio: "auto" }],
+      ["generate-image", { provider: "gpt-image-2-5-flare", aspectRatio: "auto" }],
       ["generate-image", { provider: "seedream-5-pro", aspectRatio: "16:9" }],
-      ["image-to-image", { provider: "gpt-image-2-i2i", aspectRatio: "auto" }],
+      ["image-to-image", { provider: "gpt-image-2-5-flare-i2i", aspectRatio: "auto" }],
       ["text-to-audio", { provider: "elevenlabs-sfx" }],
     ]
     for (const [type, data] of unused) {

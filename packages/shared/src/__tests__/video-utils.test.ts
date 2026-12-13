@@ -10,6 +10,7 @@ import {
   type LoopTrimEstimatorInput,
 } from "../credit-estimators/video-utils.js"
 import { assembleNarratedVideoCredits } from "../credit-estimators/video-utils.js"
+import { startedLengthUnits } from "../credit-estimators/length-units.js"
 
 describe("estimateLoopVideoCredits", () => {
   describe("repeat mode", () => {
@@ -305,5 +306,93 @@ describe("assembleNarratedVideoCredits", () => {
 
   it("returns the 1-block floor of 40 credits", () => {
     expect(assembleNarratedVideoCredits(1)).toBe(40)
+  })
+})
+
+describe("5-second units counted on whole milliseconds", () => {
+  const units = (credits: number) => credits / VIDEO_UTIL_PRICING.CREDIT_UNIT
+
+  it("a cut of exactly 5, 10 or 15 seconds is 1, 2 or 3 units, whatever second it starts on (every 1/30 s over a minute)", () => {
+    // Floating point alone gets it wrong: 16.1 − 6.1 is a hair over 10.
+    expect(16.1 - 6.1).toBeGreaterThan(10)
+    for (let frame = 0; frame <= 30 * 60; frame++) {
+      const start = frame / 30
+      for (const [span, expected] of [[5, 1], [10, 2], [15, 3]] as const) {
+        const end = start + span
+        const at = `${start} s + ${span} s`
+        expect(units(estimateTrimVideoCredits({ trimMode: "time", startTime: start, endTime: end }, 120)), at).toBe(expected)
+        // The same length by the other modes: what is left after trims, and what is kept.
+        expect(units(estimateTrimVideoCredits({ trimMode: "seconds", trimStartSeconds: start, trimEndSeconds: 120 - end }, 120)), at).toBe(expected)
+        expect(units(estimateTrimVideoCredits({ trimMode: "keep-first-seconds", keepFirstSeconds: end - start }, 120)), at).toBe(expected)
+      }
+    }
+  })
+
+  it("a length genuinely past a boundary still starts the next unit; only sub-millisecond noise is removed", () => {
+    expect(units(estimateTrimVideoCredits({ trimMode: "time", startTime: 0, endTime: 10.001 }, 60))).toBe(3)
+    expect(units(estimateTrimVideoCredits({ trimMode: "time", startTime: 6.1, endTime: 16.101 }, 60))).toBe(3)
+    expect(units(estimateTrimVideoCredits({ trimMode: "time", startTime: 0, endTime: 10.0004 }, 60))).toBe(2)
+    expect(units(estimateTrimVideoCredits({ trimMode: "time", startTime: 0, endTime: 9.999 }, 60))).toBe(2)
+  })
+
+  it("loops, joins and the loop trim add-on count their worked-out lengths the same way", () => {
+    // Three copies of 3.3333… s is 10 s, not a hair over it.
+    expect(units(estimateLoopVideoCredits({ mode: "repeat", repeatCount: 3 }, 10 / 3))).toBe(2)
+    expect(units(estimateLoopVideoCredits({ mode: "repeat", repeatCount: 3 }, 3.334))).toBe(3)
+    // Two clips of 6.1 s and 3.9 s joined by cuts: 10 s, 2 units, plus nothing for a second input.
+    expect(units(estimateCombineVideosCredits({ transition: "cut", trimStartFrames: 0, trimEndFrames: 0 }, [6.1, 3.9]))).toBe(2)
+    expect(units(estimateCombineVideosCredits({ transition: "cut", trimStartFrames: 0, trimEndFrames: 0 }, [6.1, 3.901]))).toBe(3)
+    // 10 s of output and 16 frames searched: 2 + 1 units.
+    expect(units(estimateLoopTrimAddonCredits({ enabled: true, framesToTest: 16 }, 16.1 - 6.1))).toBe(3)
+  })
+})
+
+describe("startedLengthUnits", () => {
+  /** A small seeded random source, so a failing length can be run again. */
+  const seeded = (seed: number) => {
+    let a = seed >>> 0
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0
+      let t = a
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+
+  it("only ever lowers the plain count, and never below one for a positive length (random lengths, units of 1, 5 and 15 s)", () => {
+    const random = seeded(7)
+    for (let i = 0; i < 20_000; i++) {
+      // From sub-millisecond lengths to hours, and lengths a hair either side of a unit's edge.
+      const scale = [0.0001, 0.001, 0.01, 1, 10, 100, 10_000][i % 7]!
+      const edge = Math.floor(random() * 50) * [1, 5, 15][i % 3]!
+      const length = i % 2 === 0 ? random() * scale : edge + (random() - 0.5) * 0.002
+      if (!(length > 0)) continue
+      for (const unit of [1, 5, 15]) {
+        const counted = startedLengthUnits(length, unit)
+        expect(counted, `${length} s by ${unit} s`).toBeLessThanOrEqual(Math.ceil(length / unit))
+        expect(counted, `${length} s by ${unit} s`).toBeGreaterThanOrEqual(1)
+      }
+    }
+  })
+
+  it("counts any positive length at least one unit, 0 as none, and anything else as the plain count does", () => {
+    expect(startedLengthUnits(0.0004, 1)).toBe(1)
+    expect(startedLengthUnits(0.0004, 5)).toBe(1)
+    expect(startedLengthUnits(0, 5)).toBe(0)
+    expect(startedLengthUnits(-3, 5)).toBe(Math.ceil(-3 / 5))
+    expect(startedLengthUnits(Number.NaN, 5)).toBeNaN()
+    expect(startedLengthUnits(Number.POSITIVE_INFINITY, 5)).toBe(Number.POSITIVE_INFINITY)
+  })
+
+  it("counts by a unit that is not a whole number of milliseconds the plain way", () => {
+    // A third of a second: 1 s is 3 units, not more.
+    expect(startedLengthUnits(1, 1 / 3)).toBe(Math.ceil(1 / (1 / 3)))
+    expect(startedLengthUnits(1, 1 / 3)).toBe(3)
+    // Under half a millisecond: the plain count, never Infinity.
+    expect(startedLengthUnits(0.001, 0.0004)).toBe(Math.ceil(0.001 / 0.0004))
+    expect(Number.isFinite(startedLengthUnits(0.001, 0.0004))).toBe(true)
+    // A whole number of milliseconds written in decimals is counted on whole milliseconds.
+    expect(startedLengthUnits(0.07, 0.035)).toBe(2)
   })
 })

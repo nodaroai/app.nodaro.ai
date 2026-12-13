@@ -66,7 +66,7 @@ import { migrateLegacyNodeType } from "../services/workflow-engine/normalize-nod
 import { accessAtLeast, canRunWorkflow, workflowAccessFromRow } from "../lib/workflow-access.js"
 import { toAccessRow } from "../lib/workflow-route-access.js"
 import { limitedKeyWorkflows, refuseLimitedKey } from "../middleware/token-workflow-scope.js"
-import { nodeStatesCarryProviderWords, providerWordsShown, runStatesNeedReaderRelation, runStatesProviderWords, type ProviderWordsReader } from "../lib/provider-words.js"
+import { providerWordsReachOwners, runStatesNeedReaderRelation, runStatesProviderWords, type ProviderWordsReader } from "../lib/provider-words.js"
 import { jobsFailureTextFor, readerCanOpenWorkflow, runStatesReader, runWordsReadable, workflowsReaderCanOpen } from "../lib/provider-words-readers.js"
 import { withoutProviderNames } from "../lib/provider-names.js"
 import { deriveRenderFinalRun, isRenderFinalRefusal, parseRenderFinalBody, renderFinalCredits, type ContinuationPricing } from "../lib/render-final-run.js"
@@ -1380,8 +1380,9 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     // names none) — the provider's words on its states (lib/provider-words.ts) — looked up once
     // for the whole stream, beside opening it so no event waits on it. Only for
     // a reader who is not an admin, where the deployment lets such a reader
-    // read the words, and only while the run can still carry them.
-    const needsRelation = !isAdmin && providerWordsShown(false) && (!terminal || nodeStatesCarryProviderWords(execution.node_states))
+    // read the words, and only while the run can still carry words such a
+    // reader could read (a finished run's words kept for admins never are).
+    const needsRelation = !isAdmin && providerWordsReachOwners() && (!terminal || runStatesNeedReaderRelation(execution.node_states, isAdmin))
     const [sse, canRead] = await Promise.all([
       createSSEStream(req, reply),
       needsRelation ? runWordsReadable(req.userId, execution) : Promise.resolve(true),

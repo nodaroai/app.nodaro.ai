@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger, FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { gunzipSync } from "node:zlib"
 import { z } from "zod"
-import { requireAppScope } from "../../lib/scope-prehandler.js"
+import { editorProjectWriteScope } from "../lib/editor-projects/app-scopes.js"
 import { applyUploadPolicies } from "../../lib/upload-policy.js"
 import type { EditorProjectsStore } from "../lib/editor-projects/bucket.js"
 import { CONTENT_HASH_PATTERN } from "../lib/editor-projects/canonical.js"
@@ -455,7 +455,8 @@ export async function editorProjectFileRoutes(app: FastifyInstance, opts: { gate
       }
     }
 
-  const write = requireAppScope("assets:write")
+  // A connected app needs editor:write with editor:read (app-scopes.ts).
+  const write = editorProjectWriteScope
   const config = { rateLimit: SAVE_RATE_LIMIT }
   app.put("/v1/editor-projects/:id/file", { bodyLimit: PROJECT_BODY_MAX_BYTES, preHandler: write, config }, handle("Failed to save project", putFile))
   app.patch("/v1/editor-projects/:id/file", { bodyLimit: PATCH_BODY_MAX_BYTES, preHandler: write, config }, handle("Failed to save project", patchFile))

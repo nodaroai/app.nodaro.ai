@@ -99,7 +99,8 @@ includes are on the [pricing page](https://app.nodaro.ai/pricing).
 Until an account buys anything (a free trial that ended unpaid does not
 count), its first Video Remake run is on us when its credits cannot cover
 it: a 4-second preview at 720p on Nodaro Prism or on
-Nodaro Pulse, with any roles, pictures, style or extra steps. The run
+Nodaro Pulse, with any roles, pictures, style or extra steps, estimated at
+under 800 credits<!-- credits: n/a --> (the "about" figure shown for the run). The run
 shows its real price, with "Your first Remake: we cover what your credits
 don't (this once)" beside it. It runs, it is charged as any run, and the
 offer covers what your credits could not, so your balance ends at 0.
@@ -114,8 +115,18 @@ offer covers what your credits could not, so your balance ends at 0.
   until it finishes, so it cannot leave the Remake short. A running first
   Remake can't be moved to the Trash (nor its workflow or project deleted)
   until it has finished.
+- If that first run fails, everything your own credits paid for it comes back
+  to your balance once its last step has settled, so a failed first run costs
+  you nothing. This holds for up to 3 failed first runs (the deployment may
+  set another number); after that, a failed run keeps what its finished steps
+  cost, as any run. It holds only for a run estimated at under
+  800 credits<!-- credits: n/a -->, the offer's price limit: a larger first
+  run that fails keeps what its finished steps cost.
 - A run that fails or is cancelled before the offer paid for anything does not
-  use it, and your next run can. Your own credits are never taken back.
+  use it, and your next run can. A run you cancel keeps what its finished
+  steps cost, as any run.
+- An account that has not claimed its signup credits yet gets the offer once
+  it does; until then no run is covered.
 - While the offer is yours, the Video Remake page and the trend run page offer
   only those previews; full-length runs and the higher resolutions are shown,
   and unlock with credits.

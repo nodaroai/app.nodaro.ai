@@ -169,6 +169,16 @@ export interface PlatformSupports {
    * ignored in that environment.
    */
   readonly preciseMaskModel?: boolean
+  /**
+   * The Precise setting's conditional mask model (`faceMasking.maskModelAutoMinRoles`,
+   * decided 2026-12-13, lib/cast-swap-face-masking.ts): its Precise schema
+   * takes the key, and it is sent to an engine that declares
+   * `castSwap.maskModelAuto`. A build from before reads past the key (an
+   * unknown key is stripped, the rest of the entry read, no `maskModel`
+   * beside it), so its engine's direct runs would mask with the default
+   * model: the choice quietly ignored in that environment.
+   */
+  readonly preciseMaskModelAuto?: boolean
 }
 
 /** This build's `PlatformSupports`, claimed by the heartbeat (frozen: a fact about this build). */
@@ -189,6 +199,7 @@ export const PLATFORM_SUPPORTS: PlatformSupports = Object.freeze({
   preciseFillSolid: true,
   preciseBlurStrength20: true,
   preciseMaskModel: true,
+  preciseMaskModelAuto: true,
 })
 
 /**

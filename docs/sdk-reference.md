@@ -1622,8 +1622,9 @@ callers receive an explicit allowlist of job fields — `id`, `status`,
 provider's own words for a failure, links cut to their host and secrets
 removed; `null` when the failure had none, on a job of a workflow run whose
 workflow you cannot open — someone else's share link or published app you
-ran — and on a deployment that keeps these words for its administrators —
-display it beside `error_message`, branch on `error_hint`), `error_hint`,
+ran — on a deployment that keeps these words for its administrators, and on
+a job of a feature whose technical detail is kept for the deployment's
+administrators — display it beside `error_message`, branch on `error_hint`), `error_hint`,
 `created_at`, `started_at`, `completed_at`, `user_id`, `credits`, `job_type`,
 `source`, `source_detail`, `title` (the owner's own name for the job —
 [`rename()`](#renameid-title) — or `null` until named), plus `favorited`
@@ -2526,8 +2527,9 @@ interface VideoRemakeEstimate {
   settlesLower: boolean   // Prism: the final charge is expected to be lower than totalCredits
   firstRemakeOffer?: { allowed: boolean; coverCredits: number }
                           // FirstRemakeOfferQuote: only while the account may still take its first
-                          // Remake on us — allowed: these options are a covered run; coverCredits: what
-                          // the offer would cover of this quote (0 when the balance covers it)
+                          // Remake on us — allowed: a covered run (its options, and expectedCredits
+                          // under the offer's price limit); coverCredits: what the offer would cover
+                          // of this quote (0 when the balance covers it)
   resolution?: VideoRemakeResolution // the size the run would deliver (absent from a server whose engine does not answer it)
   motionRoute?: { routed: true; people: number; token?: string }
                           // token: the routing decision, sealed. Send this motionRoute back on run()
@@ -9132,11 +9134,11 @@ Throws `UnauthorizedError` (401) when signed out.
 | `freeGrantState` | `FreeGrantState?` | Where the free signup grant stands: `"unclaimed"`, `"granted"`, `"withheld"` (the account works but the grant did not land — show the activation path) or `"revoked"`. Absent where the deployment has no signup grant. |
 | `freeGrantNotice` | `"browser_unmeasured"?` | Only with `freeGrantState: "withheld"`, when the claim showed no browser signals at all: the app may say free credits need a regular browser and a reload. |
 | `welcomeOffer` | `WelcomeOfferState?` | Present only while the deployment has the welcome offer switched on — absent means no popup, no banner, no block. See [`claimWelcomeOffer`](#claimwelcomeofferinput). |
-| `firstGenerationAt` | `string \| null?` | When the account's first generation completed: the `completed_at` of its earliest completed job, ISO-8601 UTC (`"2026-12-10T09:14:03.120Z"`). A step that a run makes inside itself is not a job of its own here: its work counts when the run completes, so a run that fails is no generation. It never changes once set. `null` = no completed generation yet. Absent = not known this time (the read failed, or an older server): treat only a string as a fact, and never read absent as `null`. |
+| `firstGenerationAt` | `string \| null?` | When the account's first generation completed: the `completed_at` of its earliest completed job, ISO-8601 UTC (`"2026-12-10T09:14:03.120Z"`). A step that a run makes inside itself is not a job of its own here: its work counts when the run completes, so a run that fails is no generation. A message to the in-app assistant is no generation either: an account that only chatted has none. It never changes once set. `null` = no completed generation yet. Absent = not known this time (the read failed, or an older server): treat only a string as a fact, and never read absent as `null`. |
 | `allowance` | `BalanceAllowance \| null?` | Deployment-payer instances only: `{ granted, remaining, enforced }`, the caller's own allowance in credits — the figure to show there, since `total` is the personal balance, which does not fund runs on such a deployment. `enforced: false` means it is shown, not enforced. `null` for the billing account itself or when it could not be read (never 0). Absent elsewhere. |
 | `display` | `BalanceDisplay?` | On a deployment that shows its own unit instead of credits: the same figures converted by the server. Render these as they are; never convert credits yourself. Absent where no unit is configured, and for the billing account's own read on a deployment-payer instance (its balance is the deployment's pool, kept in credits). |
 | `freeVideoLimits` | `FreeVideoLimits?` | `{ enabled, maxSeconds }`, present only while the free-credit video limits apply to this account: it never paid (no credit pack, no paid plan) and the deployment has them on. Absent = nothing is locked. See [Locking video options on free credits](#locking-video-options-on-free-credits). |
-| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, or `"in_use"` while a run holds it; `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
+| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, `"in_use"` while a run holds it, or `"needs_claim"` while the account has not claimed its signup credits yet (no run is covered until it does); `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
 
 **`BalanceDisplay`:** `unit` (the unit's label), `decimals` (the places its
 figures carry, 0–4), then `total`, `subscription`, `topup`, `dailySpent`,

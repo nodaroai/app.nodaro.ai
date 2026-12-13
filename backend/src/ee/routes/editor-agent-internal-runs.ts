@@ -76,9 +76,10 @@ import { editorAgentSessions, type SessionRecord, type SessionStore } from "../l
  * jobs may hold no more (`run-claims.ts`). A quote with a part the server could
  * not price says so (`unpriced`), and is not started (`run_unpriced`).
  *
- * A quote's `balance` says whether the person's balance covers it; the
- * balance itself (`available`) only to a grant holding `credits:read`, as
- * reading the balance asks.
+ * A quote's `balance` (the person's balance, `available`, and whether it
+ * covers the quote, `sufficient`) is answered only to a grant holding
+ * `credits:read`, as reading the balance asks; to any other the quote carries
+ * no `balance` at all, and the balance is not read.
  *
  * Quotes and starts are held to `RUNS_PER_MINUTE` together per session
  * (`runs_rate_limited`; a refused one is not counted). Nothing is logged of a
@@ -158,9 +159,10 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
     return kept === "set" ? quote : "ended"
   }
 
+  /** A quote as the agent is answered it; the person's balance is read only for a grant that may read it (`credits:read`). */
   const quoteAnswer = async (record: SessionRecord, quote: RunQuote, agent: Agent) => {
     const { limit } = await runs().sessionRuns(record.sessionId)
-    return quoteView(quote, limit, await balance(record.userId, quote.total), agent.mayReadCredits)
+    return quoteView(quote, limit, agent.mayReadCredits ? await balance(record.userId, quote.total) : null)
   }
 
   /** The store failed once a run was made: the agent is told the run's id, to read it first (it may hold its debit and the tab). */

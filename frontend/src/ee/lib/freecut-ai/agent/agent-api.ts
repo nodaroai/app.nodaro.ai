@@ -5,7 +5,7 @@
  *   POST /v1/editor-agent/pair                    { token, projectId, editorReady, commandKinds, drawsCrew } → grant
  *   POST /v1/editor-agent/sessions/:sid/rejoin    { rejoinToken, projectId, editorReady, commandKinds, drawsCrew } → grant
  *   GET  /v1/editor-agent/sessions/:sid/stream    SSE (editor_crew, editor_ping, editor_command, editor_session_ended)
- *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId?, commandKinds, drawsCrew } → { state, agentRuns? }
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId?, commandKinds, drawsCrew } → { state, agentRuns?, runLimit? }
  *   POST /v1/editor-agent/sessions/:sid/replies   { commandId, ok, result?, error?, images? }
  *   POST /v1/editor-agent/sessions/:sid/media     { requestId, items }
  *   POST /v1/editor-agent/sessions/:sid/end       { reason: disconnect | project_changed }
@@ -15,6 +15,10 @@
  *
  *   POST /v1/editor-agent/sessions/:sid/runs/:rid    a run's report → 204; its end → 200 { limit }
  *   POST /v1/editor-agent/sessions/:sid/limit        { credits, runId } → { limit, run? }
+ *   POST /v1/editor-agent/sessions/:sid/limit/lower  { credits | null } → { limit }
+ *
+ * and is told the session's spending limit for them (`runLimit`) with its
+ * pairing, its rejoin and every heartbeat that names their kinds.
  *   POST /v1/editor-agent/sessions/:sid/held-run     { runId | null } → { interrupted }
  *   POST /v1/editor-agent/sessions/:sid/person-run   { on } → 204
  *
@@ -56,6 +60,8 @@ export interface PanelGrant {
   readonly expiresAt: number
   /** The session's declared crew (none from an older server). */
   readonly crew: readonly CrewEntry[]
+  /** The session's spending limit for agent runs, where the server offers them and the panel said it runs them. */
+  readonly runLimit?: LimitState
 }
 
 /** What the panel says of itself with its pairing, its rejoin and every heartbeat; what it said last holds. */
@@ -110,14 +116,17 @@ export interface AgentApi {
   /** A run's report; the report of its end is answered the person's limit as it stands after the run gave back what it did not use. */
   runReport(sessionId: string, secret: string, runId: string, body: unknown): Promise<ApiResult<{ readonly limit: LimitState } | null>>
   runLimit(sessionId: string, secret: string, body: { readonly credits: number; readonly runId: string }): Promise<ApiResult<{ readonly limit: LimitState; readonly starting: boolean }>>
+  /** The person's limit line: the limit lowered to `credits`, or cleared (`null`). Never raised. */
+  runLimitLower(sessionId: string, secret: string, credits: number | null): Promise<ApiResult<{ readonly limit: LimitState }>>
   heldRun(sessionId: string, secret: string, runId: string | null): Promise<ApiResult<{ readonly interrupted: string | null }>>
   personRun(sessionId: string, secret: string, on: boolean): Promise<ApiResult<null>>
 }
 
-/** A heartbeat's answer: the session's state and, where agent runs are off and the tab said it runs them, so. */
+/** A heartbeat's answer: the session's state and, for a tab that said it runs agent runs, whether they are off, or the session's limit for them. */
 export interface HeartbeatAnswer {
   readonly state: string
   readonly agentRuns?: "off"
+  readonly runLimit?: LimitState
 }
 
 /** The person's spending limit for the session, as the limit route answers it (raw credits). */
@@ -130,7 +139,8 @@ export interface LimitState {
 
 const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0
 
-function limitOf(value: unknown): LimitState | null {
+/** A limit as the server sends it, or null for anything else. */
+export function limitStateOf(value: unknown): LimitState | null {
   if (!isRecord(value)) return null
   const { set, credits, spent, left } = value
   if (typeof set !== "boolean" || !count(credits) || !count(spent) || !count(left)) return null
@@ -138,7 +148,7 @@ function limitOf(value: unknown): LimitState | null {
 }
 
 function limitAnswerOf(value: unknown): { readonly limit: LimitState; readonly starting: boolean } | null {
-  const limit = isRecord(value) ? limitOf(value.limit) : null
+  const limit = isRecord(value) ? limitStateOf(value.limit) : null
   if (!limit || !isRecord(value)) return null
   return { limit, starting: isRecord(value.run) && value.run.state === "starting" }
 }
@@ -177,7 +187,8 @@ function grantOf(value: unknown): PanelGrant | null {
   if (typeof sessionId !== "string" || typeof panelSecret !== "string" || typeof rejoinToken !== "string") return null
   if (typeof clientName !== "string" || (grant !== "read" && grant !== "edit") || typeof expiresAt !== "number") return null
   // The app's name and the agent's title are shown to the person: cleaned again here, as the server cleans them.
-  return { sessionId, panelSecret, rejoinToken, clientName: shownText(clientName, CLIENT_NAME_MAX) ?? "", agentName: shownText(agentName, AGENT_TITLE_MAX), grant, expiresAt, crew: readCrew(crew) }
+  const runLimit = limitStateOf(value.runLimit)
+  return { sessionId, panelSecret, rejoinToken, clientName: shownText(clientName, CLIENT_NAME_MAX) ?? "", agentName: shownText(agentName, AGENT_TITLE_MAX), grant, expiresAt, crew: readCrew(crew), ...(runLimit ? { runLimit } : {}) }
 }
 
 export interface AgentApiDeps {
@@ -235,7 +246,11 @@ export function createAgentApi(deps: AgentApiDeps = {}): AgentApi {
         sessionPath(sessionId, "heartbeat"),
         { projectId, ...(streamId ? { streamId } : {}), commandKinds, drawsCrew },
         secret,
-        (value) => (isRecord(value) && typeof value.state === "string" ? { state: value.state, ...(value.agentRuns === "off" ? { agentRuns: "off" as const } : {}) } : null),
+        (value) => {
+          if (!isRecord(value) || typeof value.state !== "string") return null
+          const runLimit = limitStateOf(value.runLimit)
+          return { state: value.state, ...(value.agentRuns === "off" ? { agentRuns: "off" as const } : {}), ...(runLimit ? { runLimit } : {}) }
+        },
         CALL_TIMEOUT_MS.short,
       ),
     reply: (sessionId, secret, body, options) => call(sessionPath(sessionId, "replies"), body, secret, () => null, options?.timeoutMs ?? CALL_TIMEOUT_MS.pairing),
@@ -248,12 +263,23 @@ export function createAgentApi(deps: AgentApiDeps = {}): AgentApi {
         secret,
         // 204 for a report; an end report's `{ limit }` (an older server answered it 204 too).
         (value) => {
-          const limit = isRecord(value) ? limitOf(value.limit) : null
+          const limit = isRecord(value) ? limitStateOf(value.limit) : null
           return limit ? { limit } : null
         },
         CALL_TIMEOUT_MS.short,
       ),
     runLimit: (sessionId, secret, body) => call(sessionPath(sessionId, "limit"), body, secret, limitAnswerOf, CALL_TIMEOUT_MS.short),
+    runLimitLower: (sessionId, secret, credits) =>
+      call(
+        sessionPath(sessionId, "limit/lower"),
+        { credits },
+        secret,
+        (value) => {
+          const limit = isRecord(value) ? limitStateOf(value.limit) : null
+          return limit ? { limit } : null
+        },
+        CALL_TIMEOUT_MS.short,
+      ),
     heldRun: (sessionId, secret, runId) =>
       call(sessionPath(sessionId, "held-run"), { runId }, secret, (value) => (isRecord(value) ? { interrupted: text(value.interrupted) } : null), CALL_TIMEOUT_MS.short),
     personRun: (sessionId, secret, on) => call(sessionPath(sessionId, "person-run"), { on }, secret, () => null, CALL_TIMEOUT_MS.short),

@@ -19,7 +19,11 @@
 //      one takes the offer (cover 0), and another job spends as before;
 //   6. the run cancelled while its child's hold settles, in both orders from two
 //      connections: no deadlock (profile, then offer, on every path), and the
-//      offer ends once, with its end time noted.
+//      offer ends once, with its end time noted;
+//   7. (948) a covered run that FAILED, its last two holds settling at once
+//      from two connections, one of them metered with an overrun: on the real
+//      COMMIT the account gets back everything it paid, overrun included,
+//      exactly once; the sweep and a direct call afterwards add nothing.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import pg from "pg"
@@ -28,7 +32,7 @@ const url = new URL(process.env.DATABASE_URL ?? "")
 if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error("This proof requires a disposable local database")
 const admin = new pg.Client({ connectionString: url.href })
 const clients = [new pg.Client({ connectionString: url.href }), new pg.Client({ connectionString: url.href })]
-const users = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+const users = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()]
 const GRANT = "SELECT public.grant_first_remake_cover($1, $2, $3) AS cover"
 await admin.connect()
 await Promise.all(clients.map((client) => client.connect()))
@@ -186,7 +190,45 @@ try {
     assert.equal(await balance(u), 300, "own credits back, the cover dropped")
   }
 
-  process.stdout.write("First Remake offer concurrency proof passed: two runs racing for the cover take it once, a waiting grant is refused, and holds settling at once finalize the offer exactly once\n")
+  // 7. A failed covered run given back, on real commits.
+  {
+    const u = users[7]
+    const j = await run(u)
+    const [video, llm] = [await run(u, j), await run(u, j)]
+    await admin.query(GRANT, [u, j, 520])
+    const { rows: [{ fee }] } = await admin.query("SELECT public.reserve_credits($1, 12, $2, 'cast-swap') AS fee", [u, j])
+    const { rows: [{ kid }] } = await admin.query("SELECT public.reserve_credits($1, 400, $2, 'seedance-2-5') AS kid", [u, video])
+    const { rows: [{ met }] } = await admin.query("SELECT public.reserve_credits($1, 100, $2, 'llm-chat:gpt') AS met", [u, llm])
+    // Credits that arrive while the run goes: the overrun takes them.
+    await admin.query("UPDATE public.profiles SET subscription_credits = 25 WHERE id = $1", [u])
+    await admin.query("UPDATE public.jobs SET status = 'failed' WHERE id = $1", [j])
+    await admin.query("SELECT public.commit_credits($1, 12)", [fee])
+    await Promise.all([
+      clients[0].query("SELECT public.commit_credits($1, 400)", [kid]),
+      clients[1].query("SELECT public.commit_credits_metered($1, 160)", [met]),
+    ])
+    const { rows: [o] } = await admin.query(
+      "SELECT status, cover_spent, returned_credits, (return_decided_at IS NOT NULL) AS decided FROM public.first_remake_offers WHERE job_id = $1",
+      [j],
+    )
+    // Own credits paid 12 + 288 + the overrun's 25; the cover paid 112 + 100 (it stays the offer's).
+    assert.deepEqual(o, { status: "used", cover_spent: 212, returned_credits: 325, decided: true }, "decided at the commit, the overrun included")
+    assert.equal(await balance(u), 325, "the run cost the account nothing: 300 + the 25 that arrived")
+    await admin.query("SELECT count(*) FROM public.sweep_first_remake_offers()")
+    const { rows: [again] } = await admin.query(
+      "SELECT public.first_remake_return_failed_run(id)->>'outcome' AS outcome FROM public.first_remake_offers WHERE job_id = $1",
+      [j],
+    )
+    assert.equal(again.outcome, "decided", "a direct call afterwards: already decided")
+    const { rows: [lines] } = await admin.query(
+      "SELECT count(*)::int AS n, sum(amount)::int AS total FROM public.credit_transactions WHERE user_id = $1 AND source = 'refund'",
+      [u],
+    )
+    assert.deepEqual(lines, { n: 3, total: 325 }, "one refund line per charge, once")
+    assert.equal(await balance(u), 325, "nothing more")
+  }
+
+  process.stdout.write("First Remake offer concurrency proof passed: two runs racing for the cover take it once, a waiting grant is refused, holds settling at once finalize the offer exactly once, and a failed covered run is given back once at its commit\n")
 } finally {
   for (const u of users) {
     await admin.query("DELETE FROM public.credit_transactions WHERE user_id = $1", [u])

@@ -7,7 +7,7 @@
  * `MAX_RANGE_DAYS` days (the server admits the hour a daylight-saving change
  * adds to such a range).
  */
-import type { ContentCheckDecision, ContentCheckError, ContentCheckHook, ContentCheckSettingField, ContentCheckSupplier } from "@/ee/lib/content-check-api"
+import type { ContentCheckDecidingItem, ContentCheckDecision, ContentCheckError, ContentCheckHook, ContentCheckSettingField, ContentCheckSupplier } from "@/ee/lib/content-check-api"
 
 export const MAX_RANGE_DAYS = 31
 
@@ -26,6 +26,26 @@ export const HOOK_LABELS: Readonly<Record<ContentCheckHook, string>> = {
   request: "Request",
   result: "Result",
 }
+
+const DECIDING_ITEM_KINDS: Readonly<Record<NonNullable<ContentCheckDecidingItem["kind"]>, string>> = {
+  text: "Text",
+  image: "Picture",
+  video: "Video",
+}
+
+/**
+ * What decided a check, in words: what the item was and its place among the
+ * items the check read, counted from 1 ("Picture, item 3"). A record from
+ * before the kind was kept reads by its place alone ("Item 3").
+ */
+export function decidingItemLabel(item: ContentCheckDecidingItem): string {
+  const place = Math.max(0, Math.trunc(item.index)) + 1
+  return item.kind ? `${DECIDING_ITEM_KINDS[item.kind]}, item ${place}` : `Item ${place}`
+}
+
+/** The note under a table that shows deciding items: what the column means and how items are counted. */
+export const DECIDING_ITEM_NOTE =
+  "Deciding item: the item the check's record points at, counted in the order the check read them (a request's texts, then its pictures, then its videos; a result's files in their order). A checker that reads a request's texts together points at the first of them, so for a text, read every text of the request. A check recorded before the item's kind was kept shows its place alone."
 
 /** Each supplier's neutral label: what the page shows when the installed plugin gives it no name of its own. */
 export const SUPPLIER_LABELS: Readonly<Record<ContentCheckSupplier, string>> = {

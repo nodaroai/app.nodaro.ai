@@ -65,6 +65,7 @@ const RUN_ROUTES = [
   ["POST", `/v1/editor-agent/internal/sessions/${SID}/runs/${RID}/stop`],
   ["POST", `/v1/editor-agent/sessions/${SID}/runs/${RID}`],
   ["POST", `/v1/editor-agent/sessions/${SID}/limit`],
+  ["POST", `/v1/editor-agent/sessions/${SID}/limit/lower`],
   ["POST", `/v1/editor-agent/sessions/${SID}/held-run`],
   ["POST", `/v1/editor-agent/sessions/${SID}/person-run`],
 ] as const

@@ -16,8 +16,7 @@ import { normalizeVideoOverlayNodes } from "@nodaro/shared/video"
 import type { GenericNode } from "@nodaro/shared/types"
 import type { McpSession } from "../session.js"
 import { reconcileWorkflowTriggers, type GraphNode } from "../../workflow-trigger-sync.js"
-import { providerDetailsHidden } from "../../provider-details.js"
-import { savedNodesProviderWords } from "../../provider-words.js"
+import { workflowSavedNodesProviderWords } from "../../provider-words.js"
 
 /**
  * Trigger nodes become real trigger rows on every save lane — this one wrote
@@ -65,18 +64,16 @@ import { describeEdgeAdjustments, normalizeWorkflowEdges, type EdgeAdjustment } 
 import { findUnroutableMedia, rehostForeignMedia } from "../../media-portability.js"
 import { deleteWorkflowWithPrivateMedia } from "../../workflow-delete.js"
 
-/** Where a deployment hides its provider details nobody reads a failure's provider words, so no reader is told they may. */
-const NO_PROVIDER_WORDS_READER = { isAdmin: false, canRead: false } as const
-
 /**
  * A workflow's saved nodes as the read tools serve them, the REST reads' rule
- * (routes/workflows.ts): where the deployment hides its provider details, the
- * failure text a node saved loses the provider's names and the provider's own
- * words are left out (`savedNodesProviderWords`). Otherwise the nodes exactly
- * as stored, the same value.
+ * (routes/workflows.ts, `workflowSavedNodesProviderWords`): the words a node
+ * saved stay, except words kept for the deployment's admins (a private
+ * plugin's); where the deployment hides its provider details, the failure
+ * text a node saved loses the provider's names and the provider's own words
+ * are left out. Otherwise the nodes exactly as stored, the same value.
  */
 function savedNodesShown<T>(nodes: T): T {
-  return providerDetailsHidden() ? savedNodesProviderWords(nodes, NO_PROVIDER_WORDS_READER) : nodes
+  return workflowSavedNodesProviderWords(nodes)
 }
 
 /** Refuse Cloud-only node types on editions that can't run them, plus any node

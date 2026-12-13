@@ -46,6 +46,23 @@ describe("dubbing span rules", () => {
     expect(effectiveDubbedSeconds(undefined)).toBeUndefined()
   })
 
+  it("counts a window's started seconds on whole milliseconds: floating-point noise never adds a second, nor a minute", () => {
+    // A 60-second window from 4.1333… s subtracts to a hair over 60 in floating point: still one minute.
+    const start = 124 / 30
+    expect(start + 60 - start).toBeGreaterThan(60)
+    expect(effectiveDubbedSeconds(undefined, start, start + 60)).toBe(60)
+    expect(dubbingMinutes(effectiveDubbedSeconds(undefined, start, start + 60)!)).toBe(1)
+    for (let frame = 0; frame <= 30 * 60; frame++) {
+      const at = frame / 30
+      expect(effectiveDubbedSeconds(undefined, at, at + 60), `${at} s`).toBe(60)
+    }
+    // A window shorter than half a millisecond is still a window of one second, never the whole source.
+    expect(effectiveDubbedSeconds(1500, 10, 10.0004)).toBe(1)
+    // A window genuinely past a boundary still counts it.
+    expect(effectiveDubbedSeconds(undefined, 0, 60.001)).toBe(61)
+    expect(dubbingMinutes(effectiveDubbedSeconds(undefined, 0, 60.001)!)).toBe(2)
+  })
+
   it("a known span is reserved as is, not as a ceiling", () => {
     expect(dubbingReservePlan(95)).toEqual({ seconds: 95, ceiling: false })
   })

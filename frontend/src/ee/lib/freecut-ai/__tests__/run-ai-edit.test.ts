@@ -893,10 +893,11 @@ describe("an agent's run", () => {
     expect(sunoGenerateApi).toHaveBeenCalledTimes(1)
   })
 
-  it("stops, rather than try each step left, once the server says the agent's run is no longer going", async () => {
+  // Its run ended or was never started, its session ended, another tab holds it, or runs were turned off here.
+  it.each(["not_live", "session_closed", "not_this_panel", "runs_off"])("stops, rather than try each step left, once the server says the agent's run is no longer going (%s)", async (reason) => {
     const { RunPartRefusedError } = await import("@/lib/api")
     // Heard already: the first paid job is the cameras' switch, inside its turn.
-    vi.mocked(cameraSwitch).mockRejectedValueOnce(new RunPartRefusedError("The run was stopped.", "not_live"))
+    vi.mocked(cameraSwitch).mockRejectedValueOnce(new RunPartRefusedError("The run was stopped.", reason))
     const heard = { words: WORDS.map((w) => ({ text: w.text, start: w.startMs / 1000, end: w.endMs / 1000, speaker: w.speaker })), language: "en", transcript: { words: WORDS } }
     const link = fakeLink({ cameras: true })
     const outcome = run(link, [], undefined, {

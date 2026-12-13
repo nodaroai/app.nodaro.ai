@@ -97,6 +97,7 @@ import { isRelayOwnedObject } from "../asset-delete.js"
 import { markJobFailed } from "../job-failure.js"
 import { IN_FLIGHT_JOB_STATUSES } from "../job-status.js"
 import { redactProviderDetail } from "../provider-error-detail.js"
+import { adminOnlyDetail } from "../admin-only-detail.js"
 import { config } from "../config.js"
 import { redis } from "../queue.js"
 import { acquireLease, LEASE_KEY_PREFIX, releaseLease, renewLease } from "../redis-lease.js"
@@ -159,6 +160,7 @@ import {
   withFaceGrowFor,
   withFillNoneFor,
   withFillSolidFor,
+  withMaskModelAutoFor,
   withMaskModelFor,
   type FaceMasking,
 } from "../cast-swap-face-masking.js"
@@ -1355,9 +1357,11 @@ async function pluginMarkJobFailed(jobId: string, errorMessage: string, detail?:
   // contract bump. `redactProviderDetail(undefined)` is coalesced to null on
   // purpose: this writer has always written the column unconditionally, and
   // omitting the key would mean "leave whatever is there" instead.
+  // A plugin's detail is its own, written for operators: kept for admins
+  // (lib/admin-only-detail.ts, decided 2026-12-13).
   return markJobFailed(jobId, {
     error_message: errorMessage,
-    error_detail: redactProviderDetail(detail) ?? null,
+    error_detail: adminOnlyDetail(redactProviderDetail(detail)),
   })
 }
 
@@ -1393,7 +1397,8 @@ async function pluginMarkJobFailedWithOutput(jobId: string, errorMessage: string
   }
   return markJobFailed(jobId, {
     error_message: errorMessage,
-    error_detail: redactProviderDetail(detail) ?? null,
+    // Kept for admins, as `pluginMarkJobFailed`'s.
+    error_detail: adminOnlyDetail(redactProviderDetail(detail)),
     extra: { output_data: pluginOutputToWrite(jobId, withoutVideoRouteSecrets(outputData), { request: row?.input_data, stored: row?.output_data }) },
   })
 }
@@ -1909,11 +1914,12 @@ function assertNotLeaseKey(key: string): void {
  * (`withBlurStrengthFor`): an older engine's strict schema would refuse the
  * whole entry for either, and that engine would mask nothing. The mask
  * step's model only when it is not the default and the engine lists it
- * (`castSwap.maskModels`, `withMaskModelFor`); else no key (the default
- * model). A new object.
+ * (`castSwap.maskModels`, `withMaskModelFor`), and its conditional mode only
+ * to an engine that resolves it (`castSwap.maskModelAuto`,
+ * `withMaskModelAutoFor`); else no key (the default model). A new object.
  */
 function forLoadedEngine<T extends FaceMasking>(m: T, drawsFaceMesh: boolean, cs: ReturnType<typeof getPluginSupports>["castSwap"]): T {
-  const fill = withMaskModelFor(withBlurStrengthFor(withFillSolidFor(withFillNoneFor(m, cs, drawsFaceMesh), cs), cs), cs)
+  const fill = withMaskModelAutoFor(withMaskModelFor(withBlurStrengthFor(withFillSolidFor(withFillNoneFor(m, cs, drawsFaceMesh), cs), cs), cs), cs)
   const parts = withFaceMeshPartsFor(withDepthBlurFor(withDepthModelSizeFor(withDepthColormapFor(withFaceMeshFor(fill, drawsFaceMesh), cs), cs), cs), cs)
   return withFaceGrowFor(withFaceMeshMinFaceHeightFor(withFaceMeshLayersFor(parts, cs), cs), cs)
 }
@@ -2852,7 +2858,8 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         // mesh) is `{ mode: "off" }`: the faces as filmed, never a blur. A fill "solid" to an engine without it in
         // `castSwap.maskFills` goes without the fill (its default blur), and a blur above `castSwap.blurStrengthPctMax`
         // (else 5 %) as that heaviest blur. The mask step's model only when it is not the default and the engine lists
-        // it in `castSwap.maskModels`; else no key (the default model).
+        // it in `castSwap.maskModels`, and its conditional mode only to an engine with `castSwap.maskModelAuto`; else no
+        // key (the default model).
         if (!masking) return null
         const draws = loadedEngineDrawsFaceMesh()
         const cs = getPluginSupports().castSwap

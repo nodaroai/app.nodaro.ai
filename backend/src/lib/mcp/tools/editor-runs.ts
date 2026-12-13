@@ -22,7 +22,9 @@
  * plan's texts are held by the server to the rule of every text an agent sends
  * to be shown. Every credit figure an answer states goes through the amounts
  * funnel (`lib/mcp/amounts.ts`); the person's balance only as the server gives
- * it (it leaves it out for a grant without `credits:read`).
+ * it: to a grant holding `credits:read`, never to any other (its quote carries
+ * no `balance`, and nothing here promises one: a run the balance cannot cover
+ * is refused as its jobs start, with their usual answer).
  */
 import { z } from "zod"
 import { editorAgentFeatureOn } from "../../config.js"
@@ -100,7 +102,8 @@ const statedParts = (parts: unknown): unknown => (Array.isArray(parts) ? parts.m
 
 /**
  * A quote's figures through the funnel: its parts, its total, what is left of
- * the person's limit, and the person's balance only where the server gave it.
+ * the person's limit, and the person's balance only where the server gave it
+ * (a grant holding `credits:read`).
  */
 function statedQuote(quote: Body): Body {
   const limit = objectOf(quote.limit)

@@ -11,8 +11,9 @@
  * orchestrator copies them as `errorDetail`. So the nets, all textual:
  *
  *  1. the setting has ONE reader (`surfaceJobErrorDetailReaders`, in
- *     surface-profile.ts) and ONE caller (`providerWordsShown`, the decision in
- *     provider-words.ts), and every shape the funnel exports asks that decision;
+ *     surface-profile.ts) and ONE caller (`providerWordsReachOwners`, which the
+ *     decision `providerWordsShownTo` in provider-words.ts asks), and every
+ *     shape the funnel exports asks that decision;
  *  2. the job-row wrappers every job read already applies delegate to the
  *     funnel (`maskTrendRunError` → `jobRowProviderWords`; `sanitizeJobForPublic`,
  *     `maskTrendRunErrors` → `maskTrendRunError`; `appRunViewStates` →
@@ -61,7 +62,17 @@
  *     (verified), or it is one of the reasoned exceptions that never reach a
  *     reader with the stored sentence. A column list naming the sentence that
  *     is spelled in one file and selected in another is held the same way: every
- *     file that spells one is classified, and every shared one names its users.
+ *     file that spells one is classified, and every shared one names its users;
+ * 10. A PRIVATE PLUGIN'S WORDS (decided 2026-12-13): the technical detail of a
+ *     job a private plugin ran is its own, written for operators, and kept for
+ *     admins. So the decision asks, for every reader who is not an admin,
+ *     whether the words are kept for admins — by their mark
+ *     (lib/admin-only-detail.ts), or on a job row by a type the loaded plugins
+ *     handle — and a stored copy is judged by the mark alone; the two places
+ *     that write a plugin's detail (the video worker, for a job a plugin's
+ *     handler ran, and the plugin toolkit's failure writers) mark it, and no
+ *     other file spells the mark; and a read of a workflow serves its saved
+ *     nodes through the one shape that leaves marked words out.
  *
  * What the nets cannot see, stated: a column list built in one file and
  * selected in another (the file that spells the column is the one classified,
@@ -422,9 +433,10 @@ describe("the setting has one reader, and the funnel is its one caller", () => {
     const callers = shipped().filter((f) => /\bsurfaceJobErrorDetailReaders\s*\(/.test(f.code) && f.rel !== "lib/surface-profile.ts").map((f) => f.rel)
     expect(callers, "only lib/provider-words.ts may read the setting: every other place asks providerWordsShownTo").toEqual(["lib/provider-words.ts"])
     const funnel = codeOf("lib/provider-words.ts")
-    expect(bodyOf(funnel, "providerWordsShownTo")).toMatch(/surfaceJobErrorDetailReaders\(\)/)
+    expect(bodyOf(funnel, "providerWordsReachOwners")).toMatch(/surfaceJobErrorDetailReaders\(\) === "owner"/)
+    expect(bodyOf(funnel, "providerWordsShownTo")).toMatch(/providerWordsReachOwners\(judging\)/)
     expect(funnel.match(/surfaceJobErrorDetailReaders\(\)/g), "the setting is read in the one decision only").toHaveLength(1)
-    expect(bodyOf(funnel, "providerWordsShown")).toMatch(/providerWordsShownTo\(\{ isAdmin, canRead: true \}\)/)
+    expect(bodyOf(funnel, "providerWordsShown")).toMatch(/providerWordsShownTo\(\{ isAdmin, canRead: true \}, words\)/)
   }, SCAN_TIMEOUT_MS)
 
   it("no file but the profile's own reads the key off the profile", () => {
@@ -434,9 +446,11 @@ describe("the setting has one reader, and the funnel is its one caller", () => {
 
   it("every shape the funnel serves the words in asks the one decision", () => {
     const funnel = codeOf("lib/provider-words.ts")
-    for (const shape of ["jobRowProviderWords", "jobRowProviderWordsFor", "jobRowProviderWordsTo", "runStatesProviderWords", "savedNodesProviderWords", "webhookBodyProviderWords"]) {
+    for (const shape of ["jobRowProviderWords", "jobRowProviderWordsFor", "jobRowProviderWordsTo", "runStatesProviderWords", "savedNodesProviderWords"]) {
       expect(bodyOf(funnel, shape), `${shape} does not ask the decision`).toMatch(/providerWordsShown(?:To)?\(/)
     }
+    // A webhook body's job is judged as a job row is, by the job-row shape.
+    expect(bodyOf(funnel, "webhookBodyProviderWords")).toMatch(/jobRowProviderWordsTo\(event\.data\.job, \{ isAdmin: false, canRead \}\)/)
     // A job read that can return someone else's job judges the row by its owner.
     expect(bodyOf(funnel, "jobRowProviderWordsFor")).toMatch(/canRead: rec\.user_id === reader\.userId/)
   })
@@ -552,7 +566,7 @@ describe("a run's jobs are judged by the run's workflow", () => {
   it("the run rule asks the one decision, looks the relation up only when it can change the answer, and never sends the run id", () => {
     const funnel = codeOf("lib/provider-words.ts")
     const needs = bodyOf(funnel, "jobRowNeedsRunRelation")
-    for (const part of [/!isAdmin/, /rec\.error_detail != null/, /runIdOf\(rec\) !== null/, /providerWordsShown\(false\)/]) expect(needs).toMatch(part)
+    for (const part of [/!isAdmin/, /rec\.error_detail != null/, /runIdOf\(rec\) !== null/, /providerWordsShown\(false, jobRowWords\(rec\)\)/]) expect(needs).toMatch(part)
     const readers = codeOf("lib/provider-words-readers.ts")
     const rule = bodyOf(readers, "runJobsProviderWords")
     expect(rule).toMatch(/needing\.length > 0 \? await runsReaderMayRead\(/)
@@ -1123,4 +1137,53 @@ describe("a webhook body recorded before the setting", () => {
     expect(codeOf("lib/webhooks/event.ts")).toMatch(/body: webhookBodyProviderWords\(redactRecordedJobEvent\(d\.payload\), canRead\), fresh: false/)
     expect(codeOf("lib/webhooks/endpoints.ts")).toMatch(/requestBody: !hideBody && typeof row\.payload === "string" \? webhookBodyProviderWords\(redactRecordedJobEvent\(row\.payload\), canRead\) : null/)
   })
+})
+
+describe("a private plugin's words are kept for admins (decided 2026-12-13)", () => {
+  it("the decision asks, for every reader who is not an admin, whether the words are kept for admins; a stored copy by the mark alone", () => {
+    const funnel = codeOf("lib/provider-words.ts")
+    expect(bodyOf(funnel, "providerWordsShownTo")).toMatch(/reader\.canRead && !providerWordsKeptForAdmins\(words, judging\) && providerWordsReachOwners\(judging\)/)
+    const kept = bodyOf(funnel, "providerWordsKeptForAdmins")
+    expect(kept).toMatch(/isAdminOnlyDetail\(words\.text\)/)
+    // The loaded plugins differ by process (the standalone orchestrator loads none): a copy is judged by the mark alone.
+    expect(kept).toMatch(/judging === "served" && [^;]*isPluginJobType\(words\.jobType\)/)
+    // A job row's words travel with its type; a node state's and a saved node's have none.
+    expect(funnel).toMatch(/function jobRowWords\([^)]*\): ProviderWords \{\s*return \{ text: rec\.error_detail, jobType: rec\.job_type \}/)
+    expect(funnel).toMatch(/function nodeStateWords\([^)]*\): ProviderWords \{\s*return \{ text: state\.errorDetail \}/)
+    for (const shape of ["jobRowProviderWords", "jobRowProviderWordsFor", "jobRowProviderWordsTo", "jobRowNeedsRunRelation"]) {
+      expect(bodyOf(funnel, shape), `${shape} must judge the row's words with its type`).toMatch(/jobRowWords\(rec\)/)
+    }
+    expect(bodyOf(funnel, "jobRowFailureTextReachesNonAdmin")).toMatch(/jobRowWords\(rec\), "kept"\)/)
+    for (const shape of ["runStatesProviderWords", "savedNodesProviderWords"]) {
+      expect(bodyOf(funnel, shape), `${shape} must ask the decision state by state`).toMatch(/\(words\) => !providerWordsShownTo\(reader, words\)/)
+    }
+    expect(bodyOf(funnel, "runStatesNeedReaderRelation")).toMatch(/providerWordsShown\(false, nodeStateWords\(state\)\)/)
+    // diagnose_run's providerReason is judged with the job's type too.
+    expect(codeOf("lib/mcp/tools/diagnose.ts")).toMatch(/providerWordsShownTo\(reader, \{ text: words, jobType \}\)/)
+  }, SCAN_TIMEOUT_MS)
+
+  it("the two writers of a plugin's detail mark it, and no other file spells the mark", () => {
+    expect(codeOf("workers/video-worker.ts")).toMatch(
+      /error_detail: Object\.hasOwn\(privatePluginHandlers, job\.name\) \? adminOnlyDetail\(providerDetailOf\(err\)\) : providerDetailOf\(err\)/,
+    )
+    const toolkit = codeOf("lib/private-plugins/toolkit.ts")
+    const writes = toolkit.match(/\berror_detail:/g) ?? []
+    expect(writes.length, "the toolkit's failure writers").toBeGreaterThan(1)
+    expect(toolkit.match(/\berror_detail: adminOnlyDetail\(redactProviderDetail\(detail\)\)/g) ?? [], "every detail the toolkit writes is a plugin's: mark it").toHaveLength(writes.length)
+    const spelling = shipped().filter((f) => /\bADMIN_ONLY_DETAIL_PREFIX\b|\[admin only\]/.test(f.code)).map((f) => f.rel)
+    expect(spelling, "the mark is spelled in lib/admin-only-detail.ts only: write it with adminOnlyDetail, test it with isAdminOnlyDetail").toEqual(["lib/admin-only-detail.ts"])
+    const marking = shipped().filter((f) => f.rel !== "lib/admin-only-detail.ts" && /\badminOnlyDetail\s*\(/.test(f.code)).map((f) => f.rel).sort()
+    expect(marking, "a new writer of words kept for admins: say here why its words are a plugin's").toEqual(["lib/private-plugins/toolkit.ts", "workers/video-worker.ts"])
+  }, SCAN_TIMEOUT_MS)
+
+  it("a read of a workflow serves its saved nodes through the shape that leaves marked words out", () => {
+    for (const rel of ["routes/workflows.ts", "lib/mcp/tools/workflows.ts"]) {
+      expect(codeOf(rel), `${rel}: serve the saved nodes through workflowSavedNodesProviderWords`).toMatch(
+        /function savedNodesShown<T>\(nodes: T\): T \{\s*return workflowSavedNodesProviderWords\(nodes\)\s*\}/,
+      )
+    }
+    const shape = bodyOf(codeOf("lib/provider-words.ts"), "workflowSavedNodesProviderWords")
+    expect(shape).toMatch(/if \(providerDetailsHidden\(\)\) return savedNodesProviderWords\(nodes, NO_PROVIDER_WORDS_READER\)/)
+    expect(shape).toMatch(/\(words\) => providerWordsKeptForAdmins\(words\)/)
+  }, SCAN_TIMEOUT_MS)
 })

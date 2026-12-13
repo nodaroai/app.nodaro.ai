@@ -217,8 +217,16 @@ describe("sourceImageForAutoAspect", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it("reads the source for 'auto' on GPT Image 2's edit, whose own auto does not keep every photo's shape", async () => {
+    const png = await sharp(canvas(512, 1112)).png().toBuffer()
+    fetchMock.mockImplementation(async () => streamed(png).response)
+    expect(await sourceImageForAutoAspect("gpt-image-2-i2i", "auto", "https://cdn.example.com/s.png")).toEqual({ width: 512, height: 1112 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it("does not touch the network when the size would not be used", async () => {
-    expect(await sourceImageForAutoAspect("gpt-image-2-i2i", "auto", "https://cdn.example.com/s.png")).toBeUndefined()
+    expect(await sourceImageForAutoAspect("gpt-image-2-5-flare-i2i", "auto", "https://cdn.example.com/s.png")).toBeUndefined()
+    expect(await sourceImageForAutoAspect("gpt-image-2-i2i", "3:4", "https://cdn.example.com/s.png")).toBeUndefined()
     expect(await sourceImageForAutoAspect("seedream-5-pro-i2i", "16:9", "https://cdn.example.com/s.png")).toBeUndefined()
     expect(await sourceImageForAutoAspect("seedream-5-pro-i2i", "auto", undefined)).toBeUndefined()
     expect(await sourceImageForAutoAspect("seedream-5-pro-i2i", "auto", "")).toBeUndefined()

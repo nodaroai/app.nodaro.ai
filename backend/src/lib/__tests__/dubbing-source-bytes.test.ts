@@ -66,6 +66,14 @@ describe("what a dub's hold covers", () => {
     expect(decodedDubbingExceedsHold({ overCap: true }, held)).toBe(false)
   })
 
+  it("a window's seconds are counted as the route priced them: floating-point noise is not a second more", () => {
+    // 61 s from 3.1333… s subtracts to a hair over 61 in floating point; held for 1 minute, plus the 1 s tolerance.
+    const start = 94 / 30
+    expect(start + 61 - start).toBeGreaterThan(61)
+    expect(dubbingWindowFitsHold({ probedDurationSec: 59, startTime: start, endTime: start + 61 })).toBe(true)
+    expect(dubbingWindowFitsHold({ probedDurationSec: 59, startTime: 0, endTime: 61.001 })).toBe(false)
+  })
+
   it("a window wider than the hold (the file measured shorter than it) does not bound it", () => {
     const held = { probedDurationSec: 50, startTime: 0, endTime: 600 }
     expect(dubbingWindowFitsHold(held)).toBe(false)

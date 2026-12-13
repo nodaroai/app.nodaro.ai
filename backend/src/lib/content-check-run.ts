@@ -31,6 +31,7 @@ import {
   contentCheckerServes,
   contentCheckToolsLoader,
   decideContentCheck,
+  decidingItemOf,
   failedCheckVerdict,
   getContentChecker,
   isResultCheckedSupplier,
@@ -331,6 +332,7 @@ async function record(
   latencyMs: number,
 ): Promise<string | null> {
   const { recordContentCheck } = await import("./content-check-audit.js")
+  const clean = answer?.record ? cleanContentCheckRecord(answer.record) : null
   return recordContentCheck({
     jobId: input.jobId,
     userId: input.userId,
@@ -344,7 +346,9 @@ async function record(
     textReplaced: verdict.textReplaced,
     checkError,
     latencyMs,
-    record: answer?.record ? cleanContentCheckRecord(answer.record) : null,
+    record: clean,
+    // What the item the record points at was: read here, from the items the check was asked about.
+    decidingItem: decidingItemOf(input.items, clean?.worstItem),
   })
 }
 

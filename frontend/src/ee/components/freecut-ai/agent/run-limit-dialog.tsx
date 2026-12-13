@@ -13,12 +13,13 @@
  * under a click the person was already making: Allow works only once the
  * dialog has been on screen with the panel focused for half a second, and the
  * wait starts over whenever it is hidden or loses focus, the page's layout
- * changes, the person presses or clicks anywhere else, or the amount changes.
+ * changes, the person presses, clicks or types anywhere (on Allow too) before
+ * Allow works, or the amount changes.
  * "Not now" has the focus, Enter never allows, Escape is "Not now". The rest of
  * the page is inert while it is open, focus stays inside it, and goes back
  * where it was when it closes.
  */
-import { useEffect, useId, useRef, useState, type RefObject } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { ShieldCheck } from "lucide-react"
 import { formatNumber, interpolateNodes, useT } from "@/lib/i18n"
 import { creditUnitLabel, creditUnits, creditsOfTypedUnits } from "@/lib/credit-units"
@@ -58,10 +59,13 @@ export function typedLimit(text: string, least: number): { readonly credits: num
 
 /**
  * Whether Allow works: the panel on screen and focused for `ms` with nothing
- * else pressed. Starts over on hide, blur, a layout change, a press or click
- * anywhere but on Allow itself, and whenever `restartKey` changes.
+ * pressed. Starts over on hide, blur, a layout change, and whenever
+ * `restartKey` changes; and on any press or key while Allow does not work yet,
+ * on Allow itself too, so pressing again and again where Allow appears never
+ * gets through. Once it works, a press on Allow is the one meant, and a key
+ * that only moves the focus presses nothing.
  */
-function useSteadyAttention(ms: number, port: RunPort, allow: RefObject<HTMLElement | null>, restartKey: unknown): boolean {
+function useSteadyAttention(ms: number, port: RunPort, allow: RefObject<HTMLElement | null>, restartKey: unknown, ready: RefObject<boolean>): boolean {
   const [steady, setSteady] = useState(false)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -72,9 +76,10 @@ function useSteadyAttention(ms: number, port: RunPort, allow: RefObject<HTMLElem
       if (document.visibilityState === "visible" && document.hasFocus() && port.panelShown()) timer = setTimeout(() => setSteady(true), ms)
     }
     const pressed = (e: Event) => {
-      // Allow's own press is the one meant; a key that only moves the focus presses nothing.
-      if (allow.current?.contains(e.target as Node)) return
-      if (e instanceof KeyboardEvent && (e.key === "Tab" || e.key === "Shift")) return
+      if (ready.current) {
+        if (allow.current?.contains(e.target as Node)) return
+        if (e instanceof KeyboardEvent && (e.key === "Tab" || e.key === "Shift")) return
+      }
       check()
     }
     check()
@@ -95,7 +100,7 @@ function useSteadyAttention(ms: number, port: RunPort, allow: RefObject<HTMLElem
       document.removeEventListener("pointerdown", pressed, true)
       document.removeEventListener("keydown", pressed, true)
     }
-  }, [ms, port, allow, restartKey])
+  }, [ms, port, allow, restartKey, ready])
   return steady
 }
 
@@ -104,14 +109,15 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex]:not
 /**
  * A modal dialog's keeping: everything outside `box` inert while it is open,
  * Tab kept inside it, Escape for `onEscape`, and the focus back where it was
- * when it closes.
+ * when it closes. Set as the dialog is put on screen (a layout effect), so no
+ * key or press reaches the page behind it in between.
  */
 function useModal(box: RefObject<HTMLElement | null>, onEscape: () => void) {
   const escape = useRef(onEscape)
   useEffect(() => {
     escape.current = onEscape
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const made: Element[] = []
     for (let node = box.current; node && node !== document.body; node = node.parentElement) {
@@ -172,15 +178,22 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
   const [sending, setSending] = useState(false)
   const typedAmount = typed.trim() ? typedLimit(typed, least) : null
   const chosen = typedAmount ? ("credits" in typedAmount ? typedAmount.credits : null) : picked
-  const steady = useSteadyAttention(ALLOW_DELAY_MS, port, allowButton, `${chosen}|${least}`)
+  /** Whether Allow works now, as the presses read it (a press while it does not starts the wait over). */
+  const readyNow = useRef(false)
+  const steady = useSteadyAttention(ALLOW_DELAY_MS, port, allowButton, `${chosen}|${least}`, readyNow)
   useModal(box, onDecline)
-  useEffect(() => notNow.current?.focus(), [])
+  // "Not now" has the focus from the moment the dialog is on screen.
+  useLayoutEffect(() => notNow.current?.focus(), [])
 
   const unit = creditUnitLabel(t("credits.unitShort"))
   const credits = (n: number) => ({ n: formatNumber(creditUnits(n)), u: unit })
   const steps = EDIT_STEPS.filter((step) => run.quote.willDo.some((w) => w.step === step)) as EditStep[]
   const app = run.clientName ? <bdi>{run.clientName}</bdi> : null
   const ready = steady && !sending && chosen !== null
+  // Read by the presses as Allow is drawn (a layout effect): a press the moment Allow works is never taken for one before.
+  useLayoutEffect(() => {
+    readyNow.current = ready
+  })
   const allow = async () => {
     if (!ready || chosen === null) return
     setSending(true)

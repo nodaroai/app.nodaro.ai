@@ -503,7 +503,7 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     await expectBalanced(env, sessions, sessionId, "others")
   })
 
-  it("whatever order quotes, starts, Allows, answers, un-answers, reports, aborts, interrupts, stops of a waiting run, runs turned off and give-backs of ended runs come in, nothing is debited past the limit, every credit-back is one the run held, and a give-back never raises a debit", async () => {
+  it("whatever order quotes, starts, Allows, the person lowering or clearing the limit, answers, un-answers, reports, aborts, interrupts, stops of a waiting run, runs turned off and give-backs of ended runs come in, nothing is debited past the limit, every credit-back is one the run held, and a give-back never raises a debit", async () => {
     const env = envOf()
     const { sessions, runs } = env.makeStores()
     const states = ["reading", "working", "awaiting_answer", ...RUN_END_STATES] as const
@@ -523,7 +523,18 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
       let limitsSet: number[] = []
       const step = async (): Promise<string> => {
         const runId = made.length > 0 && random() < 0.8 ? made.at(-1)! : made.length > 0 ? pick(made) : newRunId()
-        switch (pick(["allow", "allowRun", "start", "start", "report", "ask", "answer", "unanswer", "abort", "interrupt", "stopWaiting", "switchOff", "settle"] as const)) {
+        switch (pick(["allow", "allowRun", "lower", "clear", "start", "start", "report", "ask", "answer", "unanswer", "abort", "interrupt", "stopWaiting", "switchOff", "settle"] as const)) {
+          case "lower": {
+            const credits = pick([0, 20, 50, 100, 400])
+            const lowered = await runs.lower(sessionId, credits)
+            // Never a raise: set to the figure only from a limit at least as high (read in the same step), else refused.
+            if ("state" in lowered) expect(lowered.limit, `lower ${credits}`).toMatchObject({ set: true, credits })
+            if ("refused" in lowered && lowered.refused === "limit_not_lower") expect(!lowered.limit.set || lowered.limit.credits < credits, `lower ${credits} ${JSON.stringify(lowered)}`).toBe(true)
+            return "lower"
+          }
+          case "clear":
+            await runs.lower(sessionId, null)
+            return "clear"
           case "settle": {
             const before = await runs.runOf(sessionId, runId)
             const charged = pick([0, 5, 30, 200])
@@ -594,6 +605,44 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
       await sessions.end(sessionId, "closed_by_agent", "agent")
     }
   }, scaledTimeout(60_000))
+
+  it("the person lowers the limit (below what was debited too, leaving nothing) or clears it, in one step; never raises it, and never touches what was debited", async () => {
+    const env = envOf()
+    const { sessions, runs } = env.makeStores()
+    const { sessionId } = await pairedSession(sessions)
+    // No limit yet: lowering would give the app one (a raise), so nothing changes; clearing nothing is nothing.
+    expect(await runs.lower(sessionId, 50)).toEqual({ refused: "limit_not_lower", limit: { set: false, credits: 0, spent: 0, left: 0 } })
+    expect(await runs.lower(sessionId, null)).toEqual({ state: "cleared", limit: { set: false, credits: 0, spent: 0, left: 0 } })
+    expect(await env.dump()).not.toContain(sessions.keys.runs(sessionId))
+    await runs.allow(sessionId, 100, null)
+    const paid = await quoteAndStart(env, runs, sessionId, 30)
+    // It ran and ended, keeping its debit: the tab is free for the next.
+    expect(await runs.report(sessionId, paid.runId, reportOf(1, "done"))).toEqual({ state: "kept" })
+    expect(await runs.sessionLimit(sessionId)).toEqual({ set: true, credits: 100, spent: 30, left: 70 })
+    expect(await runs.lower(sessionId, 80)).toEqual({ state: "lowered", limit: { set: true, credits: 80, spent: 30, left: 50 } })
+    // The same figure is no change, and stays allowed.
+    expect(await runs.lower(sessionId, 80)).toEqual({ state: "lowered", limit: { set: true, credits: 80, spent: 30, left: 50 } })
+    // Above it: refused, nothing changed.
+    expect(await runs.lower(sessionId, 81)).toEqual({ refused: "limit_not_lower", limit: { set: true, credits: 80, spent: 30, left: 50 } })
+    // Below what was debited: nothing is left, what was debited stays, and the next paid run waits for the person.
+    expect(await runs.lower(sessionId, 10)).toEqual({ state: "lowered", limit: { set: true, credits: 10, spent: 30, left: 0 } })
+    const first = await quoteAndStart(env, runs, sessionId, 5)
+    expect(first.started).toMatchObject({ state: "awaiting_person" })
+    expect(await runs.stopWaiting(sessionId, first.runId)).toBe("stopped")
+    await expectBalanced(env, sessions, sessionId, "lowered")
+    // Cleared: no limit at all; every paid run asks the person again (their Allow sets a new one).
+    expect(await runs.lower(sessionId, null)).toEqual({ state: "cleared", limit: { set: false, credits: 0, spent: 30, left: 0 } })
+    const second = await quoteAndStart(env, runs, sessionId, 5)
+    expect(second.started).toMatchObject({ state: "awaiting_person" })
+    expect(await runs.lower(sessionId, 0)).toEqual({ refused: "limit_not_lower", limit: { set: false, credits: 0, spent: 30, left: 0 } })
+    expect(await runs.allow(sessionId, 40, second.runId)).toEqual({ state: "starting", left: 5 })
+    expect((await runs.sessionRuns(sessionId)).limit).toEqual({ set: true, credits: 40, spent: 35, left: 5 })
+    await expectBalanced(env, sessions, sessionId, "cleared, then allowed")
+    // A session that ended keeps nothing to lower.
+    await sessions.end(sessionId, "closed_by_agent", "agent")
+    expect(await runs.lower(sessionId, 0)).toEqual({ refused: "session_ended" })
+    expect(await runs.sessionLimit(sessionId)).toBeNull()
+  })
 
   it("a run the tab no longer holds ends interrupted, keeps its debit and lets go of the tab", async () => {
     const env = envOf()

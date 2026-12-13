@@ -544,6 +544,30 @@ export function maskModelMissing(envs: readonly TrendEngineEnvironment[] | undef
 }
 
 /**
+ * Admin → Video Remake's Precise column: the environments (of
+ * `SHARED_SETTING_ENVIRONMENTS`, in that order) that cannot take the mask
+ * model's conditional mode (`maskModelAutoMinRoles`: SAM 3 below the run's
+ * person-role count, SAM 3.1 from it) yet, by their engine
+ * (`castSwap.maskModelAuto`, with SAM 3 in `castSwap.maskModels`: the
+ * server's `engineTakesMaskModelAuto`) and by their platform
+ * (`platform.preciseMaskModelAuto`: an older app reads past the key, so its
+ * runs would mask with the default). Unknown while the environments are
+ * (undefined). Offered only when both are empty (the server refuses the save
+ * otherwise, 409 `engine_unsupported`, 422 `platform_unsupported`).
+ */
+export function maskModelAutoMissing(envs: readonly TrendEngineEnvironment[] | undefined): PreciseValueMissing | undefined {
+  if (!envs) return undefined
+  const of = (name: string) => envs.find((e) => e.env === name)?.supports
+  return {
+    engine: SHARED_SETTING_ENVIRONMENTS.filter((name) => {
+      const cs = of(name)?.castSwap
+      return cs?.maskModelAuto !== true || !(cs.maskModels ?? []).includes("sam-3")
+    }),
+    platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.platform?.preciseMaskModelAuto !== true),
+  }
+}
+
+/**
  * The heaviest blur (`blurStrengthPct`, % of the width) an environment's
  * engine takes (the server's `engineBlurStrengthPctMaxOf`):
  * `castSwap.blurStrengthPctMax`, never above the setting's own bound; absent

@@ -773,7 +773,15 @@ describe("copyrightSubjectOf", () => {
 
     const err = createUpstreamFailureError(`Suno task failed: ${CATALOG}`, "Music generation")
     expect(err.message).toBe(INPUT_COPYRIGHT_MESSAGES.input_audio)
+    // Says the credits came back, and points at audio the user may use — never
+    // at "a different audio file", which sends people to another released song.
+    expect(err.message).toBe(
+      "The model declined one of your audio files as possibly copyrighted: it matches a released recording. Your credits were returned. Use your own recording, or a song made here.",
+    )
     expect(err.message).not.toMatch(/try again/i)
+    expect(err.message).not.toMatch(/different audio file/i)
+    expect(isContentRejection(err.message)).toBe(true)
+    expect(isRetryableFailure(err.message)).toBe(false)
     expect(err.isUpstreamFailure).toBe(true)
     expect(err.contentPolicyClass).toBe("copyright")
     expect(err.audioRefused).toBe(false)

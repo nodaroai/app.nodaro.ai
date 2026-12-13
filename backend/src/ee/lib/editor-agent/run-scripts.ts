@@ -281,6 +281,34 @@ return {'set', tostring(limit - spent)}
 `
 
 /**
+ * The person lowers the session's spending limit in the panel, or clears it;
+ * never raises it (raising is the Allow dialog's, `RUN_ALLOW_SCRIPT`). In one
+ * step: a figure above the limit, or any figure while none is set, changes
+ * nothing ('not_lower'); otherwise the limit is the figure (it may be below
+ * what was already debited: nothing more is then left) or, cleared, there is
+ * none (every next run that costs anything waits for the person). What was
+ * debited is never touched.
+ * KEYS: session, runs. ARGV: the new limit ('' to clear), now (ms).
+ * Answers {'lowered' | 'cleared' | 'not_lower', the limit after ('' for none), spent}, {'missing'} or {'ended'}.
+ */
+export const RUN_LOWER_SCRIPT = `${SESSION_OPEN("ARGV[2]")}
+local limit = tonumber(redis.call('HGET', KEYS[2], 'limit') or '')
+local spent = num(redis.call('HGET', KEYS[2], 'spent'))
+if ARGV[1] == '' then
+  if limit then
+    redis.call('HDEL', KEYS[2], 'limit')
+    redis.call('PEXPIRE', KEYS[2], keep)
+  end
+  return {'cleared', '', tostring(spent)}
+end
+local lower = tonumber(ARGV[1])
+if not limit or not lower or lower > limit then return {'not_lower', limit and tostring(limit) or '', tostring(spent)} end
+redis.call('HSET', KEYS[2], 'limit', lower)
+redis.call('PEXPIRE', KEYS[2], keep)
+return {'lowered', tostring(lower), tostring(spent)}
+`
+
+/**
  * The panel's report of a run, kept only when newer (a higher seq) and only
  * along the run's lifecycle: a run waiting for the person can only be
  * declined or interrupted (it never runs before the person allowed it), and

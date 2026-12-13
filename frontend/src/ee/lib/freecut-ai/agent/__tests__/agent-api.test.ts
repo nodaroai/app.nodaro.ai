@@ -74,6 +74,28 @@ describe("agent api", () => {
     expect(call().body).toEqual({ projectId: null, streamId: "s-1", ...SAYS })
   })
 
+  it("reads the session's spending limit a grant or a heartbeat says, and nothing from an answer without one", async () => {
+    const limit = { set: true, credits: 500, spent: 60, left: 440 }
+    const paired = setup(() => json(200, { ...GRANT, runLimit: limit }))
+    await expect(paired.api.pair({ token: TOKEN, projectId: null, editorReady: true, ...SAYS })).resolves.toEqual({ ok: true, value: { ...GRANT, crew: [], runLimit: limit } })
+    const beat = setup(() => json(200, { state: "connected", runLimit: limit }))
+    await expect(beat.api.heartbeat(SID, SECRET, { projectId: null, streamId: null, ...SAYS })).resolves.toEqual({ ok: true, value: { state: "connected", runLimit: limit } })
+    // A figure that is not one is not read.
+    const broken = setup(() => json(200, { state: "connected", runLimit: { set: true, credits: -1, spent: 0, left: 0 } }))
+    await expect(broken.api.heartbeat(SID, SECRET, { projectId: null, streamId: null, ...SAYS })).resolves.toEqual({ ok: true, value: { state: "connected" } })
+  })
+
+  it("lowers or clears the limit with the panel secret, and reads the limit it answers", async () => {
+    const limit = { set: false, credits: 0, spent: 60, left: 0 }
+    const { api, call } = setup(() => json(200, { limit }))
+    await expect(api.runLimitLower(SID, SECRET, null)).resolves.toEqual({ ok: true, value: { limit } })
+    expect(call().url).toBe(`/v1/editor-agent/sessions/${SID}/limit/lower`)
+    expect((call().init.headers as Record<string, string>)["X-Editor-Panel"]).toBe(SECRET)
+    expect(call().body).toEqual({ credits: null })
+    const refused = setup(() => json(409, { error: { code: "limit_not_lower", message: "m", recovery: "r", details: { limit: { set: true, credits: 40, spent: 0, left: 40 } } } }))
+    await expect(refused.api.runLimitLower(SID, SECRET, 50)).resolves.toMatchObject({ ok: false, code: "limit_not_lower", transient: false, details: { limit: { credits: 40 } } })
+  })
+
   it("a heartbeat that knows no stream yet names none", async () => {
     const { api, call } = setup(() => json(200, { state: "tab_away" }))
     await api.heartbeat(SID, SECRET, { projectId: "p", streamId: null, ...SAYS })

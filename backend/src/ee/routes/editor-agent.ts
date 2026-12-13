@@ -16,7 +16,7 @@ import { ADD_REQUEST_ID_PATTERN, COMMAND_ID_PATTERN, MAX_ANSWER_BYTES, MAX_FRAME
 import { closeEditorAgentRelay, editorAgentRelay, type FramesAsked, type Relay, type TabReply } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
-import { editorAgentRuns, type RunStore } from "../lib/editor-agent/run-store.js"
+import { editorAgentRuns, type LimitState, type RunStore } from "../lib/editor-agent/run-store.js"
 import { editorAgentSessions, type EndReason, type PanelCheck, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
 import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
 
@@ -26,12 +26,12 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * internal hop is refused: only the person's own tab may hold the session):
  *
  *   POST /v1/editor-agent/pair                  { token, projectId|null, editorReady, commandKinds?, drawsCrew? }
- *        → { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt, crew }
+ *        → { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt, crew, runLimit? }
  *   POST /v1/editor-agent/sessions/:sid/rejoin  { rejoinToken, projectId|null, editorReady, commandKinds?, drawsCrew? }
  *        → the same, with a new panel secret and rejoin token (the old ones stop working)
  *   GET  /v1/editor-agent/sessions/:sid/stream  SSE: editor_ping, editor_command, editor_crew, editor_session_ended,
  *        editor_agent_runs_off
- *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId?, commandKinds?, drawsCrew? } → { state, agentRuns? } | 410
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId?, commandKinds?, drawsCrew? } → { state, agentRuns?, runLimit? } | 410
  *
  * What the tab says of itself — the command kinds its panel runs, and whether
  * it draws the crew in its view now — it says again with every heartbeat, and
@@ -46,7 +46,10 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * without `runs`, read at each request: the switch also stops runs already
  * going), a tab that says it runs them is told so with every heartbeat
  * (`agentRuns: "off"`): it stops every run an agent started, never the
- * person's own. The session's runs still going end `interrupted` (reason
+ * person's own. Where they are on, such a tab is told the session's spending
+ * limit for them with the pairing, the rejoin and every heartbeat (`runLimit`:
+ * `{ set, credits, spent, left }`), so the panel shows it after a reload and
+ * can offer to lower or clear it. The session's runs still going end `interrupted` (reason
  * `runs_off`, keeping their debits), and a stream that attaches while one was
  * going says which (`editor_agent_runs_off`). A tab that names no run kind
  * sees nothing new; the stream of a session with no run going (one that never
@@ -297,6 +300,25 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
     }
   }
 
+  /**
+   * The session's spending limit for agent runs (`runLimit`: `{ set, credits, spent, left }`), told a tab that runs
+   * them (its kinds name a run kind) where runs are on, so the panel can show it after a reload and offer to lower
+   * or clear it. Nothing is added for any other tab, or where runs are off; a limit that cannot be read now is left
+   * out (the next heartbeat tells it), never failing the answer.
+   */
+  const runLimitFor = async (req: FastifyRequest, sessionId: string, kinds: readonly string[] | undefined): Promise<{ runLimit?: LimitState }> => {
+    if (!runsAreOn() || !kinds?.some((kind) => RUN_KINDS.has(kind))) return {}
+    const store = runs()
+    if (!store) return {}
+    try {
+      const limit = await store.sessionLimit(sessionId)
+      return limit ? { runLimit: limit } : {}
+    } catch (err) {
+      req.log.warn({ err: (err as Error).message }, "editor agent run limit could not be read")
+      return {}
+    }
+  }
+
   // The streams this process holds: a shutdown ends them first (the panel reconnects to
   // another instance), since the server waits for every open request before it closes.
   const liveStreams = new Set<() => void>()
@@ -336,7 +358,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       })
       if (!paired.ok) return sendRefusal(reply, paired.code)
       const { ok: _ok, ...answer } = paired
-      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew) })
+      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew), ...(await runLimitFor(req, answer.sessionId, body.commandKinds)) })
     }),
   )
 
@@ -359,7 +381,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       })
       if (!rejoined.ok) return rejoined.code === "session_ended" ? sendEnded(reply, rejoined.reason, rejoined.by) : sendRefusal(reply, rejoined.code)
       const { ok: _ok, ...answer } = rejoined
-      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew) })
+      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew), ...(await runLimitFor(req, answer.sessionId, body.commandKinds)) })
     }),
   )
 
@@ -470,7 +492,8 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
         await endAgentRuns(req, record.sessionId)
         return reply.header("cache-control", "no-store").send({ ...beat, agentRuns: "off" })
       }
-      return reply.header("cache-control", "no-store").send(beat)
+      // Runs are on and the tab runs them: the session's limit as it stands, for the panel's limit line.
+      return reply.header("cache-control", "no-store").send({ ...beat, ...(await runLimitFor(req, record.sessionId, body.commandKinds)) })
     }),
   )
 

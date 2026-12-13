@@ -17,8 +17,9 @@
  */
 import { supabase } from "./supabase.js"
 import { getRuntimeEnv } from "./runtime-env.js"
-import { isMissingTableError } from "./postgrest-errors.js"
-import type { CleanContentCheckRecord, ContentCheckActiveMode, ContentCheckDecision, ContentCheckError, ContentCheckHook, ContentCheckSupplier } from "./content-check.js"
+import { isMissingColumnError, isMissingTableError } from "./postgrest-errors.js"
+import { DECIDING_ITEM_ROLE } from "./content-check.js"
+import type { CleanContentCheckRecord, ContentCheckActiveMode, ContentCheckDecidingItem, ContentCheckDecision, ContentCheckError, ContentCheckHook, ContentCheckSupplier } from "./content-check.js"
 
 export interface ContentCheckRow {
   readonly jobId: string | null
@@ -37,6 +38,11 @@ export interface ContentCheckRow {
   readonly latencyMs: number
   /** The checker's record, cleaned (`cleanContentCheckRecord`); null when it gave none. */
   readonly record: CleanContentCheckRecord | null
+  /**
+   * What the item at the record's `worstItem` was (`decidingItemOf`, from the
+   * items the check was asked about); null when the record names none.
+   */
+  readonly decidingItem: ContentCheckDecidingItem | null
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -46,6 +52,21 @@ const shortText = (v: string | null): string | null => {
   if (v === null) return null
   const s = v.replace(/\u0000/g, "").slice(0, 200)
   return s.length > 0 ? s : null
+}
+
+/** The columns of migration 950: what the deciding item was. Written with the row, and left out of a write to a database that does not have them yet. */
+const DECIDING_ITEM_COLUMNS = ["worst_item_kind", "worst_item_role"] as const
+
+/** A role that is not a field's key (`DECIDING_ITEM_ROLE`, the column's own CHECK) is written as none: never cut to fit, never a reason to lose the record. */
+function decidingItemColumns(item: ContentCheckDecidingItem | null): Record<(typeof DECIDING_ITEM_COLUMNS)[number], string | null> {
+  const role = item?.role ?? null
+  return { worst_item_kind: item?.kind ?? null, worst_item_role: role !== null && DECIDING_ITEM_ROLE.test(role) ? role : null }
+}
+
+/** The row without the columns of migration 950, for a database that does not have them yet. */
+function withoutDecidingItemColumns(insert: Record<string, unknown>): Record<string, unknown> {
+  const { worst_item_kind: _kind, worst_item_role: _role, ...rest } = insert
+  return rest
 }
 
 /** The row as the table takes it. */
@@ -71,6 +92,7 @@ export function contentCheckInsert(row: ContentCheckRow, runtimeEnv: string): Re
     signals: r?.signals ?? null,
     items_checked: r?.itemsChecked ?? null,
     worst_item: r?.worstItem ?? null,
+    ...decidingItemColumns(row.decidingItem),
     checker_version: r?.checkerVersion ?? null,
     provider_credits: r?.providerCredits ?? null,
     skip_reason: r?.skipReason ?? null,
@@ -155,7 +177,11 @@ export async function recordContentCheck(row: ContentCheckRow): Promise<string |
   const failed = (what: string) => console.error(`[content-check] the ${row.hook} check of job ${row.jobId ?? "(none)"} was not recorded: ${what}`)
   try {
     const table = supabase.from("content_checks" as "assets") as unknown as InsertReturningId
-    const { data, error } = await table.insert(contentCheckInsert(row, getRuntimeEnv())).select("id").single()
+    const insert = contentCheckInsert(row, getRuntimeEnv())
+    let { data, error } = await table.insert(insert).select("id").single()
+    // A database that does not have migration 950's columns yet (staging runs
+    // ahead of it): the record is written without them, never lost for them.
+    if (error && isMissingColumnError(error)) ({ data, error } = await table.insert(withoutDecidingItemColumns(insert)).select("id").single())
     if (error) {
       failed(`the insert failed${typeof error.code === "string" && /^[A-Za-z0-9]{1,10}$/.test(error.code) ? ` (${error.code})` : ""}`)
       return null
@@ -165,4 +191,48 @@ export async function recordContentCheck(row: ContentCheckRow): Promise<string |
     failed(`the insert threw (${err instanceof Error ? err.name : typeof err})`)
     return null
   }
+}
+
+/** What decided a check, as an admin read shows it: the item's position among the items the check was asked about, and what it was where the record kept that. */
+export interface DecidingItemRead {
+  /** The item's index among the items the check was asked about (0 for the first). */
+  readonly index: number
+  /** What the item was; null on a record written before migration 950. */
+  readonly kind: ContentCheckDecidingItem["kind"] | null
+  /** The request field it came from; null where the record kept none. */
+  readonly role: string | null
+}
+
+type DecidingItemsAnswer = PromiseLike<{ data: unknown[] | null; error: { message: string; code?: string } | null }>
+interface ReadsDecidingItems {
+  select(columns: string): { in(column: "id", values: string[]): { eq(column: "runtime_env", value: string): DecidingItemsAnswer } }
+}
+
+const DECIDING_ITEM_KINDS: readonly unknown[] = ["text", "image", "video"]
+
+/**
+ * The deciding item of each of these checks, this install's, by check id: only
+ * checks whose record names one are in the answer. A database that does not
+ * have migration 950's columns yet answers positions alone; one without the
+ * table answers nothing. Throws on any other read error (the admin read that
+ * asks leaves its rows as they are).
+ */
+export async function readDecidingItems(checkIds: readonly string[]): Promise<Map<string, DecidingItemRead>> {
+  const ids = [...new Set(checkIds.filter((id) => UUID.test(id)))]
+  if (ids.length === 0) return new Map()
+  const table = supabase.from("content_checks" as "assets") as unknown as ReadsDecidingItems
+  const read = (columns: string) => table.select(columns).in("id", ids).eq("runtime_env", getRuntimeEnv())
+  let { data, error } = await read(`id, worst_item, ${DECIDING_ITEM_COLUMNS.join(", ")}`)
+  if (error && isMissingColumnError(error)) ({ data, error } = await read("id, worst_item"))
+  if (error) {
+    if (isMissingTableError(error)) return new Map()
+    throw new Error(`the deciding items could not be read${typeof error.code === "string" && /^[A-Za-z0-9]{1,10}$/.test(error.code) ? ` (${error.code})` : ""}`)
+  }
+  return new Map((data ?? []).flatMap((raw) => {
+    const row = raw as { id?: unknown; worst_item?: unknown; worst_item_kind?: unknown; worst_item_role?: unknown } | null
+    if (typeof row?.id !== "string" || typeof row.worst_item !== "number" || !Number.isInteger(row.worst_item) || row.worst_item < 0) return []
+    const kind = DECIDING_ITEM_KINDS.includes(row.worst_item_kind) ? (row.worst_item_kind as DecidingItemRead["kind"]) : null
+    const role = typeof row.worst_item_role === "string" && row.worst_item_role !== "" ? row.worst_item_role : null
+    return [[row.id, { index: row.worst_item, kind, role }] as const]
+  }))
 }

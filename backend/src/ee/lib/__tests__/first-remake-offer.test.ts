@@ -2,8 +2,10 @@
  * "First Remake on us" — the request side (first-remake-offer.ts): which runs
  * the offer covers, the cover a quote needs, the admit decision, the grant and
  * its undo, the fields the balance and the estimate carry, and the sweep's
- * alert. The money itself moves in the database (migration 684), proved by
- * supabase/tests/first-remake-offer.behavior.sql and
+ * alert; 948's price ceiling and `needs_claim`. The money itself moves in the
+ * database (migrations 684, 948 and 949), proved by
+ * supabase/tests/first-remake-offer.behavior.sql,
+ * supabase/tests/first-remake-failed-run-return.behavior.sql and
  * backend/scripts/verify-first-remake-offer-concurrency.mjs.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
@@ -12,6 +14,9 @@ const h = vi.hoisted(() => ({
   rpcCalls: [] as Array<{ name: string; args: unknown }>,
   rpc: new Map<string, { data: unknown; error: unknown } | (() => never)>(),
   invalidated: [] as string[],
+  /** The run job's read at the take: what it answers, and what it was asked. */
+  job: { data: null, error: null } as { data: unknown; error: unknown } | (() => never),
+  jobReads: [] as Array<{ table: string; select: string; eq: Array<[string, unknown]> }>,
 }))
 
 vi.mock("@/lib/supabase.js", () => ({
@@ -21,6 +26,16 @@ vi.mock("@/lib/supabase.js", () => ({
       const answer = h.rpc.get(name)
       if (typeof answer === "function") return answer()
       return answer ?? { data: null, error: null }
+    }),
+    from: vi.fn((table: string) => {
+      const read = { table, select: "", eq: [] as Array<[string, unknown]> }
+      h.jobReads.push(read)
+      const chain = {
+        select: (cols: string) => { read.select = cols; return chain },
+        eq: (col: string, v: unknown) => { read.eq.push([col, v]); return chain },
+        maybeSingle: async () => (typeof h.job === "function" ? h.job() : h.job),
+      }
+      return chain
     }),
   },
 }))
@@ -48,6 +63,10 @@ import {
   isAbsentSchemaError,
   firstRemakeOfferStatus,
   firstRemakeCoverAvailable,
+  firstRemakeLockedMessage,
+  firstRemakeRunCovered,
+  expectedCreditsOf,
+  expectedCreditsOfRecord,
   isVideoRemakeEstimateRequest,
   isVideoRemakeRunRequest,
   pendingFirstRemakeCover,
@@ -58,8 +77,14 @@ import {
 
 const USER = "user-1"
 
-function status(state: string, balance = 300) {
-  h.rpc.set("first_remake_offer_status", { data: { state, balance }, error: null })
+/** The offer's status as the database answers it; `ceiling` as 948 adds it (left out: a database before 948). */
+function status(state: string, balance = 300, ceiling?: number) {
+  h.rpc.set("first_remake_offer_status", { data: { state, balance, ...(ceiling === undefined ? {} : { price_ceiling: ceiling }) }, error: null })
+}
+
+/** The quote the run job recorded (input_data.__castSwapQuote), as the take reads it. */
+function recordedQuote(quote: Record<string, unknown> | null) {
+  h.job = { data: { quote }, error: null }
 }
 
 function runReq(body: unknown, url = "/v1/video-remake"): Record<string, unknown> {
@@ -73,6 +98,8 @@ beforeEach(() => {
   h.rpcCalls.length = 0
   h.rpc.clear()
   h.invalidated.length = 0
+  h.job = { data: null, error: null }
+  h.jobReads.length = 0
 })
 
 describe("firstRemakeRunAllowed — the runs the offer covers", () => {
@@ -245,7 +272,16 @@ describe("firstRemakeAdmit", () => {
     status("available", 300)
     const req = runReq(PRISM_PREVIEW)
     expect(await firstRemakeAdmit(req as never, undefined, 520)).toEqual({ kind: "cover", cover: 220 })
-    expect(pendingFirstRemakeCover(req as never)).toEqual({ quote: 520, cover: 220 })
+    expect(pendingFirstRemakeCover(req as never)).toEqual({ quote: 520, cover: 220, balance: 300, priceCeiling: null })
+  })
+
+  it("carries the database's price ceiling to the take, and names it in a refusal", async () => {
+    status("available", 300, 800)
+    const req = runReq(PRISM_PREVIEW)
+    expect(await firstRemakeAdmit(req as never, undefined, 520)).toEqual({ kind: "cover", cover: 220 })
+    expect(pendingFirstRemakeCover(req as never)).toEqual({ quote: 520, cover: 220, balance: 300, priceCeiling: 800 })
+    const locked = await firstRemakeAdmit(runReq({ ...PRISM_PREVIEW, preview: false }) as never, undefined, 900)
+    expect(locked).toMatchObject({ kind: "locked", body: { error: { code: FIRST_REMAKE_OPTION_LOCKED, message: firstRemakeLockedMessage(false, 800) } } })
   })
 
   it("refuses a run outside the covered options with its own 402", async () => {
@@ -261,7 +297,7 @@ describe("firstRemakeAdmit", () => {
     expect(pendingFirstRemakeCover(req as never)).toBeUndefined()
   })
 
-  it.each(["used", "in_use", "not_eligible"])("changes nothing when the offer is %s", async (state) => {
+  it.each(["used", "in_use", "not_eligible", "needs_claim"])("changes nothing when the offer is %s", async (state) => {
     status(state)
     expect(await firstRemakeAdmit(runReq(PRISM_PREVIEW) as never, undefined, 520)).toBeNull()
   })
@@ -293,22 +329,24 @@ describe("taking the offer (the run job's fee reservation)", () => {
     const req = runReq(PRISM_PREVIEW)
     await firstRemakeAdmit(req as never, undefined, 520)
     h.rpcCalls.length = 0
-    expect(await takeFirstRemakeOffer(req as never, "job-1", "cast-swap")).toBe(true)
+    expect(await takeFirstRemakeOffer(req as never, "job-1", "cast-swap")).toEqual({ ok: true })
     expect(h.rpcCalls).toEqual([{ name: "grant_first_remake_cover", args: { p_user_id: USER, p_job_id: "job-1", p_quote: 520 } }])
     expect(h.invalidated).toEqual([USER])
     expect(pendingFirstRemakeCover(req as never)).toBeUndefined()
+    // A database before 948 (no ceiling): the job's quote is never read.
+    expect(h.jobReads).toEqual([])
   })
 
   it("an affordable run (nothing pending) still asks: the first run takes the offer with no quote", async () => {
-    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toBe(true)
+    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toEqual({ ok: true })
     expect(h.rpcCalls).toEqual([{ name: "grant_first_remake_cover", args: { p_user_id: USER, p_job_id: "job-1", p_quote: null } }])
   })
 
   it("an affordable run is never refused for the offer, whatever the RPC answers", async () => {
     h.rpc.set("grant_first_remake_cover", { data: null, error: { message: "FIRST_REMAKE_UNAVAILABLE: x" } })
-    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toBe(true)
+    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toEqual({ ok: true })
     h.rpc.set("grant_first_remake_cover", () => { throw new Error("down") })
-    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toBe(true)
+    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toEqual({ ok: true })
   })
 
   it("a run admitted for its cover that cannot take it says so", async () => {
@@ -316,13 +354,17 @@ describe("taking the offer (the run job's fee reservation)", () => {
     const req = runReq(PRISM_PREVIEW)
     await firstRemakeAdmit(req as never, undefined, 520)
     h.rpc.set("grant_first_remake_cover", { data: null, error: { message: "FIRST_REMAKE_UNAVAILABLE: taken" } })
-    expect(await takeFirstRemakeOffer(req as never, "job-1", "cast-swap")).toBe(false)
+    expect(await takeFirstRemakeOffer(req as never, "job-1", "cast-swap")).toEqual({
+      ok: false,
+      statusCode: 402,
+      body: { error: { code: "insufficient_credits", message: "Insufficient credits" }, required: 520 },
+    })
   })
 
   it("only the run route, the cast-swap fee, a personal payer", async () => {
-    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW, "/v1/generate-video") as never, "job-1", "cast-swap")).toBe(true)
-    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "seedance-2-5")).toBe(true)
-    expect(await takeFirstRemakeOffer({ ...runReq(PRISM_PREVIEW), billingContext: { payer: "workspace" } } as never, "job-1", "cast-swap")).toBe(true)
+    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW, "/v1/generate-video") as never, "job-1", "cast-swap")).toEqual({ ok: true })
+    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "seedance-2-5")).toEqual({ ok: true })
+    expect(await takeFirstRemakeOffer({ ...runReq(PRISM_PREVIEW), billingContext: { payer: "workspace" } } as never, "job-1", "cast-swap")).toEqual({ ok: true })
     expect(h.rpcCalls).toHaveLength(0)
   })
 
@@ -334,12 +376,137 @@ describe("taking the offer (the run job's fee reservation)", () => {
   })
 })
 
+describe("the price ceiling (948): taking the offer holds the run's expected price to it", () => {
+  async function admitted(quote = 520, ceiling = 800) {
+    status("available", 300, ceiling)
+    const req = runReq(PRISM_PREVIEW)
+    await firstRemakeAdmit(req as never, undefined, quote)
+    h.rpcCalls.length = 0
+    return req
+  }
+
+  it("expected 799: covered, the offer taken with the admitted quote", async () => {
+    const req = await admitted()
+    recordedQuote({ v: 1, totalCredits: 900, expectedCredits: 799, breakdown: {} })
+    expect(await takeFirstRemakeOffer(req as never, "job-1", "cast-swap")).toEqual({ ok: true })
+    expect(h.rpcCalls).toEqual([{ name: "grant_first_remake_cover", args: { p_user_id: USER, p_job_id: "job-1", p_quote: 520 } }])
+    expect(h.jobReads).toEqual([{ table: "jobs", select: "quote:input_data->__castSwapQuote", eq: [["id", "job-1"], ["user_id", USER]] }])
+  })
+
+  it("expected 800: refused with first_remake_option_locked, nothing granted", async () => {
+    const req = await admitted()
+    recordedQuote({ v: 1, totalCredits: 900, expectedCredits: 800, breakdown: {} })
+    expect(await takeFirstRemakeOffer(req as never, "job-1", "cast-swap")).toEqual({
+      ok: false,
+      statusCode: 402,
+      body: { error: { code: FIRST_REMAKE_OPTION_LOCKED, message: firstRemakeLockedMessage(false, 800) }, required: 520, balance: 300 },
+    })
+    expect(h.rpcCalls).toEqual([])
+    expect(pendingFirstRemakeCover(req as never)).toBeUndefined()
+  })
+
+  it("a record without an expected price is held to its hold; a job without a readable record to the admitted quote", async () => {
+    recordedQuote({ v: 1, totalCredits: 800, breakdown: {} })
+    expect(await takeFirstRemakeOffer((await admitted()) as never, "job-1", "cast-swap")).toMatchObject({ ok: false, body: { error: { code: FIRST_REMAKE_OPTION_LOCKED } } })
+    recordedQuote(null)
+    expect(await takeFirstRemakeOffer((await admitted(520)) as never, "job-1", "cast-swap")).toEqual({ ok: true })
+    recordedQuote({ v: 2, totalCredits: 10 })
+    expect(await takeFirstRemakeOffer((await admitted(900)) as never, "job-1", "cast-swap")).toMatchObject({ ok: false, body: { required: 900 } })
+    h.job = () => { throw new Error("down") }
+    expect(await takeFirstRemakeOffer((await admitted(900)) as never, "job-1", "cast-swap")).toMatchObject({ ok: false, body: { required: 900 } })
+    h.job = { data: null, error: { message: "boom" } }
+    expect(await takeFirstRemakeOffer((await admitted(520)) as never, "job-1", "cast-swap")).toEqual({ ok: true })
+  })
+
+  it("a run its balance pays (nothing pending) takes the offer as before, whatever its price", async () => {
+    status("available", 2000, 800)
+    recordedQuote({ v: 1, totalCredits: 1500, expectedCredits: 1500, breakdown: {} })
+    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toEqual({ ok: true })
+    expect(h.jobReads).toEqual([])
+    expect(h.rpcCalls).toEqual([{ name: "grant_first_remake_cover", args: { p_user_id: USER, p_job_id: "job-1", p_quote: null } }])
+  })
+})
+
+describe("firstRemakeRunCovered — the one rule the estimate and the take share", () => {
+  it("covers a covered run expected under the ceiling, never at it", () => {
+    expect(firstRemakeRunCovered(PRISM_PREVIEW, 799, 800)).toBe(true)
+    expect(firstRemakeRunCovered(PRISM_PREVIEW, 799.5, 800)).toBe(true)
+    expect(firstRemakeRunCovered(PRISM_PREVIEW, 800, 800)).toBe(false)
+    expect(firstRemakeRunCovered(PRISM_PREVIEW, 5000, 800)).toBe(false)
+  })
+  it("a run outside the covered options is never covered, however cheap", () => {
+    expect(firstRemakeRunCovered({ ...PRISM_PREVIEW, preview: false }, 10, 800)).toBe(false)
+  })
+  it("no ceiling (a database before 948): the options alone, as before", () => {
+    expect(firstRemakeRunCovered(PRISM_PREVIEW, 5000, null)).toBe(true)
+    expect(firstRemakeRunCovered({ ...PRISM_PREVIEW, preview: false }, 10, null)).toBe(false)
+  })
+  it("the expected price of a quote: expectedCredits, else totalCredits", () => {
+    expect(expectedCreditsOf({ totalCredits: 900, expectedCredits: 640 })).toBe(640)
+    expect(expectedCreditsOf({ totalCredits: 900 })).toBe(900)
+    expect(expectedCreditsOf({ totalCredits: 900, expectedCredits: "640" })).toBe(900)
+    expect(expectedCreditsOf({})).toBeNull()
+  })
+  it("the expected price of a recorded quote, as the database reads it for a failed first run's return (949)", () => {
+    // The same records as supabase/tests/first-remake-failed-run-return.behavior.sql, section J: the database
+    // function `first_remake_run_expected_credits` must read each of them as this does. Change both together.
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 1200, expectedCredits: 799, breakdown: {} })).toBe(799)
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 600, breakdown: {} })).toBe(600)
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 900, expectedCredits: "100" })).toBe(900)
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 900, expectedCredits: -5 })).toBe(900)
+    expect(expectedCreditsOfRecord({ v: 2, totalCredits: 100, expectedCredits: 100 })).toBeNull()
+    expect(expectedCreditsOfRecord({ v: 1, expectedCredits: 100 })).toBeNull()
+    expect(expectedCreditsOfRecord({ v: "1", totalCredits: 100 })).toBeNull()
+    expect(expectedCreditsOfRecord("a string")).toBeNull()
+    expect(expectedCreditsOfRecord(null)).toBeNull()
+    expect(expectedCreditsOfRecord(undefined)).toBeNull()
+  })
+  it("the refusal names the ceiling once the database has one, and is the text of before without", () => {
+    expect(firstRemakeLockedMessage(false, null)).toBe(FIRST_REMAKE_OPTION_LOCKED_MESSAGE)
+    expect(firstRemakeLockedMessage(true, null)).toBe(FIRST_REMAKE_OPTION_LOCKED_MESSAGE_DELIVERED)
+    expect(firstRemakeLockedMessage(false, 800)).toBe(
+      "Your first Remake on us covers a 4-second preview with Nodaro Prism at 480p or Nodaro Pulse at 720p, estimated at under 800 credits. Add credits to run this one.",
+    )
+    expect(firstRemakeLockedMessage(true, 800)).toBe(
+      "Your first Remake on us covers a 4-second preview at 720p with Nodaro Prism or Nodaro Pulse, estimated at under 800 credits. Add credits to run this one.",
+    )
+  })
+})
+
+describe("the offer's status", () => {
+  it("reads the state, the balance and the ceiling; a ceiling absent or malformed is none", async () => {
+    status("available", 300, 800)
+    expect(await firstRemakeOfferStatus(USER)).toEqual({ state: "available", balance: 300, priceCeiling: 800 })
+    status("needs_claim", 0)
+    expect(await firstRemakeOfferStatus(USER)).toEqual({ state: "needs_claim", balance: 0, priceCeiling: null })
+    h.rpc.set("first_remake_offer_status", { data: { state: "available", balance: 300, price_ceiling: "800" }, error: null })
+    expect(await firstRemakeOfferStatus(USER)).toEqual({ state: "available", balance: 300, priceCeiling: null })
+    h.rpc.set("first_remake_offer_status", { data: { state: "something_new", balance: 300 }, error: null })
+    expect(await firstRemakeOfferStatus(USER)).toBeNull()
+  })
+
+  it("with the functions absent (a database before 684): no field, no estimate, a run as before", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {})
+    for (const name of ["first_remake_offer_status", "grant_first_remake_cover"]) {
+      h.rpc.set(name, { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } })
+    }
+    expect(await firstRemakeOfferForBalance(USER, undefined)).toBeNull()
+    expect(await firstRemakeOfferForEstimate(USER, undefined, PRISM_PREVIEW, { totalCredits: 900, expectedCredits: 700 })).toBeNull()
+    expect(await firstRemakeAdmit(runReq(PRISM_PREVIEW) as never, undefined, 520)).toBeNull()
+    expect(await takeFirstRemakeOffer(runReq(PRISM_PREVIEW) as never, "job-1", "cast-swap")).toEqual({ ok: true })
+    expect(h.jobReads).toEqual([])
+    info.mockRestore()
+  })
+})
+
 describe("the fields", () => {
   it("the balance carries the offer only while the account may take it", async () => {
     status("available")
     expect(await firstRemakeOfferForBalance(USER, undefined)).toEqual({ status: "available", allowed: FIRST_REMAKE_ALLOWED_RUNS })
     status("in_use")
     expect(await firstRemakeOfferForBalance(USER, undefined)).toEqual({ status: "in_use", allowed: FIRST_REMAKE_ALLOWED_RUNS })
+    status("needs_claim")
+    expect(await firstRemakeOfferForBalance(USER, undefined)).toEqual({ status: "needs_claim", allowed: FIRST_REMAKE_ALLOWED_RUNS })
     for (const state of ["used", "not_eligible"]) {
       status(state)
       expect(await firstRemakeOfferForBalance(USER, undefined)).toBeNull()
@@ -355,6 +522,22 @@ describe("the fields", () => {
     expect(await firstRemakeOfferForEstimate(USER, undefined, { preview: false }, { totalCredits: 900 })).toEqual({ allowed: false, coverCredits: 0 })
     status("used", 300)
     expect(await firstRemakeOfferForEstimate(USER, undefined, PRISM_PREVIEW, { totalCredits: 900 })).toBeNull()
+  })
+
+  it("the estimate holds the expected price to the ceiling: 799 covered, 800 not", async () => {
+    status("available", 300, 800)
+    expect(await firstRemakeOfferForEstimate(USER, undefined, PRISM_PREVIEW, { totalCredits: 900, expectedCredits: 799 })).toEqual({ allowed: true, coverCredits: 600 })
+    expect(await firstRemakeOfferForEstimate(USER, undefined, PRISM_PREVIEW, { totalCredits: 900, expectedCredits: 800 })).toEqual({ allowed: false, coverCredits: 0 })
+    // A quote without an expected price: its hold.
+    expect(await firstRemakeOfferForEstimate(USER, undefined, PRISM_PREVIEW, { totalCredits: 800 })).toEqual({ allowed: false, coverCredits: 0 })
+    // Before 948 (no ceiling): the options alone.
+    status("available", 300)
+    expect(await firstRemakeOfferForEstimate(USER, undefined, PRISM_PREVIEW, { totalCredits: 900, expectedCredits: 800 })).toEqual({ allowed: true, coverCredits: 600 })
+  })
+
+  it("an account that has not claimed its signup credits gets no estimate field: the claim may yet be withheld", async () => {
+    status("needs_claim", 0, 800)
+    expect(await firstRemakeOfferForEstimate(USER, undefined, PRISM_PREVIEW, { totalCredits: 400, expectedCredits: 300 })).toBeNull()
   })
 })
 

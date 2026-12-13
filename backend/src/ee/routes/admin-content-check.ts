@@ -323,6 +323,28 @@ async function canActOnCharges(req: FastifyRequest): Promise<boolean> {
 }
 
 /**
+ * These checks, each with what decided it where its record names an item
+ * (`decidingItem`: the item's position, and what it was on a record that kept
+ * that), read in one query by id. A read that fails leaves the rows as they
+ * are (no item shown), logged; a database without the columns answers
+ * positions alone.
+ */
+async function withDecidingItems<R extends { id: string }>(req: FastifyRequest, rows: readonly R[]): Promise<R[]> {
+  if (rows.length === 0) return [...rows]
+  try {
+    const { readDecidingItems } = await import("../../lib/content-check-audit.js")
+    const items = await readDecidingItems(rows.map((r) => r.id))
+    return rows.map((r) => {
+      const item = items.get(r.id)
+      return item ? { ...r, decidingItem: { index: item.index, kind: item.kind, role: item.role } } : r
+    })
+  } catch (e) {
+    req.log.error({ route: req.routeOptions.url, err: e }, "Content check: the deciding items could not be read")
+    return [...rows]
+  }
+}
+
+/**
  * The page's blocked results, each with its hold's state and how many of its
  * copies are held (`heldState`, `heldCount`: the page offers its files only
  * when `held` with a copy), read in one query by id, never a key. A read that
@@ -463,7 +485,8 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       p_limit: q.limit ?? 50,
     }, failed)
     if (!res) return reply
-    return reply.send({ data: contentCheckListServed(await withHeldStates(req, contentCheckListOf(res.data))) })
+    const list = await withHeldStates(req, contentCheckListOf(res.data))
+    return reply.send({ data: contentCheckListServed({ ...list, rows: await withDecidingItems(req, list.rows) }) })
   })
 
   app.get("/v1/admin/content-check/models", { preHandler: requireAdmin }, async (req, reply) => {
@@ -635,6 +658,6 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       req.log.error({ route: req.routeOptions.url, err: e }, "Content check: the texts sent could not be read")
       sentTexts = null
     }
-    return reply.send({ data: { rows: contentCheckJobRowsServed(contentCheckJobRowsOf(res.data)), sentTexts } })
+    return reply.send({ data: { rows: contentCheckJobRowsServed(await withDecidingItems(req, contentCheckJobRowsOf(res.data))), sentTexts } })
   })
 }
