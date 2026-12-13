@@ -3546,7 +3546,8 @@ export interface PluginLlmSideHoldRefusal {
    * `subscription_required`, `free_video_limit`, `model_disabled` (an admin
    * switched the model off — not a balance problem), `model_not_available`
    * (the deployment does not offer the model), `consent_required`,
-   * `invalid_request`, a reserve refusal (`budget_exceeded`,
+   * `run_part_refused` (the job belongs to an agent-started editor run whose
+   * quote does not cover this hold), `invalid_request`, a reserve refusal (`budget_exceeded`,
    * `member_cap_exceeded`, `user_allowance_exceeded`, `access_blocked`, …)
    * or `reservation_failed`.
    */
@@ -5197,12 +5198,21 @@ export interface PluginFaceMasking {
    * the same way but kept as filmed, only the face mesh drawn on them, on the
    * original clip. Answered by `tk.settings` only to an engine that declares
    * `supports.castSwap.maskFillNone` (and draws the face mesh); any other
-   * engine is answered that whole entry as `{ mode: "off" }`.
+   * engine is answered that whole entry as `{ mode: "off" }`. Or `"solid"`
+   * (the Precise setting's alone too): the faces covered with one flat mid
+   * grey. Answered only to an engine whose `supports.castSwap.maskFills`
+   * lists it; any other is answered the entry without `fill` (its default
+   * blur still covers the faces).
    */
-  fill?: "blur" | "depth" | "none"
+  fill?: "blur" | "depth" | "none" | "solid"
   minFaceHeightPct?: number
   maxFaceHeightPct?: number
   zone?: { leftPct?: number; rightPct?: number; topPct?: number; bottomPct?: number } | null
+  /**
+   * The blur's sigma as a % of the frame's width: 0.1–5 in a trend's and the
+   * Motion setting, 0.1–20 in the Precise setting. Answered no higher than
+   * the engine's `supports.castSwap.blurStrengthPctMax` (5 when absent).
+   */
   blurStrengthPct?: number
   threshold?: number
   /**
@@ -6286,6 +6296,22 @@ export interface PluginSupports {
    *   as a blur) and refuses to save a shared Video Remake setting with it
    *   while any environment lacks it (lib/cast-swap-face-masking.ts
    *   `engineDrawsFillNone`).
+   * - `maskFills`: the faces hidden fills the engine draws, of `"blur"`,
+   *   `"depth"`, `"none"` and `"solid"`. Read for `"solid"` alone (the
+   *   Video Remake Precise setting, through `tk.settings`): the faces covered
+   *   with one flat mid grey, through the same mask (its grow and feather) as
+   *   the blur. Additive-optional: absent (or without `"solid"`) ⇒ an engine
+   *   from before it — the platform answers such an entry without `fill` (the
+   *   engine's default blur) and refuses to save a shared Video Remake
+   *   setting with it while any environment lacks it
+   *   (lib/cast-swap-face-masking.ts `engineDrawsFillSolid`). `"none"` is
+   *   still read from `maskFillNone`.
+   * - `blurStrengthPctMax`: the heaviest blur the engine takes
+   *   (`faceMasking.blurStrengthPct`, a % of the frame's width), at most 20.
+   *   Additive-optional: absent ⇒ 5, the bound before — the platform answers
+   *   a heavier blur as that heaviest one and refuses to save a shared Video
+   *   Remake setting with a heavier one while any environment lacks it
+   *   (lib/cast-swap-face-masking.ts `engineBlurStrengthPctMaxOf`).
    * - `depthFillBlur`: a faces hidden DEPTH fill (the Video Remake Precise
    *   setting) takes `depthBlur` (whole,
    *   0–40; absent or 0 = off) as full depth does: the engine blurs the depth
@@ -6456,6 +6482,8 @@ export interface PluginSupports {
     readonly trendDepthFillBlur?: boolean
     readonly trendFaceMeshLayers?: boolean
     readonly maskFillNone?: boolean
+    readonly maskFills?: readonly ("blur" | "depth" | "none" | "solid")[]
+    readonly blurStrengthPctMax?: number
     readonly depthFillBlur?: boolean
     readonly faceMeshMinFaceHeightPct?: boolean
     readonly promptWordings?: readonly ("current" | "new")[]

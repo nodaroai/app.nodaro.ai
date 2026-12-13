@@ -640,7 +640,7 @@ export const REQUIRED_MEDIA_INPUTS: Readonly<Record<string, RequiredMediaInput |
   "fade-video": { anyOf: ["videoUrl"], kind: "video", noun: "a video" },
   "video-mask": { anyOf: ["videoUrl"], kind: "video", noun: "a video" },
   "mask-composite": [
-    // Pixelate / blur fill from the background: no foreground then (execute-node skips the same refusal).
+    // Pixelate / blur / solid fill from the background: no foreground then (execute-node skips the same refusal).
     { anyOf: ["videoUrl"], kind: "video", noun: "a foreground video", when: (d) => maskCompositeUsesForeground(maskCompositeFillOf(d)) },
     { anyOf: ["backgroundVideoUrl"], kind: "video", noun: "a background video" },
     { anyOf: ["maskUrl"], kind: "video", noun: "a mask video" },
@@ -5429,7 +5429,7 @@ function buildPayloadOf(
       return ffmpegResult("mask-composite", {
         jobId,
         // The same keys, and the same `||`, as its REQUIRED_MEDIA_INPUTS row: a
-        // value that passes the guard is the value sent. Pixelate / blur take
+        // value that passes the guard is the value sent. Pixelate / blur / solid take
         // no foreground (a wired one is ignored), so none is sent.
         ...(maskCompositeUsesForeground(maskCompositeFillOf(data))
           ? { foregroundUrl: resolvedInputs.videoUrl || (data.videoUrl as string | undefined) }

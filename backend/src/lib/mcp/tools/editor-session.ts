@@ -84,7 +84,10 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
       description:
         "Read an editor session: state (waiting_for_tab, connected, tab_away, ended, with ended_reason), whether the editor in the tab is ready, " +
         // The crew only where the deployment offers it (editor_set_crew exists only there).
-        `when it ends, can_edit, ${editorAgentFeatureOn("crew") ? "crew (as editor_set_crew declared it), " : ""}and media_adds: the state of each file editor_add_media asked the tab to add (requested, fetching, importing, then added or placed with its media_id, or failed with a reason). ` +
+        `when it ends, can_edit, ${editorAgentFeatureOn("crew") ? "crew (as editor_set_crew declared it), " : ""}` +
+        // The runs only where the deployment offers them (editor_run_ai_edit exists only there).
+        `${editorAgentFeatureOn("runs") ? "run (the session's newest Edit with AI run: run_id and state, or null), person_run (true while the person's own run goes: none of yours can start), " : ""}` +
+        `and media_adds: the state of each file editor_add_media asked the tab to add (requested, fetching, importing, then added or placed with its media_id, or failed with a reason). ` +
         "Call it after opening a session until state is connected, and after editor_add_media until each item is added, placed or failed. Free.",
       inputSchema: { ...editorSessionArgs },
       annotations: { readOnlyHint: true, openWorldHint: false },

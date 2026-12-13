@@ -19,6 +19,11 @@
  *   stands. Never `ended` as the panel unloads (a reload rejoins).
  * - NODARO_AGENT_REJOIN `{ sessionId, credential }`: the credential a reload
  *   rejoins with, after every pairing and rejoin (it changes each time).
+ * - NODARO_AI_PANEL_NEEDS_YOU `{}`: an agent's Edit with AI run waits for the
+ *   person in the panel (its spending limit to allow, or its question), while
+ *   the page's latest `pageLayout` does not say the panel is on screen: the
+ *   page shows the panel. Sent at most once for each thing the person is asked;
+ *   a page that does not know it ignores it.
  *
  * Panel ↔ editor, carried by the page's own relay: NODARO_RENDER_FRAMES →
  * FREECUT_FRAMES (buffers handed over), and FREECUT_IMPORT_RESULT for an
@@ -31,6 +36,7 @@ import type { AiPanelInitPayload } from "@nodaro/shared/media"
 export const NODARO_AGENT_STATE = "NODARO_AGENT_STATE"
 export const NODARO_AGENT_DISCONNECT = "NODARO_AGENT_DISCONNECT"
 export const NODARO_AGENT_REJOIN = "NODARO_AGENT_REJOIN"
+export const NODARO_AI_PANEL_NEEDS_YOU = "NODARO_AI_PANEL_NEEDS_YOU"
 export const NODARO_RENDER_FRAMES = "NODARO_RENDER_FRAMES"
 export const FREECUT_FRAMES = "FREECUT_FRAMES"
 export const FREECUT_IMPORT_RESULT = "FREECUT_IMPORT_RESULT"

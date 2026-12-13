@@ -9,6 +9,7 @@
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
 import { coveredMarkOf } from "../../lib/covered-step.js"
+import { agentRunMarkOf, type EditorAgentRun } from "../../lib/editor-agent-run.js"
 import { insertAppReport } from "../../lib/app-reports.js"
 import { isBillingContext, isDeploymentBillingContext, type BillingContext } from "../../lib/billing-context.js"
 import { mapReserveError } from "../../lib/reserve-errors.js"
@@ -71,9 +72,9 @@ export async function reserveLlmSideHoldImpl(args: LlmSideHoldReserveArgs): Prom
 
   // A covered job (lib/covered-step.ts) holds nothing: its pack paid for it. A side hold would charge
   // it again, so it is refused before anything is reserved — loudly, never a silent second charge.
-  const cover = await jobCover(args.jobId, args.userId)
-  if (cover === "unreadable") return refusal("reservation_failed", "Failed to read the job's hold")
-  if (cover) return refusal("conflict", "A pack paid for this job: it cannot hold more credits")
+  const own = await jobHold(args.jobId, args.userId)
+  if (own === "unreadable") return refusal("reservation_failed", "Failed to read the job's hold")
+  if (own.covered) return refusal("conflict", "A pack paid for this job: it cannot hold more credits")
 
   // The deployment's model availability, asked of each planned call's MODEL
   // (the charge id is the feature's row, which carries no switch for one LLM
@@ -132,6 +133,28 @@ export async function reserveLlmSideHoldImpl(args: LlmSideHoldReserveArgs): Prom
     })
   }
 
+  // A job of an agent-started editor run (its own hold carries the run's mark,
+  // ee/billing/agent-run-cap.ts): its side hold counts against the run too, claimed
+  // under the job's own quoted part and the run's debit before it is reserved, and
+  // capped like the job's own hold. One the run's quote does not cover is refused.
+  const binding = own.run ? await import("../lib/editor-agent/run-job-binding.js") : null
+  let runClaim: import("../lib/editor-agent/run-job-binding.js").RunClaimHandle | undefined
+  if (own.run && binding) {
+    try {
+      runClaim = await binding.claimForAgentRun(own.run, {
+        userId: args.userId,
+        credits: holdCredits,
+        claimKey: binding.sideClaimKey(args.jobId, args.key),
+        creditId: chargeId,
+        besideKey: args.jobId,
+      })
+    } catch (err) {
+      if (err instanceof binding.AgentRunPartRefused) return refusal(binding.RUN_PART_REFUSED, binding.runPartRefusedBody(err).error.message)
+      console.error(`[llm-side-hold] job ${args.jobId}: its run claim could not be made:`, err)
+      return refusal("reservation_failed", "Failed to reserve credits")
+    }
+  }
+
   try {
     const reservation = await CreditsService.reserveCredits(args.userId, args.jobId, chargeId, 0, 0, {
       billingContext: payer.ctx,
@@ -142,6 +165,21 @@ export async function reserveLlmSideHoldImpl(args: LlmSideHoldReserveArgs): Prom
       ...(args.payer?.communityInstance ? { communityInstance: true } : {}),
       sideHold: { key: args.key },
     })
+    if (runClaim && binding) {
+      const claimed = runClaim
+      runClaim = undefined
+      try {
+        await binding.bindClaimedHold(claimed, { usageLogId: reservation.usageLogId, creditsReserved: reservation.creditsReserved })
+      } catch (err) {
+        // Not marked: a hold THIS call made is given back (nothing was called on it), and the reading is refused.
+        // One the reserve replayed (made by an earlier attempt) is left as it is.
+        console.error(`[llm-side-hold] job ${args.jobId}: its side hold could not be bound to its run:`, err)
+        if (reservation.replayed !== true) {
+          await settleSideHoldImpl({ usageLogId: reservation.usageLogId, jobId: args.jobId, chargeId, holdCredits: reservation.creditsReserved, spend: new LlmSpend() }).catch(() => undefined)
+        }
+        return refusal("reservation_failed", "Failed to reserve credits")
+      }
+    }
     const prior = (reservation.sideLedger as { attempts?: unknown } | undefined)?.attempts
     return {
       ok: true,
@@ -152,6 +190,8 @@ export async function reserveLlmSideHoldImpl(args: LlmSideHoldReserveArgs): Prom
       priorAttempts: Array.isArray(prior) ? prior : [],
     }
   } catch (err) {
+    // A claim whose side hold was not made is given back.
+    if (runClaim && binding) await binding.releaseAgentRunClaim(runClaim)
     const detail = err instanceof Error ? err.message : String(err)
     if (err instanceof ConsentRequiredError) return refusal("consent_required", err.message)
     if (err instanceof PriceNotConfiguredError) return refusal("llm_model_unpriced", `${chargeId} has no price`)
@@ -173,15 +213,20 @@ export async function reserveLlmSideHoldImpl(args: LlmSideHoldReserveArgs): Prom
   }
 }
 
-/** Whether the job's own hold is a covered one (its pack paid), "unreadable" on a failed read. */
-async function jobCover(jobId: string, userId: string): Promise<boolean | "unreadable"> {
+/**
+ * What the job's own hold says of it, from one read of its metadata: whether
+ * it is covered (its pack paid), and the agent-started editor run it belongs
+ * to (`ee/billing/agent-run-cap.ts`), if any. "unreadable" on a failed read.
+ */
+async function jobHold(jobId: string, userId: string): Promise<{ covered: boolean; run: EditorAgentRun | null } | "unreadable"> {
   const { data: job, error } = await supabase.from("jobs").select("usage_log_id").eq("id", jobId).eq("user_id", userId).maybeSingle()
   if (error) return "unreadable"
   const usageLogId = (job as { usage_log_id?: unknown } | null)?.usage_log_id
-  if (typeof usageLogId !== "string") return false
+  if (typeof usageLogId !== "string") return { covered: false, run: null }
   const { data: log, error: logError } = await supabase.from("usage_logs").select("metadata").eq("id", usageLogId).maybeSingle()
   if (logError) return "unreadable"
-  return coveredMarkOf((log as { metadata?: unknown } | null)?.metadata) !== null
+  const metadata = (log as { metadata?: unknown } | null)?.metadata
+  return { covered: coveredMarkOf(metadata) !== null, run: agentRunMarkOf(metadata) }
 }
 
 /**

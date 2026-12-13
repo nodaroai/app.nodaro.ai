@@ -16,6 +16,7 @@
  */
 import { depthBlurKindOf, engineDrawsFillNone, faceMaskingSourceOf, fillNoneOn, type FaceMasking } from "../../lib/cast-swap-face-masking.js"
 import { TREND_PUBLISH_ENVIRONMENTS, type EngineEnvironment } from "./engine-environments.js"
+import { motionMaskingSolidOrHeavyBlurProblem } from "./nodaro-motion-fill-solid.js"
 
 /** Whether a direct run's setting keeps the faces as filmed, with the face mesh alone (on, faces hidden, `fill: "none"`). */
 export function fillsNone(m: FaceMasking | undefined): boolean {
@@ -42,12 +43,13 @@ export function cannotFillNoneMessage(envs: readonly string[]): string {
 /**
  * What the Motion setting's own masking may not name (decided 2026-11-02:
  * the Precise setting's alone): the fill `"none"` and a blur on a Faces
- * hidden depth fill. A direct Motion run does not draw either, so a save
- * naming one is refused (400) rather than kept and never used. Null when the
- * masking names neither; a stale value that is not read (a `"none"` under
- * Full depth, a blur of 0) is not a problem.
+ * hidden depth fill, and (2026-12-13) the fill `"solid"` and a blur above
+ * 5 % (`motionMaskingSolidOrHeavyBlurProblem`). A direct Motion run does not
+ * draw them, so a save naming one is refused (400) rather than kept and never
+ * used. Null when the masking names none; a stale value that is not read (a
+ * `"none"` under Full depth, a blur of 0) is not a problem.
  */
-export function motionMaskingPreciseOnlyProblem(m: FaceMasking | undefined): { field: "fill" | "depthBlur"; message: string } | null {
+export function motionMaskingPreciseOnlyProblem(m: FaceMasking | undefined): { field: "fill" | "depthBlur" | "blurStrengthPct"; message: string } | null {
   if (!m) return null
   if (m.fill === "none" && faceMaskingSourceOf(m) === "faces") {
     return { field: "fill", message: 'The fill "none" (the faces as filmed, only the face mesh) is the Precise setting\'s alone: choose the blur or depth fill here, or set it in the Precise column.' }
@@ -55,5 +57,5 @@ export function motionMaskingPreciseOnlyProblem(m: FaceMasking | undefined): { f
   if (depthBlurKindOf(m) === "depth-fill" && typeof m.depthBlur === "number" && m.depthBlur > 0) {
     return { field: "depthBlur", message: "A blur on the depth fill is the Precise setting's alone: set the depth blur to 0 here, or set it in the Precise column." }
   }
-  return null
+  return motionMaskingSolidOrHeavyBlurProblem(m)
 }

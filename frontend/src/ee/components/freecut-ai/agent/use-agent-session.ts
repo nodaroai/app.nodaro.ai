@@ -17,6 +17,7 @@ import { useT } from "@/lib/i18n"
 import { createEditorLink, type AgentLinkRequests, type EditorLink } from "@/ee/lib/freecut-ai/editor-link"
 import type { HostInit } from "@/ee/lib/freecut-ai/frame-host"
 import type { PresenceBoard } from "@/ee/lib/freecut-ai/presence-board"
+import type { RunPort } from "@/ee/lib/freecut-ai/agent/run-port"
 import { createAgentApi } from "@/ee/lib/freecut-ai/agent/agent-api"
 import { NODARO_AGENT_DISCONNECT } from "@/ee/lib/freecut-ai/agent/agent-protocol"
 import { createAgentSession, type AgentSession, type AgentSessionView } from "@/ee/lib/freecut-ai/agent/agent-session"
@@ -39,10 +40,13 @@ export function useAgentSession({
   userId,
   board,
   cardsInView = true,
+  runs,
 }: {
   readonly host: HostInit | null
   readonly userId: string | null
   readonly board?: PresenceBoard
+  /** The page's run port: the panel beside it can carry out the session's agent runs (none: no runs here). */
+  readonly runs?: RunPort
   /** The page's current view shows the agent badge, and with it the crew's cards. */
   readonly cardsInView?: boolean
 }): AgentSessionHandle {
@@ -85,6 +89,7 @@ export function useAgentSession({
         watchNotes: (listener) => latest.current.board?.watchNotes(listener) ?? (() => undefined),
         drawsCrew: (init) => crewDrawnHere(init ?? { capabilities: [] }, { cardsInView: latest.current.cardsInView }),
         outsideName: () => latest.current.t("freecutAi.agent.crew.outsideAgent"),
+        ...(runs ? { runs } : {}),
       })
       current = { session, link, letGo: null }
       held.current = current
@@ -108,7 +113,7 @@ export function useAgentSession({
         if (held.current === mine) held.current = null
       }, 0)
     }
-  }, [origin])
+  }, [origin, runs])
 
   useEffect(() => {
     if (origin && host) held.current?.session.update(host.init, userId)

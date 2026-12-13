@@ -245,7 +245,7 @@ export const IMAGE_ROUTE_MAPPERS: RouteMappers = {
     },
   },
 
-  // A video result, kept here beside the masks it composites. Pixelate / blur
+  // A video result, kept here beside the masks it composites. Pixelate / blur / solid
   // fills take no foreground: only a sent one is wired.
   "/v1/mask-composite": {
     tools: ["mask_composite"],

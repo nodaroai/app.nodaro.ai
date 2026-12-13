@@ -10,6 +10,7 @@
 import { writeFileSync } from "node:fs"
 import { z } from "zod"
 import { ALL_SCOPES } from "../../../src/lib/scopes.js"
+import { config } from "../../../src/lib/config.js"
 import { publishStandInPluginServices } from "../../../src/lib/private-plugins/load.js"
 import { setPluginEngines } from "../../../src/lib/private-plugins/engine-registry.js"
 import { setPluginSupports } from "../../../src/lib/private-plugins/supports-registry.js"
@@ -128,10 +129,43 @@ async function gateOf(tool: string): Promise<ToolGate> {
   return { any }
 }
 
+/** The tools registered for every scope while only `features` of the editor agent features are on. */
+async function toolsWithFeatures(features: readonly string[]): Promise<Set<string>> {
+  const on = config.EDITOR_AGENT_FEATURES
+  config.EDITOR_AGENT_FEATURES = [...features] as typeof on
+  try {
+    return new Set((await captureMcpToolSchemas(ALL_SCOPES)).map((t) => t.name))
+  } finally {
+    config.EDITOR_AGENT_FEATURES = on
+  }
+}
+
+/**
+ * The editor agent features each tool is offered only with, read off the
+ * registrations as the scope gates are: a feature whose withholding hides a
+ * tool is one it needs. Every tool missing with all of them off must need at
+ * least one, or the generation fails rather than documenting it as always
+ * offered.
+ */
+async function featuresByTool(names: readonly string[]): Promise<Map<string, string[]>> {
+  const on = [...config.EDITOR_AGENT_FEATURES]
+  const needs = new Map<string, string[]>()
+  for (const feature of on) {
+    const without = await toolsWithFeatures(on.filter((f) => f !== feature))
+    for (const name of names) if (!without.has(name)) needs.set(name, [...(needs.get(name) ?? []), feature])
+  }
+  const none = await toolsWithFeatures([])
+  const unexplained = names.filter((name) => !none.has(name) && !needs.has(name))
+  if (unexplained.length) throw new Error(`${unexplained.join(", ")}: offered only with editor agent features on, but no single feature hides it`)
+  return needs
+}
+
 const all = [...(await captureMcpToolSchemas(ALL_SCOPES))].sort((a, b) => a.name.localeCompare(b.name))
-const surface: ToolSurface = { edition, scopes: [...ALL_SCOPES], tools: {} }
+const features = await featuresByTool(all.map((t) => t.name))
+const surface: ToolSurface = { edition, scopes: [...ALL_SCOPES], features: [...config.EDITOR_AGENT_FEATURES], tools: {} }
 for (const tool of all) {
-  surface.tools[tool.name] = { gate: await gateOf(tool.name), input: inputJsonSchema(tool.inputSchema) }
+  const needs = features.get(tool.name)
+  surface.tools[tool.name] = { gate: await gateOf(tool.name), input: inputJsonSchema(tool.inputSchema), ...(needs ? { features: needs } : {}) }
 }
 
 writeFileSync(outPath, JSON.stringify(surface))

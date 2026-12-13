@@ -8,6 +8,7 @@ import { createSessionStore } from "../sessions.js"
 import { FakeRedisServer } from "./fake-editor-agent-redis.js"
 import { runStoreContract, type RunEnv } from "./run-store-contract.js"
 import { runStoreEndContract } from "./run-store-end-contract.js"
+import { runStoreSettleContract } from "./run-store-settle-contract.js"
 
 const NAMESPACE = namespaceFor("https://app.test.example")
 
@@ -44,4 +45,5 @@ function fakeEnv(): RunEnv {
 describe("the editor agent run store (in-memory twin)", () => {
   runStoreContract(fakeEnv)
   runStoreEndContract(fakeEnv, { clockMovesKeys: true })
+  runStoreSettleContract(fakeEnv)
 })

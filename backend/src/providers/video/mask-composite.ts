@@ -7,9 +7,10 @@
  * is fitted to that frame and loops when shorter; the mask is stretched to the
  * frame and holds its last frame when shorter.
  *
- * With `fill` pixelate / blur there is no foreground: the masked area shows
- * the BACKGROUND itself, pixelated or blurred, so the render follows the
- * background (`buildMaskCompositeFillArgs`). The video fill's graph is
+ * With `fill` pixelate / blur / solid there is no foreground: the masked area
+ * shows the BACKGROUND itself, pixelated or blurred, or one flat mid grey
+ * (solid), so the render follows the background
+ * (`buildMaskCompositeFillArgs`). The video fill's graph is
  * untouched by that mode. The settings come from
  * `resolveMaskCompositeSettings` (`@nodaro/shared`), the one normaliser every
  * engine calls.
@@ -65,7 +66,7 @@ import {
 
 /** What the graph needs to know about the inputs (probed by `maskComposite`). */
 export interface MaskCompositeProbe {
-  /** Foreground DISPLAY size (rotation applied), any parity. (For pixelate / blur, every
+  /** Foreground DISPLAY size (rotation applied), any parity. (For pixelate / blur / solid, every
    *  foreground field here describes the BACKGROUND, the video the render follows.) */
   readonly width: number
   readonly height: number
@@ -255,41 +256,66 @@ export function buildMaskCompositeArgs(args: {
 }
 
 /**
- * The effect a pixelate / blur fill applies to its copy of the background.
- * Both sizes are relative to the frame's WIDTH (`w`, the rendered frame), so
- * a setting looks the same at any resolution.
+ * The effect a pixelate / blur / solid fill applies to its copy of the
+ * background. The pixelate and blur sizes are relative to the frame's WIDTH
+ * (`w`, the rendered frame), so a setting looks the same at any resolution.
  *
  * - Pixelate: blocks of max(2, round(w × pixelSizePct / 100)) px (1.25 % → 16
  *   px on a 1280-wide frame). Area-average down to one pixel per block (the
  *   block counts as integers, at least one each way), then back up with
  *   nearest-neighbour, so every block is one flat colour.
  * - Blur: a gaussian with sigma = w × blurStrengthPct / 100 px (2 % → 25.6 px
- *   on a 1280-wide frame, 0.1 % → 1.28, 5 % → 64).
+ *   on a 1280-wide frame, 0.1 % → 1.28, 20 % → 256), at most ffmpeg's own
+ *   ceiling (`GBLUR_SIGMA_MAX`, reached only past 5120 px wide at 20 %).
+ * - Solid: the whole copy painted one flat mid grey (`MASK_COMPOSITE_SOLID_COLOR`),
+ *   in place, so its frame count, rate, size and pixel format are the
+ *   background's exactly as the other fills' are. Through the mask chain
+ *   (invert / grow / feather / opacity) like them: at full opacity nothing of
+ *   the background shows inside the mask.
  */
 export function maskCompositePixelBlockPx(s: Pick<MaskCompositeSettings, "pixelSizePct">, w: number): number {
   return Math.max(2, Math.round((w * s.pixelSizePct) / 100))
 }
 
+/** The largest sigma ffmpeg's `gblur` takes (its option's own bound); a larger one fails the whole render. */
+export const GBLUR_SIGMA_MAX = 1024
+
 export function maskCompositeBlurSigma(s: Pick<MaskCompositeSettings, "blurStrengthPct">, w: number): number {
-  return (w * s.blurStrengthPct) / 100
+  return Math.min(GBLUR_SIGMA_MAX, (w * s.blurStrengthPct) / 100)
 }
 
+/** The solid fill's colour: mid grey, fixed (no setting), as ffmpeg spells it. */
+export const MASK_COMPOSITE_SOLID_COLOR = "0x808080"
+
 export function maskCompositeFillEffect(s: MaskCompositeSettings, w: number, h: number): string {
-  if (s.fill === "pixelate") {
-    const block = maskCompositePixelBlockPx(s, w)
-    const bw = Math.max(1, Math.round(w / block))
-    const bh = Math.max(1, Math.round(h / block))
-    return `scale=${bw}:${bh}:flags=area,scale=${w}:${h}:flags=neighbor`
+  switch (s.fill) {
+    case "pixelate": {
+      const block = maskCompositePixelBlockPx(s, w)
+      const bw = Math.max(1, Math.round(w / block))
+      const bh = Math.max(1, Math.round(h / block))
+      return `scale=${bw}:${bh}:flags=area,scale=${w}:${h}:flags=neighbor`
+    }
+    case "blur":
+      return `gblur=sigma=${maskCompositeBlurSigma(s, w).toFixed(2)}`
+    case "solid":
+      return `drawbox=x=0:y=0:w=iw:h=ih:color=${MASK_COMPOSITE_SOLID_COLOR}:t=fill`
+    case "video":
+      // The video fill composites the foreground (`buildMaskCompositeArgs`): it has no effect of its own.
+      throw new Error("maskCompositeFillEffect: the video fill has no effect (it composites the foreground)")
+    default: {
+      // A new fill fails tsc here until it has its own effect, never silently another fill's.
+      const unknown: never = s.fill
+      throw new Error(`maskCompositeFillEffect: unknown fill "${String(unknown)}"`)
+    }
   }
-  return `gblur=sigma=${maskCompositeBlurSigma(s, w).toFixed(2)}`
 }
 
 /**
- * The ffmpeg argv for a pixelate / blur composite. Inputs: 0 = background
- * (the video the render follows, NOT looped), 1 = mask. The background is
- * split: one copy is the frame, the other is pixelated / blurred and laid
- * over it through the same mask chain as the video fill (invert / grow /
- * feather / opacity), so inside the mask the result is
+ * The ffmpeg argv for a pixelate / blur / solid composite. Inputs: 0 =
+ * background (the video the render follows, NOT looped), 1 = mask. The
+ * background is split: one copy is the frame, the other is pixelated / blurred
+ * / painted grey and laid over it through the same mask chain as the video
+ * fill (invert / grow / feather / opacity), so inside the mask the result is
  * opacity × effect + (1 − opacity) × background. Pure: no I/O.
  */
 export function buildMaskCompositeFillArgs(args: {
@@ -335,7 +361,7 @@ export function buildMaskCompositeFillArgs(args: {
 }
 
 export interface MaskCompositeParams {
-  /** Required by the video fill; unused (never downloaded) by pixelate / blur. */
+  /** Required by the video fill; unused (never downloaded) by pixelate / blur / solid. */
   readonly foregroundUrl?: string
   readonly backgroundUrl: string
   readonly maskUrl: string
@@ -458,7 +484,7 @@ export async function maskComposite(params: MaskCompositeParams): Promise<MaskCo
   }
 }
 
-/** Pixelate / blur: the background, partly pixelated or blurred through the mask. No foreground is downloaded. */
+/** Pixelate / blur / solid: the background, partly pixelated, blurred or painted grey through the mask. No foreground is downloaded. */
 async function maskCompositeFill(params: MaskCompositeParams): Promise<MaskCompositeResult> {
   const workDir = await createWorkDir("mask-composite")
   try {

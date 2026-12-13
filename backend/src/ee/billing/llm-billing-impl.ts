@@ -36,6 +36,7 @@ import type { LlmRequest } from "../../lib/llm/types.js"
 import { CreditsService } from "./credits.js"
 import { computeActualCredits } from "./credit-anomaly.js"
 import { LlmUnpricedModelError, llmChargeId, llmHoldBaseCredits } from "./llm-metered.js"
+import { chargeForSettle } from "./agent-run-cap.js"
 import { parseMeteredLlmId } from "./metered-llm-id.js"
 import { sendLlmModelUnpriced } from "./llm-unpriced-reply.js"
 import type { MeteredLlmFeature } from "./llm-typical-usage.js"
@@ -227,7 +228,7 @@ async function alreadyCommittedCharge(
   usageLogId: string,
   jobId: string,
   chargeId: string,
-  wouldCharge: number,
+  asked: number,
   costUsd: number | null,
 ): Promise<{ charged: number; uncollected: number } | undefined> {
   let row: { status?: unknown; credits_charged?: unknown; credits_used?: unknown; user_id?: unknown; metadata?: unknown }
@@ -246,6 +247,11 @@ async function alreadyCommittedCharge(
   if (row.status !== "committed" || typeof charged !== "number" || !Number.isInteger(charged) || charged < 0) return undefined
   const overrun = (row.metadata as { overrun?: { shortfall?: unknown } } | null)?.overrun
   const priorShortfall = typeof overrun?.shortfall === "number" && Number.isInteger(overrun.shortfall) && overrun.shortfall > 0 ? overrun.shortfall : 0
+  // A job of an agent-started editor run is never charged more than its hold
+  // (agent-run-cap.ts): what it would charge is the hold at most, so a re-run
+  // of one is not filed as a shortfall it was never meant to collect.
+  const settle = chargeForSettle(row, asked)
+  const wouldCharge = settle.kind === "capped" ? settle.charge : asked
   const uncollected = Math.max(0, wouldCharge - charged - priorShortfall)
   console.error(
     `[llm-billing] job ${jobId}: usage log ${usageLogId} (${chargeId}) was already committed at ${charged} credits — charged; ` +

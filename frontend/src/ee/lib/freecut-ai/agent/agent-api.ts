@@ -5,10 +5,18 @@
  *   POST /v1/editor-agent/pair                    { token, projectId, editorReady, commandKinds, drawsCrew } → grant
  *   POST /v1/editor-agent/sessions/:sid/rejoin    { rejoinToken, projectId, editorReady, commandKinds, drawsCrew } → grant
  *   GET  /v1/editor-agent/sessions/:sid/stream    SSE (editor_crew, editor_ping, editor_command, editor_session_ended)
- *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId?, commandKinds, drawsCrew } → { state }
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId?, commandKinds, drawsCrew } → { state, agentRuns? }
  *   POST /v1/editor-agent/sessions/:sid/replies   { commandId, ok, result?, error?, images? }
  *   POST /v1/editor-agent/sessions/:sid/media     { requestId, items }
  *   POST /v1/editor-agent/sessions/:sid/end       { reason: disconnect | project_changed }
+ *
+ * Where the server offers agent-started Edit with AI runs (a heartbeat that
+ * names their kinds is not answered `agentRuns: "off"`), the panel also posts:
+ *
+ *   POST /v1/editor-agent/sessions/:sid/runs/:rid    a run's report → 204; its end → 200 { limit }
+ *   POST /v1/editor-agent/sessions/:sid/limit        { credits, runId } → { limit, run? }
+ *   POST /v1/editor-agent/sessions/:sid/held-run     { runId | null } → { interrupted }
+ *   POST /v1/editor-agent/sessions/:sid/person-run   { on } → 204
  *
  * Pairing, rejoining and every heartbeat say what this panel does: the
  * command kinds it runs and whether its view draws the crew now (`TabSays`).
@@ -34,6 +42,8 @@ import { readCrew, type CrewEntry } from "../crew/crew-looks"
 import { shownText } from "../crew/shown-text"
 
 export const EDITOR_PANEL_HEADER = "X-Editor-Panel"
+/** Beside the panel secret on each job request of an agent-started run: `<sessionId>/<runId>` (never on any other request). */
+export const EDITOR_RUN_HEADER = "X-Editor-Run"
 
 /** What pairing and rejoining hand the panel: the session, and its two new secrets. */
 export interface PanelGrant {
@@ -91,12 +101,46 @@ export interface MediaItemState {
 export interface AgentApi {
   pair(input: { readonly token: string; readonly projectId: string | null; readonly editorReady: boolean } & TabSays): Promise<ApiResult<PanelGrant>>
   rejoin(sessionId: string, input: { readonly rejoinToken: string; readonly projectId: string | null; readonly editorReady: boolean } & TabSays): Promise<ApiResult<PanelGrant>>
-  heartbeat(sessionId: string, secret: string, input: { readonly projectId: string | null; readonly streamId: string | null } & TabSays): Promise<ApiResult<{ readonly state: string }>>
+  heartbeat(sessionId: string, secret: string, input: { readonly projectId: string | null; readonly streamId: string | null } & TabSays): Promise<ApiResult<HeartbeatAnswer>>
   reply(sessionId: string, secret: string, body: ReplyBody, options?: { readonly timeoutMs?: number }): Promise<ApiResult<null>>
   media(sessionId: string, secret: string, body: { readonly requestId: string; readonly items: readonly MediaItemState[] }): Promise<ApiResult<null>>
   end(sessionId: string, secret: string, reason: "disconnect" | "project_changed"): Promise<ApiResult<null>>
   /** The session's command stream, read until it ends; a refusal throws `SseHttpError`. */
   openStream(sessionId: string, secret: string, signal: AbortSignal): AsyncIterable<unknown>
+  /** A run's report; the report of its end is answered the person's limit as it stands after the run gave back what it did not use. */
+  runReport(sessionId: string, secret: string, runId: string, body: unknown): Promise<ApiResult<{ readonly limit: LimitState } | null>>
+  runLimit(sessionId: string, secret: string, body: { readonly credits: number; readonly runId: string }): Promise<ApiResult<{ readonly limit: LimitState; readonly starting: boolean }>>
+  heldRun(sessionId: string, secret: string, runId: string | null): Promise<ApiResult<{ readonly interrupted: string | null }>>
+  personRun(sessionId: string, secret: string, on: boolean): Promise<ApiResult<null>>
+}
+
+/** A heartbeat's answer: the session's state and, where agent runs are off and the tab said it runs them, so. */
+export interface HeartbeatAnswer {
+  readonly state: string
+  readonly agentRuns?: "off"
+}
+
+/** The person's spending limit for the session, as the limit route answers it (raw credits). */
+export interface LimitState {
+  readonly set: boolean
+  readonly credits: number
+  readonly spent: number
+  readonly left: number
+}
+
+const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0
+
+function limitOf(value: unknown): LimitState | null {
+  if (!isRecord(value)) return null
+  const { set, credits, spent, left } = value
+  if (typeof set !== "boolean" || !count(credits) || !count(spent) || !count(left)) return null
+  return { set, credits, spent, left }
+}
+
+function limitAnswerOf(value: unknown): { readonly limit: LimitState; readonly starting: boolean } | null {
+  const limit = isRecord(value) ? limitOf(value.limit) : null
+  if (!limit || !isRecord(value)) return null
+  return { limit, starting: isRecord(value.run) && value.run.state === "starting" }
 }
 
 /** Statuses worth trying again: an expired sign-in, a limit, a server or store that did not answer. */
@@ -191,12 +235,28 @@ export function createAgentApi(deps: AgentApiDeps = {}): AgentApi {
         sessionPath(sessionId, "heartbeat"),
         { projectId, ...(streamId ? { streamId } : {}), commandKinds, drawsCrew },
         secret,
-        (value) => (isRecord(value) && typeof value.state === "string" ? { state: value.state } : null),
+        (value) => (isRecord(value) && typeof value.state === "string" ? { state: value.state, ...(value.agentRuns === "off" ? { agentRuns: "off" as const } : {}) } : null),
         CALL_TIMEOUT_MS.short,
       ),
     reply: (sessionId, secret, body, options) => call(sessionPath(sessionId, "replies"), body, secret, () => null, options?.timeoutMs ?? CALL_TIMEOUT_MS.pairing),
     media: (sessionId, secret, body) => call(sessionPath(sessionId, "media"), body, secret, () => null, CALL_TIMEOUT_MS.short),
     end: (sessionId, secret, reason) => call(sessionPath(sessionId, "end"), { reason }, secret, () => null, CALL_TIMEOUT_MS.short),
+    runReport: (sessionId, secret, runId, body) =>
+      call(
+        sessionPath(sessionId, `runs/${encodeURIComponent(runId)}`),
+        body,
+        secret,
+        // 204 for a report; an end report's `{ limit }` (an older server answered it 204 too).
+        (value) => {
+          const limit = isRecord(value) ? limitOf(value.limit) : null
+          return limit ? { limit } : null
+        },
+        CALL_TIMEOUT_MS.short,
+      ),
+    runLimit: (sessionId, secret, body) => call(sessionPath(sessionId, "limit"), body, secret, limitAnswerOf, CALL_TIMEOUT_MS.short),
+    heldRun: (sessionId, secret, runId) =>
+      call(sessionPath(sessionId, "held-run"), { runId }, secret, (value) => (isRecord(value) ? { interrupted: text(value.interrupted) } : null), CALL_TIMEOUT_MS.short),
+    personRun: (sessionId, secret, on) => call(sessionPath(sessionId, "person-run"), { on }, secret, () => null, CALL_TIMEOUT_MS.short),
     openStream: (sessionId, secret, signal) => ({
       async *[Symbol.asyncIterator]() {
         const headers = { ...(await headersOf()), [EDITOR_PANEL_HEADER]: secret }

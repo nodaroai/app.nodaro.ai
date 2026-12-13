@@ -355,6 +355,11 @@ function throwApiError(errJson: Record<string, unknown> | null, fallback: Messag
   if (errObj?.code === "subscription_required") {
     throw new SubscriptionRequiredError(message)
   }
+  if (errObj?.code === "run_part_refused") {
+    const details = errObj.details as Record<string, unknown> | undefined
+    // The server's own sentence for the reason (each reason has its own); the reason itself is what callers branch on.
+    throw new RunPartRefusedError(serverMessage ?? message, typeof details?.reason === "string" ? details.reason : "refused")
+  }
   // Track A (D10). `required` and `remaining` sit BESIDE `error` in the body,
   // not inside it — the same place the existing `required` has always been.
   if (errObj?.code === "user_allowance_exceeded") {
@@ -584,6 +589,44 @@ export function setUserPromptTemplate(template: string | undefined) {
 }
 
 /**
+ * Headers a run names its own job requests with (an editor agent's Edit with
+ * AI run: its panel and its run, `X-Editor-Panel` + `X-Editor-Run`), and the
+ * routes they may go to, set only while `withJobHeaders` calls its `start`.
+ */
+let _jobHeaders: { readonly headers: Readonly<Record<string, string>>; readonly routes: ReadonlySet<string> } | null = null
+
+/**
+ * Calls `start` with `headers` on every job request it makes before its first
+ * await to one of `routes`, and on nothing else: a job call builds its request
+ * as it starts (`apiJson` takes them before it waits for anything), and they
+ * are cleared the moment `start` returns, so they never reach a later call,
+ * the person's own included. A request to any other route goes without them
+ * (the server refuses a run's label on a route that is no part of a run). Null
+ * headers: `start` is called as it is.
+ */
+export function withJobHeaders<T>(headers: Readonly<Record<string, string>> | null | undefined, start: () => T, routes: ReadonlySet<string>): T {
+  if (!headers) return start()
+  const before = _jobHeaders
+  _jobHeaders = { headers, routes }
+  try {
+    return start()
+  } finally {
+    _jobHeaders = before
+  }
+}
+
+/** A job an agent-started editor run asked for that its quote does not cover (`run_part_refused`): nothing was held, and the same job will not fit. */
+export class RunPartRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string,
+  ) {
+    super(message)
+    this.name = "RunPartRefusedError"
+  }
+}
+
+/**
  * Spread workflowId / forcePrivate / userPrompt / nodeId into a body object.
  * Call it before the request's first `await`: the one-shot values are the
  * starting node's only until another node's run sets its own, which can happen
@@ -643,10 +686,13 @@ export async function apiJson<T>(
 ): Promise<T> {
   const { method = "POST", body, label, labelVars, workflowId, idempotencyKey, signal } = opts
   const payload = body !== undefined ? JSON.stringify(workflowId ? withWorkflowId(body) : body) : undefined
+  // A job request takes its run's headers as it starts, before it waits for anything (`withJobHeaders`).
+  const jobHeaders = workflowId && _jobHeaders?.routes.has(path) ? _jobHeaders.headers : null
   const authHeaders = await getAuthHeaders()
   let headers: Record<string, string> = payload !== undefined
     ? { "Content-Type": "application/json", ...authHeaders }
     : authHeaders
+  if (jobHeaders) headers = { ...headers, ...jobHeaders }
   if (idempotencyKey) headers = withIdempotencyHeader(headers, idempotencyKey)
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method,
@@ -4570,7 +4616,7 @@ export async function fadeVideoApi(videoUrl: string, fadeIn: boolean, fadeInDura
  *  background video through a mask video (white = foreground). Settings are the
  *  normalised `resolveMaskCompositeSettings` output (bounds in @nodaro/shared). */
 export async function maskCompositeApi(params: {
-  /** Required by the video fill; pixelate / blur take none. */
+  /** Required by the video fill; pixelate / blur / solid take none. */
   foregroundUrl?: string
   backgroundUrl: string
   maskUrl: string
@@ -12255,11 +12301,12 @@ export interface AdminTrendSource {
 export type AdminTrendFaceMaskingMode = "off" | "always" | "auto"
 /**
  * How Faces hidden covers the faces it finds: "blur" (the default), "depth"
- * (depth colours), or "none" (Admin → Video Remake only, never a trend's:
- * the faces found but kept as filmed, only the face mesh drawn on them, so it
- * needs `faceMesh: true`).
+ * (depth colours), "none" (Admin → Video Remake's Precise column only, never a
+ * trend's: the faces found but kept as filmed, only the face mesh drawn on
+ * them, so it needs `faceMesh: true`), or "solid" (the Precise column's only
+ * too: the faces covered with one flat mid grey).
  */
-export type AdminTrendFaceMaskingFill = "blur" | "depth" | "none"
+export type AdminTrendFaceMaskingFill = "blur" | "depth" | "none" | "solid"
 /**
  * What a mask covers: "head" (the default; hair and people seen from behind
  * too), "face" (the face only), or "body" (the whole person: Keep people only,
@@ -12313,7 +12360,7 @@ export interface AdminTrendFaceMasking {
    * out of a given zone = 0; null = no margins.
    */
   zone?: AdminTrendFaceMaskingZone | null
-  /** 0.1–5 % of the frame's width; default 2. */
+  /** 0.1–5 % of the frame's width (Admin → Video Remake's Precise column: up to 20); default 2. */
   blurStrengthPct?: number
   /** 0.05–0.95; default 0.5. Lower finds more faces. */
   threshold?: number
@@ -13005,6 +13052,10 @@ export interface TrendEngineEnvironment {
       trendFaceMeshLayers?: boolean
       /** The engine keeps the faces as filmed with only the face mesh (`faceMasking.fill: "none"`); absent = it cannot. */
       maskFillNone?: boolean
+      /** The faces hidden fills the engine draws; read for "solid" (`faceMasking.fill: "solid"`); absent = blur and depth only. */
+      maskFills?: AdminTrendFaceMaskingFill[]
+      /** The heaviest blur the engine takes (`faceMasking.blurStrengthPct`, % of the width); absent = 5. */
+      blurStrengthPctMax?: number
       /** The engine blurs a Faces hidden depth fill (`faceMasking.depthBlur` with `fill: "depth"`); absent = it cannot. */
       depthFillBlur?: boolean
       /** Full depth's face mesh takes a smallest face (`faceMasking.faceMeshMinFaceHeightPct`); absent = it draws every face. */
@@ -13061,6 +13112,10 @@ export interface TrendEngineEnvironment {
       roleFace?: boolean
       /** The Precise setting's face grow (`faceMasking.growPct`): its Precise schema takes the key. */
       faceGrow?: boolean
+      /** The Precise setting's fill "solid" (`faceMasking.fill`): its Precise schema takes the value. */
+      preciseFillSolid?: boolean
+      /** The Precise setting's blur above 5 % (`faceMasking.blurStrengthPct` up to 20): its Precise schema takes it. */
+      preciseBlurStrength20?: boolean
     }
   } & Record<string, unknown>
   updatedAt: string

@@ -29,6 +29,8 @@
  *                                dropped beyond `RUNS_KEPT`): it stays debited
  *   r:<runId>:panel              the panel's newest report of the run, JSON
  *   r:<runId>:jobs               '1' once any report of the run named a job it started
+ *   r:<runId>:settled|charged    once an ended run's charge was settled: what it holds
+ *                                since (`reserved`), and the charge read for it
  *   active                       the run that holds the tab (awaiting_person,
  *                                starting or going), absent when none
  *   newest                       the session's newest run
@@ -53,7 +55,11 @@
  *   - a credit-back never takes an amount from its caller: it is what the store
  *     itself recorded for that run (its `reserved`, or its answer's `adebit`),
  *     at most what the run still holds, and is cleared in the same step, so it
- *     is made once.
+ *     is made once;
+ *   - a run's `reserved` never rises above what it was debited; once an ended
+ *     run is settled (`RUN_SETTLE_SCRIPT`) it is what its jobs were really
+ *     charged (or what it held, when they were charged that much or more), and
+ *     never changes again.
  */
 
 import { ENDED_KEEP_S } from "./keys.js"
@@ -190,7 +196,8 @@ while #runs > tonumber(ARGV[6]) and i <= #runs do
     local held = num(redis.call('HGET', KEYS[2], f(old, 'reserved')))
     if held > 0 then redis.call('HSET', KEYS[2], 'pruned', num(redis.call('HGET', KEYS[2], 'pruned')) + held) end
     redis.call('HDEL', KEYS[2], f(old, 'meta'), f(old, 'state'), f(old, 'total'), f(old, 'reserved'), f(old, 'seq'), f(old, 'updated'),
-      f(old, 'created'), f(old, 'reason'), f(old, 'qid'), f(old, 'qextra'), f(old, 'answered'), f(old, 'adebit'), f(old, 'panel'), f(old, 'jobs'))
+      f(old, 'created'), f(old, 'reason'), f(old, 'qid'), f(old, 'qextra'), f(old, 'answered'), f(old, 'adebit'), f(old, 'panel'), f(old, 'jobs'),
+      f(old, 'settled'), f(old, 'charged'), f(old, 'cv'))
     table.remove(runs, i)
   else
     i = i + 1
@@ -204,7 +211,8 @@ return {state, tostring(after), limit and '1' or '0', tostring(limit or 0), tost
 
 /**
  * A run the tab refused to start, or never received: it ends `failed` with
- * why, and what was debited for it is credited back (nothing ran). With a
+ * why, and what was debited for it is credited back (nothing ran) unless a
+ * hold was claimed for it (kept until its holds settle). With a
  * quote given, the quote is kept again for another start (only when the start
  * never reached the tab), as the newest, the oldest going beyond the most kept
  * as when a quote is made. Only a run still `starting` or `awaiting_person`
@@ -216,12 +224,18 @@ export const RUN_ABORT_SCRIPT = `${SESSION_OPEN("ARGV[3]")}
 local rid = ARGV[1]
 local st = redis.call('HGET', KEYS[2], f(rid, 'state')) or ''
 if st ~= 'starting' and st ~= 'awaiting_person' then return {'kept', st} end
+-- Credited back only when no claim was ever made for the run (the server's own record, \`cv\`): one that held anything
+-- keeps its debit until its holds settle (RUN_SETTLE_SCRIPT gives back what it did not use).
+local claimed = redis.call('HGET', KEYS[2], f(rid, 'cv'))
 local reserved = num(redis.call('HGET', KEYS[2], f(rid, 'reserved')))
-if reserved > 0 then
+if reserved > 0 and not claimed then
   redis.call('HSET', KEYS[2], 'spent', math.max(0, num(redis.call('HGET', KEYS[2], 'spent')) - reserved))
 end
-redis.call('HDEL', KEYS[2], f(rid, 'adebit'))
-redis.call('HSET', KEYS[2], f(rid, 'state'), 'failed', f(rid, 'reason'), ARGV[2], f(rid, 'reserved'), 0, f(rid, 'updated'), ARGV[3])
+if not claimed then
+  redis.call('HDEL', KEYS[2], f(rid, 'adebit'))
+  reserved = 0
+end
+redis.call('HSET', KEYS[2], f(rid, 'state'), 'failed', f(rid, 'reason'), ARGV[2], f(rid, 'reserved'), reserved, f(rid, 'updated'), ARGV[3])
 if (redis.call('HGET', KEYS[2], 'active') or '') == rid then redis.call('HDEL', KEYS[2], 'active') end
 if ARGV[4] ~= '' and redis.call('HEXISTS', KEYS[2], 'q:' .. ARGV[4]) == 0 then
   redis.call('HSET', KEYS[2], 'q:' .. ARGV[4], ARGV[5])
@@ -272,10 +286,12 @@ return {'set', tostring(limit - spent)}
  * declined or interrupted (it never runs before the person allowed it), and
  * a run that ended keeps its end (a later report of the same end refreshes
  * it). A run declined while still `starting` (debited, not yet reported going)
- * with no job started (in this report or any earlier one) is credited back
- * what was debited for it: nothing paid ran. A decline from any other state
- * keeps its debit: one waiting for the person holds nothing, and one reported
- * going may have paid work under way that no report named yet. An end lets go of the tab.
+ * for which no hold was ever claimed (the server's own record, not the
+ * report's job list) is credited back what was debited for it: nothing paid
+ * ran. A decline from any other state, or of a run that claimed a hold, keeps
+ * its debit until its holds settle (`RUN_SETTLE_SCRIPT` gives back what it did
+ * not use): one waiting for the person holds nothing, and one reported going
+ * may have paid work under way. An end lets go of the tab.
  * KEYS: session, runs. ARGV: run id, seq, state, the report JSON, now (ms),
  * the question's id ('' for none), what a yes to it adds (credits), the
  * question answered ('' for none), by whom, how many jobs the run started.
@@ -291,9 +307,10 @@ if seq <= num(redis.call('HGET', KEYS[2], f(rid, 'seq'))) then return {'stale'} 
 local to = ARGV[3]
 if ENDS[st] and to ~= st then return {'run_ended', st} end
 if st == 'awaiting_person' and to ~= 'declined' and to ~= 'interrupted' then return {'not_started'} end
--- Once any report named a job, the run started paid work: a later report naming none never credits it back.
-if tonumber(ARGV[10]) > 0 then redis.call('HSET', KEYS[2], f(rid, 'jobs'), '1') end
-if to == 'declined' and st == 'starting' and tonumber(ARGV[10]) == 0 and not redis.call('HGET', KEYS[2], f(rid, 'jobs')) then
+-- Credited back only when the server knows nothing was held for the run: no claim was ever made for it (cv, written
+-- with the first claim), whatever the panel's report names. A run that claimed anything keeps its debit, and what it
+-- did not use goes back once its holds settle (RUN_SETTLE_SCRIPT).
+if to == 'declined' and st == 'starting' and not redis.call('HGET', KEYS[2], f(rid, 'cv')) then
   -- Everything the run holds, its answer's debit included, once: it holds nothing after.
   local reserved = num(redis.call('HGET', KEYS[2], f(rid, 'reserved')))
   if reserved > 0 then
@@ -364,6 +381,8 @@ return {'answered', qid, tostring(extra)}
 export const RUN_UNANSWER_SCRIPT = `${SESSION_OPEN("ARGV[4]")}
 local rid = ARGV[1]
 if (redis.call('HGET', KEYS[2], f(rid, 'answered')) or '') ~= ARGV[2] .. '|agent' then return {'kept'} end
+-- A run whose charge was settled holds exactly what it was charged: nothing more is credited back.
+if redis.call('HGET', KEYS[2], f(rid, 'settled')) then return {'kept'} end
 local back = 0
 local debit = redis.call('HGET', KEYS[2], f(rid, 'adebit')) or ''
 if string.sub(debit, 1, #ARGV[2] + 1) == ARGV[2] .. '|' then
@@ -454,4 +473,45 @@ ${interruptGoingLua("KEYS[2]", "'runs_off'", "ARGV[1]")}
 if #going == 0 then return {'idle'} end
 redis.call('PEXPIRE', KEYS[2], keep)
 return {'interrupted', table.concat(going, ',')}
+`
+
+/**
+ * Settles an ended run's debit at what its jobs were really charged (decided
+ * 2026-12-13): `reserved` becomes the charge and `spent` falls by the
+ * difference, so the rest of the run's debit goes back to the limit. Only a run
+ * that ended, once, and only while the claims of its jobs are as the caller read
+ * them (their version): a claim made or changed since means its charge may
+ * have moved, and nothing is given back now. A charge at or above what the run
+ * holds changes nothing (`reserved` never rises): it is recorded. An ended
+ * session gives nothing back (its limit is gone).
+ * KEYS: session, runs, claims. ARGV: run id, the charge, the claims' version as read, now (ms).
+ * Answers {'given_back', back}, {'kept', reserved, charged} (charge at or above the debit),
+ * {'settled', charge} (settled before), {'moved'}, {'not_ended'}, {'run_not_found'}, {'missing'} or {'ended'}.
+ */
+export const RUN_SETTLE_SCRIPT = `${SESSION_OPEN("ARGV[4]")}
+local rid = ARGV[1]
+local st = redis.call('HGET', KEYS[2], f(rid, 'state')) or ''
+if st == '' then return {'run_not_found'} end
+if not ENDS[st] then return {'not_ended'} end
+local prior = redis.call('HGET', KEYS[2], f(rid, 'settled'))
+if prior then return {'settled', prior} end
+-- Claims were made for the run (their version's mirror is in the runs hash) but the claims hash no longer matches
+-- it (lost, or made again from nothing): what the run holds cannot be read, so nothing is given back.
+local mirror = redis.call('HGET', KEYS[2], f(rid, 'cv'))
+local version = redis.call('HGET', KEYS[3], rid .. ':v')
+if mirror and version ~= mirror then return {'claims_lost'} end
+if (version or '0') ~= ARGV[3] then return {'moved'} end
+local charged = tonumber(ARGV[2])
+if not charged or charged < 0 or charged ~= math.floor(charged) then return {'moved'} end
+local reserved = num(redis.call('HGET', KEYS[2], f(rid, 'reserved')))
+if charged >= reserved then
+  redis.call('HSET', KEYS[2], f(rid, 'settled'), reserved, f(rid, 'charged'), charged)
+  redis.call('PEXPIRE', KEYS[2], keep)
+  return {'kept', tostring(reserved), tostring(charged)}
+end
+local back = reserved - charged
+redis.call('HSET', KEYS[2], 'spent', math.max(0, num(redis.call('HGET', KEYS[2], 'spent')) - back), f(rid, 'reserved'), charged,
+  f(rid, 'settled'), charged, f(rid, 'charged'), charged)
+redis.call('PEXPIRE', KEYS[2], keep)
+return {'given_back', tostring(back)}
 `

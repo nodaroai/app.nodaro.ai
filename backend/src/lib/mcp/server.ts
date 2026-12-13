@@ -34,6 +34,7 @@ import { registerReplaceAudioTools } from "./tools/verbs-replace-audio.js"
 import { registerEditorSessionTools } from "./tools/editor-session.js"
 import { registerEditorEditTools } from "./tools/editor-edits.js"
 import { registerEditorCrewTools } from "./tools/editor-crew.js"
+import { registerEditorRunTools } from "./tools/editor-runs.js"
 import { registerSkillLoaders } from "./tools/skill-loaders.js"
 import { registerPipelineTools } from "./tools/pipelines.js"
 import { registerReduce } from "./tools/reduce.js"
@@ -343,10 +344,14 @@ export function registerMcpTools(server: McpServer, session: McpSession, opts: M
     // `/v1/editor-agent/internal/*` routes are registered under hasCredits().
     // Reading needs editor:read; editing needs editor:write as well. The crew
     // and its shows need editor:read, and a show that carries an edit
-    // editor:write as well (checked when it is called).
+    // editor:write as well (checked when it is called). Edit with AI runs:
+    // reading one needs editor:read; quoting, starting, answering and stopping
+    // editor:write as well. Crews and runs exist only where the deployment
+    // turns them on (EDITOR_AGENT_FEATURES).
     registerEditorSessionTools({ server, session, fastify: opts.fastify })
     registerEditorEditTools({ server, session, fastify: opts.fastify })
     registerEditorCrewTools({ server, session, fastify: opts.fastify })
+    registerEditorRunTools({ server, session, fastify: opts.fastify })
   }
   registerReduce({ server, session, fastify: opts.fastify })
   registerPromptHelper({ server, session, fastify: opts.fastify })

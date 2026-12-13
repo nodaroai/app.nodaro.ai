@@ -39,9 +39,12 @@ const ALL_GRANTED: Scope[] = [
 ]
 /** Both editor-session scopes: every editor tool. */
 const EDITOR_GRANTED: Scope[] = ["editor:read", "editor:write"]
-/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, or crews on. */
-const NO_FEATURES: ReadonlyArray<"crew"> = []
-const CREW: ReadonlyArray<"crew"> = ["crew"]
+/** The editor agent features a case runs with (EDITOR_AGENT_FEATURES): none, as by default, crews on, runs on, or both. */
+type Feature = "crew" | "runs"
+const NO_FEATURES: ReadonlyArray<Feature> = []
+const CREW: ReadonlyArray<Feature> = ["crew"]
+const RUNS: ReadonlyArray<Feature> = ["runs"]
+const CREW_AND_RUNS: ReadonlyArray<Feature> = ["crew", "runs"]
 const here = dirname(fileURLToPath(import.meta.url))
 const FIXTURE = JSON.parse(readFileSync(resolve(here, "fixtures/tool-surface.json"), "utf8")) as Record<string, string[]>
 
@@ -2115,6 +2118,12 @@ const SPLIT_INTO_LAYERS_NB3_BYTES = 441
 // fixture: cloud/all 577_988 B, then 581_575 B, 3_587 B more, of which 3_586 B are the tools themselves (the one
 // more separator is the list's), so the headroom before it is kept. No tool reaches the per-tool budget.
 const SEED_AUDIO_SURFACES_BYTES = 3_586
+// RAISED by Mask Composite's solid fill and its heavier blur (decided 2026-12-13): `mask_composite`'s `fill`
+// enum gains `solid`, its `blur_strength_pct` maximum goes from 5 to 20, and its description and `fill` line say
+// what solid draws. No tool was added, so the membership fixtures do NOT move (tool-list-wire.json does). Measured
+// by this suite on the same tree before and after: 580_357 B, then 580_414 B, 57 B more, all of it
+// `mask_composite`, with 4 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
+const MASK_COMPOSITE_SOLID_FILL_BYTES = 57
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2382,7 +2391,8 @@ export const TOOL_WIRE_BUDGET = {
     HAPPYWAN_EXTEND_BYTES +
     HAPPYWAN_EDIT_BYTES +
     SPLIT_INTO_LAYERS_NB3_BYTES +
-    SEED_AUDIO_SURFACES_BYTES,
+    SEED_AUDIO_SURFACES_BYTES +
+    MASK_COMPOSITE_SOLID_FILL_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }
@@ -2418,6 +2428,15 @@ describe("tool surface — exact membership per edition × scope grant", () => {
     // Every grant without the editor scopes lists exactly what it does with crews off.
     ["cloud", "all", true, ALL_GRANTED, CREW],
     ["cloud", "none", true, [] as Scope[], CREW],
+    // A deployment that turned runs on (EDITOR_AGENT_FEATURES=runs) adds the
+    // four run tools for editor:read + editor:write, and editor_get_run alone
+    // for editor:read, on Cloud only; nothing else moves.
+    ["cloud", "editor-runs", true, EDITOR_GRANTED, RUNS],
+    ["cloud", "editor-read-runs", true, ["editor:read"] as Scope[], RUNS],
+    ["community", "editor", false, EDITOR_GRANTED, RUNS],
+    ["cloud", "editor-crew-runs", true, EDITOR_GRANTED, CREW_AND_RUNS],
+    ["cloud", "all", true, ALL_GRANTED, CREW_AND_RUNS],
+    ["cloud", "none", true, [] as Scope[], CREW_AND_RUNS],
   ])("%s edition, %s scopes: the fixture names, nothing more, nothing less (features %j)", async (edition, grant, hasCredits, scopes, features) => {
     credits = hasCredits
     config.EDITOR_AGENT_FEATURES = [...features]
@@ -2450,7 +2469,7 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 
 // The editor-session tools are listed only for a connection granted the
 // editor scopes, so they are not in the cloud/all list the budget above
-// measures. They get a budget of their own, one per state of the crew switch:
+// measures. They get a budget of their own, one per state of the crew and run switches:
 // each tool under the per-tool cap, and the family under its size as measured
 // by this suite, with the same 85 B of headroom the list above keeps, so a
 // family that grows raises this on purpose.
@@ -2462,13 +2481,23 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 //   gestures; its ids, places, shares and durations are checked when it is
 //   called rather than listed as schema patterns and bounds, which kept it
 //   from 7_065 B.
+// - Runs on (EDITOR_AGENT_FEATURES lists `runs`): the twelve tools, 18_276 B
+//   (2026-12-12), the largest editor_run_ai_edit at 3_241 B: it, editor_get_run
+//   (1_250 B), editor_answer_run (1_058 B) and editor_stop_run (864 B) join the
+//   family, and get_editor_session names the run (148 B). The run, quote and
+//   video ids are checked when called rather than listed as schema patterns.
+// - Crews and runs on: the fourteen tools, 26_078 B (2026-12-12).
 const EDITOR_SESSION_TOOLS_BYTES = 11_715 + 85
 const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_517 + 85
+const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_276 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_078 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([
     ["crews off", NO_FEATURES, "cloud/editor", EDITOR_SESSION_TOOLS_BYTES],
     ["crews on", CREW, "cloud/editor-crew", EDITOR_SESSION_TOOLS_WITH_CREW_BYTES],
+    ["runs on", RUNS, "cloud/editor-runs", EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES],
+    ["crews and runs on", CREW_AND_RUNS, "cloud/editor-crew-runs", EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES],
   ] as const)("%s: keeps every editor-session tool and the family under budget", async (_, features, fixture, budget) => {
     credits = true
     config.EDITOR_AGENT_FEATURES = [...features]

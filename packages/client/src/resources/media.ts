@@ -615,9 +615,10 @@ export class MediaResource {
    *
    * `fill` picks what fills the masked area: `video` (default — the
    * foreground, required then), `pixelate` (the background itself in
-   * blocks of `pixelSizePct` % of the frame width, 0.2–10, default 1.25) or
+   * blocks of `pixelSizePct` % of the frame width, 0.2–10, default 1.25),
    * `blur` (the background blurred, sigma `blurStrengthPct` % of the frame
-   * width, 0.1–5, default 2). Pixelate and blur take no
+   * width, 0.1–20, default 2) or `solid` (one flat mid grey, no setting of
+   * its own). Pixelate, blur and solid take no
    * `foregroundUrl` (one sent is ignored): the result follows the background
    * and is priced on its length, and it always carries the background's sound
    * (`audioSource` is ignored).

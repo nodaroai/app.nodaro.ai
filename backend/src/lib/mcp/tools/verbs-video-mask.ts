@@ -143,7 +143,7 @@ export function registerVideoMaskVerbs({ server, session, fastify }: RegisterOpt
         "Place a foreground video over a background video through a mask video (white = foreground shows, black = background shows) — local ffmpeg, no AI. " +
         "Typical use: the mask from video_mask cuts the subject out of its own footage and drops it into a new scene. " +
         "The result follows the FOREGROUND's size, frame rate and length; the background is fitted to that frame (`background_fit`: cover / contain / stretch, default cover) and loops when shorter; the mask is stretched to the frame and holds its last frame when shorter. " +
-        `Optional: \`invert_mask\`, \`feather\` (0–${B.FEATHER_MAX} px edge softening, default 2), \`grow\` (${B.GROW_MIN}–${B.GROW_MAX} px — positive widens the foreground, negative trims halos), \`opacity\` (0–1, default 1), \`fill\` (pixelate / blur: the background itself, no foreground needed), ` +
+        `Optional: \`invert_mask\`, \`feather\` (0–${B.FEATHER_MAX} px edge softening, default 2), \`grow\` (${B.GROW_MIN}–${B.GROW_MAX} px — positive widens the foreground, negative trims halos), \`opacity\` (0–1, default 1), \`fill\` (pixelate / blur: the background itself; solid: flat mid grey; none needs a foreground), ` +
         `priced per started 5 s of the result (the video it follows up to ${B.MAX_DURATION_SEC} s), ` +
         "`audio_source` (foreground / background / mix / none, default foreground). Returns a job_id; widget renders the video.",
       inputSchema: {
@@ -157,7 +157,7 @@ export function registerVideoMaskVerbs({ server, session, fastify }: RegisterOpt
         feather: z.number().int().min(B.FEATHER_MIN).max(B.FEATHER_MAX).optional().describe("Edge softening, px (default 2)."),
         grow: z.number().int().min(B.GROW_MIN).max(B.GROW_MAX).optional().describe("Grow (+) or shrink (−) the foreground region, px (default 0)."),
         opacity: z.number().min(B.OPACITY_MIN).max(B.OPACITY_MAX).optional().describe("How strongly the fill covers the background inside the mask, 0–1 (default 1 = fully)."),
-        fill: z.enum(MASK_COMPOSITE_FILLS).optional().describe("What fills the mask (default video)."),
+        fill: z.enum(MASK_COMPOSITE_FILLS).optional().describe("What fills the mask (default video); solid = flat mid grey."),
         pixel_size_pct: z.number().min(B.PIXEL_SIZE_PCT_MIN).max(B.PIXEL_SIZE_PCT_MAX).optional().describe("Pixelate block size, % of frame width (default 1.25)."),
         blur_strength_pct: z.number().min(B.BLUR_STRENGTH_PCT_MIN).max(B.BLUR_STRENGTH_PCT_MAX).optional().describe("Blur sigma, % of frame width (default 2)."),
         background_fit: z.enum(MASK_COMPOSITE_BACKGROUND_FITS).optional().describe("How the background fills the foreground's frame (default cover)."),
@@ -168,7 +168,7 @@ export function registerVideoMaskVerbs({ server, session, fastify }: RegisterOpt
       _meta: VIDEO_WIDGET,
     },
     async (args) => {
-      // Pixelate / blur take no foreground: none is resolved or sent.
+      // Pixelate / blur / solid take no foreground: none is resolved or sent.
       const withForeground = (args.fill ?? "video") === "video"
       const fg = withForeground ? await videoFrom("foreground", args.foreground_url, args.foreground_asset_id, session.userId) : undefined
       if (fg && "refusal" in fg) return fg.refusal

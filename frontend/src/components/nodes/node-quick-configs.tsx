@@ -1001,7 +1001,7 @@ const videoMaskThresholdControl = (): QuickConfigControl => ({
 
 /** mask-composite's two enum levers — static lists straight from the shared
  *  enums (no provider lever), captions from the panel's own label maps. */
-/** Background fit and Audio do nothing with a pixelate / blur fill (the background is the frame and
+/** Background fit and Audio do nothing with a pixelate / blur / solid fill (the background is the frame and
  *  the only sound), so both hide there — like the panel — keeping the stored value for the Video fill. */
 const maskCompositeQuickConfigs = (): ReadonlyArray<QuickConfigControl> => {
   const fits = MASK_COMPOSITE_BACKGROUND_FITS.map((v) => ({ value: v, label: tx(MASK_COMPOSITE_FIT_LABEL_KEYS[v]) }))

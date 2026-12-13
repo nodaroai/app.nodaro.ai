@@ -19,6 +19,16 @@
  *   an edit applied after it when it carries one (an edit then in every
  *   respect: the grant, the deadline, the batch).
  *
+ * - `run_quote`, `run_start`, `run_answer`, `run_stop` (`agent-runs.ts`): an
+ *   agent's Edit with AI run, only where the page hands the session its run
+ *   port. They go in a line of their own, so an edit held for a run's safe
+ *   point never keeps a stop or an answer waiting.
+ *
+ * While an agent's Edit with AI run is going, an edit (an apply, an undo, a
+ * show with an edit; placing added media) waits for the run's next safe point
+ * (`run/gate.ts`), and is refused `run_busy` with nothing applied when none
+ * comes in its time.
+ *
  * Every command that files work under an agent moves that agent's character
  * (`agent-crew.ts`): working while it runs, done for a moment after an edit.
  * A kind this panel does not run is answered `unknown_command` before anything
@@ -30,6 +40,7 @@ import type { AgentCommand } from "./agent-stream"
 import { batchOf, batchRefusal, postBatch } from "./agent-apply"
 import { addMedia } from "./agent-media"
 import { renderFrames } from "./agent-frames"
+import { RUN_EDIT_KINDS, RUN_HANDLERS } from "./agent-runs"
 import { show } from "./agent-show"
 import { undo } from "./agent-undo"
 import { shownText } from "../crew/shown-text"
@@ -39,6 +50,8 @@ import {
   filedAgentOf,
   deadlineOf,
   fail,
+  heldBack,
+  holdForRun,
   isEditCommand,
   isRecord,
   noAnswer,
@@ -55,6 +68,8 @@ export type { AgentActivity } from "./command-kit"
 
 /** Less than this left of a command's budget when its turn comes: it is refused without starting. */
 export const MIN_START_MS = 5_000
+/** A run command is quick and has a short budget: it starts while this much is left. */
+const RUN_MIN_START_MS = 1_000
 const REPLY_RETRY_MS = [500, 1_000, 2_000] as const
 /** An answer is posted for the rest of its command's budget, and never for less than this (a late answer still arrives). */
 export const REPLY_MIN_TIMEOUT_MS = 5_000
@@ -110,7 +125,7 @@ async function apply(args: Readonly<Record<string, unknown>>, ctx: CommandContex
 
 const HANDLERS: Readonly<Record<string, Handler>> = { timeline, apply, undo, add_media: addMedia, frames: renderFrames, show }
 
-/** The command kinds this panel runs: what it tells the server on pairing, rejoin and every heartbeat. */
+/** The command kinds every panel runs: what it tells the server on pairing, rejoin and every heartbeat (with the run kinds once it can run them). */
 export const COMMAND_KINDS_RUN: readonly string[] = Object.keys(HANDLERS)
 
 /** The agent whose character a command moves: a command that files work under an agent (an undo only when it names one), by a well-formed id. */
@@ -134,7 +149,10 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
   let seen: readonly string[] = []
   const seenSet = new Set<string>()
   let chain: Promise<void> = Promise.resolve()
+  /** The run commands' own line: never behind an edit held for a run's safe point. */
+  let runChain: Promise<void> = Promise.resolve()
   let stopped = false
+  const runKind = (kind: string) => !!deps.runs && Object.hasOwn(RUN_HANDLERS, kind)
 
   const remember = (commandId: string) => {
     seen = [...seen, commandId]
@@ -150,15 +168,20 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
 
   async function dispatch(command: AgentCommand, deadline: Deadline): Promise<Outcome> {
     if (!deps.capabilities().includes(AGENT_SESSION_CAPABILITY)) return fail("editor_too_old", "The editor in the tab cannot take agent commands.")
-    const handler = Object.hasOwn(HANDLERS, command.kind) ? HANDLERS[command.kind] : undefined
+    const handler = Object.hasOwn(HANDLERS, command.kind) ? HANDLERS[command.kind] : runKind(command.kind) ? RUN_HANDLERS[command.kind] : undefined
     if (!handler) return fail("unknown_command", `The tab does not know the command "${command.kind}".`)
     if (agentOf(command.args) === null) {
       return fail("invalid_command", "The command names an agent that is not an agent id (lowercase letters, digits and dashes, at most 40). Nothing was done.")
     }
-    if (isEditCommand(command.kind, command.args) && deps.grant !== "edit") return fail("read_only_session", "This session was opened without edit permission.")
+    if ((isEditCommand(command.kind, command.args) || (runKind(command.kind) && RUN_EDIT_KINDS.has(command.kind))) && deps.grant !== "edit") {
+      return fail("read_only_session", "This session was opened without edit permission.")
+    }
     if (!deps.projectOpen()) {
       return fail("project_not_open", "The project this session is for is not the one open in the tab right now (the person may be looking at a saved version). Try again in a moment.")
     }
+    // During an agent's run an edit waits for its safe point (placing added media waits in its own step).
+    const slot = isEditCommand(command.kind, command.args) && command.kind !== "add_media" ? await holdForRun(ctx, deadline) : null
+    if (slot === null && isEditCommand(command.kind, command.args) && command.kind !== "add_media") return heldBack(ctx)
     // Its agent's character works while it runs (once it passed the checks above), and shows it is done after an edit.
     const agent = crewAgentOf(command)
     if (agent) deps.crew?.started(agent)
@@ -167,6 +190,8 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       outcome = await handler(command.args, ctx, deadline)
     } catch {
       outcome = fail("editor_error", "The tab could not carry out the command.")
+    } finally {
+      slot?.release()
     }
     if (agent && !stopped) deps.crew?.finished(agent, { kind: command.kind, edited: outcome.kind === "ok" && isEditCommand(command.kind, command.args) })
     return outcome
@@ -188,6 +213,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
    * (`agent-show.ts`); a kind this panel does not run is answered so whatever its time.
    */
   function tooLateToStart(command: AgentCommand, deadline: Deadline): boolean {
+    if (runKind(command.kind)) return deadline.left() < RUN_MIN_START_MS
     if (command.kind === "show" || !Object.hasOwn(HANDLERS, command.kind)) return false
     // An editor that keeps the deadline refuses a late edit itself, so an edit starts while its commitBy is still ahead.
     const startsAnyway = isEditCommand(command.kind, command.args) && deps.capabilities().includes(AGENT_DEADLINE_CAPABILITY)
@@ -219,9 +245,10 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     run: (command) => {
       if (stopped || seenSet.has(command.commandId)) return
       remember(command.commandId)
-      chain = chain.then(() => handle(command)).catch(() => undefined)
+      if (runKind(command.kind)) runChain = runChain.then(() => handle(command)).catch(() => undefined)
+      else chain = chain.then(() => handle(command)).catch(() => undefined)
     },
-    idle: () => chain,
+    idle: () => Promise.all([chain, runChain]).then(() => undefined),
     stop: () => {
       stopped = true
       stopping.abort()

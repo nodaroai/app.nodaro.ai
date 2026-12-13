@@ -76,10 +76,10 @@ export interface EditorRefusal {
 
 /**
  * What a call does, for the next step its refusal gets when the server wrote none: a read (or a
- * session call) is simply asked again, an edit (apply or undo) is looked for in recent_batches, and
- * a media request in media_adds.
+ * session call, or a quote) is simply asked again, an edit (apply or undo) is looked for in
+ * recent_batches, a media request in media_adds, and a run's start, answer or stop in the run.
  */
-export type EditorCallKind = "read" | "edit" | "add_media"
+export type EditorCallKind = "read" | "edit" | "add_media" | "run"
 
 /** A refusal before any route ran (the rate limiter): nothing was done. */
 const NOTHING_DONE_LIMITED = "Nothing was done: too many requests right now. Wait as long as the message says, then call again."
@@ -93,12 +93,16 @@ const LOOK_BEFORE_RESENDING =
 const LOOK_AT_MEDIA_ADDS =
   "It is not known whether the request reached the editor tab: call get_editor_session and find the newest request in media_adds that lists these asset ids. " +
   "If any of its items reads anything but requested, the tab took it: do not add the files again. Add them again only if no request lists them, or every item of it still reads requested a minute from now."
+/** An unclear failure of a run's start, answer or stop: the run is read first, and no run is started blind. */
+const READ_THE_RUN =
+  "It is not known whether the command reached the run: call get_editor_session (run names the session's newest run) and editor_get_run before doing anything else, " +
+  "and start no other run until it reads an end (done, stopped, failed, declined or interrupted)."
 
 /** The next step for a refusal the server wrote none for: by its status (refused before it ran, or not known), then by what the call does. */
 function fallbackRecovery(status: number, kind: EditorCallKind): string {
   if (status === 429) return NOTHING_DONE_LIMITED
   if (status >= 400 && status < 500) return NOTHING_DONE
-  return kind === "read" ? ASK_AGAIN : kind === "add_media" ? LOOK_AT_MEDIA_ADDS : LOOK_BEFORE_RESENDING
+  return kind === "read" ? ASK_AGAIN : kind === "add_media" ? LOOK_AT_MEDIA_ADDS : kind === "run" ? READ_THE_RUN : LOOK_BEFORE_RESENDING
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null)
@@ -175,3 +179,5 @@ export async function callEditor(
 export const commandsUrl = (sessionId: string): string => `${EDITOR_SESSIONS_URL}/${sessionId}/commands`
 /** The route a session's crew is declared at (PUT). */
 export const crewUrl = (sessionId: string): string => `${EDITOR_SESSIONS_URL}/${sessionId}/crew`
+/** The route a session's Edit with AI runs are quoted and started at (POST), and each run under it. */
+export const runsUrl = (sessionId: string): string => `${EDITOR_SESSIONS_URL}/${sessionId}/runs`

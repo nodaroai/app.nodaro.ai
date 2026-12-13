@@ -60,3 +60,38 @@ export const SHOW_DRAW_MAX_MS = 3_000
 /** Shows a session may send, and crew declarations it may make, a minute. */
 export const SHOWS_PER_MINUTE = 60
 export const CREW_WRITES_PER_MINUTE = 10
+
+/** What an Edit with AI run can do, by the panel's card ids, in the order the run takes them. */
+export const RUN_STEPS = [
+  "pauses",
+  "fillers",
+  "mistakes",
+  "captions",
+  "music",
+  "broll",
+  "titles",
+  "picture",
+  "color",
+  "zoom",
+  "phone",
+  "layout",
+  "cameras",
+  "clips",
+  "trailer",
+  "chapters",
+] as const
+export const RUN_LOOKS = ["warm", "cool", "vivid", "bw"] as const
+export const RUN_LAYOUTS = ["stacked", "side", "grid", "pip"] as const
+export const RUN_TITLE_LOOKS = ["outline", "clean", "sticker"] as const
+/** The counts a run's plan may set, each [min, max], by the route's own name of it. */
+export const RUN_COUNTS = { pictureShots: [1, 6], clips: [1, 6], brollCount: [1, 40], titleCount: [1, 20] } as const
+/** The longest texts a run's plan may carry. */
+export const RUN_MUSIC_STYLE_MAX = 200
+export const RUN_PICTURE_WHAT_MAX = 80
+export const RUN_PICTURE_INSTRUCTION_MAX = 300
+export const RUN_ID_PATTERN = /^run_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const QUOTE_ID_PATTERN = /^q_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** Quotes and starts a session may ask for a minute, together. */
+export const RUNS_PER_MINUTE = 20
+/** A quote may be started this long after it was made, once. */
+export const QUOTE_TTL_S = 600

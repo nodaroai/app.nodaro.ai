@@ -155,8 +155,10 @@ import {
   withFaceMeshFor,
   withFaceMeshMinFaceHeightFor,
   withFaceMeshPartsFor,
+  withBlurStrengthFor,
   withFaceGrowFor,
   withFillNoneFor,
+  withFillSolidFor,
   type FaceMasking,
 } from "../cast-swap-face-masking.js"
 import { engineDrawsFaceMeshLayers, withFaceMeshLayersFor } from "../cast-swap-face-mesh-layers.js"
@@ -1898,10 +1900,16 @@ function assertNotLeaseKey(key: string): void {
  * lines and the face grow only where they change what is drawn AND the engine declares them —
  * else no key, exactly the setting before each existed. The fill `"none"`
  * first (`withFillNoneFor`): to an engine that cannot draw it (or the face
- * mesh) the whole entry is `{ mode: "off" }`, never a blur. A new object.
+ * mesh) the whole entry is `{ mode: "off" }`, never a blur. The fill
+ * `"solid"` to an engine that does not list it (`castSwap.maskFills`) goes
+ * without the key, so that engine's default blur still covers the faces
+ * (`withFillSolidFor`), and a blur above what the engine takes
+ * (`castSwap.blurStrengthPctMax`, else 5 %) goes as that heaviest blur
+ * (`withBlurStrengthFor`): an older engine's strict schema would refuse the
+ * whole entry for either, and that engine would mask nothing. A new object.
  */
 function forLoadedEngine<T extends FaceMasking>(m: T, drawsFaceMesh: boolean, cs: ReturnType<typeof getPluginSupports>["castSwap"]): T {
-  const fill = withFillNoneFor(m, cs, drawsFaceMesh)
+  const fill = withBlurStrengthFor(withFillSolidFor(withFillNoneFor(m, cs, drawsFaceMesh), cs), cs)
   const parts = withFaceMeshPartsFor(withDepthBlurFor(withDepthModelSizeFor(withDepthColormapFor(withFaceMeshFor(fill, drawsFaceMesh), cs), cs), cs), cs)
   return withFaceGrowFor(withFaceMeshMinFaceHeightFor(withFaceMeshLayersFor(parts, cs), cs), cs)
 }
@@ -2837,7 +2845,9 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         // blur and the face mesh's parts the same way (`castSwap.depthModelSizes`, `castSwap.depthBlur` /
         // `castSwap.depthFillBlur`, `castSwap.faceMeshParts`): only where they change what is drawn, and only to an
         // engine that declares them. A fill "none" entry to an engine without `castSwap.maskFillNone` (or the face
-        // mesh) is `{ mode: "off" }`: the faces as filmed, never a blur.
+        // mesh) is `{ mode: "off" }`: the faces as filmed, never a blur. A fill "solid" to an engine without it in
+        // `castSwap.maskFills` goes without the fill (its default blur), and a blur above `castSwap.blurStrengthPctMax`
+        // (else 5 %) as that heaviest blur.
         if (!masking) return null
         const draws = loadedEngineDrawsFaceMesh()
         const cs = getPluginSupports().castSwap

@@ -92,7 +92,7 @@ import type {
   AdminTrendFaceMaskingZone,
   AdminTrendFullDepthScene,
 } from "@/lib/api"
-import { DEPTH_BLUR_BOUNDS, FACE_MASKING_BOUNDS, FACE_MASKING_DEFAULTS, ZONE_SIDES, maskingUsesBlur } from "../model"
+import { DEPTH_BLUR_BOUNDS, FACE_MASKING_BOUNDS, FACE_MASKING_DEFAULTS, TREND_BLUR_STRENGTH_PCT_BOUNDS, ZONE_SIDES, maskingUsesBlur } from "../model"
 import {
   DEPTH_COLORMAPS,
   DEPTH_MODEL_SIZES,
@@ -108,6 +108,7 @@ import {
   someEngineDrawsFaceMesh,
   someEngineDrawsRoleOutlines,
   type FaceMeshMinFaceHeightMissing,
+  type PreciseValueMissing,
 } from "../clip-preparation"
 import { FullDepthSceneSelect } from "./FullDepthSceneSelect"
 import { FaceMeshLinesChoice } from "./FaceMeshLinesChoice"
@@ -140,7 +141,22 @@ const FILLS: ReadonlyArray<{ value: AdminTrendFaceMaskingFill; label: string }> 
   { value: "depth", label: "Depth colors" },
   // Admin → Video Remake only (`fillNoneMissingIn`): never offered in a trend's editor.
   { value: "none", label: "None (faces as filmed, face mesh only)" },
+  // Admin → Video Remake's Precise column only (`fillSolidMissing`): never offered in a trend's editor.
+  { value: "solid", label: "Solid grey" },
 ]
+
+/** The names of environments that cannot take a value, by engine then platform, each once. */
+const lackingOf = (missing: PreciseValueMissing | undefined): string[] => [...new Set([...(missing?.engine ?? []), ...(missing?.platform ?? [])])]
+
+/** Why a value cannot be saved yet: the engines that cannot draw it, and the platforms that do not take it. */
+function preciseValueLackingSentence(missing: PreciseValueMissing, engineCannot: string, platformCannot: string): string {
+  const parts = [
+    ...(missing.engine.length > 0 ? [`The Cast Swap engine of ${missing.engine.join(", ")} ${engineCannot} yet`] : []),
+    ...(missing.platform.length > 0 ? [`the platform of ${missing.platform.join(", ")} ${platformCannot} yet`] : []),
+  ]
+  const said = parts.join(", and ")
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}, and this setting is shared by every environment`
+}
 
 const COLORMAP_LABELS: Readonly<Record<VideoDepthColormap, string>> = {
   grayscale: "Grayscale",
@@ -259,6 +275,23 @@ interface Props {
    * such control.
    */
   readonly depthFillBlurMissingIn?: readonly string[]
+  /**
+   * Admin → Video Remake's Precise column: offer the fill Solid (the faces
+   * covered with one flat grey), naming the environments whose engine or
+   * platform cannot take it yet (`fillSolidMissing`). Left out (a trend's
+   * editor, the Motion column): not offered.
+   */
+  readonly fillSolidMissing?: PreciseValueMissing
+  /**
+   * Admin → Video Remake's Precise column: the blur strength's heavier bound
+   * (`PRECISE_BLUR_STRENGTH_PCT_BOUNDS`, up to 20 %), and for a value, the
+   * environments whose engine or platform cannot take it yet
+   * (`environmentsThatCannotBlurTo`). Left out: a trend's bound, 0.1–5 %.
+   */
+  readonly heavyBlur?: {
+    readonly bounds: readonly [number, number]
+    readonly missingFor: (pct: number) => PreciseValueMissing | undefined
+  }
   /** The source clip's length, when known: Full depth's original scene takes up to 27.5 s. */
   readonly clipSec?: number
   /** Each environment's engine, as reported (Full depth's scene names those that can't take it). */
@@ -285,6 +318,8 @@ export function FaceMaskingEditor({
   faceMeshMinFaceHeightMissing,
   fillNoneMissingIn,
   depthFillBlurMissingIn,
+  fillSolidMissing,
+  heavyBlur,
   clipSec,
   envs,
   offerRoleOutlines = false,
@@ -337,7 +372,18 @@ export function FaceMaskingEditor({
   const fillNone = source === "faces" && fill === "none"
   const fillNoneShown = source === "faces" && (fillNoneMissingIn !== undefined || fill === "none")
   const fillNoneUnsupported = (fillNoneMissingIn?.length ?? 0) > 0
-  const fills = FILLS.filter((f) => f.value !== "none" || fillNoneShown)
+  // The fill Solid (the Precise column's Faces hidden): offered once every environment's engine draws it and its
+  // platform takes it; one already chosen stays shown, to be set back.
+  const fillSolid = source === "faces" && fill === "solid"
+  const fillSolidShown = source === "faces" && (fillSolidMissing !== undefined || fill === "solid")
+  const fillSolidLacking = lackingOf(fillSolidMissing)
+  const fills = FILLS.filter((f) => (f.value !== "none" || fillNoneShown) && (f.value !== "solid" || fillSolidShown))
+  // The blur strength's bound: the Precise column's heavier one, else a trend's. A value some environment cannot take
+  // yet is named (the server refuses the save otherwise).
+  const blurBounds = heavyBlur?.bounds ?? TREND_BLUR_STRENGTH_PCT_BOUNDS
+  const blurPct = value?.blurStrengthPct
+  const blurMissing = heavyBlur && typeof blurPct === "number" ? heavyBlur.missingFor(blurPct) : undefined
+  const blurLacking = lackingOf(blurMissing)
   // Role outlines: a trend's, Faces hidden only. One already on stays shown (and can be turned off).
   const outlinesOn = value?.roleOutlines === true
   const outlinesUnsupported = !someEngineDrawsRoleOutlines(envs)
@@ -431,15 +477,18 @@ export function FaceMaskingEditor({
               // None draws only the face mesh: choosing it turns the mesh on (the server refuses None without it).
               onValueChange={(f) => set(f === "none" ? { fill: "none", faceMesh: true } : { fill: f as AdminTrendFaceMaskingFill })}
             >
-              <SelectTrigger id={fillId} className="h-9" aria-describedby={fillNone ? `${fillId}-hint` : undefined}>
+              <SelectTrigger id={fillId} className="h-9" aria-describedby={fillNone ? `${fillId}-hint` : fillSolid ? `${fillId}-solid-hint` : undefined}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {fills.map((f) => (
-                  <SelectItem key={f.value} value={f.value} disabled={f.value === "none" && fillNoneUnsupported && !fillNone}>
-                    {f.value === "none" && fillNoneUnsupported && !fillNone ? `${f.label} (not supported yet: ${fillNoneMissingIn!.join(", ")})` : f.label}
-                  </SelectItem>
-                ))}
+                {fills.map((f) => {
+                  const lacking = f.value === "none" ? (fillNoneUnsupported && !fillNone ? fillNoneMissingIn! : []) : f.value === "solid" && !fillSolid ? fillSolidLacking : []
+                  return (
+                    <SelectItem key={f.value} value={f.value} disabled={lacking.length > 0}>
+                      {lacking.length > 0 ? `${f.label} (not supported yet: ${lacking.join(", ")})` : f.label}
+                    </SelectItem>
+                  )
+                })}
               </SelectContent>
             </Select>
             {fillNone && (
@@ -450,6 +499,16 @@ export function FaceMaskingEditor({
             {fillNone && fillNoneUnsupported && (
               <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
                 {`The Cast Swap engine of ${fillNoneMissingIn!.join(", ")} cannot keep the faces as filmed with only the face mesh yet, and this setting is shared by every environment: choose Blur or Depth colors to save.`}
+              </span>
+            )}
+            {fillSolid && (
+              <span id={`${fillId}-solid-hint`} className="text-xs text-muted-foreground">
+                The faces are covered with one flat grey: nothing of them is left for the video model to read.
+              </span>
+            )}
+            {fillSolid && fillSolidLacking.length > 0 && (
+              <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                {`${preciseValueLackingSentence(fillSolidMissing!, "cannot cover the faces with a solid grey", "does not take it")}: choose another fill to save.`}
               </span>
             )}
           </div>
@@ -725,15 +784,22 @@ export function FaceMaskingEditor({
               onChange={(v) => set({ maxFaceHeightPct: v })}
             />
             {!keepPeople && maskingUsesBlur({ fill }) && (
-              <NumberField
-                label="Blur strength (%)"
-                help="Of the frame's width, for the blur fill."
-                value={value?.blurStrengthPct}
-                placeholder={FACE_MASKING_DEFAULTS.blurStrengthPct}
-                bounds={FACE_MASKING_BOUNDS.blurStrengthPct}
-                step={0.1}
-                onChange={(v) => set({ blurStrengthPct: v })}
-              />
+              <div className="flex flex-col gap-1">
+                <NumberField
+                  label="Blur strength (%)"
+                  help="Of the frame's width, for the blur fill."
+                  value={value?.blurStrengthPct}
+                  placeholder={FACE_MASKING_DEFAULTS.blurStrengthPct}
+                  bounds={blurBounds}
+                  step={0.1}
+                  onChange={(v) => set({ blurStrengthPct: v })}
+                />
+                {blurMissing && blurLacking.length > 0 && (
+                  <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                    {`${preciseValueLackingSentence(blurMissing, `cannot blur faces by ${blurPct} %`, `does not take a blur above ${TREND_BLUR_STRENGTH_PCT_BOUNDS[1]} %`)}: lower the blur strength to save.`}
+                  </span>
+                )}
+              </div>
             )}
             <NumberField
               label="Detection threshold"

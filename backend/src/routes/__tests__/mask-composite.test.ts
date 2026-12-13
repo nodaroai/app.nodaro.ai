@@ -143,7 +143,7 @@ describe("POST /v1/mask-composite", () => {
       expect(videoQueue.add).not.toHaveBeenCalled()
     })
 
-    it.each(["pixelate", "blur"] as const)("%s runs without a foreground, measuring and pricing the background", async (fill) => {
+    it.each(["pixelate", "blur", "solid"] as const)("%s runs without a foreground, measuring and pricing the background", async (fill) => {
       probe.mockResolvedValue({ width: 1280, height: 720, durationSeconds: 21, fps: 30 })
       const res = await post({ ...NO_FG, fill, userId: USER })
       expect(res.statusCode).toBe(200)
@@ -196,12 +196,25 @@ describe("POST /v1/mask-composite", () => {
       expect((await post({ ...NO_FG, fill: "blur", blurStrengthPct: 5, userId: USER })).statusCode).toBe(200)
       expect(videoQueue.add).toHaveBeenLastCalledWith("mask-composite", expect.objectContaining({ pixelSizePct: 1.25, blurStrengthPct: 5 }))
       expect((await post({ ...NO_FG, fill: "blur", blurStrengthPct: 0.1, pixelSizePct: 10, userId: USER })).statusCode).toBe(200)
+      // Up to 20 % of the width.
+      expect((await post({ ...NO_FG, fill: "blur", blurStrengthPct: 20, userId: USER })).statusCode).toBe(200)
+      expect(videoQueue.add).toHaveBeenLastCalledWith("mask-composite", expect.objectContaining({ fill: "blur", blurStrengthPct: 20 }))
+      expect((await post({ ...NO_FG, fill: "blur", blurStrengthPct: 12.5, userId: USER })).statusCode).toBe(200)
+    })
+
+    it("solid takes no setting of its own, and is priced as the other background fills (the same one-unit row)", async () => {
+      probe.mockResolvedValue({ width: 1280, height: 720, durationSeconds: 21, fps: 30 })
+      expect((await post({ ...NO_FG, fill: "solid", userId: USER })).statusCode).toBe(200)
+      const solidCredits = guardedCredits
+      expect(videoQueue.add).toHaveBeenLastCalledWith("mask-composite", expect.objectContaining({ fill: "solid", backgroundUrl: URLS.backgroundUrl }))
+      expect((await post({ ...NO_FG, fill: "blur", userId: USER })).statusCode).toBe(200)
+      expect(guardedCredits).toBe(solidCredits)
     })
 
     it("refuses an unknown fill and out-of-bounds pixelSizePct / blurStrengthPct", async () => {
       expect((await post({ ...URLS, fill: "mosaic", userId: USER })).statusCode).toBe(400)
       for (const pixelSizePct of [0.1, 10.5, "2"]) expect((await post({ ...NO_FG, fill: "pixelate", pixelSizePct, userId: USER })).statusCode).toBe(400)
-      for (const blurStrengthPct of [0, 5.5, "2"]) expect((await post({ ...NO_FG, fill: "blur", blurStrengthPct, userId: USER })).statusCode).toBe(400)
+      for (const blurStrengthPct of [0, 20.5, 21, "2"]) expect((await post({ ...NO_FG, fill: "blur", blurStrengthPct, userId: USER })).statusCode).toBe(400)
       expect(videoQueue.add).not.toHaveBeenCalled()
     })
   })

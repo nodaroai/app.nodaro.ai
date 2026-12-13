@@ -48,7 +48,8 @@ export function quoteFor(env: RunEnv, total: number, opts: { plan?: RunPlan; vid
     willDo: plan.steps.map((step) => ({ step, agent: "cutter" })),
     cannot: [],
     alreadyDone: [],
-    parts: total > 0 ? [{ part: "listen", credits: total, estimate: opts.estimate ?? false }] : [],
+    parts: total > 0 ? [{ part: "listen", credits: total, estimate: opts.estimate ?? false, price: { kind: "fixed", items: [{ creditId: "elevenlabs-stt", count: 1 }] } }] : [],
+    unpriced: [],
     total,
     estimate: opts.estimate ?? false,
     createdAt: env.clock.now,
@@ -346,7 +347,7 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     expect((await quoteAndStart(env, runs, sessionId, 0)).started).toMatchObject({ state: "starting" })
   })
 
-  it("a run declined while starting with no job started is credited back; one that started a job keeps its debit", async () => {
+  it("a run declined while starting is credited back only when no hold was ever claimed for it (the server's record, never the report's job list)", async () => {
     const env = envOf()
     const { sessions, runs } = env.makeStores()
     const { sessionId } = await pairedSession(sessions)
@@ -354,20 +355,42 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     const a = await quoteAndStart(env, runs, sessionId, 30)
     await runs.report(sessionId, a.runId, reportOf(1, "declined", 0))
     expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(0)
+    // The report names jobs, but no hold was claimed for the run: nothing paid ran.
     const b = await quoteAndStart(env, runs, sessionId, 30)
     await runs.report(sessionId, b.runId, reportOf(1, "declined", 2))
-    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(30)
-    // A run any earlier report said started a job is never credited back by a later report naming none.
+    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(0)
+    // A hold was claimed (the claim writes the run's `cv` in the same step), whatever the report names: the debit stays
+    // until its holds settle (RUN_SETTLE_SCRIPT gives back what it did not use).
+    const claimed = await quoteAndStart(env, runs, sessionId, 10)
+    await env.hset(sessions.keys.runs(sessionId), `r:${claimed.runId}:cv`, "1")
+    await runs.report(sessionId, claimed.runId, reportOf(1, "declined", 0))
+    expect((await runs.runOf(sessionId, claimed.runId))!.reserved).toBe(10)
+    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(10)
+    await expectBalanced(env, sessions, sessionId, "declined after a claim")
+    // Declined after it was reported going: the debit stays.
     const started = await quoteAndStart(env, runs, sessionId, 10)
     await runs.report(sessionId, started.runId, reportOf(1, "working", 1))
     await runs.report(sessionId, started.runId, reportOf(2, "declined", 0))
     expect((await runs.runOf(sessionId, started.runId))!.reserved).toBe(10)
-    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(40)
-    await expectBalanced(env, sessions, sessionId, "declined after jobs")
+    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(20)
     // Stopped, failed or done: the debit stays, as jobs it started may still be charged.
     const c = await quoteAndStart(env, runs, sessionId, 20)
     await runs.report(sessionId, c.runId, reportOf(1, "stopped", 0))
-    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(60)
+    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(40)
+    await expectBalanced(env, sessions, sessionId, "after")
+  })
+
+  it("a run the tab refused to start that claimed a hold keeps its debit until its holds settle", async () => {
+    const env = envOf()
+    const { sessions, runs } = env.makeStores()
+    const { sessionId } = await pairedSession(sessions)
+    await runs.allow(sessionId, 100, null)
+    const run = await quoteAndStart(env, runs, sessionId, 30)
+    await env.hset(sessions.keys.runs(sessionId), `r:${run.runId}:cv`, "2")
+    await runs.abort(sessionId, run.runId, "quote_changed")
+    expect(await runs.runOf(sessionId, run.runId)).toMatchObject({ state: "failed", reserved: 30 })
+    expect((await runs.sessionRuns(sessionId)).limit.spent).toBe(30)
+    await expectBalanced(env, sessions, sessionId)
   })
 
   it("a run the tab refused to start is credited back; one that never reached the tab gets its quote again", async () => {
@@ -480,7 +503,7 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
     await expectBalanced(env, sessions, sessionId, "others")
   })
 
-  it("whatever order quotes, starts, Allows, answers, un-answers, reports, aborts, interrupts, stops of a waiting run and runs turned off come in, nothing is debited past the limit and every credit-back is one the run held", async () => {
+  it("whatever order quotes, starts, Allows, answers, un-answers, reports, aborts, interrupts, stops of a waiting run, runs turned off and give-backs of ended runs come in, nothing is debited past the limit, every credit-back is one the run held, and a give-back never raises a debit", async () => {
     const env = envOf()
     const { sessions, runs } = env.makeStores()
     const states = ["reading", "working", "awaiting_answer", ...RUN_END_STATES] as const
@@ -500,7 +523,18 @@ export function runStoreContract(envOf: () => RunEnv, opts: { randomRounds: numb
       let limitsSet: number[] = []
       const step = async (): Promise<string> => {
         const runId = made.length > 0 && random() < 0.8 ? made.at(-1)! : made.length > 0 ? pick(made) : newRunId()
-        switch (pick(["allow", "allowRun", "start", "start", "report", "ask", "answer", "unanswer", "abort", "interrupt", "stopWaiting", "switchOff"] as const)) {
+        switch (pick(["allow", "allowRun", "start", "start", "report", "ask", "answer", "unanswer", "abort", "interrupt", "stopWaiting", "switchOff", "settle"] as const)) {
+          case "settle": {
+            const before = await runs.runOf(sessionId, runId)
+            const charged = pick([0, 5, 30, 200])
+            const settled = await runs.settle(sessionId, runId, charged, 0)
+            const after = await runs.runOf(sessionId, runId)
+            if (before && after) expect(after.reserved, `settle ${JSON.stringify(settled)}`).toBeLessThanOrEqual(before.reserved)
+            if ("state" in settled && settled.state === "given_back") expect(after?.reserved).toBe(charged)
+            // Only an ended run is settled (an end is final: read after the step, whatever ran beside it).
+            if ("state" in settled && (settled.state === "given_back" || settled.state === "kept")) expect(RUN_END_STATES.includes(after?.state as never), after?.state).toBe(true)
+            return "settle"
+          }
           case "allow": {
             const credits = pick([0, 30, 70, 100, 250])
             limitsSet.push(credits)

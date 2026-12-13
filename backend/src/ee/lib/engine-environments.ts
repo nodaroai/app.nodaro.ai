@@ -142,6 +142,23 @@ export interface PlatformSupports {
    * reads the row.
    */
   readonly faceGrow?: boolean
+  /**
+   * The Precise setting's fill `"solid"` (`faceMasking.fill`, decided
+   * 2026-12-13, lib/cast-swap-face-masking.ts): its Precise schema takes the
+   * value, and it is sent to an engine that lists it in `castSwap.maskFills`.
+   * A build from before refuses the value, and with it the engine's whole
+   * Precise entry (that engine's direct runs then mask nothing), when it
+   * reads the row.
+   */
+  readonly preciseFillSolid?: boolean
+  /**
+   * The Precise setting's blur above 5 % (`faceMasking.blurStrengthPct` up
+   * to 20, decided 2026-12-13): its Precise schema takes it, and it is sent no
+   * higher than the engine's `castSwap.blurStrengthPctMax`. A build from
+   * before refuses it, and with it the engine's whole Precise entry, when it
+   * reads the row.
+   */
+  readonly preciseBlurStrength20?: boolean
 }
 
 /** This build's `PlatformSupports`, claimed by the heartbeat (frozen: a fact about this build). */
@@ -159,6 +176,8 @@ export const PLATFORM_SUPPORTS: PlatformSupports = Object.freeze({
   previzPromptParts: true,
   roleFace: true,
   faceGrow: true,
+  preciseFillSolid: true,
+  preciseBlurStrength20: true,
 })
 
 /**

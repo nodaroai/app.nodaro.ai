@@ -5,7 +5,8 @@ import {
   renderToolParametersDoc,
   toolsDocProblems,
 } from "../../../scripts/lib/gen-skills/render-mcp-tools.js"
-import type { ToolGate, ToolSurface } from "../../../scripts/lib/gen-skills/tool-surface.js"
+import { DOCUMENTED_EDITOR_AGENT_FEATURES, captureEnv, type ToolGate, type ToolSurface } from "../../../scripts/lib/gen-skills/tool-surface.js"
+import { EDITOR_AGENT_FEATURE_NAMES } from "../../lib/config.js"
 
 /** A tool's input exactly as the capture records it: zod → JSON Schema. */
 function input(shape: z.ZodRawShape): Record<string, unknown> {
@@ -140,6 +141,51 @@ describe("renderScopesBlock", () => {
   it("names the scopes a tool needs any one of", () => {
     const anyOf = surface("cloud", { read_thing: [{ any: ["workflows:read", "workflows:write"] }, {}] })
     expect(renderScopesBlock(anyOf, anyOf)).toContain("| any of `workflows:read`, `workflows:write` | `read_thing` |")
+  })
+})
+
+describe("tools offered only with an editor agent feature (EDITOR_AGENT_FEATURES)", () => {
+  /** A Cloud surface captured with both features on, its crew and run tools marked as the capture marks them. */
+  const featured: ToolSurface = {
+    ...surface("cloud", {
+      editor_get_run: [{ all: ["workflows:read"] }, {}],
+      editor_set_crew: [{ all: ["workflows:read"] }, {}],
+      editor_run_ai_edit: [{ all: ["workflows:read", "workflows:write"] }, {}],
+      open_editor_session: [{ all: ["workflows:read"] }, {}],
+    }),
+    features: ["crew", "runs"],
+  }
+  featured.tools.editor_set_crew!.features = ["crew"]
+  featured.tools.editor_get_run!.features = ["runs"]
+  featured.tools.editor_run_ai_edit!.features = ["runs"]
+  const none = surface("community", {})
+
+  it("the parameter page says, per tool, which feature it needs, and that none is on by default", () => {
+    const doc = renderToolParametersDoc(featured, none)
+    expect(doc).toContain("every editor agent feature on")
+    expect(doc).toContain("none is on by default")
+    expect(doc).toContain("## `editor_set_crew`\n\nNeeds `workflows:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `crew`.\n")
+    expect(doc).toContain("## `editor_run_ai_edit`\n\nNeeds `workflows:read` and `workflows:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `runs`.\n")
+    expect(doc).toContain("## `open_editor_session`\n\nNeeds `workflows:read` · Nodaro Cloud only.\n")
+  })
+
+  it("the Scopes table marks each such tool with its feature's mark, and the legend names the feature", () => {
+    const block = renderScopesBlock(featured, none)
+    expect(block).toContain("| `workflows:read` | `editor_get_run`†§, `editor_set_crew`†‡, `open_editor_session`† |")
+    expect(block).toContain("`editor_run_ai_edit`†§")
+    expect(block).toContain("‡ Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `crew`")
+    expect(block).toContain("§ Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `runs`")
+  })
+
+  it("a surface whose tools need no feature renders exactly as before: no mark, no legend, the old intro", () => {
+    expect(renderScopesBlock(cloud, community)).not.toMatch(/[‡§]|EDITOR_AGENT_FEATURES/)
+    expect(renderToolParametersDoc(cloud, community)).not.toMatch(/EDITOR_AGENT_FEATURES|editor agent feature/)
+  })
+
+  it("the Cloud docs are captured with every editor agent feature on, so a new feature's tools are captured and marked", () => {
+    expect([...DOCUMENTED_EDITOR_AGENT_FEATURES]).toEqual([...EDITOR_AGENT_FEATURE_NAMES])
+    expect(captureEnv("cloud", "/no.env", "http://db").EDITOR_AGENT_FEATURES).toBe(EDITOR_AGENT_FEATURE_NAMES.join(","))
+    expect(captureEnv("community", "/no.env", "http://db").EDITOR_AGENT_FEATURES).toBeUndefined()
   })
 })
 

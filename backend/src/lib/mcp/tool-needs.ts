@@ -33,7 +33,9 @@ import { PODCAST_PACK_TOOLS } from "../use-case/pack-price.js"
  *     stopping or removing it stays possible however the offer changes), a
  *     document or catalog (what it describes is judged where it runs), an
  *     upload, a session, the balance, a saved graph run (each node is judged
- *     when it runs).
+ *     when it runs), an Edit with AI run in the person's editor tab, started
+ *     or answered (each of its parts is a job its own route judges when the
+ *     run starts it).
  *  A tool whose every call imports a link to outside content needs link
  *  imports; one that only makes sense with one model family needs a model of
  *  it (`modelFamily`, judged only where the deployment restricts models, as
@@ -79,6 +81,14 @@ const UPLOAD = "hands out an upload of the caller's own file and runs no node"
 const ACCOUNT = "reads the caller's balance or account"
 const DIAGNOSTIC = "a connectivity check"
 const EDITOR_TAB = "acts in the person's own open editor tab and runs no node"
+/**
+ * An Edit with AI run starts several nodes' jobs (transcription, music, images, video edits, face tracking, the
+ * edit plan, the podcast pack, structured text calls), one per part the run's plan asks for. Like a saved graph's
+ * nodes, each is judged by its own route's door when the panel starts it, and a part refused there fails alone,
+ * as it does in the person's own run; listing the tool only where every one of them is offered would take the
+ * whole run away for one withheld part.
+ */
+const EDIT_RUN = "starts an Edit with AI run in the person's own editor tab, or answers its question (a yes can add a paid part); each part is a job its own route judges when the run starts it"
 
 /** Recast renders a Generate Video Pro run; every Recast route follows that node (lib/route-node-gate.ts). */
 const RECAST = needs(["generate-video-pro"], "prepares a Recast run, which Generate Video Pro renders")
@@ -204,6 +214,10 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   editor_add_media: none(EDITOR_TAB),
   editor_set_crew: none(EDITOR_TAB),
   editor_show: none(EDITOR_TAB),
+  editor_run_ai_edit: none(EDIT_RUN),
+  editor_get_run: none(MADE),
+  editor_answer_run: none(EDIT_RUN),
+  editor_stop_run: none(MADE),
 
   // ── Entities: the library is the caller's; making a sheet runs the node ──
   list_characters: none(READ),

@@ -194,8 +194,8 @@ function useBuild(build: Build): void {
   h.cloud = build !== "community"
   h.orgs = extras
   ;(config as unknown as { SCENE3D_ADVANCED_ENABLED: boolean }).SCENE3D_ADVANCED_ENABLED = extras
-  // The editor crew and show tools (EDITOR_AGENT_FEATURES=crew) register only where a deployment turns them on.
-  ;(config as unknown as { EDITOR_AGENT_FEATURES: string[] }).EDITOR_AGENT_FEATURES = extras ? ["crew"] : []
+  // The editor crew, show and run tools (EDITOR_AGENT_FEATURES=crew,runs) register only where a deployment turns them on.
+  ;(config as unknown as { EDITOR_AGENT_FEATURES: string[] }).EDITOR_AGENT_FEATURES = extras ? ["crew", "runs"] : []
   if (extras) standInPlugin()
   else {
     setPluginServices({} as never)

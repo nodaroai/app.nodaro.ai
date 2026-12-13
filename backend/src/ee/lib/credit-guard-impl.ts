@@ -29,9 +29,14 @@ import { getWelcomeOfferConfig } from "./welcome-offer-config.js"
 import { consentBlockExempt, sendConsentRequired } from "./welcome-consent-gate.js"
 import { LlmUnpricedModelError } from "../billing/llm-metered.js"
 import { abandonFirstRemakeCover, firstRemakeAdmit, firstRemakeCoverAvailable, pendingFirstRemakeCover, takeFirstRemakeOffer } from "./first-remake-offer.js"
-import { trustedPluginParentJobId } from "../../lib/job-submission-context.js"
+import { createsChildJob, jobSubmissionParentJobId, trustedPluginParentJobId } from "../../lib/job-submission-context.js"
 import { sendLlmModelUnpriced } from "../billing/llm-unpriced-reply.js"
 import { replyIfRouteRefused } from "../../lib/video-route-refusal.js"
+import { EDITOR_RUN_UNVERIFIABLE_BODY, editorAgentRunAtHold, runPartRefusedBody } from "../../lib/editor-agent-run.js"
+import { runPartsOfRoute } from "./editor-agent/run-parts.js"
+import { editorAgentFeatureOn } from "../../lib/config.js"
+import { AGENT_RUN_MARK_FAILED_BODY, AgentRunMarkError } from "../billing/agent-run-cap.js"
+import { jobSourceColumns } from "../../lib/job-source.js"
 
 /** 403 body code when an extension-granted account has not consented yet. */
 export { CONSENT_REQUIRED_CODE } from "./consent-required.js"
@@ -680,6 +685,16 @@ async function workspaceAffords(
 export const ROUTED_RESERVATION_MARK = "video_route"
 
 /** Marks a usage log as a routed video reservation. Never throws: a missed mark leaves the policy row to decide, as before. */
+/** The parent of the child job this request creates (a step a worker starts on its own hold), else undefined. */
+function childParentJobId(req: FastifyRequest): string | undefined {
+  if (!createsChildJob(req)) return undefined
+  try {
+    return jobSubmissionParentJobId(req)
+  } catch {
+    return undefined
+  }
+}
+
 async function markRoutedReservation(usageLogId: string, jobId: string): Promise<void> {
   try {
     const { data, error } = await supabase.from("usage_logs").select("metadata").eq("id", usageLogId).maybeSingle()
@@ -718,6 +733,24 @@ export async function reserveCreditsForJobImpl(
   }
 
   const routeName = req.url.split("?")[0] ?? "unknown"
+
+  // A run label this request carried that did not check out, or a checked run named on a
+  // route no part of a run is started on (lib/editor-agent-run.ts): refused HERE, where the
+  // request would hold, before anything is admitted or held. A request that reserves nothing
+  // (a read, an upload) never gets here and goes on. A labelled request the seam's hook never
+  // saw is checked here, the same way; nothing is read for a request without a label.
+  const atHold = await editorAgentRunAtHold(req)
+  const labelledRun = atHold && "run" in atHold ? atHold.run : null
+  if ((atHold && !("run" in atHold)) || (labelledRun && runPartsOfRoute(req.routeOptions?.url ?? routeName).length === 0)) {
+    if (!options?.oncePerJob && !options?.retainJobOnFailure) await supabase.from("jobs").delete().eq("id", jobId)
+    if (atHold && "unverifiable" in atHold) {
+      reply.status(503).header("retry-after", "2").send(EDITOR_RUN_UNVERIFIABLE_BODY)
+    } else {
+      const refused = atHold && "refused" in atHold ? atHold.refused : null
+      reply.status(409).send(runPartRefusedBody(refused?.runId ?? labelledRun?.runId ?? null, refused?.refused ?? "not_a_run_route"))
+    }
+    return undefined
+  }
 
   // A routable video model the admin put on the alternate route
   // (video-route-admission.ts): the route is decided and stored on the job
@@ -771,7 +804,36 @@ export async function reserveCreditsForJobImpl(
     return undefined
   }
 
+  // A job of an agent-started editor run the server checked for this request
+  // (lib/editor-agent-run.ts): its hold is claimed for one of the run's quoted
+  // parts BEFORE it is reserved, at what it will hold (editor-agent/run-job-binding.ts).
+  // A job the run's quote does not cover is refused here, with nothing held. So is a
+  // CHILD job a job of the run's starts from its worker (a step on its own hold): it
+  // takes its parent's run from the parent's own hold, and is claimed under the
+  // parent's part as a side hold is. Loaded only for a labelled request, or a child
+  // while runs are on; every other request reads and writes nothing more.
+  // Asked only of a request that creates a child job: whether runs are on is read for nothing else.
+  const childOf = labelledRun ? undefined : childParentJobId(req)
+  const parentJobId = childOf !== undefined && editorAgentFeatureOn("runs") ? childOf : undefined
+  let binding: typeof import("./editor-agent/run-job-binding.js") | null = null
+  let runClaim: import("./editor-agent/run-job-binding.js").RunClaimHandle | undefined
+  // The hold THIS call made (not one a once-per-job reservation replayed): the only one a run refusal releases.
+  let ownHold: string | undefined
   try {
+    // Inside the try: a module that cannot load fails the request through the catch below, which cleans up.
+    if (labelledRun || parentJobId) binding = await import("./editor-agent/run-job-binding.js")
+    const parentRun = parentJobId && binding ? await binding.parentAgentRunOf(parentJobId, userId) : null
+    const agentRun = labelledRun ?? parentRun
+    if (agentRun && binding) {
+      const credits = await CreditsService.reservationCredits(modelIdentifier, holdCredits ?? req.creditReservation?.creditOverride)
+      runClaim = await binding.claimForAgentRun(agentRun, {
+        ...(parentRun && parentJobId ? { besideKey: parentJobId } : { route: req.routeOptions?.url ?? routeName }),
+        userId,
+        credits,
+        claimKey: jobId,
+        creditId: modelIdentifier,
+      })
+    }
     const reservation = await CreditsService.reserveCredits(
       userId,
       jobId,
@@ -804,6 +866,7 @@ export async function reserveCreditsForJobImpl(
         ...(consentBlockExempt(req) ? { consentPendingAllowed: true } : {}),
       },
     )
+    if (reservation.replayed !== true) ownHold = reservation.usageLogId
 
     if (!options?.oncePerJob) await supabase
       .from("jobs")
@@ -813,6 +876,23 @@ export async function reserveCreditsForJobImpl(
         should_watermark: reservation.watermark,
       })
       .eq("id", jobId)
+
+    // A job of an agent's run is bound to its claim as soon as its hold stands, BEFORE any
+    // route takes the run (below): the claim names the hold, the hold is marked so no settle
+    // charges it more than what was held, and the job names the run's app. One that cannot be
+    // bound fails the request closed (the catch below) with no route's decision made for it;
+    // a route that then refuses the run releases the hold, and the claim is given back with it.
+    let bound: import("./editor-agent/run-job-binding.js").RunClaimHandle | undefined
+    if (runClaim && binding) {
+      await binding.bindClaimedHold(runClaim, {
+        usageLogId: reservation.usageLogId,
+        creditsReserved: reservation.creditsReserved,
+        jobId,
+        sourceDetail: jobSourceColumns(req).source_detail,
+      })
+      bound = runClaim
+      runClaim = undefined
+    }
 
     // A job admitted on the alternate route: its reservation says so itself, so every later
     // settle of it knows it is routed from the usage log it already holds, whatever that
@@ -824,7 +904,10 @@ export async function reserveCreditsForJobImpl(
     // is the answer, and the job is never queued.
     else if (holdCredits === undefined && !options?.routedRun && platformRouteMayAsk(modelIdentifier)) {
       const platform = await admitPlatformRoute({ jobId, priceId: modelIdentifier, heldCredits: reservation.creditsReserved, addonCredits: await routedAddonCredits(req, modelIdentifier) })
-      if (replyIfRouteRefused(reply, platform, routeName)) return undefined
+      if (replyIfRouteRefused(reply, platform, routeName)) {
+        if (bound && binding) await binding.releaseAgentRunClaim(bound, reservation.usageLogId)
+        return undefined
+      }
     }
     // Held as a default run: an image route may still take the run at this very price
     // (image-route-admission.ts). Never throws; a run it takes keeps its hold. A request it
@@ -832,7 +915,10 @@ export async function reserveCreditsForJobImpl(
     // is the answer, and the job is never queued.
     else if (holdCredits === undefined && !options?.routedRun && platformImageRouteMayAsk(modelIdentifier)) {
       const platformImage = await admitPlatformImageRoute({ jobId, priceId: modelIdentifier, heldCredits: reservation.creditsReserved })
-      if (replyIfRouteRefused(reply, platformImage, routeName)) return undefined
+      if (replyIfRouteRefused(reply, platformImage, routeName)) {
+        if (bound && binding) await binding.releaseAgentRunClaim(bound, reservation.usageLogId)
+        return undefined
+      }
     }
 
     req.creditReservation = {
@@ -844,23 +930,52 @@ export async function reserveCreditsForJobImpl(
 
     return reservation
   } catch (err) {
+    // A job of an agent's run that could not be claimed or bound is refused whatever the
+    // lane: the hold THIS call made (none, when the refusal came before reserving, or the
+    // reservation replayed an earlier call's) is released here too, so nothing of the run is
+    // held for a job that will not run. A lane that undoes its own jobs (the batch lane)
+    // finds nothing left to release.
+    const runRefusal = err instanceof AgentRunMarkError || (binding !== null && err instanceof binding.AgentRunPartRefused)
+    // A claim this call made is given back with the hold it releases (a replayed claim never
+    // is: an earlier request's hold may stand on it). On a lane that keeps its job and holds
+    // (once per job, retained on failure), any other error may leave a hold standing that this
+    // call could not see (a reservation whose reply was lost): its claim is kept, and given
+    // back only once its hold is known refunded (editor-agent/run-job-binding.ts settleClaims).
+    const keepsHold = !runRefusal && Boolean(options?.oncePerJob || options?.retainJobOnFailure)
+    if (runClaim && binding && !keepsHold) await binding.releaseAgentRunClaim(runClaim, ownHold)
+    if (runRefusal && ownHold) {
+      await CreditsService.refundCredits(ownHold).catch((refundError: unknown) => {
+        console.warn(`[credit-guard] ${routeName} job=${jobId}: releasing the hold of a refused run job failed: ${(refundError as Error).message}`)
+      })
+    }
     // The reserve RPC may have committed before its HTTP response was lost.
     // Reconcile by job id before deleting the orphan row so an ambiguous
     // transport failure cannot strand a reserved usage log (and its debit).
     // A caller that undoes its own jobs with a confirmed refund (the batch
     // lane) keeps the job and its holds: refund-then-delete here swallows a
     // failed refund and would strand the hold.
-    if (!options?.oncePerJob && !options?.retainJobOnFailure) {
+    if (!runRefusal && !options?.oncePerJob && !options?.retainJobOnFailure) {
       await refundReservedCreditsForJob(jobId).catch((refundError) => {
         console.warn(
           `[credit-guard] ${routeName} ambiguous reservation refund failed job=${jobId}: ${(refundError as Error).message}`,
         )
       })
+    }
+    if (!options?.oncePerJob && !options?.retainJobOnFailure) {
       // A cover granted for this run goes back before its job does: a deleted
       // job fires no status trigger.
       if (modelIdentifier === "cast-swap") await abandonFirstRemakeCover(userId, jobId)
       // Legacy callers discard an unconfirmed job; resumable callers retain it.
       await supabase.from("jobs").delete().eq("id", jobId)
+    }
+    if (binding !== null && err instanceof binding.AgentRunPartRefused) {
+      reply.status(409).send(binding.runPartRefusedBody(err))
+      return undefined
+    }
+    if (err instanceof AgentRunMarkError) {
+      console.error(`[credit-guard] ${routeName} job=${jobId}: ${err.message} — refused`)
+      reply.status(503).header("retry-after", "2").send(AGENT_RUN_MARK_FAILED_BODY)
+      return undefined
     }
     // Hard-fail policy: missing-price misconfig → 503 (handled below)
     if (handlePriceNotConfigured(err, reply, routeName)) return undefined

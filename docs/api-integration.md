@@ -10585,8 +10585,10 @@ not passed on.
 > had a run. Turned off while a run is going, it stops that run too: the
 > server ends it `interrupted` (`reason: "runs_off"`, keeping its debit), a
 > stream that attaches then says so (`editor_agent_runs_off`), and the tab
-> stops every run an agent started (never the person's own). No MCP tool
-> reaches these routes yet.
+> stops every run an agent started (never the person's own). The MCP tools
+> `editor_run_ai_edit`, `editor_get_run`, `editor_answer_run` and
+> `editor_stop_run` reach the agent's routes below, and exist only where runs
+> are on (see [Editor session tools](mcp/tools.md#editor-session-tools)).
 
 An agent can run the editor's own Edit with AI on a video in the person's
 open project: the same abilities the panel's cards offer, at the same
@@ -10638,28 +10640,33 @@ the panel sends it only from the person's Allow. Then:
 
 What is debited is the run's **quoted total**: each paid part at its price, a
 part priced by use at its hold (the quote marks such a part, and the run, as
-an `estimate`). The limit holds what is debited, not what the jobs are
-charged: each job is charged by its own route, and a part priced by use can
-settle below its hold or above it, so a run's charge (`charged`, below) can
-differ from its quote. A run declined while still `starting` (before the
-panel reported it going, and before it started a job) is credited back, and
-so is a start the tab refused, or one that never reached a tab
-(`409 tab_not_connected`, its quote kept for another start). Any other run
-keeps its debit, as jobs it started may still be charged. That includes a
-start whose outcome the server could not tell (`504 tab_not_responding`,
-`502 outcome_unknown`, `413 answer_too_large`): the tab may have started it
-just before its own time ran out, so the run stays `starting`, holding its
-debit and the tab (another start is `409 run_busy`), and the panel's reports
-of it are kept. It ends when the panel reports its end; when it is stopped
-(a tab that does not hold it says so, and it ends `interrupted`, keeping its
-debit); when a reloaded tab names another run, or none, as the one it holds;
-or with the session, which ends it `interrupted` (`reason: "session_ended"`,
-keeping its debit). If the server could not tell the agent the run's id at
-all (its store failed once the run was made), the refusal still names it:
-`503 store_unavailable` with `details: { kind: "run_start", runId }`, to be
-read first. The limit and the quotes live with the session in Redis and are
-deleted when it ends; the runs' records are kept, read-only, for the hour an
-ended session is kept (below).
+an `estimate`). Each job is charged by its own route, and **a job of the run
+is never charged more than its hold**: a part priced by use settles at its
+real use when that is below its hold (the rest goes back to the balance), and
+at its hold when it would be above. So a run's charge (`charged`, below) is
+at most its quote, plus what an agent's yes to its question added (see **The
+run's jobs** below for which jobs count as the run's). A run declined while
+still `starting` (before the panel reported it going) is credited back, and so
+is a start the tab refused, or one that never reached a tab
+(`409 tab_not_connected`, its quote kept for another start), as long as the
+server never claimed a hold for the run (whatever the panel's report names);
+one that did keeps its debit until its holds settle (**What an ended run gives
+back** below). Any other run keeps its debit, as jobs it started may still be
+charged. That
+includes a start whose outcome the server could not tell
+(`504 tab_not_responding`, `502 outcome_unknown`, `413 answer_too_large`):
+the tab may have started it just before its own time ran out, so the run
+stays `starting`, holding its debit and the tab (another start is
+`409 run_busy`), and the panel's reports of it are kept. It ends when the
+panel reports its end; when it is stopped (a tab that does not hold it says
+so, and it ends `interrupted`, keeping its debit); when a reloaded tab names
+another run, or none, as the one it holds; or with the session, which ends it
+`interrupted` (`reason: "session_ended"`, keeping its debit). If the server
+could not tell the agent the run's id at all (its store failed once the run
+was made), the refusal still names it: `503 store_unavailable` with
+`details: { kind: "run_start", runId }`, to be read first. The limit and the
+quotes live with the session in Redis and are deleted when it ends; the runs'
+records are kept, read-only, for the hour an ended session is kept (below).
 
 **The agent's routes.** Held like every route of the agent's side (the MCP
 hop, an OAuth app's connection, the session's own account and app). Quoting,
@@ -10674,8 +10681,8 @@ call is refused `410 session_ended`.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate }], total, estimate, limit: { set, left }, withinLimit, balance: { available?, sufficient } }`. Free. `withinLimit` says whether a start would begin at once; `balance.sufficient` whether the person's balance covers the total, and `balance.available` the balance itself, only for a grant that also holds `credits:read` (`null`s when it cannot be told) |
-| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "start", quoteId, plan, video? }` | `{ runId, state: "starting" \| "awaiting_person", limit: { set, left } }`. The plan and video must be the quote's (`409 quote_mismatch`); a quote is used once and lives 10 minutes (`410 quote_expired`) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "quote", plan, video? }` | The quote: `{ quoteId, expiresAt, video: { mediaId, name, seconds } \| null, willDo: [{ step, agent }], cannot: [{ step, why }], alreadyDone: [step], parts: [{ part, credits, estimate, price, chargeIds? }], unpriced: [{ part, why }], total, estimate, limit: { set, left }, withinLimit, balance: { available?, sufficient } }`, every part priced by the server (**How a run is priced**). Free. `withinLimit` says whether a start would begin at once; `balance.sufficient` whether the person's balance covers the total, and `balance.available` the balance itself, only for a grant that also holds `credits:read` (`null`s when it cannot be told) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/runs` | `{ action: "start", quoteId, plan, video? }` | `{ runId, state: "starting" \| "awaiting_person", limit: { set, left } }`. The plan and video must be the quote's (`409 quote_mismatch`); a quote is used once and lives 10 minutes (`410 quote_expired`); a quote with an `unpriced` part is not started (`409 run_unpriced`) |
 | `GET` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid?feedAfter=<seq>` | — | The run (below), read from the server's record: it answers while the tab is busy, hidden or gone, and for an hour after the session ended (`tab: "ended"`) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/answer` | `{ answer: "yes" \| "no" }` | `{ runId, questionId, answer }` |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/runs/:rid/stop` | `{}` | `{ runId, state: "stopping" }`; `stopped` at once for a run waiting for the person (it ends on the server, holding nothing, and the tab is told, to close its question); `interrupted` when the tab no longer holds the run; a run that ended is answered with its end |
@@ -10689,9 +10696,13 @@ counted).
 `working`, `awaiting_answer`, `done`, `stopped`, `failed`, `declined` and
 `interrupted` (the last five are its end). `feed` holds the run's newest 50
 log lines, in English, those after `feedAfter`. `charged` is what the run
-really charged: the sum over the jobs the run started, of the session's own
-account only, as the person's usage shows them (`settled: false` while a job's
-charge is still open; `null` when it cannot be read). When the session ends,
+really charged, read from the holds the server bound to the run (**The run's
+jobs** below), never from the job ids the panel reports: each of the run's
+jobs as the person's usage shows it (its own hold, its side holds and its
+steps), of the session's own account only (`settled: false` while a job of the
+run is still going or any of its holds is still open; `null` when it cannot be
+read). Once it has settled, the run's debit is that charge (**What an ended
+run gives back** below). When the session ends,
 a run still going ends `interrupted` (`reason: "session_ended"`), and the
 record stays readable, by the same app and account only, for the hour the
 ended session is kept (`tab: "ended"`); nothing in it changes after that, and
@@ -10725,15 +10736,18 @@ knows), never dropped. Reads, and shows without an edit, pass at once.
 
 **What the tab runs.** The commands carry, in `args`:
 
-- `run_quote { plan, video }`: the tab prices the plan as its price line does
-  and answers `{ video, willDo, cannot, alreadyDone, parts, total, estimate }`
-  (`total` is the sum of `parts`, a part priced by use at its hold;
-  `estimate` says whether a part is priced by use; credits are whole numbers), or refuses `video_not_listed` (no file it
-  can run on for that video), `quote_unavailable` (a price not loaded yet) or
+- `run_quote { plan, video }`: the tab answers what the plan needs, and states
+  no price: `{ video, willDo, cannot, alreadyDone, parts }`, each part
+  `{ part, price }` (see **How a run is priced** below). The server prices
+  every part and answers the agent its own figures. Or the tab refuses
+  `video_not_listed` (no file it can run on for that video),
+  `quote_unavailable` (it cannot say yet what a part needs) or
   `run_unavailable_here` (a panel that takes no runs).
-- `run_start { runId, quote, awaitingPerson, limit: { set, credits, spent, left } }`:
-  the tab prices the plan again and refuses `quote_changed` (with the new
-  quote in `details.quote`) when it went up, `run_busy` when a run is going
+- `run_start { runId, quote, awaitingPerson, limit: { set, credits, spent, left } }`
+  (`quote` as the server priced it):
+  the tab works out what the plan needs again and refuses `quote_changed`
+  (with what it needs now in `details.quote`, priced by the server again) when
+  a part or what a part needs changed, `run_busy` when a run is going
   (`details.by: "person"` for the person's own). Otherwise, with
   `awaitingPerson: false`, it starts the run (already debited); with
   `awaitingPerson: true`, it asks the person to allow a limit of at least
@@ -10756,10 +10770,116 @@ sign-in only (an app token, an API key or the internal lane is refused
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`; the same end may be reported again). `jobIds` names every job the run started, its model calls included |
-| `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
+| `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`; the same end may be reported again). `jobIds` names every job the run started, its model calls included, for the panel's own record: the run's charge is never read from it. A kept report of the run's end gives back what it did not use once its holds have settled (**What an ended run gives back**), and is answered `200 { limit: { set, credits, spent, left } }`, the limit as it stands after that |
+| `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`, with what ended runs did not use given back first; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
 | `POST` | `/v1/editor-agent/sessions/:sid/held-run` | `{ runId: string \| null }` | `{ interrupted: runId \| null }`: after a reload, the run the tab still holds (none: a reloaded page holds none); the session's run that is going and is not that one ends `interrupted`, keeping its debit |
 | `POST` | `/v1/editor-agent/sessions/:sid/person-run` | `{ on }` | `204`: whether the person's own run is on (the session view's `personRun`) |
+
+**How a run is priced.** The server prices every paid part of a quote, from
+what the tab says the part needs and with the prices the part's routes hold
+with; the tab never states a figure (a quote part carrying one, or a part
+code below that the server does not price, is an editor error). A part's
+credits are the most it can cost, and its jobs may hold no more together. The
+parts are held to the plan: each at most once, none for a step the plan does
+not take (`choose` needs `broll`, `titles` or `zoom`; `pack` needs `clips`,
+`trailer` or `chapters`; `faces`, the one face-tracking job the phone version,
+the speaker layout and vertical clips share, needs any of `phone`, `layout` or
+`clips` and is quoted once whichever of them the plan takes; every other paid
+step needs itself; `listen` any plan), no
+`read` (an agent's run names its plan), and no more credit ids or times than
+the step can use (`broll` at most `brollCount`, `picture` at most two credit
+ids each `pictureShots` times, `music` at most twice, every other part one
+credit id once). A quote that does not fit its plan is an editor error.
+
+| Part | What the tab sends (`price`) | How the server prices it |
+|---|---|---|
+| `choose` | `{ kind: "llm", model, effort? }` | One model call, at its ceiling: what the call is held at for a request as large as the run can make for the video's length (`video.seconds`), at most the largest request the route accepts. It is charged what it uses, never more. Without a video length it cannot be priced |
+| every other part | `{ kind: "fixed", items: [{ creditId, count }] }` (at most eight items, each a whole number of times, up to a hundred) | Each credit id at the price its route reserves, `count` times; a part priced per unit names its whole-run unit id (`<rate>:<units>u`) |
+
+A part the server cannot price (no price set, a model with no rate, a price
+of nothing, no video length for a model call) is listed in the quote's
+`unpriced` (`[{ part, why }]`), and a start of that quote is refused
+`409 run_unpriced`: an agent cannot start a run with a part that cannot be
+priced.
+
+**The run's jobs.** The panel starts each paid part as one of the person's own
+jobs, on the part's ordinary route, and names the run on that request with
+the `X-Editor-Run: <sessionId>/<runId>` header beside the session's
+`X-Editor-Panel` secret. The name is dropped (the request goes on as an
+ordinary one, charged as any job is) only where it cannot name one of the
+person's runs: runs are off, the request is not the person's own sign-in (an
+app token, an API key or the internal lane never names a run), or the name is
+not `<sessionId>/<runId>`. Any other name that does not check out is refused
+`409 run_part_refused` with nothing held: no panel secret or a wrong one
+(`not_this_panel`), a session that ended or is not the person's
+(`session_closed`), or a run that is not one of the session's going runs
+(`not_live`). On a route a run's part is started on (below) the refusal comes
+before the route runs; on any other route it comes where the request would
+hold credits, before anything is held, so a request that holds nothing (a
+read, an upload, the panel's own reports) goes on. A name that checks out on
+a route no part of a run is started on is refused there too
+(`not_a_run_route`): nothing of an agent's run is held outside its quote.
+
+Before a kept name's job holds anything, its hold is claimed for one of the
+run's quoted parts: its route can be that part, a model call's part admits
+only the model it was priced for, the hold fits what is left of the part's
+credits, and what is held for the run's jobs stays within what is debited for
+the run. Each job counts once, two jobs started at once never both take what
+is left of a part, and a hold of nothing is never claimed. Before a job is
+refused for room, the run's claims are brought down to what their holds were
+really charged: a hold refunded since (its job failed, was cancelled or
+undone) gives its claim back, and one charged below its hold keeps only its
+charge; a hold still open keeps all it claimed. **A job the claim refuses is
+refused** (`409 run_part_refused`, `details: { runId, reason }`, reason
+`not_in_plan`, `part_spent`, `total_spent`, `not_live`, `session_closed`,
+`not_this_panel`, `not_a_run_route` or `zero_hold`, each told in a sentence of
+its own): nothing is held, and nothing of an agent's run runs outside its
+quote. A model call a job makes beside its own hold (a side hold), and a job
+a job of the run starts from its worker on a hold of its own (a step), are
+claimed under the job's own part in the same way, held to it like the job's
+own hold, and refused `run_part_refused` when they do not fit. Neither needs
+the run still going: a job started under the run may finish its work after the
+run was stopped or interrupted, or its session ended, within what is left of
+its part and of the run.
+
+| Part | Route its jobs are started on |
+|---|---|
+| `read`, `choose` | `POST /v1/llm/structured` |
+| `listen` | `POST /v1/transcribe` |
+| `pack` | `POST /v1/podcast-pack` |
+| `mistakes` | `POST /v1/edit-plan` |
+| `music` | `POST /v1/suno/generate` |
+| `broll` | `POST /v1/generate-image` |
+| `picture` | `POST /v1/trim-video`, `POST /v1/video-to-video` |
+| `faces` (the face tracking `phone`, `layout` and `clips` share: one job, whichever runs first) | `POST /v1/speaker-frames` |
+| `cameras` | `POST /v1/camera-switch` |
+| `extra` | up to what an agent's yes to the run's question added: only a route whose hold is its price (not `/v1/llm/structured`, `/v1/transcribe` or `/v1/video-to-video`) |
+
+A job that counts as the run's is never charged more than its hold, and its
+recorded source names the app that started the run (`… · editor agent
+<appId>` after the caller's own detail). A run whose name
+cannot be checked at that moment (the server's store does not answer) is
+refused `503 store_unavailable` where it would be refused `409` above, before
+anything is started or held, and a hold that cannot be claimed or bound is
+refused `503 credit_reservation_failed` with its hold released.
+
+**What an ended run gives back.** A run's debit against the person's limit is
+its quote (plus what an agent's yes added) while it goes. Once it has ended
+(`done`, `stopped`, `failed`, `declined` or `interrupted`), every job of it has
+ended and every hold of it has settled, its debit becomes what it was really
+charged (`charged` above, read from the run's own holds) and the rest goes
+back to the limit, once: with a limit of 100, a run quoted 80 that was charged
+30 leaves 70 to spend, so a next run quoted 60 starts without asking the
+person. A debit is never raised (a run is never charged more than its holds).
+What the run was charged counts each hold the server bound to the run once
+(a job's own, a side hold, a step's), and the holds of its jobs' steps that
+were not bound to it. The give-back is made when the panel reports the run's
+end (the report's answer is the limit after it), on the agent's read of the
+run, and otherwise on the session's next quote, start or Allow (a run whose
+holds have not all settled is looked at again there at most every 15
+seconds). Nothing comes back while any part of the charge cannot be read, when
+the server's record of the run's holds was lost, or once the session has ended
+(nothing is left to spend then).
 
 **Older tabs and servers.** A run command goes only to a tab that said it runs
 that kind (`409 tab_outdated` otherwise: ask the person to reload). During an
@@ -10809,6 +10929,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 409 | `quote_changed` | The run would now cost more than its quote: nothing was started; `details.quote` is the new quote, to show the person and confirm. |
 | 409 | `video_not_listed` | The tab has no file it can run on for that video: add it, or leave `video` out. |
 | 409 | `run_unavailable_here` | The tab's panel takes no runs now: ask the person to open its Edit with AI panel, or reload. |
+| 409 | `run_unpriced` | The quote has a part the server could not price (`details.parts`: `[{ part, why }]`): nothing was started. Leave out the abilities that part belongs to and ask for a new quote. |
 | 409 | `no_question`, `already_answered` | The run asks nothing now; or its question was answered first (`details.by`: `person` or `agent`). |
 | 409 | `needs_person` | A yes would take the run past the person's limit: only the person can answer it, in the panel. |
 | 409 | `run_not_started`, `run_ended`, `run_not_waiting`, `limit_below_run` | The tab's run routes: a waiting run reported as going; a report changing an ended run; an Allow of a run that no longer waits; a limit below the waiting run's total (`details.required`). |
@@ -11091,7 +11212,7 @@ for the formulas). Off Cloud, the four `voice-changer-pro*` routes are absent (4
 | `POST` | `/v1/split-into-layers` | One image → a base picture and separate layers, each element on its own transparent PNG (`{ imageUrl, maxLayers?, size?, prompt?, sessionId?, origin? }`, plus an optional `Idempotency-Key` header: a retry with the same key answers `{ jobId, deduped: true }` for the job it already started — unless the first request was answered `500 internal_error` because its job could not be queued: that job is failed and refunded at once, and the retry starts a new run (in the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job — if that job then fails, send the request again with a new key — or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new run); `sessionId` files the job in one of your sessions and `origin` tags it with your app's slug, as on every job-creating route; `imageUrl` an http(s) URL; `maxLayers` 1–99, default 9 — more elements than that merge into fewer layers, none is dropped; `size` `"1K"\|"1.5K"\|"2K"\|"auto"`, default `"1K"` — each image's pixel budget, about one megapixel at 1K, while `"auto"` keeps the picture's own size, between 1K and 2K; `prompt` up to 2,000 characters — what to separate, optionally with `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000); left empty, the main elements are found automatically. A malformed body is a `400 validation_error` before any credits are held). → `{ jobId }`; output `{ imageUrl, layers, layerData, layerCount, layersNotSaved, libraryImages }`: `imageUrl` is the base picture (an opaque PNG), `layers` each layer's file, bottom to top, and `layerData` one `{ name?, description?, zIndex, width?, height?, box?, boxNormalized?, url, baseUrl }` per layer in the same order, `baseUrl` naming the base picture the layer was cut from (the job's own `imageUrl`). `zIndex` is the stacking order (1 sits on the base, higher is drawn above); `box` (`{ x1, y1, x2, y2 }`, top-left and bottom-right) is where the layer sits on the base, in the BASE's pixels, and `boxNormalized` the same box on a 0–1000 scale of the base's width and height; `width` / `height` are the layer FILE's own pixels — a layer is cropped to its element at about the size's pixel budget, so scale it to its `box` to put it back in place. A run holds the price of the most images it may return (`maxLayers` + 1, the base included) at its size and is charged only for the images it returns (1K and 1.5K are priced alike, 2K and auto alike): the default run holds **104 credits**<!-- credits: split-into-layers:1k:10 -->, 3 layers returned at 1K are **44 credits**<!-- credits: split-into-layers:1k:4 --> (**74 credits**<!-- credits: split-into-layers:2k:4 --> at 2K or auto), and `maxLayers: 5` at 1K holds **64 credits**<!-- credits: split-into-layers:1k:6 -->. A run that finds no element completes with the base only (`layers` empty) at the one-image price. A layer that cannot be saved after a few tries is left out and counted in `layersNotSaved`, and the run is charged only for the images saved; a run whose base picture cannot be saved fails and is refunded. `POST /v1/quote` with `{ "type": "split-into-layers", "params": <this body> }` states a run's hold before it starts ([Run quotes](#run-quotes)). Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md). |
 | `POST` | `/v1/long-image` | One very tall picture from a prompt: a webpage design or a product detail page (`{ mode?, prompt, resolution?, length?, productImageUrls?, styleImageUrl?, subjectImageUrl?, sessionId?, origin? }`, plus an optional `Idempotency-Key` header: a retry with the same key answers `{ jobId, deduped: true }` for the job it already started). `mode` `"webpage"` (default) or `"ecommerce"`; `prompt` 1–20,000 characters; `resolution` `"1K"\|"2K"`, default `"2K"`. A product page (`ecommerce`) takes `productImageUrls`, one to three http(s) links (the first is `@image_1` in the prompt; an entry may be `null` to keep the numbering of the ones after it), and `length` `"short"\|"medium"\|"long"`, default `"medium"`; a webpage design takes an optional `styleImageUrl` (`@style`) and `subjectImageUrl` (`@subject`). Any other `@` before a letter, digit or `_` is sent as the full-width `＠`, which the model does not read as a picture's name. A body that mixes the two modes' fields, has an empty prompt, or is a product page with no product picture is a `400 validation_error` before any credits are held. → `{ jobId }`; output `{ imageUrl, imageMimeType }`: the picture, stored as what it is (PNG or JPEG; one over the stored-image size limit is re-encoded to fit it). A run is charged the price of its mode, length, size and the pictures it sends: a webpage design at 2K with no picture is **296 credits**<!-- credits: long-image:webpage:2K -->, a medium product page at 2K with one product picture **274 credits**<!-- credits: long-image:ecommerce:medium:2K:1ref -->; a run that fails is refunded. `POST /v1/quote` with `{ "type": "long-image", "params": <this body> }` states a run's price before it starts ([Run quotes](#run-quotes)). Full reference: [Long Image](./nodes/ai-image/long-image.md). |
 | `POST` | `/v1/video-mask` | Text-prompted video segmentation (SAM 3.1 / SAM 3) → a black-and-white mask video, white = the subject (`{ videoUrl, prompt (≤500 chars; commas track several subjects), threshold?: 0.05–0.95 (default 0.5), provider?: "sam-3.1" (default) \| "sam-3" (about half the price), holdLastMask?: boolean (default false — frames where the subject is lost, under 0.002 % of the picture, repeat the most recent non-empty mask; frames before the first detection stay empty; the output then carries `heldFrames`), minSubjectHeightPct?: 0–100 (default 0 = off — drops every connected region shorter than that % of the frame height, before holdLastMask; the output then carries `droppedRegions`), maxSubjectHeightPct?: 0–100 (default 0 = off — the mirror: drops regions taller than that %; with both set a region is kept when min ≤ height ≤ max, and min > max is a 400 `validation_error`), zone?: { leftPct?, rightPct?, topPct?, bottomPct? } \| null (each 0–49 % of the frame cut off that side, a side left out is 0; default null = off — keeps only the regions whose bounding-box centre is inside the rectangle left, after the size cuts and before holdLastMask), perShot?: boolean (default false — the clip's scene cuts are found first and each shot is segmented on its own: the subject is detected again after every cut, holdLastMask never crosses a cut, each shot's mask is fitted to that shot's exact frame count; on a clip with no cut it is one shot: the same mask, fitted to the clip's exact frame count), redetectEverySec?: 0 \| 1–10 (default 0 = off — the subject is also detected again every that many seconds: the clip, or each shot with perShot, is sent to the model in pieces of at most that length, a last piece under 8 frames joining the one before; holdLastMask holds across these boundaries; slower — one more request per piece — at the same price; a value between 0 and 1 or above 10 is a 400) }`). Clips up to 5 minutes at 30 fps (a faster clip counts proportionally longer; over 60 s is segmented in chunks); a clip that can't be read or is over the limit is refused with 400 `invalid_video_duration` / `video_duration_exceeds_limit` before anything is charged. Priced by length: `sam-3.1-video:<n>s` / `sam-3-video:<n>s` for n = 5, 10, 15, 30, 60, 90, 120, 180, 240, 300 (SAM 3.1: 55<!-- credits: sam-3.1-video:5s --> … 3108 credits<!-- credits: sam-3.1-video:300s -->; SAM 3: 28<!-- credits: sam-3-video:5s --> … 1555<!-- credits: sam-3-video:300s -->) → job; output `{ videoUrl, thumbnailUrl, width, height, frames, chunks, shots, coverage, kept, recipe }` (`shots` is 1 unless perShot found cuts; `recipe` is the version of the masking algorithm that made it (`VIDEO_MASK_RECIPE` in `@nodaro/shared/media`), which changes whenever the same clip and settings would give a different mask; `kept` is false only when the size / zone filters left nothing on any frame — read it rather than `coverage`, which is rounded to 4 decimals). Full reference: [Video Mask](./nodes/ai-video/video-mask.md). |
-| `POST` | `/v1/mask-composite` | A foreground video over a background video through a mask video (white = foreground), local FFmpeg, keyless, **11 credits**<!-- credits-rate: mask-composite --> **per started 5 s of the result** (the video it follows measured first; over 300 s → 400 `video_duration_exceeds_limit`) (`{ foregroundUrl?, backgroundUrl, maskUrl, invertMask?, feather?: 0–20, grow?: -10–10, opacity?: 0–1 (default 1; inside the mask, opacity × fill + (1 − opacity) × background), fill?: video\|pixelate\|blur (default video), pixelSizePct?: 0.2–10 (default 1.25; block = max(2, round(width × pct ÷ 100)) px), blurStrengthPct?: 0.1–5 (default 2; gaussian sigma = width × pct ÷ 100 px), backgroundFit?: cover\|contain\|stretch, audioSource?: foreground\|background\|mix\|none }`; the result follows the foreground's size, rate and length — the background loops, the mask holds its last frame. `foregroundUrl` is required for `fill: "video"` (400 `validation_error` without it); `pixelate` / `blur` fill the mask with the background itself, take no foreground (one sent is ignored), follow and are priced on the background, and the result always carries the background's sound (`audioSource` is ignored)) → job; output `{ videoUrl, thumbnailUrl, width, height, durationSec }`. Full reference: [Mask Composite](./nodes/processing-video/mask-composite.md). |
+| `POST` | `/v1/mask-composite` | A foreground video over a background video through a mask video (white = foreground), local FFmpeg, keyless, **11 credits**<!-- credits-rate: mask-composite --> **per started 5 s of the result** (the video it follows measured first; over 300 s → 400 `video_duration_exceeds_limit`) (`{ foregroundUrl?, backgroundUrl, maskUrl, invertMask?, feather?: 0–20, grow?: -10–10, opacity?: 0–1 (default 1; inside the mask, opacity × fill + (1 − opacity) × background), fill?: video\|pixelate\|blur\|solid (default video; solid = one flat mid grey, #808080), pixelSizePct?: 0.2–10 (default 1.25; block = max(2, round(width × pct ÷ 100)) px), blurStrengthPct?: 0.1–20 (default 2; gaussian sigma = width × pct ÷ 100 px, at most 1024), backgroundFit?: cover\|contain\|stretch, audioSource?: foreground\|background\|mix\|none }`; the result follows the foreground's size, rate and length — the background loops, the mask holds its last frame. `foregroundUrl` is required for `fill: "video"` (400 `validation_error` without it); `pixelate` / `blur` fill the mask with the background itself and `solid` with grey; the three take no foreground (one sent is ignored), follow and are priced on the background, and the result always carries the background's sound (`audioSource` is ignored)) → job; output `{ videoUrl, thumbnailUrl, width, height, durationSec }`. Full reference: [Mask Composite](./nodes/processing-video/mask-composite.md). |
 | `POST` | `/v1/site-capture` | A web page captured at phone width: full page + up to 8 section stills and a section map, **11 credits**<!-- credits: site-capture --> (`{ url, maxStills?: 3–8 }`). Always answers `{ jobId, status: "pending" }` at once; poll `GET /v1/jobs/:id`. Blocked, empty, unreachable or failed captures are refunded; a site that answers 403 or 429, or shows only a bot challenge, counts as blocked. Each still is shot with its section scrolled into view, so sections that appear as you scroll are captured too. A still that renders as one flat colour, or as mostly one empty band, is shot once more and then skipped: the next section takes its place (`still_blank_skipped:<section order>` in `warnings`). A section whose heading still does not show once it is on screen (a carousel slide that is not showing, for one) is skipped (`still_hidden_skipped:<section order>`), and the stills stop after about 45 s with what they have (`stills_time_budget`). `facts[]` are whole figures on one line (a price with its period, a count with its noun, a percentage, a date). A robots.txt disallow, an unreadable robots.txt, an address that does not resolve, or missing media storage is a 422 before any charge. Output `{ pageUrl, finalUrl, title, lang, dir, fullPage, stills[], sections[], facts[], usableStills, warnings[] }`; a failed job carries `error.code`. Served only where capture is enabled on the install (`SITE_CAPTURE_ENABLED`, on by default); elsewhere the route answers 404. |
 | `POST` | `/v1/save-to-storage` | Server-side copy of an external URL into storage (`{ mediaUrl, filename?, mediaType? }`) → job. An image is stored as what its bytes are: a PNG, JPEG, WebP or GIF keeps its own extension and content type (`…/<id>.webp`, `image/webp`); any other file is stored as `…/<id>.png`. |
 

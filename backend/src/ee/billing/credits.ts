@@ -142,6 +142,7 @@ import {
 } from "@nodaro/shared/edl"
 import { UGC_NODE_TYPES, ugcKeptOutputs } from "@nodaro/shared/ugc"
 import { trySettleManagedJob, trySettleManagedJobOrReadLog, type SettledLogRead } from "./managed-job-settlement.js"
+import { capAtHold, chargeForSettle, recordAgentRunOverHold } from "./agent-run-cap.js"
 import {
   chargedVideoOutputLength,
   generatedVoiceLength,
@@ -666,8 +667,9 @@ export interface ReserveResult {
   creditsReserved: number
   watermark: boolean
   /**
-   * A SIDE hold only (`options.sideHold`, migration 554): the reserve was a
-   * replay of the hold its key already names, and what that hold recorded so far.
+   * The reserve was a replay of a hold made before: a SIDE hold's key
+   * (`options.sideHold`, migration 554, with what that hold recorded so far in
+   * `sideLedger`), or a job's once-per-job reservation (`options.oncePerJob`).
    */
   replayed?: boolean
   sideLedger?: unknown
@@ -5361,7 +5363,7 @@ export class CreditsService {
       if (dep) await invalidateRequesterBalance(userId)
       const rechargeTarget = autoRechargeTargetFor(userId, options.billingContext)
       if (!result.replayed && !options.skipAutoRecharge && rechargeTarget) void attemptAutoRecharge(rechargeTarget)
-      return { usageLogId: result.usageLogId, creditsReserved: pricing.creditCost, watermark: result.watermark,
+      return { usageLogId: result.usageLogId, creditsReserved: pricing.creditCost, watermark: result.watermark, replayed: result.replayed,
         ...(typeof result.routedRunToken === "string" ? { routedRunToken: result.routedRunToken } : {}) }
     }
     const usageLogId = reserveData
@@ -5500,9 +5502,20 @@ export class CreditsService {
     if (creditsDisabled() || usageLogId === "self-hosted-skip") return
     const requester = await settlementRequester(usageLogId)
     try {
-      if (await trySettleManagedJob(usageLogId)) return
+      const read = await trySettleManagedJobOrReadLog(usageLogId)
+      if (read.managed) return
       if (opts?.collectOverHold) return await CreditsService.settleCommitMetered(usageLogId, actualCredits, opts.routedJobId)
-      await CreditsService.settleCommit(usageLogId, actualCredits)
+      // A job of an agent-started editor run (ee/billing/agent-run-cap.ts): a
+      // plain commit given an actual above its hold would take the rest from a
+      // workspace budget or a deployment allowance, so it is sent the hold. Read
+      // from the managed check's own read of the log (no read of its own).
+      const plain = read.log?.agentRun && actualCredits !== undefined ? capAtHold(read.log.credits_used, actualCredits) : null
+      if (plain?.kind === "hold-unknown") {
+        console.error(`[credits] commit of an agent-started run's usage log ${usageLogId}: its hold could not be read — row left reserved for retry`)
+        return
+      }
+      await CreditsService.settleCommit(usageLogId, plain?.kind === "capped" ? plain.charge : actualCredits)
+      if (plain?.kind === "capped") await recordAgentRunOverHold(usageLogId, { asked: plain.asked, hold: plain.hold, charged: plain.charge })
     } finally {
       await invalidateRequesterBalance(requester)
       void deliverExternalWalletSettlements(usageLogId)
@@ -5536,21 +5549,32 @@ export class CreditsService {
     // its pack paid. The ONE place an overrun can be collected, so the ONE
     // place the mark is read for it. A failed read leaves the row reserved
     // and loud, as a failed RPC does — never a collect it may not make.
-    const { data: log, error: logError } = await supabase.from("usage_logs").select("metadata").eq("id", usageLogId).maybeSingle()
+    const { data: log, error: logError } = await supabase.from("usage_logs").select("metadata, credits_used").eq("id", usageLogId).maybeSingle()
     if (logError) {
       console.error(`[credits] the metered settle could not read usage log ${usageLogId} — row left reserved for retry:`, logError.message)
       return undefined
     }
-    const covered = coveredMarkOf((log as { metadata?: unknown } | null)?.metadata)
+    const row = log as { metadata?: unknown; credits_used?: unknown } | null
+    const covered = coveredMarkOf(row?.metadata)
     if (covered && !routedJobId) {
       await CreditsService.settleCommit(usageLogId, 0)
       return { charged: 0, collectedOverHold: 0, shortfall: 0 }
     }
+    // A job of an agent-started editor run (ee/billing/agent-run-cap.ts) is
+    // never charged more than its hold: read from the same row, here for the
+    // same reason as the cover. A run's hold whose size cannot be read is left
+    // reserved and loud, never settled at a figure that may collect over it.
+    const run = covered ? null : chargeForSettle(row, actualCredits)
+    if (run?.kind === "hold-unknown") {
+      console.error(`[credits] the metered settle of an agent-started run's usage log ${usageLogId} could not read its hold — row left reserved for retry`)
+      return undefined
+    }
+    const charge = run?.charge
     // billing-payer-ok: the RPC reads the payer from the usage_logs row (mig 551 → 351/382/434 branches) — this wrapper relays the log id; there is no TS fallback
     const { data, error } = await supabase.rpc(routedJobId ? "commit_video_route_credits" : "commit_credits_metered", {
       ...(routedJobId ? { p_job_id: routedJobId } : {}),
       p_usage_log_id: usageLogId,
-      p_actual_credits: covered ? 0 : actualCredits,
+      p_actual_credits: covered ? 0 : charge,
     })
     if (error) {
       console.error(
@@ -5570,6 +5594,7 @@ export class CreditsService {
       )
       return undefined
     }
+    if (run?.kind === "capped") await recordAgentRunOverHold(usageLogId, { asked: run.asked, hold: run.hold, charged: charged as number })
     return {
       charged: charged as number,
       collectedOverHold: collected as number,
@@ -6133,6 +6158,17 @@ export class CreditsService {
    * while length pricing is off, exactly as an id priced nowhere is: the
    * reservation seams read `getModelCreditBaseCost` and are not affected.
    */
+  /**
+   * What `reserveCredits` will hold for `modelIdentifier` with this override
+   * (`pricingWithOverride`, the reservation's own pricing): a metered hold's
+   * figure, a route's computed price, or the id's charged price. For a lane
+   * that must know the hold before it is made (an agent-started editor run's
+   * job, claimed against its quote first: editor-agent/run-job-binding.ts).
+   */
+  static async reservationCredits(modelIdentifier: string, creditOverride: number | undefined): Promise<number> {
+    return (await pricingWithOverride(modelIdentifier, creditOverride)).creditCost
+  }
+
   static async getModelCreditCost(modelIdentifier: string): Promise<number> {
     if (!speechUnitRowServed(modelIdentifier)) throw new PriceNotConfiguredError(modelIdentifier)
     const pricing = await getModelCreditCostFromDB(modelIdentifier)
@@ -6941,7 +6977,7 @@ function estimateNodeCredits(
   }
   // Mask Composite: its one-unit row × one unit per started 5 s of the result
   // (its leading video's length — the foreground's `video` wire, or the
-  // `background-video` wire with a pixelate / blur fill — as the measured walk
+  // `background-video` wire with a pixelate / blur / solid fill — as the measured walk
   // reads it, the editor's own reading; else the 300-second cap: an upper bound
   // on what the run measures). Marked up once as a whole, the way the route's
   // creditGuard and the workflow run reserve it (`unitRateBaseCredits`).

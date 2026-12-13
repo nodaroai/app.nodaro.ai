@@ -9,6 +9,7 @@ import { editorAgentRoutes } from "../editor-agent.js"
 import { editorAgentInternalRoutes } from "../editor-agent-internal.js"
 import { editorAgentInternalRunsRoutes } from "../editor-agent-internal-runs.js"
 import { editorAgentRunsRoutes } from "../editor-agent-runs.js"
+import type { RunPricing } from "../../lib/editor-agent/run-pricing.js"
 import type { RunCharge } from "../../lib/editor-agent/run-wire.js"
 import type { RunStore } from "../../lib/editor-agent/run-store.js"
 import type { Relay, RelayOutcome, TabReply } from "../../lib/editor-agent/relay.js"
@@ -19,7 +20,25 @@ import { agentInject, pairedTab, type Tab, type Who } from "./editor-agent-agent
 export const RUN_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", "run_quote", "run_start", "run_answer", "run_stop"]
 
 export const PLAN = { steps: ["captions", "pauses", "music"], musicStyle: "calm piano" }
-/** The tab's quote of PLAN: listening and the music, 60 in all. */
+
+/**
+ * The prices the routes' test pricing answers (the server prices every part
+ * of a quote, never at the tab's figure): a credit id's charged price, and one
+ * model call's ceiling (`LLM_TEST_HOLD` for any length).
+ */
+export const TEST_PRICES: Readonly<Record<string, number>> = { "elevenlabs-stt": 25, "music-a": 35, "music-b": 55 }
+export const LLM_TEST_HOLD = 5
+export const TEST_PRICING: RunPricing = {
+  creditPrice: async (creditId) => {
+    const price = TEST_PRICES[creditId]
+    if (price === undefined) throw Object.assign(new Error(`no price for ${creditId}`), { name: "PriceNotConfiguredError" })
+    return price
+  },
+  llmHold: async (model) => ({ credits: LLM_TEST_HOLD, chargeId: `llm-structured:${model}` }),
+}
+
+const fixed = (creditId: string) => ({ kind: "fixed", items: [{ creditId, count: 1 }] })
+/** The tab's quote of PLAN: listening and the music, which the server prices at 60 in all. */
 export const TAB_QUOTE = {
   video: { mediaId: "m_1", name: "talk.mp4", seconds: 95 },
   willDo: [
@@ -30,15 +49,18 @@ export const TAB_QUOTE = {
   cannot: [],
   alreadyDone: [],
   parts: [
-    { part: "listen", credits: 25, estimate: false },
-    { part: "music", credits: 35, estimate: false },
+    { part: "listen", price: fixed("elevenlabs-stt") },
+    { part: "music", price: fixed("music-a") },
   ],
-  total: 60,
-  estimate: false,
 }
+/** TAB_QUOTE's parts as the server prices and keeps them. */
+export const PRICED_PARTS = [
+  { part: "listen", credits: 25, estimate: false, price: fixed("elevenlabs-stt") },
+  { part: "music", credits: 35, estimate: false, price: fixed("music-a") },
+]
 
 export interface RunsApp extends TestApp {
-  charges: Array<{ userId: string; jobIds: readonly string[] }>
+  charges: Array<{ userId: string; sessionId: string; runId: string }>
 }
 
 export async function runsApp(
@@ -49,7 +71,8 @@ export async function runsApp(
     relayOf?: (real: Relay) => Relay
     /** Wraps the run store the agent's run routes use (the panel's routes and the tests read the real one). */
     runsOf?: (real: RunStore) => RunStore
-    charge?: RunCharge | null
+    /** What a run's holds charged, as the server reads it from the run's own usage logs (default: 12 so far, not all settled: nothing given back). */
+    charge?: RunCharge | null | ((runId: string) => RunCharge | null)
   } = {},
 ): Promise<RunsApp> {
   const charges: RunsApp["charges"] = []
@@ -60,17 +83,20 @@ export async function runsApp(
     // The tab's routes read whether runs are on at each request (EDITOR_AGENT_FEATURES), as the kill switch does.
     await app.register(editorAgentRoutes, { store: deps.store, relay: deps.relay, runs: deps.runs })
     await app.register(editorAgentInternalRoutes, { store: deps.store, relay, crew: true, runs: deps.runs, runsOn })
-    await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn })
+    const runCharge = async (userId: string, sessionId: string, runId: string) => {
+      charges.push({ userId, sessionId, runId })
+      const charge = typeof opts.charge === "function" ? opts.charge(runId) : opts.charge === undefined ? { credits: 12, settled: false } : opts.charge
+      return charge ? { ...charge, version: 0 } : null
+    }
+    await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn, runCharge })
     await app.register(editorAgentInternalRunsRoutes, {
       store: deps.store,
       relay,
       runs: opts.runsOf ? opts.runsOf(deps.runs) : deps.runs,
       runsOn,
-      charge: async (userId: string, jobIds: readonly string[]) => {
-        charges.push({ userId, jobIds })
-        return opts.charge === undefined ? { credits: 12, settled: true } : opts.charge
-      },
+      runCharge,
       balance: async (_userId: string, total: number) => ({ available: 500, sufficient: total <= 500 }),
+      pricing: TEST_PRICING,
     })
   }, opts.logStream ? { logStream: opts.logStream } : {})
   return Object.assign(t, { charges })
@@ -146,14 +172,13 @@ export function shortWait(kinds: readonly string[], waitMs = 1_500) {
   return wait
 }
 
-/** A quote of PLAN the tab prices at 80. */
+/** A quote of PLAN the server prices at 80. */
 export const TAB_QUOTE_80 = {
   ...TAB_QUOTE,
   parts: [
-    { part: "listen", credits: 25, estimate: false },
-    { part: "music", credits: 55, estimate: false },
+    { part: "listen", price: fixed("elevenlabs-stt") },
+    { part: "music", price: fixed("music-b") },
   ],
-  total: 80,
 }
 
 /** The tab's answer to `command`, posted as the panel posts it (whether or not its call still waits). */

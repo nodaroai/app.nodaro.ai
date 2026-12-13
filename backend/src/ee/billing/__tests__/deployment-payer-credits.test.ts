@@ -544,7 +544,7 @@ describe("opt-in atomic job reservations", () => {
     const result = await CreditsService.reserveCredits(REQUESTER, "job-once", "flux", 0, 0,
       { oncePerJob: true, creditOverride: 12, watermarkOverride: true })
     expect(mockRpc).toHaveBeenCalledWith("reserve_job_credits", expect.objectContaining({ p_job_id: "job-once", p_credits: 12, p_watermark: true }))
-    expect(result).toEqual({ usageLogId: "log-once", creditsReserved: 12, watermark: true })
+    expect(result).toEqual({ usageLogId: "log-once", creditsReserved: 12, watermark: true, replayed })
     expect(insertCalls).toHaveLength(0)
     expect(mockAutoRecharge).toHaveBeenCalledTimes(replayed ? 0 : 1)
   })

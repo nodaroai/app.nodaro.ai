@@ -56,7 +56,7 @@ export const LENGTH_KEEPING_VIDEO_TYPES: ReadonlySet<string> = composeUnits("LEN
   "social-media-format",
   "fade-video",
   // The mask has its clip's frames; the composite follows its foreground (the `video` wire),
-  // or its background with a pixelate / blur fill (keptLengthWire reads the node's fill).
+  // or its background with a pixelate / blur / solid fill (keptLengthWire reads the node's fill).
   "video-mask",
   "mask-composite",
   "transcode-video",
@@ -118,7 +118,7 @@ export function keptLengthWire(
   const type = node.type ?? ""
   const into = edges.filter((e) => e.target === node.id)
   if ((mode === "exact" ? EXACT_LENGTH_VIDEO_TYPES : LENGTH_KEEPING_VIDEO_TYPES).has(type)) {
-    // Mask Composite with a pixelate / blur fill has no foreground: it follows its background.
+    // Mask Composite with a pixelate / blur / solid fill has no foreground: it follows its background.
     if (type === "mask-composite" && maskCompositeLeadHandle(dataOf(node)) === "background-video") {
       return into.find((e) => e.targetHandle === "background-video")
     }

@@ -128,3 +128,22 @@ export const CAST_SWAP_DEPTH_BLUR_BOUNDS = { min: 0, max: 40, step: 1 } as const
  * face's height, never more than the grow itself).
  */
 export const CAST_SWAP_FACE_GROW_BOUNDS = { min: 0, max: 40, step: 1, nearBandPct: 6 } as const
+
+/**
+ * The heaviest blur (`faceMasking.blurStrengthPct`, a % of the frame's width)
+ * a Cast Swap engine takes when it does not declare
+ * `castSwap.blurStrengthPctMax`: the bound every setting had before the
+ * Precise setting's went up to `CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS`
+ * (decided 2026-12-13), and still the bound of a trend's setting and the
+ * Motion setting (`CAST_SWAP_FACE_MASKING_BOUNDS.blurStrengthPct`).
+ */
+export const CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX = 5
+
+/**
+ * Admin → Video Remake's Precise setting: its blur strength's bounds
+ * (`faceMasking.blurStrengthPct`, a % of the frame's width), `[min, max]`
+ * inclusive. Heavier than a trend's (0.1–5): at 20 nothing of a face stays
+ * readable. Sent no higher than the engine takes
+ * (`castSwap.blurStrengthPctMax`).
+ */
+export const CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS = [0.1, 20] as const

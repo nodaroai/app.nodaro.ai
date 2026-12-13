@@ -10,7 +10,9 @@ import type { Relay, RelayOutcome } from "../../lib/editor-agent/relay.js"
 import { OTHER, jwt, until, type TestApp } from "./editor-agent-test-app.js"
 import { agentInject, pairedTab } from "./editor-agent-agent-kit.js"
 import {
+  LLM_TEST_HOLD,
   PLAN,
+  PRICED_PARTS,
   TAB_QUOTE,
   TAB_QUOTE_80,
   allow,
@@ -64,7 +66,8 @@ describe("quoting a plan", () => {
       quoteId: expect.stringMatching(/^q_[0-9a-f-]{36}$/),
       video: TAB_QUOTE.video,
       willDo: TAB_QUOTE.willDo,
-      parts: TAB_QUOTE.parts,
+      parts: PRICED_PARTS,
+      unpriced: [],
       total: 60,
       estimate: false,
       limit: { set: false, left: 0 },
@@ -78,10 +81,65 @@ describe("quoting a plan", () => {
     await tab.detach()
   })
 
-  it("a quote the tab answers with a total that is not the sum of its parts, or an unknown step, is an editor error and keeps nothing", async () => {
+  it("the server prices every part, never at the tab's figure: a part answered as costing 500000 is not read, and its server price is what is quoted", async () => {
     const t = await testApp()
     const tab = await runsTab(t)
-    for (const result of [{ ...TAB_QUOTE, total: 59 }, { ...TAB_QUOTE, willDo: [{ step: "teleport", agent: "cutter" }] }, { ...TAB_QUOTE, video: { mediaId: "https://x.example/v.mp4", name: "v", seconds: 1 } }]) {
+    const plan = { steps: ["broll"], brollCount: 3 }
+    // A tab driven to name its own price for a part: refused as a quote this server cannot read.
+    const attack = { ...TAB_QUOTE, parts: [{ part: "choose", credits: 500_000, estimate: true, price: { kind: "llm", model: "claude-sonnet-5.5" } }] }
+    const { res: refused } = await answeredAs(t, tab, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "quote", plan } }, { ok: true, result: attack })
+    expect(refused.statusCode).toBe(422)
+    expect(refused.json()).toMatchObject({ error: { code: "editor_error" } })
+    // The same part said as what it needs: priced by the server (its model call's ceiling), whatever the tab thought.
+    const quote = await quoted(t, tab, { ...TAB_QUOTE, parts: [{ part: "choose", price: { kind: "llm", model: "claude-sonnet-5.5" } }] }, plan)
+    expect(quote).toMatchObject({ total: LLM_TEST_HOLD, parts: [{ part: "choose", credits: LLM_TEST_HOLD, estimate: true, chargeIds: ["llm-structured:claude-sonnet-5.5"] }], unpriced: [] })
+    expect((await t.runs.quoteOf(tab.sessionId, quote.quoteId))!.total).toBe(LLM_TEST_HOLD)
+    await tab.detach()
+  })
+
+  it("a quote's parts are held to its plan: no part twice, no reading, none of a step the plan does not take, no more times than the plan can use", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    const plan = { steps: ["broll", "music"], brollCount: 3 }
+    const choose = { part: "choose", price: { kind: "llm", model: "claude-sonnet-5.5" } }
+    const broll = (count: number) => ({ part: "broll", price: { kind: "fixed", items: [{ creditId: "music-a", count }] } })
+    for (const parts of [
+      // Forty creative passes at the longest video: one part, once.
+      Array.from({ length: 40 }, () => choose),
+      [choose, choose],
+      [{ part: "read", price: { kind: "llm", model: "claude-sonnet-5.5" } }],
+      [{ part: "cameras", price: { kind: "fixed", items: [{ creditId: "music-a", count: 1 }] } }],
+      [broll(4)],
+      [{ part: "music", price: { kind: "fixed", items: [{ creditId: "music-a", count: 3 }] } }],
+    ]) {
+      const { res } = await answeredAs(t, tab, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "quote", plan } }, { ok: true, result: { ...TAB_QUOTE, parts } })
+      expect(res.statusCode, JSON.stringify(parts).slice(0, 120)).toBe(422)
+      expect(res.json()).toMatchObject({ error: { code: "editor_error" } })
+    }
+    // Within the plan: priced as it says.
+    expect(await quoted(t, tab, { ...TAB_QUOTE, parts: [choose, broll(3)] }, plan)).toMatchObject({ total: LLM_TEST_HOLD + 3 * 35, unpriced: [] })
+    await tab.detach()
+  })
+
+  it("a part the server cannot price is listed unpriced, and an agent cannot start that run", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 500)
+    const plan = { ...PLAN, steps: [...PLAN.steps, "broll"] }
+    const quote = await quoted(t, tab, { ...TAB_QUOTE, parts: [...TAB_QUOTE.parts, { part: "broll", price: { kind: "fixed", items: [{ creditId: "no-such-model", count: 4 }] } }] }, plan)
+    expect(quote).toMatchObject({ total: 60, unpriced: [{ part: "broll", why: "price_not_configured" }] })
+    const res = await agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "start", quoteId: quote.quoteId, plan } })
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ error: { code: "run_unpriced", details: { quoteId: quote.quoteId, parts: [{ part: "broll", why: "price_not_configured" }] } } })
+    expect(tab.commands.some((c) => c.kind === "run_start")).toBe(false)
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(0)
+    await tab.detach()
+  })
+
+  it("a quote the tab answers with a figure of its own, a part code this server does not price, or an unknown step, is an editor error and keeps nothing", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    for (const result of [{ ...TAB_QUOTE, total: 59 }, { ...TAB_QUOTE, parts: [{ ...TAB_QUOTE.parts[0], credits: 1 }] }, { ...TAB_QUOTE, parts: [{ part: "extra", price: TAB_QUOTE.parts[0]!.price }] }, { ...TAB_QUOTE, parts: [{ part: "teleport", price: TAB_QUOTE.parts[0]!.price }] }, { ...TAB_QUOTE, parts: [{ part: "choose", price: TAB_QUOTE.parts[0]!.price }] }, { ...TAB_QUOTE, willDo: [{ step: "teleport", agent: "cutter" }] }, { ...TAB_QUOTE, video: { mediaId: "https://x.example/v.mp4", name: "v", seconds: 1 } }]) {
       const { res } = await answeredAs(t, tab, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "quote", plan: PLAN } }, { ok: true, result })
       expect(res.statusCode).toBe(422)
       expect(res.json()).toMatchObject({ error: { code: "editor_error" } })
@@ -147,7 +205,7 @@ describe("starting a quoted plan within the person's limit", () => {
     expect(command.args).toMatchObject({ awaitingPerson: false, limit: { set: true, credits: 100, spent: 60, left: 40 } })
     expect(command.budgetMs).toBeLessThanOrEqual(tabBudgetMs(COMMAND_BUDGET_MS.run_start))
     const runId = res.json().runId as string
-    expect((await report(t, tab, runId, { seq: 1, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(204)
+    expect((await report(t, tab, runId, { seq: 1, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(200)
     const second = await quoted(t, tab)
     expect(second).toMatchObject({ limit: { set: true, left: 40 }, withinLimit: false })
     expect((await started(t, tab, second.quoteId, { ok: true, result: { asking: true } })).res.json()).toMatchObject({ state: "awaiting_person" })
@@ -193,18 +251,18 @@ describe("starting a quoted plan within the person's limit", () => {
     const tab = await runsTab(t)
     await allow(t, tab, 500)
     const quote = await quoted(t, tab)
-    const higher = { ...TAB_QUOTE, parts: [...TAB_QUOTE.parts, { part: "choose", credits: 5, estimate: true }], total: 65, estimate: true }
+    const higher = TAB_QUOTE_80
     const { res } = await started(t, tab, quote.quoteId, { ok: false, error: { code: "quote_changed", message: "higher", details: { quote: higher } } })
     expect(res.statusCode).toBe(409)
     const body = res.json()
     expect(body.error.code).toBe("quote_changed")
-    expect(body.error.details.quote).toMatchObject({ total: 65, estimate: true, quoteId: expect.stringMatching(/^q_/) })
+    expect(body.error.details.quote).toMatchObject({ total: 80, estimate: false, quoteId: expect.stringMatching(/^q_/) })
     expect(body.error.details.quote.quoteId).not.toBe(quote.quoteId)
     expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(0)
     expect((await t.runs.runOf(tab.sessionId, body.error.details.runId))!).toMatchObject({ state: "failed", reason: "quote_changed" })
     // The new quote starts as any quote does.
     expect((await started(t, tab, body.error.details.quote.quoteId)).res.json()).toMatchObject({ state: "starting" })
-    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(65)
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(80)
     await tab.detach()
   })
 
@@ -266,7 +324,7 @@ describe("a start or an answer whose outcome the relay could not tell", () => {
     expect(busy.json().error).toMatchObject({ code: "run_busy", details: { runId } })
     expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(80)
     // Once it ended, the next 80 does not fit the 20 left: it waits for the person, with nothing debited.
-    expect((await report(t, tab, runId, { seq: 2, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(204)
+    expect((await report(t, tab, runId, { seq: 2, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(200)
     const third = await quoted(t, tab, TAB_QUOTE_80)
     expect((await started(t, tab, third.quoteId, { ok: true, result: { asking: true } })).res.json()).toMatchObject({ state: "awaiting_person" })
     expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ credits: 100, spent: 80 })
@@ -522,14 +580,15 @@ describe("following a run", () => {
       tab: "tab_away",
       stage: "working",
       quoted: 60,
-      parts: TAB_QUOTE.parts,
+      parts: PRICED_PARTS,
       steps: body.steps,
       working: ["captions"],
       feed: [body.feed[1]],
       batches: body.batches,
-      charged: { credits: 12, settled: true },
+      // What the server read from the run's own usage logs, never the job ids the panel reports.
+      charged: { credits: 12, settled: false },
     })
-    expect(t.charges.at(-1)).toEqual({ userId: "00000000-0000-4000-8000-000000000001", jobIds })
+    expect(t.charges.at(-1)).toEqual({ userId: "00000000-0000-4000-8000-000000000001", sessionId: tab.sessionId, runId })
   })
 
   it("another session's run, another account's or another app's session is not found", async () => {

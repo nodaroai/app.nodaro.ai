@@ -2,6 +2,8 @@ import { surfaceUnitLabel } from "@nodaro/shared/runtime-config"
 import {
   surfaceCreditUnitLabel,
   surfaceCreditUnitLabels,
+  surfaceCreditUnitDecimals,
+  surfaceCreditUnitRate,
   surfaceCreditsToUnits,
 } from "./surface-selectors"
 import { formatNumber } from "@/lib/i18n/format"
@@ -37,6 +39,30 @@ import { useLocaleStore } from "@/lib/locale-store"
  */
 export function creditUnits(credits: number | null | undefined): number {
   return surfaceCreditsToUnits(credits ?? 0) ?? 0
+}
+
+/**
+ * A figure the person typed in the display unit, as whole Nodaro credits: the
+ * inverse of {@link creditUnits} (identity when no unit is configured). Only
+ * digits and one decimal point or comma with at most the unit's decimals are
+ * read, so a grouping separator ("1,000", "1.000") is never taken for a
+ * decimal. `invalid` for anything else, `not_whole` for a figure that is not a
+ * whole number of credits (the ledger keeps whole credits; the billing
+ * console's input refuses the same), with `step`, the display figure of one
+ * credit.
+ */
+export function creditsOfTypedUnits(text: string): { readonly credits: number } | { readonly error: "invalid" } | { readonly error: "not_whole"; readonly step: number } {
+  const decimals = surfaceCreditUnitDecimals()
+  const shape = decimals > 0 ? new RegExp(`^\\d+(?:[.,]\\d{1,${decimals}})?$`) : /^\d+$/
+  const trimmed = text.trim()
+  if (!shape.test(trimmed)) return { error: "invalid" }
+  const units = Number(trimmed.replace(",", "."))
+  if (!Number.isFinite(units)) return { error: "invalid" }
+  const credits = units / surfaceCreditUnitRate()
+  const whole = Math.round(credits)
+  // A figure the unit's decimals print exactly converts back to within float noise of a whole credit.
+  if (Math.abs(credits - whole) > 1e-6) return { error: "not_whole", step: creditUnits(1) }
+  return { credits: whole }
 }
 
 /**

@@ -12,7 +12,8 @@ import type { MessageKey } from "@/lib/i18n"
 import { ABILITY_OF, type AgentId } from "../abilities"
 import type { EditorLink, OpsResult } from "../editor-link"
 import { readTimelineView, type EditStep, type TimelineItemView, type TimelineView } from "../edit-plan"
-import { RunJobs, checkStop } from "./jobs"
+import type { RunGate } from "./gate"
+import { RunJobs, checkStop, type RunJobLabel } from "./jobs"
 import { Show } from "./show"
 import { RunFailed, type AgentState, type RunEvent, type Vars } from "./types"
 
@@ -29,6 +30,10 @@ export interface RunContextOptions {
   readonly userId: string
   /** A sentence in the person's language, for the notes the cursors carry in the editor. */
   readonly say: (key: MessageKey, vars?: Vars) => string
+  /** How an agent's run names its job requests and hears of its jobs (none for the person's own run). */
+  readonly jobs?: RunJobLabel
+  /** The agent edits held to this run's safe points (an agent's run; none for the person's own). */
+  readonly gate?: RunGate
 }
 
 /** What one edit request came back with. */
@@ -57,7 +62,7 @@ export class RunContext {
     this.signal = opts.signal
     this.userId = opts.userId
     this.caps = new Set(opts.capabilities)
-    this.jobs = new RunJobs(opts.signal)
+    this.jobs = new RunJobs(opts.signal, opts.jobs)
     this.show = new Show(opts.link, this.caps.has("presence-targets"), opts.names, opts.pace, opts.signal, this.caps.has("studio-layout"))
     this.timeline = first.timeline
     this.mediaId = first.mediaId
@@ -154,6 +159,51 @@ export class RunContext {
         // The editor has closed.
       }
     }
+  }
+
+  /** An edit the gate let through while the run waited on a job read a timeline without the video: said at the end of the wait. */
+  private gateFailure: unknown = null
+
+  /**
+   * A safe point (`run/gate.ts`): no edit of the run's is in flight (it takes
+   * its turn in the line of the run's edits), so agents' edits held for it go
+   * through, and the run reads the timeline again after them. Nothing happens
+   * for a run with no gate, or when no edit waits.
+   */
+  async safePoint(): Promise<void> {
+    const gate = this.opts.gate
+    if (!gate) return
+    const turn = async () => {
+      if (await gate.pass()) await this.refresh()
+    }
+    const done = this.queue.then(turn, turn)
+    this.queue = done.catch(() => undefined)
+    await done
+  }
+
+  /** `job`, waited for with the gate open: an agent's edit held meanwhile goes through at once, before the turn makes its first edit. */
+  async waitOpen<T>(job: Promise<T>): Promise<T> {
+    const gate = this.opts.gate
+    if (!gate) return job
+    const open = () => {
+      this.safePoint().catch((error: unknown) => {
+        this.gateFailure = this.gateFailure ?? error
+      })
+    }
+    const stop = gate.watch(open)
+    open()
+    let value: T
+    try {
+      value = await job
+    } finally {
+      stop()
+      // What went through is settled before the turn reads the timeline.
+      await this.queue
+    }
+    const failure = this.gateFailure
+    this.gateFailure = null
+    if (failure) throw failure
+    return value
   }
 
   /** The timeline as the editor holds it now; the run ends when the video is no longer on it. */

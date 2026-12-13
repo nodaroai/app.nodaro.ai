@@ -27,6 +27,7 @@
 import { EditorAgentStoreError } from "./errors.js"
 import { ENDED_KEEP_S, QUOTES_KEPT, RUNS_KEPT, SESSION_ID_PATTERN, editorAgentNamespace, keysFor, type EditorAgentKeys } from "./keys.js"
 import type { EditStep, RunPlan } from "./run-plan.js"
+import type { PricedPart, UnpricedPart } from "./run-pricing.js"
 import {
   PERSON_RUN_SCRIPT,
   RUN_ABORT_SCRIPT,
@@ -36,6 +37,7 @@ import {
   RUN_INTERRUPT_SCRIPT,
   RUN_QUOTE_SCRIPT,
   RUN_REPORT_SCRIPT,
+  RUN_SETTLE_SCRIPT,
   RUN_START_SCRIPT,
   RUN_STOP_WAITING_SCRIPT,
   RUN_SWITCH_OFF_SCRIPT,
@@ -53,12 +55,13 @@ export type ReportedState = (typeof REPORTED_STATES)[number]
 const ENDS: ReadonlySet<string> = new Set(RUN_END_STATES)
 export const isEndState = (state: string): boolean => ENDS.has(state)
 
-/** One paid part of a quote: what it is (a short key), what it is charged at most, and whether it is priced by use (it may settle lower). */
-export interface QuotePart {
-  part: string
-  credits: number
-  estimate: boolean
-}
+/**
+ * One paid part of a quote, as this server priced it (`run-pricing.ts`): what
+ * it is, the most it can cost (what its jobs may hold together), whether it
+ * settles at what it uses (it may settle lower), what the tab said it needs,
+ * and the charge ids its jobs may be held under (absent: any).
+ */
+export type QuotePart = PricedPart
 
 /** The video a quote was priced on, as the tab knows it. */
 export interface QuotedVideo {
@@ -67,16 +70,18 @@ export interface QuotedVideo {
   seconds: number
 }
 
-/** What the tab answers a quote with. */
+/** What the tab answers a quote with, priced by this server. */
 export interface TabQuote {
   video: QuotedVideo | null
   willDo: Array<{ step: EditStep; agent: string }>
   cannot: Array<{ step: EditStep; why: string }>
   alreadyDone: EditStep[]
   parts: QuotePart[]
-  /** The sum of its parts (a part priced by use at its hold): debited against the person's limit when it starts. */
+  /** The parts this server could not price: an agent cannot start a run whose quote lists one. */
+  unpriced: UnpricedPart[]
+  /** The sum of its parts (a part priced by use at its ceiling): debited against the person's limit when it starts. */
   total: number
-  /** Some part is priced by use: it may settle below its hold, or above it. */
+  /** Some part is priced by use: it may settle below its ceiling, never above it. */
   estimate: boolean
 }
 
@@ -123,7 +128,18 @@ export interface RunRecord {
   report: Record<string, unknown> | null
   question: { id: string; extra: number } | null
   answered: { questionId: string; by: "person" | "agent" } | null
+  /** Once the ended run's charge was settled: what it was charged (the give-back is done), else null. */
+  settled: { charged: number } | null
 }
+
+/** What settling an ended run's charge did (`RUN_SETTLE_SCRIPT`). */
+export type SettleResult =
+  | { state: "given_back"; back: number }
+  | { state: "kept"; reserved: number; charged: number }
+  | { state: "settled" }
+  /** `claims_lost`: claims were made for the run, and the claims hash no longer matches them: nothing is given back. */
+  | { state: "moved" | "not_ended" | "run_not_found" | "claims_lost" }
+  | { refused: "session_not_found" | "session_ended" }
 
 export interface LimitState {
   /** Whether the person allowed a limit in this session. */
@@ -214,11 +230,19 @@ export interface RunStore {
    * that waits). `kept` (with its state) when it no longer waits.
    */
   stopWaiting(sessionId: string, runId: string): Promise<"stopped" | { kept: string } | "run_not_found" | "session_not_found" | "session_ended">
+  /**
+   * An ended run's debit settled at what its jobs were really charged
+   * (`charged`, read by the caller from the run's own usage logs), while its
+   * claims are at `claimsVersion`: the rest goes back to the limit, once.
+   */
+  settle(sessionId: string, runId: string, charged: number, claimsVersion: number): Promise<SettleResult>
   /** Runs are turned off: every run of the session still going ends interrupted (`runs_off`), keeping its debit. */
   switchOff(sessionId: string): Promise<SwitchOffResult>
   setPersonRun(sessionId: string, on: boolean): Promise<"set" | "session_not_found" | "session_ended">
   /** A run of the session, or null (none such, or the session ended — unless `afterEnd`, within the hour it is kept). */
   runOf(sessionId: string, runId: string, opts?: ReadOpts): Promise<RunRecord | null>
+  /** The ids of the session's runs kept, oldest first (none once the session ended). */
+  runIdsOf(sessionId: string): Promise<string[]>
   /** The session's runs; after its end (with `afterEnd`) only its newest run: nothing is left to spend or hold. */
   sessionRuns(sessionId: string, opts?: ReadOpts): Promise<SessionRuns>
   /** Who started a run, while the session is open: for the person's usage history (a job's run label is checked against it). */
@@ -259,7 +283,7 @@ function json<T>(raw: unknown): T | null {
 const sessionRefusal = (outcome: string): "session_not_found" | "session_ended" | null =>
   outcome === "missing" ? "session_not_found" : outcome === "ended" ? "session_ended" : null
 
-const RUN_FIELDS = ["meta", "state", "total", "reserved", "seq", "created", "updated", "reason", "qid", "qextra", "answered", "panel"] as const
+const RUN_FIELDS = ["meta", "state", "total", "reserved", "seq", "created", "updated", "reason", "qid", "qextra", "answered", "panel", "settled", "charged"] as const
 
 export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; namespace: string; now?: () => number }): RunStore {
   const keys: EditorAgentKeys = keysFor(opts.namespace)
@@ -388,6 +412,22 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
       return { kept: state ?? "" }
     },
 
+    async settle(sessionId, runId, charged, claimsVersion) {
+      if (!SESSION_ID_PATTERN.test(sessionId)) return { refused: "session_not_found" }
+      const r = await client()
+      const reply = await io(() =>
+        r.eval(RUN_SETTLE_SCRIPT, 3, keys.session(sessionId), keys.runs(sessionId), `${keys.runs(sessionId)}:claims`, runId, String(charged), String(claimsVersion), String(now())),
+      )
+      const [outcome, a, b] = (Array.isArray(reply) ? reply : [reply]).map(str)
+      const session = sessionRefusal(outcome!)
+      if (session) return { refused: session }
+      if (outcome === "given_back") return { state: "given_back", back: int(a) }
+      if (outcome === "kept") return { state: "kept", reserved: int(a), charged: int(b) }
+      if (outcome === "settled") return { state: "settled" }
+      if (outcome === "not_ended" || outcome === "run_not_found" || outcome === "claims_lost") return { state: outcome }
+      return { state: "moved" }
+    },
+
     async switchOff(sessionId) {
       if (!SESSION_ID_PATTERN.test(sessionId)) return "session_not_found"
       const [outcome, ids] = await run(RUN_SWITCH_OFF_SCRIPT, sessionId, now())
@@ -428,7 +468,13 @@ export function createRunStore(opts: { redis: () => Promise<EditorAgentRedis>; n
         report: json<Record<string, unknown>>(at.panel),
         question: str(at.qid) ? { id: str(at.qid), extra: int(at.qextra) } : null,
         answered: questionId && (by === "person" || by === "agent") ? { questionId, by } : null,
+        settled: str(at.settled) !== "" ? { charged: int(at.charged) } : null,
       }
+    },
+
+    async runIdsOf(sessionId) {
+      const values = await read(sessionId, ["rorder"])
+      return values ? str(values[0]).split(",").filter((id) => id !== "") : []
     },
 
     async sessionRuns(sessionId, opts) {

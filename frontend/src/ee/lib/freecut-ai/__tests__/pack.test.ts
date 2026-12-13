@@ -14,15 +14,19 @@ vi.mock("@/lib/api", () => ({
   }),
   getJobStatusLean: vi.fn(async () => ({ status: "completed", output_data: { plan: { version: 1, chapters: [{ startMs: 0, title: "Start" }] } } })),
   cancelJob: vi.fn(),
+  withJobHeaders: <T,>(_headers: unknown, start: () => T): T => start(),
   InsufficientCreditsError: class extends Error {},
 }))
 
 import { podcastPack } from "@/lib/api"
-import { JobFailed } from "../run/jobs"
+import { JobFailed, RunJobs } from "../run/jobs"
 import { packUnits, startPack } from "../run/pack"
 import type { RunContext } from "../run/context"
 
-const ctx = () => ({ signal: new AbortController().signal }) as unknown as RunContext
+const ctx = () => {
+  const signal = new AbortController().signal
+  return { signal, jobs: new RunJobs(signal) } as unknown as RunContext
+}
 
 beforeEach(() => {
   vi.clearAllMocks()

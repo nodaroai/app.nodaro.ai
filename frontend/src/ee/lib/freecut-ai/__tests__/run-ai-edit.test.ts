@@ -16,6 +16,9 @@ const api = vi.hoisted(() => {
     packFails: false,
     words: [] as Array<{ text: string; startMs: number; endMs: number; speaker?: string }>,
     order: [] as string[],
+    /** The run label a job request carried (`withJobHeaders`), by job. */
+    headers: null as Readonly<Record<string, string>> | null,
+    labelled: [] as Array<readonly [string, Readonly<Record<string, string>> | null]>,
   }
 })
 
@@ -26,52 +29,78 @@ const WORDS = [
   { text: "Again", startMs: 3500, endMs: 4000, speaker: "A" },
 ]
 
+/** A job request: noted in order, with the run label it carried. */
+const started = (job: string) => {
+  api.order.push(job)
+  api.labelled.push([job, api.headers])
+}
+
 vi.mock("@/lib/api", () => ({
   InsufficientCreditsError: api.InsufficientCreditsError,
+  RunPartRefusedError: class RunPartRefusedError extends Error {
+    constructor(
+      message: string,
+      readonly reason: string,
+    ) {
+      super(message)
+    }
+  },
+  withJobHeaders: <T,>(headers: Readonly<Record<string, string>> | null | undefined, start: () => T): T => {
+    const before = api.headers
+    api.headers = headers ?? null
+    try {
+      return start()
+    } finally {
+      api.headers = before
+    }
+  },
   cancelJob: vi.fn(async () => ({ success: true, cancelled: 1 })),
   getCurrentUserId: vi.fn(async () => "8b1f6a2e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"),
   transcribeApi: vi.fn(async () => {
-    api.order.push("transcribe")
+    started("transcribe")
     if (api.transcribeNoCredits) throw new api.InsufficientCreditsError("no credits")
     return { jobId: "job-transcribe" }
   }),
   sunoGenerateApi: vi.fn(async () => {
-    api.order.push("music")
+    started("music")
     return { jobId: "job-music" }
   }),
   llmStructuredApi: vi.fn(async (params: { schemaName?: string }) => {
     if (params.schemaName === "edit_plan") {
-      api.order.push("plan")
+      started("plan")
       if (api.plannerNoCredits) throw new api.InsufficientCreditsError("no credits")
       if (api.plannerFails) throw new Error("planner down")
       return { jobId: "job-plan", output: api.planner }
     }
-    api.order.push("choose")
+    started("choose")
     return { jobId: "job-choose", output: { musicStyle: "", broll: [{ sentence: 0, prompt: "a city at dawn", label: "City" }, { sentence: 1, prompt: "a calendar", label: "Plans" }], zoom: [{ sentence: 0 }], trailer: [{ from: 0, to: 1 }] } }
   }),
   editPlan: vi.fn(async (params: { mode: string }) => {
-    api.order.push(`edit-plan:${params.mode}`)
+    started(`edit-plan:${params.mode}`)
     return { jobId: `job-plan-${params.mode}` }
   }),
   generateImage: vi.fn(async () => {
-    api.order.push("image")
+    started("image")
     return { jobId: "job-image" }
   }),
   trimVideoApi: vi.fn(async () => {
-    api.order.push("trim")
+    started("trim")
     return { jobId: "job-trim" }
   }),
   videoToVideo: vi.fn(async () => {
-    api.order.push("picture")
+    started("picture")
     return { jobId: "job-picture" }
   }),
   speakerFrames: vi.fn(async () => {
-    api.order.push("tracking")
+    started("tracking")
     return { jobId: "job-frames" }
   }),
-  cameraSwitch: vi.fn(async () => ({ jobId: "job-cameras" })),
+  cameraSwitch: vi.fn(async () => {
+    api.labelled.push(["cameras", api.headers])
+    return { jobId: "job-cameras" }
+  }),
   podcastPack: vi.fn(async (p: { tools: Record<string, unknown> }) => {
-    api.order.push(`pack:${Object.keys(p.tools).join(",")}`)
+    started(`pack:${Object.keys(p.tools).join(",")}`)
     if (api.packFails) throw new Error("no credits for the pack")
     return { jobId: "job-pack", tools: Object.keys(p.tools).map((tool) => ({ tool, jobId: `job-${tool}`, executionId: `exec-${tool}` })) }
   }),
@@ -281,6 +310,8 @@ beforeEach(() => {
   api.packFails = false
   api.words = WORDS
   api.order = []
+  api.headers = null
+  api.labelled = []
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
@@ -741,5 +772,151 @@ describe("the run's undo entries and their batch ids", () => {
     expect(recorded.length).toBeGreaterThan(0)
     expect(recorded.every((r) => r.batchId === undefined)).toBe(true)
     expect(link.applied.every((a) => a.batchId === undefined)).toBe(true)
+  })
+})
+
+/**
+ * The golden sequence of a person's own run (no agent session): what it says,
+ * in order, which jobs it starts and which edits it sends. Recorded before the
+ * agent-run port existed; a run the person starts must keep it exactly.
+ */
+describe("a person's own run, unchanged", () => {
+  const shapeOf = (events: readonly RunEvent[]) =>
+    events.map((e) => {
+      switch (e.type) {
+        case "step":
+          return `step ${e.step} ${e.state} ${e.key}`
+        case "feed":
+          return `feed ${e.agent} ${e.key}`
+        case "phase":
+          return `phase ${e.phase}`
+        case "agents":
+          return `agents ${e.working.join(",")}`
+        case "plan":
+          return `plan ${e.plan.steps.join(",")}`
+        case "recorded":
+          return `recorded ${e.step} ${e.label}`
+        case "made":
+          return `made ${e.result.kind}`
+        case "compare":
+          return `compare ${e.mode}`
+        case "waiting":
+          return `waiting ${String(e.waiting)}`
+        default:
+          return e.type
+      }
+    })
+
+  it("a request made of the cards' words keeps its events, jobs and edits", async () => {
+    const link = fakeLink()
+    const events: RunEvent[] = []
+    await run(link, events, undefined, { request: "cut the pauses, add captions, add upbeat music, warm up the color, add b-roll, zoom in on the key lines, make chapters" })
+    expect({ events: shapeOf(events), jobs: api.order, edits: link.applied.map((a) => `${a.label} ${a.ops.map((o) => String(o.op)).join("+")}`) }).toMatchSnapshot()
+  })
+
+  it("a request in the person's own words keeps its events, jobs and edits", async () => {
+    const link = fakeLink()
+    const events: RunEvent[] = []
+    await run(link, events)
+    expect({ events: shapeOf(events), jobs: api.order, edits: link.applied.map((a) => `${a.label} ${a.ops.map((o) => String(o.op)).join("+")}`) }).toMatchSnapshot()
+  })
+})
+
+/**
+ * An agent's run: the plan it names, run as given (nothing reads a request),
+ * on the video it names by its media id; every job request named with the
+ * run's label and every job heard of; agents' edits let through only at its
+ * safe points, after which it reads the timeline again.
+ */
+describe("an agent's run", () => {
+  const LABEL = { "X-Editor-Panel": "secret", "X-Editor-Run": "eas_1/run_1" }
+  const plan = (steps: readonly (typeof EDIT_STEPS)[number][]) => ({
+    steps,
+    params: { musicStyle: "calm piano", picture: { instruction: "Replace the background with a beach", what: "the background" }, look: "warm" as const, clips: 1, layout: "stacked" as const },
+    reply: null,
+    cannot: [],
+  })
+
+  it("runs the plan as given, and names every job request with the run's label", async () => {
+    const jobs: string[] = []
+    const steps = ["pauses", "mistakes", "music", "broll", "phone", "cameras", "chapters"] as const
+    await run(fakeLink({ cameras: true }), [], undefined, {
+      request: "anything at all",
+      plan: plan(steps),
+      mediaId: "media-1",
+      quoted: steps,
+      jobs: { headers: () => LABEL, onJob: (id) => jobs.push(id) },
+      urlOfName: (name) => (name === "wide.mp4" ? "https://cdn.example.com/wide.mp4" : undefined),
+    })
+    await run(fakeLink(), [], undefined, { request: "anything at all", plan: plan(["picture"]), mediaId: "media-1", quoted: ["picture"], jobs: { headers: () => LABEL, onJob: (id) => jobs.push(id) } })
+    expect(llmStructuredApi).not.toHaveBeenCalledWith(expect.objectContaining({ schemaName: "edit_plan" }))
+    const kinds = new Set(api.labelled.map(([job]) => job.split(":")[0]))
+    for (const job of ["transcribe", "edit-plan", "music", "choose", "image", "trim", "picture", "tracking", "cameras", "pack"]) expect(kinds).toContain(job)
+    expect(api.labelled.filter(([, headers]) => headers !== LABEL)).toEqual([])
+    expect(jobs).toEqual(expect.arrayContaining(["job-transcribe", "job-music", "job-choose", "job-pack", "job-cameras"]))
+  })
+
+  it("names nothing of a person's own run", async () => {
+    await run(fakeLink(), [], undefined, { request: "cut the pauses, add captions" })
+    expect(api.labelled.length).toBeGreaterThan(0)
+    expect(api.labelled.every(([, headers]) => headers === null)).toBe(true)
+  })
+
+  it("lets a held edit through at a safe point, and reads the timeline again after it", async () => {
+    const { createEditGate } = await import("../run/gate")
+    const { browserClock } = await import("../agent/agent-stream")
+    const gate = createEditGate(browserClock)
+    gate.begin()
+    const link = fakeLink()
+    const reads = vi.spyOn(link, "getTimeline")
+    const order: string[] = []
+    const held = gate.whenSafe(60_000).then((slot) => {
+      order.push(`edit after ${reads.mock.calls.length} reads`)
+      link.state.markers = [...link.state.markers, { id: "agent-marker", frame: 10 }]
+      slot?.release()
+    })
+    await run(link, [], undefined, { request: "x", plan: plan(["captions", "color"]), mediaId: "media-1", quoted: ["captions", "color"], gate })
+    await held
+    expect(order).toHaveLength(1)
+    // Read again once the edit went through.
+    const at = Number(order[0]!.split(" ")[2])
+    expect(reads.mock.calls.length).toBeGreaterThan(at)
+  })
+
+  it("fails a step whose job the run's quote does not cover, plainly, and goes on", async () => {
+    const { RunPartRefusedError } = await import("@/lib/api")
+    vi.mocked(sunoGenerateApi).mockRejectedValueOnce(new RunPartRefusedError("spent", "part_spent"))
+    const events: RunEvent[] = []
+    const summary = await run(fakeLink(), events, undefined, { request: "x", plan: plan(["captions", "music"]), mediaId: "media-1", quoted: ["captions", "music"], jobs: { headers: () => LABEL } })
+    expect(stepEvents(events, "music").at(-1)).toMatchObject({ state: "failed", key: "freecutAi.partRefused.spent" })
+    expect(summary.captions).toBeGreaterThan(0)
+    expect(sunoGenerateApi).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops, rather than try each step left, once the server says the agent's run is no longer going", async () => {
+    const { RunPartRefusedError } = await import("@/lib/api")
+    // Heard already: the first paid job is the cameras' switch, inside its turn.
+    vi.mocked(cameraSwitch).mockRejectedValueOnce(new RunPartRefusedError("The run was stopped.", "not_live"))
+    const heard = { words: WORDS.map((w) => ({ text: w.text, start: w.startMs / 1000, end: w.endMs / 1000, speaker: w.speaker })), language: "en", transcript: { words: WORDS } }
+    const link = fakeLink({ cameras: true })
+    const outcome = run(link, [], undefined, {
+      request: "x",
+      plan: plan(["cameras", "mistakes", "chapters"]),
+      mediaId: "media-1",
+      quoted: ["cameras", "mistakes", "chapters"],
+      heard,
+      jobs: { headers: () => LABEL },
+      urlOfName: (name) => (name === "wide.mp4" ? "https://cdn.example.com/wide.mp4" : undefined),
+    })
+    await expect(outcome).rejects.toMatchObject({ key: "freecutAi.partRefused.ended" })
+    expect(cameraSwitch).toHaveBeenCalledTimes(1)
+    expect(transcribeApi).not.toHaveBeenCalled()
+    // No turn after it: no cut of the mistakes, no chapters on the ruler, nothing edited at all.
+    expect(link.applied).toEqual([])
+  })
+
+  it("starts one face-tracking job for the phone version, the speaker layout and the clips together", async () => {
+    await run(fakeLink(), [], undefined, { request: "x", plan: plan(["phone", "layout", "clips"]), mediaId: "media-1", quoted: ["phone", "layout", "clips"], jobs: { headers: () => LABEL } })
+    expect(api.labelled.filter(([job]) => job === "tracking")).toHaveLength(1)
   })
 })

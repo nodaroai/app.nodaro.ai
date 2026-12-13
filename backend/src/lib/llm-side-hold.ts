@@ -116,6 +116,8 @@ export type LlmSideHoldRefusalCode =
   | "conflict"
   /** The model has no price on a lane it may be served on. */
   | "llm_model_unpriced"
+  /** The job belongs to an agent-started editor run whose quote does not cover this hold: nothing was reserved. */
+  | "run_part_refused"
   | "insufficient_credits"
   | "subscription_required"
   | "free_video_limit"

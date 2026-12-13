@@ -209,7 +209,7 @@ const audioIn = (inputs: readonly OutputWireInput[], handle = "audio"): OutputWi
 
 /**
  * A step that delivers its input's video, whole: its `video` wire's — except a
- * Mask Composite with a pixelate / blur fill, which has no foreground and
+ * Mask Composite with a pixelate / blur / solid fill, which has no foreground and
  * follows its `background-video` wire (`maskCompositeLeadHandle`, the rule
  * `keptLengthWire` follows too).
  */

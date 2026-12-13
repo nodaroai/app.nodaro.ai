@@ -41,7 +41,7 @@ function MaskCompositeNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as MaskCompositeData
   // One `mask-composite` row per started 5 s of the result (its leading video's
-  // length: the foreground, or the background with a pixelate / blur fill, as
+  // length: the foreground, or the background with a pixelate / blur / solid fill, as
   // the graph gives it — `maskCompositeQuotedSec`); an unknown length shows the
   // range "one unit – the 300 s cap".
   const unitRow = useModelCredits("mask-composite", NODE_CREDIT_COSTS["mask-composite"])
@@ -74,7 +74,7 @@ function MaskCompositeNodeComponent({ id, data, selected }: NodeProps) {
   }
 
   const settings = resolveMaskCompositeSettings(nodeData)
-  // Pixelate / blur fill from the background: the Foreground input is unused
+  // Pixelate / blur / solid fill from the background: the Foreground input is unused
   // (shown muted, as an input the current settings ignore; a wired edge stays).
   const usesForeground = maskCompositeUsesForeground(settings.fill)
   const hasResult = status !== "running" && !!activeUrl && !videoError

@@ -24,6 +24,7 @@ import { ConfettiBurst } from "@/components/ui/confetti-burst"
 import { creditUnitLabel, creditUnits } from "@/lib/credit-units"
 import { createEditorLink, type CompareMode, type EditorLink } from "@/ee/lib/freecut-ai/editor-link"
 import { withPresenceLayer, type PresenceBoard } from "@/ee/lib/freecut-ai/presence-board"
+import type { RunPort } from "@/ee/lib/freecut-ai/agent/run-port"
 import { ABILITIES, ABILITY_NAME, ABILITY_OF, cardPhraseKeys, requestSteps } from "@/ee/lib/freecut-ai/abilities"
 import { EDIT_STEPS, readTimelineView, timelineSeconds, type EditStep } from "@/ee/lib/freecut-ai/edit-plan"
 import { costOf, lockedSteps, statusOf } from "@/ee/lib/freecut-ai/panel-model"
@@ -49,6 +50,7 @@ import { RunMarshal } from "./panel/run-marshal"
 import { Narration, RunList } from "./panel/run-list"
 import { RunLog } from "./panel/run-log"
 import { StatusBlock } from "./panel/status-block"
+import { useAgentRuns, useAgentVideos } from "./panel/use-agent-runs"
 import { useEditPrices } from "./panel/use-edit-prices"
 import { AGENT_NAME, useEditSession } from "./panel/use-edit-session"
 
@@ -75,6 +77,8 @@ export interface AiEditPanelProps {
   readonly noVideoNote?: string
   /** The frame's one writer of the editor's presence, shared with an agent session (`/embed/edit-with-ai`); without it the panel posts its own. */
   readonly presenceBoard?: PresenceBoard
+  /** The page's run port, where an agent session can hand the panel an Edit with AI run (`/embed/edit-with-ai`); none: no agent runs. */
+  readonly runPort?: RunPort
 }
 
 const clock = (ms: number) => {
@@ -127,13 +131,15 @@ function useTimelineFacts(link: () => EditorLink | null, key: string): { readonl
   return facts
 }
 
-export default function AiEditPanel({ editorWindow, editorOrigin, videos, openedVideoUrl, matchByName = false, capabilities = [], onClose, onLayout, project = 0, className, noVideoNote, presenceBoard }: AiEditPanelProps) {
+export default function AiEditPanel({ editorWindow, editorOrigin, videos: hostVideos, openedVideoUrl, matchByName = false, capabilities = [], onClose, onLayout, project = 0, className, noVideoNote, presenceBoard, runPort }: AiEditPanelProps) {
   const t = useT()
   const linkRef = useRef<EditorLink | null>(null)
   const [view, setView] = useState<"edited" | "original">("edited")
   const [tab, setTab] = useState<Tab>("edit")
+  const videos = useAgentVideos(runPort, hostVideos)
   const session = useEditSession({ link: () => linkRef.current, videos, openedVideoUrl, matchByName, capabilities })
   const linkOf = useMemo(() => () => linkRef.current, [])
+  const agentRuns = useAgentRuns({ port: runPort, session, link: linkOf, videos, capabilities, matchByName, say: t })
   const facts = useTimelineFacts(linkOf, `${session.videoUrl}|${project}|${session.phase.kind}`)
   const listed = useEditPrices(facts.seconds)
   // How many pictures the next run lays on the words: the person's number, else the video's length decides.
@@ -269,6 +275,7 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos, opened
       {view === "original" && session.video ? <OriginalView url={session.video.url} heard={heard} onBack={backToEdit} /> : null}
       <aside className="relative flex h-full w-[360px] shrink-0 flex-col border-s border-white/10 bg-[#0b0b11] text-white" aria-label={t("freecutAi.title")}>
         {phase.kind === "running" && <RunMarshal />}
+        {agentRuns.dialog}
         <div className="flex items-center justify-between px-4 pb-1 pt-3">
           <span className="flex items-center gap-2 text-[13px] font-semibold tracking-tight">
             <Sparkles className="h-4 w-4 text-[#ff0073]" />
@@ -325,6 +332,7 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos, opened
 
           {session.running ? (
             <>
+              {agentRuns.attribution}
               <AskedBubble text={session.asked} />
               {phase.kind === "confirming" ? <ConfirmPartial plan={phase.plan} lines={confirmLines} total={planTotal} onAnswer={session.answer} /> : null}
               {session.plan && planSteps.length > 0 && phase.kind !== "confirming" ? <RunList plan={session.plan} outcomes={session.current.outcomes} /> : null}
@@ -340,6 +348,7 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos, opened
               ) : null}
               {phase.kind === "failed" && phase.detail ? <p className="text-[11px] text-white/60" dir="auto">{phase.detail}</p> : null}
               {session.note ? <p className="text-xs text-white/75" role="status">{t(session.note.key, session.note.vars)}</p> : null}
+              {agentRuns.limitLine}
               <Results made={session.current.made} onOpen={(id) => linkRef.current?.openSequence(id)} />
               {view === "edited" ? <LayoutShots link={linkOf} refreshKey={`${session.videoUrl}|${project}|${phase.kind}|${session.busy}`} faces={session.current.faces?.set} busy={session.busy} onChange={(rows, choice) => void session.changeShots(rows, choice)} /> : null}
               {view === "edited" ? <Pictures link={linkOf} refreshKey={`${session.videoUrl}|${project}|${phase.kind}|${session.busy}`} records={session.current.pictures ?? []} busy={session.busy} price={listed.brollPicture === undefined ? undefined : t("freecutAi.price", credits(listed.brollPicture))} onChange={(row, choice) => void session.changePicture(row, choice)} onAdd={(choice) => void session.addPicture(choice)} /> : null}

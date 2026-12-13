@@ -129,6 +129,14 @@ export const RUN_ERRORS = {
     next: fixed("Ask for the quote again in a few seconds."),
     fromTab: true,
   },
+  run_unpriced: {
+    status: 409,
+    message: (d) => {
+      const parts = Array.isArray(d.parts) ? d.parts.map((p) => text((p as { part?: unknown } | null)?.part)).filter((p): p is string => p !== null) : []
+      return `This server could not price ${parts.length > 0 ? `the plan's ${parts.join(", ")}` : "a paid part of the plan"}, so an agent cannot start the run. Nothing was started.`
+    },
+    next: fixed("Leave out the abilities that part belongs to and ask for a new quote, or ask for the quote again later."),
+  },
   run_not_found: {
     status: 404,
     message: (d) => `${text(d.runId) ? `Run ${text(d.runId)} is` : "That run is"} not a run of this session${d.inTab === true ? " the editor tab holds (the tab was reloaded, so the run ended there)" : ""}.`,

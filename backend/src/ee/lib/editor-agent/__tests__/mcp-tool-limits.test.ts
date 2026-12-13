@@ -9,6 +9,7 @@ import { OAUTH_SCOPES } from "@nodaro/shared/apps"
 import * as core from "../../../../lib/mcp/editor-session-limits.js"
 import * as crew from "../crew.js"
 import * as ee from "../keys.js"
+import * as plan from "../run-plan.js"
 import * as show from "../show.js"
 
 describe("the MCP editor tools' limits are the server's", () => {
@@ -65,6 +66,38 @@ describe("the MCP editor tools' limits are the server's", () => {
       [core.CREW_COLOR_PATTERN, crew.CREW_COLOR_PATTERN],
       [core.SHOW_TARGET_PATTERN, show.SHOW_TARGET_PATTERN],
       [core.EDITOR_ID_PATTERN, show.EDITOR_ID_PATTERN],
+    ] as const) {
+      expect(mine.source).toBe(theirs.source)
+      expect(mine.flags).toBe(theirs.flags)
+    }
+  })
+
+  it("states an Edit with AI run's plan, ids and limits as the server checks them", () => {
+    expect([...core.RUN_STEPS]).toEqual([...plan.EDIT_STEPS])
+    expect([...core.RUN_LOOKS]).toEqual([...plan.LOOKS])
+    expect([...core.RUN_LAYOUTS]).toEqual([...plan.SPEAKER_LAYOUTS])
+    expect([...core.RUN_TITLE_LOOKS]).toEqual([...plan.TITLE_LOOKS])
+    expect(core.RUN_COUNTS).toEqual({
+      pictureShots: [plan.PICTURE_SHOTS_MIN, plan.PICTURE_SHOTS_MAX],
+      clips: [plan.CLIPS_MIN, plan.CLIPS_MAX],
+      brollCount: [plan.BROLL_MIN, plan.BROLL_MAX],
+      titleCount: [plan.TITLES_MIN, plan.TITLES_MAX],
+    })
+    // Every count the plan takes, and nothing else: the settings a count of 1 is taken for (with their step, and a
+    // picture change has its instruction).
+    const takesCount = (setting: keyof typeof plan.SETTING_STEP) => {
+      const step = plan.SETTING_STEP[setting]
+      return plan.runPlan.safeParse({ steps: [step], ...(step === "picture" ? { picture: { instruction: "Make the sky blue" } } : {}), [setting]: 1 }).success
+    }
+    expect(Object.keys(core.RUN_COUNTS).sort()).toEqual((Object.keys(plan.SETTING_STEP) as Array<keyof typeof plan.SETTING_STEP>).filter(takesCount).sort())
+    expect(core.RUN_MUSIC_STYLE_MAX).toBe(plan.MUSIC_STYLE_MAX)
+    expect(core.RUN_PICTURE_WHAT_MAX).toBe(plan.PICTURE_WHAT_MAX)
+    expect(core.RUN_PICTURE_INSTRUCTION_MAX).toBe(plan.PICTURE_INSTRUCTION_MAX)
+    expect(core.RUNS_PER_MINUTE).toBe(ee.RUNS_PER_MINUTE)
+    expect(core.QUOTE_TTL_S).toBe(ee.QUOTE_TTL_S)
+    for (const [mine, theirs] of [
+      [core.RUN_ID_PATTERN, ee.RUN_ID_PATTERN],
+      [core.QUOTE_ID_PATTERN, ee.QUOTE_ID_PATTERN],
     ] as const) {
       expect(mine.source).toBe(theirs.source)
       expect(mine.flags).toBe(theirs.flags)

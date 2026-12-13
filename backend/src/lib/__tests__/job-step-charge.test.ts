@@ -36,7 +36,7 @@ vi.mock("../supabase.js", () => ({
   },
 }))
 
-const { sideHoldChargesFor, withSideCharge, withSideHoldCharge } = await import("../job-step-charge.js")
+const { sideHoldChargesFor, sideHoldsOfJobsOrThrow, withSideCharge, withSideHoldCharge } = await import("../job-step-charge.js")
 
 beforeEach(() => {
   h.credits = true
@@ -89,4 +89,33 @@ describe("a step's charge", () => {
 
   // The public credits_charged (a run's charge, its steps and side holds
   // included) is pinned in job-run-credits.test.ts.
+})
+
+describe("sideHoldsOfJobsOrThrow (a reader that must never count on a partial answer)", () => {
+  it("answers every side hold of the jobs, open and settled, for their owner, in one read", async () => {
+    h.rows = h.rows.map((r, i) => ({ ...r, usage_log_id: `log-${i}`, hold_key: `take:${i}` }))
+    const holds = await sideHoldsOfJobsOrThrow("user-1", ["clip-1", "clip-2", "clip-1", null])
+    expect(holds.map((x) => [x.jobId, x.holdKey, x.log?.status])).toEqual([
+      ["clip-1", "take:0", "committed"],
+      ["clip-1", "take:1", "committed"],
+      ["clip-1", "take:2", "refunded"],
+      ["clip-2", "take:3", "reserved"],
+    ])
+    expect(h.reads[0]).toMatchObject({ table: "llm_side_holds", ids: ["clip-1", "clip-2"], filters: [["user_id", "user-1"]] })
+  })
+
+  it("throws on a failed read, and before the schema is confirmed, where the display reader counts nothing", async () => {
+    h.error = { message: "down" }
+    await expect(sideHoldsOfJobsOrThrow("user-1", ["clip-1"])).rejects.toThrow(/could not be read/)
+    h.error = null
+    h.ready = false
+    await expect(sideHoldsOfJobsOrThrow("user-1", ["clip-1"])).rejects.toThrow(/not confirmed/)
+  })
+
+  it("answers none without credits, or for no job", async () => {
+    expect(await sideHoldsOfJobsOrThrow("user-1", [])).toEqual([])
+    h.credits = false
+    expect(await sideHoldsOfJobsOrThrow("user-1", ["clip-1"])).toEqual([])
+    expect(h.reads).toEqual([])
+  })
 })

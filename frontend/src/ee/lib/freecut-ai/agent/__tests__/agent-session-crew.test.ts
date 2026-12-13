@@ -70,6 +70,11 @@ function setup({ grant = GRANT, board, drawsCrew = () => true, notesUnlogged = f
     media: vi.fn<AgentApi["media"]>(async () => okv(null)),
     end: vi.fn<AgentApi["end"]>(async () => okv(null)),
     openStream: vi.fn<AgentApi["openStream"]>((_sid, _secret, signal) => feed.open(signal)),
+    // The run routes: a panel with no run port never calls them.
+    runReport: vi.fn<AgentApi["runReport"]>(async () => okv(null)),
+    runLimit: vi.fn<AgentApi["runLimit"]>(async () => okv({ limit: { set: false, credits: 0, spent: 0, left: 0 }, starting: false })),
+    heldRun: vi.fn<AgentApi["heldRun"]>(async () => okv({ interrupted: null })),
+    personRun: vi.fn<AgentApi["personRun"]>(async () => okv(null)),
   }
   const editor = recorder()
   const own = board ?? createPresenceBoard(presencePoster(editor.frame, HOST), { notesUnlogged: () => notesUnlogged })

@@ -14,8 +14,10 @@
  * dropped one is opened again after 1, 2, 5, then every 10 s.
  * A final refusal of the stream (another tab holds the session, it ended or
  * is gone) stops it for good. The session's crew comes as `editor_crew`, first
- * when the stream opens and again whenever the agent declares one; any event
- * this panel does not know is let pass.
+ * when the stream opens and again whenever the agent declares one. Where the
+ * server stopped agent-started runs as the stream attached (runs turned off),
+ * it says so once (`editor_agent_runs_off { interrupted }`). Any event this
+ * panel does not know is let pass.
  */
 import { SseHttpError } from "@/lib/sse-client"
 import { refusalOf, type Refusal } from "./agent-api"
@@ -144,6 +146,8 @@ export interface StreamCallbacks {
   onRefused(refusal: Refusal): void
   /** The session's crew, as declared now (`editor_crew`). */
   onCrew?(crew: readonly CrewEntry[]): void
+  /** Agent-started runs are off on the server, which ended these runs of the session (`editor_agent_runs_off`). */
+  onRunsOff?(interrupted: readonly string[]): void
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -206,6 +210,8 @@ export function runAgentStream({ open, callbacks, clock, pingGapMs = PING_GAP_MS
           callbacks.onPing(data.streamId, typeof data.seq === "number" ? data.seq : 0)
         } else if (raw.type === "editor_crew") {
           callbacks.onCrew?.(readCrew(data.crew))
+        } else if (raw.type === "editor_agent_runs_off") {
+          callbacks.onRunsOff?.(Array.isArray(data.interrupted) ? data.interrupted.filter((id): id is string => typeof id === "string") : [])
         } else if (raw.type === "editor_command") {
           const command = commandOf(data, clock.now())
           if (command) callbacks.onCommand(command)

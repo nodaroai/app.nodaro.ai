@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from "vitest"
 import type { FastifyRequest } from "fastify"
-import { deriveJobSource, jobSourceColumns, JOB_SOURCES } from "../job-source.js"
+import { deriveJobSource, jobSourceColumns, JOB_SOURCES, withEditorAgentRun } from "../job-source.js"
 
 const req = (over: Partial<{ headers: Record<string, string>; body: unknown; isInternalCall: boolean; appAuthorization: { appId: string; authorizationId: string; scopes: string[] } }> = {}) =>
   ({ headers: {}, body: {}, ...over }) as unknown as FastifyRequest
@@ -165,5 +165,29 @@ describe("jobSourceColumns", () => {
     const cols = jobSourceColumns(req())
     expect("source_detail" in cols).toBe(true)
     expect(cols.source_detail).toBeNull()
+  })
+})
+
+describe("withEditorAgentRun (a job bound to an agent-started editor run)", () => {
+  const APP = "0b6a5f2e-3c1d-4e8f-9a7b-6c5d4e3f2a1b"
+
+  it("names the app after the caller's own detail", () => {
+    expect(withEditorAgentRun("app.nodaro.ai", APP)).toBe(`app.nodaro.ai · editor agent ${APP}`)
+  })
+
+  it("stays within the storage cap by shortening the caller's part, never the app", () => {
+    const named = withEditorAgentRun(`${"x".repeat(120)}.example.com`, APP)
+    expect(named.length).toBeLessThanOrEqual(80)
+    expect(named.endsWith(` · editor agent ${APP}`)).toBe(true)
+  })
+
+  it("is the app alone without a caller detail, and says what it is without an app", () => {
+    expect(withEditorAgentRun(null, APP)).toBe(`editor agent ${APP}`)
+    expect(withEditorAgentRun("app.nodaro.ai", "")).toBe("app.nodaro.ai · editor agent")
+  })
+
+  it("is never what an unbound job reads: the derivation itself names no run", () => {
+    const r = req({ headers: { origin: "https://app.nodaro.ai", "x-editor-run": "eas_x/run_y", "x-editor-panel": "secret" } })
+    expect(deriveJobSource(r)).toEqual({ source: "web", sourceDetail: "app.nodaro.ai" })
   })
 })

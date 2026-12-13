@@ -39,6 +39,8 @@ export function motionIssues(entry: NodaroMotionMotionEntry | undefined): string
   // The Precise column's own Faces hidden choices: a direct Motion run does not draw them (the server refuses them here).
   const preciseOnly = [
     ...(clipPreparationOf(m) === "faces" && m.fill === "none" ? ['the fill "None" is the Precise column\'s alone: choose Blur or Depth colors.'] : []),
+    // Refused carried at all (the shared row's older readers would drop the entry): also under Full depth.
+    ...(m.fill === "solid" ? ['the fill "Solid" is the Precise column\'s alone: choose Blur or Depth colors.'] : []),
     ...(depthBlurKindOf(m) === "depth-fill" && typeof m.depthBlur === "number" && m.depthBlur > 0
       ? ["a blur on the depth fill is the Precise column's alone: set it there."]
       : []),

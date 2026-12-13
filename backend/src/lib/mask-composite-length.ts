@@ -5,7 +5,7 @@ import { unitRateBaseCredits } from "./credit-base-cost.js"
 
 /**
  * Mask Composite: how long the result is (its leading video's length — the
- * foreground, or the background when the fill is pixelate / blur), and so how
+ * foreground, or the background when the fill is pixelate / blur / solid), and so how
  * many pricing units a run is charged — one `mask-composite` row per started
  * 5 seconds (`maskCompositeUnits`). One rule for both places a run starts —
  * the route's preHandler (`POST /v1/mask-composite`) and the workflow run
@@ -30,7 +30,7 @@ export type MaskCompositeLead = "foreground" | "background"
 /**
  * The input a request body or workflow payload is measured on, and its URL.
  * Reads the raw `fill` (before any Zod parse), so an unknown value is the
- * video fill exactly as the route's parse defaults it; with pixelate / blur
+ * video fill exactly as the route's parse defaults it; with pixelate / blur / solid
  * the background is measured even when a foreground is also sent (it is
  * ignored).
  */

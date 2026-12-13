@@ -13,6 +13,7 @@ import { createRunStore } from "../run-store.js"
 import { createSessionStore, type EditorAgentRedis } from "../sessions.js"
 import { runStoreContract, type RunEnv } from "./run-store-contract.js"
 import { runStoreEndContract } from "./run-store-end-contract.js"
+import { runStoreSettleContract } from "./run-store-settle-contract.js"
 
 const URL = process.env.FFMPEG_LEDGER_TEST_REDIS_URL ?? "redis://localhost:6379"
 const NAMESPACE = `editor-agent:test-${randomUUID()}:`
@@ -88,4 +89,5 @@ describe.skipIf(!redis)("the editor agent run store on a real Redis", () => {
   runStoreContract(realEnv, { randomRounds: 4 })
   // The clock here moves only what the scripts are told is now: Redis expires keys on its own time.
   runStoreEndContract(realEnv, { clockMovesKeys: false })
+  runStoreSettleContract(realEnv)
 })

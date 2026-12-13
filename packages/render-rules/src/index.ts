@@ -856,7 +856,7 @@ export {
   type TrendRoleNames,
   type TrendSceneNamingSource,
 } from "./trend-prompts"
-export { CAST_SWAP_DEPTH_BLUR_BOUNDS, CAST_SWAP_FACE_GROW_BOUNDS, CAST_SWAP_FACE_MASK_MARK_LABELS, CAST_SWAP_FACE_MASK_MARK_LIMITS, CAST_SWAP_SOURCE_MODES, faceMaskMarkSlot, isErasedFaceMaskMark, isMainFaceMaskMark } from "./face-mask-marks"
+export { CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX, CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS, CAST_SWAP_DEPTH_BLUR_BOUNDS, CAST_SWAP_FACE_GROW_BOUNDS, CAST_SWAP_FACE_MASK_MARK_LABELS, CAST_SWAP_FACE_MASK_MARK_LIMITS, CAST_SWAP_SOURCE_MODES, faceMaskMarkSlot, isErasedFaceMaskMark, isMainFaceMaskMark } from "./face-mask-marks"
 export type { CastSwapFaceMaskMarkLabel, CastSwapSourceMode, FaceMaskMark, FaceMaskMarkLabel, FaceMaskSlotLabel, MaskEraseBox } from "./face-mask-marks"
 export {
   ROLE_OUTLINE_COLOUR_RE,

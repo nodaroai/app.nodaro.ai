@@ -6,7 +6,7 @@
  * Why a child process per edition: the tool set follows the deployment's
  * config — the edition (cloud-only families register behind hasCredits()),
  * ORGS_ENABLED (the workspace tools), SCENE3D_ADVANCED_ENABLED (3D Render
- * Pro), EDITOR_AGENT_FEATURES (the editor crew and show tools) — and config.ts
+ * Pro), EDITOR_AGENT_FEATURES (the editor crew, show and run tools) — and config.ts
  * reads it once, when first imported. So each edition
  * needs a fresh process, started with exactly the config it documents.
  */
@@ -31,15 +31,31 @@ export interface ToolSurface {
   edition: Edition
   /** Every OAuth scope, in the server's order. */
   scopes: string[]
-  /** Tool name (sorted) → its gate and its input as JSON Schema. */
-  tools: Record<string, { gate: ToolGate; input: Record<string, unknown> }>
+  /** The editor agent features (`EDITOR_AGENT_FEATURES`) on while this surface was captured, in the server's order. */
+  features?: string[]
+  /**
+   * Tool name (sorted) → its gate, its input as JSON Schema, and the editor
+   * agent features it is offered only with (absent: none; a deployment that
+   * leaves one of them off does not offer the tool).
+   */
+  tools: Record<string, { gate: ToolGate; input: Record<string, unknown>; features?: string[] }>
 }
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), "capture-tool-surface.ts")
 
 /**
+ * Every editor agent feature (`EDITOR_AGENT_FEATURE_NAMES` in config.ts, held
+ * equal by `src/__tests__/gen-skills/render-mcp-tools.test.ts`). The Cloud
+ * docs are captured with each of them on, and the capture marks every tool
+ * that needs one (capture-tool-surface.ts), so a deployment that leaves a
+ * feature off, as by default, is never read as offering its tools.
+ */
+export const DOCUMENTED_EDITOR_AGENT_FEATURES = ["crew", "runs"] as const
+
+/**
  * The child's WHOLE environment, and the config the docs describe: Nodaro
- * Cloud as production runs it, or a self-hosted Community install. Hermetic on
+ * Cloud as production runs it (with every editor agent feature on, each
+ * feature's tools marked), or a self-hosted Community install. Hermetic on
  * purpose — the parent's environment holds whatever a developer's .env set
  * (dotenv filled it), and CI has no .env, so inheriting it would make the
  * generated docs depend on the machine. `DOTENV_CONFIG_PATH` points dotenv at
@@ -48,7 +64,7 @@ const CHILD = join(dirname(fileURLToPath(import.meta.url)), "capture-tool-surfac
 export function captureEnv(edition: Edition, missingEnvFile: string, databaseUrl: string): NodeJS.ProcessEnv {
   const deployment: NodeJS.ProcessEnv =
     edition === "cloud"
-      ? { EDITION: "cloud", ORGS_ENABLED: "true", SCENE3D_ADVANCED_ENABLED: "true", EDITOR_AGENT_FEATURES: "crew" }
+      ? { EDITION: "cloud", ORGS_ENABLED: "true", SCENE3D_ADVANCED_ENABLED: "true", EDITOR_AGENT_FEATURES: DOCUMENTED_EDITOR_AGENT_FEATURES.join(",") }
       : { EDITION: "community" }
   return {
     PATH: process.env.PATH,

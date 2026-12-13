@@ -11,6 +11,11 @@
  * it went under when the editor keeps them; what was heard and what was made
  * stay. A fresh project in the editor (`forget`) forgets the edit and its
  * entries.
+ *
+ * An agent's run (`start(agent)`, from the run port, `use-agent-runs.ts`) is
+ * the same run on the same state: the plan it names instead of the request
+ * box, on the video it names, its question shown and answered as the
+ * person's is (whoever answers first decides), stopped by the same Stop.
  */
 import { applyTitleChange, type TitleChoiceChange } from "@/ee/lib/freecut-ai/run/titles"
 import type { TitleRow } from "@/ee/lib/freecut-ai/title-rows"
@@ -25,6 +30,9 @@ import { EDIT_STEPS, readTimelineView, type EditPlan, type EditStep } from "@/ee
 import { ABILITY_NAME, ABILITY_PHRASE, cardPhraseKeys, LAYOUT_WIDE_PHRASE, requestSteps, toggleStepInRequest, type AgentId } from "@/ee/lib/freecut-ai/abilities"
 import { formatOps, type PhoneFraming } from "@/ee/lib/freecut-ai/crop-path"
 import type { CardPhrase } from "@/ee/lib/freecut-ai/request-reading"
+import type { RunGate } from "@/ee/lib/freecut-ai/run/gate"
+import type { RunJobLabel } from "@/ee/lib/freecut-ai/run/jobs"
+import type { ExtraCharge, RunSummary } from "@/ee/lib/freecut-ai/run/types"
 import { lockedSteps, outcomesAfterStop, withoutSteps, type Phase, type RunStage, type StepOutcomes } from "@/ee/lib/freecut-ai/panel-model"
 import { AGENT_COLORS, RunDeclined, RunFailed, RunStopped, runAiEdit, undoAiEdit, type HeardVideo, type MadeResult, type RecordedEdit, type RunEvent } from "@/ee/lib/freecut-ai/run-ai-edit"
 import { captionOps } from "@/ee/lib/freecut-ai/run/captions"
@@ -106,6 +114,31 @@ const CARD_PHRASES: readonly CardPhrase[] = EDIT_STEPS.flatMap((step) =>
 
 export type Speed = 1 | 2
 
+/** Who answered a run's question. */
+export type Answerer = "person" | "agent"
+
+/** An agent's run, as the run port hands it to the panel. */
+export interface AgentRunStart {
+  readonly video: { readonly url: string; readonly name: string; readonly mediaId: string }
+  readonly plan: EditPlan
+  /** The cards' own words for its steps: what the person sees as asked. */
+  readonly request: string
+  readonly quoted: readonly EditStep[]
+  readonly settings: { readonly pictureShots?: number; readonly brollCount?: number; readonly titleCount?: number; readonly titleLook?: TitleLook }
+  readonly jobs: RunJobLabel
+  readonly gate: RunGate
+  readonly onEvent: (event: RunEvent) => void
+  /** The run's question: answered at once when the quote already said it, else asked (`ask`) as the person's is. */
+  readonly confirm: (plan: EditPlan, extra: ExtraCharge, ask: () => Promise<{ readonly yes: boolean; readonly by: Answerer }>) => Promise<boolean>
+  readonly onEnd: (end: AgentRunEnd) => void
+}
+
+/** How an agent's run ended in the panel. */
+export type AgentRunEnd =
+  | { readonly state: "done"; readonly summary: RunSummary }
+  | { readonly state: "stopped" | "declined" }
+  | { readonly state: "failed"; readonly key: string }
+
 export function useEditSession({ link, videos, openedVideoUrl, matchByName = false, capabilities }: EditSessionOptions) {
   const t = useT()
   const [request, setRequest] = useState("")
@@ -132,7 +165,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
   const [compareMode, setCompareMode] = useState<"program" | "source" | "split">("program")
   const paceRef = useRef(1)
   const abortRef = useRef<AbortController | null>(null)
-  const confirmRef = useRef<((yes: boolean) => void) | null>(null)
+  const confirmRef = useRef<((yes: boolean, by: Answerer) => void) | null>(null)
   const changingRef = useRef(false)
   // Every undo entry the panel's runs made, in order: Undo all reverts exactly these.
   const recordedRef = useRef<Entry[]>([])
@@ -202,11 +235,18 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
     paceRef.current = SKIP_PACE
   }
 
-  async function start() {
+  async function start(agent?: AgentRunStart) {
     const editor = editorLink()
-    const text = request.trim()
-    if (!editor || !video || !text || running || busy) return
-    const url = video.url
+    const runVideo = agent ? agent.video : video
+    const text = agent ? agent.request : request.trim()
+    if (!editor || !runVideo || !text || running || busy) {
+      // An agent's run that never started is declined: the server gives back what it held for it.
+      agent?.onEnd({ state: "declined" })
+      return
+    }
+    const url = runVideo.url
+    // An agent's run is shown on its own video.
+    if (agent && url !== videoUrl) setVideoUrl(url)
     const before = memory[url] ?? EMPTY
     const locked = lockedSteps(before.outcomes)
     const controller = new AbortController()
@@ -223,6 +263,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
     setWaiting(false)
     setPhase({ kind: "running", startedAt })
     const onEvent = (event: RunEvent) => {
+      agent?.onEvent(event)
       // Kept even after a stop: Undo all must still find the entries, and what was heard was paid for.
       if (event.type === "recorded") {
         keepEntries([...recordedRef.current, { label: event.label, batchId: event.batchId, url, step: event.step }])
@@ -285,21 +326,27 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         }
       }
     }
+    const ask = (pending: EditPlan, extra: ExtraCharge) =>
+      new Promise<{ readonly yes: boolean; readonly by: Answerer }>((resolve) => {
+        confirmRef.current = (yes, by) => resolve({ yes, by })
+        setPhase({ kind: "confirming", plan: pending, extra })
+      })
     try {
       const summary = await runAiEdit({
         request: text,
         videoUrl: url,
-        ...(matchByName ? { videoName: video.name } : {}),
+        ...(matchByName ? { videoName: runVideo.name } : {}),
+        ...(agent ? { plan: agent.plan, mediaId: agent.video.mediaId, jobs: agent.jobs, gate: agent.gate } : {}),
         heard: before.heard,
         done: locked,
         framing: before.framing ?? null,
         colorEffects: before.colorEffects,
         // What the person was shown a price for: a plan that adds a paid part is asked about first.
-        quoted: requestSteps(text).filter((step) => !locked.includes(step)),
-        pictureShots,
-        ...(pictureCount === null ? {} : { brollCount: pictureCount }),
-        ...(titleCount === null ? {} : { titleCount }),
-        titleLook,
+        quoted: agent ? agent.quoted : requestSteps(text).filter((step) => !locked.includes(step)),
+        pictureShots: agent ? agent.settings.pictureShots ?? 1 : pictureShots,
+        ...(agent ? (agent.settings.brollCount === undefined ? {} : { brollCount: agent.settings.brollCount }) : pictureCount === null ? {} : { brollCount: pictureCount }),
+        ...(agent ? (agent.settings.titleCount === undefined ? {} : { titleCount: agent.settings.titleCount }) : titleCount === null ? {} : { titleCount }),
+        titleLook: agent?.settings.titleLook ?? titleLook,
         link: editor,
         signal: controller.signal,
         capabilities,
@@ -310,17 +357,18 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         urlOfName: (fileName) => videos.find((v) => v.name.trim().toLowerCase() === fileName.trim().toLowerCase())?.url,
         onEvent,
         pace: () => paceRef.current,
-        confirmPartial: (pending, extra) =>
-          new Promise<boolean>((resolve) => {
-            confirmRef.current = resolve
-            setPhase({ kind: "confirming", plan: pending, extra })
-          }),
+        confirmPartial: (pending, extra) => (agent ? agent.confirm(pending, extra, () => ask(pending, extra)) : ask(pending, extra).then((answered) => answered.yes)),
       })
       remember(url, (m) => ({ ...m, fromSeconds: m.fromSeconds ?? summary.fromSeconds, toSeconds: summary.toSeconds }))
-      setRequest("")
-      setPictureShots(1)
+      // The person's own request box and settings are theirs: an agent's run leaves them as they are.
+      if (!agent) {
+        setRequest("")
+        setPictureShots(1)
+      }
       setPhase({ kind: "done", summary })
+      agent?.onEnd({ state: "done", summary })
     } catch (error) {
+      agent?.onEnd(error instanceof RunDeclined ? { state: "declined" } : error instanceof RunStopped ? { state: "stopped" } : { state: "failed", key: error instanceof RunFailed ? error.key : "freecutAi.unexpected" })
       if (error instanceof RunDeclined) {
         // Nothing ran: the cards go back to what they said before.
         remember(url, (m) => ({ ...m, outcomes: before.outcomes }))
@@ -374,13 +422,16 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
 
   const stop = () => abortRef.current?.abort()
 
-  // The person's answer before anything paid starts: run the plan, or go back and change the request.
-  function answer(yes: boolean) {
+  // The answer before anything paid starts: run the plan, or go back and change the request. The first answer decides (true).
+  function answer(yes: boolean, by: Answerer = "person"): boolean {
     const resolve = confirmRef.current
+    // Answered already (by the person or the agent): a later answer changes nothing.
+    if (!resolve) return false
     confirmRef.current = null
     if (yes) setPhase((p) => (p.kind === "confirming" ? { kind: "running", startedAt: Date.now() } : p))
     else changingRef.current = true
-    resolve?.(yes)
+    resolve(yes, by)
+    return true
   }
 
   // Exactly the undo entries the panel's runs made, newest first; an edit by hand on top stops it, and so does an agent's batch.
@@ -603,6 +654,8 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
   }
 
   const edited = entries > 0 && phase.kind !== "undone"
+  /** What the panel remembers of a video: what was heard, which steps are done, the phone framing. */
+  const memoryOf = (url: string) => memory[url] ?? EMPTY
 
   return {
     request,
@@ -651,6 +704,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
     changeTitle,
     forget,
     play,
+    memoryOf,
   }
 }
 

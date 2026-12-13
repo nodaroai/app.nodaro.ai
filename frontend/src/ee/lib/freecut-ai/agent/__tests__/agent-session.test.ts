@@ -64,6 +64,11 @@ function setup() {
       sessionId === SID && secret === GRANT.panelSecret ? okv(null) : refused(404, "session_not_found"),
     ),
     openStream: vi.fn<AgentApi["openStream"]>((_sid, _secret, signal) => feed.open(signal)),
+    // The run routes: a panel with no run port never calls them.
+    runReport: vi.fn<AgentApi["runReport"]>(async () => okv(null)),
+    runLimit: vi.fn<AgentApi["runLimit"]>(async () => okv({ limit: { set: false, credits: 0, spent: 0, left: 0 }, starting: false })),
+    heldRun: vi.fn<AgentApi["heldRun"]>(async () => okv({ interrupted: null })),
+    personRun: vi.fn<AgentApi["personRun"]>(async () => okv(null)),
   }
   const posts: Array<{ type: string; payload: Record<string, unknown> }> = []
   const views: AgentSessionView[] = []
