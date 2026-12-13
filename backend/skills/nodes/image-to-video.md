@@ -144,7 +144,7 @@ Every model takes references at its OWN caps: `seedance-2-5` 30 images / 10 vide
 
 ## Perfect loop (three calls)
 
-1. `animate_image` with `model: "veo3.1"`, `sound: false`, and the **same image** as both `image_url` (start) and `end_frame_url` (or the same `image_asset_id` and `end_frame_asset_id`). VEO 3.1's first+last-frame mode plus Nodaro's auto tail-trim produces a frame-perfect VISUAL loop. `sound: false` matters — VEO 3.1's generated audio does NOT loop seamlessly (start and end audio differ even when frames match), so leaving it on creates audible seams when copies are stitched.
+1. `animate_image` with `model: "veo3.1"` and the **same image** as both `image_url` (start) and `end_frame_url` (or the same `image_asset_id` and `end_frame_asset_id`). VEO 3.1's first+last-frame mode plus Nodaro's auto tail-trim produces a frame-perfect VISUAL loop. VEO 3.1 always makes sound (`sound: false` changes nothing on it), and that sound does NOT loop seamlessly (start and end audio differ even when frames match), so step 2 removes it before the copies are stitched; kept, it leaves audible seams.
 2. `combine_videos` with N copies of that single clip's `asset_id` (`transition: "cut"`, `audio_mode: "remove"`) to extend the loop to the desired duration. The visual seam is invisible because the last frame of clip K equals the first frame of clip K+1.
 3. `merge_video_audio` to attach a pre-made looping audio track to the FINAL stitched video (not to the individual loop clip). The user-supplied audio should match the total stitched duration.
 

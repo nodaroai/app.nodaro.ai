@@ -2124,6 +2124,16 @@ const SEED_AUDIO_SURFACES_BYTES = 3_586
 // by this suite on the same tree before and after: 580_357 B, then 580_414 B, 57 B more, all of it
 // `mask_composite`, with 4 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
 const MASK_COMPOSITE_SOLID_FILL_BYTES = 57
+// RAISED by the video guidance for agents (2026-12-13): `generate_video` and `animate_image` say what `sound`
+// does, list the models with a sound switch and those that always make sound (both derived from
+// VIDEO_AUDIO_CAPABILITY) and how to get a silent clip on the latter; tell an agent to make a first try short and at
+// 720p (or a draft) and to build a long hold with `extend_video`; `generate_video` says an exact composition needs a
+// frame made first, `animate_image` that `kling-4-keyframes` takes in-between frames; and `reference_video_urls`
+// says a reference video carries its look. No tool was added and no argument, so the membership fixtures do NOT
+// move (tool-list-wire.json does). measured by this suite on the same tree before and after: 580_414 B, then
+// 582_803 B, 2_389 B more (generate_video 1_302, animate_image 1_087), with 4 B of headroom before it, which this
+// keeps. No tool reaches the per-tool budget.
+const VIDEO_AGENT_GUIDANCE_BYTES = 2_389
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2392,7 +2402,8 @@ export const TOOL_WIRE_BUDGET = {
     HAPPYWAN_EDIT_BYTES +
     SPLIT_INTO_LAYERS_NB3_BYTES +
     SEED_AUDIO_SURFACES_BYTES +
-    MASK_COMPOSITE_SOLID_FILL_BYTES,
+    MASK_COMPOSITE_SOLID_FILL_BYTES +
+    VIDEO_AGENT_GUIDANCE_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }
