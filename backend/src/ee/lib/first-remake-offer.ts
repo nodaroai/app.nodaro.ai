@@ -51,6 +51,12 @@ import { readQuoteRecord } from "./motion-price-check/records.js"
  *  - A run that took the offer and FAILED costs the account nothing: the
  *    database gives back everything it charged, a limited number of times per
  *    account (948 `first_remake_return_failed_run`). Nothing here asks for it.
+ *    Only a run expected under the price ceiling is given back (migration 949,
+ *    decided 2026-12-13): the offer is also taken by a first run the account
+ *    pays itself, at any price, and a failed one far above what the offer
+ *    covers keeps what its finished steps cost. The database reads the run's
+ *    expected price from the same record, by the same rule, as
+ *    `expectedCreditsOfRecord` below (949 `first_remake_run_expected_credits`).
  */
 
 /** The 402 code for a run the offer would have to cover but does not take. */
@@ -413,8 +419,21 @@ function insufficientRefusal(cover: PendingCover): FirstRemakeTake {
 }
 
 /**
+ * The expected price a run's recorded quote states (`input_data.__castSwapQuote` as stored): `expectedCreditsOf` of
+ * the record `readQuoteRecord` reads, null when it reads none (another version, no total of 0 or more, no record).
+ *
+ * The database reads the same record by this same rule when it decides a failed first run's return (migration 949
+ * `first_remake_run_expected_credits`). A change here is a change there, in a new migration: the test of this
+ * function and supabase/tests/first-remake-failed-run-return.behavior.sql (section J) hold the same records.
+ */
+export function expectedCreditsOfRecord(value: unknown): number | null {
+  const record = readQuoteRecord(value)
+  return record ? expectedCreditsOf(record) : null
+}
+
+/**
  * The run's expected price as its job recorded the quote it was admitted on (`input_data.__castSwapQuote`, the
- * same quote the estimate answers): `expectedCreditsOf` of it. Null when the job has no readable record.
+ * same quote the estimate answers): `expectedCreditsOfRecord` of it. Null when the job has no readable record.
  */
 async function recordedExpectedCredits(userId: string, jobId: string): Promise<number | null> {
   try {
@@ -426,8 +445,7 @@ async function recordedExpectedCredits(userId: string, jobId: string): Promise<n
       .eq("user_id", userId)
       .maybeSingle()
     if (error || !isRecord(data)) return null
-    const record = readQuoteRecord(data.quote)
-    return record ? expectedCreditsOf(record) : null
+    return expectedCreditsOfRecord(data.quote)
   } catch {
     return null
   }

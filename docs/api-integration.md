@@ -7821,7 +7821,11 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   (`GET /v1/jobs/:id`, `GET /v1/jobs`). This happens for at most 3 failed first
   runs per account (the deployment may set another number, or turn it off);
   after that, a failed first run keeps what its finished steps cost, as any
-  run. Whatever the offer had not spent is dropped. If the offer paid nothing
+  run. It applies only to a run estimated at under 800 credits<!-- credits: n/a -->
+  (its `expectedCredits`, the offer's price limit): a first run estimated at
+  800 or more, which only your own credits can pay, keeps what its finished
+  steps cost when it fails, as any run, and does not count toward the 3.
+  Whatever the offer had not spent is dropped. If the offer paid nothing
   yet, the run does not use it and your next run can. If it had already paid
   for part of the run (a step the run had sent out billed itself), the offer
   is used.

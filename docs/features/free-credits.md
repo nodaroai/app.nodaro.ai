@@ -119,7 +119,9 @@ offer covers what your credits could not, so your balance ends at 0.
   to your balance once its last step has settled, so a failed first run costs
   you nothing. This holds for up to 3 failed first runs (the deployment may
   set another number); after that, a failed run keeps what its finished steps
-  cost, as any run.
+  cost, as any run. It holds only for a run estimated at under
+  800 credits<!-- credits: n/a -->, the offer's price limit: a larger first
+  run that fails keeps what its finished steps cost.
 - A run that fails or is cancelled before the offer paid for anything does not
   use it, and your next run can. A run you cancel keeps what its finished
   steps cost, as any run.

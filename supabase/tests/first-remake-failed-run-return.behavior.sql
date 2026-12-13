@@ -1,5 +1,6 @@
 -- ============================================================================
 -- Behavioral proof — 948_first_remake_ceiling_claim_failed_run_return.sql
+--                    949_first_remake_return_under_price_ceiling.sql
 -- ============================================================================
 -- Runs after the full migration chain (CI: migration-behavior job), inside a
 -- transaction it rolls back, through the real grant / reserve / commit /
@@ -25,7 +26,12 @@
 --   G  'needs_claim': an unclaimed never-paid account, which takes no cover;
 --      withheld or paid reads 'not_eligible'; never paid is unchanged;
 --   H  the price ceiling the API reads;
---   I  server only.
+--   I  server only;
+--   J  (949) only a run expected under the price ceiling is given back: the
+--      expected price is the job's recorded quote read as the API reads it,
+--      a covered run without a record is held to the quote of its cover, a
+--      run the account paid itself without a record is not given back, and a
+--      run kept for its price uses up none of the limit.
 -- ============================================================================
 BEGIN;
 
@@ -83,17 +89,28 @@ BEGIN
          tier = 'free', subscription_tier = 'free', free_grant_state = grant_state WHERE id = u;
 END;
 $fn$ LANGUAGE plpgsql;
-CREATE FUNCTION pg_temp.job(id uuid, u uuid, kind text DEFAULT 'cast-swap', parent uuid DEFAULT NULL) RETURNS uuid AS $fn$
+-- A run job records the quote it was admitted on, as the engine writes it at
+-- insert; `quote` NULL is a run job with no record.
+CREATE FUNCTION pg_temp.quote(expected integer, total integer DEFAULT NULL) RETURNS jsonb AS $fn$
+  SELECT jsonb_build_object('v', 1, 'totalCredits', coalesce(total, expected + 40), 'expectedCredits', expected, 'breakdown', '{}'::jsonb);
+$fn$ LANGUAGE sql;
+CREATE FUNCTION pg_temp.job(id uuid, u uuid, kind text DEFAULT 'cast-swap', parent uuid DEFAULT NULL,
+                            quote jsonb DEFAULT pg_temp.quote(250)) RETURNS uuid AS $fn$
   INSERT INTO jobs (id, user_id, status, job_type, input_data, parent_job_id)
-  VALUES (id, u, 'pending', kind, jsonb_build_object('type', kind), parent) RETURNING id;
+  VALUES (id, u, 'pending', kind,
+          jsonb_build_object('type', kind)
+            || CASE WHEN kind = 'cast-swap' AND quote IS NOT NULL THEN jsonb_build_object('__castSwapQuote', quote) ELSE '{}'::jsonb END,
+          parent)
+  RETURNING id;
 $fn$ LANGUAGE sql;
 
 -- A first run the balance pays (cover 0), charged `own` on its fee, ended
--- with `final_status`, and committed.
-CREATE FUNCTION pg_temp.first_run(u uuid, j uuid, own integer, final_status text) RETURNS void AS $fn$
+-- with `final_status`, and committed. Its job records `quote` (NULL: none).
+CREATE FUNCTION pg_temp.first_run(u uuid, j uuid, own integer, final_status text,
+                                  quote jsonb DEFAULT pg_temp.quote(250)) RETURNS void AS $fn$
 DECLARE v_fee uuid;
 BEGIN
-  PERFORM pg_temp.job(j, u);
+  PERFORM pg_temp.job(j, u, quote => quote);
   PERFORM grant_first_remake_cover(u, j, NULL);
   v_fee := reserve_credits(u, own, j, 'cast-swap');
   PERFORM commit_credits(v_fee, own);
@@ -115,7 +132,7 @@ DECLARE
   v_fee uuid; v_pic uuid; v_video uuid;
 BEGIN
   PERFORM pg_temp.account(u);
-  PERFORM pg_temp.job(j, u);
+  PERFORM pg_temp.job(j, u, quote => pg_temp.quote(480, 520));
   PERFORM pg_temp.job(p, u, 'generate-image', j);
   PERFORM pg_temp.job(v, u, 'generate-video', j);
   PERFORM grant_first_remake_cover(u, j, 520);
@@ -165,7 +182,7 @@ DECLARE
   v_fee uuid; v_video uuid; v_met uuid; r jsonb;
 BEGIN
   PERFORM pg_temp.account(u);
-  PERFORM pg_temp.job(j, u);
+  PERFORM pg_temp.job(j, u, quote => pg_temp.quote(480, 520));
   PERFORM pg_temp.job(v, u, 'generate-video', j);
   PERFORM pg_temp.job(l, u, 'llm-chat', j);
   PERFORM grant_first_remake_cover(u, j, 520);
@@ -260,7 +277,7 @@ DECLARE
 BEGIN
   -- A run failed with a hold still out, ended by the sweep 24 hours later.
   PERFORM pg_temp.account(u);
-  PERFORM pg_temp.job(j, u);
+  PERFORM pg_temp.job(j, u, quote => pg_temp.quote(480, 520));
   PERFORM pg_temp.job(c, u, 'generate-video', j);
   PERFORM grant_first_remake_cover(u, j, 520);
   v_fee := reserve_credits(u, 12, j, 'cast-swap');
@@ -330,6 +347,113 @@ SELECT pg_temp.assert_eq('I the return and the limit are server only',
    OR has_function_privilege('authenticated', 'public.first_remake_failed_run_return_limit()', 'EXECUTE')
    OR has_function_privilege('authenticated', 'public.first_remake_no_purchase(uuid)', 'EXECUTE')
    OR has_function_privilege('anon', 'public.first_remake_offer_status(uuid)', 'EXECUTE'))::text, 'false');
+
+-- ------------------------------ J: only a run expected under the ceiling
+-- What the return answered for the run `j` (a direct call after the commit
+-- reads 'decided'; these ask before it, so the commit then adds nothing).
+CREATE FUNCTION pg_temp.decide(j uuid) RETURNS jsonb AS $fn$
+  SELECT first_remake_return_failed_run((SELECT id FROM first_remake_offers WHERE job_id = j));
+$fn$ LANGUAGE sql;
+-- A first run the balance pays, charged `own`, failed, and decided by a
+-- direct call: outcome / what it gave back / the expected price it read.
+CREATE FUNCTION pg_temp.failed_own_run(u uuid, j uuid, own integer, quote jsonb) RETURNS text AS $fn$
+DECLARE v_fee uuid; r jsonb;
+BEGIN
+  PERFORM pg_temp.job(j, u, quote => quote);
+  PERFORM grant_first_remake_cover(u, j, NULL);
+  v_fee := reserve_credits(u, own, j, 'cast-swap');
+  PERFORM commit_credits(v_fee, own);
+  UPDATE jobs SET status = 'failed' WHERE id = j;
+  r := pg_temp.decide(j);
+  PERFORM pg_temp.commit_point();
+  RETURN (r->>'outcome') || '/' || (r->>'credits') || '/' || coalesce(r->>'expected_credits', 'null');
+END;
+$fn$ LANGUAGE plpgsql;
+
+DO $$
+DECLARE
+  u uuid := '00000000-0000-4000-8000-000000094901';
+  ub uuid := '00000000-0000-4000-8000-000000094902';
+  uc uuid := '00000000-0000-4000-8000-000000094903';
+  ul uuid := '00000000-0000-4000-8000-000000094904';
+  jc uuid := 'a0000000-0000-4000-8000-000000094931';
+  jv uuid := 'a0000000-0000-4000-8000-000000094932';
+  v_fee uuid;
+BEGIN
+  -- The expected price, read as the API reads the record.
+  PERFORM pg_temp.account(u);
+  PERFORM pg_temp.assert_eq('J the ceiling these are held to', first_remake_price_ceiling()::text, '800');
+  PERFORM pg_temp.assert_eq('J just under the ceiling: given back',
+    pg_temp.failed_own_run(u, 'a0000000-0000-4000-8000-000000094901', 40, pg_temp.quote(799, 1200)) || '/' || pg_temp.balance(u), 'returned/40/799/300');
+  PERFORM pg_temp.assert_eq('J exactly at the ceiling: kept',
+    pg_temp.failed_own_run(u, 'a0000000-0000-4000-8000-000000094902', 40, pg_temp.quote(800, 1200)) || '/' || pg_temp.balance(u), 'over_ceiling/0/800/260');
+  PERFORM pg_temp.assert_eq('J kept, decided once, its offer released as 684 decides and still there to take',
+    pg_temp.returned('a0000000-0000-4000-8000-000000094902') || '/' || pg_temp.offer('a0000000-0000-4000-8000-000000094902') || '/' ||
+    (pg_temp.decide('a0000000-0000-4000-8000-000000094902')->>'outcome') || '/' || first_remake_offer_state(u), '0/released/0/0/decided/available');
+  PERFORM pg_temp.assert_eq('J kept: its charge stands, no refund line',
+    pg_temp.charged('a0000000-0000-4000-8000-000000094902') || '/' ||
+    (SELECT count(*) FROM credit_transactions WHERE user_id = u AND source = 'refund' AND description LIKE 'First Remake on us, the run failed:%'), '40/1/1');
+  PERFORM pg_temp.assert_eq('J no expected price on the record: its total stands in, under',
+    pg_temp.failed_own_run(u, 'a0000000-0000-4000-8000-000000094903', 40, '{"v":1,"totalCredits":600,"breakdown":{}}'::jsonb), 'returned/40/600');
+  PERFORM pg_temp.assert_eq('J and over',
+    pg_temp.failed_own_run(u, 'a0000000-0000-4000-8000-000000094904', 40, '{"v":1,"totalCredits":900,"breakdown":{}}'::jsonb), 'over_ceiling/0/900');
+  PERFORM pg_temp.assert_eq('J an expected price that is no number of 0 or more is not read: the total stands in',
+    pg_temp.failed_own_run(u, 'a0000000-0000-4000-8000-000000094905', 40, '{"v":1,"totalCredits":900,"expectedCredits":"100"}'::jsonb) || ' ' ||
+    pg_temp.failed_own_run(u, 'a0000000-0000-4000-8000-000000094906', 40, '{"v":1,"totalCredits":900,"expectedCredits":-5}'::jsonb), 'over_ceiling/0/900 over_ceiling/0/900');
+  PERFORM pg_temp.assert_eq('J the expected price is read, not the hold above it',
+    first_remake_run_expected_credits('a0000000-0000-4000-8000-000000094901')::text, '799');
+
+  -- A run the account paid itself, with no readable record: not given back.
+  PERFORM pg_temp.account(ub);
+  PERFORM pg_temp.assert_eq('J no record at all',
+    pg_temp.failed_own_run(ub, 'a0000000-0000-4000-8000-000000094911', 40, NULL) || '/' || pg_temp.balance(ub), 'price_unknown/0/null/260');
+  PERFORM pg_temp.assert_eq('J a record of another version is none',
+    pg_temp.failed_own_run(ub, 'a0000000-0000-4000-8000-000000094912', 40, '{"v":2,"totalCredits":100,"expectedCredits":100}'::jsonb), 'price_unknown/0/null');
+  PERFORM pg_temp.assert_eq('J nor is one without a total, or with a version that is no number',
+    pg_temp.failed_own_run(ub, 'a0000000-0000-4000-8000-000000094913', 40, '{"v":1,"expectedCredits":100}'::jsonb) || ' ' ||
+    pg_temp.failed_own_run(ub, 'a0000000-0000-4000-8000-000000094914', 40, '{"v":"1","totalCredits":100}'::jsonb) || ' ' ||
+    pg_temp.failed_own_run(ub, 'a0000000-0000-4000-8000-000000094915', 40, '"a string"'::jsonb), 'price_unknown/0/null price_unknown/0/null price_unknown/0/null');
+  PERFORM pg_temp.assert_eq('J a job that is gone has no price',
+    coalesce(first_remake_run_expected_credits('a0000000-0000-4000-8000-0000000949ff')::text, 'null') || '/' ||
+    coalesce(first_remake_run_expected_credits(NULL)::text, 'null'), 'null/null');
+
+  -- A run the offer covered: without a record it is held to the quote its
+  -- cover was sized from; with one, to the record.
+  PERFORM pg_temp.account(uc);
+  PERFORM pg_temp.job(jc, uc, quote => NULL);
+  PERFORM grant_first_remake_cover(uc, jc, 520);
+  v_fee := reserve_credits(uc, 12, jc, 'cast-swap');
+  PERFORM commit_credits(v_fee, 12);
+  UPDATE jobs SET status = 'failed' WHERE id = jc;
+  PERFORM pg_temp.assert_eq('J a covered run with no record: its cover''s quote, given back',
+    (SELECT (r->>'outcome') || '/' || (r->>'credits') || '/' || (r->>'expected_credits') FROM pg_temp.decide(jc) r) || '/' || pg_temp.balance(uc), 'returned/12/520/300');
+  PERFORM pg_temp.commit_point();
+  PERFORM pg_temp.job(jv, uc, quote => pg_temp.quote(820, 900));
+  PERFORM grant_first_remake_cover(uc, jv, 900);
+  v_fee := reserve_credits(uc, 12, jv, 'cast-swap');
+  PERFORM commit_credits(v_fee, 12);
+  UPDATE jobs SET status = 'failed' WHERE id = jv;
+  PERFORM pg_temp.assert_eq('J a covered run whose record reads at or above the ceiling: kept',
+    (SELECT (r->>'outcome') || '/' || (r->>'credits') || '/' || (r->>'expected_credits') FROM pg_temp.decide(jv) r) || '/' || pg_temp.balance(uc), 'over_ceiling/0/820/288');
+  PERFORM pg_temp.commit_point();
+
+  -- A run kept for its price uses up none of the limit.
+  PERFORM pg_temp.account(ul);
+  UPDATE profiles SET subscription_credits = 3000 WHERE id = ul;
+  PERFORM pg_temp.assert_eq('J a large first run its own credits paid, failed: kept',
+    pg_temp.failed_own_run(ul, 'a0000000-0000-4000-8000-000000094941', 2000, pg_temp.quote(2400)) || '/' || pg_temp.balance(ul), 'over_ceiling/0/2400/1000');
+  PERFORM pg_temp.first_run(ul, 'a0000000-0000-4000-8000-000000094942', 40, 'failed');
+  PERFORM pg_temp.first_run(ul, 'a0000000-0000-4000-8000-000000094943', 40, 'failed');
+  PERFORM pg_temp.first_run(ul, 'a0000000-0000-4000-8000-000000094944', 40, 'failed');
+  PERFORM pg_temp.assert_eq('J the three after it are each given back', pg_temp.balance(ul)::text || '/' ||
+    (SELECT count(*) FROM first_remake_offers WHERE user_id = ul AND returned_credits = 40), '1000/3');
+  PERFORM pg_temp.first_run(ul, 'a0000000-0000-4000-8000-000000094945', 40, 'failed');
+  PERFORM pg_temp.assert_eq('J and the limit holds from there', pg_temp.balance(ul)::text, '960');
+END $$;
+
+SELECT pg_temp.assert_eq('J the price read is server only',
+  (has_function_privilege('authenticated', 'public.first_remake_run_expected_credits(uuid)', 'EXECUTE')
+   OR has_function_privilege('anon', 'public.first_remake_run_expected_credits(uuid)', 'EXECUTE'))::text, 'false');
 
 DO $$ BEGIN RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED'; END $$;
 

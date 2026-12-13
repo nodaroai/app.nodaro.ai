@@ -3,7 +3,7 @@
  * the offer covers, the cover a quote needs, the admit decision, the grant and
  * its undo, the fields the balance and the estimate carry, and the sweep's
  * alert; 948's price ceiling and `needs_claim`. The money itself moves in the
- * database (migrations 684 and 948), proved by
+ * database (migrations 684, 948 and 949), proved by
  * supabase/tests/first-remake-offer.behavior.sql,
  * supabase/tests/first-remake-failed-run-return.behavior.sql and
  * backend/scripts/verify-first-remake-offer-concurrency.mjs.
@@ -66,6 +66,7 @@ import {
   firstRemakeLockedMessage,
   firstRemakeRunCovered,
   expectedCreditsOf,
+  expectedCreditsOfRecord,
   isVideoRemakeEstimateRequest,
   isVideoRemakeRunRequest,
   pendingFirstRemakeCover,
@@ -445,6 +446,20 @@ describe("firstRemakeRunCovered — the one rule the estimate and the take share
     expect(expectedCreditsOf({ totalCredits: 900 })).toBe(900)
     expect(expectedCreditsOf({ totalCredits: 900, expectedCredits: "640" })).toBe(900)
     expect(expectedCreditsOf({})).toBeNull()
+  })
+  it("the expected price of a recorded quote, as the database reads it for a failed first run's return (949)", () => {
+    // The same records as supabase/tests/first-remake-failed-run-return.behavior.sql, section J: the database
+    // function `first_remake_run_expected_credits` must read each of them as this does. Change both together.
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 1200, expectedCredits: 799, breakdown: {} })).toBe(799)
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 600, breakdown: {} })).toBe(600)
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 900, expectedCredits: "100" })).toBe(900)
+    expect(expectedCreditsOfRecord({ v: 1, totalCredits: 900, expectedCredits: -5 })).toBe(900)
+    expect(expectedCreditsOfRecord({ v: 2, totalCredits: 100, expectedCredits: 100 })).toBeNull()
+    expect(expectedCreditsOfRecord({ v: 1, expectedCredits: 100 })).toBeNull()
+    expect(expectedCreditsOfRecord({ v: "1", totalCredits: 100 })).toBeNull()
+    expect(expectedCreditsOfRecord("a string")).toBeNull()
+    expect(expectedCreditsOfRecord(null)).toBeNull()
+    expect(expectedCreditsOfRecord(undefined)).toBeNull()
   })
   it("the refusal names the ceiling once the database has one, and is the text of before without", () => {
     expect(firstRemakeLockedMessage(false, null)).toBe(FIRST_REMAKE_OPTION_LOCKED_MESSAGE)
