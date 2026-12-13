@@ -113,6 +113,18 @@ export interface ContentCheckDay {
   counts: DecisionCounts
 }
 
+/**
+ * What decided a check: the item's index among the items the check was asked
+ * about (0 for the first: a request's texts, then its pictures, then its
+ * videos), what it was, and the request field it came from. `kind` and `role`
+ * are null on a record written before they were kept.
+ */
+export interface ContentCheckDecidingItem {
+  index: number
+  kind: "text" | "image" | "video" | null
+  role: string | null
+}
+
 export interface ContentCheckListRow {
   id: string
   createdAt: string
@@ -141,6 +153,8 @@ export interface ContentCheckListRow {
   heldState?: HeldFilesState
   /** …with at least one copy held (a hold whose every file could not be copied, or one finished with the switch off, has none). */
   heldCount?: number
+  /** Present when the check's record names the item that decided it and the server read it. */
+  decidingItem?: ContentCheckDecidingItem
 }
 
 export interface ContentCheckList {
@@ -179,6 +193,8 @@ export interface ContentCheckJobRow {
   /** The checker's named signals for this check (short words and figures), or null. */
   signals: Record<string, number | string> | null
   review: ContentCheckReviewValue | null
+  /** Present when the check's record names the item that decided it and the server read it. */
+  decidingItem?: ContentCheckDecidingItem
 }
 
 /** One text a rewritten request sent: the request field it went in, the text, whether the check changed it, and whether it was cut to fit before it was stored. */

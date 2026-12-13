@@ -521,6 +521,36 @@ describe("Admin → Content Check", () => {
     expect(screen.getByText("7.5 s")).toBeTruthy()
   })
 
+  it("says what decided each check: what the item was, its place among the items read, and the request field it came from", async () => {
+    h.checks.mockResolvedValue({
+      total: 3,
+      rows: [
+        row({ decision: "blocked", decidingItem: { index: 2, kind: "image", role: "field_a" } }),
+        // A record from before the kind was kept: its place alone.
+        row({ id: ROW_B, decision: "blocked", decidingItem: { index: 0, kind: null, role: null } }),
+        row({ id: ROW_NEXT_PAGE }),
+      ],
+    })
+    renderPage()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    const cellOf = (id: string) => {
+      const tr = table.querySelector(`tr[data-check-id="${id}"]`)!
+      const at = within(table).getAllByRole("columnheader").findIndex((th) => th.textContent === "Deciding item")
+      return tr.querySelectorAll("td")[at]!
+    }
+    await waitFor(() => expect(cellOf(ROW_ID).textContent).toBe("Picture, item 3field_a"))
+    expect(cellOf(ROW_B).textContent).toBe("Item 1")
+    expect(cellOf(ROW_NEXT_PAGE).textContent).toBe("—")
+    // The note on how items are counted, only where a check on the page names one.
+    expect(screen.getByText(/^Deciding item: the item the check's record points at/)).toBeTruthy()
+  })
+
+  it("shows no note on deciding items when no check on the page names one", async () => {
+    renderPage()
+    await screen.findByRole("table", { name: "Checks" })
+    expect(screen.queryByText(/^Deciding item: /)).toBeNull()
+  })
+
   it("counts the skipped checks that could not answer, and notes why on each", async () => {
     h.summary.mockResolvedValue(summary({ skipped: 2, skippedWithError: 1 }))
     h.checks.mockResolvedValue({ total: 1, rows: [row({ decision: "skipped", checkError: "malformed", checkerVerdict: null })] })
@@ -635,7 +665,7 @@ describe("Admin → Content Check where the deployment hides its provider detail
     expect(screen.queryByLabelText(/requests$/)).toBeNull()
     expect(screen.queryByLabelText("Supplier")).toBeNull()
     const table = screen.getByRole("table", { name: "Checks" })
-    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Decision", "Level", "Checker verdict", "Model", "User", "Job", "Review"])
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Decision", "Level", "Checker verdict", "Deciding item", "Model", "User", "Job", "Review"])
     expect(screen.queryByText("Provider credits")).toBeNull()
     expect(pageText()).not.toMatch(SUPPLIER_WORDS)
     // The list never asks by supplier.

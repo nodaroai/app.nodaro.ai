@@ -51,6 +51,10 @@ const h = vi.hoisted(() => ({
   sentRows: [] as unknown[],
   sentError: null as { code?: string; message: string } | null,
   sentReads: [] as Array<Array<[string, string]>>,
+  /** The deciding items read by check id (`content_checks`): its rows, the error of each read in turn, and what each read asked. */
+  itemRows: [] as unknown[],
+  itemErrors: [] as Array<{ code?: string; message: string } | null>,
+  itemReads: [] as Array<{ columns: string; ids: string[]; env: string }>,
 }))
 
 vi.mock("@/lib/supabase.js", () => ({
@@ -69,6 +73,19 @@ vi.mock("@/lib/supabase.js", () => ({
           },
         }
         return chain
+      }
+      if (table === "content_checks") {
+        return {
+          select: (columns: string) => ({
+            in: (_column: string, ids: string[]) => ({
+              eq: async (_env: string, env: string) => {
+                h.itemReads.push({ columns, ids, env })
+                const error = h.itemErrors.shift() ?? null
+                return error ? { data: null, error } : { data: h.itemRows, error: null }
+              },
+            }),
+          }),
+        }
       }
       if (table === "admin_actions") {
         return {
@@ -173,6 +190,9 @@ beforeEach(async () => {
   h.sentRows = []
   h.sentError = null
   h.sentReads = []
+  h.itemRows = []
+  h.itemErrors = []
+  h.itemReads = []
   _resetKieSupplierProbeForTests()
   clearContentChecker()
   app = Fastify()
@@ -832,6 +852,88 @@ describe("the reports", () => {
     expect(res.json().data).toEqual({ rows: [], sentTexts: null })
     expect(res.body).not.toContain("connection reset")
     error.mockRestore()
+  })
+
+  describe("what decided a check (migration 950)", () => {
+    const listOf = (...ids: string[]) => ({
+      data: { total: ids.length, rows: ids.map((id) => ({ id, created_at: "2026-12-02T10:00:00+00:00", hook: "request", supplier: "fal", decision: "blocked", severe: false })) },
+      error: null,
+    })
+    const jobOf = (...ids: string[]) => ({
+      data: ids.map((id) => ({ id, created_at: "2026-12-02T10:00:00+00:00", hook: "request", supplier: "fal", decision: "blocked", severe: false })),
+      error: null,
+    })
+
+    it("the list and the job's checks carry each check's deciding item, read once by id for this environment", async () => {
+      h.itemRows = [
+        { id: CHECK, worst_item: 2, worst_item_kind: "image", worst_item_role: "image_urls" },
+        // A record that names no item is not in the answer's rows; one with a kind the page does not know reads by its place.
+        { id: CHECK_2, worst_item: null, worst_item_kind: null, worst_item_role: null },
+      ]
+      h.rpc.mockResolvedValue(listOf(CHECK, CHECK_2))
+      const list = (await get("checks", { from: FROM, to: TO })).json().data
+      expect(list.rows[0].decidingItem).toEqual({ index: 2, kind: "image", role: "image_urls" })
+      expect(list.rows[1]).not.toHaveProperty("decidingItem")
+      expect(h.itemReads).toEqual([{ columns: "id, worst_item, worst_item_kind, worst_item_role", ids: [CHECK, CHECK_2], env: "staging" }])
+
+      h.itemReads = []
+      h.rpc.mockResolvedValue(jobOf(CHECK))
+      const job = (await get(`jobs/${JOB}`)).json().data
+      expect(job.rows[0].decidingItem).toEqual({ index: 2, kind: "image", role: "image_urls" })
+      expect(h.itemReads).toHaveLength(1)
+    })
+
+    it("a record from before the kind was kept, or with a kind that is not one, shows its place alone", async () => {
+      h.itemRows = [
+        { id: CHECK, worst_item: 0, worst_item_kind: null, worst_item_role: null },
+        { id: CHECK_2, worst_item: 4, worst_item_kind: "something-else", worst_item_role: "" },
+      ]
+      h.rpc.mockResolvedValue(jobOf(CHECK, CHECK_2))
+      const rows = (await get(`jobs/${JOB}`)).json().data.rows
+      expect(rows.map((r: { decidingItem?: unknown }) => r.decidingItem)).toEqual([{ index: 0, kind: null, role: null }, { index: 4, kind: null, role: null }])
+    })
+
+    it("a database without the columns yet: the place alone, from a second read that names only what it has", async () => {
+      h.itemErrors = [{ code: "42703", message: "column content_checks.worst_item_kind does not exist" }]
+      h.itemRows = [{ id: CHECK, worst_item: 1 }]
+      h.rpc.mockResolvedValue(jobOf(CHECK))
+      const res = await get(`jobs/${JOB}`)
+      expect(res.statusCode).toBe(200)
+      expect(res.json().data.rows[0].decidingItem).toEqual({ index: 1, kind: null, role: null })
+      expect(h.itemReads.map((r) => r.columns)).toEqual(["id, worst_item, worst_item_kind, worst_item_role", "id, worst_item"])
+    })
+
+    it("a read that fails leaves the checks as they are, never a failed page, and says nothing of the database to the reader", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {})
+      h.itemErrors = [{ code: "08006", message: "connection reset by a quoted host" }, { code: "08006", message: "connection reset by a quoted host" }]
+      h.rpc.mockResolvedValue(listOf(CHECK))
+      const list = await get("checks", { from: FROM, to: TO })
+      expect(list.statusCode).toBe(200)
+      expect(list.json().data.rows[0]).not.toHaveProperty("decidingItem")
+      h.rpc.mockResolvedValue(jobOf(CHECK))
+      const job = await get(`jobs/${JOB}`)
+      expect(job.statusCode).toBe(200)
+      expect(job.json().data.rows).toHaveLength(1)
+      expect(job.json().data.rows[0]).not.toHaveProperty("decidingItem")
+      expect(`${list.body}${job.body}`).not.toContain("quoted host")
+      error.mockRestore()
+    })
+
+    it("no check on the page: nothing is read", async () => {
+      h.rpc.mockResolvedValue(listOf())
+      await get("checks", { from: FROM, to: TO })
+      h.rpc.mockResolvedValue(jobOf())
+      await get(`jobs/${JOB}`)
+      expect(h.itemReads).toEqual([])
+    })
+
+    it("is never read for a non-admin", async () => {
+      h.admin = false
+      h.rpc.mockResolvedValue(jobOf(CHECK))
+      expect((await get(`jobs/${JOB}`)).statusCode).toBe(403)
+      expect((await get("checks", { from: FROM, to: TO })).statusCode).toBe(403)
+      expect(h.itemReads).toEqual([])
+    })
   })
 
   it("the texts as sent are never read for a non-admin", async () => {

@@ -819,6 +819,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('quiet_stops', '{reason}', 'why a run was stopped quietly, written by the platform'),
   ('content_checks', '{skip_reason}', 'why a content check did not judge a request: a short word the checker writes, cleaned to a slug before it is written'),
   ('content_checks', '{charge_retry_reason}', 'why a kept charge is still open: one of three fixed codes its CHECK lists, written by the platform'),
+  ('content_checks', '{worst_item_role}', 'the request field a content check''s deciding item came from: a key its CHECK holds to letters, digits and _ . - [ ], written by the platform, never the field''s value'),
   ('video_route_deferred_repayments', '{reason}', 'a billing record''s reason'),
   ('video_route_ledger', '{note}', 'a billing ledger''s note'),
   ('credit_transactions', '{description}', 'a ledger line the platform writes'),

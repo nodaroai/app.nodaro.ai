@@ -181,7 +181,7 @@ describe("AdminJobPage", () => {
       pageReturns({ data: { kind: "found", job: job() }, isError: false })
       renderAt(`/admin/job/${ID}`)
       const section = screen.getByRole("region", { name: "Content check" })
-      expect(within(section).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Took"])
+      expect(within(section).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Deciding item", "Took"])
       expect(within(section).queryByText("fal")).toBeNull()
       const sent = screen.getByRole("region", { name: "Text prepared to send" })
       expect(within(sent).getByText("Admins only. The request was prepared with these texts, and any send of it carries them. The job keeps the text its owner wrote (Input).")).toBeTruthy()
@@ -202,7 +202,7 @@ describe("AdminJobPage", () => {
     pageReturns({ data: { kind: "found", job: job() }, isError: false })
     renderAt(`/admin/job/${ID}`)
     const section = screen.getByRole("region", { name: "Content check" })
-    expect(within(section).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Supplier", "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Took"])
+    expect(within(section).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Time", "Hook", "Supplier", "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Deciding item", "Took"])
     expect(within(section).getByText("fal")).toBeTruthy()
     expect(within(screen.getByRole("region", { name: "Text prepared to send" })).getByText(/a fallback to another provider included/)).toBeTruthy()
   })
@@ -244,6 +244,32 @@ describe("AdminJobPage", () => {
     expect(error.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Input" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(vi.mocked(useJobContentChecks).mock.calls.every(([id]) => id === ID)).toBe(true)
+  })
+
+  it("says which item decided each of the job's content checks, and how items are counted", () => {
+    checksReturn({
+      rows: [
+        checkRow({ decision: "blocked", itemsChecked: 5, decidingItem: { index: 3, kind: "video", role: "field_b" } }),
+        checkRow({ id: "c2", decision: "blocked", decidingItem: { index: 1, kind: "text", role: null } }),
+        checkRow({ id: "c3", decision: "blocked", decidingItem: { index: 4, kind: null, role: null } }),
+        checkRow({ id: "c4", decision: "pass" }),
+      ],
+      sentTexts: [],
+    })
+    pageReturns({ data: { kind: "found", job: job() }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    const section = screen.getByRole("region", { name: "Content check" })
+    const at = within(section).getAllByRole("columnheader").findIndex((th) => th.textContent === "Deciding item")
+    const cells = [...section.querySelectorAll("tbody tr")].map((tr) => tr.querySelectorAll("td")[at]!.textContent)
+    expect(cells).toEqual(["Video, item 4field_b", "Text, item 2", "Item 5", "—"])
+    expect(within(section).getByText(/^Deciding item: the item the check's record points at/)).toBeTruthy()
+  })
+
+  it("shows no note on deciding items for a job whose checks name none", () => {
+    checksReturn({ rows: [checkRow()], sentTexts: [] })
+    pageReturns({ data: { kind: "found", job: job() }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    expect(within(screen.getByRole("region", { name: "Content check" })).queryByText(/^Deciding item: /)).toBeNull()
   })
 
   it("shows the text a rewritten request sent beside the job's own, marking what the check changed", () => {

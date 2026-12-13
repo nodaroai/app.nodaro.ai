@@ -14,6 +14,9 @@
  * - Held files: on a blocked result with at least one file held for review
  *   (its hold's state and held count, read by the server with the page),
  *   opened in a dialog (held-files-dialog.tsx).
+ * - Deciding item: what the item the check's record points at was, and its
+ *   place among the items the check read (deciding-item.tsx), with a note
+ *   under the table on how items are counted.
  * - Supplier: shown only where the page names suppliers (never where the
  *   deployment hides its provider details).
  * - In its own scroll box, so a phone scrolls the table and never the page.
@@ -23,7 +26,8 @@ import { Filter } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { ContentCheckListRow, ContentCheckReviewValue } from "@/ee/lib/content-check-api"
 import { JobPageLink } from "../jobs/job-detail-view"
-import { DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatWhen } from "./format"
+import { DECIDING_ITEM_NOTE, DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatWhen } from "./format"
+import { DecidingItem } from "./deciding-item"
 import { useSupplierLabel } from "./supplier-labels"
 import { HeldFilesButton } from "./held-files-dialog"
 
@@ -76,6 +80,7 @@ function CheckRow({
       </td>
       <td className={CELL}>{row.level ?? NONE}</td>
       <td className={CELL}>{row.checkerVerdict ?? NONE}</td>
+      <td className={CELL}><DecidingItem item={row.decidingItem} /></td>
       {showSupplier && <td className={CELL}>{supplierLabel(row.supplier)}</td>}
       <td className={CELL}>
         <span className="inline-block max-w-40 truncate align-bottom" title={row.model ?? undefined}>{row.model ?? NONE}</span>
@@ -161,7 +166,7 @@ export function ChecksTable({
   onReview(id: string, review: ContentCheckReviewValue | null): void
   onOnlyAccount(user: { id: string; label: string }): void
 }) {
-  const columns = ["Time", "Hook", "Decision", "Level", "Checker verdict", ...(showSupplier ? ["Supplier"] : []), "Model", "User", "Job", ...(showCharge ? ["Charge kept"] : []), "Review"]
+  const columns = ["Time", "Hook", "Decision", "Level", "Checker verdict", "Deciding item", ...(showSupplier ? ["Supplier"] : []), "Model", "User", "Job", ...(showCharge ? ["Charge kept"] : []), "Review"]
   const last = Math.min(offset + limit, total)
   return (
     <div className="space-y-2">
@@ -193,6 +198,7 @@ export function ChecksTable({
           </table>
         </div>
       )}
+      {rows.some((row) => row.decidingItem) && <p className="text-xs text-muted-foreground">{DECIDING_ITEM_NOTE}</p>}
       {total > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm tabular-nums text-muted-foreground">{`${formatCount(Math.min(offset + 1, last))}–${formatCount(last)} of ${formatCount(total)}`}</p>

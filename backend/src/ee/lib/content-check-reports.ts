@@ -98,6 +98,20 @@ export function contentCheckDailyOf(data: unknown): ContentCheckDay[] {
   })
 }
 
+/**
+ * What decided a check (migration 950), as the admin pages show it: the
+ * item's index among the items the check was asked about (0 for the first:
+ * a request's texts, then its pictures, then its videos), what it was, and
+ * the request field it came from. `kind` and `role` are null on a record
+ * written before they were kept. Read beside the report functions, by check
+ * id (`lib/content-check-audit.ts` `readDecidingItems`), never by them.
+ */
+export interface ContentCheckDecidingItemView {
+  index: number
+  kind: "text" | "image" | "video" | null
+  role: string | null
+}
+
 export interface ContentCheckListRow {
   id: string
   createdAt: string
@@ -122,6 +136,8 @@ export interface ContentCheckListRow {
   chargeKept: boolean | null
   review: "correct" | "wrong" | null
   reviewedAt: string | null
+  /** Set by the route, when the record names a deciding item and the read of it succeeded. */
+  decidingItem?: ContentCheckDecidingItemView
 }
 
 export interface ContentCheckList {
@@ -214,6 +230,8 @@ export interface ContentCheckJobRow {
   /** The checker's named signals for this check (short words and figures), or null. */
   signals: Record<string, number | string> | null
   review: "correct" | "wrong" | null
+  /** Set by the route, when the record names a deciding item and the read of it succeeded. */
+  decidingItem?: ContentCheckDecidingItemView
 }
 
 /** A row's signals: an object of short words and figures; anything else is dropped. */

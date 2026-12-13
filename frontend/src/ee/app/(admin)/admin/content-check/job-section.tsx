@@ -2,7 +2,8 @@
  * The admin job page's "Content check" section: the job's checks, oldest
  * first (hook, decision, level, the checker's verdict, why a check could not
  * answer, the checker's signals as small "key: value" chips, how many items
- * it read, when, and how long it took). Nothing while they load, when the
+ * it read, which item decided it (deciding-item.tsx), when, and how long it
+ * took). Nothing while they load, when the
  * read fails, or when the job has none: most jobs were never checked.
  *
  * Under them, "Text prepared to send": the texts a request was prepared with
@@ -18,7 +19,8 @@
  */
 import { useJobContentChecks } from "@/ee/hooks/queries/use-content-check"
 import type { ContentCheckJobRow, ContentCheckSentTexts } from "@/ee/lib/content-check-api"
-import { DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatMs, formatWhen } from "./format"
+import { DECIDING_ITEM_NOTE, DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatMs, formatWhen } from "./format"
+import { DecidingItem } from "./deciding-item"
 import { useSupplierLabel, useSuppliersNamed } from "./supplier-labels"
 
 const CELL = "whitespace-nowrap p-2 align-top"
@@ -85,7 +87,7 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
   const suppliersNamed = useSuppliersNamed()
   const rows = checks.data?.rows ?? []
   if (rows.length === 0) return null
-  const columns = ["Time", "Hook", ...(suppliersNamed ? ["Supplier"] : []), "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Took"]
+  const columns = ["Time", "Hook", ...(suppliersNamed ? ["Supplier"] : []), "Decision", "Level", "Checker verdict", "Signals", "Items checked", "Deciding item", "Took"]
   return (
     <section className="flex flex-col gap-2" aria-label="Content check">
       <h2 className="text-sm font-semibold">Content check</h2>
@@ -115,12 +117,14 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
                 <td className={CELL}>{row.checkerVerdict ?? NONE}</td>
                 <td className={CELL}><Signals signals={row.signals} /></td>
                 <td className={`${CELL} tabular-nums`}>{row.itemsChecked === null ? NONE : formatCount(row.itemsChecked)}</td>
+                <td className={CELL}><DecidingItem item={row.decidingItem} /></td>
                 <td className={`${CELL} tabular-nums`}>{formatMs(row.latencyMs)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {rows.some((row) => row.decidingItem) && <p className="text-xs text-muted-foreground">{DECIDING_ITEM_NOTE}</p>}
       <SentTexts rows={rows} sentTexts={checks.data ? checks.data.sentTexts : []} providersNamed={suppliersNamed} />
     </section>
   )

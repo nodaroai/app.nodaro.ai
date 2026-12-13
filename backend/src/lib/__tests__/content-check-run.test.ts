@@ -178,6 +178,22 @@ describe("the platform's mapping, recorded", () => {
     expect(recorded()).toMatchObject({ decision: "would_block", record: { level: "level-a", itemsChecked: 3, categories: null } })
   })
 
+  it("the record says what the item its worstItem points at was, from the items the check was asked about (migration 950)", async () => {
+    useChecker(async () => ({ outcome: "fail", record: { level: "level-a", worstItem: 1 } }))
+    await runContentCheck(input)
+    expect(recorded()).toMatchObject({ record: { worstItem: 1 }, decidingItem: { kind: "image", role: "frame" } })
+    // No item named, an item the request did not have, or no record at all: none.
+    useChecker(async () => ({ outcome: "fail", record: { level: "level-a" } }))
+    await runContentCheck(input)
+    expect(recorded().decidingItem).toBeNull()
+    useChecker(async () => ({ outcome: "fail", record: { level: "level-a", worstItem: 9 } }))
+    await runContentCheck(input)
+    expect(recorded()).toMatchObject({ record: { worstItem: 9 }, decidingItem: null })
+    useChecker(async () => ({ outcome: "pass" }))
+    await runContentCheck(input)
+    expect(recorded().decidingItem).toBeNull()
+  })
+
   it("severe blocks, with the platform's words for the hook", async () => {
     useChecker(async () => ({ outcome: "fail", severe: true }))
     const request = await runContentCheck(input)
