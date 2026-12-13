@@ -20,7 +20,7 @@ import { editorAgentInternalRunsRoutes } from "../editor-agent-internal-runs.js"
 import { editorAgentRunsRoutes } from "../editor-agent-runs.js"
 import { ME, OTHER, buildTestApp, jwt, until, type TestApp } from "./editor-agent-test-app.js"
 import { pairedTab, type Tab } from "./editor-agent-agent-kit.js"
-import { RUN_KINDS, TAB_QUOTE, TAB_QUOTE_80, allow, report, runsTab } from "./editor-agent-runs-kit.js"
+import { PRICED_PARTS, RUN_KINDS, TAB_QUOTE, TAB_QUOTE_80, TEST_PRICING, allow, report, runsTab } from "./editor-agent-runs-kit.js"
 
 const BOTH: Scope[] = ["editor:read", "editor:write"]
 const READ: Scope[] = ["editor:read"]
@@ -63,6 +63,7 @@ async function testApp(opts: { logStream?: PassThrough } = {}): Promise<TestApp>
       runsOn: true,
       charge: async () => ({ credits: 12, settled: true }),
       balance: async (_userId: string, total: number) => ({ available: 500, sufficient: total <= 500 }),
+      pricing: TEST_PRICING,
     })
   }, opts)
   return open
@@ -132,7 +133,8 @@ describe("an Edit with AI run through the MCP tools, on the real routes", () => 
     expect(quote).toMatchObject({
       quote_id: expect.stringMatching(/^q_/),
       video: { media_id: "m_1", name: "talk.mp4", seconds: 95 },
-      parts: TAB_QUOTE.parts,
+      // The parts as the server priced them, in the agent's spelling.
+      parts: PRICED_PARTS.map(({ price, ...part }) => ({ ...part, price: { kind: price.kind, items: price.items.map(({ creditId, count }) => ({ credit_id: creditId, count })) } })),
       total: 60,
       limit: { set: false, left: 0 },
       within_limit: false,
@@ -307,7 +309,7 @@ describe("an Edit with AI run through the MCP tools, on the real routes", () => 
 
 describe("every refusal a run tool can meet names its next step", () => {
   // The codes an agent's run calls are answered with (the tab's own routes' codes are the panel's).
-  const AGENT_CODES = ["run_busy", "quote_expired", "quote_mismatch", "quote_changed", "video_not_listed", "quote_unavailable", "run_not_found", "no_question", "already_answered", "needs_person", "runs_rate_limited", "run_unavailable_here"] as const
+  const AGENT_CODES = ["run_busy", "quote_expired", "quote_mismatch", "quote_changed", "video_not_listed", "quote_unavailable", "run_unpriced", "run_not_found", "no_question", "already_answered", "needs_person", "runs_rate_limited", "run_unavailable_here"] as const
   /** A next step: a tool to call, the person to ask, or what to send again. */
   const NEXT = /\b(editor_[a-z_]+|get_editor_session|the person|ask for|wait|confirm with)\b/i
 
