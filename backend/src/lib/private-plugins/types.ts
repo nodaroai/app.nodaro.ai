@@ -5292,6 +5292,15 @@ export interface PluginFaceMasking {
    * `supports.castSwap.maskModels`; absent = the default model.
    */
   maskModel?: "sam-3.1" | "sam-3"
+  /**
+   * The mask step's model chosen by the run (the Video Remake Precise
+   * setting's alone, never beside `maskModel`): a direct run with fewer person
+   * roles than this count masks with SAM 3, one with at least that many with
+   * the default. Answered by `tk.settings` only to an engine that declares
+   * `supports.castSwap.maskModelAuto` (and lists SAM 3 in `maskModels`);
+   * absent = no conditional mode.
+   */
+  maskModelAutoMinRoles?: number
 }
 
 /**
@@ -6330,6 +6339,16 @@ export interface PluginSupports {
    *   default model) and refuses to save a shared Video Remake setting with
    *   the model while any environment lacks it (lib/cast-swap-face-masking.ts
    *   `engineTakesMaskModel`).
+   * - `maskModelAuto`: the engine resolves the Precise setting's conditional
+   *   mask model (`maskModelAutoMinRoles`, through `tk.settings`): a direct
+   *   run with fewer person roles than the count is admitted with SAM 3, one
+   *   with at least that many with the default, decided where the run is
+   *   admitted and pinned as a fixed model is; a trend run never. Additive-
+   *   optional: absent (or SAM 3 missing from `maskModels`) ⇒ an engine from
+   *   before it — the platform answers such an entry without the key (the
+   *   default model) and refuses to save a shared Video Remake setting with it
+   *   while any environment lacks it (lib/cast-swap-face-masking.ts
+   *   `engineTakesMaskModelAuto`).
    * - `depthFillBlur`: a faces hidden DEPTH fill (the Video Remake Precise
    *   setting) takes `depthBlur` (whole,
    *   0–40; absent or 0 = off) as full depth does: the engine blurs the depth
@@ -6503,6 +6522,7 @@ export interface PluginSupports {
     readonly maskFills?: readonly ("blur" | "depth" | "none" | "solid")[]
     readonly blurStrengthPctMax?: number
     readonly maskModels?: readonly ("sam-3.1" | "sam-3")[]
+    readonly maskModelAuto?: boolean
     readonly depthFillBlur?: boolean
     readonly faceMeshMinFaceHeightPct?: boolean
     readonly promptWordings?: readonly ("current" | "new")[]

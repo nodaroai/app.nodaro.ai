@@ -25,6 +25,7 @@ import {
 } from "@nodaro/shared/models"
 import {
   CAST_SWAP_DEPTH_BLUR_BOUNDS,
+  CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS,
   CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS,
   castSwapImagesSent,
   faceMaskMarkSlot,
@@ -363,8 +364,13 @@ export function cleanMasking(m: AdminTrendFaceMasking): AdminTrendFaceMasking {
     // no key, as before it existed; 0 and 10 are values).
     ...(faceMeshMinFaceHeightSaved(m) !== undefined ? { faceMeshMinFaceHeightPct: faceMeshMinFaceHeightSaved(m) } : {}),
     // The mask step's model (Admin → Video Remake's Precise setting alone): only when it is not the default (the
-    // default is no key, as before it existed), in any mode (the Precise setting is read whatever its mode).
-    ...(m.maskModel !== undefined && m.maskModel !== DEFAULT_VIDEO_MASK_PROVIDER ? { maskModel: m.maskModel } : {}),
+    // default is no key, as before it existed), in any mode (the Precise setting is read whatever its mode). Or, in its
+    // place, its conditional mode's person-role count (never both: the count is the choice).
+    ...(m.maskModelAutoMinRoles !== undefined
+      ? { maskModelAutoMinRoles: m.maskModelAutoMinRoles }
+      : m.maskModel !== undefined && m.maskModel !== DEFAULT_VIDEO_MASK_PROVIDER
+        ? { maskModel: m.maskModel }
+        : {}),
     // The trend's face mask marks, kept as they are (none = no key, as before marks existed).
     ...(m.marks && m.marks.length > 0 ? { marks: m.marks.map((mark) => ({ ...mark })) } : {}),
   }
@@ -702,6 +708,12 @@ export function maskingIssues(
   // Keep people has no fill (outside the people is always depth): no blur strength either.
   if (clipPreparationOf(m) !== "keep-people" && maskingUsesBlur(m) && outside(m.blurStrengthPct, blurStrengthPct)) out.push(`Face masking: the blur strength is ${range(blurStrengthPct)} %.`)
   if (outside(m.threshold, threshold)) out.push(`Face masking: the detection threshold is ${range(threshold)}.`)
+  // The mask model's conditional mode (Admin → Video Remake's Precise setting): a whole person-role count.
+  {
+    const { min, max } = CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS
+    const n = m.maskModelAutoMinRoles
+    if (n !== undefined && !(Number.isInteger(n) && n >= min && n <= max)) out.push(`Face masking: SAM 3.1's person-role count is a whole number from ${min} to ${max}.`)
+  }
   // A depth fill's depth blur (Admin → Video Remake), as Full depth's.
   if (depthBlurKindOf(m) === "depth-fill") {
     const { min, max } = CAST_SWAP_DEPTH_BLUR_BOUNDS

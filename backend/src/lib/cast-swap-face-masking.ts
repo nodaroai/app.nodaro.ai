@@ -39,6 +39,7 @@ import {
 import {
   CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX,
   CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS,
+  CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS,
   CAST_SWAP_DEPTH_BLUR_BOUNDS,
   CAST_SWAP_FACE_MASK_MARK_LABELS,
   CAST_SWAP_FACE_MASK_MARK_LIMITS,
@@ -303,6 +304,22 @@ export interface FaceMasking {
    * with it and prices, sends and records it there. A trend run never reads it.
    */
   maskModel?: VideoMaskProvider
+  /**
+   * The mask step's model chosen by the run (decided 2026-12-13; the Video
+   * Remake Precise setting's alone, never beside `maskModel`): a direct run
+   * with fewer person roles than this count masks with SAM 3, one with at
+   * least that many with the default (SAM 3.1). A whole number within
+   * `CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS`. Its own key rather than a
+   * value of `maskModel`: a build that takes `maskModel` but not this reads
+   * past an unknown key (the default model), where a `maskModel` it cannot
+   * read would drop the engine's whole entry (unmasked runs). Read whatever
+   * the mode, as `maskModel` is. Sent only to an engine that resolves it
+   * (`castSwap.maskModelAuto` with SAM 3 in `castSwap.maskModels`,
+   * `withMaskModelAutoFor`); the engine counts the run's person roles where
+   * it admits the run and pins the model it gives there. A trend run never
+   * reads it.
+   */
+  maskModelAutoMinRoles?: number
 }
 
 /**
@@ -509,12 +526,19 @@ function faceMeshLayersRules(m: FaceMasking, ctx: z.RefinementCtx): void {
  * place, the fill `"none"` (with the face mesh on), the fill `"solid"` and a
  * blur up to 20 % (2026-12-13), the depth fill's `depthBlur` (only with
  * the fill `"depth"`: the one depth it draws), and the mask step's model
- * `maskModel` (2026-12-13; its own alone, `FaceMasking.maskModel`).
+ * `maskModel` (2026-12-13; its own alone, `FaceMasking.maskModel`), or its
+ * conditional mode `maskModelAutoMinRoles` in its place (2026-12-13).
  */
 export const faceMaskingSchema: z.ZodType<FaceMasking> = z
   // Never `growPct`: the face grow is its own row (nodaro-motion-face-grow-setting.ts), merged in only where an engine is answered.
   // The mask step's model here alone: the Motion schema and a trend's never take it (strict, so either refuses it).
-  .strictObject({ ...faceMaskingShape, ...nodaroMotionShape, faceMeshLayers: faceMeshLayersSchema.optional(), maskModel: z.enum(VIDEO_MASK_PROVIDERS).optional() })
+  .strictObject({
+    ...faceMaskingShape,
+    ...nodaroMotionShape,
+    faceMeshLayers: faceMeshLayersSchema.optional(),
+    maskModel: z.enum(VIDEO_MASK_PROVIDERS).optional(),
+    maskModelAutoMinRoles: z.int().min(CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS.min).max(CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS.max).optional(),
+  })
   .refine(faceHeightsInOrder, faceHeightsMessage)
   .superRefine(sourceModeRules)
   .superRefine(fillNoneRules)
@@ -522,6 +546,10 @@ export const faceMaskingSchema: z.ZodType<FaceMasking> = z
   .refine((m) => m.depthBlur === undefined || m.fill === "depth", {
     path: ["depthBlur"],
     message: 'The depth blur blurs the depth fill: it needs the fill "depth".',
+  })
+  .refine((m) => m.maskModelAutoMinRoles === undefined || m.maskModel === undefined, {
+    path: ["maskModelAutoMinRoles"],
+    message: "The mask model is either one model (maskModel) or chosen by the run's person roles (maskModelAutoMinRoles): send one of them.",
   })
   .refine((m) => faceMaskingSourceOf(m) === "faces", { path: ["source"], message: 'A direct run masks faces only: clip preparation is a trend setting (a direct run uses "style").' })
 
@@ -1129,6 +1157,39 @@ export function withMaskModelFor<T extends FaceMasking>(m: T, cs: { readonly mas
   const model = maskModelSent(m)
   if (model !== undefined && engineTakesMaskModel(cs, model)) return m
   const { maskModel: _maskModel, ...rest } = m
+  return rest as T
+}
+
+/** Whether a setting, as saved, carries the mask model's conditional mode at all (`maskModelAutoMinRoles`, read or not). */
+export function maskModelAutoCarried(m: Pick<FaceMasking, "maskModelAutoMinRoles"> | undefined): boolean {
+  return m?.maskModelAutoMinRoles !== undefined
+}
+
+/**
+ * Whether a (loaded or recorded) Cast Swap engine resolves the mask model's
+ * conditional mode: it declares `castSwap.maskModelAuto` and masks with the
+ * model the mode gives a run with few person roles (SAM 3 in
+ * `castSwap.maskModels`). Absent ⇒ an engine from before it: it reads past
+ * the key and masks with the default, so it is never sent one.
+ */
+export function engineTakesMaskModelAuto(cs: { readonly maskModels?: readonly VideoMaskProvider[]; readonly maskModelAuto?: boolean } | undefined): boolean {
+  return cs?.maskModelAuto === true && engineTakesMaskModel(cs, "sam-3")
+}
+
+/**
+ * The setting as an engine is sent it, conditional-mode-wise:
+ * `maskModelAutoMinRoles` only to an engine that resolves it
+ * (`engineTakesMaskModelAuto`); else no key at all, so with no `maskModel`
+ * beside it (never: the schema refuses both) the default model — the setting
+ * before the mode existed, never no masking. Any other setting is returned
+ * unchanged; else a new object.
+ */
+export function withMaskModelAutoFor<T extends FaceMasking>(
+  m: T,
+  cs: { readonly maskModels?: readonly VideoMaskProvider[]; readonly maskModelAuto?: boolean } | undefined,
+): T {
+  if (m.maskModelAutoMinRoles === undefined || engineTakesMaskModelAuto(cs)) return m
+  const { maskModelAutoMinRoles: _minRoles, ...rest } = m
   return rest as T
 }
 

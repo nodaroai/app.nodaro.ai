@@ -75,7 +75,11 @@
  * environment's engine does not list it, and 422 `platform_unsupported` while
  * any environment's platform does not claim it takes the key (an older app
  * reads past it, so its runs would quietly mask with the default model;
- * `nodaro-motion-mask-model.ts`). The default model is saved as no key.
+ * `nodaro-motion-mask-model.ts`). The default model is saved as no key. One
+ * whose entry carries the conditional mode (`maskModelAutoMinRoles`, in any
+ * mode) is held the same way: 409 while any environment's engine does not
+ * resolve it (`castSwap.maskModelAuto`), 422 while any environment's platform
+ * does not claim it takes the key (`preciseMaskModelAuto`).
  *
  * Each save writes an `admin_actions` row (`update_nodaro_motion_masking`)
  * with the setting before and after.
@@ -133,13 +137,16 @@ import {
 } from "../lib/nodaro-motion-fill-solid.js"
 import { cannotDrawModelSizesMessage, depthModelSizeOfSetting, environmentsThatCannotDrawModelSizes } from "../lib/nodaro-motion-depth-model-size.js"
 import {
+  cannotTakeMaskModelAutoMessage,
   cannotTakeMaskModelsMessage,
+  environmentsThatCannotTakeMaskModelAuto,
   environmentsThatCannotTakeMaskModels,
   maskModelCarried,
   maskModelsOfSettings,
   platformHoldOfMaskModel,
+  platformHoldOfMaskModelAuto,
 } from "../lib/nodaro-motion-mask-model.js"
-import { withCanonicalMaskModel } from "../../lib/cast-swap-face-masking.js"
+import { maskModelAutoCarried, withCanonicalMaskModel } from "../../lib/cast-swap-face-masking.js"
 import { NODARO_MOTION_FACE_GROW_SECTION, registerNodaroMotionFaceGrowRoutes } from "./admin-nodaro-motion-face-grow.js"
 import { withCanonicalFaceMeshLayers } from "../../lib/cast-swap-face-mesh-layers.js"
 import {
@@ -224,14 +231,17 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
     // The mask step's model (another than the default), in any mode: the Precise setting is read whatever its mode.
     const maskModels = maskModelsOfSettings(maskings)
     const maskModelsCarried = maskings.some(maskModelCarried)
-    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried || solids || newValuesCarried || maskModelsCarried) {
+    // Its conditional mode (a person-role count), in any mode likewise.
+    const maskModelAutos = maskings.some(maskModelAutoCarried)
+    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried || solids || newValuesCarried || maskModelsCarried || maskModelAutos) {
       const environments = await listEngineEnvironments()
       // The platform hold: this row is shared, and an older platform drops an entry that carries the key (the mask
       // model: reads past it, so masks with the default).
       const held =
         platformHoldOfFaceMeshLayers(maskings, environments, Date.now(), "precise") ??
         platformHoldOfFillSolidOrHeavyBlur(maskings, environments) ??
-        platformHoldOfMaskModel(maskings, environments)
+        platformHoldOfMaskModel(maskings, environments) ??
+        platformHoldOfMaskModelAuto(maskings, environments)
       if (held) return { status: 422, error: held }
       const bodies = hides ? environmentsThatCannotHideBodies(environments) : []
       if (bodies.length > 0) {
@@ -276,6 +286,10 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
       const modelLacking = environmentsThatCannotTakeMaskModels(environments, maskModels)
       if (modelLacking.length > 0) {
         return { status: 409, error: { code: "engine_unsupported", message: cannotTakeMaskModelsMessage(modelLacking), envs: modelLacking } }
+      }
+      const autoLacking = maskModelAutos ? environmentsThatCannotTakeMaskModelAuto(environments) : []
+      if (autoLacking.length > 0) {
+        return { status: 409, error: { code: "engine_unsupported", message: cannotTakeMaskModelAutoMessage(autoLacking), envs: autoLacking } }
       }
     }
     return null

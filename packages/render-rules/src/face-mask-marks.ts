@@ -147,3 +147,13 @@ export const CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX = 5
  * (`castSwap.blurStrengthPctMax`).
  */
 export const CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS = [0.1, 20] as const
+
+/**
+ * Admin → Video Remake's Precise setting: the mask model's conditional mode
+ * (`faceMasking.maskModelAutoMinRoles`, decided 2026-12-13): a direct run
+ * with fewer person roles than the count masks with SAM 3, one with at least
+ * that many with the default (SAM 3.1). Whole numbers from `min` to `max`
+ * (the direct run's roles cap); `default` is the count the mode starts at
+ * when an admin first chooses it.
+ */
+export const CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS = { min: 2, max: 15, default: 3 } as const

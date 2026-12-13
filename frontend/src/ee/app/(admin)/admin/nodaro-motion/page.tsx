@@ -133,6 +133,7 @@ import {
   environmentsThatCannotFillNone,
   environmentsThatCannotForceStyle,
   fillSolidMissing as fillSolidMissingOf,
+  maskModelAutoMissing as maskModelAutoMissingOf,
   maskModelMissing,
   environmentsThatCannotHideBodies,
   faceMeshMinFaceHeightMissing,
@@ -239,6 +240,8 @@ export default function AdminNodaroMotionPage() {
   const heavyBlur = { bounds: PRECISE_BLUR_STRENGTH_PCT_BOUNDS, missingFor: (pct: number) => environmentsThatCannotBlurTo(envs.data, pct) }
   // Offered once the environments are known (as Solid is): a model none of them was asked about is never offered.
   const maskModelMissingFor = envs.data ? (model: VideoMaskProvider) => maskModelMissing(envs.data, model) : undefined
+  // The mask model chosen by person roles likewise: offered once the environments are known.
+  const maskModelAutoMissing = maskModelAutoMissingOf(envs.data)
   const depthFillBlurMissingIn = environmentsThatCannotBlurDepthFill(envs.data)
   const saveMotion = useSaveNodaroMotionMotion()
   const pulseQuery = useNodaroMotionPulseAudio()
@@ -616,6 +619,7 @@ export default function AdminNodaroMotionPage() {
                       fillSolidMissing={fillSolidMissing}
                       heavyBlur={heavyBlur}
                       maskModelMissingFor={maskModelMissingFor}
+                      maskModelAutoMissing={maskModelAutoMissing}
                       onChange={(m) =>
                         setDraft((d) => {
                           const out = { ...d }

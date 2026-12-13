@@ -366,6 +366,30 @@ describe("tk.settings: the mask step's model", () => {
       _resetPluginSupportsForTests()
     }
   })
+
+  it("answers the conditional mode's count only to an engine that resolves it; to any other no key, so the default model, never no masking", async () => {
+    h.masking = {
+      "nodaro-prism": { mode: "always", target: "face", maskModelAutoMinRoles: 3 },
+      "nodaro-pulse": { mode: "off", maskModelAutoMinRoles: 4 },
+    }
+    try {
+      setPluginSupports({ castSwap: { ...CS, maskModels: ["sam-3.1", "sam-3"], maskModelAuto: true } } as never)
+      const masking = await buildToolkit().settings!.nodaroMotionMasking!()
+      expect(masking!["nodaro-prism"]).toEqual({ mode: "always", target: "face", maskModelAutoMinRoles: 3 })
+      expect(masking!["motion-pro"]).toEqual(masking!["nodaro-prism"])
+      expect(masking!["nodaro-pulse"]).toEqual({ mode: "off", maskModelAutoMinRoles: 4 })
+      // An engine from before it (masks with SAM 3 but does not resolve the count, or lists only the default, or neither):
+      // the entry without the key, masked with the default model as before.
+      for (const castSwap of [CS, { ...CS, maskModels: ["sam-3.1", "sam-3"] }, { ...CS, maskModels: ["sam-3.1"], maskModelAuto: true }]) {
+        setPluginSupports({ castSwap } as never)
+        const older = await buildToolkit().settings!.nodaroMotionMasking!()
+        expect(older!["nodaro-prism"], JSON.stringify(castSwap)).toEqual({ mode: "always", target: "face" })
+        expect(older!["nodaro-pulse"]).toEqual({ mode: "off" })
+      }
+    } finally {
+      _resetPluginSupportsForTests()
+    }
+  })
 })
 
 describe("tk.settings: the depth model size", () => {
