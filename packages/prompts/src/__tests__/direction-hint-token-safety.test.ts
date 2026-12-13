@@ -5,6 +5,7 @@ import {
   type PickerOption,
 } from "../picker-catalogs.js"
 import { STYLE_SECTION_HEADER } from "../prompt-style-section.js"
+import { CAMERA_MOTIONS } from "../camera-motions.js"
 
 /**
  * THE GUARD THAT MAKES "FOLD BEFORE THE REFERENCE RESOLVER" SAFE.
@@ -120,6 +121,20 @@ describe("direction hint token safety", () => {
         }
       }
     }
+    expect(offenders).toEqual([])
+  })
+
+  it("emits no reference-grammar token from any camera-motion videoHint", () => {
+    // `videoHint` is what the video fold renders for the long camera rows, and
+    // it is not part of the projected picker options scanned above.
+    const offenders: string[] = []
+    for (const motion of CAMERA_MOTIONS) {
+      if (!motion.videoHint) continue
+      for (const { name, re } of FORBIDDEN) {
+        if (re.test(motion.videoHint)) offenders.push(`${motion.id} • videoHint: ${name}`)
+      }
+    }
+    expect(CAMERA_MOTIONS.some((m) => m.videoHint)).toBe(true)
     expect(offenders).toEqual([])
   })
 

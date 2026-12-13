@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { composeVideoPromptText } from "../assemble-video-input.js"
 import { resolveVideoReferenceCore } from "../video-reference-resolver.js"
-import { renderDirectionHints, VIDEO_HINT_MODE_DEFAULT } from "../direction-registry.js"
+import { renderDirectionHints, VIDEO_HINT_MODE_DEFAULT, type DirectionFields } from "../direction-registry.js"
 import { renderSubjectHints, SUBJECT_VIDEO_HINT_MODE_DEFAULT } from "../subject-registry.js"
 import { renderStructuredFields } from "../prompt-builder-structured-fields.js"
 import {
@@ -11,6 +11,7 @@ import {
 } from "../prompt-style-section.js"
 import { joinPromptHints } from "../prompt-hint-join.js"
 import { getMaxVideoPromptChars } from "@nodaro/shared/models"
+import { getCameraMotionTerm } from "../camera-motions.js"
 import type { ConnectedReference } from "@nodaro/shared/types"
 
 /**
@@ -49,12 +50,6 @@ const DIRECTION = {
 } as const
 
 const VIDEO_HINTS = renderDirectionHints(DIRECTION, {
-  surface: "video",
-  mode: VIDEO_HINT_MODE_DEFAULT,
-})
-
-/** The same clauses, slotted — the shed keeps a PREFIX of exactly this list. */
-const DIRECTION_CLAUSES = partitionStyleClauses(DIRECTION, {
   surface: "video",
   mode: VIDEO_HINT_MODE_DEFAULT,
 })
@@ -155,11 +150,21 @@ describe("composeVideoPromptText — cap-aware hint shedding", () => {
     expect(body.startsWith(PROSE.trim())).toBe(true)
     expect(framed).toContain(PROSE.replace("@kira:1", `the person from ${MENTION_BINDING}`).trim())
 
-    // The LAST-folded hint clause is gone; the FIRST-folded one stayed. Shedding
-    // walks the fold order from the tail, so the dimensions the registry folds
-    // first outlive the ones it folds last.
-    expect(body).not.toContain(VIDEO_HINTS[VIDEO_HINTS.length - 1])
+    // Every pick shortens before any is dropped (decided 2026-12-13), and here
+    // shortening is enough: every pick stays, at least in its short form (a
+    // look's compact form, the camera move's bare term). The room left then
+    // gives the most important their full form back, the camera move first.
+    for (const key of Object.keys(DIRECTION) as (keyof typeof DIRECTION)[]) {
+      const one = { [key]: DIRECTION[key] }
+      const full = renderDirectionHints(one, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT })
+      const short = renderDirectionHints(one, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT, bareRows: new Set([key]), compactRows: new Set([key]) })
+      expect(full.every((t) => body.includes(t)) || short.every((t) => body.includes(t)), key).toBe(true)
+    }
     expect(body).toContain(VIDEO_HINTS[0])
+    expect(VIDEO_HINTS[0]!.startsWith(`${getCameraMotionTerm("handheld")} (`)).toBe(true)
+    // The looks are the ones left short: the colour grade reads its compact form.
+    expect(body).toContain(renderDirectionHints({ colorLook: DIRECTION.colorLook }, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT, compactRows: new Set(["colorLook"]) })[0])
+    expect(body).not.toContain(renderDirectionHints({ colorLook: DIRECTION.colorLook }, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT })[0])
   })
 
   it("sheds more as the cap tightens, and everything at a cap prose alone can't meet", () => {
@@ -192,32 +197,31 @@ describe("composeVideoPromptText — cap-aware hint shedding", () => {
   })
 
   it("reclaims the header only when the LAST look clause sheds", () => {
+    // A camera move and one look clause: the smallest fold with a section. Over
+    // the limit both shorten first: the camera move to its bare term, the look
+    // to its compact form.
+    const TWO = { cameraMotion: DIRECTION.cameraMotion, colorLook: DIRECTION.colorLook }
+    const twoBare = partitionStyleClauses(TWO, {
+      surface: "video",
+      mode: VIDEO_HINT_MODE_DEFAULT,
+      bareRows: new Set(["cameraMotion"]),
+      compactRows: new Set(["colorLook"]),
+    })
+    expect(twoBare.map((c) => c.slot)).toEqual(["body", "film"])
     // Budgets derived from what the composer actually builds, so they track
     // catalog wording instead of pinning it.
     const capForKept = (n: number): number =>
-      frame(composeSectionedPrompt(PROSE, DIRECTION_CLAUSES.slice(0, n), ""))!.length
-    // The first clause is `cameraMotion` (motion → body), the second the first
-    // LOOK clause — so `kept = 2` is "body plus exactly one section clause".
-    expect(DIRECTION_CLAUSES[0]!.slot).toBe("body")
-    expect(DIRECTION_CLAUSES[1]!.slot).not.toBe("body")
+      frame(composeSectionedPrompt(PROSE, twoBare.slice(0, n), ""))!.length
 
-    const atTwo = composeVideoPromptText(PROSE, DIRECTION, undefined, {
-      cap: capForKept(2),
-      frame,
-    })!
-    expect(atTwo).toBe(composeSectionedPrompt(PROSE, DIRECTION_CLAUSES.slice(0, 2), ""))
+    const atTwo = composeVideoPromptText(PROSE, TWO, undefined, { cap: capForKept(2), frame })!
+    expect(atTwo).toBe(composeSectionedPrompt(PROSE, twoBare, ""))
     expect(atTwo).toContain("[style]:")
 
-    // ONE byte tighter, and the section's last clause goes — taking the whole
-    // 11-byte `"\n\n[style]:\n"` with it, so the body drops all the way back to
-    // the prose. (The cost of under-pricing that header instead shows up as an
-    // over-shed in "sheds the whole direction fold before a single subject
-    // clause" below, which is where a flat per-clause charge fails.)
-    const justUnder = composeVideoPromptText(PROSE, DIRECTION, undefined, {
-      cap: capForKept(2) - 1,
-      frame,
-    })!
-    expect(justUnder).toBe(composeSectionedPrompt(PROSE, DIRECTION_CLAUSES.slice(0, 1), ""))
+    // ONE byte tighter, and the look clause goes — taking the whole 11-byte
+    // `"\n\n[style]:\n"` with it, so the body drops all the way back to the prose
+    // and the camera move.
+    const justUnder = composeVideoPromptText(PROSE, TWO, undefined, { cap: capForKept(2) - 1, frame })!
+    expect(justUnder).toBe(composeSectionedPrompt(PROSE, twoBare.slice(0, 1), ""))
     expect(justUnder).not.toContain("[style]")
   })
 
@@ -262,16 +266,27 @@ describe("composeVideoPromptText — cap-aware hint shedding", () => {
 describe("composeVideoPromptText — under-cap byte parity", () => {
   // The oracle is literally the capless call. A framed prompt that FITS must be
   // byte-identical to it, so the whole leg lands dark for every under-cap run.
-  const parityCases: ReadonlyArray<{ name: string; provider: string; prompt: string }> = [
-    { name: "high-cap provider with the same fold", provider: "seedance-2", prompt: PROSE },
-    { name: "low-cap provider, short prose", provider: "kling", prompt: "a knight on a hill" },
+  // The low-cap case drops `setting`, `mood`, `atmosphere` and `lightingStyle`:
+  // with the camera move rendering `term (videoHint)` and the style its video
+  // wording, the full DIRECTION framed through two references sits over kling's
+  // 1000, and an overflowing case would prove nothing (guarded below).
+  const {
+    setting: _setting,
+    mood: _mood,
+    atmosphere: _atmosphere,
+    lightingStyle: _lightingStyle,
+    ...DIRECTION_UNDER_KLING_CAP
+  } = DIRECTION
+  const parityCases: ReadonlyArray<{ name: string; provider: string; prompt: string; direction: DirectionFields }> = [
+    { name: "high-cap provider with the same fold", provider: "seedance-2", prompt: PROSE, direction: DIRECTION },
+    { name: "low-cap provider, short prose", provider: "kling", prompt: "a knight on a hill", direction: DIRECTION_UNDER_KLING_CAP },
   ]
 
-  for (const { name, provider, prompt } of parityCases) {
+  for (const { name, provider, prompt, direction } of parityCases) {
     it(`is byte-identical to the capless fold — ${name}`, () => {
       const cap = getMaxVideoPromptChars(provider)
-      const expected = composeVideoPromptText(prompt, DIRECTION)
-      const actual = composeVideoPromptText(prompt, DIRECTION, undefined, { cap, frame })
+      const expected = composeVideoPromptText(prompt, direction)
+      const actual = composeVideoPromptText(prompt, direction, undefined, { cap, frame })
       expect(actual).toBe(expected)
       // Guard the guard: a case that overflowed would prove nothing.
       expect(frame(expected)!.length).toBeLessThanOrEqual(cap)
@@ -301,9 +316,8 @@ describe("composeVideoPromptText — under-cap byte parity", () => {
  * THE SUBJECT CHANNEL UNDER THE SAME CAP. The decision this pins: subject
  * clauses ARE shed candidates, exactly like direction clauses — both are
  * catalog decoration the platform rendered from ids — and they shed AFTER the
- * direction fold, because both channels ride ONE list (`[...subject,
- * ...direction]`) that the shared `hint-shedding.ts` arithmetic walks TAIL
- * FIRST. Exempting the subject fold would not save it: a fully specified person
+ * direction fold: the subject is the last drop rank, behind every look,
+ * framing and motion clause. Exempting the subject fold would not save it: a fully specified person
  * is the largest single fold on the surface, so the overflow would simply land
  * in the provider's order-blind clamp and sever a binding or the prose instead.
  *

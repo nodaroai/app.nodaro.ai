@@ -4442,8 +4442,11 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > render no clause — only base-catalog ids fold). The video runs take the same
 > object and add the motion dimensions (`cameraMotion`, which folds first,
 > `actionFx`, the `temporal*` keys, `transition`, `loopSubject`); motion
-> dimensions render as short terms and stay in the prompt body, where look
-> dimensions render full clauses in the `[style]:` section, and
+> dimensions render as `term (description)` and stay in the prompt body (over the
+> model's prompt limit every look, scene and framing clause takes its compact
+> form and all motion but `transition` falls back to the bare term before any
+> clause is dropped; every look clause is dropped before a scene, framing or
+> motion clause, and of those the fewest go, the camera move last), where look dimensions render full clauses in the `[style]:` section, and
 > a stills-only key sent to a video run is accepted and simply contributes
 > nothing, so one look map serves both surfaces. `run("extend-video", …)` has no
 > `direction` — its prompt continues an existing clip. Full key list and
@@ -9129,7 +9132,7 @@ Throws `UnauthorizedError` (401) when signed out.
 | `freeGrantState` | `FreeGrantState?` | Where the free signup grant stands: `"unclaimed"`, `"granted"`, `"withheld"` (the account works but the grant did not land — show the activation path) or `"revoked"`. Absent where the deployment has no signup grant. |
 | `freeGrantNotice` | `"browser_unmeasured"?` | Only with `freeGrantState: "withheld"`, when the claim showed no browser signals at all: the app may say free credits need a regular browser and a reload. |
 | `welcomeOffer` | `WelcomeOfferState?` | Present only while the deployment has the welcome offer switched on — absent means no popup, no banner, no block. See [`claimWelcomeOffer`](#claimwelcomeofferinput). |
-| `firstGenerationAt` | `string \| null?` | When the account's first generation completed: the `completed_at` of its earliest completed job, ISO-8601 UTC (`"2026-12-10T09:14:03.120Z"`). It never changes once set. `null` = no completed generation yet. Absent = not known this time (the read failed, or an older server): treat only a string as a fact, and never read absent as `null`. |
+| `firstGenerationAt` | `string \| null?` | When the account's first generation completed: the `completed_at` of its earliest completed job, ISO-8601 UTC (`"2026-12-10T09:14:03.120Z"`). A step that a run makes inside itself is not a job of its own here: its work counts when the run completes, so a run that fails is no generation. It never changes once set. `null` = no completed generation yet. Absent = not known this time (the read failed, or an older server): treat only a string as a fact, and never read absent as `null`. |
 | `allowance` | `BalanceAllowance \| null?` | Deployment-payer instances only: `{ granted, remaining, enforced }`, the caller's own allowance in credits — the figure to show there, since `total` is the personal balance, which does not fund runs on such a deployment. `enforced: false` means it is shown, not enforced. `null` for the billing account itself or when it could not be read (never 0). Absent elsewhere. |
 | `display` | `BalanceDisplay?` | On a deployment that shows its own unit instead of credits: the same figures converted by the server. Render these as they are; never convert credits yourself. Absent where no unit is configured, and for the billing account's own read on a deployment-payer instance (its balance is the deployment's pool, kept in credits). |
 | `freeVideoLimits` | `FreeVideoLimits?` | `{ enabled, maxSeconds }`, present only while the free-credit video limits apply to this account: it never paid (no credit pack, no paid plan) and the deployment has them on. Absent = nothing is locked. See [Locking video options on free credits](#locking-video-options-on-free-credits). |

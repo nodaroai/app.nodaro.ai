@@ -19,7 +19,15 @@
  */
 import { CAST_SWAP_FACE_MASKING_DEFAULTS } from "@nodaro/shared/models"
 import { CAST_SWAP_BLUR_STRENGTH_PCT_UNDECLARED_MAX, CAST_SWAP_PRECISE_BLUR_STRENGTH_PCT_BOUNDS } from "@nodaro/render-rules"
-import { VIDEO_DEPTH_MODEL_SIZES, resolveVideoDepthModelSize, videoDepthColormaps, type VideoDepthColormap, type VideoDepthModelSize } from "@nodaro/shared/media"
+import {
+  DEFAULT_VIDEO_MASK_PROVIDER,
+  VIDEO_DEPTH_MODEL_SIZES,
+  resolveVideoDepthModelSize,
+  videoDepthColormaps,
+  type VideoDepthColormap,
+  type VideoDepthModelSize,
+  type VideoMaskProvider,
+} from "@nodaro/shared/media"
 import type { AdminFaceMeshParts, AdminTrendFaceMasking, AdminTrendFaceMaskingSource, AdminTrendFaceMaskingTarget, TrendEngineEnvironment } from "@/lib/api"
 
 export const CLIP_PREPARATIONS: ReadonlyArray<{ value: AdminTrendFaceMaskingSource; label: string; hint: string }> = [
@@ -511,6 +519,27 @@ export function fillSolidMissing(envs: readonly TrendEngineEnvironment[] | undef
   return {
     engine: SHARED_SETTING_ENVIRONMENTS.filter((name) => !(of(name)?.castSwap?.maskFills ?? []).includes("solid")),
     platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.platform?.preciseFillSolid !== true),
+  }
+}
+
+/**
+ * Admin → Video Remake's Precise column: the environments (of
+ * `SHARED_SETTING_ENVIRONMENTS`, in that order) that cannot take the mask
+ * step's model `model` yet, by their engine (`model` in
+ * `castSwap.maskModels`) and by their platform (`platform.preciseMaskModel`:
+ * an older app reads past the key, so its runs would mask with the default).
+ * Both empty for the default model (saved as no key). Unknown while the
+ * environments are (undefined). A model is offered only when both are empty
+ * (the server refuses the save otherwise, 409 `engine_unsupported`, 422
+ * `platform_unsupported`).
+ */
+export function maskModelMissing(envs: readonly TrendEngineEnvironment[] | undefined, model: VideoMaskProvider): PreciseValueMissing | undefined {
+  if (!envs) return undefined
+  if (model === DEFAULT_VIDEO_MASK_PROVIDER) return { engine: [], platform: [] }
+  const of = (name: string) => envs.find((e) => e.env === name)?.supports
+  return {
+    engine: SHARED_SETTING_ENVIRONMENTS.filter((name) => !(of(name)?.castSwap?.maskModels ?? []).includes(model)),
+    platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.platform?.preciseMaskModel !== true),
   }
 }
 

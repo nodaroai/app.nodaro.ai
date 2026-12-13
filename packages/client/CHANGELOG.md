@@ -1,5 +1,16 @@
 # @nodaro/sdk
 
+## 2.92.1
+
+### Patch Changes
+
+- e59049f: `media.maskComposite` documents `fill: "solid"` (one flat mid grey over the masked area, no foreground) and `blurStrengthPct` up to 20.
+- Updated dependencies [e59049f]
+- Updated dependencies [ca15dab]
+- Updated dependencies [ca15dab]
+  - @nodaro/shared@3.86.0
+  - @nodaro/prompts@1.65.0
+
 ## 2.92.0
 
 ### Minor Changes

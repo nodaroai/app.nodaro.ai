@@ -159,6 +159,7 @@ import {
   withFaceGrowFor,
   withFillNoneFor,
   withFillSolidFor,
+  withMaskModelFor,
   type FaceMasking,
 } from "../cast-swap-face-masking.js"
 import { engineDrawsFaceMeshLayers, withFaceMeshLayersFor } from "../cast-swap-face-mesh-layers.js"
@@ -1906,10 +1907,13 @@ function assertNotLeaseKey(key: string): void {
  * (`withFillSolidFor`), and a blur above what the engine takes
  * (`castSwap.blurStrengthPctMax`, else 5 %) goes as that heaviest blur
  * (`withBlurStrengthFor`): an older engine's strict schema would refuse the
- * whole entry for either, and that engine would mask nothing. A new object.
+ * whole entry for either, and that engine would mask nothing. The mask
+ * step's model only when it is not the default and the engine lists it
+ * (`castSwap.maskModels`, `withMaskModelFor`); else no key (the default
+ * model). A new object.
  */
 function forLoadedEngine<T extends FaceMasking>(m: T, drawsFaceMesh: boolean, cs: ReturnType<typeof getPluginSupports>["castSwap"]): T {
-  const fill = withBlurStrengthFor(withFillSolidFor(withFillNoneFor(m, cs, drawsFaceMesh), cs), cs)
+  const fill = withMaskModelFor(withBlurStrengthFor(withFillSolidFor(withFillNoneFor(m, cs, drawsFaceMesh), cs), cs), cs)
   const parts = withFaceMeshPartsFor(withDepthBlurFor(withDepthModelSizeFor(withDepthColormapFor(withFaceMeshFor(fill, drawsFaceMesh), cs), cs), cs), cs)
   return withFaceGrowFor(withFaceMeshMinFaceHeightFor(withFaceMeshLayersFor(parts, cs), cs), cs)
 }
@@ -2847,7 +2851,8 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         // engine that declares them. A fill "none" entry to an engine without `castSwap.maskFillNone` (or the face
         // mesh) is `{ mode: "off" }`: the faces as filmed, never a blur. A fill "solid" to an engine without it in
         // `castSwap.maskFills` goes without the fill (its default blur), and a blur above `castSwap.blurStrengthPctMax`
-        // (else 5 %) as that heaviest blur.
+        // (else 5 %) as that heaviest blur. The mask step's model only when it is not the default and the engine lists
+        // it in `castSwap.maskModels`; else no key (the default model).
         if (!masking) return null
         const draws = loadedEngineDrawsFaceMesh()
         const cs = getPluginSupports().castSwap

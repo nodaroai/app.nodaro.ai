@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { useDeferredValue, useMemo } from "react"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { collectCinematographyHints, hasConnectedStyleNode } from "@/lib/cinematography-hints"
@@ -254,13 +254,13 @@ export interface UseFinalPromptSegmentsResult {
  */
 export function useFinalPromptSegments(args: UseFinalPromptSegmentsArgs): UseFinalPromptSegmentsResult {
   const {
-    userPrompt,
+    userPrompt: liveUserPrompt,
     promptField,
     style,
-    negativePrompt,
+    negativePrompt: liveNegativePrompt,
     consumerNodeId,
-    nodes,
-    edges: rawEdges,
+    nodes: liveNodes,
+    edges: liveEdges,
     provider,
     videoProvider,
     connectedReferences,
@@ -269,6 +269,18 @@ export function useFinalPromptSegments(args: UseFinalPromptSegmentsArgs): UseFin
     snippets,
     negativeSnippets,
   } = args
+
+  // What the user types changes these on every keystroke, and a video prompt
+  // over its model's limit folds by searching its shorter forms and drops —
+  // measured in the editor at up to ~45 ms per fold near Seedance's 20,000
+  // characters and ~19 ms on Kling's 1,000. The preview reads deferred copies,
+  // so a keystroke renders at once against the last preview and React computes
+  // the new one in the background, dropping it if the next keystroke comes
+  // first: typing never waits on the fold.
+  const userPrompt = useDeferredValue(liveUserPrompt)
+  const negativePrompt = useDeferredValue(liveNegativePrompt)
+  const nodes = useDeferredValue(liveNodes)
+  const rawEdges = useDeferredValue(liveEdges)
 
   // The graph as the run reads it: a wire leaving a Teleport Receive carries
   // exactly what entered its Send (@nodaro/render-rules teleport-bypass.ts), so
@@ -622,6 +634,8 @@ export function useFinalPromptSegments(args: UseFinalPromptSegmentsArgs): UseFin
           // and its scoping line appears in the preview exactly as it is sent.
           // The same resolver the run calls — nothing here re-derives an order.
           inputs: resolveNodeInputs(consumerNode, nodes as WorkflowNode[], edges as WorkflowEdge[]),
+          // The model's limit leaves room for a negative it folds in.
+          ...(resolvedNeg ? { negativePrompt: resolvedNeg } : {}),
         })
         // Negative routing: native (Kling/Wan families) → prompt unchanged,
         // negative rides a native param; non-native → folded in as `\nAvoid: …`.

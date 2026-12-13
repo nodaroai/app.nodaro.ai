@@ -12,7 +12,19 @@
 // curated catalog against stock text. Guarded by package-entries-resolver.test.ts.
 import "../picker-catalogs.js"
 
-export * from "../parameter-prompt-hint.js"
+// Named, not `export *`: the module's kept-text helpers (`getParameterKeptText`,
+// `getParameterPromptHintKeepingNested`, `KeepNestedForm`) serve the wired video
+// fold (`wiredPickerHint`) inside the package and are not part of its API.
+export {
+  getParameterPromptHint,
+  getParameterCustomText,
+  getCharacterMotionBindings,
+  VIDEO_TERM_WITH_HINT_PICKER_TYPES,
+  type ParameterHintOptions,
+  type HintNodeLike,
+  type HintEdgeLike,
+  type HintGraphContext,
+} from "../parameter-prompt-hint.js"
 export * from "../picker-catalogs.js"
 export * from "../catalog-overlay.js"
 export * from "../shared-catalog-overlay.js"
@@ -20,3 +32,4 @@ export * from "../catalog-id-guard.js"
 export * from "../age-floor.js"
 export * from "../picker-analyzer-registry.js"
 export * from "../picker-wiring.js"
+export * from "../wired-video-hint.js"

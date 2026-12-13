@@ -11,10 +11,19 @@ import { describe, it, expect, afterEach } from "vitest"
 import { buildPayload, buildNodeRefMap } from "../payload-builder.js"
 import type { SimpleNode, SimpleEdge, ResolvedInputs } from "../types.js"
 import { registerPromptPolicy, clearPromptPolicies } from "../../../lib/prompt-policy.js"
-import { getFramingPromptHint, getLightingPromptHint } from "@nodaro/prompts/pickers"
-import { renderStructuredFields } from "@nodaro/prompts/prompt-builder"
+import {
+  getFramingPromptHint,
+  getLightingPromptHint,
+  getCameraMotionTerm,
+  getActionFxTerm,
+  getTemporalTerm,
+} from "@nodaro/prompts/pickers"
+import { composeVideoPromptText, foldVideoPrompt } from "@nodaro/prompts/assembly"
+import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
+import { appendPromptHints } from "@nodaro/prompts/prompt-fields"
+import { renderStructuredFields, renderDirectionHints, renderSubjectHints, VIDEO_HINT_MODE_DEFAULT } from "@nodaro/prompts/prompt-builder"
 import type { ResolvedUserDirection } from "../../../lib/user-direction.js"
-import { imageReferenceLimit } from "@nodaro/shared/models"
+import { imageReferenceLimit, getMaxVideoPromptChars } from "@nodaro/shared/models"
 
 describe("payload-builder-prompt-injection-toggle.test.ts", () => {
   // Backend workflow-run parity for the "Prompt Injection" config toggles. The
@@ -739,6 +748,301 @@ describe("payload-builder-own-motion.test.ts", () => {
 
     it("nothing is added while the setting is off", () => {
       expect(promptOf(node("generate-video", { motionEnabled: false }))).not.toContain("motion")
+    })
+  })
+})
+
+describe("payload-builder-motion-picker-video-parity", () => {
+  /**
+   * A wired Camera Motion / Action FX / Temporal / Loop Subject picker on a
+   * VIDEO consumer honours its hint mode: `compact` reads exactly as the same id
+   * stored in the node's `direction` does (`term (hint)`); `full` sends the
+   * picker's full text, unchanged (the approved camera paragraphs). Still
+   * consumers keep the picker's own mode. Mirror of the editor's
+   * `cinematography-hints-motion-video.test.ts`.
+   */
+  const node = (id: string, type: string, data: Record<string, unknown> = {}): SimpleNode => ({ id, type, data })
+  const wire = (source: string, target: string): SimpleEdge =>
+    ({ id: `${source}->${target}`, source, target, sourceHandle: null, targetHandle: "cinematography" }) as SimpleEdge
+  const promptOf = (consumer: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[], inputs: ResolvedInputs = {}): string =>
+    buildPayload(consumer, "job-1", inputs, undefined, { nodes, edges, nodeStates: {} }).payload.prompt as string
+
+  const PROSE = "a lighthouse at dusk"
+  const PICKS: ReadonlyArray<readonly [string, Record<string, unknown>, Record<string, unknown>]> = [
+    ["camera-motion", { cameraMotion: "crane-up" }, { cameraMotion: "crane-up" }],
+    ["action-fx", { actionFx: "avalanche" }, { actionFx: "avalanche" }],
+    ["temporal", { temporalFreeze: "bullet-time" }, { temporalFreeze: "bullet-time" }],
+    ["loop-subject", { loopSubject: "ocean-waves" }, { loopSubject: "ocean-waves" }],
+  ]
+  const CONSUMERS: ReadonlyArray<readonly [string, string, ResolvedInputs]> = [
+    ["generate-video (t2v)", "generate-video", {}],
+    ["generate-video (i2v)", "generate-video", { startFrameUrl: "https://r2/frame.png" }],
+    ["text-to-video", "text-to-video", {}],
+    ["image-to-video", "image-to-video", { startFrameUrl: "https://r2/frame.png" }],
+  ]
+
+  for (const [label, type, inputs] of CONSUMERS) {
+    for (const [pickerType, pickerData, direction] of PICKS) {
+      for (const hintMode of ["full", "compact"] as const) {
+        it(`${label}: a wired ${pickerType} (${hintMode}) ${hintMode === "compact" ? "reads as the stored direction does" : "sends its full text unchanged"}`, () => {
+          const consumer = node("v", type, { prompt: PROSE, provider: "seedance-2" })
+          const picker = node("p", pickerType, { ...pickerData, hintMode })
+          const wired = promptOf(consumer, [consumer, picker], [wire("p", "v")], inputs)
+          if (hintMode === "compact") {
+            const storedNode = node("v", type, { prompt: PROSE, provider: "seedance-2", direction })
+            const stored = promptOf(storedNode, [storedNode], [], inputs)
+            expect(stored).not.toBe(PROSE)
+            expect(wired).toBe(stored)
+          } else {
+            // Today's text: the picker's own full hint, appended as a sentence.
+            const full = getParameterPromptHint(picker)
+            expect(full.length).toBeGreaterThan(0)
+            expect(wired).toBe(appendPromptHints(PROSE, [full]))
+            expect(wired).not.toBe(appendPromptHints(PROSE, [getParameterPromptHint({ ...picker, data: { ...picker.data, hintMode: "compact" } }, undefined, { surface: "video" })]))
+          }
+        })
+      }
+    }
+  }
+
+  it("a prompt that ends a sentence gets no doubled period before the wired fragment", () => {
+    const consumer = node("v", "generate-video", { prompt: "calm water.", provider: "seedance-2" })
+    const picker = node("p", "action-fx", { actionFx: "avalanche", hintMode: "compact" })
+    const prompt = promptOf(consumer, [consumer, picker], [wire("p", "v")])
+    expect(prompt.startsWith("calm water. avalanche (")).toBe(true)
+    expect(prompt).not.toContain("..")
+  })
+
+  it("a still consumer keeps the picker's own hint mode (Action FX, Loop Subject)", () => {
+    for (const [pickerType, pickerData] of [["action-fx", { actionFx: "avalanche", hintMode: "compact" }], ["loop-subject", { loopSubject: "ocean-waves", hintMode: "compact" }]] as const) {
+      const consumer = node("i", "generate-image", { prompt: PROSE, provider: "gpt-image" })
+      const picker = node("p", pickerType, pickerData)
+      const prompt = promptOf(consumer, [consumer, picker], [wire("p", "i")])
+      expect(prompt, pickerType).toContain(getParameterPromptHint(picker))
+      expect(prompt, pickerType).not.toContain(getParameterPromptHint(picker, undefined, { surface: "video" }))
+    }
+  })
+})
+
+describe("payload-builder-video-prompt-limit", () => {
+  /**
+   * OVER THE LIMIT, SHORTEN BEFORE DROPPING (decided 2026-12-12), on the canvas:
+   * the measured worst case — 325 characters of prose, an orbit, two Action FX,
+   * two temporal picks, a style, a lighting style and a subject — on the three
+   * short-limit models, stored on the node and wired as compact pickers. The
+   * canvas reads the routes' ceiling, so the prompt shortens (every motion pick
+   * keeps at least its term) instead of being cut by the provider clamp. Mirror
+   * of the route's `generate-video-direction.test.ts` worst case and of the
+   * editor's over-limit block in `preview-run-parity.test.ts`.
+   */
+  const PROSE = ("A lone rider crosses a windswept ridge at dusk, cloak snapping in the gusts, the horse picking its way between broken stones while storm light gathers over the valley below. ").repeat(3).slice(0, 325)
+  const DIRECTION = {
+    cameraMotion: "orbit-360",
+    actionFx: ["avalanche", "tornado"],
+    temporalSpeed: "slow-motion",
+    temporalFreeze: "bullet-time",
+    style: "cinematic",
+    lightingStyle: "rembrandt",
+  }
+  const SUBJECT = { type: "woman" }
+  const TERMS = [
+    getCameraMotionTerm("orbit-360"),
+    getActionFxTerm("avalanche"),
+    getActionFxTerm("tornado"),
+    getTemporalTerm("slow-motion"),
+    getTemporalTerm("bullet-time"),
+  ]
+  const LOOKS = renderDirectionHints({ style: "cinematic", lightingStyle: "rembrandt" }, { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT })
+  /** The same looks in their compact form, which an over-limit prompt takes first (decided 2026-12-13). */
+  const LOOKS_SHORT = renderDirectionHints(
+    { style: "cinematic", lightingStyle: "rembrandt" },
+    { surface: "video", mode: VIDEO_HINT_MODE_DEFAULT, compactRows: new Set(["style", "lightingStyle"]) },
+  )
+  /** Each look pick reads in its full or its compact form. */
+  const expectEveryLook = (prompt: string) => LOOKS.forEach((full, i) => expect([full, LOOKS_SHORT[i]].some((t) => prompt.includes(t)), full).toBe(true))
+  const node = (id: string, type: string, data: Record<string, unknown> = {}): SimpleNode => ({ id, type, data })
+  const wire = (source: string, target: string): SimpleEdge =>
+    ({ id: `${source}->${target}`, source, target, sourceHandle: null, targetHandle: "cinematography" }) as SimpleEdge
+  const run = (consumer: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[]) =>
+    buildPayload(consumer, "job-limit", { startFrameUrl: "https://r2/frame.png" }, undefined, { nodes, edges, nodeStates: {} }).payload
+
+  it("overflows the two shorter limits in full (non-vacuity)", () => {
+    expect(composeVideoPromptText(PROSE, DIRECTION, undefined, { subject: SUBJECT })!.length).toBeGreaterThan(1500)
+  })
+
+  for (const [provider, cap] of [["kling", 1000], ["minimax", 1500], ["runway-kie", 1800]] as const) {
+    for (const nodeType of ["image-to-video", "generate-video"] as const) it(`stored on a ${nodeType} node, ${provider} (${cap}): fits, keeps the prose, every motion pick and every look pick`, () => {
+      const v = node("v", nodeType, { prompt: PROSE, provider, direction: DIRECTION, subject: SUBJECT })
+      const payload = run(v, [v], [])
+      expect(getMaxVideoPromptChars(String(payload.provider))).toBe(cap)
+      const prompt = String(payload.prompt)
+      // The shared fold itself — the oracle the editor's run and preview are
+      // held to as well (`preview-run-parity.test.ts`), so both engines send it.
+      expect(prompt).toBe(composeVideoPromptText(PROSE, DIRECTION, undefined, { subject: SUBJECT, subjectHintMode: "compact", cap }))
+      expect(prompt.length).toBeLessThanOrEqual(cap)
+      expect(prompt.startsWith(PROSE.trim())).toBe(true)
+      for (const term of TERMS) expect(prompt).toContain(term)
+      expectEveryLook(prompt)
+    })
+
+    it(`wired as compact pickers, ${provider} (${cap}): fits and every pick keeps at least its term`, () => {
+      const v = node("v", "image-to-video", { prompt: PROSE, provider, direction: { style: "cinematic", lightingStyle: "rembrandt" }, subject: SUBJECT })
+      const pickers = [
+        node("cm", "camera-motion", { cameraMotion: "orbit-360", hintMode: "compact" }),
+        node("fx1", "action-fx", { actionFx: "avalanche", hintMode: "compact" }),
+        node("fx2", "action-fx", { actionFx: "tornado", hintMode: "compact" }),
+        node("ts", "temporal", { temporalSpeed: "slow-motion", hintMode: "compact" }),
+        node("tf", "temporal", { temporalFreeze: "bullet-time", hintMode: "compact" }),
+      ]
+      const prompt = String(run(v, [v, ...pickers], pickers.map((p) => wire(p.id, "v"))).prompt)
+      expect(prompt.length).toBeLessThanOrEqual(cap)
+      expect(prompt.startsWith(PROSE.trim())).toBe(true)
+      for (const term of TERMS) expect(prompt).toContain(term)
+      expectEveryLook(prompt)
+    })
+  }
+
+  // Step 3 (decided 2026-12-13: looks first, motion kept). With more prose the
+  // shortened prompt — every look compact, every motion pick its term — is
+  // still over the limit, so whole clauses go from the end of the text: the
+  // scene line's lighting first, then the film line's style. Every motion pick
+  // keeps its term and the subject stays whole.
+  for (const [proseLength, keptLooks] of [[860, 1], [880, 0]] as const) {
+    it(`kling (1000), ${proseLength} characters of prose: the look clauses go first, every motion pick stays`, () => {
+      const prose = PROSE.repeat(20).slice(0, proseLength).trim()
+      const v = node("v", "image-to-video", { prompt: prose, provider: "kling", direction: DIRECTION, subject: SUBJECT })
+      const prompt = String(run(v, [v], []).prompt)
+      expect(prompt).toBe(composeVideoPromptText(prose, DIRECTION, undefined, { subject: SUBJECT, subjectHintMode: "compact", cap: 1000 }))
+      expect(prompt.length).toBeLessThanOrEqual(1000)
+      expect(prompt.startsWith(prose)).toBe(true)
+      for (const term of TERMS) expect(prompt).toContain(term)
+      for (const clause of renderSubjectHints(SUBJECT, { surface: "video", mode: "compact" })) expect(prompt).toContain(clause)
+      // LOOKS_SHORT is in fold order: the lighting (scene line), then the style (film line).
+      expect(LOOKS_SHORT.filter((look) => prompt.includes(look))).toEqual(LOOKS_SHORT.slice(LOOKS_SHORT.length - keptLooks))
+      for (const look of LOOKS) expect(prompt).not.toContain(look)
+      expect(prompt.includes("[style]")).toBe(keptLooks > 0)
+    })
+  }
+
+  it("wired compact pickers outlast the stored look clauses (kling, 1000)", () => {
+    const prose = PROSE.repeat(20).slice(0, 880).trim()
+    const v = node("v", "image-to-video", { prompt: prose, provider: "kling", direction: { style: "cinematic", lightingStyle: "rembrandt" }, subject: SUBJECT })
+    const prompt = String(run(v, [v, ...WIRED_PICKERS], WIRED_PICKERS.map((p) => wire(p.id, "v"))).prompt)
+    expect(prompt.length).toBeLessThanOrEqual(1000)
+    expect(prompt.startsWith(prose)).toBe(true)
+    for (const term of TERMS) expect(prompt).toContain(term)
+    for (const look of [...LOOKS, ...LOOKS_SHORT]) expect(prompt).not.toContain(look)
+  })
+
+  it("under the limit the prompt is the unshortened fold", () => {
+    const v = node("v", "image-to-video", { prompt: "a lighthouse at dusk", provider: "runway-kie", direction: DIRECTION })
+    const prompt = String(run(v, [v], []).prompt)
+    const full = composeVideoPromptText("a lighthouse at dusk", DIRECTION)!
+    expect(full.length).toBeLessThan(1800)
+    expect(prompt).toBe(full)
+  })
+
+  // Video to Video and Extend Video fold only their wired pickers. The expected
+  // text is the shared fold over the pickers' own `term (hint)` and bare-term
+  // forms, the oracle the editor's run and preview are held to as well
+  // (`preview-run-parity.test.ts`), so the two engines send the same text.
+  const WIRED_PICKERS = [
+    node("cm", "camera-motion", { cameraMotion: "orbit-360", hintMode: "compact" }),
+    node("fx1", "action-fx", { actionFx: "avalanche", hintMode: "compact" }),
+    node("fx2", "action-fx", { actionFx: "tornado", hintMode: "compact" }),
+    node("ts", "temporal", { temporalSpeed: "slow-motion", hintMode: "compact" }),
+    node("tf", "temporal", { temporalFreeze: "bullet-time", hintMode: "compact" }),
+  ]
+  const wiredOracle = (prose: string, nodes: SimpleNode[], edges: SimpleEdge[], cap?: number) =>
+    foldVideoPrompt({
+      prompt: prose,
+      hints: WIRED_PICKERS.map((p) => ({
+        text: getParameterPromptHint(p, { nodes, edges }, { surface: "video" }),
+        shorter: [getParameterPromptHint(p, { nodes, edges }, { surface: "video", bareMotionTerms: true })],
+      })),
+      ...(cap !== undefined ? { cap } : {}),
+    })
+
+  for (const [nodeType, provider, cap, proseLength] of [
+    ["video-to-video", "wan-flash", 1500, 700],
+    ["extend-video", "pixverse-v6-extend", 5000, 4700],
+  ] as const) {
+    it(`${nodeType}, ${provider} (${cap}): wired compact pickers fall back to their terms; fits, equals the shared fold`, () => {
+      const prose = PROSE.repeat(20).slice(0, proseLength).trim()
+      const v = node("v", nodeType, { prompt: prose, provider })
+      const nodes = [v, ...WIRED_PICKERS]
+      const edges = WIRED_PICKERS.map((p) => wire(p.id, "v"))
+      const payload = buildPayload(v, "job-limit", { videoUrl: "https://r2/source.mp4" }, undefined, { nodes, edges, nodeStates: {} }).payload
+      const prompt = String(payload.prompt)
+      expect(getMaxVideoPromptChars(provider)).toBe(cap)
+      // Non-vacuity: in full, the wired pickers take the prompt over the limit.
+      expect(wiredOracle(prose, nodes, edges)!.length).toBeGreaterThan(cap)
+      expect(prompt).toBe(wiredOracle(prose, nodes, edges, cap))
+      expect(prompt.length).toBeLessThanOrEqual(cap)
+      expect(prompt.startsWith(prose)).toBe(true)
+      for (const term of TERMS) expect(prompt).toContain(term)
+    })
+  }
+
+  // A Camera Motion or Transition picker composes what is wired into its start
+  // and end state. Over the limit it shortens and drops as motion, and the
+  // user's text wired into it stays, in the order it read (the editor's run and
+  // preview are held to the same literal text in `preview-run-parity.test.ts`).
+  // Video to Video on wan-flash (1,500) folds only its wired pickers.
+  describe("the user's text wired into a composed picker (video-to-video, wan-flash 1500)", () => {
+    const BASE = "A woman walks down a street at night, rain on the cobbles, neon signs flickering overhead. "
+    /** `n` characters of prose ending in a full stop. */
+    const proseOf = (n: number) => `${BASE.repeat(40).slice(0, n - 1)}.`
+    const state = (source: string, target: string, targetHandle: "startState" | "endState"): SimpleEdge =>
+      ({ id: `${source}->${target}:${targetHandle}`, source, target, sourceHandle: null, targetHandle }) as SimpleEdge
+    const runV2v = (prose: string, nodes: SimpleNode[], edges: SimpleEdge[]) => {
+      const v = node("v", "video-to-video", { prompt: prose, provider: "wan-flash" })
+      return String(
+        buildPayload(v, "job-limit", { videoUrl: "https://r2/source.mp4" }, undefined, {
+          nodes: [v, ...nodes],
+          edges: [...edges, wire(nodes[0].id, "v")],
+          nodeStates: {},
+        }).payload.prompt,
+      )
+    }
+    const umbrella = node("t", "text-prompt", { text: "the red umbrella snaps open" })
+    const dollyIn = (data: Record<string, unknown> = {}) => node("cm", "camera-motion", { cameraMotion: "dolly-in", hintMode: "compact", ...data })
+
+    it("a Text Prompt in a Camera Motion's start state stays when the move is dropped", () => {
+      expect(getMaxVideoPromptChars("wan-flash")).toBe(1500)
+      const prose = proseOf(1472)
+      expect(runV2v(prose, [dollyIn(), umbrella], [state("t", "cm", "startState")])).toBe(`${prose} the red umbrella snaps open`)
+    })
+
+    it("a Tone in a Camera Motion's end state stays when the move is dropped", () => {
+      const prose = proseOf(1488)
+      const tone = node("t", "tone", { tone: "quiet dread" })
+      expect(runV2v(prose, [dollyIn(), tone], [state("t", "cm", "endState")])).toBe(`${prose} quiet dread`)
+    })
+
+    it("a Text Prompt in a Transition's start state stays when the transition is dropped", () => {
+      const prose = proseOf(1472)
+      const transition = node("cm", "transition", { transition: "cross-dissolve", hintMode: "compact" })
+      expect(runV2v(prose, [transition, umbrella], [state("t", "cm", "startState")])).toBe(`${prose} the red umbrella snaps open`)
+    })
+
+    it("a nested picker keeps its own pre/post text, and a picker with no group stays whole", () => {
+      const prose = proseOf(1454)
+      const nodes = [
+        dollyIn({ postText: "slowly" }),
+        node("f", "framing", { shotSize: "close-up", postText: "on her hands" }),
+        node("p", "person", { type: "woman", postText: "in a yellow coat" }),
+      ]
+      expect(runV2v(prose, nodes, [state("f", "cm", "startState"), state("p", "cm", "endState")])).toBe(
+        `${prose} on her hands, woman, in a yellow coat, slowly`,
+      )
+    })
+
+    it("a full Camera Motion takes its compact form, keeping the wired text, before it is dropped", () => {
+      const prose = proseOf(461)
+      expect(runV2v(prose, [dollyIn({ hintMode: "full" }), umbrella], [state("t", "cm", "startState")])).toBe(
+        `${prose} dolly in (the camera physically travels steadily forward toward the subject on a fixed focal length, the subject growing larger as the distance shrinks; strong depth parallax, near elements expand outward faster than distant ones; no zoom, no sideways travel, no orbiting), beginning with the red umbrella snaps open`,
+      )
     })
   })
 })

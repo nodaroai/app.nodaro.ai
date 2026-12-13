@@ -69,10 +69,25 @@
 // engine draws it, greyed out naming those that cannot. The depth blur is
 // offered on its depth fill too (its own engine declaration, apart from Full
 // depth's).
+//
+// Admin → Video Remake's Precise column only (never a trend's, nor the Motion
+// column's): the mask model, which Video Mask model finds the faces. The
+// default is no key, exactly as before the choice existed. Offered while
+// masking is on; another model is greyed out, naming the environments whose
+// engine or platform cannot take it yet. One already chosen stays shown
+// (Off too: the Precise setting is read whatever its mode), to be set back.
 
 import { useId } from "react"
 import { ROLE_OUTLINE_PALETTE } from "@nodaro/render-rules"
-import { resolveVideoDepthModelSize, type VideoDepthColormap, type VideoDepthModelSize } from "@nodaro/shared/media"
+import {
+  DEFAULT_VIDEO_MASK_PROVIDER,
+  VIDEO_MASK_PROVIDERS,
+  resolveVideoDepthModelSize,
+  type VideoDepthColormap,
+  type VideoDepthModelSize,
+  type VideoMaskProvider,
+} from "@nodaro/shared/media"
+import { VIDEO_MASK_PROVIDER_LABELS } from "@/lib/video-mask-provider-labels"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import {
@@ -292,6 +307,14 @@ interface Props {
     readonly bounds: readonly [number, number]
     readonly missingFor: (pct: number) => PreciseValueMissing | undefined
   }
+  /**
+   * Admin → Video Remake's Precise column: offer the mask model (which Video
+   * Mask model finds the faces), with, for a model, the environments whose
+   * engine or platform cannot take it yet (`maskModelMissing`). Left out (a
+   * trend's editor, the Motion column, or the environments still loading):
+   * not offered, unless one is set.
+   */
+  readonly maskModelMissingFor?: (model: VideoMaskProvider) => PreciseValueMissing | undefined
   /** The source clip's length, when known: Full depth's original scene takes up to 27.5 s. */
   readonly clipSec?: number
   /** Each environment's engine, as reported (Full depth's scene names those that can't take it). */
@@ -320,6 +343,7 @@ export function FaceMaskingEditor({
   depthFillBlurMissingIn,
   fillSolidMissing,
   heavyBlur,
+  maskModelMissingFor,
   clipSec,
   envs,
   offerRoleOutlines = false,
@@ -384,6 +408,11 @@ export function FaceMaskingEditor({
   const blurPct = value?.blurStrengthPct
   const blurMissing = heavyBlur && typeof blurPct === "number" ? heavyBlur.missingFor(blurPct) : undefined
   const blurLacking = lackingOf(blurMissing)
+  // The mask model (the Precise column's, once the environments are known): offered while masking is on; one already
+  // chosen stays shown wherever it is (Off too, or the environments still loading), to be set back.
+  const maskModel = value?.maskModel ?? DEFAULT_VIDEO_MASK_PROVIDER
+  const maskModelShown = !depth && (value?.maskModel !== undefined || (maskModelMissingFor !== undefined && mode !== "off"))
+  const maskModelLackingOf = (model: VideoMaskProvider) => lackingOf(maskModelMissingFor?.(model))
   // Role outlines: a trend's, Faces hidden only. One already on stays shown (and can be turned off).
   const outlinesOn = value?.roleOutlines === true
   const outlinesUnsupported = !someEngineDrawsRoleOutlines(envs)
@@ -444,6 +473,7 @@ export function FaceMaskingEditor({
   const outlinesId = `${id}-role-outlines`
   const colormapId = `${id}-depth-colormap`
   const modelSizeId = `${id}-depth-model-size`
+  const maskModelId = `${id}-mask-model`
 
   return (
     <div className="flex flex-col gap-3">
@@ -509,6 +539,41 @@ export function FaceMaskingEditor({
             {fillSolid && fillSolidLacking.length > 0 && (
               <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
                 {`${preciseValueLackingSentence(fillSolidMissing!, "cannot cover the faces with a solid grey", "does not take it")}: choose another fill to save.`}
+              </span>
+            )}
+          </div>
+        )}
+        {maskModelShown && (
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor={maskModelId} className="font-medium">
+              Mask model
+            </label>
+            <Select
+              value={maskModel}
+              // The default is no key: a setting without a model is saved exactly as before the choice existed.
+              onValueChange={(v) => set({ maskModel: v === DEFAULT_VIDEO_MASK_PROVIDER ? undefined : (v as VideoMaskProvider) })}
+            >
+              <SelectTrigger id={maskModelId} className="h-9" aria-describedby={`${maskModelId}-hint`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {VIDEO_MASK_PROVIDERS.map((p) => {
+                  const lacking = p !== maskModel ? maskModelLackingOf(p) : []
+                  const label = `${VIDEO_MASK_PROVIDER_LABELS[p]}${p === DEFAULT_VIDEO_MASK_PROVIDER ? " (default)" : ""}`
+                  return (
+                    <SelectItem key={p} value={p} disabled={lacking.length > 0}>
+                      {lacking.length > 0 ? `${label} (not supported yet: ${lacking.join(", ")})` : label}
+                    </SelectItem>
+                  )
+                })}
+              </SelectContent>
+            </Select>
+            <span id={`${maskModelId}-hint`} className="text-xs text-muted-foreground">
+              {`${VIDEO_MASK_PROVIDER_LABELS["sam-3"]} is the cheaper model: half the mask step's price, slower when many people are in the clip.`}
+            </span>
+            {maskModel !== DEFAULT_VIDEO_MASK_PROVIDER && maskModelLackingOf(maskModel).length > 0 && (
+              <span role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                {`${preciseValueLackingSentence(maskModelMissingFor!(maskModel)!, `cannot mask with ${VIDEO_MASK_PROVIDER_LABELS[maskModel]}`, "does not take it")}: choose the default to save.`}
               </span>
             )}
           </div>

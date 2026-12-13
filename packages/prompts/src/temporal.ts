@@ -17,6 +17,7 @@
 
 import { resolveTerm, type PickerHintMode } from "./term.js"
 import { overlayEntry } from "./catalog-overlay.js"
+import { renderTermWithHint } from "./term-with-hint.js"
 
 export type TemporalCategory = "speed" | "freeze" | "direction" | "shutter"
 
@@ -108,6 +109,26 @@ export function getTemporalTerm(id: string | undefined | null): string {
   return resolveTerm(getTemporal(id))
 }
 
+/**
+ * The temporal picks as a VIDEO prompt reads them — one `<term> (<hint body>)`
+ * per id that resolves (see `term-with-hint.ts`), in pick order, the same text
+ * in both hint modes. A bare term did not steer the model in video tests ("bullet
+ * time" rendered flying debris, "speed ramp" rendered nothing); the hints are
+ * at most ~120 characters, so the fragment stays short. Wired into the
+ * direction registry's four `temporal*` rows.
+ */
+export function renderTemporalVideoHints(
+  ids: ReadonlyArray<string>,
+  _mode: PickerHintMode = "full",
+): string[] {
+  const out: string[] = []
+  for (const id of ids) {
+    const fragment = renderTermWithHint(getTemporalTerm(id), getTemporalPromptHint(id))
+    if (fragment.length > 0) out.push(fragment)
+  }
+  return out
+}
+
 export const TEMPORAL_IDS: ReadonlyArray<string> = TEMPORALS.map((t) => t.id)
 
 /**
@@ -194,6 +215,18 @@ export function buildTemporalHints(
 ): string[] {
   if (mode === "compact") return buildTemporalTerms(data)
   return collectTemporalFragments(data, getTemporalPromptHint)
+}
+
+/**
+ * The VIDEO-consumer counterpart of `buildTemporalHints`: the same per-category
+ * walk in the same canonical order (speed, freeze, direction, shutter — the
+ * direction registry's `temporal*` row order), each selection rendered
+ * `term (hint)` by `renderTemporalVideoHints`, the same text in both hint
+ * modes. A wired COMPACT Temporal picker on a video consumer reads this, so it
+ * words a pick exactly as a stored `direction.temporal*` does.
+ */
+export function buildTemporalVideoHints(data: TemporalHintData): string[] {
+  return collectTemporalFragments(data, (id) => renderTemporalVideoHints([id])[0] ?? "")
 }
 
 /**

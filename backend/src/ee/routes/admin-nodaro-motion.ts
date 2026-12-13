@@ -70,7 +70,12 @@
  * (`nodaro-motion-fill-solid.ts`). One that carries the fill `"solid"` or a
  * blur above 5 % at all is 422 `platform_unsupported` while any environment's
  * PLATFORM does not claim it takes them (an older app's strict schema drops
- * the whole entry).
+ * the whole entry). One whose entry names a mask step's model other than the
+ * default (`maskModel`, in any mode) is 409 `engine_unsupported` while any
+ * environment's engine does not list it, and 422 `platform_unsupported` while
+ * any environment's platform does not claim it takes the key (an older app
+ * reads past it, so its runs would quietly mask with the default model;
+ * `nodaro-motion-mask-model.ts`). The default model is saved as no key.
  *
  * Each save writes an `admin_actions` row (`update_nodaro_motion_masking`)
  * with the setting before and after.
@@ -127,6 +132,14 @@ import {
   platformHoldOfFillSolidOrHeavyBlur,
 } from "../lib/nodaro-motion-fill-solid.js"
 import { cannotDrawModelSizesMessage, depthModelSizeOfSetting, environmentsThatCannotDrawModelSizes } from "../lib/nodaro-motion-depth-model-size.js"
+import {
+  cannotTakeMaskModelsMessage,
+  environmentsThatCannotTakeMaskModels,
+  maskModelCarried,
+  maskModelsOfSettings,
+  platformHoldOfMaskModel,
+} from "../lib/nodaro-motion-mask-model.js"
+import { withCanonicalMaskModel } from "../../lib/cast-swap-face-masking.js"
 import { NODARO_MOTION_FACE_GROW_SECTION, registerNodaroMotionFaceGrowRoutes } from "./admin-nodaro-motion-face-grow.js"
 import { withCanonicalFaceMeshLayers } from "../../lib/cast-swap-face-mesh-layers.js"
 import {
@@ -170,9 +183,12 @@ export const NODARO_MOTION_MASKING_AUDIT_TARGET = "00000000-0000-4000-8000-00000
 
 const putBody = z.strictObject({ masking: nodaroMotionMaskingSchema })
 
-/** The setting with each engine's face mesh layers saved canonically (`withCanonicalFaceMeshLayers`). A new object. */
+/**
+ * The setting with each engine's face mesh layers saved canonically (`withCanonicalFaceMeshLayers`), and its mask
+ * step's model only when it is not the default (`withCanonicalMaskModel`). A new object.
+ */
 function canonicalLayersOf(masking: NodaroMotionMasking): NodaroMotionMasking {
-  return Object.fromEntries(Object.entries(masking).map(([engine, m]) => [engine, m ? withCanonicalFaceMeshLayers(m) : m])) as NodaroMotionMasking
+  return Object.fromEntries(Object.entries(masking).map(([engine, m]) => [engine, m ? withCanonicalMaskModel(withCanonicalFaceMeshLayers(m)) : m])) as NodaroMotionMasking
 }
 
 /** The setting as a stored settings set holds it (admin-nodaro-motion-settings-sets.ts): saved as sent. */
@@ -181,7 +197,8 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
   path: "/v1/admin/video-remake/masking",
   label: "Precise masking",
   body: putBody,
-  // A set of face mesh layers a parts value names is saved as that value (the full mesh: neither key).
+  // A set of face mesh layers a parts value names is saved as that value (the full mesh: neither key), and the
+  // default mask model as no key.
   prepare: (body) => ({ value: { masking: canonicalLayersOf(body.masking) } }),
   engineRefusal: async ({ masking }) => {
     // A whole-person entry, or one that draws the face mesh, is saved only once every environment's
@@ -204,10 +221,17 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
     const carried = maskings.some(faceMeshLayersCarried)
     const heavyBlur = heavyBlurOfSettings(maskings)
     const newValuesCarried = maskings.some((m) => fillSolidCarried(m) || heavyBlurCarried(m))
-    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried || solids || newValuesCarried) {
+    // The mask step's model (another than the default), in any mode: the Precise setting is read whatever its mode.
+    const maskModels = maskModelsOfSettings(maskings)
+    const maskModelsCarried = maskings.some(maskModelCarried)
+    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried || solids || newValuesCarried || maskModelsCarried) {
       const environments = await listEngineEnvironments()
-      // The platform hold: this row is shared, and an older platform drops an entry that carries the key.
-      const held = platformHoldOfFaceMeshLayers(maskings, environments, Date.now(), "precise") ?? platformHoldOfFillSolidOrHeavyBlur(maskings, environments)
+      // The platform hold: this row is shared, and an older platform drops an entry that carries the key (the mask
+      // model: reads past it, so masks with the default).
+      const held =
+        platformHoldOfFaceMeshLayers(maskings, environments, Date.now(), "precise") ??
+        platformHoldOfFillSolidOrHeavyBlur(maskings, environments) ??
+        platformHoldOfMaskModel(maskings, environments)
       if (held) return { status: 422, error: held }
       const bodies = hides ? environmentsThatCannotHideBodies(environments) : []
       if (bodies.length > 0) {
@@ -248,6 +272,10 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
       const blurLacking = heavyBlur !== undefined ? environmentsThatCannotBlurTo(environments, heavyBlur) : []
       if (heavyBlur !== undefined && blurLacking.length > 0) {
         return { status: 409, error: { code: "engine_unsupported", message: cannotBlurToMessage(heavyBlur, blurLacking), envs: blurLacking } }
+      }
+      const modelLacking = environmentsThatCannotTakeMaskModels(environments, maskModels)
+      if (modelLacking.length > 0) {
+        return { status: 409, error: { code: "engine_unsupported", message: cannotTakeMaskModelsMessage(modelLacking), envs: modelLacking } }
       }
     }
     return null

@@ -1,8 +1,9 @@
 import { composeCameraMotionHintFromConnections, composeTransitionHintFromConnections, readTransitionOptionValues, type TransitionTiming, composeCharacterFxHintFromConnections, type CharacterFxTiming, composeCharacterMotionHintFromConnections, type CharacterMotionTiming } from "@nodaro/prompts/pickers"
-import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
+import { getParameterPromptHint, VIDEO_TERM_WITH_HINT_PICKER_TYPES, wiredPickerHint } from "@nodaro/prompts/picker-catalogs"
+import type { VideoPromptHint } from "@nodaro/prompts/assembly"
 import { extractReferencedLabels, canonicalVarName } from "@nodaro/shared/workflow"
 import { VIDEO_ONLY_PARAMETER_NODE_TYPES, EXECUTION_GRAPH_COMPOSED_PARAMETER_TYPES } from "@nodaro/shared/catalogs"
-import { isSettingsHintEdge } from "@nodaro/shared/nodes"
+import { isSettingsHintEdge, VIDEO_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import type { WorkflowNode, WorkflowEdge, TransitionData, CharacterFxData, CharacterMotionData } from "@/types/nodes"
 import { savedNodeType } from "@/lib/workflow-node"
 import { collectCharacterElementInjections } from "@/components/editor/workflow-editor/node-input-resolver"
@@ -134,17 +135,83 @@ export function composeCharacterMotionHintForNode(
  *  popup alias the same object, so the three can never drift. */
 export const STILL_IMAGE_EXCLUDE_TYPES: ReadonlySet<string> = VIDEO_ONLY_PARAMETER_NODE_TYPES
 
+/** The edges `collectCinematographyHints` folds into a consumer's prompt. */
+function isCinematographyHintEdge(
+  edge: WorkflowEdge,
+  consumerType: string,
+  edges: ReadonlyArray<WorkflowEdge>,
+  typeOf: (id: string) => string | undefined,
+): boolean {
+  // Generate Image v2.1 splits the legacy `cinematography` / `style` handle
+  // into `look` and `elements`. Accept all four so pre-migration AND
+  // post-migration workflows still inject hints — plus a prompt-clause
+  // setting (Motion) in the Settings input, which joins the Look family.
+  return (
+    isSettingsHintEdge(edge, consumerType, edges, typeOf) ||
+    edge.targetHandle === "cinematography" ||
+    edge.targetHandle === "style" ||
+    edge.targetHandle === "look" ||
+    edge.targetHandle === "elements"
+  )
+}
+
+/**
+ * How a motion picker's own "will inject" previews (config panel, canvas card)
+ * should read it: `{ surface: "video" }` when it is one of the pickers that read
+ * differently on video (`VIDEO_TERM_WITH_HINT_PICKER_TYPES`) and everything it
+ * is wired into is a VIDEO consumer's hint input — where the run folds a
+ * compact pick as `term (hint)` — and `undefined` otherwise. A picker that also
+ * feeds a text wire or a still consumer keeps the default preview, which is
+ * what those consumers read; every other picker type keeps its preview as is.
+ */
+export function pickerInjectionOptions(
+  pickerNode: Pick<WorkflowNode, "id" | "type">,
+  nodes: ReadonlyArray<WorkflowNode>,
+  edges: ReadonlyArray<WorkflowEdge>,
+): { readonly surface: "video" } | undefined {
+  if (!VIDEO_TERM_WITH_HINT_PICKER_TYPES.has(pickerNode.type ?? "")) return undefined
+  const outgoing = edges.filter((edge) => edge.source === pickerNode.id)
+  if (outgoing.length === 0) return undefined
+  const typeOf = (id: string) => nodes.find((n) => n.id === id)?.type
+  const allVideo = outgoing.every((edge) => {
+    const consumerType = typeOf(edge.target) ?? ""
+    return VIDEO_PRODUCER_TYPES.has(consumerType) && isCinematographyHintEdge(edge, consumerType, edges, typeOf)
+  })
+  return allVideo ? { surface: "video" } : undefined
+}
+
 export function collectCinematographyHints(
   consumerNodeId: string,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
-  options?: {
-    excludeTypes?: ReadonlySet<string>
-    excludeCharacterElements?: boolean
-    /** `"video"` for a video consumer: a Style node injects its video wording. */
-    surface?: "image" | "video"
-  },
+  options?: CinematographyHintOptions,
 ): string[] {
+  return collectCinematographyHintEntries(consumerNodeId, nodes, edges, options).map((h) => h.text)
+}
+
+export interface CinematographyHintOptions {
+  excludeTypes?: ReadonlySet<string>
+  excludeCharacterElements?: boolean
+  /**
+   * `"video"` for a video consumer: a Style node injects its video wording,
+   * and a compact motion picker its `term (hint)` fragment.
+   */
+  surface?: "image" | "video"
+}
+
+/**
+ * {@link collectCinematographyHints} with what a video consumer's fold needs of
+ * each wired picker over the model's limit — its shorter form, its drop group
+ * and the pre/post text that stays when it is dropped — built by the shared
+ * `wiredPickerHint` (`@nodaro/prompts`). Mirror of the orchestrator's
+ * `collectCinematographyHintEntries` (payload-builder.ts).
+ */
+export function collectCinematographyHintEntries(
+  consumerNodeId: string,
+  nodes: ReadonlyArray<WorkflowNode>,
+  edges: ReadonlyArray<WorkflowEdge>,
+  options?: CinematographyHintOptions,
+): VideoPromptHint[] {
   // Prompt Injection off switches (config-panel section), gated BY HANDLE:
   //  - injectLook === false     → drop the Look family (look / cinematography / style)
   //  - injectElements === false → drop the `elements` handle + character-borne elements
@@ -160,21 +227,11 @@ export function collectCinematographyHints(
   // Used-as-variable suppression: a source the author placed explicitly via
   // `{label}` in the prompt/negative must NOT also auto-inject (no double).
   const referenced = extractReferencedLabels(consumerData?.prompt, consumerData?.negativePrompt)
-  const hints: string[] = []
+  const hints: VideoPromptHint[] = []
   const exclude = options?.excludeTypes
   for (const edge of edges) {
     if (edge.target !== consumerNodeId) continue
-    // Generate Image v2.1 splits the legacy `cinematography` / `style` handle
-    // into `look` and `elements`. Accept all four so pre-migration AND
-    // post-migration workflows still inject hints — plus a prompt-clause
-    // setting (Motion) in the Settings input, which joins the Look family.
-    if (
-      !isSettingsHintEdge(edge, consumerType, edges, typeOf) &&
-      edge.targetHandle !== "cinematography" &&
-      edge.targetHandle !== "style" &&
-      edge.targetHandle !== "look" &&
-      edge.targetHandle !== "elements"
-    ) continue
+    if (!isCinematographyHintEdge(edge, consumerType, edges, typeOf)) continue
     // Handle-scoped injection gate: `elements` follows Inject Elements; every
     // other accepted handle is the Look family (Inject Look).
     if (edge.targetHandle === "elements" ? elementsOff : lookOff) continue
@@ -192,12 +249,12 @@ export function collectCinematographyHints(
       // target's name — and preText/postText (withCustomText) is applied.
       // (composeCameraMotionHintForNode bypassed custom text, so it was dropped
       // at execution while the injection preview promised it.)
-      const composed = getParameterPromptHint(srcNode, { nodes, edges }, options?.surface ? { surface: options.surface } : undefined)
+      const composed = wiredPickerHint(srcNode, { nodes, edges }, options?.surface)
       if (composed) hints.push(composed)
       continue
     }
 
-    const hint = getNodePromptHint(srcNode, options?.surface)
+    const hint = wiredPickerHint(srcNode, undefined, options?.surface)
     if (hint) hints.push(hint)
   }
 
@@ -224,7 +281,7 @@ export function collectCinematographyHints(
     })
     if (hasWiredCharacter) {
       for (const frag of collectCharacterElementInjections(consumerNodeId, nodes, edges).values()) {
-        if (frag.trim()) hints.push(frag.trim())
+        if (frag.trim()) hints.push({ text: frag.trim() })
       }
     }
   }

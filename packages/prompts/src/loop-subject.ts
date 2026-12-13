@@ -18,8 +18,9 @@
  * and lets us refine each library independently.
  */
 
-import { resolveTerm } from "./term.js"
+import { resolveTerm, type PickerHintMode } from "./term.js"
 import { overlayEntry } from "./catalog-overlay.js"
+import { renderTermWithHint } from "./term-with-hint.js"
 
 export type LoopSubjectCategory = "realistic" | "abstract"
 
@@ -301,4 +302,24 @@ export function getLoopSubjectPromptHint(id: string): string {
  */
 export function getLoopSubjectTerm(id: string | undefined | null): string {
   return resolveTerm(getLoopSubject(id))
+}
+
+/**
+ * The loop-subject pick as a VIDEO prompt reads it — `<term> (<hint body>)`
+ * (see `term-with-hint.ts`), the same text in both hint modes. The bare term is
+ * only the subject noun ("ocean waves", "nebula"); the hint carries the loop
+ * doctrine (composition, seamless cycle) the term drops. Wired into the
+ * direction registry's `loopSubject` row.
+ */
+export function renderLoopSubjectVideoHints(
+  ids: ReadonlyArray<string>,
+  _mode: PickerHintMode = "full",
+): string[] {
+  const out: string[] = []
+  for (const id of ids) {
+    if (!id) continue
+    const fragment = renderTermWithHint(getLoopSubjectTerm(id), getLoopSubjectPromptHint(id))
+    if (fragment.length > 0) out.push(fragment)
+  }
+  return out
 }

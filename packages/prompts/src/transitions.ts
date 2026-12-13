@@ -14,6 +14,7 @@
 
 import { resolveTerm, type PickerHintMode } from "./term.js"
 import { overlayEntry } from "./catalog-overlay.js"
+import { renderTermWithHint } from "./term-with-hint.js"
 
 export type TransitionCategory =
   | "standard"
@@ -669,52 +670,24 @@ export const INSTANT_CUT_CLAUSE =
   "an abrupt single-frame hard cut, no dissolve, crossfade or superimposition; the two images never blend"
 
 /**
- * A short "<label>: " heading at the head of a hint ("match cut: …", "whip pan
- * transition: …", "fast-forward time-lapse transition: …"). At most five words
- * with no clause punctuation, so a colon deep inside a sentence never matches.
- * ANY such heading is stripped — including one on a catalog-pack row — because
- * the term already names the move (documented in
- * `docs/design/catalog-pack-seam.md` and `docs/nodes/parameters/transition.md`).
- */
-const LEADING_LABEL = /^\s*((?:[^\s:,;.()]+\s+){0,4}[^\s:,;.()]+)\s*:\s+/
-
-const normalizePhrase = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, " ")
-
-/**
- * The hint BODY that goes inside a transition's parentheses: the promptHint
- * with its leading "<label>:" heading removed (the term already names it) and
- * any comma-separated item that merely restates the term dropped (`none`'s
- * "no transition, hard cut, instantaneous switch …" loses its "hard cut").
- */
-function transitionHintBody(id: string, term: string, values?: TransitionOptionValues): string {
-  const hint = getTransitionPromptHint(id, values).replace(LEADING_LABEL, "").trim()
-  const t = normalizePhrase(term)
-  return hint
-    .split(/,\s*/)
-    .filter((item) => normalizePhrase(item) !== t)
-    .join(", ")
-    .trim()
-}
-
-/**
- * One picked transition as a VIDEO prompt reads it: `<term> (<hint body>)`.
- * The term names the move in the editor's own words; the parentheses carry the
- * model-facing mechanism, which the term alone does not convey (a bare "match
- * cut" rendered as a dissolve on prod). A non-empty `cutClause` is appended
- * as `; <cutClause>` inside the parentheses — the hard cut's
+ * One picked transition as a VIDEO prompt reads it: `<term> (<hint body>)`, via
+ * the shared `renderTermWithHint` (`term-with-hint.ts` — leading "<label>:"
+ * heading stripped, any comma item that merely restates the term dropped:
+ * `none`'s "no transition, hard cut, instantaneous switch …" loses its "hard
+ * cut"). The term names the move in the editor's own words; the parentheses
+ * carry the model-facing mechanism, which the term alone does not convey (a
+ * bare "match cut" rendered as a dissolve on prod). A non-empty `cutClause` is
+ * appended as `; <cutClause>` inside the parentheses — the hard cut's
  * `INSTANT_CUT_CLAUSE`, or a blended cut's `blendedCutClause`. A row whose hint
  * is just its term (or empty) renders as the term alone; an unknown id or
  * "auto" as "".
  */
 function transitionFragment(id: string, cutClause: string, values?: TransitionOptionValues): string {
-  const term = getTransitionTerm(id)
-  if (!term) return ""
-  const inner = [transitionHintBody(id, term, values), cutClause]
-    .filter((part) => part.length > 0)
-    .join("; ")
-  return inner.length > 0 && normalizePhrase(inner) !== normalizePhrase(term)
-    ? `${term} (${inner})`
-    : term
+  return renderTermWithHint(
+    getTransitionTerm(id),
+    getTransitionPromptHint(id, values),
+    cutClause.length > 0 ? cutClause : undefined,
+  )
 }
 
 /**

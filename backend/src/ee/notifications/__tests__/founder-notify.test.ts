@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 // canned profile row — enough for userEmail() inside the milestone guards.
 vi.mock("@/lib/supabase.js", () => {
   const chain: Record<string, unknown> = {}
-  for (const m of ["from", "select", "eq", "not", "gt", "gte", "lt", "lte", "in", "order", "limit"]) {
+  for (const m of ["from", "select", "eq", "not", "is", "gt", "gte", "lt", "lte", "in", "order", "limit"]) {
     chain[m] = vi.fn(() => chain)
   }
   chain.maybeSingle = vi.fn(async () => ({ data: { email: "user@example.com" }, error: null }))

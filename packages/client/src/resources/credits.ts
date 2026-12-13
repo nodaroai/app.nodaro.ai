@@ -68,6 +68,8 @@ export interface UserBalance {
   /**
    * When the account's first generation completed: the `completed_at` of its
    * earliest completed job, as an ISO-8601 UTC string (`"2026-12-10T09:14:03.120Z"`).
+   * A step that a run makes inside itself is not a job of its own here: its
+   * work counts when the run completes, so a run that fails is no generation.
    * It never changes once set. `null`: the account has no completed generation
    * yet. ABSENT: not known — the server could not read it this time, or
    * predates the field. Treat only a string as a fact: never read absent as

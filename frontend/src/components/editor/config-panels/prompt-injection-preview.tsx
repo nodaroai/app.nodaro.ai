@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { isParameterPickerNode } from "@/lib/parameter-picker-types"
 import { HintModeToggle, readHintMode, useHintModeSetter } from "@/components/nodes/hint-mode-toggle"
 import { useParameterPreviewContext } from "./parameter-preview-context"
+import { pickerInjectionOptions } from "@/lib/cinematography-hints"
 
 /**
  * A single hint, an array of hints (which itself may contain falsy entries),
@@ -82,7 +83,15 @@ export function PromptInjectionPreview({ hints, className }: PromptInjectionPrev
   // so they keep the caller-supplied hints and get no lever.
   const picker = ctx && isParameterPickerNode(ctx.node.type) ? ctx : null
   const injected = useMemo(
-    () => (picker ? getParameterPromptHint(picker.node, { nodes: picker.nodes, edges: picker.edges }) : null),
+    () =>
+      picker
+        ? getParameterPromptHint(
+            picker.node,
+            { nodes: picker.nodes, edges: picker.edges },
+            // A motion picker wired only into video consumers reads as they fold it.
+            pickerInjectionOptions(picker.node, picker.nodes, picker.edges),
+          )
+        : null,
     [picker],
   )
   // A composed fragment is ONE string (already comma-joined by the injection

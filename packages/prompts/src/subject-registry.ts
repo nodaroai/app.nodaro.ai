@@ -281,14 +281,34 @@ export type SubjectHintMode = PickerHintMode
 export const SUBJECT_IMAGE_HINT_MODE_DEFAULT: SubjectHintMode = "full"
 
 /**
- * Video policy: the compact professional term.
+ * Video policy WITH A START FRAME: the compact professional term.
  *
- * A fully specified person at `"full"` is ~30 paragraph clauses, and on the
- * video stage the start frame already carries the subject's identity — the
- * clip's prompt needs the subject NAMED, not re-described. (The image stage,
+ * A fully specified person at `"full"` is ~30 paragraph clauses, and when the
+ * run carries a start frame that image already carries the subject's identity —
+ * the clip's prompt needs the subject NAMED, not re-described. (The image stage,
  * which is where the subject is actually being built, keeps `"full"`.)
+ *
+ * It is the default for a caller that does not say which lane it is on. A
+ * caller that knows the lane resolves the mode through
+ * `subjectVideoHintModeFor` instead.
  */
 export const SUBJECT_VIDEO_HINT_MODE_DEFAULT: SubjectHintMode = "compact"
+
+/**
+ * The subject verbosity for a video run, by LANE.
+ *
+ *  - start frame present (image-to-video, start/end) → `"compact"`: identity
+ *    comes from the image, the prompt only names the subject.
+ *  - no start frame (text-to-video, references without a start frame) →
+ *    `"full"`: the prompt is the only carrier of who the subject is, so the
+ *    compact rationale does not hold and a name alone loses the description.
+ *
+ * The routes (`/v1/generate-video`, `/v1/text-to-video`) and the canvas video
+ * executors pass the result as `composeVideoPromptText`'s `subjectHintMode`.
+ */
+export function subjectVideoHintModeFor(lane: { readonly hasStartFrame: boolean }): SubjectHintMode {
+  return lane.hasStartFrame ? SUBJECT_VIDEO_HINT_MODE_DEFAULT : "full"
+}
 
 /**
  * Wire tolerance ceiling for an array-valued subject key, and the ceiling for

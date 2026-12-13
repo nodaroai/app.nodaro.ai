@@ -637,8 +637,8 @@ export interface UserBalance {
    *  page offers only the runs it covers (`allowed`) while it is present. */
   firstRemakeOffer?: FirstRemakeOfferBalanceField
   /**
-   * When the account's first generation completed (its earliest completed job,
-   * `ee/lib/first-generation.ts`), ISO-8601 UTC. `null`: none yet. ABSENT: not
+   * When the account's first generation completed (its earliest completed job
+   * that is no step of another job, `ee/lib/first-generation.ts`), ISO-8601 UTC. `null`: none yet. ABSENT: not
    * known (the read failed) — never read absent as `null`, or a failed read
    * followed by a good one looks like a first generation happening now.
    */

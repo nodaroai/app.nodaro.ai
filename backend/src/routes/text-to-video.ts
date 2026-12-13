@@ -29,6 +29,7 @@ import { seatCharacterVideosPreHandler } from "../lib/character-video-seat.js"
 import type { ConnectedReference, DescribedReference } from "@nodaro/shared/types"
 import { imageRequiredError } from "../lib/video-image-required.js"
 import { composeVideoPromptText, resolveReferenceTokens } from "@nodaro/prompts/assembly"
+import { subjectVideoHintModeFor } from "@nodaro/prompts/prompt-builder"
 import { connectedReferenceSchema, describedReferenceSchema, referenceCaptionSchema, DESCRIBED_REFERENCE_LIMIT } from "../lib/connected-reference-schema.js"
 import { directionSchema } from "../lib/direction-schema.js"
 import { userDirectionNotSupported } from "../lib/user-direction.js"
@@ -473,13 +474,17 @@ export async function handleTextToVideoRequest(req: FastifyRequest, reply: Fasti
       : body
 
   if (parsed.data.direction || parsed.data.subject) {
-    // TRUNCATION ORDERING: hint clauses shed last-folded-first rather than the
+    // TRUNCATION ORDERING: over the cap the composer shortens motion to its
+    // bare term, then the subject, then drops whole clauses from the end of the
+    // text (look clauses before motion, the subject last) rather than the
     // order-blind clamp cutting whatever happens to be last. Under-cap runs
     // are byte-identical to the capless fold. Both catalog channels ride the
-    // one sheddable list (subject ahead of direction, so direction leaves
-    // first), which is why a subject-only fold needs no second budget.
+    // one sheddable list, which is why a subject-only fold needs no second budget.
     const composed = composeVideoPromptText(prompt, parsed.data.direction, undefined, {
       ...(parsed.data.subject !== undefined ? { subject: parsed.data.subject } : {}),
+      // No start frame on this lane: the prompt is the only carrier of who the
+      // subject is, so the subject folds at full verbosity.
+      subjectHintMode: subjectVideoHintModeFor({ hasStartFrame: false }),
       cap: promptCeiling,
       frame: frameWithReferences,
     })

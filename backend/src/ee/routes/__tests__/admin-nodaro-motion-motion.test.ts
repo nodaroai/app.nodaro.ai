@@ -406,6 +406,21 @@ describe("PUT /v1/admin/video-remake/motion", () => {
     expect((await put({ "nodaro-prism": { masking: { mode: "always", fill: "blur", blurStrengthPct: 5 } } })).statusCode).toBe(200)
   })
 
+  it("refuses a mask model (the Precise setting's alone: the Motion schema has no such key), in any mode, writing nothing", async () => {
+    const NEW = { ...HIDES, maskModels: ["sam-3.1", "sam-3"] }
+    h.envs = [envRow("production", NEW, { preciseMaskModel: true }), envRow("staging", NEW, { preciseMaskModel: true })]
+    for (const masking of [
+      { mode: "always", maskModel: "sam-3" },
+      { mode: "off", maskModel: "sam-3" },
+      { mode: "always", source: "full-depth", maskModel: "sam-3.1" },
+    ]) {
+      const res = await put({ "nodaro-prism": { masking } })
+      expect(res.statusCode, JSON.stringify(masking)).toBe(400)
+      expect(res.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/maskModel/) })
+    }
+    expect(h.upserts).toEqual([])
+  })
+
   it("refuses a depth blur past 40, below 0 or not whole, and an unknown part, writing nothing", async () => {
     for (const masking of [
       { mode: "always", source: "full-depth", depthBlur: 41 },

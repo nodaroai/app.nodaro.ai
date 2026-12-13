@@ -10,7 +10,13 @@
 import { describe, it, expect } from "vitest"
 import { buildPayload } from "../payload-builder.js"
 import type { SimpleNode, SimpleEdge, ResolvedInputs } from "../types.js"
-import { getCameraMotionPromptHint, getCameraMotionTerm, getStylePromptHint, getStyleVideoPromptHint } from "@nodaro/prompts/pickers"
+import {
+  getCameraMotionTerm,
+  getStylePromptHint,
+  getStyleVideoPromptHint,
+  renderCameraMotionVideoHints,
+} from "@nodaro/prompts/pickers"
+import { getPersonPromptHint, getPersonTerm } from "@nodaro/prompts/person"
 import { renderStructuredFields } from "@nodaro/prompts/prompt-builder"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { PRICING_DEFAULT_RESOLUTION } from "@nodaro/shared/models"
@@ -66,7 +72,7 @@ describe("payload-builder-video-node-direction.test.ts", () => {
   const jobId = "job-1"
   /** A ref-capable provider, so no case takes a degenerate strip path. */
   const PROVIDER = "seedance-2"
-  const CAMERA_MOTION = "handheld" // MOTION dimension → compact term
+  const CAMERA_MOTION = "handheld" // MOTION dimension → `term (hint)`
   const STYLE = "cinematic" // LOOK dimension → full clause (on video: its video wording)
 
   /** A start frame flips `generate-video` onto its i2v mode; without one it is t2v. */
@@ -168,7 +174,7 @@ describe("payload-builder-video-node-direction.test.ts", () => {
   })
 
   describe("payload-builder video: stored direction folds into the prompt", () => {
-    const motionTerm = getCameraMotionTerm(CAMERA_MOTION)
+    const motionTerm = renderCameraMotionVideoHints([CAMERA_MOTION])[0]!
     // A video fold reads the style's VIDEO wording; a still keeps `promptHint`.
     const styleHint = getStyleVideoPromptHint(STYLE)
 
@@ -177,13 +183,12 @@ describe("payload-builder-video-node-direction.test.ts", () => {
       expect(styleHint.length).toBeGreaterThan(0)
       // Not the image wording either, so a fold that read `promptHint` fails below.
       expect(styleHint).not.toBe(getStylePromptHint(STYLE))
-      // The verbosity split is the whole point of `VIDEO_HINT_MODE_DEFAULT`: a
-      // motion dimension must render the COMPACT term here, not its full clause.
-      expect(getCameraMotionPromptHint(CAMERA_MOTION)).not.toBe(motionTerm)
+      // A motion dimension renders `term (hint)` on video — never the bare term.
+      expect(motionTerm.startsWith(`${getCameraMotionTerm(CAMERA_MOTION)} (`)).toBe(true)
     })
 
     for (const [site, run] of FOLD_SITES) {
-      it(`${site}: folds a motion id as its compact term, exactly once`, () => {
+      it(`${site}: folds a motion id as term (hint), exactly once`, () => {
         const prompt = run({ prompt: "a knight rides at dusk", direction: { cameraMotion: CAMERA_MOTION } })!
         expect(prompt).toBe(`a knight rides at dusk. ${motionTerm}`)
         expect(occurrences(prompt, motionTerm)).toBe(1)
@@ -229,7 +234,7 @@ describe("payload-builder-video-node-direction.test.ts", () => {
   })
 
   describe("payload-builder video: stored ids are ADDITIVE to the graph composition", () => {
-    const motionTerm = getCameraMotionTerm(CAMERA_MOTION)
+    const motionTerm = renderCameraMotionVideoHints([CAMERA_MOTION])[0]!
 
     it("lands AFTER a wired cinematography hint — no precedence, no dedupe", () => {
       // A wired picker folds into the body inside `composeVideoPrompt`; the
@@ -270,6 +275,34 @@ describe("payload-builder-video-node-direction.test.ts", () => {
       // The resolver's own framing is still present and still wraps the body.
       expect(prompt).toContain("Kira")
     })
+  })
+
+  describe("payload-builder video: the stored subject folds by LANE", () => {
+    // A start frame carries identity → the subject is only NAMED (compact term);
+    // a frame-less run carries identity in the prompt alone → full description.
+    const FULL = `a knight rides. ${getPersonPromptHint("woman")}`
+    const COMPACT = `a knight rides. ${getPersonTerm("woman")}`
+    const subjectData = { prompt: "a knight rides", subject: { type: "woman" } }
+    const cases: ReadonlyArray<readonly [string, () => string | undefined, string]> = [
+      ["generate-video (t2v mode)", () => promptFor("generate-video", subjectData), FULL],
+      ["generate-video (i2v mode)", () => promptFor("generate-video", subjectData, { inputs: WITH_START_FRAME }), COMPACT],
+      ["generate-video (LTX, no frame)", () => promptFor("generate-video", { ...subjectData, provider: "ltx-2.3-pro" }), FULL],
+      [
+        "generate-video (LTX, start frame)",
+        () => promptFor("generate-video", { ...subjectData, provider: "ltx-2.3-pro" }, { inputs: WITH_START_FRAME }),
+        COMPACT,
+      ],
+      ["text-to-video (legacy standalone)", () => promptFor("text-to-video", subjectData), FULL],
+      ["image-to-video (legacy standalone)", () => promptFor("image-to-video", subjectData, { inputs: WITH_START_FRAME }), COMPACT],
+    ]
+    it("has distinct oracles (guards against a vacuous pass)", () => {
+      expect(FULL).not.toBe(COMPACT)
+    })
+    for (const [site, run, expected] of cases) {
+      it(`${site}: folds the subject ${expected === FULL ? "FULL" : "COMPACT"}`, () => {
+        expect(run()).toBe(expected)
+      })
+    }
   })
 })
 
