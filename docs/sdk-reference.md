@@ -2526,8 +2526,9 @@ interface VideoRemakeEstimate {
   settlesLower: boolean   // Prism: the final charge is expected to be lower than totalCredits
   firstRemakeOffer?: { allowed: boolean; coverCredits: number }
                           // FirstRemakeOfferQuote: only while the account may still take its first
-                          // Remake on us — allowed: these options are a covered run; coverCredits: what
-                          // the offer would cover of this quote (0 when the balance covers it)
+                          // Remake on us — allowed: a covered run (its options, and expectedCredits
+                          // under the offer's price limit); coverCredits: what the offer would cover
+                          // of this quote (0 when the balance covers it)
   resolution?: VideoRemakeResolution // the size the run would deliver (absent from a server whose engine does not answer it)
   motionRoute?: { routed: true; people: number; token?: string }
                           // token: the routing decision, sealed. Send this motionRoute back on run()
@@ -9136,7 +9137,7 @@ Throws `UnauthorizedError` (401) when signed out.
 | `allowance` | `BalanceAllowance \| null?` | Deployment-payer instances only: `{ granted, remaining, enforced }`, the caller's own allowance in credits — the figure to show there, since `total` is the personal balance, which does not fund runs on such a deployment. `enforced: false` means it is shown, not enforced. `null` for the billing account itself or when it could not be read (never 0). Absent elsewhere. |
 | `display` | `BalanceDisplay?` | On a deployment that shows its own unit instead of credits: the same figures converted by the server. Render these as they are; never convert credits yourself. Absent where no unit is configured, and for the billing account's own read on a deployment-payer instance (its balance is the deployment's pool, kept in credits). |
 | `freeVideoLimits` | `FreeVideoLimits?` | `{ enabled, maxSeconds }`, present only while the free-credit video limits apply to this account: it never paid (no credit pack, no paid plan) and the deployment has them on. Absent = nothing is locked. See [Locking video options on free credits](#locking-video-options-on-free-credits). |
-| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, or `"in_use"` while a run holds it; `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
+| `firstRemakeOffer` | `FirstRemakeOfferState?` | `{ status, allowed }`, present only while the account never bought anything and has not used its first Remake on us: `status` is `"available"`, `"in_use"` while a run holds it, or `"needs_claim"` while the account has not claimed its signup credits yet (no run is covered until it does); `allowedDelivered` lists the runs it covers by the size delivered (`{ engine, resolution, preview: true }`: Nodaro Prism and Nodaro Pulse at 720p), present only where the deployment's engine delivers resolutions; `allowed` lists the same runs by the engine's size (Nodaro Prism at 480p, Nodaro Pulse at 720p), for an engine without delivered resolutions. Offer only those Video Remake options while it is present. See [API integration § First Remake on us](./api-integration.md#first-remake-on-us). |
 
 **`BalanceDisplay`:** `unit` (the unit's label), `decimals` (the places its
 figures carry, 0–4), then `total`, `subscription`, `topup`, `dailySpent`,

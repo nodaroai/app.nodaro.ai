@@ -460,6 +460,7 @@
         "backend/src/ee/lib/free-plan-video-limits.ts",
         "backend/src/ee/lib/free-video-config.ts",
         "backend/src/ee/lib/loops-client.ts",
+        "backend/src/ee/lib/motion-price-check/records.ts",
         "backend/src/ee/lib/payg-surface-guard.ts",
         "backend/src/ee/lib/presence-redis.ts",
         "backend/src/ee/lib/presence.ts",

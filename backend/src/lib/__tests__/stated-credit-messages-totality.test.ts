@@ -85,6 +85,10 @@ const NOT_A_SAVED_FAILURE: Readonly<Record<string, { count: number; why: string;
     count: 3,
     why: "two log lines, and the community-instance monthly cap's 402 reply, which is answered over HTTP before any job row exists and is saved nowhere",
   },
+  "ee/lib/first-remake-offer.ts": {
+    count: 1,
+    why: "the first Remake offer's 402 reply (first_remake_option_locked), answered over HTTP before the run is reserved and saved with no job; its figure is the price the offer covers runs under, never a balance or a charge",
+  },
   "ee/copilot/studio-preamble.ts": { count: 1, why: "the in-app Copilot's prompt preamble, never saved with a run" },
   "ee/pipelines/stage-utils.ts": { count: 1, why: LOG },
   "ee/scripts/topaz-overcharge-refund.ts": { count: 5, why: "a one-off operator script's output and its admin notes" },

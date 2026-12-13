@@ -1133,7 +1133,7 @@ export interface VideoRemakeEstimate {
 
 /** `VideoRemakeEstimate.firstRemakeOffer` / `TrendEstimate.firstRemakeOffer`. */
 export interface FirstRemakeOfferQuote {
-  /** Whether this request's options are a run the offer covers. */
+  /** Whether the offer covers this run: its options are covered, and its `expectedCredits` is below the offer's price limit. */
   allowed: boolean
   /** The credits the offer would cover of this quote; 0 when the balance covers it, or `allowed` is false. */
   coverCredits: number

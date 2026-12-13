@@ -209,7 +209,7 @@ describe("the run's balance check", () => {
     offer("available", 300)
     const req = runReq()
     expect(await checkPayerCanAffordImpl(req as never, 520)).toEqual({ ok: true })
-    expect(pendingFirstRemakeCover(req as never)).toEqual({ quote: 520, cover: 220 })
+    expect(pendingFirstRemakeCover(req as never)).toEqual({ quote: 520, cover: 220, balance: 300, priceCeiling: null })
     // Nothing granted yet: no job exists.
     expect(rpcNames()).toEqual(["first_remake_offer_status"])
   })
@@ -329,6 +329,55 @@ describe("the run's fee reservation", () => {
       expect(rpcNames()).toEqual(["grant_first_remake_cover", "finalize_first_remake_offer"])
       expect(h.state.rpcArgs[1]?.args).toEqual({ p_job_id: "job-1", p_abandoned: true })
       expect(h.state.writes).toContain("delete:jobs")
+    } finally {
+      reserve.mockRestore()
+    }
+  })
+
+  it("a run expected at the price ceiling or above is refused with first_remake_option_locked: nothing granted, the job deleted", async () => {
+    h.state.profiles.set(MEMBER, freeProfile(300))
+    h.state.rpc.set("first_remake_offer_status", { data: { state: "available", balance: 300, price_ceiling: 800 }, error: null })
+    const req = runReq()
+    await checkPayerCanAffordImpl(req as never, 900)
+    h.state.rpcArgs.length = 0
+    h.state.tables.set("jobs", { data: { quote: { v: 1, totalCredits: 900, expectedCredits: 800, breakdown: {} } }, error: null })
+    const reserve = vi.spyOn(CreditsService, "reserveCredits")
+    try {
+      const { sent, reply } = makeReply()
+      expect(await reserveCreditsForJobImpl(req as never, reply as never, "job-1", "cast-swap")).toBeUndefined()
+      expect(sent).toEqual([{
+        status: 402,
+        body: {
+          error: {
+            code: "first_remake_option_locked",
+            message: "Your first Remake on us covers a 4-second preview with Nodaro Prism at 480p or Nodaro Pulse at 720p, estimated at under 800 credits. Add credits to run this one.",
+          },
+          required: 900,
+          balance: 300,
+        },
+      }])
+      expect(reserve).not.toHaveBeenCalled()
+      expect(rpcNames()).toEqual(["finalize_first_remake_offer"])
+      expect(h.state.writes).toContain("delete:jobs")
+    } finally {
+      reserve.mockRestore()
+    }
+  })
+
+  it("a run expected under the price ceiling takes its cover", async () => {
+    h.state.profiles.set(MEMBER, freeProfile(300))
+    h.state.rpc.set("first_remake_offer_status", { data: { state: "available", balance: 300, price_ceiling: 800 }, error: null })
+    const req = runReq()
+    await checkPayerCanAffordImpl(req as never, 900)
+    h.state.rpcArgs.length = 0
+    h.state.tables.set("jobs", { data: { quote: { v: 1, totalCredits: 900, expectedCredits: 799, breakdown: {} } }, error: null })
+    h.state.rpc.set("grant_first_remake_cover", { data: 600, error: null })
+    const reserve = vi.spyOn(CreditsService, "reserveCredits").mockResolvedValue({ usageLogId: "log-1", creditsReserved: 12, watermark: true })
+    try {
+      const { sent, reply } = makeReply()
+      expect(await reserveCreditsForJobImpl(req as never, reply as never, "job-1", "cast-swap")).toMatchObject({ usageLogId: "log-1" })
+      expect(sent).toEqual([])
+      expect(h.state.rpcArgs[0]).toEqual({ name: "grant_first_remake_cover", args: { p_user_id: MEMBER, p_job_id: "job-1", p_quote: 900 } })
     } finally {
       reserve.mockRestore()
     }

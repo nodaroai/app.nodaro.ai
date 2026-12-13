@@ -791,16 +791,14 @@ export async function reserveCreditsForJobImpl(
   // "First Remake on us": now that the run's job exists, the account's first
   // Video Remake run takes the offer, before the fee is reserved — with the
   // cover it was admitted for, or none (its balance paid). A run admitted for
-  // its cover that could not take it (the offer was taken meanwhile) is
-  // refused as the balance check would have refused it.
-  const firstRemakeCover = pendingFirstRemakeCover(req)
-  if (!(await takeFirstRemakeOffer(req, jobId, modelIdentifier)) && firstRemakeCover) {
+  // its cover is refused when the offer does not cover it (its expected price
+  // at or above the ceiling: first_remake_option_locked) or could not take it
+  // (the offer was taken meanwhile: as the balance check would have refused it).
+  const firstRemakeTake = await takeFirstRemakeOffer(req, jobId, modelIdentifier)
+  if (!firstRemakeTake.ok) {
     await abandonFirstRemakeCover(userId, jobId)
     if (!options?.oncePerJob && !options?.retainJobOnFailure) await supabase.from("jobs").delete().eq("id", jobId)
-    reply.status(402).send({
-      error: { code: "insufficient_credits", message: "Insufficient credits" },
-      required: firstRemakeCover.quote,
-    })
+    reply.status(firstRemakeTake.statusCode).send(firstRemakeTake.body)
     return undefined
   }
 

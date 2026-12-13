@@ -7755,7 +7755,7 @@ Refusals, all before anything is charged (bodies are
 | `401` | `unauthorized` | No authenticated user. |
 | `402` | `insufficient_credits` | Your credits cannot cover the run (`POST /v1/video-remake` only; with a `privacyCredits` in the quote, the hold plus it). In a workspace the cap that refused it may answer instead: `budget_exceeded`, `member_cap_exceeded` or `user_allowance_exceeded`. An account that never bought anything is not refused for that: the [free-credit video limits](features/free-credits.md#video-on-free-credits) do not apply to a Video Remake run or its Full Quality. An account that may still take its [first Remake on us](#first-remake-on-us) is not refused either when the run is one the offer covers. |
 | `402` | `first_remake_in_progress` | Any run, on any route, while your [first Remake on us](#first-remake-on-us) covers part of a run still going: your credits are held for it. Start the run again once it has finished. |
-| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism or Nodaro Pulse; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
+| `402` | `first_remake_option_locked` | `POST /v1/video-remake` only: your credits cannot cover the run, your [first Remake on us](#first-remake-on-us) would, but the run is not one it covers (a 4-second preview delivered at 720p on Nodaro Prism or Nodaro Pulse, estimated at under 800 credits<!-- credits: n/a -->; see [First Remake on us](#first-remake-on-us)). Carries `required` and `balance` like `insufficient_credits`. Add credits, or run a covered preview. |
 | `404` | `not_found` | `sessionId` names a session you may not use (`POST /v1/video-remake` only). |
 | `409` | `resolution_unavailable` | A `resolution` the engine choice offers that this request cannot have (both routes): choose a smaller one. |
 | `422` | `job_blocked` | The request was blocked by the job policy (`POST /v1/video-remake` only). |
@@ -7780,7 +7780,14 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   in the style choice), and on a trend whose page does not say
   `deliveredResolution`, `resolution` is the engine's size and the covered runs
   are Nodaro Prism at 480p and Nodaro Pulse at 720p. Everything else in the run is allowed: its roles, pictures, style,
-  art style and every extra step, whatever they cost.
+  art style and every extra step, as long as the run stays under the price limit below.
+- **Only a run estimated at under 800 credits<!-- credits: n/a -->.** The
+  estimate's `expectedCredits` (the "about" figure shown for the run) must be
+  below 800. A covered preview whose roles and steps bring it to 800 or more is
+  answered as any other run the offer does not cover (`402
+  first_remake_option_locked`). This also bounds what the offer can cover in
+  one run. A run whose estimate carries no `expectedCredits` is held to its
+  `totalCredits`.
 - **It is your first run, needed or not.** Your first Video Remake run that
   finishes uses the offer, also when your credits paid all of it (the offer
   then covered nothing). A first run your credits can pay is paid with them,
@@ -7803,16 +7810,28 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
   less (`settlesLower`). What a step leaves unused goes back to the offer, and
   once the run's last charge settles the part of the offer it did not need is
   dropped, so your balance ends at 0 (or a little above), never below.
-- **A run that fails or is cancelled.** Whatever the offer had not spent is
-  dropped; your own credits are never touched. A run whose last step has not
-  settled 24 hours after the run ended is closed then: the offer is used if
-  that step drew on it, and the step, when it settles, gives back only what
-  your own credits paid. If the offer paid nothing yet,
-  the run does not use it and your next run can. If it had already paid for
-  part of the run (a step the run had sent out billed itself), the offer is
-  used. The credits your own balance paid for a step delivered before the run
-  failed (a prepared reference picture, for example) stay charged, as on any
-  run.
+- **A first run that fails costs you nothing.** When the run that took the
+  offer fails (`status: "failed"`), everything your own credits paid in it —
+  its fee, every step it ran (a prepared reference picture, for example), an
+  overrun of a step's hold included — goes back to your balance, to the
+  credits it came from, once its last charge has settled. Your balance is then
+  what it was before the run (plus any credits that arrived meanwhile), your
+  credit history shows one `refund` row per charge given back, and the run's
+  job reads `credits_charged: 0` with `credit_status: "refunded"`
+  (`GET /v1/jobs/:id`, `GET /v1/jobs`). This happens for at most 3 failed first
+  runs per account (the deployment may set another number, or turn it off);
+  after that, a failed first run keeps what its finished steps cost, as any
+  run. Whatever the offer had not spent is dropped. If the offer paid nothing
+  yet, the run does not use it and your next run can. If it had already paid
+  for part of the run (a step the run had sent out billed itself), the offer
+  is used.
+- **A first run you cancel.** It keeps what its finished steps cost your own
+  credits, as any run; whatever the offer had not spent is dropped, and the
+  offer is used or left for your next run by the same rule as a failed run.
+- **A run whose last step never settles.** One still open 24 hours after the
+  run ended is closed then: the offer is used if that step drew on it, the
+  step, when it settles, gives back only what your own credits paid, and the
+  run is not given back as a failed first run is.
 - **Until the offer has ended, the run cannot be moved to the Trash or
   deleted** — also a cancelled run, while a step it started is still
   finishing: `DELETE /v1/jobs/:id` answers `409 first_remake_run_active`, and
@@ -7823,14 +7842,20 @@ run and a [trend run](#13g-trends-cloud-edition) are both Video Remake runs.
 - **In your credit history** the offer is one grant row when the run ends
   (`first_remake_cover`, under the `grant` kind of `GET /v1/credits/history`):
   what the offer paid for that run, naming its job. Your balance does not move
-  with it.
+  with it. A failed first run given back adds its `refund` rows, each naming
+  the job it was charged for.
 - Only your own credits: a run paid by a workspace or by a deployment's single
   payer is never covered.
 
 While the offer is yours to take:
 
 - `GET /v1/user/credits` carries `firstRemakeOffer: { status, allowed, allowedDelivered? }` —
-  `status` is `"available"`, or `"in_use"` while a run holds it.
+  `status` is `"available"`, `"in_use"` while a run holds it, or
+  `"needs_claim"` while the account has not claimed its
+  [signup credits](features/free-credits.md) yet: it gets the offer once it
+  does, and until then no run is covered (the estimate carries no
+  `firstRemakeOffer`, and a run its credits cannot pay is refused with `402
+  insufficient_credits`).
   `allowedDelivered` lists the runs it covers by the size delivered
   (`[{ engine: "nodaro-prism", resolution: "720p", preview: true }, { engine: "nodaro-pulse", resolution: "720p", preview: true }]`):
   read it for requests that name the size delivered. It is present only where
@@ -7841,10 +7866,11 @@ While the offer is yours to take:
   page offers only those runs while it is present; the others are shown and
   disabled until the account has credits.
 - `POST /v1/video-remake/estimate` and `POST /v1/trends/:slug/estimate` carry
-  `firstRemakeOffer: { allowed, coverCredits }`: whether this request's options
-  are a covered run, and the credits the offer would cover of this quote — its
+  `firstRemakeOffer: { allowed, coverCredits }`: whether this request is a
+  covered run (its options are covered, and its `expectedCredits` is below
+  800<!-- credits: n/a -->), and the credits the offer would cover of this quote — its
   `totalCredits` plus `privacyCredits` and `referencesRetryCredits`, less your
-  balance (0 when your balance covers it, or the options are not covered).
+  balance (0 when your balance covers it, or the run is not covered).
 - A run that needs the offer but is not a covered run is refused with `402
   first_remake_option_locked` (see the refusals above).
 
@@ -8128,7 +8154,7 @@ with their OWN codes and fixed messages; the engine's message and any
 | `400` | `raw_reference_token` | `details` contains `{image:`, `{video:` or `{audio:`. |
 | `400` | `resolution_unsupported` | (a trend with `deliveredResolution`) The size is not delivered for the trend's engine choice on this deployment right now. |
 | `402` | `insufficient_credits` | Your credits (or a workspace cap: `budget_exceeded`, `member_cap_exceeded`, `user_allowance_exceeded`) cannot cover the run. Passed on as the engine gave it. |
-| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on either). Passed on as the engine gave it. |
+| `402` | `first_remake_option_locked` | Your credits cannot cover the run and your [first Remake on us](#first-remake-on-us) would, but the run is not a 4-second preview it covers (Nodaro Prism at 480p, Nodaro Pulse at 720p; on a trend with `deliveredResolution`, a preview delivered at 720p on either), estimated at under 800 credits<!-- credits: n/a -->. Passed on as the engine gave it. |
 | `409` | `resolution_unavailable` | (a trend with `deliveredResolution`) The size is offered but cannot be made for this run right now: choose a smaller one, or try again later. |
 | `413` | `storage_limit_exceeded` | Your storage is full. |
 | `422` | `job_blocked` | The job policy blocked the run. |
