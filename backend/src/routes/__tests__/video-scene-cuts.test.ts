@@ -31,17 +31,23 @@ const download = vi.fn(async (url: string, dest: string, _opts?: { maxBytes?: nu
 /** The probe as it runs (real ffprobe), or a stand-in answer for one test. */
 const probeArgs: string[][] = []
 let probeAnswer: string | null = null
+/** A stand-in failure of the probe for one test. */
+let probeFailure: Error | null = null
 vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/providers/video/ffmpeg-utils.js")>()
   return {
     ...real,
     downloadFile: (url: string, dest: string, opts?: { maxBytes?: number }) => download(url, dest, opts),
-    runFfprobe: (args: readonly string[]) => (probeArgs.push([...args]), probeAnswer !== null ? Promise.resolve(probeAnswer) : real.runFfprobe(args)),
+    runFfprobe: (args: readonly string[]) => (
+      probeArgs.push([...args]),
+      probeFailure !== null ? Promise.reject(probeFailure) : probeAnswer !== null ? Promise.resolve(probeAnswer) : real.runFfprobe(args)
+    ),
   }
 })
 
 import { videoSceneCutsRoutes, SCENE_CUTS_INPUT_ARGS, SCENE_CUTS_MAX_BYTES } from "../video-scene-cuts.js"
 import { withJobSubmissionContext } from "../../lib/job-submission-context.js"
+import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const PARENT = "00000000-0000-4000-8000-0000000000aa"
@@ -83,6 +89,7 @@ beforeEach(async () => {
   download.mockClear()
   probeArgs.length = 0
   probeAnswer = null
+  probeFailure = null
   app = Fastify({ logger: false })
   // A stand-in for the auth hook: the credential kind the test names, as the user it names.
   app.addHook("preHandler", async (req) => {
@@ -173,6 +180,22 @@ describe("POST /v1/video-scene-cuts — a child step (real ffmpeg)", () => {
     expect(probeArgs[0]!.slice(2, 6)).toEqual([...SCENE_CUTS_INPUT_ARGS])
     expect(SCENE_CUTS_INPUT_ARGS).toEqual(["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,matroska,webm"])
   }, 60_000)
+
+  // The answer every measuring route gives a read the server could not run
+  // (`probeLinkRefusal`'s PROBE_UNAVAILABLE): retryable, never "not a video".
+  it("answers 503 probe_unavailable, not video_unreadable, when the server could not start the probe", async () => {
+    probeFailure = Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { notStarted: true, resourceShortage: true })
+    const res = await asChild({ videoUrl: ONE_SHOT })
+    expect(res.statusCode).toBe(503)
+    expect(res.json().error).toEqual({ code: PROBE_UNAVAILABLE.code, message: PROBE_UNAVAILABLE.message })
+  })
+
+  it("a probe that ran and could not read the file keeps the 400", async () => {
+    probeFailure = Object.assign(new Error("ffprobe failed: Invalid data found when processing input"), { killed: false, timedOut: false })
+    const res = await asChild({ videoUrl: ONE_SHOT })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe("video_unreadable")
+  })
 
   it("refuses 400 a clip over 300 s before decoding it", async () => {
     const res = await asChild({ videoUrl: TOO_LONG })

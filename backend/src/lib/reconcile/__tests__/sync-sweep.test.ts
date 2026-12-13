@@ -23,8 +23,74 @@ vi.mock("../../credits-job-lifecycle.js", () => ({
   refundReservedCreditsForJob: vi.fn().mockResolvedValue(undefined),
 }))
 
-import { sweepStaleSyncJob } from "../sync-sweep.js"
+import { SWEPT_JOB_MESSAGE, SWEPT_SETTLED_JOB_MESSAGE, sweepStaleSyncJob } from "../sync-sweep.js"
 import { refundReservedCreditsForJob } from "../../credits-job-lifecycle.js"
+import { settleSweptMeteredLlmJob } from "../../llm-billing.js"
+import { isPlatformCapacityOutage, isRetryableFailure } from "../../mcp/tools/_job-error.js"
+import { failureClassOf } from "../../mcp/tools/_failure-class.js"
+
+// The sentence a person reads on a job this sweep failed. Its wording lives in
+// ONE constant (`SWEPT_JOB_MESSAGE`); these pin what it must say, not its words.
+describe("SWEPT_JOB_MESSAGE", () => {
+  it("says plainly that the run was not finished and that the credits it held came back — no internal word", () => {
+    expect(SWEPT_JOB_MESSAGE).toMatch(/could not be finished/i)
+    expect(SWEPT_JOB_MESSAGE).toMatch(/credits it held were returned/i)
+    expect(SWEPT_JOB_MESSAGE).not.toMatch(/reconcil/i)
+  })
+
+  it("the job tools still read it as a failure worth running again, and never as a credits, quota or capacity problem", () => {
+    expect(isRetryableFailure(SWEPT_JOB_MESSAGE)).toBe(true)
+    expect(failureClassOf(SWEPT_JOB_MESSAGE)).toBe("provider_error")
+    expect(isPlatformCapacityOutage(SWEPT_JOB_MESSAGE)).toBe(false)
+  })
+})
+
+// A job whose metered charge the sweep settled ("settled": at the actual, the
+// hold whole, or the hold whole at the attempt cap): no sentence about how much
+// was charged is true for all three, and none was refunded — so it says nothing about credits.
+describe("SWEPT_SETTLED_JOB_MESSAGE", () => {
+  it("says plainly that the run was not finished, and says nothing about credits", () => {
+    expect(SWEPT_SETTLED_JOB_MESSAGE).toMatch(/could not be finished/i)
+    expect(SWEPT_SETTLED_JOB_MESSAGE).not.toMatch(/credit|charge|refund|return/i)
+    expect(SWEPT_SETTLED_JOB_MESSAGE).not.toMatch(/reconcil/i)
+  })
+
+  it("the job tools read it as a failure worth running again, and never as a credits, quota or capacity problem", () => {
+    expect(isRetryableFailure(SWEPT_SETTLED_JOB_MESSAGE)).toBe(true)
+    expect(failureClassOf(SWEPT_SETTLED_JOB_MESSAGE)).toBe("provider_error")
+    expect(isPlatformCapacityOutage(SWEPT_SETTLED_JOB_MESSAGE)).toBe(false)
+  })
+})
+
+describe("sweepStaleSyncJob — which sentence by the metered settle's answer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    selectMock.mockResolvedValue({ data: [{ id: "j1" }], error: null })
+    ;(refundReservedCreditsForJob as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+  })
+
+  it("settled: the sentence that claims no refund", async () => {
+    vi.mocked(settleSweptMeteredLlmJob).mockResolvedValueOnce("settled")
+    await sweepStaleSyncJob({ id: "j-settled", provider_kind: "anthropic-sync", reconcile_attempts: 0, reconcile_last_error: null })
+    const updateArg = updateMock.mock.calls[0]![0]
+    expect(updateArg.error_message).toBe(SWEPT_SETTLED_JOB_MESSAGE)
+    expect(updateArg.reconcile_last_error).toBe("reconcile_no_recovery")
+  })
+
+  it("not-metered: the sentence that says its credits were returned", async () => {
+    vi.mocked(settleSweptMeteredLlmJob).mockResolvedValueOnce("not-metered")
+    await sweepStaleSyncJob({ id: "j-refund", provider_kind: "anthropic-sync", reconcile_attempts: 0, reconcile_last_error: null })
+    expect(updateMock.mock.calls[0]![0].error_message).toBe(SWEPT_JOB_MESSAGE)
+  })
+
+  it("retry: no failure written at all", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {})
+    vi.mocked(settleSweptMeteredLlmJob).mockResolvedValueOnce("retry")
+    await sweepStaleSyncJob({ id: "j-retry", provider_kind: "anthropic-sync", reconcile_attempts: 0, reconcile_last_error: null })
+    expect(updateMock).not.toHaveBeenCalled()
+    vi.mocked(console.log).mockRestore()
+  })
+})
 
 describe("sweepStaleSyncJob", () => {
   beforeEach(() => {
@@ -38,7 +104,7 @@ describe("sweepStaleSyncJob", () => {
     expect(updateMock).toHaveBeenCalledTimes(1)
     const updateArg = updateMock.mock.calls[0]![0]
     expect(updateArg.status).toBe("failed")
-    expect(updateArg.error_message).toBe("Reconciliation could not recover this job. Please re-run.")
+    expect(updateArg.error_message).toBe(SWEPT_JOB_MESSAGE)
     expect(typeof updateArg.completed_at).toBe("string")
     expect(updateArg.reconcile_attempts).toBe(1)
     expect(updateArg.reconcile_last_error).toBe("reconcile_no_recovery")

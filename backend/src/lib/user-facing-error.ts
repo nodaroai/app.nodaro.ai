@@ -22,7 +22,9 @@ import { NETWORK_FAILURE_MESSAGE, NETWORK_TIMEOUT_MESSAGE, isFetchFailure, isTim
  * found on the `cause` chain below any link that is empty or raw), and Node's
  * raw `fetch failed` / `terminated`, a request's own timeout, or a message
  * with raw network words in it reads as a plain sentence — never the words
- * themselves. A wrapper's own sentence above the failure wins over both.
+ * themselves. A wrapper's own sentence above the failure wins over both. The
+ * JavaScript engine's own error text ("Cannot read properties of undefined
+ * …", a bug of ours) reads as one plain sentence too (`readableFailureText`).
  */
 export function userFacingMessage(err: unknown, fallback: string): string {
   return (

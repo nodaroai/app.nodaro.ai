@@ -86,7 +86,7 @@ vi.mock("@/lib/config.js", async (importOriginal) => ({
 }))
 
 const { CreditsService } = await import("../../../ee/billing/credits.js")
-const { sweepStaleSyncJob } = await import("../sync-sweep.js")
+const { SWEPT_JOB_MESSAGE, SWEPT_SETTLED_JOB_MESSAGE, sweepStaleSyncJob } = await import("../sync-sweep.js")
 
 const job = { id: JOB, provider_kind: "anthropic-sync", reconcile_attempts: 0, reconcile_last_error: null as string | null }
 
@@ -130,6 +130,8 @@ describe("sweepStaleSyncJob — metered LLM holds (R59 / R60 / D10)", () => {
     expect(commit).toHaveBeenCalledWith(LOG, 24, { collectOverHold: true })
     expect(refund).not.toHaveBeenCalled()
     expect(h.state.jobUpdates).toEqual(expect.arrayContaining([expect.objectContaining({ status: "failed" }), expect.objectContaining({ credits_actual: 24 })]))
+    // Charged, never refunded: the person is not told its credits came back.
+    expect(failedWrites()).toEqual([expect.objectContaining({ error_message: SWEPT_SETTLED_JOB_MESSAGE })])
   })
 
   it("R59 + D1: an actual ABOVE the hold is charged at the actual (the metered commit collects the overrun)", async () => {
@@ -184,6 +186,7 @@ describe("sweepStaleSyncJob — metered LLM holds (R59 / R60 / D10)", () => {
     expect(commit).toHaveBeenLastCalledWith(LOG, 368)
     expect(refund).not.toHaveBeenCalled()
     expect(failedWrites()).toHaveLength(1)
+    expect(failedWrites()[0]!.error_message).toBe(SWEPT_SETTLED_JOB_MESSAGE)
     expect(h.state.reports).toEqual([expect.objectContaining({ kind: "metered-hold-charged-at-cap", jobId: JOB })])
   })
 
@@ -195,6 +198,8 @@ describe("sweepStaleSyncJob — metered LLM holds (R59 / R60 / D10)", () => {
     await sweepStaleSyncJob(job)
     expect(commit).not.toHaveBeenCalled()
     expect(refund).toHaveBeenCalledWith(LOG)
+    // Refunded: the person is told its credits came back.
+    expect(h.state.jobUpdates.filter((u) => u.status === "failed")).toEqual([expect.objectContaining({ error_message: SWEPT_JOB_MESSAGE })])
   })
 
   it("C: an earlier tick's billed confirmation is consulted BEFORE answering not-metered — a row that now reads unbilled is never refunded", async () => {

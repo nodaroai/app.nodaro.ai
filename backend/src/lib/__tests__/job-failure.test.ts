@@ -34,6 +34,9 @@ const lanes = vi.hoisted(() => ({ withdrawFromLane: vi.fn(async (_jobId: string)
 vi.mock("../concurrency-lanes/withdraw.js", () => lanes)
 
 import { markJobFailed, markJobFailedDetailed, FAILABLE_STATUSES } from "../job-failure.js"
+import { PROGRAM_FAILURE_MESSAGE } from "../network-errors.js"
+import { adminOnlyDetail, isAdminOnlyDetail } from "../admin-only-detail.js"
+import { redactProviderDetail } from "../provider-error-detail.js"
 
 describe("markJobFailed", () => {
   beforeEach(() => {
@@ -305,6 +308,49 @@ describe("markJobFailed — raw network words never reach error_message", () => 
     await markJobFailed("j-other", { error_message: "Your prompt was refused." })
     const arg = updateMock.mock.calls[0]![0]
     expect(arg.error_message).toBe("Your prompt was refused.")
+    expect(arg).not.toHaveProperty("error_detail")
+  })
+})
+
+// The engine's own error text ("Cannot read properties of undefined …") never
+// reaches the person: they read one plain sentence. The raw text is kept for
+// admins in `error_detail`, marked so the job's owner never reads it.
+describe("markJobFailed — the engine's own error text never reaches error_message", () => {
+  const raw = "Cannot read properties of undefined (reading 'videoUrl')"
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    selectMock.mockResolvedValue({ data: [{ id: "j1" }], error: null })
+    readInputMock.mockResolvedValue({ data: { input_data: {} }, error: null })
+  })
+
+  it.each([raw, `Node execution failed: n1: ${raw}`])("%s is written as the sentence; the raw text is kept for admins only", async (message) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    await markJobFailed("j-prog", { error_message: message })
+    const arg = updateMock.mock.calls[0]![0]
+    expect(arg.error_message).toBe(PROGRAM_FAILURE_MESSAGE)
+    expect(arg.error_detail).toBe(adminOnlyDetail(redactProviderDetail(message)))
+    expect(isAdminOnlyDetail(arg.error_detail)).toBe(true)
+    expect(String(arg.error_detail)).toContain(raw)
+    warn.mockRestore()
+  })
+
+  it("a caller's null (no detail of its own) is the same: the raw text is kept for admins", async () => {
+    await markJobFailed("j-prog-null", { error_message: raw, error_detail: null })
+    expect(updateMock.mock.calls[0]![0].error_detail).toBe(adminOnlyDetail(raw))
+  })
+
+  it("a caller's own detail always wins", async () => {
+    await markJobFailed("j-prog-own", { error_message: raw, error_detail: "decode step: frame 12" })
+    const arg = updateMock.mock.calls[0]![0]
+    expect(arg.error_message).toBe(PROGRAM_FAILURE_MESSAGE)
+    expect(arg.error_detail).toBe("decode step: frame 12")
+  })
+
+  it("a message that already is the sentence is written as it is, with no detail added", async () => {
+    await markJobFailed("j-prog-plain", { error_message: PROGRAM_FAILURE_MESSAGE })
+    const arg = updateMock.mock.calls[0]![0]
+    expect(arg.error_message).toBe(PROGRAM_FAILURE_MESSAGE)
     expect(arg).not.toHaveProperty("error_detail")
   })
 })

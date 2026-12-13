@@ -27,8 +27,9 @@ import { withServerOutput } from "./job-server-output-column.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
 import { namesForeignLinkInText, requestLinksOf, withoutForeignLinksInText } from "./own-links.js"
 import type { ErrorHint } from "./safety-block.js"
-import { readableFailureText } from "./network-errors.js"
+import { PROGRAM_FAILURE_MESSAGE, readableFailureText } from "./network-errors.js"
 import { redactProviderDetail } from "./provider-error-detail.js"
+import { adminOnlyDetail } from "./admin-only-detail.js"
 
 /**
  * The live statuses a failure may flip FROM — every in-flight status EXCEPT
@@ -158,7 +159,12 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
   if (shown !== input.error_message) {
     console.warn(`[job-failure] job ${jobId}: raw failure text shown as a sentence — ${redactProviderDetail(input.error_message)}`)
   }
-  const detail = input.error_detail
+  // The JavaScript engine's own error text ("Cannot read properties of
+  // undefined …") is kept for admins when its caller gave no detail of its
+  // own: marked (`adminOnlyDetail`), so the job's owner never reads it. A
+  // network replacement keeps none (raw network words can name a host).
+  const programTextReplaced = shown === PROGRAM_FAILURE_MESSAGE && shown !== input.error_message
+  const detail = input.error_detail ?? (programTextReplaced ? adminOnlyDetail(redactProviderDetail(input.error_message)) : input.error_detail)
   const request = await requestLinksForFailure(jobId, shown, detail)
   const { data, error } = await withServerOutput("id, user_id", (cols) => {
     const flip = supabase

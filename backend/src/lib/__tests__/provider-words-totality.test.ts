@@ -1173,7 +1173,13 @@ describe("a private plugin's words are kept for admins (decided 2026-12-13)", ()
     const spelling = shipped().filter((f) => /\bADMIN_ONLY_DETAIL_PREFIX\b|\[admin only\]/.test(f.code)).map((f) => f.rel)
     expect(spelling, "the mark is spelled in lib/admin-only-detail.ts only: write it with adminOnlyDetail, test it with isAdminOnlyDetail").toEqual(["lib/admin-only-detail.ts"])
     const marking = shipped().filter((f) => f.rel !== "lib/admin-only-detail.ts" && /\badminOnlyDetail\s*\(/.test(f.code)).map((f) => f.rel).sort()
-    expect(marking, "a new writer of words kept for admins: say here why its words are a plugin's").toEqual(["lib/private-plugins/toolkit.ts", "workers/video-worker.ts"])
+    // Two writers whose words are not a plugin's: the JavaScript engine's own
+    // error text ("Cannot read properties of undefined …"), which the person
+    // reads as a plain sentence. lib/provider-error-detail.ts keeps it, with
+    // the first stack lines, as a thrown error's detail (`providerDetailOf`);
+    // lib/job-failure.ts keeps it for a writer that passed only the text and
+    // no detail of its own.
+    expect(marking, "a new writer of words kept for admins: say here why its words are a plugin's").toEqual(["lib/job-failure.ts", "lib/private-plugins/toolkit.ts", "lib/provider-error-detail.ts", "workers/video-worker.ts"])
   }, SCAN_TIMEOUT_MS)
 
   it("a read of a workflow serves its saved nodes through the shape that leaves marked words out", () => {

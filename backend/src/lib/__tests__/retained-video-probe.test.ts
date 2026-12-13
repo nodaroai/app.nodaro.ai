@@ -3,6 +3,8 @@ import { beforeEach, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({ exec: vi.fn() }))
 vi.mock("node:child_process", () => ({ execFile: mocks.exec }))
 import { probeRetainedVideo } from "../retained-video-probe.js"
+import { BOX_SHORTAGE_MESSAGE, causedByResourceShortage } from "../../providers/video/ffmpeg-shortage-retry.js"
+import { userFacingMessage } from "../user-facing-error.js"
 const valid = { streams: [{ codec_type: "video", width: 1920, height: 1080 }], format: { format_name: "mov,mp4", duration: "1.25" } }
 beforeEach(() => { vi.resetAllMocks() })
 function respond(output: unknown, error?: Error) {
@@ -36,4 +38,17 @@ it.each([
 it("accepts webm without changing the captured bytes", async () => {
   respond({ ...valid, format: { format_name: "matroska,webm", duration: "1.25" } })
   expect(await probeRetainedVideo(Buffer.from("webm"))).toHaveProperty("contentType", "video/webm")
+})
+it("an ffprobe the server could not start (no process free) is marked: the person reads that the server is busy", async () => {
+  respond(valid, Object.assign(new Error("spawn ffprobe EAGAIN"), { code: "EAGAIN", errno: -35, syscall: "spawn ffprobe" }))
+  const err = await probeRetainedVideo(Buffer.from("bytes")).then(() => null, (e: unknown) => e)
+  expect(causedByResourceShortage(err)).toBe(true)
+  expect(userFacingMessage(err, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+})
+it("a file ffprobe cannot read keeps its own failure, unmarked", async () => {
+  const unreadable = Object.assign(new Error("Command failed: ffprobe source\nsource: Invalid data found when processing input"), { code: 1, stderr: "source: Invalid data found when processing input" })
+  respond(valid, unreadable)
+  const err = await probeRetainedVideo(Buffer.from("bytes")).then(() => null, (e: unknown) => e)
+  expect(err).toBe(unreadable)
+  expect(causedByResourceShortage(err)).toBe(false)
 })

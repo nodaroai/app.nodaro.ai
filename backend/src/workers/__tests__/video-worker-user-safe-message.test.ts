@@ -201,6 +201,7 @@ import { KieError } from "../../providers/kie/client.js"
 import { UnrecoverableError } from "bullmq"
 import { houseModelFailureError } from "../../lib/house-model-failure.js"
 import { NODARO_VIDEO_UPSCALE_FAILURE_SENTENCES } from "../../lib/nodaro-video-upscale-sentences.js"
+import { NETWORK_FAILURE_MESSAGE, PROGRAM_FAILURE_MESSAGE } from "../../lib/network-errors.js"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -516,5 +517,96 @@ describe("video worker — whose technical detail a failure keeps", () => {
     await processor(makeBullJob("video-upscale")).catch(() => {})
 
     expect(failedUpdate()?.error_detail).toBe("upstream said no")
+  })
+})
+
+// A handler that failed with the JavaScript engine's own error (a bug of ours):
+// the person reads one plain sentence, and the log names the code that threw —
+// its first stack lines, beside the raw message on the failure line.
+describe("video worker — a failure in our own code", () => {
+  function engineError(): Error {
+    try {
+      const result: { videoUrl?: { href: string } } = {}
+      return new Error(result.videoUrl!.href)
+    } catch (err) {
+      return err as Error
+    }
+  }
+
+  it("logs the raw text and the first six stack lines, and shows the plain sentence", async () => {
+    const err = engineError()
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    createVideoWorker()
+    const processor = mocks.getCapturedProcessor()!
+    mocks.mockHandler.mockRejectedValueOnce(err)
+
+    await processor(makeBullJob("video-upscale")).catch(() => {})
+
+    const line = logged.mock.calls.map((c) => c.join(" ")).find((l) => l.includes("[worker] Job job-1 program failure stack: "))
+    expect(line).toBeDefined()
+    expect(line).toContain(err.stack!.split("\n")[1]!.trim())
+    expect(line!.split(" | ")).toHaveLength(6)
+    expect(logged.mock.calls.some((c) => c.join(" ").includes(`[worker] Job job-1 failed: ${err.message}`))).toBe(true)
+    expect(failedUpdate()?.error_message).toBe(PROGRAM_FAILURE_MESSAGE)
+    logged.mockRestore()
+  })
+
+  it("a core handler's failure keeps the raw text and a stack frame for admins, marked", async () => {
+    const err = engineError()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    createVideoWorker()
+    const processor = mocks.getCapturedProcessor()!
+    mocks.mockHandler.mockRejectedValueOnce(err)
+
+    await processor(makeBullJob("video-upscale")).catch(() => {})
+
+    const failed = failedUpdate()
+    expect(failed?.error_message).toBe(PROGRAM_FAILURE_MESSAGE)
+    const detail = failed?.error_detail as string
+    expect(detail.startsWith("[admin only] ")).toBe(true)
+    expect(detail).toContain("Cannot read properties of undefined (reading 'href')")
+    expect(detail).toContain(err.stack!.split("\n")[1]!.trim())
+    vi.restoreAllMocks()
+  })
+
+  it("a plugin handler's failure is marked once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    createVideoWorker()
+    const processor = mocks.getCapturedProcessor()!
+    mocks.mockPluginHandler.mockRejectedValueOnce(engineError())
+
+    await processor(makeBullJob("cast-swap")).catch(() => {})
+
+    const detail = failedUpdate()?.error_detail as string
+    expect(detail.startsWith("[admin only] TypeError: ")).toBe(true)
+    expect(detail.split("[admin only]")).toHaveLength(2)
+    vi.restoreAllMocks()
+  })
+
+  it("a network failure still stores no detail", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    createVideoWorker()
+    const processor = mocks.getCapturedProcessor()!
+    mocks.mockHandler.mockRejectedValueOnce(new TypeError("fetch failed"))
+
+    await processor(makeBullJob("video-upscale")).catch(() => {})
+
+    const failed = failedUpdate()
+    expect(failed?.error_message).toBe(NETWORK_FAILURE_MESSAGE)
+    expect(failed?.error_detail ?? null).toBeNull()
+    vi.restoreAllMocks()
+  })
+
+  it("an ordinary failure logs no stack", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    createVideoWorker()
+    const processor = mocks.getCapturedProcessor()!
+    mocks.mockHandler.mockRejectedValueOnce(new Error("The video could not be upscaled."))
+
+    await processor(makeBullJob("video-upscale")).catch(() => {})
+
+    expect(logged.mock.calls.some((c) => c.join(" ").includes("program failure stack"))).toBe(false)
+    logged.mockRestore()
   })
 })

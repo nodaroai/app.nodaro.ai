@@ -5,6 +5,8 @@ import {
   logProviderFailure,
   ERROR_DETAIL_MAX,
 } from "../provider-error-detail.js"
+import { adminOnlyDetail, isAdminOnlyDetail } from "../admin-only-detail.js"
+import { stackHeadOf } from "../network-errors.js"
 
 describe("redactProviderDetail", () => {
   it("keeps the diagnostic text and the URL host, drops path and query", () => {
@@ -57,6 +59,47 @@ describe("providerDetailOf", () => {
     expect(providerDetailOf(new Error("boom"))).toBeNull()
     expect(providerDetailOf("boom")).toBeNull()
     expect(providerDetailOf(undefined)).toBeNull()
+  })
+
+  // A bug of ours (the JavaScript engine's own error): the person reads a plain
+  // sentence, so the text and where it was thrown are kept here, for admins only.
+  describe("an error whose message is the engine's own text", () => {
+    function engineError(): Error {
+      try {
+        const result: { videoUrl?: { href: string } } = {}
+        return new Error(result.videoUrl!.href)
+      } catch (err) {
+        return err as Error
+      }
+    }
+
+    it("answers its name, message and first stack lines, marked as kept for admins", () => {
+      const err = engineError()
+      const detail = providerDetailOf(err)
+      expect(isAdminOnlyDetail(detail)).toBe(true)
+      expect(detail).toContain("TypeError: Cannot read properties of undefined (reading 'href')")
+      expect(detail).toContain(err.stack!.split("\n")[1]!.trim())
+      expect(detail).toBe(adminOnlyDetail(redactProviderDetail(stackHeadOf(err))))
+      expect(detail!.length).toBeLessThanOrEqual(ERROR_DETAIL_MAX)
+    })
+
+    it("an error with no stack still answers its name and message", () => {
+      const err = new TypeError("o.render is not a function")
+      err.stack = undefined
+      expect(providerDetailOf(err)).toBe(adminOnlyDetail("TypeError: o.render is not a function"))
+    })
+
+    it("a provider's own detail wins, and every other error answers as before", () => {
+      const withDetail = Object.assign(engineError(), { internalDetails: "upstream said no" })
+      expect(providerDetailOf(withDetail)).toBe("upstream said no")
+      expect(providerDetailOf(new TypeError("fetch failed"))).toBeNull()
+      expect(providerDetailOf(new Error("The video could not be upscaled."))).toBeNull()
+    })
+
+    it("marking it again (a plugin handler's job) leaves it marked once", () => {
+      const detail = providerDetailOf(engineError())
+      expect(adminOnlyDetail(detail)).toBe(detail)
+    })
   })
 })
 

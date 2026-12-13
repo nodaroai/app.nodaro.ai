@@ -1,4 +1,4 @@
-import { ERROR_DETAIL_MAX } from "./provider-error-detail.js"
+import { ERROR_DETAIL_MAX } from "./error-detail-max.js"
 
 /**
  * A failed job's technical detail that is kept for the deployment's admins
@@ -22,8 +22,10 @@ import { ERROR_DETAIL_MAX } from "./provider-error-detail.js"
  *
  * Written in two places, where a plugin's text enters the column: the video
  * worker's failure write for a job a plugin's handler ran, and the plugin
- * toolkit's failure writers (`tk.jobs.markJobFailed*`).
- * `provider-words-totality.test.ts` holds both.
+ * toolkit's failure writers (`tk.jobs.markJobFailed*`). And in one more for
+ * words that are not a plugin's: the jobs failure writer (`job-failure.ts`)
+ * keeps the JavaScript engine's own error text this way when its caller gave
+ * no detail. `provider-words-totality.test.ts` holds all three.
  */
 export const ADMIN_ONLY_DETAIL_PREFIX = "[admin only] "
 

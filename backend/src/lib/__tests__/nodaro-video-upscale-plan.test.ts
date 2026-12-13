@@ -240,6 +240,15 @@ describe("planNodaroVideoUpscale", () => {
     expect(((await planNodaroVideoUpscale(URL, "1080p", USER, "sharp").catch((e: unknown) => e)) as NodaroVideoUpscaleTryAgainError).code).toBe("input_failed")
   })
 
+  it("a probe the server could not start (marked as its shortage) reads as try again, never as an unreadable clip — a copied clip's and a stored one's", async () => {
+    probe.fail = Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+    for (const src of [URL, OWN]) {
+      const err = await planNodaroVideoUpscale(src, "1080p", USER, "sharp").catch((e: unknown) => e)
+      expect(err, src).toBeInstanceOf(NodaroVideoUpscaleTryAgainError)
+      expect((err as NodaroVideoUpscaleTryAgainError).code).toBe("input_failed")
+    }
+  })
+
   it("the link switch, the upload policy and a cancellation pass through as they are", async () => {
     for (const error of [new LinkImportsDisabledError(), new UploadBlockedError({ allow: false, reason: "No." }), new JobCancelledError("job-1")]) {
       copy.error = error

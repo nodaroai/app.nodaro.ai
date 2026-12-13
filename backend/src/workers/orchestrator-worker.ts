@@ -39,6 +39,7 @@ import { nodeQueueReporter } from "./node-queue-reporter.js"
 import { TIER_PARALLELISM } from "../ee/billing/stripe-config.js"
 import { executionEvents, type ExecutionEvent } from "../lib/execution-events.js"
 import { supabase } from "../lib/supabase.js"
+import { readableFailureText, stackHeadOf } from "../lib/network-errors.js"
 import { isUserBlocked } from "../lib/access-blocks.js"
 import { payloadBillingContext, type BillingContext } from "../lib/billing-context.js"
 import { monetizationRpcArgs } from "../services/workflow-engine/monetization-args.js"
@@ -2210,9 +2211,14 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
         }
 
         if (result.status === "rejected") {
-          const error = result.reason instanceof Error
+          const rawError = result.reason instanceof Error
             ? result.reason.message
             : String(result.reason)
+          // What the node state (and the run's "Node execution failed: …" text
+          // built from the states) holds: never the JavaScript engine's own
+          // error text or raw network words, which a person reads. The raw
+          // text and its first stack lines go to the log line below.
+          const error = readableFailureText(rawError)
           // A mapped billing refusal rides its stable code into the node
           // state (attached at the node-executor throw site) — text stays
           // display-only.
@@ -2276,9 +2282,11 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
             completedNodes: completedCount,
             failedNodes: failedCount,
           })
+          const stack = stackHeadOf(result.reason)
           console.error(
             `[orchestrator] Node ${node.id} (${node.type}) failed:`,
-            error,
+            rawError,
+            ...(stack ? [`| stack: ${stack}`] : []),
           )
         }
       }

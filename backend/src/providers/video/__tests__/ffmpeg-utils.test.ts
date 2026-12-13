@@ -50,8 +50,9 @@ const mocks = vi.hoisted(() => {
   const pipeline = vi.fn().mockResolvedValue(undefined)
   const readableFromWeb = vi.fn(() => ({}))
   // spawn (streamed ffprobe packet scans): each call pops a script
-  // `{ stdout, code }` and replays it as chunked data + close events.
-  const spawnScripts: Array<{ stdout: string; code?: number | null; signal?: string; stderr?: string }> = []
+  // `{ stdout, code }` and replays it as chunked data + close events. A script
+  // with `spawnError` is a process that never started: only `error` fires.
+  const spawnScripts: Array<{ stdout: string; code?: number | null; signal?: string; stderr?: string; spawnError?: Error }> = []
   const spawn = vi.fn((_cmd: string, _args: string[]) => {
     const script = spawnScripts.shift() ?? { stdout: "", code: 0 }
     const listeners: Record<string, Array<(...a: unknown[]) => void>> = {}
@@ -62,6 +63,10 @@ const mocks = vi.hoisted(() => {
     const stderrL: Record<string, Array<(...a: unknown[]) => void>> = {}
     const proc = { stdout: { on: on(stdoutL) }, stderr: { on: on(stderrL) }, on: on(listeners), kill: vi.fn() }
     setImmediate(() => {
+      if (script.spawnError) {
+        for (const cb of listeners.error ?? []) cb(script.spawnError)
+        return
+      }
       // Deliver in two chunks split mid-line so the line buffering is exercised.
       const cut = Math.floor(script.stdout.length / 2)
       for (const part of [script.stdout.slice(0, cut), script.stdout.slice(cut)]) {
@@ -191,10 +196,13 @@ import {
   parseStreamListing,
   probeStreamEnds,
   probeVideoFramePtsMs,
+  scanPacketEnds,
   assertSafeProbeSource,
   ProbeSourceBlockedError,
 } from "../ffmpeg-utils.js"
 import { DEFAULT_FFMPEG_TIMEOUT_MS } from "../ffmpeg-timeouts.js"
+import { BOX_SHORTAGE_MESSAGE, causedByResourceShortage } from "../ffmpeg-shortage-retry.js"
+import { userFacingMessage } from "../../../lib/user-facing-error.js"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -2084,6 +2092,75 @@ describe("probeVideoFramePtsMs", () => {
   it("a failed probe rejects with ffprobe's stderr", async () => {
     mocks.spawnScripts.push({ stdout: "", code: 1, stderr: "moov atom not found" })
     await expect(probeVideoFramePtsMs("/tmp/bad.mp4")).rejects.toThrow(/moov atom not found/)
+  })
+})
+
+// An ffprobe the server could not start (no process free: `spawn ffprobe
+// EAGAIN`) carries the shortage mark the ffmpeg runners put on such a launch,
+// so a person reads that the server is busy, never the system's words for it.
+// A probe that ran and could not read its file keeps its own words.
+describe("an ffprobe the server could not start reads as the server being busy", () => {
+  const refusedSpawn = () => Object.assign(new Error("spawn ffprobe EAGAIN"), { code: "EAGAIN", errno: -35, syscall: "spawn ffprobe" }) as NodeJS.ErrnoException
+  const unreadable = () => Object.assign(new Error("Command failed: ffprobe /tmp/x.mp4"), { code: 1 }) as unknown as NodeJS.ErrnoException
+  const rejectionOf = (run: Promise<unknown>) => run.then(() => { throw new Error("expected a rejection") }, (err: unknown) => err)
+
+  it("runFfprobe: a spawn refused for want of a process is marked", async () => {
+    execFileOnce("", refusedSpawn(), "")
+    const err = await rejectionOf(runFfprobe(["-v", "error", "/tmp/x.mp4"]))
+    expect(causedByResourceShortage(err)).toBe(true)
+    expect(userFacingMessage(err, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+  })
+
+  it("runFfprobe: a file it cannot read keeps its own message and is not marked", async () => {
+    execFileOnce("", unreadable(), "/tmp/x.mp4: Invalid data found when processing input")
+    const err = await rejectionOf(runFfprobe(["-v", "error", "/tmp/x.mp4"]))
+    expect(causedByResourceShortage(err)).toBe(false)
+    expect((err as Error).message).toBe("ffprobe failed: /tmp/x.mp4: Invalid data found when processing input")
+    expect(userFacingMessage(err, "fallback")).toMatch(/Invalid data found when processing input/)
+  })
+
+  it("runFfprobe: a probe that could not create its threads is marked; one stopped at its limit is not", async () => {
+    execFileOnce("", unreadable(), "[h264 @ 0x1] pthread_create() failed: Resource temporarily unavailable")
+    expect(causedByResourceShortage(await rejectionOf(runFfprobe(["x"])))).toBe(true)
+    execFileOnce("", Object.assign(new Error("Command failed"), { killed: true }) as NodeJS.ErrnoException, "Resource temporarily unavailable")
+    expect(causedByResourceShortage(await rejectionOf(runFfprobe(["x"])))).toBe(false)
+  })
+
+  it("runFfprobeCapture: the same mark, and the same ordinary failure", async () => {
+    execFileOnce("", refusedSpawn(), "")
+    const refused = await rejectionOf(runFfprobeCapture(["x"]))
+    expect(causedByResourceShortage(refused)).toBe(true)
+    expect(userFacingMessage(refused, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+    execFileOnce("", unreadable(), "Invalid data found when processing input")
+    const ordinary = await rejectionOf(runFfprobeCapture(["x"]))
+    expect(causedByResourceShortage(ordinary)).toBe(false)
+    expect((ordinary as Error).message).toBe("ffprobe failed: Invalid data found when processing input")
+  })
+
+  it("probeVideoFramePtsMs: a refused spawn is marked; a file it cannot read is not", async () => {
+    mocks.spawnScripts.push({ stdout: "", spawnError: refusedSpawn() })
+    const refused = await rejectionOf(probeVideoFramePtsMs("/tmp/proxy.mp4"))
+    expect((refused as Error).message).toBe("ffprobe failed to spawn: spawn ffprobe EAGAIN")
+    expect(causedByResourceShortage(refused)).toBe(true)
+    expect(userFacingMessage(refused, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+    mocks.spawnScripts.push({ stdout: "", code: 1, stderr: "moov atom not found" })
+    const ordinary = await rejectionOf(probeVideoFramePtsMs("/tmp/bad.mp4"))
+    expect(causedByResourceShortage(ordinary)).toBe(false)
+    expect(userFacingMessage(ordinary, "fallback")).toMatch(/moov atom not found/)
+  })
+
+  it("scanPacketEnds: a refused spawn is marked, as is a scan whose own words name the shortage; a file it cannot read is not", async () => {
+    mocks.spawnScripts.push({ stdout: "", spawnError: refusedSpawn() })
+    const refused = await rejectionOf(scanPacketEnds("/tmp/x.mp4", 0))
+    expect((refused as Error).message).toBe("ffprobe failed to spawn: spawn ffprobe EAGAIN")
+    expect(causedByResourceShortage(refused)).toBe(true)
+    expect(userFacingMessage(refused, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+    mocks.spawnScripts.push({ stdout: "", code: 1, stderr: "pthread_create() failed: Resource temporarily unavailable" })
+    expect(causedByResourceShortage(await rejectionOf(scanPacketEnds("/tmp/x.mp4", 0)))).toBe(true)
+    mocks.spawnScripts.push({ stdout: "", code: 1, stderr: "Invalid data found when processing input" })
+    const ordinary = await rejectionOf(scanPacketEnds("/tmp/x.mp4", 0))
+    expect(causedByResourceShortage(ordinary)).toBe(false)
+    expect(userFacingMessage(ordinary, "fallback")).toMatch(/Invalid data found when processing input/)
   })
 })
 

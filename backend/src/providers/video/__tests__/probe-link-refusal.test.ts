@@ -57,6 +57,12 @@ describe("a read that failed for now, though ffprobe ran (decided 2026-11-17)", 
     // Kept as a refusal's cause, it reads the same.
     expect(probeLinkRefusal(Object.assign(new Error("could not read"), { cause: ffprobeSaid("Resource temporarily unavailable") }))).toBe(PROBE_UNAVAILABLE)
   })
+  it("a failure its launch marked as the server's shortage (no words or flags to read) is the retryable probe_unavailable", () => {
+    // An ffmpeg launch the kernel's count marked: it printed only "Error while opening encoder".
+    const marked = Object.assign(new Error("ffmpeg failed: Error while opening encoder — maybe incorrect parameters"), { killed: false, timedOut: false, resourceShortage: true as const })
+    expect(probeLinkRefusal(marked)).toBe(PROBE_UNAVAILABLE)
+    expect(probeLinkRefusal(new Error("could not measure the clip", { cause: marked }))).toBe(PROBE_UNAVAILABLE)
+  })
   it("words a link or a damaged file can carry are never read as the server's: a link naming EAGAIN, an allocation a damaged file failed", () => {
     expect(probeLinkRefusal(ffprobeSaid("https://cdn.example.com/EAGAIN-ECONNRESET.mp4: Server returned 404 Not Found"))).toBeUndefined()
     expect(probeLinkRefusal(ffprobeSaid("[mov,mp4 @ 0x55] Cannot allocate memory"))).toBeUndefined()

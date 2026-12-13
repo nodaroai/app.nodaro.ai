@@ -1,6 +1,6 @@
 import { execFile, spawn, type ExecFileException } from "node:child_process"
 import { execFileFfmpeg, spawnFfmpeg } from "./ffmpeg-process.js"
-import { spawnShowsShortage, stderrShowsShortage, type LaunchEvidence } from "./ffmpeg-shortage-retry.js"
+import { OWN_WORDS_ONLY, launchShortageMark, spawnShowsShortage, stderrShowsShortage } from "./ffmpeg-shortage-retry.js"
 import { retryOnBoxShortage } from "./box-shortage.js"
 import { promises as fs } from "node:fs"
 import { tmpdir } from "node:os"
@@ -943,16 +943,6 @@ function execFailureFlags(error: ExecFileException): { killed: boolean; timedOut
 }
 
 /**
- * The box's passing shortage, from a failed launch's full stderr or its spawn
- * error — or, whatever the launch printed, from the kernel having just refused
- * this container a process or a thread (`evidence`). Never a stopped launch.
- */
-function shortageMark(error: ExecFileException, stderr: string | undefined, evidence: LaunchEvidence): { resourceShortage?: true } {
-  if (error.killed === true || error.name === "AbortError") return {}
-  return evidence.mark(stderrShowsShortage(stderr) || spawnShowsShortage(error))
-}
-
-/**
  * Run ffmpeg to completion under its kill budget. With `stallWatch`, the launch
  * is also stopped once it shows no progress — frozen stats AND an idle CPU —
  * for the stall window (`ffmpeg-stall-watchdog.ts`), and rejects with
@@ -987,7 +977,7 @@ export async function runFfmpeg(
         const detail = capture.fields({ signal: "SIGKILL", signalledByUs: true, stoppedBecause: "no progress" })
         reject(Object.assign(ffmpegStallError(stalledAfterMs, stallWatch?.stallMs), detail))
       } else if (error) {
-        reject(Object.assign(ffmpegFailureError(stderr, error.message, execExit(error)), execFailureFlags(error), shortageMark(error, stderr, evidence)))
+        reject(Object.assign(ffmpegFailureError(stderr, error.message, execExit(error)), execFailureFlags(error), launchShortageMark(error, stderr, evidence)))
       } else {
         resolve(stdout)
       }
@@ -1039,7 +1029,7 @@ export async function runFfmpegCapture(
               stdout,
               stderr,
               ...execFailureFlags(error),
-              ...shortageMark(error, stderr, evidence),
+              ...launchShortageMark(error, stderr, evidence),
             }),
           )
         } else {
@@ -1168,6 +1158,11 @@ export function logFfmpegVersion(tag: string): void {
 
 // A raw ffprobe run is never handed a link outside the guard: every run below checks with
 // `unguardedProbeLinkRefusal` (probe-guard.ts) before ffprobe starts.
+//
+// An ffprobe the server could not start (no process free) or that could not
+// create its threads carries the ffmpeg runners' shortage mark, from its own
+// words (`OWN_WORDS_ONLY`): a person reads that the server is busy, never
+// `spawn ffprobe EAGAIN`. A probe is run once — never retried here.
 
 export function runFfprobe(
   args: readonly string[],
@@ -1191,7 +1186,7 @@ export function runFfprobe(
     const timeout = Math.min(FFPROBE_TIMEOUT_MS, opts.timeoutMs ?? FFPROBE_TIMEOUT_MS)
     execFile("ffprobe", args as string[], { maxBuffer: 5 * 1024 * 1024, timeout, ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.env ? { env: opts.env } : {}) }, (error, stdout, stderr) => {
       if (error) {
-        reject(Object.assign(new Error(`ffprobe failed: ${stderr || error.message}`), execFailureFlags(error)))
+        reject(Object.assign(new Error(`ffprobe failed: ${stderr || error.message}`), execFailureFlags(error), launchShortageMark(error, stderr, OWN_WORDS_ONLY)))
       } else {
         resolve(stdout)
       }
@@ -1211,7 +1206,7 @@ export function runFfprobeCapture(args: readonly string[], opts?: { timeoutMs?: 
     const timeout = Math.min(FFPROBE_TIMEOUT_MS, opts?.timeoutMs ?? FFPROBE_TIMEOUT_MS)
     execFile("ffprobe", args as string[], { maxBuffer: 5 * 1024 * 1024, timeout }, (error, stdout, stderr) => {
       if (error) {
-        reject(Object.assign(new Error(`ffprobe failed: ${stderr || error.message}`), execFailureFlags(error)))
+        reject(Object.assign(new Error(`ffprobe failed: ${stderr || error.message}`), execFailureFlags(error), launchShortageMark(error, stderr, OWN_WORDS_ONLY)))
       } else {
         resolve({ stdout, stderr })
       }
@@ -2131,7 +2126,7 @@ export function scanPacketEnds(
     proc.on("error", (err) => {
       clearTimeout(watchdog)
       opts.signal?.removeEventListener("abort", onAbort)
-      reject(Object.assign(new Error(`ffprobe failed to spawn: ${err.message}`), { notStarted: true, cause: err }))
+      reject(Object.assign(new Error(`ffprobe failed to spawn: ${err.message}`), { notStarted: true, cause: err }, OWN_WORDS_ONLY.mark(spawnShowsShortage(err as NodeJS.ErrnoException))))
     })
     proc.on("close", (code) => {
       clearTimeout(watchdog)
@@ -2139,7 +2134,7 @@ export function scanPacketEnds(
       if (lineBuf) take(lineBuf)
       if (aborted) reject(Object.assign(new Error(`probeStreamEnds: ffprobe aborted on stream ${streamIndex}`), { aborted: true }))
       else if (timedOut) reject(Object.assign(new Error(`probeStreamEnds: ffprobe timed out after ${limitMs}ms on stream ${streamIndex}`), { timedOut: true }))
-      else if (code !== 0) reject(new Error(`probeStreamEnds: ffprobe exit ${code} on stream ${streamIndex}: ${stderrTail.trim() || "no output"}`))
+      else if (code !== 0) reject(Object.assign(new Error(`probeStreamEnds: ffprobe exit ${code} on stream ${streamIndex}: ${stderrTail.trim() || "no output"}`), OWN_WORDS_ONLY.mark(stderrShowsShortage(stderrTail))))
       else resolve({
         ...(maxPtsEnd !== undefined ? { maxPtsEnd } : {}),
         ...(maxDtsEnd !== undefined ? { maxDtsEnd } : {}),
@@ -2194,13 +2189,13 @@ export function probeVideoFramePtsMs(filePath: string, timeoutMs: number = DEFAU
     })
     proc.on("error", (err) => {
       clearTimeout(watchdog)
-      reject(Object.assign(new Error(`ffprobe failed to spawn: ${err.message}`), { notStarted: true, cause: err }))
+      reject(Object.assign(new Error(`ffprobe failed to spawn: ${err.message}`), { notStarted: true, cause: err }, OWN_WORDS_ONLY.mark(spawnShowsShortage(err as NodeJS.ErrnoException))))
     })
     proc.on("close", (code) => {
       clearTimeout(watchdog)
       if (lineBuf) take(lineBuf)
       if (timedOut) reject(new Error(`probeVideoFramePtsMs: ffprobe timed out after ${timeoutMs}ms`))
-      else if (code !== 0) reject(new Error(`probeVideoFramePtsMs: ffprobe exit ${code}: ${stderrTail.trim() || "no output"}`))
+      else if (code !== 0) reject(Object.assign(new Error(`probeVideoFramePtsMs: ffprobe exit ${code}: ${stderrTail.trim() || "no output"}`), OWN_WORDS_ONLY.mark(stderrShowsShortage(stderrTail))))
       else resolve(ptsMs.sort((a, b) => a - b))
     })
   })

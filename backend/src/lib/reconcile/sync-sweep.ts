@@ -2,6 +2,27 @@ import { markJobFailed } from "../job-failure.js"
 import { refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
 import { settleSweptMeteredLlmJob } from "../llm-billing.js"
 
+/**
+ * What a person reads on a job this sweep failed: it stopped on our side, it
+ * was not finished, and the credits it held came back (`refundReservedCreditsForJob`
+ * below). The machine tag beside it stays `reconcile_last_error: "reconcile_no_recovery"`.
+ * The MCP job tools read it as retryable and as no credits or quota problem
+ * (`__tests__/sync-sweep.test.ts` holds both).
+ */
+export const SWEPT_JOB_MESSAGE =
+  "This run was interrupted on our side and could not be finished. Any credits it held were returned. Please run it again."
+
+/**
+ * What a person reads on a job this sweep failed after settling its metered
+ * charge (`settleSweptMeteredLlmJob` answered `"settled"`): charged at the
+ * actual, the hold committed whole, or the hold charged whole at the attempt
+ * cap — one answer for all three, so no sentence about how much was charged is
+ * true for every one of them, and nothing was refunded. It says nothing about
+ * credits. The MCP job tools read it as retryable and as no credits or quota
+ * problem (`__tests__/sync-sweep.test.ts`).
+ */
+export const SWEPT_SETTLED_JOB_MESSAGE = "This run was interrupted on our side and could not be finished. Please run it again."
+
 export interface StuckJobRow {
   id: string
   provider_kind: string | null
@@ -45,7 +66,7 @@ export async function sweepStaleSyncJob(job: StuckJobRow): Promise<void> {
   }
 
   const flipped = await markJobFailed(job.id, {
-    error_message: "Reconciliation could not recover this job. Please re-run.",
+    error_message: metered === "settled" ? SWEPT_SETTLED_JOB_MESSAGE : SWEPT_JOB_MESSAGE,
     reconcile_attempts: job.reconcile_attempts + 1,
     reconcile_last_error: "reconcile_no_recovery",
   })

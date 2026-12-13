@@ -10,12 +10,15 @@
  * strips bearer/secret query values, then caps the length. Every writer of
  * error_detail MUST go through here; a writer that stores raw text is a bug.
  *
- * Deliberately dependency-free (no KieError import): it is called from the
- * worker, the reconcile writers and the plugin toolkit, and duck-types the
- * `{ internalDetails: string }` shape that KieError carries.
+ * Deliberately light (no KieError import, only dependency-free modules): it is
+ * called from the worker, the reconcile writers and the plugin toolkit, and
+ * duck-types the `{ internalDetails: string }` shape that KieError carries.
  */
+import { ERROR_DETAIL_MAX } from "./error-detail-max.js"
+import { adminOnlyDetail } from "./admin-only-detail.js"
+import { isProgramFailureText, stackHeadOf } from "./network-errors.js"
 
-export const ERROR_DETAIL_MAX = 500
+export { ERROR_DETAIL_MAX }
 
 const URL_RE = /https?:\/\/[^\s"'<>]+/gi
 const BEARER_RE = /\bbearer\s+[A-Za-z0-9._~+/=-]+/gi
@@ -51,7 +54,13 @@ export function redactProviderDetail(raw: string | null | undefined): string | n
 /** The redacted detail for a thrown error, or null when the error carries no
  *  provider text (a plain Error, a string, undefined). Read from the first
  *  error on the `cause` chain that carries one, so a caller that wraps a
- *  provider error does not lose its detail. */
+ *  provider error does not lose its detail.
+ *
+ *  An error with no such text whose message is the JavaScript engine's own
+ *  (`isProgramFailureText`: a bug of ours, which the person reads as a plain
+ *  sentence) answers its name, message and first stack lines instead, marked
+ *  as kept for admins (`adminOnlyDetail`): where it was thrown, for the people
+ *  who fix it, never for the job's owner. */
 export function providerDetailOf(err: unknown): string | null {
   let cur: unknown = err
   for (let depth = 0; cur && typeof cur === "object" && depth < 8; depth++) {
@@ -59,7 +68,17 @@ export function providerDetailOf(err: unknown): string | null {
     if (typeof details === "string") return redactProviderDetail(details)
     cur = (cur as { cause?: unknown }).cause
   }
-  return null
+  return programFailureDetailOf(err)
+}
+
+/** {@link providerDetailOf}'s answer for an engine error of ours: its name, message and first stack lines, marked as kept for admins. Null for any other value. */
+function programFailureDetailOf(err: unknown): string | null {
+  if (!(err instanceof Error) || !isProgramFailureText(err.message)) return null
+  const head = `${err.name}: ${err.message}`
+  const stack = stackHeadOf(err)
+  // A stack's first line is already the name and message.
+  const text = stack === undefined ? head : stack.startsWith(head) ? stack : `${head} | ${stack}`
+  return adminOnlyDetail(redactProviderDetail(text))
 }
 
 /**
