@@ -37,6 +37,7 @@ function runRecord(state: RunState, by: Partial<{ sessionId: string; userId: str
     report: null,
     question: null,
     answered: null,
+    settled: null,
   }
 }
 
@@ -64,7 +65,7 @@ describe("a job request's run label", () => {
     for (const state of RUN_STATES) {
       const { d } = deps({ run: runRecord(state) })
       const kept = await verifyEditorAgentRun(req(), LABEL, d)
-      expect(kept, state).toEqual(LIVE_RUN_STATES.has(state) ? { sessionId: SID, runId: RID, appId: APP } : { refused: "not_live", runId: RID })
+      expect(kept, state).toEqual(LIVE_RUN_STATES.has(state) ? { sessionId: SID, runId: RID, appId: APP } : { refused: "not_live", runId: RID, atOnce: true })
     }
     // Waiting for the person's say-so is not going: the panel starts no paid part then.
     expect(LIVE_RUN_STATES.has("awaiting_person")).toBe(false)
@@ -96,12 +97,16 @@ describe("a job request's run label", () => {
     }
   })
 
-  it("is dropped, before anything is read, on a route that is no paid part of a run", async () => {
-    for (const route of ["/v1/generate-video", "/v1/llm-chat", "/v1/editor-agent/sessions/:sid/runs/:rid"]) {
-      const { d, checkPanel } = deps()
-      expect(await verifyEditorAgentRun(req({ url: route, routeOptions: { url: route } }), LABEL, d), route).toBeNull()
-      expect(checkPanel).not.toHaveBeenCalled()
+  it("on a route no part of a run is started on, is checked all the same, and a refusal waits for where the request would hold", async () => {
+    for (const route of ["/v1/generate-video", "/v1/jobs/:id", "/v1/editor-agent/sessions/:sid/runs/:rid"]) {
+      const kept = deps()
+      // A run that checks out is kept (the reservation, if the route makes one, refuses it: not_a_run_route).
+      expect(await verifyEditorAgentRun(req({ url: route, routeOptions: { url: route } }), LABEL, kept.d), route).toEqual({ sessionId: SID, runId: RID, appId: APP })
+      const ended = deps({ run: runRecord("done") })
+      expect(await verifyEditorAgentRun(req({ url: route, routeOptions: { url: route } }), LABEL, ended.d), route).toEqual({ refused: "not_live", runId: RID, atOnce: false })
     }
+    const failing = deps({ fail: "run" })
+    await expect(verifyEditorAgentRun(req({ url: "/v1/jobs/:id", routeOptions: { url: "/v1/jobs/:id" } }), LABEL, failing.d)).rejects.toMatchObject({ name: "EditorAgentRunUnverifiable", atOnce: false })
   })
 
   it("is dropped when it is not `<sessionId>/<runId>`", async () => {
@@ -115,37 +120,37 @@ describe("a job request's run label", () => {
 
   it("is refused without the session's panel secret, or with a wrong one (the caller chose to name a run)", async () => {
     const missing = deps()
-    expect(await verifyEditorAgentRun(req({}, {}), LABEL, missing.d)).toEqual({ refused: "not_this_panel", runId: RID })
+    expect(await verifyEditorAgentRun(req({}, {}), LABEL, missing.d)).toEqual({ refused: "not_this_panel", runId: RID, atOnce: true })
     expect(missing.checkPanel).not.toHaveBeenCalled()
     const wrong = deps()
-    expect(await verifyEditorAgentRun(req({}, { "x-editor-panel": "another" }), LABEL, wrong.d)).toEqual({ refused: "not_this_panel", runId: RID })
+    expect(await verifyEditorAgentRun(req({}, { "x-editor-panel": "another" }), LABEL, wrong.d)).toEqual({ refused: "not_this_panel", runId: RID, atOnce: true })
     expect(wrong.runOf).not.toHaveBeenCalled()
   })
 
   it("is refused for a session that ended, or another account's (the panel check answers it)", async () => {
     const ended = deps()
     ended.checkPanel.mockResolvedValueOnce({ ok: false, code: "session_ended", reason: "closed_by_agent", by: "agent" } as never)
-    expect(await verifyEditorAgentRun(req(), LABEL, ended.d)).toEqual({ refused: "session_closed", runId: RID })
+    expect(await verifyEditorAgentRun(req(), LABEL, ended.d)).toEqual({ refused: "session_closed", runId: RID, atOnce: true })
     const other = deps()
     other.checkPanel.mockResolvedValueOnce({ ok: false, code: "session_not_found" } as never)
-    expect(await verifyEditorAgentRun(req({ userId: "someone-else" }), LABEL, other.d)).toEqual({ refused: "session_closed", runId: RID })
+    expect(await verifyEditorAgentRun(req({ userId: "someone-else" }), LABEL, other.d)).toEqual({ refused: "session_closed", runId: RID, atOnce: true })
   })
 
   it("is refused for a run the server never made in that session (unknown, or another session's)", async () => {
     const unknown = deps({ run: null })
-    expect(await verifyEditorAgentRun(req(), LABEL, unknown.d)).toEqual({ refused: "not_live", runId: RID })
+    expect(await verifyEditorAgentRun(req(), LABEL, unknown.d)).toEqual({ refused: "not_live", runId: RID, atOnce: true })
     const otherRun = deps()
     const other = "run_99999999-2222-4333-8444-555555555555"
-    expect(await verifyEditorAgentRun(req(), `${SID}/${other}`, otherRun.d)).toEqual({ refused: "not_live", runId: other })
+    expect(await verifyEditorAgentRun(req(), `${SID}/${other}`, otherRun.d)).toEqual({ refused: "not_live", runId: other, atOnce: true })
   })
 
   it("is refused when the run's record names another session, account or app", async () => {
     for (const by of [{ sessionId: `eas_${"b".repeat(32)}` }, { userId: "someone-else" }, { appId: "another-app" }]) {
       const { d } = deps({ run: runRecord("working", by) })
-      expect(await verifyEditorAgentRun(req(), LABEL, d), JSON.stringify(by)).toEqual({ refused: "not_live", runId: RID })
+      expect(await verifyEditorAgentRun(req(), LABEL, d), JSON.stringify(by)).toEqual({ refused: "not_live", runId: RID, atOnce: true })
     }
     const { d } = deps({ appId: "another-app" })
-    expect(await verifyEditorAgentRun(req(), LABEL, d)).toEqual({ refused: "not_live", runId: RID })
+    expect(await verifyEditorAgentRun(req(), LABEL, d)).toEqual({ refused: "not_live", runId: RID, atOnce: true })
   })
 
   it("refuses the request when the store does not answer: never run unchecked", async () => {

@@ -55,13 +55,15 @@ async function testApp(opts: { logStream?: PassThrough } = {}): Promise<TestApp>
     })
     await app.register(editorAgentRoutes, { store: deps.store, relay: deps.relay, runs: deps.runs })
     await app.register(editorAgentInternalRoutes, { store: deps.store, relay: deps.relay, runs: deps.runs, runsOn: true })
-    await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn: true })
+    // What the server reads of a run's holds: 12 charged so far, every hold settled.
+    const runCharge = async () => ({ credits: 12, settled: true, version: 0 })
+    await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn: true, runCharge })
     await app.register(editorAgentInternalRunsRoutes, {
       store: deps.store,
       relay: deps.relay,
       runs: deps.runs,
       runsOn: true,
-      charge: async () => ({ credits: 12, settled: true }),
+      runCharge,
       balance: async (_userId: string, total: number) => ({ available: 500, sufficient: total <= 500 }),
       pricing: TEST_PRICING,
     })

@@ -15,6 +15,7 @@ import {
   RUN_INTERRUPT_SCRIPT,
   RUN_QUOTE_SCRIPT,
   RUN_REPORT_SCRIPT,
+  RUN_SETTLE_SCRIPT,
   RUN_START_SCRIPT,
   RUN_STOP_WAITING_SCRIPT,
   RUN_SWITCH_OFF_SCRIPT,
@@ -45,6 +46,7 @@ const NOW_AT = new Map<string, number>([
   [PERSON_RUN_SCRIPT, 1],
   [RUN_STOP_WAITING_SCRIPT, 1],
   [RUN_SWITCH_OFF_SCRIPT, 0],
+  [RUN_SETTLE_SCRIPT, 3],
 ])
 
 /** The twin of `interruptGoingLua`: every run of `h` still going ends interrupted with `reason`; the tab is let go. Answers the ids it ended. */
@@ -98,6 +100,30 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
   const get = (field: string) => h.get(field)
   const set = (fields: Record<string, string | number>) => {
     for (const [k, v] of Object.entries(fields)) h.set(k, String(v))
+  }
+
+  if (script === RUN_SETTLE_SCRIPT) {
+    const [rid, chargedRaw, versionRaw] = argv as [string, string, string]
+    const st = get(f(rid, "state")) ?? ""
+    if (st === "") return ["run_not_found"]
+    if (!ENDS.has(st)) return ["not_ended"]
+    const prior = get(f(rid, "settled"))
+    if (prior !== undefined) return ["settled", prior]
+    const claims = keys[2] ? ops.hash(keys[2], false) : undefined
+    const mirror = get(f(rid, "cv"))
+    const version = claims?.get(`${rid}:v`)
+    if (mirror !== undefined && version !== mirror) return ["claims_lost"]
+    if ((version ?? "0") !== versionRaw) return ["moved"]
+    const charged = Number(chargedRaw)
+    if (!Number.isInteger(charged) || charged < 0) return ["moved"]
+    const reserved = num(get(f(rid, "reserved")))
+    if (charged >= reserved) {
+      set({ [f(rid, "settled")]: reserved, [f(rid, "charged")]: charged })
+      return done(["kept", String(reserved), String(charged)])
+    }
+    const back = reserved - charged
+    set({ spent: Math.max(0, num(get("spent")) - back), [f(rid, "reserved")]: charged, [f(rid, "settled")]: charged, [f(rid, "charged")]: charged })
+    return done(["given_back", String(back)])
   }
 
   if (script === RUN_QUOTE_SCRIPT) {
@@ -168,7 +194,7 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
       if (old !== rid && (st === "" || ENDS.has(st))) {
         const held = num(get(f(old, "reserved")))
         if (held > 0) set({ pruned: num(get("pruned")) + held })
-        for (const name of ["meta", "state", "total", "reserved", "seq", "updated", "created", "reason", "qid", "qextra", "answered", "adebit", "panel", "jobs"]) h.delete(f(old, name))
+        for (const name of ["meta", "state", "total", "reserved", "seq", "updated", "created", "reason", "qid", "qextra", "answered", "adebit", "panel", "jobs", "settled", "charged", "cv"]) h.delete(f(old, name))
         runs.splice(i, 1)
       } else i += 1
     }
@@ -180,10 +206,14 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
     const [rid, reason, nowRaw, qid, quote, keptRaw] = argv as [string, string, string, string, string, string]
     const st = get(f(rid, "state")) ?? ""
     if (st !== "starting" && st !== "awaiting_person") return ["kept", st]
-    const reserved = num(get(f(rid, "reserved")))
-    if (reserved > 0) set({ spent: Math.max(0, num(get("spent")) - reserved) })
-    h.delete(f(rid, "adebit"))
-    set({ [f(rid, "state")]: "failed", [f(rid, "reason")]: reason, [f(rid, "reserved")]: 0, [f(rid, "updated")]: nowRaw })
+    const claimed = h.has(f(rid, "cv"))
+    let reserved = num(get(f(rid, "reserved")))
+    if (reserved > 0 && !claimed) set({ spent: Math.max(0, num(get("spent")) - reserved) })
+    if (!claimed) {
+      h.delete(f(rid, "adebit"))
+      reserved = 0
+    }
+    set({ [f(rid, "state")]: "failed", [f(rid, "reason")]: reason, [f(rid, "reserved")]: reserved, [f(rid, "updated")]: nowRaw })
     if ((get("active") ?? "") === rid) h.delete("active")
     if (qid !== "" && !h.has(`q:${qid}`)) {
       h.set(`q:${qid}`, quote)
@@ -212,8 +242,8 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
   }
 
   if (script === RUN_REPORT_SCRIPT) {
-    const [rid, seqRaw, to, panel, nowRaw, qid, qextra, answeredQid, answeredBy, jobsRaw] = argv as string[] as [
-      string, string, string, string, string, string, string, string, string, string,
+    const [rid, seqRaw, to, panel, nowRaw, qid, qextra, answeredQid, answeredBy] = argv as string[] as [
+      string, string, string, string, string, string, string, string, string,
     ]
     const st = get(f(rid, "state")) ?? ""
     if (st === "") return ["run_not_found"]
@@ -221,8 +251,7 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
     if (seq <= num(get(f(rid, "seq")))) return ["stale"]
     if (ENDS.has(st) && to !== st) return ["run_ended", st]
     if (st === "awaiting_person" && to !== "declined" && to !== "interrupted") return ["not_started"]
-    if (Number(jobsRaw) > 0) set({ [f(rid, "jobs")]: "1" })
-    if (to === "declined" && st === "starting" && Number(jobsRaw) === 0 && !h.has(f(rid, "jobs"))) {
+    if (to === "declined" && st === "starting" && !h.has(f(rid, "cv"))) {
       const reserved = num(get(f(rid, "reserved")))
       if (reserved > 0) set({ spent: Math.max(0, num(get("spent")) - reserved), [f(rid, "reserved")]: 0 })
       h.delete(f(rid, "adebit"))
@@ -263,6 +292,7 @@ export function runScriptTwin(ops: TwinOps, script: string, keys: string[], argv
   if (script === RUN_UNANSWER_SCRIPT) {
     const [rid, qid, by] = argv as [string, string, string]
     if ((get(f(rid, "answered")) ?? "") !== `${qid}|agent`) return ["kept"]
+    if (get(f(rid, "settled")) !== undefined) return ["kept"]
     let back = 0
     const debit = get(f(rid, "adebit")) ?? ""
     if (debit.startsWith(`${qid}|`)) {

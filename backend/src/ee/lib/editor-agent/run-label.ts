@@ -20,11 +20,14 @@
  *    (not waiting for the person's say-so) and not ended.
  *
  * The label is dropped (null: the job is an ordinary one) only where it cannot
- * name a run of this person's: runs are off, not the person's own sign-in, not
- * `<sessionId>/<runId>`, or a route that is no part of a run. Every other
- * label that does not check out is refused (`not_this_panel`, `session_closed`,
- * `not_live`): the caller chose to name a run, and nothing of an agent's run
- * runs outside it. A store that does not answer throws
+ * name a run of this person's: runs are off, not the person's own sign-in, or
+ * not `<sessionId>/<runId>`. Every other label that does not check out is
+ * refused (`not_this_panel`, `session_closed`, `not_live`): the caller chose
+ * to name a run, and nothing of an agent's run is held outside it. On a route
+ * a run's part is started on the refusal is answered at once (`atOnce`); on
+ * any other, where the request would reserve a hold, so one that reserves
+ * nothing goes on. A label that checks out on a route no part of a run is
+ * started on is refused there too (`not_a_run_route`). A store that does not answer throws
  * `EditorAgentRunUnverifiable`, so the request is refused rather than run
  * unchecked.
  *
@@ -70,10 +73,12 @@ function personsOwnSignIn(req: FastifyRequest): req is FastifyRequest & { userId
 export async function verifyEditorAgentRun(req: FastifyRequest, label: string, deps: RunLabelDeps = {}): Promise<EditorAgentRun | EditorAgentRunRefused | null> {
   if (!(deps.runsOn ?? runsOn)()) return null
   if (!personsOwnSignIn(req)) return null
-  if (runPartsOfRoute(req.routeOptions?.url ?? req.url.split("?")[0] ?? "").length === 0) return null
   const named = parseRunLabel(label)
   if (!named) return null
-  const refused = (why: string): EditorAgentRunRefused => ({ refused: why, runId: named.runId })
+  // On a route a run's part is started on, a refusal is answered before the route runs; on any other, where the
+  // request would reserve a hold (a read, an upload, the panel's own reports reserve none, and go on).
+  const atOnce = runPartsOfRoute(req.routeOptions?.url ?? req.url.split("?")[0] ?? "").length > 0
+  const refused = (why: string): EditorAgentRunRefused => ({ refused: why, runId: named.runId, atOnce })
   const panelSecret = firstHeaderValue(req.headers[EDITOR_PANEL_HEADER] as string | string[] | undefined)
   if (!panelSecret) return refused("not_this_panel")
   try {
@@ -85,6 +90,6 @@ export async function verifyEditorAgentRun(req: FastifyRequest, label: string, d
     if (by.sessionId !== named.sessionId || by.userId !== req.userId || by.appId !== panel.record.appId) return refused("not_live")
     return { sessionId: named.sessionId, runId: named.runId, appId: by.appId }
   } catch (err) {
-    throw err instanceof EditorAgentRunUnverifiable ? err : new EditorAgentRunUnverifiable(err)
+    throw new EditorAgentRunUnverifiable(err instanceof EditorAgentRunUnverifiable ? err.cause : err, atOnce)
   }
 }

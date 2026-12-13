@@ -908,8 +908,12 @@ or its end: `done`, `stopped`, `failed`, `declined` or `interrupted`, with
 English. `made` lists the clips, trailer and chapters it made, `batches` its
 steps in the person's undo history, `summary` what the edit did once it is
 done, and `answered` who answered its question. `charged` is what the run's
-jobs really charged so far (`settled: false` while one is still open;
-`null` when it cannot be read), which can differ from what was quoted. The
+jobs really charged so far, read from the holds the server bound to the run
+(`settled: false` while one of its jobs is still going or a hold is still
+open; `null` when it cannot be read), which can differ from what was quoted.
+Once an ended run's `charged` has settled, what it did not use of its debit
+goes back to the person's limit, so the next run may fit without asking the
+person again. The
 run is read from the server's record, so it answers while the tab is busy,
 hidden or gone, and for an hour after the session ended.
 

@@ -10646,10 +10646,13 @@ real use when that is below its hold (the rest goes back to the balance), and
 at its hold when it would be above. So a run's charge (`charged`, below) is
 at most its quote, plus what an agent's yes to its question added (see **The
 run's jobs** below for which jobs count as the run's). A run declined while
-still `starting` (before the panel reported it going, and before it started a
-job) is credited back, and so is a start the tab refused, or one that never
-reached a tab (`409 tab_not_connected`, its quote kept for another start). Any
-other run keeps its debit, as jobs it started may still be charged. That
+still `starting` (before the panel reported it going) is credited back, and so
+is a start the tab refused, or one that never reached a tab
+(`409 tab_not_connected`, its quote kept for another start), as long as the
+server never claimed a hold for the run (whatever the panel's report names);
+one that did keeps its debit until its holds settle (**What an ended run gives
+back** below). Any other run keeps its debit, as jobs it started may still be
+charged. That
 includes a start whose outcome the server could not tell
 (`504 tab_not_responding`, `502 outcome_unknown`, `413 answer_too_large`):
 the tab may have started it just before its own time ran out, so the run
@@ -10693,9 +10696,13 @@ counted).
 `working`, `awaiting_answer`, `done`, `stopped`, `failed`, `declined` and
 `interrupted` (the last five are its end). `feed` holds the run's newest 50
 log lines, in English, those after `feedAfter`. `charged` is what the run
-really charged: the sum over the jobs the run started, of the session's own
-account only, as the person's usage shows them (`settled: false` while a job's
-charge is still open; `null` when it cannot be read). When the session ends,
+really charged, read from the holds the server bound to the run (**The run's
+jobs** below), never from the job ids the panel reports: each of the run's
+jobs as the person's usage shows it (its own hold, its side holds and its
+steps), of the session's own account only (`settled: false` while a job of the
+run is still going or any of its holds is still open; `null` when it cannot be
+read). Once it has settled, the run's debit is that charge (**What an ended
+run gives back** below). When the session ends,
 a run still going ends `interrupted` (`reason: "session_ended"`), and the
 record stays readable, by the same app and account only, for the hour the
 ended session is kept (`tab: "ended"`); nothing in it changes after that, and
@@ -10763,8 +10770,8 @@ sign-in only (an app token, an API key or the internal lane is refused
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`; the same end may be reported again). `jobIds` names every job the run started, its model calls included |
-| `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
+| `POST` | `/v1/editor-agent/sessions/:sid/runs/:rid` | The run's report: `{ seq, state, reason?, stage?, steps?, working?, feed?, question?: { id, kind: "cannot" \| "extra", text, extraCredits, cannot? }, answered?: { questionId, by }, made?, batches?, jobIds?, summary?, latePictures? }` (at most 128 KB) | `204`. Posted on each change, about once a second at most; kept only when `seq` is newer. A run waiting for the person may be reported only `declined` or `interrupted` (`409 run_not_started`); an ended run keeps its end (`409 run_ended`; the same end may be reported again). `jobIds` names every job the run started, its model calls included, for the panel's own record: the run's charge is never read from it. A kept report of the run's end gives back what it did not use once its holds have settled (**What an ended run gives back**), and is answered `200 { limit: { set, credits, spent, left } }`, the limit as it stands after that |
+| `POST` | `/v1/editor-agent/sessions/:sid/limit` | `{ credits, runId? }` (from the person's Allow only) | `{ limit: { set, credits, spent, left }, run?: { runId, state: "starting" } }`, with what ended runs did not use given back first; with a waiting run named, all or nothing: `409 limit_below_run` (`details.required`), `409 run_not_waiting`, `409 run_ended`, `404 run_not_found` |
 | `POST` | `/v1/editor-agent/sessions/:sid/held-run` | `{ runId: string \| null }` | `{ interrupted: runId \| null }`: after a reload, the run the tab still holds (none: a reloaded page holds none); the session's run that is going and is not that one ends `interrupted`, keeping its debit |
 | `POST` | `/v1/editor-agent/sessions/:sid/person-run` | `{ on }` | `204`: whether the person's own run is on (the session view's `personRun`) |
 
@@ -10795,32 +10802,42 @@ priced.
 **The run's jobs.** The panel starts each paid part as one of the person's own
 jobs, on the part's ordinary route, and names the run on that request with
 the `X-Editor-Run: <sessionId>/<runId>` header beside the session's
-`X-Editor-Panel` secret. The name is dropped (the job is an ordinary one,
-charged as any job is) only where it cannot name one of the person's runs:
-runs are off, the request is not the person's own sign-in (an app token, an
-API key or the internal lane never names a run), the name is not
-`<sessionId>/<runId>`, or the route is not one a run's part is started on
-(below). Any other name that does not check out is refused
-`409 run_part_refused` before anything is held: no panel secret or a wrong one
+`X-Editor-Panel` secret. The name is dropped (the request goes on as an
+ordinary one, charged as any job is) only where it cannot name one of the
+person's runs: runs are off, the request is not the person's own sign-in (an
+app token, an API key or the internal lane never names a run), or the name is
+not `<sessionId>/<runId>`. Any other name that does not check out is refused
+`409 run_part_refused` with nothing held: no panel secret or a wrong one
 (`not_this_panel`), a session that ended or is not the person's
 (`session_closed`), or a run that is not one of the session's going runs
-(`not_live`).
+(`not_live`). On a route a run's part is started on (below) the refusal comes
+before the route runs; on any other route it comes where the request would
+hold credits, before anything is held, so a request that holds nothing (a
+read, an upload, the panel's own reports) goes on. A name that checks out on
+a route no part of a run is started on is refused there too
+(`not_a_run_route`): nothing of an agent's run is held outside its quote.
 
 Before a kept name's job holds anything, its hold is claimed for one of the
 run's quoted parts: its route can be that part, a model call's part admits
 only the model it was priced for, the hold fits what is left of the part's
 credits, and what is held for the run's jobs stays within what is debited for
 the run. Each job counts once, two jobs started at once never both take what
-is left of a part, and a hold of nothing is never claimed. A hold that was
-refunded since (its job failed, was cancelled or undone) is given back before
-a job is refused for room. **A job the claim refuses is refused**
-(`409 run_part_refused`, `details: { runId, reason }`, reason `not_in_plan`,
-`part_spent`, `total_spent`, `not_live`, `session_closed`, `not_this_panel` or
-`zero_hold`):
-nothing is held, and nothing of an agent's run runs outside its quote. A
-model call a job makes beside its own hold (a side hold) is claimed under the
-job's own part in the same way, and refused `run_part_refused` when it does
-not fit.
+is left of a part, and a hold of nothing is never claimed. Before a job is
+refused for room, the run's claims are brought down to what their holds were
+really charged: a hold refunded since (its job failed, was cancelled or
+undone) gives its claim back, and one charged below its hold keeps only its
+charge; a hold still open keeps all it claimed. **A job the claim refuses is
+refused** (`409 run_part_refused`, `details: { runId, reason }`, reason
+`not_in_plan`, `part_spent`, `total_spent`, `not_live`, `session_closed`,
+`not_this_panel`, `not_a_run_route` or `zero_hold`, each told in a sentence of
+its own): nothing is held, and nothing of an agent's run runs outside its
+quote. A model call a job makes beside its own hold (a side hold), and a job
+a job of the run starts from its worker on a hold of its own (a step), are
+claimed under the job's own part in the same way, held to it like the job's
+own hold, and refused `run_part_refused` when they do not fit. Neither needs
+the run still going: a job started under the run may finish its work after the
+run was stopped or interrupted, or its session ended, within what is left of
+its part and of the run.
 
 | Part | Route its jobs are started on |
 |---|---|
@@ -10839,9 +10856,27 @@ A job that counts as the run's is never charged more than its hold, and its
 recorded source names the app that started the run (`… · editor agent
 <appId>` after the caller's own detail). A run whose name
 cannot be checked at that moment (the server's store does not answer) is
-refused `503 store_unavailable` before anything is started or held, and a
-hold that cannot be claimed or bound is refused `503 credit_reservation_failed`
-with its hold released.
+refused `503 store_unavailable` where it would be refused `409` above, before
+anything is started or held, and a hold that cannot be claimed or bound is
+refused `503 credit_reservation_failed` with its hold released.
+
+**What an ended run gives back.** A run's debit against the person's limit is
+its quote (plus what an agent's yes added) while it goes. Once it has ended
+(`done`, `stopped`, `failed`, `declined` or `interrupted`), every job of it has
+ended and every hold of it has settled, its debit becomes what it was really
+charged (`charged` above, read from the run's own holds) and the rest goes
+back to the limit, once: with a limit of 100, a run quoted 80 that was charged
+30 leaves 70 to spend, so a next run quoted 60 starts without asking the
+person. A debit is never raised (a run is never charged more than its holds).
+What the run was charged counts each hold the server bound to the run once
+(a job's own, a side hold, a step's), and the holds of its jobs' steps that
+were not bound to it. The give-back is made when the panel reports the run's
+end (the report's answer is the limit after it), on the agent's read of the
+run, and otherwise on the session's next quote, start or Allow (a run whose
+holds have not all settled is looked at again there at most every 15
+seconds). Nothing comes back while any part of the charge cannot be read, when
+the server's record of the run's holds was lost, or once the session has ended
+(nothing is left to spend then).
 
 **Older tabs and servers.** A run command goes only to a tab that said it runs
 that kind (`409 tab_outdated` otherwise: ask the person to reload). During an

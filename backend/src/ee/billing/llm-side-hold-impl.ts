@@ -8,7 +8,6 @@
 
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
-import { createHash } from "node:crypto"
 import { coveredMarkOf } from "../../lib/covered-step.js"
 import { agentRunMarkOf, type EditorAgentRun } from "../../lib/editor-agent-run.js"
 import { insertAppReport } from "../../lib/app-reports.js"
@@ -145,7 +144,7 @@ export async function reserveLlmSideHoldImpl(args: LlmSideHoldReserveArgs): Prom
       runClaim = await binding.claimForAgentRun(own.run, {
         userId: args.userId,
         credits: holdCredits,
-        claimKey: `s-${createHash("sha256").update(`${args.jobId}:${args.key}`).digest("hex").slice(0, 48)}`,
+        claimKey: binding.sideClaimKey(args.jobId, args.key),
         creditId: chargeId,
         besideKey: args.jobId,
       })

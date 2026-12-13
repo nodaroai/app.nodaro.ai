@@ -8,6 +8,7 @@ import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
 import { editorAgentRuns, isEndState, type RunStore } from "../lib/editor-agent/run-store.js"
 import { runReportBody } from "../lib/editor-agent/run-wire.js"
+import { runChargeRead, settleEndedRun, settleEndedRuns, type RunChargeReader } from "../lib/editor-agent/run-settle.js"
 import { editorAgentSessions, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
 import { onlyThePerson, perSession, personOf, sendPanelRefusal } from "./editor-agent.js"
 
@@ -19,7 +20,7 @@ import { onlyThePerson, perSession, personOf, sendPanelRefusal } from "./editor-
  * key, a billing key or the internal hop is refused `403 forbidden`), the
  * session's panel secret (`X-Editor-Panel`) and the session's own account.
  *
- *   POST /v1/editor-agent/sessions/:sid/runs/:rid   the run's report → 204
+ *   POST /v1/editor-agent/sessions/:sid/runs/:rid   the run's report → 204; a kept end → { limit } (after what the run did not use went back)
  *   POST /v1/editor-agent/sessions/:sid/limit       { credits, runId? } → { limit, run? }
  *   POST /v1/editor-agent/sessions/:sid/held-run    { runId | null } → { interrupted }
  *   POST /v1/editor-agent/sessions/:sid/person-run  { on } → 204
@@ -52,12 +53,15 @@ export interface EditorAgentRunsRouteDeps {
   runs?: RunStore
   /** Whether runs are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
   runsOn?: boolean
+  /** What a run's holds charged, read from its own usage logs (tests give their own). */
+  runCharge?: RunChargeReader
 }
 
 export async function editorAgentRunsRoutes(app: FastifyInstance, deps: EditorAgentRunsRouteDeps = {}): Promise<void> {
   if (!(deps.runsOn ?? runsOn())) return
   const store = () => deps.store ?? editorAgentSessions()
   const runs = () => deps.runs ?? editorAgentRuns()
+  const runCharge = deps.runCharge ?? runChargeRead
 
   /** The paired session the panel names, of the signed-in person, or null when refused (answered here). */
   const panelSession = async (sid: string, headers: Record<string, unknown>, reply: FastifyReply, userId: string): Promise<SessionRecord | null> => {
@@ -96,6 +100,14 @@ export async function editorAgentRunsRoutes(app: FastifyInstance, deps: EditorAg
       if (kept.state === "run_not_found") return sendRefusal(reply, "run_not_found", { runId: rid })
       if (kept.state === "run_ended") return sendRefusal(reply, "run_ended", { state: kept.ended })
       if (kept.state === "not_started") return sendRefusal(reply, "run_not_started")
+      // The run's end: once its jobs have settled, the part of its debit it did not use goes back to the limit
+      // (asked again on the session's next quote, start, Allow or read while they have not). Never fails the report.
+      // The panel is answered the limit as it stands after it, to show what is left.
+      if (kept.state === "kept" && isEndState(body.state)) {
+        await settleEndedRun(runs(), runCharge, record.userId, record.sessionId, rid)
+        const { limit } = await runs().sessionRuns(record.sessionId)
+        return reply.header("cache-control", "no-store").send({ limit })
+      }
       // Kept, or older than the newest kept (nothing to do).
       return reply.status(204).send()
     }),
@@ -111,6 +123,8 @@ export async function editorAgentRunsRoutes(app: FastifyInstance, deps: EditorAg
       if (!body) return reply
       const record = await panelSession((req.params as { sid: string }).sid, req.headers, reply, userId)
       if (!record) return reply
+      // What ended runs did not use is back in the limit before the person's Allow is measured against it.
+      await settleEndedRuns(runs(), runCharge, record.userId, record.sessionId)
       const allowed = await runs().allow(record.sessionId, body.credits, body.runId ?? null)
       if ("refused" in allowed) {
         if (allowed.refused === "session_not_found" || allowed.refused === "session_ended") return ended(reply, record.sessionId, allowed.refused)

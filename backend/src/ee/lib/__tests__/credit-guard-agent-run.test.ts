@@ -8,8 +8,14 @@
  *  - once the hold stands it is bound to its claim; a binding that cannot be
  *    made refuses the request 503 with its hold released, whatever the lane
  *    (a lane that keeps its job keeps it), and the claim given back;
- *  - a reservation that fails, or a route admission that releases the hold,
- *    gives the claim back;
+ *  - the hold is bound BEFORE any route may take the run; a route that then
+ *    refuses it releases the hold and the claim is given back with it;
+ *  - a reservation that fails gives the claim back, except on a lane that
+ *    keeps its holds (a reply lost may leave one standing): there it is kept
+ *    until its job's hold is known;
+ *  - a run label that did not check out on a route no run part is started
+ *    on, or a checked run named on such a route, is refused where the
+ *    request would hold, before anything is held;
  *  - a request without a checked run never loads the binding, prices nothing
  *    more and writes exactly what it wrote before.
  */
@@ -22,6 +28,8 @@ const h = vi.hoisted(() => ({
   release: vi.fn(async (_handle: unknown) => {}),
   refund: vi.fn(async (_jobId: string) => 0),
   platformAnswer: null as unknown,
+  parent: undefined as string | undefined,
+  parentRun: vi.fn(async (_parentJobId: string, _userId: string): Promise<unknown> => null),
 }))
 
 vi.mock("@/lib/supabase.js", () => {
@@ -59,14 +67,22 @@ vi.mock("@/ee/lib/editor-agent/run-job-binding.js", async (importOriginal) => ({
   claimForAgentRun: h.claim,
   bindClaimedHold: h.bind,
   releaseAgentRunClaim: h.release,
+  parentAgentRunOf: h.parentRun,
+}))
+// A child job a worker starts (the plugin toolkit's request with a parent): the parent it names.
+vi.mock("@/lib/job-submission-context.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/job-submission-context.js")>()),
+  createsChildJob: () => h.parent !== undefined,
+  jobSubmissionParentJobId: () => h.parent,
 }))
 
 const { reserveCreditsForJobImpl } = await import("../credit-guard-impl.js")
 const { CreditsService } = await import("../../billing/credits.js")
 const { AGENT_RUN_MARK_FAILED_BODY, AgentRunMarkError } = await import("../../billing/agent-run-cap.js")
 const { AgentRunPartRefused, RUN_PART_REFUSED } = await import("../editor-agent/run-job-binding.js")
-const { checkEditorAgentRun, registerEditorAgentRunVerifier } = await import("../../../lib/editor-agent-run.js")
+const { EditorAgentRunUnverifiable, checkEditorAgentRun, registerEditorAgentRunVerifier } = await import("../../../lib/editor-agent-run.js")
 const { RouteCannotTakeRequestError } = await import("../../../lib/video-route-refusal.js")
+const { config } = await import("../../../lib/config.js")
 
 const JOB = "99999999-9999-4999-8999-999999999999"
 const LOG = "11111111-2222-4333-8444-555555555555"
@@ -100,6 +116,9 @@ const refundLog = vi.spyOn(CreditsService, "refundCredits")
 beforeEach(() => {
   h.writes = []
   h.platformAnswer = null
+  h.parent = undefined
+  h.parentRun.mockReset()
+  h.parentRun.mockResolvedValue(null)
   h.claim.mockReset()
   h.claim.mockResolvedValue(HANDLE)
   h.bind.mockReset()
@@ -208,14 +227,169 @@ describe("the reservation of a job of an agent-started editor run", () => {
     expect(h.bind).not.toHaveBeenCalled()
   })
 
-  it("gives the claim back when a route admission releases the hold", async () => {
+  it("binds the hold before a route may take the run, and gives the claim back with the hold a route that refuses releases", async () => {
     h.platformAnswer = new RouteCannotTakeRequestError(PRICE, "unavailable", "platform-refused")
     const r = await checkedRequest()
     const out = reply()
     expect(await reserveCreditsForJobImpl(r as never, out as never, JOB, PRICE)).toBeUndefined()
     expect(out.statusCode).toBe(503)
+    // Bound first: a binding that fails never leaves a route's decision behind for a job that will not run.
+    expect(h.bind).toHaveBeenCalledWith(HANDLE, { usageLogId: LOG, creditsReserved: 110, jobId: JOB, sourceDetail: "app.nodaro.ai" })
     expect(h.release).toHaveBeenCalledWith(HANDLE, LOG)
-    expect(h.bind).not.toHaveBeenCalled()
+  })
+
+  it("asks no route to take a run whose hold could not be bound", async () => {
+    const { admitPlatformRoute } = await import("@/ee/billing/video-route-platform.js")
+    vi.mocked(admitPlatformRoute).mockClear()
+    h.platformAnswer = new RouteCannotTakeRequestError(PRICE, "unavailable", "platform-refused")
+    h.bind.mockRejectedValue(new AgentRunMarkError(LOG, "the write was not confirmed"))
+    const r = await checkedRequest()
+    const out = reply()
+    expect(await reserveCreditsForJobImpl(r as never, out as never, JOB, PRICE)).toBeUndefined()
+    expect(out.statusCode).toBe(503)
+    expect(out.body).toEqual(AGENT_RUN_MARK_FAILED_BODY)
+    expect(admitPlatformRoute).not.toHaveBeenCalled()
+    expect(refundLog).toHaveBeenCalledWith(LOG)
+  })
+
+  for (const lane of [{ oncePerJob: true }, { retainJobOnFailure: true }] as const) {
+    it(`keeps the claim when the reservation fails on a lane that keeps its holds (${JSON.stringify(lane)}): a hold whose reply was lost may stand`, async () => {
+      reserve.mockRejectedValue(new Error("fetch failed"))
+      const r = await checkedRequest()
+      await reserveCreditsForJobImpl(r as never, reply() as never, JOB, PRICE, lane)
+      // Given back only once its job's hold is known (editor-agent/run-job-binding.ts settleClaims).
+      expect(h.release).not.toHaveBeenCalled()
+      expect(h.bind).not.toHaveBeenCalled()
+    })
+  }
+
+  it("refuses, where it would hold, a request whose run label did not check out on a route no run part is started on", async () => {
+    registerEditorAgentRunVerifier(async () => ({ refused: "not_live", runId: RUN.runId, atOnce: false }))
+    const r = { ...req({ "x-editor-run": `${RUN.sessionId}/${RUN.runId}` }), url: "/v1/generate-video", routeOptions: { url: "/v1/generate-video" } }
+    const hook = reply()
+    // The hook lets it on: a request that reserves nothing (a read, an upload) is never refused for its label.
+    await checkEditorAgentRun(r as never, hook as never)
+    expect(hook.sent).toBe(false)
+    const out = reply()
+    expect(await reserveCreditsForJobImpl(r as never, out as never, JOB, PRICE)).toBeUndefined()
+    expect(out.statusCode).toBe(409)
+    expect(out.body).toMatchObject({ error: { code: RUN_PART_REFUSED, details: { runId: RUN.runId, reason: "not_live" } } })
+    expect(String((out.body as { error: { message: string } }).error.message)).toMatch(/is not going/)
+    expect(h.claim).not.toHaveBeenCalled()
+    expect(reserve).not.toHaveBeenCalled()
+    expect(priced).not.toHaveBeenCalled()
+    expect(h.writes).toContain("delete:jobs")
+  })
+
+  it("refuses, 503, where it would hold, a request whose run could not be checked on such a route", async () => {
+    registerEditorAgentRunVerifier(async () => { throw new EditorAgentRunUnverifiable(new Error("down"), false) })
+    const r = { ...req({ "x-editor-run": `${RUN.sessionId}/${RUN.runId}` }), url: "/v1/jobs/x", routeOptions: { url: "/v1/jobs/:id" } }
+    const hook = reply()
+    await checkEditorAgentRun(r as never, hook as never)
+    expect(hook.sent).toBe(false)
+    const out = reply()
+    expect(await reserveCreditsForJobImpl(r as never, out as never, JOB, PRICE, { retainJobOnFailure: true })).toBeUndefined()
+    expect(out.statusCode).toBe(503)
+    expect(reserve).not.toHaveBeenCalled()
+    expect(h.writes).not.toContain("delete:jobs")
+  })
+
+  it("refuses a checked run's job on a route no part of a run is started on: not_a_run_route, nothing held", async () => {
+    registerEditorAgentRunVerifier(async () => RUN)
+    const r = { ...req({ "x-editor-run": `${RUN.sessionId}/${RUN.runId}` }), url: "/v1/generate-video", routeOptions: { url: "/v1/generate-video" } }
+    await checkEditorAgentRun(r as never, reply() as never)
+    const out = reply()
+    expect(await reserveCreditsForJobImpl(r as never, out as never, JOB, PRICE)).toBeUndefined()
+    expect(out.statusCode).toBe(409)
+    expect(out.body).toMatchObject({ error: { code: RUN_PART_REFUSED, details: { runId: RUN.runId, reason: "not_a_run_route" } } })
+    expect(h.claim).not.toHaveBeenCalled()
+    expect(reserve).not.toHaveBeenCalled()
+  })
+
+  it("checks, where it would hold, a labelled request the hook never saw, as the hook would", async () => {
+    const PART_ROUTE = { url: "/v1/trim-video", routeOptions: { url: "/v1/trim-video" } }
+    const OTHER_ROUTE = { url: "/v1/generate-video", routeOptions: { url: "/v1/generate-video" } }
+    const labelled = (route: typeof PART_ROUTE) => ({ ...req({ "x-editor-run": `${RUN.sessionId}/${RUN.runId}` }), ...route })
+
+    registerEditorAgentRunVerifier(async () => ({ refused: "not_live", runId: RUN.runId, atOnce: true }))
+    let out = reply()
+    expect(await reserveCreditsForJobImpl(labelled(PART_ROUTE) as never, out as never, JOB, PRICE)).toBeUndefined()
+    expect([out.statusCode, (out.body as { error: { details: { reason: string } } }).error.details.reason]).toEqual([409, "not_live"])
+
+    registerEditorAgentRunVerifier(async () => RUN)
+    out = reply()
+    expect(await reserveCreditsForJobImpl(labelled(OTHER_ROUTE) as never, out as never, JOB, PRICE)).toBeUndefined()
+    expect([out.statusCode, (out.body as { error: { details: { reason: string } } }).error.details.reason]).toEqual([409, "not_a_run_route"])
+    expect(reserve).not.toHaveBeenCalled()
+
+    // Checked out on a run part's route: claimed and bound as the hook's run is.
+    expect(await reserveCreditsForJobImpl(labelled(PART_ROUTE) as never, reply() as never, JOB, PRICE)).toMatchObject({ usageLogId: LOG })
+    expect(h.claim).toHaveBeenCalledWith(RUN, expect.objectContaining({ route: "/v1/trim-video", claimKey: JOB }))
+    expect(h.bind).toHaveBeenCalled()
+
+    // Dropped by the verifier (runs off, another sign-in): an ordinary job.
+    h.claim.mockClear()
+    registerEditorAgentRunVerifier(async () => null)
+    expect(await reserveCreditsForJobImpl(labelled(PART_ROUTE) as never, reply() as never, JOB, PRICE)).toMatchObject({ usageLogId: LOG })
+    expect(h.claim).not.toHaveBeenCalled()
+  })
+
+  describe("a child job a job of the run starts from its worker (a step on its own hold)", () => {
+    const PARENT = "88888888-8888-4888-8888-888888888888"
+    const featuresBefore = config.EDITOR_AGENT_FEATURES
+    beforeEach(() => {
+      config.EDITOR_AGENT_FEATURES = ["runs"]
+    })
+    afterEach(() => {
+      config.EDITOR_AGENT_FEATURES = featuresBefore
+    })
+
+    it("is not looked into, nor the binding loaded, while runs are off", async () => {
+      config.EDITOR_AGENT_FEATURES = []
+      h.parent = PARENT
+      expect(await reserveCreditsForJobImpl(req() as never, reply() as never, JOB, PRICE)).toMatchObject({ usageLogId: LOG })
+      expect(h.parentRun).not.toHaveBeenCalled()
+      expect(h.claim).not.toHaveBeenCalled()
+    })
+
+    it("is claimed under its parent's part, beside it, before it is held, and its hold bound to the run", async () => {
+      h.parent = PARENT
+      h.parentRun.mockResolvedValue(RUN)
+      const reservation = await reserveCreditsForJobImpl(req() as never, reply() as never, JOB, PRICE)
+      expect(reservation).toMatchObject({ usageLogId: LOG })
+      expect(h.parentRun).toHaveBeenCalledWith(PARENT, "user-1")
+      expect(h.claim).toHaveBeenCalledWith(RUN, { besideKey: PARENT, userId: "user-1", credits: 110, claimKey: JOB, creditId: PRICE })
+      expect(h.claim.mock.invocationCallOrder[0]!).toBeLessThan(reserve.mock.invocationCallOrder[0]!)
+      expect(h.bind).toHaveBeenCalledWith(HANDLE, { usageLogId: LOG, creditsReserved: 110, jobId: JOB, sourceDetail: "app.nodaro.ai" })
+    })
+
+    it("of a job that is no run's is an ordinary job", async () => {
+      h.parent = PARENT
+      expect(await reserveCreditsForJobImpl(req() as never, reply() as never, JOB, PRICE)).toMatchObject({ usageLogId: LOG })
+      expect(h.claim).not.toHaveBeenCalled()
+      expect(h.bind).not.toHaveBeenCalled()
+    })
+
+    it("is refused, with nothing held, when it does not fit what is left of its parent's part or of the run", async () => {
+      h.parent = PARENT
+      h.parentRun.mockResolvedValue(RUN)
+      h.claim.mockRejectedValue(new AgentRunPartRefused(RUN.runId, "part_spent"))
+      const out = reply()
+      expect(await reserveCreditsForJobImpl(req() as never, out as never, JOB, PRICE)).toBeUndefined()
+      expect(out.statusCode).toBe(409)
+      expect(out.body).toMatchObject({ error: { code: RUN_PART_REFUSED, details: { runId: RUN.runId, reason: "part_spent" } } })
+      expect(reserve).not.toHaveBeenCalled()
+    })
+
+    it("is refused 503, never started unbound, when its parent cannot be read", async () => {
+      h.parent = PARENT
+      h.parentRun.mockRejectedValue(new AgentRunMarkError(PARENT, "its parent job could not be read"))
+      const out = reply()
+      expect(await reserveCreditsForJobImpl(req() as never, out as never, JOB, PRICE)).toBeUndefined()
+      expect(out.statusCode).toBe(503)
+      expect(out.body).toEqual(AGENT_RUN_MARK_FAILED_BODY)
+      expect(reserve).not.toHaveBeenCalled()
+    })
   })
 
   it("never binds a request whose run was not checked: a header alone, or none — nothing more priced, read or written", async () => {
@@ -228,6 +402,7 @@ describe("the reservation of a job of an agent-started editor run", () => {
     const after = await reserveCreditsForJobImpl(labelled as never, reply() as never, JOB, PRICE)
     expect(h.claim).not.toHaveBeenCalled()
     expect(h.bind).not.toHaveBeenCalled()
+    expect(h.parentRun).not.toHaveBeenCalled()
     expect(priced).not.toHaveBeenCalled()
     expect(after).toEqual(before)
     expect(h.writes).toEqual(writesWithout)

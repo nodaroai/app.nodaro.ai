@@ -1,16 +1,18 @@
 /**
  * A job of an agent-started Edit with AI run, bound to the run around its
  * hold (the route guard's reservation lane, `ee/lib/credit-guard-impl.ts`, for
- * a request whose run the server checked, `lib/editor-agent-run.ts`; and a
- * side hold such a job reserves from a worker, `ee/billing/llm-side-hold-impl.ts`).
+ * a request whose run the server checked, `lib/editor-agent-run.ts`, and for a
+ * child job such a job starts from its worker, `parentAgentRunOf`; and a side
+ * hold such a job reserves from a worker, `ee/billing/llm-side-hold-impl.ts`).
  *
  * 1. Before the hold is reserved, it is claimed for one of the run's quoted
  *    parts (`run-claims.ts`), at what it will hold. A claim refused (a job
  *    outside the plan, a part used up, the run's debit taken, the run ended, a
  *    hold of nothing) refuses the job (decided 2026-12-12): nothing of an
- *    agent's run runs unbound. Before refusing for room, the claims whose hold
- *    was refunded since (the job failed, was cancelled, or a batch was undone)
- *    are given back, and the claim is tried once more.
+ *    agent's run runs unbound. Before refusing for room, the run's claims are
+ *    brought down to what their holds were really charged (`settleClaims`: a
+ *    refunded hold's claim given back, a committed one's kept at its charge),
+ *    and the claim is tried once more.
  * 2. Once the hold stands, the claim is told the usage log that holds it, the
  *    hold is marked (`ee/billing/agent-run-cap.ts`): no settle charges it more
  *    than what was held; and the job's source detail names the app that
@@ -21,13 +23,16 @@
  * and the caller releases the hold and refuses the request. A provenance write
  * that fails is logged only: the job's charge does not depend on it.
  */
-import { RUN_PART_REFUSED, runPartRefusedBody as refusedBody, type EditorAgentRun } from "../../../lib/editor-agent-run.js"
+import { AGENT_RUN_METADATA_KEY, RUN_PART_REFUSED, agentRunMarkOf, runPartRefusedBody as refusedBody, type EditorAgentRun } from "../../../lib/editor-agent-run.js"
 import { withEditorAgentRun } from "../../../lib/job-source.js"
+import { settledCharge } from "../../../lib/usage-amount.js"
 import { supabase } from "../../../lib/supabase.js"
 import { AgentRunMarkError, markAgentRunReservation } from "../../billing/agent-run-cap.js"
-import { editorAgentRunClaims, type ClaimRefusal, type ClaimRequest, type RunClaims } from "./run-claims.js"
+import { editorAgentRunClaims, sideClaimKey, type ClaimRefusal, type ClaimRequest, type RunClaims } from "./run-claims.js"
+import { runsOn } from "./run-kinds.js"
+import { claimHoldsOf, type SettleDeps } from "./run-settle.js"
 
-export { RUN_PART_REFUSED }
+export { RUN_PART_REFUSED, sideClaimKey }
 
 /** A job of an agent's run that its quote does not cover: refused, nothing held. */
 export class AgentRunPartRefused extends Error {
@@ -57,42 +62,81 @@ export interface RunClaimHandle {
 
 export interface BindingDeps {
   claims?: () => RunClaims
-  /** The refunded ones among usage logs of `userId` (tests give their own). */
-  refundedLogs?: (userId: string, usageLogIds: readonly string[]) => Promise<ReadonlySet<string>>
+  /** The run's holds as `claimHoldsOf` reads them (tests give their own). */
+  holds?: SettleDeps["holds"]
+}
+
+/** The most marked holds one parent is read for: a full page is never taken as "none of them is a run's". */
+const PARENT_MARKS_PAGE = 5
+
+/**
+ * The agent-started run a CHILD job's parent belongs to (a step a job of the
+ * run starts from its worker, on its own hold), read from the mark on the
+ * parent's own hold; null while runs are off, or for a parent no hold of which
+ * is marked. The child is then claimed under its parent's part, as a side hold
+ * is (`claimForAgentRun` with `besideKey`), and its hold marked like its
+ * parent's, so the steps of a run's job are held to the run's quote too.
+ *
+ * One read, filtered on the mark itself (the parent's usage logs by its job,
+ * an indexed column, that carry a run's mark), so no page of the parent's other
+ * holds can hide it; tried twice. A read that fails both times, a full page,
+ * or marks naming more than one run throw `AgentRunMarkError`: a child that
+ * may be a run's is never started unbound.
+ */
+export async function parentAgentRunOf(parentJobId: string, userId: string, deps: { runsOn?: () => boolean } = {}): Promise<EditorAgentRun | null> {
+  if (!(deps.runsOn ?? runsOn)()) return null
+  const read = () =>
+    supabase
+      .from("usage_logs") // tenant-scope-ignore: the parent's own holds, each checked against the requester below
+      .select("metadata, user_id, on_behalf_of")
+      .eq("job_id", parentJobId)
+      .not(`metadata->${AGENT_RUN_METADATA_KEY}`, "is", null)
+      .limit(PARENT_MARKS_PAGE)
+  let answer = await read()
+  if (answer.error) answer = await read()
+  if (answer.error) throw new AgentRunMarkError(parentJobId, "its parent's hold could not be read")
+  const rows = (answer.data ?? []) as Array<{ metadata?: unknown; user_id?: string | null; on_behalf_of?: string | null }>
+  if (rows.length >= PARENT_MARKS_PAGE) throw new AgentRunMarkError(parentJobId, "its parent has more marked holds than one read takes")
+  const runs = new Map<string, EditorAgentRun>()
+  for (const row of rows) {
+    if (row.user_id !== userId && row.on_behalf_of !== userId) continue
+    const run = agentRunMarkOf(row.metadata)
+    if (run) runs.set(`${run.sessionId}/${run.runId}`, run)
+  }
+  if (runs.size > 1) throw new AgentRunMarkError(parentJobId, "its parent's holds name more than one run")
+  return runs.values().next().value ?? null
 }
 
 /**
- * The refunded ones among the run's own usage logs (named on its claims by this
- * server). A log is the requester's own, or one a deployment's payer holds for
- * them (`on_behalf_of`): checked after the read, as both name the requester.
+ * Brings the run's claims down to what their holds were really charged:
+ * a claim whose hold was refunded since is given back, and one whose hold was
+ * committed below it keeps only its charge (a model call charged a floor after
+ * a vendor's error, retried, fits again), and one whose job ended (or is gone)
+ * without ever holding anything is given back. A claim whose hold is still
+ * open, or not known, keeps all it claimed. Answers how many claims changed.
  */
-async function refundedLogsOf(userId: string, usageLogIds: readonly string[]): Promise<ReadonlySet<string>> {
-  if (usageLogIds.length === 0) return new Set()
-  const { data, error } = await supabase
-    .from("usage_logs") // tenant-scope-ignore: the ids are the run's own claims (written by this server), and each row is checked against the requester after the read
-    .select("id, status, user_id, on_behalf_of")
-    .in("id", [...usageLogIds])
-  if (error) throw new Error(error.message)
-  const rows = (data ?? []) as Array<{ id?: unknown; status?: unknown; user_id?: unknown; on_behalf_of?: unknown }>
-  return new Set(
-    rows
-      .filter((row) => row.status === "refunded" && typeof row.id === "string" && (row.user_id === userId || row.on_behalf_of === userId))
-      .map((row) => row.id as string),
-  )
-}
-
-/** Gives back the run's claims whose hold was refunded since: answers how many. */
-export async function releaseRefundedClaims(run: EditorAgentRun, userId: string, deps: BindingDeps = {}): Promise<number> {
+export async function settleClaims(run: EditorAgentRun, userId: string, deps: BindingDeps = {}): Promise<number> {
   const claims = (deps.claims ?? editorAgentRunClaims)()
-  const held = await claims.heldLogs(run.sessionId, run.runId)
-  const refunded = await (deps.refundedLogs ?? refundedLogsOf)(userId, held.map((h) => h.usageLogId))
-  let released = 0
-  for (const { claimKey, usageLogId } of held) {
-    if (!refunded.has(usageLogId)) continue
-    await claims.release(run.sessionId, run.runId, claimKey, usageLogId)
-    released++
+  const { holds } = await claimHoldsOf(userId, run.sessionId, run.runId, { claims: () => claims, ...(deps.holds ? { holds: deps.holds } : {}) })
+  let changed = 0
+  for (const { claimKey, credits, hold } of holds) {
+    if ("unknown" in hold) continue
+    // Its job ended (or is gone) without ever holding anything: nothing of it will be charged.
+    if ("none" in hold) {
+      await claims.release(run.sessionId, run.runId, claimKey)
+      changed++
+      continue
+    }
+    const { log } = hold
+    if (log.status === "refunded") {
+      await claims.release(run.sessionId, run.runId, claimKey, log.id)
+      changed++
+      continue
+    }
+    const charge = settledCharge(log)
+    if (log.status === "committed" && charge !== null && charge < credits && (await claims.shrink(run.sessionId, run.runId, claimKey, log.id, charge)) > 0) changed++
   }
-  return released
+  return changed
 }
 
 /**
@@ -115,13 +159,13 @@ export async function claimForAgentRun(run: EditorAgentRun, request: ClaimReques
   }
   let claim = await attempt()
   if (!claim.claimed && (claim.refused === "part_spent" || claim.refused === "total_spent")) {
-    let released = 0
+    let changed = 0
     try {
-      released = await releaseRefundedClaims(run, request.userId, deps)
+      changed = await settleClaims(run, request.userId, deps)
     } catch (err) {
-      console.warn(`[editor-agent-run] run ${run.runId}: its refunded claims could not be read: ${err instanceof Error ? err.message : String(err)}`)
+      console.warn(`[editor-agent-run] run ${run.runId}: its claims' holds could not be read: ${err instanceof Error ? err.message : String(err)}`)
     }
-    if (released > 0) claim = await attempt()
+    if (changed > 0) claim = await attempt()
   }
   if (!claim.claimed) {
     console.warn(`[editor-agent-run] a hold (${request.route ?? `beside ${request.besideKey}`}) is no part of run ${run.runId}: ${claim.refused} — refused`)

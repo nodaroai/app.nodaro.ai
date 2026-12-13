@@ -16,12 +16,13 @@ import {
 } from "../lib/editor-agent/keys.js"
 import { editorAgentRelay, neverReachedTab, type Relay, type RelayOutcome } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
-import { quoteBalanceOf, runChargeOf } from "../lib/editor-agent/run-charge.js"
+import { quoteBalanceOf } from "../lib/editor-agent/run-charge.js"
+import { runChargeRead, settleEndedRun, settleEndedRuns, type RunChargeReader } from "../lib/editor-agent/run-settle.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
 import { normalizedPlan, planHash, runPlan, runVideo, type RunPlan } from "../lib/editor-agent/run-plan.js"
 import { editorAgentRuns, isEndState, type RunQuote, type RunStore, type StartResult } from "../lib/editor-agent/run-store.js"
 import { planProblemOf, type RunPricing } from "../lib/editor-agent/run-pricing.js"
-import { jobIdsOf, priceTabQuote, quoteView, runCommandArgs, runView, serverPriced, tabQuoteOf, type RunCharge } from "../lib/editor-agent/run-wire.js"
+import { priceTabQuote, quoteView, runCommandArgs, runView, serverPriced, tabQuoteOf, type RunCharge } from "../lib/editor-agent/run-wire.js"
 import { editorAgentSessions, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
 
 /**
@@ -100,8 +101,8 @@ export interface EditorAgentInternalRunsRouteDeps {
   runs?: RunStore
   /** Whether runs are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
   runsOn?: boolean
-  /** What a run's jobs charged (tests give their own). */
-  charge?: (userId: string, jobIds: readonly string[]) => Promise<RunCharge | null>
+  /** What a run's holds charged, read from its own usage logs (tests give their own). */
+  runCharge?: RunChargeReader
   /** Whether the balance covers a quote (tests give their own). */
   balance?: (userId: string, total: number) => Promise<{ available: number | null; sufficient: boolean | null }>
   /** How the quote's parts are priced (tests give their own; by default the routes' own prices). */
@@ -113,7 +114,7 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
   const store = () => deps.store ?? editorAgentSessions()
   const relay = () => deps.relay ?? editorAgentRelay()
   const runs = () => deps.runs ?? editorAgentRuns()
-  const charge = deps.charge ?? runChargeOf
+  const runCharge = deps.runCharge ?? runChargeRead
   const balance = deps.balance ?? quoteBalanceOf
   const ownSession = ownSessionOf(store)
 
@@ -235,6 +236,8 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
       // Counted last, so a call refused above costs the session none of its allowance.
       const counted = await store().countPerMinute("runs", record.sessionId, RUNS_PER_MINUTE)
       if (!counted.ok) return sendRefusal(reply, "runs_rate_limited", { retryAfterSeconds: counted.retryAfterSeconds })
+      // What ended runs did not use is back in the limit before this quote or start is measured against it.
+      await settleEndedRuns(runs(), runCharge, record.userId, record.sessionId)
 
       if (body.action === "quote" || !quote) {
         const outcome = await relay().send(record, "run_quote", runCommandArgs.quote(plan, video), { budgetMs: COMMAND_BUDGET_MS.run_quote })
@@ -300,11 +303,18 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
       if (!record) return reply
       const ended = record.state === "ended"
       const rid = req.params.rid
-      const run = RUN_ID_PATTERN.test(rid) ? await runs().runOf(record.sessionId, rid, { afterEnd: ended }) : null
+      let run = RUN_ID_PATTERN.test(rid) ? await runs().runOf(record.sessionId, rid, { afterEnd: ended }) : null
       if (!run) return sendRefusal(reply, "run_not_found", { runId: rid })
       const live = record.state === "paired" ? await store().liveStream(record.sessionId) : null
       const tab = ended ? "ended" : record.state === "waiting" ? "waiting_for_tab" : live ? "connected" : "tab_away"
-      const charged = await charge(record.userId, jobIdsOf(run)).catch(() => null)
+      // What the run really charged, read once: from the holds this server bound to it, never job ids the panel names.
+      const read = run.settled ? null : await runCharge(record.userId, record.sessionId, rid).catch(() => null)
+      // An ended run whose charge has all settled gives back what it did not use (once), before it is shown.
+      if (!ended && read?.settled && isEndState(run.state)) {
+        const settled = await settleEndedRun(runs(), runCharge, record.userId, record.sessionId, rid, { run, charge: read })
+        if (settled && "state" in settled && (settled.state === "given_back" || settled.state === "kept")) run = (await runs().runOf(record.sessionId, rid)) ?? run
+      }
+      const charged: RunCharge | null = run.settled ? { credits: run.settled.charged, settled: true } : read ? { credits: read.credits, settled: read.settled } : null
       return send(reply, runView(run, tab, charged, query.data.feedAfter ?? 0))
     }),
   )

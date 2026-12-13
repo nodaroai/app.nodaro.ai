@@ -22,25 +22,41 @@
  *    take, on a route whose hold is its price).
  * A side hold a job of the run reserves beside its own hold (a model call it
  * makes from a worker) is claimed the same way, under its job's part
- * (`mode: beside`). Two claims at once cannot both take the last of a part or
- * of the run: each checks and counts in the same step. A claim is kept per
- * job (or side hold), so a reservation made again for the same job is
- * answered `replayed` (first, whatever happened to the run since) and counted
- * once; the usage log that holds it is attached once reserved, so a claim whose
- * hold was refunded can be found and given back (`release`). Only the request
- * that made a claim gives it back on its error path, and never one named on a
- * hold that stands.
+ * (`mode: beside`), with the same room checks; it does NOT need the run or the
+ * session still going: a job admitted under the run may finish its work after
+ * the run was interrupted or the session ended, within what the run was
+ * quoted (decided 2026-12-13). Once the run's charge was settled
+ * (`run-settle.ts`) nothing more is claimed for it. Two claims at once cannot
+ * both take the last of a part or of the run: each checks and counts in the
+ * same step. A claim is kept per job (or side hold), so a reservation made
+ * again for the same job is answered `replayed` (first, whatever happened to
+ * the run since) and counted once; the usage log that holds it is attached
+ * once reserved, so a claim whose hold was refunded can be found and given
+ * back (`release`), and one whose hold was committed below it kept at its
+ * charge (`shrink`). Only the request that made a claim gives it back on its
+ * error path, and never one named on a hold that stands.
  *
  * The script reads the run store's own fields (`run-scripts.ts`): a run's
  * `r:<runId>:state`, `r:<runId>:meta` (its quote's priced parts and total, and
- * who started it) and `r:<runId>:reserved` (what is debited for it now).
+ * who started it), `r:<runId>:reserved` (what is debited for it now) and
+ * `r:<runId>:settled`.
  *
  * The claims live in one hash beside the session's runs (`<runs key>:claims`),
- * kept no longer than the session. Its fields, per run:
+ * kept as long as the session's runs are (a run read after its session ended
+ * still reads its charge from them). Its fields, per run:
  *   <runId>:t                     the holds claimed for the run
  *   <runId>:p:<part>              the holds claimed under a part
- *   <runId>:c:<claimKey>          "<part>|<credits>|<usageLogId or ''>": one claim
+ *   <runId>:c:<claimKey>          "<part>|<credits>|<usageLogId or ''>|<job or ''>":
+ *                                 one claim (the job: what a side hold or a
+ *                                 step is beside)
+ *   <runId>:v                     the claims' version: moved by every claim,
+ *                                 attach, release and shrink, so a give-back
+ *                                 read before one of them changes nothing;
+ *                                 mirrored in the runs hash (`r:<runId>:cv`) in
+ *                                 the same step, so a lost claims hash is never
+ *                                 read as a run that claimed nothing
  */
+import { createHash } from "node:crypto"
 import { EditorAgentStoreError } from "./errors.js"
 import { RUN_ID_PATTERN, SESSION_ID_PATTERN, editorAgentNamespace, keysFor } from "./keys.js"
 import { EXTRA_PART, runPartsOfRoute } from "./run-parts.js"
@@ -48,8 +64,33 @@ import type { RunState } from "./run-store.js"
 import type { EditorAgentRedis } from "./sessions.js"
 import { editorAgentRedis } from "./store-client.js"
 
+/** The claim key of a side hold of `jobId` under its key: one claim per side hold, found again from the hold itself. */
+export function sideClaimKey(jobId: string, holdKey: string): string {
+  return `s-${createHash("sha256").update(`${jobId}:${holdKey}`).digest("hex").slice(0, 48)}`
+}
+
 /** The states of a run that is going: its jobs are the run's. Waiting for the person, or ended, it starts none. */
 export const LIVE_RUN_STATES: ReadonlySet<RunState> = new Set<RunState>(["starting", "reading", "listening", "working", "awaiting_answer"])
+
+/**
+ * One claim's value, read and written the same way by every script:
+ * "<part>|<credits>|<usageLogId or ''>|<the job a side hold or step is beside, or ''>".
+ */
+const CLAIM_VALUE_LUA = `
+local function parse(v)
+  local fields = {}
+  for field in string.gmatch(v .. '|', '([^|]*)|') do fields[#fields + 1] = field end
+  return fields[1] or '', tonumber(fields[2] or '') or 0, fields[3] or '', fields[4] or ''
+end
+local function pack(part, credits, log, job) return part .. '|' .. credits .. '|' .. log .. '|' .. job end
+-- Every change to a run's claims moves their version in the claims hash AND its mirror in the runs hash (in the same
+-- step): a claims hash lost while the run's record stands (an eviction) never reads as "no claims" to a give-back.
+local function moved(claimsKey, runsKey, rid)
+  redis.call('HINCRBY', claimsKey, rid .. ':v', 1)
+  -- Never makes a runs hash that is gone (it would live without an expiry).
+  if redis.call('EXISTS', runsKey) == 1 then redis.call('HINCRBY', runsKey, 'r:' .. rid .. ':cv', 1) end
+end
+`
 
 /**
  * KEYS: session, runs, claims. ARGV: now (ms), run id, user id, the hold's
@@ -59,41 +100,39 @@ export const LIVE_RUN_STATES: ReadonlySet<RunState> = new Set<RunState>(["starti
  * {'replayed', part, credits}, or a refusal: {'session_closed'}, {'not_live'},
  * {'zero_hold'}, {'not_in_plan'}, {'part_spent'}, {'total_spent'}.
  */
-export const RUN_CLAIM_SCRIPT = `
+export const RUN_CLAIM_SCRIPT = `${CLAIM_VALUE_LUA}
 local rid = ARGV[2]
 local function num(v) return tonumber(v or '') or 0 end
-local function split(v)
-  local a, b = string.find(v, '|', 1, true)
-  if not a then return v, 0 end
-  local rest = string.sub(v, b + 1)
-  local c = string.find(rest, '|', 1, true)
-  return string.sub(v, 1, a - 1), tonumber(c and string.sub(rest, 1, c - 1) or rest) or 0
-end
 -- A claim made already for this job (a reservation made again) is answered as it is, FIRST: whatever has
 -- happened to the run or the session since, the hold it counts stands, and is never refused or counted twice.
 local claimField = rid .. ':c:' .. ARGV[5]
 local prior = redis.call('HGET', KEYS[3], claimField)
 if prior then
-  local part, credits = split(prior)
+  local part, credits = parse(prior)
   return {'replayed', part, tostring(credits)}
 end
+local beside = ARGV[7] == 'beside'
 local s = redis.call('HMGET', KEYS[1], 'state', 'expiresAt')
-if s[1] ~= 'paired' then return {'session_closed'} end
 local left = (tonumber(s[2] or '') or 0) - tonumber(ARGV[1])
-if left <= 0 then return {'session_closed'} end
+-- A job's own hold needs the session open and the run going. A side hold of a job admitted under the run does not:
+-- the job's work may finish within the run's quoted room after the run or the session ended (its budget still holds).
+if not beside and (s[1] ~= 'paired' or left <= 0) then return {'session_closed'} end
 local LIVE = {${[...LIVE_RUN_STATES].map((state) => `${state} = true`).join(", ")}}
 local state = redis.call('HGET', KEYS[2], 'r:' .. rid .. ':state')
 local raw = redis.call('HGET', KEYS[2], 'r:' .. rid .. ':meta')
-if not state or not LIVE[state] or not raw then return {'not_live'} end
+if not state or not raw then return {'not_live'} end
+if not beside and not LIVE[state] then return {'not_live'} end
+-- A run whose charge was settled (what it did not use given back to the limit) takes no more holds.
+if redis.call('HGET', KEYS[2], 'r:' .. rid .. ':settled') then return {'not_live'} end
 local ok, meta = pcall(cjson.decode, raw)
 if not ok or type(meta) ~= 'table' or type(meta.by) ~= 'table' or meta.by.userId ~= ARGV[3] or type(meta.quote) ~= 'table' then return {'not_live'} end
 local credits = tonumber(ARGV[4])
 if not credits or credits <= 0 then return {'zero_hold'} end
 local candidates = {}
-if ARGV[7] == 'beside' then
+if beside then
   local job = redis.call('HGET', KEYS[3], rid .. ':c:' .. ARGV[8])
   if not job then return {'not_in_plan'} end
-  local part = split(job)
+  local part = parse(job)
   candidates[1] = part
 else
   for i = 8, #ARGV do candidates[#candidates + 1] = ARGV[i] end
@@ -131,25 +170,28 @@ if not chosen then return {'part_spent'} end
 if num(redis.call('HGET', KEYS[3], rid .. ':t')) + credits > reserved then return {'total_spent'} end
 redis.call('HINCRBY', KEYS[3], rid .. ':p:' .. chosen, credits)
 redis.call('HINCRBY', KEYS[3], rid .. ':t', credits)
-redis.call('HSET', KEYS[3], claimField, chosen .. '|' .. credits .. '|')
-redis.call('PEXPIRE', KEYS[3], math.floor(left))
+-- A side hold or a step names the job it is beside: its hold can be found through that job if its request dies
+-- before the hold is named on the claim.
+redis.call('HSET', KEYS[3], claimField, pack(chosen, credits, '', beside and ARGV[8] or ''))
+moved(KEYS[3], KEYS[2], rid)
+-- Kept as long as the session's record (an ended session's runs are read for the hour it is kept).
+local ttl = redis.call('PTTL', KEYS[2])
+local keepFor = math.max(math.floor(left), tonumber(ttl) or 0)
+if keepFor > 0 then redis.call('PEXPIRE', KEYS[3], keepFor) end
 return {'claimed', chosen, tostring(credits)}
 `
 
 /**
- * Names the usage log that holds a claim, once reserved. KEYS: claims.
+ * Names the usage log that holds a claim, once reserved. KEYS: claims, runs.
  * ARGV: run id, claim key, usage log id. Answers {'attached'} or {'none'}.
  */
-export const RUN_ATTACH_SCRIPT = `
+export const RUN_ATTACH_SCRIPT = `${CLAIM_VALUE_LUA}
 local field = ARGV[1] .. ':c:' .. ARGV[2]
 local prior = redis.call('HGET', KEYS[1], field)
 if not prior then return {'none'} end
-local a = string.find(prior, '|', 1, true)
-if not a then return {'none'} end
-local rest = string.sub(prior, a + 1)
-local c = string.find(rest, '|', 1, true)
-local head = c and string.sub(prior, 1, a + c - 1) or prior
-redis.call('HSET', KEYS[1], field, head .. '|' .. ARGV[3])
+local part, credits, _, job = parse(prior)
+redis.call('HSET', KEYS[1], field, pack(part, credits, ARGV[3], job))
+moved(KEYS[1], KEYS[2], ARGV[1])
 return {'attached'}
 `
 
@@ -158,27 +200,45 @@ return {'attached'}
  * Only a claim no usage log is named on yet (its hold never stood), or one
  * whose named usage log is the one given (a hold its caller confirmed refunded,
  * or the hold this very request made and is releasing): a claim whose hold
- * stands is never freed by another request's error. KEYS: claims. ARGV: run
- * id, claim key, the usage log the caller releases (or ''). Answers
+ * stands is never freed by another request's error. KEYS: claims, runs. ARGV:
+ * run id, claim key, the usage log the caller releases (or ''). Answers
  * {'released'}, {'held'} (named on another usage log: kept) or {'none'}.
  */
-export const RUN_RELEASE_SCRIPT = `
+export const RUN_RELEASE_SCRIPT = `${CLAIM_VALUE_LUA}
 local field = ARGV[1] .. ':c:' .. ARGV[2]
 local prior = redis.call('HGET', KEYS[1], field)
 if not prior then return {'none'} end
-local a = string.find(prior, '|', 1, true)
-if a then
-  local part = string.sub(prior, 1, a - 1)
-  local rest = string.sub(prior, a + 1)
-  local c = string.find(rest, '|', 1, true)
-  local credits = tonumber(c and string.sub(rest, 1, c - 1) or rest) or 0
-  local log = c and string.sub(rest, c + 1) or ''
-  if log ~= '' and log ~= ARGV[3] then return {'held'} end
-  redis.call('HINCRBY', KEYS[1], ARGV[1] .. ':p:' .. part, -credits)
-  redis.call('HINCRBY', KEYS[1], ARGV[1] .. ':t', -credits)
-end
+local part, credits, log = parse(prior)
+if log ~= '' and log ~= ARGV[3] then return {'held'} end
+redis.call('HINCRBY', KEYS[1], ARGV[1] .. ':p:' .. part, -credits)
+redis.call('HINCRBY', KEYS[1], ARGV[1] .. ':t', -credits)
 redis.call('HDEL', KEYS[1], field)
+moved(KEYS[1], KEYS[2], ARGV[1])
 return {'released'}
+`
+
+/**
+ * Brings a claim down to what its hold was charged, once its usage log is
+ * committed below the hold: the rest of its room goes back to its part and the
+ * run. Never below the charge, never for another usage log than the claim's
+ * (an unnamed claim is named with it), and once (a second call finds nothing to
+ * take). KEYS: claims, runs. ARGV: run id, claim key, usage log id, the charge.
+ * Answers {'shrunk', back}, {'kept'} or {'none'}.
+ */
+export const RUN_SHRINK_SCRIPT = `${CLAIM_VALUE_LUA}
+local field = ARGV[1] .. ':c:' .. ARGV[2]
+local prior = redis.call('HGET', KEYS[1], field)
+if not prior then return {'none'} end
+local part, credits, log, job = parse(prior)
+if log ~= '' and log ~= ARGV[3] then return {'kept'} end
+local charged = tonumber(ARGV[4])
+if not charged or charged < 0 or charged >= credits then return {'kept'} end
+local back = credits - charged
+redis.call('HINCRBY', KEYS[1], ARGV[1] .. ':p:' .. part, -back)
+redis.call('HINCRBY', KEYS[1], ARGV[1] .. ':t', -back)
+redis.call('HSET', KEYS[1], field, pack(part, charged, ARGV[3], job))
+moved(KEYS[1], KEYS[2], ARGV[1])
+return {'shrunk', tostring(back)}
 `
 
 export type ClaimRefusal = "session_closed" | "not_live" | "zero_hold" | "not_in_plan" | "part_spent" | "total_spent" | "not_a_run_route"
@@ -199,6 +259,20 @@ export interface ClaimRequest {
   besideKey?: string
 }
 
+/** A run's claims as read at once, and their version. */
+export interface ClaimSnapshot {
+  version: number
+  claims: Array<{
+    claimKey: string
+    part: string
+    credits: number
+    /** The usage log that holds the claim; null while none is named. */
+    usageLogId: string | null
+    /** The job a side hold or a step is beside (a job's own claim: null). */
+    besideJob: string | null
+  }>
+}
+
 export interface RunClaims {
   claim(sessionId: string, runId: string, request: ClaimRequest): Promise<ClaimResult>
   /** Names the usage log that holds a claim; false when the claim is gone. */
@@ -211,6 +285,10 @@ export interface RunClaims {
   release(sessionId: string, runId: string, claimKey: string, usageLogId?: string): Promise<void>
   /** The run's claims whose usage log is named: to find those whose hold was refunded. */
   heldLogs(sessionId: string, runId: string): Promise<Array<{ claimKey: string; usageLogId: string }>>
+  /** Brings a claim down to its hold's charge (`RUN_SHRINK_SCRIPT`): the room it gave back, 0 when none. */
+  shrink(sessionId: string, runId: string, claimKey: string, usageLogId: string, charged: number): Promise<number>
+  /** Every claim of the run, with the usage log named on it (null: none yet), and the claims' version (it moves on every change). */
+  snapshot(sessionId: string, runId: string): Promise<ClaimSnapshot>
   /** The claims hash of a session (tests). */
   keyOf(sessionId: string): string
 }
@@ -254,12 +332,35 @@ export function createRunClaims(opts: { redis: () => Promise<EditorAgentRedis>; 
     },
     async attach(sessionId, runId, claimKey, usageLogId) {
       if (!valid(sessionId, runId, claimKey) || !UUID.test(usageLogId)) return false
-      const [outcome] = await evalScript(RUN_ATTACH_SCRIPT, [keyOf(sessionId)], [runId, claimKey, usageLogId])
+      const [outcome] = await evalScript(RUN_ATTACH_SCRIPT, [keyOf(sessionId), keys.runs(sessionId)], [runId, claimKey, usageLogId])
       return outcome === "attached"
     },
     async release(sessionId, runId, claimKey, usageLogId) {
       if (!valid(sessionId, runId, claimKey)) return
-      await evalScript(RUN_RELEASE_SCRIPT, [keyOf(sessionId)], [runId, claimKey, usageLogId && UUID.test(usageLogId) ? usageLogId : ""])
+      await evalScript(RUN_RELEASE_SCRIPT, [keyOf(sessionId), keys.runs(sessionId)], [runId, claimKey, usageLogId && UUID.test(usageLogId) ? usageLogId : ""])
+    },
+    async shrink(sessionId, runId, claimKey, usageLogId, charged) {
+      if (!valid(sessionId, runId, claimKey) || !UUID.test(usageLogId) || !Number.isSafeInteger(charged) || charged < 0) return 0
+      const [outcome, back] = await evalScript(RUN_SHRINK_SCRIPT, [keyOf(sessionId), keys.runs(sessionId)], [runId, claimKey, usageLogId, charged])
+      return outcome === "shrunk" ? Number(back ?? 0) : 0
+    },
+    async snapshot(sessionId, runId) {
+      if (!SESSION_ID_PATTERN.test(sessionId) || !RUN_ID_PATTERN.test(runId)) return { version: 0, claims: [] }
+      const all = await io((r) => r.hgetall(keyOf(sessionId)))
+      const prefix = `${runId}:c:`
+      const claims: ClaimSnapshot["claims"] = []
+      for (const [field, value] of Object.entries(all ?? {})) {
+        if (!field.startsWith(prefix)) continue
+        const [part = "", credits = "0", usageLogId = "", besideJob = ""] = String(value).split("|")
+        claims.push({
+          claimKey: field.slice(prefix.length),
+          part,
+          credits: Number(credits) || 0,
+          usageLogId: UUID.test(usageLogId) ? usageLogId : null,
+          besideJob: UUID.test(besideJob) ? besideJob : null,
+        })
+      }
+      return { version: Number(all?.[`${runId}:v`] ?? 0) || 0, claims }
     },
     async heldLogs(sessionId, runId) {
       if (!SESSION_ID_PATTERN.test(sessionId) || !RUN_ID_PATTERN.test(runId)) return []

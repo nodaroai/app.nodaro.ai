@@ -2,7 +2,8 @@
  * The run label seam (lib/editor-agent-run.ts): a request's run is what the
  * registered verifier kept for that very request, and nothing else. Without a
  * verifier, or without the header, nothing is asked; a body cannot name a run;
- * a run that cannot be checked refuses the request before its route runs.
+ * a label refused (or a run that cannot be checked) refuses a run part's route
+ * before it runs, and any other route where it would reserve a hold.
  */
 import Fastify, { type FastifyInstance } from "fastify"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -12,8 +13,10 @@ import {
   agentRunMarkOf,
   agentRunMetadataOf,
   editorAgentRunOf,
+  editorAgentRunAtHold,
   registerEditorAgentRunHook,
   registerEditorAgentRunVerifier,
+  runPartRefusedBody,
   type EditorAgentRun,
 } from "../editor-agent-run.js"
 import { EDITOR_RUN_HEADER } from "../editor-agent-headers.js"
@@ -102,6 +105,39 @@ describe("a request's agent-started editor run", () => {
     expect(res.statusCode).toBe(503)
     expect(res.json().error.code).toBe("store_unavailable")
     expect(handler).not.toHaveBeenCalled()
+  })
+
+  it("lets a request whose label was refused on a route no run part is started on go on, and keeps the refusal for where it would hold", async () => {
+    const seen: unknown[] = []
+    const app = Fastify({ logger: false })
+    registerEditorAgentRunHook(app)
+    app.get("/v1/read", async (req) => {
+      seen.push(await editorAgentRunAtHold(req))
+      return { run: editorAgentRunOf(req) }
+    })
+    await app.ready()
+    registerEditorAgentRunVerifier(async () => ({ refused: "not_live", runId: RUN.runId, atOnce: false }))
+    const refused = await app.inject({ method: "GET", url: "/v1/read", headers: { [EDITOR_RUN_HEADER]: LABEL } })
+    registerEditorAgentRunVerifier(async () => {
+      throw new EditorAgentRunUnverifiable(new Error("store down"), false)
+    })
+    const unverifiable = await app.inject({ method: "GET", url: "/v1/read", headers: { [EDITOR_RUN_HEADER]: LABEL } })
+    const plain = await app.inject({ method: "GET", url: "/v1/read" })
+    await app.close()
+    // A read, an upload, the panel's own reports: they reserve nothing, so they go on.
+    expect([refused.statusCode, unverifiable.statusCode, plain.statusCode]).toEqual([200, 200, 200])
+    expect(refused.json()).toEqual({ run: null })
+    expect(seen).toEqual([{ refused: { refused: "not_live", runId: RUN.runId, atOnce: false } }, { unverifiable: true }, null])
+  })
+
+  it("says why in a sentence of its own for every reason", () => {
+    const reasons = ["not_in_plan", "part_spent", "total_spent", "zero_hold", "not_live", "session_closed", "not_this_panel", "not_a_run_route"]
+    const messages = reasons.map((reason) => runPartRefusedBody(RUN.runId, reason).error.message)
+    expect(new Set(messages).size).toBe(reasons.length)
+    for (const message of messages) expect(message).toMatch(/, so it was not started\. Nothing was charged\.$/)
+    expect(runPartRefusedBody(RUN.runId, "not_live").error.message).toMatch(/is not going/)
+    expect(runPartRefusedBody(RUN.runId, "session_closed").error.message).toMatch(/session .* has ended/)
+    expect(runPartRefusedBody(RUN.runId, "something_new").error).toMatchObject({ code: "run_part_refused", details: { reason: "something_new" } })
   })
 
   it("cannot be named by a body, or by a run's mark a client sends: only the header, through the verifier", async () => {

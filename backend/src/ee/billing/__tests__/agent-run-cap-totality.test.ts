@@ -78,7 +78,7 @@ describe("an agent-started run's job is never charged more than its hold", () =>
     expect(claimed).toBeLessThan(reserved)
     expect(bound).toBeGreaterThan(reserved)
     expect(bound).toBeLessThan(body.indexOf("return reservation"))
-    expect(body).toContain("editorAgentRunOf(req)")
+    expect(body).toContain("editorAgentRunAtHold(req)")
   })
 
   it("a side hold of a run's job is claimed before it is reserved, and bound before it is answered", () => {

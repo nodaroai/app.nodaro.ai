@@ -60,7 +60,7 @@ export const PRICED_PARTS = [
 ]
 
 export interface RunsApp extends TestApp {
-  charges: Array<{ userId: string; jobIds: readonly string[] }>
+  charges: Array<{ userId: string; sessionId: string; runId: string }>
 }
 
 export async function runsApp(
@@ -71,7 +71,8 @@ export async function runsApp(
     relayOf?: (real: Relay) => Relay
     /** Wraps the run store the agent's run routes use (the panel's routes and the tests read the real one). */
     runsOf?: (real: RunStore) => RunStore
-    charge?: RunCharge | null
+    /** What a run's holds charged, as the server reads it from the run's own usage logs (default: 12 so far, not all settled: nothing given back). */
+    charge?: RunCharge | null | ((runId: string) => RunCharge | null)
   } = {},
 ): Promise<RunsApp> {
   const charges: RunsApp["charges"] = []
@@ -82,16 +83,18 @@ export async function runsApp(
     // The tab's routes read whether runs are on at each request (EDITOR_AGENT_FEATURES), as the kill switch does.
     await app.register(editorAgentRoutes, { store: deps.store, relay: deps.relay, runs: deps.runs })
     await app.register(editorAgentInternalRoutes, { store: deps.store, relay, crew: true, runs: deps.runs, runsOn })
-    await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn })
+    const runCharge = async (userId: string, sessionId: string, runId: string) => {
+      charges.push({ userId, sessionId, runId })
+      const charge = typeof opts.charge === "function" ? opts.charge(runId) : opts.charge === undefined ? { credits: 12, settled: false } : opts.charge
+      return charge ? { ...charge, version: 0 } : null
+    }
+    await app.register(editorAgentRunsRoutes, { store: deps.store, runs: deps.runs, runsOn, runCharge })
     await app.register(editorAgentInternalRunsRoutes, {
       store: deps.store,
       relay,
       runs: opts.runsOf ? opts.runsOf(deps.runs) : deps.runs,
       runsOn,
-      charge: async (userId: string, jobIds: readonly string[]) => {
-        charges.push({ userId, jobIds })
-        return opts.charge === undefined ? { credits: 12, settled: true } : opts.charge
-      },
+      runCharge,
       balance: async (_userId: string, total: number) => ({ available: 500, sufficient: total <= 500 }),
       pricing: TEST_PRICING,
     })

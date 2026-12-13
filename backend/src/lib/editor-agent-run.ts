@@ -18,13 +18,17 @@
  *
  * A label is dropped (the request goes on exactly as without the header)
  * only where it cannot name a run of this person's: runs are off, the request
- * is not the person's own sign-in, the label is not `<sessionId>/<runId>`, or
- * the route is no part of a run. Any other label that does not check out (a
- * run that ended or was never made, a session that ended, a wrong panel
- * secret) refuses the request `409 run_part_refused`: the caller chose to name
- * a run, and a job of an agent's run never runs outside it. A run that cannot
- * be checked at all (the store does not answer) is refused `503`. Both before
- * the route runs, so nothing is held.
+ * is not the person's own sign-in, or the label is not `<sessionId>/<runId>`.
+ * Any other label that does not check out (a run that ended or was never made,
+ * a session that ended, a wrong panel secret), and one that checks out on a
+ * route no part of a run is started on, refuses the request
+ * `409 run_part_refused` WHERE A HOLD WOULD BE RESERVED: the caller chose to
+ * name a run, and nothing of an agent's run is held outside it. A request that
+ * reserves nothing (a read, an upload, the panel's own reports) goes on. On a
+ * route a run's part is started on, the refusal comes before the route runs;
+ * on any other, at the route's reservation, before anything is held. A run
+ * that cannot be checked at all (the store does not answer) is refused `503`
+ * the same way.
  *
  * What a checked run means for the request is read through
  * {@link editorAgentRunOf}: the job's provenance names the app that started the
@@ -47,10 +51,11 @@ export interface EditorAgentRun {
   readonly appId: string
 }
 
-/** A label refused: why, and the run it named when it could be read. */
+/** A label refused: why, the run it named when it could be read, and whether to answer before the route runs (a run part's route). */
 export interface EditorAgentRunRefused {
   readonly refused: string
   readonly runId: string | null
+  readonly atOnce?: boolean
 }
 
 /**
@@ -62,20 +67,37 @@ export type EditorAgentRunVerifier = (req: FastifyRequest, label: string) => Pro
 /** The code a job of an agent's run is refused with when the run does not cover it (here, or at its hold). */
 export const RUN_PART_REFUSED = "run_part_refused"
 
+/** Why a step of an agent's run was refused, in a sentence of its own for each reason. */
+const REFUSED_BECAUSE: Readonly<Record<string, string>> = {
+  not_in_plan: "This step is not part of the plan the agent's Edit with AI run was quoted for",
+  part_spent: "This step would hold more than what is left of its part of the agent's Edit with AI run's quote",
+  total_spent: "This step would hold more than what is left of what the agent's Edit with AI run was allowed",
+  zero_hold: "This step holds nothing, and every step of an agent's Edit with AI run must hold what it may cost",
+  not_live: "The agent's Edit with AI run this step names is not going (it ended, or it was never started)",
+  session_closed: "The editor session of the agent's Edit with AI run this step names has ended",
+  not_this_panel: "This step names an agent's Edit with AI run without the editor tab's key for that session",
+  not_a_run_route: "This step names an agent's Edit with AI run, but no part of a run is made this way",
+}
+
 /** The answer to a refused job of an agent's run (409). No credit figure is stated. */
 export function runPartRefusedBody(runId: string | null, reason: string) {
+  const because = REFUSED_BECAUSE[reason] ?? "This step is not part of what the agent's Edit with AI run was quoted and allowed for"
   return {
     error: {
       code: RUN_PART_REFUSED,
-      message: "This step is not part of what the agent's Edit with AI run was quoted and allowed for, so it was not started. Nothing was charged.",
+      message: `${because}, so it was not started. Nothing was charged.`,
       details: { runId, reason },
     },
   }
 }
 
-/** The run could not be checked (its store did not answer): the request is refused, never run unchecked. */
+/** The run could not be checked (its store did not answer): the request is refused where it would hold, never run unchecked. */
 export class EditorAgentRunUnverifiable extends Error {
-  constructor(cause?: unknown) {
+  constructor(
+    cause?: unknown,
+    /** Answer before the route runs (a run part's route); otherwise at its reservation. */
+    readonly atOnce = true,
+  ) {
     super("The editor agent's run could not be checked")
     this.name = "EditorAgentRunUnverifiable"
     if (cause !== undefined) (this as { cause?: unknown }).cause = cause
@@ -92,15 +114,57 @@ export const EDITOR_RUN_UNVERIFIABLE_BODY = {
 
 let verifier: EditorAgentRunVerifier | null = null
 const checked = new WeakMap<FastifyRequest, EditorAgentRun>()
+/** A label refused on a route that is no run part's: answered where the request would hold (`editorAgentRunAtHold`). */
+const refusedLater = new WeakMap<FastifyRequest, EditorAgentRunRefused | { unverifiable: true }>()
+/** Every request whose label the hook asked the verifier about (whatever it answered). */
+const considered = new WeakSet<FastifyRequest>()
 
 /** The deployment's verifier (the composition root registers it; null removes it). */
 export function registerEditorAgentRunVerifier(fn: EditorAgentRunVerifier | null): void {
   verifier = fn
 }
 
-/** The run this request belongs to, as checked; null for every request whose label was absent or dropped. */
+/** The run this request belongs to, as checked; null for every request whose label was absent, dropped or refused. */
 export function editorAgentRunOf(req: FastifyRequest): EditorAgentRun | null {
   return checked.get(req) ?? null
+}
+
+/** What a request's run label says where the request reserves a hold. */
+export type EditorAgentRunAtHold = { run: EditorAgentRun } | { refused: EditorAgentRunRefused } | { unverifiable: true } | null
+
+/**
+ * The run label of a request where it reserves a hold: the run it checked out
+ * as; a refusal, or a run that could not be checked, to answer there (a route
+ * no run part is started on goes on until then: it may reserve nothing); or
+ * null (no label, or one dropped). A labelled request the hook never saw (a
+ * route outside its reach) is checked here, by the same verifier, so no label
+ * is ever silently dropped at a hold.
+ */
+export async function editorAgentRunAtHold(req: FastifyRequest): Promise<EditorAgentRunAtHold> {
+  const run = checked.get(req)
+  if (run) return { run }
+  const later = refusedLater.get(req)
+  if (later) return "unverifiable" in later ? { unverifiable: true } : { refused: later }
+  if (considered.has(req)) return null
+  const verify = verifier
+  if (!verify) return null
+  const label = firstHeaderValue(req.headers[EDITOR_RUN_HEADER] as string | string[] | undefined)
+  if (!label) return null
+  considered.add(req)
+  try {
+    const verdict = await verify(req, label)
+    if (!verdict) return null
+    if ("refused" in verdict) {
+      refusedLater.set(req, verdict)
+      return { refused: verdict }
+    }
+    checked.set(req, verdict)
+    return { run: verdict }
+  } catch (err) {
+    if (!(err instanceof EditorAgentRunUnverifiable)) throw err
+    refusedLater.set(req, { unverifiable: true })
+    return { unverifiable: true }
+  }
 }
 
 const firstHeaderValue = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v)
@@ -114,15 +178,24 @@ export async function checkEditorAgentRun(req: FastifyRequest, reply: FastifyRep
   if (!verify) return undefined
   const label = firstHeaderValue(req.headers[EDITOR_RUN_HEADER] as string | string[] | undefined)
   if (!label) return undefined
+  considered.add(req)
   let run: EditorAgentRun | EditorAgentRunRefused | null
   try {
     run = await verify(req, label)
   } catch (err) {
     if (!(err instanceof EditorAgentRunUnverifiable)) throw err
+    if (!err.atOnce) {
+      refusedLater.set(req, { unverifiable: true })
+      return undefined
+    }
     console.warn(`[editor-agent-run] ${req.method} ${req.url.split("?")[0]}: the run could not be checked — refused`)
     return reply.status(503).header("retry-after", "2").send(EDITOR_RUN_UNVERIFIABLE_BODY)
   }
   if (run && "refused" in run) {
+    if (run.atOnce === false) {
+      refusedLater.set(req, run)
+      return undefined
+    }
     console.warn(`[editor-agent-run] ${req.method} ${req.url.split("?")[0]}: a run label that does not check out (${run.refused}) — refused`)
     return reply.status(409).send(runPartRefusedBody(run.runId, run.refused))
   }

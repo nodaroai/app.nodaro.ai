@@ -205,7 +205,7 @@ describe("starting a quoted plan within the person's limit", () => {
     expect(command.args).toMatchObject({ awaitingPerson: false, limit: { set: true, credits: 100, spent: 60, left: 40 } })
     expect(command.budgetMs).toBeLessThanOrEqual(tabBudgetMs(COMMAND_BUDGET_MS.run_start))
     const runId = res.json().runId as string
-    expect((await report(t, tab, runId, { seq: 1, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(204)
+    expect((await report(t, tab, runId, { seq: 1, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(200)
     const second = await quoted(t, tab)
     expect(second).toMatchObject({ limit: { set: true, left: 40 }, withinLimit: false })
     expect((await started(t, tab, second.quoteId, { ok: true, result: { asking: true } })).res.json()).toMatchObject({ state: "awaiting_person" })
@@ -324,7 +324,7 @@ describe("a start or an answer whose outcome the relay could not tell", () => {
     expect(busy.json().error).toMatchObject({ code: "run_busy", details: { runId } })
     expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(80)
     // Once it ended, the next 80 does not fit the 20 left: it waits for the person, with nothing debited.
-    expect((await report(t, tab, runId, { seq: 2, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(204)
+    expect((await report(t, tab, runId, { seq: 2, state: "done", jobIds: ["00000000-0000-4000-8000-00000000000a"] })).statusCode).toBe(200)
     const third = await quoted(t, tab, TAB_QUOTE_80)
     expect((await started(t, tab, third.quoteId, { ok: true, result: { asking: true } })).res.json()).toMatchObject({ state: "awaiting_person" })
     expect((await t.runs.sessionRuns(tab.sessionId)).limit).toMatchObject({ credits: 100, spent: 80 })
@@ -585,9 +585,10 @@ describe("following a run", () => {
       working: ["captions"],
       feed: [body.feed[1]],
       batches: body.batches,
-      charged: { credits: 12, settled: true },
+      // What the server read from the run's own usage logs, never the job ids the panel reports.
+      charged: { credits: 12, settled: false },
     })
-    expect(t.charges.at(-1)).toEqual({ userId: "00000000-0000-4000-8000-000000000001", jobIds })
+    expect(t.charges.at(-1)).toEqual({ userId: "00000000-0000-4000-8000-000000000001", sessionId: tab.sessionId, runId })
   })
 
   it("another session's run, another account's or another app's session is not found", async () => {

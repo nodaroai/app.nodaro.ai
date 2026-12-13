@@ -217,7 +217,7 @@ describe("a run after its session ended", () => {
 
     const read = await agentInject(t, { method: "GET", url: runUrl }, { scopes: ["editor:read"] })
     expect(read.statusCode, read.body).toBe(200)
-    expect(read.json()).toMatchObject({ runId, state: "interrupted", reason: "session_ended", tab: "ended", quoted: 60, charged: { credits: 12, settled: true } })
+    expect(read.json()).toMatchObject({ runId, state: "interrupted", reason: "session_ended", tab: "ended", quoted: 60, charged: { credits: 12, settled: false } })
     const view = await agentInject(t, { method: "GET", url: `/v1/editor-agent/internal/sessions/${tab.sessionId}` })
     expect(view.json()).toMatchObject({ state: "ended", run: { runId, state: "interrupted" }, personRun: false })
     // Another app or another account finds no session.

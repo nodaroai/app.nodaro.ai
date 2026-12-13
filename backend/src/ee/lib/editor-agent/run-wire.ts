@@ -213,13 +213,7 @@ export function serverPriced(quote: RunQuote): boolean {
   return Array.isArray(quote.unpriced) && quote.parts.every((part) => typeof part.price === "object" && part.price !== null)
 }
 
-/** The jobs a run's report names (at most `RUN_JOB_IDS_MAX`, each once). */
-export function jobIdsOf(record: RunRecord): string[] {
-  const ids = record.report?.jobIds
-  return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === "string" && UUID.test(id)))].slice(0, RUN_JOB_IDS_MAX) : []
-}
-
-/** What a run charged: the sum of its own jobs' charges, and whether every one has settled. */
+/** What a run charged (read from the holds this server bound to it), and whether all of it has settled. */
 export interface RunCharge {
   credits: number
   settled: boolean
