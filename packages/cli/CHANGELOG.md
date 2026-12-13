@@ -1,5 +1,18 @@
 # @nodaro/cli
 
+## 1.58.1
+
+### Patch Changes
+
+- e59049f: `nodaro media mask-composite` takes `--fill solid` (the masked area becomes one flat mid grey; two URLs, no foreground, like `pixelate` and `blur`), and `--blur-strength-pct` up to 20.
+- Updated dependencies [e59049f]
+- Updated dependencies [e59049f]
+- Updated dependencies [ca15dab]
+- Updated dependencies [ca15dab]
+  - @nodaro/sdk@2.92.1
+  - @nodaro/shared@3.86.0
+  - @nodaro/prompts@1.65.0
+
 ## 1.58.0
 
 ### Minor Changes
