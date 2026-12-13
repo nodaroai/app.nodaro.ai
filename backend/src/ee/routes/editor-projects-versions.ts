@@ -1,6 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { requireAppScope } from "../../lib/scope-prehandler.js"
+import { editorProjectWriteScope } from "../lib/editor-projects/app-scopes.js"
 import { refuse, refusalOf, sendEditorProjectError } from "../lib/editor-projects/errors.js"
 import { callerOf, holderOf, projectIdOf, sendValidationError, versionNumber } from "../lib/editor-projects/request.js"
 import { readProject, readVersionRecord, type ProjectRow } from "../lib/editor-projects/rows.js"
@@ -100,7 +100,8 @@ export async function editorProjectVersionRoutes(app: FastifyInstance, opts: { g
     if (err.code === "FST_ERR_CTP_BODY_TOO_LARGE") return reply.status(413).send({ error: "too_large" })
     throw err
   })
-  const preHandler = requireAppScope("assets:write")
+  // A connected app needs editor:write with editor:read (app-scopes.ts).
+  const preHandler = editorProjectWriteScope
   const cutRoute = { preHandler, bodyLimit: VERSION_BODY_MAX_BYTES, config: { rateLimit: CUT_RATE_LIMIT } }
   const restoreRoute = { preHandler, bodyLimit: VERSION_BODY_MAX_BYTES, config: { rateLimit: SAVE_RATE_LIMIT } }
 

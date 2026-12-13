@@ -55,6 +55,24 @@ export function requireAppWriteScope() {
 }
 
 /**
+ * Like {@link requireAppScope}, for a route that needs more than one scope: an
+ * OAuth app passes only holding EVERY one of `scopes`. A refusal is
+ * requireAppScope's own, naming the first scope missing in the order given.
+ * No-op for every other caller. Same halt rule — the refusal RETURNS the reply.
+ * An empty list throws when the gate is made: it would let every app through.
+ */
+export function requireAllAppScopes(scopes: readonly [Scope, ...Scope[]]) {
+  if (scopes.length === 0) throw new Error("requireAllAppScopes needs at least one scope: an empty list would let every app through")
+  return async (req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> => {
+    if (!req.appAuthorization) return
+    for (const scope of scopes) {
+      const err = requireScope(req.appAuthorization.scopes, scope)
+      if (err) return reply.status(err.statusCode).send(err.body)
+    }
+  }
+}
+
+/**
  * Like {@link requireAppScope}, for a route that more than one scope already
  * reveals: an OAuth app passes with ANY of `scopes`. A refusal names the first
  * one as `missingScope` (the one to ask for) and every one in the message.

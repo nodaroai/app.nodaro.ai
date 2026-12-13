@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest"
 import type { FastifyReply, FastifyRequest } from "fastify"
-import { requireAnyAppScope, requireAppScope } from "../scope-prehandler.js"
+import { requireAllAppScopes, requireAnyAppScope, requireAppScope } from "../scope-prehandler.js"
 
 function makeReply() {
   const captured = { statusCode: 0, body: undefined as unknown }
@@ -69,5 +69,44 @@ describe("requireAnyAppScope preHandler", () => {
         missingScope: "assets:read",
       },
     })
+  })
+})
+
+describe("requireAllAppScopes preHandler", () => {
+  const app = (scopes: string[]) =>
+    ({ appAuthorization: { appId: "a", authorizationId: "z", scopes } }) as unknown as FastifyRequest
+  const gate = requireAllAppScopes(["editor:read", "editor:write"])
+
+  it("no-op for first-party JWT / personal-token callers", async () => {
+    const { reply, captured } = makeReply()
+    expect(await gate({} as FastifyRequest, reply)).toBeUndefined()
+    expect(captured.statusCode).toBe(0)
+  })
+
+  it("refuses to be made with no scope: an empty list would let every app through", () => {
+    expect(() => requireAllAppScopes([] as unknown as Parameters<typeof requireAllAppScopes>[0])).toThrow(/at least one scope/)
+  })
+
+  it("passes only when the OAuth app holds EVERY scope", async () => {
+    const { reply, captured } = makeReply()
+    expect(await gate(app(["editor:write", "assets:read", "editor:read"]), reply)).toBeUndefined()
+    expect(captured.statusCode).toBe(0)
+  })
+
+  it("HALTS with requireAppScope's own 403, naming the first scope missing in the order given", async () => {
+    for (const [held, missing] of [
+      [[], "editor:read"],
+      [["assets:read", "assets:write"], "editor:read"],
+      [["editor:write"], "editor:read"],
+      [["editor:read"], "editor:write"],
+    ] as const) {
+      const { reply, captured } = makeReply()
+      const result = await gate(app([...held]), reply)
+      expect(result, held.join(",")).toBe(reply)
+      expect(captured.statusCode, held.join(",")).toBe(403)
+      expect(captured.body, held.join(",")).toEqual({
+        error: { code: "insufficient_scope", message: `Missing required scope: ${missing}`, missingScope: missing },
+      })
+    }
   })
 })

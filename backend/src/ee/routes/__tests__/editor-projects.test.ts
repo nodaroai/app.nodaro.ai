@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import Fastify from "fastify"
 import { gunzipSync } from "node:zlib"
 
 vi.mock("@/lib/supabase.js", async () => ({ supabase: (await import("./editor-projects-fakes.js")).fakeSupabase }))
@@ -8,7 +7,6 @@ vi.mock("@/ee/lib/editor-projects/bucket.js", async () => ({
 }))
 
 import { db, seedProject, storage } from "./editor-projects-fakes.js"
-import { editorProjectRoutes } from "../editor-projects.js"
 import {
   ME, OTHER, TAB, TAB2, envelope, harness, heldProject, json, keysOf, patchFile, putFile, readBack, saveWhole, sha,
   startApp, stopApp,
@@ -17,7 +15,8 @@ import {
 /**
  * The editor-project routes other than the saves (editor-projects-saves.test.ts):
  * list, create, read, rename, delete, the one-tab claim, the file read, and
- * ownership, availability and scopes on every route.
+ * ownership and availability on every route (a connected app's scopes:
+ * editor-projects-app-scopes.test.ts).
  */
 
 beforeEach(startApp)
@@ -194,7 +193,7 @@ describe("GET /v1/editor-projects/:id/file", () => {
   })
 })
 
-describe("ownership, availability and scopes on every route", () => {
+describe("ownership and availability on every route", () => {
   /** Every route, called on project `id` by `user`, with a well-formed request. */
   function everyRoute(id: string, user: string) {
     const e = envelope({ a: 1 })
@@ -275,44 +274,5 @@ describe("ownership, availability and scopes on every route", () => {
     }
     expect(db.rpcCalls).toEqual([])
     expect(db.projects).toHaveLength(1)
-  })
-
-  it("scopes OAuth app tokens: reads need assets:read, writes assets:write", async () => {
-    const seen: Record<string, unknown[]> = {}
-    const probe = Fastify({ logger: false })
-    probe.addHook("onRoute", (opts) => {
-      if (String(opts.url).startsWith("/v1/editor-projects") && opts.method !== "HEAD") seen[`${opts.method} ${opts.url}`] = [opts.preHandler].flat()
-    })
-    await probe.register(editorProjectRoutes)
-    await probe.ready()
-    await probe.close()
-    expect(Object.keys(seen).sort()).toEqual([
-      "DELETE /v1/editor-projects/:id", "GET /v1/editor-projects", "GET /v1/editor-projects/:id", "GET /v1/editor-projects/:id/file",
-      "PATCH /v1/editor-projects/:id", "PATCH /v1/editor-projects/:id/file", "POST /v1/editor-projects", "POST /v1/editor-projects/:id/claim",
-      "POST /v1/editor-projects/:id/release", "POST /v1/editor-projects/:id/versions", "POST /v1/editor-projects/:id/versions/:n/restore",
-      "PUT /v1/editor-projects/:id/file",
-    ])
-    for (const handlers of Object.values(seen)) expect(handlers.length).toBe(1)
-
-    // An app holding only a read scope reads, and is refused a write.
-    const app = Fastify({ logger: false })
-    app.addHook("preHandler", async (req) => {
-      req.userId = ME
-      req.appAuthorization = { scopes: ["assets:read"] } as never
-    })
-    await app.register(editorProjectRoutes)
-    await app.ready()
-    expect((await app.inject({ method: "GET", url: "/v1/editor-projects" })).statusCode).toBe(200)
-    const write = await app.inject({ method: "POST", url: "/v1/editor-projects", payload: { name: "x" } })
-    expect(write.statusCode).toBe(403)
-    const p = heldProject()
-    const e = envelope({ a: 1 })
-    const put = await app.inject({
-      method: "PUT", url: `/v1/editor-projects/${p.id}/file`, payload: e.gz,
-      headers: { "content-type": "application/gzip", "x-holder": TAB, "x-content-hash": e.hash },
-    })
-    expect(put.statusCode).toBe(403)
-    await app.close()
-    expect(await readBack(p)).toMatchObject({ status: 404 })
   })
 })

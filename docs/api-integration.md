@@ -9851,10 +9851,25 @@ curl -s -X POST "$BASE/v1/freecut-export" \
 > answers `503 not_available`.
 
 Every route needs a signed-in caller (a session, an API token or an OAuth app
-token) and acts only on the caller's own projects. Another person's project, a
-deleted one and a malformed id all answer `404 not_found`, never `403`. OAuth
-app tokens need `assets:read` for the reads (`GET`) and `assets:write` for
-everything else.
+token) and acts only on the caller's own projects. Once a route lets the
+caller in, another person's project, a deleted one and a malformed id all
+answer `404 not_found`, so a project that is not yours looks the same as one
+that does not exist. An OAuth app token without the editor scope a route needs
+is refused `403 insufficient_scope` before that, whatever the id (below).
+
+**OAuth apps need the editor scopes.** An OAuth app token needs `editor:read`
+for the reads (`GET`), and `editor:write` together with `editor:read` for
+everything else: creating, renaming, deleting, claiming, releasing, saving,
+cutting versions and restoring. These are
+[consent-only scopes](oauth-flow.md#consent-only-scopes): a person grants them
+only on the consent screen, so an app must ask for them there. The library
+scopes `assets:read` and `assets:write` do not open these routes. A token
+without the scope a route needs is refused `403 insufficient_scope`, naming the
+missing scope (`missingScope`), and nothing changes. Your own session and a
+full-access personal API token (one without a workflow limit) are not
+scope-checked and reach every route; a personal API token
+[limited to some workflows](#tokens-limited-to-some-workflows) is refused
+`403 forbidden` on every one.
 
 ### One tab at a time
 
@@ -10121,7 +10136,7 @@ the rate-limit envelope (too many requests this minute; retry after
 | 400 | `invalid_content` | An `x-content-hash` or `x-base-hash` that is not 64 lowercase hex characters. |
 | 400 | `invalid_gzip` / `invalid_json` | A save body that is not gzip, or does not inflate to JSON. |
 | 401 | `unauthorized` | No signed-in caller (in the general envelope). |
-| 403 | `insufficient_scope` | An OAuth app token without the scope the route needs (in the general envelope). |
+| 403 | `insufficient_scope` | An OAuth app token without the editor scope the route needs: `editor:read` for a read, `editor:write` and `editor:read` for any other route. `missingScope` names the one to ask for (in the general envelope). |
 | 404 | `not_found` | No such project of the caller's (including another person's), no such version, or content not saved yet. |
 | 409 | `not_holder` | This holder does not hold the project: claim it (or take it over) first. |
 | 409 | `held_elsewhere` | The claim was refused: another live tab holds the project. |
