@@ -54,7 +54,7 @@ import {
   videoUpscaleResolutionsFor,
 } from "@nodaro/shared/model-catalog"
 import { TOPAZ_VIDEO_FPS_CHOICES, TOPAZ_VIDEO_RESOLUTIONS, clampTopazVideoFps, isTopazVideoResolution, NODARO_VIDEO_UPSCALE_PROVIDER, type NodaroVideoUpscaleMode, type TopazVideoResolution } from "@nodaro/shared/models"
-import { geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtendOfferedResolutions, nodaroVideoUpscaleModeTierOf, seedanceExtendRateCreditId } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtendOfferedResolutions, nodaroVideoUpscaleModeTierOf, seedanceExtendRateCreditId } from "@nodaro/render-rules"
 import { extendVideoPricingUnits } from "@/lib/extend-video-estimate"
 import { unitQuoteCredits, unitQuoteIdFor } from "@/lib/unit-quote"
 import { motionTransferShownSize, motionTransferSizes, motionTransferSnap } from "@/lib/motion-transfer-sizes"
@@ -62,7 +62,7 @@ import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "
 import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
+import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
 import { gvpAnchorChoicesFor } from "@nodaro/render-rules"
 import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
@@ -590,7 +590,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       : baseDurations
   const supportsEndFrame = PROVIDERS_WITH_END_FRAME.includes(data.provider || "seedance-2-fast")
   const supportsReferences = PROVIDERS_WITH_REFERENCES.includes(data.provider || "seedance-2-fast")
-  const isVeo = data.provider === "veo3" || data.provider === "veo3.1" || data.provider === "veo3_lite"
+  const isVeo = isVeoProvider(data.provider)
   const isVeoRefMode = isVeo && data.veoMode === "reference"
 
   const connectedImages = useMemo(() => {
@@ -867,7 +867,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
         edges={edges ?? []}
       />
 
-      {(data.provider === "veo3" || data.provider === "veo3.1" || data.provider === "veo3_lite") && (
+      {(isVeoProvider(data.provider)) && (
         <>
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
@@ -2863,7 +2863,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           {t("vidcfg.providerProducesNSecondVideos", { provider: data.provider || t("vidcfg.thisProvider"), n: allowedDurations[0] })}
         </p>
       )}
-      {(data.provider === "veo3" || data.provider === "veo3.1" || data.provider === "veo3_lite") && (
+      {(isVeoProvider(data.provider)) && (
         <>
           {(() => {
             const opts = getVideoResolutionOptions(currentProvider)
@@ -3380,7 +3380,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   const supportsReferences = PROVIDERS_WITH_REFERENCES.includes(currentProvider)
   // A model that takes no negative prompt (catalog `noNegativePrompt`, LTX 2.5): the field is hidden (and cleared on a switch, generateVideoProviderSnap).
   const takesNegativePrompt = MODEL_CATALOG[currentProvider]?.noNegativePrompt !== true
-  const isVeo = currentProvider === "veo3" || currentProvider === "veo3.1" || currentProvider === "veo3_lite"
+  const isVeo = isVeoProvider(currentProvider)
   const isVeoRefMode = isVeo && data.veoMode === "reference"
   const isSeedance2 = isSeedance2Provider(currentProvider)
   const isMinimaxH3 = isMinimaxH3Provider(currentProvider)
@@ -5559,7 +5559,7 @@ const CATALOG_EXTEND_DESCRIPTION: Readonly<Record<CatalogExtendProvider, Message
 export function ExtendVideoConfig({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<ExtendVideoData> & { nodeId?: string }) {
   // Extending video is not on free credits: the models stay listed, locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
-  const offeredExtendModels = useOfferedModels(EXTEND_VIDEO_MODELS, { nodeType: "extend-video" }, data.provider || "veo-extend")
+  const offeredExtendModels = useOfferedModels(EXTEND_VIDEO_MODELS, { nodeType: "extend-video" }, data.provider || EXTEND_VIDEO_DEFAULT_PROVIDER)
   const localizeOption = useLocalizeOptionLabel()
   const t = useT()
   const promptSnippets = useSnippetPool("video", "prompt")
@@ -5576,7 +5576,7 @@ export function ExtendVideoConfig({ data, onUpdate, sources, fieldMappings, onMa
     snippets: promptSnippets,
     // No extend provider takes a native negative → the helper folds it into the
     // prompt as `Avoid: …` (matches the /v1/extend-video route + payload-builder).
-    videoProvider: data.provider || "veo-extend",
+    videoProvider: data.provider || EXTEND_VIDEO_DEFAULT_PROVIDER,
   })
   // The catalog extend providers continue ANY video, one per model: Seedance
   // 2.5, Seedance 2.0 and Kling 4 (from the source's tail) and PixVerse V6
@@ -5720,7 +5720,7 @@ export function ExtendVideoConfig({ data, onUpdate, sources, fieldMappings, onMa
     <div className="flex flex-col gap-3">
       <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video">
         <Select
-          value={data.provider || "veo-extend"}
+          value={data.provider || EXTEND_VIDEO_DEFAULT_PROVIDER}
           onValueChange={(v) => onUpdate({ provider: v as ExtendVideoData["provider"] })}
         >
           <SelectTrigger aria-label={t("field.provider")}><SelectValue /></SelectTrigger>
@@ -5756,7 +5756,7 @@ export function ExtendVideoConfig({ data, onUpdate, sources, fieldMappings, onMa
               refMap={refMap}
               snippets={promptSnippets}
             />
-            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptChars(data.provider || "veo-extend")} modelLabel={data.provider || "veo-extend"} />
+            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptChars(data.provider || EXTEND_VIDEO_DEFAULT_PROVIDER)} modelLabel={data.provider || EXTEND_VIDEO_DEFAULT_PROVIDER} />
           </>
         )}
       </MappableField>

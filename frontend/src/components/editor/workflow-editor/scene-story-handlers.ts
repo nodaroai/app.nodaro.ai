@@ -493,8 +493,8 @@ export function handleExpandStoryboard(
       position: { x: vidX, y: vidY },
       data: {
         label: `Scene ${scene.sceneNumber} Video`,
-        provider: "veo3",
-        model: "veo3",
+        provider: "veo3_lite",
+        model: "veo3_lite",
         duration: scene.durationHint,
         motion: "moderate",
         cameraMotion: "static",

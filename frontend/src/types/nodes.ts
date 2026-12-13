@@ -10434,7 +10434,10 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     outputs: ["video"],
     defaultData: {
       label: "Extend Video",
-      provider: "veo-extend",
+      // EXTEND_VIDEO_DEFAULT_PROVIDER (decided 2026-12-13), at its catalog length and the extends' default size.
+      provider: "seedance-2-5-extend",
+      duration: 8,
+      resolution: "720p",
       prompt: "",
       negativePrompt: "",
       fieldMappings: {},

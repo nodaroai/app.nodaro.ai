@@ -209,9 +209,8 @@ describe("every Extend Video provider is priced on a row, by all three producers
       .map((provider) => ({ provider })),
     { provider: "veo-extend", model: "quality" },
     { provider: "ltx-2.3-pro", duration: 10 },
-    // A node naming no provider runs on the default (VEO), and is quoted so.
+    // A node naming no provider runs on the default (Seedance 2.5, EXTEND_VIDEO_DEFAULT_PROVIDER), and is quoted so.
     {},
-    { model: "quality" },
   ]
 
   it.each(CASES)("%j", (data) => {

@@ -15,8 +15,8 @@ import {
 
 /**
  * Mode/tier suffixes that distinguish a frontend provider id from its
- * canonical MODEL_CATALOG base id. e.g. "veo3.1" / "veo3_lite" / "grok-i2v"
- * resolve to "veo3" / "grok" so a company search still matches the variant.
+ * canonical MODEL_CATALOG base id. e.g. "kling-3.0-pro" resolves to "kling-3.0"
+ * so a company search still matches the variant.
  * Order matters only in that the FIRST suffix that yields a family wins.
  *
  * This is a hand-maintained denylist and will silently miss future variant

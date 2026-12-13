@@ -18,7 +18,7 @@
     "web-research"
   ],
   "complexity": "advanced",
-  "estimatedCredits": 1851,
+  "estimatedCredits": 1769,
   "estimatedCreditsIsEstimate": true,
   "nodeTypesUsed": [
     "text-prompt",
@@ -35,7 +35,7 @@
   "providersUsed": [
     "claude-sonnet-4.6",
     "gpt-image-2",
-    "veo3.1",
+    "veo3_lite",
     "hailuo-2.3-pro",
     "wan-3-prime",
     "grok-imagine-video-1.5",
@@ -661,7 +661,7 @@
         "label": "FOOH VIDEO 5",
         "prompt": "",
         "duration": 4,
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "fieldMappings": {},
         "negativePrompt": "",
         "presentationOutput": true

@@ -292,14 +292,21 @@ describe("normalizeVideoInput", () => {
   })
 
   it("fits a saved ratio to the model, and falls back to 16:9 with neither", () => {
-    expect(normalizeVideoInput({ model: "veo3.1" }, { aspectRatio: "3:4" }, "seedance-2-fast").aspectRatio).toBe("9:16")
+    expect(normalizeVideoInput({ model: "veo3_lite" }, { aspectRatio: "3:4" }, "seedance-2-fast").aspectRatio).toBe("9:16")
     expect(normalizeVideoInput({}, {}, "seedance-2-fast").aspectRatio).toBe("16:9")
   })
 
+  it("a retired model named in any letter case runs as the model it became", () => {
+    for (const model of ["veo3.1", "VEO3.1", "Veo3", "veo3", "SEEDANCE"]) {
+      const runsAs = model.toLowerCase() === "seedance" ? "seedance-2-mini" : "veo3_lite"
+      expect(normalizeVideoInput({ model }, {}, "seedance-2-fast").model, model).toBe(runsAs)
+    }
+  })
+
   it("uses the saved model, size and duration the same way", () => {
-    const saved = normalizeVideoInput({}, { model: "veo3.1", resolution: "1080p", duration: 6 }, "seedance-2-fast")
-    expect([saved.model, saved.resolution, saved.duration]).toEqual(["veo3.1", "1080p", 6])
-    const named = normalizeVideoInput({ resolution: "4k", duration: 8 }, { model: "veo3.1", resolution: "1080p", duration: 6 }, "seedance-2-fast")
+    const saved = normalizeVideoInput({}, { model: "veo3_lite", resolution: "1080p", duration: 6 }, "seedance-2-fast")
+    expect([saved.model, saved.resolution, saved.duration]).toEqual(["veo3_lite", "1080p", 6])
+    const named = normalizeVideoInput({ resolution: "4k", duration: 8 }, { model: "veo3_lite", resolution: "1080p", duration: 6 }, "seedance-2-fast")
     expect([named.resolution, named.duration]).toEqual(["4k", 8])
   })
 })
@@ -357,6 +364,6 @@ describe("normalizeVideoInput — Seedance 2.5 reads 2160p and UHD as 4K", () =>
   it("reads them as 4k; loose values do not become 4K; other models keep their own rule", () => {
     for (const v of ["2160p", "2160P", "UHD", "uhd"]) expect(res(v), v).toBe("4k")
     for (const v of ["2k", "1K", "8K"]) expect(res(v), v).not.toBe("4k")
-    expect(res("2160p", "veo3")).toBe(normalizeVideoInput({ model: "veo3", resolution: "2160p" }, {}, "veo3").resolution)
+    expect(res("2160p", "veo3_lite")).toBe(normalizeVideoInput({ model: "veo3_lite", resolution: "2160p" }, {}, "veo3_lite").resolution)
   })
 })

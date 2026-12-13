@@ -25,6 +25,7 @@ import { cinematicAvatarBody, cinematicAvatarPricing } from "../../routes/cinema
 import { switchXBody, switchXPricing } from "../../routes/switchx.js"
 import { extendVideoBody, extendVideoPricing } from "../../routes/extend-video.js"
 import { lipSyncBody, lipSyncPricing } from "../../routes/lip-sync.js"
+import { withRunningVideoProviderBody } from "../../middleware/retired-video-provider.js"
 
 const ROUTE = "/v1/quote"
 
@@ -212,7 +213,11 @@ export function registerNodeQuote(app: FastifyInstance): void {
     const { type } = parsed.data
     // The run's body, less the keys the server keeps its own measurements
     // under, exactly as the run's route reads it.
-    const params = callerBodyOf(req, parsed.data.params)
+    // A retired video model in the run's body is the model it runs as, exactly as
+    // the request hook rewrites the run route's own body (RETIRED_VIDEO_PROVIDERS).
+    const running = withRunningVideoProviderBody(callerBodyOf(req, parsed.data.params))
+    const params = running.body
+    if (running.retired !== undefined) req.retiredVideoProvider = running.retired
     const routePricingOf = req.server.routePricingOf
     const entry = quotableNodeOf(type, routePricingOf)
     if (!entry) {

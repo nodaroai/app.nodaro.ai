@@ -177,8 +177,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | Model Key | KIE Model ID | API Doc |
 |-----------|-------------|---------|
 | `minimax` | `hailuo/02-image-to-video-pro` | [hailuo i2v pro](https://docs.kie.ai/market/hailuo/02-image-to-video-pro.md) |
-| `veo3` | `veo3` (special VEO endpoint) | [veo3 generate](https://docs.kie.ai/veo3-api/generate-veo-3-video.md) |
-| `veo3.1` | `veo3_fast` (special VEO endpoint) | [veo3 generate](https://docs.kie.ai/veo3-api/generate-veo-3-video.md) |
+| `veo3_lite` | `veo3_lite` (special VEO endpoint; `veo3` / `veo3.1` retired 2026-12-09, run as it) | [veo3 generate](https://docs.kie.ai/veo3-api/generate-veo-3-video.md) |
 | `kling` | `kling-2.6/image-to-video` | [kling i2v](https://docs.kie.ai/market/kling/image-to-video.md) |
 | `kling-turbo` | `kling/v2-5-turbo-image-to-video-pro` | [kling turbo i2v](https://docs.kie.ai/market/kling/v2-5-turbo-image-to-video-pro.md) |
 | `kling-3.0` | `kling-3.0/video` | [kling 3.0](https://docs.kie.ai/market/kling/kling-3.0.md) |
@@ -218,7 +217,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | Model Key | KIE Model ID | API Doc |
 |-----------|-------------|---------|
 | `minimax` | `hailuo/02-text-to-video-pro` | [hailuo t2v pro](https://docs.kie.ai/market/hailuo/02-text-to-video-pro.md) |
-| `veo3` | `veo3` (special VEO endpoint) | [veo3 generate](https://docs.kie.ai/veo3-api/generate-veo-3-video.md) |
+| `veo3_lite` | `veo3_lite` (special VEO endpoint) | [veo3 generate](https://docs.kie.ai/veo3-api/generate-veo-3-video.md) |
 | `kling` | `kling-2.6/text-to-video` | [kling t2v](https://docs.kie.ai/market/kling/text-to-video.md) |
 | `kling-turbo` | `kling/v2-5-turbo-text-to-video-pro` | [kling turbo t2v](https://docs.kie.ai/market/kling/v2-5-turbo-text-to-video-pro.md) |
 | `grok` | `grok-imagine/text-to-video` | [grok t2v](https://docs.kie.ai/market/grok-imagine/text-to-video.md) |
@@ -1363,7 +1362,7 @@ Different models use different param names for input images — getting this wro
 |---------|--------|-------|
 | Single URL string | minimax, kling-turbo, kling-avatar, topaz, ideogram-edit, ideogram-remix, qwen-i2i, qwen-edit, topaz-image-upscale | `image_url` |
 | Array of URLs | kling, grok, sora2-pro, flux, gpt-image, nano-banana-edit, seedream-edit, nano-banana-2-lite (up to 10, NOT the family's `image_input`), seedream-5-flash-i2i (up to 10, not the family's 16), minimax-h3-image-i2i (1 to 16), seedream-5-5-i2i (1 to 10, priced per image; `maxInputImages` sends at most 10), flux-3-klein-i2i (1 to 10, free of charge; `maxInputImages` sends at most 10) | `image_urls` or `input_urls` |
-| VEO array | veo3, veo3.1 | `imageUrls` (camelCase!) |
+| VEO array | veo3_lite | `imageUrls` (camelCase!) |
 | Video URL | wan v2v | `video_urls` (array) |
 | Video URL | topaz upscale | `video_url` (string) |
 | Task ID | grok-2-edit, grok-2-segment | `task_id` (NOT an image URL — requires a prior grok-2 generation) |

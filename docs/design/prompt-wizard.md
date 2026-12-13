@@ -293,8 +293,6 @@ Lives in `packages/shared/src/prompt-wizard-categories.ts`. AI uses these descri
 | Provider | Capability Description |
 |----------|----------------------|
 | `minimax` | Versatile, good motion quality, reliable |
-| `veo3` | Google's latest, photorealistic, audio generation support |
-| `veo3.1` | Enhanced VEO with improved motion |
 | `kling` | Cinematic, precise camera control, high motion quality |
 | `kling-turbo` | Faster Kling generation |
 | `kling-3.0` | Latest Kling with motion control and multi-shot |
@@ -313,8 +311,6 @@ Lives in `packages/shared/src/prompt-wizard-categories.ts`. AI uses these descri
 | Provider | Capability Description |
 |----------|----------------------|
 | `minimax` | Versatile animation from still images |
-| `veo3` | Photorealistic animation with audio |
-| `veo3.1` | Enhanced image animation |
 | `kling` | Precise motion from stills, camera control |
 | `kling-turbo` | Faster Kling animation |
 | `kling-3.0` | Latest Kling with advanced motion |

@@ -1428,7 +1428,7 @@ async function runVeoTaskOnce(
   }
 
   const requestBody: Record<string, unknown> = {
-    model, // "veo3" or "veo3_fast"
+    model, // "veo3_lite" (veo3 and veo3_fast were retired by KIE on 2026-12-09)
     prompt,
   }
 

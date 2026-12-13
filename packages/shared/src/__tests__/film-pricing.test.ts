@@ -24,8 +24,15 @@ describe("estimateFilmCredits", () => {
 
   it("is model-driven — premium models cost far more per second", () => {
     const budget = estimateFilmCredits(60, "veo3_lite")
-    const premium = estimateFilmCredits(60, "veo3")
+    const premium = estimateFilmCredits(60, "seedance-2-5")
     expect(premium.totalCredits).toBeGreaterThan(budget.totalCredits * 3)
+  })
+
+  it("a retired model (veo3.1, veo3) is estimated as the model it runs as", () => {
+    const lite = estimateFilmCredits(60, "veo3_lite")
+    expect(lite.modelKnown).toBe(true)
+    expect(estimateFilmCredits(60, "veo3.1")).toEqual(lite)
+    expect(estimateFilmCredits(60, "veo3")).toEqual(lite)
   })
 
   it("seedance-2 (8s clips, ref) — 30s film", () => {

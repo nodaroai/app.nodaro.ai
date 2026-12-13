@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-12-10T06:15:49.071Z
-generated_from: af295614e7
+generated_at: 2026-12-13T19:05:59.170Z
+generated_from: 5c996a332d
 ---
 
 # Generate Video
@@ -293,7 +293,7 @@ precise subject → action details → scene/environment → lighting & color to
 **Constraints**
 - There is NO negative-prompt parameter — all constraints belong in the prompt text itself: "keep it subtitle-free, do not generate a watermark, do not generate a logo, stable picture".
 
-### VEO 3.1 — Quality / Fast / Lite (veo3, veo3.1, veo3_lite)
+### VEO 3.1 Lite (veo3_lite)
 
 Prompt structure (Google's official Veo 3.1 formula — lead with the camera):
 [Cinematography] + [Subject] + [Action] + [Context] + [Style & Ambiance].
@@ -318,7 +318,7 @@ Example: "Medium shot, a tired corporate worker, rubbing his temples in exhausti
 
 **Frames & references**
 - Start + end frame: wire both (imageUrls [start, end]) and describe the camera path between them — "a smooth 180-degree arc shot, starting front-facing and circling to end on the POV from behind her".
-- Reference images (ingredients) — **Fast (veo3.1) and Lite (veo3_lite) only**; the Quality SKU (veo3) has no reference-to-video mode at the provider, so wire it with frames alone. Where they are available: attach character/object/scene refs and name them in the prompt ("using the provided images for the detective and the office, …"). Reference runs DO generate audio.
+- Reference images (ingredients): attach character/object/scene refs and name them in the prompt ("using the provided images for the detective and the office, …"). Reference runs DO generate audio.
 
 **Constraints**
 - Negative prompting works by positive description: write "a desolate landscape with no buildings or roads", not "no buildings".

@@ -201,12 +201,24 @@ export function buildModelMap(): Map<string, ModelMapping[]> {
   addAlias("flux-kontext-max", "flux-kontext-max", "image")
   addAlias("flux-kontext", "flux-kontext", "image")
 
-  // VEO record endpoint may return model as "generate" or fall back to sourceLabel "veo-generate"
-  // Add both veo3 and veo3.1 so credit-based matching picks the right one
-  addAlias("veo-generate", "veo3", "i2v")
-  addAlias("veo-generate", "veo3.1", "i2v")
-  addAlias("generate", "veo3", "i2v")
-  addAlias("generate", "veo3.1", "i2v")
+  // VEO record endpoint may return model as "generate" or fall back to sourceLabel "veo-generate".
+  // VEO 3.1 Lite is the one tier KIE serves (veo3 and veo3_fast retired 2026-12-09).
+  addAlias("veo-generate", "veo3_lite", "i2v")
+  addAlias("generate", "veo3_lite", "i2v")
+  // ...but records from before the retirement still name VEO 3.1 Quality (KIE `veo3`) and Fast
+  // (`veo3_fast`), so an audit of those dates attributes them to the ids they ran as then. Their
+  // configs and price rows are gone, so the figures they mapped with then are kept here: only
+  // records are read through them (a new run is Lite), and the credit-based pick still tells the
+  // three tiers apart on a "generate" record.
+  const retiredVeo = (alias: string, ourKey: string, kieCredits: number, ourCredits: number) => {
+    map.set(alias, [...(map.get(alias) ?? []), { ourKey, kieCredits, ourCredits, category: "i2v" }])
+  }
+  retiredVeo("veo3", "veo3", 250, 1000)
+  retiredVeo("veo3_fast", "veo3.1", 60, 150)
+  for (const alias of ["veo-generate", "generate"]) {
+    retiredVeo(alias, "veo3", 400, 1000)
+    retiredVeo(alias, "veo3.1", 60, 150)
+  }
 
   // Vidu Q4: one key over two KIE endpoints — the reference-to-video id is not
   // any config's `model`, so map it back to the key that bills it.

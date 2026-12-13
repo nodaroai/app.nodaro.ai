@@ -14,6 +14,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { UnitDescriptor } from "../../nodes/kit.js"
 import type { WireInput, WireLength } from "../video-output-length.js"
+import { probeDataOf } from "./helpers/unbounded-length-probe.js"
 
 type LengthModule = typeof import("../video-output-length.js")
 
@@ -122,8 +123,9 @@ describe("the module composes the units' rows into both tables", () => {
     const handles = ["video", "in", "media"]
     const knownInputs = [...handles.map((h) => wire("video", fixed(30), h)), wire("audio", fixed(20), "audio")]
     const audioUnknown = [...handles.map((h) => wire("video", fixed(30), h)), wire("audio", undefined, "audio")]
+    // Each type is probed on the data a saved node of it may carry (helpers/unbounded-length-probe.ts), as video-output-length.test.ts does.
     const unbounded = Object.entries(mod.VIDEO_OUTPUT_LENGTH_RULES)
-      .filter(([type, rule]) => rule.via === "rule" && [knownInputs, audioUnknown].some((inputs) => mod.videoOutputLength({ id: "n", type, data: {} }, inputs) === "unknown"))
+      .filter(([type, rule]) => rule.via === "rule" && [knownInputs, audioUnknown].some((inputs) => probeDataOf(type).some((data) => mod.videoOutputLength({ id: "n", type, data }, inputs) === "unknown")))
       .map(([type]) => type)
     expect(unbounded).toContain("fixture-echo")
     expect(unbounded.sort()).toEqual(Object.keys(mod.UNBOUNDED_LENGTH_REASONS).filter((t) => mod.VIDEO_OUTPUT_LENGTH_RULES[t]?.via === "rule").sort())

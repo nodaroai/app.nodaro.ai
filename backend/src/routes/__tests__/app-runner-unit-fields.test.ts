@@ -254,6 +254,22 @@ describe("app runner holds a unit's app field to its declaration", () => {
     expect(mockExecuteAppRun).not.toHaveBeenCalled()
   })
 
+  it("an app restricted to a retired video model offers and accepts the model it runs as", async () => {
+    const restricted = { presentationSettings: { inputItems: [{ type: "field", id: "p1", nodeId: "v2v", field: "provider", allowedValues: ["veo3.1"] }] } }
+    for (const provider of ["veo3_lite", "veo3.1"]) {
+      vi.clearAllMocks()
+      setupUnitMocks(restricted)
+      const res = await run({ inputOverrides: { v2v: { provider } } })
+      expect(res.json().error?.message ?? "", provider).not.toContain("Invalid value")
+      expect(mockExecuteAppRun, provider).toHaveBeenCalled()
+    }
+    vi.clearAllMocks()
+    setupUnitMocks(restricted)
+    const other = await run({ inputOverrides: { v2v: { provider: "kling-3.0" } } })
+    expect(other.statusCode).toBe(400)
+    expect(other.json().error.message).toBe("Invalid value for provider: kling-3.0. Allowed: veo3_lite")
+  })
+
   it("a publisher's restriction holds, and a restricted value is still held to the declaration", async () => {
     setupUnitMocks({ presentationSettings: { inputItems: [{ type: "field", id: "f1", nodeId: "split", field: "size", allowedValues: ["1K", "2K", "8K"] }] } })
     const outside = await runNested({ size: "auto" })

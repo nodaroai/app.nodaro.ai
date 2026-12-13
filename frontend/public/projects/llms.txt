@@ -502,7 +502,7 @@ Generate video from text prompt.
 ```
 
 **Providers & durations:**
-- `minimax` (5s), `veo3` (8s), `kling` (5-10s), `kling-turbo` (5-10s), `kling-3.0` (3-15s)
+- `minimax` (5s), `veo3_lite` (4/6/8s), `kling` (5-10s), `kling-turbo` (5-10s), `kling-3.0` (3-15s)
 - `grok` (6-10s), `sora2-pro` (5-10s), `sora2` (5-10s), `seedance-2-mini` (4-15s)
 - `wan` (5-15s), `wan-turbo` (5s), `hailuo-standard` (6-10s)
 - `bytedance-lite` (5-10s), `bytedance-pro` (5-10s), `runway-kie` (5-10s)
@@ -519,8 +519,8 @@ Animate an image into video.
   "type": "image-to-video",
   "data": {
     "label": "Image to Video",
-    "provider": "veo3",
-    "duration": 5,
+    "provider": "veo3_lite",
+    "duration": 4,
     "motion": "moderate",
     "cameraMotion": "static",
     "prompt": "Gentle breeze moves the leaves",
@@ -529,10 +529,10 @@ Animate an image into video.
 }
 ```
 
-**Providers:** `minimax`, `veo3`, `veo3.1`, `kling`, `kling-turbo`, `kling-3.0`, `kling-master`, `seedance-2-mini`, `hailuo-2.3-pro`, `hailuo-2.3`, `hailuo-standard`, `sora2-pro`, `sora2`, `wan-i2v`, `wan-turbo`, `bytedance-lite`, `bytedance-pro`, `bytedance-pro-fast`, `grok-i2v`, `runway-kie`
+**Providers:** `minimax`, `veo3_lite`, `kling`, `kling-turbo`, `kling-3.0`, `kling-master`, `seedance-2-mini`, `hailuo-2.3-pro`, `hailuo-2.3`, `hailuo-standard`, `sora2-pro`, `sora2`, `wan-i2v`, `wan-turbo`, `bytedance-lite`, `bytedance-pro`, `bytedance-pro-fast`, `grok-i2v`, `runway-kie`
 
 **Optional fields:**
-- `generateAudio`: boolean (veo3, veo3.1 only)
+- `generateAudio`: boolean (veo3_lite only)
 - `aspectRatio`: `"16:9"`, `"9:16"`, `"1:1"`, `"21:9"`
 - `removeWatermark`: boolean (sora2, sora2-pro)
 
@@ -540,7 +540,7 @@ Animate an image into video.
 |---------------|----------------|
 | `startFrame` (image), `endFrame` (image, optional), `audio` (audio, optional) | `video` (video) |
 
-**End frame support (2-image to video):** `minimax`, `veo3`, `veo3.1`, `kling-turbo`, `kling-3.0`, `hailuo-standard`, `bytedance-lite`
+**End frame support (2-image to video):** `minimax`, `veo3_lite`, `kling-turbo`, `kling-3.0`, `hailuo-standard`, `bytedance-lite`
 
 #### video-to-video (credits by the model and the clip's length)
 Edit an existing video by instruction.
@@ -2157,7 +2157,7 @@ text-to-audio (SFX) ────────┘
       "position": { "x": 800, "y": 100 },
       "data": {
         "label": "Image to Video",
-        "provider": "veo3",
+        "provider": "veo3_lite",
         "duration": 8,
         "motion": "subtle",
         "cameraMotion": "static",

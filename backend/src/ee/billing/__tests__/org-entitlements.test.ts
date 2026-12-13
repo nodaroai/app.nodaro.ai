@@ -255,7 +255,7 @@ describe("checkCreditsWithProfile — workspace payer override", () => {
     const withCtx = await CreditsService.checkCreditsWithProfile(
       "user-123",
       { ...zeroBalanceFreeProfile(), subscription_credits: 500 } as CreditProfile,
-      "veo3",
+      "gemini-omni-video:4k:8",
       false,
       undefined,
       { billingContext: WS_CTX },
@@ -265,7 +265,7 @@ describe("checkCreditsWithProfile — workspace payer override", () => {
     const withoutCtx = await CreditsService.checkCreditsWithProfile(
       "user-123",
       { ...zeroBalanceFreeProfile(), subscription_credits: 500 } as CreditProfile,
-      "veo3",
+      "gemini-omni-video:4k:8",
       false,
       undefined,
       {},

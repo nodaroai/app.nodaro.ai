@@ -32,9 +32,9 @@ Don't know where to start? Find your goal here, then jump to the model in the ta
 | highest-resolution image | Topaz Image Upscale, GPT Image 2, GPT Image 2.6 Sunburst | Generate at the model's top tier, then Topaz upscale 4x (Topaz's only lever is the 1x/2x/4x factor). |
 | upscale an image with text, labels or logos | Nodaro Image Upscale | Keeps lettering exactly as written. 1x enhances at the same size; up to 8x. Priced by the output's size, so a small picture costs little. |
 | background removal / cutout | Recraft Remove BG | Cheap, no prompt needed. |
-| best cinematic video | VEO 3.1 Quality, Kling 3.0, Seedance 2 | VEO 3.1 Quality for premium narrative; Kling 3.0 for music-synced motion; Seedance 2 for reference-driven consistency. |
-| cheap batch video clips | VEO 3.1 Fast, Wan 2.2 Turbo, Bytedance Lite I2V | VEO 3.1 Fast is the best price/quality balance with native audio. |
-| video with start + end frame | VEO 3.1 Quality, VEO 3.1 Fast, Kling 2.5 Turbo Pro, Hailuo 02 I2V Pro, Hailuo 02 Standard, Seedance 2 | All listed support an end frame; VEO uses imageUrls[start, end]. |
+| best cinematic video | Kling 3.0, Seedance 2 | Kling 3.0 for music-synced motion; Seedance 2 for reference-driven consistency. |
+| cheap batch video clips | VEO 3.1 Lite, Wan 2.2 Turbo, Bytedance Lite I2V | VEO 3.1 Lite is the best price/quality balance with native audio. |
+| video with start + end frame | VEO 3.1 Lite, Kling 2.5 Turbo Pro, Hailuo 02 I2V Pro, Hailuo 02 Standard, Seedance 2 | All listed support an end frame; VEO uses imageUrls[start, end]. |
 | music / song generation | Suno V6, Suno V6 Wild, Suno V6 Mini, Suno v5.5 | V6 is the default flagship; V6 Wild for bolder, less predictable results; V6 Mini when speed matters; v5.5 / v5 / v4 keep their own character. Same price. |
 | voice over / narration | ElevenLabs v4, ElevenLabs v3, ElevenLabs v4 Turbo, ElevenLabs Turbo v2.5 | v4 is the default: [audio tags] for emotion and up to 10,000 characters per request. v3 is the previous expressive model, still selectable. v4 Turbo keeps v4's tags at Turbo's credit price; Turbo v2.5 is the cheapest for plain narration without tags. |
 | low-cost narration with a named voice | Gemini 3.8 Flash-Lite TTS, Gemini 3.8 Flash TTS, Gemini 3.1 Flash TTS, Gemini 2.5 Pro TTS | Google's Gemini voices cost far less per character than ElevenLabs. Each speaks only its own named voices (no clones or library voices) and no language is set: the text decides. 3.8 Flash-Lite is the cheapest; 3.8 Flash is the larger 3.8 model; both take their own tone tags (laugh, sigh, short pause…) and a free-text style. 3.1 Flash and 2.5 Pro take [audio tags] and a style, pace, accent and audio profile. |
@@ -119,7 +119,7 @@ Text-to-image, image-to-image, editing, upscaling, and background removal. For e
 
 ## Video models
 
-Many video models support **both** `t2v` and `i2v` from the same id — the Generate Video node picks the mode based on whether you wired an image in. Watch the `audio` feature (native sound/dialogue), duration limits, and whether the model accepts a start **and** end frame. Everyday models are great for batch B-roll; Premium models (VEO 3.1 Quality, Kling 3.0, Seedance 2) are for cinematic, multi-subject, or audio-driven shots.
+Many video models support **both** `t2v` and `i2v` from the same id — the Generate Video node picks the mode based on whether you wired an image in. Watch the `audio` feature (native sound/dialogue), duration limits, and whether the model accepts a start **and** end frame. Everyday models are great for batch B-roll; Premium models (Kling 3.0, Seedance 2) are for cinematic, multi-subject, or audio-driven shots.
 
 <!-- AUTO-GEN:START model-table-video -->
 | Model | Family | Tier | Credits | Modes | Best for |
@@ -144,7 +144,6 @@ Many video models support **both** `t2v` and `i2v` from the same id — the Gene
 | Grok Imagine (I2V) | xAI | Everyday | 165<!-- credits: grok-i2v --> | i2v | Grok image-to-video — stylized motion. Up to 15s. |
 | Kling 2.6 Motion Transfer | Kuaishou | Everyday | 165<!-- credits: motion-transfer --> | motion-transfer | Transfer the motion from a driving video onto a still subject. Kling 2.6 base. |
 | PixVerse V6 Max | PixVerse | Everyday | 165<!-- credits: pixverse-v6-max --> | i2v, t2v | PixVerse V6 Max — cinematic video from text or from an exact first frame, 1–15s at 360p to 1080p, with optional native audio (on by default; it changes the price). Strong prompt following, camera control and on-screen text. |
-| ⭐ VEO 3.1 Fast | Google | Everyday | 165<!-- credits: veo3.1 --> | i2v, t2v | VEO 3.1 Fast — cheaper VEO 3.1 tier, 4/6/8s with audio. Good balance for most uses. Flat per-generation pricing across durations. |
 | Depth Anything (per frame) | Depth Anything | Everyday | 176<!-- credits: depth-anything-frames --> | video-depth | Depth Anything v1 run on each frame. Grayscale or inferno colormap; may flicker between frames. Up to 80 s. |
 | Wan 3.0 | Alibaba | Everyday | 189<!-- credits: wan-3 --> | i2v, t2v | Wan 3.0 — multimodal: first/last frame or image/video/audio references, native audio, 2-30s at 480p/720p/1080p. |
 | Bytedance Pro I2V | Bytedance | Everyday | 193<!-- credits: bytedance-pro --> | i2v, t2v | Pro Bytedance video tier — better quality. |
@@ -155,7 +154,6 @@ Many video models support **both** `t2v` and `i2v` from the same id — the Gene
 | Wan 2.7 I2V | Alibaba | Everyday | 207<!-- credits: wan-2.7-i2v --> | i2v | Wan 2.7 image-to-video — 2–15s at 720p/1080p, supports start+end frame. |
 | Wan 2.7 T2V | Alibaba | Everyday | 207<!-- credits: wan-2.7-t2v --> | t2v | Wan 2.7 text-to-video — 2–15s at 720p/1080p. |
 | Seedance 2 Mini | Bytedance | Everyday | 209<!-- credits: seedance-2-mini --> | i2v, t2v | Budget Seedance 2 tier — 480p/720p only, per-second pricing by resolution. |
-| VEO Extend | Google | Everyday | 209<!-- credits: veo-extend --> | extend | Extend an existing VEO 3.1 clip by another segment. |
 | Vidu Q4 | Vidu | Everyday | 209<!-- credits: vidu-q4 --> | i2v | Vidu Q4 — start-frame or reference-driven video (up to 15 reference images + 3 MP3 voice/sound clips), native audio, 3-16s at 540p to 4K. |
 | Hailuo 2.3 Pro | MiniMax | Standard | 220<!-- credits: hailuo-2.3-pro --> | i2v | Hailuo 2.3 Pro — newer Hailuo with 768P / 1080P resolutions. |
 | MAGI-2 | Sand AI | Standard | 220<!-- credits: magi-2 --> | i2v, t2v | Sand AI MAGI-2 — 1080p video with its sound in one pass, 4–30s, from text or up to 10 image / 5 video / 5 audio references (audio alone works). A wired first (and last) frame guides the clip; it is not guaranteed to be its exact first frame. Dialogue written in quotes is spoken. No seed. Priced per second of output video: reference images, videos and audio do not change the price. |
@@ -199,7 +197,6 @@ Many video models support **both** `t2v` and `i2v` from the same id — the Gene
 | Seedance 2.5 | Bytedance | Premium | 948<!-- credits: seedance-2-5 --> | i2v, t2v, v2v | Seedance 2.5 — up to 30s in one shot, native audio, wide multimodal references. 480p/720p/1080p, and native 4K (slower to render). |
 | Video Analysis (Fast) | Nodaro | Premium | 968<!-- credits: video-analysis:gemini-3.8-flash --> | video-analysis | Analyze a video into a structured shot list (scenes, camera, audio) — fast, economy tier. Billed per duration bucket. |
 | Video Analysis (Fast — legacy) | Nodaro | Premium | 1092<!-- credits: video-analysis:gemini-3.6-flash --> | video-analysis | Legacy fast-tier analysis model (backed the fast tier from 2026-07 until 2026-07-29). Kept so stored raw-model configs keep running and keep pricing under their own identifier; new fast-tier runs use the current fast model. |
-| ⭐ VEO 3.1 Quality | Google | Premium | 1100<!-- credits: veo3 --> | i2v, t2v | Google VEO 3.1 Quality — premium cinematic video. 4/6/8s clips, optional end frame, native audio. No reference-to-video mode (Fast/Lite only). Flat per-generation pricing across durations. |
 | Video Analysis (Pro) | Nodaro | Premium | 1162<!-- credits: video-analysis:gemini-3.1-pro --> | video-analysis | Analyze a video into a structured shot list (scenes, camera, audio) — higher-fidelity, default tier. Billed per duration bucket. |
 | AI Audit | Nodaro | Premium | 1181<!-- credits: video-audit --> | video-audit | Re-watches a clip against a wired analysis, applies video-verified corrections under guards, and returns a disclosed report of what changed. Billed per duration bucket. |
 | HappyWan Prime Extend | Alibaba | Premium | 1217<!-- credits: happywan-prime-extend:720p:per-2s:5.5u --> | extend | Extend ANY video with HappyWan Prime, the higher HappyWan tier: a 2–45s continuation (sound on unless turned off) of the source's last 10 seconds at 480p, 720p or 1080p, joined onto it. Charged per second added, and per second of video sent at a lower rate; the figure is the default run, 5s added at 720p to a source of 10s or more. |

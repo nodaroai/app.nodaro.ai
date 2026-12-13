@@ -19,6 +19,8 @@
  * and shotCount ≈ ceil(duration / clipSeconds) for the chosen model.
  */
 
+import { canonicalVideoProvider } from "./model-constants.js"
+
 /**
  * Duration-independent overhead, in credits:
  *   script/showrunner LLM chain ~30 · music timeline 4 · editor LLM 3 ·
@@ -56,8 +58,6 @@ export const VIDEO_CLIP_CREDITS: Record<string, VideoClipCost> = {
   "seedance-2-fast": { credits: 40, clipSeconds: 8 }, // seedance-2-fast:8s:720p-ref
   "seedance-2-mini": { credits: 25, clipSeconds: 8 }, // seedance-2-mini:8s:720p-ref
   "seedance-2-5": { credits: 76, clipSeconds: 8 }, // seedance-2-5:8s:720p-ref
-  "veo3": { credits: 79, clipSeconds: 8 }, // flat per generation (VEO 3.1 Quality)
-  "veo3.1": { credits: 19, clipSeconds: 6 }, // veo3.1 @ 720p
   "veo3_lite": { credits: 10, clipSeconds: 6 }, // veo3_lite @ 720p
   "minimax": { credits: 18, clipSeconds: 6 }, // fixed ~6s
   "hailuo-standard": { credits: 8, clipSeconds: 6 }, // hailuo-standard:6s
@@ -97,8 +97,10 @@ export function estimateFilmCredits(
   videoModel?: string,
 ): FilmCreditEstimate {
   const seconds = Math.max(1, Math.round(durationSeconds))
-  const known = !!videoModel && videoModel in VIDEO_CLIP_CREDITS
-  const clip = known ? VIDEO_CLIP_CREDITS[videoModel!]! : DEFAULT_VIDEO_CLIP_COST
+  // A retired model (RETIRED_VIDEO_PROVIDERS) is estimated as the model it runs as.
+  const model = videoModel === undefined ? undefined : (canonicalVideoProvider(videoModel) as string)
+  const known = !!model && Object.hasOwn(VIDEO_CLIP_CREDITS, model)
+  const clip = known ? VIDEO_CLIP_CREDITS[model!]! : DEFAULT_VIDEO_CLIP_COST
 
   const shotCount = Math.max(1, Math.ceil(seconds / clip.clipSeconds))
   const perShot =

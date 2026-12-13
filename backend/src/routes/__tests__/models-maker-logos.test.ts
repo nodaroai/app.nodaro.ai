@@ -106,7 +106,7 @@ describe("GET /v1/models — maker and logoUrl", () => {
     })
     const models = await list()
     const google = models.filter((m) => m.maker?.id === "google")
-    expect(google.map((m) => m.id)).toContain("veo3")
+    expect(google.map((m) => m.id)).toContain("veo3_lite")
     const address = google[0]!.logoUrl
     expect(address).toMatch(/^https:\/\/cdn\.example\.com\/brand\/makers\/google\.svg\?v=[0-9a-f]{16}$/)
     for (const m of google) expect(m.logoUrl).toBe(address)
@@ -140,7 +140,7 @@ describe("GET /v1/models — maker and logoUrl", () => {
 
   it("a catalog entry naming no known maker is listed without one — the listing does not fail", async () => {
     // An entry built at run time (a test fixture, a hand edit) without a maker.
-    MODEL_CATALOG["no-maker-probe"] = { ...MODEL_CATALOG["veo3"]!, id: "no-maker-probe", maker: "acme" as never }
+    MODEL_CATALOG["no-maker-probe"] = { ...MODEL_CATALOG["veo3_lite"]!, id: "no-maker-probe", maker: "acme" as never }
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
       const probe = (await list()).find((m) => m.id === "no-maker-probe")

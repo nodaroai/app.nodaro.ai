@@ -137,10 +137,10 @@ describe("featuresOf", () => {
     expect(featuresOf(free, NO_ROWS, { enabled: false, maxSeconds: 4 }).videoSecondsLimit).toBeNull()
   })
   it("holds back a model from a plan below its tier restriction, and the free blocklist from the free plan only", () => {
-    const rows = new Map<string, PriceRowFacts>([["veo3", { isEnabled: true, tierRestriction: null }], ["x", { isEnabled: true, tierRestriction: "pro" }]])
+    const rows = new Map<string, PriceRowFacts>([["gemini-omni-video:4k:8", { isEnabled: true, tierRestriction: null }], ["x", { isEnabled: true, tierRestriction: "pro" }]])
     expect(featuresOf(LIST.data[1]!, rows, null).allModels).toBe(false)
     expect(featuresOf(LIST.data[3]!, rows, null).allModels).toBe(true)
-    const onlyBlocked = new Map<string, PriceRowFacts>([["veo3", { isEnabled: true, tierRestriction: null }]])
+    const onlyBlocked = new Map<string, PriceRowFacts>([["gemini-omni-video:4k:8", { isEnabled: true, tierRestriction: null }]])
     expect(featuresOf(LIST.data[0]!, onlyBlocked, { enabled: false, maxSeconds: 4 }).allModels).toBe(false)
     expect(featuresOf(LIST.data[1]!, onlyBlocked, null).allModels).toBe(true)
   })

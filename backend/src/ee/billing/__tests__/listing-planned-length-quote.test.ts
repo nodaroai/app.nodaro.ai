@@ -64,7 +64,7 @@ describe("the app listing quotes Mask Composite and Video Overlay at the planned
   })
 
   it("a VEO extension: a length the catalog does not declare — the cap", () => {
-    const x: N = { id: "x", type: "extend-video", data: { duration: 5 } }
+    const x: N = { id: "x", type: "extend-video", data: { provider: "veo-extend", duration: 5 } }
     const edges = [{ source: "u", target: "x", targetHandle: "video" }, into("x")]
     expect(listedUnits("maskComposite", [upload("u", 10), x], edges)).toBe(STEP.maskComposite.cap)
     expect(listedUnits("videoOverlay", [upload("u", 10), x], edges)).toBe(STEP.videoOverlay.cap)

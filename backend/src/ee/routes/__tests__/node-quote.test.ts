@@ -172,6 +172,9 @@ async function buildApp(): Promise<FastifyInstance> {
   const { generateVideoRoutes } = await import("../../../routes/generate-video.js")
   const { videoToVideoRoutes } = await import("../../../routes/video-to-video.js")
   const { registerNodeQuote } = await import("../node-quote.js")
+  // The app-wide hook (app.ts) a run route's body passes through: a retired video model runs as the model it became.
+  const { registerRetiredVideoProviderHook } = await import("../../../middleware/retired-video-provider.js")
+  registerRetiredVideoProviderHook(app)
   await textToVideoRoutes(app)
   await generateVideoRoutes(app)
   await videoToVideoRoutes(app)
@@ -267,6 +270,18 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     expect(quote.reserve).toBe(reserved)
     expect(probe.probeMediaDuration).not.toHaveBeenCalled()
   })
+
+  // The run route's body passes through the app-wide rewrite; a quote's body sits under `params`
+  // and gets the same rewrite, so a retired id is quoted as what it runs as, never refused.
+  it.each([["veo3.1", "veo3_lite"], ["veo3", "veo3_lite"], ["seedance", "seedance-2-mini"]])(
+    "a text-to-video body naming the retired %s is quoted and reserved as %s",
+    async (retired, runsAs) => {
+      const { quote, identifier, reserved } = await quoteThenRun("text-to-video", { prompt: "a quiet street at dawn", provider: retired })
+      expect(quote.identifier).toBe(identifier)
+      expect(quote.reserve).toBe(reserved)
+      expect(identifier).toMatch(new RegExp(`^${runsAs.replace(/[.]/g, "\\.")}(:|$)`))
+    },
+  )
 
   it("generate-video with a reference video", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("generate-video", {

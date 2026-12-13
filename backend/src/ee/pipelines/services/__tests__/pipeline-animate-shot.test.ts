@@ -228,7 +228,7 @@ describe("pipelineAnimateShot", () => {
       shot: makeShot(),
       sceneNodeData: makeSceneNodeData({
         shot_input_mode: "text",
-        video_model: "veo3.1",
+        video_model: "veo3_lite",
       }),
       startFrameUrl: null,
     })
@@ -239,7 +239,7 @@ describe("pipelineAnimateShot", () => {
       "text-to-video",
       expect.objectContaining({
         jobId: "anim-job-1",
-        provider: "veo3.1",
+        provider: "veo3_lite",
       }),
     )
   })
@@ -303,7 +303,7 @@ describe("pipelineAnimateShot", () => {
         shot: makeShot({ extends_shot_id: "shot_01" }),
         sceneNodeData: makeSceneNodeData({
           shot_input_mode: "video_continuation",
-          video_model: "veo3.1",
+          video_model: "veo3_lite",
         }),
         startFrameUrl: null,
         priorClipKieTaskId: "prior_task_abc",
@@ -331,7 +331,7 @@ describe("pipelineAnimateShot", () => {
           shot: makeShot({ extends_shot_id: undefined }),
           sceneNodeData: makeSceneNodeData({
             shot_input_mode: "video_continuation",
-            video_model: "veo3.1",
+            video_model: "veo3_lite",
           }),
           startFrameUrl: null,
           priorClipKieTaskId: "prior_task_abc",
@@ -350,7 +350,7 @@ describe("pipelineAnimateShot", () => {
           shot: makeShot({ extends_shot_id: "shot_01" }),
           sceneNodeData: makeSceneNodeData({
             shot_input_mode: "video_continuation",
-            video_model: "veo3.1",
+            video_model: "veo3_lite",
           }),
           startFrameUrl: null,
         }),
@@ -602,7 +602,7 @@ describe("pipelineAnimateShot", () => {
         }),
         sceneNodeData: makeSceneNodeData({
           shot_input_mode: "camera_path",
-          video_model: "veo3.1",
+          video_model: "veo3_lite",
         }),
         startFrameUrl: "https://r2/kf.png",
       })
@@ -649,7 +649,7 @@ describe("pipelineAnimateShot", () => {
           shot: makeShot(),
           sceneNodeData: makeSceneNodeData({
             shot_input_mode: "camera_path",
-            video_model: "veo3.1",
+            video_model: "veo3_lite",
           }),
           startFrameUrl: "https://r2/kf.png",
         }),

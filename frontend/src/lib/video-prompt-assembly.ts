@@ -20,6 +20,7 @@ import { aliasRetiredCharacterMentions, characterMentionSlug, characterMentionab
 import { isGeminiOmniProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf, extractCharacterLoraFields, resolveVideoProviderForMode, canonicalVideoProvider, isCatalogExtendProvider, isGrokExtendProvider } from "@nodaro/shared/models"
 import { hasFeature } from "@nodaro/shared/model-catalog"
 import { countRefModalityEdges, type ReferenceModality } from "@nodaro/shared/workflow"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER } from "@nodaro/render-rules"
 import { computeNodePrompt } from "@nodaro/prompts/prompt-fields"
 import { ownMotionHint, characterLockToRefLock, collectIdentityLockClause } from "@nodaro/prompts/doctrine"
 import { buildSeedanceVideoEditPrompt, foldVideoPrompt, resolveVideoReferenceCore, videoPromptCeilingFor, type CharacterMeta, type VideoPromptHint } from "@nodaro/prompts/assembly"
@@ -643,12 +644,12 @@ export function assembleVideoPrompt(nodeType: string, args: AssembleVideoPromptA
 /**
  * The provider an Extend Video run's prompt is clamped for: a catalog or Grok
  * extend runs as the model its id names now (`canonicalVideoProvider`), the
- * KIE extends as stored, VEO when none. The run (execute-node.ts) and the
- * preview read the limit through here.
+ * KIE extends as stored, the node's default (EXTEND_VIDEO_DEFAULT_PROVIDER)
+ * when none. The run (execute-node.ts) and the preview read the limit through here.
  */
 export function extendVideoPromptProvider(provider: string | undefined): string {
-  const runsAs = canonicalVideoProvider(provider)
-  return isCatalogExtendProvider(runsAs) || isGrokExtendProvider(runsAs) ? runsAs : provider || "veo-extend"
+  const runsAs = canonicalVideoProvider(provider || EXTEND_VIDEO_DEFAULT_PROVIDER)
+  return isCatalogExtendProvider(runsAs) || isGrokExtendProvider(runsAs) ? runsAs : provider || EXTEND_VIDEO_DEFAULT_PROVIDER
 }
 
 /**

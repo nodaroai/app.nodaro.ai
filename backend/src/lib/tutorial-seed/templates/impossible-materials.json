@@ -19,7 +19,7 @@
     "poster"
   ],
   "complexity": "intermediate",
-  "estimatedCredits": 1503,
+  "estimatedCredits": 975,
   "estimatedCreditsIsEstimate": true,
   "nodeTypesUsed": [
     "upload-image",
@@ -37,7 +37,7 @@
     "claude-opus-4.8",
     "claude-sonnet-4.6",
     "gpt-image-2",
-    "veo3.1"
+    "veo3_lite"
   ],
   "previewMediaUrl": "https://cdn.nodaro.ai/templates/76f2cd9e-14fc-46b8-b0e5-05b612825746/preview-911aa219c4da.jpg",
   "previewMediaType": "image",
@@ -262,7 +262,7 @@
       "data": {
         "label": "Morph 1",
         "prompt": "",
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "duration": 6,
         "aspectRatio": "9:16",
         "resolution": "1080p",
@@ -334,7 +334,7 @@
       "data": {
         "label": "Morph 2",
         "prompt": "",
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "duration": 6,
         "aspectRatio": "9:16",
         "resolution": "1080p",
@@ -406,7 +406,7 @@
       "data": {
         "label": "Morph 3",
         "prompt": "",
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "duration": 6,
         "aspectRatio": "9:16",
         "resolution": "1080p",
@@ -478,7 +478,7 @@
       "data": {
         "label": "Morph 4",
         "prompt": "",
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "duration": 6,
         "aspectRatio": "9:16",
         "resolution": "1080p",
@@ -550,7 +550,7 @@
       "data": {
         "label": "Morph 5",
         "prompt": "",
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "duration": 6,
         "aspectRatio": "9:16",
         "resolution": "1080p",
@@ -622,7 +622,7 @@
       "data": {
         "label": "Morph 6",
         "prompt": "",
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "duration": 6,
         "aspectRatio": "9:16",
         "resolution": "1080p",

@@ -282,7 +282,7 @@ Extends the previous shot's rendered video rather than generating a fresh clip f
 
 | Model | How it works |
 |-------|-------------|
-| VEO 3.1, VEO 3 | Native — continues the prior clip's own generation (its `providerTaskId`) through the provider's extend endpoint. Frame-perfect continuation. |
+| VEO 3.1 | Not offered at the moment. VEO continues a clip through the provider's extend endpoint, whose Fast and Quality tiers the provider retired on 2026-12-09, so a VEO scene is planned with keyframes instead. A plan that still asks a VEO shot to extend another is stopped by the Shot List Critic. |
 | Seedance 2, Seedance 2 Fast | Workaround — passes the prior clip as `reference_video_urls`, the prior shot's last frame as `first_frame_url`, and appends "continue seamlessly from the previous clip" to the prompt. Visually plausible but not frame-perfect. |
 
 **Eligibility:** The prior shot's `video_model` must have `supportsVideoExtension: true` in `VIDEO_MODEL_CAPS`. The Shot List Critic validates this before Stage 7 runs and will reject an invalid `extends_shot_id`.

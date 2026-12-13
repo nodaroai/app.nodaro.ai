@@ -277,6 +277,15 @@ describe("PresetDropdown", () => {
 })
 
 describe("buildPresetApplyPatch", () => {
+  it.each(["veo3.1", "veo3"])("a preset saved on the retired %s applies veo3_lite, keeping its 1080p and reference delivery", async (retired) => {
+    const patch = buildPresetApplyPatch({ provider: retired, resolution: "1080p", frameDelivery: "reference", prompt: "z" }, "u-veo", "generate-video")
+    expect(patch.provider).toBe("veo3_lite")
+    expect(patch.resolution).toBe("1080p")
+    // The node's provider snap then finds nothing to move: VEO 3.1 Lite offers both.
+    const { generateVideoProviderSnap } = await import("@/lib/generate-video-provider-snap")
+    expect(generateVideoProviderSnap(patch, patch.provider as string)).toEqual({})
+  })
+
   it("clears every generated plan field to undefined, beneath the preset's config + active id", () => {
     const patch = buildPresetApplyPatch({ prompt: "z", provider: "flux" }, "u1")
     for (const k of PRESET_APPLY_CLEAR_KEYS) expect(patch[k], `${k} not cleared`).toBeUndefined()

@@ -31,8 +31,8 @@ describe("modelMatchesQuery", () => {
   })
 
   it("matches by video length (duration)", () => {
-    expect(hit("veo3", "VEO 3.1", "", "8s")).toBe(true)
-    expect(hit("veo3", "VEO 3.1", "", "30s")).toBe(false)
+    expect(hit("veo3_lite", "VEO 3.1 Lite", "", "8s")).toBe(true)
+    expect(hit("veo3_lite", "VEO 3.1 Lite", "", "30s")).toBe(false)
   })
 
   it("AND-matches multiple whitespace-separated tokens", () => {
@@ -41,8 +41,8 @@ describe("modelMatchesQuery", () => {
   })
 
   it("resolves family for aliased ids via base-id fallback", () => {
-    // "veo3.1" is not a catalog id; stripping ".1" -> "veo3" -> family Google.
-    expect(hit("veo3.1", "VEO 3.1 (Fast)", "", "google")).toBe(true)
+    // "kling-3.0-pro" is not a catalog id; stripping "-pro" -> "kling-3.0" -> family Kuaishou.
+    expect(hit("kling-3.0-pro", "Kling 3.0 Pro", "", "kuaishou")).toBe(true)
   })
 
   it("treats an empty / whitespace query as match-all", () => {

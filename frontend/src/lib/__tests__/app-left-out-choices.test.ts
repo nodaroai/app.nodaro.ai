@@ -20,6 +20,12 @@ describe("the values an app's field offers", () => {
     expect(appOfferedValues(LEFT_OUT, "gv", "duration", [-1, 10], valueOf)).toEqual([10])
   })
 
+  it("a restriction to a retired video model offers the model it runs as, deduped", () => {
+    const valueOf = appFieldValueOf(NODES, {})
+    expect(appOfferedValues(null, "gv", "provider", ["veo3.1", "veo3", "kling-3"], valueOf)).toEqual(["veo3_lite", "kling-3"])
+    expect(appOfferedValues(LEFT_OUT, "gv", "provider", ["veo3.1"], valueOf)).toEqual(["veo3_lite"])
+  })
+
   it("beside a model that takes Auto, the field is as published", () => {
     const valueOf = appFieldValueOf(NODES, {})
     expect(appOfferedValues(LEFT_OUT, "gv", "duration", undefined, valueOf)).toBeUndefined()

@@ -25,8 +25,8 @@
       "type": "image-to-video",
       "position": { "x": 450, "y": 0 },
       "data": {
-        "label": "VEO 3.1 source (19cr)",
-        "provider": "veo3.1",
+        "label": "VEO 3.1 Lite source (10cr)",
+        "provider": "veo3_lite",
         "model": "",
         "prompt": "",
         "duration": 8,

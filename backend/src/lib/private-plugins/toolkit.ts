@@ -206,7 +206,7 @@ import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { LANE_LEASE_HEADER } from "../concurrency-lanes/request-scope.js"
 import { LANE_PARENT_HEADER } from "../concurrency-lanes/lane-parent.js"
 import { keepStepsOfRun, STEP_OF_RUN_HEADER } from "../step-of-run.js"
-import { DEFAULT_SUNO_MODEL, billsReferenceVideoSeconds } from "@nodaro/shared/models"
+import { DEFAULT_SUNO_MODEL, billsReferenceVideoSeconds, canonicalVideoProvider } from "@nodaro/shared/models"
 import { pluginVideoAudioRequest } from "@nodaro/render-rules"
 import { WORKFLOW_ACCESS_COLS, loadWorkflowFor, loadStudioEditableCopySource } from "../workflow-route-access.js"
 import { writeCompatible } from "../compatible-workflow-writes.js"
@@ -348,7 +348,8 @@ async function pluginTextToVideo(
 ): Promise<PluginVideoGenResult> {
   const result = await new KieVideoProvider().textToVideo(
     prompt,
-    model,
+    // A retired video model (RETIRED_VIDEO_PROVIDERS) runs as the model it became.
+    canonicalVideoProvider(model) as string,
     durationSec,
     aspectRatio,
     toProviderOptions(options),
@@ -361,11 +362,13 @@ async function pluginTextToVideo(
 async function pluginImageToVideo(
   imageUrl: string,
   prompt: string,
-  model: string,
+  rawModel: string,
   durationSec: number,
   aspectRatio: string,
   options?: PluginVideoGenOptions,
 ): Promise<PluginVideoGenResult> {
+  // A retired video model (RETIRED_VIDEO_PROVIDERS) runs as the model it became.
+  const model = canonicalVideoProvider(rawModel) as string
   // Frames are shaped here too: this path calls the KIE provider DIRECTLY, so
   // the router's fit/delivery step never runs for a plugin render (gvp, recast,
   // studio). Same call, same defaults — see lib/video-frame-dispatch.ts.

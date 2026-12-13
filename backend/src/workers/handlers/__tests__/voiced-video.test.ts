@@ -217,7 +217,7 @@ describe("voiced-video handler — wired references ride along (#1396)", () => {
       makeJob({
         imageUrl: "https://x.png",
         prompt: "he speaks",
-        provider: "veo3.1",
+        provider: "veo3_lite",
         duration: 8,
         referenceImageUrls: ["https://r2.example.com/images/style.png"],
         referenceVideoUrls: REFS,
@@ -575,7 +575,7 @@ describe("voiced-video handler — audio_driven (Seedance 2)", () => {
 })
 
 describe("voiced-video handler — native_speech (VEO)", () => {
-  it("bakes the line into the prompt, then revoices the clip to the primary voice", async () => {
+  it("a job saved on the retired veo3.1 runs as veo3_lite, the line baked as on any VEO run", async () => {
     await handler(
       makeJob({
         imageUrl: "https://x.png",
@@ -589,9 +589,28 @@ describe("voiced-video handler — native_speech (VEO)", () => {
       ctx,
     )
 
+    const [, prov, bakedPrompt] = mocks.mockImageToVideo.mock.calls[0]
+    expect(prov).toBe("veo3_lite")
+    expect(bakedPrompt).toContain("hello there")
+  })
+
+  it("bakes the line into the prompt, then revoices the clip to the primary voice", async () => {
+    await handler(
+      makeJob({
+        imageUrl: "https://x.png",
+        prompt: "she speaks to camera",
+        provider: "veo3_lite",
+        duration: 8,
+        characterVoices: [{ voiceId: "W3C2vBPukr5b5jvoXhPK", voiceType: "library", speaker: "Anna" }],
+        dialogue: [{ speaker: "Anna", line: "hello there" }],
+        voicedAudioAddon: 4,
+      }) as never,
+      ctx,
+    )
+
     const [imgUrl, prov, bakedPrompt, , , opts] = mocks.mockImageToVideo.mock.calls[0]
     expect(imgUrl).toBe("https://x.png")
-    expect(prov).toBe("veo3.1")
+    expect(prov).toBe("veo3_lite")
     expect(bakedPrompt).toContain("hello there")
     expect((opts as { generateAudio?: boolean }).generateAudio).toBe(true)
     expect(mocks.mockDirectVoiceChanger).toHaveBeenCalledWith(
@@ -611,7 +630,7 @@ describe("voiced-video handler — native_speech (VEO)", () => {
       makeJob({
         imageUrl: "https://x.png",
         prompt: "she speaks",
-        provider: "veo3.1",
+        provider: "veo3_lite",
         duration: 8,
         characterVoices: [{ voiceId: "W3C2vBPukr5b5jvoXhPK", voiceType: "library", speaker: "Anna" }],
         dialogue: [{ speaker: "Anna", line: "hello" }],
@@ -735,7 +754,7 @@ describe("voiced-video handler — the voice lock's backstop", () => {
   const NATIVE = {
     imageUrl: "https://x.png",
     prompt: "he speaks",
-    provider: "veo3",
+    provider: "veo3_lite",
     duration: 8,
     characterVoices: [{ voiceId: "anna-voice", speaker: "Anna" }, { voiceId: "bob-voice", speaker: "Bob" }],
     dialogue: [{ speaker: "Bob", line: "hello" }],

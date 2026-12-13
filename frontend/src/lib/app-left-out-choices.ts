@@ -1,4 +1,5 @@
 import { leftOutFieldValues, leftOutValueKey, type LeftOutChoices } from "@nodaro/render-rules"
+import { runningAllowedValues } from "@nodaro/shared/models"
 
 type AllowedValue = string | number | boolean
 
@@ -14,9 +15,11 @@ export function appOfferedValues(
   leftOut: LeftOutChoices | null | undefined,
   nodeId: string,
   field: string,
-  allowedValues: AllowedValue[] | undefined,
+  restricted: AllowedValue[] | undefined,
   valueOf: (nodeId: string, field: string) => unknown,
 ): AllowedValue[] | undefined {
+  // A retired video model is offered as the model it runs as (RETIRED_VIDEO_PROVIDERS), as the run checks it.
+  const allowedValues = runningAllowedValues(field, restricted)
   if (!leftOut) return allowedValues
   const out = leftOutFieldValues(leftOut, nodeId, field, valueOf)
   if (out.size === 0) return allowedValues

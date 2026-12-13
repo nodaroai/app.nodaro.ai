@@ -14,7 +14,7 @@ const { mockJobInsert, mockBuildPayload, mockQueueAdd } = vi.hoisted(() => ({
   mockBuildPayload: vi.fn(() => ({
     jobName: "text-to-video",
     queueName: "video-generation",
-    modelIdentifier: "veo3",
+    modelIdentifier: "veo3_lite",
     payload: { jobId: "test-job-id" },
   })),
   mockQueueAdd: vi.fn().mockResolvedValue(undefined),
@@ -66,7 +66,7 @@ const video: SimpleNode = { id: "v", type: "generate-video", data: { label: "Vid
 const settings: SimpleNode[] = [
   { id: "ratio", type: "aspect-ratio", data: { label: "Aspect Ratio", ratio: "4:5" } },
   { id: "len", type: "duration", data: { label: "Duration", seconds: 60 } },
-  { id: "veo", type: "provider", data: { label: "Provider", category: "video", provider: "veo3" } },
+  { id: "veo", type: "provider", data: { label: "Provider", category: "video", provider: "veo3_lite" } },
   { id: "img", type: "provider", data: { label: "Image model", category: "image", provider: "nano-banana" } },
 ]
 const wire = (source: string): SimpleEdge => ({ id: `e-${source}`, source, target: "v", targetHandle: "settings" }) as SimpleEdge
@@ -103,7 +103,7 @@ describe("node-executor — Settings input", () => {
     await vi.waitFor(() => expect(mockBuildPayload).toHaveBeenCalled())
     const [built] = mockBuildPayload.mock.calls[0] as unknown as [SimpleNode]
     // 60 s → VEO 3.1's longest length (4/6/8); 4:5 → its nearest ratio.
-    expect(built.data).toMatchObject({ provider: "veo3", duration: 8, aspectRatio: "9:16" })
+    expect(built.data).toMatchObject({ provider: "veo3_lite", duration: 8, aspectRatio: "9:16" })
   })
 
   it("refuses a Provider naming a model the node cannot run, before any job row", async () => {

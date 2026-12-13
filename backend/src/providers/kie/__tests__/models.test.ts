@@ -46,12 +46,19 @@ describe("getKieModelConfig", () => {
     expect(config!.cost).toBe(0.02)
   })
 
-  it("returns config for video model veo3", () => {
-    const config = getKieModelConfig("video", "veo3")
+  it("has no config for the retired veo3 / veo3.1: they run as veo3_lite", () => {
+    expect(getKieModelConfig("video", "veo3")).toBeNull()
+    expect(getKieModelConfig("video", "veo3.1")).toBeNull()
+    expect(getKieModelConfig("text-to-video", "veo3")).toBeNull()
+    expect(getKieModelConfig("text-to-video", "veo3.1")).toBeNull()
+  })
+
+  it("returns config for video model veo3_lite", () => {
+    const config = getKieModelConfig("video", "veo3_lite")
     expect(config).not.toBeNull()
-    expect(config!.model).toBe("veo3")
-    expect(config!.credits).toBe(250)
-    expect(config!.cost).toBe(1.25)
+    expect(config!.model).toBe("veo3_lite")
+    expect(config!.credits).toBe(30)
+    expect(config!.cost).toBe(0.15)
     expect(config!.allowedDurations).toEqual([4, 6, 8])
   })
 
@@ -88,7 +95,7 @@ describe("isKieSupported", () => {
 describe("getKieCost", () => {
   it("returns cost for a known model", () => {
     expect(getKieCost("image", "nano-banana")).toBe(0.02)
-    expect(getKieCost("video", "veo3")).toBe(1.25)
+    expect(getKieCost("video", "veo3_lite")).toBe(0.15)
     expect(getKieCost("music", "suno")).toBe(0.06)
   })
 
@@ -103,16 +110,15 @@ describe("getAllowedDurations", () => {
     expect(getAllowedDurations("video", "kling")).toEqual([5, 10])
   })
 
-  it("returns [4, 6, 8] for veo3 video", () => {
-    expect(getAllowedDurations("video", "veo3")).toEqual([4, 6, 8])
+  it("returns [4, 6, 8] for veo3_lite video", () => {
+    expect(getAllowedDurations("video", "veo3_lite")).toEqual([4, 6, 8])
   })
 })
 
 describe("supportsEndFrame", () => {
-  it("returns true for minimax and veo3, false for kling and grok-i2v", () => {
+  it("returns true for minimax and veo3_lite, false for kling and grok-i2v", () => {
     expect(supportsEndFrame("video", "minimax")).toBe(true)
-    expect(supportsEndFrame("video", "veo3")).toBe(true)
-    expect(supportsEndFrame("video", "veo3.1")).toBe(true)
+    expect(supportsEndFrame("video", "veo3_lite")).toBe(true)
     expect(supportsEndFrame("video", "kling")).toBe(false)
     expect(supportsEndFrame("video", "grok-i2v")).toBe(false)
   })
@@ -122,8 +128,8 @@ describe("getEndFrameParam", () => {
   it("returns correct param name per model, or undefined for array-format models", () => {
     expect(getEndFrameParam("video", "minimax")).toBe("end_image_url")
     expect(getEndFrameParam("video", "kling-turbo")).toBe("tail_image_url")
-    // veo3 uses imageUrls array format -- no separate endFrameParam
-    expect(getEndFrameParam("video", "veo3")).toBeUndefined()
+    // veo3_lite uses imageUrls array format -- no separate endFrameParam
+    expect(getEndFrameParam("video", "veo3_lite")).toBeUndefined()
   })
 })
 

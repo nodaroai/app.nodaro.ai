@@ -204,7 +204,7 @@ describe("generate_image preset application", () => {
  * never hit); `presetId` itself never reaches the route.
  *
  * Factory presets used (real, from packages/shared/src/factory-presets/):
- *  - generate-video/slow-push-in  → provider veo3.1, aspectRatio 16:9, duration 8, prompt "slow cinematic push-in…"
+ *  - generate-video/slow-push-in  → provider veo3_lite, aspectRatio 16:9, duration 8, prompt "slow cinematic push-in…"
  *  - generate-music/lofi-study    → genre lofi, mood "chill, relaxed, nostalgic", instrumental true, duration 30, prompt "lo-fi hip-hop study beat…"
  *  - text-to-speech/hype          → speed 1.15, stability 0.25, similarityBoost 0.7, style 0.8 (tuning overlay; text still required)
  *  - text-to-audio/rain-ambience  → provider elevenlabs-sfx, duration 22, loop true, promptInfluence 0.4, prompt "steady gentle rain ambience…"
@@ -226,7 +226,7 @@ describe("generate_video preset application", () => {
     const { result, body } = await runGenerateVideo({ presetId: "generate-video/slow-push-in" })
 
     expect(result.isError).toBeUndefined()
-    expect(body?.provider).toBe("veo3.1")
+    expect(body?.provider).toBe("veo3_lite")
     expect(body?.prompt).toContain("push-in")
     expect(body?.aspectRatio).toBe("16:9")
     expect(body?.duration).toBe(8)
@@ -252,7 +252,7 @@ describe("generate_video preset application", () => {
     expect(result.isError).toBeUndefined()
     expect(body?.prompt).toBe("my own video prompt")
     // Non-overridden preset fields still apply.
-    expect(body?.provider).toBe("veo3.1")
+    expect(body?.provider).toBe("veo3_lite")
   })
 
   it("lets an explicit model OVERRIDE the preset's provider", async () => {

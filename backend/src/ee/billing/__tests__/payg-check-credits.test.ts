@@ -101,11 +101,11 @@ describe("checkCredits matrix — watermark", () => {
 })
 
 describe("checkCredits matrix — free-tier blocked models", () => {
-  it("veo3 is blocked for free, allowed for payg and basic", async () => {
+  it("a blocked 4K composite is blocked for free, allowed for payg and basic", async () => {
     mockPricing({ credit_cost: 250, is_enabled: true, tier_restriction: null })
-    const free = await CreditsService.checkCreditsWithProfile("u1", FREE, "veo3")
-    const payg = await CreditsService.checkCreditsWithProfile("u2", PAYG, "veo3")
-    const basic = await CreditsService.checkCreditsWithProfile("u3", BASIC, "veo3")
+    const free = await CreditsService.checkCreditsWithProfile("u1", FREE, "gemini-omni-video:4k:8")
+    const payg = await CreditsService.checkCreditsWithProfile("u2", PAYG, "gemini-omni-video:4k:8")
+    const basic = await CreditsService.checkCreditsWithProfile("u3", BASIC, "gemini-omni-video:4k:8")
     expect(free.allowed).toBe(false)
     expect(payg.allowed).toBe(true)
     expect(basic.allowed).toBe(true)

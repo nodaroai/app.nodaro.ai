@@ -13,5 +13,10 @@ export const LIP_SYNC_DEFAULT_PROVIDER = "kling-avatar"
 export const EDIT_IMAGE_DEFAULT_PROVIDER = "recraft-upscale"
 /** motion-transfer (handlers/video-ai.ts): Kling 2.6, the catalog's `motion-transfer`. */
 export const MOTION_TRANSFER_DEFAULT_PROVIDER = "kling"
-/** extend-video (routes/extend-video.ts). */
-export const EXTEND_VIDEO_DEFAULT_PROVIDER = "veo-extend"
+/**
+ * extend-video: Seedance 2.5 Extend (decided 2026-12-13), the first row of its
+ * menu, since VEO Extend (the default before) is switched off: the provider
+ * retired both of its tiers. A new node starts on it; a saved node keeps the
+ * model it names.
+ */
+export const EXTEND_VIDEO_DEFAULT_PROVIDER = "seedance-2-5-extend"

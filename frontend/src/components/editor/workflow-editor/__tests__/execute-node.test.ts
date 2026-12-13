@@ -2047,7 +2047,7 @@ describe("text-to-video", () => {
     })
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
     await executeNode(
-      makeNode("text-to-video", { provider: "veo3.1" }),
+      makeNode("text-to-video", { provider: "veo3_lite" }),
       makeCtx(),
     )
     const passedOptions = mockRunTextToVideoGeneration.mock.calls[0][4] as { referenceImageUrls?: string[] }
@@ -2063,7 +2063,7 @@ describe("generate-image — Settings input", () => {
   const settingsNodes = [
     workflowNode("ratio", "aspect-ratio", { label: "Aspect Ratio", ratio: "9:16" }),
     workflowNode("nb", "provider", { label: "Provider", category: "image", provider: "nano-banana" }),
-    workflowNode("veo", "provider", { label: "Video model", category: "video", provider: "veo3" }),
+    workflowNode("veo", "provider", { label: "Video model", category: "video", provider: "veo3_lite" }),
   ]
   const wire = (source: string) => ({ id: `e-${source}`, source, target: "n1", targetHandle: "settings" })
 
@@ -2095,7 +2095,7 @@ describe("generate-video — Settings input", () => {
   const settingsNodes = [
     workflowNode("ratio", "aspect-ratio", { label: "Aspect Ratio", ratio: "4:5" }),
     workflowNode("len", "duration", { label: "Duration", seconds: 60 }),
-    workflowNode("veo", "provider", { label: "Provider", category: "video", provider: "veo3" }),
+    workflowNode("veo", "provider", { label: "Provider", category: "video", provider: "veo3_lite" }),
     workflowNode("img", "provider", { label: "Image model", category: "image", provider: "nano-banana" }),
   ]
   const wire = (source: string) => ({ id: `e-${source}`, source, target: "n1", targetHandle: "settings" })
@@ -2108,7 +2108,7 @@ describe("generate-video — Settings input", () => {
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
     await executeNode(node, makeCtx())
     const call = mockRunTextToVideoGeneration.mock.calls[0]
-    expect(call[3]).toBe("veo3")
+    expect(call[3]).toBe("veo3_lite")
     // 60 s → VEO 3.1's longest length (4/6/8); 4:5 → its nearest ratio.
     expect(call[4]).toMatchObject({ duration: 8, aspectRatio: "9:16" })
   })

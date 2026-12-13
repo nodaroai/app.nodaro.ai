@@ -157,11 +157,11 @@ describe("start_film_director MCP tool", () => {
     expect(FALLBACK_SKILL_CONTENT).toContain("Stage 9 — Deliver")
   })
 
-  it("prefers Gemini Omni Flash 1.2 to Veo 3.1 for camera-heavy shots", () => {
+  it("prefers Gemini Omni Flash 1.2 to VEO 3.1 Lite for camera-heavy shots", () => {
     expect(FALLBACK_SKILL_CONTENT).toContain(
-      "**Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`): when motion is camera-heavy. Prefer it over Veo 3.1",
+      "**Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`): when motion is camera-heavy. Prefer it over VEO 3.1 Lite",
     )
-    expect(FALLBACK_SKILL_CONTENT).toContain("Use Veo 3.1 (`veo3.1`) only when the user asks for it.")
+    expect(FALLBACK_SKILL_CONTENT).toContain("Use VEO 3.1 Lite (`veo3_lite`) only when the user asks for VEO.")
     // The rule it replaces: Veo as the camera-heavy pick.
     expect(FALLBACK_SKILL_CONTENT).not.toContain("**Veo / Veo 3.1**")
   })

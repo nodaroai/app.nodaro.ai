@@ -38,7 +38,6 @@ describe("generate-video-pro node registry", () => {
       "seedance-2-5",
       "seedance-2-5-flash",
       "minimax-h3",
-      "veo3.1",
       "veo3_lite",
       "gemini-omni-video",
       "gemini-omni-flash",
@@ -61,11 +60,11 @@ describe("generate-video-pro node registry", () => {
     // but has no working dispatch path (VIDEO_PROVIDERS_WITHOUT_DISPATCH).
     expect(d?.providers).not.toContain("kling-3-omni")
     expect(d?.providers).not.toContain("magi-2")
-    // `veo3` (VEO 3.1 Quality) left on 2026-09-15: KIE serves
-    // reference-to-video on the Fast and Lite SKUs only, so the anchor wave
-    // has nowhere to put the identity refs the keyframes bar requires. The
-    // other two VEO SKUs are unaffected.
+    // `veo3` (VEO 3.1 Quality) left on 2026-09-15 (KIE serves reference-to-
+    // video on the Fast and Lite SKUs only), and both it and `veo3.1` (Fast)
+    // left the catalog when KIE retired them on 2026-12-09: Lite remains.
     expect(d?.providers).not.toContain("veo3")
+    expect(d?.providers).not.toContain("veo3.1")
   })
 
   it("names the offered models whose duration menu is SPARSE", () => {
@@ -74,7 +73,6 @@ describe("generate-video-pro node registry", () => {
     // from the catalog, never hand-kept — same rule as `providers` above.
     const d = NODE_REGISTRY.find((n) => n.type === "generate-video-pro")
     expect(d?.sparseProviders).toEqual([
-      "veo3.1",
       "veo3_lite",
       "gemini-omni-video",
       "gemini-omni-flash",
@@ -110,7 +108,7 @@ describe("generate-video-pro node registry", () => {
     }
     expect(res!["seedance-2"]).toEqual(["480p", "720p", "1080p", "4k"])
     expect(res!["seedance-2-fast"]).toEqual(["480p", "720p"])
-    expect(res!["veo3.1"]).toEqual(["720p", "1080p", "4k"])
+    expect(res!["veo3_lite"]).toEqual(["720p", "1080p", "4k"])
     expect(res!["grok-i2v"]).toEqual(["480p", "720p"])
     expect(res!["happyhorse-ref2v"]).toEqual(["720p", "1080p"])
     // PixVerse V6 Max: its 360p / 540p tiers are off this vocabulary (the pro

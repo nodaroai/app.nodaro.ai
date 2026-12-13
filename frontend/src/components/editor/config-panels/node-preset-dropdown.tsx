@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { Check, ChevronDown, ChevronRight, Download, Folder, FolderOpen, Layers, Plus, RotateCcw, Settings2, Star, Trash2, Upload } from "lucide-react"
 import { PROMPT_PREFIX_KEY, PROMPT_SUFFIX_KEY, buildNodePresetExport, extractPresetData, parseNodePresetExport, presetApplyClearKeys, presetDataMatches, presetLeverClearKeys } from "@nodaro/shared/nodes"
 import { getFactoryPresets, groupFactoryPresets, type FactoryPreset } from "@nodaro/prompts/presets"
+import { canonicalVideoProvider } from "@nodaro/shared/models"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -79,17 +80,26 @@ const toMerged = (p: NodePreset): MergedPreset => ({
  * `prompt` is never cleared, so a preset shipping only affixes keeps what the user typed.
  */
 export function buildPresetApplyPatch(
-  presetData: Record<string, unknown>,
+  rawPresetData: Record<string, unknown>,
   presetId: string,
   nodeType?: string,
   from?: PresetApplyFrom,
 ): Record<string, unknown> {
+  // A preset saved on a retired video model (RETIRED_VIDEO_PROVIDERS) applies the model it runs as,
+  // so the node's provider snap keeps the preset's settings where that model offers them.
+  const presetData = withRunningPresetProvider(rawPresetData)
   return {
     ...Object.fromEntries(presetApplyClearKeys(presetData, nodeType).map((k) => [k, undefined])),
     ...(from ? leftoverPresetPromptClear(presetData, from) : {}),
     ...presetData,
     __activePresetId: presetId,
   }
+}
+
+function withRunningPresetProvider(presetData: Record<string, unknown>): Record<string, unknown> {
+  const provider = presetData.provider
+  const runsAs = canonicalVideoProvider(provider)
+  return runsAs === provider ? presetData : { ...presetData, provider: runsAs }
 }
 
 /** What the node holds before a preset is applied: its data and the data of the preset active on it, if any. */

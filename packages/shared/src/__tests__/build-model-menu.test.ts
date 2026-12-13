@@ -12,7 +12,7 @@ import {
 // assertions track catalog changes instead of hardcoding seconds/resolutions.
 const IMG_A = "flux-2-max"
 const IMG_B = "nano-banana-pro"
-const VID = "veo3"
+const VID = "veo3_lite"
 
 describe("buildModelMenu", () => {
   it("preserves allowlist order and drops ids absent from the catalog", () => {

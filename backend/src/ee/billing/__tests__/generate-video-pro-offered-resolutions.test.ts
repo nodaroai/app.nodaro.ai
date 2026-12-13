@@ -45,7 +45,7 @@ async function rendered(provider: string, resolution: string): Promise<string> {
 
 describe("gvpRenderResolution — the tier a pro run renders for the one it is asked", () => {
   it("snaps an unsupported tier to the nearest one, ties to the cheaper", () => {
-    expect(gvpRenderResolution("veo3.1", "480p")).toBe("720p")
+    expect(gvpRenderResolution("veo3_lite", "480p")).toBe("720p")
     expect(gvpRenderResolution("seedance-2-mini", "1080p")).toBe("720p")
     expect(gvpRenderResolution("seedance-2-mini", "4k")).toBe("720p")
     expect(gvpRenderResolution("seedance-2", "4k")).toBe("4k")

@@ -15,7 +15,7 @@ import { IMAGE_MODEL_ROLE_DEFAULTS } from "./image-model-roles.js"
  */
 
 import { MODEL_CATALOG, fitAspectRatioToModel } from "./model-catalog.js"
-import { DEFAULT_VIDEO_PROVIDER, GVP_DEFAULT_PROVIDER, GVP_SUPPORTED_PROVIDERS, IMAGE_GEN_PROVIDERS, VIDEO_GEN_PROVIDERS } from "./model-constants.js"
+import { DEFAULT_VIDEO_PROVIDER, GVP_DEFAULT_PROVIDER, GVP_SUPPORTED_PROVIDERS, IMAGE_GEN_PROVIDERS, VIDEO_GEN_PROVIDERS, canonicalVideoProvider } from "./model-constants.js"
 import { getParameterValue } from "./parameter-node-value.js"
 import { isAutoVideoDuration } from "./video-duration-auto.js"
 
@@ -271,7 +271,9 @@ export function applySettingsInput(
 
   const providerSource = connected.find((c) => c.sourceType === "provider")
   if (providerSource) {
-    const value = typeof next.provider === "string" ? next.provider : ""
+    // A retired video model (RETIRED_VIDEO_PROVIDERS) is wired as the model it runs as.
+    const value = typeof next.provider === "string" ? (canonicalVideoProvider(next.provider) as string) : ""
+    if (value !== next.provider && value !== "") next = { ...next, provider: value }
     if (!consumer.models.includes(value)) {
       return { data: next, problem: { kind: "provider-not-accepted", sourceId: providerSource.sourceId, value } }
     }

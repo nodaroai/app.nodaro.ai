@@ -36,7 +36,7 @@ Per `@nodaro/shared/scene-node-types`:
 | Field | Type | Notes |
 |-------|------|-------|
 | `shot_input_mode` | enum | Gates which `video_model` values are valid via `modelsForInputMode()`. Options: `text_only`, `first_frame`, `first_last_frame`, `extends_shot`, `bridge_image`, `camera_path`. |
-| `video_model` | string | The video provider key (e.g. `kling`, `veo3`, `seedance-2`) — constrained by `shot_input_mode` via `VIDEO_MODEL_CAPS`. |
+| `video_model` | string | The video provider key (e.g. `kling`, `veo3_lite`, `seedance-2`) — constrained by `shot_input_mode` via `VIDEO_MODEL_CAPS`. |
 | `shots[].camera` | object | `shot_type` / `angle` / `motion` |
 | `shots[].duration_seconds` | number | Per-shot duration; sum is the scene duration ±10% |
 | `shots[].shot_intent` | object | Provider-neutral hints (`needs_multishot_reference` / `is_loopable` / `needs_music_suppression` / `is_match_cut`) — mapped to provider directives by `provider-directive-defaults.ts`. |

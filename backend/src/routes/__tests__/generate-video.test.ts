@@ -236,7 +236,7 @@ describe("POST /v1/generate-video", () => {
       url: "/v1/generate-video",
       payload: {
         prompt: "a cat",
-        provider: "veo3.1",
+        provider: "veo3_lite",
         userId: "00000000-0000-4000-8000-000000000001",
       },
     })
@@ -680,7 +680,7 @@ describe("POST /v1/generate-video — character voice (voiced-video)", () => {
         imageUrl: "https://example.com/face.png",
         prompt: "she greets the room",
         userId: USER,
-        provider: "veo3.1",
+        provider: "veo3_lite",
         characterVoices: [{ voiceId: "anna-voice", speaker: "Anna" }],
         dialogue: [{ speaker: "Anna", line: "good morning" }],
       },
@@ -692,7 +692,7 @@ describe("POST /v1/generate-video — character voice (voiced-video)", () => {
       "voiced-video",
       expect.objectContaining({
         jobId: "job-voiced",
-        provider: "veo3.1",
+        provider: "veo3_lite",
         characterVoices: [{ voiceId: "anna-voice", speaker: "Anna" }],
         dialogue: [{ speaker: "Anna", line: "good morning" }],
         voicedAudioAddon: 4,
@@ -734,7 +734,7 @@ describe("POST /v1/generate-video — character voice (voiced-video)", () => {
         imageUrl: "https://example.com/face.png",
         prompt: "slow pan",
         userId: USER,
-        provider: "veo3.1",
+        provider: "veo3_lite",
         characterVoices: [],
         dialogue: [],
       },
@@ -952,16 +952,15 @@ describe("assembleVideoConnectedReferences (server-side video reference assembly
     expect(out.referenceImageUrls).toHaveLength(9)
   })
 
-  it("never emits an @image_N directive past the cap (veo3.1 = 3)", () => {
-    // The ref-capable VEO SKUs carry up to 3 reference images
-    // (REFERENCE_2_VIDEO; `veo3` / Quality carries none). Four wired refs
+  it("never emits an @image_N directive past the cap (veo3_lite = 3)", () => {
+    // VEO 3.1 Lite carries up to 3 reference images (REFERENCE_2_VIDEO). Four wired refs
     // must assemble to THREE URLs AND three directives — never a dangling
     // @image_4 pointing at the dropped slot. (Regression: the core numbered every
     // ref, then the route sliced URLs to the cap AFTER assembly, leaving @image_N+
     // binding nothing.)
     const out = assembleVideoConnectedReferences({
       prompt: "a chase scene",
-      provider: "veo3.1",
+      provider: "veo3_lite",
       connectedReferences: [
         cref({ source: "wired-image", url: "https://r2/a.png", description: "a red car" }),
         cref({ source: "wired-image", url: "https://r2/b.png", description: "a brown dog" }),
@@ -993,12 +992,12 @@ describe("assembleVideoConnectedReferences (server-side video reference assembly
     expect(out.prompt).not.toContain("@image_11")
   })
 
-  it("resolves a {image:N} body token only within the cap; out-of-range drops to its bare label (veo3.1 = 3)", () => {
+  it("resolves a {image:N} body token only within the cap; out-of-range drops to its bare label (veo3_lite = 3)", () => {
     // {image:4:truck} exceeds the 3-image cap → must NOT bind to a dropped slot;
     // it falls back to the bare label "truck" (the resolveReferenceTokens contract).
     const out = assembleVideoConnectedReferences({
       prompt: "drive {image:1:car} past the {image:4:truck}",
-      provider: "veo3.1",
+      provider: "veo3_lite",
       connectedReferences: [
         cref({ source: "wired-image", url: "https://r2/a.png", description: "a red car" }),
         cref({ source: "wired-image", url: "https://r2/b.png", description: "a brown dog" }),
@@ -1299,7 +1298,7 @@ describe("POST /v1/generate-video — references-only (catalog-driven imageUrl e
       url: "/v1/generate-video",
       payload: {
         userId: USER,
-        provider: "veo3.1",
+        provider: "veo3_lite",
         prompt: "scene from references",
         referenceImageUrls: REFS,
       },
@@ -1317,7 +1316,7 @@ describe("POST /v1/generate-video — references-only (catalog-driven imageUrl e
       url: "/v1/generate-video",
       payload: {
         userId: USER,
-        provider: "veo3.1",
+        provider: "veo3_lite",
         prompt: "animate this",
         imageUrl: "https://cdn.example/start.png",
         referenceImageUrls: REFS,
@@ -1682,10 +1681,10 @@ describe("assembleVideoConnectedReferences — {ref:<id>} id-addressed tokens", 
     expect(out.prompt).not.toMatch(/\{ref:/i)
   })
 
-  it("a ref capped out by the provider limit keeps its name — never a binding onto a dropped seat (veo3.1 = 3)", () => {
+  it("a ref capped out by the provider limit keeps its name — never a binding onto a dropped seat (veo3_lite = 3)", () => {
     const out = assembleVideoConnectedReferences({
       prompt: "{ref:d} chases {ref:c}",
-      provider: "veo3.1",
+      provider: "veo3_lite",
       connectedReferences: [
         cref({ id: "a", source: "wired-image", url: "https://r2/a.png", defaultName: "car", description: "a red car" }),
         cref({ id: "b", source: "wired-image", url: "https://r2/b.png", defaultName: "dog", description: "a brown dog" }),

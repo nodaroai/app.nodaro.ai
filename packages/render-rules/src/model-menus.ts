@@ -133,8 +133,6 @@ export const VIDEO_I2V_MODELS = [
   { value: "seedance-2-mini", label: "Seedance 2.0 Mini", desc: "Bytedance budget, 4-15s, 480p/720p" },
   { value: "seedance-2-5", label: "Seedance 2.5", desc: "Bytedance latest, up to 30s in one shot, wide multimodal refs, 480p/720p/1080p" },
   { value: "seedance-2-5-flash", label: "Seedance 2.5 Flash", desc: "Bytedance fast tier of 2.5, up to 30s in one shot, refs 10/5/5 (audio alone works), 480p/720p" },
-  { value: "veo3", label: "VEO 3.1 (Quality)", desc: "Top quality, 4/6/8s with audio" },
-  { value: "veo3.1", label: "VEO 3.1 (Fast)", desc: "Fast VEO, 4/6/8s with audio" },
   { value: "veo3_lite", label: "VEO 3.1 (Lite)", desc: "Cheapest VEO tier, 4/6/8s with audio" },
   { value: "wan-i2v", label: "Wan 2.6", desc: "Wan I2V, 5-15s, resolution options" },
   { value: "wan-turbo", label: "Wan Turbo", desc: "Fast Wan, 5s clips" },
@@ -183,8 +181,6 @@ export const VIDEO_T2V_MODELS: readonly { value: TextToVideoProvider; label: str
   { value: "seedance-2-mini", label: "Seedance 2.0 Mini", desc: "Bytedance budget, 4-15s, 480p/720p" },
   { value: "seedance-2-5", label: "Seedance 2.5", desc: "Bytedance latest, up to 30s in one shot, wide multimodal refs, 480p/720p/1080p" },
   { value: "seedance-2-5-flash", label: "Seedance 2.5 Flash", desc: "Bytedance fast tier of 2.5, up to 30s in one shot, refs 10/5/5 (audio alone works), 480p/720p" },
-  { value: "veo3", label: "VEO 3.1 (Quality)", desc: "Top quality, 4/6/8s with audio" },
-  { value: "veo3.1", label: "VEO 3.1 (Fast)", desc: "Fast VEO, 4/6/8s with audio" },
   { value: "veo3_lite", label: "VEO 3.1 (Lite)", desc: "Cheapest VEO tier, 4/6/8s with audio" },
   { value: "wan", label: "Wan 2.6", desc: "High quality, 5-15s, 1080p" },
   { value: "wan-turbo", label: "Wan Turbo", desc: "Fast generation, 5s clips" },
@@ -282,7 +278,7 @@ export const VIDEO_V2V_MODELS: readonly { value: VideoToVideoNodeProvider; label
   { value: "wan-flash", label: "Wan 2.6 Flash", desc: "Faster: a new clip featuring your video's subject, in the scene your prompt describes — optional audio & multi-shot; does not edit the clip" },
 ]
 
-/** Seedance first, one row per model (decided 2026-11-11), then Kling 4, then Gemini Omni Flash 1.2, then HappyWan and HappyWan Prime, then VEO, Runway and LTX 2.3 Pro, then PixVerse V6, then Grok; a new Extend node still starts on VEO (`EXTEND_VIDEO_DEFAULT_PROVIDER`). */
+/** Seedance first, one row per model (decided 2026-11-11), then Kling 4, then Gemini Omni Flash 1.2, then HappyWan and HappyWan Prime, then VEO, Runway and LTX 2.3 Pro, then PixVerse V6, then Grok; a new Extend node starts on Seedance 2.5, the first row (`EXTEND_VIDEO_DEFAULT_PROVIDER`). */
 export const EXTEND_VIDEO_MODELS = [
   { value: "seedance-2-5-extend", label: "Seedance 2.5" },
   { value: "seedance-2-5-flash-extend", label: "Seedance 2.5 Flash" },

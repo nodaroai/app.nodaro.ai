@@ -16,6 +16,7 @@ import {
   hasContiguousSegmentDurations,
   supportsExtendRender,
   supportsEndAnchor,
+  canonicalVideoProvider,
 } from "@nodaro/shared/models"
 import { gvpRenderResolution, gvpSegmentAudio } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } from "./credits.js"
@@ -691,7 +692,9 @@ export async function computeGenerateVideoProPricing(args: {
   generateAudio?: boolean
 }): Promise<GenerateVideoProPricing> {
   if (args.segmentMode && (args.preferredSegmentSec !== undefined || args.segmentDurations !== undefined)) throw new Error("segmentMode is exclusive with explicit or preferred segment lengths")
-  const { provider, durationSec } = args
+  const { durationSec } = args
+  // A retired video model (RETIRED_VIDEO_PROVIDERS) is priced as the model it runs as.
+  const provider = canonicalVideoProvider(args.provider) as string
   const tailSec = clampContextTailSec(args.tailSec)
   const resolution = clampResolution(provider, args.resolution)
 

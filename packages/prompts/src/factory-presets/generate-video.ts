@@ -21,7 +21,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Gradual dolly toward the subject.",
     group: "Camera Moves",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "slow cinematic push-in toward {subject || a lone figure at a rain-streaked window}, gradual forward dolly on a smooth gimbal, shallow depth of field with soft bokeh, motivated low-key lighting, deliberate and steady pacing with subtle parallax, filmic motion",
@@ -34,7 +34,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Pull back to reveal the scene.",
     group: "Camera Moves",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "smooth dolly-out pulling back from {subject || a lone figure standing in an empty hall}, gradually revealing the surrounding {environment || a vast cathedral interior at dusk}, wide reveal on a steadicam, expanding sense of scale and depth, soft volumetric light, deliberate and graceful pacing, cinematic motion",
@@ -73,7 +73,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Rise up and over to reveal scale.",
     group: "Camera Moves",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "cinematic crane shot rising up and over {subject || a lone traveler on a desert dune}, craning into a high wide angle to reveal the larger {scene || an endless dune sea at golden hour}, smooth vertical boom on a crane, dramatic sense of scale, warm low-angle sun, slow and majestic pacing, cinematic motion",
@@ -99,7 +99,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Horizontal sweep across the scene.",
     group: "Camera Moves",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "slow cinematic pan across {scene || a misty mountain valley at dawn}, smooth horizontal sweep on a locked tripod head, wide establishing shot, gradually revealing layered detail across the frame, soft atmospheric light, unhurried and graceful pacing, cinematic motion",
@@ -112,7 +112,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Vertical reveal from base to top.",
     group: "Camera Moves",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "vertical tilt-up reveal of {subject || a towering skyscraper of glass and steel}, camera tilts smoothly from base to top on a locked head, low-angle wide shot, dramatic sense of scale and height, crisp directional daylight, slow and deliberate pacing, cinematic motion",
@@ -153,7 +153,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Vast opening shot with scale.",
     group: "Shot Types & Angles",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "sweeping establishing wide shot of {location || a snow-capped mountain range at sunrise}, slow gentle camera drift on a locked tripod, ultra-wide framing with deep focus, vast cinematic sense of place and scale, soft golden-hour light raking across the landscape, unhurried and majestic pacing with subtle atmospheric movement, filmic motion",
@@ -166,7 +166,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Balanced waist-up framing.",
     group: "Shot Types & Angles",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "medium shot of {subject || a person in conversation in a sunlit cafe}, locked steady framing on a tripod with a faint breathing handheld feel, waist-up composition with a natural 50mm look and gentle depth of field, soft motivated daylight, relaxed natural movement and subtle gestures at an even, lifelike pace, cinematic motion",
@@ -179,7 +179,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Intimate, shallow focus.",
     group: "Shot Types & Angles",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "intimate close-up of {subject || a face lit by warm window light}, slow micro push-in on a smooth gimbal, tight framing with a long lens and very shallow depth of field and creamy bokeh, soft motivated key light, delicate emotional micro-expressions and breathing at a slow, tender pace, cinematic motion",
@@ -205,7 +205,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Looking up — powerful, imposing.",
     group: "Shot Types & Angles",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "dramatic low-angle hero shot of {subject || a confident figure against a stormy sky}, camera looking steeply up with a slow rising push on a steadicam, wide angle that exaggerates height and stature, powerful and imposing framing, bold backlit rim light against dark clouds, commanding presence with slow, weighty motion, cinematic motion",
@@ -311,7 +311,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Shift focus between planes.",
     group: "Cinematic & Specialty",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "rack focus pulling from a foreground {subject || a hand resting on a windowsill} to a background {target || a figure approaching in the distance}, locked tripod with a deliberate focus pull between planes, medium shot on a long lens with very shallow depth of field, soft motivated light, cinematic depth as attention shifts at a slow, intentional pace, cinematic motion",
@@ -326,7 +326,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Punchy 9:16 hero clip.",
     group: "Social & Reels",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "9:16",
       duration: 8,
       prompt: "cinematic vertical hero shot of {subject || a confident athlete poised against a bold backdrop}, snappy push-in on a smooth gimbal, tight vertical medium framing with a punchy wide-aperture look and shallow depth of field, bold high-contrast lighting with a glowing rim, dynamic and energetic movement at a punchy, scroll-stopping pace built for social reels, cinematic motion",
@@ -339,7 +339,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Vertical creator-to-camera.",
     group: "Social & Reels",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "9:16",
       duration: 8,
       prompt: "vertical talking-head shot of {subject || a friendly creator addressing the camera} speaking directly to the lens with steady eye contact, locked steady framing with a faint breathing handheld feel, vertical waist-up composition with a flattering 50mm look and gently blurred clean background, soft motivated key light on the face, natural expressive gestures and lifelike micro-expressions at an even, conversational pace, cinematic motion",
@@ -393,7 +393,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Filmic handheld ad close-up.",
     group: "Product & Ads",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "premium product hero shot of {product || a matte-black smartwatch} resting on {surface || a polished dark stone slab}, slow handheld micro push-in with a gentle organic drift, tight close-up on a macro lens with shallow depth of field and creamy bokeh, soft window key light with a warm hero glow catching the edges, subtle elegant motion at a slow, luxurious advertising pace, the product staying perfectly crisp and undistorted, soft filmic grade, cinematic motion",
@@ -432,7 +432,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Cinematic reveal of the package.",
     group: "Product & Ads",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "cinematic unboxing of {product || a premium pair of wireless headphones}, hands lifting the lid and easing the product from its packaging, slow handheld push-in on a smooth gimbal, tight close-up on a 50mm lens with shallow depth of field, soft warm window light with a gentle hero glow, deliberate motion building a sense of anticipation at a slow, premium reveal pace, the product staying perfectly crisp and undistorted, cinematic motion",
@@ -445,7 +445,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Aspirational product-in-use.",
     group: "Product & Ads",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "9:16",
       duration: 8,
       prompt: "vertical lifestyle ad clip of {subject || a smiling young woman} naturally using {product || a sleek stainless-steel water bottle} in {setting || a bright sunlit kitchen}, gentle handheld follow on a smooth gimbal, vertical medium framing with a warm wide-aperture look and shallow depth of field, soft natural window light, relaxed authentic movement at an easy, aspirational pace, the product staying perfectly crisp and undistorted, cinematic motion",
@@ -473,7 +473,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Cinematic text reveal.",
     group: "Motion Graphics & Logo",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "cinematic title reveal of the text '{TITLE}', the letters resolving into focus with a dynamic animated title build, slow push-in on a smooth virtual camera, centered hero framing with shallow depth and soft bokeh, dramatic motivated key light with drifting particles and atmospheric haze, deliberate and majestic pacing that settles into a clean hold, the title staying legible, correctly-spelled and crisp with sharp typography, premium motion-graphics polish, cinematic motion",
@@ -553,7 +553,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Sweeping drone vista.",
     group: "B-Roll & Nature",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "sweeping aerial drone shot soaring over {landscape || a snow-capped mountain range at sunrise}, smooth high-altitude glide on a stabilized gimbal, ultra-wide framing with deep focus and layered atmospheric haze, vast cinematic vista with a powerful sense of scale, warm golden-hour light raking across the terrain, graceful and majestic forward motion at an unhurried pace, serene cinematic b-roll, cinematic motion",
@@ -753,7 +753,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Words animate in with rhythm.",
     group: "Motion Graphics & Logo",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "16:9",
       duration: 8,
       prompt: "kinetic typography animation of the words '{TEXT}', the words flying and snapping into place in time with a driving rhythm, words scaling and sliding through layered 3D depth with a virtual camera weaving between them, centered dynamic composition on a clean background with soft shadows, punchy motivated light, energetic beat-synced pacing with confident accents, the words staying legible, correctly-spelled and crisp with sharp typography, premium motion-graphics polish, cinematic motion",
@@ -794,7 +794,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "Subject freezes into solid ice.",
     group: "Viral & Effects",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "9:16",
       duration: 8,
       prompt: "{subject || a standing person} slowly freezes into solid ice — frost spreads across the skin, crystals form, then a final shimmer as the figure becomes a glassy ice sculpture; cold blue light, drifting frost, cinematic",
@@ -846,7 +846,7 @@ export const GENERATE_VIDEO_PRESETS: readonly FactoryPreset[] = [
     description: "First-person dive, sunbeams + bubbles.",
     group: "Viral & Effects",
     data: {
-      provider: "veo3.1",
+      provider: "veo3_lite",
       aspectRatio: "9:16",
       duration: 8,
       prompt: "first-person POV diving underwater toward {subject || a sunken coral reef teeming with fish}, shafts of sunlight piercing the deep blue, drifting bubbles and gentle currents, serene and immersive",
