@@ -1,5 +1,25 @@
 # @nodaro/sdk
 
+## 2.93.0
+
+### Minor Changes
+
+- 26c00fb: "First Remake on us": `FirstRemakeOfferState.status` (on `UserBalance.firstRemakeOffer`) can now be `"needs_claim"`, for an account that would get the offer but has not claimed its signup credits yet; no run is covered until it does. `FirstRemakeOfferQuote.allowed` now also says whether the run's estimate is below the offer's price limit: a run estimated at or above it is not covered.
+
+### Patch Changes
+
+- a12b34e: `dubbing.addLanguage()` and `DUBBING_ERROR_CODES` document that adding Hebrew to a regular dub can be refused with the platform's own retryable `probe_unavailable` (503) when the server could not read the dub's source just then.
+- cfc5e5c: `credits.get()` documents that a message to the in-app assistant is not a first generation: `firstGenerationAt` stays `null` for an account that only chatted.
+- 356a1ba: `credits.get()` documents what `firstGenerationAt` counts: a step that a run makes inside itself is not a job of its own, so a run that fails after some of its steps finished is no generation.
+- 8164b7a: `Job.error_detail` documents one more case where it is `null`: a job of a feature whose technical detail is kept for the deployment's administrators, who read it with `[admin only]` at its start.
+- Updated dependencies [a12b34e]
+- Updated dependencies [e999dbf]
+- Updated dependencies [32205f5]
+- Updated dependencies [08339ad]
+- Updated dependencies [ed246eb]
+  - @nodaro/shared@3.87.0
+  - @nodaro/prompts@1.65.1
+
 ## 2.92.1
 
 ### Patch Changes
