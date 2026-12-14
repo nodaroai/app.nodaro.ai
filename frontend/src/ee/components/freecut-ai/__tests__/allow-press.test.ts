@@ -1,13 +1,13 @@
-import { describe, expect, it } from "vitest"
-import { activationMeant, clickOfPointer, type Activation } from "../agent/allow-press"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { activationMeant, visibilityObservable, type Activation } from "../agent/allow-press"
 
-/** A pointer's click whose press began on Allow in this ready period: allowed. */
+/** A pointer's click whose press began on Allow in this ready period and was let go on Allow just before it: allowed. */
 const POINTER: Activation = {
   ready: true,
   trusted: true,
   detail: 1,
   armed: "pointer",
-  armedPointerMatches: true,
+  armedReleasedOnAllow: true,
   otherPointerDown: false,
   pointerActivity: true,
   mouseDownOnAllowWhileReady: true,
@@ -15,17 +15,18 @@ const POINTER: Activation = {
   keyHeldFromBefore: false,
 }
 /** An activation with no pointer and nothing armed (a screen reader's, voice control's): allowed. */
-const ASSISTIVE: Activation = { ...POINTER, detail: 0, armed: null, armedPointerMatches: false, pointerActivity: false, mouseDownOnAllowWhileReady: false }
+const ASSISTIVE: Activation = { ...POINTER, detail: 0, armed: null, armedReleasedOnAllow: false, pointerActivity: false, mouseDownOnAllowWhileReady: false }
 /** A screen reader's click sent as mouse events (a count of 1, its mousedown on Allow in this ready period, no pointer events): allowed. */
 const MOUSE_EVENTS: Activation = { ...ASSISTIVE, detail: 1, mouseDownOnAllowWhileReady: true }
 /** Space pressed on Allow with the focus come to it in this ready period, and its click: allowed. */
 const SPACE: Activation = { ...ASSISTIVE, armed: "space" }
 
 describe("activationMeant", () => {
-  it("detail > 0, pointer armed: allowed only when the click is the armed pointer's", () => {
+  it("detail > 0, pointer armed: allowed only when the armed pointer was let go on Allow and nothing came between that and the click", () => {
     expect(activationMeant(POINTER)).toBe(true)
     expect(activationMeant({ ...POINTER, detail: 2 })).toBe(true)
-    expect(activationMeant({ ...POINTER, armedPointerMatches: false })).toBe(false)
+    // Still held, let go elsewhere, or something came in between: refused.
+    expect(activationMeant({ ...POINTER, armedReleasedOnAllow: false })).toBe(false)
   })
 
   it("detail > 0, Space armed: refused, whatever its mouse events", () => {
@@ -41,7 +42,7 @@ describe("activationMeant", () => {
     expect(activationMeant({ ...MOUSE_EVENTS, pointerActivity: true })).toBe(false)
     expect(activationMeant({ ...MOUSE_EVENTS, keyHeldFromBefore: true })).toBe(false)
     // A pointer's click with no press armed.
-    expect(activationMeant({ ...POINTER, armed: null, armedPointerMatches: false })).toBe(false)
+    expect(activationMeant({ ...POINTER, armed: null, armedReleasedOnAllow: false })).toBe(false)
   })
 
   it("detail = 0, a press armed: allowed (Space with the focus come to Allow in this ready period, or a browser's own pointer press)", () => {
@@ -68,11 +69,23 @@ describe("activationMeant", () => {
   })
 })
 
-describe("clickOfPointer", () => {
-  it("is the armed pointer's click when it names that pointer, or names none (a mouse event, a key's click)", () => {
-    expect(clickOfPointer(new MouseEvent("click"), 3)).toBe(true)
-    expect(clickOfPointer(new PointerEvent("click", { pointerId: 3 }), 3)).toBe(true)
-    expect(clickOfPointer(new PointerEvent("click", { pointerId: 4 }), 3)).toBe(false)
-    expect(clickOfPointer(new PointerEvent("click", { pointerId: -1 }), 3)).toBe(true)
+describe("visibilityObservable", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("is true only where an IntersectionObserver entry says whether it is seen (v2), and never throws", () => {
+    vi.stubGlobal("IntersectionObserver", undefined)
+    expect(visibilityObservable()).toBe(false)
+    vi.stubGlobal("IntersectionObserver", class {})
+    vi.stubGlobal("IntersectionObserverEntry", class {})
+    expect(visibilityObservable()).toBe(false)
+    vi.stubGlobal(
+      "IntersectionObserverEntry",
+      class {
+        get isVisible() {
+          return true
+        }
+      },
+    )
+    expect(visibilityObservable()).toBe(true)
   })
 })

@@ -116,8 +116,10 @@ export interface RunPort {
   panelShown(): boolean
   /** The page said again what is on screen: listeners hear of it (a dialog's wait for Allow starts over). */
   layoutChanged(): void
-  /** Whatever changed (controls, server, offered, videos): the listener is called. */
+  /** Whatever changed (controls, server, offered, videos, layout): the listener is called. */
   subscribe(listener: () => void): () => void
+  /** Only the page saying again what is on screen (`layoutChanged`): the listener is called. */
+  onLayout(listener: () => void): () => void
   readonly gate: EditGate
 }
 
@@ -136,6 +138,7 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
   let shownVideos: readonly AgentVideo[] = NO_VIDEOS
   const asked = new Set<string>()
   const listeners = new Set<() => void>()
+  const layoutListeners = new Set<() => void>()
   const changed = () => {
     shownVideos = offered === "on" && videos.length > 0 ? videos : NO_VIDEOS
     for (const listener of [...listeners]) listener()
@@ -184,11 +187,20 @@ export function createRunPort({ clock, needsYou, panelShown }: { readonly clock:
       needsYou?.()
     },
     panelShown: () => panelShown?.() ?? true,
-    layoutChanged: () => changed(),
+    layoutChanged: () => {
+      for (const listener of [...layoutListeners]) listener()
+      changed()
+    },
     subscribe: (listener) => {
       listeners.add(listener)
       return () => {
         listeners.delete(listener)
+      }
+    },
+    onLayout: (listener) => {
+      layoutListeners.add(listener)
+      return () => {
+        layoutListeners.delete(listener)
       }
     },
     gate: createEditGate(clock),
