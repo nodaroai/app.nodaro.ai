@@ -61,6 +61,7 @@ describe("the editor agent error catalogue", () => {
       quote_expired: 410,
       quote_mismatch: 409,
       quote_changed: 409,
+      tab_left_session: 409,
       video_not_listed: 409,
       quote_unavailable: 503,
       run_not_found: 404,
@@ -291,7 +292,7 @@ describe("the editor agent error catalogue", () => {
   })
 
   it("the tab may answer a run command with the runs' own refusals, never the server's", () => {
-    for (const code of ["run_busy", "quote_changed", "video_not_listed", "quote_unavailable", "run_not_found", "no_question", "already_answered", "needs_person", "run_unavailable_here"]) {
+    for (const code of ["run_busy", "quote_changed", "tab_left_session", "video_not_listed", "quote_unavailable", "run_not_found", "no_question", "already_answered", "needs_person", "run_unavailable_here"]) {
       expect(tabErrorOf({ code, message: "x" }).body.error.code, code).toBe(code)
     }
     for (const owned of ["quote_expired", "quote_mismatch", "runs_rate_limited", "run_ended", "run_not_started", "limit_below_run", "limit_not_lower"]) {
@@ -302,6 +303,10 @@ describe("the editor agent error catalogue", () => {
     expect(refusalOf("run_busy", { by: "person" }).body.error.message).toMatch(/person's own/)
     expect(refusalOf("run_busy", { kind: "apply" }).body.error.message).toMatch(/no gap for this edit.*Nothing was applied/)
     expect(refusalOf("already_answered", { by: "person" }).body.error.message).toMatch(/by the person/)
+    // The tab left the session: read the run, then start again in the session that is connected.
+    const left = refusalOf("tab_left_session", { runId: "run_1" }).body.error
+    expect(left.message).toMatch(/Nothing was started, and nothing the start debited stays/)
+    expect(left.recovery).toMatch(/editor_get_run with run_id run_1.*get_editor_session.*open_editor_session/)
   })
 
   it("no run refusal states a credit figure: amounts travel in details only", () => {

@@ -276,6 +276,25 @@ describe("starting a quoted plan within the person's limit", () => {
     await tab.detach()
   })
 
+  it("a start refused because the tab left the session while it checked it is passed on with its recovery, nothing stays debited, and the next start goes", async () => {
+    const t = await testApp()
+    const tab = await runsTab(t)
+    await allow(t, tab, 500)
+    const quote = await quoted(t, tab)
+    const { res } = await started(t, tab, quote.quoteId, { ok: false, error: { code: "tab_left_session", message: "left", details: { runId: "run_00000000-0000-4000-8000-000000000000" } } })
+    expect(res.statusCode).toBe(409)
+    const error = res.json().error
+    expect(error).toMatchObject({ code: "tab_left_session", message: expect.stringMatching(/Nothing was started, and nothing the start debited stays/) })
+    expect(error.recovery).toMatch(/get_editor_session.*open_editor_session/)
+    // Credited back: the run failed with the tab's reason, and the session's limit holds nothing of it.
+    expect((await t.runs.sessionRuns(tab.sessionId)).limit.spent).toBe(0)
+    const runId = error.details.runId as string
+    expect((await t.runs.runOf(tab.sessionId, runId))!).toMatchObject({ state: "failed", reason: "tab_left_session" })
+    // Nothing holds the tab: a new quote starts as any does.
+    expect((await started(t, tab, (await quoted(t, tab)).quoteId)).res.json()).toMatchObject({ state: "starting" })
+    await tab.detach()
+  })
+
   it("a start whose tab is not connected is refused before its quote is used", async () => {
     const t = await testApp()
     const tab = await runsTab(t)

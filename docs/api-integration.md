@@ -10949,7 +10949,14 @@ knows), never dropped. Reads, and shows without an edit, pass at once.
   the tab works out what the plan needs again and refuses `quote_changed`
   (with what it needs now in `details.quote`, priced by the server again) when
   a part or what a part needs changed, `run_busy` when a run is going
-  (`details.by: "person"` for the person's own). Otherwise, with
+  (`details.by: "person"` for the person's own), and `tab_left_session` when
+  the tab left the session that sent the start (it ended, or was disconnected
+  in the tab) while it worked the plan out again: nothing starts. Whatever a
+  start the tab refused debited is credited back. A tab leaves a session only
+  as the session ends, and then sends that session nothing more, so the agent
+  is answered `tab_not_responding` for such a start (read the run first). The
+  run then reads `interrupted` (`reason: "session_ended"`), and nothing was
+  charged, as no job of it ran. Otherwise, with
   `awaitingPerson: false`, it starts the run (already debited); with
   `awaitingPerson: true`, it asks the person to allow a limit of at least
   `limit.spent + quote.total`, and starts the run only once the limit route
@@ -11280,6 +11287,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 409 | `run_busy` | An Edit with AI run is going in the tab (`details.runId`; `details.by: "person"` for the person's own): nothing was started; or an edit found no safe point between the run's steps in time (`details.kind`), and nothing was applied. Send the edit again in a few seconds. |
 | 409 | `quote_mismatch` | A start whose plan or video is not the quote's. Nothing was started. |
 | 409 | `quote_changed` | The run would now cost more than its quote: nothing was started; `details.quote` is the new quote, to show the person and confirm. |
+| 409 | `tab_left_session` | The editor tab left the session (it ended, or was disconnected in the tab) while it checked the start against its quote again: nothing was started, and nothing the start debited stays (the run, `details.runId`, reads `failed`). Call `get_editor_session`: if the session is still connected, ask for a new quote and start again; if it ended, open a new session and start again there. A tab that left the session sends it nothing more, so this answer reaches the agent only when the tab's answer does; otherwise the start is answered `tab_not_responding` and the run reads `interrupted` once the session ended. |
 | 409 | `video_not_listed` | The tab has no file it can run on for that video: add it, or leave `video` out. |
 | 409 | `run_unavailable_here` | The tab's panel takes no runs now: ask the person to open its Edit with AI panel, or reload. |
 | 409 | `run_unpriced` | The quote has a part the server could not price (`details.parts`: `[{ part, why }]`): nothing was started. Leave out the abilities that part belongs to and ask for a new quote. |

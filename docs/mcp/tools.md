@@ -412,7 +412,12 @@ server wrote it (the codes are listed in
   start sent another plan or video than its quote's); `409 quote_changed`
   (the price went up: show the person the new quote in `details.quote`);
   `409 run_busy` (a run is going in the tab, the person's own when
-  `details.by` is `person`); `409 video_not_listed` (no file the tab can run
+  `details.by` is `person`); `409 tab_left_session` (the tab left the
+  session while it checked the start: nothing was started or kept debited;
+  see whether the session is still connected, then quote and start again,
+  in a new session if it ended; a tab that left a session sends it nothing
+  more, so such a start is usually answered `tab_not_responding` instead, and
+  the run reads `interrupted` once the session ended); `409 video_not_listed` (no file the tab can run
   on for that video: add it with `editor_add_media`, or leave `video` out);
   `503 quote_unavailable` (the tab has not loaded a price yet: ask again in a
   few seconds); `409 run_unavailable_here` (the tab's panel takes no runs:

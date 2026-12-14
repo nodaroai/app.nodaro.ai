@@ -29,7 +29,7 @@
  * left, as the server last told it (the pairing or rejoin, every heartbeat, a
  * run's end, the Allow), with Lower and Clear; raising stays the dialog's.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react"
 import type { AiPanelVideo } from "@nodaro/shared/media"
 import { WAN_VIDEOEDIT_FLOOR_CREDIT_ID } from "@nodaro/shared/credits"
 import { translate, type TFunction } from "@/lib/i18n"
@@ -237,7 +237,12 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
       start: async ({ runId, quote, awaitingPerson, limit }) => {
         const taken = busy()
         if (taken) return taken
+        // The session that sent the start: the run is its own, so nothing starts once the tab has left it.
+        const owner = port.server()
         const found = await quoteNow(quote.plan, quote.asked)
+        if (port.server() !== owner) {
+          return refuse("tab_left_session", "The editor tab left the session that sent this start while it checked the start. Nothing was started.", { runId })
+        }
         if ("refused" in found) return found.refused!
         // Worked out again: a part added, gone or needing another price, another video, or other steps done, left out
         // or done already, is a changed quote. What the person and the agent approved is what runs.
@@ -246,7 +251,7 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
         }
         const again = busy()
         if (again) return again
-        const clientName = port.server()?.clientName ?? ""
+        const clientName = owner?.clientName ?? ""
         const video = { url: found.video.url, name: found.video.name, mediaId: found.video.mediaId }
         // The limit as the start left it (its total debited, or nothing while it waits for the person): what the line shows.
         port.setLimit(limit)
@@ -362,10 +367,15 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
   // The limit shown is the live session's, while runs are known on: a session that ended, or runs turned off, shows none.
   const server = port?.liveServer() ?? null
   return {
-    dialog: waiting ? <RunLimitDialog run={waiting} port={port!} onAllow={(credits) => allow(waiting, credits)} onDecline={() => decline(waiting)} /> : null,
+    dialog: waiting ? waitingDialogOf(waiting, port!, (credits) => allow(waiting, credits), () => decline(waiting)) : null,
     attribution: active && session.running ? <AgentRunAttribution clientName={active.clientName} /> : null,
     limitLine: limit?.set && server ? <RunLimitLine limit={limit} onLower={lowerLimit} /> : null,
   }
+}
+
+/** The dialog asking the person about a waiting run, keyed by the run: another run's is a new one, with its own wait and nothing armed. */
+export function waitingDialogOf(waiting: WaitingRun, port: RunPort, onAllow: (credits: number) => ReturnType<ComponentProps<typeof RunLimitDialog>["onAllow"]>, onDecline: () => void) {
+  return <RunLimitDialog key={waiting.runId} run={waiting} port={port} onAllow={onAllow} onDecline={onDecline} />
 }
 
 /** Whether the run would do, leave out and find done the same steps as the quote said. */

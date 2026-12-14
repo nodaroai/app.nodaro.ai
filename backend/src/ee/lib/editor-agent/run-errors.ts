@@ -117,6 +117,16 @@ export const RUN_ERRORS = {
         : "Ask for a new quote, show the person its parts and total, then confirm it.",
     fromTab: true,
   },
+  tab_left_session: {
+    status: 409,
+    message: (d) =>
+      `The editor tab left this session (the session ended, or was disconnected in the tab) while it checked ${text(d.runId) ? `run ${text(d.runId)}` : "the run"} against its quote again. Nothing was started, and nothing the start debited stays.`,
+    next: (d) =>
+      `${text(d.runId) ? `editor_get_run with run_id ${text(d.runId)} reads it failed. ` : ""}Call get_editor_session: if the session is still connected, ask for a new quote and start again; if it ended, call open_editor_session and give the person the new link, then ask for a new quote and start again in the new session.`,
+    fromTab: true,
+    // The run's id as this server made it, never the tab's word for it.
+    withCommand: true,
+  },
   video_not_listed: {
     status: 409,
     message: (d) => `The editor tab has no file it can run on for ${text(d.video) ? `video ${text(d.video)}` : "that video"}. Nothing was quoted or started.`,

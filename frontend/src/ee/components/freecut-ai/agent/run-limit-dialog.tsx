@@ -10,22 +10,34 @@
  * declines the run, with nothing charged.
  *
  * The agent decides when this opens, so it must not be possible to time it
- * under a click the person was already making: Allow works only once the
+ * under a press the person was already making: Allow works only once the
  * dialog has been on screen with the panel focused for half a second, and the
  * wait starts over whenever it is hidden or loses focus, the page's layout
- * changes, the person presses, clicks or types anywhere (on Allow too) before
- * Allow works, or the amount changes.
+ * changes, the amount changes or a limit is sent, the person presses, clicks
+ * or types anywhere before Allow works (on Allow too), or once it works
+ * presses elsewhere or types anything but Tab or Shift (which only move the
+ * focus). An activation allows only when its beginning and its click fall in
+ * one such ready period: a pointer press begun on Allow in it, or Space with
+ * the focus come to Allow in it. An activation with no pointer (what a screen
+ * reader or voice control sends, or one browser's screen reader as mouse
+ * events on Allow) allows while Allow works when no pointer has been active
+ * and no key from before is down since the wait last started over; one before
+ * Allow works starts the wait over. A click a page script made never allows.
+ * The rule is `activationMeant` (`allow-press.ts`).
  * "Not now" has the focus, Enter never allows, Escape is "Not now". The rest of
  * the page is inert while it is open, focus stays inside it, and goes back
  * where it was when it closes.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { ShieldCheck } from "lucide-react"
 import { formatNumber, interpolateNodes, useT } from "@/lib/i18n"
 import { creditUnitLabel, creditUnits, creditsOfTypedUnits } from "@/lib/credit-units"
 import { ABILITY_NAME } from "@/ee/lib/freecut-ai/abilities"
 import { EDIT_STEPS, type EditStep } from "@/ee/lib/freecut-ai/edit-plan"
 import type { LimitState, RunPort, ServerQuote } from "@/ee/lib/freecut-ai/agent/run-port"
+import { toast } from "sonner"
+import { activationMeant, clickOfPointer, elementOnTop, useAllowPress, type ArmedPress, type KeysHeld } from "./allow-press"
+import { isTrustedEvent } from "./event-trust"
 
 /** A run of an agent's waiting for the person. */
 export interface WaitingRun {
@@ -55,53 +67,6 @@ export function typedLimit(text: string, least: number): { readonly credits: num
   if (read.credits > LIMIT_MAX) return { error: "invalid" }
   if (read.credits < least) return { error: "tooLow" }
   return { credits: read.credits }
-}
-
-/**
- * Whether Allow works: the panel on screen and focused for `ms` with nothing
- * pressed. Starts over on hide, blur, a layout change, and whenever
- * `restartKey` changes; and on any press or key while Allow does not work yet,
- * on Allow itself too, so pressing again and again where Allow appears never
- * gets through. Once it works, a press on Allow is the one meant, and a key
- * that only moves the focus presses nothing.
- */
-function useSteadyAttention(ms: number, port: RunPort, allow: RefObject<HTMLElement | null>, restartKey: unknown, ready: RefObject<boolean>): boolean {
-  const [steady, setSteady] = useState(false)
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const check = () => {
-      if (timer) clearTimeout(timer)
-      timer = null
-      setSteady(false)
-      if (document.visibilityState === "visible" && document.hasFocus() && port.panelShown()) timer = setTimeout(() => setSteady(true), ms)
-    }
-    const pressed = (e: Event) => {
-      if (ready.current) {
-        if (allow.current?.contains(e.target as Node)) return
-        if (e instanceof KeyboardEvent && (e.key === "Tab" || e.key === "Shift")) return
-      }
-      check()
-    }
-    check()
-    const unwatch = port.subscribe(check)
-    window.addEventListener("focus", check)
-    window.addEventListener("blur", check)
-    window.addEventListener("resize", check)
-    document.addEventListener("visibilitychange", check)
-    document.addEventListener("pointerdown", pressed, true)
-    document.addEventListener("keydown", pressed, true)
-    return () => {
-      if (timer) clearTimeout(timer)
-      unwatch()
-      window.removeEventListener("focus", check)
-      window.removeEventListener("blur", check)
-      window.removeEventListener("resize", check)
-      document.removeEventListener("visibilitychange", check)
-      document.removeEventListener("pointerdown", pressed, true)
-      document.removeEventListener("keydown", pressed, true)
-    }
-  }, [ms, port, allow, restartKey, ready])
-  return steady
 }
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -167,6 +132,8 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
   const titleId = useId()
   const typedId = useId()
   const typedNoteId = useId()
+  /** The dialog itself, in the browser's top layer; `box` is its card. */
+  const layer = useRef<HTMLDialogElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const notNow = useRef<HTMLButtonElement>(null)
   const allowButton = useRef<HTMLButtonElement>(null)
@@ -180,8 +147,37 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
   const chosen = typedAmount ? ("credits" in typedAmount ? typedAmount.credits : null) : picked
   /** Whether Allow works now, as the presses read it (a press while it does not starts the wait over). */
   const readyNow = useRef(false)
-  const steady = useSteadyAttention(ALLOW_DELAY_MS, port, allowButton, `${chosen}|${least}`, readyNow)
-  useModal(box, onDecline)
+  /** The press on Allow that began while Allow worked: only such a press allows a pointer's click. */
+  const armed = useRef<ArmedPress | null>(null)
+  const keys = useRef<KeysHeld>(new Map())
+  const pointers = useRef<ReadonlySet<number>>(new Set())
+  const pointerActivity = useRef(false)
+  const mouseArmed = useRef(false)
+  const focusArrived = useRef(false)
+  const press = useMemo(
+    () => ({ ready: readyNow, armed, keys, pointers, pointerActivity, mouseArmed, focusArrived }),
+    [readyNow, armed, keys, pointers, pointerActivity, mouseArmed, focusArrived],
+  )
+  // Allow never works in the same moment the amount changes, nor while a limit is sent or just after.
+  const gate = useAllowPress(ALLOW_DELAY_MS, port, allowButton, layer, `${chosen}|${least}|${sending}`, press)
+  const steady = gate.steady
+  // Escape answers only for a dialog the person sees on top.
+  useModal(box, () => {
+    if (elementOnTop(box.current)) onDecline()
+  })
+  useLayoutEffect(() => {
+    const el = layer.current
+    if (!el) return
+    // The browser's top layer: nothing in the page is drawn over it, whatever its stacking, and the rest is inert.
+    // (Where it has none, the dialog is shown in place, the rest made inert by `useModal`.)
+    if (typeof el.showModal === "function") el.showModal()
+    else el.setAttribute("open", "")
+    // Other layers close as it opens.
+    toast.dismiss()
+    return () => {
+      if (el.open && typeof el.close === "function") el.close()
+    }
+  }, [])
   // "Not now" has the focus from the moment the dialog is on screen.
   useLayoutEffect(() => notNow.current?.focus(), [])
 
@@ -194,8 +190,30 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
   useLayoutEffect(() => {
     readyNow.current = ready
   })
-  const allow = async () => {
-    if (!ready || chosen === null) return
+  const allow = async (event: MouseEvent) => {
+    // Used once: the next activation needs a press of its own.
+    const was = armed.current
+    armed.current = null
+    const mouseDownOnAllowWhileReady = mouseArmed.current
+    mouseArmed.current = false
+    const held = [...keys.current.values()]
+    // Covered at its centre as it is pressed: not the Allow the person sees, and the wait starts over.
+    const onTop = elementOnTop(allowButton.current)
+    if (!onTop) gate.restart()
+    const meant = activationMeant({
+      // As drawn, and as the presses read it: false from the moment the wait starts over, before anything is drawn again.
+      ready: ready && readyNow.current && onTop,
+      trusted: isTrustedEvent(event),
+      detail: event.detail,
+      armed: was?.by ?? null,
+      armedPointerMatches: was?.by === "pointer" && clickOfPointer(event, was.pointerId),
+      otherPointerDown: [...pointers.current].some((id) => !(was?.by === "pointer" && id === was.pointerId)),
+      pointerActivity: pointerActivity.current,
+      mouseDownOnAllowWhileReady,
+      enterHeld: held.some((k) => k.enter),
+      keyHeldFromBefore: held.some((k) => k.beforeReady),
+    })
+    if (!meant || chosen === null) return
     setSending(true)
     setNote(null)
     const outcome = await onAllow(chosen)
@@ -208,8 +226,15 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
   }
 
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-3">
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} className="flex w-full max-w-[320px] flex-col gap-3 rounded-xl border border-white/15 bg-[#14141c] p-4 text-white shadow-xl">
+    <dialog
+      ref={layer}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      // Escape is answered by `useModal`, and only for a dialog on top: the browser's own close never runs.
+      onCancel={(e) => e.preventDefault()}
+      className="fixed inset-0 z-30 m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-black/70 p-3 text-white backdrop:bg-transparent"
+    >
+      <div ref={box} className="flex w-full max-w-[320px] flex-col gap-3 rounded-xl border border-white/15 bg-[#14141c] p-4 text-white shadow-xl">
         <h2 id={titleId} className="flex items-start gap-2 text-[14px] font-semibold leading-snug">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden />
           <span>{app ? interpolateNodes(t("freecutAi.agent.run.limitTitle"), { app }) : t("freecutAi.agent.run.limitTitleOutside")}</span>
@@ -279,7 +304,10 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
             ref={allowButton}
             type="button"
             aria-disabled={!ready}
-            onClick={() => void allow()}
+            onClick={(e) => void allow(e.nativeEvent)}
+            onBlur={() => {
+              armed.current = null
+            }}
             onKeyDown={(e) => {
               // Enter never allows: only a click or Space does.
               if (e.key === "Enter") e.preventDefault()
@@ -290,6 +318,6 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }
