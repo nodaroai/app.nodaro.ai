@@ -9930,7 +9930,8 @@ version read each run alone: while one runs, another from the same user is
 refused `429 busy` with `retry-after: 1`, and is safe to send again after that
 second. Send saves one at a time (wait for each answer before the next), as
 the editor does; reading the saved content (`GET /:id/file` without
-`?version`) is never refused `busy`. `busy` is also the answer, rarely, when
+`?version`) and asking whether a version is the current content
+(`GET /:id/versions/:n/current`) are never refused `busy`. `busy` is also the answer, rarely, when
 the server has no capacity free for the work within 10 seconds.
 
 A save carrying `x-release` is the exception: it is what a page sends as it
@@ -9962,6 +9963,7 @@ whole with `PUT`, or make it smaller. A version read that passes them is
 | `PATCH` | `/v1/editor-projects/:id/file` | a JSON Patch, gzip | `{ revision, saved, version?, released? }` |
 | `POST` | `/v1/editor-projects/:id/versions` | `{ label, author, holder }` | `{ number }`, or `{ number: null, unchanged: true }` |
 | `POST` | `/v1/editor-projects/:id/versions/:n/restore` | `{ holder }` | `{ revision }`, `{ revision, unchanged: true }`, or `{ revision, repaired: true }` |
+| `GET` | `/v1/editor-projects/:id/versions/:n/current` | — | `{ current, revision }` (see [Whether a version is the current content](#whether-a-version-is-the-current-content)) |
 
 Names, labels and authors are trimmed. `versions` in `GET /:id` lists the
 project's versions newest first, each `{ number, label, author, created_at,
@@ -10112,6 +10114,36 @@ the project's content:
    landed are old versions removed past the limits above, so a restore that
    fails removes no version, version `n` included.
 
+### Whether a version is the current content
+
+`GET /v1/editor-projects/:id/versions/:n/current` tells you whether version
+`n`'s content is the content saved now, without reading either:
+
+```json
+{ "current": true, "revision": 12 }
+```
+
+- `current` is `true` exactly when version `n` holds the same content as the
+  project now. The server compares the two contents' hashes itself; no hash
+  is ever answered. A version stored as a patch compares by the whole content
+  it stands for, like any other.
+- `revision` is the project's revision at the moment of that comparison, read
+  together with the content it was compared with. Compare it with the
+  revision you have open: the answer is about the content you have only when
+  the two are equal. A save that lands after the answer has a newer revision.
+
+For example, after a restore whose answer was lost, ask about the version you
+restored: `current: true` at a newer revision than the one you had means the
+project now holds that version's content.
+
+It reads only the project's record and the version's, never their content:
+it changes nothing, and it is never `429 busy`, even while a save or restore
+of yours is running. It is refused like the version read
+(`GET /:id/file?version=n`): another person's project, a deleted or missing
+one, one never saved, and a version the project does not have are
+`404 not_found`; an `n` that is not a whole number from 1 to 2147483647 is
+`400 validation_error`. An OAuth app token needs `editor:read`.
+
 ### Errors
 
 Every refusal is `{ "error": "<code>" }`, with these exceptions:
@@ -10135,7 +10167,7 @@ the rate-limit envelope (too many requests this minute; retry after
 
 | Status | Code | What it means for a client |
 |---|---|---|
-| 400 | `validation_error` | A body, query or header that does not parse (for a body or query, the `message` field says which part). |
+| 400 | `validation_error` | A body, query, version number or header that does not parse (for a body, query or version number, the `message` field says which part). |
 | 400 | `invalid_holder` | A holder id that is not 8 to 64 of `A-Z a-z 0-9 _ -`. |
 | 400 | `invalid_content` | An `x-content-hash` or `x-base-hash` that is not 64 lowercase hex characters. |
 | 400 | `invalid_gzip` / `invalid_json` | A save body that is not gzip, or does not inflate to JSON. |

@@ -47,6 +47,7 @@ const ROUTES = [
   ["GET", `/v1/editor-projects/${ID}/file`],
   ["PUT", `/v1/editor-projects/${ID}/file`],
   ["PATCH", `/v1/editor-projects/${ID}/file`],
+  ["GET", `/v1/editor-projects/${ID}/versions/:n/current`],
 ] as const
 
 async function boot(cloud: boolean): Promise<FastifyInstance> {
