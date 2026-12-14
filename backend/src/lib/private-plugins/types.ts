@@ -2086,7 +2086,10 @@ export interface PluginJobsToolkit {
    * `provider_kind` + `provider_call_started_at=now` on the job row. The
    * video-analysis handler heartbeats `"pre-task"` every 60s so the reconcile
    * sync-sweep never races a live 300s LLM window. `kind` is the reconcile
-   * `ProviderKind` (kept as `string` here — structural, no import).
+   * `ProviderKind` (kept as `string` here — structural, no import), never
+   * `anthropic-sync-heartbeat`: that kind is written only by the stream
+   * heartbeat, and a stamp asked for it writes nothing (and the CAS form below
+   * answers `error`).
    */
   markProviderCallStart(jobId: string, kind: string): Promise<void>
   /**

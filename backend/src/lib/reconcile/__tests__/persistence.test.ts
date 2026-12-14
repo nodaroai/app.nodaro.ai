@@ -14,7 +14,8 @@ vi.mock("../../supabase.js", () => ({
 }))
 
 import { supabase } from "../../supabase.js"
-import { makeOnTaskCreated, markProviderCallStart, refreshPreTaskSentinel } from "../persistence.js"
+import { makeOnTaskCreated, markProviderCallStart, markProviderCallStartIfLive, refreshPreTaskSentinel } from "../persistence.js"
+import { HEARTBEAT_SYNC_KIND } from "../types.js"
 
 describe("refreshPreTaskSentinel — the heartbeat's CAS", () => {
   /** update().eq().eq().eq(), awaited at the last `.eq`. */
@@ -105,5 +106,29 @@ describe("markProviderCallStart", () => {
   it("does not throw if the DB write fails", async () => {
     eqMock.mockResolvedValueOnce({ data: null, error: { message: "transient" } })
     await expect(markProviderCallStart("job-x", "elevenlabs-sync")).resolves.toBeUndefined()
+  })
+})
+
+describe("only the stream heartbeat writes its own kind", () => {
+  beforeEach(() => {
+    updateMock.mockClear()
+    eqMock.mockClear()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+  })
+  const watched = HEARTBEAT_SYNC_KIND
+
+  it("markProviderCallStart refuses it and writes nothing", async () => {
+    await markProviderCallStart("job-1", watched)
+    expect(updateMock).not.toHaveBeenCalled()
+  })
+
+  it("markProviderCallStartIfLive refuses it with error (the call must not be sent) and writes nothing", async () => {
+    await expect(markProviderCallStartIfLive("job-1", watched)).resolves.toBe("error")
+    expect(updateMock).not.toHaveBeenCalled()
+  })
+
+  it("makeOnTaskCreated refuses it and writes nothing", async () => {
+    await makeOnTaskCreated("job-1", watched)("task-1")
+    expect(updateMock).not.toHaveBeenCalled()
   })
 })

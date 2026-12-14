@@ -264,6 +264,41 @@ describe("R38: the cancelled-hold sweep", () => {
     expect(h.bump).toHaveBeenCalledWith("job-1", 1, expect.any(String), true, ["cancelled"])
   })
 
+  it("R62: a cost-unknown mark the LIVE sweep left before the cancel keeps the hold exactly as its billed mark did (no call-start read, kept under the billed mark)", async () => {
+    h.rows = [log({ job: { reconcile_attempts: 2, reconcile_last_error: "metered_settle_retry:cost-unknown: confirmed metered + call started (cost unknown)" } })]
+    h.fromRow.mockResolvedValue({ spend: { billedAnything: false }, modelId: "m", fromRow: false, readFailed: false })
+    await sweepCancelledMeteredHolds(result())
+    expect(h.callStart).not.toHaveBeenCalled()
+    expect(h.settle).not.toHaveBeenCalled()
+    expect(h.refund).not.toHaveBeenCalled()
+    expect(h.bump).toHaveBeenCalledWith("job-1", 3, expect.any(String), true, ["cancelled"])
+  })
+
+  it("R62: a cost-unknown mark on a row whose ledger cannot be read, or whose settle is not confirmed: still kept, under the billed mark", async () => {
+    const mark = "metered_settle_retry:cost-unknown: confirmed metered + call started (cost unknown)"
+    h.rows = [log({ job: { reconcile_attempts: 1, reconcile_last_error: mark } })]
+    h.fromRow.mockResolvedValue({ spend: { billedAnything: false }, modelId: "m", fromRow: false, readFailed: true })
+    await sweepCancelledMeteredHolds(result())
+    expect(h.bump).toHaveBeenLastCalledWith("job-1", 2, expect.any(String), true, ["cancelled"])
+    vi.clearAllMocks()
+    h.rows = [log({ job: { reconcile_attempts: 1, reconcile_last_error: mark } })]
+    h.fromRow.mockResolvedValue({ spend: { billedAnything: false }, modelId: "m", fromRow: false, readFailed: false })
+    // Even a row that now reads "not started" is not re-read: the mark says its call started.
+    h.callStart.mockResolvedValue("not-started")
+    await sweepCancelledMeteredHolds(result())
+    expect(h.callStart).not.toHaveBeenCalled()
+    expect(h.settle).not.toHaveBeenCalled()
+    expect(h.refund).not.toHaveBeenCalled()
+  })
+
+  it("at the cap it asks the shared rule WITHOUT the live sweep's option, so a cost-unknown hold is charged there as today, never returned", async () => {
+    h.rows = [log({ job: { reconcile_attempts: METERED_SWEEP_MAX_ATTEMPTS - 1 } })]
+    await sweepCancelledMeteredHolds(result())
+    const opts = h.sweptRule.mock.calls[0]![1] as Record<string, unknown>
+    expect(opts).toEqual({ statuses: ["cancelled"] })
+    expect("liveSweep" in opts).toBe(false)
+  })
+
   it("R62: at the D10 cap the live sweep's cap rule runs (which charges a started call's hold whole)", async () => {
     h.rows = [log({ job: { reconcile_attempts: METERED_SWEEP_MAX_ATTEMPTS - 1 } })]
     h.fromRow.mockResolvedValue({ spend: { billedAnything: false }, modelId: "m", fromRow: false, readFailed: false })

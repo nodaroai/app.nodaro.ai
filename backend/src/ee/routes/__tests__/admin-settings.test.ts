@@ -541,6 +541,26 @@ describe("PUT /v1/admin/settings/site_steps_unique_periods — different browser
   })
 })
 
+describe("PUT /v1/admin/settings/metered_sweep_return_unknown_cost — the live sweep's return of a hold whose cost was never recorded", () => {
+  const URL = "/v1/admin/settings/metered_sweep_return_unknown_cost"
+
+  it("takes true or false, and nothing else (a typo would silently stay off)", async () => {
+    for (const value of ["true", 1, "on"]) {
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(400)
+      expect(res.json().error.message).toContain("metered_sweep_return_unknown_cost")
+    }
+    expect(supabase.from).not.toHaveBeenCalled()
+    for (const value of [true, false]) {
+      const single = vi.fn().mockResolvedValue({ data: { key: "metered_sweep_return_unknown_cost", value, updated_at: "2026-12-14" }, error: null })
+      vi.mocked(supabase.from).mockReturnValue({ upsert: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) }) } as never)
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(200)
+      expect(invalidateSettingsCache).toHaveBeenCalled()
+    }
+  })
+})
+
 describe("PUT /v1/admin/settings/site_steps_off_countries — where the visitor steps are not counted", () => {
   const URL = "/v1/admin/settings/site_steps_off_countries"
 

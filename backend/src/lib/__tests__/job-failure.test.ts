@@ -12,6 +12,7 @@
  *  - the 500-char slice moves here so it cannot be forgotten (reconcile/kie.ts
  *    used to do it by hand).
  */
+import { LLM_BILLING_LEDGER_COLUMN } from "../llm-metered-schema-probe.js"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const { selectMock, inMock, eqMock, updateMock, fromMock, readInputMock } = vi.hoisted(() => {
@@ -119,6 +120,26 @@ describe("markJobFailed", () => {
     inMock.mockImplementationOnce(() => b.chain)
     await markJobFailed("j11", { error_message: "x", whileStampsAre: { providerCallStartedAt: null, finalizeClaimedAt: "2026-12-10T09:00:00.000Z" } })
     expect(b.calls).toEqual([["is", "provider_call_started_at", null], ["eq", "finalize_claimed_at", "2026-12-10T09:00:00.000Z"]])
+  })
+
+  it("pins the flip to a row that records no billed call, when asked (the complement of what the metered sweep reads as billed)", async () => {
+    const calls: Array<[string, string]> = []
+    const chain: Record<string, unknown> = {
+      eq: () => chain,
+      is: () => chain,
+      or: (expr: string) => { calls.push(["or", expr]); return chain },
+      select: selectMock,
+    }
+    inMock.mockImplementationOnce(() => chain)
+    await markJobFailed("j12", { error_message: "x", whileNothingBilled: true })
+    // One or-filter (nested ands), the form other queries already send — never two on one query.
+    expect(calls).toEqual([["or", `and(provider_cost.is.null,${LLM_BILLING_LEDGER_COLUMN}.is.null),and(provider_cost.is.null,${LLM_BILLING_LEDGER_COLUMN}->>calls.is.null),and(provider_cost.is.null,${LLM_BILLING_LEDGER_COLUMN}->>calls.eq.0),and(provider_cost.lte.0,${LLM_BILLING_LEDGER_COLUMN}.is.null),and(provider_cost.lte.0,${LLM_BILLING_LEDGER_COLUMN}->>calls.is.null),and(provider_cost.lte.0,${LLM_BILLING_LEDGER_COLUMN}->>calls.eq.0)`]])
+    // Without it, no such filter.
+    const plain: string[] = []
+    const chain2: Record<string, unknown> = { eq: () => chain2, is: () => chain2, or: (e: string) => { plain.push(e); return chain2 }, select: selectMock }
+    inMock.mockImplementationOnce(() => chain2)
+    await markJobFailed("j13", { error_message: "x" })
+    expect(plain).toEqual([])
   })
 
   it("slices error_message to 500 chars", async () => {

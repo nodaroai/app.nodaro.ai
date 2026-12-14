@@ -54,6 +54,7 @@ describe("finishesWhenStopped — nothing paid went out yet (a stop cancels and 
     ["a null task id", { job_type: "generate-image", provider_task_id: null }],
     ["the worker's pickup beat (not a call)", { job_type: "generate-image", provider_kind: "pre-task", provider_call_started_at: T0 }],
     ["a measured LLM call (D10 settles it at its actual)", { job_type: "llm-chat", provider_kind: "anthropic-sync", provider_call_started_at: T0 }],
+    ["a measured LLM stream the heartbeat watches (the same rule)", { job_type: "llm-chat", provider_kind: "anthropic-sync-heartbeat", provider_call_started_at: T0 }],
     ["a Copilot turn (measured too)", { job_type: "copilot", provider_kind: "copilot-turn", provider_call_started_at: T0 }],
     ["a synchronous kind stamped without its start", { job_type: "text-to-speech", provider_kind: "elevenlabs-sync", provider_call_started_at: null }],
     ["a call start with no kind", { job_type: "text-to-speech", provider_kind: null, provider_call_started_at: T0 }],
@@ -81,7 +82,7 @@ describe("withUnsentFilters — the write half", () => {
   it("names no task, no billed synchronous start, and no send mark", () => {
     expect(withUnsentFilters(recorder(), true).calls).toEqual([
       ["is", ["provider_task_id", null]],
-      ["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]],
+      ["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"]],
       ["is", ["video_send_started_at", null]],
     ])
   })
@@ -89,7 +90,7 @@ describe("withUnsentFilters — the write half", () => {
   it("leaves the send mark out on a database that does not have the column yet", () => {
     expect(withUnsentFilters(recorder(), false).calls).toEqual([
       ["is", ["provider_task_id", null]],
-      ["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]],
+      ["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"]],
     ])
   })
 })
@@ -102,6 +103,7 @@ describe("the read and the write agree, row by row", () => {
     {},
     { provider_kind: "pre-task", provider_call_started_at: T0 },
     { provider_kind: "anthropic-sync", provider_call_started_at: T0 },
+    { provider_kind: "anthropic-sync-heartbeat", provider_call_started_at: T0 },
     { provider_kind: "copilot-turn", provider_call_started_at: T0 },
     { provider_kind: "elevenlabs-sync", provider_call_started_at: T0 },
     { provider_kind: "kie-suno-voice-create", provider_call_started_at: T0 },

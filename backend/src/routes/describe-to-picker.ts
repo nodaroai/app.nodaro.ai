@@ -35,6 +35,7 @@ import { completeSettledSyncJob } from "../lib/metered-sync-completion.js"
 import { laneGuard } from "../lib/concurrency-lanes/request-scope.js"
 import { syncRouteLane } from "../lib/concurrency-lanes/sync-route-lanes.js"
 import { acquireStreamLane, llmProviderOf, restampProviderCallStart } from "../lib/concurrency-lanes/live-routes.js"
+import { withLiveStreamHeartbeat } from "../lib/live-stream-heartbeat.js"
 import { pickerAnalyzerProvider, wantsEventStream, withDescribeToPickerDefaults } from "../lib/describe-to-picker-request.js"
 import { llmRunModel } from "../lib/run-model.js"
 import { jobCostColumns } from "../lib/job-cost-columns.js"
@@ -691,7 +692,8 @@ async function streamAnalysis(reply: FastifyReply, analysis: Analysis): Promise<
         targetPickers: analysis.targetPickers,
         onField: (event) => sse.sendEvent({ type: "field", data: event }),
       })
-      body = await completeAnalysis(analysis, await analyze(analysis, (partialJson) => fields.push(partialJson)))
+      // The heartbeat keeps a read still in flight from reading as dead to the sweep.
+      body = await completeAnalysis(analysis, await withLiveStreamHeartbeat(analysis.jobId, () => analyze(analysis, (partialJson) => fields.push(partialJson))))
     } catch (err) {
       const message = await failAnalysis(analysis, err)
       sse.sendEvent({ type: "error", data: { code: llmErrorCode(err), message } })

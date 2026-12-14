@@ -431,7 +431,7 @@ describe("task lifecycle", () => {
       expect(taskDb.cancelStatusFilter).toHaveBeenCalledWith("status", ["pending", "processing"])
       expect(taskDb.cancelOwnedJob).not.toHaveBeenCalled()
       expect(taskDb.flips[0]).toContainEqual(["is", ["provider_task_id", null]])
-      expect(taskDb.flips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+      expect(taskDb.flips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"]])
       expect(taskDb.flips[0]).toContainEqual(["is", ["video_send_started_at", null]])
     } finally {
       taskDb.row = before

@@ -3386,8 +3386,11 @@ language, else `unit` (the server does not know that language, so it sends the
 words and you pick). `display` is absent where no unit is configured, and every
 other field is unchanged.
 
-Cancelling a metered LLM job never charges its whole hold. A job whose call
-has started is charged what it used and the rest is refunded. A job cancelled
+Cancelling a metered LLM job charges only what it used, with one exception. A
+job whose call has started is charged what it used and the rest is refunded;
+if the server serving the call stopped before it could record what the call
+used, the hold is kept and, when that is still unknown after several checks,
+charged whole. A job cancelled
 before its call starts is refunded, except for what an earlier attempt of the
 same job already used. A single
 `POST /v1/jobs/:id/cancel` of a running one answers `inFlight: true` and lets

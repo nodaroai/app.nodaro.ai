@@ -33,7 +33,7 @@ import { sendInternalError } from "./http-errors.js"
 import { completeSettledSyncJob } from "./metered-sync-completion.js"
 import { meterSyncLlm } from "./sync-llm-meter.js"
 import { markProviderCallStart, markProviderCallStartIfLive } from "./reconcile/persistence.js"
-import { METERED_SWEEP_MAX_ATTEMPTS, bumpMeteredSweepAttempts, meteredBilledConfirmed } from "./reconcile/metered-sweep-attempts.js"
+import { METERED_SWEEP_MAX_ATTEMPTS, bumpMeteredSweepAttempts, meteredSweepMark } from "./reconcile/metered-sweep-attempts.js"
 import type { LlmRequest } from "./llm/types.js"
 import type { CreditReservation } from "../middleware/credit-guard.js"
 
@@ -236,12 +236,16 @@ export async function stampSyncLlmCallStart(jobId: string, reserve: LlmReserveRe
  *    billed nothing and whose call never started (and always without
  *    credits): refund exactly as before;
  *  - `settled` — every billed metered hold is committed and confirmed — at
- *    its ACTUAL from the row's ledger (R59), the hold whole only at the D10
- *    cap or when the row's spend cannot be priced: fail the job, refund any
- *    other hold;
+ *    its ACTUAL from the row's ledger (R59), the hold whole when the row's
+ *    spend cannot be priced or, at the D10 cap, when the actual is not
+ *    confirmed: fail the job, refund any other hold;
+ *  - `returned` — `liveSweep` only, at the D10 cap: the call started and its
+ *    cost was never recorded (cost unknown). Nothing is committed: the caller
+ *    fails the job and refunds its holds — the run was interrupted on our
+ *    side — returning each hold and reporting what moved ({@link returnSweptMeteredHolds});
  *  - `retry` — not settled (an error, no receipt, or a call that started with
- *    no billed figure recorded, R60): the job's attempts were bumped and it
- *    stays sweepable; do NOT fail or refund it this tick.
+ *    no billed figure recorded, below the cap, R60): the job's attempts were
+ *    bumped and it stays sweepable; do NOT fail or refund it this tick.
  * Keyed off the reservation, not the rollback switch: a job reserved metered
  * settles metered. An error is a `retry`, never a refund.
  */
@@ -249,29 +253,63 @@ export async function settleSweptMeteredLlmJob(
   job: {
     id: string
     reconcile_attempts: number
-    /** The row's `reconcile_last_error`: an earlier tick's billed marker (`METERED_BILLED_MARKER`). */
+    /** The row's `reconcile_last_error`: an earlier tick's mark (billed, or the live sweep's cost unknown). */
     reconcile_last_error?: string | null
   },
-  /** The statuses its row writes may touch (default the live sweep's); the cancelled-hold sweep passes `cancelled` (R38). */
-  opts: { statuses?: readonly string[] } = {},
-): Promise<"not-metered" | "settled" | "retry"> {
+  /**
+   * `statuses`: the statuses its row writes may touch (default the live
+   * sweep's); the cancelled-hold sweep passes `cancelled` (R38).
+   * `liveSweep`: asked ONLY by the live sweep (`sync-sweep.ts`), and only
+   * while the app setting `metered_sweep_return_unknown_cost` is on, for its
+   * own cap rules — a cost-unknown hold returned at the cap, a billed job
+   * settled at its actual there first, every whole-hold charge reported. Never
+   * the default: without it (the setting off, or the cancelled-hold sweep) the
+   * cap rule is unchanged.
+   */
+  opts: { statuses?: readonly string[]; liveSweep?: boolean } = {},
+): Promise<"not-metered" | "settled" | "returned" | "retry"> {
   if (!hasCredits()) return "not-metered"
   try {
     return await (await loadImpl()).settleSweptMeteredLlmJobImpl(job, opts)
   } catch (err) {
     // The verdict could not be reached (the implementation did not load, a
-    // read threw): retry, and BUMP the counter so the cap still arrives. At the
-    // cap nothing was confirmed metered + billed, so today's fail + refund.
-    // A job an earlier tick confirmed metered + billed is NEVER refunded here.
+    // read threw): retry, and BUMP the counter so the cap still arrives,
+    // keeping whatever mark an earlier tick left. At the cap a job with no
+    // mark (nothing ever confirmed) falls back to today's fail + refund. A
+    // marked job — billed, or cost unknown — is NEVER refunded, returned or
+    // charged on a throw: a return needs a tick that read the row itself.
     const attempt = job.reconcile_attempts + 1
-    const billed = meteredBilledConfirmed(job.reconcile_last_error)
-    if (attempt >= METERED_SWEEP_MAX_ATTEMPTS && !billed) {
+    const mark = meteredSweepMark(job.reconcile_last_error)
+    if (attempt >= METERED_SWEEP_MAX_ATTEMPTS && mark === "none") {
       console.error(`[llm-billing] ALERT: sweep settle of job ${job.id} threw at attempt ${attempt} — falling back to fail + refund:`, err)
       return "not-metered"
     }
-    console.error(`[llm-billing] sweep settle of job ${job.id} threw — retrying next tick (attempt ${attempt}, billed ${billed}):`, err)
-    await bumpMeteredSweepAttempts(job.id, attempt, `settle threw: ${err instanceof Error ? err.message : String(err)}`, billed, opts.statuses)
+    console.error(`[llm-billing] sweep settle of job ${job.id} threw — retrying next tick (attempt ${attempt}, mark ${mark}):`, err)
+    await bumpMeteredSweepAttempts(job.id, attempt, `settle threw: ${err instanceof Error ? err.message : String(err)}`, mark, opts.statuses)
     return "retry"
+  }
+}
+
+/**
+ * After the live sweep failed a job its settle answered `returned` (its flip
+ * pinned to the call stamp the cron judged stale and to a row that recorded
+ * no billed call, and landed): read the row's billing again — billed since,
+ * the hold is charged, never refunded — else return the job's holds, and
+ * report each by where it ended (`returnSweptMeteredHoldsImpl`). `allReturned`
+ * says whether this pass returned every metered hold of the job and nothing of
+ * it is still held — the only case in which the job may say its credits came
+ * back. Called only by the sweep whose flip landed, so a job two sweeps
+ * reached at once is returned and reported once. Never throws: an error is
+ * `{ allReturned: false }` (the job keeps the sentence that makes no claim
+ * about credits).
+ */
+export async function returnSweptMeteredHolds(jobId: string, attempts: number): Promise<{ allReturned: boolean }> {
+  if (!hasCredits()) return { allReturned: false }
+  try {
+    return await (await loadImpl()).returnSweptMeteredHoldsImpl(jobId, attempts)
+  } catch (err) {
+    console.error(`[llm-billing] ALERT: could not return the metered hold(s) of job ${jobId}:`, err)
+    return { allReturned: false }
   }
 }
 

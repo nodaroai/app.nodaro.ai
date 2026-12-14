@@ -38,6 +38,7 @@ const LEDGER_READERS: Record<string, string> = {
   "ee/billing/llm-billing-impl.ts": "the settle writes the ledger; the reconcile sweep reads it (service role)",
   "lib/llm-metered-schema-probe.ts": "R33: selects the column on zero rows to learn it exists (service role)",
   "lib/llm-metered-schema-gate.ts": "R33: names the column in its docs only",
+  "lib/job-failure.ts": "the failure funnel's nothing-billed pin filters a flip on the column (never selects it) — service role, the live sweep's return",
   "lib/reconcile/cancelled-metered-holds.ts": "the cancelled-hold sweep: selects the cancelled rows that carry a ledger (a scrape's fixed + calls hold, N1) — service role, never answered to a user",
   "ee/routes/admin-credit-audit-llm.ts": "D6 cost monitoring: the admin-only (requireAdmin) credit audit's LLM mode bulk-reads the ledgers' costUsd/source/chargeId (service role)",
 }

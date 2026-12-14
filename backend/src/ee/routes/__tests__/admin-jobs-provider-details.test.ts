@@ -491,6 +491,7 @@ describe("recoveryNoteShown", () => {
     ["claimed_without_reference", "reconcile_no_recovery"],
     // The metered sweep's marks, without the words after them.
     ["metered_settle_retry:billed: confirmed metered + billed", "metered_settle_retry:billed"],
+    ["metered_settle_retry:cost-unknown: confirmed metered + call started (cost unknown)", "metered_settle_retry:cost-unknown"],
     ["metered_settle_retry: settle threw: boom", "metered_settle_retry"],
     // An attempt's own words, whoever wrote them, and a word this list does not know.
     ["alternate route status read failed", RECOVERY_NOTE_SHOWN],

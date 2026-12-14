@@ -4,6 +4,7 @@ import {
   STALE_THRESHOLD_MS,
   isAsyncKind,
   isSyncKind,
+  HEARTBEAT_SYNC_KIND,
   KIE_RECOVER_KINDS,
   REPLICATE_RECOVER_KINDS,
   ELEVENLABS_RECOVER_KINDS,
@@ -32,7 +33,7 @@ describe("ProviderKind registry", () => {
       "kie-kontext", "kie-luma",
       "kie-kling3", "kie-runway", "kie-aleph", "kie-seedance-draft", "kie-lip-sync", "kie-long-video", "kie-llm",
       "replicate-prediction", "replicate-training",
-      "elevenlabs-async", "elevenlabs-sync", "anthropic-sync",
+      "elevenlabs-async", "elevenlabs-sync", "anthropic-sync", "anthropic-sync-heartbeat",
       "heygen",
       "beeble",
       "fal-request",
@@ -47,6 +48,11 @@ describe("ProviderKind registry", () => {
     ])
   })
 
+  it("the heartbeat-watched stream kind waits exactly anthropic-sync's threshold (it differs from it only in the live sweep's return)", () => {
+    expect(STALE_THRESHOLD_MS["anthropic-sync-heartbeat"]).toBe(STALE_THRESHOLD_MS["anthropic-sync"])
+    expect(HEARTBEAT_SYNC_KIND).toBe("anthropic-sync-heartbeat")
+  })
+
   it("has a stale-threshold for every kind", () => {
     for (const kind of PROVIDER_KIND_VALUES) {
       expect(STALE_THRESHOLD_MS[kind]).toBeGreaterThan(0)
@@ -57,6 +63,8 @@ describe("ProviderKind registry", () => {
     expect(isSyncKind("kie-llm")).toBe(true)
     expect(isSyncKind("elevenlabs-sync")).toBe(true)
     expect(isSyncKind("anthropic-sync")).toBe(true)
+    // A synchronous stream the heartbeat watches: swept exactly like anthropic-sync.
+    expect(isSyncKind("anthropic-sync-heartbeat")).toBe(true)
     expect(isSyncKind("kie-suno-voice-create")).toBe(true)
     expect(isSyncKind("kie-suno-voice-validate")).toBe(true)
     expect(isSyncKind("pre-task")).toBe(true)

@@ -1,4 +1,4 @@
-import { markSettingsReadFailed } from "./app-settings-read-status.js"
+import { markSettingsReadFailed, settingsReadFailed } from "./app-settings-read-status.js"
 export { settingsReadFailed } from "./app-settings-read-status.js"
 import type { ModelMakerId } from "@nodaro/shared/model-catalog"
 import { supabase } from "./supabase.js"
@@ -280,6 +280,15 @@ export interface AppSettings {
    */
   cost_shortfall_auto_pause_enabled: boolean
   /**
+   * Whether the live reconcile sweep returns, at its attempt cap, the hold of a
+   * metered text-model run whose call started and whose cost was never
+   * recorded (`METERED_SWEEP_RETURN_UNKNOWN_COST_KEY`, read through
+   * {@link meteredSweepReturnsUnknownCost}). Only a stored `true` is on;
+   * absent, any other value, or a read that failed: off — the sweep then
+   * charges that hold whole at the cap, as before.
+   */
+  metered_sweep_return_unknown_cost?: boolean
+  /**
    * Which route each routable video model takes, per service
    * (video-route-policy.ts). Absent / null = never saved: every model on the
    * default route.
@@ -293,6 +302,36 @@ export interface AppSettings {
   content_check_settings: ContentCheckSettings
   /** Whether a hook of any environment sharing this database was ever saved in a mode that sends answered texts (CONTENT_CHECK_REPLACEMENTS_KEY, or such a mode in any environment's row now). Absent: never. */
   content_check_replacements_applied?: boolean
+}
+
+/**
+ * The app_settings row that switches on the live reconcile sweep's return of a
+ * metered text-model run's hold when its call started and its cost was never
+ * recorded (`lib/reconcile/sync-sweep.ts`). Off unless it holds `true`.
+ * Switched by a platform operator through `PUT /v1/admin/settings/:key`.
+ * One row for every environment that shares the database, so they all flip
+ * at once. Switch it on only once the analytics lane function
+ * (`analytics_run_lane`) maps `anthropic-sync-heartbeat` as it maps
+ * `anthropic-sync`: while it is on, streamed runs carry that kind, and are
+ * otherwise filed under an unknown lane in the admin numbers.
+ */
+export const METERED_SWEEP_RETURN_UNKNOWN_COST_KEY = "metered_sweep_return_unknown_cost"
+
+/**
+ * Whether the live sweep returns a cost-unknown metered hold at its cap: the
+ * {@link METERED_SWEEP_RETURN_UNKNOWN_COST_KEY} row, read through
+ * {@link getAppSettings} (its kept copy, trusted while the settings version
+ * it was read at is current and for 60 s at most). A read that fails — an
+ * error, or a throw — is OFF, never on. Never throws.
+ */
+export async function meteredSweepReturnsUnknownCost(): Promise<boolean> {
+  try {
+    const settings = await getAppSettings()
+    if (settingsReadFailed(settings)) return false
+    return settings.metered_sweep_return_unknown_cost === true
+  } catch {
+    return false
+  }
 }
 
 // The settings are kept in memory so a job does not read every row each time.
@@ -542,6 +581,10 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === videoRoutePriceFactorsKey()) {
       settings.video_route_price_factors = parseVideoRoutePriceFactors(row.value)
+      continue
+    }
+    if (row.key === METERED_SWEEP_RETURN_UNKNOWN_COST_KEY) {
+      settings.metered_sweep_return_unknown_cost = row.value === true
       continue
     }
     if (row.key === "cost_shortfall_auto_pause_enabled" && typeof row.value === "boolean") {

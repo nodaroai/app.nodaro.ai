@@ -17,6 +17,7 @@ import { llmComplete, llmStream } from "../lib/llm-client.js"
 import type { LlmRequest, LlmResponse } from "../lib/llm-client.js"
 import { LlmSpend, reserveLlmCall, settleLlmJob, type LlmReserveResult, stampSyncLlmCallStart } from "../lib/llm-billing.js"
 import { abortOnClientDisconnect, addCallToSpend, billedEvidence, meteredFailureMessage, meteredTextPrecheck, recordMeteredJobOutput } from "../lib/metered-text-route.js"
+import { withLiveStreamHeartbeat } from "../lib/live-stream-heartbeat.js"
 import { LLM_MODEL_IDS, LLM_REASONING_EFFORTS, buildLlmCreditIdentifier, resolveLlmCreditId, LLM_FEATURE_DEFAULTS } from "@nodaro/shared/llm-models"
 import { LLM_TEXT_INPUT_MAX } from "@nodaro/shared/models"
 import { advancedModeError, resolveLlmParams } from "../lib/llm-advanced-mode.js"
@@ -390,7 +391,8 @@ export async function aiWriterRoutes(app: FastifyInstance) {
         const spend = new LlmSpend()
         let finalResponse: LlmResponse
         try {
-          finalResponse = await llmStream(
+          // The heartbeat keeps a call still in flight from reading as dead to the sweep.
+          finalResponse = await withLiveStreamHeartbeat(job.id, () => llmStream(
             request,
             (delta) => {
               if (sse.isClosed) return
@@ -398,7 +400,7 @@ export async function aiWriterRoutes(app: FastifyInstance) {
               sse.sendEvent({ type: "token", data: delta })
             },
             abortController.signal,
-          )
+          ))
         } catch (err) {
           // A stream the person stopped is charged its estimated usage (D2:
           // `LlmStreamAbortedError`); one stopped before it was sent billed
@@ -466,7 +468,7 @@ export async function aiWriterRoutes(app: FastifyInstance) {
       let fullText = ""
 
       try {
-        const finalResponse = await llmStream(
+        const finalResponse = await withLiveStreamHeartbeat(job.id, () => llmStream(
           request,
           (delta) => {
             if (sse.isClosed) return
@@ -474,7 +476,7 @@ export async function aiWriterRoutes(app: FastifyInstance) {
             sse.sendEvent({ type: "token", data: delta })
           },
           abortController.signal,
-        )
+        ))
 
         if (sse.isClosed) {
           // Still finalize job and credits even if client disconnected

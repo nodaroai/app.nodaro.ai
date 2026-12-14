@@ -1,7 +1,25 @@
 import { supabase } from "../supabase.js"
-import type { ProviderKind } from "./types.js"
+import { HEARTBEAT_SYNC_KIND, type ProviderKind } from "./types.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../job-status.js"
 import { noteSlotWaitColumnError, slotWaitColumnAbsent } from "../jobs-slot-wait-column.js"
+
+/**
+ * The stream heartbeat's own kind ({@link HEARTBEAT_SYNC_KIND}) makes a job's
+ * hold returnable by the live sweep, so it must mean "a heartbeat watched this
+ * call": only {@link switchToHeartbeatKind} writes it. The generic stamps below
+ * refuse it at run time — whoever asks: a plugin (the toolkit takes the kind as
+ * a plain string), or code that holds a `ProviderKind` it did not write. (Their
+ * kind parameter stays `ProviderKind`: the worker handlers pass kinds their
+ * providers name, typed as the whole union.) `live-stream-heartbeat-sites.test.ts`
+ * holds that no other code writes the kind.
+ *
+ * True — and logged — when a generic stamp was asked for the heartbeat's kind.
+ */
+function refusesHeartbeatKind(writer: string, jobId: string, kind: string): boolean {
+  if (kind !== HEARTBEAT_SYNC_KIND) return false
+  console.error(`[reconcile/persistence] ${writer} refused job ${jobId}: kind ${kind} is written only by the stream heartbeat`)
+  return true
+}
 
 /**
  * Returns a callback that persists `provider_kind` + `provider_task_id` +
@@ -14,6 +32,7 @@ export function makeOnTaskCreated(
   kind: ProviderKind,
 ): (taskId: string) => Promise<void> {
   return async (taskId: string) => {
+    if (refusesHeartbeatKind("makeOnTaskCreated", jobId, kind)) return
     try {
       await supabase
         .from("jobs")
@@ -41,6 +60,7 @@ export async function markProviderCallStart(
   jobId: string,
   kind: ProviderKind,
 ): Promise<void> {
+  if (refusesHeartbeatKind("markProviderCallStart", jobId, kind)) return
   try {
     await supabase
       .from("jobs")
@@ -70,6 +90,8 @@ export async function markProviderCallStartIfLive(
   jobId: string,
   kind: ProviderKind,
 ): Promise<"started" | "not-live" | "error"> {
+  // Refused as an error: the caller must not send the call (its contract for "not stamped").
+  if (refusesHeartbeatKind("markProviderCallStartIfLive", jobId, kind)) return "error"
   try {
     const { data, error } = await supabase
       .from("jobs")
@@ -96,6 +118,79 @@ export async function markProviderCallStartIfLive(
 
 /** The statuses a sync call's start may be stamped on: in flight and not parked on a reviewer. */
 const SYNC_CALL_LIVE_STATUSES: readonly string[] = IN_FLIGHT_JOB_STATUSES.filter((s) => !isParkedJobStatus(s))
+
+/**
+ * The start of a synchronous LLM call the stream heartbeat watches
+ * (`lib/live-stream-heartbeat.ts`): switches the row from `anthropic-sync` to
+ * {@link HEARTBEAT_SYNC_KIND} and stamps `provider_call_started_at` now, in one
+ * compare-and-set on a live row still under `anthropic-sync`. Only code that
+ * runs the heartbeat writes that kind, so a row carrying it is a fact that a
+ * heartbeat was watching its call — what the live sweep's return requires.
+ * A row cancelled or finished first, one another lane owns, or one never
+ * stamped is left as it is (`"not-switched"`): it keeps `anthropic-sync`'s
+ * rule. Nothing else is written. Never throws (`"error"`: logged).
+ */
+export async function switchToHeartbeatKind(jobId: string): Promise<"switched" | "not-switched" | "error"> {
+  try {
+    const { data, error } = await supabase
+      .from("jobs")
+      .update({ provider_kind: HEARTBEAT_SYNC_KIND, provider_call_started_at: new Date().toISOString() })
+      .eq("id", jobId)
+      .eq("provider_kind", "anthropic-sync")
+      .in("status", [...SYNC_CALL_LIVE_STATUSES])
+      .select("id")
+    if (error) {
+      console.warn(`[reconcile/persistence] switchToHeartbeatKind DB write failed for job ${jobId}: ${error.message}`)
+      return "error"
+    }
+    return Array.isArray(data) && data.length > 0 ? "switched" : "not-switched"
+  } catch (err) {
+    console.warn(
+      `[reconcile/persistence] switchToHeartbeatKind DB write failed for job ${jobId}:`,
+      err instanceof Error ? err.message : err,
+    )
+    return "error"
+  }
+}
+
+/**
+ * Liveness refresh for a synchronous LLM call the stream heartbeat watches
+ * (`lib/live-stream-heartbeat.ts`): moves `provider_call_started_at` to now on
+ * a row that is still live under `anthropic-sync` or {@link HEARTBEAT_SYNC_KIND},
+ * and touches nothing else.
+ *
+ * A compare-and-set, never an overwrite, like {@link refreshPreTaskSentinel}:
+ *  - the live statuses ({@link markProviderCallStartIfLive}'s): a cancelled,
+ *    finished or held row is never made to look live again;
+ *  - `provider_kind` one of those two: the row the stream route stamped
+ *    (`anthropic-sync`, which it keeps while the setting is off) or the one
+ *    the heartbeat switched when it started (the watched kind, setting on).
+ *    Only the heartbeat's own job id is ever passed, so no other call's row
+ *    is touched. A row with no stamp (no kind) stays unstamped, so a call that
+ *    never started never reads as started, and a row another lane owns keeps
+ *    its own threshold and recovery.
+ * The billing ledger column (and the pre-call marker it can carry) is never
+ * written. Best-effort: a failed write is logged and never thrown into the
+ * call — the next beat retries.
+ */
+export async function refreshLiveSyncCallStamp(jobId: string): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from("jobs")
+      .update({ provider_call_started_at: new Date().toISOString() })
+      .eq("id", jobId)
+      .in("provider_kind", ["anthropic-sync", HEARTBEAT_SYNC_KIND])
+      .in("status", [...SYNC_CALL_LIVE_STATUSES])
+    if (error) {
+      console.warn(`[reconcile/persistence] refreshLiveSyncCallStamp DB write failed for job ${jobId}: ${error.message}`)
+    }
+  } catch (err) {
+    console.warn(
+      `[reconcile/persistence] refreshLiveSyncCallStamp DB write failed for job ${jobId}:`,
+      err instanceof Error ? err.message : err,
+    )
+  }
+}
 
 /**
  * Liveness refresh for the worker's pickup sentinel: moves

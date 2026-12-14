@@ -263,7 +263,10 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       }
     }
 
-    if (key === "consent_enabled" || key === WELCOME_OFFER_ENABLED_KEY || key === SITE_STEPS_UNIQUE_PERIODS_KEY) {
+    // `metered_sweep_return_unknown_cost` (lib/app-settings.ts
+    // METERED_SWEEP_RETURN_UNKNOWN_COST_KEY): read as on only when `true` is
+    // stored, so a typo would silently stay off; refused here instead.
+    if (key === "consent_enabled" || key === WELCOME_OFFER_ENABLED_KEY || key === SITE_STEPS_UNIQUE_PERIODS_KEY || key === "metered_sweep_return_unknown_cost") {
       if (typeof value !== "boolean") {
         return reply.status(400).send({
           error: { code: "validation_error", message: `${key} must be a boolean` },

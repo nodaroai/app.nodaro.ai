@@ -102,7 +102,7 @@ const { STOPPED_FINISHING_CODE, TIMED_OUT_FINISHING_CODE } = await import("../..
 const ctx = { userId: "u-1", stepCharges: undefined } as never
 const thrown = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as Error & { errorCode?: string })
 const T0 = "2026-12-05T10:00:00Z"
-const STOP_RULE_OR = "or:provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"
+const STOP_RULE_OR = "or:provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"
 
 beforeEach(() => {
   check.marked = false

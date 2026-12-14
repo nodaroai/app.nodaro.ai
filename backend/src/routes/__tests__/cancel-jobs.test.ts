@@ -625,7 +625,7 @@ describe("POST /v1/jobs/cancel-all — the stop rule: a job whose paid call went
     setupTableMocks({ jobs: jobsHandler({ jobsList: { data: [{ id: A, status: "pending" }], error: null } }) })
     await app.inject({ method: "POST", url: "/v1/jobs/cancel-all", payload: { userId: TEST_USER_ID } })
     expect(jobFlips[0]).toContainEqual(["is", ["provider_task_id", null]])
-    expect(jobFlips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(jobFlips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"]])
     expect(jobFlips[0]).toContainEqual(["is", ["video_send_started_at", null]])
 
     schema.ready = false

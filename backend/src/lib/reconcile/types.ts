@@ -39,6 +39,13 @@ export const PROVIDER_KIND_VALUES = [
   "elevenlabs-async",
   "elevenlabs-sync",
   "anthropic-sync",
+  // A synchronous LLM call the stream heartbeat watches
+  // (lib/live-stream-heartbeat.ts): switched from `anthropic-sync` when the
+  // heartbeat starts, so only code that runs the heartbeat ever writes it.
+  // Swept exactly like `anthropic-sync` (same threshold, sync kind, stop rule);
+  // the one difference is the live sweep's return of a cost-unknown hold at its
+  // cap, which applies to this kind alone (lib/reconcile/sync-sweep.ts).
+  "anthropic-sync-heartbeat",
   "heygen",
   // Beeble SwitchX (direct vendor v2v): persists the Beeble job id via
   // onTaskCreated; no recover handler (webhook deferred) → swept fail+refund
@@ -158,6 +165,9 @@ export const STALE_THRESHOLD_MS: Record<ProviderKind, number> = {
   // (kie-llm / elevenlabs-sync / fal-request still sit at 5 min), so the cron's
   // SQL pre-filter is unchanged.
   "anthropic-sync":           40 * MIN,
+  // The same as `anthropic-sync` (held equal by types.test.ts): a watched call
+  // is the same call, only beaten while it is in flight.
+  "anthropic-sync-heartbeat": 40 * MIN,
   // A copilot turn legitimately runs up to its 8-min wall clock (+ a 9-min
   // hard timer); a sweep at 5 min would hit live turns.
   "copilot-turn":             15 * MIN,
@@ -227,6 +237,25 @@ export const MIN_STALE_THRESHOLD_MS = Math.min(
 )
 
 /**
+ * The reconcile cron's per-kind staleness check: whether a row's call stamp
+ * (`provider_call_started_at`) is older than its kind's threshold — the
+ * smallest one for an unknown or null kind. A row with no stamp is never
+ * stale. Pure, so a writer that keeps a live row fresh (the stream heartbeat,
+ * `lib/live-stream-heartbeat.ts`) is tested against the cron's own rule.
+ */
+export function callStampIsStale(
+  row: { provider_kind: string | null; provider_call_started_at: string | null },
+  nowMs: number = Date.now(),
+): boolean {
+  if (!row.provider_call_started_at) return false
+  const elapsed = nowMs - new Date(row.provider_call_started_at).getTime()
+  if (row.provider_kind && row.provider_kind in STALE_THRESHOLD_MS) {
+    return elapsed > STALE_THRESHOLD_MS[row.provider_kind as ProviderKind]
+  }
+  return elapsed > MIN_STALE_THRESHOLD_MS
+}
+
+/**
  * TTL for the finalize claim (`jobs.finalize_claimed_at`, migration 210).
  *
  * `finalizeJobWithMedia` CAS-claims a job via the `claim_job_finalize` RPC
@@ -257,6 +286,7 @@ const SYNC_KINDS: ReadonlySet<ProviderKind> = new Set([
   "kie-suno-voice-validate",
   "elevenlabs-sync",
   "anthropic-sync",
+  "anthropic-sync-heartbeat",
   // `pre-task` is sync-style: no upstream task to recover, so the sweep
   // marks failed + refunds the reservation. Same behavior path as a sync
   // route handler that crashed mid-call.
@@ -272,6 +302,9 @@ const SYNC_KINDS: ReadonlySet<ProviderKind> = new Set([
   // failed + refunded, never re-run.
   "apify-run",
 ])
+
+/** The kind a synchronous LLM call carries while the stream heartbeat watches it (see its entry above). */
+export const HEARTBEAT_SYNC_KIND = "anthropic-sync-heartbeat" satisfies ProviderKind
 
 export function isSyncKind(kind: ProviderKind): boolean {
   return SYNC_KINDS.has(kind)

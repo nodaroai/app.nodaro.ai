@@ -41,6 +41,12 @@ describe("anthropic-sync staleness threshold vs the structured route's budget", 
     expect(isSyncKind("anthropic-sync")).toBe(true)
   })
 
+  it("the heartbeat-watched stream kind is the same sync kind, with the same threshold", () => {
+    expect(isSyncKind("anthropic-sync-heartbeat")).toBe(true)
+    expect(STALE_THRESHOLD_MS["anthropic-sync-heartbeat"]).toBe(STALE_THRESHOLD_MS["anthropic-sync"])
+    expect(STALE_THRESHOLD_MS["anthropic-sync-heartbeat"]).toBeGreaterThanOrEqual(STRUCTURED_LLM_MAX_RUNTIME_MS)
+  })
+
   it("leaves the cron's SQL pre-filter and attempt budget alone", () => {
     // MIN_STALE_THRESHOLD_MS drives the candidate scan's cutoff; raising ONE
     // kind must not move it (kie-llm / elevenlabs-sync / fal-request still sit

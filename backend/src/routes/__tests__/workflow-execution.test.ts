@@ -1723,7 +1723,7 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
     // Only the unsent child is named by the flip, which carries the rule's filters; only it is refunded.
     expect(flips.map(flipInIds)).toEqual([[UNSTARTED]])
     expect(flips[0]!.calls).toContainEqual(["is", ["provider_task_id", null]])
-    expect(flips[0]!.calls).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(flips[0]!.calls).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"]])
     expect(flips[0]!.calls).toContainEqual(["is", ["video_send_started_at", null]])
     expect(mockRefundCredits).toHaveBeenCalledTimes(1)
     for (const id of [STARTED, OTHER, SYNC, SENT]) expect(mockTryRemoveFromQueue).not.toHaveBeenCalledWith(id)

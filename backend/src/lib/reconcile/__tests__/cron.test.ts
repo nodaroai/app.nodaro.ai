@@ -590,6 +590,25 @@ describe("reconcileInflightJobs", () => {
     for (const [arg] of (sweepStaleSyncJob as ReturnType<typeof vi.fn>).mock.calls) expect(arg).toHaveProperty("reconcile_last_error")
   })
 
+  it("A: the main scan hands on the call stamp and finalize claim it read — the live sweep's return pins its flip to them", async () => {
+    const stamp = staleFor("anthropic-sync-heartbeat")
+    mocks.rows.push({
+      id: "j-watched",
+      status: "processing",
+      provider_kind: "anthropic-sync-heartbeat",
+      provider_task_id: null,
+      provider_call_started_at: stamp,
+      reconcile_attempts: 4,
+    })
+    await reconcileInflightJobs()
+    expect(sweepStaleSyncJob).toHaveBeenCalledWith(expect.objectContaining({ id: "j-watched", provider_call_started_at: stamp, finalize_claimed_at: null }))
+    // Every lane passes both fields, never an absent one.
+    for (const [arg] of (sweepStaleSyncJob as ReturnType<typeof vi.fn>).mock.calls) {
+      expect(arg).toHaveProperty("provider_call_started_at")
+      expect(arg).toHaveProperty("finalize_claimed_at")
+    }
+  })
+
   it("never-started sweep leaves a quietly stopped account's pending jobs alone (they are MEANT to wait)", async () => {
     mocks.quietUsers.add("user-quiet")
     mocks.neverStartedRows.push(

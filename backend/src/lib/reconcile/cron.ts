@@ -2,7 +2,7 @@ import { supabase } from "../supabase.js"
 import { videoQueue } from "../queue.js"
 import { BACKGROUND_SCRAPE_JOB_TYPES } from "../background-scrape/job-types.js"
 import {
-  STALE_THRESHOLD_MS,
+  callStampIsStale,
   MIN_STALE_THRESHOLD_MS,
   FINALIZE_CLAIM_TTL_MS,
   KIE_RECOVER_KINDS,
@@ -80,12 +80,7 @@ function sqlCutoff(): string {
 }
 
 function isStale(row: CandidateRow): boolean {
-  if (!row.provider_call_started_at) return false
-  const elapsed = Date.now() - new Date(row.provider_call_started_at).getTime()
-  if (row.provider_kind && row.provider_kind in STALE_THRESHOLD_MS) {
-    return elapsed > STALE_THRESHOLD_MS[row.provider_kind as ProviderKind]
-  }
-  return elapsed > MIN_STALE_THRESHOLD_MS
+  return callStampIsStale(row)
 }
 
 /**
@@ -188,6 +183,8 @@ export async function reconcileInflightJobs(): Promise<ReconcileResult> {
           provider_kind: row.provider_kind,
           reconcile_attempts: row.reconcile_attempts,
           reconcile_last_error: row.reconcile_last_error ?? null,
+          provider_call_started_at: row.provider_call_started_at,
+          finalize_claimed_at: row.finalize_claimed_at ?? null,
         })
         result.swept++
       } else if (KIE_KINDS.has(kind)) {
@@ -294,6 +291,8 @@ export async function reconcileInflightJobs(): Promise<ReconcileResult> {
           provider_kind: row.provider_kind,
           reconcile_attempts: row.reconcile_attempts,
           reconcile_last_error: row.reconcile_last_error ?? null,
+          provider_call_started_at: row.provider_call_started_at,
+          finalize_claimed_at: row.finalize_claimed_at ?? null,
         })
         result.swept++
       }
@@ -394,6 +393,9 @@ async function sweepNeverStartedJobs(result: ReconcileResult): Promise<void> {
         provider_kind: (row.provider_kind as string | null) ?? null,
         reconcile_attempts: (row.reconcile_attempts as number | null) ?? 0,
         reconcile_last_error: (row.reconcile_last_error as string | null) ?? null,
+        // The scan reads only rows with no stamp; never of the watched kind, so never returned.
+        provider_call_started_at: null,
+        finalize_claimed_at: null,
       })
       result.swept++
     } catch (err) {
@@ -670,6 +672,9 @@ async function sweepStuckOrchestratorJobs(result: ReconcileResult): Promise<void
         provider_kind: row.provider_kind ?? null,
         reconcile_attempts: row.reconcile_attempts ?? 0,
         reconcile_last_error: row.reconcile_last_error ?? null,
+        // The scan reads only rows with no stamp; never of the watched kind, so never returned.
+        provider_call_started_at: null,
+        finalize_claimed_at: null,
       })
       result.swept++
     } catch (err) {

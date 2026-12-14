@@ -17,11 +17,13 @@ import { getAppSettings } from "../../lib/app-settings.js"
 import { supabase } from "../../lib/supabase.js"
 import { insertAppReport } from "../../lib/app-reports.js"
 import { FAILABLE_STATUSES } from "../../lib/job-failure.js"
+import { HEARTBEAT_SYNC_KIND } from "../../lib/reconcile/types.js"
 import {
   METERED_SWEEP_MAX_ATTEMPTS,
   bumpMeteredSweepAttempts,
-  meteredBilledConfirmed,
+  meteredSweepMark,
   meteredSweepMarker,
+  type MeteredSweepMark,
 } from "../../lib/reconcile/metered-sweep-attempts.js"
 import { reserveCreditsForJob } from "../../middleware/credit-guard.js"
 import {
@@ -181,6 +183,7 @@ async function commitHoldWhole(
   reason: unknown,
   holdCredits: number | undefined,
   sink: LlmBillingSink,
+  observe?: LlmSettleObserver,
 ): Promise<LlmSettleOutcome> {
   console.error(`[llm-billing] ALERT: the cost of job ${jobId} (${chargeId}) cannot be computed — committing its hold whole:`, reason)
   const ledger: JobBillingLedger = { costUsd: null, source: "uncomputable", calls: spend.attempts.length, lanes: spend.attempts.map((a) => a.lane), chargeId }
@@ -199,10 +202,57 @@ async function commitHoldWhole(
   await sink(ledger, receipt ? receipt.charged : committed?.charged)
   if (committed) return { outcome: "charged", charged: committed.charged, shortfall: committed.uncollected }
   if (!receipt) {
+    await reportSettleFoundHoldReturned(jobId, usageLogId, chargeId, null, hold)
     console.error(`[llm-billing] job ${jobId}: the whole-hold commit (${hold} credits) was not confirmed — left to the reconcile sweep`)
     return { outcome: "unsettled" }
   }
+  // This settle's own commit moved the hold: the one answer that is a whole-hold charge of ours.
+  observe?.onOwnWholeHoldCommit?.(receipt.charged)
+  observe?.onOwnCommit?.(receipt.charged)
   return { outcome: "charged", charged: receipt.charged, shortfall: receipt.shortfall }
+}
+
+/**
+ * What a caller may learn of HOW a settle charged, beside its outcome (which
+ * stays the same for every caller): `onOwnWholeHoldCommit` is called only when
+ * the hold was committed whole by this settle's own commit (a receipt in hand)
+ * — never for a log another writer had already committed.
+ */
+export interface LlmSettleObserver {
+  readonly onOwnWholeHoldCommit?: (charged: number) => void
+  /** Called when this settle's own commit moved the hold — at its actual or whole — never for another writer's. */
+  readonly onOwnCommit?: (charged: number) => void
+}
+
+/**
+ * A settle whose commit missed because the hold had already been REFUNDED
+ * by the live sweep's return (it returned the hold while the call was still
+ * being answered): the answer went out and nothing can be charged for it.
+ * Filed for the admins, so every free answer that gets through is seen.
+ * Only for a job of the watched kind (HEARTBEAT_SYNC_KIND) — the only jobs the
+ * live sweep returns, and written only while its setting is on — so every
+ * other settle (a worker's, a plugin's, a side hold's, a cancel's) files
+ * nothing new. On a commit that missed, the log's state is read; the job is
+ * read only when the log is in fact refunded. Never throws.
+ */
+async function reportSettleFoundHoldReturned(jobId: string, usageLogId: string, chargeId: string, costUsd: number | null, credits: number | undefined): Promise<void> {
+  const state = await readLogState(usageLogId)
+  if (state?.status !== "refunded") return
+  try {
+    const { data } = await supabase.from("jobs").select("provider_kind").eq("id", jobId).maybeSingle()
+    if ((data as { provider_kind?: unknown } | null)?.provider_kind !== HEARTBEAT_SYNC_KIND) return
+  } catch {
+    return
+  }
+  console.error(`[llm-billing] ALERT: job ${jobId}: its call was billed, but its hold (log ${usageLogId}, ${chargeId}) had already been refunded — nothing was charged`)
+  await insertAppReport({
+    node: "llm-billing-settle",
+    kind: "metered-settle-found-hold-returned",
+    severity: "error",
+    title: `Metered LLM job ${jobId}: its call was billed, but its hold had already been refunded — nothing was charged`,
+    payload: { usageLogId, chargeId, costUsd, credits: credits ?? null },
+    jobId,
+  })
 }
 
 /**
@@ -334,6 +384,8 @@ export async function settleLlmUsageLogImpl(
   holdCredits?: number,
   /** Where the charge is recorded — default the job's row; a side hold passes its own (554). */
   sink: LlmBillingSink = (billing, charged) => writeJobBilling(jobId, billing, charged),
+  /** Told how the settle charged (`LlmSettleObserver`): the reconcile sweep's report reads it. */
+  observe?: LlmSettleObserver,
 ): Promise<LlmSettleOutcome> {
   try {
     if (!spend.billedAnything) {
@@ -346,7 +398,7 @@ export async function settleLlmUsageLogImpl(
       if (!Number.isFinite(record.costUsd) || record.costUsd < 0) throw new Error(`non-finite cost ${record.costUsd}`)
     } catch (err) {
       // Billed, but not costable: charge the hold, never refund (a refund would make an unpriced lane free).
-      return await commitHoldWhole(usageLogId, jobId, chargeId, spend, err, holdCredits, sink)
+      return await commitHoldWhole(usageLogId, jobId, chargeId, spend, err, holdCredits, sink, observe)
     }
     // A call that reached the vendor is charged at least the floor (1 base credit).
     const credits = await computeActualCredits(Math.max(record.costUsd, CREDIT_BASE_USD), chargeId)
@@ -361,11 +413,14 @@ export async function settleLlmUsageLogImpl(
     await sink({ ...record, chargeId }, outcome ? outcome.charged : committed?.charged)
     if (committed) return { outcome: "charged", charged: committed.charged, shortfall: committed.uncollected }
     if (!outcome) {
+      // A hold the live sweep already returned: the answer went out free — told to the admins.
+      await reportSettleFoundHoldReturned(jobId, usageLogId, chargeId, record.costUsd, credits)
       // Nothing is claimed as charged; the still-reserved hold is the
       // reconcile sweep's (C3).
       console.error(`[llm-billing] settle of job ${jobId} (log ${usageLogId}, ${chargeId}, ${credits} credits) was not confirmed — left to the reconcile sweep`)
       return { outcome: "unsettled" }
     }
+    observe?.onOwnCommit?.(outcome.charged)
     return { outcome: "charged", charged: outcome.charged, shortfall: outcome.shortfall }
   } catch (err) {
     console.error(`[llm-billing] settle of job ${jobId} (log ${usageLogId}, ${chargeId}) failed — the hold stays reserved for the reconcile sweep:`, err)
@@ -379,10 +434,247 @@ export type SweptMeteredLlmVerdict =
   | "not-metered"
   /** Every billed metered hold is committed (confirmed): fail the job, refund any other hold. */
   | "settled"
+  /**
+   * `liveSweep` only, at the attempt cap: the call started and its cost was
+   * never recorded. Nothing was committed: the caller fails the job (pinned to
+   * the stamps it read), then returns its holds and reports what each refund
+   * moved (`returnSweptMeteredHoldsImpl`).
+   */
+  | "returned"
   /** Not settled yet (an error, no receipt): attempts bumped, the job left sweepable for the next tick. */
   | "retry"
 
 export { METERED_SWEEP_MAX_ATTEMPTS } from "../../lib/reconcile/metered-sweep-attempts.js"
+
+/** Marks only ever get stronger across ticks: none → cost unknown → billed. */
+const MARK_RANK: Readonly<Record<MeteredSweepMark, number>> = { none: 0, "cost-unknown": 1, billed: 2 }
+
+function strongerMark(a: MeteredSweepMark, b: MeteredSweepMark): MeteredSweepMark {
+  return MARK_RANK[a] >= MARK_RANK[b] ? a : b
+}
+
+/**
+ * The admin report of a hold the LIVE sweep charged whole, through the metered
+ * commit (the plain commit at the cap files its own, below). `why`: what kept
+ * it from the actual.
+ */
+async function reportWholeHoldCharge(
+  jobId: string,
+  log: { id: string; action: unknown; hold: number | undefined },
+  attempts: number,
+  charged: number,
+  why: string,
+): Promise<void> {
+  await insertAppReport({
+    node: "llm-billing-sweep",
+    kind: "metered-hold-charged-whole",
+    severity: "error",
+    title: `Metered LLM job ${jobId}: billed, never settled — hold charged whole (${why})`,
+    payload: { usageLogId: log.id, action: log.action, hold: log.hold ?? null, attempts, charged, why },
+    jobId,
+  })
+}
+
+/** How many times one pass asks for a refund (or a charge) of a hold before it reads where the hold ended. */
+const RETURN_ATTEMPTS = 2
+
+/**
+ * The return of a job's holds after the live sweep failed it on a `returned`
+ * verdict — run only by the sweep whose flip landed (pinned to the stamps the
+ * scan read and to a row that recorded no billed call). In order:
+ *
+ *  1. The row's billing is read AGAIN: a route that was in fact alive may have
+ *     recorded its billed answer between the settle's read and the flip, or
+ *     since. If the row now shows the call billed, nothing is refunded: the
+ *     metered hold is settled at its actual from the row, the way the cap's
+ *     billed path does (the hold whole when that cannot be priced or is not
+ *     confirmed, and whole for several metered holds). A read that fails twice
+ *     returns the holds as with nothing billed: the pinned flip has just
+ *     proved nothing was billed when it landed, and billing that arrives later
+ *     belongs to a live route, whose own settle then finds its hold returned
+ *     and reports it. The hold's report says its billing was not read again.
+ *  2. Otherwise each metered hold is refunded — asked up to
+ *     {@link RETURN_ATTEMPTS} times in this pass — and only then read for
+ *     where it ended.
+ *  3. Every other hold of the job (not metered) is refunded the same way.
+ *
+ * Each metered hold is reported ONCE, by its final state in this pass:
+ *  - `metered-hold-returned-at-cap` — this sweep's refund moved it;
+ *  - `metered-hold-charged-when-billing-arrived` — this sweep charged it
+ *    (step 1), at its actual or whole;
+ *  - `metered-hold-charged-by-another-writer` — committed by another writer
+ *    (the route's own settle, a sweep on older code), with what it charged;
+ *  - `metered-hold-return-unconfirmed` — still held, or unreadable.
+ * A hold that is not metered and is still held, or unreadable, after its
+ * refunds is reported too (`hold-return-unconfirmed`); one it returned is not.
+ * A hold this sweep charged is reported as charged on its receipt, even when
+ * reading it back fails (`readBack: "failed"`).
+ * A hold refunded before this return (by another path) is not named.
+ * `allReturned` is true only when this pass returned at least one metered
+ * hold, every metered hold of the job is returned by it, and nothing else of
+ * the job is still held — the one case in which the job may read that its
+ * credits were returned. Never throws (`insertAppReport` catches; a refund or
+ * commit that throws counts as one that did not land).
+ */
+export async function returnSweptMeteredHoldsImpl(jobId: string, attempts: number): Promise<{ allReturned: boolean }> {
+  type LogRow = { id?: unknown; action?: unknown; credits_used?: unknown; status?: unknown; credits_charged?: unknown }
+  const report = (kind: string, title: string, payload: Record<string, unknown>) =>
+    insertAppReport({ node: "llm-billing-sweep", kind, severity: "error", title, payload: { ...payload, attempts }, jobId })
+  let rows: LogRow[] | undefined
+  try {
+    const { data, error } = await supabase.from("usage_logs").select("id, action, credits_used, status, credits_charged").eq("job_id", jobId)
+    if (!error && Array.isArray(data)) rows = data as LogRow[]
+  } catch {
+    rows = undefined
+  }
+  if (rows === undefined) {
+    await report("metered-hold-return-unconfirmed", `Metered LLM job ${jobId}: failed to return its hold — its usage logs could not be read`, { usageLogId: null, action: null, hold: null, status: null })
+    return { allReturned: false }
+  }
+  const holdOf = (r: LogRow) => (typeof r.credits_used === "number" && Number.isFinite(r.credits_used) ? r.credits_used : undefined)
+  const isMetered = (r: LogRow) => typeof r.id === "string" && typeof r.action === "string" && parseMeteredLlmId(r.action) !== null
+  const metered = rows.filter(isMetered).filter((r) => r.status !== "refunded")
+  const others = rows.filter((r) => typeof r.id === "string" && !isMetered(r) && r.status === "reserved")
+
+  /** Refund `ids` (each asked up to RETURN_ATTEMPTS times while still reserved), then read where each ended. */
+  const refundAll = async (ids: string[]) => {
+    for (let attempt = 0; attempt < RETURN_ATTEMPTS; attempt++) {
+      for (const id of ids) {
+        const now = attempt === 0 ? { status: "reserved" } : await readLogState(id)
+        if (now?.status !== "reserved") continue
+        try {
+          await CreditsService.refundCredits(id)
+        } catch (err) {
+          console.error(`[llm-billing] sweep: refund of log ${id} (job ${jobId}) threw:`, err)
+        }
+      }
+    }
+    return new Map(await Promise.all(ids.map(async (id) => [id, await readLogState(id)] as const)))
+  }
+  /** Every other hold (not metered): refunded, and one report for each that did not end returned. */
+  const othersFinal = async () => {
+    const final = await refundAll(others.map((r) => r.id as string))
+    let allBack = true
+    for (const r of others) {
+      const after = final.get(r.id as string)
+      if (after?.status === "refunded") continue
+      allBack = false
+      await report(
+        "hold-return-unconfirmed",
+        `Job ${jobId}: the sweep went to return a hold beside its metered one, and it is not confirmed returned`,
+        { usageLogId: r.id, action: r.action ?? null, hold: holdOf(r) ?? null, status: typeof after?.status === "string" ? after.status : null },
+      )
+    }
+    return allBack
+  }
+
+  // 1. The row's billing, read again after the flip.
+  let billing = await readLlmBillingLedgerAndCost(jobId)
+  if (!billing.ok) billing = await readLlmBillingLedgerAndCost(jobId)
+  const billingReread = billing.ok ? "read" : "failed"
+  const reservedMetered = metered.filter((r) => r.status === "reserved")
+  if (billing.ok && ((typeof billing.providerCost === "number" && billing.providerCost > 0) || llmBillingLedgerBilled(billing.ledger))) {
+    const own = new Map<string, { charged: number; how: "actual" | "whole" }>()
+    {
+      if (reservedMetered.length === 1) {
+        const log = reservedMetered[0]!
+        const chargeId = log.action as string
+        const { meteredSpendFromRow } = await import("../../lib/llm-row-spend.js")
+        const fromRow = await meteredSpendFromRow(jobId, chargeId)
+        if (fromRow && !fromRow.readFailed && fromRow.spend.billedAnything) {
+          const seen: { whole?: number; any?: number } = {}
+          await settleLlmUsageLogImpl(log.id as string, jobId, chargeId, fromRow.spend, holdOf(log), undefined, {
+            onOwnWholeHoldCommit: (charged) => { seen.whole = charged },
+            onOwnCommit: (charged) => { seen.any = charged },
+          })
+          if (seen.any !== undefined) own.set(log.id as string, { charged: seen.any, how: seen.whole !== undefined ? "whole" : "actual" })
+        }
+      }
+      // Anything not charged at its actual: the hold whole, through the metered commit (the cap's billed path).
+      for (const log of reservedMetered) {
+        const id = log.id as string
+        const hold = holdOf(log)
+        if (own.has(id) || hold === undefined) continue
+        let receipt: Awaited<ReturnType<typeof CreditsService.commitCredits>> = undefined
+        try {
+          receipt = await CreditsService.commitCredits(id, hold, { collectOverHold: true })
+        } catch (err) {
+          console.error(`[llm-billing] sweep: metered commit of log ${id} (job ${jobId}) threw:`, err)
+        }
+        if (receipt) {
+          own.set(id, { charged: receipt.charged, how: "whole" })
+          const { error: writeError } = await supabase.from("jobs").update({ credits_actual: receipt.charged }).eq("id", jobId)
+          if (writeError) console.warn(`[llm-billing] sweep: failed to record credits_actual on job ${jobId}: ${writeError.message}`)
+        }
+      }
+    }
+    for (const log of metered) {
+      const id = log.id as string
+      const ours = own.get(id)
+      const after = await readLogState(id)
+      if (ours) {
+        // Our own receipt says it was charged; the read-back only confirms it.
+        console.warn(`[llm-billing] sweep: job ${jobId}'s call was recorded billed after its failure — charged ${ours.how === "whole" ? "its hold whole" : "its actual"} (${ours.charged} credits), not returned`)
+        await report(
+          "metered-hold-charged-when-billing-arrived",
+          `Metered LLM job ${jobId}: its call was recorded billed while the sweep returned its hold — charged ${ours.how === "whole" ? "its hold whole" : "its actual"}, not returned`,
+          { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, charged: ours.charged, how: ours.how, readBack: after === undefined ? "failed" : String(after.status) },
+        )
+      } else if (after?.status === "committed") {
+        await report(
+          "metered-hold-charged-by-another-writer",
+          `Metered LLM job ${jobId}: the sweep went to return its hold, but another writer had committed it`,
+          { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, charged: typeof after.creditsCharged === "number" ? after.creditsCharged : null },
+        )
+      } else {
+        await report(
+          "metered-hold-return-unconfirmed",
+          `Metered LLM job ${jobId}: its call was recorded billed while the sweep returned its hold, and its charge is not confirmed`,
+          { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, status: typeof after?.status === "string" ? after.status : null },
+        )
+      }
+    }
+    await othersFinal()
+    return { allReturned: false }
+  }
+
+  // 2. Nothing billed on the row (or its billing could not be read again): return each metered hold, then report where it ended.
+  const finalMetered = await refundAll(reservedMetered.map((r) => r.id as string))
+  let moved = 0
+  let notReturned = 0
+  for (const log of metered) {
+    const id = log.id as string
+    const after = log.status === "reserved" ? finalMetered.get(id) : { status: log.status, creditsCharged: log.credits_charged }
+    if (log.status === "reserved" && after?.status === "refunded") {
+      moved++
+      await report(
+        "metered-hold-returned-at-cap",
+        billingReread === "read"
+          ? `Metered LLM job ${jobId}: interrupted mid-call, its cost not recorded when the sweep returned its hold after ${attempts} attempts`
+          : `Metered LLM job ${jobId}: interrupted mid-call, its cost not recorded when the sweep failed it; its billing could not be read again before its hold was returned after ${attempts} attempts`,
+        { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, status: "refunded", billingReread },
+      )
+      continue
+    }
+    notReturned++
+    if (after?.status === "committed") {
+      await report(
+        "metered-hold-charged-by-another-writer",
+        `Metered LLM job ${jobId}: the sweep went to return its hold, but another writer had committed it`,
+        { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, charged: typeof after.creditsCharged === "number" ? after.creditsCharged : null },
+      )
+    } else {
+      await report(
+        "metered-hold-return-unconfirmed",
+        `Metered LLM job ${jobId}: the sweep went to return its hold, and it is not confirmed returned`,
+        { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, status: typeof after?.status === "string" ? after.status : null },
+      )
+    }
+  }
+  // 3. Every other hold of the job.
+  const othersReturned = await othersFinal()
+  return { allReturned: moved > 0 && notReturned === 0 && othersReturned }
+}
 
 /** A usage log's settlement state, or undefined when it cannot be read. */
 async function readLogState(usageLogId: string): Promise<{ status: unknown; creditsCharged: unknown } | undefined> {
@@ -413,21 +705,41 @@ async function readLogState(usageLogId: string): Promise<{ status: unknown; cred
  *    hold WHOLE through the metered commit instead. Every receipt in →
  *    `settled` (the sweep then fails the job). Any hold without one →
  *    attempts bumped, `retry`.
- *  - billed-unknown (R60 / R36): no billed figure, but the call STARTED (the
- *    row is stamped and carries no pre-call marker) — or an earlier tick
- *    confirmed it billed: the cost is unknown, never refunded. `retry` until
- *    the cap, where the hold is charged whole (D10).
- *  - at {@link METERED_SWEEP_MAX_ATTEMPTS} (D10): the hold is charged through
- *    the plain `commit_credits(log, hold)` (actual = hold, no overrun),
- *    CONFIRMED by re-reading the log's status, and an app report filed; only
- *    then `settled`. Not confirmable → `retry` with an alert.
+ *  - cost unknown (R60 / R36): no billed figure, but the call STARTED (the
+ *    row is stamped and carries no pre-call marker), or an earlier tick saw
+ *    it so: never refunded below the cap — the hold is kept, `retry`.
+ *  - confirmed billed by an earlier tick (the billed mark) while the row now
+ *    reads unbilled: never refunded or returned; `retry` until the cap, where
+ *    the hold is charged whole.
+ *  - at {@link METERED_SWEEP_MAX_ATTEMPTS} (D10), with `liveSweep` (the live
+ *    sweep, `sync-sweep.ts`, a run interrupted on our side — asked only while
+ *    the app setting `metered_sweep_return_unknown_cost` is on):
+ *     · cost unknown → `returned`: nothing committed; the caller fails the job
+ *       and returns its holds, reporting what moved. Only on a tick that READ the
+ *       row as cost unknown — a read that fails keeps it sweepable instead;
+ *     · billed with its spend on the row (one metered hold) → settled at its
+ *       ACTUAL first; the hold whole only when that is not confirmed or cannot
+ *       be priced;
+ *     · every hold charged whole is reported (`metered-hold-charged-whole`).
+ *  - at the cap WITHOUT `liveSweep` (the setting off; and always the
+ *    cancelled-hold sweep: the person chose when to cancel, so a hold is never
+ *    returned there): a billed or cost-unknown hold is charged whole, as before.
+ *  - a hold still without a receipt at the cap is charged through the plain
+ *    `commit_credits(log, hold)` (actual = hold, no overrun), CONFIRMED by
+ *    re-reading the log's status, and an app report filed; only then
+ *    `settled`. Not confirmable → `retry` with an alert.
  *  - any read or RPC error → `retry` (attempts bumped), never a refund: an
- *    unknown is never treated as "not billed". At the cap, a job whose
- *    metered + billed state was never CONFIRMED (a read that keeps failing)
- *    falls back to today's fail + refund; a confirmed one follows D10.
+ *    unknown is never treated as "not billed". At the cap, a job never marked
+ *    (a read that keeps failing) falls back to today's fail + refund; a marked
+ *    one stays sweepable.
  *  - at the cap the hold counts as charged only when THIS commit moved its
  *    row (reserved before, committed after at the hold); a row another writer
  *    settled is left as it recorded it.
+ *
+ * The marks across ticks (`reconcile_last_error`): billed, or — written only
+ * with `liveSweep` — cost unknown; without it a cost-unknown state is marked
+ * billed, as before. A mark only ever gets stronger (none → cost unknown →
+ * billed): a job once confirmed billed is never returned.
  */
 export async function settleSweptMeteredLlmJobImpl(
   job: {
@@ -436,38 +748,45 @@ export async function settleSweptMeteredLlmJobImpl(
     reconcile_last_error?: string | null
   },
   /**
-   * The statuses its own row writes (the attempts bump, the billed marker) may
-   * touch. Default: the live sweep's `FAILABLE_STATUSES`. The cancelled-hold
-   * sweep (R38) passes `cancelled` — its row stays cancelled, and its counter
-   * must still advance to the cap.
+   * `statuses`: the statuses its own row writes (the attempts bump, the mark)
+   * may touch. Default: the live sweep's `FAILABLE_STATUSES`. The
+   * cancelled-hold sweep (R38) passes `cancelled` — its row stays cancelled,
+   * and its counter must still advance to the cap.
+   * `liveSweep`: the live sweep's own cap rules (above). Never the default.
    */
-  opts: { statuses?: readonly string[] } = {},
+  opts: { statuses?: readonly string[]; liveSweep?: boolean } = {},
 ): Promise<SweptMeteredLlmVerdict> {
   const statuses = opts.statuses ?? FAILABLE_STATUSES
+  const live = opts.liveSweep === true
   const jobId = job.id
   const attempt = job.reconcile_attempts + 1
   const atCap = attempt >= METERED_SWEEP_MAX_ATTEMPTS
-  // An EARLIER tick confirmed this job metered + billed (the persisted
-  // marker): it is never refunded, whatever this tick's reads say.
-  const confirmedEarlier = meteredBilledConfirmed(job.reconcile_last_error)
+  // What an EARLIER tick confirmed (the persisted mark): a billed job is never
+  // refunded or returned, a cost-unknown one never refunded below the cap,
+  // whatever this tick's reads say.
+  const earlier = meteredSweepMark(job.reconcile_last_error)
+  // The mark a call whose cost is unknown gets: the live sweep's own, so its
+  // cap can tell it from a billed job; without `liveSweep`, the billed mark as
+  // before (that sweep charges both alike at its cap).
+  const costUnknownMark: MeteredSweepMark = live ? "cost-unknown" : "billed"
   /**
-   * Retry next tick (attempts bumped). `confirmed` = this job is KNOWN to hold
-   * a billed metered reservation: only such a job keeps retrying past the cap
-   * (D10 — never refunded). A job whose state could not be confirmed (a read
-   * that keeps failing) falls back at the cap to today's fail + refund.
+   * Retry next tick (attempts bumped). `confirmedNow` = what this tick KNOWS of
+   * the job, joined with what an earlier tick knew: a marked job keeps
+   * retrying past the cap (never refunded on a guess). A job never marked (a
+   * read that keeps failing) falls back at the cap to today's fail + refund.
    */
-  const retry = async (why: string, confirmedNow: boolean): Promise<SweptMeteredLlmVerdict> => {
-    const confirmed = confirmedNow || confirmedEarlier
-    if (atCap && !confirmed) {
+  const retry = async (why: string, confirmedNow: MeteredSweepMark): Promise<SweptMeteredLlmVerdict> => {
+    const mark = strongerMark(confirmedNow, earlier)
+    if (atCap && mark === "none") {
       console.error(`[llm-billing] ALERT: sweep could not classify job ${jobId} after ${attempt} attempts (${why}) — falling back to fail + refund`)
       return "not-metered"
     }
     if (atCap) {
-      console.error(`[llm-billing] ALERT: sweep could not settle billed metered job ${jobId} after ${attempt} attempts (${why}) — kept sweepable, never refunded`)
+      console.error(`[llm-billing] ALERT: sweep could not settle metered job ${jobId} (${mark}) after ${attempt} attempts (${why}) — kept sweepable, never refunded`)
     } else {
       console.warn(`[llm-billing] sweep: job ${jobId} not settled yet (${why}) — retrying next tick (attempt ${attempt})`)
     }
-    await bumpMeteredSweepAttempts(jobId, attempt, why, confirmed, statuses)
+    await bumpMeteredSweepAttempts(jobId, attempt, why, mark, statuses)
     return "retry"
   }
 
@@ -476,7 +795,7 @@ export async function settleSweptMeteredLlmJobImpl(
     .select("id, action, credits_used")
     .eq("job_id", jobId)
     .eq("status", "reserved")
-  if (error) return retry(`usage_logs read failed: ${error.message}`, false)
+  if (error) return retry(`usage_logs read failed: ${error.message}`, "none")
   const rows = (Array.isArray(logs) ? logs : []) as Array<{ id: string; action?: unknown; credits_used?: unknown }>
   const metered = rows.filter((l) => typeof l.action === "string" && parseMeteredLlmId(l.action) !== null)
   if (metered.length === 0) return "not-metered"
@@ -485,28 +804,31 @@ export async function settleSweptMeteredLlmJobImpl(
   // the schema is confirmed, so a failed read here is an error — retried, never
   // read as "not billed". The server-only ledger column through its reader (R32).
   const read = await readLlmBillingLedgerAndCost(jobId)
-  if (!read.ok) return retry(`jobs read failed: ${read.error}`, false)
-  const billed = (typeof read.providerCost === "number" && read.providerCost > 0) || llmBillingLedgerBilled(read.ledger)
-  if (!billed && !confirmedEarlier) {
+  if (!read.ok) return retry(`jobs read failed: ${read.error}`, "none")
+  const billedOnRow = (typeof read.providerCost === "number" && read.providerCost > 0) || llmBillingLedgerBilled(read.ledger)
+  if (!billedOnRow && earlier === "none") {
     // R60 (R36 for the live sweep): nothing billed recorded — but a call that
     // STARTED (stamped, no pre-call marker) may have been billed with its
-    // spend never written (the process died mid-call). Never refunded on a
-    // guess: kept to the D10 cap, then charged whole. Unreadable → retried.
+    // spend never written (the process died mid-call). Cost unknown: never
+    // refunded on a guess. Unreadable → retried.
     const started = await readLlmCallStart(jobId)
-    if (started === "unknown") return retry("its call start could not be read", false)
+    if (started === "unknown") return retry("its call start could not be read", "none")
     if (started === "not-started") return "not-metered"
   }
-  // Billed, billed-unknown, or an earlier tick's confirmation: from here the
-  // job is never refunded.
-  const billedUnknown = !billed
+  // Billed on the row, billed per an earlier tick, or cost unknown: from here
+  // the job is never refunded — save the live sweep's return of a cost-unknown
+  // hold at the cap.
+  const billed = billedOnRow || earlier === "billed"
+  const markNow: MeteredSweepMark = billed ? "billed" : costUnknownMark
 
   // Remember the confirmation BEFORE any commit, so a throw later in this tick
-  // (caught by the shim) still finds the job billed on the next one.
-  if (!confirmedEarlier) {
+  // (caught by the shim) still finds the job marked on the next one. Only ever
+  // strengthened: a billed mark is never written back down to cost unknown.
+  if (MARK_RANK[markNow] > MARK_RANK[earlier]) {
     try {
       const { error: markerError } = await supabase
         .from("jobs")
-        .update({ reconcile_last_error: meteredSweepMarker(billedUnknown ? "confirmed metered + call started (cost unknown)" : "confirmed metered + billed", true) })
+        .update({ reconcile_last_error: meteredSweepMarker(billed ? "confirmed metered + billed" : "confirmed metered + call started (cost unknown)", markNow) })
         .eq("id", jobId)
         .in("status", [...statuses])
       if (markerError) console.error(`[llm-billing] sweep: could not persist the billed marker on job ${jobId}: ${markerError.message}`)
@@ -515,29 +837,69 @@ export async function settleSweptMeteredLlmJobImpl(
     }
   }
 
-  // Billed-unknown before the cap: the hold is kept (R60) — retried, never refunded.
-  if (billedUnknown && !atCap) return retry("its call started with no billed figure recorded (cost unknown) — the hold is kept to the D10 cap", true)
+  if (!billedOnRow) {
+    // Nothing billed on the ROW — a cost unknown, or a job an earlier tick
+    // confirmed billed whose row shows no spend: below the cap the hold is
+    // kept in every sweep, whatever the mark (R60) — retried, never refunded,
+    // never charged — under the stronger of this tick's mark and the earlier one.
+    if (!atCap) return retry("its call started with no billed figure recorded (cost unknown) — the hold is kept to the D10 cap", markNow)
+    // At the cap, in the live sweep, for a job no tick ever confirmed billed:
+    // the run was interrupted on our side and its cost was never recorded —
+    // its hold is returned, not charged. The caller fails the job (pinned to
+    // the stamps it read), returns its holds and reports what moved.
+    if (live && !billed) {
+      console.error(`[llm-billing] ALERT: sweep: job ${jobId}'s call started and its cost was never recorded after ${attempt} attempts — its hold is to be returned: the sweep fails the job, if it is still as the scan read it, and refunds it`)
+      return "returned"
+    }
+    // Otherwise at the cap — no `liveSweep` (the setting off, or the
+    // cancelled-hold sweep), or confirmed billed earlier: charged whole, as before (below).
+  }
 
-  // R59: before the cap, a billed job is settled at its ACTUAL from what the
-  // row recorded (one metered hold: the row's spend is that hold's). Anything
-  // that cannot be priced from the row commits the hold whole (below).
-  if (!billedUnknown && !atCap && metered.length === 1) {
+  // Why a hold charged whole below was not charged its actual (the live sweep's report).
+  // (Read only by the live sweep's report. A row with nothing billed on it reaches
+  // the whole hold there only when an earlier tick confirmed it billed: a cost
+  // unknown is returned at the cap instead.)
+  let wholeWhy = !billedOnRow
+    ? "confirmed billed by an earlier sweep tick, no spend on the row"
+    : metered.length > 1 ? "several metered holds on one job" : "its recorded spend cannot be priced"
+
+  // R59: a billed job is settled at its ACTUAL from what the row recorded (one
+  // metered hold: the row's spend is that hold's) — before the cap, and at it
+  // in the live sweep. Anything that cannot be priced from the row, or whose
+  // actual is not confirmed at the cap, commits the hold whole (below).
+  if (billedOnRow && metered.length === 1 && (!atCap || live)) {
     const log = metered[0]!
     const chargeId = log.action as string
     const hold = typeof log.credits_used === "number" && Number.isFinite(log.credits_used) ? log.credits_used : undefined
     const { meteredSpendFromRow } = await import("../../lib/llm-row-spend.js")
     const fromRow = await meteredSpendFromRow(jobId, chargeId)
-    if (fromRow?.readFailed) return retry("its billing ledger could not be read", true)
-    if (fromRow && fromRow.spend.billedAnything) {
-      const settled = await settleLlmUsageLogImpl(log.id, jobId, chargeId, fromRow.spend, hold)
+    if (fromRow?.readFailed) {
+      if (!atCap) return retry("its billing ledger could not be read", "billed")
+      wholeWhy = "its billing ledger could not be read at the attempt cap"
+    } else if (fromRow && fromRow.spend.billedAnything) {
+      // A spend whose cost cannot be computed is committed whole by the settle itself (`commitHoldWhole`).
+      // A spend whose cost cannot be computed is committed whole by the settle
+      // itself (`commitHoldWhole`); only a commit of its OWN is a whole-hold
+      // charge of this sweep — a log another writer had already committed is
+      // charged at that writer's figure, and is not reported as ours.
+      const own: { wholeHold?: number } = {}
+      const settled = await settleLlmUsageLogImpl(log.id, jobId, chargeId, fromRow.spend, hold, undefined, {
+        onOwnWholeHoldCommit: (charged) => {
+          own.wholeHold = charged
+        },
+      })
       if (settled.outcome === "charged") {
-        console.warn(`[llm-billing] sweep: job ${jobId} was billed but never settled — charged its actual (${settled.charged} credits, ${chargeId})`)
+        console.warn(`[llm-billing] sweep: job ${jobId} was billed but never settled — charged ${own.wholeHold !== undefined ? "its hold whole" : "its actual"} (${settled.charged} credits, ${chargeId})`)
+        if (live && own.wholeHold !== undefined) await reportWholeHoldCharge(jobId, { id: log.id, action: log.action, hold }, attempt, own.wholeHold, "its recorded spend cannot be priced")
         return "settled"
       }
-      return retry("its settle at the actual was not confirmed", true)
+      if (!atCap) return retry("its settle at the actual was not confirmed", "billed")
+      wholeWhy = "its settle at the actual was not confirmed at the attempt cap"
+      console.error(`[llm-billing] ALERT: sweep: job ${jobId}'s settle at its actual was not confirmed at the attempt cap — committing its hold whole`)
+    } else {
+      // Billed per the row, yet no spend could be recovered from it: the hold whole (below).
+      console.error(`[llm-billing] ALERT: sweep: job ${jobId} recorded a billed call whose spend cannot be priced — committing its hold whole`)
     }
-    // Billed per the row, yet no spend could be recovered from it: the hold whole (below).
-    console.error(`[llm-billing] ALERT: sweep: job ${jobId} recorded a billed call whose spend cannot be priced — committing its hold whole`)
   }
 
   const unsettled: Array<{ id: string; action: unknown; hold: number | undefined }> = []
@@ -559,9 +921,11 @@ export async function settleSweptMeteredLlmJobImpl(
     console.warn(`[llm-billing] sweep: job ${jobId} was billed but never settled — committed its hold whole (${receipt.charged} credits, ${String(log.action)})`)
     const { error: writeError } = await supabase.from("jobs").update({ credits_actual: receipt.charged }).eq("id", jobId)
     if (writeError) console.warn(`[llm-billing] sweep: failed to record credits_actual on job ${jobId}: ${writeError.message}`)
+    // Every hold the live sweep charges whole is reported.
+    if (live) await reportWholeHoldCharge(jobId, { id: log.id, action: log.action, hold }, attempt, receipt.charged, wholeWhy)
   }
   if (unsettled.length === 0) return "settled"
-  if (!atCap) return retry(`${unsettled.length} metered hold(s) without a receipt`, true)
+  if (!atCap) return retry(`${unsettled.length} metered hold(s) without a receipt`, "billed")
 
   // D10: the cap — charge the hold through the plain commit. Every await in
   // this loop is non-throwing (readLogState and insertAppReport catch; the
@@ -620,7 +984,7 @@ export async function settleSweptMeteredLlmJobImpl(
       }
     }
   }
-  return allSettled ? "settled" : retry("the plain commit at the cap could not be confirmed", true)
+  return allSettled ? "settled" : retry("the plain commit at the cap could not be confirmed", "billed")
 }
 
 /**

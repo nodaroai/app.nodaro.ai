@@ -385,7 +385,7 @@ describe("cancelOwnedJob — the stop rule: a job whose paid call went out is ne
     tables(withColumn)
     expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "cancelled", analysisJobId: null })
     expect(withColumn._flips[0]).toContainEqual(["is", ["provider_task_id", null]])
-    expect(withColumn._flips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(withColumn._flips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"]])
     expect(withColumn._flips[0]).toContainEqual(["is", ["video_send_started_at", null]])
 
     const without = jobsTable(live())
