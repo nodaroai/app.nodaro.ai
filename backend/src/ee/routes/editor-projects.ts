@@ -20,7 +20,6 @@ import {
   renameProject,
   softDeleteProject,
 } from "../lib/editor-projects/rows.js"
-import { versionIsCurrent } from "../lib/editor-projects/rows.js"
 import { discardFile, isProjectFileKey, requireStore } from "../lib/editor-projects/store.js"
 import { discardVersionFiles, readVersionGzip } from "../lib/editor-projects/version-store.js"
 import { editorProjectFileRoutes } from "./editor-projects-file.js"
@@ -47,7 +46,6 @@ import { CUT_RATE_LIMIT, CUT_WINDOW_MS, editorProjectVersionRoutes } from "./edi
  *   PUT    /v1/editor-projects/:id/file   (editor-projects-file.ts)  → { revision, saved, version?, released? }
  *   PATCH  /v1/editor-projects/:id/file   (editor-projects-file.ts)  → { revision, saved, version?, released? }
  *   POST   /v1/editor-projects/:id/versions, /:id/versions/:n/restore (editor-projects-versions.ts)
- *   GET    /v1/editor-projects/:id/versions/:n/current                → { current, revision } (no hash is answered)
  *
  * The one-tab claim: a tab claims the project before it edits; a claim not
  * seen for 90 seconds can be taken by another tab, and `takeover` takes it
@@ -241,19 +239,6 @@ export async function editorProjectRoutes(app: FastifyInstance) {
       .header("access-control-expose-headers", EDITOR_PROJECT_EXPOSED_HEADERS.join(", "))
     if (object.contentLength !== null) reply.header("content-length", String(object.contentLength))
     return reply.send(object.body)
-  }))
-
-  // Whether version n is the project's current content, and the revision that answer is for: two row reads
-  // (rows.ts versionIsCurrent), no file and no heavy turn, so a light read. No hash leaves the server.
-  const currentParams = z.object({ version: versionNumber })
-  app.get("/v1/editor-projects/:id/versions/:n/current", read, route("Failed to read whether a version is current", async (req, reply, userId) => {
-    const id = projectIdOf(req)
-    // Checked as the file read checks `?version=` (the same 400 answer).
-    const params = currentParams.safeParse({ version: (req.params as { n?: unknown }).n })
-    if (!params.success) return sendValidationError(reply, params.error)
-    const answer = await versionIsCurrent(userId, id, params.data.version)
-    if (!answer) throw refuse(404, "not_found")
-    return { current: answer.current, revision: answer.revision }
   }))
 
   await app.register(editorProjectFileRoutes, { gates })

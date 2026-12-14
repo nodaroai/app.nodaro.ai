@@ -1,6 +1,5 @@
 import { supabase } from "../../../lib/supabase.js"
 import { isMissingColumnError, isMissingFunctionError } from "../../../lib/postgrest-errors.js"
-import { CONTENT_HASH_PATTERN } from "./canonical.js"
 
 /**
  * Every database read and write of the editor-project routes (migration 703),
@@ -194,42 +193,6 @@ export async function readVersionRecord(projectId: string, number: number): Prom
   if (error) throw error
   return (data as VersionRecord | null) ?? null
 }
-
-/**
- * Whether version `number` of the caller's live project is the project's
- * current content: `current` when the version's content hash is the
- * project's, with `revision`, the project's revision that answer is for.
- * Null, as the version read answers 404, for no such live project of the
- * caller's, one never saved, or no such version. Row reads only: no file is
- * read and nothing is written. Neither hash leaves this function.
- *
- * One consistent answer: the project's hash and its revision come from ONE
- * read of its row (one statement, one snapshot), and neither is read again.
- * Every save, a restore's included, changes both in one update of that row
- * (`editor_project_save`), so the pair is always from one moment, whatever
- * lands meanwhile. The version row is read after it: a version's hash is
- * written once, with its row, and never changed, and its number is never
- * reused (a new one is numbered past the highest, and the newest is never
- * thinned), so a save or restore landing between the two reads cannot change
- * what the answer says about that revision.
- *
- * Every version's hash is the hash of its WHOLE content in the project's own
- * form (64 lowercase hex of the canonical text's SHA-256, both columns' CHECK),
- * however the version is stored (`versions.ts`); anything else compares as
- * not current rather than be guessed at.
- */
-export async function versionIsCurrent(userId: string, projectId: string, number: number): Promise<{ current: boolean; revision: number } | null> {
-  const project = await readProject(userId, projectId)
-  if (!project?.content_hash) return null
-  const { data, error } = await supabase.from(VERSIONS).select("content_hash").eq("project_id", projectId).eq("number", number).maybeSingle()
-  if (error) throw error
-  const version = data as { content_hash: unknown } | null
-  if (!version) return null
-  return { current: sameContentHash(version.content_hash, project.content_hash), revision: Number(project.revision) }
-}
-
-/** Two stored content hashes name the same content only when both are in the stored form (64 lowercase hex) and equal. */
-const sameContentHash = (a: unknown, b: unknown) => typeof a === "string" && typeof b === "string" && CONTENT_HASH_PATTERN.test(a) && a === b
 
 /** The version whose file is `blobKey` (keys are never reused), or null. */
 export async function findVersionByKey(projectId: string, blobKey: string): Promise<{ number: number } | null> {

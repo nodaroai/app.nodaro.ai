@@ -80,10 +80,6 @@ const CALLS: readonly Call[] = [
     json("POST", `/v1/editor-projects/${p.id}/versions`, { label: "Second", author: "you", holder: TAB })],
   ["restore a version", "POST /v1/editor-projects/:id/versions/:n/restore", ({ p }) =>
     json("POST", `/v1/editor-projects/${p.id}/versions/1/restore`, { holder: TAB })],
-  ["ask whether a version is current", "GET /v1/editor-projects/:id/versions/:n/current", ({ p }) =>
-    json("GET", `/v1/editor-projects/${p.id}/versions/1/current`)],
-  ["ask whether a version is current (HEAD)", "HEAD /v1/editor-projects/:id/versions/:n/current", ({ p }) =>
-    json("HEAD", `/v1/editor-projects/${p.id}/versions/1/current`)],
 ]
 
 const isRead = (route: string) => route.startsWith("GET ") || route.startsWith("HEAD ")
