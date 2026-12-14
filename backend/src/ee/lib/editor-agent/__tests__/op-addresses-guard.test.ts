@@ -136,7 +136,7 @@ describe("the relay, the only sender of a command to a tab", () => {
         await expect(sent, kind).rejects.toBeInstanceOf(EditorAgentRefusal)
         await sent.catch((err: EditorAgentRefusal) => {
           expect(err.code).toBe("validation_error")
-          expect(String(err.details.issue)).toMatch(new RegExp(`^args\\.(edit\\.)?ops\\.0\\.item\\.src: ${OP_REFUSALS.sourceKey.replace(/[()]/g, "\\$&")}$`))
+          expect(String(err.details.issue)).toMatch(new RegExp(`^args\\.(edit\\.)?ops\\.0\\.item\\.src: ${OP_REFUSALS.source_key.replace(/[()]/g, "\\$&")}$`))
           expect(JSON.stringify(err.details)).not.toContain("example.invalid")
         })
       }

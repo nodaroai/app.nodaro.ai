@@ -25,7 +25,9 @@
  * `apply`'s, a `show`'s edit's) for an address or a file path, as the routes'
  * schema did (`op-addresses.ts` `opsProblemOfCommand`), and throws
  * `validation_error` for one: whatever route built a command, none reaches a
- * tab with one.
+ * tab with one. The stream reads them once more as it hands a command to its
+ * tab: a command another process published unread (an older one, during an
+ * update) is answered `validation_error` to its agent and never handed on.
  *
  * `send` throws only before anything is published (the command was never
  * sent). From the PUBLISH on it answers an outcome, and a refusal says whether
@@ -301,11 +303,35 @@ export function createRelay(deps: {
     return replies
   }
 
-  return {
+  /** Takes a command's pending entry (GET+DEL in one step): whoever takes it is the one to answer it. */
+  const takeEntry = async (sessionId: string, commandId: string): Promise<PendingCommand | null> => {
+    const r = await client()
+    const key = keys.pending(sessionId, commandId)
+    const results = await io(() => r.multi().get(key).del(key).exec())
+    if (!results) throw new EditorAgentStoreError(new Error("Redis discarded the transaction"))
+    const [[error, value]] = results
+    if (error) throw new EditorAgentStoreError(error)
+    const p = typeof value === "string" ? parse(value) : null
+    if (!p || p.sessionId !== sessionId || typeof p.replyTo !== "string") return null
+    return p as unknown as PendingCommand
+  }
+
+  /**
+   * A command the stream will not hand to its tab (its operations carry an address: `opsProblemOfCommand`, as a
+   * process that did not read them may have published it): answered to the agent's process as refused, never
+   * delivered. Best effort: an entry already gone has nobody waiting.
+   */
+  const refuseUndelivered = async (sessionId: string, commandId: string, details: Details): Promise<void> => {
+    const pending = await takeEntry(sessionId, commandId)
+    if (!pending) return
+    await relay.deliver(pending, commandId, { ok: false, refusal: { code: "validation_error", details } })
+  }
+
+  const relay: Relay = {
     async send(record, kind, args, opts) {
       // No operation with an address or a file path reaches a tab, whichever route built the command.
       const carried = opsProblemOfCommand(args)
-      if (carried !== null) throw new EditorAgentRefusal("validation_error", { issue: carried })
+      if (carried !== null) throw new EditorAgentRefusal("validation_error", { ...carried })
       const sessionId = record.sessionId
       const budgetMs = Math.max(1, Math.min(opts.budgetMs, HARD_CAP_MS))
       // When the session ends unless the tab comes back: a reload rejoins well before.
@@ -382,15 +408,8 @@ export function createRelay(deps: {
     },
 
     async takePending(sessionId, commandId, userId) {
-      const r = await client()
-      const key = keys.pending(sessionId, commandId)
-      const results = await io(() => r.multi().get(key).del(key).exec())
-      if (!results) throw new EditorAgentStoreError(new Error("Redis discarded the transaction"))
-      const [[error, value]] = results
-      if (error) throw new EditorAgentStoreError(error)
-      const p = typeof value === "string" ? parse(value) : null
-      if (!p || p.sessionId !== sessionId || p.userId !== userId || typeof p.replyTo !== "string") return null
-      return p as unknown as PendingCommand
+      const p = await takeEntry(sessionId, commandId)
+      return p && p.userId === userId ? p : null
     },
 
     async deliver(pending, commandId, reply) {
@@ -441,6 +460,13 @@ export function createRelay(deps: {
           const budgetMs = Math.min(Number(m.budgetMs), Number(m.deadlineAt) - now())
           if (!(budgetMs > 0)) return
           const args = typeof m.args === "object" && m.args !== null && !Array.isArray(m.args) ? (m.args as Record<string, unknown>) : {}
+          // Read again where the command reaches the tab: one any process published (an older one during an
+          // update included) is never handed on with an address in its operations.
+          const refused = opsProblemOfCommand(args)
+          if (refused !== null) {
+            void refuseUndelivered(sessionId, m.commandId, { ...refused }).catch(() => undefined)
+            return
+          }
           handlers.onCommand({ commandId: m.commandId, kind: m.kind as CommandKind, args, budgetMs, streamId })
         } else if (m.type === "ended") {
           handlers.onEnded(typeof m.reason === "string" ? m.reason : "ended", ENDED_BY.has(String(m.by)) ? (m.by as EndedBy) : "system")
@@ -502,6 +528,7 @@ export function createRelay(deps: {
       await deps.subscriber.close()
     },
   }
+  return relay
 }
 
 /** This process's id on the answer channel. */

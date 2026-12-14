@@ -444,6 +444,7 @@
         "backend/src/ee/lib/editor-agent/keys.ts",
         "backend/src/ee/lib/editor-agent/name-scripts.ts",
         "backend/src/ee/lib/editor-agent/op-addresses.ts",
+        "backend/src/ee/lib/editor-agent/op-text-rules.ts",
         "backend/src/ee/lib/editor-agent/project-errors.ts",
         "backend/src/ee/lib/editor-agent/project-limits.ts",
         "backend/src/ee/lib/editor-agent/relay.ts",

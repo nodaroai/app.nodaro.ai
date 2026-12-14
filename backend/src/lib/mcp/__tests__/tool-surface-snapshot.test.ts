@@ -2520,12 +2520,14 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 // - Every state grew by 79 B on 2026-12-14: editor_apply_edits (2_709 B) says
 //   no field of an operation may hold an address or a file path, and that
 //   files are placed by id (11_794, 19_596, 18_355, 26_157, 15_936, 30_299 B).
-const EDITOR_SESSION_TOOLS_BYTES = 11_794 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_596 + 85
-const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_355 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_157 + 85
-const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 15_936 + 85
-const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_299 + 85
+// - Every state grew by 61 B more the same day: editor_apply_edits (2_770 B) says
+//   on-video text may name a domain and that a refusal lists every problem.
+const EDITOR_SESSION_TOOLS_BYTES = 11_855 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_657 + 85
+const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_416 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_218 + 85
+const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 15_997 + 85
+const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_360 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([

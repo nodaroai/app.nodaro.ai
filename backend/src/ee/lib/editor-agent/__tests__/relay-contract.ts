@@ -238,6 +238,25 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
     }
   })
 
+  it("a command published with an address in its operations, by a process that did not read them, never reaches the tab: its agent hears validation_error", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1")
+      const ops: Array<Record<string, unknown>> = [{ op: "addText", text: "Hi" }]
+      const sent = env.relay("a").send(record, "apply", { label: "Trim", ops, expectRevision: 1, batchId: "b_9" }, { budgetMs: 5_000 })
+      // What an older process sends: the operations change after this one read them, before its PUBLISH.
+      ops.push({ op: "updateItem", id: "c-1", updates: { src: "https://example.invalid/x" } })
+      const outcome = await sent
+      expect(outcome).toMatchObject({ status: "answered", reply: { ok: false, refusal: { code: "validation_error", details: { issue: expect.stringMatching(/^args\.ops\.1\.updates\.src: /) } } } })
+      expect(JSON.stringify(outcome)).not.toContain("example.invalid")
+      expect(tab.seen).toEqual([])
+      await tab.detach()
+    } finally {
+      await env.close()
+    }
+  })
+
   it("an answer above the cap: the agent hears answer_too_large with the edit's ids, the tab hears too_large", async () => {
     const env = await envOf()
     try {

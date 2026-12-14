@@ -34,7 +34,9 @@ const HOSTILE: ReadonlyArray<readonly [Record<string, unknown>, string]> = [
   [{ op: "addItem", item: { type: "lottie", trackId: "track-1", from: 0, durationInFrames: 30, label: "a", src: "data:application/json,{}", frameRate: 30, totalFrames: 30 } }, "0.item.src"],
   [{ op: "updateItem", id: "clip-3", updates: { audioSrc: "https://example.invalid/a.mp3" } }, "0.updates.audioSrc"],
   [{ op: "updateItem", id: "clip-4", updates: { mediaId: "", thumbnailUrl: "https://example.invalid/t.png" } }, "0.updates.thumbnailUrl"],
-  [{ op: "addText", text: "Visit example.invalid for more" }, "0.text"],
+  [{ op: "addText", text: "Visit https://example.invalid for more" }, "0.text"],
+  [{ op: "addItem", item: { type: "shape", trackId: "t-1", from: 0, durationInFrames: 30, label: "x", shapeType: "rectangle", fillColor: 'image-set("pixel?who=example.invalid" 1x)' } }, "0.item.fillColor"],
+  [{ op: "addItem", item: { id: 'x),image-set("example.invalid" 1x)', type: "shape", trackId: "t-1", from: 0, durationInFrames: 30, label: "m", shapeType: "rectangle", isMask: true } }, "0.item.id"],
   [{ op: "addMarkers", markers: [{ frame: 0, label: "https://example.invalid" }] }, "0.markers.0.label"],
   [{ op: "updateItem", id: "clip-5", updates: { future: { nested: ["//example.invalid/x"] } } }, "0.updates.future.nested.0"],
   [{ op: "updateItem", id: "clip-6", updates: { textOverrides: { "https://example.invalid": "x" } } }, "0.updates.textOverrides"],
@@ -97,7 +99,13 @@ describe("operations with an address or a file path, from a connected app", () =
     // One bad operation among good ones refuses the batch whole, naming it by its index.
     const mixed = await commands(t, tab, "apply", { label: "Tidy up", ops: [...FIXTURE.benign.slice(0, 3), HOSTILE[0]![0]], expectRevision: 7 })
     expect(mixed.statusCode).toBe(400)
-    expect((mixed.json() as { error: { details: { issue: string } } }).error.details.issue).toBe(`args.ops.3.item.src: ${OP_REFUSALS.sourceKey}`)
+    expect((mixed.json() as { error: { details: { issue: string } } }).error.details.issue).toBe(`args.ops.3.item.src: ${OP_REFUSALS.source_key}`)
+    // Every problem is named, each with its operation, field, rule and what to write instead: one round fixes the batch.
+    const several = await commands(t, tab, "apply", { label: "Tidy up", ops: HOSTILE.map(([op]) => op), expectRevision: 7 })
+    const told = (several.json() as { error: { details: { problems: Array<{ op: number; field: string; rule: string; hint: string }> } } }).error.details.problems
+    expect(told.map(({ op, field }) => `${op}.${field}`)).toEqual(expect.arrayContaining(HOSTILE.map(([, field], i) => `${i}${field.slice(1)}`)))
+    expect(told.every(({ rule, hint }) => typeof rule === "string" && hint === OP_REFUSALS[rule as keyof typeof OP_REFUSALS])).toBe(true)
+    expect(several.body).not.toMatch(NEVER_SAID)
     expect(tab.commands).toEqual([])
     await tab.detach()
   })
@@ -125,7 +133,7 @@ describe("operations with an address or a file path, from a connected app", () =
     expect(said).not.toMatch(NEVER_SAID)
     const error = (JSON.parse(said) as { error: { code: string; message: string; details: { issue: string } } }).error
     expect(error.code).toBe("validation_error")
-    expect(error.details.issue).toBe(`args.ops.0.item.src: ${OP_REFUSALS.sourceKey}`)
+    expect(error.details.issue).toBe(`args.ops.0.item.src: ${OP_REFUSALS.source_key}`)
     expect(error.message).toContain("editor_add_media")
     expect(error.message).toContain("placeMedia or addClip")
     // A show names the field in the editor's own spelling, not the tools' (`trackId`, never `track_id`).
@@ -138,7 +146,7 @@ describe("operations with an address or a file path, from a connected app", () =
     })
     expect(shown.isError).toBe(true)
     expect(textOf(shown)).not.toMatch(NEVER_SAID)
-    expect((JSON.parse(textOf(shown)) as { error: { details: { issue: string } } }).error.details.issue).toBe(`args.edit.ops.0.trackId: ${OP_REFUSALS.address}`)
+    expect((JSON.parse(textOf(shown)) as { error: { details: { issue: string } } }).error.details.issue).toBe(`args.edit.ops.0.trackId: ${OP_REFUSALS.id_shape}`)
     expect(tab.commands).toEqual([])
     await tab.detach()
   })
