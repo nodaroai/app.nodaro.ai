@@ -115,6 +115,24 @@ const ADDRESSES = [
   "evil\u093Ccom",
   "evil\u0E31com",
   "127\u05C50\u05C50\u05C51",
+  // More characters drawn as a single dot, between two words or two digits.
+  "evil\uA78Fcom",
+  "evil\u2981com",
+  "evil\u{10101}com",
+  "evil\u{1F784}com",
+  "evil\u02D1com",
+  "127\uA78F0\uA78F0\uA78F1",
+  "127\u29810\u29810\u29811",
+  "127\u{10101}0\u{10101}0\u{10101}1",
+  "127\u{1F784}0\u{1F784}0\u{1F784}1",
+  "127\u02D10\u02D10\u02D11",
+  // Any combining mark between two digits, a shared one included, but an enclosing one.
+  "127\u03230\u03230\u03231",
+  "127\u03070\u03070\u03071",
+  "10\u03230\u03230\u03231",
+  // A line overlay beside a dot-like mark between digits: the run still reads as a dot.
+  "127\u0332\u03230\u0332\u03230\u0332\u03231",
+  "127\u0336\u03070\u0336\u03070\u0336\u03071",
   // A media type that carries a host in its vendor tree.
   "application/vnd.pub-x.r2.dev",
   // Dots written or spoken.
@@ -225,6 +243,25 @@ const PLAIN = [
   "\u1EB9\u0301k\u1ECD\u0301",
   "гдⷭ҇ь",
   "Hello\u0301World",
+  // A Cyrillic letter's own script's marks stay part of it (Church Slavonic titla).
+  "Хрⷭ҇то́съ",
+  "млⷭ҇ть",
+  "сщ҃енникъ",
+  // A digit drawn in a keycap or an enclosing mark, and a digit with a variation selector, stay digits.
+  "1\uFE0F\u20E32\uFE0F\u20E33\uFE0F\u20E3",
+  "Room 1\uFE0F\u20E39\uFE0F\u20E32\uFE0F\u20E31\uFE0F\u20E3",
+  "1\u20DD2\u20DD3\u20DD4\u20DD",
+  // An underlined, overlined or struck-through number stays a number.
+  "2\u03320\u03322\u03326\u0332",
+  "2\u03330\u03332\u03336\u0333",
+  "2\u03050\u03052\u03056\u0305",
+  "2\u033F0\u033F2\u033F6\u033F",
+  "2\u03360\u03362\u03366\u0336 edition",
+  "2\u03350\u03352\u03356\u0335 edition",
+  "Track 1\uFE0F2",
+  // A spaced bullet or dot-like character between words is a separator.
+  "Intro \u2981 Live",
+  "Intro \u{1F784} Live",
   // A full stop with a space after it only is a sentence's, whatever word follows (left so on purpose).
   "evil. com",
   // Two and three part decimal numbers stay: the editor writes version numbers so.

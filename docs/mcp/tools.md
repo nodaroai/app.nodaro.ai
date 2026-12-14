@@ -530,7 +530,12 @@ they apply: `link_expires_at` (still waiting for the tab), `rejoinable_until`
 `ended_reason` / `ended_by` (`person`, `agent` or `system`), and `crew` (the
 crew `editor_set_crew` declared, while there is one and the session has not
 ended). Each media item reads `requested`, `fetching`, `importing`, `added`,
-`placed` or `failed` (with a `reason`). Where the deployment offers runs,
+`placed` or `failed` (with a `reason`). A reason is one of `asset_not_found`,
+`too_large`, `failed`, `fetch_failed`, `invalid_url`, `unsupported_media`,
+`storage_full`, `import_failed`, `editor_not_answering` or
+`tab_not_connected` (any other the tab sends reads `failed`), and an item's
+`asset_id`, `ref` or `media_id` reads `null` when the tab sent one that
+cannot be passed on. Where the deployment offers runs,
 `run` names the session's newest Edit with AI run (`null` before the first),
 also for the hour an ended session is kept, and `person_run` says whether the
 person's own run is going in the panel (no run of yours can start then).

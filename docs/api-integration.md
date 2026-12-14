@@ -10487,7 +10487,7 @@ app (Nodaro's sign-in for apps). Every call is checked:
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `POST` | `/v1/editor-agent/internal/sessions` | `{ projectId?, version?, clientName, agentName?, grant: "read" \| "edit" }` (`version` only where project reads are on, and only with `projectId`) | `{ sessionId, link, expiresAt, sessionExpiresAt, projectId, grant, version? }` |
-| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds, crew?, run?, personRun? }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back; `crew` while one is declared and the session has not ended; `run` — the session's newest Edit with AI run `{ runId, state }`, or `null` — and `personRun` only where the deployment turns runs on; `version: { asked, outcome, reason? }` only where project reads are on, for a session opened on a version) |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds, crew?, run?, personRun? }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back; `crew` while one is declared and the session has not ended; `run` — the session's newest Edit with AI run `{ runId, state }`, or `null` — and `personRun` only where the deployment turns runs on; `version: { asked, outcome, reason? }` only where project reads are on, for a session opened on a version; in `mediaAdds`, an item's `reason` is one of the codes the tab and the server write, any other read as `failed`, and its `assetId`, `ref` and `mediaId` are `null` when the tab sent one that cannot be passed on) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/close` | — | `{ closed: true, alreadyEnded }` |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId?, renamed? }` |
 | `PUT` | `/v1/editor-agent/internal/sessions/:sid/crew` | `{ agents: [{ agent, name, color?, role?, home? }] }` (at most 8; `[]` clears the crew) | `{ crew, shown, note? }` |
@@ -11235,10 +11235,13 @@ Otherwise a string of the file is kept only when it is one of these:
   - a web address as **Text the person is shown** reads one (a bare media file
     name is plain text), also once a dot written out ("example[.]com",
     "example ( . ) com", "example<dot>com", "example |.| com") or a look-alike
-    of one is read as a dot. A bullet (`•`, `●`) or a script's dot-like word
-    mark (`ᐧ`, `་`, `๏`) straight between two words ("example•com"), and a
-    combining mark of another script set on a letter between two words, are
-    read as a dot too;
+    of one is read as a dot. A bullet or another character drawn as a single
+    dot (`•`, `●`, `⦁`, `🞄`, `ᐧ`, `་`, `๏`, `𐄁`, `ꞏ`, `ˑ`) straight between
+    two words or two digits ("example•com"), a combining mark of another
+    script set on a letter between two words, and a combining mark between
+    two digits that does not draw the digit itself (as a keycap, an
+    enclosing mark or a line under, over or through it does), are read as
+    a dot too;
   - a host's name (a registrable domain, or a name on a private network such
     as `nas.local` or `db.internal`) once a spoken dot ("example dot com",
     "nas dot local"), a full stop with spaces before it ("example . com") or a
@@ -11265,7 +11268,8 @@ same shape:
   domain's name ("the end . Now", "It works . It is");
 - a word, a colon and a word ("Title:Main" is also a custom scheme's address);
 - a dotted word ("Mr.Smith" or "St.Louis" is also a host's name on a private
-  network), and a bullet straight between two words ("Rock•Pop");
+  network), and a bullet or a letter drawn as a dot straight between two
+  words ("Rock•Pop", a transcription written with the sinological dot `ꞏ`);
 - "Visit example.com", or "logo@2x.png";
 - a file name with any other extension;
 - a long CamelCase name;

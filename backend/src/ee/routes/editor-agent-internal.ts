@@ -37,6 +37,7 @@ import { showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
 import { versionExists } from "../lib/editor-agent/project-reads.js"
 import { sessionVersionNumber, sessionVersionView } from "../lib/editor-agent/session-version.js"
+import { shownMediaAdds } from "../lib/editor-agent/media-adds-shown.js"
 
 /**
  * The agent's side of an editor agent session (Cloud), reached ONLY by the
@@ -288,7 +289,8 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       // Where crews are off the view names none (one declared before they were turned off included).
       // Where projects are on, a session opened on a version names it and what the person chose.
       const versionShown = withProjects ? sessionVersionView(record) : null
-      const shown = { ...(crewOn ? view : withoutCrew(view)), ...(versionShown ? { version: versionShown } : {}) }
+      // The tab's media reports reach the agent only as known codes and checked ids (media-adds-shown.ts).
+      const shown = { ...(crewOn ? view : withoutCrew(view)), mediaAdds: shownMediaAdds(view.mediaAdds), ...(versionShown ? { version: versionShown } : {}) }
       if (!withRuns) return reply.header("cache-control", "no-store").send(shown)
       // Where runs are on: the session's newest run (still named the hour an ended session is kept), and whether the person's own run is on.
       const { newest, personRun } = await runs().sessionRuns(record.sessionId, { afterEnd: record.state === "ended" })

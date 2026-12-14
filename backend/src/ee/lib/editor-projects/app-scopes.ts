@@ -32,8 +32,8 @@ export const editorProjectWriteScope = requireAllAppScopes([EDITOR_READ_SCOPE, E
  * which carries no app token for the gates above to read, however it is
  * marked or not.
  */
-export function isInternalLane(req: Pick<FastifyRequest, "authKind" | "isInternalCall">): boolean {
-  return req.authKind === "internal" || req.isInternalCall === true
+export function isInternalLane(req: Pick<FastifyRequest, "authKind">): boolean {
+  return req.authKind === "internal"
 }
 
 /**
