@@ -1,18 +1,21 @@
 /**
- * The agent reads of stored project bytes one server instance runs at once
- * (`EDITOR_AGENT_FEATURES` lists `projects`; `project-reads.ts`). Those reads
- * share the editor projects' heavy-work threads with everyone's saves, so at
- * most `slots` run at a time (one fewer than the threads: a save never waits
- * behind more agent reads than that), handed out fairly:
+ * The agent-read slots of one server instance (`EDITOR_AGENT_FEATURES` lists
+ * `projects`; `project-reads.ts`): each heavy job of an agent's read of stored
+ * project bytes (a version's rebuild, the read itself) runs in one, never a
+ * storage read. Those jobs share the editor projects' heavy-work threads with
+ * everyone's saves, so at most `slots` run at a time (one fewer than the
+ * threads: a save never waits behind more agent jobs than that), handed out
+ * fairly:
  *
  *  - in arrival order, except that an account that just took a slot does not
  *    take the next one while another account waits (no account can keep the
  *    others out by sending reads back to back);
- *  - a read waits at most `waitMs` for a slot, then is refused 429 `busy`,
- *    and at most `MAX_WAITING` reads wait at once (busy at once past that);
- *  - a slot is given back when its read ends, and at the latest after
- *    `holdMaxMs` (the time limits of the jobs a read runs), so a read that
- *    hangs never keeps it.
+ *  - a job waits at most `waitMs` for a slot, then is refused 429 `busy`,
+ *    and at most `MAX_WAITING` jobs wait at once (busy at once past that);
+ *  - a slot is given back when its job ends, and by itself only after
+ *    `holdMaxMs` (the longest the job can be on the pool, `heavyJobMaxMs`), so
+ *    a job that hangs never keeps it and a slot is never given back while its
+ *    job can still hold a worker.
  *
  * Kept in this process, one per registration of the routes. The per-account
  * turn (one read at a time per account) is the routes' gates; this queue is
@@ -35,7 +38,8 @@ interface Waiter {
   grant: () => void
 }
 
-export function createAgentReadQueue(opts: { slots: number; holdMaxMs: number }): AgentReadQueue {
+/** `holdMaxMs`: a number, or a function read each time a slot is taken (the pool's limits in force). */
+export function createAgentReadQueue(opts: { slots: number; holdMaxMs: number | (() => number) }): AgentReadQueue {
   const slots = Math.max(1, opts.slots)
   let running = 0
   /** The account that took the last slot handed out. */
@@ -54,7 +58,7 @@ export function createAgentReadQueue(opts: { slots: number; holdMaxMs: number })
       running--
       handOn()
     }
-    const limit = setTimeout(giveBack, opts.holdMaxMs)
+    const limit = setTimeout(giveBack, typeof opts.holdMaxMs === "function" ? opts.holdMaxMs() : opts.holdMaxMs)
     limit.unref?.()
     return giveBack
   }

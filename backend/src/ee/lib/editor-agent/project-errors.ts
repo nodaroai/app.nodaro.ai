@@ -22,7 +22,8 @@ export const PROJECT_ERRORS = {
   },
   file_too_large: {
     status: 413,
-    message: (d) => `The project file is more than the ${kib(num(d.limit) ?? 96 * 1024)} it may be read as once what may not be passed on is removed. Nothing else was wrong.`,
+    message: (d) =>
+      `The project file is more than the ${kib(num(d.limit) ?? 96 * 1024)} it may be read as once what may not be passed on is removed, or holds more to read than that allows. Nothing else was wrong.`,
     next: fixed("Read the project without with_file (its versions and media), or open a session on it with open_editor_session and read the timeline with editor_get_timeline."),
   },
   projects_rate_limited: {

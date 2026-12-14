@@ -33,7 +33,9 @@ export const HEAVY_WORKERS = 2
 export const HEAVY_JOB_TIMEOUT_MS = 10_000
 export const HEAVY_WAIT_MS = 10_000
 /** How long a new worker may take to load before its job is given up. */
-const HEAVY_START_TIMEOUT_MS = 30_000
+export const HEAVY_START_TIMEOUT_MS = 30_000
+/** Allowed, on top of a job's own limits, for a killed or failed worker to stop before its slot is given back. */
+export const HEAVY_STOP_MARGIN_MS = 5_000
 export const HEAVY_WORKER_LIMITS = { maxOldGenerationSizeMb: 512 } as const
 
 /** A job killed past its time or memory limit, or whose worker died. */
@@ -49,6 +51,8 @@ const limits = {
   /** Test only: a time limit for one kind of job. */
   timeoutMsByKind: {} as Partial<Record<HeavyJob["kind"], number>>,
   waitMs: HEAVY_WAIT_MS,
+  startTimeoutMs: HEAVY_START_TIMEOUT_MS,
+  stopMarginMs: HEAVY_STOP_MARGIN_MS,
   maxOldGenerationSizeMb: HEAVY_WORKER_LIMITS.maxOldGenerationSizeMb as number,
   /** Test only: the source of the workers started from now on (eval'd), in place of `heavy-worker`. */
   workerSource: null as string | null,
@@ -60,6 +64,41 @@ export function __setHeavyLimitsForTests(next: Partial<typeof limits>): () => vo
   const before = { ...limits }
   Object.assign(limits, next)
   return () => Object.assign(limits, before)
+}
+
+/**
+ * The longest one job can keep a worker of the pool from everyone else, from
+ * asking for one to giving it back: the wait for a free worker, a new
+ * worker's start-up, the job's run, and a margin for a killed worker to stop
+ * (each path of `run` below ends within these). What holds a share of the
+ * pool around one job (an agent's read slot, `editor-agent/agent-read-queue.ts`)
+ * is never given back sooner, so the job cannot still be on a worker then.
+ * Read from the limits in force (tests make them short).
+ */
+export function heavyJobMaxMs(): number {
+  return limits.waitMs + limits.startTimeoutMs + longestRunMs() + limits.stopMarginMs
+}
+
+/**
+ * The longest one job takes on a worker that is already running: the wait for
+ * a free worker and the job's run (20 s with the limits above). What an
+ * agent's job waits for its read slot (`editor-agent/project-reads.ts`): behind
+ * a job on a running worker it gets its turn in arrival order; behind a new
+ * worker still starting it is answered `busy` and asks again. Read from the
+ * limits in force (tests make them short).
+ */
+export function heavyJobWarmMaxMs(): number {
+  return limits.waitMs + longestRunMs()
+}
+
+/** The longest time limit of any kind of job (one only in tests). */
+function longestRunMs(): number {
+  return Math.max(limits.timeoutMs, ...Object.values(limits.timeoutMsByKind).filter((ms): ms is number => ms !== undefined))
+}
+
+/** Test hook: how many of the pool's workers a job holds now. */
+export function __heavyWorkersBusyForTests(): number {
+  return slots.filter((s) => s.busy).length
 }
 
 /** Test hook: how many jobs of `kind` were handed to a worker in this process. */
@@ -118,7 +157,7 @@ function start(slot: Slot): Running {
       cleanup()
       reject(new HeavyJobKilled("crashed"))
     }
-    const timer = setTimeout(onFail, HEAVY_START_TIMEOUT_MS)
+    const timer = setTimeout(onFail, limits.startTimeoutMs)
     const cleanup = () => {
       clearTimeout(timer)
       worker.off("message", onReady)

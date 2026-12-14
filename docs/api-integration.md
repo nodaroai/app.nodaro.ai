@@ -11130,7 +11130,8 @@ arrives as a space and is refused `400`; a time alone, with its offset, reads
 the projects updated before it); and `nameContains` (1 to 120 printable
 characters, case and width ignored, every character taken as written: none is
 a wildcard). `nextBefore` is `null` when there is no next page, and projects
-updated at the same moment are never skipped at a page's edge. A name filter
+updated at the same moment, however many, are never skipped at a page's edge
+(the database compares the time and then the id). A name filter
 matches only the names the agent is shown: a name answered as `null` (below)
 never matches, and the match is read on the name as shown, cut to its length,
 so nothing an agent is not shown decides which projects come back. `openInTab`
@@ -11153,65 +11154,144 @@ project never saved has no media and, asked for, `file: null`.
 
 **No address leaves.** Neither answer holds a web, `blob:` or `data:`
 address, a Media address, a storage key, a content hash, or a digest of one of
-the person's files. Every string of the file, and every key, at every depth,
-is kept only when it is one of these:
+the person's files.
 
-- a media type, whole (`video/mp4`);
-- one of two editor ids that read like a scheme, whole: an effect's keyframe
-  property (`effect:<type>:<effect id>:<parameter>`) and a project's cover
-  picture (`project:<project id>:cover`);
-- plain text, read with compatibility forms undone and invisible characters
-  dropped. Plain text holds none of these:
-  - a slash, or a look-alike of one (`⁄`, `∕`, `⧸`), except between two digits,
-    as in "1/2";
-  - a backslash;
+Whatever else it is, a string is withheld when it holds a run of 32 or more hex
+digits (a digest, also inside an ETag or after a prefix such as `md5-`), or a
+token: three dot-joined parts of base64, each mixing letter cases or digits, or
+a run of 40 or more base64 characters (`+` and `=` included) that does not read
+as words joined by `-` or `_`, or the word "localhost" anywhere in it. It is
+also withheld when it is, whole, a number IPv4 can be written as: eight to ten
+digits, a hex or octal number, a dotted form with a hex or octal part, or
+`127.` and one or two parts. Two and three part decimal numbers ("10.0.1",
+"0.42.0") stay: the editor writes version numbers so.
+
+Otherwise a string of the file is kept only when it is one of these:
+
+- a media type, whole (`video/mp4`), unless its vendor tree is a host's name
+  (a registrable domain, or a private network's such as `nas.local`);
+- one of the editor's own ids or names that read like an address, whole:
+  - an effect's keyframe property (`effect:<type>:<effect id>:<parameter>`);
+  - a project's cover picture (`project:<project id>:cover`);
+  - the properties a composition's controls name (`text.text`, `text.color`,
+    `shape.fillColor`, `shape.strokeColor`);
+- a bare file name with no other dot whose extension is one of these file
+  types: `.ttf`, `.otf`, `.woff`, `.woff2`, `.txt`, `.cube`, `.lut`, `.csv`,
+  `.json`. None of them ends a public host name or is a name private networks
+  give their hosts;
+- plain text. It is read with compatibility forms undone, invisible characters
+  dropped and every control, line or paragraph separator read as a space, and
+  it holds none of these:
+  - a slash, or a look-alike of one (`⁄`, `∕`, `⧸`, `╱`, `⟋`, `〳`). Allowed are
+    a slash between two digits, as in "1/2", and one slash between two short
+    words inside a longer phrase with no dot and no other slash, as in
+    "A/B testing" or "Intro/Outro music": outside the pair the text holds a
+    space and a letter or digit. A bare "uploads/final", also with spaces
+    around it, is also a path, and stays withheld;
+  - a backslash, or a look-alike of one;
   - a scheme: a word straight before a colon with no space after it, as in
     `https:` or `data:`;
   - a percent escape or a character reference;
   - an IPv6 form;
   - a `user@host`;
-  - a web address as **Text the person is shown** reads one, also once a
-    written-out dot ("example[.]com") is read as a dot (a bare media file name
-    is plain text).
+  - a word, spaces and a dot straight before letters ("evil .com");
+  - a web address as **Text the person is shown** reads one (a bare media file
+    name is plain text), also once a dot written out ("example[.]com",
+    "example ( . ) com", "example<dot>com", "example |.| com") or a look-alike
+    of one is read as a dot;
+  - a host's name (a registrable domain, or a name on a private network such
+    as `nas.local` or `db.internal`) once a spoken dot ("example dot com",
+    "nas dot local"), a full stop with spaces before it ("example . com") or a
+    look-alike of one with spaces beside it ("example 。 com",
+    "example ∙ com") is read as a dot. "polka dot dress", "the end . Then",
+    "Hello. World" and "example. com" (a space after the full stop only: a
+    sentence's) and a middle dot between words ("Studio · Live") stay.
 
-Whatever else it is, a string is withheld when it is, whole, a digest (32, 40,
-56, 64, 96 or 128 hex digits) or a number IPv4 can be written as (eight to ten
-digits, a hex number, a dotted form with a hex or octal part, or `127.` and one
-or two parts). It is also withheld when it holds a token: three dot-joined
-base64url parts, or a run of 40 or more base64url characters that does not
-read as words joined by `-` or `_`.
+A key of the file is read as a string is, and a key holding any dot is
+withheld. The editor writes no dotted key, and a dotted name can be a host's on
+a private network (`db.internal`, `nas.local`), whatever its shape.
 
 A string over 4,096 characters is withheld without being read: what a person
 writes or names in a project is far shorter, and longer strings are embedded
 data, such as a picture written as a `data:` address. Any other string becomes
 `null`, any other key is dropped with its value, and each is counted in
-`removedAddresses`. This removes some ordinary text too:
-"and/or", "Intro/Outro", "St.Louis", "Visit example.com", "logo@2x.png", a
-file name whose extension is not on the media list, or a long CamelCase name.
+`removedAddresses`.
+
+This removes some ordinary text too, on purpose, since an address can take the
+same shape:
+
+- a bare "word/word", also with spaces around it, or a text with two slashes
+  ("A/B", "A/B testing, and/or both");
+- any text that names "localhost";
+- a full stop with spaces before it, when the next word is a top-level
+  domain's name ("the end . Now", "It works . It is");
+- a word, a colon and a word ("Title:Main" is also a custom scheme's address);
+- a dotted word ("Mr.Smith" or "St.Louis" is also a host's name on a private
+  network);
+- "Visit example.com", or "logo@2x.png";
+- a file name with any other extension;
+- a long CamelCase name;
+- an eight to ten digit number.
+
 An agent that needs every word opens a session and reads the timeline. A name,
 a version's label or author, or a file's name that is not kept is answered
-`null`. The file is at most 96 KB of JSON once its addresses are removed, a
-removed key counting as if it had stayed. A larger one answers
-`413 file_too_large` (`details: { limit }`); the walk stops as soon as the cap
-is passed, and the project can still be read without the file.
+`null`.
+
+The file is at most 96 KB of JSON once its addresses are removed, a removed key
+counting as if it had stayed. What a file costs to read is bounded too: the
+reader counts each key and string before it reads it, and reads at most
+393,216 characters of keys and strings (four times the cap's bytes, counted in
+characters), however much is withheld. Either
+limit answers `413 file_too_large` (`details: { limit }`) as soon as it is
+passed, and the project can still be read without the file.
 
 **What one account may read**, counted on each server instance (the limiter
 keeps its counts in each process). Lists and reads together, 60 a minute; of
 those, reads with `version` or `withFile`, 10 a minute
 (`429 projects_rate_limited`, `details: { retryAfterSeconds, scope }`, with a
-`Retry-After` header). A refused request counts too. A read of the stored
-content runs one at a time per account, and takes one of the agent-read slots
-the instance shares between accounts: one fewer than the workers everyone's
-saves share (one today), so a save never waits behind more than one agent read.
-The slot goes to accounts in arrival order, and an account that just had it
-does not get it again while another account waits. A read holds it at most as
-long as its jobs' own time limits allow. Each wait lasts a moment, then
-`429 busy` (`Retry-After: 1`), and a read never takes the turn the person's own
-saves use. A read without the file answers from a summary
-kept for its content, by its content hash, when the instance has one (content
-never changes under its hash): it reads nothing stored and waits for no turn.
-Nothing is logged of these requests: the name filter is redacted from the
-request log, and no name or file content is written to a log.
+`Retry-After` header). A refused request counts too.
+
+A read of the stored content runs one at a time per account, from its first
+storage read to its last job, and is waited for up to 3 seconds, then
+`429 busy`.
+Each of its heavy jobs (a version's rebuild, the read itself) takes one of the
+agent-read slots the instance shares between accounts, only around the job and
+never across a storage read:
+
+- There is one fewer slot than the workers everyone's saves share (one today),
+  so a save waits behind at most one agent job.
+- A slot goes to accounts in arrival order, and an account that just had it
+  does not get it again while another account waits.
+- A slot is given back when its job ends. It is given back without that only
+  after the longest one job can keep a worker (55 seconds: its wait for a
+  worker, a new worker's start-up, its run, and a margin for a stopped worker
+  to end), so never while its job may still hold a worker.
+- A job waits for a slot as long as one job takes on a worker that is already
+  running (20 seconds: its wait for a worker and its run), then `429 busy`
+  (`Retry-After: 1`). Behind jobs on running workers, the slot comes in arrival
+  order within that wait; behind a worker that is still starting, the answer is
+  `busy`.
+
+`429 busy` means "try again shortly": nothing was read or changed. The longest
+a read can take, worst case, is:
+
+- a read of the current content (one job): 73 seconds (3 for the account's turn,
+  20 for a slot, 50 for the job: 10 waiting for a worker, up to 30 for a new
+  worker to start, 10 to run), plus the time to fetch the file from storage;
+- a read with `version` (up to two jobs: the version's rebuild, then the
+  read): 143 seconds (3 for the account's turn, then 70 for each job), plus
+  the time to fetch the version's files from storage.
+
+A read usually takes a few seconds, and a read answered from a kept summary
+takes no job at all.
+
+A read never takes the turn the person's own saves use. A read without the file
+answers from a summary kept for its content, by its content hash, when the
+instance has one (content never changes under its hash): it reads nothing
+stored and waits for no turn. A list without a name filter reads one project
+past its page; with one, it reads projects a hundred at a time until its page
+is full. Nothing is logged of these requests: the name filter is redacted from
+the request log, and no name or file content is written to a log.
 
 **A session on a version.** `POST /v1/editor-agent/internal/sessions` takes
 `version` (a whole number from 1) together with `projectId`: a version the
@@ -11244,9 +11324,10 @@ The tab says what the person chose with its pairing:
 
 The session view then carries `version: { asked, outcome, reason? }`. `outcome`
 is one of those three, `pending` until a tab has paired, or `unknown` when a tab
-paired without saying: an editor older than version links opens the latest and
-says nothing, and `unknown` stays `unknown`, so read the timeline to see what
-is open.
+paired without saying (an editor older than version links opens the latest and
+says nothing), and `unknown` stays `unknown`. **`pending` and `unknown` mean
+nothing is known to have been restored:** the agent reads the timeline to see
+what is open, and never acts as if the version were restored.
 
 ### Errors
 
@@ -11315,7 +11396,7 @@ an agent using the MCP tools, so its `recovery` names their arguments
 | 429 | `runs_rate_limited` | More than 20 quotes and starts a minute in the session; `details.retryAfterSeconds`. |
 | 429 | `shows_rate_limited` | Too many shows (60 a minute per session); `details.retryAfterSeconds`. One show can move, gesture, highlight and say at once. |
 | 429 | `projects_rate_limited` | The person's projects were read too often: 60 lists and reads a minute per server instance, of which 10 with a file or a version (`details.scope`: `reads` or `file`); `details.retryAfterSeconds`. |
-| 429 | `busy` | The account's own read of stored project content is running, or the instance's shared agent-read slots stayed taken for the whole wait; ask again after `details.retryAfterSeconds`. |
+| 429 | `busy` | The account's own read of stored project content is running, or the instance's shared agent-read slots stayed taken for the whole wait. Nothing was read or changed: try again shortly, after `details.retryAfterSeconds`. |
 | 500 | `render_failed` | The editor could not render the frames. |
 | 500 | `project_unreadable` | A project's saved file, or the version asked for, could not be read back (never other content). |
 | 502 | `outcome_unknown` | The server lost track of the command, or could not read the tab's answer to a run command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again: for a run command, read the run first, as for `tab_not_responding`. |

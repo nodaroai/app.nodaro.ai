@@ -17,9 +17,9 @@
  * (`removedAddresses`). Field names are never trusted: a new field holding an
  * address is removed the day it appears.
  */
-import { AGENT_LEAF_MAX_CHARS, MEDIA_TYPE, mayStay, shownText } from "./address-allowlist.js"
+import { AGENT_LEAF_MAX_CHARS, MEDIA_TYPE, keyMayStay, mayStay, shownText } from "./address-allowlist.js"
 
-export { AGENT_TEXT_MAX_CHARS, mayStay, shownText } from "./address-allowlist.js"
+export { AGENT_TEXT_MAX_CHARS, keyMayStay, mayStay, shownText } from "./address-allowlist.js"
 
 /** The most JSON text the project file may be once its addresses are removed (a client's tool answer stays readable). */
 export const AGENT_FILE_MAX_BYTES = 96 * 1024
@@ -42,38 +42,62 @@ const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(v
 export type Stripped = { value: unknown; removed: number; bytes: number } | { overLimit: true }
 
 /**
- * `root` with every string and key that may not stay removed (`mayStay`): a
- * string becomes null, a key is dropped with its value. A parsed JSON value
- * in, a new one out (`root` is untouched); walked without recursion, so no
- * depth of nesting can overflow the stack. `bytes` is the copy's JSON text
- * size, counted as it is built. The walk stops at once, answering `overLimit`,
- * when that count, with every removed key counted as if it had stayed, passes
- * `maxBytes`: a large file is never copied whole only to be refused, and no
- * file makes the walk read more than about `maxBytes` of keys and strings
- * (a file of many keys that are all removed included). The count comes first:
- * a key, or a string that would pass the cap if it stayed, stops the walk
- * before the allowlist reads it, and a string longer than the allowlist reads
- * is removed unread (`AGENT_LEAF_MAX_CHARS`).
+ * How much text the walk may read for one file, as a multiple of the file's
+ * cap: what it reads is what it keeps (at most the cap) and what it
+ * withholds. A real project withholds a few addresses per clip, a small part
+ * of what it keeps (the realistic project in the tests withholds text about 7%
+ * the size of its copy, and reads, keys included, about three quarters of it),
+ * so three times the cap for withheld text is a wide margin, and no file makes
+ * the allowlist read more than four times the cap.
  */
-export function withoutAddresses(root: unknown, opts: { maxBytes?: number } = {}): Stripped {
+export const AGENT_READ_BUDGET_FACTOR = 4
+
+/**
+ * `root` with every string (`mayStay`) and key (`keyMayStay`) that may not
+ * stay removed: a string becomes null, a key is dropped with its value. A
+ * parsed JSON value in, a new one out (`root` is untouched); walked without
+ * recursion, so no depth of nesting can overflow the stack.
+ *
+ * Two counts hold what a file can cost, both checked BEFORE the allowlist
+ * reads a key or a string, and the walk stops at once (`overLimit`) when
+ * either passes:
+ *  - `bytes`, the copy's JSON text as it is built, held to `maxBytes`, with
+ *    a removed key counted as if it had stayed, and a string counted at its
+ *    own size before it is read (one that would pass the cap if it stayed is
+ *    never read);
+ *  - what the allowlist reads: the real length of every key and of every
+ *    string it reads, held to `readBudget` (`AGENT_READ_BUDGET_FACTOR` times
+ *    `maxBytes` by default), so a file of many strings that are all withheld
+ *    is not read whole either.
+ * A string longer than the allowlist reads is withheld unread
+ * (`AGENT_LEAF_MAX_CHARS`), at no cost but its `null`. So no file makes the
+ * walk read more than `readBudget` characters through the allowlist, whose
+ * every pattern is linear.
+ */
+export function withoutAddresses(root: unknown, opts: { maxBytes?: number; readBudget?: number } = {}): Stripped {
   const maxBytes = opts.maxBytes ?? Number.POSITIVE_INFINITY
+  const readBudget = opts.readBudget ?? maxBytes * AGENT_READ_BUDGET_FACTOR
   let removed = 0
   let bytes = 0
-  /** `bytes`, and the bytes of every key removed: what the walk has handled, held to `maxBytes`. */
+  /** The bytes of every key removed: counted with `bytes` against `maxBytes`. */
   let spent = 0
-  const seen = new Map<string, boolean>()
-  const keep = (text: string): boolean => {
-    let verdict = seen.get(text)
-    if (verdict === undefined) {
-      verdict = mayStay(text)
-      if (text.length <= 256 && seen.size < 50_000) seen.set(text, verdict)
+  /** The characters the allowlist has been given to read. */
+  let read = 0
+  const values = new Map<string, boolean>()
+  const keys = new Map<string, boolean>()
+  /** Reads `text` with `check` (once per distinct short text), its length counted first. */
+  const verdict = (memo: Map<string, boolean>, check: (text: string) => boolean, text: string): boolean => {
+    read += text.length
+    if (read > readBudget) throw OVER
+    let kept = memo.get(text)
+    if (kept === undefined) {
+      kept = check(text)
+      if (text.length <= 256 && memo.size < 50_000) memo.set(text, kept)
     }
-    return verdict
+    return kept
   }
-  /** A leaf as it is given on, or a new empty container to fill; its bytes counted (a container's two brackets). Throws `OVER` past the cap. */
+  /** A leaf as it is given on, or a new empty container to fill; its bytes counted (a container's two brackets). Throws `OVER` past a count. */
   const copy = (value: unknown): { leaf: unknown } | { container: Container } => {
-    // Counted before it is read: a string that would pass the cap if it stayed is never read.
-    if (typeof value === "string" && value.length <= AGENT_LEAF_MAX_CHARS && bytes + spent + jsonBytes(value) > maxBytes) throw OVER
     if (Array.isArray(value)) {
       bytes += 2
       return { container: [] }
@@ -83,9 +107,12 @@ export function withoutAddresses(root: unknown, opts: { maxBytes?: number } = {}
       return { container: {} }
     }
     let leaf = value === undefined ? null : value
-    if (typeof value === "string" && !keep(value)) {
-      removed++
-      leaf = null
+    if (typeof value === "string") {
+      // Withheld unread past the length the allowlist reads; else counted at its own size before it is read.
+      if (value.length > AGENT_LEAF_MAX_CHARS) leaf = null
+      else if (bytes + spent + jsonBytes(value) > maxBytes) throw OVER
+      else if (!verdict(values, mayStay, value)) leaf = null
+      if (leaf === null) removed++
     }
     bytes += jsonBytes(leaf)
     return { leaf }
@@ -98,40 +125,40 @@ export function withoutAddresses(root: unknown, opts: { maxBytes?: number } = {}
   }
 
   function walk(): Stripped {
-  const first = copy(root)
-  if ("leaf" in first) return bytes > maxBytes ? { overLimit: true } : { value: first.leaf, removed, bytes }
-  const stack: Array<{ source: Container; target: Container; keys: string[]; next: number; written: number }> = [
-    { source: root as Container, target: first.container, keys: Object.keys(root as Container), next: 0, written: 0 },
-  ]
-  while (stack.length > 0) {
-    if (bytes + spent > maxBytes) return { overLimit: true }
-    const frame = stack[stack.length - 1]!
-    if (frame.next >= frame.keys.length) {
-      stack.pop()
-      continue
+    const first = copy(root)
+    if ("leaf" in first) return bytes > maxBytes ? { overLimit: true } : { value: first.leaf, removed, bytes }
+    const stack: Array<{ source: Container; target: Container; keys: string[]; next: number; written: number }> = [
+      { source: root as Container, target: first.container, keys: Object.keys(root as Container), next: 0, written: 0 },
+    ]
+    while (stack.length > 0) {
+      if (bytes + spent > maxBytes) return { overLimit: true }
+      const frame = stack[stack.length - 1]!
+      if (frame.next >= frame.keys.length) {
+        stack.pop()
+        continue
+      }
+      const key = frame.keys[frame.next++]!
+      const isArray = Array.isArray(frame.source)
+      // A comma before every entry but the first, and an object's key and colon: counted before the key is read.
+      const entryBytes = (frame.written > 0 ? 1 : 0) + (isArray ? 0 : jsonBytes(key) + 1)
+      if (bytes + spent + entryBytes > maxBytes) return { overLimit: true }
+      if (!isArray && !verdict(keys, keyMayStay, key)) {
+        removed++
+        spent += entryBytes
+        continue
+      }
+      frame.written++
+      bytes += entryBytes
+      const value = (frame.source as Record<string, unknown>)[key]
+      const made = copy(value)
+      if ("leaf" in made) {
+        put(frame.target, key, made.leaf)
+        continue
+      }
+      put(frame.target, key, made.container)
+      stack.push({ source: value as Container, target: made.container, keys: Object.keys(value as Container), next: 0, written: 0 })
     }
-    const key = frame.keys[frame.next++]!
-    const isArray = Array.isArray(frame.source)
-    // A comma before every entry but the first, and an object's key and colon: counted before the key is read.
-    const entryBytes = (frame.written > 0 ? 1 : 0) + (isArray ? 0 : jsonBytes(key) + 1)
-    if (bytes + spent + entryBytes > maxBytes) return { overLimit: true }
-    if (!isArray && !keep(key)) {
-      removed++
-      spent += entryBytes
-      continue
-    }
-    frame.written++
-    bytes += entryBytes
-    const value = (frame.source as Record<string, unknown>)[key]
-    const made = copy(value)
-    if ("leaf" in made) {
-      put(frame.target, key, made.leaf)
-      continue
-    }
-    put(frame.target, key, made.container)
-    stack.push({ source: value as Container, target: made.container, keys: Object.keys(value as Container), next: 0, written: 0 })
-  }
-  return bytes + spent > maxBytes ? { overLimit: true } : { value: first.container, removed, bytes }
+    return bytes + spent > maxBytes ? { overLimit: true } : { value: first.container, removed, bytes }
   }
 }
 

@@ -77,6 +77,8 @@ export const db = {
   storageBytesError: null as PgError | null,
   /** Every insert and delete of a version row, in order (`insert 3`, `delete 1`). */
   versionWrites: [] as string[],
+  /** The row limit of every limited read of `editor_projects`, in order (how many rows a list asked for). */
+  projectReadLimits: [] as number[],
   reset() {
     this.projects = []
     this.versions = []
@@ -96,6 +98,7 @@ export const db = {
     this.storageBytesExtra = 0
     this.storageBytesError = null
     this.versionWrites = []
+    this.projectReadLimits = []
   },
 }
 
@@ -141,6 +144,8 @@ function from(table: string) {
     filters: [] as Filter[],
     /** `lt(column, value)` / `lte(column, value)`: rows whose value comes before it, or is it (timestamps compared as times). */
     below: [] as Array<Filter & { orEqual: boolean }>,
+    /** `or()` as the agent's list writes its keyset: `updated_at < T or (updated_at = T and id < ID)`. */
+    keyset: null as { at: string; id: string } | null,
     /** Every `order()`, in turn: the first decides, the next breaks its ties. */
     orders: [] as Array<{ column: string; ascending: boolean }>,
     limit: null as number | null,
@@ -162,7 +167,10 @@ function from(table: string) {
       state.below.every((f) => {
         const [a, b] = [Date.parse(String(row[f.column])), Date.parse(String(f.value))]
         return f.orEqual ? a <= b : a < b
-      })
+      }) &&
+      (state.keyset === null ||
+        String(row.updated_at) < state.keyset.at ||
+        (String(row.updated_at) === state.keyset.at && String(row.id) < state.keyset.id))
     if (state.op === "insert" && table === "editor_project_versions") return insertVersion(state.values!, state.columns)
     if (state.op === "insert") {
       const values = state.values!
@@ -197,6 +205,7 @@ function from(table: string) {
         return 0
       })
     }
+    if (state.limit !== null && state.op === "select" && table === "editor_projects") db.projectReadLimits.push(state.limit)
     if (state.limit !== null) hit = hit.slice(0, state.limit)
     if (state.count) return { data: state.head ? null : hit.map((r) => pick(r, state.columns)), error: null, count: hit.length }
     return { data: hit.map((r) => pick(r, state.columns)), error: null }
@@ -232,6 +241,13 @@ function from(table: string) {
     },
     lt(column: string, value: unknown) {
       state.below.push({ column, value, orEqual: false })
+      return builder
+    },
+    or(filters: string) {
+      // Only the shape the agent's list writes; anything else is a test's mistake.
+      const m = /^updated_at\.lt\."([^"]+)",and\(updated_at\.eq\."([^"]+)",id\.lt\.([0-9a-f-]+)\)$/.exec(filters)
+      if (!m || m[1] !== m[2]) throw new Error(`fake supabase: or() shape not known: ${filters}`)
+      state.keyset = { at: m[1]!, id: m[3]! }
       return builder
     },
     lte(column: string, value: unknown) {

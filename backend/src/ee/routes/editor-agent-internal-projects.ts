@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { editorAgentFeatureOn } from "../../lib/config.js"
 import { createEditorProjectGates, type EditorProjectGates } from "../lib/editor-projects/gates.js"
-import { HEAVY_JOB_TIMEOUT_MS, HEAVY_WAIT_MS, HEAVY_WORKERS } from "../lib/editor-projects/heavy.js"
+import { HEAVY_WORKERS, heavyJobMaxMs, heavyJobWarmMaxMs } from "../lib/editor-projects/heavy.js"
 import { createAgentReadQueue, type AgentReadQueue } from "../lib/editor-agent/agent-read-queue.js"
 import { versionNumber } from "../lib/editor-projects/request.js"
 import { agentOf, onlyTheMcpHop, UUID } from "../lib/editor-agent/agent-gate.js"
@@ -47,9 +47,13 @@ import { PRINTABLE } from "../lib/editor-agent/shown-text.js"
  * `PROJECT_FILE_READS_PER_MINUTE` (`projects_rate_limited`, with
  * `retryAfterSeconds`). A read of stored bytes takes its account's turn on
  * these routes' own gates (one at a time per account, never the person's own
- * save turn), then one of the instance's agent-read slots, one fewer than the
- * heavy-work threads everyone's saves share, handed out fairly between
- * accounts (`agent-read-queue.ts`); each is waited for a moment, then `busy`.
+ * save turn; waited for a moment, then `busy`), and each of its heavy jobs one
+ * of the instance's agent-read slots, one fewer than the heavy-work threads
+ * everyone's saves share, handed out fairly between accounts
+ * (`agent-read-queue.ts`; held until the job ends, or by itself only past
+ * the longest one job can be on the pool, `heavyJobMaxMs`; waited for as long
+ * as one job takes on a running worker, `heavyJobWarmMaxMs`, then `busy`),
+ * never across a storage read.
  * A read without the file answers from the summary kept for its content when
  * there is one. A refused request is counted too. Nothing is logged of a request: the name filter is
  * redacted from the request log (`lib/log-redaction.ts`), and no name or
@@ -99,17 +103,23 @@ export interface EditorAgentInternalProjectsRouteDeps {
   gates?: EditorProjectGates
   /** The instance's agent reads, shared between accounts (tests give their own). */
   queue?: AgentReadQueue
-  /** How long a read waits for the account's turn, and for a slot (tests make it short). */
+  /** How long a read waits for the account's turn (tests make it short). */
   turnWaitMs?: number
+  /** How long a heavy job waits for a slot (tests make it short). */
+  slotWaitMs?: number
 }
 
 export async function editorAgentInternalProjectsRoutes(app: FastifyInstance, deps: EditorAgentInternalProjectsRouteDeps = {}): Promise<void> {
   if (!(deps.projectsOn ?? editorAgentFeatureOn("projects"))) return
   // These routes' own: an agent's read never takes the person's save turn. No cut is ever counted on them.
   const gates = deps.gates ?? createEditorProjectGates({ max: 0, windowMs: 60_000 })
-  // One fewer slot than the heavy-work threads, so saves always have one; a slot is held at most as long as
-  // the two jobs a read can run (a version's rebuild, then the read) may wait for a thread and run.
-  const queue = deps.queue ?? createAgentReadQueue({ slots: HEAVY_WORKERS - 1, holdMaxMs: 2 * (HEAVY_WAIT_MS + HEAVY_JOB_TIMEOUT_MS) })
+  // One fewer slot than the heavy-work threads, so saves always have one. A slot is taken around one heavy job
+  // only (never across a storage read) and given back when the job ends, or by itself only past the longest the job
+  // can be on the pool (`heavyJobMaxMs`: its wait for a thread, a new thread's start-up, its run, a killed thread's
+  // stop), so never while the job can still hold a thread. A job waits for a slot as long as one job takes on a
+  // running thread (`heavyJobWarmMaxMs`): arrival order holds behind jobs on running threads, and behind a new thread
+  // still starting the request is answered `busy` (try again shortly) rather than kept for minutes.
+  const queue = deps.queue ?? createAgentReadQueue({ slots: HEAVY_WORKERS - 1, holdMaxMs: heavyJobMaxMs })
   const reads = app.createRateLimit({
     max: PROJECT_READS_PER_MINUTE,
     timeWindow: "1 minute",
@@ -169,7 +179,7 @@ export async function editorAgentInternalProjectsRoutes(app: FastifyInstance, de
       const id = req.params.id.toLowerCase()
       // A malformed id is a project that does not exist.
       if (!UUID.test(id)) return sendRefusal(reply, "project_not_found")
-      return answer(reply, () => agentProjectRead({ userId: agent.userId, log: req.log, gates, queue, turnWaitMs: deps.turnWaitMs ?? PROJECT_READ_TURN_WAIT_MS }, id, { version: query.version, withFile: query.withFile }))
+      return answer(reply, () => agentProjectRead({ userId: agent.userId, log: req.log, gates, queue, turnWaitMs: deps.turnWaitMs ?? PROJECT_READ_TURN_WAIT_MS, slotWaitMs: deps.slotWaitMs ?? heavyJobWarmMaxMs() }, id, { version: query.version, withFile: query.withFile }))
     }),
   )
 }

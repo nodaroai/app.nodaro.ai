@@ -23,6 +23,11 @@ const PATHOLOGICAL: Record<string, string> = {
   "spaces then a dot": `a${" ".repeat(N)}.`,
   "dotted digits": "1.".repeat(N / 2),
   "non-ASCII dots": "א.".repeat(N / 2),
+  "spaced full stops": "a . ".repeat(N / 4),
+  "spoken dots": "a dot ".repeat(N / 6),
+  "angle and bar brackets": "<|.".repeat(N / 3),
+  "word slashes": "ab/".repeat(N / 3),
+  "letters before localhost": `${"a".repeat(N)}localhost`,
 }
 /** Generous for a linear read of 100,000 characters (a few ms), and still far below a quadratic one (seconds). */
 const BUDGET_MS = scaledTimeout(400)

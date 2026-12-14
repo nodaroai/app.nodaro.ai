@@ -14,12 +14,20 @@
  * filter matches only the names it is shown, and the list's order and cursor
  * are the projects' own times and ids.
  *
- * Stored bytes are read and walked on the heavy-work threads, which everyone's
- * saves share: one read at a time per account (the routes' own gates, never the
- * person's own save turn), and at most one fewer than the threads per instance,
- * shared fairly between accounts (`agent-read-queue.ts`). A read without the
- * file answers from a summary kept by content hash when it can (content never
- * changes under its hash), reading nothing stored. Nothing here logs.
+ * One read of stored bytes at a time per account (the routes' own gates, never
+ * the person's own save turn), held from the first storage read to the last
+ * job. The heavy-work threads everyone's saves share are guarded by the
+ * instance's agent-read slots (`agent-read-queue.ts`: one fewer than the
+ * threads, shared fairly between accounts), taken only around each heavy job
+ * (a version's rebuild, the read itself), never across a storage read, which
+ * can be slow. A slot is given back when its job ends, or by itself only past
+ * the longest one job can be on the pool (`heavyJobMaxMs`: its wait for a
+ * thread, a new thread's start-up, its run, a killed thread's stop), so it is
+ * never given back while its job can still hold a thread, and two agent jobs
+ * never hold both threads. A job waits for a slot only as long as one job
+ * takes on a running thread (`heavyJobWarmMaxMs`), then is `busy`. A read without
+ * the file answers from a summary kept by content hash when it can (content
+ * never changes under its hash), reading nothing stored. Nothing here logs.
  */
 import type { FastifyBaseLogger } from "fastify"
 import { isMissingTableError } from "../../../lib/postgrest-errors.js"
@@ -28,12 +36,12 @@ import { refusalOf as projectRefusalOf, refuse } from "../editor-projects/errors
 import type { EditorProjectGates } from "../editor-projects/gates.js"
 import type { AgentReadQueue } from "./agent-read-queue.js"
 import { agentReadContent } from "../editor-projects/heavy.js"
-import { listProjectsAfter, isHeld, listVersions, readProject, readVersionRecord, type ProjectRow } from "../editor-projects/rows.js"
+import { listProjectsAfter, isHeld, listVersions, readProject, readVersionRecord, type ProjectListEntry, type ProjectRow } from "../editor-projects/rows.js"
 import { PROJECT_TEXT_MAX_BYTES, isProjectFileKey, requireStore } from "../editor-projects/store.js"
 import { readVersionContent } from "../editor-projects/version-store.js"
 import { EditorAgentRefusal } from "./errors.js"
 import { AGENT_FILE_MAX_BYTES, mediaPartOf, shownText, type AgentProjectContent } from "./project-content.js"
-import { PROJECT_LIST_SCAN, PROJECT_MEDIA_SUMMARIES_KEPT, PROJECT_VERSIONS_LISTED_MAX } from "./project-limits.js"
+import { PROJECT_LIST_PAGE, PROJECT_LIST_SCAN, PROJECT_MEDIA_SUMMARIES_KEPT, PROJECT_VERSIONS_LISTED_MAX } from "./project-limits.js"
 
 export interface AgentProjectListEntry {
   projectId: string
@@ -85,20 +93,47 @@ const cursorOf = (at: { updatedAt: string; id: string }): string => `${at.update
 const folded = (text: string): string => text.normalize("NFKC").toLowerCase()
 
 /**
- * One page of the caller's live projects, newest first, after `before`. With a
- * name filter, only names the agent is shown match (`shownText`): a name it is
- * not shown never matches, and the match is read on the text it is shown.
+ * One page of the caller's live projects, newest first, after `before`.
+ * Without a filter, `limit + 1` rows are read (the one past the page says
+ * whether another follows). With a name filter, only names the agent is shown
+ * match (`shownText`): a name it is not shown never matches, and the match is
+ * read on the text it is shown; rows are read `PROJECT_LIST_PAGE` at a time
+ * until the page is full or `PROJECT_LIST_SCAN` rows were read, and a read cut
+ * short answers where to go on from.
  */
 export async function agentProjectList(userId: string, query: { limit: number; before?: ListCursor; nameContains?: string }): Promise<AgentProjectList> {
   try {
-    const read = await listProjectsAfter(userId, { ...(query.before ? { after: query.before } : {}), limit: PROJECT_LIST_SCAN })
-    const needle = query.nameContains === undefined ? null : folded(query.nameContains)
-    const shown = read.rows.map((p) => ({ projectId: p.id, name: shownText(p.name), updatedAt: p.updated_at, revision: p.revision, sizeBytes: p.size_bytes, openInTab: p.open_in_tab }))
-    const matching = needle === null ? shown : shown.filter((p) => p.name !== null && folded(p.name).includes(needle))
+    const entryOf = (p: ProjectListEntry): AgentProjectListEntry => ({ projectId: p.id, name: shownText(p.name), updatedAt: p.updated_at, revision: p.revision, sizeBytes: p.size_bytes, openInTab: p.open_in_tab })
+    if (query.nameContains === undefined) {
+      const read = await listProjectsAfter(userId, { ...(query.before ? { after: query.before } : {}), limit: query.limit + 1 })
+      const page = read.rows.slice(0, query.limit).map(entryOf)
+      const last = page.at(-1)
+      return { projects: page, nextBefore: read.rows.length > query.limit && last ? cursorOf({ updatedAt: last.updatedAt, id: last.projectId }) : null }
+    }
+    const needle = folded(query.nameContains)
+    const matching: AgentProjectListEntry[] = []
+    /** The last project read so far: where the next read, and a scan cut short, go on from. */
+    let lastRead: { updatedAt: string; id: string } | null = null
+    for (let scanned = 0; scanned < PROJECT_LIST_SCAN && matching.length <= query.limit; ) {
+      const after = lastRead ?? query.before
+      const read = await listProjectsAfter(userId, { ...(after ? { after } : {}), limit: Math.min(PROJECT_LIST_PAGE, PROJECT_LIST_SCAN - scanned) })
+      scanned += read.rows.length
+      for (const row of read.rows) {
+        const entry = entryOf(row)
+        if (entry.name !== null && folded(entry.name).includes(needle)) matching.push(entry)
+      }
+      if (!read.cut || !read.lastRead) {
+        // Every project after the cursor was read.
+        const page = matching.slice(0, query.limit)
+        const last = page.at(-1)
+        return { projects: page, nextBefore: matching.length > query.limit && last ? cursorOf({ updatedAt: last.updatedAt, id: last.projectId }) : null }
+      }
+      lastRead = read.lastRead
+    }
     const page = matching.slice(0, query.limit)
     const last = page.at(-1)
-    // More may follow this page's last project, or (the read cut short) the last project read.
-    const nextBefore = matching.length > query.limit && last ? cursorOf({ updatedAt: last.updatedAt, id: last.projectId }) : read.cut && read.lastRead ? cursorOf(read.lastRead) : null
+    // More may follow this page's last match, or (the scan cut short) the last project read.
+    const nextBefore = matching.length > query.limit && last ? cursorOf({ updatedAt: last.updatedAt, id: last.projectId }) : lastRead ? cursorOf(lastRead) : null
     return { projects: page, nextBefore }
   } catch (err) {
     throw agentRefusalOf(err, null)
@@ -110,10 +145,12 @@ export interface ReadContext {
   userId: string
   /** The routes' own gates: one read of stored bytes at a time per account. */
   gates: EditorProjectGates
-  /** The instance's agent reads, shared fairly between accounts. */
+  /** The instance's agent-read slots, shared fairly between accounts, taken around each heavy job. */
   queue: AgentReadQueue
-  /** How long a read waits for its account's turn, and then for a slot, before it is `busy`. */
+  /** How long a read waits for its account's turn before it is `busy`. */
   turnWaitMs: number
+  /** How long a heavy job waits for a slot before it is `busy`: as long as one job takes on a running worker (`heavyJobWarmMaxMs`). */
+  slotWaitMs: number
 }
 
 /**
@@ -180,9 +217,10 @@ async function readOne(ctx: ReadContext, projectId: string, opts: { version?: nu
       content = { version: record.number, ...kept }
     } else {
       const store = requireStore(ctx.log)
-      content = await withTurn(ctx, async () => {
-        const { gz } = await readVersionContent({ userId: ctx.userId, projectId, store, log: ctx.log }, record)
-        return { version: record.number, ...(await contentOf(gz, record.content_hash, opts.withFile)) }
+      content = await inAccountTurn(ctx, async () => {
+        // The files are read from storage outside the slot; only the rebuild runs in one.
+        const { gz } = await readVersionContent({ userId: ctx.userId, projectId, store, log: ctx.log }, record, (rebuild) => inSlot(ctx, rebuild))
+        return { version: record.number, ...(await contentOf(ctx, gz, record.content_hash, opts.withFile)) }
       })
     }
   } else if (row.content_hash) {
@@ -191,11 +229,11 @@ async function readOne(ctx: ReadContext, projectId: string, opts: { version?: nu
       content = { version: null, ...kept }
     } else {
       const store = requireStore(ctx.log)
-      content = await withTurn(ctx, async () => {
+      content = await inAccountTurn(ctx, async () => {
         const saved = await currentFile(ctx.userId, projectId, row, store)
         // The answer's revision is the one whose file was read.
         shown = saved.row
-        return { version: null, ...(await contentOf(saved.gz, saved.row.content_hash!, opts.withFile)) }
+        return { version: null, ...(await contentOf(ctx, saved.gz, saved.row.content_hash!, opts.withFile)) }
       })
     }
   } else {
@@ -214,24 +252,29 @@ async function readOne(ctx: ReadContext, projectId: string, opts: { version?: nu
   }
 }
 
-/** Runs `work` in its account's turn and one of the instance's agent-read slots, waiting for each a moment (`busy` past that). */
-async function withTurn<T>(ctx: ReadContext, work: () => Promise<T>): Promise<T> {
-  const accountDone = await ctx.gates.awaitHeavyTurn(ctx.userId, ctx.turnWaitMs)
+/** Runs `work` (storage reads and heavy jobs) in its account's turn, waited for a moment (`busy` past that). */
+async function inAccountTurn<T>(ctx: ReadContext, work: () => Promise<T>): Promise<T> {
+  const done = await ctx.gates.awaitHeavyTurn(ctx.userId, ctx.turnWaitMs)
   try {
-    const slotDone = await ctx.queue.take(ctx.userId, ctx.turnWaitMs)
-    try {
-      return await work()
-    } finally {
-      slotDone()
-    }
+    return await work()
   } finally {
-    accountDone()
+    done()
   }
 }
 
-/** What the agent is told of a stored file's content, walked on the heavy-work thread; its media summary kept by `hash`, and refused as a whole when the file is too large once its addresses are removed. */
-async function contentOf(gz: Buffer, hash: string, withFile: boolean): Promise<AgentProjectContent> {
-  const text = await agentReadContent(gz, hash, { withFile, fileMaxBytes: AGENT_FILE_MAX_BYTES })
+/** Runs one heavy job in one of the instance's agent-read slots, waited for up to `slotWaitMs` (`busy` past that). */
+async function inSlot<T>(ctx: ReadContext, job: () => Promise<T>): Promise<T> {
+  const done = await ctx.queue.take(ctx.userId, ctx.slotWaitMs)
+  try {
+    return await job()
+  } finally {
+    done()
+  }
+}
+
+/** What the agent is told of a stored file's content, walked on the heavy-work thread in a slot; its media summary kept by `hash`, and refused as a whole when the file is too large once its addresses are removed. */
+async function contentOf(ctx: ReadContext, gz: Buffer, hash: string, withFile: boolean): Promise<AgentProjectContent> {
+  const text = await inSlot(ctx, () => agentReadContent(gz, hash, { withFile, fileMaxBytes: AGENT_FILE_MAX_BYTES }))
   if (!text) throw refuse(500, "file_unreadable")
   const content = JSON.parse(text.toString("utf8")) as AgentProjectContent
   keepSummary(hash, content)

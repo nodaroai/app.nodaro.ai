@@ -296,13 +296,22 @@ export async function readVersionGzip(ctx: VersionContext, version: VersionRecor
   return (await readVersionContent(ctx, version)).gz
 }
 
-/** `readVersionGzip`, with the names of our stored files the content holds (what a restore records with it). */
-export async function readVersionContent(ctx: VersionContext, version: VersionRecord): Promise<{ gz: Buffer; names: string[] }> {
+/**
+ * `readVersionGzip`, with the names of our stored files the content holds (what a restore records with it).
+ * `aroundRebuild`, when given, runs the rebuild (the heavy-work job) and only it: the files are read from storage
+ * before it is called (an agent's read holds its shared slot only around the job, `editor-agent/project-reads.ts`).
+ */
+export async function readVersionContent(
+  ctx: VersionContext,
+  version: VersionRecord,
+  aroundRebuild: <T>(rebuild: () => Promise<T>) => Promise<T> = (rebuild) => rebuild(),
+): Promise<{ gz: Buffer; names: string[] }> {
   const file = await versionFile(ctx, version.blob_key)
-  if (version.kind === "full") return versionContent(file, version, null)
+  if (version.kind === "full") return aroundRebuild(() => versionContent(file, version, null))
   const base = version.base_number === null ? null : await readVersionRecord(ctx.projectId, version.base_number)
   if (!base || base.kind !== "full") throw refuse(500, "version_unreadable")
-  return versionContent(file, version, { file: await versionFile(ctx, base.blob_key), content_hash: base.content_hash })
+  const baseFile = await versionFile(ctx, base.blob_key)
+  return aroundRebuild(() => versionContent(file, version, { file: baseFile, content_hash: base.content_hash }))
 }
 
 /** A deleted project's version files (the keys its version rows named, read before the delete). */

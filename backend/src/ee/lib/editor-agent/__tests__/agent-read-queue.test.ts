@@ -1,5 +1,5 @@
-// The agent reads an instance runs at once: never more than its slots (one fewer than the heavy-work threads, so a
-// save never waits behind more than one agent read today), handed out fairly between accounts, never held for ever.
+// The agent jobs an instance runs at once: never more than its slots (one fewer than the heavy-work threads, so a
+// save never waits behind more than one agent job today), handed out fairly between accounts, never held for ever.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { MAX_WAITING, createAgentReadQueue } from "../agent-read-queue.js"
 import { HEAVY_WORKERS } from "../../editor-projects/heavy.js"
@@ -79,6 +79,22 @@ describe("the agent-read queue", () => {
     expect(queue.running()).toBe(1)
     done()
     done()
+    expect(queue.running()).toBe(0)
+  })
+
+  it("a hold limit given as a function is read each time a slot is taken (the pool's limits in force)", async () => {
+    let limit = 1_000
+    const queue = createAgentReadQueue({ slots: 1, holdMaxMs: () => limit })
+    await queue.take("a", WAIT)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(queue.running()).toBe(1)
+    await vi.advanceTimersByTimeAsync(2)
+    expect(queue.running()).toBe(0)
+    limit = 5_000
+    await queue.take("a", WAIT)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(queue.running()).toBe(1)
+    await vi.advanceTimersByTimeAsync(2)
     expect(queue.running()).toBe(0)
   })
 })

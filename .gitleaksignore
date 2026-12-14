@@ -124,11 +124,3 @@ a9cc2b67ce2c71ad05a6c28810ed46f5268c74d2:backend/src/providers/kie/__tests__/nem
 # digit instead; this pins the already-pushed branch commit that first carried it
 # (force-push is blocked).
 ed2964ded422bef15e6885792e2e2331f0636ea6:backend/src/lib/__tests__/held-objects.test.ts:generic-api-key:60
-
-# backend/src/ee/lib/editor-agent/__tests__/project-content.test.ts: two MADE-UP token shapes the
-# address allowlist must withhold (a three-part JWT-shaped string and a long base64url run), added
-# by a PR-branch commit. Not credentials. The live file no longer has them (it uses other made-up
-# shapes, each line marked `gitleaks:allow`, which is content-keyed and survives a squash merge);
-# these lines only pin the branch commit's findings.
-38143209619bcedc834197a37ab1fe156dbf97b5:backend/src/ee/lib/editor-agent/__tests__/project-content.test.ts:generic-api-key:63
-38143209619bcedc834197a37ab1fe156dbf97b5:backend/src/ee/lib/editor-agent/__tests__/project-content.test.ts:jwt:62

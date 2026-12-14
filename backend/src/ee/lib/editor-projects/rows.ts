@@ -86,9 +86,13 @@ export interface ProjectListEntry extends ProjectSummary {
 /**
  * The caller's live projects for an agent's list, newest first (`updated_at`,
  * then `id`, both descending), from a cursor on: those after (`updatedAt`,
- * `id`) in that order, or, with no id, updated before `updatedAt` (compared as
- * the database stores it). At most `limit` rows are read; `cut` says whether
- * more may follow the last one read (`lastRead`, the cursor to go on from).
+ * `id`) in that order (`updated_at < T or (updated_at = T and id < ID)`,
+ * compared by the database, so any number of projects saved at one moment
+ * pages through), or, with no id, updated before `updatedAt`. At most
+ * `limit` rows are read; `cut` says whether more may follow the last one read
+ * (`lastRead`, the cursor to go on from). `updatedAt` and `id` are checked
+ * by the caller (a time with its offset, a UUID): neither holds a quote or a
+ * comma, so each is safe inside the filter's double quotes.
  * Nothing is filtered here: the names hold text an agent may not be shown, so
  * what an agent's filter may match is the caller's to decide on what it shows.
  * The claim's holder is read only to answer `open_in_tab` (`isHeld`), and never
@@ -104,15 +108,18 @@ export async function listProjectsAfter(
     .eq("user_id", userId)
     .is("deleted_at", null)
   const after = opts.after
-  if (after) query = after.id === undefined ? query.lt("updated_at", after.updatedAt) : query.lte("updated_at", after.updatedAt)
+  if (after) {
+    query =
+      after.id === undefined
+        ? query.lt("updated_at", after.updatedAt)
+        : query.or(`updated_at.lt."${after.updatedAt}",and(updated_at.eq."${after.updatedAt}",id.lt.${after.id})`)
+  }
   const { data, error } = await query.order("updated_at", { ascending: false }).order("id", { ascending: false }).limit(opts.limit)
   if (error) throw error
   const read = (data ?? []) as Array<ProjectSummary & Pick<ProjectRow, "holder_id" | "holder_seen_at">>
-  // Of the projects updated at the cursor's own moment, only those after its id (ids descending) follow it.
-  const following = after?.id === undefined ? read : read.filter((row) => row.updated_at !== after.updatedAt || row.id < after.id!)
   const last = read.at(-1)
   return {
-    rows: following.map((row) => ({ id: row.id, name: row.name, updated_at: row.updated_at, size_bytes: row.size_bytes, revision: Number(row.revision), open_in_tab: isHeld(row) })),
+    rows: read.map((row) => ({ id: row.id, name: row.name, updated_at: row.updated_at, size_bytes: row.size_bytes, revision: Number(row.revision), open_in_tab: isHeld(row) })),
     cut: read.length >= opts.limit,
     lastRead: last ? { updatedAt: last.updated_at, id: last.id } : null,
   }

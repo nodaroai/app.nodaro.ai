@@ -1,7 +1,7 @@
 // What an agent is told of a project's saved content: no address of the person's, at any depth, under any key,
 // in any spelling; the media by id, name and type; the file only on request, and only under its cap.
 import { describe, expect, it } from "vitest"
-import { AGENT_MEDIA_LISTED_MAX, AGENT_TEXT_MAX_CHARS, agentProjectContent, mayStay, shownText, withoutAddresses, type Stripped } from "../project-content.js"
+import { AGENT_MEDIA_LISTED_MAX, AGENT_TEXT_MAX_CHARS, agentProjectContent, keyMayStay, mayStay, shownText, withoutAddresses, type Stripped } from "../project-content.js"
 
 /** A walk that stayed under its cap. */
 function done(stripped: Stripped): { value: unknown; removed: number; bytes: number } {
@@ -67,6 +67,69 @@ const ADDRESSES = [
   "d41d8cd98f00b204e9800998ecf8427e",
   "da39a3ee5e6b4b0d3255bfef95601890afd80709",
   "ＤＡ３９Ａ３ＥＥ５Ｅ６Ｂ４Ｂ０Ｄ３２５５ＢＦＥＦ９５６０１８９０ＡＦＤ８０７０９",
+  // Digests that are not the whole string, and standard-base64 ones.
+  '"d41d8cd98f00b204e9800998ecf8427e"',
+  '"d41d8cd98f00b204e9800998ecf8427e-3"',
+  "md5-d41d8cd98f00b204e9800998ecf8427e",
+  " d41d8cd98f00b204e9800998ecf8427e",
+  "fp_d41d8cd98f00b204e9800998ecf8427e",
+  "effect:x:y:d41d8cd98f00b204e9800998ecf8427e",
+  "project:d41d8cd98f00b204e9800998ecf8427e:cover",
+  "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=", // gitleaks:allow (the well-known digest of nothing)
+  "sha384+abcdefghijklmnopqrstuvwxyzABCDEFGH0123456789==",
+  // Controls and line separators read as spaces, and a word, spaces and a dot before letters.
+  "evil\u0000.com",
+  "evil\n.com",
+  "evil\u2028.com",
+  "evil .com",
+  "evil      .com",
+  // More look-alike slashes and backslashes, and the long solidus overlay.
+  "drive╱secret",
+  "drive⟋secret",
+  "drive〳secret",
+  "drive∖secret",
+  "drive⧵secret",
+  "drive\u0338secret",
+  // More look-alike dots.
+  "evil᠃com",
+  "evil॰com",
+  "evil٫com",
+  "evil˙com",
+  // A media type that carries a host in its vendor tree.
+  "application/vnd.pub-x.r2.dev",
+  // Dots written or spoken.
+  "evil [dot] com",
+  "evil ( . ) com",
+  "evil dot com",
+  "hxxps[:]//evil[.]com",
+  // A full stop with spaces on both sides, and more brackets around a written dot.
+  "evil . com",
+  "evil 。 com",
+  "evil ． com",
+  "evil ∙ com",
+  "evil ‧ com",
+  "evil ⸱ com",
+  "evil ܁ com",
+  "evil ∙com",
+  "evil<.>com",
+  "evil<dot>com",
+  "evil |dot| com",
+  "evil | . | com",
+  // A private network's host, spoken, spaced, or as a media type's vendor tree.
+  "nas dot local",
+  "server dot lan",
+  "db . internal",
+  "application/vnd.nas.local",
+  // The loopback host's name anywhere.
+  "localhost/admin notes",
+  "effect:localhost:3000:x",
+  "connect to localhost now",
+  // IPv4 in octal, and the unspecified IPv6 address.
+  "017700000001",
+  "0177.1",
+  "0177.0.0.1",
+  "::",
+  "[::]",
 ]
 
 /** Text that is plain, odd as some of it looks: each stays as it is. */
@@ -106,6 +169,67 @@ const PLAIN = [
   "item-3f2a6b1c-1234-4abc-8def-0123456789ab",
   "my_wedding_video_final_cut_for_the_family_2026.mp4",
   "a1b2c3",
+  // Ordinary shapes allowed because no address can hide in them.
+  "A/B testing",
+  "Intro/Outro music",
+  "We weighed the pros/cons of each take",
+  "text.text",
+  "shape.fillColor",
+  "Inter-Regular.ttf",
+  "notes.txt",
+  "Kodak 2383 (D65).cube",
+  "polka dot dress",
+  "Hello. World",
+  "First line.\nSecond line, with more words.",
+  "3٫14",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "01.12.2026",
+  // A spaced full stop that makes no host's name, and a middle dot between words (a title's separator).
+  "the end . Then",
+  "version 2 . 0",
+  "Studio · Live",
+  "Live ・ Studio",
+  "x ∙ y",
+  // A full stop with a space after it only is a sentence's, whatever word follows (left so on purpose).
+  "evil. com",
+  // Two and three part decimal numbers stay: the editor writes version numbers so.
+  "10.0.1",
+  "192.168.1",
+  "0.42.0",
+]
+
+/** Shapes left withheld on purpose: an address can hide in each (the allowlist's header says which and why). */
+const NOT_LOOSENED = [
+  // A bare word/word is also a two-part relative path; a pair counts only alone in a longer phrase with no dot.
+  "uploads/final",
+  "clients/acme",
+  "Intro/Outro",
+  "A/B",
+  // ...also with spaces or punctuation around it: outside the pair there must be a space and a letter or digit.
+  "uploads/final ",
+  " uploads/final",
+  "A/B ",
+  "A/B !",
+  "\tclients/acme\n",
+  "A/B testing, and/or both",
+  "A/B testing v2.0",
+  "A/B testing on 1/2 of viewers",
+  "A/B2 testing",
+  "a/b/c testing",
+  "localhost",
+  " localhost ",
+  // A dot with spaces beside it is read as a dot when that makes a host's name, a sentence's included.
+  "the end . Now we start",
+  "Studio . Live",
+  "Title:Main",
+  "spotify:track",
+  "Mr.Smith joins us",
+  "a/b/c",
+  "uploads/2026",
+  "user-uploads/abc",
+  "and/or.example",
+  "Roboto.zip",
+  "20261213",
 ]
 
 describe("what may stay", () => {
@@ -115,6 +239,37 @@ describe("what may stay", () => {
 
   it.each(PLAIN)("plain text stays: %j", (text) => {
     expect(mayStay(text)).toBe(true)
+  })
+
+  it.each(NOT_LOOSENED)("a shape an address can hide in stays withheld: %j", (text) => {
+    expect(mayStay(text)).toBe(false)
+  })
+
+  it("a key is read as a value is, and a key holding any dot is withheld: the editor writes none, and a private host has that shape", () => {
+    for (const key of ["audioEqLowCutEnabled", "3f2a6b1c-1234-4abc-8def-0123456789ab", "__proto__", "params", "a b"]) {
+      expect(keyMayStay(key), key).toBe(true)
+    }
+    for (const key of [
+      "transform.scale",
+      "style.fontSize",
+      "items.0",
+      "db.internal",
+      "server.lan",
+      "nas.local",
+      "10.0.1",
+      "localhost",
+      "example.com",
+      "8.8.8.8",
+      "127.1",
+      "evil。internal",
+      "https://x",
+      "d41d8cd98f00b204e9800998ecf8427e",
+      "a/b/c",
+      "evil dot com",
+      "k".repeat(257),
+    ]) {
+      expect(keyMayStay(key), key).toBe(false)
+    }
   })
 
   it("a name is cut to its length and passed as data; one holding an address is not passed at all", () => {
@@ -173,7 +328,7 @@ function generate(random: () => number, depth: number): { input: unknown; expect
       input[asKey] = child.input
       addresses += 1
     } else {
-      const key = `${pick(["src", "url", "assetUrl", "thumbnailUrl", "label", "name", "text", "id", "__proto__", "items", "media"])}${n}`
+      const key = `${pick(["src", "url", "assetUrl", "thumbnailUrl", "label", "name", "text", "id", "__proto__", "items", "media", "fontSize", "audio_eq"])}${n}`
       input[key] = child.input
       expected[key] = child.expected
       addresses += child.addresses
@@ -201,12 +356,22 @@ const LOOKS_LIKE_AN_ADDRESS = new RegExp(
     String.raw`(?<!\d)[⁄∕⧸]|[⁄∕⧸](?!\d)`,
     String.raw`"(?:\d{8,10}|0x[0-9a-f]+|127\.\d[\d.]*)"`,
     String.raw`@localhost|\[\.\]|\(dot\)`,
-    String.raw`[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`,
     String.raw`"[0-9a-f]{32,128}"`,
     String.raw`[A-Za-z0-9]{40,}`,
+    // A bare word/word value (a two-part path), also with spaces around it, "localhost" anywhere, and any key holding a dot.
+    String.raw`"(?!(?:video|audio|image|text|application|font|model)\/)(?:\s|\\[tn])*[A-Za-z]{1,40}\/[A-Za-z]{1,40}(?:\s|\\[tn])*"`,
+    String.raw`\blocalhost\b`,
+    String.raw`"[^"\\]*\.[^"\\]*":`,
+    // A dot spaced, bracketed or spoken into a host's name, a private network's included.
+    String.raw`[a-z]\s{1,3}[.。۔ꓸ∙⋅‧⸱⸳܁܂⸼꘎᛫⸰]\s{0,3}(?:com|org|example|local|internal|lan)\b`,
+    String.raw`<\s*(?:\.|dot)\s*>|\|\s*(?:\.|dot)\s*\|`,
+    String.raw`\bdot\s+(?:com|local|internal|lan)\b`,
   ].join("|"),
   "i",
 )
+/** Three dot-joined parts of 8 or more, each holding an upper-case letter or a digit (as a token's base64 does; a media type's lower-case words do not). Case matters here. */
+const PART = String.raw`(?=[A-Za-z0-9_-]{8,})[A-Za-z0-9_-]*[A-Z0-9][A-Za-z0-9_-]*`
+const LOOKS_LIKE_A_TOKEN = new RegExp(`${PART}\\.${PART}\\.${PART}`)
 const asWritten = (value: unknown) => JSON.stringify(value).normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "")
 
 describe("an address-free copy of a document", () => {
@@ -221,6 +386,7 @@ describe("an address-free copy of a document", () => {
       expect(bytes, `seed ${seed}`).toBe(Buffer.byteLength(JSON.stringify(value), "utf8"))
       expect(removed, `seed ${seed}`).toBe(doc.addresses)
       expect(asWritten(value), `seed ${seed}`).not.toMatch(LOOKS_LIKE_AN_ADDRESS)
+      expect(asWritten(value), `seed ${seed}`).not.toMatch(LOOKS_LIKE_A_TOKEN)
       // The input is never changed.
       expect(JSON.stringify(doc.input), `seed ${seed}`).toBe(before)
     }

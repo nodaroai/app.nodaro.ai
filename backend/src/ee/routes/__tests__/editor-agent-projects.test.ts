@@ -1,6 +1,7 @@
 // The person's editor projects as an agent reads them, without a tab: only the MCP hop of an OAuth app granted
 // editor:read, only the caller's own projects, no address of theirs in any answer, every read limited.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { randomUUID } from "node:crypto"
 import { Writable } from "node:stream"
 
@@ -39,10 +40,15 @@ beforeEach(() => {
   __forgetSummariesForTests()
 })
 
-async function projectsApp(opts: { logStream?: Writable; turnWaitMs?: number } = {}): Promise<TestApp> {
+async function projectsApp(opts: { logStream?: Writable; turnWaitMs?: number; slotWaitMs?: number } = {}): Promise<TestApp> {
   const t = await buildTestApp(
     async (app: FastifyInstance) => {
-      await app.register(editorAgentInternalProjectsRoutes, { projectsOn: true, gates, queue, ...(opts.turnWaitMs !== undefined ? { turnWaitMs: opts.turnWaitMs } : {}) })
+      await app.register(editorAgentInternalProjectsRoutes, {
+        projectsOn: true,
+        gates,
+        queue,
+        ...(opts.turnWaitMs !== undefined ? { turnWaitMs: opts.turnWaitMs, slotWaitMs: opts.slotWaitMs ?? opts.turnWaitMs } : {}),
+      })
     },
     opts.logStream ? { logStream: opts.logStream } : {},
   )
@@ -133,6 +139,36 @@ describe("listing the person's projects", () => {
     const raw = await get(t, `/v1/editor-agent/internal/projects?limit=1&before=${first.nextBefore}`)
     expect([raw.statusCode, raw.json().error.code]).toEqual([400, "validation_error"])
   })
+
+  it("reads limit + 1 rows without a filter, and with one reads in pages until the page is full", async () => {
+    const t = await projectsApp()
+    for (let n = 0; n < 30; n++) savedProject(ENVELOPE, { name: n % 10 === 0 ? `Match ${n}` : `Other ${n}`, updated_at: at(n) })
+    db.projectReadLimits = []
+    expect((await get(t, "/v1/editor-agent/internal/projects?limit=5")).json().projects).toHaveLength(5)
+    expect(db.projectReadLimits).toEqual([6])
+    db.projectReadLimits = []
+    const filtered = (await get(t, "/v1/editor-agent/internal/projects?limit=2&nameContains=match")).json()
+    expect(filtered.projects.map((p: { name: string }) => p.name)).toEqual(["Match 20", "Match 10"])
+    expect(db.projectReadLimits).toEqual([100])
+  })
+
+  it("pages through any number of projects saved at the same moment: the keyset is compared by the database", async () => {
+    const t = await projectsApp()
+    const same = "2026-12-10T09:00:00.123456+00:00"
+    const ids = new Set(Array.from({ length: 1_200 }, () => savedProject(ENVELOPE, { name: "Bulk", updated_at: same }).id))
+    const seen: string[] = []
+    let before: string | null = null
+    for (let page = 0; page < 40; page++) {
+      const res = await get(t, `/v1/editor-agent/internal/projects?limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`, { userId: ME })
+      expect(res.statusCode, res.body).toBe(200)
+      const body: { projects: Array<{ projectId: string }>; nextBefore: string | null } = res.json()
+      seen.push(...body.projects.map((p) => p.projectId))
+      before = body.nextBefore
+      if (before === null) break
+    }
+    expect(seen).toHaveLength(1_200)
+    expect(new Set(seen)).toEqual(ids)
+  }, scaledTimeout(30_000))
 
   it("never skips projects updated at the same moment at a page's edge: the cursor holds the id too", async () => {
     const t = await projectsApp()
@@ -348,10 +384,52 @@ describe("reading one project", () => {
     expect(again.statusCode, again.body).toBe(200)
     expect(again.json().content).toEqual(first.content)
     expect((await get(t, `/v1/editor-agent/internal/projects/${p.id}?version=2`)).json().content).toEqual(firstVersion.content)
-    // The file itself is always read: here, busy.
-    expect((await get(t, `/v1/editor-agent/internal/projects/${p.id}?withFile=true`)).json().error.code).toBe("busy")
-    release()
+    // The file itself is always read, from storage first (outside the slot): here it is gone.
     expect((await get(t, `/v1/editor-agent/internal/projects/${p.id}?withFile=true`)).json().error.code).toBe("project_unreadable")
+    release()
+  })
+
+  it("a slow storage read never holds the shared slot: another account's read runs meanwhile", async () => {
+    const t = await projectsApp({ turnWaitMs: 2_000 })
+    const mine = savedProject(ENVELOPE)
+    const theirs = savedProject({ ...ENVELOPE, projectJson: { name: "Theirs" } }, {}, OTHER)
+    // My read's storage read stalls until released; meanwhile no slot is held, and the other account's read runs.
+    let stalled = false
+    let unstall: () => void = () => undefined
+    storage.beforeRead = () => {
+      stalled = true
+      return new Promise<void>((resolve) => (unstall = resolve))
+    }
+    const slow = get(t, `/v1/editor-agent/internal/projects/${mine.id}?withFile=true`)
+    await vi.waitFor(() => expect(stalled).toBe(true))
+    expect(queue.running()).toBe(0)
+    expect((await get(t, `/v1/editor-agent/internal/projects/${theirs.id}?withFile=true`, { userId: OTHER })).statusCode).toBe(200)
+    unstall()
+    expect((await slow).statusCode).toBe(200)
+  })
+
+  it("two accounts' heavy jobs never run at once: a save always has a heavy-work thread", async () => {
+    let running = 0
+    let most = 0
+    const watched = createAgentReadQueue({ slots: 1, holdMaxMs: 60_000 })
+    queue = {
+      running: () => watched.running(),
+      take: async (account, waitMs) => {
+        const done = await watched.take(account, waitMs)
+        most = Math.max(most, ++running)
+        return () => {
+          running--
+          done()
+        }
+      },
+    }
+    const t = await projectsApp({ turnWaitMs: 5_000, slotWaitMs: 5_000 })
+    const projects = [ME, OTHER].flatMap((user) => [0, 1, 2].map((n) => ({ user, p: savedProject({ ...ENVELOPE, projectJson: { name: `P${n}` } }, {}, user) })))
+    for (const { user, p } of projects) versionOf(p, 1, { ...ENVELOPE, projectJson: { name: "v1" } })
+    const results = await Promise.all(projects.flatMap(({ user, p }) => [get(t, `/v1/editor-agent/internal/projects/${p.id}?withFile=true`, { userId: user }), get(t, `/v1/editor-agent/internal/projects/${p.id}?version=1&withFile=true`, { userId: user })]))
+    expect(results.map((r) => r.statusCode).filter((code) => code !== 200 && code !== 429)).toEqual([])
+    expect(results.some((r) => r.statusCode === 200)).toBe(true)
+    expect(most).toBe(1)
   })
 
   it("a read waits a moment for its account's turn rather than being refused at once", async () => {
