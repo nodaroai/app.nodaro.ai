@@ -252,8 +252,9 @@ describe("the press that wakes a dialog shown without the focus", () => {
       const { card, onAllow, onDecline } = quietly()
       const el = target()
       pressBringingFocus(el, 7)
-      // The press's own focus (one browser focuses a field as it is pressed).
+      // The press's own focus (one browser focuses a field as it is pressed), and a real press's time down.
       act(() => el.focus())
+      await wait(30)
       release(el, 7)
       await wait(10)
       expect(second().checked, what).toBe(false)
@@ -268,6 +269,32 @@ describe("the press that wakes a dialog shown without the focus", () => {
       vi.restoreAllMocks()
       delete (HTMLDialogElement.prototype as { showModal?: unknown }).showModal
     }
+  })
+
+  it("is over with its click: a press right after it is the person's, and keeps the focus it took", async () => {
+    const { card, onDecline } = quietly()
+    pressBringingFocus(card, 14)
+    release(card, 14)
+    // At once, before anything else runs (a browser can take input before timers): the person's press into the amount
+    // field, then on Not now.
+    fireEvent.pointerDown(typed(), { pointerId: 15 })
+    act(() => typed().focus())
+    release(typed(), 15)
+    await wait(20)
+    expect(typed()).toHaveFocus()
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Not now" }), { pointerId: 16 })
+    release(screen.getByRole("button", { name: "Not now" }), 16)
+    expect(onDecline).toHaveBeenCalledTimes(1)
+  })
+
+  it("is over a moment after a press let go with no click of its own (dragged off what it pressed)", async () => {
+    const { card, onDecline } = quietly()
+    pressBringingFocus(card, 17)
+    fireEvent.pointerUp(document.body, { pointerId: 17 })
+    await wait(20)
+    expect(card).toHaveFocus()
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }), { detail: 0 })
+    expect(onDecline).toHaveBeenCalledTimes(1)
   })
 
   it("only wakes it where the press's own click is what engages the person (a browser that tells the window nothing of the focus a press brings)", async () => {
@@ -629,6 +656,7 @@ describe("where it is scrolled", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
     const { dialog, notNow, allow } = open()
     const body = scrolls(dialog)
+    const typed = () => screen.getByLabelText(/Or type a limit/)
     /** A box that scrolls by its own overflow, `height` tall in view over `content` of content (jsdom lays nothing out). */
     const sized = (el: HTMLElement, height: number, content: number, overflow = "auto") => {
       el.style.overflowY = overflow
@@ -660,9 +688,11 @@ describe("where it is scrolled", () => {
     expect(wheel(heading, { deltaY: -120 })).toBe(false)
     body.scrollTop = 0
     expect(wheel(heading, { deltaY: -120 })).toBe(true)
-    // A wheel with no way up or down (sideways only) scrolls nothing here, and goes nowhere.
+    // A wheel with no way up or down (sideways, as along a long typed amount) is the browser's, anywhere over the dialog.
     body.scrollTop = 50
-    expect(wheel(heading, { deltaY: 0, deltaX: 40 })).toBe(true)
+    expect(wheel(typed(), { deltaY: 0, deltaX: 40 })).toBe(false)
+    expect(wheel(dialog, { deltaY: 0, deltaX: 40 })).toBe(false)
+    expect(body.scrollTop).toBe(50)
     // A box around the dialog that could scroll is not the dialog's: at its end the wheel still goes nowhere.
     sized(dialog.parentElement!, 300, 900)
     body.scrollTop = 760
@@ -676,11 +706,20 @@ describe("where it is scrolled", () => {
     sized(inner, 40, 200)
     expect(wheel(inner, { deltaY: 120 })).toBe(false)
     // Where the panel is so short that the dialog itself scrolls, the wheel is the dialog's, and at its end it goes nowhere.
+    inner.remove()
     sized(dialog, 300, 500)
     expect(wheel(dialog, { deltaY: 120 })).toBe(false)
     expect(body.scrollTop).toBe(760)
+    // Over the part that scrolls, at its end, the dialog itself takes the wheel (the browser would stop at that part).
+    dialog.scrollTop = 40
+    expect(wheel(heading, { deltaY: 3, deltaMode: 1 })).toBe(true)
+    expect(dialog.scrollTop).toBe(88)
+    expect(wheel(heading, { deltaY: -1, deltaMode: 2 })).toBe(false)
+    expect(body.scrollTop).toBe(760)
     dialog.scrollTop = 200
     expect(wheel(dialog, { deltaY: 120 })).toBe(true)
+    expect(wheel(heading, { deltaY: 120 })).toBe(true)
+    expect(dialog.scrollTop).toBe(200)
   })
 
   it("where the panel is so short that the dialog itself scrolls, holds it as it holds the part of the card that scrolls", () => {

@@ -112,7 +112,7 @@ const SETTLING: Hold = { endAt: [], yieldTo: ["wheel", "touchstart", "keydown", 
 /** Until the press that made the dialog modal is let go (or a second): it lands where it was aimed. A wheel or touch is the person scrolling. */
 const UPGRADING: Hold = { endAt: ["pointerup", "pointercancel"], yieldTo: ["wheel", "touchstart"], ms: 1000 }
 
-/** What ends the press that woke a quiet dialog: its pointer let go, or cancelled (a touch that became a scroll). */
+/** The waking press let go, or cancelled (a touch that became a scroll): if no click of its own ends the wake, a task later does. */
 const WAKE_ENDS = ["pointerup", "pointercancel"] as const
 
 /** How far one line of a wheel that counts in lines scrolls (the card's text is about this tall a line). */
@@ -125,13 +125,16 @@ function canScroll(el: Element, dy: number): boolean {
   return dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : dy < 0 && el.scrollTop > 0
 }
 
-/** Whether a wheel at `from` scrolls some box between it and `last` (both included) further that way. */
-function scrollsFurther(from: EventTarget | null, last: Element, dy: number): boolean {
+/** The first box between `from` and `last` (both included) that a wheel there scrolls further that way, if any. */
+function scrollerFor(from: EventTarget | null, last: Element, dy: number): Element | null {
   for (let node = from instanceof Element ? from : null; node; node = node === last ? null : node.parentElement) {
-    if (canScroll(node, dy)) return true
+    if (canScroll(node, dy)) return node
   }
-  return false
+  return null
 }
+
+/** How far a wheel scrolls `box`, in pixels (a wheel can count in lines, or in pages of the box). */
+const wheelPixels = (e: WheelEvent, box: Element) => e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? LINE_PX : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? box.clientHeight : 1)
 
 /** A box that scrolls (the dialog itself, or the part of its card that scrolls) and where it is scrolled. */
 type Spot = readonly [HTMLElement, number]
@@ -319,6 +322,8 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
    * answers, chooses and types nothing), and once it is over the focus goes to the dialog itself.
    */
   const waking = useRef(false)
+  /** Ends the wake under way: the focus to the dialog itself. */
+  const wakeOver = useRef<() => void>(() => {})
   /** Shown modal by this dialog (where a browser cannot say `:modal`). */
   const modalShown = useRef(false)
   /**
@@ -422,14 +427,19 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
   const wake = (pressing: boolean) => {
     waking.current = true
     const over = () => {
-      for (const type of WAKE_ENDS) window.removeEventListener(type, over, true)
-      setTimeout(() => {
-        waking.current = false
-        box.current?.focus({ preventScroll: true })
-      }, 0)
+      for (const type of WAKE_ENDS) window.removeEventListener(type, letGo, true)
+      if (!waking.current) return
+      waking.current = false
+      box.current?.focus({ preventScroll: true })
     }
-    if (pressing) for (const type of WAKE_ENDS) window.addEventListener(type, over, true)
-    else over()
+    // Its click, swallowed, is its usual end; a press that ends with none (let go elsewhere, or cancelled) ends a task later.
+    const letGo = () => {
+      for (const type of WAKE_ENDS) window.removeEventListener(type, letGo, true)
+      setTimeout(over, 0)
+    }
+    wakeOver.current = over
+    if (pressing) for (const type of WAKE_ENDS) window.addEventListener(type, letGo, true)
+    else letGo()
   }
   const dialogLayer: DialogLayer = {
     modal: modalNow,
@@ -512,12 +522,14 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
     // Opens once, as the dialog is put on screen.
   }, [])
 
-  // The waking press's click: swallowed before anything in the panel sees it.
+  // The waking press's click: swallowed before anything in the panel sees it, and the wake is over with it (the next
+  // press is the person's, however soon it comes).
   useEffect(() => {
     const swallow = (e: MouseEvent) => {
       if (!waking.current) return
       e.preventDefault()
       e.stopPropagation()
+      wakeOver.current()
     }
     window.addEventListener("click", swallow, true)
     return () => window.removeEventListener("click", swallow, true)
@@ -525,22 +537,29 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
 
   // A wheel over the dialog outside the part that scrolls (the dark area around the card, or its foot) scrolls that
   // part, as a wheel anywhere over the dialog always did. Any other wheel is the box's under the pointer (the part that
-  // scrolls, a block inside it, or the dialog itself where the panel is so short that it scrolls), and where none of
-  // them can scroll further that way it goes nowhere: never to the page around the panel, which would move the panel
-  // under the pointer. A pinch (a wheel with Control) is the browser's zoom.
+  // scrolls, a block inside it, or the dialog itself where the panel is so short that it scrolls); the part that
+  // scrolls, at its end, hands it to the dialog itself (its own overscroll keeps the browser from doing so); and where
+  // none of them can scroll further that way it goes nowhere: never to the page around the panel, which would move the
+  // panel under the pointer. A pinch (a wheel with Control) is the browser's zoom; a wheel with no way up or down
+  // (sideways, as along a long typed amount) is the browser's.
   useEffect(() => {
     const el = layer.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       const scroller = body.current
-      if (!scroller || e.ctrlKey) return
-      if (el.scrollHeight <= el.clientHeight && !(e.target instanceof Node && scroller.contains(e.target))) {
+      if (!scroller || e.ctrlKey || e.deltaY === 0) return
+      const inPart = e.target instanceof Node && scroller.contains(e.target)
+      if (el.scrollHeight <= el.clientHeight && !inPart) {
         e.preventDefault()
-        const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? LINE_PX : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? scroller.clientHeight : 1
-        scroller.scrollTop += e.deltaY * unit
+        scroller.scrollTop += wheelPixels(e, scroller)
         return
       }
-      if (!scrollsFurther(e.target, el, e.deltaY)) e.preventDefault()
+      const next = scrollerFor(e.target, el, e.deltaY)
+      if (next === null) e.preventDefault()
+      else if (next === el && inPart) {
+        e.preventDefault()
+        el.scrollTop += wheelPixels(e, el)
+      }
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
