@@ -5,6 +5,7 @@ import { PATCH_TEXT_MAX_BYTES, PROJECT_TEXT_MAX_BYTES } from "./limits.js"
 import { MAX_INDEX_OPS, applyProjectPatch, checkedPatch } from "./patch.js"
 import { EditorProjectRefusal, refuse } from "./refusal.js"
 import { rebuildVersionText, storesAsPatch } from "./versions.js"
+import type { AddressRule } from "./project-addresses.js"
 import { namedFileTokens } from "../../../lib/named-file-tokens.js"
 
 /**
@@ -31,16 +32,16 @@ export const DIFF_TEXT_MAX_BYTES = 2 * 1024 * 1024
 export const DIFF_MAX_OPS = 50_000
 
 export type HeavyJob =
-  /** PUT: the body's gzip to the canonical text and its gzip, checked against `hash`. */
-  | { kind: "content"; body: Uint8Array; hash: string }
-  /** PATCH: the client's patch applied to the saved file, checked against `hash`. */
-  | { kind: "patch"; patch: Uint8Array; base: Uint8Array; hash: string }
+  /** PUT: the body's gzip to the canonical text and its gzip, checked against `hash`, and against `addresses` when it is set. */
+  | { kind: "content"; body: Uint8Array; hash: string; addresses: AddressRule }
+  /** PATCH: the client's patch applied to the saved file, checked against `hash`; the RESULT checked against `addresses` when it is set. */
+  | { kind: "patch"; patch: Uint8Array; base: Uint8Array; hash: string; addresses: AddressRule }
   /** Whether a stored project file inflates to text with this hash, and that text's size. */
   | { kind: "verify"; file: Uint8Array; hash: string }
   /** A cut: the gzip of a patch from the full version `base` to `current`, or none (store whole). */
   | { kind: "diff"; base: Uint8Array; baseHash: string; current: Uint8Array; currentHash: string }
-  /** A version's whole content, rebuilt and verified, as gzip. */
-  | { kind: "version"; file: Uint8Array; version: VersionToRebuild; base: { file: Uint8Array; content_hash: string } | null }
+  /** A version's whole content, rebuilt and verified, as gzip; checked against `addresses` when it is set (a restore by an app). */
+  | { kind: "version"; file: Uint8Array; version: VersionToRebuild; base: { file: Uint8Array; content_hash: string } | null; addresses: AddressRule }
   /** The names of our stored files a stored project or version file's text holds (null when it does not inflate within the cap). */
   | { kind: "names"; file: Uint8Array }
   /**
@@ -67,17 +68,23 @@ export type HeavyResult =
  * Runs a job. Every job is synchronous but an agent's read, which loads its
  * reader (`editor-agent/project-content.ts`, with the web-address rules it
  * needs) only when one runs: a deployment that never turns project reads on
- * never loads it into a heavy worker.
+ * never loads it into a heavy worker; and a save or restore held to the
+ * address rule (`addresses`, a connected app's), which loads the rule the same
+ * way (`afterAddressRule`).
  */
 export function runHeavyJob(job: HeavyJob): HeavyResult | Promise<HeavyResult> {
   switch (job.kind) {
-    case "content":
-      return contentOf(parseJson(inflate(job.body, PROJECT_TEXT_MAX_BYTES)), job.hash)
+    case "content": {
+      const value = parseJson(inflate(job.body, PROJECT_TEXT_MAX_BYTES))
+      return job.addresses ? afterAddressRule(value, job.addresses, () => contentOf(value, job.hash)) : contentOf(value, job.hash)
+    }
     case "patch": {
       // The op rules first, before the saved content is inflated.
       const ops = checkedPatch(parseJson(inflate(job.patch, PATCH_TEXT_MAX_BYTES)), { indexBudget: MAX_INDEX_OPS })
       const base = parseJson(inflate(job.base, PROJECT_TEXT_MAX_BYTES))
-      return contentOf(applyProjectPatch(base, ops), job.hash)
+      // The rule reads what the patch makes, the whole of it: a patch alone says nothing of the content it lands in.
+      const result = applyProjectPatch(base, ops)
+      return job.addresses ? afterAddressRule(result, job.addresses, () => contentOf(result, job.hash)) : contentOf(result, job.hash)
     }
     case "verify": {
       const text = textWithHash(job.file, job.hash)
@@ -87,7 +94,9 @@ export function runHeavyJob(job: HeavyJob): HeavyResult | Promise<HeavyResult> {
       return { kind: "diff", patch: diffOf(job) }
     case "version": {
       const text = versionText(job)
-      return { kind: "version", gz: own(gzipSync(Buffer.from(text, "utf8"))), names: namedFileTokens([text]) }
+      const result = (): HeavyResult => ({ kind: "version", gz: own(gzipSync(Buffer.from(text, "utf8"))), names: namedFileTokens([text]) })
+      // A restore by an app: the version's whole content is held to the rule before it can become the project's again.
+      return job.addresses ? afterAddressRule(versionValue(text), job.addresses, result) : result()
     }
     case "names": {
       let text: string
@@ -101,6 +110,27 @@ export function runHeavyJob(job: HeavyJob): HeavyResult | Promise<HeavyResult> {
     }
     case "agentRead":
       return agentReadOf(job)
+  }
+}
+
+/**
+ * `then`, once `value` (the content a save would store, parsed once for this
+ * job) passes the address rule: else the rule's refusal, and nothing is built.
+ * The rule (`project-addresses.ts`) is loaded only when a job is held to it,
+ * so a heavy worker that only ever runs a person's own saves never loads it.
+ */
+async function afterAddressRule(value: unknown, rule: NonNullable<AddressRule>, then: () => HeavyResult): Promise<HeavyResult> {
+  const { refuseOutsideAddresses } = await import("./project-addresses.js")
+  refuseOutsideAddresses(value, rule)
+  return then()
+}
+
+/** A rebuilt version's text, parsed (it was verified as the version's canonical text, so it is JSON; else 500 `version_unreadable`). */
+function versionValue(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw refuse(500, "version_unreadable")
   }
 }
 

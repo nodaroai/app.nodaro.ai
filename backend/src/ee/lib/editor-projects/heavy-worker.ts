@@ -30,7 +30,7 @@ const transferables = (result: HeavyResult): ArrayBuffer[] => {
 }
 
 const answerFailure = (id: number, err: unknown) => {
-  if (err instanceof EditorProjectRefusal) port.postMessage({ id, refusal: { status: err.status, code: err.code } })
+  if (err instanceof EditorProjectRefusal) port.postMessage({ id, refusal: { status: err.status, code: err.code, ...(err.detail === undefined ? {} : { detail: err.detail }) } })
   else port.postMessage({ id, failed: err instanceof Error && /^[A-Za-z]{1,64}$/.test(err.name) ? err.name : "Error" })
 }
 

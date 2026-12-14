@@ -463,6 +463,7 @@
         "backend/src/ee/lib/editor-agent/sessions.ts",
         "backend/src/ee/lib/editor-agent/show.ts",
         "backend/src/ee/lib/editor-agent/shown-text.ts",
+        "backend/src/ee/lib/editor-agent/source-keys.ts",
         "backend/src/ee/lib/editor-agent/store-client.ts",
         "backend/src/ee/lib/first-generation.ts",
         "backend/src/ee/lib/first-remake-offer.ts",

@@ -219,7 +219,8 @@ async function readOne(ctx: ReadContext, projectId: string, opts: { version?: nu
       const store = requireStore(ctx.log)
       content = await inAccountTurn(ctx, async () => {
         // The files are read from storage outside the slot; only the rebuild runs in one.
-        const { gz } = await readVersionContent({ userId: ctx.userId, projectId, store, log: ctx.log }, record, (rebuild) => inSlot(ctx, rebuild))
+        // A read (null: no address rule): the agent is told the version with every address removed (project-content.ts).
+        const { gz } = await readVersionContent({ userId: ctx.userId, projectId, store, log: ctx.log }, record, null, (rebuild) => inSlot(ctx, rebuild))
         return { version: record.number, ...(await contentOf(ctx, gz, record.content_hash, opts.withFile)) }
       })
     }

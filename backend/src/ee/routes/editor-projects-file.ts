@@ -10,7 +10,8 @@ import { BASE_HASH_HEADER, CONTENT_HASH_HEADER, CUT_VERSION_HEADER, HOLDER_HEADE
 import type { EditorProjectGates } from "../lib/editor-projects/gates.js"
 import { canonicalContent, patchedContent } from "../lib/editor-projects/heavy.js"
 import { requireRoom, requireRoomFor } from "../lib/editor-projects/storage-ceiling.js"
-import { HOLDER_PATTERN, callerOf, projectIdOf } from "../lib/editor-projects/request.js"
+import type { AddressRule } from "../lib/editor-projects/project-addresses.js"
+import { HOLDER_PATTERN, addressRuleOf, callerOf, projectIdOf } from "../lib/editor-projects/request.js"
 import { readProject, releaseProject, saveProject, type ProjectRow } from "../lib/editor-projects/rows.js"
 import {
   PATCH_BODY_MAX_BYTES,
@@ -49,8 +50,10 @@ import { OWN_AUTHOR } from "../lib/editor-projects/versions.js"
  *   3. on the heavy-work thread (ee/lib/editor-projects/heavy.ts, under a time
  *      and a memory limit, 422 `too_complex` past either): gunzip, capped (PUT
  *      8 MB, PATCH 5 MB inflated; 413), parse, (the patch's op rules, then the
- *      patch,) canonicalise, hash: 422 `hash_mismatch` unless it is
- *      `x-content-hash`; a canonical text over 8 MB is 413; gzip;
+ *      patch,) for a connected app's save the address rule on the whole
+ *      content (422 `address_not_allowed`, project-addresses.ts; `addressRuleOf`
+ *      decides who it holds), canonicalise, hash: 422 `hash_mismatch` unless it
+ *      is `x-content-hash`; a canonical text over 8 MB is 413; gzip;
  *   4. the deployment's upload policy (422 `upload_blocked`);
  *   5. content already saved (the same hash) writes nothing. New content is
  *      written to a key no save has used (`<uuid>.json.gz` in the private
@@ -102,6 +105,11 @@ export interface SaveRequest {
   readonly holder: string
   readonly hash: string
   readonly log: FastifyBaseLogger
+}
+
+/** A save of content a client sends: what `SaveRequest` says, and the address rule the content is held to (`addressRuleOf`). */
+interface ContentSave extends SaveRequest {
+  readonly addresses: AddressRule
 }
 
 function readHeaders(req: FastifyRequest, withBase: boolean): { holder: string; hash: string; baseHash: string | null; cut: string | null } {
@@ -370,11 +378,11 @@ async function putFile(req: FastifyRequest, userId: string, gates: EditorProject
   const store = requireStore(req.log)
   const projectId = projectIdOf(req)
   const { holder, hash, cut } = readHeaders(req, false)
-  const save = { userId, projectId, holder, hash, log: req.log }
+  const save = { userId, projectId, holder, hash, log: req.log, addresses: addressRuleOf(req) }
   return releaseAfterSave(save, releaseAsked(req), await cutAfterSave(save, store, gates, cut, await putContent(req, save, store)))
 }
 
-async function putContent(req: FastifyRequest, save: SaveRequest, store: EditorProjectsStore): Promise<Saved> {
+async function putContent(req: FastifyRequest, save: ContentSave, store: EditorProjectsStore): Promise<Saved> {
   const body = bodyOf(req)
   const row = await heldProject(save)
   // The ceiling on stored bytes (none for content already saved: it writes nothing), counting the new
@@ -382,7 +390,8 @@ async function putContent(req: FastifyRequest, save: SaveRequest, store: EditorP
   // then exactly, before anything is written.
   const replaced = row.size_bytes ?? 0
   const total = row.content_hash !== save.hash ? await requireRoomFor(save.userId, body.length - replaced) : null
-  const { text, gz, names } = await canonicalContent(body, save.hash)
+  // A connected app's content is held to the address rule there too, before anything is stored (422 `address_not_allowed`).
+  const { text, gz, names } = await canonicalContent(body, save.hash, save.addresses)
   requireRoom(total, gz.length - replaced)
   await policeContent(save, text)
   return commit(save, store, row, gz, undefined, { names })
@@ -392,11 +401,11 @@ async function patchFile(req: FastifyRequest, userId: string, gates: EditorProje
   const store = requireStore(req.log)
   const projectId = projectIdOf(req)
   const { holder, hash, baseHash, cut } = readHeaders(req, true)
-  const save = { userId, projectId, holder, hash, log: req.log }
+  const save = { userId, projectId, holder, hash, log: req.log, addresses: addressRuleOf(req) }
   return releaseAfterSave(save, releaseAsked(req), await cutAfterSave(save, store, gates, cut, await patchContent(req, save, store, baseHash as string)))
 }
 
-async function patchContent(req: FastifyRequest, save: SaveRequest, store: EditorProjectsStore, base: string): Promise<Saved> {
+async function patchContent(req: FastifyRequest, save: ContentSave, store: EditorProjectsStore, base: string): Promise<Saved> {
   const { userId, projectId, hash } = save
   const body = bodyOf(req)
   const row = await heldProject(save)
@@ -417,8 +426,8 @@ async function patchContent(req: FastifyRequest, save: SaveRequest, store: Edito
   // not known yet), then exactly, before anything is written.
   const replaced = row.size_bytes ?? 0
   const total = row.content_hash !== hash ? await requireRoomFor(userId, 0) : null
-  // The op rules first, then the patch (ee/lib/editor-projects/heavy-jobs.ts).
-  const { text, gz, names } = await patchedContent(body, stored, hash)
+  // The op rules first, then the patch, then (a connected app's) the address rule on the whole result (heavy-jobs.ts).
+  const { text, gz, names } = await patchedContent(body, stored, hash, save.addresses)
   requireRoom(total, gz.length - replaced)
   await policeContent(save, text)
   return commit(save, store, row, gz, base, { names })

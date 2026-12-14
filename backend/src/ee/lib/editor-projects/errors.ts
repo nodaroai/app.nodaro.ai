@@ -42,6 +42,13 @@ import { EditorProjectRefusal, refuse } from "./refusal.js"
  *                        a patch version is against, is missing or does not
  *                        rebuild to the content the version was cut with
  *                        (never answered with other content)
+ *   address_not_allowed 422  content saved or restored by a connected app
+ *                        that names media outside the person's library on
+ *                        this deployment's storage, or holds something
+ *                        else in a source field or a field the editor
+ *                        draws with (project-addresses.ts); `message` names the
+ *                        field's path, never its value. Nothing is stored and
+ *                        the claim is unchanged
  */
 export { EditorProjectRefusal, refuse }
 
@@ -74,7 +81,8 @@ export function sendEditorProjectError(reply: FastifyReply, req: FastifyRequest,
     if (refusal.status >= 500) req.log.error({ code: refusal.code }, `[editor-projects] ${clientMessage}`)
     // Busy is a moment's wait (one heavy request per user, or no free worker).
     if (refusal.code === "busy") reply.header("retry-after", "1")
-    return reply.status(refusal.status).send({ error: refusal.code })
+    // A refusal's message is fixed words and a path (refusal.ts): never logged, as no refusal under 500 is.
+    return reply.status(refusal.status).send(refusal.detail === undefined ? { error: refusal.code } : { error: refusal.code, message: refusal.detail })
   }
   return sendInternalError(reply, req, err, clientMessage)
 }

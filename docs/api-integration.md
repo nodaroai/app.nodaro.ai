@@ -10054,6 +10054,63 @@ over the last one. Two uses at close:
   the saved content is not that hash when its turn comes, it is
   `409 base_mismatch` and releases nothing.
 
+### What an OAuth app may save
+
+A project an OAuth app token saves may name media only from the person's
+library on this deployment's storage. Every save it makes (`PUT` and `PATCH
+/:id/file`; for a `PATCH`, the whole content the patch makes, not only the
+patch) and every restore it asks for (`POST /:id/versions/:n/restore`) is
+checked before anything is stored:
+
+- **Media.** A media entry's `assetUrl` (an entry of the content's `media`
+  object, the files the editor fetches when the project opens) is absent, or
+  the `https:` address of a file on this deployment's storage: the address one
+  of the person's assets has. An entry without one names a file kept on the
+  person's device only.
+- **Source fields.** `src`, `audioSrc`, `thumbnailUrl`,
+  `thumbnail`, the `reverseConform…` fields, and any field named like a source
+  (a name that, in any letter case and without `_`, `-`, `.` or spaces, begins
+  with `src`, `url`, `uri` or `href`, or ends in `src`, `srcset`, `url`, `uri`,
+  `href` or `path`) are absent, empty (`""`), a number,
+  a boolean or `null`, or exactly what the editor writes there itself: a
+  reversed clip's (`isReversed: true`) copy as the editor records it (its
+  `blob:` address, its `media/<id>/cache/reverse-conform/<key>.mp4` path, its
+  key and status), and a project's inline cover picture as a JPEG, PNG or WebP
+  `data:` image. The editor finds each clip's file again by its media id, so
+  leave its `src` empty.
+- **Fields the editor draws with.** A field named like a colour (`color`,
+  `fillColor`, `backgroundColor`, …) holds a colour: a hex colour, a colour
+  function such as `rgba(0, 0, 0, 0.5)` or `oklch(0.65 0.2 250)`, or a
+  colour's name. So does a composition control that sets a colour, in its
+  default value and in every override of it. A font family is a font's name
+  (letters, digits and spaces), an `id` is made of `A-Z a-z 0-9 _ . : -`, a
+  gradient map's `customStops` are hex colours joined by commas, and a mask's
+  `maskFeather` is a number.
+- **Maps keyed by ids.** Their keys are ids of the editor's shape (never
+  `__proto__`, `constructor` or `prototype`), and each value is what the
+  editor keeps there: `media` (at the top of the content) maps a media id to
+  an entry object, read as above; a Lottie item's `textOverrides` map a slot
+  (`s:<id>`) or text layer's index to text, its `colorOverrides` map a slot or
+  `c<n>` to a colour, and its `slotOverrides` map a slot id to a number or a
+  pair of numbers; a composition item's `compositionControlOverrides` map a
+  control's id to the text or colour that control sets (an override whose
+  control is gone holds a colour, or text without `(`, `)` or `\`). Nothing
+  else, so nothing can be nested inside one.
+
+Any other text is not read: a title, a caption or a label may say anything,
+web addresses included.
+
+Content that breaks one of these is refused `422 address_not_allowed`. The
+`message` names the field's path in the content, never its value:
+
+```json
+{ "error": "address_not_allowed", "message": "media.8d116ece-1738-47d9-bd9c-172411e20b8f.assetUrl: a media file is named only by its address in the person's library on this deployment's storage" }
+```
+
+Nothing is stored, no version is cut, and the claim stays as it was. To use a
+file from somewhere else, add it to the person's storage first (see
+[Direct uploads](#direct-uploads)), then name the address it has there.
+
 ### Versions
 
 A version is cut by the server from the content already saved, never from
@@ -10094,7 +10151,11 @@ the project's content:
 2. When version `n` is the content saved now, the answer is
    `{ revision, unchanged: true }` and nothing else happens.
 3. Version `n` is read and checked; one that cannot be read is
-   `500 version_unreadable` and nothing has changed.
+   `500 version_unreadable` and nothing has changed. Asked by an OAuth app,
+   its content is also checked as an app's save is
+   ([What an OAuth app may save](#what-an-oauth-app-may-save)): content that
+   names media from outside the person's library is
+   `422 address_not_allowed` and nothing has changed.
 4. The current content is kept as a version labelled `Before restore`
    (author `you`), unless it already is the newest version. If that fails,
    the restore fails and nothing has changed. The one exception is a project
@@ -10152,6 +10213,7 @@ the rate-limit envelope (too many requests this minute; retry after
 | 422 | `patch_failed` | The patch takes a disallowed operation, has too many, or does not apply. |
 | 422 | `too_complex` | The save would cost too much: a patch with more than 2,000 `add` / `remove` operations on an array position (a path whose last part is a number, empty, or `-`), or work past the time or memory limit (rarely, a version cut whose check of the saved content passes them). Nothing was stored: send the whole content with `PUT`, or smaller content. |
 | 422 | `upload_blocked` | This deployment does not accept the content. |
+| 422 | `address_not_allowed` | An OAuth app's save or restore whose content names media from outside the person's library, or holds something else in a source field or a field the editor draws with (see [What an OAuth app may save](#what-an-oauth-app-may-save)). `message` names the field's path in the content, never its value. Nothing was stored and the claim is unchanged. |
 | 429 | `busy` | Another save, cut, restore or version read of yours is running (or, rarely, the server had no capacity free within 10 seconds): retry after `retry-after` (1 second). |
 | 500 | `file_missing` | The saved content's file is missing from storage or unreadable (on a read, a cut, a save of the same content, or a `PATCH` whose base file is gone). Saving different content with `PUT` repairs it, and so does restoring a version whose content differs from the content the project names (restoring one with that same content answers `unchanged` and repairs nothing). |
 | 500 | `version_unreadable` | A version's stored content is missing or does not match what was cut, or rebuilding it passed the time or memory limit. A version stored against an unreadable version is unreadable too; other versions are unaffected. |

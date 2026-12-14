@@ -1,8 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { hasUrlParserHazard } from "@nodaro/shared/video"
-import { isOurCdnUrl } from "../../lib/cdn-host.js"
 import { editorAgentFeatureOn } from "../../lib/config.js"
+import { isOwnStorageAddress } from "../../lib/own-storage-address.js"
 import { isMissingTableError } from "../../lib/postgrest-errors.js"
 import { readProject } from "../lib/editor-projects/rows.js"
 import { sendRefusal, tabErrorOf } from "../lib/editor-agent/errors.js"
@@ -121,26 +120,6 @@ const closeBody = z.object({}).strict()
 /** What opening and closing a session take: read by the guard that no operation reaches a tab unchecked (`op-addresses-guard.test.ts`). */
 export const AGENT_SESSION_BODIES = [createBodyWithVersion, closeBody] as const
 
-/**
- * A file of this deployment's own storage, over https: the tab fetches what it
- * is told to add, and an agent may only name the caller's own stored files
- * (the MCP tool resolves each asset id as the caller). No credentials in the
- * address, no address two URL parsers read differently, and no transform of
- * the content network (`/cdn-cgi/…`, which can name another source).
- */
-function isOwnStorageAddress(url: string): boolean {
-  if (hasUrlParserHazard(url)) return false
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return false
-  }
-  if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return false
-  if (/\/cdn-cgi\//i.test(parsed.pathname)) return false
-  return isOurCdnUrl(url, process.env.R2_PUBLIC_URL ?? "", process.env.R2_PUBLIC_FALLBACK_DOMAIN ?? "")
-}
-
 const agent = agentArg
 const label = labelArg
 /** Every command kind but a show. */
@@ -160,7 +139,9 @@ const COMMANDS = [
               z
                 .object({
                   assetId: z.string().min(1).max(64),
-                  url: z.string().url().max(2_048).refine(isOwnStorageAddress, "a file of this deployment's own storage, over https"),
+                  // The tab fetches what it is told to add: a file of this deployment's own storage (lib/own-storage-address.ts),
+                  // which the MCP tool resolved as the caller to the caller's own stored asset.
+                  url: z.string().url().max(2_048).refine((url) => isOwnStorageAddress(url), "a file of this deployment's own storage, over https"),
                   mime: z.string().regex(/^(image|video|audio)\/[A-Za-z0-9.+-]{1,100}$/),
                   // A name the agent gives is refused unless it can be shown as written; the stored file's own never is (`filesForTab`).
                   ...addedFileNaming,

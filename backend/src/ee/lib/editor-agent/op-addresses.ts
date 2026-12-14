@@ -59,6 +59,7 @@
 import { z } from "zod"
 import { MAX_OPS } from "./keys.js"
 import { ADDRESS, EDITOR_COLON_IDS, MEDIA_BY_ID, WEB_ADDRESS, isFileNameWith, onVideoProblem, stringProblem, type TextProblem } from "./op-text-rules.js"
+import { isSourceKey } from "./source-keys.js"
 
 export {
   BROWSER_SCHEMES,
@@ -124,30 +125,12 @@ const LIMIT_RULES: ReadonlySet<OpRule> = new Set(["too_deep", "too_many_values",
 
 // ── Keys ────────────────────────────────────────────────────────────────────
 
-/** How a key is read before it is compared: these characters dropped, then lower-cased. */
-export const KEY_SPELLING = /[\s_.\-\p{Default_Ignorable_Code_Point}]/gu
-/** A source key begins with one of these … */
-export const SOURCE_KEY_PREFIXES: readonly string[] = ["reverseconform", "src", "url", "uri", "href"]
-/** … or ends in one of these, with or without a plural "s" … */
-export const SOURCE_KEY_SUFFIXES: readonly string[] = ["src", "srcset", "url", "uri", "href", "path"]
-/** … or is one of these. */
-export const SOURCE_KEY_NAMES: readonly string[] = ["thumbnail"]
+// The source-key rule, shared with the check of the project files an app saves (`source-keys.ts`). Here a source
+// key is refused whatever its value.
+export { KEY_SPELLING, SOURCE_KEY_NAMES, SOURCE_KEY_PREFIXES, SOURCE_KEY_SUFFIXES, isSourceKey } from "./source-keys.js"
 
 /** Whether a key is one of the editor's own colon ids, as written and as folded. */
 const isEditorColonIdKey = (key: string): boolean => [key, key.normalize("NFKC")].every((form) => EDITOR_COLON_IDS.some((shape) => shape.test(form)))
-
-/** A key as it is compared: compatibility-folded, without `KEY_SPELLING`, lower-cased. */
-const keyReading = (key: string): string => key.normalize("NFKC").replace(KEY_SPELLING, "").toLowerCase()
-
-/** Whether a key is a source key (refused whatever its value). */
-export function isSourceKey(key: string): boolean {
-  const read = keyReading(key)
-  return (
-    SOURCE_KEY_NAMES.includes(read) ||
-    SOURCE_KEY_PREFIXES.some((prefix) => read.startsWith(prefix)) ||
-    SOURCE_KEY_SUFFIXES.some((suffix) => read.endsWith(suffix) || read.endsWith(`${suffix}s`))
-  )
-}
 
 /** The names every object already has: as a key or an id, one would be read through the editor's plain-object indexes. */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set(["__proto__", "prototype", ...Object.getOwnPropertyNames(Object.prototype)])

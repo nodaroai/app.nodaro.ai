@@ -1,4 +1,4 @@
-// @test-watches backend/src/ee/lib/editor-agent/op-addresses.ts backend/src/ee/lib/editor-agent/op-text-rules.ts backend/src/ee/lib/editor-agent/__tests__/fixtures/editor-operations.json backend/src/ee/lib/editor-agent/__tests__/fixtures/ordinary-captions.json frontend/src/ee/lib/freecut-ai/**/*.ts
+// @test-watches backend/src/ee/lib/editor-agent/op-addresses.ts backend/src/ee/lib/editor-agent/op-text-rules.ts backend/src/ee/lib/editor-agent/source-keys.ts backend/src/ee/lib/editor-agent/__tests__/fixtures/editor-operations.json backend/src/ee/lib/editor-agent/__tests__/fixtures/ordinary-captions.json frontend/src/ee/lib/freecut-ai/**/*.ts
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -36,7 +36,9 @@ import { harness } from "./command-harness"
 const ROOT = join(import.meta.dirname, "../../../../../../..")
 const SERVER_WALK = readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/op-addresses.ts"), "utf8")
 const SERVER_TEXT = readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/op-text-rules.ts"), "utf8")
-const SERVER = `${SERVER_WALK}\n${SERVER_TEXT}`
+// The source-key rule the walk shares with the check of project files (source-keys.ts).
+const SERVER_KEYS = readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/source-keys.ts"), "utf8")
+const SERVER = `${SERVER_WALK}\n${SERVER_TEXT}\n${SERVER_KEYS}`
 const FIXTURE = JSON.parse(readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/__tests__/fixtures/editor-operations.json"), "utf8")) as {
   kinds: string[]
   benign: Array<Record<string, unknown> & { op: string }>
