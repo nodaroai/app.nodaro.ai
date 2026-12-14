@@ -93,6 +93,8 @@ const startOrQuote = z.discriminatedUnion("action", [
 const answerBody = z.object({ answer: z.enum(["yes", "no"]) }).strict()
 const stopBody = z.object({}).strict()
 const readQuery = z.object({ feedAfter: z.coerce.number().int().min(0).optional() }).strict()
+/** What an agent sends the run routes, which the run commands a tab gets are built from: read by the guard that no operation reaches a tab unchecked (`op-addresses-guard.test.ts`). */
+export const RUN_BODIES = [startOrQuote, answerBody, stopBody] as const
 
 type RunRequest = SessionRequest & { params: { sid: string; rid: string } }
 

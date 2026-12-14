@@ -95,7 +95,7 @@ export function foldedName(name: string): string {
  * and "・" join words in Korean and Japanese. The Syriac, stenographic, Vai and
  * runic stops and the ring point are dots too.
  */
-const LOOKALIKE_DOT = "[。··۔ꓸ∙⋅‧・⸱⸳܁܂⸼꘎᛫⸰]"
+export const LOOKALIKE_DOT = "[。··۔ꓸ∙⋅‧・⸱⸳܁܂⸼꘎᛫⸰]"
 const LOOKALIKE_LETTER = "[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}]"
 const ANY_DOT = `(?:\\.|${LOOKALIKE_DOT})`
 

@@ -4,7 +4,8 @@
  * carries).
  */
 import { z } from "zod"
-import { AGENT_ID_PATTERN, LABEL_MAX, MAX_OPS } from "./keys.js"
+import { AGENT_ID_PATTERN, LABEL_MAX } from "./keys.js"
+import { checkedOps } from "./op-addresses.js"
 import {
   MARKS_PER_CHARACTER_MAX,
   NO_BLANK_LETTER,
@@ -161,8 +162,9 @@ export const labelArg = shownText(LABEL_MAX)
 /** An edit batch: what `apply` sends, and the edit a `show` may carry. */
 export const editBatchShape = {
   label: labelArg,
-  // The editor's own operations, checked by the editor; media reach them only as refs of imports.
-  ops: z.array(z.looseObject({ op: z.string().min(1).max(64) })).min(1).max(MAX_OPS),
+  // The editor's own operations, checked by the editor; here, for any address or file path in any field (`op-addresses.ts`):
+  // media reach them only by their ids in the editor's media.
+  ops: checkedOps,
   // The revision the batch was built on: the tab applies it only on that revision, so a batch sent twice cannot land twice.
   expectRevision: z.number().int().min(0),
 }

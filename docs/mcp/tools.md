@@ -655,6 +655,26 @@ nothing is applied (`409 too_late`): unlike an unclear outcome, send the same
 batch again, with `expect_revision` from a fresh `editor_get_timeline`. Files
 come in only through `editor_add_media`.
 
+Operations name media only by their ids in the editor's media: add a file
+with `editor_add_media`, then place it with `placeMedia` or `addClip` by its
+`mediaId` (or the `ref` it was added under). No field of an operation, at any
+depth, may hold an address or a file path. Refused whatever they hold: the
+fields `src`, `audioSrc`, `thumbnailUrl` and `thumbnail`, any field whose name
+begins with `reverseConform`, and any whose name ends in `Src`, `Url`, `Uri`,
+`Href` or `Path`, in any case and spelling. Refused in any key or
+string: a scheme (`https:`, `data:`, `blob:`, any `name:value` with no space
+after the colon), `//`, a backslash, CSS `url(`, a host name, an IP address,
+`user@host`, `localhost` and a path (a slash between numbers, such as `24/7`,
+or one slash between two words, such as `and/or`, is fine); a text follows the
+rule above for `label` (no web address; a media file's name is fine). The
+editor's own ids with a colon (`effect:<type>:<id>:<parameter>`,
+`pathVertex:<n>:<component>`), times and ratios (`12:30`, `16:9`) and a LUT's
+base64 colour table in `params.lutData` are fine. Nothing of a refused batch
+is applied or sent to the editor (`400 validation_error`): `details.issue`
+names the operation's index and the field (`args.ops.2.updates.src: …`), never
+the value. Limits and the exact reading:
+[The operations of an edit](../api-integration.md#the-agents-routes).
+
 ---
 
 ### `editor_undo`
@@ -808,7 +828,10 @@ under a neutral name), and at least one of:
   `{ "track_id": "…", "from": 0, "to": 48 }`; they replace this agent's own,
   and `[]` clears them.
 - `edit`: `{ "label": "…", "ops": [ … ], "expect_revision": 7 }`, a batch as
-  `editor_apply_edits` takes it (`expect_revision` is required).
+  `editor_apply_edits` takes it (`expect_revision` is required), its
+  operations held to the same rule: media by id, no address or file path in
+  any field. A refusal names the field in the editor's own spelling
+  (`args.edit.ops.0.item.trackId: …`).
 
 Frames, item ids and track ids are the timeline's own, as
 `editor_get_timeline` gives them. Every text is shown to the person as plain

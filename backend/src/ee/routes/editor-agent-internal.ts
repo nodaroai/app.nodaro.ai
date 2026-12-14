@@ -33,7 +33,7 @@ import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { editorAgentSessions, type SessionStore, type SessionView } from "../lib/editor-agent/sessions.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
 import { editorAgentRuns, type RunStore } from "../lib/editor-agent/run-store.js"
-import { showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
+import { EDITOR_ID_PATTERN, showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
 import { versionExists } from "../lib/editor-agent/project-reads.js"
 import { sessionVersionNumber, sessionVersionView } from "../lib/editor-agent/session-version.js"
@@ -118,6 +118,8 @@ const createBody = z
 /** Where project reads are on: a session may be opened on a version of its project (`session-version.ts`). */
 const createBodyWithVersion = createBody.extend({ version: sessionVersionNumber.optional() }).strict()
 const closeBody = z.object({}).strict()
+/** What opening and closing a session take: read by the guard that no operation reaches a tab unchecked (`op-addresses-guard.test.ts`). */
+export const AGENT_SESSION_BODIES = [createBodyWithVersion, closeBody] as const
 
 /**
  * A file of this deployment's own storage, over https: the tab fetches what it
@@ -169,7 +171,8 @@ const COMMANDS = [
             .min(1)
             .max(MAX_ADD_ITEMS),
           place: z
-            .object({ atSeconds: z.number().finite().min(0), trackId: z.string().min(1).max(64).optional(), newTrack: z.enum(["above", "below"]).optional() })
+            // The tab writes `trackId` into the placement it makes: a track id of the editor's, never anything else.
+            .object({ atSeconds: z.number().finite().min(0), trackId: z.string().max(64).regex(EDITOR_ID_PATTERN).optional(), newTrack: z.enum(["above", "below"]).optional() })
             .strict()
             .optional(),
           label: label.default("Add media"),
@@ -192,6 +195,8 @@ const COMMANDS = [
     .strict(),
 ] as const
 const commandBody = z.discriminatedUnion("kind", [...COMMANDS, z.object({ kind: z.literal("show"), args: showArgs }).strict()])
+/** Every command an agent may send a tab, as the route reads it: read by the guard that no operation reaches a tab unchecked (`op-addresses-guard.test.ts`). */
+export const AGENT_COMMAND_BODY = commandBody
 /** Where crews are off there is no show: a show is refused as any kind the route does not know (400), as before shows existed. */
 const commandBodyWithoutShow = z.discriminatedUnion("kind", [...COMMANDS])
 

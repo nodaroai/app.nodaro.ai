@@ -21,6 +21,12 @@
  *
  * No call waits longer than `HARD_CAP_MS`.
  *
+ * Before anything else, `send` reads the operations a command carries (an
+ * `apply`'s, a `show`'s edit's) for an address or a file path, as the routes'
+ * schema did (`op-addresses.ts` `opsProblemOfCommand`), and throws
+ * `validation_error` for one: whatever route built a command, none reaches a
+ * tab with one.
+ *
  * `send` throws only before anything is published (the command was never
  * sent). From the PUBLISH on it answers an outcome, and a refusal says whether
  * it was `withdrawn`: this process took the pending entry back (or never
@@ -48,7 +54,7 @@
  */
 import { randomUUID } from "node:crypto"
 import { createChannelSubscriber, type ChannelSubscriber } from "./channel-subscriber.js"
-import { EditorAgentStoreError, isErrorCode, type Details, type EditorAgentErrorCode } from "./errors.js"
+import { EditorAgentRefusal, EditorAgentStoreError, isErrorCode, type Details, type EditorAgentErrorCode } from "./errors.js"
 import {
   AWAY_END_S,
   HARD_CAP_MS,
@@ -63,6 +69,7 @@ import {
   tabBudgetMs,
   type CommandKind,
 } from "./keys.js"
+import { opsProblemOfCommand } from "./op-addresses.js"
 import { editorAgentSessions, type EditorAgentRedis, type EndedBy, type SessionRecord, type SessionStore } from "./sessions.js"
 import { editorAgentRedis, editorAgentSubscriberConnection } from "./store-client.js"
 
@@ -296,6 +303,9 @@ export function createRelay(deps: {
 
   return {
     async send(record, kind, args, opts) {
+      // No operation with an address or a file path reaches a tab, whichever route built the command.
+      const carried = opsProblemOfCommand(args)
+      if (carried !== null) throw new EditorAgentRefusal("validation_error", { issue: carried })
       const sessionId = record.sessionId
       const budgetMs = Math.max(1, Math.min(opts.budgetMs, HARD_CAP_MS))
       // When the session ends unless the tab comes back: a reload rejoins well before.

@@ -80,7 +80,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
       description:
         `Change the timeline with one batch of the editor's operations (1–${MAX_OPS}). A batch is applied whole or not at all, and is one step in the person's undo history, shown as label. ` +
         "Build the batch from editor_get_timeline and pass expect_revision (required): the revision it returned, or the one your last successful editor_apply_edits or editor_undo returned (if that was null, read again). If the timeline changed since, nothing is applied (revision_changed) and you read it again. " +
-        "editor_get_timeline with with_operations: true lists the operations and their fields; files come in only through editor_add_media. " +
+        "editor_get_timeline with with_operations: true lists the operations and their fields; files come in only through editor_add_media, then by id (placeMedia, addClip): no field may hold an address or a file path. " +
         "Returns the batch_id (keep it: undo names it) and the new revision. " +
         "If the outcome is unclear (outcome_unknown, tab_not_responding), never send the batch again blindly: call editor_get_timeline and look for its batch_id in recent_batches first. " +
         "too_late means nothing was applied: send it again, with expect_revision from a fresh read. " +

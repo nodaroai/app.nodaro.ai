@@ -130,6 +130,8 @@ const ROUTE_NAMES: Readonly<Record<string, string>> = { item_id: "itemId", track
 const TOOL_NAMES: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(ROUTE_NAMES).map(([tool, route]) => [route, tool]))
 /** A route name as a whole word: a path segment (`args.highlights.0.trackId`) or a key a message quotes. */
 const ROUTE_NAME_WORD = new RegExp(`\\b(${Object.keys(TOOL_NAMES).join("|")})\\b`, "g")
+/** Where a path into an edit's operations starts (`args.edit.ops.2`). */
+const OPS_PATH = /\bops\.\d/
 
 /** One level of the agent's arguments in the route's names, with only what the agent gave (a key it left out stays out). */
 const inRouteNames = (value: Readonly<Record<string, unknown>>): Record<string, unknown> =>
@@ -148,7 +150,12 @@ const gestureOf = (g: Gesture): Record<string, unknown> => inRouteNames(g.kind =
 function inToolNames(refusal: EditorRefusal): EditorRefusal {
   const issue = (refusal.details as { issue?: unknown } | undefined)?.issue
   if (refusal.code !== "validation_error" || typeof issue !== "string") return refusal
-  const said = (text: string) => text.replace(ROUTE_NAME_WORD, (name) => TOOL_NAMES[name] ?? name)
+  const renamed = (text: string) => text.replace(ROUTE_NAME_WORD, (name) => TOOL_NAMES[name] ?? name)
+  // An edit's operations are the editor's own, in its own spelling: a path into them (`ops.2.item.trackId`) is left as it is.
+  const said = (text: string) => {
+    const at = text.search(OPS_PATH)
+    return at < 0 ? renamed(text) : renamed(text.slice(0, at)) + text.slice(at)
+  }
   return { ...refusal, message: said(refusal.message), details: { ...(refusal.details as Record<string, unknown>), issue: said(issue) } }
 }
 

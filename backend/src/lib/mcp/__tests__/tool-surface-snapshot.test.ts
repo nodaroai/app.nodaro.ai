@@ -2517,12 +2517,15 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 //   version and says what each of its five outcomes means (666 B).
 // - All three on: the sixteen tools, 30_180 B (2026-12-14), the largest still
 //   editor_show.
-const EDITOR_SESSION_TOOLS_BYTES = 11_715 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_517 + 85
-const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_276 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_078 + 85
-const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 15_817 + 85
-const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_180 + 85
+// - Every state grew by 79 B on 2026-12-14: editor_apply_edits (2_709 B) says
+//   no field of an operation may hold an address or a file path, and that
+//   files are placed by id (11_794, 19_596, 18_355, 26_157, 15_936, 30_299 B).
+const EDITOR_SESSION_TOOLS_BYTES = 11_794 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_596 + 85
+const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_355 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_157 + 85
+const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 15_936 + 85
+const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_299 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([

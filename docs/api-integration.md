@@ -10495,7 +10495,8 @@ app (Nodaro's sign-in for apps). Every call is checked:
 | `GET` | `/v1/editor-agent/internal/projects/:id` | `?version&withFile` (only where project reads are on) | `{ projectId, name, revision, updatedAt, openInTab, versions, versionsMore?, content: { version, media, mediaMore?, file?, removedAddresses? } }` |
 
 Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
-expectRevision }` (`expectRevision` is required: the revision the batch was
+expectRevision }` (`ops` hold no address and no file path, see **The
+operations of an edit** below; `expectRevision` is required: the revision the batch was
 built on, so a batch sent twice cannot land twice; the server adds the
 `batchId` the edit is undone and found by, and answers it), `undo { batchId, agent? }` (`batchId` is required:
 the `batchId` the `apply` answered; the tab undoes that batch only while it is
@@ -10505,7 +10506,8 @@ which means it was undone already), `add_media { items: [{ assetId, url, name,
 mime, nameFrom?, madeName? }], place?, label, agent }` (the server adds the
 `requestId` the tab reports the import on, and answers `renamed` for files it
 added under their made name; each `url` is an `https` file of the deployment's
-own storage; see **An added file's name** below), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
+own storage, and `place.trackId` one of the editor's track ids, letters,
+digits, `_` and `-`; see **An added file's name** below), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
 12 times; the answer adds `urls`, `sheetUrl`, `expiresAt` and the sheet, or
 the single frame, as `image: { mimeType, data }`). `agent` is a short id
 (lowercase letters, digits and dashes) and defaults to `agent`. An `agent`
@@ -10574,6 +10576,53 @@ extension outside the list (".jfif", ".wma", ".bmp", ".json", ".pdf") or a
 dotted stem ("final.cut.mov"); four numbers joined by dots ("2.0.1.3"); and
 Japanese text with no space or bracket after a file name ("intro.movを…").
 Write such a word with a space ("Dr. Smith", "final cut.mov").
+
+**The operations of an edit.** The `ops` of an `apply`, and of a show's
+`edit`, are read whole before anything reaches the tab, every key and every
+string at every depth, whatever field it sits in. They name media only by
+their ids in the editor's media: a file is added with `add_media`, then placed
+with `placeMedia` or `addClip` by its `mediaId` (or the `ref` it was added
+under). Refused, and the whole batch with it, with nothing sent to the tab:
+
+- these fields, whatever they hold (even nothing or a bare file name):
+  `src`, `audioSrc`, `thumbnailUrl`, `thumbnail`, any field whose name begins
+  with `reverseConform`, `src`, `url`, `uri` or `href`, and any whose name
+  ends in `Src`, `Srcset`, `Url`, `Uri`, `Href` or `Path` (in any case, also
+  with `_` or `-`: `preview_src`, `imageURI`), with or without a plural `s`;
+- a key or a string that is or holds an address or a file path: a scheme (a
+  word straight before a colon with something other than a space after it,
+  such as `https:`, `data:`, `blob:x` or `name:value`, and anything that starts
+  `javascript:`, `vbscript:` or `data:`), `//`, a backslash, CSS `url(`, an
+  IPv6 address, an IPv4 address written with a hex or octal part or as one hex
+  number, `user@host`, `localhost`, a path (a word with a slash, other than a
+  slash alone, a slash between numbers such as `24/7` or `1/2/2024`, or one
+  slash between two runs of letters and digits such as `and/or`, `A/B` or
+  `Q1/Q2`), or a web address as **Text the person is shown** reads one. Each
+  is also read with its ASCII percent escapes and character references
+  decoded, and as a URL parser reads it (width forms undone, invisible
+  characters, tabs and line breaks dropped).
+
+The editor's own ids written with a colon (an effect's keyframe property
+`effect:<type>:<effect id>:<parameter>`, `pathVertex:<n>:<component>`, a lottie
+slot's override key `s:<slot id>`), times and ratios (`12:30`, `16:9`), a LUT
+effect's colour table as base64 in `params.lutData`, and ordinary punctuation
+are fine. Known limits, which refuse some ordinary text: a word, a colon and
+a word with no space ("Title:Main", "re:invent"), and every limit of **Text
+the person is shown** above ("Mr.Smith", "Node.js", "final.cut.mov"); `//`
+("Intro // Outro") and a backslash anywhere; a path's shape ("S/M/L",
+"a.m./p.m.", "H.264/HEVC"); a letter or digit straight before "@"
+("meet@noon"); "localhost"; two colons after a hex digit ("Type::Name");
+and, as a whole value, "127" with one or two more numbers after a dot
+("127.5"). Write such a text with a space ("Title: Main", "S, M, L",
+"a.m. or p.m."). A batch is read to at most 32 levels deep, 250,000 values, a key of
+128 characters, a text of 16,384 characters (a colour table of 262,144),
+1,048,576 characters of keys and texts in all, and 524,288 characters of
+different keys and texts; past any of them it is refused too. A refusal is
+`400 validation_error`, its `details.issue` naming the operation by its index
+and the field by its path (`args.ops.2.updates.src: …`, or the object holding
+a key that is refused), never the value. The tab reads the batch again before
+the editor sees it and refuses one the server let through
+(`422 address_in_operation`, `details.index` and `details.field`).
 
 **An added file's name.** Each `add_media` item's `name` is the name the
 editor shows in its media, and its `nameFrom` says whose it is. A name the
