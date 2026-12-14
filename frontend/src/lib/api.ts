@@ -8958,11 +8958,16 @@ export interface WorkflowTrigger {
 /**
  * Internal helper for simple API requests that follow the standard
  * fetch -> check ok -> throwApiError -> return json pattern.
+ *
+ * `body` is the value itself: the helper encodes it. Its type is `object` so
+ * that an already-encoded string does not compile. Encoded a second time, it
+ * reaches the route as a JSON string, which the route's schema refuses
+ * ("expected object, received string").
  */
 async function apiRequest<T>(
   path: string,
   errorMessage: MessageKey,
-  opts?: { method?: string; body?: unknown; skipAuth?: boolean; signal?: AbortSignal },
+  opts?: { method?: string; body?: object; skipAuth?: boolean; signal?: AbortSignal },
 ): Promise<T> {
   const headers: Record<string, string> = opts?.skipAuth ? {} : { ...(await getAuthHeaders()) }
   if (opts?.body !== undefined) headers["Content-Type"] = "application/json"
@@ -9465,7 +9470,7 @@ export function addWorkflowCollaborator(
   return apiRequest<{ data: WorkflowCollaborator }>(
     `/v1/workflows/${encodeURIComponent(workflowId)}/collaborators`,
     "apiErr.shareTheWorkflow",
-    { method: "POST", body: JSON.stringify({ ...target, role }) },
+    { method: "POST", body: { ...target, role } },
   )
 }
 
@@ -9477,7 +9482,7 @@ export function updateWorkflowCollaborator(
   return apiRequest<{ data: WorkflowCollaborator }>(
     `/v1/workflows/${encodeURIComponent(workflowId)}/collaborators/${encodeURIComponent(userId)}`,
     "apiErr.changeTheRole",
-    { method: "PATCH", body: JSON.stringify({ role }) },
+    { method: "PATCH", body: { role } },
   )
 }
 
@@ -9503,7 +9508,7 @@ export function setWorkflowVisibility(
   return apiRequest(
     `/v1/workflows/${encodeURIComponent(workflowId)}`,
     "apiErr.changeWhoCanSeeThis",
-    { method: "PATCH", body: JSON.stringify({ visibility }) },
+    { method: "PATCH", body: { visibility } },
   )
 }
 
@@ -14206,7 +14211,7 @@ export async function fetchVideoRemakeDefaults(): Promise<VideoRemakeDefaultsVie
 export async function saveVideoRemakeDefaults(defaults: VideoRemakeDefaults): Promise<VideoRemakeDefaultsView> {
   return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.saveNodaroMotion", {
     method: "PUT",
-    body: JSON.stringify({ defaults }),
+    body: { defaults },
   })).data
 }
 
