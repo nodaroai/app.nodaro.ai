@@ -481,6 +481,17 @@ describe("what one account may read", () => {
     // A read without the file is not one of them.
     expect((await get(t, `/v1/editor-agent/internal/projects/${p.id}`)).statusCode).toBe(200)
   })
+
+  it("a malformed project id is refused as one that does not exist, before it is counted: it costs nothing", async () => {
+    const t = await projectsApp()
+    const p = savedProject(ENVELOPE)
+    for (let n = 0; n < PROJECT_READS_PER_MINUTE + 5; n++) {
+      const res = await get(t, `/v1/editor-agent/internal/projects/not-a-uuid?withFile=true`)
+      expect([res.statusCode, res.json().error.code], `${n}`).toEqual([404, "project_not_found"])
+    }
+    // Every read and every file read of the minute is still there.
+    for (let n = 0; n < PROJECT_FILE_READS_PER_MINUTE; n++) expect((await get(t, `/v1/editor-agent/internal/projects/${p.id}?withFile=true`)).statusCode, `${n}`).toBe(200)
+  })
 })
 
 describe("logs", () => {

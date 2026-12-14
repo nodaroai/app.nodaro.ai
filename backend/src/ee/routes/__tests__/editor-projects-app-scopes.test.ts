@@ -22,8 +22,11 @@ import {
  * routes: `editor:read` to read, `editor:write` with it to change anything,
  * the editor scopes a person grants only on the consent screen. A library
  * scope (`assets:*`), or any other scope a client gets without that click,
- * opens none of them. A person's own session, their personal API key and the
- * MCP server's internal hop are not scope-checked, and are unchanged.
+ * opens none of them. A person's own session and their personal API key are
+ * not scope-checked, and are unchanged. A request on the internal lane, which
+ * carries no app token, finds no route, the MCP server's hop or any other
+ * (`refuseTheInternalLane`; every route, through `mcpInject` itself and
+ * unmarked: `editor-projects-internal-lane.test.ts`).
  */
 
 beforeEach(startApp)
@@ -201,8 +204,14 @@ describe("who reaches the editor-project routes", () => {
     expectAnswered(await sendAll({ kind: "api_token" }))
   })
 
-  it("the MCP server's internal hop reaches every route, as before", async () => {
-    expectAnswered(await sendAll({ kind: "internal" }))
+  it.each([
+    ["an internal request with no mark", { kind: "internal" }],
+    ["the MCP server's internal hop", { kind: "mcp" }],
+  ] as const)("%s finds no route, on every route, and changes nothing", async (_label, caller) => {
+    for (const r of await sendAll(caller)) {
+      expect(r.status, r.label).toBe(404)
+      expect(r.changed, r.label).toBe(false)
+    }
   })
 
   it("an app holding only assets:read and assets:write is refused every route, naming editor:read, and changes nothing", async () => {

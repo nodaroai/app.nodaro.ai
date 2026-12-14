@@ -71,8 +71,8 @@
   },
   "cloud/every-scope+projects": {
     "tools": 281,
-    "bytes": 609645,
-    "sha256": "b9e18afdf7402377f0aafe463a45b000ef90e96556947673c4ff14a79d1ee275"
+    "bytes": 609685,
+    "sha256": "fe0920a19e9a9b8241271145c8d3503c750368c0079bcdb77dd3f66a03674a61"
   },
   "cloud/all+projects": {
     "tools": 262,
@@ -86,7 +86,7 @@
   },
   "cloud/every-scope+crew+runs+projects": {
     "tools": 287,
-    "bytes": 624018,
-    "sha256": "af64161bce664980f61aad34e51a90fc996be9eb337b70c0ebfee4af4d56bdfe"
+    "bytes": 624058,
+    "sha256": "cb2f2f48d84267345fd84f20b5af6b0ae96f0c697c297d4e000c47c0ee870bb1"
   }
 }

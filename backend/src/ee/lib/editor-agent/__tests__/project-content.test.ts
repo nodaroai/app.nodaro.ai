@@ -95,6 +95,26 @@ const ADDRESSES = [
   "evil॰com",
   "evil٫com",
   "evil˙com",
+  // Bullets and dot-like word marks inside a word run, also behind an invisible character, and as an IPv4's dots.
+  "evil•com",
+  "evil●com",
+  "evilᐧcom",
+  "evil་com",
+  "evil๏com",
+  "evil\u200B•com",
+  "nas•local",
+  "1•2•3•4",
+  // ...with a combining mark set on the mark.
+  "evil•\u0301com",
+  "evil●\u0323com",
+  "evil๏\u0E31com",
+  "evil་\u0F71com",
+  "evilᐧ\u0301com",
+  // Another script's combining mark set on a Latin letter or a digit between two word runs, which no spelling uses.
+  "evil\u05C5com",
+  "evil\u093Ccom",
+  "evil\u0E31com",
+  "127\u05C50\u05C50\u05C51",
   // A media type that carries a host in its vendor tree.
   "application/vnd.pub-x.r2.dev",
   // Dots written or spoken.
@@ -190,6 +210,21 @@ const PLAIN = [
   "Studio · Live",
   "Live ・ Studio",
   "x ∙ y",
+  // A bullet with a space beside it is a list's or a title's, whatever words it sits between; a script's own word marks stay.
+  "Studio • Live",
+  "• Intro • Live • Credits",
+  "Setlist\n• Intro\n• Live",
+  "Intro ● Live",
+  "A/B testing • Live",
+  "Take 1•2",
+  "བོད་སྐད་",
+  "๏ สวัสดีครับ",
+  "ᑕᐧᐁ ᓂᐦᐃ",
+  // The shared accents and a script's own marks stay a letter's, uncomposed ones included (Turkish, Yoruba, Church Slavonic).
+  "i\u0307stanbul",
+  "\u1EB9\u0301k\u1ECD\u0301",
+  "гдⷭ҇ь",
+  "Hello\u0301World",
   // A full stop with a space after it only is a sentence's, whatever word follows (left so on purpose).
   "evil. com",
   // Two and three part decimal numbers stay: the editor writes version numbers so.
@@ -266,6 +301,8 @@ describe("what may stay", () => {
       "d41d8cd98f00b204e9800998ecf8427e",
       "a/b/c",
       "evil dot com",
+      "evil•com",
+      "• item",
       "k".repeat(257),
     ]) {
       expect(keyMayStay(key), key).toBe(false)
@@ -277,6 +314,100 @@ describe("what may stay", () => {
     expect(shownText("Promo cut")).toBe("Promo cut")
     expect(shownText("Promo for www.shop.example")).toBeNull()
     expect(shownText(42)).toBeNull()
+  })
+})
+
+/** A text's first `n` characters (code points), as a name is cut. */
+const firstChars = (text: string, n: number) => Array.from(text).slice(0, n).join("")
+
+describe("a name cut to its length", () => {
+  /** Media file extensions whose first letters end a host's name once a cut takes the rest ("evil.mp4" cut to "evil.mp"). */
+  const EXTENSIONS = [".mp4", ".mp3", ".mov", ".png", ".jpg", ".jpeg", ".gif", ".webm", ".wav", ".ttf", ".otf", ".woff", ".woff2", ".txt", ".cube", ".lut", ".csv", ".json"]
+
+  it.each(EXTENSIONS)("a long name ending in a host's word and %s is never shown cut to the bare host", (extension) => {
+    for (let length = 119; length <= 123; length++) {
+      const name = `${("a ".repeat(100) + "see evil").slice(-(length - extension.length))}${extension}`
+      expect(Array.from(name)).toHaveLength(length)
+      // The whole name may stay: a media file's, or a file type's, name.
+      expect(mayStay(name), name).toBe(true)
+      const shown = shownText(name)
+      expect(shown, `${length}: ${name}`).not.toBeNull()
+      expect(name.startsWith(shown!), `${length}`).toBe(true)
+      expect(Array.from(shown!).length).toBeLessThanOrEqual(AGENT_TEXT_MAX_CHARS)
+      expect(mayStay(shown!), `${length}: ${JSON.stringify(shown!.slice(-16))}`).toBe(true)
+      // Where the plain cut would end in part of the extension, the name is shortened before its dot.
+      if (Array.from(name).length > AGENT_TEXT_MAX_CHARS && !mayStay(firstChars(name, AGENT_TEXT_MAX_CHARS))) expect(shown!.endsWith("see evil"), shown!.slice(-16)).toBe(true)
+    }
+  })
+
+  it("an ordinary long media file's name is still shown: cut, and shortened at a word when the cut would end in part of its extension", () => {
+    const words = "Family holiday at the lake, day three, morning swim and breakfast on the deck with grandma and the kids, take 2, "
+    // 116 characters and ".mp4": shown whole.
+    const whole = `${firstChars(words.repeat(2), 112)}clip.mp4`
+    expect(Array.from(whole)).toHaveLength(AGENT_TEXT_MAX_CHARS)
+    expect(shownText(whole)).toBe(whole)
+    // 117 and ".mp4": the cut would end ".mp", so it ends at the word before the dot.
+    const stem = `${firstChars(words.repeat(2), 113)}clip`
+    expect(shownText(`${stem}.mp4`)).toBe(stem)
+    // A cut that passes as it is, the start of a long name, is shown exactly as before.
+    const long = `${"Interview with the director about the making of the film, ".repeat(3)}final.mp4`
+    expect(mayStay(firstChars(long, AGENT_TEXT_MAX_CHARS))).toBe(true)
+    expect(shownText(long)).toBe(firstChars(long, AGENT_TEXT_MAX_CHARS))
+  })
+
+  it("is null, and shows nothing, when nothing short enough may stay", () => {
+    expect(shownText(`${"x".repeat(AGENT_TEXT_MAX_CHARS - 4)}-localhost-x`)).toBeNull()
+    expect(shownText(`${"x".repeat(AGENT_TEXT_MAX_CHARS - 2)}.com${"y".repeat(20)}`)).toBeNull()
+  })
+
+  /** Pieces a name is made of, the hostile ones among them: dots and their look-alikes, schemes, numeric hosts, invisible and astral characters. */
+  const PIECES = [
+    "a", "word", "see", "evil", "com", "local", "mp4", "mp", "web", "jp", " ", "  ", "-", "_", ".", "..", "．", "﹒", "․", "。", "…", "·", "∙",
+    "•", "●", "ᐧ", "་", "๏", "᠃", "˙", ".mp4", ".mov", ".webm", ".jpeg", ".ttf", ".cube", ".json", "https:", "http", "://", "/", "\\", "@",
+    "dot", " dot ", " . ", "[.]", "(dot)", "0x7f", "127", "0", "1", "192.168", ".0.1", "2130706433", "localhost", "local", "nas", "​",
+    "́", "𝐞", "😀", "é", "ש", "日本", "A/B", "1/2", ":", "%2e", "&#46;",
+  ]
+
+  it("whatever it shows, the allowlist passes, starts the whole, and is at most the length; a name refused whole shows nothing (property, 6,000 names)", () => {
+    let cutAndShortened = 0
+    for (let seed = 1; seed <= 6_000; seed++) {
+      const random = prng(seed)
+      const pick = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)]!
+      // A run of plain words to near the cut, then, around it, hostile pieces, or a file's name whose extension the cut splits.
+      let name = ""
+      const hostile = random() < 0.5
+      const lead = hostile ? 100 + Math.floor(random() * 22) : 108 + Math.floor(random() * 10)
+      while (Array.from(name).length < lead) name += pick(["a ", "word ", "clip ", "take ", "x", "é ", "日本 ", "𝐞 ", "😀 "])
+      name = firstChars(name, lead)
+      if (hostile) {
+        const tail = 1 + Math.floor(random() * 8)
+        for (let n = 0; n < tail; n++) name += pick(PIECES)
+      } else {
+        name += `${pick(["", " ", "-", "_"])}${pick(["evil", "nas", "x", "see evil", "𝐞vil", "dot com", "a.b", "1.2", "ש"])}${pick(EXTENSIONS)}${pick(["", " take 2", " (1)", "\u200B"])}`
+      }
+      const shown = shownText(name)
+      const cut = firstChars(name, AGENT_TEXT_MAX_CHARS)
+      if (!mayStay(name)) {
+        expect(shown, `seed ${seed}`).toBeNull()
+        continue
+      }
+      if (Array.from(name).length <= AGENT_TEXT_MAX_CHARS) {
+        expect(shown, `seed ${seed}`).toBe(name)
+        continue
+      }
+      if (mayStay(cut)) {
+        // An ordinary cut is shown as it always was.
+        expect(shown, `seed ${seed}`).toBe(cut)
+        continue
+      }
+      cutAndShortened++
+      if (shown === null) continue
+      expect(name.startsWith(shown), `seed ${seed}`).toBe(true)
+      expect(Array.from(shown).length, `seed ${seed}`).toBeLessThan(AGENT_TEXT_MAX_CHARS)
+      expect(mayStay(shown), `seed ${seed}: ${JSON.stringify(shown.slice(-20))}`).toBe(true)
+    }
+    // Anti-vacuity: many names passed whole and needed a shorter cut.
+    expect(cutAndShortened).toBeGreaterThan(200)
   })
 })
 
@@ -507,9 +638,21 @@ describe("the content an agent is told", () => {
     expect(content.removedAddresses).toBe(2)
   })
 
+  it("passes a media item's type only when the allowlist passes it: a vendor tree that names a host is not passed", () => {
+    const media = {
+      m1: { ref: "r", name: "a.mov", type: "application/vnd.pub-x.r2.dev", assetUrl: "x" },
+      m2: { ref: "r", name: "b.mov", type: "application/vnd.evil.com", assetUrl: "x" },
+      m3: { ref: "r", name: "c.mov", type: "application/prs.nas.local", deviceOnly: true },
+      m4: { ref: "r", name: "d.xls", type: "application/vnd.ms-excel", deviceOnly: true },
+      m5: { ref: "r", name: "e.mov", type: "Video/QuickTime", deviceOnly: true },
+    }
+    const content = agentProjectContent({ format: 1, projectJson: {}, media }, { withFile: false, fileMaxBytes: 96 * 1024 })
+    expect(content.media?.map((m) => [m.mediaId, m.type])).toEqual([["m1", null], ["m2", null], ["m3", null], ["m4", "application/vnd.ms-excel"], ["m5", "video/quicktime"]])
+  })
+
   it("lists at most 50 media items and counts the rest", () => {
     const media = Object.fromEntries(Array.from({ length: AGENT_MEDIA_LISTED_MAX + 7 }, (_, n) => [`m${String(n).padStart(3, "0")}`, { ref: "r", name: `clip ${n}.mp4`, type: "video/mp4", deviceOnly: true }]))
-    const content = agentProjectContent({ format: 1, projectJson: {}, media }, { withFile: false, fileMaxBytes: 1 })
+    const content = agentProjectContent({ format: 1, projectJson: {}, media }, { withFile: false, fileMaxBytes: 96 * 1024 })
     expect(content.media).toHaveLength(AGENT_MEDIA_LISTED_MAX)
     expect(content.mediaMore).toBe(7)
   })

@@ -11235,14 +11235,15 @@ Otherwise a string of the file is kept only when it is one of these:
   - a web address as **Text the person is shown** reads one (a bare media file
     name is plain text), also once a dot written out ("example[.]com",
     "example ( . ) com", "example<dot>com", "example |.| com") or a look-alike
-    of one is read as a dot;
+    of one is read as a dot. A bullet (`•`, `●`) or a script's dot-like word
+    mark (`ᐧ`, `་`, `๏`) straight between two words ("example•com"), and a
+    combining mark of another script set on a letter between two words, are
+    read as a dot too;
   - a host's name (a registrable domain, or a name on a private network such
     as `nas.local` or `db.internal`) once a spoken dot ("example dot com",
     "nas dot local"), a full stop with spaces before it ("example . com") or a
     look-alike of one with spaces beside it ("example 。 com",
-    "example ∙ com") is read as a dot. "polka dot dress", "the end . Then",
-    "Hello. World" and "example. com" (a space after the full stop only: a
-    sentence's) and a middle dot between words ("Studio · Live") stay.
+    "example ∙ com") is read as a dot.
 
 A key of the file is read as a string is, and a key holding any dot is
 withheld. The editor writes no dotted key, and a dotted name can be a host's on
@@ -11264,29 +11265,37 @@ same shape:
   domain's name ("the end . Now", "It works . It is");
 - a word, a colon and a word ("Title:Main" is also a custom scheme's address);
 - a dotted word ("Mr.Smith" or "St.Louis" is also a host's name on a private
-  network);
+  network), and a bullet straight between two words ("Rock•Pop");
 - "Visit example.com", or "logo@2x.png";
 - a file name with any other extension;
 - a long CamelCase name;
 - an eight to ten digit number.
 
+No check of one string at a time can recognise every way of writing an
+address. Numbers in the file (JSON numbers) are passed on as they are.
+
 An agent that needs every word opens a session and reads the timeline. A name,
-a version's label or author, or a file's name that is not kept is answered
-`null`.
+a version's label or author, or a file's name or type that is not kept is
+answered `null`. A name that is kept is cut to 120 characters, and the cut is
+read again: one that would not be kept is shortened at a space or a dot until
+it would be (`null` when nothing is left).
 
 The file is at most 96 KB of JSON once its addresses are removed, a removed key
-counting as if it had stayed. What a file costs to read is bounded too: the
-reader counts each key and string before it reads it, and reads at most
-393,216 characters of keys and strings (four times the cap's bytes, counted in
-characters), however much is withheld. Either
-limit answers `413 file_too_large` (`details: { limit }`) as soon as it is
-passed, and the project can still be read without the file.
+counting as if it had stayed. What a read costs is bounded too: the reader
+counts each key and string before it reads it, and one read reads at most
+393,216 characters (four times the cap's bytes, counted in characters) of the
+media list's ids, names and asset ids and the file's keys and strings
+together, however much is withheld. The media list is read first; once the
+bound is spent there, the media not read are counted in `mediaMore`. Either
+limit answers `413 file_too_large` (`details: { limit }`) as soon as the file
+passes it, and the project can still be read without the file.
 
 **What one account may read**, counted on each server instance (the limiter
 keeps its counts in each process). Lists and reads together, 60 a minute; of
 those, reads with `version` or `withFile`, 10 a minute
 (`429 projects_rate_limited`, `details: { retryAfterSeconds, scope }`, with a
-`Retry-After` header). A refused request counts too.
+`Retry-After` header). A refused request counts too, except one refused for its
+query or for a malformed project id, which is refused before it is counted.
 
 A read of the stored content runs one at a time per account, from its first
 storage read to its last job, and is waited for up to 3 seconds, then
@@ -11341,11 +11350,11 @@ editor restores it as its own History does, then pairs.
 
 The tab says what the person chose with its pairing:
 
-- `versionOutcome` is `restored`, `kept_latest` or `not_restored` (the restore
-  was refused).
-- `not_restored` may carry `versionReason`: `storage_full`, `held_elsewhere`
-  (another tab held the project and the person did not take it over) or
-  `failed`.
+- `versionOutcome` is `restored`, `kept_latest` or `not_restored` (the tab
+  did not confirm a restore of this version; one may still have landed).
+- `not_restored` may carry `versionReason`, when it is known: `storage_full`,
+  `held_elsewhere` (another tab held the project and the person did not take
+  it over) or `failed`. There is none when the project has no such version.
 - The pairing names the version the page asked the person about (`version`, a
   whole number from 1). The outcome is kept only when that is the version the
   session was opened on. Without it, or with another number, the outcome is
@@ -11362,9 +11371,11 @@ The tab says what the person chose with its pairing:
 The session view then carries `version: { asked, outcome, reason? }`. `outcome`
 is one of those three, `pending` until a tab has paired, or `unknown` when a tab
 paired without saying (an editor older than version links opens the latest and
-says nothing), and `unknown` stays `unknown`. **`pending` and `unknown` mean
-nothing is known to have been restored:** the agent reads the timeline to see
-what is open, and never acts as if the version were restored.
+says nothing), and `unknown` stays `unknown`. **Only `restored` says the
+version was restored.** `pending` and `unknown` mean nothing is known to have
+been restored, and `not_restored` that the tab did not confirm a restore: the
+agent reads the timeline to see what is open, never acts as if the version
+were restored, and does not simply ask for the restore again.
 
 ### Errors
 

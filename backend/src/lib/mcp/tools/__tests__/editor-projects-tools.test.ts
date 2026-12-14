@@ -113,9 +113,10 @@ const OTHER_FEATURES: ReadonlyArray<readonly EditorAgentFeature[]> = [[], ["crew
 const OUTCOMES =
   "pending: no tab has connected yet (the link not opened, or the person still choosing or restoring): read again before assuming anything; " +
   "restored: they restored it, and the tab holds that version; kept_latest: they kept the latest; " +
-  "not_restored: the restore failed (reason, when given: storage_full, held_elsewhere or failed), and the latest stays; unknown: the tab connected without saying, and it stays unknown. " +
+  "not_restored: the tab did not confirm the restore, which may still have landed (reason when known: storage_full, held_elsewhere or failed; none if the project lacks that version): do not just ask for it again; " +
+  "unknown: the tab connected without saying, and it stays unknown. " +
   "Every outcome but pending is final. " +
-  "Only restored means a restore happened: never assume one, and read the timeline (editor_get_timeline) before you edit"
+  "Only restored says a restore happened: never assume one, and read the timeline (editor_get_timeline) to see what is open before you edit"
 
 describe("where project reads are off (EDITOR_AGENT_FEATURES without projects)", () => {
   it.each(OTHER_FEATURES)("with %j on, neither tool exists for any grant, and open_editor_session and get_editor_session read exactly as before", async (...features) => {
@@ -156,7 +157,7 @@ describe("with project reads on", () => {
     expect((open.inputSchema as { properties: Record<string, unknown> }).properties.version).toMatchObject({ type: "integer", minimum: 1, maximum: 2_147_483_647 })
     expect(open.description).toMatch(/version \(with project_id; a number from get_editor_project's versions\) only asks: opening the link, the person chooses to restore that version or keep the latest/)
     expect(open.description).toContain(
-      "Read version.outcome in get_editor_session: only restored means the tab holds that version (pending: read again; kept_latest, not_restored, unknown: it does not as far as you can know). Never assume a restore: read the timeline.",
+      "Read version.outcome in get_editor_session: only restored means the tab holds that version (pending: read again). Never assume a restore: read the timeline.",
     )
     const view = listed.find((t) => t.name === "get_editor_session")!.description!
     expect(view).toBe(SESSION_OFF.replace("can_edit, and", `can_edit, version (a session opened on a version: asked, outcome and, when not_restored, reason; ${OUTCOMES}), and`))

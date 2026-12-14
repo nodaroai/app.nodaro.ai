@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { rateLimitKeyGenerator } from "../../lib/rate-limit-key.js"
-import { editorProjectReadScope, editorProjectWriteScope } from "../lib/editor-projects/app-scopes.js"
+import { editorProjectReadScope, editorProjectWriteScope, refuseTheInternalLane } from "../lib/editor-projects/app-scopes.js"
 import { createEditorProjectGates, type EditorProjectGates } from "../lib/editor-projects/gates.js"
 import { failureOf, refuse, sendEditorProjectError } from "../lib/editor-projects/errors.js"
 import { EDITOR_PROJECT_EXPOSED_HEADERS, REVISION_HEADER, VERSION_HEADER } from "../../lib/editor-project-headers.js"
@@ -129,6 +129,8 @@ async function readVersionFile(req: FastifyRequest, reply: FastifyReply, userId:
 }
 
 export async function editorProjectRoutes(app: FastifyInstance) {
+  // Every route here and in the plugins registered below, present and future: the internal lane finds none (app-scopes.ts).
+  app.addHook("preHandler", refuseTheInternalLane)
   // This registration's own: one instance of the routes, one set of per-user turns and cut counts.
   const gates: EditorProjectGates = createEditorProjectGates({ max: CUT_RATE_LIMIT.max, windowMs: CUT_WINDOW_MS })
   // OAuth app tokens need the consent-only editor scopes (app-scopes.ts): reads editor:read,

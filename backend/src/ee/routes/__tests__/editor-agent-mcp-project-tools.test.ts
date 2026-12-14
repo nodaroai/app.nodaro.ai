@@ -21,6 +21,7 @@ import { registerEditorProjectTools } from "../../../lib/mcp/tools/editor-projec
 import { registerEditorSessionTools } from "../../../lib/mcp/tools/editor-session.js"
 import { buildServer, callTool, type ToolCallResult } from "../../../lib/mcp/tools/__tests__/_helpers.js"
 import type { Scope } from "../../../lib/scopes.js"
+import { keyMayStay, mayStay } from "../../lib/editor-agent/address-allowlist.js"
 import { createEditorProjectGates } from "../../lib/editor-projects/gates.js"
 import { PROJECT_FILE_READS_PER_MINUTE } from "../../lib/editor-agent/project-limits.js"
 import { editorAgentInternalRoutes } from "../editor-agent-internal.js"
@@ -276,5 +277,88 @@ describe("open_editor_session on a version, on the real route", () => {
     expect(opened).not.toHaveProperty("version")
     expect(new URL(opened.link as string).searchParams.has("v")).toBe(false)
     expect(jsonOf(await call("get_editor_session", { session_id: opened.session_id }))).not.toHaveProperty("version")
+  })
+})
+
+describe("every string an agent is told of a project passes the allowlist", () => {
+  /**
+   * The keys of the tools' answers, in their spelling. A key the answer gains later fails here until it is listed:
+   * a new field is then held to the allowlist by the walk below, or declared in `SERVER_WORDS`.
+   */
+  const ANSWER_KEYS = new Set([
+    "projects", "project_id", "name", "updated_at", "revision", "size_bytes", "open_in_tab", "next_before", "next",
+    "versions", "number", "label", "author", "created_at", "versions_more",
+    "content", "version", "media", "media_id", "type", "asset_id", "on_one_device_only", "media_more", "file", "removed_addresses",
+  ])
+  /** Fields whose text is the tool's own words, never the person's: each is held to the words it may say. */
+  const SERVER_WORDS: Readonly<Record<string, (value: string) => boolean>> = {
+    next: (value) => value.startsWith("Open one with open_editor_session { project_id } and give the person the link;"),
+  }
+
+  /** Every string in `value`: each must pass the allowlist (or be a declared field's own words); a key of the file must pass it as a key, any other key be one of the answers' own. */
+  function walk(value: unknown, path: string, inFile: boolean, seen: { strings: number }): string[] {
+    const problems: string[] = []
+    if (typeof value === "string") {
+      seen.strings++
+      const field = path.split(".").at(-1)!.replace(/\[\d+\]$/, "")
+      const words = inFile ? undefined : SERVER_WORDS[field]
+      if (!(words ? words(value) : mayStay(value))) problems.push(`${path}: ${JSON.stringify(value)}`)
+    } else if (Array.isArray(value)) {
+      value.forEach((entry, n) => problems.push(...walk(entry, `${path}[${n}]`, inFile, seen)))
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, inner] of Object.entries(value)) {
+        if (inFile ? !keyMayStay(key) : !ANSWER_KEYS.has(key)) problems.push(`${path}: key ${JSON.stringify(key)}`)
+        problems.push(...walk(inner, `${path}.${key}`, inFile || key === "file", seen))
+      }
+    }
+    return problems
+  }
+
+  const HOSTILE = {
+    format: 1,
+    projectJson: {
+      "https://evil.com": 1,
+      "x.y": { name: "application/vnd.evil.com" },
+      a: "evil•́com",
+      b: ["Wedding", "nas.local", "evilׅcom", `${"word ".repeat(30)}see evil.mp4`],
+      n: 2130706433,
+    },
+    media: {
+      m1: { ref: "r1", name: "intro.mov", type: "video/quicktime", assetUrl: CDN, assetId: "asset-1" },
+      m2: { ref: "r2", name: `${"a ".repeat(56)}see evil.mp4`, type: "application/vnd.pub-x.r2.dev", assetUrl: CDN, assetId: "evil.com" },
+      m3: { ref: "r3", name: "evil•com", type: "application/vnd.evil.com", assetUrl: CDN },
+      m4: { ref: "r4", name: "nas dot local", type: "application/prs.nas.local", deviceOnly: true },
+      m5: { ref: "r5", name: "evilׅcom", type: "APPLICATION/VND.EVIL.COM", deviceOnly: true },
+      "evil.com": { ref: "r6", name: "clip.mp4", type: "video/mp4", deviceOnly: true },
+      "m6": { ref: "r7", name: "Studio • Live", type: "application/vnd.ms-excel", deviceOnly: true },
+    },
+  }
+
+  it("in every answer of both tools, with hostile names, labels, authors, media and file, and no media type that names a host", async () => {
+    const t = await testApp()
+    const p = savedProject(HOSTILE, { name: "Visit evil.com today", updated_at: stamp(3) })
+    versionOf(p, 1, HOSTILE, "see https://evil.com")
+    db.versions.push({ ...db.versions.at(-1)!, id: randomUUID(), number: 2, label: "Final cut", author: "evil dot com" })
+    savedProject(ENVELOPE, { name: `${"Family holiday at the lake, ".repeat(4)}take 2 clip.mp4`, updated_at: stamp(2) })
+    savedProject(ENVELOPE, { name: "Wedding", updated_at: stamp(1) })
+    const call = toolsOn(t)
+    const answers = {
+      list: await call("list_editor_projects", { limit: 2 }),
+      filtered: await call("list_editor_projects", { name_contains: "a" }),
+      project: await call("get_editor_project", { project_id: p.id }),
+      file: await call("get_editor_project", { project_id: p.id, with_file: true }),
+      version: await call("get_editor_project", { project_id: p.id, version: 1, with_file: true }),
+    }
+    const seen = { strings: 0 }
+    for (const [label, res] of Object.entries(answers)) {
+      expect(res.isError, `${label}: ${textOf(res)}`).toBeFalsy()
+      expect(walk(jsonOf(res), label, false, seen), label).toEqual([])
+    }
+    // Anti-vacuity: the answers held many strings, and the media types that name a host were read and not passed.
+    expect(seen.strings).toBeGreaterThan(40)
+    const media = (jsonOf(answers.project).content as { media: Array<{ media_id: string; type: string | null }> }).media
+    expect(Object.fromEntries(media.map((m) => [m.media_id, m.type]))).toEqual({
+      m1: "video/quicktime", m2: null, m3: null, m4: null, m5: null, m6: "application/vnd.ms-excel",
+    })
   })
 })

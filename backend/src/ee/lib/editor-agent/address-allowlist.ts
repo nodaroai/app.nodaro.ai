@@ -51,6 +51,10 @@
  *    ("example 。 com", "example ∙ com") is read as a dot. "Hello. World" (a
  *    full stop with a space after it only) and "polka dot dress" stay, and so
  *    does a middle dot between words ("Studio · Live"), a title's separator.
+ *    A bullet or a script's word mark inside a word run (`WORD_RUN_DOTS`:
+ *    "evil•com") is read as a dot, and so is a combining mark of another
+ *    script set on a Latin, Cyrillic or Greek letter between two word runs
+ *    (`BORROWED_MARKS`), which no spelling of those scripts uses.
  *
  * A KEY is read as a value is, and a key holding any dot is withheld: the
  * editor writes no dotted key (its schema's records are keyed by plain names
@@ -74,6 +78,13 @@
  * version number the editor writes ("0.42.0", "1.0"); four decimal parts are
  * withheld (an IP address). A spoken or spaced dot that makes no host's name
  * stays too ("the end . Then").
+ *
+ * No check of one string at a time can recognise every way of writing an
+ * address; numeric values (JSON numbers) are passed on as they are.
+ *
+ * A name an agent is shown is cut to `AGENT_TEXT_MAX_CHARS` (`shownText`), and
+ * the cut is read again: a shortened name is held to this allowlist as the
+ * whole was, and shortened further at a space or a dot until it passes.
  */
 import { parse as parseDomain } from "tldts"
 import { hasWebAddressInText } from "./shown-text.js"
@@ -111,6 +122,36 @@ const IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu
 const CONTROL_OR_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/gu
 /** Characters that read as a dot to a person, beyond those the editor's own reader knows: read as a dot. */
 const OTHER_DOTS = /[᠃॰٫˙]/g
+/** Bullets ("•", "●") and the word marks of three scripts (Canadian syllabics' final middle dot, the Tibetan tsheg, the Thai fongman), each drawn as a dot. */
+const WORD_RUN_DOT_MARKS = "•●ᐧ་๏"
+const WORD_RUN_DOT_MARK = new RegExp(`[${WORD_RUN_DOT_MARKS}]`, "u")
+/** A Latin, Cyrillic or Greek letter, or a digit: what a host's name, or an IP address, is written in. */
+const HOST_CHARACTER = String.raw`[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}]`
+/**
+ * One of `WORD_RUN_DOT_MARKS` inside a word run: after a letter, mark or digit and before a Latin, Cyrillic or Greek
+ * letter or a digit, combining marks set on it included ("evil•com", "evil•\u0301com", "1•2•3•4"), as a look-alike
+ * dot counts in a text the person is shown. Read as a dot there. Before another script's letter it is that script's
+ * own mark (Tibetan, Cree).
+ */
+const WORD_RUN_DOTS = new RegExp(`(?<=[\\p{L}\\p{M}\\p{N}])[${WORD_RUN_DOT_MARKS}](?=\\p{M}*${HOST_CHARACTER})`, "gu")
+/**
+ * A run of combining marks between two of `HOST_CHARACTER`, once compatibility forms are composed. One that holds a
+ * mark of another script, neither a shared accent (Unicode's Inherited script) nor one of the letter's own script, is
+ * that script's mark set on a Latin, Cyrillic or Greek letter or a digit ("evil\u05C5com", a Hebrew point), which no
+ * spelling of those scripts uses: read as a dot. A run of the shared accents, or of the letter's own script's marks,
+ * is the letter's own (Turkish "i\u0307", Yoruba "\u1EB9\u0301"), and stays a letter.
+ */
+const MARK_RUN = new RegExp(`(?<=${HOST_CHARACTER})\\p{M}+(?=${HOST_CHARACTER})`, "gu")
+const SHARED_MARK = /\p{Script=Inherited}/u
+const SCRIPTS_OF_A_HOST = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u]
+/** Whether a run of marks set on `base` holds a mark of another script than `base`'s, other than a shared accent. */
+function holdsBorrowedMark(base: string, run: string): boolean {
+  const own = SCRIPTS_OF_A_HOST.find((script) => script.test(base))
+  return Array.from(run).some((mark) => !SHARED_MARK.test(mark) && !(own?.test(mark) ?? false))
+}
+/** `text` with every run of marks that holds a borrowed mark (`holdsBorrowedMark`) between two of `HOST_CHARACTER` read as a dot. */
+const BORROWED_MARKS = (text: string): string =>
+  text.replace(MARK_RUN, (run: string, at: number) => (holdsBorrowedMark(Array.from(text.slice(Math.max(0, at - 2), at)).at(-1) ?? "", run) ? "." : run))
 /** A slash, or a look-alike of one, between two digits ("1/2", "30000/1001", "1⁄2"). */
 const DIGIT_SLASH = /(?<=\d)[/⁄∕⧸╱⟋〳](?=\d)/g
 /**
@@ -258,8 +299,10 @@ export function passesPatterns(text: string): boolean {
   }
   // A written-out or spoken dot ("example(dot)com", "example dot com") is plain ASCII too: it is read as a dot first.
   if (PLAIN_ASCII.test(text) && !WRITTEN_DOT.test(text) && !HIDDEN_SCHEME.test(text) && !SPOKEN_DOT_TEST.test(text)) return true
-  // The other dots first: compatibility forms would turn one ("˙") into a space and a mark.
-  const read = text.replace(OTHER_DOTS, ".").normalize("NFKC").replace(IGNORABLE, "").replace(CONTROL_OR_LINE, " ")
+  // The other dots first: compatibility forms would turn one ("˙") into a space and a mark. A dot mark inside a word
+  // run last, once nothing invisible stands between it and its neighbours ("evil\u200B•com").
+  const marked = text.replace(OTHER_DOTS, ".").normalize("NFKC").replace(IGNORABLE, "").replace(CONTROL_OR_LINE, " ").replace(WORD_RUN_DOTS, ".")
+  const read = BORROWED_MARKS(marked)
   if (read !== text && (isAddressNumberOrDigest(read) || holdsToken(read))) return false
   // Slashes: between two digits always; between two short words only as `WORD_SLASH` says (one slash, in a phrase).
   if (SEPARATOR.test(read.replace(DIGIT_SLASH, "")) && !isWordSlashInPhrase(read)) return false
@@ -272,15 +315,44 @@ export function passesPatterns(text: string): boolean {
   return spoken === written || !holdsHostName(spoken)
 }
 
-/** Whether an object key may be passed on: read as a value is, and never one holding a dot or a look-alike of one (the editor writes none). */
+/** Whether an object key may be passed on: read as a value is, and never one holding a dot, a look-alike of one or a dot mark (the editor writes none). */
 export function keyMayStay(key: string): boolean {
-  if (key.length > KEY_MAX_CHARS || ANY_DOT.test(key.normalize("NFKC"))) return false
+  if (key.length > KEY_MAX_CHARS) return false
+  const read = key.normalize("NFKC")
+  if (ANY_DOT.test(read) || WORD_RUN_DOT_MARK.test(read)) return false
   return mayStay(key)
 }
 
-/** A text an agent is shown as a name (a project's, a file's, a version's label or author): cut to `AGENT_TEXT_MAX_CHARS` characters, or null when it may not stay. */
-export function shownText(value: unknown): string | null {
-  if (typeof value !== "string" || !mayStay(value)) return null
+/** Where a cut name may be shortened: before a space, or a dot or anything read as one ("…" and "．" fold to dots). */
+function isCutPoint(char: string): boolean {
+  const read = char.normalize("NFKC")
+  return WHITESPACE.test(char) || WHITESPACE.test(read) || ANY_DOT.test(char) || ANY_DOT.test(read) || WORD_RUN_DOT_MARK.test(read)
+}
+
+/**
+ * A text an agent is shown as a name (a project's, a file's, a version's label or author), or null when it may not
+ * stay. `check` is the allowlist (`mayStay`), or a caller's reading of it that counts what it reads.
+ *
+ * One over `AGENT_TEXT_MAX_CHARS` characters (code points) is cut to that length, and the cut is read again: a cut
+ * can end in what the whole did not ("intro.mp4" cut to "intro.mp", a host's name). A cut that does not pass is
+ * shortened before its last space or dot, again while what is left does not pass, and is null when nothing that
+ * passes is left. So what is shown is always a start of the whole that the allowlist passes, and nothing of a text
+ * the allowlist refuses whole is shown.
+ */
+export function shownText(value: unknown, check: (text: string) => boolean = mayStay): string | null {
+  if (typeof value !== "string" || !check(value)) return null
   const chars = Array.from(value)
-  return chars.length > AGENT_TEXT_MAX_CHARS ? chars.slice(0, AGENT_TEXT_MAX_CHARS).join("") : value
+  if (chars.length <= AGENT_TEXT_MAX_CHARS) return value
+  const cut = chars.slice(0, AGENT_TEXT_MAX_CHARS).join("")
+  if (check(cut)) return cut
+  let tried = cut
+  for (let end = AGENT_TEXT_MAX_CHARS - 1; end > 0; end--) {
+    if (!isCutPoint(chars[end]!)) continue
+    const shorter = chars.slice(0, end).join("").trimEnd()
+    // Two cut points side by side ("a  b", "a. b") leave the same text: it is read once.
+    if (shorter === "" || shorter === tried) continue
+    tried = shorter
+    if (check(shorter)) return shorter
+  }
+  return null
 }

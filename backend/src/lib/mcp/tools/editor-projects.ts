@@ -11,8 +11,8 @@
  * assistant never hold it. They reach only the agent's side of the editor
  * routes, `/v1/editor-agent/internal/projects…`, through `mcpInject`; those
  * check the grant and the app again on every call, and read only the caller's
- * own projects. Never the public `/v1/editor-projects` routes: on the internal
- * hop those check no scope.
+ * own projects. Never the public `/v1/editor-projects` routes: they hold an
+ * app to its scopes, which the internal hop does not carry, and refuse it.
  *
  * No argument is an address: a project id, a version number, the page cursor
  * the list answered and a name filter. Every answer is built field by field
