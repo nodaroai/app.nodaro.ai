@@ -19,6 +19,7 @@
 
 import { PLATFORM_CAPACITY_MESSAGE } from "../../lib/llm-platform-exhaustion.js"
 import { redactProviderDetail } from "../../lib/provider-error-detail.js"
+import { PROVIDER_BUSY_MESSAGE, PROVIDER_ERROR_MESSAGE, PROVIDER_REJECTED_SETTINGS_MESSAGE } from "../provider-failure-sentences.js"
 
 /**
  * Grounded SAM (schananas/grounded_sam) with ZERO detections.
@@ -102,14 +103,12 @@ export function replicateApiStatus(err: unknown): number | undefined {
 }
 
 /** A 429: the host is throttling the account — transient, retryable. */
-export const REPLICATE_BUSY_MESSAGE = "The provider is busy right now. Try again in a minute."
+export const REPLICATE_BUSY_MESSAGE = PROVIDER_BUSY_MESSAGE
 /** A 400/422: the host refused the request body — deterministic, so the MCP
  *  reads it as not retryable (`INPUT_LIMIT_PATTERNS`, "rejected these settings"). */
-export const REPLICATE_REJECTED_MESSAGE =
-  "Generation failed: the provider rejected these settings for this model. " +
-  "Retrying the same request will fail again — change the settings or the input media and try again."
+export const REPLICATE_REJECTED_MESSAGE = PROVIDER_REJECTED_SETTINGS_MESSAGE
 /** Any other refusal (a 5xx, a 404/409 while polling): nothing the user chose — retryable. */
-export const REPLICATE_PROVIDER_ERROR_MESSAGE = "Generation failed on the provider. Please try again."
+export const REPLICATE_PROVIDER_ERROR_MESSAGE = PROVIDER_ERROR_MESSAGE
 
 /** One alert of each kind per minute while the cause lasts, not one per request. */
 const ALERT_EVERY_MS = 60_000

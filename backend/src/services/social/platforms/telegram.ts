@@ -1,5 +1,6 @@
 import type { PublishRequest, PublishResult, PlatformPublisher } from "./index.js"
 import { safeFetch } from "../../../lib/safe-fetch.js"
+import { telegramRefusal } from "./telegram-failure.js"
 
 /**
  * Convert text to Telegram-compatible HTML.
@@ -45,7 +46,7 @@ export const telegramPublisher: PlatformPublisher = {
         body: JSON.stringify(body),
       })
       const data = await res.json() as { ok: boolean; result?: { message_id: number }; description?: string }
-      if (!data.ok) return { success: false, error: data.description ?? "Telegram sendMessage failed" }
+      if (!data.ok) return { success: false, error: telegramRefusal("sendMessage", data.description) }
       return { success: true, platformPostId: String(data.result?.message_id) }
     }
 
@@ -63,7 +64,7 @@ export const telegramPublisher: PlatformPublisher = {
         body: JSON.stringify(body),
       })
       const data = await res.json() as { ok: boolean; result?: { message_id: number }; description?: string }
-      if (!data.ok) return { success: false, error: data.description ?? "Telegram sendPhoto failed" }
+      if (!data.ok) return { success: false, error: telegramRefusal("sendPhoto", data.description) }
       return { success: true, platformPostId: String(data.result?.message_id) }
     }
 
@@ -98,7 +99,7 @@ export const telegramPublisher: PlatformPublisher = {
         body: form,
       })
       const data = await res.json() as { ok: boolean; result?: { message_id: number }; description?: string }
-      if (!data.ok) return { success: false, error: data.description ?? "Telegram sendVideo failed" }
+      if (!data.ok) return { success: false, error: telegramRefusal("sendVideo", data.description) }
       return { success: true, platformPostId: String(data.result?.message_id) }
     }
 
@@ -135,7 +136,7 @@ export const telegramPublisher: PlatformPublisher = {
         body: form,
       })
       const data = await res.json() as { ok: boolean; result?: { message_id: number }; description?: string }
-      if (!data.ok) return { success: false, error: data.description ?? "Telegram sendAudio failed" }
+      if (!data.ok) return { success: false, error: telegramRefusal("sendAudio", data.description) }
       return { success: true, platformPostId: String(data.result?.message_id) }
     }
 
@@ -159,7 +160,7 @@ export const telegramPublisher: PlatformPublisher = {
         body: JSON.stringify({ chat_id: chatId, media }),
       })
       const data = await res.json() as { ok: boolean; result?: Array<{ message_id: number }>; description?: string }
-      if (!data.ok) return { success: false, error: data.description ?? "Telegram sendMediaGroup failed" }
+      if (!data.ok) return { success: false, error: telegramRefusal("sendMediaGroup", data.description) }
       return { success: true, platformPostId: String(data.result?.[0]?.message_id) }
     }
 
