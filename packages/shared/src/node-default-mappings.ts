@@ -206,8 +206,7 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   "flux-3-klein":         { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
   "flux-3-klein-i2i":     { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
   // Video gen — resolution-style (720p/1080p)
-  "veo3":                { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },
-  "veo3.1":              { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },
+  "veo3_lite":           { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },
   "kling":               { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },
   "kling-3.0":           { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },
   "seedance-2":          { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },

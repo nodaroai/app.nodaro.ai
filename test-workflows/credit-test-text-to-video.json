@@ -30,9 +30,9 @@
       "type": "text-to-video",
       "position": { "x": 500, "y": 200 },
       "data": {
-        "label": "VEO 3 (79cr)",
+        "label": "VEO 3.1 Lite, was VEO 3 (10cr)",
         "prompt": "",
-        "provider": "veo3",
+        "provider": "veo3_lite",
         "model": "",
         "duration": 8,
         "aspectRatio": "16:9",
@@ -475,9 +475,9 @@
       "type": "text-to-video",
       "position": { "x": 2000, "y": 600 },
       "data": {
-        "label": "VEO 3.1 T2V (19cr)",
+        "label": "VEO 3.1 Lite T2V, was VEO 3.1 (10cr)",
         "prompt": "",
-        "provider": "veo3.1",
+        "provider": "veo3_lite",
         "model": "",
         "duration": 8,
         "aspectRatio": "16:9",

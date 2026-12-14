@@ -18,11 +18,11 @@ const TOOLS_DIR = join(__dirname, "..", "tools")
 
 /**
  * The editor-session tools take `project_id` as the EDITOR project an agent
- * asks to open (not a workflow project): they forward it to the
- * editor-session routes, which open only a project of the caller's, and read
- * no table themselves. Held to that: such a file may not touch the database.
+ * asks to open or read (not a workflow project): they forward it to the
+ * editor-session routes, which open and read only a project of the caller's,
+ * and read no table themselves. Held to that: such a file may not touch the database.
  */
-const FORWARDS_PROJECT_ID = new Set(["editor-session.ts", "editor-edits.ts", "editor-call.ts"])
+const FORWARDS_PROJECT_ID = new Set(["editor-session.ts", "editor-edits.ts", "editor-call.ts", "editor-projects.ts"])
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {

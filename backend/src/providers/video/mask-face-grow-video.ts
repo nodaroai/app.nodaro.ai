@@ -61,8 +61,8 @@ export function faceGrowTimeoutMs(durationSec: number, frames: number, width: nu
   return videoMaskFfmpegTimeoutMs(durationSec) + Math.ceil((frames * width * height * FACE_GROW_MS_PER_MEGAPIXEL) / 1_000_000)
 }
 
-/** The mask's geometry as its own probe reads it (Mask Erase's rule: a constant rate, else the nominal). */
-async function maskGeometryOf(maskPath: string): Promise<MaskGeometry> {
+/** The mask's geometry as its own probe reads it (Mask Erase's rule: a constant rate, else the nominal); the wide head cover reads it too. */
+export async function maskGeometryOf(maskPath: string): Promise<MaskGeometry> {
   const probe = await probeVideoOverlayBase(maskPath)
   if (probe.rotation !== 0 || (probe.sar > 0 && probe.sar !== 1)) {
     throw new DeterministicJobError("The mask video is rotated or has non-square pixels: it is not a mask this platform drew.")

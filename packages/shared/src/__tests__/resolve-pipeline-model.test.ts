@@ -51,12 +51,12 @@ describe("resolvePipelineModel", () => {
       script_llm: "claude-sonnet-4-6",
       stage_models: {
         scene_keyframes_image: "gpt-image",
-        shots_video: "veo3",
+        shots_video: "veo3_lite",
         script_llm: "claude-opus-4-7",
       },
     }
     expect(resolvePipelineModel(config, "scene_keyframes_image")).toBe("gpt-image")
-    expect(resolvePipelineModel(config, "shots_video")).toBe("veo3")
+    expect(resolvePipelineModel(config, "shots_video")).toBe("veo3_lite")
     expect(resolvePipelineModel(config, "script_llm")).toBe("claude-opus-4-7")
     // Entity image stages keep the global pick.
     expect(resolvePipelineModel(config, "characters_image")).toBe("flux")

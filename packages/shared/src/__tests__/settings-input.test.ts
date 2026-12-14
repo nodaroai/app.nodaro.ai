@@ -25,9 +25,10 @@ const nodes = [
   { id: "ratio", type: "aspect-ratio", data: { label: "Aspect Ratio", ratio: "9:16" } },
   { id: "len", type: "duration", data: { label: "Duration", seconds: 60 } },
   { id: "len2", type: "duration", data: { label: "Short", seconds: 5 } },
-  { id: "veo", type: "provider", data: { label: "Provider", category: "video", provider: "veo3" } },
+  { id: "veo", type: "provider", data: { label: "Provider", category: "video", provider: "veo3_lite" } },
   { id: "img", type: "provider", data: { label: "Image model", category: "image", provider: "nano-banana" } },
   { id: "tone", type: "tone", data: { label: "Tone", tone: "calm" } },
+  { id: "turbo", type: "provider", data: { label: "Provider", category: "video", provider: "kling-turbo" } },
 ]
 const typeOf = (id: string) => nodes.find((n) => n.id === id)?.type
 const wire = (source: string, target = "gv", targetHandle: string = SETTINGS_INPUT_HANDLE) => ({ source, target, targetHandle })
@@ -87,11 +88,11 @@ describe("snapToModelDuration", () => {
   it("fits a length to the nearest one the model renders", () => {
     expect(snapToModelDuration("seedance-2", 60)).toBe(15)
     expect(snapToModelDuration("seedance-2", 1)).toBe(4)
-    expect(snapToModelDuration("veo3", 8)).toBe(8)
+    expect(snapToModelDuration("veo3_lite", 8)).toBe(8)
   })
 
   it("breaks a tie toward the shorter length, as the provider does", () => {
-    expect(snapToModelDuration("veo3", 7)).toBe(6)
+    expect(snapToModelDuration("veo3_lite", 7)).toBe(6)
     expect(snapToModelDuration("grok-i2v", 8)).toBe(6)
   })
 
@@ -101,7 +102,7 @@ describe("snapToModelDuration", () => {
 })
 
 describe("applySettingsInput", () => {
-  const data = { provider: "veo3", duration: "60", aspectRatio: "4:5" }
+  const data = { provider: "veo3_lite", duration: "60", aspectRatio: "4:5" }
 
   it("changes nothing when no setting is wired", () => {
     expect(applySettingsInput("generate-video", "gv", data, [], typeOf)).toEqual({ data })
@@ -129,10 +130,17 @@ describe("applySettingsInput", () => {
     expect(result.problem).toEqual({ kind: "provider-not-accepted", sourceId: "img", value: "nano-banana" })
   })
 
+  it("a wired retired video model (veo3.1) runs as the model it became", () => {
+    const retired = [...nodes.filter((n) => n.id !== "veo"), { id: "veo", type: "provider", data: { label: "Provider", category: "video", provider: "veo3.1" } }]
+    const resolved = resolveWiredSettings("gv", "generate-video", nodes[0]!.data, retired, [wire("veo")])
+    expect(resolved.problem).toBeUndefined()
+    expect(resolved.data).toMatchObject({ provider: "veo3_lite" })
+  })
+
   it("refuses a video model outside Generate Video Pro's models", () => {
-    const edges = [wire("veo", "gvp")]
-    const result = applySettingsInput("generate-video-pro", "gvp", { provider: "veo3" }, edges, typeOf)
-    expect(result.problem?.sourceId).toBe("veo")
+    const edges = [wire("turbo", "gvp")]
+    const result = applySettingsInput("generate-video-pro", "gvp", { provider: "kling-turbo" }, edges, typeOf)
+    expect(result.problem?.sourceId).toBe("turbo")
   })
 })
 
@@ -145,7 +153,7 @@ describe("Generate Image", () => {
   })
 
   it("refuses a video model", () => {
-    expect(resolveWiredSettings("gi", "generate-image", nodes[1]!.data, nodes, [wireImage("veo")]).problem?.value).toBe("veo3")
+    expect(resolveWiredSettings("gi", "generate-image", nodes[1]!.data, nodes, [wireImage("veo")]).problem?.value).toBe("veo3_lite")
   })
 
   it("fits a wired ratio to the image model", () => {
@@ -167,7 +175,7 @@ describe("fitAspectRatioToModel", () => {
 
   it("fits an unlisted ratio to the nearest listed one, keeping its orientation", () => {
     expect(fitAspectRatioToModel("seedance-2", "4:5")).toBe("3:4")
-    expect(fitAspectRatioToModel("veo3", "4:5")).toBe("9:16")
+    expect(fitAspectRatioToModel("veo3_lite", "4:5")).toBe("9:16")
   })
 
   it("passes through for a model without a ratio list or an unknown model", () => {
@@ -231,11 +239,11 @@ describe("resolveWiredSettings", () => {
   it("writes each wired value in and fits it, as the engines do", () => {
     const edges = [wire("len"), wire("ratio"), wire("veo")]
     const resolved = resolveWiredSettings("gv", "generate-video", nodes[0]!.data, nodes, edges)
-    expect(resolved.data).toMatchObject({ provider: "veo3", duration: 8, aspectRatio: "9:16" })
+    expect(resolved.data).toMatchObject({ provider: "veo3_lite", duration: 8, aspectRatio: "9:16" })
     expect(resolved.wired.map((w) => [w.field, w.value])).toEqual([
       ["aspectRatio", "9:16"],
       ["duration", "60"],
-      ["provider", "veo3"],
+      ["provider", "veo3_lite"],
     ])
     expect(resolved.problem).toBeUndefined()
   })

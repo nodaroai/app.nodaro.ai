@@ -162,7 +162,7 @@ describe("flag ON — the audio_driven add-on is by length on the model actually
   })
 
   it("native_speech (VEO) is unchanged: the flat voice-changer row", async () => {
-    const body = { ...voicedBody([ANNA], [line("Anna", 400)]), provider: "veo3.1" }
+    const body = { ...voicedBody([ANNA], [line("Anna", 400)]), provider: "veo3_lite" }
     expect(await computeCredits(body, {})).toBe(VIDEO_BASE + 40)
     expect((await post(body)).voicedAudioAddon).toBe(40)
   })

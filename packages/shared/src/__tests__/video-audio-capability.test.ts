@@ -15,7 +15,7 @@ import {
 
 describe("getVideoAudioCapability", () => {
   it("returns native_speech (always on) for the VEO family", () => {
-    for (const m of ["veo3", "veo3.1", "veo3_lite"]) {
+    for (const m of ["veo3_lite"]) {
       const cap = getVideoAudioCapability(m)
       expect(cap.mode, m).toBe("native_speech")
       expect(cap.alwaysOn, m).toBe(true)
@@ -115,7 +115,7 @@ describe("getVideoAudioCapability", () => {
 
 describe("videoModelSupportsAudio", () => {
   it("is true for any model with an audio mode, false for silent", () => {
-    expect(videoModelSupportsAudio("veo3")).toBe(true)
+    expect(videoModelSupportsAudio("veo3_lite")).toBe(true)
     expect(videoModelSupportsAudio("kling-3.0")).toBe(true)
     expect(videoModelSupportsAudio("kling-3-omni")).toBe(true)
     expect(videoModelSupportsAudio("seedance-2")).toBe(true)
@@ -128,7 +128,6 @@ describe("videoModelSupportsAudio", () => {
 
 describe("videoModelCanSpeakDialogue", () => {
   it("is true only for native_speech + audio_driven models", () => {
-    expect(videoModelCanSpeakDialogue("veo3")).toBe(true)
     expect(videoModelCanSpeakDialogue("veo3_lite")).toBe(true)
     expect(videoModelCanSpeakDialogue("seedance-2")).toBe(true)
     expect(videoModelCanSpeakDialogue("seedance-2-fast")).toBe(true)
@@ -290,7 +289,7 @@ describe("applyVideoAudioToggle — neutral audio intent → per-model KIE field
 
   it("is a no-op for always-on VEO — there is no user toggle to honour", () => {
     const input: Record<string, unknown> = {}
-    applyVideoAudioToggle(input, "veo3", { sound: false })
+    applyVideoAudioToggle(input, "veo3_lite", { sound: false })
     expect(input).toEqual({})
   })
 

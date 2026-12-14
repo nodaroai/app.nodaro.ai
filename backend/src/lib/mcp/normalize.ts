@@ -488,11 +488,14 @@ export function imageToImageLevers(
  */
 function normalizeModelStrict(input: string | undefined | null): string | undefined {
   if (!input) return undefined
-  // A retired model id (Seedance 1.5) is the model it now runs as, not an unknown id.
+  // A retired model id (Seedance 1.5, VEO 3.1 Fast and Quality) is the model it now runs as, not an
+  // unknown id, in any letter case ("VEO3.1"): the retired ids are lower case, so the lowered name is read too.
   const trimmed = canonicalVideoProvider(String(input).trim()) as string
   if (!trimmed) return undefined
   if (MODEL_CATALOG[trimmed]) return trimmed
   const lower = trimmed.toLowerCase()
+  const lowerRunsAs = canonicalVideoProvider(lower) as string
+  if (lowerRunsAs !== lower && MODEL_CATALOG[lowerRunsAs]) return lowerRunsAs
   for (const id of Object.keys(MODEL_CATALOG)) {
     if (id.toLowerCase() === lower) return id
   }

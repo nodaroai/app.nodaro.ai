@@ -856,9 +856,9 @@ export const MODEL_RECOMMENDATIONS: readonly ModelRecommendation[] = [
   { intent: "upscale an image with text, labels or logos", modelIds: ["nodaro-image-upscale"], note: "Keeps lettering exactly as written. 1x enhances at the same size; up to 8x. Priced by the output's size, so a small picture costs little." },
   { intent: "background removal / cutout", modelIds: ["recraft-remove-bg"], note: "Cheap, no prompt needed." },
   // video
-  { intent: "best cinematic video", modelIds: ["veo3", "kling-3.0", "seedance-2"], note: "VEO 3.1 Quality for premium narrative; Kling 3.0 for music-synced motion; Seedance 2 for reference-driven consistency." },
-  { intent: "cheap batch video clips", modelIds: ["veo3.1", "wan-turbo", "bytedance-lite"], note: "VEO 3.1 Fast is the best price/quality balance with native audio." },
-  { intent: "video with start + end frame", modelIds: ["veo3", "veo3.1", "kling-turbo", "minimax", "hailuo-standard", "seedance-2"], note: "All listed support an end frame; VEO uses imageUrls[start, end]." },
+  { intent: "best cinematic video", modelIds: ["kling-3.0", "seedance-2"], note: "Kling 3.0 for music-synced motion; Seedance 2 for reference-driven consistency." },
+  { intent: "cheap batch video clips", modelIds: ["veo3_lite", "wan-turbo", "bytedance-lite"], note: "VEO 3.1 Lite is the best price/quality balance with native audio." },
+  { intent: "video with start + end frame", modelIds: ["veo3_lite", "kling-turbo", "minimax", "hailuo-standard", "seedance-2"], note: "All listed support an end frame; VEO uses imageUrls[start, end]." },
   { intent: "music / song generation", modelIds: ["suno-v6", "suno-v6_wild", "suno-v6_mini", "suno-v5_5"], note: "V6 is the default flagship; V6 Wild for bolder, less predictable results; V6 Mini when speed matters; v5.5 / v5 / v4 keep their own character. Same price." },
   { intent: "voice over / narration", modelIds: ["elevenlabs-v4", "elevenlabs-v3", "elevenlabs-v4-turbo", "elevenlabs-turbo"], note: "v4 is the default: [audio tags] for emotion and up to 10,000 characters per request. v3 is the previous expressive model, still selectable. v4 Turbo keeps v4's tags at Turbo's credit price; Turbo v2.5 is the cheapest for plain narration without tags." },
   { intent: "low-cost narration with a named voice", modelIds: ["gemini-3-8-flash-lite-tts", "gemini-3-8-flash-tts", "gemini-3-1-flash-tts", "gemini-2-5-pro-tts"], note: "Google's Gemini voices cost far less per character than ElevenLabs. Each speaks only its own named voices (no clones or library voices) and no language is set: the text decides. 3.8 Flash-Lite is the cheapest; 3.8 Flash is the larger 3.8 model; both take their own tone tags (laugh, sigh, short pause…) and a free-text style. 3.1 Flash and 2.5 Pro take [audio tags] and a style, pace, accent and audio profile." },
@@ -2765,59 +2765,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   },
 
   // ── Google VEO ──
-  "veo3": {
-    id: "veo3",
-    kind: "video",
-    modes: ["i2v", "t2v"] as const,
-    family: "Google",
-    maker: "google",
-    label: "VEO 3.1 Quality",
-    series: "VEO",
-    description: "Google VEO 3.1 Quality — premium cinematic video. 4/6/8s clips, optional end frame, native audio. No reference-to-video mode (Fast/Lite only). Flat per-generation pricing across durations.",
-    useCases: ["cinematic", "premium", "narrative"],
-    // NO "reference-image": KIE serves REFERENCE_2_VIDEO on the Fast and Lite
-    // SKUs only. Its own words, on a production job (2026-09-04, app-reports
-    // lane G): "Reference to video only supports the Veo Fast model and Veo
-    // Lite model." Until 2026-09-15 this entry claimed the feature, so the
-    // editor offered the reference handles, the adapter sent
-    // generationType: "REFERENCE_2_VIDEO", and the call came back 422 every
-    // time — after credits were reserved. `veo3.1` (KIE `veo3_fast`) and
-    // `veo3_lite` DO serve it and keep the flag.
-    features: ["end-frame", "audio"],
-    durations: [4, 6, 8],
-    defaultDuration: 8,
-    aspectRatios: VIDEO_RATIOS_HV,
-    // 720p (default) + 1080p inline. 4K generates the base at 1080p then chains
-    // KIE's /api/v1/veo/get-4k-video endpoint (worker handleImageToVideo / handleTextToVideo).
-    resolutions: ["720p", "1080p", "4k"],
-    pricing: [
-      { identifier: "veo3", credits: 1000, note: "4/6/8s with audio (flat per-generation)" },
-      { identifier: "veo3:4k", credits: 1300, note: "4K (base 1080p → get-4k-video)" },
-    ],
-    featured: true,
-  },
-  "veo3.1": {
-    id: "veo3.1",
-    kind: "video",
-    modes: ["i2v", "t2v"] as const,
-    family: "Google",
-    maker: "google",
-    label: "VEO 3.1 Fast",
-    series: "VEO",
-    description: "VEO 3.1 Fast — cheaper VEO 3.1 tier, 4/6/8s with audio. Good balance for most uses. Flat per-generation pricing across durations.",
-    useCases: ["cinematic", "fast", "general"],
-    features: ["end-frame", "audio", "reference-image", "reference-to-video"],
-    durations: [4, 6, 8],
-    defaultDuration: 8,
-    aspectRatios: VIDEO_RATIOS_HV,
-    resolutions: ["720p", "1080p", "4k"],
-    pricing: [
-      { identifier: "veo3.1", credits: 150, note: "4/6/8s with audio @ 720p (flat)" },
-      { identifier: "veo3.1:1080p", credits: 170, note: "4/6/8s with audio @ 1080p (flat)" },
-      { identifier: "veo3.1:4k", credits: 450, note: "4K (base 1080p → get-4k-video)" },
-    ],
-    featured: true,
-  },
+  // `veo3` (VEO 3.1 Quality) and `veo3.1` (VEO 3.1 Fast) were retired by KIE
+  // on 2026-12-09. No entries: a stored or sent id runs as VEO 3.1 Lite through
+  // RETIRED_VIDEO_PROVIDERS (model-constants).
   "veo3_lite": {
     id: "veo3_lite",
     kind: "video",
@@ -4179,6 +4129,13 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   },
 
   // ── Extend / Upscale ──
+  // VEO Extend is withheld since 2026-12-09: the provider retired both of its
+  // tiers (fast, the default, and quality) and serves only a lite tier this
+  // lane does not send yet. Migration 952 switched its ids off
+  // (`model_pricing.is_enabled`), which hides it from every menu and refuses a
+  // run before any credits are held; turning the rows on at /admin/models
+  // brings it back. `docsHidden` keeps it out of the docs and the agent tools'
+  // model lists until it is removed here.
   "veo-extend": {
     id: "veo-extend",
     kind: "video",
@@ -4186,6 +4143,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "Google",
     maker: "google",
     label: "VEO Extend",
+    docsHidden: true,
     series: "VEO",
     description: "Extend an existing VEO 3.1 clip by another segment.",
     useCases: ["extend"],

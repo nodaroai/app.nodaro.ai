@@ -478,7 +478,9 @@ describe("no migration locks or unlocks a price itself (from migration 901 on)",
  * retired from the platform whose rows no run can use). A delete erases a
  * price an admin set, lock and all.
  */
-const PRICE_DELETE_ALLOWLIST: ReadonlyMap<string, string> = new Map<string, string>([])
+const PRICE_DELETE_ALLOWLIST: ReadonlyMap<string, string> = new Map<string, string>([
+  ["951_retire_veo_3_1_fast_and_quality.sql", "VEO 3.1 Fast (veo3.1) and Quality (veo3) were retired by the provider on 2026-12-09; their ids run and are priced as veo3_lite, so no run reads these rows"],
+])
 
 /** Each top-level statement of `sql` (comments stripped) that deletes model_pricing rows. A function body runs when it is called, not here. */
 function priceRowDeletes(sql: string): string[] {

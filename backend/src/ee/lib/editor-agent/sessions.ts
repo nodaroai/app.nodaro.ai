@@ -46,6 +46,7 @@ import { EditorAgentRefusal, EditorAgentStoreError } from "./errors.js"
 import { ATTACH_SCRIPT, CREATE_SCRIPT, DETACH_SCRIPT, END_SCRIPT, FRAME_BUDGET_SCRIPT, FRAME_RELEASE_SCRIPT, HEARTBEAT_SCRIPT, PAIR_SCRIPT, REJOIN_SCRIPT } from "./scripts.js"
 import { editorAgentRedis } from "./store-client.js"
 import { knownCommandKinds } from "./run-kinds.js"
+import { storedOutcome, storedReason, storedVersion, type VersionOutcome, type VersionReason, type VersionSaid } from "./session-version.js"
 
 export type EditorAgentRedis = Pick<
   Redis,
@@ -88,6 +89,12 @@ export interface SessionRecord {
   panelKinds: string[]
   /** Whether the paired tab says it draws the crew now (false when it does not say: a panel older than crews). Said again by every heartbeat. */
   drawsCrew: boolean
+  /** The version of the project the session was opened on (`session-version.ts`); absent when none was asked. */
+  version?: number
+  /** What the person chose for that version, as the tab said it with its pairing; absent when it said nothing. */
+  versionOutcome?: VersionOutcome
+  /** Why the restore was refused (with `not_restored` only), when the tab said. */
+  versionReason?: VersionReason
 }
 
 export interface MediaItem {
@@ -184,7 +191,11 @@ export interface CreateInput {
   agentName: string | null
   grant: Grant
   projectId: string | null
+  /** The version of `projectId` the session is opened on (a link that asks the person to restore it). */
+  version?: number | null
 }
+
+export type { VersionSaid } from "./session-version.js"
 
 /**
  * What a tab says of itself, with its pairing, its rejoin and every heartbeat:
@@ -196,7 +207,7 @@ export type TabSays = { commandKinds?: readonly string[] | null; drawsCrew?: boo
 export interface SessionStore extends CrewOps {
   readonly keys: EditorAgentKeys
   create(input: CreateInput): Promise<{ sessionId: string; token: string; linkExpiresAt: number; expiresAt: number }>
-  pair(input: { tokenHash: string; userId: string; projectId: string | null; editorReady: boolean } & TabSays): Promise<PairResult>
+  pair(input: { tokenHash: string; userId: string; projectId: string | null; editorReady: boolean } & TabSays & VersionSaid): Promise<PairResult>
   /** A reloaded tab trades its rejoin token for new secrets; the old ones stop working. */
   rejoin(input: { sessionId: string; rejoinToken: string; userId: string; projectId: string | null; editorReady: boolean } & TabSays): Promise<RejoinResult>
   load(sessionId: string): Promise<SessionRecord | null>
@@ -287,8 +298,16 @@ function recordOf(sessionId: string, h: Record<string, string>): SessionRecord {
     streamId: h.streamId ? h.streamId : null,
     panelKinds: (h.panelKinds ?? "").split(",").filter((kind) => knownCommandKinds().has(kind)),
     drawsCrew: h.drawsCrew === "1",
+    // Only on a session opened on a version: every other record reads as it always did.
+    ...(storedVersion(h.version) !== undefined ? { version: storedVersion(h.version) } : {}),
+    ...(storedOutcome(h.versionOutcome) !== undefined ? { versionOutcome: storedOutcome(h.versionOutcome) } : {}),
+    ...(storedReason(h.versionReason) !== undefined ? { versionReason: storedReason(h.versionReason) } : {}),
   }
 }
+
+/** What a pairing passes its script of the version, only when the tab said it with the version it asked about (`scripts.ts`: stored in the pairing's step, only when that is the session's version). */
+const saidOutcome = (said: VersionSaid): string[] =>
+  said.versionOutcome && said.versionAsked !== undefined ? [said.versionOutcome, said.versionReason ?? "", String(said.versionAsked)] : []
 
 /** When a paired session whose tab is away ends unless the tab comes back. */
 function rejoinableUntil(record: SessionRecord): number {
@@ -383,6 +402,8 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
         heldProjectId: "",
         editorReady: "0",
         streamId: "",
+        // A session opened on a version names it; any other session's hash is as it always was.
+        ...(input.version ? { version: String(input.version) } : {}),
       }
       // Counting the account's open sessions and writing the new one is one step,
       // so two opens at once can never both take the last place.
@@ -407,7 +428,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       return { sessionId, token, linkExpiresAt, expiresAt }
     },
 
-    async pair({ tokenHash, userId, projectId, editorReady, ...tab }) {
+    async pair({ tokenHash, userId, projectId, editorReady, versionOutcome, versionReason, versionAsked, ...tab }) {
       const r = await client()
       const sessionId = await io(() => r.get(keys.pair(tokenHash)))
       if (!sessionId || !SESSION_ID_PATTERN.test(sessionId)) return { ok: false, code: "link_used_or_expired" }
@@ -428,6 +449,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
           String(now()),
           sha256Hex(rejoinToken),
           ...storedTab(tab),
+          ...saidOutcome({ versionOutcome, versionReason, versionAsked }),
         ),
       )) as string[]
       const [outcome, clientName, agentName, grant, expiresAt, crew] = reply

@@ -353,7 +353,7 @@ interface ReconcileHandler {
 
 ### 5.6 Sync-sweep handler
 
-For `provider_kind` ∈ {`anthropic-sync`, `elevenlabs-sync`, `kie-llm`} OR any job with `provider_task_id IS NULL` that's past threshold: mark failed with `error_message='reconcile_no_recovery'`, refund via `refundReservedCreditsForJob(jobId)` (already CAS-guarded on `usage_logs.status='reserved'`).
+For `provider_kind` ∈ {`anthropic-sync`, `elevenlabs-sync`, `kie-llm`} OR any job with `provider_task_id IS NULL` that's past threshold: mark failed with `reconcile_last_error='reconcile_no_recovery'` and a plain sentence in `error_message` (the run was interrupted on our side, not finished, and its credits returned: `SWEPT_JOB_MESSAGE` in `sync-sweep.ts`; a job whose metered charge the sweep settled reads `SWEPT_SETTLED_JOB_MESSAGE` instead, which says nothing about credits), refund via `refundReservedCreditsForJob(jobId)` (already CAS-guarded on `usage_logs.status='reserved'`).
 
 This is also the catch-all for jobs created **before** Phase 1 ships (no `provider_kind` set). Per D2: mark failed + refund.
 

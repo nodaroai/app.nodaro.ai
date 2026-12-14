@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { GenerateMotionResultSchema, type GenerateMotionResult, type SceneNodeData, type ShowrunnerPlan } from "@nodaro/shared/pipeline"
-import { VIDEO_MODEL_CAPS } from "@nodaro/shared/models"
+import { videoModelCapsOf } from "@nodaro/shared/models"
 import { callLLM } from "../call-llm.js"
 import { getPipelinePrompt, PIPELINE_PROMPT_KEYS } from "../prompt-registry.js"
 
@@ -19,7 +19,7 @@ export async function runGenerateMotion(
   args: RunGenerateMotionArgs,
 ): Promise<GenerateMotionResult> {
   const systemPrompt = getPipelinePrompt(PIPELINE_PROMPT_KEYS.helperGenerateMotion)
-  const caps = VIDEO_MODEL_CAPS[args.scene.video_model]
+  const caps = videoModelCapsOf(args.scene.video_model)
   const promptingStyle = caps?.prompting_style ?? "natural_language"
   const targetIds =
     args.shotIds[0] === "all" ? args.scene.shots.map((s) => s.shot_id) : args.shotIds

@@ -1,13 +1,16 @@
+// @test-units-by-name looks up only the extend-video node type, for its default data
 /**
  * The Extend Video model menu (`EXTEND_VIDEO_MODELS`, `@nodaro/render-rules`):
  * Seedance is two rows, one per model, first in the menu (decided 2026-11-11),
  * then Kling 4, then Gemini Omni Flash 1.2 (decided 2026-11-17), then VEO,
  * Runway and LTX 2.3 Pro, then PixVerse V6, then Grok;
- * new Extend nodes still start on VEO (`EXTEND_VIDEO_DEFAULT_PROVIDER`).
+ * new Extend nodes start on Seedance 2.5 (`EXTEND_VIDEO_DEFAULT_PROVIDER`, decided 2026-12-13).
  */
 import { describe, it, expect } from "vitest"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, EXTEND_VIDEO_MODELS } from "@nodaro/render-rules"
 import { EXTEND_VIDEO_PROVIDERS } from "@nodaro/shared/models"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { NODE_DEFINITIONS } from "@/types/nodes"
 
 describe("the Extend Video model menu", () => {
   it("offers them in the picker in the decided order", () => {
@@ -29,7 +32,14 @@ describe("the Extend Video model menu", () => {
     expect(EXTEND_VIDEO_MODELS.map((m) => m.value).sort()).toEqual([...EXTEND_VIDEO_PROVIDERS].sort())
   })
 
-  it("keeps VEO as the model a new Extend node starts on", () => {
-    expect(EXTEND_VIDEO_DEFAULT_PROVIDER).toBe("veo-extend")
+  it("starts a new Extend node on Seedance 2.5, runnable as it opens: its catalog length, 720p, nothing of VEO's", () => {
+    expect(EXTEND_VIDEO_DEFAULT_PROVIDER).toBe("seedance-2-5-extend")
+    const data = NODE_DEFINITIONS.find((d) => d.type === "extend-video")!.defaultData as Record<string, unknown>
+    expect(data.provider).toBe(EXTEND_VIDEO_DEFAULT_PROVIDER)
+    expect(data.duration).toBe(MODEL_CATALOG[EXTEND_VIDEO_DEFAULT_PROVIDER]!.defaultDuration)
+    expect(data.resolution).toBe("720p")
+    expect(MODEL_CATALOG[EXTEND_VIDEO_DEFAULT_PROVIDER]!.resolutions).toContain(data.resolution)
+    expect(data).not.toHaveProperty("model")
+    expect(data).not.toHaveProperty("seeds")
   })
 })

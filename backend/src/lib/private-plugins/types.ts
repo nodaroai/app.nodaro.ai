@@ -4811,6 +4811,23 @@ export interface PluginCapabilities {
    */
   readonly maskCompositeFaceGrow?: boolean
   /**
+   * `POST /v1/mask-composite` (through `tk.http.workerRequest`, a child of the
+   * calling job; refused to any other caller) takes `headCover: { shape:
+   * "wide", tracks?, cutFrames? }`: the heads of the tracks the seeds name
+   * (`tracks`, points on single frames as Mask Erase's `eraseTracks`; every
+   * track of the mask when absent) covered with a plain rounded shape sized
+   * from each face found on the leading video, on top of the mask as found,
+   * and answers `output_data.headCover` (`shape`, `frames`, `coveredFrames`,
+   * `tracks`, `widenedTracks`, `faceFrames`, `heldFrames`, `grownFrames`,
+   * `protrudingFrames` (track-frames whose head reached past even the largest
+   * shape, covered there in its own outline), `areaRatio`, `detector`
+   * "yunet" | "unavailable", and with seeds `unmatchedSeeds` and
+   * `widenedSeeds`, the 0-based seeds whose track was widened). Never with
+   * `faceGrowPct` (400). Same price. False (or absent): an older host, whose
+   * route drops the key and covers the mask as found.
+   */
+  readonly maskCompositeHeadCover?: boolean
+  /**
    * `POST /v1/mask-composite` and `POST /v1/video-face-mesh` (through
    * `tk.http.workerRequest`, a child of the calling job) take
    * `workingCopy: true`: the step's output video is encoded as a working copy
@@ -5301,6 +5318,15 @@ export interface PluginFaceMasking {
    * absent = no conditional mode.
    */
   maskModelAutoMinRoles?: number
+  /**
+   * How a covered head is covered (the Video Remake Precise setting's alone;
+   * target "head", a blur or solid fill): `"wide"` = for a person whose hair
+   * comes from their photo, a plain rounded shape sized from the face in
+   * place of the head's own outline (`capabilities.maskCompositeHeadCover`).
+   * Answered by `tk.settings` only to an engine that declares `"wide"` in
+   * `supports.castSwap.headCovers`; absent = the head as the mask found it.
+   */
+  headCover?: "wide"
 }
 
 /**
@@ -6378,6 +6404,16 @@ export interface PluginSupports {
    *   `false` — the platform answers the settings without the key and refuses
    *   to save a shared Video Remake setting with it while any environment
    *   lacks it (lib/cast-swap-face-masking.ts `engineGrowsFaceMask`).
+   * - `headCovers`: the Precise masking setting may name `headCover: "wide"`
+   *   (target "head", a blur or solid fill): for a person role whose hair is
+   *   their photo's and who takes a new face, the engine sends the fill's
+   *   `/v1/mask-composite` child `headCover` where the host takes it
+   *   (`capabilities.maskCompositeHeadCover`), naming that person's tracks
+   *   when roles differ, and records what was covered. No new child, no price.
+   *   Additive-optional: absent ⇒ none — the platform answers the settings
+   *   without the key and refuses to save a shared Video Remake setting with
+   *   it while any environment lacks it (lib/cast-swap-face-masking.ts
+   *   `engineCoversHeadsWide`).
    * - `promptWordings`: how the engine may word a FLEXIBLE prompt —
    *   `"current"` (today's) and `"new"` (a movement lock, the picture roles,
    *   a closing restatement and the avoid part as a failure list; the parts
@@ -6523,6 +6559,7 @@ export interface PluginSupports {
     readonly blurStrengthPctMax?: number
     readonly maskModels?: readonly ("sam-3.1" | "sam-3")[]
     readonly maskModelAuto?: boolean
+    readonly headCovers?: readonly "wide"[]
     readonly depthFillBlur?: boolean
     readonly faceMeshMinFaceHeightPct?: boolean
     readonly promptWordings?: readonly ("current" | "new")[]

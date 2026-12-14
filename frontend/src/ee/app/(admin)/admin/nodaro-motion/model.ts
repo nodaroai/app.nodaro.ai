@@ -46,6 +46,8 @@ export function motionIssues(entry: NodaroMotionMotionEntry | undefined): string
       : []),
     // The mask model likewise, carried at all (the server's Motion schema does not take the key).
     ...(m.maskModel !== undefined || m.maskModelAutoMinRoles !== undefined ? ["the mask model is the Precise column's alone: set it there."] : []),
+    // The wide head cover likewise.
+    ...(m.headCover !== undefined ? ["the wide head cover is the Precise column's alone: set it there."] : []),
   ]
   return [...clipPreparationIssues(m), ...maskingIssues(m), ...preciseOnly].map((i) => `Motion: ${i}`)
 }

@@ -179,6 +179,17 @@ export interface PlatformSupports {
    * model: the choice quietly ignored in that environment.
    */
   readonly preciseMaskModelAuto?: boolean
+  /**
+   * The Precise setting's wide head cover (`faceMasking.headCover`, decided
+   * 2026-12-13, lib/cast-swap-face-masking.ts): its Precise schema takes the
+   * key, it is sent to an engine that lists `"wide"` in
+   * `castSwap.headCovers`, and its Mask Composite draws the cover (the
+   * internal `headCover`). A build from before reads past the key (an
+   * unknown key is stripped, the rest of the entry read), so its engine's
+   * direct runs would cover every head as found: the choice quietly ignored
+   * in that environment.
+   */
+  readonly preciseHeadCover?: boolean
 }
 
 /** This build's `PlatformSupports`, claimed by the heartbeat (frozen: a fact about this build). */
@@ -200,6 +211,7 @@ export const PLATFORM_SUPPORTS: PlatformSupports = Object.freeze({
   preciseBlurStrength20: true,
   preciseMaskModel: true,
   preciseMaskModelAuto: true,
+  preciseHeadCover: true,
 })
 
 /**

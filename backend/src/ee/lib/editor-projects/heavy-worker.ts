@@ -21,20 +21,28 @@ const transferables = (result: HeavyResult): ArrayBuffer[] => {
       return [result.gz.buffer as ArrayBuffer]
     case "diff":
       return result.patch ? [result.patch.buffer as ArrayBuffer] : []
+    case "agentRead":
+      return result.content ? [result.content.buffer as ArrayBuffer] : []
     case "verified":
     case "names":
       return []
   }
 }
 
+const answerFailure = (id: number, err: unknown) => {
+  if (err instanceof EditorProjectRefusal) port.postMessage({ id, refusal: { status: err.status, code: err.code } })
+  else port.postMessage({ id, failed: err instanceof Error && /^[A-Za-z]{1,64}$/.test(err.name) ? err.name : "Error" })
+}
+
 port.on("message", (message: { id: number; job: HeavyJob }) => {
   const { id, job } = message
   try {
     const result = runHeavyJob(job)
-    port.postMessage({ id, result }, transferables(result))
+    // An agent's read loads its reader first (heavy-jobs.ts): its answer comes once it has run.
+    if (result instanceof Promise) result.then((done) => port.postMessage({ id, result: done }, transferables(done)), (err: unknown) => answerFailure(id, err))
+    else port.postMessage({ id, result }, transferables(result))
   } catch (err) {
-    if (err instanceof EditorProjectRefusal) port.postMessage({ id, refusal: { status: err.status, code: err.code } })
-    else port.postMessage({ id, failed: err instanceof Error && /^[A-Za-z]{1,64}$/.test(err.name) ? err.name : "Error" })
+    answerFailure(id, err)
   }
 })
 

@@ -434,14 +434,14 @@ describe("AiAvatarSetupBody — configured", () => {
 
   // ── After a FAILED run: same editable card, red bar with the error (the retry is the strip's Run) ──
   it("failed: the card stays editable and the status bar turns red with the error — no action buttons in the card", () => {
-    render(<AiAvatarSetupBody nodeId="N1" data={configured()} failed failureMessage="Reconciliation could not recover this job. Please re-run." />)
+    render(<AiAvatarSetupBody nodeId="N1" data={configured()} failed failureMessage="This run was interrupted on our side and could not be finished. Any credits it held were returned. Please run it again." />)
     // still the configured card — script editable, avatar/voice on show
     expect(screen.getByTestId("ai-avatar-setup-body")).toHaveAttribute("data-view", "configured")
     expect(screen.getByLabelText("Avatar script")).toBeInTheDocument()
     const bar = status()
     expect(bar).toHaveAttribute("data-failed")
     expect(bar).not.toHaveAttribute("data-ready")
-    expect(screen.getByRole("alert")).toHaveTextContent("Failed · Reconciliation could not recover this job. Please re-run.")
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed · This run was interrupted on our side and could not be finished. Any credits it held were returned. Please run it again.")
     expect(bar).toHaveTextContent("HeyGen Avatar IV · 720p")
     expect(screen.queryByRole("button", { name: /Run again|Retry|Show result/ })).toBeNull()
     expect(runSingleNode).not.toHaveBeenCalled()

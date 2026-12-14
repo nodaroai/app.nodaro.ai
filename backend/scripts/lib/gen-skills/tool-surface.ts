@@ -6,7 +6,7 @@
  * Why a child process per edition: the tool set follows the deployment's
  * config — the edition (cloud-only families register behind hasCredits()),
  * ORGS_ENABLED (the workspace tools), SCENE3D_ADVANCED_ENABLED (3D Render
- * Pro), EDITOR_AGENT_FEATURES (the editor crew, show and run tools) — and config.ts
+ * Pro), EDITOR_AGENT_FEATURES (the editor crew, show, run and project tools) — and config.ts
  * reads it once, when first imported. So each edition
  * needs a fresh process, started with exactly the config it documents.
  */
@@ -34,11 +34,12 @@ export interface ToolSurface {
   /** The editor agent features (`EDITOR_AGENT_FEATURES`) on while this surface was captured, in the server's order. */
   features?: string[]
   /**
-   * Tool name (sorted) → its gate, its input as JSON Schema, and the editor
-   * agent features it is offered only with (absent: none; a deployment that
-   * leaves one of them off does not offer the tool).
+   * Tool name (sorted) → its gate, its input as JSON Schema, the editor agent
+   * features it is offered only with (absent: none; a deployment that leaves
+   * one of them off does not offer the tool), and, by top-level parameter, the
+   * features a parameter of a tool offered without them is taken only with.
    */
-  tools: Record<string, { gate: ToolGate; input: Record<string, unknown>; features?: string[] }>
+  tools: Record<string, { gate: ToolGate; input: Record<string, unknown>; features?: string[]; paramFeatures?: Record<string, string[]> }>
 }
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), "capture-tool-surface.ts")
@@ -50,7 +51,7 @@ const CHILD = join(dirname(fileURLToPath(import.meta.url)), "capture-tool-surfac
  * that needs one (capture-tool-surface.ts), so a deployment that leaves a
  * feature off, as by default, is never read as offering its tools.
  */
-export const DOCUMENTED_EDITOR_AGENT_FEATURES = ["crew", "runs"] as const
+export const DOCUMENTED_EDITOR_AGENT_FEATURES = ["crew", "runs", "projects"] as const
 
 /**
  * The child's WHOLE environment, and the config the docs describe: Nodaro

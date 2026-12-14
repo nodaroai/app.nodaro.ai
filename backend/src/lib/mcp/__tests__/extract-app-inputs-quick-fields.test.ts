@@ -63,6 +63,11 @@ describe("extractAppInputSchema — strip-derived fields", () => {
     expect(flatInputsToOverrides({ mix_voicevolume: "50" }, schema.keyMap)).toEqual({ anv: { voiceVolume: 50 } })
   })
 
+  it("a restriction to a retired video model offers the model it runs as, deduped", () => {
+    const schema = app([field("f1", "gv", "provider", { allowedValues: ["veo3.1", "veo3", "seedance-2"] })])
+    expect(schema.fields[0]).toMatchObject({ type: "select", options: ["veo3_lite", "seedance-2"] })
+  })
+
   it("types a hand-declared field by its own table, never the strip's", () => {
     const schema = app([field("f1", "gv", "provider")])
     expect(schema.fields[0]).toMatchObject({ type: "select", options: EXPOSABLE_DECLARED_FIELDS["generate-video"]!.provider!.values })

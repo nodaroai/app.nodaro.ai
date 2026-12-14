@@ -25,6 +25,12 @@
  * face's own skin only (mask-face-grow.ts), and the render reads the grown
  * mask in its place. Without it every argv is the one before it existed.
  *
+ * `headCover` (an internal child's lever, never a node's; never with
+ * `faceGrowPct`): before the render the heads of the tracks it names (every
+ * track without seeds) are covered with a plain rounded shape sized from each
+ * face (mask-head-cover.ts) on top of the mask as found, and the render reads
+ * that mask in its place. Without it every argv is the one before it existed.
+ *
  * `workingCopy` (an internal child's ask, routes/mask-composite.ts): the
  * result is encoded as a working copy (working-copy-encode.ts) in the leading
  * video's own pixel format, the graph kept in that format throughout, with
@@ -55,6 +61,8 @@ import { ffmpegEffectiveThreads } from "./ffmpeg-threads.js"
 import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 import { maskCompositeRefusalForCharge } from "../../lib/mask-composite-refusal.js"
 import { growFaceMaskVideo, type FaceGrowStats } from "./mask-face-grow-video.js"
+import { wideHeadCoverVideo, type HeadCoverVideoStats } from "./mask-head-cover-video.js"
+import type { MaskTrackSeed } from "./video-mask-tracks.js"
 import { probeMatched, type KeptPixFmt } from "./matched-encode.js"
 import {
   withAlphaPlane,
@@ -381,6 +389,14 @@ export interface MaskCompositeParams {
    */
   readonly faceGrowPct?: number
   /**
+   * The wide head cover (an internal child's lever, routes/mask-composite.ts;
+   * never with `faceGrowPct`): the heads of the tracks `tracks` names (every
+   * track when absent) covered with a plain rounded shape sized from each face
+   * found on the leading video (mask-head-cover.ts). Absent: the render
+   * exactly as before.
+   */
+  readonly headCover?: { readonly shape: "wide"; readonly tracks?: readonly MaskTrackSeed[]; readonly cutFrames?: readonly number[] }
+  /**
    * The working copy (an internal child's ask, routes/mask-composite.ts): the
    * result encoded near-lossless in the leading video's own pixel format
    * (working-copy-encode.ts). Absent: the delivery encode, exactly as before.
@@ -396,13 +412,27 @@ export interface MaskCompositeResult {
   readonly durationSec: number
   /** What the face grow did (only when `faceGrowPct` was given). */
   readonly faceGrow?: FaceGrowStats
+  /** What the wide head cover did (only when `headCover` was given). */
+  readonly headCover?: HeadCoverVideoStats
 }
 
 /**
  * The mask the render reads: the downloaded one, or (with `faceGrowPct`) the
- * face grow of it, its colours from the leading video (`leadPath`).
+ * face grow of it, its colours from the leading video (`leadPath`), or (with
+ * `headCover`) the wide head cover drawn on it, its faces found on the leading
+ * video.
  */
-async function maskForRender(params: MaskCompositeParams, maskPath: string, leadPath: string, workDir: string): Promise<{ maskPath: string; faceGrow?: FaceGrowStats }> {
+async function maskForRender(params: MaskCompositeParams, maskPath: string, leadPath: string, workDir: string): Promise<{ maskPath: string; faceGrow?: FaceGrowStats; headCover?: HeadCoverVideoStats }> {
+  if (params.headCover?.shape === "wide") {
+    const covered = await wideHeadCoverVideo({
+      maskPath,
+      clipPath: leadPath,
+      workDir,
+      ...(params.headCover.tracks ? { seeds: params.headCover.tracks } : {}),
+      ...(params.headCover.cutFrames ? { cutFrames: params.headCover.cutFrames } : {}),
+    })
+    return { maskPath: covered.outputPath, headCover: covered.stats }
+  }
   if (!(typeof params.faceGrowPct === "number" && params.faceGrowPct > 0)) return { maskPath }
   const grown = await growFaceMaskVideo({ maskPath, clipPath: leadPath, workDir, growPct: params.faceGrowPct })
   return { maskPath: grown.outputPath, faceGrow: grown.stats }
@@ -477,7 +507,7 @@ export async function maskComposite(params: MaskCompositeParams): Promise<MaskCo
       // camera is left unknown (charged as 4K — conservative).
       peakMemoryMiB: maskCompositePeakMemoryMiB(canvasPeakMemoryMiB(canvas, 3, ffmpegEffectiveThreads(), { inputs: 3, cameraMegapixels: undefined }), workingCopy),
     })
-    return { outputPath, width: canvas.width, height: canvas.height, durationSec: fg.streamDurationSec, ...(mask.faceGrow ? { faceGrow: mask.faceGrow } : {}) }
+    return { outputPath, width: canvas.width, height: canvas.height, durationSec: fg.streamDurationSec, ...(mask.faceGrow ? { faceGrow: mask.faceGrow } : {}), ...(mask.headCover ? { headCover: mask.headCover } : {}) }
   } catch (err) {
     await cleanupWorkDir(workDir)
     throw err
@@ -520,7 +550,7 @@ async function maskCompositeFill(params: MaskCompositeParams): Promise<MaskCompo
       // Two input files, three pictures at the background's size (the frame, its filtered copy, the mask).
       peakMemoryMiB: maskCompositePeakMemoryMiB(canvasPeakMemoryMiB(canvas, 3, ffmpegEffectiveThreads(), { inputs: 2, cameraMegapixels: undefined }), workingCopy),
     })
-    return { outputPath, width: canvas.width, height: canvas.height, durationSec: bg.streamDurationSec, ...(mask.faceGrow ? { faceGrow: mask.faceGrow } : {}) }
+    return { outputPath, width: canvas.width, height: canvas.height, durationSec: bg.streamDurationSec, ...(mask.faceGrow ? { faceGrow: mask.faceGrow } : {}), ...(mask.headCover ? { headCover: mask.headCover } : {}) }
   } catch (err) {
     await cleanupWorkDir(workDir)
     throw err

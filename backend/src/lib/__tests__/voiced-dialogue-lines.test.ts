@@ -217,9 +217,9 @@ describe("voicesTheVoicedVideoSends", () => {
   })
 
   it("native_speech: the cast's first voice, the one the spoken clip is revoiced to, lines or not", () => {
-    expect(voicesTheVoicedVideoSends({ dialogue: [{ speaker: "Bob", line: "Hi." }], characterVoices: [ANNA, BOB] }, "veo3")).toEqual(["anna-id"])
-    expect(voicesTheVoicedVideoSends({ dialogue: [], characterVoices: [BOB] }, "veo3")).toEqual(["bob-id"])
-    expect(voicesTheVoicedVideoSends({ dialogue: [], characterVoices: [] }, "veo3")).toEqual([])
+    expect(voicesTheVoicedVideoSends({ dialogue: [{ speaker: "Bob", line: "Hi." }], characterVoices: [ANNA, BOB] }, "veo3_lite")).toEqual(["anna-id"])
+    expect(voicesTheVoicedVideoSends({ dialogue: [], characterVoices: [BOB] }, "veo3_lite")).toEqual(["bob-id"])
+    expect(voicesTheVoicedVideoSends({ dialogue: [], characterVoices: [] }, "veo3_lite")).toEqual([])
   })
 
   it("a model that speaks no dialogue sends no voice", () => {
@@ -227,7 +227,7 @@ describe("voicesTheVoicedVideoSends", () => {
   })
 
   it("never throws for a malformed cast (the shapes it skips are the plan's)", () => {
-    expect(voicesTheVoicedVideoSends({ characterVoices: [null, { voiceId: 3 }] }, "veo3")).toEqual([])
+    expect(voicesTheVoicedVideoSends({ characterVoices: [null, { voiceId: 3 }] }, "veo3_lite")).toEqual([])
     expect(voicesTheVoicedVideoSends({ characterVoices: "nope" }, "seedance-2")).toEqual([])
   })
 })

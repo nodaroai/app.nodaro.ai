@@ -130,15 +130,15 @@ describe("the guard's preflight — outcomes pinned exactly", () => {
     })
     it("a blocklisted model: the paid-subscription refusal, watermarked", async () => {
       pricing()
-      expect(await check(FREE, "veo3.1")).toStrictEqual(BLOCKED)
       expect(await check(FREE, "gemini-omni-video:4k:8")).toStrictEqual(BLOCKED)
+      expect(await check(FREE, "gemini-omni-flash:4k:8")).toStrictEqual(BLOCKED)
     })
     it("the order: disabled beats tier beats the blocklist", async () => {
       pricing({ is_enabled: false, tier_restriction: "basic" })
-      expect(await check(FREE, "veo3.1")).toStrictEqual(DISABLED)
+      expect(await check(FREE, "gemini-omni-video:4k:8")).toStrictEqual(DISABLED)
       invalidateModelPricingCache()
       pricing({ tier_restriction: "basic" })
-      expect(await check(FREE, "veo3.1")).toStrictEqual(tierRefusal("basic", true))
+      expect(await check(FREE, "gemini-omni-video:4k:8")).toStrictEqual(tierRefusal("basic", true))
     })
     it("an unblocked model passes", async () => {
       pricing()
@@ -149,21 +149,21 @@ describe("the guard's preflight — outcomes pinned exactly", () => {
   describe("personal payg", () => {
     it("off a web-free surface: not free-tier work, so the blocklist does not apply — but basic-and-up still refuses", async () => {
       pricing()
-      expect((await check(PAYG, "veo3.1")).allowed).toBe(true)
+      expect((await check(PAYG, "gemini-omni-video:4k:8")).allowed).toBe(true)
       invalidateModelPricingCache()
       pricing({ tier_restriction: "basic" })
       expect(await check(PAYG, "flux")).toStrictEqual(tierRefusal("basic", false))
     })
     it("on a web-free surface: free-tier semantics, the blocklist refuses", async () => {
       pricing()
-      expect(await check(PAYG, "veo3.1", { webFreeMode: true })).toStrictEqual(BLOCKED)
+      expect(await check(PAYG, "gemini-omni-video:4k:8", { webFreeMode: true })).toStrictEqual(BLOCKED)
     })
   })
 
   describe("personal pro", () => {
     it("the blocklist never applies; a business-only model is refused, unwatermarked", async () => {
       pricing()
-      expect((await check(PRO, "veo3.1")).allowed).toBe(true)
+      expect((await check(PRO, "gemini-omni-video:4k:8")).allowed).toBe(true)
       invalidateModelPricingCache()
       pricing({ tier_restriction: "business" })
       expect(await check(PRO, "flux")).toStrictEqual(tierRefusal("business", false))
@@ -173,7 +173,7 @@ describe("the guard's preflight — outcomes pinned exactly", () => {
   describe("workspace payer — the org grade decides", () => {
     it("a free member's class run may use a blocklisted and a business-only model", async () => {
       pricing()
-      expect((await check(FREE, "veo3.1", { billingContext: WS_CTX })).allowed).toBe(true)
+      expect((await check(FREE, "gemini-omni-video:4k:8", { billingContext: WS_CTX })).allowed).toBe(true)
       invalidateModelPricingCache()
       pricing({ tier_restriction: "business" })
       expect((await check(FREE, "flux", { billingContext: WS_CTX })).allowed).toBe(true)
@@ -187,7 +187,7 @@ describe("the guard's preflight — outcomes pinned exactly", () => {
   describe("deployment payer — the payer's grade decides", () => {
     it("the blocklist is off (never free-tier work), whatever the profile in hand", async () => {
       pricing()
-      expect((await check(FREE, "veo3.1", { billingContext: DEP_CTX })).allowed).toBe(true)
+      expect((await check(FREE, "gemini-omni-video:4k:8", { billingContext: DEP_CTX })).allowed).toBe(true)
     })
     it("a restriction at the payer's grade passes; one above it is refused, unwatermarked", async () => {
       pricing({ tier_restriction: "basic" })
@@ -209,17 +209,17 @@ describe("the shared helpers", () => {
       reason: "disabled",
       error: "This model is currently disabled",
     })
-    expect(modelAvailabilityRefusal("veo3.1", { isEnabled: true, tierRestriction: "basic" }, free)).toStrictEqual({
+    expect(modelAvailabilityRefusal("gemini-omni-video:4k:8", { isEnabled: true, tierRestriction: "basic" }, free)).toStrictEqual({
       reason: "tier",
       error: "This model requires basic tier or higher. Please upgrade your plan.",
     })
-    expect(modelAvailabilityRefusal("veo3.1", open, free)).toStrictEqual({
+    expect(modelAvailabilityRefusal("gemini-omni-video:4k:8", open, free)).toStrictEqual({
       reason: "blocked",
       error: "This model requires a paid subscription. Upgrade to Basic or higher.",
     })
-    expect(modelAvailabilityRefusal("veo3.1", open, pro)).toBeNull()
+    expect(modelAvailabilityRefusal("gemini-omni-video:4k:8", open, pro)).toBeNull()
     // free tier gates without free semantics (a workspace grade can say so) — the blocklist is off
-    expect(modelAvailabilityRefusal("veo3.1", open, { tierForGates: "free", freeSemantics: false })).toBeNull()
+    expect(modelAvailabilityRefusal("gemini-omni-video:4k:8", open, { tierForGates: "free", freeSemantics: false })).toBeNull()
     expect(modelAvailabilityRefusal("flux", open, free)).toBeNull()
   })
 
@@ -230,22 +230,23 @@ describe("the shared helpers", () => {
     for (const id of FREE_TIER_RESTRICTIONS.blockedModels) {
       expect(modelAvailabilityRefusal(id, { isEnabled: true, tierRestriction: null }, free)?.reason).toBe("blocked")
     }
-    expect(modelAvailabilityRefusal("veo3.1:1080p", { isEnabled: true, tierRestriction: null }, free)).toBeNull()
+    // Matched exactly: the same model's non-4K row is not blocked.
+    expect(modelAvailabilityRefusal("gemini-omni-video:8", { isEnabled: true, tierRestriction: null }, free)).toBeNull()
   })
 
   it("modelAvailabilityNeedsGates is false only where no gates can change the answer", async () => {
     const { modelAvailabilityNeedsGates, modelAvailabilityRefusal, TIER_ORDER } = await import("../model-availability.js")
     const allGates = TIER_ORDER.flatMap((tierForGates) => [true, false].map((freeSemantics) => ({ tierForGates, freeSemantics })))
     const rows = [true, false].flatMap((isEnabled) => [null, ...TIER_ORDER].map((tierRestriction) => ({ isEnabled, tierRestriction })))
-    for (const id of ["flux", "veo3.1", "gemini-omni-flash:4k:vref"]) {
+    for (const id of ["flux", "gemini-omni-video:4k:8", "gemini-omni-flash:4k:vref"]) {
       for (const row of rows) {
         const answers = new Set(allGates.map((g) => JSON.stringify(modelAvailabilityRefusal(id, row, g))))
         if (!modelAvailabilityNeedsGates(id, row)) expect(answers.size, `${id} ${JSON.stringify(row)}`).toBe(1)
       }
     }
     expect(modelAvailabilityNeedsGates("flux", { isEnabled: true, tierRestriction: null })).toBe(false)
-    expect(modelAvailabilityNeedsGates("veo3.1", { isEnabled: false, tierRestriction: null })).toBe(false)
-    expect(modelAvailabilityNeedsGates("veo3.1", { isEnabled: true, tierRestriction: null })).toBe(true)
+    expect(modelAvailabilityNeedsGates("gemini-omni-video:4k:8", { isEnabled: false, tierRestriction: null })).toBe(false)
+    expect(modelAvailabilityNeedsGates("gemini-omni-video:4k:8", { isEnabled: true, tierRestriction: null })).toBe(true)
     expect(modelAvailabilityNeedsGates("flux", { isEnabled: true, tierRestriction: "pro" })).toBe(true)
   })
 

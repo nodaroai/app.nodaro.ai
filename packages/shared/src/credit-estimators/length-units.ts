@@ -8,8 +8,11 @@
  * the next unit.
  *
  * It only ever lowers the plain count (`ceil(lengthSec / unitSec)`), and never
- * below one: any positive length starts at least one unit, however short (a
- * length under half a millisecond would otherwise round to nothing). A length
+ * below one unit where the plain count is at least one: a positive length
+ * starts at least one unit, however short (a length under half a millisecond
+ * would otherwise round to nothing). A positive length starts none only when
+ * it is so small that dividing it by the unit underflows to zero (1e-323 s
+ * and below for a 5-second unit), and then its plain count is 0 too. A length
  * of 0 starts none; a negative one, or one that is not a finite number, is
  * counted as the plain count counts it. A unit that is not a whole, positive
  * number of milliseconds (a third of a second, or under half a millisecond)

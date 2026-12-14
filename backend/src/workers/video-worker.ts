@@ -16,7 +16,7 @@ import { isDeterministicJobError } from "../lib/deterministic-job-error.js"
 import { declaredJobBudgetMs } from "../lib/job-budget.js"
 import { providerDetailOf, redactDetailText } from "../lib/provider-error-detail.js"
 import { adminOnlyDetail } from "../lib/admin-only-detail.js"
-import { transportDetailsOf } from "../lib/network-errors.js"
+import { isProgramFailureText, stackHeadOf, transportDetailsOf } from "../lib/network-errors.js"
 import { endsOnAmbiguousSend } from "./ambiguous-send.js"
 import { ffmpegFailureLogOf } from "../providers/video/ffmpeg-failure-detail.js"
 import { userFacingMessage } from "../lib/user-facing-error.js"
@@ -689,6 +689,11 @@ export function createVideoWorker() {
       // detail above is cut to 500 characters and keeps only paths' basenames.
       const ffmpegLog = ffmpegFailureLogOf(err)
       if (ffmpegLog) console.error(`[worker] Job ${jobId} ffmpeg failure: ${ffmpegLog}`)
+      // The JavaScript engine's own error ("Cannot read properties of undefined
+      // …") names no step of ours: its first stack lines name the code that threw.
+      if (err instanceof Error && isProgramFailureText(err.message)) {
+        console.error(`[worker] Job ${jobId} program failure stack: ${stackHeadOf(err)}`)
+      }
 
       // A provider content-policy block gets its OWN bounded retry policy
       // (backend/src/lib/safety-block.ts), decoupled from the queue's global

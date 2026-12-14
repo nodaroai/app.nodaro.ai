@@ -1,6 +1,7 @@
 import { LlmAdvancedModeUnavailableError, LlmLaneError, LlmStreamResponseError } from "./llm-errors.js"
 import { BOX_SHORTAGE_MESSAGE, causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
-import { NETWORK_FAILURE_MESSAGE, NETWORK_TIMEOUT_MESSAGE, isFetchFailure, isTimeoutError, readableFailureText } from "./network-errors.js"
+import { NETWORK_FAILURE_MESSAGE, NETWORK_TIMEOUT_MESSAGE, PROGRAM_FAILURE_MESSAGE, isFetchFailure, isTimeoutError, readableFailureText } from "./network-errors.js"
+import { engineMessageIsRaw } from "./plugin-engine-failure.js"
 
 /**
  * The message a person sees for a failed job or request.
@@ -22,13 +23,21 @@ import { NETWORK_FAILURE_MESSAGE, NETWORK_TIMEOUT_MESSAGE, isFetchFailure, isTim
  * found on the `cause` chain below any link that is empty or raw), and Node's
  * raw `fetch failed` / `terminated`, a request's own timeout, or a message
  * with raw network words in it reads as a plain sentence — never the words
- * themselves. A wrapper's own sentence above the failure wins over both.
+ * themselves. A wrapper's own sentence above the failure wins over both. The
+ * JavaScript engine's own error text ("Cannot read properties of undefined
+ * …", a bug of ours) reads as one plain sentence too (`readableFailureText`).
+ * So does the raw message of a failure thrown out of a private plugin's engine
+ * function (`engineMessageIsRaw`, lib/plugin-engine-failure.ts: a built-in
+ * step called the engine, and its error neither keeps its operator text apart
+ * nor vouches for its message): the engine's words go to admins, as the
+ * job's detail (`providerDetailOf`).
  */
 export function userFacingMessage(err: unknown, fallback: string): string {
   return (
     laneUserMessage(err) ??
     (causedByResourceShortage(err) ? BOX_SHORTAGE_MESSAGE : undefined) ??
     networkUserMessage(err) ??
+    (engineMessageIsRaw(err) ? PROGRAM_FAILURE_MESSAGE : undefined) ??
     (err instanceof Error ? readableFailureText(err.message) : fallback)
   )
 }

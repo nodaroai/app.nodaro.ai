@@ -73,6 +73,7 @@ import { tailRecipeSeconds } from "../extend-recipe.js"
 import { adoptUgcClipModels, clearUgcClipCeiling } from "../private-plugins/ugc-clip-ceiling-registry.js"
 import { pixverseExtendSeconds } from "../extend-native.js"
 import { computeGenerateVideoProPricing } from "../../ee/billing/generate-video-pro-credits.js"
+import { probeDataOf } from "./helpers/unbounded-length-probe.js"
 
 const fixed = (sec: number): InputLength => ({ fixedSec: sec, perEpisodeSec: 0 })
 const episode: InputLength = { fixedSec: 0, perEpisodeSec: 60 }
@@ -120,10 +121,12 @@ describe("what the listing cannot bound is named, and only that", () => {
   const handles = ["video", "in", "media"]
   const knownInputs = [...handles.map((h) => video(fixed(30), h)), audio(fixed(20), "audio")]
   const audioUnknown = [...handles.map((h) => video(fixed(30), h)), audio(undefined, "audio")]
+  // Each type is probed on the data a saved node of it may carry (helpers/unbounded-length-probe.ts),
+  // never only on its default, so a change of default does not flip the answer.
   const unboundedBy = (inputs: WireInput[]) =>
     Object.entries(VIDEO_OUTPUT_LENGTH_RULES)
       .filter(([, rule]) => rule.via === "rule")
-      .filter(([type]) => run(type, inputs) === "unknown")
+      .filter(([type]) => probeDataOf(type).some((data) => run(type, inputs, data) === "unknown"))
       .map(([type]) => type)
 
   it("the producers that can return unknown are exactly UNBOUNDED_LENGTH_REASONS", () => {

@@ -834,7 +834,7 @@ describe("computeGenerateVideoProPricing — explicit segmentDurations (seedance
     // rejected by the provider mid-run, after the reserve was taken. It is now
     // corrected onto a real tier instead of failing the quote outright.
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       durationSec: 12,
       segmentDurations: [5, 8],
@@ -857,6 +857,12 @@ describe("computeGenerateVideoProPricing — explicit segmentDurations (seedance
  * per-second providers must be untouched.
  */
 describe("computeGenerateVideoProPricing — flat-priced providers", () => {
+  it.each(["veo3.1", "veo3"])("a retired model (%s) is priced exactly as the model it runs as, veo3_lite", async (retired) => {
+    const args = { resolution: "720p", durationSec: 24, renderMethod: "keyframes" as const, aspectRatio: "16:9" }
+    const lite = await computeGenerateVideoProPricing({ ...args, provider: "veo3_lite" })
+    expect(await computeGenerateVideoProPricing({ ...args, provider: retired })).toEqual(lite)
+  })
+
   it("per-second providers are UNCHANGED — no segmentCosts, rates still populated", async () => {
     const p = await computeGenerateVideoProPricing({
       provider: "seedance-2",
@@ -871,7 +877,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
 
   it("veo3 keyframes prices each segment at its own flat per-generation cost", async () => {
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       durationSec: 24,
       segmentDurations: [8, 8, 8],
@@ -884,7 +890,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
     expect(p.clampedDurationSec).toBe(23)
     // VEO is flat per generation regardless of duration, so all three segments
     // cost the same seeded row and the rates carry no meaning.
-    const unit = STATIC_CREDIT_COSTS["veo3"]!
+    const unit = STATIC_CREDIT_COSTS["veo3_lite"]!
     expect(p.segmentCosts).toEqual([unit, unit, unit])
     expect(p.noRefPerSec).toBe(0)
     expect(p.refPerSec).toBe(0)
@@ -1030,7 +1036,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
     // veo3 offers 4/6/8 — a requested 5s delivers 4s (nearest, ties down), and
     // clampedDurationSec reports what the user actually gets.
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       durationSec: 5,
       renderMethod: "keyframes",
@@ -1043,7 +1049,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
   it("refuses to price EXTEND on a provider with no reference-video transport", async () => {
     // The money-side backstop for the render-method gate: reserving credits for
     // a run whose transport does not exist is worse than a 400.
-    for (const provider of ["veo3", "gemini-omni-video", "gemini-omni-flash", "wan-3", "wan-3-prime", "kling-3-omni", "grok-i2v", "happyhorse-ref2v", "vidu-q4"]) {
+    for (const provider of ["veo3_lite", "gemini-omni-video", "gemini-omni-flash", "wan-3", "wan-3-prime", "kling-3-omni", "grok-i2v", "happyhorse-ref2v", "vidu-q4"]) {
       await expect(
         computeGenerateVideoProPricing({ provider, resolution: "720p", durationSec: 30 }),
       ).rejects.toThrow(/renderMethod "keyframes" only/)
@@ -1087,7 +1093,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
     // cannot read a trustworthy duration set. It plans against
     // pricing.segmentDurations, which is produced here.
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       durationSec: 30,
       renderMethod: "keyframes",
@@ -1102,8 +1108,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
 
   it("packs every blessed sparse provider to lengths it can render", async () => {
     for (const [provider, allowed] of [
-      ["veo3", [4, 6, 8]],
-      ["veo3.1", [4, 6, 8]],
+      ["veo3_lite", [4, 6, 8]],
       ["veo3_lite", [4, 6, 8]],
       ["gemini-omni-video", [4, 6, 8, 10]],
       ["grok-i2v", [6, 10]],
@@ -1134,7 +1139,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
     process.env.GENERATE_VIDEO_PRO_MAX_DURATION = "300"
     try {
       const p = await computeGenerateVideoProPricing({
-        provider: "veo3",
+        provider: "veo3_lite",
         resolution: "720p",
         durationSec: 300,
         renderMethod: "keyframes",
@@ -1153,7 +1158,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
   })
 
   it("never throws for any blessed sparse provider across the whole cap range", async () => {
-    for (const provider of ["veo3", "veo3.1", "veo3_lite", "gemini-omni-video", "gemini-omni-flash", "grok-i2v"]) {
+    for (const provider of ["veo3_lite", "gemini-omni-video", "gemini-omni-flash", "grok-i2v"]) {
       for (const durationSec of [4, 10, 60, 120, 185, 240, 300]) {
         const p = await computeGenerateVideoProPricing({
           provider, resolution: "720p", durationSec, renderMethod: "keyframes", aspectRatio: "16:9",
@@ -1167,7 +1172,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
 
   it("the preferred-segment lever snaps to a length the sparse provider offers", async () => {
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       durationSec: 40,
       preferredSegmentSec: 5, // not on veo3's menu — snaps to 4 (nearest, ties down)
@@ -1192,13 +1197,13 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
 
   it("a flat-priced continuation bills only its own segments, from segmentCosts", async () => {
     const p = await computeGenerateVideoProContinuationPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       segmentDurations: [8, 8, 8],
       fromSegment: 3,
       renderMethod: "keyframes",
     })
-    const unit = STATIC_CREDIT_COSTS["veo3"]!
+    const unit = STATIC_CREDIT_COSTS["veo3_lite"]!
     expect(p.segmentCosts).toEqual([unit, unit, unit]) // parent-aligned, full array
     expect(p.billFromSegment).toBe(3)
     expect(p.reserveBase).toBe(STATIC_CREDIT_COSTS["generate-video-pro"]! + unit)
@@ -1224,7 +1229,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
 describe("explicit segmentDurations — off-grid entries snap onto the provider's menu", () => {
   it("snaps a scene-aligned pack onto veo3's 4/6/8 menu instead of throwing", async () => {
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       durationSec: 26,
       renderMethod: "keyframes",
@@ -1252,7 +1257,7 @@ describe("explicit segmentDurations — off-grid entries snap onto the provider'
 
   it("leaves a grid-VALID sparse pack alone and does not flag a snap", async () => {
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3",
+      provider: "veo3_lite",
       resolution: "720p",
       durationSec: 18,
       renderMethod: "keyframes",
@@ -1292,7 +1297,7 @@ describe("explicit segmentDurations — off-grid entries snap onto the provider'
   it("a non-integer entry is still a hard failure — snapping is for the MENU, not for garbage", async () => {
     await expect(
       computeGenerateVideoProPricing({
-        provider: "veo3",
+        provider: "veo3_lite",
         resolution: "720p",
         durationSec: 20,
         renderMethod: "keyframes",
@@ -1317,7 +1322,7 @@ describe("explicit segmentDurations — off-grid entries snap onto the provider'
 describe("clampResolution — an unsupported tier snaps to the NEAREST, not the priciest", () => {
   it("prices 480p on veo3 as its lowest real tier, not 4k", async () => {
     const p = await computeGenerateVideoProPricing({
-      provider: "veo3", resolution: "480p", durationSec: 8,
+      provider: "veo3_lite", resolution: "480p", durationSec: 8,
       renderMethod: "keyframes", segmentDurations: [8],
     })
     expect(p.resolution).toBe("720p")

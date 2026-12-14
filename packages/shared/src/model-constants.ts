@@ -432,7 +432,7 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   //   video. The motion-transfer route's prompt is capped at the motion-control
   //   limit (2500) inside the route itself — its provider values are the shared
   // `kling` (→1000 here, safely tighter) / `kling-3.0` ids, not a "motion-*" id.
-  // UNVERIFIED (schema states no limit) → 8000 default: veo3, veo3.1, veo3_lite
+  // UNVERIFIED (schema states no limit) → 8000 default: veo3_lite
   //   kling-3.0, kling-3-omni, runway-aleph.
 }
 
@@ -1217,8 +1217,6 @@ export type ImageEditProvider = typeof IMAGE_EDIT_PROVIDERS[number]
 /** Image-to-video providers */
 export const IMAGE_TO_VIDEO_PROVIDERS = [
   "minimax",
-  "veo3",
-  "veo3.1",
   "veo3_lite",
   "kling",
   "kling-turbo",
@@ -1296,8 +1294,6 @@ export type ImageToVideoProvider = typeof IMAGE_TO_VIDEO_PROVIDERS[number]
 /** Text-to-video providers */
 export const TEXT_TO_VIDEO_PROVIDERS = [
   "minimax",
-  "veo3",
-  "veo3.1",
   "veo3_lite",
   "kling",
   "kling-turbo",
@@ -1427,10 +1423,17 @@ export const VIDEO_MODE_ALIASES: readonly VideoModeAlias[] = [
  *   chosen by the deployment): split 2026-11-11 into one provider per model.
  *   Runs as `seedance-2-5-extend`, the Seedance 2.5 extend, and is priced on
  *   its rows; `seedance-2-0-extend` is the Seedance 2.0 one.
+ * - `veo3.1` (VEO 3.1 Fast, KIE `veo3_fast`) and `veo3` (VEO 3.1 Quality, KIE
+ *   `veo3`): KIE's VEO docs say both "are no longer available as of
+ *   2026-12-09; please use veo3_lite". Both run as `veo3_lite` (VEO 3.1 Lite),
+ *   the one VEO 3.1 tier KIE still serves, which takes the same lengths,
+ *   ratios, sizes, end frame and audio (decided 2026-12-13).
  */
 export const RETIRED_VIDEO_PROVIDERS: Readonly<Record<string, string>> = {
   seedance: "seedance-2-mini",
   "seedance-2-extend": "seedance-2-5-extend",
+  "veo3.1": "veo3_lite",
+  veo3: "veo3_lite",
 }
 
 /** A retired video model id becomes the id it runs as; any other value passes through unchanged. Own properties only. */
@@ -1438,6 +1441,26 @@ export function canonicalVideoProvider<T>(provider: T): T | string {
   return typeof provider === "string" && Object.hasOwn(RETIRED_VIDEO_PROVIDERS, provider)
     ? RETIRED_VIDEO_PROVIDERS[provider]!
     : provider
+}
+
+/**
+ * A published app's allowed values for one exposed field, as the run reads
+ * them: on a `provider` field each retired video model id becomes the model it
+ * runs as, duplicates dropped, order kept; any other field's values come back
+ * as they are. So an app restricted to a retired model offers, and accepts,
+ * the model that runs instead of an empty choice.
+ */
+export function runningAllowedValues<T>(field: string, values: readonly T[]): T[]
+export function runningAllowedValues<T>(field: string, values: readonly T[] | undefined): T[] | undefined
+export function runningAllowedValues<T>(field: string, values: readonly T[] | undefined): T[] | undefined {
+  if (values === undefined) return undefined
+  if (field !== "provider") return [...values]
+  const out: T[] = []
+  for (const v of values) {
+    const runsAs = canonicalVideoProvider(v) as T
+    if (!out.includes(runsAs)) out.push(runsAs)
+  }
+  return out
 }
 
 /**
@@ -3441,17 +3464,23 @@ export function defaultVideoAspectRatio(provider: string | undefined): string {
 }
 
 /**
- * Google VEO family (Quality / Fast / Lite). VEO goes through its own KIE
- * endpoint and image-handling path, so callers branch on this in several places.
+ * Google VEO family: VEO 3.1 Lite, the one tier KIE still serves (`veo3` and
+ * `veo3.1` are retired and run as it, RETIRED_VIDEO_PROVIDERS). VEO goes
+ * through its own KIE endpoint and image-handling path, so callers branch on
+ * this in several places.
  */
 export const VEO_PROVIDERS = new Set<string>([
-  "veo3",
-  "veo3.1",
   "veo3_lite",
 ])
 
+/**
+ * Whether `provider` names a VEO model. A retired VEO id (`veo3.1`, `veo3`:
+ * RETIRED_VIDEO_PROVIDERS) answers true, as the model it runs as: a clip a
+ * job made on it before the retirement is still a VEO generation, so its VEO
+ * upscale, its extension and its in-flight reconcile read it as one.
+ */
 export function isVeoProvider(provider: string | undefined): boolean {
-  return !!provider && VEO_PROVIDERS.has(provider)
+  return !!provider && VEO_PROVIDERS.has(canonicalVideoProvider(provider) as string)
 }
 
 /** KIE.ai limits for Seedance 2.0 multimodal reference arrays. */
@@ -3868,14 +3897,8 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   "kling-4-flash": { images: 10, videos: 5, audio: 7, characters: 7, materials: 15, audioBindsToCharacters: true, videoCharacters: 3 },
   "grok-i2v": { images: 7 },         // backend kie/models.ts maxRefImages: 7
   "happyhorse-ref2v": { images: 9 }, // backend kie/models.ts maxRefImages: 9
-  // VEO 3.x — REFERENCE_2_VIDEO path caps refs at 3 (kie/video.ts slices to
-  // this number). `veo3` (VEO 3.1 QUALITY) is deliberately ABSENT: KIE serves
-  // reference-to-video on the Fast and Lite SKUs only and rejects it on
-  // Quality with "Reference to video only supports the Veo Fast model and Veo
-  // Lite model." (production, 2026-09-04). Absent ⇒ 0 ⇒ the handle dims, the
-  // `connectedReferences` assembly strips image tokens, and kie/video.ts never
-  // flips a Quality call to REFERENCE_2_VIDEO.
-  "veo3.1": { images: 3 },
+  // VEO 3.1 Lite — REFERENCE_2_VIDEO path caps refs at 3 (kie/video.ts slices
+  // to this number). KIE's docs: "REFERENCE_2_VIDEO supports veo3_lite".
   "veo3_lite": { images: 3 },
   // Grok Imagine Video 1.5 — the Image References are its in-between frames
   // (KIE `keyframes`, max 4; the clip's length lowers the count, see
@@ -4878,9 +4901,7 @@ export interface VideoAudioRequest {
  * forgotten entry fails CI rather than silently disabling audio.
  */
 export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
-  // VEO 3.x — native spoken dialogue + lip movement; always on (no toggle).
-  veo3: { mode: "native_speech", alwaysOn: true },
-  "veo3.1": { mode: "native_speech", alwaysOn: true },
+  // VEO 3.1 Lite — native spoken dialogue + lip movement; always on (no toggle).
   veo3_lite: { mode: "native_speech", alwaysOn: true },
   // Kling 2.6 / 3.0 — native spoken dialogue + lip sync behind the `sound`
   // toggle (probe-verified on the KIE path 2026-07-16: scripted quoted lines
@@ -5120,12 +5141,9 @@ export const MODE_ADDON_PROVIDERS = new Set<string>([
  * identifier so the credit lookup hits the per-resolution rate.
  *
  * Per KIE pricing (verified 2026-05-06):
- *   veo3.1 (Fast): 720p=60 KIE cr, 1080p=65 KIE cr
  *   veo3_lite:    720p=30 KIE cr, 1080p=35 KIE cr
- *   veo3 (Quality) is not in this set yet — pricing not in our reference data.
  */
 export const VEO_RESOLUTION_TIERED_PROVIDERS = new Set<string>([
-  "veo3.1",
   "veo3_lite",
 ])
 
@@ -5899,11 +5917,9 @@ export type LocationAtmosphereProvider =
 
 /**
  * Subset of i2v providers tuned for short ambient object-motion clips (rotate,
- * hover, spin, parallax). Excludes premium models (Veo3, Veo3.1, Grok-i2v,
- * Sora2, Sora2-pro, Hailuo-2.3-pro) which are cost-prohibitive for the
+ * hover, spin, parallax). Excludes premium models (Grok-i2v, Sora2,
+ * Sora2-pro, Hailuo-2.3-pro) which are cost-prohibitive for the
  * product-loop use case (several times kling-turbo's per-clip cost).
- * Phase 2 candidate for adding veo3.1 if demand for premium hero shots
- * materializes.
  */
 export const OBJECT_MOTION_PROVIDERS = [
   "kling-turbo",      // 5s, fast, cheap (10 credits) — default
@@ -5997,9 +6013,15 @@ export const VIDEO_MODEL_CAPS: Record<string, VideoModelCapabilities> = {
     // continuity.ts to surface all of them.
     maxReferenceImages: 7,
   },
-  "veo3.1": {
-    inputModes: ["first_frame", "text", "video_continuation"],
-    supportsVideoExtension: true,
+  // VEO 3.1 Lite, the VEO tier KIE still serves: a scene saved on the retired
+  // `veo3.1` / `veo3` reads these caps through videoModelCapsOf. No
+  // `video_continuation`: a VEO continuation goes through VEO Extend, whose
+  // `fast` and `quality` tiers KIE retired on 2026-12-09 and which has no
+  // `lite` tier here yet, so the planner never offers it and the critic stops
+  // a stored one at plan time instead of at the provider.
+  "veo3_lite": {
+    inputModes: ["first_frame", "text"],
+    supportsVideoExtension: false,
     maxDurationSeconds: 8,
     prompting_style: "cinematic_tag_heavy",
     maxReferenceImages: 1,
@@ -6094,6 +6116,18 @@ export const modelsForInputMode = (mode: SceneInputMode): string[] =>
     .map(([model]) => model)
 
 /**
+ * The caps of a scene's stored or sent `video_model`: a retired id
+ * (RETIRED_VIDEO_PROVIDERS) reads the caps of the model it runs as, so a scene
+ * saved on it is planned, checked and animated as that model. Unknown ids
+ * answer undefined. Own properties only.
+ */
+export function videoModelCapsOf(model: string | undefined): VideoModelCapabilities | undefined {
+  if (!model) return undefined
+  const runsAs = canonicalVideoProvider(model)
+  return Object.hasOwn(VIDEO_MODEL_CAPS, runsAs) ? VIDEO_MODEL_CAPS[runsAs] : undefined
+}
+
+/**
  * preferredInputModeForModel — pick the best `shot_input_mode` for a pinned
  * video model so the pipeline adapts its input wiring to the chosen model:
  *
@@ -6113,8 +6147,7 @@ export const modelsForInputMode = (mode: SceneInputMode): string[] =>
 export function preferredInputModeForModel(
   model: string | undefined,
 ): SceneInputMode | undefined {
-  if (!model) return undefined
-  const caps = VIDEO_MODEL_CAPS[model]
+  const caps = videoModelCapsOf(model)
   if (!caps) return undefined
   if (caps.inputModes.includes("ref_images")) return "ref_images"
   if (caps.inputModes.includes("first_frame")) return "first_frame"

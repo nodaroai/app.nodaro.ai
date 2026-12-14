@@ -334,7 +334,7 @@ describe("generate_video verb", () => {
 
     const result = await callTool(server, "generate_video", {
       prompt: "a sunset",
-      model: "veo3.1",
+      model: "veo3_lite",
       aspect_ratio: "16:9",
       sound: true,
     })
@@ -342,7 +342,7 @@ describe("generate_video verb", () => {
     expect(result.isError).toBeUndefined()
     expect(((result.structuredContent as Record<string, unknown>)?.jobId ?? (result.structuredContent as Record<string, unknown>)?.executionId)).toBe("j-tv")
     expect(received.body?.aspectRatio).toBe("16:9")
-    expect(received.body?.provider).toBe("veo3.1")
+    expect(received.body?.provider).toBe("veo3_lite")
   })
 
   // Surface guard (C1): Seedance 2's full tier supports `resolution: "4k"` and
@@ -465,7 +465,7 @@ describe("animate_image verb", () => {
     registerVerbs({ server, session: executeSession(), fastify })
     await callTool(server, "animate_image", {
       image_url: "https://x/y.png",
-      model: "veo3",
+      model: "veo3_lite",
       reference_audio_urls: ["https://cdn/x.mp3"],
     })
     expect(received.body?.referenceAudioUrls).toBeUndefined()
@@ -495,13 +495,13 @@ describe("extend_video verb", () => {
     const result = await callTool(server, "extend_video", {
       prompt: "more",
       task_id: "k-1",
-      model: "veo-extend",
+      model: "grok-extend",
     })
 
     expect(result.isError).toBeUndefined()
     expect(((result.structuredContent as Record<string, unknown>)?.jobId ?? (result.structuredContent as Record<string, unknown>)?.executionId)).toBe("j-ex")
     expect(received.body?.taskId).toBe("k-1")
-    expect(received.body?.provider).toBe("veo-extend")
+    expect(received.body?.provider).toBe("grok-extend")
   })
 
   it("still accepts the deprecated kie_task_id", async () => {
@@ -509,7 +509,7 @@ describe("extend_video verb", () => {
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify })
 
-    const result = await callTool(server, "extend_video", { prompt: "more", kie_task_id: "k-1", model: "veo-extend" })
+    const result = await callTool(server, "extend_video", { prompt: "more", kie_task_id: "k-1", model: "grok-extend" })
 
     expect(result.isError).toBeUndefined()
     expect(received.body?.taskId).toBe("k-1")
@@ -520,7 +520,7 @@ describe("extend_video verb", () => {
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify })
 
-    const result = await callTool(server, "extend_video", { prompt: "more", model: "veo-extend" })
+    const result = await callTool(server, "extend_video", { prompt: "more", model: "grok-extend" })
 
     expect(result.isError).toBe(true)
     const text = (result.content[0] as { text: string }).text
@@ -544,9 +544,9 @@ describe("extend_video verb", () => {
     const tool = (await listTools(server)).find((t) => t.name === "extend_video")!
     const schema = tool.inputSchema as { required?: string[]; properties: Record<string, { enum?: unknown[]; minimum?: number; maximum?: number }> }
     const properties = schema.properties
-    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend, which the
-    // catalog hides from the docs (`docsHidden`); still a required argument.
-    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend", "grok-extend"])
+    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and VEO Extend and Runway
+    // Extend, which the catalog hides from the docs (`docsHidden`); still a required argument.
+    expect(properties.model.enum).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend", "grok-extend"])
     expect(schema.required).toEqual(expect.arrayContaining(["prompt", "model"]))
     // The retired id is accepted, never offered or named.
     expect(JSON.stringify(tool)).not.toContain("seedance-2-extend")
@@ -699,12 +699,15 @@ describe("extend_video verb", () => {
     expect(received.body).toBeUndefined()
   })
 
-  it("VEO is sent no length (it adds its own)", async () => {
+  it("VEO Extend is not offered (its provider retired both tiers): a call naming it is refused and sends nothing", async () => {
     const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify })
-    await callTool(server, "extend_video", { prompt: "more", model: "veo-extend", task_id: "k-1", duration: 10 })
-    expect(received.body).not.toHaveProperty("duration")
+    const tool = (await listTools(server)).find((t) => t.name === "extend_video")!
+    expect(JSON.stringify(tool)).not.toMatch(/veo-extend|veo_quality/)
+    const result = await callTool(server, "extend_video", { prompt: "more", model: "veo-extend", task_id: "k-1" })
+    expect(result.isError).toBe(true)
+    expect(received.body).toBeUndefined()
   })
 
   it("a Seedance extend with no source names the video it needs, and sends nothing", async () => {

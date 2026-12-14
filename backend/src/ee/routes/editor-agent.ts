@@ -17,7 +17,8 @@ import { closeEditorAgentRelay, editorAgentRelay, type FramesAsked, type Relay, 
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
 import { editorAgentRuns, type LimitState, type RunStore } from "../lib/editor-agent/run-store.js"
-import { editorAgentSessions, type EndReason, type PanelCheck, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
+import { editorAgentSessions, type EndReason, type PanelCheck, type SessionRecord, type SessionStore, type VersionSaid } from "../lib/editor-agent/sessions.js"
+import { versionSaidOf } from "../lib/editor-agent/session-version.js"
 import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
 
 /**
@@ -54,6 +55,14 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * going says which (`editor_agent_runs_off`). A tab that names no run kind
  * sees nothing new; the stream of a session with no run going (one that never
  * had a run included) sends nothing new either.
+ * Where the deployment turns project reads on (`EDITOR_AGENT_FEATURES` lists
+ * `projects`), a pairing may say what the person chose for the version the
+ * session was opened on (`versionOutcome`: `restored`, `kept_latest` or
+ * `not_restored`, the last with `versionReason`: `storage_full`,
+ * `held_elsewhere` or `failed`; `session-version.ts`), stored in the
+ * pairing's step on a session that names a version and final from then on (a
+ * rejoin never says it); elsewhere, and from any other value, nothing is read
+ * of it and the answer is as before.
  * `clientName` is "" and `agentName` null when the name cannot be shown
  * as it is (`builtin-agent-names.ts` `shownOutsideName`); the app's name may
  * be a dotted name, shown as text and never as a link.
@@ -217,6 +226,8 @@ export interface EditorAgentRouteDeps {
   runs?: RunStore
   /** Whether agent-started runs are on; read from `EDITOR_AGENT_FEATURES` at each request, unless given. */
   runsOn?: boolean
+  /** Whether project reads and sessions on a version are on; read from `EDITOR_AGENT_FEATURES` at each request, unless given. */
+  projectsOn?: boolean
 }
 
 const RUN_KINDS: ReadonlySet<string> = new Set(RUN_COMMAND_KINDS)
@@ -284,6 +295,8 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
   // A caller that gives its own session store gives its own run store, or none (then no run is ended here).
   const runs = (): RunStore | null => deps.runs ?? (deps.store ? null : editorAgentRuns())
   const runsAreOn = () => deps.runsOn ?? runsOn()
+  /** What the person chose for the session's version, as the pairing body says it: read only where project reads are on. */
+  const versionSaid = (body: unknown): VersionSaid => ((deps.projectsOn ?? editorAgentFeatureOn("projects")) ? versionSaidOf(body) : {})
   /**
    * Runs are off: every run of the session an agent started and that is still going ends interrupted, keeping its
    * debit. Best effort: the tab is told to stop them whatever the store answers, and the next heartbeat tries again.
@@ -355,6 +368,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
         editorReady: body.editorReady,
         commandKinds: body.commandKinds,
         drawsCrew: body.drawsCrew,
+        ...versionSaid(req.body),
       })
       if (!paired.ok) return sendRefusal(reply, paired.code)
       const { ok: _ok, ...answer } = paired

@@ -191,7 +191,7 @@ After all shots are approved, `update_workflow_json` to attach all `image-to-vid
 
 **Provider-specific rules:**
 - **Seedance 2**: always multishot mode. Pass `multishot: true`, `disable_internal_music: true`, `allow_sfx: true`. Use 3 reference images per shot (main scene image + 2 anchor frames if available).
-- **Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`): when motion is camera-heavy. Prefer it over Veo 3.1: it is the newer model, and it takes any whole-second duration from 3 to 15, so a shot can run its shot-list length. It always generates audio, so in a narrated film strip it (see **Narration and audio mix**, rule 9). Use Veo 3.1 (`veo3.1`) only when the user asks for it. (Dialogue/lip-sync is outside the minimal set — see Stage 7.)
+- **Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`): when motion is camera-heavy. Prefer it over VEO 3.1 Lite: it is the newer model, and it takes any whole-second duration from 3 to 15, so a shot can run its shot-list length. It always generates audio, so in a narrated film strip it (see **Narration and audio mix**, rule 9). Use VEO 3.1 Lite (`veo3_lite`) only when the user asks for VEO. (Dialogue/lip-sync is outside the minimal set — see Stage 7.)
 
 ## Stage 7 — Audio (after all videos approved)
 

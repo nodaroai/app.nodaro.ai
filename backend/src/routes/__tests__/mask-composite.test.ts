@@ -308,6 +308,66 @@ describe("POST /v1/mask-composite — faceGrowPct, a child job's lever only", ()
   })
 })
 
+describe("POST /v1/mask-composite — headCover, a child job's lever only", () => {
+  const SOLID = { backgroundUrl: URLS.backgroundUrl, maskUrl: URLS.maskUrl, fill: "solid" }
+  const WIDE = { shape: "wide" }
+  const SEEDED = { shape: "wide", tracks: [{ frame: 4, xPct: 41.5, yPct: 22 }], cutFrames: [30] }
+  const asChild = (payload: Record<string, unknown>) =>
+    withJobSubmissionContext(
+      { userId: USER, method: "POST", url: "/v1/mask-composite", parentJobId: "00000000-0000-4000-8000-0000000000aa", trustedPluginCaller: true },
+      () => app.inject({ method: "POST", url: "/v1/mask-composite", payload, headers: { "x-test-internal": "1" } }),
+    )
+
+  beforeEach(async () => {
+    await app.close()
+    app = Fastify({ logger: false })
+    app.addHook("preHandler", async (req) => {
+      const body = req.body as Record<string, unknown> | undefined
+      if (body?.userId && typeof body.userId === "string") req.userId = body.userId
+      if (req.headers["x-test-internal"]) {
+        req.userId = USER
+        req.authKind = "internal" as never
+      }
+    })
+    await app.register(async (i) => { await maskCompositeRoutes(i) })
+    await app.ready()
+  })
+
+  it("refuses it 403 to any caller but a child job (an internal hop outside the trusted scope too), before probing or pricing anything", async () => {
+    const res = await post({ ...SOLID, userId: USER, headCover: WIDE })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().error).toMatchObject({ code: "forbidden", message: expect.stringMatching(/headCover/) })
+    const hop = await withJobSubmissionContext(
+      { userId: USER, method: "POST", url: "/v1/mask-composite", parentJobId: "00000000-0000-4000-8000-0000000000aa" },
+      () => app.inject({ method: "POST", url: "/v1/mask-composite", payload: { ...SOLID, headCover: WIDE }, headers: { "x-test-internal": "1" } }),
+    )
+    expect(hop.statusCode).toBe(403)
+    expect(probe).not.toHaveBeenCalled()
+    expect(guardedCredits).toBeUndefined()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it("takes it from a child job at the same price, every track or the seeded ones, and it rides the queue payload", async () => {
+    expect((await asChild({ ...SOLID, headCover: WIDE })).statusCode).toBe(200)
+    expect(guardedCredits).toBe(30)
+    expect(vi.mocked(videoQueue.add).mock.calls[0]![1]).toMatchObject({ headCover: WIDE, fill: "solid", billedUnits: 3 })
+    expect((await asChild({ ...SOLID, headCover: SEEDED })).statusCode).toBe(200)
+    expect(vi.mocked(videoQueue.add).mock.calls[1]![1]).toMatchObject({ headCover: SEEDED })
+  })
+
+  it("refuses a malformed cover, and one sent with the face grow (400); a body without it is enqueued without the key", async () => {
+    for (const headCover of [{ shape: "narrow" }, { shape: "wide", tracks: [] }, { shape: "wide", tracks: [{ frame: -1, xPct: 1, yPct: 1 }] }, { shape: "wide", extra: 1 }, "wide"]) {
+      expect((await asChild({ ...SOLID, headCover })).statusCode, JSON.stringify(headCover)).toBe(400)
+    }
+    const both = await asChild({ ...SOLID, headCover: WIDE, faceGrowPct: 10 })
+    expect(both.statusCode).toBe(400)
+    expect(JSON.stringify(both.json())).toMatch(/headCover/)
+    expect(videoQueue.add).not.toHaveBeenCalled()
+    expect((await asChild(SOLID)).statusCode).toBe(200)
+    expect(vi.mocked(videoQueue.add).mock.calls[0]![1]).not.toHaveProperty("headCover")
+  })
+})
+
 describe("POST /v1/mask-composite — workingCopy, honoured for a child job only", () => {
   const BLUR = { backgroundUrl: URLS.backgroundUrl, maskUrl: URLS.maskUrl, fill: "blur" }
   const PARENT = "00000000-0000-4000-8000-0000000000aa"

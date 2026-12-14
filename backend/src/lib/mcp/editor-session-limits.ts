@@ -95,3 +95,32 @@ export const QUOTE_ID_PATTERN = /^q_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export const RUNS_PER_MINUTE = 20
 /** A quote may be started this long after it was made, once. */
 export const QUOTE_TTL_S = 600
+
+/** The most projects one page of `list_editor_projects` holds, and how many when none is asked. */
+export const PROJECT_LIST_MAX = 50
+export const PROJECT_LIST_DEFAULT = 20
+/** The longest name filter, in characters (after trimming). */
+export const PROJECT_NAME_FILTER_MAX = 120
+/** A name filter is printable text on one line, as the server checks it. */
+export const PROJECT_NAME_FILTER_PRINTABLE = /^[^\p{C}\p{Zl}\p{Zp}]+$/u
+/** A project's own id, as a page cursor names it after its time. */
+export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** The longest page cursor (`next_before`) the list takes back. */
+export const PROJECT_CURSOR_MAX = 120
+/** A project's name, a version's label or author, a media file's name: at most this many characters, as the server cuts them. */
+export const PROJECT_TEXT_MAX_CHARS = 120
+/** A media item's id in a project file (the editor's own), at most this many characters. */
+export const PROJECT_MEDIA_ID_MAX_CHARS = 200
+/** A media item's id in the person's Media, as a project read answers it. */
+export const PROJECT_ASSET_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+/** A media item's type, as a project read answers it: a MIME type of a media kind. */
+export const PROJECT_MEDIA_TYPE_PATTERN = /^(?:video|audio|image|text|application|font|model)\/(?:(?:vnd|prs)\.[a-z0-9+-]+(?:\.[a-z0-9+-]+)*|[a-z0-9][a-z0-9+-]{0,99})$/i
+/** The highest version number a project's history can hold. */
+export const PROJECT_VERSION_MAX = 2_147_483_647
+/** The most versions a project read lists, newest first; the rest are counted. */
+export const PROJECT_VERSIONS_LISTED_MAX = 50
+/** The largest project file a read answers, in bytes of JSON text once its addresses are removed. */
+export const PROJECT_FILE_MAX_BYTES = 96 * 1024
+/** Lists and reads of the person's projects one account may send a minute, together; and of those, reads of a file or an earlier version. */
+export const PROJECT_READS_PER_MINUTE = 60
+export const PROJECT_FILE_READS_PER_MINUTE = 10

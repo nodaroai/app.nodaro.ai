@@ -36,7 +36,6 @@ describe("video reference-image capability (catalog)", () => {
 
   it("includes the wired reference-capable video models", () => {
     for (const id of [
-      "veo3.1",
       "veo3_lite",
       "gemini-omni-video",
       "kling-3-omni",

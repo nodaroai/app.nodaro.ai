@@ -459,10 +459,13 @@ describe("getModelIdentifier", () => {
     expect(id(ran([{ task: "t-latest", recorded: "480p" }], "720p"), new Set(["src", "ext"]))).toBe("grok-extend:6s:720p")
   })
 
-  it("prices an Extend node naming no provider as the VEO extend it runs (EXTEND_VIDEO_DEFAULT_PROVIDER), never the node-type row", () => {
+  it("prices an Extend node naming no provider as the Seedance 2.5 extend it runs (EXTEND_VIDEO_DEFAULT_PROVIDER), never the node-type row", () => {
     const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } })
-    expect(getModelIdentifier(extend({}))).toBe("veo-extend")
-    expect(getModelIdentifier(extend({ model: "quality" }))).toBe("veo-extend:quality")
+    expect(getModelIdentifier(extend({}))).toBe(getModelIdentifier(extend({ provider: "seedance-2-5-extend" })))
+    expect(getModelIdentifier(extend({}))).toMatch(/^seedance-2-5-extend:/)
+    // A saved VEO node keeps its model and its price rows.
+    expect(getModelIdentifier(extend({ provider: "veo-extend" }))).toBe("veo-extend")
+    expect(getModelIdentifier(extend({ provider: "veo-extend", model: "quality" }))).toBe("veo-extend:quality")
   })
 
   it("returns the llm credit identifier for llm-chat nodes", () => {

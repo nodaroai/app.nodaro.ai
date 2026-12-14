@@ -458,8 +458,8 @@ describe("resolveNodeInputs", () => {
   })
 
   it("passes kieTaskId for extend-video target", () => {
-    // A VEO extend (the node's default provider) continues a VEO generation's task.
-    const target = node("t", "extend-video")
+    // A VEO extend continues a VEO generation's task.
+    const target = node("t", "extend-video", { provider: "veo-extend" })
     const src = node("s", "image-to-video", { provider: "veo3.1" })
     const allNodes = [src, target]
     const edges = [edge("s", "t")]

@@ -108,6 +108,29 @@ describe("readInitPayload: an agent session's fields", () => {
     }
   })
 
+  it("reads what the person chose for the version an agent's link named, and only one of its three words", () => {
+    for (const outcome of ["restored", "kept_latest", "not_restored"]) expect(read({ agentVersionOutcome: outcome })?.agentVersionOutcome).toBe(outcome)
+    for (const agentVersionOutcome of ["Restored", "maybe", "", 1, null, ["restored"]]) {
+      expect(read({ agentVersionOutcome })).not.toHaveProperty("agentVersionOutcome")
+    }
+  })
+
+  it("reads the version the page asked about only as a whole number from 1", () => {
+    expect(read({ agentVersion: 7 })?.agentVersion).toBe(7)
+    for (const agentVersion of [0, -1, 1.5, "7", null, 2_147_483_648, Number.NaN]) {
+      expect(read({ agentVersion })).not.toHaveProperty("agentVersion")
+    }
+  })
+
+  it("reads why a restore was refused only from its closed list, and only beside not_restored", () => {
+    for (const reason of ["storage_full", "held_elsewhere", "failed"]) {
+      expect(read({ agentVersionOutcome: "not_restored", agentVersionReason: reason })?.agentVersionReason).toBe(reason)
+    }
+    expect(read({ agentVersionOutcome: "restored", agentVersionReason: "failed" })).not.toHaveProperty("agentVersionReason")
+    expect(read({ agentVersionReason: "failed" })).not.toHaveProperty("agentVersionReason")
+    expect(read({ agentVersionOutcome: "not_restored", agentVersionReason: "the disk is on fire" })).not.toHaveProperty("agentVersionReason")
+  })
+
   it("an INIT without them reads exactly as before", () => {
     expect(Object.keys(read({}) ?? {}).sort()).toEqual(["capabilities", "openedVideoUrl", "version", "videos"])
   })

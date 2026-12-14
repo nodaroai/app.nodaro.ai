@@ -146,6 +146,8 @@ const videoAuditPricingHint = onceInCredits(() => [true, false]
  * provider type, so a new provider fails the typecheck here until it says which.
  */
 const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" | null>> = {
+  // Hidden since its provider retired both of its tiers (`docsHidden`), so EXTEND_MODELS leaves it out;
+  // its fast / quality lever (`veo_quality`) left the tool with it.
   "veo-extend": "task",
   // Hidden with the other Runway models (`docsHidden`), so EXTEND_MODELS leaves it out; its
   // 720p / 1080p lever (`runway_resolution`) left the tool with it.
@@ -160,7 +162,7 @@ const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" |
   "happywan-extend": "url",
   "happywan-prime-extend": "url",
   "pixverse-v6-extend": "url",
-  // Grok continues only a Grok Imagine video made here, by its task (as VEO's).
+  // Grok continues only a Grok Imagine video made here, by its task.
   "grok-extend": "task",
 }
 
@@ -348,7 +350,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .describe(
             "Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own " +
             "limit (happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
-            "gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3/veo3.1 3, ...). " +
+            "gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3_lite 3, ...). " +
             "Dropped on models with no reference path, except where the model's image-to-video " +
             "id takes them: grok then runs as grok-i2v (7). Accepts an array; a lone URL or " +
             "JSON-stringified array is coerced.",
@@ -641,7 +643,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "**Picking a model**: call `list_models { kind: \"video\", mode: \"i2v\" }` for capability sheets " +
         "and recommendations. With a start AND end frame, pick a model whose `features` includes " +
         "`end-frame`. `kling-4-keyframes` also takes up to 8 in-between frames, in time order, as " +
-        "`reference_image_urls` beside image_url and the end frame. Prefer the newer `gemini-omni-flash-1-2` over `veo3.1`: native audio.\n\n" +
+        "`reference_image_urls` beside image_url and the end frame. Prefer the newer `gemini-omni-flash-1-2` over `veo3_lite`: it takes any whole-second length from 3 to 15 s, where VEO takes 4, 6 or 8.\n\n" +
         "**First try**: short and at 720p, or `draft: true` on `seedance-2-5`; build a long hold from a clip that works with `extend_video`.\n\n" +
         "**Reference modes** (auto-selected from the inputs you provide): `frames` — image_url is the " +
         "first frame, end_frame_url optionally the last; `references` — reference_image_urls / " +
@@ -698,7 +700,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             "Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own " +
             "limit: happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
             "gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, " +
-            "happyhorse-ref2v 9, veo3/veo3.1 3. Resolved server-side; " +
+            "happyhorse-ref2v 9, veo3_lite 3. Resolved server-side; " +
             "silently dropped on models with no reference path. " +
             "Accepts an array; a lone URL or JSON-stringified array is coerced.",
           ),
@@ -888,8 +890,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         ...(args.described_references ? { describedReferences: args.described_references } : {}),
         ...(args.reference_order ? { referenceOrder: args.reference_order } : {}),
         // Pass through only when explicitly set so the route's default (true)
-        // applies when the caller doesn't specify. Worker still gates on
-        // `provider === "veo3.1"` — non-veo3.1 jobs ignore this flag.
+        // applies when the caller doesn't specify.
         ...(args.loop_trim !== undefined
           ? { loopTrim: {
               enabled: args.loop_trim.enabled,
@@ -925,8 +926,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Extend Video",
       description:
-        "Extend a video. veo-extend continues a previously-generated VEO video and requires the task_id from that job (NOT the URL). " +
-        "grok-extend continues a Grok Imagine video you made here (from text or an image) by its task_id the same way, adding 6 or 10 s at that video's own resolution; any other video is refused before anything is charged. " +
+        "Extend a video. grok-extend continues a Grok Imagine video you made here (from text or an image) by its task_id from that job (NOT the URL), adding 6 or 10 s at that video's own resolution; any other video is refused before anything is charged. " +
         `${URL_EXTEND_LABEL} extend ANY video by URL (or asset id) — they generate what happens next and join it to the source (2.5: from its last 10 s, billed per second sent + added); ` +
         `gemini-omni-flash-1-2-extend continues only a 16:9 or 9:16 video (any other shape is refused before anything is charged), from its last 10 s, billed per second sent + added (8 s at 720p on a 10 s+ source: ${creditHint(geminiOmniExtendQuoteCreditId({ duration: 8, resolution: "720p" }))}); it does not continue dialogue. ` +
         "describe only the continuation content in `prompt` (plain action description — no 'reference video' phrasing needed).",
@@ -937,7 +937,6 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         video_url: z.string().url().optional().describe(`Source video URL (${URL_EXTEND_LABEL} only)`),
         video_asset_id: z.string().optional().describe(`Nodaro job/upload asset id whose output is a video (${URL_EXTEND_LABEL} only)`),
         model: extendModelArg,
-        veo_quality: z.enum(["fast", "quality"]).optional(),
         duration: z
           .number()
           .int()
@@ -1032,7 +1031,6 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         taskId,
         prompt: args.prompt,
         provider: args.model,
-        model: args.veo_quality,
         seeds: args.seed,
         // Grok's seconds (6 or 10); VEO adds a length of its own.
         ...(isGrokExtendProvider(args.model) && args.duration !== undefined ? { duration: args.duration } : {}),

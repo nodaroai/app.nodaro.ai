@@ -23,6 +23,14 @@
  * its colours read from the leading video (providers/video/mask-face-grow.ts),
  * and the job's `output_data.faceGrow` says what was grown. Same price.
  *
+ * `headCover` (decided 2026-12-13) is the Cast Swap engine's alone too, behind
+ * the same door (`faceGrowChildOnly`): `{ shape: "wide", tracks?, cutFrames? }`
+ * covers the heads of the tracks named (every track without `tracks`) with a
+ * plain rounded shape sized from each face found on the leading video
+ * (providers/video/mask-head-cover.ts), on top of the mask as found; the
+ * job's `output_data.headCover` says what was drawn. Never with
+ * `faceGrowPct` (400). Same price.
+ *
  * `workingCopy: true` (a child job's ask, lib/working-copy-request.ts): the
  * result is encoded as a near-lossless working copy for the next step
  * (providers/video/working-copy-encode.ts), recorded as the job's server-only
@@ -54,6 +62,7 @@ import { dropClientMeasureFields, requestMeasure, setRequestMeasure } from "../l
 import { probeRefusalStatus } from "../providers/video/probe-guard.js"
 import { trustedPluginParentJobId } from "../lib/job-submission-context.js"
 import { CAST_SWAP_FACE_GROW_BOUNDS } from "@nodaro/render-rules"
+import { maskCompositeHeadCoverSchema } from "../providers/video/mask-head-cover.js"
 import { workingCopyChildFields, workingCopyHonoured, workingCopyStamp } from "../lib/working-copy-request.js"
 
 const b = MASK_COMPOSITE_BOUNDS
@@ -77,25 +86,35 @@ export const maskCompositeBody = z.object({
   audioSource: z.enum(MASK_COMPOSITE_AUDIO_SOURCES).optional().default(d.audioSource),
   // The face grow: an internal child's lever only (`faceGrowChildOnly`), never a node's or a client's.
   faceGrowPct: z.int().min(1).max(CAST_SWAP_FACE_GROW_BOUNDS.max).optional(),
+  // The wide head cover: an internal child's lever only (`faceGrowChildOnly` guards it too), never with the face grow.
+  headCover: maskCompositeHeadCoverSchema.optional(),
   // The working copy: a child job's ask only (`workingCopyHonoured`), ignored for every other caller.
   ...workingCopyChildFields,
+}).refine((b) => b.faceGrowPct === undefined || b.headCover === undefined, {
+  path: ["headCover"],
+  message: "headCover and faceGrowPct widen the mask two ways: send one of them.",
 })
 
 const FACE_GROW_INTERNAL_ONLY = {
   error: { code: "forbidden", message: "faceGrowPct is an internal lever of the platform's own jobs." },
 }
+const HEAD_COVER_INTERNAL_ONLY = {
+  error: { code: "forbidden", message: "headCover is an internal lever of the platform's own jobs." },
+}
 
 /**
- * The face grow's door: a body naming `faceGrowPct` is refused 403 unless it
- * is the plugin toolkit's own worker-side child request — internal auth AND,
- * on this very request, the toolkit's trusted scope naming a parent job
- * (`trustedPluginParentJobId`; any other internal hop naming a parent is
- * refused) — before anything is probed or reserved. Every other body is
- * untouched.
+ * The internal levers' door: a body naming `faceGrowPct` or `headCover` is
+ * refused 403 unless it is the plugin toolkit's own worker-side child request
+ * — internal auth AND, on this very request, the toolkit's trusted scope
+ * naming a parent job (`trustedPluginParentJobId`; any other internal hop
+ * naming a parent is refused) — before anything is probed or reserved. Every
+ * other body is untouched.
  */
 async function faceGrowChildOnly(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const body = (req.body ?? {}) as Record<string, unknown>
-  if (body.faceGrowPct !== undefined && trustedPluginParentJobId(req) === undefined) return void reply.code(403).send(FACE_GROW_INTERNAL_ONLY)
+  if (trustedPluginParentJobId(req) !== undefined) return
+  if (body.faceGrowPct !== undefined) return void reply.code(403).send(FACE_GROW_INTERNAL_ONLY)
+  if (body.headCover !== undefined) return void reply.code(403).send(HEAD_COVER_INTERNAL_ONLY)
 }
 
 /**

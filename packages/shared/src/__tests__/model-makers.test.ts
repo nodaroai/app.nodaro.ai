@@ -99,7 +99,7 @@ describe("model makers", () => {
   })
 
   it("modelMakerOf serves the maker's id and the company's name", () => {
-    expect(modelMakerOf(MODEL_CATALOG["veo3"]!)).toEqual({ id: "google", name: "Google" })
+    expect(modelMakerOf(MODEL_CATALOG["veo3_lite"]!)).toEqual({ id: "google", name: "Google" })
     expect(modelMakerOf(MODEL_CATALOG["flux"]!)).toEqual({ id: "black-forest-labs", name: "Black Forest Labs" })
     expect(modelMakerOf(MODEL_CATALOG["seedance-2"]!)).toEqual({ id: "bytedance", name: "ByteDance" })
   })

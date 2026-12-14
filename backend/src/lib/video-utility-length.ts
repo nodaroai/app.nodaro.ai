@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify"
 import type { ZodTypeAny } from "zod"
 import { assertSafeProbeSource, ProbeSourceBlockedError, readOwnStoredCopy, type ProbeSourceBlockReason } from "../providers/video/ffmpeg-utils.js"
 import { MEDIA_LINK_BAD_HOST, NOT_A_MEDIA_FILE, OWN_STORAGE_PROBE_MAX_BYTES, PROBE_UNAVAILABLE, probeNotRun } from "../providers/video/probe-guard.js"
+import { causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
 import { DOWNLOAD_TIMEOUT_MS } from "../providers/video/ffmpeg-timeouts.js"
 import { PRE_CHARGE_PROBE_TIMEOUT_MS, ROUTE_MEASURE_DEADLINE_MS } from "./pre-charge-probe-bounds.js"
 import { unitRateBaseCredits } from "./credit-base-cost.js"
@@ -201,8 +202,9 @@ function failureOf(err: unknown, bounds: MeasureBounds, readSignal: AbortSignal 
   if (readSignal?.aborted) return "stopped"
   // A read that ran out of time is retryable even when a hop was refused on the way.
   if (timedOut(err) || timedOut((err as { cause?: unknown } | null)?.cause)) return "timeout"
-  // The server could not run the read (its reader failed to start, or it was stopped): retryable.
-  if (probeNotRun(err)) return "unavailable"
+  // The server could not run the read (its reader failed to start, or it was
+  // stopped, or its launch was marked as the server's shortage): retryable.
+  if (probeNotRun(err) || causedByResourceShortage(err)) return "unavailable"
   const refused = refusalReason(err)
   if (refused) return refused === "dns" ? "unreachable" : refused === "host" ? "nohost" : refused === "address" ? "private" : refused === "container" ? "notmedia" : "unreadable"
   return ffprobeLookupOfGuardedHostFailed(err, url) ? "unreachable" : "unreadable"

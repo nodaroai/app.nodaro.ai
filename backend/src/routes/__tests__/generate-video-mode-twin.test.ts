@@ -152,7 +152,7 @@ describe("/v1/generate-video runs a text-to-video twin as its image-to-video id"
 })
 
 describe("every other id is sent as it is named", () => {
-  it.each(["grok-i2v", "veo3.1", "seedance-2", "kling-4", "wan-i2v"])("%s", async (provider) => {
+  it.each(["grok-i2v", "veo3_lite", "seedance-2", "kling-4", "wan-i2v"])("%s", async (provider) => {
     const { res, recorded, queued, reservedOn } = await send({ provider, imageUrl: START })
     expect(res.statusCode, res.body).toBe(200)
     expect(recorded).toBe(provider)

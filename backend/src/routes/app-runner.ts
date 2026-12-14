@@ -38,6 +38,7 @@ import { editPlanPerMinuteActive } from "../lib/private-plugins/edit-plan-per-mi
 import { CreditsService, DEPLOYMENT_OUT_OF_CREDITS } from "../ee/billing/credits.js"
 import { findRestrictedPickerValue, flattenItems, type PickerCardRestrictions } from "@nodaro/shared/apps"
 import type { PresentationItem } from "@nodaro/shared/types"
+import { canonicalVideoProvider, runningAllowedValues } from "@nodaro/shared/models"
 import { executeAppRun } from "../services/app-execution.js"
 import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
 import { refuseIfHiddenRouteChoice } from "../lib/route-choice-refusal.js"
@@ -170,8 +171,12 @@ function validateExposedInputs(
       const submitted = inputValues[fieldItem.nodeId]?.[fieldItem.field]
       // null clears the field (mergeNodeInputOverrides drops the key): it is not a value to check.
       if (submitted === undefined || submitted === null) continue
-      if (fieldItem.allowedValues && !fieldItem.allowedValues.includes(submitted as string | number | boolean)) {
-        return { code: "validation_error", message: `Invalid value for ${fieldItem.field}: ${submitted}. Allowed: ${fieldItem.allowedValues.join(", ")}` }
+      // A retired video model (RETIRED_VIDEO_PROVIDERS) is read as the model it runs as on both sides:
+      // an app restricted to it accepts that model, and a run naming it is checked as that model.
+      const allowed = runningAllowedValues(fieldItem.field, fieldItem.allowedValues)
+      const asRun = fieldItem.field === "provider" ? canonicalVideoProvider(submitted) : submitted
+      if (allowed && !allowed.includes(asRun as string | number | boolean)) {
+        return { code: "validation_error", message: `Invalid value for ${fieldItem.field}: ${submitted}. Allowed: ${allowed.join(", ")}` }
       }
       // A field derived from the node's quick-strip control with a fixed list (or a custom range) is held to it.
       const quickRefusal = fieldItem.allowedValues ? null : quickFieldRefusal(nodeTypeById.get(fieldItem.nodeId), fieldItem.field, submitted)

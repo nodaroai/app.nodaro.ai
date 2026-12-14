@@ -91,7 +91,7 @@ describe("the listed tools' descriptions on a restricted deployment", () => {
     const note = noteOf(video)!
     // Its description also names the Extend Video, Trim Video and Video Upscale tools, which this deployment does not list.
     expect(note).toMatch(/^Not offered on this deployment: the tools `extend_video`, `trim_video`, `video_upscale` \(not in your tool list\) and the models /)
-    for (const id of ["veo3.1", "kling-3.0", "seedance-2-fast"]) expect(note, id).toContain(`\`${id}\``)
+    for (const id of ["veo3_lite", "kling-3.0", "seedance-2-fast"]) expect(note, id).toContain(`\`${id}\``)
     for (const id of ["seedance-2", "gpt-image-2"]) expect(note, id).not.toMatch(new RegExp(`\`${id}\`(?![\\w.-])`))
   })
 

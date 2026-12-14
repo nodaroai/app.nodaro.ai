@@ -32,4 +32,13 @@ describe("the tools-site link", () => {
     const bare = agentLink("https://tools.nodaro.ai", TOKEN, null)
     expect(bare).toBe(`https://tools.nodaro.ai/video/editor#agent=${TOKEN}`)
   })
+
+  it("a session on a version carries v in the query, beside cut, and only with one; the token stays in the fragment", () => {
+    const link = new URL(agentLink("https://tools.nodaro.ai", TOKEN, PROJECT, 12))
+    expect([...link.searchParams.entries()]).toEqual([["cut", PROJECT], ["v", "12"]])
+    expect(link.hash).toBe(`#agent=${TOKEN}`)
+    expect(link.href.split("#")[0]).not.toContain(TOKEN)
+    expect(agentLink("https://tools.nodaro.ai", TOKEN, PROJECT, null)).toBe(agentLink("https://tools.nodaro.ai", TOKEN, PROJECT))
+    expect(new URL(agentLink("https://tools.nodaro.ai", TOKEN, PROJECT)).searchParams.has("v")).toBe(false)
+  })
 })

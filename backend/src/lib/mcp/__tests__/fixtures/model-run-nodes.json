@@ -181,8 +181,6 @@
  "veo-1080p": "video-upscale",
  "veo-4k": "video-upscale",
  "veo-extend": "extend-video",
- "veo3": "character creature generate-video image-to-video location object text-to-video video-to-video",
- "veo3.1": "character creature generate-video generate-video-pro image-to-video location object text-to-video video-to-video",
  "veo3_lite": "character creature generate-video generate-video-pro image-to-video location object text-to-video video-to-video",
  "video-audit": "-",
  "video-audit-auto": "-",

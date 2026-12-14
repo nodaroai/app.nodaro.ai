@@ -17,7 +17,7 @@ describe("migrateGenerateVideoNodes", () => {
   })
 
   it("renames text-to-video node type to generate-video", () => {
-    const result = migrateGenerateVideoNodes([mkNode("n1", "text-to-video", { provider: "veo3" })], [])
+    const result = migrateGenerateVideoNodes([mkNode("n1", "text-to-video", { provider: "veo3_lite" })], [])
     expect(result.nodes[0].type).toBe("generate-video")
   })
 
@@ -91,12 +91,12 @@ describe("migrateGenerateVideoNodes", () => {
     // The converting-only guard used to skip pre-existing generate-video nodes,
     // leaving the inert field behind. The strip now runs for both cases.
     const result = migrateGenerateVideoNodes(
-      [mkNode("gv", "generate-video", { provider: "veo3", seedance2InputMode: "references" })],
+      [mkNode("gv", "generate-video", { provider: "veo3_lite", seedance2InputMode: "references" })],
       [],
     )
     const data = result.nodes[0].data as Record<string, unknown>
     expect(data.seedance2InputMode).toBeUndefined()
-    expect(data.provider).toBe("veo3") // unrelated fields untouched
+    expect(data.provider).toBe("veo3_lite") // unrelated fields untouched
   })
 
   it("normalizes kling3Mode → mode and kling3Sound → sound", () => {
@@ -128,8 +128,8 @@ describe("migrateGenerateVideoNodes", () => {
   })
 
   it("leaves non-split-id providers unchanged (veo3, grok-i2v base)", () => {
-    const veo = migrateGenerateVideoNodes([mkNode("gv", "generate-video", { provider: "veo3" })], [])
-    expect((veo.nodes[0].data as Record<string, unknown>).provider).toBe("veo3")
+    const veo = migrateGenerateVideoNodes([mkNode("gv", "generate-video", { provider: "veo3_lite" })], [])
+    expect((veo.nodes[0].data as Record<string, unknown>).provider).toBe("veo3_lite")
     const grokI2v = migrateGenerateVideoNodes([mkNode("t2v", "image-to-video", { provider: "grok-i2v" })], [])
     expect((grokI2v.nodes[0].data as Record<string, unknown>).provider).toBe("grok-i2v")
   })

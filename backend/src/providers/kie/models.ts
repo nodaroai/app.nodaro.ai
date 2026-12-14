@@ -1353,31 +1353,12 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     endFrameParam: "end_image_url",  // Optional end frame parameter
   },
 
-  // VEO 3.1 family - Uses SPECIAL API endpoint: /api/v1/veo/generate
-  // Model param values: "veo3" (Quality), "veo3_fast" (Fast), "veo3_lite" (Lite) — ALL VEO 3.1.
-  // The bare "veo3" model id is legacy naming; per docs.kie.ai/veo3-api/generate-veo-3-video
-  // it maps to VEO 3.1 Quality. Special handling in client.ts::runVeoTask.
+  // VEO 3.1 Lite - Uses SPECIAL API endpoint: /api/v1/veo/generate (client.ts::runVeoTask).
   // Duration: 4 / 6 / 8 seconds (KIE 2026-05-26 — pricing flat per generation across durations).
-  "veo3": {
-    model: "veo3",  // VEO 3.1 Quality — highest quality tier
-    credits: 250,
-    cost: 1.25,  // (VEO 3.1 Quality)
-    imageParam: "imageUrls",  // Array format for VEO API
-    extraParams: { generationType: "FIRST_AND_LAST_FRAMES_2_VIDEO" },
-    allowedDurations: [4, 6, 8],
-    supportsEndFrame: true,  // Pass 2 images in imageUrls array for start+end frame
-    // Note: VEO uses imageUrls array - [startFrame, endFrame] - no separate endFrameParam
-  },
-  "veo3.1": {
-    model: "veo3_fast",  // VEO 3.1 Fast — quicker generation, lower cost
-    credits: 60,
-    cost: 0.30,  // (VEO 3.1 Fast @ 720p; 1080p costs 65 cr / — handled via composite identifier "veo3.1:1080p")
-    imageParam: "imageUrls",
-    extraParams: { generationType: "FIRST_AND_LAST_FRAMES_2_VIDEO" },
-    allowedDurations: [4, 6, 8],
-    supportsEndFrame: true,  // Pass 2 images in imageUrls array for start+end frame
-    // Note: VEO uses imageUrls array - [startFrame, endFrame] - no separate endFrameParam
-  },
+  // `veo3` (KIE `veo3`, VEO 3.1 Quality) and `veo3.1` (KIE `veo3_fast`, VEO 3.1
+  // Fast) were retired by KIE on 2026-12-09 ("no longer available ... please
+  // use veo3_lite"). A stored "veo3" / "veo3.1" runs as veo3_lite
+  // (RETIRED_VIDEO_PROVIDERS in @nodaro/shared).
   "veo3_lite": {
     model: "veo3_lite",  // VEO 3.1 Lite — cheapest tier; KIE pricing @ 720p, 35 cr / @ 1080p
     credits: 30,
@@ -1385,7 +1366,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     imageParam: "imageUrls",
     extraParams: { generationType: "FIRST_AND_LAST_FRAMES_2_VIDEO" },
     allowedDurations: [4, 6, 8],
-    supportsEndFrame: true,  // Same imageUrls[start, end] pattern as veo3 / veo3.1
+    supportsEndFrame: true,  // Pass 2 images in imageUrls array for start+end frame (no separate endFrameParam)
   },
 
   // Kling family - VERIFIED: docs.kie.ai/market/kling/image-to-video
@@ -2100,24 +2081,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [5],  // Hailuo produces ~5 second videos
   },
 
-  // VEO 3.1 - Uses SPECIAL API endpoint: /api/v1/veo/generate
-  // Duration: 4 / 6 / 8 seconds (KIE 2026-05-26 — pricing flat per generation across durations).
-  "veo3": {
-    model: "veo3",  // VEO 3.1 Quality
-    credits: 250,
-    cost: 1.25,  // (VEO 3.1 Quality)
-    extraParams: { generationType: "TEXT_2_VIDEO" },
-    allowedDurations: [4, 6, 8],
-  },
-
-  // VEO 3.1 Fast - Uses SPECIAL API endpoint: /api/v1/veo/generate
-  "veo3.1": {
-    model: "veo3_fast",  // VEO 3.1 Fast
-    credits: 60,
-    cost: 0.30,  // @ 720p (1080p costs 65 cr / — composite "veo3.1:1080p")
-    extraParams: { generationType: "TEXT_2_VIDEO" },
-    allowedDurations: [4, 6, 8],
-  },
+  // VEO 3.1 Lite T2V - Uses SPECIAL API endpoint: /api/v1/veo/generate
+  // (`veo3` and `veo3.1` retired 2026-12-09: they run as veo3_lite).
   "veo3_lite": {
     model: "veo3_lite",  // VEO 3.1 Lite
     credits: 30,

@@ -352,7 +352,7 @@
       }
     },
     {
-      "name": "9. A 10 s upload extended on the default (VEO) extend: a length nothing declares, unknown — never the 8 seconds it adds",
+      "name": "9. A 10 s upload extended on VEO Extend: a length nothing declares, unknown — never the 8 seconds it adds",
       "nodes": [
         {
           "id": "u",
@@ -372,6 +372,7 @@
           "id": "x",
           "type": "extend-video",
           "data": {
+            "provider": "veo-extend",
             "duration": 8
           }
         }

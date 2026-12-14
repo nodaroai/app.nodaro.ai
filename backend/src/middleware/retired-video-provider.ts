@@ -25,16 +25,28 @@ declare module "fastify" {
  */
 const PASS_THROUGH_PREFIXES = ["/v1/webhooks/"] as const
 
+/**
+ * A run body with its retired video model (`provider`) rewritten to the model
+ * it runs as, and the id it named; any other body comes back as it is, with no
+ * `retired`. The request hook below applies it to every request body, and a
+ * route that carries a run's body inside its own (`POST /v1/quote`'s `params`)
+ * applies it to that body, so the quote and the run agree.
+ */
+export function withRunningVideoProviderBody<T>(body: T): { body: T; retired?: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { body }
+  const provider = (body as { provider?: unknown }).provider
+  const runsAs = canonicalVideoProvider(provider)
+  if (runsAs === provider) return { body }
+  return { body: { ...(body as Record<string, unknown>), provider: runsAs } as T, retired: provider as string }
+}
+
 export function registerRetiredVideoProviderHook(app: FastifyInstance): void {
   app.addHook("preValidation", async (req) => {
     const route = req.routeOptions?.url ?? req.url
     if (PASS_THROUGH_PREFIXES.some((prefix) => route.startsWith(prefix))) return
-    const body = req.body
-    if (!body || typeof body !== "object" || Array.isArray(body)) return
-    const provider = (body as { provider?: unknown }).provider
-    const runsAs = canonicalVideoProvider(provider)
-    if (runsAs === provider) return
-    req.body = { ...(body as Record<string, unknown>), provider: runsAs }
-    req.retiredVideoProvider = provider as string
+    const { body, retired } = withRunningVideoProviderBody(req.body)
+    if (retired === undefined) return
+    req.body = body
+    req.retiredVideoProvider = retired
   })
 }

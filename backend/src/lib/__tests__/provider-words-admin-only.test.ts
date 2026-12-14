@@ -13,7 +13,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { config } from "../config.js"
 import { __resetSurfaceProfileCacheForTests } from "../surface-profile.js"
 import { ADMIN_ONLY_DETAIL_PREFIX, adminOnlyDetail, isAdminOnlyDetail } from "../admin-only-detail.js"
-import { ERROR_DETAIL_MAX, redactProviderDetail } from "../provider-error-detail.js"
+import { ERROR_DETAIL_MAX, providerDetailOf, redactProviderDetail } from "../provider-error-detail.js"
+import { PROGRAM_FAILURE_MESSAGE } from "../network-errors.js"
 import { withoutForeignLinksInText } from "../own-links.js"
 import { _resetPluginServicesForTests, isPluginJobType, setPluginJobTypes } from "../private-plugins/services-registry.js"
 import {
@@ -98,6 +99,34 @@ describe("the mark (lib/admin-only-detail.ts)", () => {
     const written = withoutForeignLinksInText(marked)
     expect(isAdminOnlyDetail(written)).toBe(true)
     expect(written).not.toContain("https://media.example.com")
+  })
+})
+
+// A core job that failed on a bug of ours: `providerDetailOf` keeps the
+// engine's text and where it was thrown, marked, so its owner never reads it.
+describe("a core job's program error, kept by providerDetailOf", () => {
+  it("is withheld from the owner on every job-row shape and served to an admin as stored", () => {
+    let thrown: unknown
+    try {
+      const result: { videoUrl?: { href: string } } = {}
+      void result.videoUrl!.href
+    } catch (err) {
+      thrown = err
+    }
+    const detail = providerDetailOf(thrown)!
+    const row = { ...failedRow(detail, "video-upscale"), error_message: PROGRAM_FAILURE_MESSAGE }
+    for (const shown of [
+      jobRowProviderWords(row, false),
+      jobRowProviderWordsTo(row, OWNER),
+      jobRowProviderWordsFor(row, { isAdmin: false, userId: "u1" }),
+    ]) {
+      expect(shown.error_detail).toBeNull()
+      expect(JSON.stringify(shown)).not.toMatch(/Cannot read properties|TypeError/)
+    }
+    for (const shown of [jobRowProviderWords(row, true), jobRowProviderWordsTo(row, ADMIN)]) {
+      expect(shown.error_detail).toBe(detail)
+      expect(String(shown.error_detail)).toContain("Cannot read properties of undefined (reading 'href')")
+    }
   })
 })
 

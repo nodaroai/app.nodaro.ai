@@ -121,8 +121,8 @@ describe("CreditsService", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([{ type: "generate-image" }])).toBe(20)
     })
 
-    it("returns correct cost for veo3", () => {
-      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "veo3" }])).toBe(1000) // base ($1.25); markup applied at runtime
+    it("returns correct cost for veo3_lite", () => {
+      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "veo3_lite" }])).toBe(75) // base; markup applied at runtime
     })
 
     it("returns 0 for an unknown node type", () => {
@@ -132,11 +132,11 @@ describe("CreditsService", () => {
     it("sums costs for mixed node types", () => {
       const nodes = [
         { type: "generate-image" },   // 2
-        { type: "veo3" },             // 63 (base)
+        { type: "veo3_lite" },        // 75 (base)
         { type: "text-to-speech" },   // 3 (base)
         { type: "ffmpeg" },           // 1
       ]
-      expect(CreditsService.estimateWorkflowBaseCredits(nodes)).toBe(1060)
+      expect(CreditsService.estimateWorkflowBaseCredits(nodes)).toBe(135)
     })
 
     it("returns correct cost for FFmpeg nodes", () => {
@@ -321,11 +321,11 @@ describe("CreditsService", () => {
       expect(result.error).toContain("pro tier or higher")
     })
 
-    it("returns not allowed for free-tier blocked models (veo3)", async () => {
+    it("returns not allowed for free-tier blocked models (a 4K composite)", async () => {
       // model_pricing returns no row -> falls back to static costs
       mockTable("model_pricing", null, { code: "PGRST116" })
 
-      const result = await CreditsService.checkCreditsWithProfile(userId, freeProfile, "veo3")
+      const result = await CreditsService.checkCreditsWithProfile(userId, freeProfile, "gemini-omni-video:4k:8")
       expect(result.allowed).toBe(false)
       expect(result.error).toContain("paid subscription")
       expect(result.watermark).toBe(true)
@@ -948,10 +948,13 @@ describe("CreditsService", () => {
       ])).toBe(190)
     })
 
-    it("quotes an extend-video node naming no provider as the VEO extend it runs (never the node-type row)", () => {
-      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "extend-video", data: {} }])).toBe(STATIC_CREDIT_COSTS["veo-extend"])
-      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "extend-video", data: { model: "quality" } }])).toBe(STATIC_CREDIT_COSTS["veo-extend:quality"])
-      expect(getNodeModelIdentifier({ type: "extend-video", data: {} })).toBe("veo-extend")
+    it("quotes an extend-video node naming no provider as the Seedance 2.5 extend it runs (the default; never the node-type row)", () => {
+      const seedance = { type: "extend-video", data: { provider: "seedance-2-5-extend" } }
+      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "extend-video", data: {} }])).toBe(CreditsService.estimateWorkflowBaseCredits([seedance]))
+      expect(getNodeModelIdentifier({ type: "extend-video", data: {} })).toBe(getNodeModelIdentifier(seedance))
+      // A saved VEO node keeps its model and its rows.
+      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "extend-video", data: { provider: "veo-extend", model: "quality" } }])).toBe(STATIC_CREDIT_COSTS["veo-extend:quality"])
+      expect(getNodeModelIdentifier({ type: "extend-video", data: { provider: "veo-extend" } })).toBe("veo-extend")
     })
 
     it("resolves extend-video seedance-2-0-extend default (its seedance-2-0-extend:8s:720p row)", () => {

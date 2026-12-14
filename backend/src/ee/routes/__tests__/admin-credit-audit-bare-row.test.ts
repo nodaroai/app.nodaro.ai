@@ -118,3 +118,14 @@ describe("credit audit (theoretical) — a key with a bare row and dearer rows",
     expect((await audited()).status).toBe("OVERPRICED")
   })
 })
+
+describe("the credit audit's VEO records across the retirement", () => {
+  it("a Lite record maps to veo3_lite; records from before the retirement keep their tier", () => {
+    const map = buildModelMap()
+    expect(map.get("veo3_lite")?.map((m) => m.ourKey)).toEqual(["veo3_lite", "veo3_lite"])
+    expect(map.get("veo3_fast")?.map((m) => m.ourKey)).toEqual(["veo3.1"])
+    expect(map.get("veo3")?.map((m) => m.ourKey)).toEqual(["veo3"])
+    // A "generate" record is attributed by its billed credits: Lite, Fast and Quality stay apart.
+    expect(new Set(map.get("generate")?.map((m) => m.ourKey))).toEqual(new Set(["veo3_lite", "veo3", "veo3.1"]))
+  })
+})

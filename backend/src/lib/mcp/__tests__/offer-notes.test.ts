@@ -68,9 +68,9 @@ function overrideLeavingOff(...left: string[]): Set<string> {
 
 /** The guides a plugin answers, as its routes would: each names a tool and models. */
 const PLUGIN_MARKDOWN = {
-  recast: "## Render\n\nRender each shot with `generate_video` on Seedance 2, never veo3.1.\n",
+  recast: "## Render\n\nRender each shot with `generate_video` on Seedance 2, never veo3_lite.\n",
   studioSkill: "# Studio plan\n\nVoice each shot with `generate_speech`.\n",
-  studioCatalog: "# Catalog\n\n| Model | Use |\n|---|---|\n| `veo3.1` | hero shots |\n| `gpt-image-2` | stills |\n",
+  studioCatalog: "# Catalog\n\n| Model | Use |\n|---|---|\n| `veo3_lite` | hero shots |\n| `gpt-image-2` | stills |\n",
   studioOperating: "# Operating\n\nCall `get_studio_production` to follow a production.\n",
 } as const
 
@@ -161,10 +161,10 @@ describe("reading what a text names", () => {
 
   it("a model id is read whole: never inside a longer id, and a full stop after it ends the sentence", () => {
     const ids = (t: string) => namedInText(t).models.map((m) => m.id)
-    expect(ids("Use veo3.1 here")).toEqual(["veo3.1"])
+    expect(ids("Use veo3_lite here")).toEqual(["veo3_lite"])
     expect(ids("Use seedance-2-fast or seedance-2.5")).toEqual(["seedance-2-fast"])
     expect(ids("Prefer seedance-2.")).toEqual(["seedance-2"])
-    expect(ids("veo3_lite and veo3")).toEqual(["veo3", "veo3_lite"])
+    expect(ids("seedance-2-fast and seedance-2")).toEqual(["seedance-2", "seedance-2-fast"])
     expect(ids("https://example.com/seedance-2/x and fal/seedance-2")).toEqual([])
   })
 
@@ -197,7 +197,7 @@ describe("reading what a listed tool names", () => {
         type: "object",
         properties: {
           model: { type: "string", enum: ["elevenlabs-v3", "not-a-model"], default: "elevenlabs-v4" },
-          engine: { anyOf: [{ const: "whisper" }, { type: "string", description: "e.g. veo3.1" }] },
+          engine: { anyOf: [{ const: "whisper" }, { type: "string", description: "e.g. veo3_lite" }] },
           // A mode enum that shares spellings with node types names no model.
           mode: { type: "string", enum: ["t2v", "motion-transfer", "video-audit"] },
         },
@@ -205,20 +205,20 @@ describe("reading what a listed tool names", () => {
     }
     expect(namedInTool(tool)).toEqual({
       tools: ["mix_audio"],
-      models: [{ id: "elevenlabs-v3" }, { id: "elevenlabs-v4" }, { id: "veo3.1" }, { id: "whisper" }],
+      models: [{ id: "elevenlabs-v3" }, { id: "elevenlabs-v4" }, { id: "veo3_lite" }, { id: "whisper" }],
     })
   })
 })
 
 describe("the note", () => {
   it("names exactly what is withheld; a text that names nothing withheld gets none", () => {
-    const text = "Use `mix_audio` and generate_image with veo3.1 or ElevenLabs v4."
+    const text = "Use `mix_audio` and generate_image with veo3_lite or ElevenLabs v4."
     expect(withOfferNote(text, fakeOffer([]))).toBe(text)
     expect(withOfferNote(text, fakeOffer(["silence_detect"], ["seedance-2"]))).toBe(text)
-    expect(withOfferNote(text, fakeOffer(["mix_audio"], ["veo3.1", "elevenlabs-v4"]))).toBe(
+    expect(withOfferNote(text, fakeOffer(["mix_audio"], ["veo3_lite", "elevenlabs-v4"]))).toBe(
       "> **Not offered on this deployment.** This document names tools or models this session cannot use.\n" +
         "> Tools not in your tool list: `mix_audio`.\n" +
-        "> Models not offered here: ElevenLabs v4 (`elevenlabs-v4`), `veo3.1`.\n" +
+        "> Models not offered here: ElevenLabs v4 (`elevenlabs-v4`), `veo3_lite`.\n" +
         "> Use only the tools in your tool list and the models `list_models` returns; do not plan with, or offer the user, anything named above.\n\n" +
         text,
     )
@@ -232,7 +232,7 @@ describe("the note", () => {
   })
 
   it("names no figure and no credits", () => {
-    expect(offerNote({ tools: ["mix_audio"], models: [{ id: "veo3.1" }] })).not.toMatch(/credit|\d+\s*cr\b/i)
+    expect(offerNote({ tools: ["mix_audio"], models: [{ id: "veo3_lite" }] })).not.toMatch(/credit|\d+\s*cr\b/i)
   })
 })
 
@@ -276,7 +276,7 @@ describe("the film director's doctrine on a deployment that offers image and vid
     setProfile({ ...IMAGE_AND_VIDEO, models: { allow: ["gpt-image-2", "seedance-2"] } })
     const served = textOf(await (await session()).callTool("start_film_director", {}))
     expect(served).toContain(
-      "> Models not offered here: ElevenLabs STT (`elevenlabs-stt`), ElevenLabs v4 (`elevenlabs-v4`), `gemini-3.8-flash`, Gemini Omni Flash 1.2 (`gemini-omni-flash-1-2`), Gemini Omni (`gemini-omni-video`), `gpt-image-2-6-sunburst`, `veo3.1`.\n",
+      "> Models not offered here: ElevenLabs STT (`elevenlabs-stt`), ElevenLabs v4 (`elevenlabs-v4`), `gemini-3.8-flash`, Gemini Omni Flash 1.2 (`gemini-omni-flash-1-2`), Gemini Omni (`gemini-omni-video`), `gpt-image-2-6-sunburst`, VEO 3.1 Lite (`veo3_lite`).\n",
     )
     // Offered: named in the doctrine, never in the note.
     expect(served.split("\n\n")[0]).not.toMatch(/`gpt-image-2`|`seedance-2`/)
@@ -316,11 +316,11 @@ describe("every document tool on a restricted deployment", () => {
   })
 
   it("a document that names nothing withheld is served as it came", async () => {
-    setProfile({ models: { deny: ["veo3.1"] } })
+    setProfile({ models: { deny: ["veo3_lite"] } })
     const mcp = await session()
     for (const type of ["text-prompt", "generate-image"]) {
       const source = loadNodeSkillContent(type)!
-      expect(namedInText(source).models.map((m) => m.id), type).not.toContain("veo3.1")
+      expect(namedInText(source).models.map((m) => m.id), type).not.toContain("veo3_lite")
       expect(textOf(await mcp.callTool("get_node_skill", { node_type: type })), type).toBe(source)
     }
   })
@@ -358,7 +358,7 @@ describe("each document tool's note on the image-and-video deployment (exact lis
       NOTE_HEAD + "> Tools not in your tool list: `generate_speech`.\n" + NOTE_TAIL + PLUGIN_MARKDOWN.studioSkill,
     )
     expect(textOf(await mcp.callTool("get_studio_production_skill", { part: "catalog" }))).toBe(
-      NOTE_HEAD + "> Models not offered here: `veo3.1`.\n" + NOTE_TAIL + PLUGIN_MARKDOWN.studioCatalog,
+      NOTE_HEAD + "> Models not offered here: `veo3_lite`.\n" + NOTE_TAIL + PLUGIN_MARKDOWN.studioCatalog,
     )
     // Names only what this session is offered: no note.
     expect(textOf(await mcp.callTool("get_studio_production_skill", {}))).toBe(PLUGIN_MARKDOWN.studioOperating)
@@ -367,7 +367,7 @@ describe("each document tool's note on the image-and-video deployment (exact lis
   it("the Recast guide a plugin answers, where Recast is offered", async () => {
     setProfile({ nodes: { allow: ["generate-video-pro"] }, models: { allow: ["seedance-2"] } })
     expect(textOf(await (await session()).callTool("get_recast_authoring_skill", {}))).toBe(
-      NOTE_HEAD + "> Tools not in your tool list: `generate_video`.\n> Models not offered here: `veo3.1`.\n" + NOTE_TAIL + PLUGIN_MARKDOWN.recast,
+      NOTE_HEAD + "> Tools not in your tool list: `generate_video`.\n> Models not offered here: `veo3_lite`.\n" + NOTE_TAIL + PLUGIN_MARKDOWN.recast,
     )
   })
 })

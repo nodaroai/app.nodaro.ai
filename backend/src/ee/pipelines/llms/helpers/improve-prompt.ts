@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { ImprovePromptResultSchema, type ImprovePromptInput, type ImprovePromptResult, type SceneNodeData, type ShowrunnerPlan } from "@nodaro/shared/pipeline"
-import { VIDEO_MODEL_CAPS } from "@nodaro/shared/models"
+import { videoModelCapsOf } from "@nodaro/shared/models"
 import { callLLM } from "../call-llm.js"
 import { getPipelinePrompt, PIPELINE_PROMPT_KEYS } from "../prompt-registry.js"
 
@@ -17,7 +17,7 @@ export interface RunImprovePromptArgs {
 
 export async function runImprovePrompt(args: RunImprovePromptArgs): Promise<ImprovePromptResult> {
   const systemPrompt = getPipelinePrompt(PIPELINE_PROMPT_KEYS.helperImprovePrompt)
-  const caps = VIDEO_MODEL_CAPS[args.scene.video_model]
+  const caps = videoModelCapsOf(args.scene.video_model)
   const promptingStyle = caps?.prompting_style ?? "natural_language"
   const targetIds =
     args.input.shot_ids[0] === "all"

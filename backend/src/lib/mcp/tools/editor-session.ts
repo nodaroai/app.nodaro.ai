@@ -10,16 +10,19 @@
  * connection's grant and its app; the server checks both again on each call.
  * These tools read no table themselves: the `project_id` they take is the
  * editor project the agent asks to open, forwarded to the server, which opens
- * only a project of the caller's.
+ * only a project of the caller's. Where the deployment turns project reads on
+ * (`EDITOR_AGENT_FEATURES` lists `projects`), the open also takes a `version`
+ * of that project: nothing is restored on the agent's word, the link only asks
+ * the person, and `get_editor_session` says what they chose (`version`).
  */
 import { z } from "zod"
 import { passesGate } from "../tool-schemas.js"
 import { hasScope } from "../../scopes.js"
 import { editorAgentFeatureOn } from "../../config.js"
-import { EDITOR_WRITE_SCOPE, FRAME_BUDGET_PER_HOUR, FRAME_WIDTHS, FRAMES_COMMANDS_PER_MINUTE, MAX_FRAMES, PROJECT_REF_PATTERN } from "../editor-session-limits.js"
+import { EDITOR_WRITE_SCOPE, FRAME_BUDGET_PER_HOUR, FRAME_WIDTHS, FRAMES_COMMANDS_PER_MINUTE, MAX_FRAMES, PROJECT_REF_PATTERN, PROJECT_VERSION_MAX } from "../editor-session-limits.js"
 import type { McpSession } from "../session.js"
 import type { RegisterOpts } from "./verbs-image.js"
-import { EDITOR_READ_GATE, EDITOR_SESSIONS_URL, agentShape, callEditor, commandsUrl, jsonResult, refusalResult, type EditorToolResult } from "./editor-call.js"
+import { EDITOR_READ_GATE, EDITOR_SESSIONS_URL, agentShape, callEditor, commandsUrl, jsonResult, refusalResult, toolRefusal, type EditorToolResult } from "./editor-call.js"
 import { editorSessionArgs } from "./_editor-args.js"
 
 /** When the tab is not there: what the person can do about it. */
@@ -35,8 +38,34 @@ function agentNameOf(session: McpSession): string | undefined {
 
 const canEdit = (grant: unknown): boolean => grant === "edit"
 
+/**
+ * What each outcome of a session opened on a version means (the session view's `version`, only where the
+ * deployment turns project reads on). The tab restores first and connects after, so `pending` covers a person
+ * still choosing or restoring: it is read again. Only `restored` says the version was restored; on `unknown`
+ * nothing was, as far as the agent can know, so it never assumes a restore and reads the timeline.
+ */
+const VERSION_OUTCOMES =
+  "pending: no tab has connected yet (the link not opened, or the person still choosing or restoring): read again before assuming anything; " +
+  "restored: they restored it, and the tab holds that version; kept_latest: they kept the latest; " +
+  "not_restored: the restore failed (reason, when given: storage_full, held_elsewhere or failed), and the latest stays; unknown: the tab connected without saying, and it stays unknown. " +
+  "Every outcome but pending is final. " +
+  "Only restored means a restore happened: never assume one, and read the timeline (editor_get_timeline) before you edit"
+
+/** A version asked without the project it is a version of: refused before anything is sent. */
+const VERSION_WITHOUT_PROJECT = toolRefusal(
+  400,
+  "validation_error",
+  "The request is not valid: version: a version needs a project_id. Nothing was opened.",
+  "Send version with the project_id it is a version of (get_editor_project lists its versions), or leave version out.",
+  { issue: "version: a version needs a project_id" },
+)
+
+const OPEN_NEXT = 'Give the person the link to open in the browser where they use the editor (it works once, within 1 hour). Then call get_editor_session until state is "connected".'
+
 export function registerEditorSessionTools({ server, session, fastify }: RegisterOpts): void {
   if (!passesGate(session, EDITOR_READ_GATE)) return
+  // A session on a version of a project only where the deployment turns project reads on (EDITOR_AGENT_FEATURES).
+  const projectsOn = editorAgentFeatureOn("projects")
 
   server.registerTool(
     "open_editor_session",
@@ -47,13 +76,27 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         "Returns a link: give it to the person to open in the browser where they use the editor. The link works once, within 1 hour; " +
         'then call get_editor_session until state is "connected". A session lasts at most 24 hours, and a reloaded editor tab rejoins it by itself. ' +
         "project_id (the cut value in the editor's address) opens that project; without it the session works in the project the tab has open. " +
+        (projectsOn
+          ? "version (with project_id; a number from get_editor_project's versions) only asks: opening the link, the person chooses to restore that version or keep the latest. " +
+            "Read version.outcome in get_editor_session: only restored means the tab holds that version (pending: read again; kept_latest, not_restored, unknown: it does not as far as you can know). " +
+            "Never assume a restore: read the timeline. "
+          : "") +
         `Read before you edit, and keep answers small: ask for operations and frames only when needed. ${TAB_HINT} Free: no credits.`,
-      inputSchema: {
-        project_id: z.string().regex(PROJECT_REF_PATTERN).optional().describe("The editor project to open (the cut value in the editor's address)."),
-      },
+      // `version` exists only where project reads are on: elsewhere the schema is exactly what it always was.
+      inputSchema: projectsOn
+        ? {
+            project_id: z.string().regex(PROJECT_REF_PATTERN).optional().describe("The editor project to open (the cut value in the editor's address)."),
+            version: z.number().int().min(1).max(PROJECT_VERSION_MAX).optional().describe("A version of project_id to continue from: the link asks the person to restore it."),
+          }
+        : {
+            project_id: z.string().regex(PROJECT_REF_PATTERN).optional().describe("The editor project to open (the cut value in the editor's address)."),
+          },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async (args): Promise<EditorToolResult> => {
+    // Typed by hand: the schema is one of two shapes, and `version` is absent from the one used where project reads are off.
+    async (args: { project_id?: string; version?: number }): Promise<EditorToolResult> => {
+      const version = args.version
+      if (version !== undefined && args.project_id === undefined) return VERSION_WITHOUT_PROJECT
       const agentName = agentNameOf(session)
       const out = await callEditor(fastify, session, {
         kind: "read",
@@ -61,6 +104,7 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         url: EDITOR_SESSIONS_URL,
         payload: {
           ...(args.project_id !== undefined ? { projectId: args.project_id } : {}),
+          ...(version !== undefined ? { version } : {}),
           clientName: session.clientName,
           ...(agentName ? { agentName } : {}),
           // The same test as the edit tools' gate, so a session the edit tools are listed for always opens with edit permission.
@@ -72,7 +116,10 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
       return jsonResult({
         ...(agentShape(rest) as Record<string, unknown>),
         can_edit: canEdit(grant),
-        next: 'Give the person the link to open in the browser where they use the editor (it works once, within 1 hour). Then call get_editor_session until state is "connected".',
+        next:
+          version === undefined
+            ? OPEN_NEXT
+            : `${OPEN_NEXT} The link only asks: opening it, the person chooses to restore version ${version} or keep the latest. Read version.outcome there (get_editor_session says what each outcome means) before assuming either.`,
       })
     },
   )
@@ -87,6 +134,8 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         `when it ends, can_edit, ${editorAgentFeatureOn("crew") ? "crew (as editor_set_crew declared it), " : ""}` +
         // The runs only where the deployment offers them (editor_run_ai_edit exists only there).
         `${editorAgentFeatureOn("runs") ? "run (the session's newest Edit with AI run: run_id and state, or null), person_run (true while the person's own run goes: none of yours can start), " : ""}` +
+        // The version only where the deployment offers sessions on a version (project reads).
+        `${projectsOn ? `version (a session opened on a version: asked, outcome and, when not_restored, reason; ${VERSION_OUTCOMES}), ` : ""}` +
         `and media_adds: the state of each file editor_add_media asked the tab to add (requested, fetching, importing, then added or placed with its media_id, or failed with a reason). ` +
         "Call it after opening a session until state is connected, and after editor_add_media until each item is added, placed or failed. Free.",
       inputSchema: { ...editorSessionArgs },

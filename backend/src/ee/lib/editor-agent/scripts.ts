@@ -18,6 +18,20 @@ import { interruptGoingLua } from "./run-scripts.js"
  */
 
 /**
+ * What the person chose for the version a session was opened on, as the
+ * pairing says it (`said`: absent when the tab said nothing), with why a
+ * restore was refused (`reason`, '' for none) and the version the page asked
+ * the person about (`asked`): written only when `asked` is the session's own
+ * version and none is written yet. Run inside the pairing's own step, once it
+ * has succeeded; no other step writes it, so it is final once the tab has
+ * paired.
+ */
+const VERSION_OUTCOME_LUA = (sessionKey: string, said: string, reason: string, asked: string) => `if ${said} and ${said} ~= '' and ${asked} and (redis.call('HGET', ${sessionKey}, 'version') or '') == ${asked} and (redis.call('HGET', ${sessionKey}, 'versionOutcome') or '') == '' then
+  redis.call('HSET', ${sessionKey}, 'versionOutcome', ${said})
+  if ${reason} and ${reason} ~= '' then redis.call('HSET', ${sessionKey}, 'versionReason', ${reason}) end
+end`
+
+/**
  * Opens a session, if the account holds fewer than the most it may. Counts the
  * account's sessions that are still open at `now` (the lapse rules of
  * `sessions.ts` `lapseOf`), drops the others from the account's set (reading a
@@ -61,7 +75,11 @@ return 1
  * KEYS: pair key, session key, crew key. ARGV: session id, the tab's user id,
  * its project id ('' for none), editorReady '1'/'0', the panel secret's hash,
  * now (ms), the rejoin token's hash, the command kinds the tab runs (a comma
- * list, '' when it named none), whether it draws the crew '1'/'0'.
+ * list, '' when it named none), whether it draws the crew '1'/'0', and, only
+ * when the tab said one, what the person chose for the version the session was
+ * opened on, why a restore was refused ('' for no reason) and the version the
+ * page asked about (`session-version.ts`: stored in the same step, and only
+ * when that is the session's own version).
  * Answers {'paired', clientName, agentName, grant, expiresAt, crew ('' for
  * none)}, or {'gone'} (link used, expired or ended), {'wrong_account'} or
  * {'project_mismatch'} — the last two keep the link, so the right tab can
@@ -80,6 +98,7 @@ if asked == '' then held = ARGV[3] end
 local crew = redis.call('GET', KEYS[3]) or ''
 redis.call('DEL', KEYS[1])
 redis.call('HSET', KEYS[2], 'state', 'paired', 'pairedAt', ARGV[6], 'lastSeenAt', ARGV[6], 'panelSecretHash', ARGV[5], 'rejoinHash', ARGV[7], 'heldProjectId', held, 'editorReady', ARGV[4], 'panelKinds', ARGV[8], 'drawsCrew', ARGV[9])
+${VERSION_OUTCOME_LUA("KEYS[2]", "ARGV[10]", "ARGV[11]", "ARGV[12]")}
 return {'paired', s[4] or '', s[5] or '', s[6] or '', s[7] or '', crew}
 `
 
@@ -222,7 +241,8 @@ return back
  * tab's user id, its project id ('' for none), editorReady '1'/'0', the new
  * panel secret's hash, the new rejoin token's hash, now (ms), the grace window
  * (ms), the command kinds the tab runs (a comma list, '' when it named none),
- * whether it draws the crew '1'/'0'.
+ * whether it draws the crew '1'/'0'. A rejoin never writes what the person
+ * chose for the session's version: only the pairing does.
  * Answers {'rejoined', clientName, agentName, grant, expiresAt, crew ('' for
  * none)}, or {'missing'} (no such session, or another account's: the two are
  * answered alike, so a session id's existence is never told to another

@@ -1,7 +1,7 @@
 ---
 node_type: image-to-video
-generated_at: 2026-12-10T06:15:49.070Z
-generated_from: af295614e7
+generated_at: 2026-12-13T19:05:59.168Z
+generated_from: 5c996a332d
 ---
 
 # image-to-video
@@ -136,7 +136,7 @@ Two modes, auto-selected from the inputs you provide:
 - **`frames`** (default) — start/end-frame mode: `image_url` is the first frame and `end_frame_url` optionally the last. With a start AND end frame, pick a model whose `features` includes `end-frame` (VEO, MiniMax, Hailuo Standard, Bytedance Lite, Kling Turbo, Seedance).
 - **`references`** — reference-media mode: reference images via `reference_image_urls`, reference videos via `reference_video_urls` (style/motion transfer), audio clips via `reference_audio_urls` (soundtrack-driven motion). `image_url` / `end_frame_url` are ignored in this mode, and reference videos/audio cannot be combined with `end_frame_url`.
 
-Every model takes references at its OWN caps: `seedance-2-5` 30 images / 10 videos / 10 audio clips; the `seedance-2` family and `minimax-h3` 9/3/3; `wan-3` / `wan-3-prime` 10/5/5 (each reference video and audio clip 1–15 s, ≤15 s combined; input video seconds + output duration ≤30 s); `gemini-omni-video` / `gemini-omni-flash` 7 images (images + 2×videos ≤ 7); `kling-3-omni` / `grok-i2v` 7; `veo3.1` / `veo3_lite` 3 images (`veo3`, VEO 3.1 Quality, takes NO references — the provider serves reference-to-video on Fast and Lite only).
+Every model takes references at its OWN caps: `seedance-2-5` 30 images / 10 videos / 10 audio clips; the `seedance-2` family and `minimax-h3` 9/3/3; `wan-3` / `wan-3-prime` 10/5/5 (each reference video and audio clip 1–15 s, ≤15 s combined; input video seconds + output duration ≤30 s); `gemini-omni-video` / `gemini-omni-flash` 7 images (images + 2×videos ≤ 7); `kling-3-omni` / `grok-i2v` 7; `veo3_lite` 3 images (the retired `veo3.1` and `veo3` run as `veo3_lite`).
 
 - **A start frame goes after your references.** On every model whose frames share the reference list, your references are `@image_1..N` in your order and a start (end) frame is appended after them, bound in the prompt as the opening (closing) frame in the model's own syntax (Grok `@image(n)`, HappyHorse `[Image N]`). At the cap the frames are kept and trailing references drop.
 - **Reference order = priority.** Put the identity-critical image FIRST and refer by ordinal in the prompt (`@Image 1`, `Video 2`). Identity = ONE headshot + ONE full-body image — multi-view character sheets cause identity drift and twin duplicates. 4–5 assets total beats maxing the caps.
@@ -144,7 +144,7 @@ Every model takes references at its OWN caps: `seedance-2-5` 30 images / 10 vide
 
 ## Perfect loop (three calls)
 
-1. `animate_image` with `model: "veo3.1"` and the **same image** as both `image_url` (start) and `end_frame_url` (or the same `image_asset_id` and `end_frame_asset_id`). VEO 3.1's first+last-frame mode plus Nodaro's auto tail-trim produces a frame-perfect VISUAL loop. VEO 3.1 always makes sound (`sound: false` changes nothing on it), and that sound does NOT loop seamlessly (start and end audio differ even when frames match), so step 2 removes it before the copies are stitched; kept, it leaves audible seams.
+1. `animate_image` with `model: "veo3_lite"` and the **same image** as both `image_url` (start) and `end_frame_url` (or the same `image_asset_id` and `end_frame_asset_id`). VEO 3.1 Lite's first+last-frame mode plus Nodaro's auto tail-trim produces a frame-perfect VISUAL loop. VEO 3.1 Lite always makes sound (`sound: false` changes nothing on it), and that sound does NOT loop seamlessly (start and end audio differ even when frames match), so step 2 removes it before the copies are stitched; kept, it leaves audible seams.
 2. `combine_videos` with N copies of that single clip's `asset_id` (`transition: "cut"`, `audio_mode: "remove"`) to extend the loop to the desired duration. The visual seam is invisible because the last frame of clip K equals the first frame of clip K+1.
 3. `merge_video_audio` to attach a pre-made looping audio track to the FINAL stitched video (not to the individual loop clip). The user-supplied audio should match the total stitched duration.
 
@@ -299,7 +299,7 @@ precise subject → action details → scene/environment → lighting & color to
 **Constraints**
 - There is NO negative-prompt parameter — all constraints belong in the prompt text itself: "keep it subtitle-free, do not generate a watermark, do not generate a logo, stable picture".
 
-### VEO 3.1 — Quality / Fast / Lite (veo3, veo3.1, veo3_lite)
+### VEO 3.1 Lite (veo3_lite)
 
 Prompt structure (Google's official Veo 3.1 formula — lead with the camera):
 [Cinematography] + [Subject] + [Action] + [Context] + [Style & Ambiance].
@@ -324,7 +324,7 @@ Example: "Medium shot, a tired corporate worker, rubbing his temples in exhausti
 
 **Frames & references**
 - Start + end frame: wire both (imageUrls [start, end]) and describe the camera path between them — "a smooth 180-degree arc shot, starting front-facing and circling to end on the POV from behind her".
-- Reference images (ingredients) — **Fast (veo3.1) and Lite (veo3_lite) only**; the Quality SKU (veo3) has no reference-to-video mode at the provider, so wire it with frames alone. Where they are available: attach character/object/scene refs and name them in the prompt ("using the provided images for the detective and the office, …"). Reference runs DO generate audio.
+- Reference images (ingredients): attach character/object/scene refs and name them in the prompt ("using the provided images for the detective and the office, …"). Reference runs DO generate audio.
 
 **Constraints**
 - Negative prompting works by positive description: write "a desolate landscape with no buildings or roads", not "no buildings".

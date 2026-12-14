@@ -146,6 +146,7 @@ Cloud-only proprietary features (voice-changer-pro, surround-continuation, film-
 **Key files (`backend/src/lib/private-plugins/`):**
 - `load.ts` — the only file that imports `@nodaroai/cloud-plugins` (private repo `nodaroai/nodaro-cloud-plugins`), passed to `import()` as a runtime string so `tsc` never resolves it. No-ops unless `hasCredits()`. On cloud, dynamic-imports the package and, per plugin in its `plugins[]` array, registers `registerRoutes()` (only when called with an `app`), merges `handlers()`, additively applies `staticCreditCosts()` into `credits.ts`'s `STATIC_CREDIT_COSTS` (never overwrites a core-defined price), collects `engines()` (in-process engine surfaces called directly by core handlers — e.g. surround's `buildSurroundComposite`/`harmonizeSurround`), and registers `prompts()` into `ee/pipelines/llms/prompt-registry.ts` (film-studio doctrine strings, looked up synchronously via `getPipelinePrompt(key)`). Called from `app.ts` (with `app`), `workers/video-worker.ts` and `ee/workers/pipeline-worker.ts` (without — handlers/engines/prompts only; the pipeline worker MUST call it at module top-level before its BullMQ `Worker` is constructed, so prompts are registered before any stage runs).
 - `types.ts` — hand-synced structural mirror of the private repo's `src/contract.ts` (no shared package, no automated sync). Additive-only: new optional capabilities (`engines?()`, `prompts?()`, `recipes?()` were added this way, no version bump — older loaders ignore unknown members); a BREAKING change bumps `CONTRACT_VERSION` in BOTH repos; the loader refuses to register a plugin whose `contractVersion` doesn't match. **`CONTRACT_VERSION` is an exact-match integer, never a capability signal** — bumping it fails every published plugin until the plugin repo ships a matching value in lockstep. When a plugin must know whether the host honours a new optional input (e.g. `tk.media.mixAudio`'s `duck`), add a member to `PluginCapabilities` (`types.ts`, populated by the frozen `HOST_CAPABILITIES` in `toolkit.ts`, surfaced as `tk.capabilities`) and have the plugin `?.`-check it (`tk.capabilities?.mixAudioDuck === true`; absence = unsupported, so an older host degrades cleanly). `PluginFeatures` is the other group: edition/env gates, not code-level capabilities. Guard: `__tests__/toolkit-capabilities.test.ts`.
+- **Engines are handed out noting their failures** (decided 2026-12-14): the loader passes the merged `engines()` through `markingEngineFailures` (`lib/plugin-engine-failure.ts`) before its result and the engine registry hand them out, so every engine function notes what it throws. A built-in step that calls one runs in a job of a built-in type, which the job-type rule for a plugin's failure detail never sees: `providerDetailOf` marks such a failure's detail as kept for admins (an engine error with no `internalDetails` answers its own name and message there), and `userFacingMessage` reads its raw message as a plain sentence unless the error keeps its operator text apart (`internalDetails`) or vouches for its message (`userSafeMessage`). Never publish an engine any other way: `provider-words-totality.test.ts` holds it. Not covered: a failure thrown later by an object an engine function returned, and a step that copies an engine error's message into a new error's text.
 - `recipe-registry.ts` — leaf accessor (`setPluginRecipes`/`getPluginRecipes`) for the merged `recipes()` table, so the `get_recipe` MCP tool (`lib/mcp/tools/recipes.ts`) serves plugin recipes beside `backend/skills/recipes/` without importing `load.ts`'s toolkit graph; hidden from first-party (Copilot) sessions.
 - `toolkit.ts` — assembles `PluginToolkit` (providers/ffmpeg/media/storage/jobs/http) via DI from this app's own core modules; plugins never import an app path directly.
 - `ugc-clip-ceiling-registry.ts` — leaf holder of the UGC lane's clip ceiling (decided 2026-12-09). The plugin names the video models its UGC clips render with through `services().ugc.clipModels?(): readonly string[]`, read once at load (`adoptUgcClipModels`; cleared by every empty or failed load). The ceiling is the longest clip those models declare in `MODEL_CATALOG`. An id that is not a catalog video model declaring a clip length is ignored with one warning. An empty list, or none, registers nothing. It feeds the planned length of a UGC Clip in the run estimate's measured walk and the listing (`OutputLengthContext.ugcClipCeilingSec`, required, so a new reading cannot skip it: pass `undefined` where the registration cannot be known, and the rule falls back to `longestCatalogVideoSec()`). It reaches the editor as `models.ugcClipCeilingSec` on `GET /v1/surface/availability`. The standalone orchestrator never loads plugins, so its quotes read the fallback. Holds and charges never read it.
@@ -343,8 +344,7 @@ backend/src/providers/
 | Image | grok | - | - |
 | Image | gpt-image | - | - |
 | Video | minimax | 5s fixed | end_image_url |
-| Video | veo3 | 4/6/8s | imageUrls[] |
-| Video | veo3.1 | 4/6/8s | imageUrls[] |
+| Video | veo3_lite | 4/6/8s | imageUrls[] |
 | Video | kling | 5/10s | No |
 | Video | kling-turbo | 5/10s | tail_image_url |
 | Video | kling-3.0 | 3-15s | Yes |
@@ -366,10 +366,10 @@ backend/src/providers/
 | Lip Sync | infinitalk | - | - |
 
 ### Model Identifiers (Case-Sensitive)
-All use **lowercase with hyphens** except VEO which uses **dot notation**: `veo3`, `veo3.1` (NOT `veo-3` or `veo_3.1`)
+All use **lowercase with hyphens** except VEO: `veo3_lite` (the retired `veo3` / `veo3.1` ids still run, as `veo3_lite`)
 
 ### Duration Validation
-- VEO 3.1 (veo3 Quality, veo3.1 Fast, veo3_lite): 4 / 6 / 8 seconds (flat per-generation pricing)
+- VEO 3.1 Lite (veo3_lite): 4 / 6 / 8 seconds (flat per-generation pricing)
 - Kling/Kling-Turbo/Kling-Master: 5 or 10 seconds
 - Kling 3.0: 3-15 seconds (3, 4, 5, 6, 7, 8, 9, 10, 15)
 - MiniMax: Fixed 5 seconds
@@ -460,7 +460,7 @@ that IS stable: which provider serves each node, and how its price is *shaped*.
 | generate-image | per-model, some composite | z-image, nano-banana, flux, grok, gpt-image (`:high`), nano-banana-pro (`:4K`), ideogram-v3 |
 | image-to-image | per-model, some composite | flux-pro-i2i, gpt-image-i2i, flux-i2i, ideogram variants |
 | edit-image | per-model | recraft-remove-bg, recraft-upscale, nano-banana-edit, topaz (Topaz: the factor's tier, or the one-unit row × the output's size units when higher — `lib/topaz-image-size.ts`) |
-| image-to-video | duration/resolution composites | kling-turbo, minimax, kling, grok-i2v, veo3.1, veo3 — most are `:<dur>s[:<res>]` tiered |
+| image-to-video | duration/resolution composites | kling-turbo, minimax, kling, grok-i2v, veo3_lite — most are `:<dur>s[:<res>]` tiered |
 | text-to-video | duration/resolution composites | Same shape as image-to-video |
 | text-to-speech | flat, or per started 100 characters where `SPEECH_LENGTH_PRICING_ENABLED` is on (a Gemini model's rate row is per 1,000 characters on the same count: `<id>:per-1k-chars`, `speechRowCredits`) | ElevenLabs v3 / v4 / v4 Turbo / Turbo v2.5 / Multilingual v2 — ALL direct ElevenLabs API (never KIE); Gemini 3.8 Flash-Lite / 3.8 Flash / 3.1 Flash / 2.5 Pro on KIE. The text sent and counted is `speakableText` (`@nodaro/prompts`): `[...]` stripped where the sheet has `audioTags: false` (today turbo and multilingual), rewritten to the model's own `<angle>` tags where it has `tagSyntax: "angle"` (Gemini 3.8), kept otherwise. A Gemini dialogue prices on the same row, counted over every line as sent (`sentDialogueLines`) |
 | generate-music | reserve-then-meter | node-type id reserves worst case, metered down to the provider actual at commit |
@@ -932,18 +932,18 @@ KIE's non-stream response bodies carry `credits_consumed` (KIE credits; 1 credit
 
 ## VEO 3.1 Configuration
 
-All three tiers are VEO 3.1 per [docs.kie.ai/veo3-api/generate-veo-3-video](https://docs.kie.ai/veo3-api/generate-veo-3-video). The bare `veo3` model id is legacy naming — it maps to VEO 3.1 Quality on KIE's endpoint. Existing workflows keep working; only the user-facing labels say "VEO 3.1".
+VEO 3.1 Lite (`veo3_lite` → KIE `veo3_lite`) is the one VEO 3.1 tier KIE serves, per [docs.kie.ai/veo3-api/generate-veo-3-video](https://docs.kie.ai/veo3-api/generate-veo-3-video): "veo3_fast and veo3 are no longer available as of 2026-12-09; please use veo3_lite". The retired `veo3` (Quality) and `veo3.1` (Fast) ids have no catalog entry and are in no provider list; a saved node, an app run or an API call naming one runs and is priced as `veo3_lite` (`RETIRED_VIDEO_PROVIDERS` in `@nodaro/shared`).
 
-| Feature | Quality (`veo3` → `veo3`) | Fast (`veo3.1` → `veo3_fast`) | Lite (`veo3_lite` → `veo3_lite`) |
-|---------|----------------------------|--------------------------------|-----------------------------------|
-| Duration | 4 / 6 / 8s | 4 / 6 / 8s | 4 / 6 / 8s |
-| Pricing | Flat per generation (250 KIE cr) | Flat per generation (60 cr @ 720p, 65 @ 1080p) | Flat per generation (30 cr @ 720p, 35 @ 1080p) |
-| Resolution | 720p / 1080p (4K via upgrade node) | 720p / 1080p | 720p / 1080p |
-| Aspect ratio | Auto / 16:9 / 9:16 | Auto / 16:9 / 9:16 | Auto / 16:9 / 9:16 |
-| Seed | 10000-99999 | 10000-99999 | 10000-99999 |
-| Generate audio | Checkbox (default on) | Checkbox (default on) | Checkbox (default on) |
-| Start + end frame | `imageUrls: [start, end?]` | `imageUrls: [start, end?]` | `imageUrls: [start, end?]` |
-| T2V | Yes | Yes | Yes |
+| Feature | Lite (`veo3_lite` → `veo3_lite`) |
+|---------|-----------------------------------|
+| Duration | 4 / 6 / 8s |
+| Pricing | Flat per generation (30 cr @ 720p, 35 @ 1080p) |
+| Resolution | 720p / 1080p (4K via the upgrade endpoint) |
+| Aspect ratio | Auto / 16:9 / 9:16 |
+| Seed | 10000-99999 |
+| Generate audio | Checkbox (default on) |
+| Start + end frame | `imageUrls: [start, end?]` |
+| T2V | Yes |
 
 ### Sora Watermark Removal
 - `sora-watermark-remove` in `KIE_SPECIAL_MODELS` (model: `sora-2-watermark-remove`, 10 KIE credits)

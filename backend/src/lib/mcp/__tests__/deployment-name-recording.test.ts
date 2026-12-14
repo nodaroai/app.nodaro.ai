@@ -70,12 +70,13 @@ describe("the lane beside its tool list, recorded with nothing configured", () =
     const dump = process.env.DEPLOYMENT_NAME_RECORDING_DUMP
     if (dump) mkdirSync(dump, { recursive: true })
     // Each edition with no editor agent feature on (the default), Cloud with crews on (EDITOR_AGENT_FEATURES=crew),
-    // and Cloud with crews and runs on (EDITOR_AGENT_FEATURES=crew,runs).
+    // Cloud with crews and runs on (EDITOR_AGENT_FEATURES=crew,runs), and Cloud with all three on (crew,runs,projects).
     for (const [edition, cloud, features] of [
       ["cloud", true, []],
       ["community", false, []],
       ["cloud+crew", true, ["crew"]],
       ["cloud+crew+runs", true, ["crew", "runs"]],
+      ["cloud+crew+runs+projects", true, ["crew", "runs", "projects"]],
     ] as const) {
       credits = cloud
       config.EDITOR_AGENT_FEATURES = [...features]

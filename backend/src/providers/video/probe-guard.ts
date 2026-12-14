@@ -42,6 +42,7 @@ import { isPrivateOrReservedIP } from "@nodaro/shared/workflow"
 import { hasUrlParserHazard } from "@nodaro/shared/video"
 import { SINGLE_FILE_DEMUXERS } from "./single-file-demuxers.js"
 import { isNetworkProbeSource, namesALink, optionFileProblem } from "./link-arguments.js"
+import { causedByResourceShortage } from "./ffmpeg-shortage-retry.js"
 
 /**
  * Why a probe link was refused: `address` — it is, or its host resolves to, a
@@ -623,7 +624,8 @@ const hostCodeForNow = (err: unknown): boolean =>
  *   later one) → 503 {@link LINK_HOST_UNREACHABLE}, `source_unreachable`;
  * - a read that ran out of time → 503 {@link LINK_READ_TIMED_OUT}, `probe_timeout`;
  * - a read the server could not run (its reader failed to start, or it was
- *   stopped, or it started but the server was short of threads or memory)
+ *   stopped, or it started but the server was short of threads or memory —
+ *   its words, or its launch's shortage mark, `causedByResourceShortage`)
  *   → 503 {@link PROBE_UNAVAILABLE}, `probe_unavailable`;
  * - a host that failed the read for now (a 5xx, a dropped or timed-out
  *   connection) → 503 {@link LINK_HOST_UNREACHABLE}, `source_unreachable`;
@@ -649,6 +651,10 @@ export function probeLinkRefusal(err: unknown): { readonly code: ProbeLinkRefusa
   // A refusal the guard gave for its own reason is that reason's answer: what
   // the read printed after it (a proxy's 502 for a host it refused) is not the host failing.
   if (reason !== undefined) return undefined
+  // The server short of threads or processes: by the launch's own mark
+  // (`ffmpeg-shortage-retry.ts`, a launch the kernel's count marked may print
+  // nothing that says so), or by the system's words.
+  if (causedByResourceShortage(err)) return PROBE_UNAVAILABLE
   const words = failureWords(err)
   if (SERVER_SHORT_RE.test(words)) return PROBE_UNAVAILABLE
   if (HOST_FOR_NOW_RE.test(words) || hostCodeForNow(err)) return LINK_HOST_UNREACHABLE

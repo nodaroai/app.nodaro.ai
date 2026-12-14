@@ -3293,7 +3293,9 @@ async function synthesizeDialogueTrack(
 }
 
 const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) {
-  const d = job.data as {
+  // A retired video model (RETIRED_VIDEO_PROVIDERS) runs as the model it
+  // became, as on the image-to-video and text-to-video handlers.
+  const d = withRunningVideoProvider({ data: job.data }).data as {
     jobId: string
     imageUrl?: string
     prompt?: string

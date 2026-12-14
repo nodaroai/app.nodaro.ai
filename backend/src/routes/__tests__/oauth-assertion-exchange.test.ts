@@ -305,13 +305,15 @@ describe("the MCP assertion exchange, on the dedicated lane", () => {
       "editor_show",
       "editor_stop_run",
       "editor_undo",
+      "get_editor_project",
       "get_editor_session",
+      "list_editor_projects",
       "open_editor_session",
     ]
-    // Crews and runs on (EDITOR_AGENT_FEATURES=crew,runs), so the crew, show and run tools are there to be withheld too.
+    // Crews, runs and project reads on (EDITOR_AGENT_FEATURES=crew,runs,projects), so the crew, show, run and project tools are there to be withheld too.
     const featuresBefore = config.EDITOR_AGENT_FEATURES
     beforeAll(() => {
-      config.EDITOR_AGENT_FEATURES = ["crew", "runs"]
+      config.EDITOR_AGENT_FEATURES = ["crew", "runs", "projects"]
     })
     afterAll(() => {
       config.EDITOR_AGENT_FEATURES = featuresBefore

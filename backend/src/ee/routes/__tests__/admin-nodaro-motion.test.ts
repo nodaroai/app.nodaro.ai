@@ -372,6 +372,45 @@ describe("PUT /v1/admin/video-remake/masking", () => {
     expect((await put({ "nodaro-prism": { mode: "always", maskModel: "sam-2" } })).statusCode).toBe(400)
   })
 
+  it("saves the wide head cover only once every environment's engine lists it and its platform takes it, in any mode", async () => {
+    const COVERS = { castSwap: { ...HIDES.castSwap, headCovers: ["wide"] } }
+    const TAKES = { preciseHeadCover: true }
+    const put = (masking: unknown) => app.inject({ method: "PUT", url: "/v1/admin/video-remake/masking", headers: as, payload: { masking } })
+    const wide = { "nodaro-prism": { mode: "always", headCover: "wide" } }
+    // An engine from before it, every platform taking it: refused, naming the engine.
+    h.envs = [envRow("production", HIDES, TAKES), envRow("staging", COVERS, TAKES)]
+    const engine = await put(wide)
+    expect(engine.statusCode).toBe(409)
+    expect(engine.json().error).toMatchObject({ code: "engine_unsupported", envs: ["production"], message: expect.stringMatching(/cannot cover heads wide/) })
+    // Off still asks: the Precise setting is read whatever its mode.
+    expect((await put({ "nodaro-prism": { mode: "off", headCover: "wide" } })).statusCode).toBe(409)
+    // Engines that take it, a platform that does not claim it: held (an older app reads past it, covering heads as found).
+    h.envs = [envRow("production", COVERS), envRow("staging", COVERS, TAKES)]
+    const held = await put(wide)
+    expect(held.statusCode).toBe(422)
+    expect(held.json().error).toMatchObject({ code: "platform_unsupported", envs: ["production"], message: expect.stringMatching(/does not take the wide head cover/) })
+    expect(h.upserts).toEqual([])
+    // Everything takes it: saved as sent (the blur, and the solid fill where every environment draws it too).
+    const SOLID_COVERS = { castSwap: { ...COVERS.castSwap, maskFills: ["blur", "depth", "none", "solid"] } }
+    const SOLID_TAKES = { ...TAKES, preciseFillSolid: true }
+    h.envs = [envRow("production", SOLID_COVERS, SOLID_TAKES), envRow("staging", SOLID_COVERS, SOLID_TAKES)]
+    const both = { ...wide, "nodaro-pulse": { mode: "auto", target: "head", fill: "solid", headCover: "wide" } }
+    const saved = await put(both)
+    expect(saved.statusCode).toBe(200)
+    expect(saved.json().data.masking).toEqual(both)
+    expect(h.upserts.at(-1)).toMatchObject({ value: both })
+    // A depth fill, no fill to cover, a face or a whole person, or another value: 400, whatever the environments.
+    for (const entry of [
+      { mode: "always", fill: "depth", headCover: "wide" },
+      { mode: "always", fill: "none", faceMesh: true, headCover: "wide" },
+      { mode: "always", target: "face", headCover: "wide" },
+      { mode: "always", target: "body", headCover: "wide" },
+      { mode: "always", headCover: "narrow" },
+    ]) {
+      expect((await put({ "nodaro-prism": entry })).statusCode, JSON.stringify(entry)).toBe(400)
+    }
+  })
+
   it("saves the conditional mask model only once every environment's engine resolves it and its platform takes the key, in any mode", async () => {
     const MODELS = { ...HIDES.castSwap, maskModels: ["sam-3.1", "sam-3"] }
     const AUTO = { castSwap: { ...MODELS, maskModelAuto: true } }

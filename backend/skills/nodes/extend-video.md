@@ -1,7 +1,7 @@
 ---
 node_type: extend-video
-generated_at: 2026-12-04T13:20:57.524Z
-generated_from: 304f081a65
+generated_at: 2026-12-13T20:53:33.862Z
+generated_from: c598412000
 ---
 
 # Extend Video
@@ -46,7 +46,9 @@ generated_from: 304f081a65
 ```json
 {
   "label": "Extend Video",
-  "provider": "veo-extend",
+  "provider": "seedance-2-5-extend",
+  "duration": 8,
+  "resolution": "720p",
   "prompt": "",
   "negativePrompt": "",
   "fieldMappings": {},
@@ -71,7 +73,6 @@ generated_from: 304f081a65
 - `video_url`
 - `video_asset_id`
 - `model`
-- `veo_quality`
 - `duration`
 - `resolution`
 - `generate_audio`
@@ -98,7 +99,9 @@ generated_from: 304f081a65
   },
   "data": {
     "label": "Extend Video",
-    "provider": "veo-extend",
+    "provider": "seedance-2-5-extend",
+    "duration": 8,
+    "resolution": "720p",
     "prompt": "",
     "negativePrompt": "",
     "fieldMappings": {},

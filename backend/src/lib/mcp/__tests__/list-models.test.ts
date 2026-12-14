@@ -131,7 +131,7 @@ describe("validateModelInput", () => {
 
   it("flags a duration the video model doesn't support", () => {
     // VEO 3 is fixed 8s.
-    const issue = validateModelInput("veo3", { duration: 5 })
+    const issue = validateModelInput("veo3_lite", { duration: 5 })
     expect(issue?.field).toBe("duration")
     expect(issue?.allowed).toContain(8)
   })

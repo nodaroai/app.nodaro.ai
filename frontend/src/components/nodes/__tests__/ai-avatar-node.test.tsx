@@ -86,10 +86,10 @@ describe("AiAvatarNode — every action lives in the strip", () => {
   const newRun = () => screen.getByTestId("ai-avatar-new-run")
 
   it("failed with nothing earlier to show → the editable card carries the failure; no New run (nothing to hide), no button in the card", () => {
-    renderNode({ executionStatus: "failed", errorMessage: "Reconciliation could not recover this job. Please re-run." })
+    renderNode({ executionStatus: "failed", errorMessage: "This run was interrupted on our side and could not be finished. Any credits it held were returned. Please run it again." })
     const body = screen.getByTestId("setup-body")
     expect(body).toHaveAttribute("data-failed")
-    expect(body).toHaveAttribute("data-message", "Reconciliation could not recover this job. Please re-run.")
+    expect(body).toHaveAttribute("data-message", "This run was interrupted on our side and could not be finished. Any credits it held were returned. Please run it again.")
     expect(document.querySelector("video")).toBeNull()
     expect(screen.queryByTestId("ai-avatar-new-run")).toBeNull()
     expect(screen.queryByRole("button", { name: /Run again|Retry/ })).toBeNull()

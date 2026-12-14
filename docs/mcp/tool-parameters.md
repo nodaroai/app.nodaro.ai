@@ -4,7 +4,7 @@
 
 Every tool the Nodaro MCP server offers and every parameter it takes, read from the server's own input schemas. What each tool is for, and how the tools fit together, is in the [MCP Tool Reference](tools.md).
 
-This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md)).
+This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool or a parameter marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md)).
 
 A parameter written `a.b` is the field `b` of the object `a`, and `a[].b` is the field `b` of each item in the array `a`.
 
@@ -144,16 +144,16 @@ Needs `workflows:execute`.
 | `prompt` | string |  | At most 8000 characters. |
 | `image_url` | string (URL) |  |  |
 | `image_asset_id` | string |  |  |
-| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, bytedance-pro-fast, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok-i2v, grok-imagine-video-1.5, hailuo-2.3, hailuo-2.3-pro, hailuo-standard, happyhorse-i2v, happyhorse-ref2v, happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4, kling-4-flash, kling-4-keyframes, kling-master, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3, veo3.1, veo3_lite, vidu-q4, wan-2.7-i2v, wan-3, wan-3-prime, wan-i2v, wan-turbo. Unknown values silently fall back. Call list_models { kind: "video", mode: "i2v" } for capabilities + recommendations. |
+| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, bytedance-pro-fast, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok-i2v, grok-imagine-video-1.5, hailuo-2.3, hailuo-2.3-pro, hailuo-standard, happyhorse-i2v, happyhorse-ref2v, happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4, kling-4-flash, kling-4-keyframes, kling-master, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, vidu-q4, wan-2.7-i2v, wan-3, wan-3-prime, wan-i2v, wan-turbo. Unknown values silently fall back. Call list_models { kind: "video", mode: "i2v" } for capabilities + recommendations. |
 | `duration` | number |  | Duration (seconds). Snaps to nearest supported. |
 | `aspect_ratio` | string |  | Aspect ratio. Variations / unsupported fall back. |
 | `resolution` | string |  | Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k. Unknown values fall back to the model's default. |
-| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3-omni, kling-3.0, magi-2, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, vidu-q4, wan-3, wan-3-prime. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3, veo3.1, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
+| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3-omni, kling-3.0, magi-2, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, vidu-q4, wan-3, wan-3-prime. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
 | `fps` | number or string |  | Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most. |
 | `draft` | boolean |  | seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd. |
 | `end_frame_url` | string (URL) |  |  |
 | `end_frame_asset_id` | string |  | Nodaro job id or upload asset id whose image is used as the END frame. Use this instead of end_frame_url when you have a Nodaro asset — never construct /jobs/.../output URLs manually, those don't exist. |
-| `reference_image_urls` | string[] or string |  | Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own limit: happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, happyhorse-ref2v 9, veo3/veo3.1 3. Resolved server-side; silently dropped on models with no reference path. Accepts an array; a lone URL or JSON-stringified array is coerced. |
+| `reference_image_urls` | string[] or string |  | Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own limit: happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, happyhorse-ref2v 9, veo3_lite 3. Resolved server-side; silently dropped on models with no reference path. Accepts an array; a lone URL or JSON-stringified array is coerced. |
 | `reference_video_urls` | string[] or string |  | Reference videos for style/motion transfer (URLs or Nodaro asset IDs). seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s; HappyWan 2-45s, ≤45s, ≤90s), gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1; dropped on models without video-reference support. Ignored in 'frames' mode. A reference video carries its light, time of day, framing and camera move into the result: attach one only when that look is wanted. Accepts an array; a lone URL or JSON-stringified array is coerced. |
 | `reference_audio_urls` | string[] or string |  | Reference audio for soundtrack-driven motion (URLs or Nodaro asset IDs). seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime up to 5 (each clip 1-15s, ≤15s combined; HappyWan 2-45s, ≤45s); dropped on models without audio-reference support. Ignored in 'frames' mode. Accepts an array; a lone URL or JSON-stringified array is coerced. |
 | `loop_trim` | object |  | Smart-loop-cut post-process. When enabled, trims the output to its cleanest loop boundary. quality=lossless for byte-perfect stream-copy at keyframes, precise for frame-precise re-encode. |
@@ -1015,12 +1015,11 @@ Needs `workflows:execute`.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `prompt` | string | yes | From 1 to 8000 characters. |
-| `task_id` | string |  | Task id of the prior generation, its output providerTaskId (veo-extend / grok-extend only). At least 1 character. |
+| `task_id` | string |  | Task id of the prior generation, its output providerTaskId (grok-extend only). At least 1 character. |
 | `kie_task_id` | string |  | Use task_id. At least 1 character. |
 | `video_url` | string (URL) |  | Source video URL (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / kling-4-extend / gemini-omni-flash-1-2-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only) |
 | `video_asset_id` | string |  | Nodaro job/upload asset id whose output is a video (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / kling-4-extend / gemini-omni-flash-1-2-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only) |
-| `model` | string | yes | One of `veo-extend`, `seedance-2-5-extend`, `seedance-2-5-flash-extend`, `seedance-2-0-extend`, `kling-4-extend`, `gemini-omni-flash-1-2-extend`, `happywan-extend`, `happywan-prime-extend`, `pixverse-v6-extend`, `grok-extend`. |
-| `veo_quality` | string |  | One of `fast`, `quality`. |
+| `model` | string | yes | One of `seedance-2-5-extend`, `seedance-2-5-flash-extend`, `seedance-2-0-extend`, `kling-4-extend`, `gemini-omni-flash-1-2-extend`, `happywan-extend`, `happywan-prime-extend`, `pixverse-v6-extend`, `grok-extend`. |
 | `duration` | integer |  | Seconds to add: seedance-2-5-extend / seedance-2-5-flash-extend 4–30 seconds (default 8), seedance-2-0-extend 4–15 seconds (default 8), kling-4-extend 3–30 seconds (default 5), gemini-omni-flash-1-2-extend 3–10 seconds (default 8), happywan-extend / happywan-prime-extend 2–45 seconds (default 5), pixverse-v6-extend 1–15 seconds (default 5), grok-extend 6 or 10 seconds (default 6). Any other length is refused. From 1 to 45. |
 | `resolution` | string |  | Extension resolution (seedance-2-5-extend: 480p, 720p, 1080p or 4k; seedance-2-5-flash-extend: 480p or 720p; seedance-2-0-extend / happywan-extend / happywan-prime-extend: 480p, 720p or 1080p; kling-4-extend: 720p or 1080p; gemini-omni-flash-1-2-extend: 360p, 720p, 1080p or 4k; pixverse-v6-extend: 360p, 540p, 720p or 1080p; default 720p — match the source for the cleanest seam). Any other is refused. One of `360p`, `480p`, `540p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
 | `generate_audio` | boolean |  | Continue the soundtrack into the extension (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only, default true) |
@@ -1577,11 +1576,11 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `prompt` | string |  | From 1 to 8000 characters. |
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your prompt. From 1 to 200 characters. |
-| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok, hailuo-standard, happyhorse, happywan, happywan-prime, kling, kling-3.0, kling-4, kling-4-flash, kling-4-keyframes, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3, veo3.1, veo3_lite, wan, wan-2.7-t2v, wan-3, wan-3-prime, wan-turbo. Unknown values silently fall back to the default. Call list_models { kind: "video", mode: "t2v" } for capability details. |
+| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok, hailuo-standard, happyhorse, happywan, happywan-prime, kling, kling-3.0, kling-4, kling-4-flash, kling-4-keyframes, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, wan, wan-2.7-t2v, wan-3, wan-3-prime, wan-turbo. Unknown values silently fall back to the default. Call list_models { kind: "video", mode: "t2v" } for capability details. |
 | `duration` | number |  | Duration (seconds). Snaps to nearest supported value. -1 = Auto (Seedance 2): the model picks the length. |
 | `aspect_ratio` | string |  | Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back. |
 | `resolution` | string |  | Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k. |
-| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3.0, magi-2, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, wan-3, wan-3-prime. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3, veo3.1, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
+| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3.0, magi-2, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, wan-3, wan-3-prime. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
 | `fps` | number or string |  | Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most. |
 | `negative_prompt` | string |  | At most 8000 characters. |
 | `seed` | integer |  | From 0 to 2147483647. |
@@ -1646,7 +1645,7 @@ Needs `workflows:execute`.
 | `described_references[].name` | string | yes | At most 80 characters. |
 | `described_references[].description` | string | yes | At most 2000 characters. |
 | `reference_order` | string[] |  | Advanced: reorder connected_references by their stable ids; renumbers the @image_N bindings. At most 14 items. |
-| `reference_image_urls` | string[] or string |  | Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own limit (happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3/veo3.1 3, ...). Dropped on models with no reference path, except where the model's image-to-video id takes them: grok then runs as grok-i2v (7). Accepts an array; a lone URL or JSON-stringified array is coerced. |
+| `reference_image_urls` | string[] or string |  | Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own limit (happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3_lite 3, ...). Dropped on models with no reference path, except where the model's image-to-video id takes them: grok then runs as grok-i2v (7). Accepts an array; a lone URL or JSON-stringified array is coerced. |
 | `reference_video_urls` | string[] or string |  | Reference videos for style/motion transfer, capped at the model's own limit (seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1). Wan 3.0 takes each clip at 1-15s and ≤15s combined, and input video seconds + output duration must stay ≤30s; HappyWan 2-45s each, ≤45s combined, ≤90s with the output. Dropped on models without video-reference support. A reference video carries its light, time of day, framing and camera move into the result: attach one only when that look is wanted, and say what each clip is for in reference_video_captions. |
 | `reference_video_captions` | string[] |  | Index-aligned with reference_video_urls: what each clip is FOR. Rendered `@video_N: <caption>.`. At most 10 items. |
 | `reference_audio_urls` | string[] or string |  | Reference audio, capped per model (seedance-2-5 10; seedance-2 family, minimax-h3 3; wan-3 5, 1-15s each, ≤15s total; happywan(-prime) 10, 2-45s each, ≤45s total; magi-2 5, 2-30s each, ≤30s total; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped. |
@@ -1732,6 +1731,16 @@ Needs `assets:read`.
 | `job_id` | string | yes | The dub's job id, or the job id of a language added to it. At least 1 character. |
 | `language` | string | yes | A language code the dub lists, or "source" for the original speech. From 2 to 10 characters. |
 | `format` | string |  | The file format. Default srt. One of `srt`, `vtt`. |
+
+## `get_editor_project`
+
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `projects`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `project_id` | string | yes | The project_id list_editor_projects answered. |
+| `version` | integer |  | Read this version's content instead of the saved project's. From 1 to 2147483647. |
+| `with_file` | boolean |  | Also return the project's file, every address removed. Default false. |
 
 ## `get_editor_session`
 
@@ -2150,6 +2159,16 @@ Needs `assets:read`.
 |---|---|---|---|
 | `search` | string |  | Words that must all appear in the creature's name or description (any case). Use this when the user named one — do not page through the list hoping to find it. At most 200 characters. |
 | `limit` | integer |  | Max creatures to return (default 50, max 100). From 1 to 100. |
+
+## `list_editor_projects`
+
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `projects`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `limit` | integer |  | Projects on a page. Default 20. From 1 to 50. |
+| `before` | string |  | The next_before the previous page answered, exactly as answered. At most 120 characters. |
+| `name_contains` | string |  | Only projects whose name holds this text, case ignored. From 1 to 120 characters. |
 
 ## `list_favorites`
 
@@ -2626,6 +2645,7 @@ Needs `editor:read` · Nodaro Cloud only.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `project_id` | string |  | The editor project to open (the cut value in the editor's address). |
+| `version` | integer |  | A version of project_id to continue from: the link asks the person to restore it. From 1 to 2147483647. Only where `EDITOR_AGENT_FEATURES` lists `projects`. |
 
 ## `overlay_images`
 

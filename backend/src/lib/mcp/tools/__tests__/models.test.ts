@@ -17,7 +17,7 @@ vi.mock("../../../supabase.js", () => ({
 vi.mock("../../../../ee/billing/credits.js", () => ({
   STATIC_CREDIT_COSTS: {
     "nano-banana": 2,
-    veo3: 79,
+    veo3_lite: 79,
     "elevenlabs-v3": 4,
     "combine-videos": 0,
   },
@@ -104,7 +104,7 @@ describe("list_models tool (always available)", () => {
     const result = await callTool(server, "list_models", { kind: "video" })
     expect(result.isError).toBeUndefined()
     const text = result.content[0]?.text ?? ""
-    expect(text).toContain("\"veo3\"")
+    expect(text).toContain("\"veo3_lite\"")
     expect(text).not.toContain("\"nano-banana-2\"")
   })
 
@@ -161,7 +161,7 @@ describe("list_models tool (always available)", () => {
       sections: Array<{ families: Array<{ models: Array<{ id: string; maker: { id: string; name: string } }> }> }>
     }
     const models = body.sections.flatMap((s) => s.families.flatMap((f) => f.models))
-    expect(models.find((m) => m.id === "veo3")?.maker).toEqual({ id: "google", name: "Google" })
+    expect(models.find((m) => m.id === "veo3_lite")?.maker).toEqual({ id: "google", name: "Google" })
     expect(models.find((m) => m.id === "kling-3.0")?.maker).toEqual({ id: "kuaishou", name: "Kuaishou" })
     // Every model but one offered under the deployment's own label, which names none.
     const named = models.filter((m) => MODEL_CATALOG[m.id]?.ownLabel !== true)
@@ -174,7 +174,7 @@ describe("list_models tool (always available)", () => {
     const { loadChargedPrices } = await import("../../../pricing/charged-prices.js")
     const prices = await loadChargedPrices()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const entry = { ...MODEL_CATALOG["veo3"]!, maker: undefined, ownLabel: true as const, id: "house-model" }
+    const entry = { ...MODEL_CATALOG["veo3_lite"]!, maker: undefined, ownLabel: true as const, id: "house-model" }
     const listed = projectModel(entry, prices, { logos: new Map([["google", "https://cdn.example/google.svg"]]), hiddenChoices: {} })
     expect(listed).not.toHaveProperty("maker")
     expect(listed.logoUrl).toBeNull()
@@ -216,8 +216,8 @@ describe("list_models tool (always available)", () => {
     expect(ids.some((id) => /1080p|4k|:30s:|-ref/.test(id))).toBe(false)
     expect(ids).toContain("seedance-2-5:8s:720p")
     // Another model is untouched.
-    expect(projectModel(MODEL_CATALOG["veo3"]!, prices, { logos: "omit", hiddenChoices: { "seedance-2-5": { resolution: ["1080p"] } } })).toEqual(
-      projectModel(MODEL_CATALOG["veo3"]!, prices, { logos: "omit", hiddenChoices: {} }),
+    expect(projectModel(MODEL_CATALOG["veo3_lite"]!, prices, { logos: "omit", hiddenChoices: { "seedance-2-5": { resolution: ["1080p"] } } })).toEqual(
+      projectModel(MODEL_CATALOG["veo3_lite"]!, prices, { logos: "omit", hiddenChoices: {} }),
     )
   })
 
@@ -311,7 +311,7 @@ describe("list_models tool (always available)", () => {
 
   it("lists an entry that names no known maker without one, instead of failing the call", async () => {
     const { MODEL_CATALOG } = await import("@nodaro/shared/model-catalog")
-    MODEL_CATALOG["no-maker-probe"] = { ...MODEL_CATALOG["veo3"]!, id: "no-maker-probe", maker: "acme" as never }
+    MODEL_CATALOG["no-maker-probe"] = { ...MODEL_CATALOG["veo3_lite"]!, id: "no-maker-probe", maker: "acme" as never }
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
       const server = buildServer()

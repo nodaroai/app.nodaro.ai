@@ -313,7 +313,7 @@ describe("an Edit with AI run through the MCP tools, on the real routes", () => 
 
 describe("every refusal a run tool can meet names its next step", () => {
   // The codes an agent's run calls are answered with (the tab's own routes' codes are the panel's).
-  const AGENT_CODES = ["run_busy", "quote_expired", "quote_mismatch", "quote_changed", "video_not_listed", "quote_unavailable", "run_unpriced", "run_not_found", "no_question", "already_answered", "needs_person", "runs_rate_limited", "run_unavailable_here"] as const
+  const AGENT_CODES = ["run_busy", "quote_expired", "quote_mismatch", "quote_changed", "tab_left_session", "video_not_listed", "quote_unavailable", "run_unpriced", "run_not_found", "no_question", "already_answered", "needs_person", "runs_rate_limited", "run_unavailable_here"] as const
   /** A next step: a tool to call, the person to ask, or what to send again. */
   const NEXT = /\b(editor_[a-z_]+|get_editor_session|the person|ask for|wait|confirm with)\b/i
 

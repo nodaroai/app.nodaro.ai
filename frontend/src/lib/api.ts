@@ -12458,6 +12458,18 @@ export interface AdminTrendFaceMasking {
    */
   maskModelAutoMinRoles?: number
   /**
+   * How a covered head is covered (Admin → Video Remake's Precise setting
+   * alone). Absent: the head as the mask found it. `"wide"`: for a person
+   * whose hair comes from their photo, a plain rounded shape sized from the
+   * face (above the head, down to about the shoulders) in place of the
+   * filmed hair's outline. Only with target "head" and the blur or solid fill
+   * (else 400). Offered only where every environment's engine lists `"wide"`
+   * in `castSwap.headCovers` (else 409 `engine_unsupported`) and its platform
+   * records it takes the key (`supports.platform.preciseHeadCover`, else 422
+   * `platform_unsupported`). Never a trend's.
+   */
+  headCover?: "wide"
+  /**
    * Boxes on the trend's stored face mask (at most 50). `"erased"`: the faces
    * centred in the box, on its frames, are left unmasked. Only the stored mask
    * is made with them: a trend with erased marks runs on its approved mask
@@ -13082,6 +13094,8 @@ export interface TrendEngineEnvironment {
       maskModels?: VideoMaskProvider[]
       /** The engine chooses the mask model by the run's person roles (`faceMasking.maskModelAutoMinRoles`); absent = it cannot. */
       maskModelAuto?: boolean
+      /** How the engine may cover a head (`faceMasking.headCover`): "wide" = a plain shape from the face; absent = only as found. */
+      headCovers?: "wide"[]
       /** The engine blurs a Faces hidden depth fill (`faceMasking.depthBlur` with `fill: "depth"`); absent = it cannot. */
       depthFillBlur?: boolean
       /** Full depth's face mesh takes a smallest face (`faceMasking.faceMeshMinFaceHeightPct`); absent = it draws every face. */
@@ -13146,6 +13160,8 @@ export interface TrendEngineEnvironment {
       preciseMaskModel?: boolean
       /** The Precise setting's mask model chosen by person roles (`faceMasking.maskModelAutoMinRoles`): its Precise schema takes the key. */
       preciseMaskModelAuto?: boolean
+      /** The Precise setting's wide head cover (`faceMasking.headCover`): its Precise schema takes the key and its Mask Composite draws it. */
+      preciseHeadCover?: boolean
     }
   } & Record<string, unknown>
   updatedAt: string

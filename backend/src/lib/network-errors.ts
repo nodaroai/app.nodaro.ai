@@ -289,14 +289,77 @@ export function transportDetailsOf(err: unknown): string | undefined {
   return typeof details === "string" ? details : undefined
 }
 
+/** What a person reads for a failure whose only words are the JavaScript engine's own (a bug of ours, not their input). */
+export const PROGRAM_FAILURE_MESSAGE = "Something went wrong on our side. Please try again."
+
+/**
+ * What the engine names in a call or an iteration: `x`, `o.render`, `o[k]`,
+ * `[1].map(...).foo`, `(intermediate value)(...).bar`. One token with no space
+ * (bar the engine's own "(intermediate value)"), so a sentence is never one.
+ */
+const ENGINE_SUBJECT = String.raw`(?:\(intermediate value\)|[\w$.\[\]()])+`
+
+/**
+ * The JavaScript engine's own error texts, as V8 words them: a property read
+ * or set on undefined / null, a destructure of undefined / null, a call, an
+ * iteration or a construction of the wrong thing, a name not defined or used
+ * before its initialization, `JSON.parse`'s refusals, an invalid date, a call
+ * stack that overflowed, an invalid array length. Only as the WHOLE message or
+ * its tail after a colon (the anchoring of the transport words above), so a
+ * wrapper's prefix ("Node execution failed: n1: …") is replaced with it, and a
+ * sentence of ours that merely shares a word ("Invalid data found when
+ * processing input", "HEADER_VERSIONS_PRODUCTS is not valid JSON.") is not.
+ * Matched by the text alone, never by the error's class: our own code throws
+ * `RangeError`s whose text is a sentence for a person.
+ */
+const PROGRAM_TEXT = new RegExp(
+  String.raw`(?:^|:\s*)(?:` +
+    [
+      String.raw`Cannot (?:read|set) properties of (?:undefined|null)(?: \((?:reading|setting) '[^']*'\))?`,
+      String.raw`Cannot (?:read|set) property '[^']*' of (?:undefined|null)`,
+      String.raw`Cannot destructure (?:property '[^']*' of )?'[^']*' as it is (?:undefined|null)`,
+      String.raw`${ENGINE_SUBJECT} is not a function`,
+      String.raw`(?:(?:number|string|boolean|bigint|symbol|object|function) )?${ENGINE_SUBJECT} is not iterable(?: \(cannot read property Symbol\(Symbol\.iterator\)\))?`,
+      String.raw`${ENGINE_SUBJECT} is not a constructor`,
+      String.raw`Class extends value \S+ is not a constructor or null`,
+      String.raw`[\w$]+ is not defined`,
+      String.raw`Cannot access '[^']*' before initialization`,
+      // The engine quotes at most a short piece of the source ("<html><bod"...), so every span here is bounded.
+      String.raw`(?:Unexpected token '[\s\S]{0,4}', )?(?:\.\.\.)?"[\s\S]{0,40}"(?:\.\.\.)? is not valid JSON`,
+      String.raw`Unexpected end of JSON input`,
+      String.raw`[^\n:]{0,80} (?:in|after) JSON at position \d+(?: \(line \d+ column \d+\))?`,
+      String.raw`Invalid time value`,
+      String.raw`Maximum call stack size exceeded`,
+      String.raw`Invalid array length`,
+    ].join("|") +
+    String.raw`)[.\s]*$`,
+)
+
+/** Whether `message` is (or ends, after a colon, with) the JavaScript engine's own error text — never a sentence for a person. */
+export function isProgramFailureText(message: string): boolean {
+  return PROGRAM_TEXT.test(message)
+}
+
+/**
+ * The first `count` lines of `err`'s stack (the message and the frames that
+ * threw), on one line for a server log: where an engine error came from.
+ * Undefined for a value that is not an Error or has no stack.
+ */
+export function stackHeadOf(err: unknown, count = 6): string | undefined {
+  if (!(err instanceof Error) || typeof err.stack !== "string" || err.stack === "") return undefined
+  return err.stack.split("\n").slice(0, count).map((line) => line.trim()).join(" | ")
+}
+
 /**
  * A failure text as a person may read it: raw transport words (`fetch failed`,
  * `terminated`, `ECONNRESET`, `UND_ERR_SOCKET`, a timeout's DOMException) are
- * replaced by a readable sentence; any other text is returned as it is. The
- * backstop the job-failure funnel applies to every `error_message`.
+ * replaced by a readable sentence, and so is the JavaScript engine's own error
+ * text ({@link isProgramFailureText}); any other text is returned as it is.
+ * The backstop the job-failure funnel applies to every `error_message`.
  */
 export function readableFailureText(message: string): string {
   if (TIMEOUT_TEXT.test(message)) return NETWORK_TIMEOUT_MESSAGE
   if (TRANSPORT_TEXT.test(message)) return NETWORK_FAILURE_MESSAGE
+  if (PROGRAM_TEXT.test(message)) return PROGRAM_FAILURE_MESSAGE
   return message
 }

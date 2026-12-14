@@ -9,11 +9,11 @@ import { VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/
 
 describe("getHandleConnectionLimit (generate-video)", () => {
   it("returns endFrame cap 1 for providers in PROVIDERS_WITH_END_FRAME", () => {
-    // veo3.1 is in the end-frame catalog set.
+    // veo3_lite is in the end-frame catalog set.
     const node = {
       id: "n",
       type: "generate-video",
-      data: { provider: "veo3.1" },
+      data: { provider: "veo3_lite" },
     } as unknown as WorkflowNode
     expect(getHandleConnectionLimit(node, "endFrame")?.limit).toBe(1)
   })

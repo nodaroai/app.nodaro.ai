@@ -136,7 +136,7 @@ describe("generate-video (i2v) — frontend payload × backend Zod", () => {
     const result = generateVideoBody.safeParse({
       imageUrl: "https://r2.test/start.png",
       endFrameUrl: "https://r2.test/end.png",
-      provider: "veo3.1",
+      provider: "veo3_lite",
       generateAudio: true,
     })
     expect(result.success).toBe(true)
@@ -232,7 +232,7 @@ describe("text-to-video — frontend payload × backend Zod", () => {
   it("VEO t2v with audio + duration", () => {
     const result = textToVideoBody.safeParse({
       prompt: "a sunset over mountains",
-      provider: "veo3",
+      provider: "veo3_lite",
       sound: true,
     })
     expect(result.success).toBe(true)
@@ -398,7 +398,7 @@ describe("generate-character-motion — frontend payload × backend Zod", () => 
         motionPrompt: "walking",
         sourceImageUrl: "https://r2.test/portrait.png",
         name: "Alex",
-        provider: "veo3" as never,
+        provider: "veo3_lite" as never,
       }).success,
     ).toBe(false)
   })

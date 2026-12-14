@@ -149,12 +149,13 @@ export const FREE_TIER_RESTRICTIONS = {
   // tier_config.daily_credit_limit for 'free' in a migration —
   // free-tier-config.test.ts enforces that pairing.
   dailyCreditCap: null as number | null,
-  // Exact-string match (credits.ts checkCredits). Two shapes only: a whole
-  // model (veo3 family) and the 4K tier of an otherwise-allowed model — the
-  // Gemini Omni family's 4K composites, gated identically for both SKUs, and
-  // Vidu Q4's 4K rows (every other Vidu tier stays open).
+  // Exact-string match (credits.ts checkCredits): the 4K tier of an
+  // otherwise-allowed model — the Gemini Omni family's 4K composites, gated
+  // identically for both SKUs, and Vidu Q4's 4K rows (every other Vidu tier
+  // stays open). The whole-model entries `veo3` / `veo3.1` went with those
+  // models (retired 2026-12-09): their ids are priced as `veo3_lite`, which
+  // the free tier runs, so no request is ever priced as them.
   blockedModels: [
-    "veo3", "veo3.1",
     "gemini-omni-video:4k:4", "gemini-omni-video:4k:6", "gemini-omni-video:4k:8", "gemini-omni-video:4k:10", "gemini-omni-video:4k:vref",
     "gemini-omni-flash:4k:4", "gemini-omni-flash:4k:6", "gemini-omni-flash:4k:8", "gemini-omni-flash:4k:10", "gemini-omni-flash:4k:vref",
     ...VIDU_Q4_4K_COMPOSITES,

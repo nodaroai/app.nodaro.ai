@@ -47,7 +47,7 @@
  *
  * The panel secret and the rejoin credential live in this object only.
  */
-import { EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER, type AgentApi, type ApiResult, type PanelGrant, type TabSays } from "./agent-api"
+import { EDITOR_PANEL_HEADER, EDITOR_RUN_HEADER, type AgentApi, type ApiResult, type PanelGrant, type TabSays, type VersionSaid } from "./agent-api"
 import { RUN_COMMAND_KINDS } from "./agent-runs"
 import type { RunPort, RunServer } from "./run-port"
 import { COMMAND_KINDS_RUN, createCommandRunner, type AgentActivity, type CommandRunner } from "./agent-commands"
@@ -197,6 +197,18 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     saidRuns = runsServed()
     return { commandKinds: saidRuns ? WITH_RUN_KINDS : COMMAND_KINDS_RUN, drawsCrew: saidDraws }
   }
+  /**
+   * What the person chose for the version the agent's link named, said with the pairing only (the server keeps it
+   * from then on), when the page said it: nothing at all otherwise, so the body is as before.
+   */
+  const versionSaid = (): VersionSaid =>
+    init?.agentVersionOutcome
+      ? {
+          versionOutcome: init.agentVersionOutcome,
+          ...(init.agentVersionOutcome === "not_restored" && init.agentVersionReason ? { versionReason: init.agentVersionReason } : {}),
+          ...(init.agentVersion !== undefined ? { version: init.agentVersion } : {}),
+        }
+      : {}
   /** A `drawsCrew`, or run kinds, other than the ones last said go out with a heartbeat as soon as one may. */
   const recheck = () => {
     if (live && saidDraws !== null && (drawsCrewNow() !== saidDraws || runsServed() !== saidRuns)) live.heartbeat.soonest()
@@ -402,7 +414,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       const requested = project
       const result =
         current.kind === "link"
-          ? await api.pair({ token: current.secret, projectId: requested, editorReady: true, ...tabSays() })
+          ? await api.pair({ token: current.secret, projectId: requested, editorReady: true, ...tabSays(), ...versionSaid() })
           : await api.rejoin(current.sessionId!, { rejoinToken: current.secret, projectId: requested, editorReady: true, ...tabSays() })
       if (disposed) {
         // The panel went away meanwhile: the page still learns the newest credential, so a reload rejoins.

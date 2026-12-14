@@ -104,6 +104,27 @@ describe("pairing", () => {
     expect(s.api.openStream).toHaveBeenCalledWith(SID, GRANT.panelSecret, expect.any(AbortSignal))
   })
 
+  it("says with the pairing what the person chose for the version the link named, when the page said it", async () => {
+    const s = setup()
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X, agentVersionOutcome: "kept_latest" }), USER)
+    await flush()
+    expect(s.api.pair).toHaveBeenCalledWith({ token: LINK, projectId: PROJECT_X, editorReady: true, ...SAYS, versionOutcome: "kept_latest" })
+  })
+
+  it("names the version the page asked about beside the outcome, and sends no version the page did not give", async () => {
+    const s = setup()
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X, agentVersionOutcome: "restored", agentVersion: 7 }), USER)
+    await flush()
+    expect(s.api.pair).toHaveBeenCalledWith({ token: LINK, projectId: PROJECT_X, editorReady: true, ...SAYS, versionOutcome: "restored", version: 7 })
+  })
+
+  it("says why a restore was refused, beside not_restored only", async () => {
+    const s = setup()
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X, agentVersionOutcome: "not_restored", agentVersionReason: "storage_full" }), USER)
+    await flush()
+    expect(s.api.pair).toHaveBeenCalledWith({ token: LINK, projectId: PROJECT_X, editorReady: true, ...SAYS, versionOutcome: "not_restored", versionReason: "storage_full" })
+  })
+
   it("an INIT repeated with the same link before the answer is the same attempt", async () => {
     const s = setup()
     let answer: (value: ApiResult<PanelGrant>) => void = () => undefined
@@ -395,6 +416,13 @@ describe("rejoining", () => {
     expect(s.api.rejoin).toHaveBeenCalledWith(SID, { rejoinToken: REJOIN.credential, projectId: PROJECT_X, editorReady: true, ...SAYS })
     expect(s.posts.find((p) => p.type === "NODARO_AGENT_REJOIN")?.payload).toEqual({ sessionId: SID, credential: "N".repeat(43) })
     expect(s.session.view().phase).toBe("connected")
+  })
+
+  it("a rejoin never says what the person chose for the version: only the pairing does", async () => {
+    const s = setup()
+    s.session.update(base({ agentRejoin: REJOIN, cloudProjectId: PROJECT_X, agentVersionOutcome: "restored" }), USER)
+    await flush()
+    expect(s.api.rejoin).toHaveBeenCalledWith(SID, { rejoinToken: REJOIN.credential, projectId: PROJECT_X, editorReady: true, ...SAYS })
   })
 
   it("waits for the page to name its project when the session holds one", async () => {

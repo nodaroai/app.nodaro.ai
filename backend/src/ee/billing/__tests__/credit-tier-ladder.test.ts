@@ -41,7 +41,7 @@ describe("4K rows", () => {
   const fourK = Object.keys(table).filter((id) => id.endsWith(":4k") && table[id.slice(0, -":4k".length)] !== undefined)
 
   it("scans real rows (guard against a vacuous pass)", () => {
-    expect(fourK).toContain("veo3:4k")
+    expect(fourK).toContain("veo3_lite:4k")
   })
 
   it.each(fourK)("%s costs at least the model's own base price", (id) => {
@@ -57,8 +57,6 @@ describe("the prices the owner confirmed", () => {
     ["image-critic:economy", 10],
     ["image-critic", 20],
     ["image-critic:premium", 40],
-    ["veo3", 1000],
-    ["veo3:4k", 1300],
   ])("%s lists %i", (id, credits) => {
     expect(table[id]).toBe(credits)
   })

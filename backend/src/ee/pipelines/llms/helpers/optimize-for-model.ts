@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { OptimizeForModelResultSchema, type OptimizeForModelResult, type SceneNodeData } from "@nodaro/shared/pipeline"
-import { VIDEO_MODEL_CAPS } from "@nodaro/shared/models"
+import { videoModelCapsOf } from "@nodaro/shared/models"
 import { callLLM } from "../call-llm.js"
 import { getPipelinePrompt, PIPELINE_PROMPT_KEYS } from "../prompt-registry.js"
 
@@ -17,7 +17,7 @@ export interface RunOptimizeForModelArgs {
 export async function runOptimizeForModel(
   args: RunOptimizeForModelArgs,
 ): Promise<OptimizeForModelResult> {
-  const caps = VIDEO_MODEL_CAPS[args.targetModel]
+  const caps = videoModelCapsOf(args.targetModel)
   if (!caps) {
     throw new Error(
       `Unknown video_model '${args.targetModel}' — not in VIDEO_MODEL_CAPS`,

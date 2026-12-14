@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 import { execFileFfmpeg } from "../providers/video/ffmpeg-process.js"
 import { unguardedProbeLinkRefusal } from "../providers/video/probe-guard.js"
+import { OWN_WORDS_ONLY, launchShortageMark } from "../providers/video/ffmpeg-shortage-retry.js"
 
 /** How long a thumbnail's source video may take to download, response and body together. */
 const THUMBNAIL_DOWNLOAD_TIMEOUT_MS = 60_000
@@ -82,7 +83,8 @@ function runFfprobe(filePath: string): Promise<string> {
       { maxBuffer: 5 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (error) {
-          reject(new Error(`ffprobe failed: ${stderr || error.message}`))
+          // A probe the server could not start (no process free) reads as the server being busy, not `spawn ffprobe EAGAIN`.
+          reject(Object.assign(new Error(`ffprobe failed: ${stderr || error.message}`), launchShortageMark(error, stderr, OWN_WORDS_ONLY)))
         } else {
           resolve(stdout)
         }

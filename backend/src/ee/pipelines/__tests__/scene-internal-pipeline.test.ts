@@ -245,7 +245,7 @@ describe("runSceneInternalPipeline", () => {
     } as never
 
     const sceneData = makeSceneNodeData(1, {
-      video_model: "veo3",
+      video_model: "veo3_lite",
       cast_keys: ["hero"],
       shots: [makeShot("shot_01", { dialogue_line: "Hello there." })],
     })

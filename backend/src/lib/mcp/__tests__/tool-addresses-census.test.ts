@@ -66,8 +66,8 @@ function useBuild(build: Build): void {
   h.orgs = build === "extras"
   const cfg = config as unknown as { SCENE3D_ADVANCED_ENABLED: boolean; EDITOR_AGENT_FEATURES: string[] }
   cfg.SCENE3D_ADVANCED_ENABLED = build === "extras"
-  // The editor crew, show and run tools (EDITOR_AGENT_FEATURES=crew,runs) are an extra too.
-  cfg.EDITOR_AGENT_FEATURES = build === "extras" ? ["crew", "runs"] : []
+  // The editor crew, show, run and project tools (EDITOR_AGENT_FEATURES=crew,runs,projects) are an extra too.
+  cfg.EDITOR_AGENT_FEATURES = build === "extras" ? ["crew", "runs", "projects"] : []
   setPluginEngines(build === "extras" ? ({ scene3d: PRO_ENGINE } as never) : {})
   setPluginServices(build === "extras" ? ({ orgs: ORGS } as never) : {})
 }

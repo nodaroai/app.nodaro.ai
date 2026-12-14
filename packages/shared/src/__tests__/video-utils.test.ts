@@ -336,12 +336,21 @@ describe("5-second units counted on whole milliseconds", () => {
   })
 
   it("loops, joins and the loop trim add-on count their worked-out lengths the same way", () => {
-    // Three copies of 3.3333… s is 10 s, not a hair over it.
+    // Eleven copies of a 25/11 s clip are 25 s, though floating point makes them a hair over (the plain count: 6 units).
+    expect(11 * (25 / 11)).toBeGreaterThan(25)
+    expect(Math.ceil((11 * (25 / 11)) / 5)).toBe(6)
+    expect(units(estimateLoopVideoCredits({ mode: "repeat", repeatCount: 11 }, 25 / 11))).toBe(5)
+    expect(units(estimateLoopVideoCredits({ mode: "repeat", repeatCount: 11 }, 2.273))).toBe(6)
+    // The docs' example: three copies of a 3.333… s clip are 10 s, 2 units.
     expect(units(estimateLoopVideoCredits({ mode: "repeat", repeatCount: 3 }, 10 / 3))).toBe(2)
-    expect(units(estimateLoopVideoCredits({ mode: "repeat", repeatCount: 3 }, 3.334))).toBe(3)
-    // Two clips of 6.1 s and 3.9 s joined by cuts: 10 s, 2 units, plus nothing for a second input.
+    // Clips of 0.3, 7.9 and 1.8 s joined by cuts are 10 s, though floating point adds them to a hair over (the plain
+    // count: 3 units): 2 units, plus 1 for the third input.
+    expect(0 + 0.3 + 7.9 + 1.8).toBeGreaterThan(10)
+    expect(Math.ceil((0 + 0.3 + 7.9 + 1.8) / 5)).toBe(3)
+    expect(units(estimateCombineVideosCredits({ transition: "cut", trimStartFrames: 0, trimEndFrames: 0 }, [0.3, 7.9, 1.8]))).toBe(2 + 1)
+    expect(units(estimateCombineVideosCredits({ transition: "cut", trimStartFrames: 0, trimEndFrames: 0 }, [0.3, 7.9, 1.801]))).toBe(3 + 1)
+    // The docs' example: clips of 6.1 s and 3.9 s joined by a cut are 10 s, 2 units, plus nothing for a second input.
     expect(units(estimateCombineVideosCredits({ transition: "cut", trimStartFrames: 0, trimEndFrames: 0 }, [6.1, 3.9]))).toBe(2)
-    expect(units(estimateCombineVideosCredits({ transition: "cut", trimStartFrames: 0, trimEndFrames: 0 }, [6.1, 3.901]))).toBe(3)
     // 10 s of output and 16 frames searched: 2 + 1 units.
     expect(units(estimateLoopTrimAddonCredits({ enabled: true, framesToTest: 16 }, 16.1 - 6.1))).toBe(3)
   })
@@ -380,6 +389,10 @@ describe("startedLengthUnits", () => {
     expect(startedLengthUnits(0.0004, 1)).toBe(1)
     expect(startedLengthUnits(0.0004, 5)).toBe(1)
     expect(startedLengthUnits(0, 5)).toBe(0)
+    // The one positive length that starts none: so small that its division by the unit underflows to zero, as the plain count finds too.
+    expect(startedLengthUnits(1e-323, 5)).toBe(Math.ceil(1e-323 / 5))
+    expect(startedLengthUnits(1e-323, 5)).toBe(0)
+    expect(startedLengthUnits(1.5e-323, 5)).toBe(1)
     expect(startedLengthUnits(-3, 5)).toBe(Math.ceil(-3 / 5))
     expect(startedLengthUnits(Number.NaN, 5)).toBeNaN()
     expect(startedLengthUnits(Number.POSITIVE_INFINITY, 5)).toBe(Number.POSITIVE_INFINITY)

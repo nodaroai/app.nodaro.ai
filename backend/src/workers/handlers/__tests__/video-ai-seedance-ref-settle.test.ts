@@ -174,9 +174,9 @@ describe("image-to-video handler — Seedance reference-video settlement", () =>
   })
 
   it("no measurement (not a Seedance ref run, or unmeasurable) → finalize commits the reservation as before", async () => {
-    await handler(makeJob("image-to-video", { imageUrl: "https://x.png", provider: "veo3.1", duration: 8 }) as never, ctx as never)
+    await handler(makeJob("image-to-video", { imageUrl: "https://x.png", provider: "veo3_lite", duration: 8 }) as never, ctx as never)
     expect(mocks.mockMeasure).toHaveBeenCalledWith({
-      provider: "veo3.1", resolution: undefined, outputUrl: RAW_URL, referenceVideoUrls: undefined, refVideoDurationsSec: undefined, duration: 8, jobId: "job-1",
+      provider: "veo3_lite", resolution: undefined, outputUrl: RAW_URL, referenceVideoUrls: undefined, refVideoDurationsSec: undefined, duration: 8, jobId: "job-1",
     })
     expect(finalizeArg().meteredBaseCredits).toBeUndefined()
   })

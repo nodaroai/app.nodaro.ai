@@ -57,10 +57,10 @@ The "brain." Builds a search haystack per model and matches queries against it.
 // claim a capability the model doesn't actually offer in the UI):
 //   - name:        label + value(id) + desc
 //   - company:     getModel(id)?.family  -- with a base-id fallback when the
-//                  exact id isn't in the catalog (veo3.1 / veo3_lite / grok /
+//                  exact id isn't in the catalog (kling-3.0-pro /
 //                  ltx-*): strip mode/tier suffixes (.1, _lite, _fast, -fast,
-//                  -i2v, -t2v, -pro) and retry getModel(base), so "google"
-//                  still matches every VEO variant. (from @nodaro/shared)
+//                  -i2v, -t2v, -pro) and retry getModel(base), so a company
+//                  term still matches every variant. (from @nodaro/shared)
 //   - aspect:      IMAGE_ASPECT_RATIOS[id] ?? VIDEO_ASPECT_RATIOS[id]   (values)
 //   - resolution:  IMAGE_RESOLUTION_OPTIONS[id] ?? VIDEO_RESOLUTION_OPTIONS[id]
 //   - duration:    VIDEO_DURATION_OPTIONS[id]      (formatted "8s")
@@ -209,8 +209,8 @@ search registry to keep in sync.
   - video size: `720` → models with `720p`.
   - video length: `8s` → models whose durations include 8.
   - multi-token AND: `banana 4k`; case-insensitivity: `GOOGLE` == `google`.
-  - **base-id family fallback:** `google` also matches `veo3.1` / `veo3_lite`
-    (ids not in the catalog) via suffix-stripping.
+  - **base-id family fallback:** a company term also matches ids not in the
+    catalog (`kling-3.0-pro`) via suffix-stripping.
   - empty query → returns all, order preserved.
 - Update `multi-provider-picker.test.tsx` + the mock in `provider-snap.test.tsx`
   to the refactored API; keep them green.
@@ -247,7 +247,7 @@ search registry to keep in sync.
   "Auto" sentinel) → haystack falls back to label + id + desc (+ family if the
   id resolves in the catalog). Still searchable by name; harmless.
 - Company tokens use the base-id fallback (see `model-search.ts`) so aliased ids
-  like `veo3.1` / `veo3_lite` still match their family. Genuinely catalog-less
+  like `kling-3.0-pro` still match their family. Genuinely catalog-less
   ids (spliced LTX) match by name/resolution only — acceptable.
 - **Nested Popover (compact toolbar):** in compact mode the model combobox opens
   as a Popover inside the compact-settings Popover. Radix supports this; the

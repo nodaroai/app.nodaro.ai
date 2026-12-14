@@ -31,16 +31,18 @@ const EDITOR_SESSION_TOOLS = [
   "editor_get_run",
   "editor_answer_run",
   "editor_stop_run",
+  "list_editor_projects",
+  "get_editor_project",
 ]
 const WITHHELD_FROM_KEYS = ["list_workspaces", "select_workspace", ...EDITOR_SESSION_TOOLS]
 
 describe("the tools a personal API key sees on MCP (decided 2026-12-03)", () => {
   // Each build registers the whole catalog: three builds, once, for every test.
   let built: { personal: Set<string>; none: Set<string>; everything: Set<string> }
-  // Crews and runs on (EDITOR_AGENT_FEATURES=crew,runs): the crew, show and run tools exist, and are withheld from a key all the same.
+  // Crews, runs and project reads on (EDITOR_AGENT_FEATURES=crew,runs,projects): the crew, show, run and project tools exist, and are withheld from a key all the same.
   beforeAll(async () => {
     const featuresBefore = config.EDITOR_AGENT_FEATURES
-    config.EDITOR_AGENT_FEATURES = ["crew", "runs"]
+    config.EDITOR_AGENT_FEATURES = ["crew", "runs", "projects"]
     try {
       const [personal, none, everything] = await Promise.all([toolNames(PERSONAL_KEY_MCP_SCOPES), toolNames([]), toolNames(ALL_SCOPES)])
       built = { personal, none, everything }

@@ -262,8 +262,6 @@ export const PROVIDER_CAPABILITIES: Record<string, Record<string, string>> = {
   },
   "text-to-video": {
     "minimax": "Versatile, good motion quality, reliable",
-    "veo3": "Google's latest, photorealistic, audio generation support",
-    "veo3.1": "Enhanced VEO with improved motion",
     "veo3_lite": "Cheapest VEO tier, 4/6/8s output, ideal for high-volume/test runs",
     "kling": "Cinematic, precise camera control, high motion quality",
     "kling-turbo": "Faster Kling generation",
@@ -304,9 +302,7 @@ export const PROVIDER_CAPABILITIES: Record<string, Record<string, string>> = {
   },
   "image-to-video": {
     "minimax": "Versatile animation from still images",
-    "veo3": "Photorealistic animation with audio",
-    "veo3.1": "Enhanced image animation",
-    "veo3_lite": "Cheapest VEO tier — half the cost of Fast, 4/6/8s + audio + first/last-frame",
+    "veo3_lite": "Cheapest VEO tier, 4/6/8s + audio + first/last-frame",
     "kling": "Precise motion from stills, camera control",
     "kling-turbo": "Faster Kling animation",
     "kling-3.0": "Latest Kling with advanced motion",

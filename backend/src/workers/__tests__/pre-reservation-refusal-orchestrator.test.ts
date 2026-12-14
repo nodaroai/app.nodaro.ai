@@ -16,6 +16,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import type { Job } from "bullmq"
 import type { WorkflowExecutionJob } from "../../services/workflow-engine/types.js"
+import { NETWORK_FAILURE_MESSAGE, PROGRAM_FAILURE_MESSAGE } from "../../lib/network-errors.js"
 
 const mocks = vi.hoisted(() => {
   const executeNodeCalls: string[] = []
@@ -27,6 +28,12 @@ const mocks = vi.hoisted(() => {
       err.errorCode = "input_refused"
       throw err
     }
+    // A bug of ours: the engine's own TypeError, thrown for real.
+    if (node.id === "buggy") {
+      const result: { videoUrl?: { href: string } } = {}
+      return { output: { videoUrl: result.videoUrl!.href }, creditsUsed: 0 }
+    }
+    if (node.id === "net") throw new TypeError("fetch failed")
     return { output: { videoUrl: `https://media.example/${node.id}.mp4` }, creditsUsed: 5 }
   })
   const updateExecutionWithRetry = vi.fn().mockResolvedValue({ ok: true, cancelledRace: false, attempts: 1 })
@@ -180,5 +187,29 @@ describe("recording: one node of a level refused before its reservation", () => 
     expect(states.bad).toMatchObject({ status: "failed", errorCode: "input_refused" })
     expect(states.b).toMatchObject({ status: "failed", error: "Execution cancelled" })
     expect(terminalWrite()?.status).toBe("failed")
+  })
+})
+
+// A node state, and the run's "Node execution failed: …" text built from the
+// states, never hold the engine's own error text or raw network words: the
+// person reads a sentence. The raw text and the first stack lines go to the log.
+describe("a node that failed with a raw program or network text", () => {
+  it("its state and the run's message hold the sentence; the raw text and its stack are logged once", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const processWorkflowExecution = await loadOrchestrator(12)
+    await processWorkflowExecution(makeJob(["a", "buggy", "net"]))
+    const states = lastStates()
+    expect(states.buggy).toMatchObject({ status: "failed", error: PROGRAM_FAILURE_MESSAGE })
+    expect(states.net).toMatchObject({ status: "failed", error: NETWORK_FAILURE_MESSAGE })
+    const end = terminalWrite()
+    expect(end?.status).toBe("failed")
+    expect(end?.error_message).toContain(`buggy: ${PROGRAM_FAILURE_MESSAGE}`)
+    expect(end?.error_message).toContain(`net: ${NETWORK_FAILURE_MESSAGE}`)
+    expect(end?.error_message).not.toMatch(/Cannot read properties|fetch failed/)
+    const lines = logged.mock.calls.map((c) => c.map(String).join(" ")).filter((l) => l.includes("[orchestrator] Node buggy (trim-video) failed:"))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain("Cannot read properties of undefined (reading 'href')")
+    expect(lines[0]).toMatch(/stack: TypeError: Cannot read properties of undefined \(reading 'href'\) \| at /)
+    logged.mockRestore()
   })
 })

@@ -4,13 +4,23 @@
  * must equal the one the server enforces, and both scopes must be real OAuth
  * scopes a connection can be granted.
  */
+// @test-watches backend/src/ee/routes/editor-agent-internal-projects.ts
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { OAUTH_SCOPES } from "@nodaro/shared/apps"
 import * as core from "../../../../lib/mcp/editor-session-limits.js"
+import * as request from "../../editor-projects/request.js"
+import * as allowlist from "../address-allowlist.js"
+import * as gate from "../agent-gate.js"
 import * as crew from "../crew.js"
 import * as ee from "../keys.js"
+import * as content from "../project-content.js"
+import * as projects from "../project-limits.js"
 import * as plan from "../run-plan.js"
+import * as sessionVersion from "../session-version.js"
 import * as show from "../show.js"
+import * as shown from "../shown-text.js"
 
 describe("the MCP editor tools' limits are the server's", () => {
   it("names the same scopes, and both are OAuth scopes", () => {
@@ -102,5 +112,43 @@ describe("the MCP editor tools' limits are the server's", () => {
       expect(mine.source).toBe(theirs.source)
       expect(mine.flags).toBe(theirs.flags)
     }
+  })
+
+  it("states the person's projects' list, name filter, version, file cap and rates as the server checks them", () => {
+    expect(core.PROJECT_LIST_MAX).toBe(projects.PROJECT_LIST_MAX)
+    expect(core.PROJECT_LIST_DEFAULT).toBe(projects.PROJECT_LIST_DEFAULT)
+    expect(core.PROJECT_NAME_FILTER_MAX).toBe(projects.PROJECT_NAME_FILTER_MAX)
+    expect(core.PROJECT_VERSIONS_LISTED_MAX).toBe(projects.PROJECT_VERSIONS_LISTED_MAX)
+    expect(core.PROJECT_READS_PER_MINUTE).toBe(projects.PROJECT_READS_PER_MINUTE)
+    expect(core.PROJECT_FILE_READS_PER_MINUTE).toBe(projects.PROJECT_FILE_READS_PER_MINUTE)
+    expect(core.PROJECT_FILE_MAX_BYTES).toBe(content.AGENT_FILE_MAX_BYTES)
+    expect(core.PROJECT_NAME_FILTER_PRINTABLE.source).toBe(shown.PRINTABLE.source)
+    expect(core.PROJECT_NAME_FILTER_PRINTABLE.flags).toBe(shown.PRINTABLE.flags)
+    expect(core.PROJECT_ID_PATTERN.source).toBe(gate.UUID.source)
+    expect(core.PROJECT_ID_PATTERN.flags).toBe(gate.UUID.flags)
+    expect(core.PROJECT_TEXT_MAX_CHARS).toBe(content.AGENT_TEXT_MAX_CHARS)
+    expect(core.PROJECT_MEDIA_TYPE_PATTERN.source).toBe(allowlist.MEDIA_TYPE.source)
+    expect(core.PROJECT_MEDIA_TYPE_PATTERN.flags).toBe(allowlist.MEDIA_TYPE.flags)
+    // The cursor the list route takes back: the bound its schema states.
+    const route = readFileSync(fileURLToPath(new URL("../../../routes/editor-agent-internal-projects.ts", import.meta.url)), "utf8")
+    expect(Number(/const cursor = z\s*\.string\(\)\s*\.max\((\d+)\)/.exec(route)?.[1])).toBe(core.PROJECT_CURSOR_MAX)
+    // The highest version a session is opened on, and a project read takes, and not one more.
+    expect(sessionVersion.sessionVersionNumber.safeParse(core.PROJECT_VERSION_MAX).success).toBe(true)
+    expect(sessionVersion.sessionVersionNumber.safeParse(core.PROJECT_VERSION_MAX + 1).success).toBe(false)
+    expect(request.versionNumber.safeParse(String(core.PROJECT_VERSION_MAX)).success).toBe(true)
+    expect(request.versionNumber.safeParse(String(core.PROJECT_VERSION_MAX + 1)).success).toBe(false)
+  })
+
+  it("states the longest media id and the asset id a project read answers, as the server reads them from a project file", () => {
+    const id = (length: number) => "ab12-cd34-".repeat(30).slice(0, length)
+    const entry = (assetId: string) => ({ ref: "r", name: "a.mov", type: "video/mp4", assetUrl: "https://cdn.example.com/a.mov", assetId })
+    const media = (value: Record<string, unknown>) =>
+      (content.agentProjectContent({ format: 1, projectJson: {}, media: value }, { withFile: false, fileMaxBytes: 1024 }).media ?? []).map((m) => [m.mediaId.length, m.assetId?.length ?? null])
+    const longest = core.PROJECT_MEDIA_ID_MAX_CHARS
+    expect(media({ [id(longest)]: entry(id(64)) })).toEqual([[longest, 64]])
+    expect(media({ [id(longest + 1)]: entry(id(64)) })).toEqual([])
+    expect(media({ [id(8)]: entry(id(65)) })).toEqual([[8, null]])
+    expect(core.PROJECT_ASSET_ID_PATTERN.test(id(64))).toBe(true)
+    expect(core.PROJECT_ASSET_ID_PATTERN.test(id(65))).toBe(false)
   })
 })

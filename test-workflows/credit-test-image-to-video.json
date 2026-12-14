@@ -190,8 +190,8 @@
       "type": "image-to-video",
       "position": { "x": 500, "y": 600 },
       "data": {
-        "label": "veo3.1 8s (19cr)",
-        "provider": "veo3.1",
+        "label": "veo3_lite 8s, was veo3.1 (10cr)",
+        "provider": "veo3_lite",
         "model": "",
         "prompt": "The scene transforms with flowing light and shadow",
         "duration": 8,
@@ -302,8 +302,8 @@
       "type": "image-to-video",
       "position": { "x": 1100, "y": 900 },
       "data": {
-        "label": "veo3 8s (79cr)",
-        "provider": "veo3",
+        "label": "veo3_lite 8s, was veo3 (10cr)",
+        "provider": "veo3_lite",
         "model": "",
         "prompt": "Ultra high quality generation with natural physics",
         "duration": 8,
@@ -318,8 +318,8 @@
       "type": "image-to-video",
       "position": { "x": 1400, "y": 900 },
       "data": {
-        "label": "veo3 8s +audio (79cr)",
-        "provider": "veo3",
+        "label": "veo3_lite 8s +audio, was veo3 (10cr)",
+        "provider": "veo3_lite",
         "model": "",
         "prompt": "A bustling city street with honking cars and chattering crowds",
         "duration": 8,

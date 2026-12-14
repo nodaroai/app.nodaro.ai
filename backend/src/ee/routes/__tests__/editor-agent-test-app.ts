@@ -9,6 +9,7 @@ import type { Writable } from "node:stream"
 import Fastify, { type FastifyInstance } from "fastify"
 import rateLimit from "@fastify/rate-limit"
 import { rateLimitKeyGenerator } from "../../../lib/rate-limit-key.js"
+import { requestLogSerializer } from "../../../lib/log-redaction.js"
 import { createChannelSubscriber, type SubscriberConnection } from "../../lib/editor-agent/channel-subscriber.js"
 import { namespaceFor } from "../../lib/editor-agent/keys.js"
 import { createRelay, type Relay } from "../../lib/editor-agent/relay.js"
@@ -71,8 +72,8 @@ export async function buildTestApp(
   // routes' own shutdown turns it off: the production app leaves open requests to finish).
   const app = Fastify({
     forceCloseConnections: opts.forceCloseConnections ?? true,
-    // Every line the app logs, at every level, for a test of what is logged.
-    ...(opts.logStream ? { logger: { level: "trace", stream: opts.logStream } } : {}),
+    // Every line the app logs, at every level, for a test of what is logged (requests as the app's own logger writes them).
+    ...(opts.logStream ? { logger: { level: "trace", stream: opts.logStream, serializers: { req: requestLogSerializer } } } : {}),
   })
   await app.register(rateLimit, {
     global: false,

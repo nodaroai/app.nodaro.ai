@@ -5,8 +5,10 @@
  * Exactly one request per tool call, and never a second: an edit whose outcome
  * is unclear (502 `outcome_unknown`, 504 `tab_not_responding`) may have
  * happened, so the agent looks before it resends, as the refusal's recovery
- * says. A refusal is passed on as the server wrote it: its `code`, `message`,
- * `recovery` and `details` untouched.
+ * says. A refusal keeps the server's `code`, `recovery` and meaning; a tool
+ * family may only say it in the agent's terms (its own `inToolNames` or
+ * `shownRefusal`: a validation issue naming the argument as the agent wrote it,
+ * a quote in the tools' spelling, a `note` beside the server's words).
  */
 import type { FastifyInstance } from "fastify"
 import { mcpInject } from "../internal-request.js"
@@ -35,7 +37,8 @@ export interface EditorToolResult {
  */
 const VERBATIM_KEYS: ReadonlySet<string> = new Set(["timeline", "operations", "results", "details"])
 
-const snakeKey = (key: string): string => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
+/** A key of the server's in the tools' spelling (`batchId` → `batch_id`). */
+export const snakeKey = (key: string): string => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
 
 /** A time the server gives in milliseconds since the epoch (a `…At` / `…Until` field). */
 const isEpochMs = (key: string, value: unknown): value is number =>

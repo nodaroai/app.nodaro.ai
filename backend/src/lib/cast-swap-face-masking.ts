@@ -45,11 +45,13 @@ import {
   CAST_SWAP_FACE_MASK_MARK_LIMITS,
   CAST_SWAP_FULL_DEPTH_SCENES,
   CAST_SWAP_FULL_DEPTH_SCENE_DEFAULT,
+  CAST_SWAP_HEAD_COVERS,
   CAST_SWAP_SOURCE_MODES,
   faceMaskMarkSlot,
   isErasedFaceMaskMark,
   isMainFaceMaskMark,
   type CastSwapFullDepthScene,
+  type CastSwapHeadCover,
   type CastSwapSourceMode,
   type FaceMaskMark,
   type MaskEraseBox,
@@ -320,6 +322,25 @@ export interface FaceMasking {
    * reads it.
    */
   maskModelAutoMinRoles?: number
+  /**
+   * How a covered head is covered (decided 2026-12-13; the Video Remake
+   * Precise setting's alone, never a trend's or the Motion setting's).
+   * Absent: the head as the mask found it, its outline the filmed hair's.
+   * `"wide"`: for a person whose hair comes from their photo (and who takes a
+   * new face), a plain rounded shape sized from the face in place of that
+   * outline — above the head, down to about the shoulders, wide enough for
+   * shoulder-length hair (Mask Composite's internal `headCover`,
+   * providers/video/mask-head-cover.ts) — so the cover no longer tells the
+   * video model the filmed hairstyle; everyone else keeps the head as found.
+   * Only with target "head" and a blur or solid fill (`headCoverRules`: a
+   * depth fill would draw the covered hair's own relief inside the shape).
+   * Its own key, never a new value of `target` or `fill`: a build from before
+   * reads past an unknown key (the head as found), where a value it cannot
+   * read would drop the engine's whole entry. Read whatever the mode, as the
+   * Precise setting is. Sent only to an engine that declares it
+   * (`castSwap.headCovers`, `withHeadCoverFor`). A trend run never reads it.
+   */
+  headCover?: CastSwapHeadCover
 }
 
 /**
@@ -486,6 +507,28 @@ function fillNoneRules(m: FaceMasking, ctx: z.RefinementCtx): void {
   }
 }
 
+/** The issue code of a wide head cover on a setting it cannot cover (`headCoverRules`), in the issue's `params.code`. */
+export const HEAD_COVER_NEEDS_HEAD_AND_COVERING_FILL = "head_cover_needs_head_and_covering_fill"
+
+/**
+ * The wide head cover (`FaceMasking.headCover`) only where it covers a head with a fill that carries nothing of
+ * the hair: target "head" (left out = "head") and the fill blur (left out) or solid. A depth fill would draw the
+ * covered hair's own relief inside the shape, and "none" covers nothing; a face or a whole person is not a head.
+ */
+function headCoverRules(m: FaceMasking, ctx: z.RefinementCtx): void {
+  if (m.headCover === undefined) return
+  const target = m.target ?? CAST_SWAP_FACE_MASKING_DEFAULTS.target
+  const fill = m.fill ?? "blur"
+  if (target !== "head" || (fill !== "blur" && fill !== "solid")) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["headCover"],
+      params: { code: HEAD_COVER_NEEDS_HEAD_AND_COVERING_FILL },
+      message: 'The wide head cover covers heads with the blur or the solid fill: it needs the target "head" and the fill "blur" or "solid" (a depth fill would draw the covered hair\'s relief inside it).',
+    })
+  }
+}
+
 /** The Video Remake settings' own keys (Precise and Motion; a trend's setting takes none of them). */
 const nodaroMotionShape = {
   // Beside the blur and the depth fill, `"none"`: the faces found but kept as filmed (`fillNoneRules`), and
@@ -527,7 +570,8 @@ function faceMeshLayersRules(m: FaceMasking, ctx: z.RefinementCtx): void {
  * blur up to 20 % (2026-12-13), the depth fill's `depthBlur` (only with
  * the fill `"depth"`: the one depth it draws), and the mask step's model
  * `maskModel` (2026-12-13; its own alone, `FaceMasking.maskModel`), or its
- * conditional mode `maskModelAutoMinRoles` in its place (2026-12-13).
+ * conditional mode `maskModelAutoMinRoles` in its place (2026-12-13), and
+ * the wide head cover `headCover` (2026-12-13, `headCoverRules`).
  */
 export const faceMaskingSchema: z.ZodType<FaceMasking> = z
   // Never `growPct`: the face grow is its own row (nodaro-motion-face-grow-setting.ts), merged in only where an engine is answered.
@@ -538,11 +582,14 @@ export const faceMaskingSchema: z.ZodType<FaceMasking> = z
     faceMeshLayers: faceMeshLayersSchema.optional(),
     maskModel: z.enum(VIDEO_MASK_PROVIDERS).optional(),
     maskModelAutoMinRoles: z.int().min(CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS.min).max(CAST_SWAP_MASK_MODEL_AUTO_MIN_ROLES_BOUNDS.max).optional(),
+    // The wide head cover here alone too: the Motion schema and a trend's never take it (strict, so either refuses it).
+    headCover: z.enum(CAST_SWAP_HEAD_COVERS).optional(),
   })
   .refine(faceHeightsInOrder, faceHeightsMessage)
   .superRefine(sourceModeRules)
   .superRefine(fillNoneRules)
   .superRefine(faceMeshLayersRules)
+  .superRefine(headCoverRules)
   .refine((m) => m.depthBlur === undefined || m.fill === "depth", {
     path: ["depthBlur"],
     message: 'The depth blur blurs the depth fill: it needs the fill "depth".',
@@ -1190,6 +1237,33 @@ export function withMaskModelAutoFor<T extends FaceMasking>(
 ): T {
   if (m.maskModelAutoMinRoles === undefined || engineTakesMaskModelAuto(cs)) return m
   const { maskModelAutoMinRoles: _minRoles, ...rest } = m
+  return rest as T
+}
+
+/** Whether a setting, as saved, carries the wide head cover at all (`headCover`, read or not). */
+export function headCoverCarried(m: Pick<FaceMasking, "headCover"> | undefined): boolean {
+  return m?.headCover !== undefined
+}
+
+/**
+ * Whether a (loaded or recorded) Cast Swap engine covers heads wide: it lists
+ * `"wide"` in `castSwap.headCovers`. Absent ⇒ an engine from before it, which
+ * reads past the key and covers every head as found: it is never sent one.
+ */
+export function engineCoversHeadsWide(cs: { readonly headCovers?: readonly CastSwapHeadCover[] } | undefined): boolean {
+  return (cs?.headCovers ?? []).includes("wide")
+}
+
+/**
+ * The setting as an engine is sent it, head-cover-wise: `headCover` only to an
+ * engine that covers heads wide (`engineCoversHeadsWide`); else no key at
+ * all, so every head is covered as the mask found it — the setting before the
+ * key existed, never no masking. Any other setting is returned unchanged;
+ * else a new object.
+ */
+export function withHeadCoverFor<T extends FaceMasking>(m: T, cs: { readonly headCovers?: readonly CastSwapHeadCover[] } | undefined): T {
+  if (m.headCover === undefined || engineCoversHeadsWide(cs)) return m
+  const { headCover: _cover, ...rest } = m
   return rest as T
 }
 

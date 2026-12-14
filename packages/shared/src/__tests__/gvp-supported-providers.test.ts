@@ -49,7 +49,8 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
     // only ("Reference to video only supports the Veo Fast model and Veo Lite
     // model.", production 2026-09-04). A Quality run that reached the anchor
     // wave with identity refs was a 422 mid-render, after the credits for a
-    // multi-segment job were reserved. The Fast and Lite SKUs stay.
+    // multi-segment job were reserved. The Fast SKU (`veo3.1`) left with its
+    // catalog entry on 2026-12-09, when KIE retired it; Lite stays.
     expect([...GVP_SUPPORTED_PROVIDERS]).toEqual([
       "seedance-2",
       "seedance-2-fast",
@@ -57,7 +58,6 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
       "seedance-2-5",
       "seedance-2-5-flash",
       "minimax-h3",
-      "veo3.1",
       "veo3_lite",
       "gemini-omni-video",
       "gemini-omni-flash",
@@ -187,11 +187,10 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
     // Its Image References are in-between FRAMES (`keyframes`), like Kling 4.0
     // Keyframes: a pro segment's cast references would land as frames.
     expect(isGvpSupportedProvider("grok-imagine-video-1.5")).toBe(false)
-    // VEO 3.1 Quality joins them: i2v and segmentable, but no reference
-    // transport at KIE (Fast/Lite only), so the anchor wave has nowhere to
-    // put identity refs.
+    // The retired VEO 3.1 Quality (`veo3`) and Fast (`veo3.1`) have no catalog
+    // entry: a saved or sent id is rewritten to `veo3_lite` before it gets here.
     expect(isGvpSupportedProvider("veo3")).toBe(false)
-    expect(isGvpSupportedProvider("veo3.1")).toBe(true)
+    expect(isGvpSupportedProvider("veo3.1")).toBe(false)
     expect(isGvpSupportedProvider("veo3_lite")).toBe(true)
     // Not i2v at all.
     expect(isGvpSupportedProvider("seedance-2-extend")).toBe(false)
@@ -243,7 +242,7 @@ describe("GVP_EXTEND_PROVIDERS", () => {
   })
 
   it("keyframes-only SKUs reject extend", () => {
-    for (const p of ["veo3.1", "veo3_lite", "gemini-omni-video", "gemini-omni-flash", "grok-i2v", "happyhorse-ref2v", "wan-3", "wan-3-prime"]) {
+    for (const p of ["veo3_lite", "gemini-omni-video", "gemini-omni-flash", "grok-i2v", "happyhorse-ref2v", "wan-3", "wan-3-prime"]) {
       expect(isGvpSupportedProvider(p)).toBe(true)
       expect(supportsExtendRender(p)).toBe(false)
     }
@@ -260,11 +259,6 @@ describe("GVP_END_FRAME_PROVIDERS", () => {
       "seedance-2-5",
       "seedance-2-5-flash",
       "minimax-h3",
-      // `veo3` is absent because GVP_END_FRAME_PROVIDERS is a subset of
-      // GVP_SUPPORTED_PROVIDERS, which VEO 3.1 Quality left — see above. The
-      // catalog still declares "end-frame" for the SKU; it is simply not a
-      // pro-node SKU any more.
-      "veo3.1",
       "veo3_lite",
       "gemini-omni-flash-1-2",
       "wan-3",
@@ -297,7 +291,7 @@ describe("GVP_END_FRAME_PROVIDERS", () => {
 describe("segment bounds", () => {
   it("reads each provider's own duration set", () => {
     expect(segmentDurationsFor("seedance-2")).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
-    expect(segmentDurationsFor("veo3")).toEqual([4, 6, 8])
+    expect(segmentDurationsFor("veo3_lite")).toEqual([4, 6, 8])
     expect(segmentDurationsFor("gemini-omni-video")).toEqual([4, 6, 8, 10])
     expect(segmentDurationsFor("grok-i2v")).toEqual([6, 10])
     expect(segmentDurationsFor("kling-3-omni")).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
@@ -308,8 +302,8 @@ describe("segment bounds", () => {
   it("min/max are the ends of that set", () => {
     expect(minSegmentSecFor("seedance-2")).toBe(4)
     expect(maxSegmentSecFor("seedance-2")).toBe(15)
-    expect(minSegmentSecFor("veo3")).toBe(4)
-    expect(maxSegmentSecFor("veo3")).toBe(8)
+    expect(minSegmentSecFor("veo3_lite")).toBe(4)
+    expect(maxSegmentSecFor("veo3_lite")).toBe(8)
     expect(minSegmentSecFor("grok-i2v")).toBe(6)
     expect(maxSegmentSecFor("grok-i2v")).toBe(10)
     expect(maxSegmentSecFor("nope")).toBe(0)
@@ -324,8 +318,6 @@ describe("segment bounds", () => {
     expect(hasContiguousSegmentDurations("kling-3-omni")).toBe(true)
     expect(hasContiguousSegmentDurations("happyhorse-ref2v")).toBe(true)
     // Sparse → needs the discrete packer.
-    expect(hasContiguousSegmentDurations("veo3")).toBe(false)
-    expect(hasContiguousSegmentDurations("veo3.1")).toBe(false)
     expect(hasContiguousSegmentDurations("veo3_lite")).toBe(false)
     expect(hasContiguousSegmentDurations("gemini-omni-video")).toBe(false)
     expect(hasContiguousSegmentDurations("grok-i2v")).toBe(false)
@@ -338,7 +330,7 @@ describe("segment bounds", () => {
     expect(maxSegmentsFor("seedance-2", 600)).toBe(40)
     expect(maxSegmentsFor("gemini-omni-video", 600)).toBe(60)
     expect(maxSegmentsFor("grok-i2v", 600)).toBe(60)
-    expect(maxSegmentsFor("veo3", 600)).toBe(75)
+    expect(maxSegmentsFor("veo3_lite", 600)).toBe(75)
     expect(maxSegmentsFor("nope", 600)).toBe(0)
   })
 

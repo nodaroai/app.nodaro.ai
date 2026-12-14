@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
-import { VIDEO_MODEL_CAPS } from "@nodaro/shared/models"
+import { videoModelCapsOf } from "@nodaro/shared/models"
 import type { SceneNodeData, ShotSpec } from "@nodaro/shared/pipeline"
 import { callLLM } from "./call-llm.js"
 import { getPipelinePrompt, PIPELINE_PROMPT_KEYS } from "./prompt-registry.js"
@@ -103,14 +103,14 @@ export function validateMethod3_8_10Eligibility(
           })
         } else {
           // Prior shot's video_model must support extension
-          const priorCaps = VIDEO_MODEL_CAPS[sceneVideoModel]
+          const priorCaps = videoModelCapsOf(sceneVideoModel)
           if (!priorCaps?.supportsVideoExtension) {
             issues.push({
               severity: "blocking",
               shot_id: shot.shot_id,
               issue_type: "video_continuation_eligibility",
-              description: `Shot ${shot.shot_id}: video_continuation requires prior shot's video_model to support extension (only VEO + Seedance 2 family currently); got '${sceneVideoModel}'.`,
-              suggested_fix: `Pick a video_model with supportsVideoExtension=true (veo3.1, seedance-2), or switch shot_input_mode to first_frame.`,
+              description: `Shot ${shot.shot_id}: video_continuation requires prior shot's video_model to support extension (only the Seedance 2 family currently); got '${sceneVideoModel}'.`,
+              suggested_fix: `Pick a video_model with supportsVideoExtension=true (seedance-2), or switch shot_input_mode to first_frame.`,
             })
           }
         }
@@ -119,7 +119,7 @@ export function validateMethod3_8_10Eligibility(
 
     // ─── Method 8 — frame_interpolation ───────────────────────────────────────
     if (mode === "frame_interpolation") {
-      const caps = VIDEO_MODEL_CAPS[sceneVideoModel]
+      const caps = videoModelCapsOf(sceneVideoModel)
       const supports = (caps?.maxInterpolationKeyframes ?? 0) > 0
 
       const kfs = shot.interpolation_keyframes ?? []

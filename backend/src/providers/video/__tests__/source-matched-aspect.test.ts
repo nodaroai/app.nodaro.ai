@@ -46,7 +46,7 @@ describe("resolveSourceMatchedAspect", () => {
   })
 
   it("fallback providers probe the source and snap to their catalog ratios", async () => {
-    const result = await resolveSourceMatchedAspect("veo3", "https://cdn/x.mp4")
+    const result = await resolveSourceMatchedAspect("veo3_lite", "https://cdn/x.mp4")
     expect(mocks.mockProbeVideoSource).toHaveBeenCalledWith("https://cdn/x.mp4")
     expect(result).toBe("9:16")
   })
@@ -57,6 +57,6 @@ describe("resolveSourceMatchedAspect", () => {
 
   it("probe failures propagate (pre-provider — job fails before billing)", async () => {
     mocks.mockProbeVideoSource.mockRejectedValue(new Error("ffprobe failed: 404"))
-    await expect(resolveSourceMatchedAspect("veo3", "https://cdn/x.mp4")).rejects.toThrow("ffprobe")
+    await expect(resolveSourceMatchedAspect("veo3_lite", "https://cdn/x.mp4")).rejects.toThrow("ffprobe")
   })
 })

@@ -134,6 +134,7 @@ import {
   environmentsThatCannotForceStyle,
   fillSolidMissing as fillSolidMissingOf,
   maskModelAutoMissing as maskModelAutoMissingOf,
+  headCoverMissing as headCoverMissingOf,
   maskModelMissing,
   environmentsThatCannotHideBodies,
   faceMeshMinFaceHeightMissing,
@@ -242,6 +243,8 @@ export default function AdminNodaroMotionPage() {
   const maskModelMissingFor = envs.data ? (model: VideoMaskProvider) => maskModelMissing(envs.data, model) : undefined
   // The mask model chosen by person roles likewise: offered once the environments are known.
   const maskModelAutoMissing = maskModelAutoMissingOf(envs.data)
+  // The wide head cover likewise: offered once the environments are known.
+  const headCoverMissing = headCoverMissingOf(envs.data)
   const depthFillBlurMissingIn = environmentsThatCannotBlurDepthFill(envs.data)
   const saveMotion = useSaveNodaroMotionMotion()
   const pulseQuery = useNodaroMotionPulseAudio()
@@ -620,6 +623,7 @@ export default function AdminNodaroMotionPage() {
                       heavyBlur={heavyBlur}
                       maskModelMissingFor={maskModelMissingFor}
                       maskModelAutoMissing={maskModelAutoMissing}
+                      headCoverMissing={headCoverMissing}
                       onChange={(m) =>
                         setDraft((d) => {
                           const out = { ...d }

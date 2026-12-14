@@ -251,6 +251,8 @@ describe("a link the guard allows is probed where it is, never downloaded", () =
       Object.assign(new Error("spawn ffprobe EMFILE"), { code: "EMFILE", syscall: "spawn ffprobe" }),
       // A read stopped by its own signal, not by the client or a sibling clip.
       Object.assign(new Error("The operation was aborted"), { name: "AbortError" }),
+      // A probe that ran but could not create its threads: its launch marked it as the server's shortage.
+      Object.assign(new Error("ffprobe failed: [h264 @ 0x1] pthread_create() failed: Resource temporarily unavailable"), { killed: false, timedOut: false, resourceShortage: true }),
     ]) {
       m.probeVideoSource.mockRejectedValueOnce(failure)
       await expect(measureVideoUtilityCharge("trim-video", trim(PUBLIC))).resolves.toEqual(unavailable)

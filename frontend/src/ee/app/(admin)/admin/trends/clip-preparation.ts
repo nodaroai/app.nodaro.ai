@@ -568,6 +568,26 @@ export function maskModelAutoMissing(envs: readonly TrendEngineEnvironment[] | u
 }
 
 /**
+ * Admin → Video Remake's Precise column: the environments (of
+ * `SHARED_SETTING_ENVIRONMENTS`, in that order) that cannot take the wide head
+ * cover (`headCover: "wide"`: a plain shape sized from the face over a head
+ * whose hair comes from a photo) yet, by their engine (`"wide"` in
+ * `castSwap.headCovers`: the server's `engineCoversHeadsWide`) and by their
+ * platform (`platform.preciseHeadCover`: an older app reads past the key, so
+ * its runs would cover every head as found). Unknown while the environments
+ * are (undefined). Offered only when both are empty (the server refuses the
+ * save otherwise, 409 `engine_unsupported`, 422 `platform_unsupported`).
+ */
+export function headCoverMissing(envs: readonly TrendEngineEnvironment[] | undefined): PreciseValueMissing | undefined {
+  if (!envs) return undefined
+  const of = (name: string) => envs.find((e) => e.env === name)?.supports
+  return {
+    engine: SHARED_SETTING_ENVIRONMENTS.filter((name) => !(of(name)?.castSwap?.headCovers ?? []).includes("wide")),
+    platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.platform?.preciseHeadCover !== true),
+  }
+}
+
+/**
  * The heaviest blur (`blurStrengthPct`, % of the width) an environment's
  * engine takes (the server's `engineBlurStrengthPctMaxOf`):
  * `castSwap.blurStrengthPctMax`, never above the setting's own bound; absent

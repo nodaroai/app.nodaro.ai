@@ -66,7 +66,7 @@ vi.mock("../sync-sweep.js", () => ({
   sweepStaleSyncJob: vi.fn(async (job: { id: string }) => {
     const row = db.jobs.find((candidate) => candidate.id === job.id)
     if (row && (row.status === "pending" || row.status === "processing")) {
-      Object.assign(row, { status: "failed", error_message: "Reconciliation could not recover this job. Please re-run." })
+      Object.assign(row, { status: "failed", error_message: "This run was interrupted on our side and could not be finished. Any credits it held were returned. Please run it again." })
     }
   }),
 }))

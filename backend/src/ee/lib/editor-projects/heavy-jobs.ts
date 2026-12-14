@@ -43,6 +43,12 @@ export type HeavyJob =
   | { kind: "version"; file: Uint8Array; version: VersionToRebuild; base: { file: Uint8Array; content_hash: string } | null }
   /** The names of our stored files a stored project or version file's text holds (null when it does not inflate within the cap). */
   | { kind: "names"; file: Uint8Array }
+  /**
+   * An agent's read of a stored project or version file (`editor-agent/project-content.ts`): what it is told of the
+   * content, as JSON text, every address removed; null when the file does not inflate within the cap, does not hash
+   * to `hash` or is not JSON.
+   */
+  | { kind: "agentRead"; file: Uint8Array; hash: string; withFile: boolean; fileMaxBytes: number }
 
 export interface VersionToRebuild {
   kind: "full" | "patch"
@@ -55,8 +61,15 @@ export type HeavyResult =
   | { kind: "diff"; patch: Uint8Array | null }
   | { kind: "version"; gz: Uint8Array; names: string[] }
   | { kind: "names"; names: string[] | null }
+  | { kind: "agentRead"; content: Uint8Array | null }
 
-export function runHeavyJob(job: HeavyJob): HeavyResult {
+/**
+ * Runs a job. Every job is synchronous but an agent's read, which loads its
+ * reader (`editor-agent/project-content.ts`, with the web-address rules it
+ * needs) only when one runs: a deployment that never turns project reads on
+ * never loads it into a heavy worker.
+ */
+export function runHeavyJob(job: HeavyJob): HeavyResult | Promise<HeavyResult> {
   switch (job.kind) {
     case "content":
       return contentOf(parseJson(inflate(job.body, PROJECT_TEXT_MAX_BYTES)), job.hash)
@@ -86,7 +99,24 @@ export function runHeavyJob(job: HeavyJob): HeavyResult {
       }
       return { kind: "names", names: namedFileTokens([text]) }
     }
+    case "agentRead":
+      return agentReadOf(job)
   }
+}
+
+/** An agent's read: what it is told of the file's content, as JSON text, or null when the file is not readable as the project's. */
+async function agentReadOf(job: Extract<HeavyJob, { kind: "agentRead" }>): Promise<HeavyResult> {
+  const text = textWithHash(job.file, job.hash)
+  if (text === null) return { kind: "agentRead", content: null }
+  let doc: unknown
+  try {
+    doc = JSON.parse(text)
+  } catch {
+    return { kind: "agentRead", content: null }
+  }
+  const { agentProjectContent } = await import("../editor-agent/project-content.js")
+  const content = agentProjectContent(doc, { withFile: job.withFile, fileMaxBytes: job.fileMaxBytes })
+  return { kind: "agentRead", content: own(Buffer.from(JSON.stringify(content), "utf8")) }
 }
 
 /** `gz` inflated, refused past `maxBytes` (413 `too_large`) or when it is not gzip (400 `invalid_gzip`). */

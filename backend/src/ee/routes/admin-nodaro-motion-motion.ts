@@ -62,8 +62,9 @@
  * blur on the depth fill, or a blur above 5 % is 400 `validation_error`: they
  * are the Precise setting's alone (`motionMaskingPreciseOnlyProblem`), never
  * kept here to be ignored. So is the mask step's model (`maskModel`, or its
- * conditional mode `maskModelAutoMinRoles`, in any mode): the Motion schema
- * has no such key, so its strict parse refuses it.
+ * conditional mode `maskModelAutoMinRoles`, in any mode), and so is the wide
+ * head cover (`headCover`): the Motion schema has no such key, so its strict
+ * parse refuses it.
  *
  * Each save writes an `admin_actions` row (`update_nodaro_motion_motion`)
  * with the setting before and after.

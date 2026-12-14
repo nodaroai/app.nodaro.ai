@@ -321,40 +321,40 @@ describe("a model the caller cannot run", () => {
 })
 
 describe("the free-tier model blocklist", () => {
-  // `veo3.1` at 720p reserves under the bare `veo3.1` id, which FREE_TIER_RESTRICTIONS.blockedModels lists.
-  const veo = item("generate_video", { model: "veo3.1", aspect_ratio: "16:9", duration: 8, resolution: "720p" }, "Clip 1")
+  // Gemini Omni Flash at 4K reserves under `gemini-omni-flash:4k:8`, which FREE_TIER_RESTRICTIONS.blockedModels lists.
+  const flash4k = item("generate_video", { model: "gemini-omni-flash", aspect_ratio: "16:9", duration: 8, resolution: "4k" }, "Clip 1")
   const omni4k = item("generate_video", { model: "gemini-omni-video", aspect_ratio: "16:9", duration: 8, resolution: "4k" }, "Clip 2")
   beforeEach(() => {
-    h.prices["veo3.1"] = 150
+    h.prices["gemini-omni-flash:4k:8"] = 150
     h.prices["gemini-omni-video:4k:8"] = 400
   })
   it("the quoted ids are the blocklisted ones", async () => {
-    expect(await pricingFor(veo.tool, veo.args, { clipCount: 1 })).toEqual({ id: "veo3.1" })
+    expect(await pricingFor(flash4k.tool, flash4k.args, { clipCount: 1 })).toEqual({ id: "gemini-omni-flash:4k:8" })
     expect(await pricingFor(omni4k.tool, omni4k.args, { clipCount: 1 })).toEqual({ id: "gemini-omni-video:4k:8" })
   })
   it("a free account → could not price <label>", async () => {
-    await expect(quote([item("extract_frame"), veo])).rejects.toThrow("could not price Clip 1")
+    await expect(quote([item("extract_frame"), flash4k])).rejects.toThrow("could not price Clip 1")
     await expect(quote([omni4k])).rejects.toThrow("could not price Clip 2")
   })
   it("a free account that has topped up (payg, never web-free on MCP) is not free-tier work: priced", async () => {
     h.profile = { tier: "free", subscription_tier: null, lifetime_topup_credits: 500 }
-    expect((await quote([veo])).lines).toEqual([{ label: "Clip 1", credits: 150 }])
+    expect((await quote([flash4k])).lines).toEqual([{ label: "Clip 1", credits: 150 }])
   })
   it("a paid account: priced", async () => {
     h.profile = { tier: "basic", subscription_tier: "basic", lifetime_topup_credits: 0 }
-    expect((await quote([veo, omni4k])).lines).toEqual([{ label: "Clip 1", credits: 150 }, { label: "Clip 2", credits: 400 }])
+    expect((await quote([flash4k, omni4k])).lines).toEqual([{ label: "Clip 1", credits: 150 }, { label: "Clip 2", credits: 400 }])
     expect(h.profileReads).toBe(1)
   })
   it("a degraded personal fallback is a personal payer: refused for a free account", async () => {
-    await expect(quote([veo], [], 1, { payer: "user", userId: USER, degraded: true })).rejects.toThrow("could not price Clip 1")
+    await expect(quote([flash4k], [], 1, { payer: "user", userId: USER, degraded: true })).rejects.toThrow("could not price Clip 1")
   })
 })
 
 describe("who pays decides the grade", () => {
   const clip = item("generate_video", { model: "seedance-2-5", aspect_ratio: "16:9", duration: 8, resolution: "720p" }, "Clip 1")
-  const veo = item("generate_video", { model: "veo3.1", aspect_ratio: "16:9", duration: 8, resolution: "720p" }, "Veo clip")
+  const flash4k = item("generate_video", { model: "gemini-omni-flash", aspect_ratio: "16:9", duration: 8, resolution: "4k" }, "Flash clip")
   beforeEach(() => {
-    h.prices["veo3.1"] = 150
+    h.prices["gemini-omni-flash:4k:8"] = 150
   })
 
   describe("a deployment payer: the payer's profile and grade, never the requester's", () => {
@@ -378,12 +378,12 @@ describe("who pays decides the grade", () => {
       await expect(quote([clip], [], 1, DEP)).rejects.toThrow("could not price Clip 1")
     })
     it("the free-tier blocklist is off: deployment work is never free-tier work", async () => {
-      expect((await quote([veo], [], 1, DEP)).lines).toEqual([{ label: "Veo clip", credits: 150 }])
+      expect((await quote([flash4k], [], 1, DEP)).lines).toEqual([{ label: "Flash clip", credits: 150 }])
       expect(h.profileReadIds).toEqual([PAYER])
     })
     it("a payer's profile that cannot be read is a quote error, as the guard's 500 would be", async () => {
       delete h.profiles[PAYER]
-      await expect(quote([veo], [], 1, DEP)).rejects.toThrow("could not price the rest of the video")
+      await expect(quote([flash4k], [], 1, DEP)).rejects.toThrow("could not price the rest of the video")
     })
   })
 
@@ -406,15 +406,15 @@ describe("who pays decides the grade", () => {
     }
     it("a free member's class work may price a business-only model and a blocklisted one", async () => {
       h.availability = { "seedance-2-5:8s:720p": { tierRestriction: "business" } }
-      expect((await quote([clip, veo], [], 1, WS)).lines).toEqual([
+      expect((await quote([clip, flash4k], [], 1, WS)).lines).toEqual([
         { label: "Clip 1", credits: 1260 },
-        { label: "Veo clip", credits: 150 },
+        { label: "Flash clip", credits: 150 },
       ])
     })
     it("the same member without the workspace is refused both", async () => {
       h.availability = { "seedance-2-5:8s:720p": { tierRestriction: "business" } }
       await expect(quote([clip])).rejects.toThrow("could not price Clip 1")
-      await expect(quote([veo])).rejects.toThrow("could not price Veo clip")
+      await expect(quote([flash4k])).rejects.toThrow("could not price Flash clip")
     })
     it("a model an admin disabled is refused whatever the grade", async () => {
       h.availability = { "seedance-2-5:8s:720p": { isEnabled: false } }

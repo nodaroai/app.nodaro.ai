@@ -93,28 +93,28 @@ describe.each(VERBS)("%s — the ratio: named, else saved, else the fallback", (
     savedVideo = { aspectRatio: "2:3" }
     expect((await run({})).aspectRatio).toBe("3:4")
     // VEO 3.1 lists only 16:9 and 9:16.
-    expect((await run({ model: "veo3.1" })).aspectRatio).toBe("9:16")
+    expect((await run({ model: "veo3_lite" })).aspectRatio).toBe("9:16")
   })
 
   it("the saved ratio is fitted to the saved model", async () => {
-    savedVideo = { model: "veo3.1", aspectRatio: "1:1" }
+    savedVideo = { model: "veo3_lite", aspectRatio: "1:1" }
     const body = await run({})
-    expect(body.provider).toBe("veo3.1")
+    expect(body.provider).toBe("veo3_lite")
     expect(["16:9", "9:16"]).toContain(body.aspectRatio)
   })
 })
 
 describe.each(VERBS)("%s — the saved model, duration and size", (_verb, run) => {
   it("uses each saved value when the call names none", async () => {
-    savedVideo = { model: "veo3.1", duration: 6, resolution: "1080p" }
+    savedVideo = { model: "veo3_lite", duration: 6, resolution: "1080p" }
     const body = await run({})
-    expect(body.provider).toBe("veo3.1")
+    expect(body.provider).toBe("veo3_lite")
     expect(body.duration).toBe(6)
     expect(body.resolution).toBe("1080p")
   })
 
   it("named values beat the saved ones", async () => {
-    savedVideo = { model: "veo3.1", duration: 6, resolution: "1080p" }
+    savedVideo = { model: "veo3_lite", duration: 6, resolution: "1080p" }
     const body = await run({ model: "seedance-2-fast", duration: 10, resolution: "720p" })
     expect(body.provider).toBe("seedance-2-fast")
     expect(body.duration).toBe(10)
@@ -122,7 +122,7 @@ describe.each(VERBS)("%s — the saved model, duration and size", (_verb, run) =
   })
 
   it("a saved duration the model lacks snaps to its nearest", async () => {
-    savedVideo = { model: "veo3.1", duration: 7 }
+    savedVideo = { model: "veo3_lite", duration: 7 }
     expect([6, 8]).toContain((await run({})).duration)
   })
 
@@ -180,8 +180,8 @@ describe("the saved video model: used only when the route takes it", () => {
     const t2v = await run("generate_video", {})
     expect(t2v.body.provider).toBe("kling-4")
     expect(routeTakes(t2v.url, t2v.body)).toBe(true)
-    expect((await run("generate_video", { model: "veo3.1" })).body.provider).toBe("veo3.1")
-    expect((await run("animate_image", { model: "veo3.1" })).body.provider).toBe("veo3.1")
+    expect((await run("generate_video", { model: "veo3_lite" })).body.provider).toBe("veo3_lite")
+    expect((await run("animate_image", { model: "veo3_lite" })).body.provider).toBe("veo3_lite")
   })
 
   async function run(tool: "generate_video" | "animate_image", args: Record<string, unknown>) {

@@ -33,6 +33,7 @@ import {
   type LottieSlotField,
 } from "@nodaro/shared/media"
 import type { PresentationItem } from "@nodaro/shared/types"
+import { runningAllowedValues } from "@nodaro/shared/models"
 import { appInputItems } from "@nodaro/render-rules"
 import { sanitizeSlug } from "./slug-sanitizer.js"
 import { EXPOSABLE_SLIDERS } from "./generated/exposable-sliders.js"
@@ -534,7 +535,8 @@ export function extractAppInputSchema({
           label: `${nodeLabel}: ${item.field}`,
           type,
           required: false,
-          ...(item.allowedValues ? { options: item.allowedValues } : {}),
+          // A retired video model is offered as the model it runs as (RETIRED_VIDEO_PROVIDERS), as the run checks it.
+          ...(item.allowedValues ? { options: runningAllowedValues(item.field, item.allowedValues) } : {}),
           ...(limit !== undefined ? { maxLength: limit } : {}),
         }
       }

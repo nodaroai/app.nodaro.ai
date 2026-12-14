@@ -49,7 +49,7 @@ describe("resolveVideoProviderForMode", () => {
   })
 
   it("passes non-aliased providers through unchanged in both modes", () => {
-    for (const p of ["kling", "seedance-2", "veo3", "minimax", "ltx-2.3-pro"]) {
+    for (const p of ["kling", "seedance-2", "veo3_lite", "minimax", "ltx-2.3-pro"]) {
       expect(resolveVideoProviderForMode(p, I2V)).toBe(p)
       expect(resolveVideoProviderForMode(p, T2V)).toBe(p)
     }

@@ -366,7 +366,7 @@ describe("an adopted send whose task id never comes back", () => {
 
   it("the reconcile sweep fails it first: the item runs fresh, and the swept job is released from its node", async () => {
     sentJob("old-0", STALE_AFTER + MINUTE, {
-      status: "failed", reconcile_last_error: "reconcile_no_recovery", error_message: "Reconciliation could not recover this job. Please re-run.",
+      status: "failed", reconcile_last_error: "reconcile_no_recovery", error_message: "This run was interrupted on our side and could not be finished. Any credits it held were returned. Please run it again.",
       idempotency_key: "wf-exec-1-cut-0", workflow_execution_id: "exec-1",
     })
     const ctx = makeCtx([[0, watched("old-0")]])

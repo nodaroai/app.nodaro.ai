@@ -347,7 +347,7 @@ describe("the slack: once on each clip a node makes in the run, carried on by th
 
 describe("unknown stays unknown: the step's cap", () => {
   it("VEO and Runway extend add a length the catalog does not declare", () => {
-    const veo: N = { id: "x", type: "extend-video", data: { duration: 5 } }
+    const veo: N = { id: "x", type: "extend-video", data: { provider: "veo-extend", duration: 5 } }
     expect(read("x", [upload("u", 10), veo], [wire("u", "x")])).toBeUndefined()
   })
 

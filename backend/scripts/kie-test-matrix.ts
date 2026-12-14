@@ -871,38 +871,6 @@ export const VIDEO_TEST_CONFIGS: TestConfig[] = [
     skipByDefault: false,
   },
 
-  // --- VEO family (special endpoint) ---
-  {
-    modelKey: "veo3",
-    category: "video",
-    kieModel: "veo3",
-    expectedKieCredits: 400,
-    expectedCostUsd: 2.00,
-    configDesc: "VEO3 I2V (8s fixed, EXPENSIVE)",
-    apiType: "veo",
-    input: { prompt: "a gentle motion", imageUrls: ["{{IMAGE}}"], generationType: "FIRST_AND_LAST_FRAMES_2_VIDEO" },
-    requiresImage: true,
-    requiresAudio: false,
-    requiresVideo: false,
-    estimatedTimeSec: 300,
-    skipByDefault: true,
-  },
-  {
-    modelKey: "veo3.1",
-    category: "video",
-    kieModel: "veo3_fast",
-    expectedKieCredits: 250,
-    expectedCostUsd: 1.25,
-    configDesc: "VEO3.1 Fast I2V (8s fixed)",
-    apiType: "veo",
-    input: { prompt: "a gentle motion", imageUrls: ["{{IMAGE}}"], generationType: "FIRST_AND_LAST_FRAMES_2_VIDEO" },
-    requiresImage: true,
-    requiresAudio: false,
-    requiresVideo: false,
-    estimatedTimeSec: 180,
-    skipByDefault: true,
-  },
-
   // --- Kling family (I2V) - duration variants ---
   {
     modelKey: "kling",
@@ -1253,23 +1221,6 @@ export const VIDEO_TEST_CONFIGS: TestConfig[] = [
     requiresVideo: false,
     estimatedTimeSec: 120,
     skipByDefault: false,
-  },
-
-  // --- VEO T2V ---
-  {
-    modelKey: "veo3-t2v",
-    category: "text-to-video",
-    kieModel: "veo3",
-    expectedKieCredits: 400,
-    expectedCostUsd: 2.00,
-    configDesc: "VEO3 T2V (8s fixed, EXPENSIVE)",
-    apiType: "veo",
-    input: { prompt: "a red ball bouncing", generationType: "TEXT_2_VIDEO" },
-    requiresImage: false,
-    requiresAudio: false,
-    requiresVideo: false,
-    estimatedTimeSec: 300,
-    skipByDefault: true,
   },
 
   // --- Kling T2V family ---

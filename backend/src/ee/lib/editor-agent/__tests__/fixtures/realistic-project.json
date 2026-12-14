@@ -1,0 +1,985 @@
+{
+ "format": 1,
+ "projectJson": {
+  "version": "1.0",
+  "exportedAt": "2026-12-13T10:35:00.000Z",
+  "editorVersion": "0.42.0",
+  "project": {
+   "id": "6513270e-269e-4d37-b2a7-4de452e6b438",
+   "name": "Studio launch video",
+   "description": "Launch cut for the studio tour. Keep it under 40 s.",
+   "createdAt": 1797000000000,
+   "updatedAt": 1797100500000,
+   "duration": 40.5,
+   "schemaVersion": 7,
+   "thumbnail": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/",
+   "thumbnailId": "project:6513270e-269e-4d37-b2a7-4de452e6b438:cover",
+   "metadata": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "backgroundColor": "#000000"
+   },
+   "timeline": {
+    "tracks": [
+     {
+      "id": "d23f0824-128b-4f33-8c5c-7fd0a6a3a450",
+      "name": "Video 1",
+      "height": 72,
+      "locked": false,
+      "visible": true,
+      "muted": false,
+      "solo": false,
+      "color": "#6366f1",
+      "order": 0
+     },
+     {
+      "id": "9531985d-5d9d-49f8-9818-e811892f902b",
+      "name": "Music",
+      "height": 56,
+      "locked": false,
+      "visible": true,
+      "muted": false,
+      "solo": false,
+      "order": 1
+     },
+     {
+      "id": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "name": "Titles & graphics",
+      "height": 56,
+      "locked": true,
+      "visible": true,
+      "muted": false,
+      "solo": false,
+      "order": 2
+     },
+     {
+      "id": "6b0d549b-6f03-475a-9600-a35a099950d8",
+      "name": "Captions",
+      "height": 48,
+      "locked": false,
+      "visible": true,
+      "muted": false,
+      "solo": false,
+      "order": 3
+     }
+    ],
+    "items": [
+     {
+      "id": "18f135d2-5f55-4203-b018-50c5a38fd547",
+      "trackId": "d23f0824-128b-4f33-8c5c-7fd0a6a3a450",
+      "from": 0,
+      "durationInFrames": 300,
+      "label": "Intro take 2.mov",
+      "type": "video",
+      "mediaId": "8d116ece-1738-47d9-bd9c-172411e20b8f",
+      "originId": "6b4cb242-4a23-4596-a217-beaddbc496cb",
+      "src": "blob:https://tools.example.com/3f1c2b9e-1111-4aaa-8bbb-000000000001",
+      "thumbnailUrl": "blob:https://tools.example.com/3f1c2b9e-1111-4aaa-8bbb-000000000002",
+      "sourceStart": 0,
+      "sourceEnd": 300,
+      "sourceDuration": 900,
+      "sourceFps": 30,
+      "sourceWidth": 1920,
+      "sourceHeight": 1080,
+      "speed": 1,
+      "transform": {
+       "x": 0,
+       "y": 0,
+       "width": 1920,
+       "height": 1080,
+       "rotation": 0,
+       "opacity": 1
+      },
+      "fadeIn": 12,
+      "effects": [
+       {
+        "id": "92276658-1e27-41c0-8a6a-63ec24ede6a4",
+        "enabled": true,
+        "effect": {
+         "type": "gpu-effect",
+         "gpuEffectType": "gpu-temperature",
+         "params": {
+          "amount": 0.15,
+          "tint": -0.05,
+          "preserveSkin": true,
+          "mode": "warm"
+         }
+        }
+       },
+       {
+        "id": "ae97ba94-d0ed-482f-8f6d-05584ef8aa38",
+        "enabled": true,
+        "effect": {
+         "type": "css-filter",
+         "filter": "contrast",
+         "value": 1.08
+        }
+       },
+       {
+        "id": "923a7369-94e3-4f91-9a61-dbe22e44158b",
+        "enabled": false,
+        "effect": {
+         "type": "color-grading",
+         "variant": "lut",
+         "preset": "kodak-2383-d65",
+         "intensity": 0.6,
+         "cubeName": "Kodak 2383 (D65).cube"
+        }
+       }
+      ],
+      "blendMode": "normal",
+      "crop": {
+       "left": 0.02,
+       "right": 0.02
+      }
+     },
+     {
+      "id": "907a70c3-1012-4037-b64c-e4228c38fb29",
+      "trackId": "d23f0824-128b-4f33-8c5c-7fd0a6a3a450",
+      "from": 300,
+      "durationInFrames": 600,
+      "label": "interview_cam_a.mp4",
+      "type": "video",
+      "mediaId": "90c192cf-d3ac-44af-8f21-ddb66cad4a26",
+      "src": "https://media.example.com/user-uploads/0000/interview_cam_a.mp4",
+      "thumbnailUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/",
+      "waveformData": [
+       0.1,
+       0.4,
+       0.35,
+       0.8
+      ],
+      "sourceStart": 120,
+      "sourceEnd": 720,
+      "volume": -3,
+      "audioFadeIn": 6,
+      "audioFadeOut": 12,
+      "audioEqLowCutEnabled": true,
+      "audioEqLowCutFrequencyHz": 80,
+      "audioEqHighMidType": "peaking",
+      "audioDucking": {
+       "duckOthersDb": -12,
+       "attackSec": 0.2,
+       "releaseSec": 0.6,
+       "targetTrackIds": [
+        "9531985d-5d9d-49f8-9818-e811892f902b"
+       ]
+      }
+     },
+     {
+      "id": "7f150524-34b9-45df-9e77-69b10f4205b4",
+      "trackId": "d23f0824-128b-4f33-8c5c-7fd0a6a3a450",
+      "from": 900,
+      "durationInFrames": 240,
+      "label": "Street b-roll (morning).mp4",
+      "type": "video",
+      "mediaId": "a170b338-3926-4059-b28c-105d1fb17c23",
+      "src": "blob:https://tools.example.com/3f1c2b9e-1111-4aaa-8bbb-000000000003",
+      "speed": 1.5,
+      "transform": {
+       "x": -40,
+       "y": 12,
+       "width": 2000,
+       "height": 1125,
+       "rotation": 1.5,
+       "flipHorizontal": false
+      }
+     },
+     {
+      "id": "c6f87718-6d76-407e-881e-d162ae2eb154",
+      "trackId": "9531985d-5d9d-49f8-9818-e811892f902b",
+      "from": 0,
+      "durationInFrames": 1140,
+      "label": "Upbeat theme v3.mp3",
+      "type": "audio",
+      "mediaId": "0fd630f1-f29d-4da9-953f-48f1a09f76b5",
+      "src": "blob:https://tools.example.com/3f1c2b9e-1111-4aaa-8bbb-000000000004",
+      "volume": -14,
+      "audioFadeOut": 60,
+      "audioPitchSemitones": 0
+     },
+     {
+      "id": "7403e430-ec66-4787-95e7-61d17731af10",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 0,
+      "durationInFrames": 90,
+      "label": "Welcome to the studio!",
+      "type": "text",
+      "text": "Welcome to the studio!",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "2e05319a-cb5c-4427-bf98-e2774cbd87ad",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 30,
+      "durationInFrames": 90,
+      "label": "Lower third",
+      "type": "text",
+      "text": "Dana Levi, Head of Product",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "930d6eaf-14f4-433f-be7d-1bfbc7a2ea20",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 60,
+      "durationInFrames": 90,
+      "label": "Chapter 1",
+      "type": "text",
+      "text": "Chapter 1: Why we started",
+      "fontFamily": "Space Grotesk",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "57ee05cd-e009-42c7-bebf-f20686734721",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 90,
+      "durationInFrames": 90,
+      "label": "Tip",
+      "type": "text",
+      "text": "Tip: keep the camera at eye level.",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "faecbd38-9be4-4cfc-89b6-4a0872e6cc3a",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 120,
+      "durationInFrames": 90,
+      "label": "Quote",
+      "type": "text",
+      "text": "“It took us three tries to get this right.”",
+      "fontFamily": "Space Grotesk",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "2a3af4d4-6b0a-48e8-830e-07bc1e398f10",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 150,
+      "durationInFrames": 90,
+      "label": "Hebrew title",
+      "type": "text",
+      "text": "ברוכים הבאים לסטודיו",
+      "fontFamily": "Inter",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "6bf46c69-7d2c-4f82-aeea-cbe226e87555",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 180,
+      "durationInFrames": 90,
+      "label": "Japanese subtitle",
+      "type": "text",
+      "text": "こんにちは、世界",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "c3baea9e-13de-4f86-ab10-31d0f646e1f4",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 210,
+      "durationInFrames": 90,
+      "label": "Call to action",
+      "type": "text",
+      "text": "Follow for part 2 →",
+      "fontFamily": "Inter",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "d17f9aca-e01f-4057-8a02-135e92b1d3f2",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 240,
+      "durationInFrames": 90,
+      "label": "Price",
+      "type": "text",
+      "text": "Only $19.99 this week",
+      "fontFamily": "Space Grotesk",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "98289fcd-59a5-4a7b-b1fe-e08f57124242",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 270,
+      "durationInFrames": 90,
+      "label": "Date",
+      "type": "text",
+      "text": "Recorded on 12/13/2026 at 10:30",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "119a72d1-74c9-4f6a-8c01-1cdd9474031b",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 300,
+      "durationInFrames": 90,
+      "label": "A/B",
+      "type": "text",
+      "text": "A/B testing, and/or both",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "b2715945-795e-4229-851a-bd81f1d69ed6",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 330,
+      "durationInFrames": 90,
+      "label": "Title colon",
+      "type": "text",
+      "text": "Title:Main",
+      "fontFamily": "Inter",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "b394fb36-bb2d-420f-8f88-080b10a3d6b2",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 360,
+      "durationInFrames": 90,
+      "label": "Name",
+      "type": "text",
+      "text": "Mr.Smith joins us at 9.30",
+      "fontFamily": "Space Grotesk",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "ae658f33-fe3b-490b-93f4-48b3a5aa3c81",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 390,
+      "durationInFrames": 90,
+      "label": "Ratio",
+      "type": "text",
+      "text": "Shot in 16:9, cropped to 9:16",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "e3151288-62c3-4a4f-b774-eb5248db40af",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 420,
+      "durationInFrames": 90,
+      "label": "Multiline",
+      "type": "text",
+      "text": "First line.\nSecond line, with more words.",
+      "fontFamily": "Playfair Display",
+      "fontSize": 48,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "textAlign": "center",
+      "textShadow": {
+       "offsetX": 0,
+       "offsetY": 2,
+       "blur": 6,
+       "color": "rgba(0,0,0,0.6)"
+      },
+      "transform": {
+       "x": 0,
+       "y": -320,
+       "width": 1400,
+       "height": 160,
+       "opacity": 1
+      }
+     },
+     {
+      "id": "f0ce5835-05c6-4f07-98d5-563dab2cd31e",
+      "trackId": "6b0d549b-6f03-475a-9600-a35a099950d8",
+      "from": 300,
+      "durationInFrames": 60,
+      "label": "Caption 1",
+      "type": "text",
+      "text": "So this is where it all began.",
+      "textRole": "caption",
+      "captionSource": {
+       "type": "transcript",
+       "clipId": "907a70c3-1012-4037-b64c-e4228c38fb29",
+       "mediaId": "90c192cf-d3ac-44af-8f21-ddb66cad4a26"
+      },
+      "fontFamily": "Inter"
+     },
+     {
+      "id": "9c653938-2b05-47e6-9aff-b2297631a992",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 0,
+      "durationInFrames": 1140,
+      "label": "Logo white.png",
+      "type": "image",
+      "mediaId": "0cb1e29c-658c-4a14-95e6-0af593bd04cf",
+      "src": "blob:https://tools.example.com/3f1c2b9e-1111-4aaa-8bbb-000000000005",
+      "transform": {
+       "x": 820,
+       "y": -460,
+       "width": 160,
+       "height": 160,
+       "opacity": 0.85
+      }
+     },
+     {
+      "id": "37dc76fb-0f17-4300-be62-aa0a1df9fd78",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 600,
+      "durationInFrames": 120,
+      "label": "Highlight box",
+      "type": "shape",
+      "shapeType": "rectangle",
+      "fillColor": "#ffcc0055",
+      "strokeColor": "#ffcc00",
+      "strokeWidth": 4,
+      "cornerRadius": 12
+     },
+     {
+      "id": "eab477d2-6415-479c-a5dc-9f503f63af83",
+      "trackId": "36f675cc-81e7-4ef5-a8e2-5d940ed90475",
+      "from": 900,
+      "durationInFrames": 240,
+      "label": "Grade",
+      "type": "adjustment",
+      "effectOpacity": 0.7,
+      "effects": [
+       {
+        "id": "bd0561e6-211c-40cf-8995-2399c4aaeac1",
+        "enabled": true,
+        "effect": {
+         "type": "overlay-effect",
+         "variant": "vignette",
+         "intensity": 0.4,
+         "size": 0.7,
+         "softness": 0.5,
+         "color": "#000000",
+         "shape": "elliptical"
+        }
+       }
+      ]
+     },
+     {
+      "id": "b4d66a3a-4746-4a4d-8cdb-305fdd2e1609",
+      "trackId": "d23f0824-128b-4f33-8c5c-7fd0a6a3a450",
+      "from": 1140,
+      "durationInFrames": 120,
+      "label": "End card",
+      "type": "composition",
+      "compositionId": "2a96fb1a-14a0-49e7-bf1b-103cdf1582b0",
+      "compositionWidth": 1920,
+      "compositionHeight": 1080,
+      "compositionControlOverrides": {
+       "4720771f-8ca8-4811-a6d2-287672fdf202": "See you next week!",
+       "6e36aab0-d1bc-42d9-a30d-977ee2257159": "#ff3366"
+      }
+     }
+    ],
+    "currentFrame": 420,
+    "zoomLevel": 1.25,
+    "scrollPosition": 0,
+    "markers": [
+     {
+      "id": "9c1caaf7-5e87-46ed-88da-f4016b4013ef",
+      "frame": 300,
+      "label": "Interview starts",
+      "color": "#3b82f6"
+     },
+     {
+      "id": "20203626-f3fe-49c0-9190-88f590fbbd11",
+      "frame": 900,
+      "label": "Cut here? check with Dana",
+      "color": "#ef4444"
+     },
+     {
+      "id": "f341e07a-83f7-4f16-9bf4-a8b2b0c4312d",
+      "frame": 1100,
+      "color": "#22c55e"
+     }
+    ],
+    "transitions": [
+     {
+      "id": "2eae05cf-96d0-4c5f-94c2-8c2e7c26847f",
+      "type": "crossfade",
+      "leftClipId": "18f135d2-5f55-4203-b018-50c5a38fd547",
+      "rightClipId": "907a70c3-1012-4037-b64c-e4228c38fb29",
+      "trackId": "d23f0824-128b-4f33-8c5c-7fd0a6a3a450",
+      "durationInFrames": 15,
+      "presentation": "fade",
+      "timing": "linear",
+      "alignment": 0.5,
+      "properties": {
+       "softness": 0.3,
+       "direction": "left"
+      },
+      "createdAt": 1797100000000,
+      "lastModifiedAt": 1797100500000
+     },
+     {
+      "id": "254b0c4e-010c-4759-882c-9cbc43435cc5",
+      "type": "crossfade",
+      "leftClipId": "907a70c3-1012-4037-b64c-e4228c38fb29",
+      "rightClipId": "7f150524-34b9-45df-9e77-69b10f4205b4",
+      "trackId": "d23f0824-128b-4f33-8c5c-7fd0a6a3a450",
+      "durationInFrames": 20,
+      "presentation": "wipe",
+      "direction": "from-left",
+      "timing": "spring",
+      "presetId": "wipe-soft"
+     }
+    ],
+    "keyframes": [
+     {
+      "itemId": "18f135d2-5f55-4203-b018-50c5a38fd547",
+      "animationVersion": 2,
+      "properties": [
+       {
+        "property": "opacity",
+        "keyframes": [
+         {
+          "id": "aec6f024-5bd8-4d40-bc89-1b4a6a50df4d",
+          "frame": 0,
+          "value": 0,
+          "easing": "ease-in"
+         },
+         {
+          "id": "3b1287ff-f52d-4f5d-a164-99c9e25a7605",
+          "frame": 12,
+          "value": 1,
+          "easing": "linear"
+         }
+        ]
+       },
+       {
+        "property": "effect:gpu-temperature:92276658-1e27-41c0-8a6a-63ec24ede6a4:amount",
+        "keyframes": [
+         {
+          "id": "26bb7dbd-2d1c-4af0-953e-7c2a26a2c0bd",
+          "frame": 0,
+          "value": 0,
+          "easing": "cubic-bezier",
+          "easingConfig": {
+           "type": "cubic-bezier",
+           "bezier": {
+            "x1": 0.4,
+            "y1": 0,
+            "x2": 0.2,
+            "y2": 1
+           }
+          }
+         }
+        ]
+       }
+      ],
+      "vectorProperties": [
+       {
+        "property": "position",
+        "keyframes": [
+         {
+          "id": "0316909e-3bbb-49ea-a894-8c893b618676",
+          "frame": 0,
+          "value": {
+           "x": 0,
+           "y": 0
+          },
+          "easing": "spring",
+          "easingConfig": {
+           "type": "spring",
+           "spring": {
+            "tension": 170,
+            "friction": 26,
+            "mass": 1
+           }
+          }
+         }
+        ]
+       }
+      ],
+      "expressions": [
+       {
+        "type": "expression",
+        "targetProperty": "rotation",
+        "source": "wiggle(2, 5)",
+        "enabled": true
+       }
+      ]
+     }
+    ],
+    "compositions": [
+     {
+      "id": "2a96fb1a-14a0-49e7-bf1b-103cdf1582b0",
+      "name": "End card",
+      "editorKind": "composite-2d",
+      "items": [],
+      "tracks": [],
+      "fps": 30,
+      "width": 1920,
+      "height": 1080,
+      "durationInFrames": 120,
+      "backgroundColor": "#101010",
+      "compositionControls": {
+       "version": 1,
+       "controls": [
+        {
+         "id": "bd628881-ad1b-42db-a7ab-e1c29e1a8ef4",
+         "name": "Headline",
+         "targetItemId": "def88334-e647-4b8f-b4e6-9a5d0dd27a65",
+         "property": "text.text",
+         "kind": "text",
+         "defaultValue": "Thanks for watching"
+        },
+        {
+         "id": "ae3a2b7f-dfe0-4893-b3ae-d0b6c7ac1491",
+         "name": "Accent",
+         "targetItemId": "65e7e423-6472-41a3-8f2c-6ec8cc4169a3",
+         "property": "shape.fillColor",
+         "kind": "color",
+         "defaultValue": "#ff3366"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "mediaReferences": [
+   {
+    "id": "8d116ece-1738-47d9-bd9c-172411e20b8f",
+    "fileName": "Intro take 2.mov",
+    "fileSize": 429400257,
+    "mimeType": "video/quicktime",
+    "duration": 206,
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "codec": "hvc1.1.6.L120.90",
+    "bitrate": 1837064,
+    "contentHash": "3571810afc132d0d113db17d30cbc97d0fef792866836886a260cd0b7b45145c"
+   },
+   {
+    "id": "90c192cf-d3ac-44af-8f21-ddb66cad4a26",
+    "fileName": "interview_cam_a.mp4",
+    "fileSize": 474119500,
+    "mimeType": "video/mp4",
+    "duration": 88,
+    "width": 3840,
+    "height": 2160,
+    "fps": 30,
+    "codec": "avc1.640028",
+    "bitrate": 1944290,
+    "contentHash": "895fd7b326b94c7f9118bb16000f49c81a358ca00d75985d99c94309570dc195"
+   },
+   {
+    "id": "a170b338-3926-4059-b28c-105d1fb17c23",
+    "fileName": "Street b-roll (morning).mp4",
+    "fileSize": 109946535,
+    "mimeType": "video/mp4",
+    "duration": 191,
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "codec": "avc1.4d401f",
+    "bitrate": 527833,
+    "contentHash": "4093f6dea268aa872607679d6050914a9d33a01c353c631cdfd43f371200339d"
+   },
+   {
+    "id": "0fd630f1-f29d-4da9-953f-48f1a09f76b5",
+    "fileName": "Upbeat theme v3.mp3",
+    "fileSize": 374006684,
+    "mimeType": "audio/mpeg",
+    "duration": 191,
+    "width": 0,
+    "height": 0,
+    "fps": 0,
+    "codec": "mp3",
+    "bitrate": 8054941,
+    "contentHash": "7afb2c68774b15d7fa529ba3fe3bfada7cf20724d953ee261d87cec31f7296ab"
+   },
+   {
+    "id": "0cb1e29c-658c-4a14-95e6-0af593bd04cf",
+    "fileName": "Logo white.png",
+    "fileSize": 520513506,
+    "mimeType": "image/png",
+    "duration": 164,
+    "width": 1024,
+    "height": 1024,
+    "fps": 30,
+    "codec": "png",
+    "bitrate": 1540905,
+    "contentHash": "d42fddbb7a86f7a243c71b9abd87a86557b6fb7ebfeaa1551a28f7b324e4e25a"
+   },
+   {
+    "id": "8e81973e-0bec-47b0-b898-d190f9ebdacc",
+    "fileName": "IMG_4821.HEIC",
+    "fileSize": 744090301,
+    "mimeType": "image/heic",
+    "duration": 87,
+    "width": 4032,
+    "height": 3024,
+    "fps": 30,
+    "codec": "hevc",
+    "bitrate": 8762655,
+    "contentHash": "b0a844e52587be6b5c9bcf35873be078f3b7a50df373ca533488f87605e999f3"
+   }
+  ],
+  "checksum": "a49636a2fa7f0eab4c4f9b0687322e25c215a82a06ec41adea0575438b0d590b"
+ },
+ "media": {
+  "8d116ece-1738-47d9-bd9c-172411e20b8f": {
+   "ref": "r-m-intro",
+   "name": "Intro take 2.mov",
+   "type": "video/quicktime",
+   "assetUrl": "https://media.example.com/user-uploads/0000/m-intro",
+   "assetId": "asset-m-intro"
+  },
+  "90c192cf-d3ac-44af-8f21-ddb66cad4a26": {
+   "ref": "r-m-interview",
+   "name": "interview_cam_a.mp4",
+   "type": "video/mp4",
+   "assetUrl": "https://media.example.com/user-uploads/0000/m-interview",
+   "assetId": "asset-m-interview"
+  },
+  "a170b338-3926-4059-b28c-105d1fb17c23": {
+   "ref": "r-m-broll",
+   "name": "Street b-roll (morning).mp4",
+   "type": "video/mp4",
+   "assetUrl": "https://media.example.com/user-uploads/0000/m-broll",
+   "assetId": "asset-m-broll"
+  },
+  "0fd630f1-f29d-4da9-953f-48f1a09f76b5": {
+   "ref": "r-m-music",
+   "name": "Upbeat theme v3.mp3",
+   "type": "audio/mpeg",
+   "assetUrl": "https://media.example.com/user-uploads/0000/m-music",
+   "assetId": "asset-m-music"
+  },
+  "0cb1e29c-658c-4a14-95e6-0af593bd04cf": {
+   "ref": "r-m-logo",
+   "name": "Logo white.png",
+   "type": "image/png",
+   "assetUrl": "https://media.example.com/user-uploads/0000/m-logo",
+   "assetId": "asset-m-logo"
+  },
+  "8e81973e-0bec-47b0-b898-d190f9ebdacc": {
+   "ref": "r-m-phone",
+   "name": "IMG_4821.HEIC",
+   "type": "image/heic",
+   "deviceOnly": true
+  }
+ }
+}

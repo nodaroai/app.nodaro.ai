@@ -749,9 +749,9 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
   })
 
   it("snaps invalid resolution to first valid for the current provider", () => {
-    // veo3 supports 720p, 1080p. Stale "480p" snaps to "720p".
+    // veo3_lite supports 720p, 1080p. Stale "480p" snaps to "720p".
     const onUpdate = vi.fn<OnUpdate>()
-    const data = baseImageToVideoData({ provider: "veo3", resolution: "480p" })
+    const data = baseImageToVideoData({ provider: "veo3_lite", resolution: "480p" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "720p" }))
   })
@@ -785,9 +785,9 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
   })
 
   it("preserves resolution when valid for the current provider", () => {
-    // veo3 supports 720p, 1080p. data.resolution = "1080p" is valid.
+    // veo3_lite supports 720p, 1080p. data.resolution = "1080p" is valid.
     const onUpdate = vi.fn<OnUpdate>()
-    const data = baseImageToVideoData({ provider: "veo3", resolution: "1080p" })
+    const data = baseImageToVideoData({ provider: "veo3_lite", resolution: "1080p" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
       expect.objectContaining({ resolution: expect.anything() }),
@@ -1094,9 +1094,9 @@ describe("TextToVideoConfig — provider-snap useEffect", () => {
   })
 
   it("snaps invalid resolution to first valid for the current provider", () => {
-    // veo3 supports 720p, 1080p. Stale "480p" snaps to "720p".
+    // veo3_lite supports 720p, 1080p. Stale "480p" snaps to "720p".
     const onUpdate = vi.fn<OnUpdate>()
-    const data = baseTextToVideoData({ provider: "veo3", resolution: "480p" })
+    const data = baseTextToVideoData({ provider: "veo3_lite", resolution: "480p" })
     render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "720p" }))
   })
@@ -1111,7 +1111,7 @@ describe("TextToVideoConfig — provider-snap useEffect", () => {
 
   it("preserves valid resolution for current provider", () => {
     const onUpdate = vi.fn<OnUpdate>()
-    const data = baseTextToVideoData({ provider: "veo3", resolution: "1080p" })
+    const data = baseTextToVideoData({ provider: "veo3_lite", resolution: "1080p" })
     render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
       expect.objectContaining({ resolution: expect.anything() }),
@@ -1244,9 +1244,9 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
     expect(merged.duration).toBe(5)
   })
 
-  it("snaps invalid resolution to first valid for the current provider (veo3 480p → 720p)", () => {
+  it("snaps invalid resolution to first valid for the current provider (veo3_lite 480p → 720p)", () => {
     const onUpdate = vi.fn<OnUpdate>()
-    const data = baseGenerateVideoData({ provider: "veo3", resolution: "480p" })
+    const data = baseGenerateVideoData({ provider: "veo3_lite", resolution: "480p" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "720p" }))
   })
@@ -1258,9 +1258,9 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }))
   })
 
-  it("preserves resolution when valid for the current provider (veo3 + 1080p)", () => {
+  it("preserves resolution when valid for the current provider (veo3_lite + 1080p)", () => {
     const onUpdate = vi.fn<OnUpdate>()
-    const data = baseGenerateVideoData({ provider: "veo3", resolution: "1080p" })
+    const data = baseGenerateVideoData({ provider: "veo3_lite", resolution: "1080p" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
       expect.objectContaining({ resolution: expect.anything() }),
@@ -1524,7 +1524,7 @@ describe("GenerateVideoConfig / ImageToVideoConfig — frame handling fail-safe"
 
   it("clears frameDelivery on a model with no reference-image support (the lever does not exist)", () => {
     const onUpdate = vi.fn<OnUpdate>()
-    const data = baseGenerateVideoData({ provider: "veo3", frameDelivery: "reference" })
+    const data = baseGenerateVideoData({ provider: "kling-turbo", frameDelivery: "reference" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect("frameDelivery" in merged).toBe(true)
@@ -1556,7 +1556,7 @@ describe("GenerateVideoConfig / ImageToVideoConfig — frame handling fail-safe"
 
   it("leaves both fields alone when unset", () => {
     const onUpdate = vi.fn<OnUpdate>()
-    render(<GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData({ provider: "veo3" }))} />)
+    render(<GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData({ provider: "kling-turbo" }))} />)
     for (const [u] of onUpdate.mock.calls) {
       expect("frameFit" in u).toBe(false)
       expect("frameDelivery" in u).toBe(false)

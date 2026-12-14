@@ -134,7 +134,7 @@ describe("a named model is sent as its sibling for the lane taken", () => {
   })
 
   it("a named twin still wins over a saved model", async () => {
-    savedVideo = { model: "veo3.1" }
+    savedVideo = { model: "veo3_lite" }
     expect((await run("generate_video", { model: "happyhorse-i2v" })).hit!.body.provider).toBe("happyhorse")
     expect((await run("animate_image", { model: "happyhorse" })).hit!.body.provider).toBe("happyhorse-i2v")
   })
@@ -278,7 +278,7 @@ describe("every video generation model still reaches a lane that runs it", () =>
 
 describe("what worked before is unchanged", () => {
   it("a single-id model is sent as named on both verbs", async () => {
-    for (const model of ["seedance-2", "veo3.1", "kling-4", "wan-3"]) {
+    for (const model of ["seedance-2", "veo3_lite", "kling-4", "wan-3"]) {
       const t2v = (await run("generate_video", { model })).hit!
       expect(t2v.url).toBe("/v1/text-to-video")
       expect(t2v.body.provider).toBe(model)

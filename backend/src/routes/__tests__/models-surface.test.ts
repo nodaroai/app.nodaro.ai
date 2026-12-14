@@ -45,8 +45,8 @@ describe("GET /v1/models files every model under its own kind", () => {
       sections: { kind: string; families: { family: string; models: { id: string; kind?: string }[] }[] }[]
     }
     const idsOf = (kind: string) => body.sections.find((s) => s.kind === kind)?.families.flatMap((f) => f.models.map((m) => m.id)) ?? []
-    expect(idsOf("video")).toEqual(expect.arrayContaining(["veo3", "seedance-2-5", "wan-3"]))
-    expect(idsOf("image")).not.toEqual(expect.arrayContaining(["veo3"]))
+    expect(idsOf("video")).toEqual(expect.arrayContaining(["veo3_lite", "seedance-2-5", "wan-3"]))
+    expect(idsOf("image")).not.toEqual(expect.arrayContaining(["veo3_lite"]))
     expect(idsOf("image")).not.toContain("seedance-2-5")
     // A mixed vendor appears once per kind it ships.
     expect(body.sections.find((s) => s.kind === "video")?.families.map((f) => f.family)).toContain("Google")

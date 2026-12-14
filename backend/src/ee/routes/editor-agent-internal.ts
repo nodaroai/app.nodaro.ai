@@ -35,6 +35,8 @@ import { runsOn } from "../lib/editor-agent/run-kinds.js"
 import { editorAgentRuns, type RunStore } from "../lib/editor-agent/run-store.js"
 import { showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
+import { versionExists } from "../lib/editor-agent/project-reads.js"
+import { sessionVersionNumber, sessionVersionView } from "../lib/editor-agent/session-version.js"
 
 /**
  * The agent's side of an editor agent session (Cloud), reached ONLY by the
@@ -70,11 +72,16 @@ import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
  * (`shows_rate_limited`). One that carries an edit gets a batch id, as an
  * apply does, and waits as an apply does plus its gesture.
  *
- *   POST /v1/editor-agent/internal/sessions               { projectId?, clientName, agentName?, grant }
- *        → { sessionId, link, expiresAt, sessionExpiresAt, projectId, grant }
+ *   POST /v1/editor-agent/internal/sessions               { projectId?, version?, clientName, agentName?, grant }
+ *        → { sessionId, link, expiresAt, sessionExpiresAt, projectId, grant, version? }
+ *        (`version` only where `EDITOR_AGENT_FEATURES` lists `projects`, and only with `projectId`: a
+ *        version of that project, else 404 `version_not_found`; its link asks the person whether to
+ *        restore it. Elsewhere it is refused as a field the route does not know, 400.)
  *   GET  /v1/editor-agent/internal/sessions/:sid          → the session view (where runs are on, with
  *        `run`: the session's newest Edit with AI run `{ runId, state }` or null, and `personRun`:
- *        whether the person's own run is on in the tab; `editor-agent-internal-runs.ts`)
+ *        whether the person's own run is on in the tab; `editor-agent-internal-runs.ts`; where projects
+ *        are on and the session was opened on a version, with `version: { asked, outcome }`,
+ *        `session-version.ts`)
  *   POST /v1/editor-agent/internal/sessions/:sid/close    → { closed: true, alreadyEnded }
  *   POST /v1/editor-agent/internal/sessions/:sid/commands { kind, args } → { result, batchId?, requestId?, renamed? }
  *   PUT  /v1/editor-agent/internal/sessions/:sid/crew     (`editor-agent-internal-crew.ts`)
@@ -107,6 +114,8 @@ const KEPT_FOR_LATER = { keepBlankLetters: true }
 const createBody = z
   .object({ projectId: z.string().regex(PROJECT_REF_PATTERN).optional(), clientName: cleanedName(CLIENT_NAME_MAX, KEPT_FOR_LATER), agentName: cleanedName(AGENT_TITLE_MAX, KEPT_FOR_LATER).optional(), grant: z.enum(["read", "edit"]) })
   .strict()
+/** Where project reads are on: a session may be opened on a version of its project (`session-version.ts`). */
+const createBodyWithVersion = createBody.extend({ version: sessionVersionNumber.optional() }).strict()
 const closeBody = z.object({}).strict()
 
 /**
@@ -199,6 +208,8 @@ export interface EditorAgentInternalRouteDeps {
   runs?: RunStore
   /** Whether agent-started Edit with AI runs are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
   runsOn?: boolean
+  /** Whether project reads and sessions on a version are on; read from `EDITOR_AGENT_FEATURES` when the routes register, unless given. */
+  projectsOn?: boolean
 }
 
 export async function editorAgentInternalRoutes(app: FastifyInstance, deps: EditorAgentInternalRouteDeps = {}): Promise<void> {
@@ -207,6 +218,7 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
   const crewOn = deps.crew ?? editorAgentFeatureOn("crew")
   const withRuns = deps.runsOn ?? runsOn()
   const runs = () => deps.runs ?? editorAgentRuns()
+  const withProjects = deps.projectsOn ?? editorAgentFeatureOn("projects")
   // Frames cost the tab a render and this server storage: a tighter limit than other commands, asked only of frames.
   const framesLimit = app.createRateLimit({
     max: FRAMES_COMMANDS_PER_MINUTE,
@@ -224,7 +236,7 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       const agent = agentOf(req, reply)
       if (!agent) return reply
       const userId = agent.userId
-      const body = bodyOf(createBody, req, reply)
+      const body = bodyOf(withProjects ? createBodyWithVersion : createBody, req, reply)
       if (!body) return reply
       const base = toolsSiteBase()
       if (!base) return sendRefusal(reply, "not_available")
@@ -240,16 +252,26 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
         }
         projectId = id
       }
+      // A version of the project: only with one, and only one it has. Nothing is restored here: the link asks the person.
+      const asked = (body as { version?: number }).version
+      const version: number | null = typeof asked === "number" ? asked : null
+      if (version !== null) {
+        if (projectId === null) return sendRefusal(reply, "validation_error", { issue: "version: a version needs a projectId" })
+        const exists = await versionExists(projectId, version)
+        if (exists === "not_available") return sendRefusal(reply, "not_available")
+        if (!exists) return sendRefusal(reply, "version_not_found", { projectId, version })
+      }
       // Editing only when the connection's grant allows it; otherwise the session reads.
       const grant: Grant = body.grant === "edit" && agent.mayEdit ? "edit" : "read"
-      const created = await store().create({ userId, appId: agent.appId, clientName: body.clientName, agentName: body.agentName ?? null, grant, projectId })
+      const created = await store().create({ userId, appId: agent.appId, clientName: body.clientName, agentName: body.agentName ?? null, grant, projectId, ...(version !== null ? { version } : {}) })
       return reply.header("cache-control", "no-store").send({
         sessionId: created.sessionId,
-        link: agentLink(base, created.token, projectId),
+        link: agentLink(base, created.token, projectId, version),
         expiresAt: created.linkExpiresAt,
         sessionExpiresAt: created.expiresAt,
         projectId,
         grant,
+        ...(version !== null ? { version } : {}),
       })
     }),
   )
@@ -264,7 +286,9 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       if (!record) return reply
       const view = await store().view(record)
       // Where crews are off the view names none (one declared before they were turned off included).
-      const shown = crewOn ? view : withoutCrew(view)
+      // Where projects are on, a session opened on a version names it and what the person chose.
+      const versionShown = withProjects ? sessionVersionView(record) : null
+      const shown = { ...(crewOn ? view : withoutCrew(view)), ...(versionShown ? { version: versionShown } : {}) }
       if (!withRuns) return reply.header("cache-control", "no-store").send(shown)
       // Where runs are on: the session's newest run (still named the hour an ended session is kept), and whether the person's own run is on.
       const { newest, personRun } = await runs().sessionRuns(record.sessionId, { afterEnd: record.state === "ended" })

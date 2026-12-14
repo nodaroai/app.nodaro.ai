@@ -86,7 +86,7 @@ import {
   SEED_AUDIO_DUBBING_LANGUAGES,
   SEED_AUDIO_SEPARATION_ID,
 } from "@nodaro/shared/models"
-import { nodaroVideoUpscaleModeTierOf } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, nodaroVideoUpscaleModeTierOf } from "@nodaro/render-rules"
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
 import { isTopazVideoUpscaleProvider, nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode } from "@/lib/video-utility-estimate"
 import { upscaleFactorSnapPatch } from "@/lib/upscale-factor-snap"
@@ -698,7 +698,7 @@ const videoUpscaleProviderControl = (): QuickConfigControl => ({
 /** Extend Video model — mirrors video-configs.tsx `ExtendVideoConfig`: each
  *  row is an extension, locked on free credits as its lever says. */
 const extendVideoProviderControl = (): QuickConfigControl => ({
-  ...providerControl(EXTEND_VIDEO_MODELS, "veo-extend"),
+  ...providerControl(EXTEND_VIDEO_MODELS, EXTEND_VIDEO_DEFAULT_PROVIDER),
   options: (_data) => withFreeVideoLocks(toOptions(EXTEND_VIDEO_MODELS), (v, limits) => lockedVideoModel(limits, v, EXTEND_VIDEO_ROW_LOCK)),
 })
 /** video-upscale target resolution — Topaz's lever (the shared

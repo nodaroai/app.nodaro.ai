@@ -6,8 +6,8 @@ import { EditorProjectRefusal } from "../refusal.js"
 import { DIFF_MAX_OPS, boundedCompare } from "../heavy-jobs.js"
 import { MAX_INDEX_OPS, checkedPatch } from "../patch.js"
 import {
-  HEAVY_JOB_TIMEOUT_MS, HEAVY_WORKERS, HEAVY_WORKER_LIMITS,
-  __restartHeavyWorkersForTests, __setHeavyLimitsForTests, canonicalContent, patchedContent, versionContent, versionPatch,
+  HEAVY_JOB_TIMEOUT_MS, HEAVY_START_TIMEOUT_MS, HEAVY_STOP_MARGIN_MS, HEAVY_WAIT_MS, HEAVY_WORKERS, HEAVY_WORKER_LIMITS,
+  __restartHeavyWorkersForTests, heavyJobMaxMs, heavyJobWarmMaxMs, __setHeavyLimitsForTests, canonicalContent, patchedContent, versionContent, versionPatch,
 } from "../heavy.js"
 
 /**
@@ -49,6 +49,22 @@ describe("the heavy-work pool", () => {
     expect(HEAVY_WORKERS).toBe(2)
     expect(HEAVY_JOB_TIMEOUT_MS).toBe(10_000)
     expect(HEAVY_WORKER_LIMITS).toEqual({ maxOldGenerationSizeMb: 512 })
+  })
+
+  it("names the longest one job can keep a worker: its wait, a new worker's start-up, its run, and a stop margin", () => {
+    expect(HEAVY_STOP_MARGIN_MS).toBe(5_000)
+    expect(heavyJobMaxMs()).toBe(HEAVY_WAIT_MS + HEAVY_START_TIMEOUT_MS + HEAVY_JOB_TIMEOUT_MS + HEAVY_STOP_MARGIN_MS)
+    expect(heavyJobMaxMs()).toBe(55_000)
+    restore = __setHeavyLimitsForTests({ waitMs: 100, startTimeoutMs: 200, timeoutMs: 300, timeoutMsByKind: { agentRead: 400 }, stopMarginMs: 50 })
+    // Read from the limits in force, the longest run of any kind of job counted.
+    expect(heavyJobMaxMs()).toBe(100 + 200 + 400 + 50)
+  })
+
+  it("names the longest one job takes on a running worker: its wait for one and its run", () => {
+    expect(heavyJobWarmMaxMs()).toBe(HEAVY_WAIT_MS + HEAVY_JOB_TIMEOUT_MS)
+    expect(heavyJobWarmMaxMs()).toBe(20_000)
+    restore = __setHeavyLimitsForTests({ waitMs: 100, startTimeoutMs: 200, timeoutMs: 300, timeoutMsByKind: { agentRead: 400 } })
+    expect(heavyJobWarmMaxMs()).toBe(100 + 400)
   })
 
   it("canonicalises a save off the request thread", async () => {

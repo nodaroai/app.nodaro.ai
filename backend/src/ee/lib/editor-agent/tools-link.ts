@@ -48,8 +48,13 @@ export function toolsSiteBase(): string | null {
   return toolsSiteBaseFor(appBaseUrl(), config.TOOLS_SITE_URL)
 }
 
-/** `<base>/video/editor?cut=<project>#agent=<token>`, or with no `?cut` when the session names no project. */
-export function agentLink(base: string, token: string, projectId: string | null): string {
-  const query = projectId ? `?cut=${encodeURIComponent(projectId)}` : ""
+/**
+ * `<base>/video/editor?cut=<project>#agent=<token>`, or with no `?cut` when the
+ * session names no project. A session opened on a version of the project adds
+ * `&v=<number>` (not a secret: the page asks the person whether to restore it);
+ * the token stays in the fragment either way.
+ */
+export function agentLink(base: string, token: string, projectId: string | null, version: number | null = null): string {
+  const query = projectId ? `?cut=${encodeURIComponent(projectId)}${version !== null ? `&v=${version}` : ""}` : ""
   return `${base}/video/editor${query}#agent=${token}`
 }

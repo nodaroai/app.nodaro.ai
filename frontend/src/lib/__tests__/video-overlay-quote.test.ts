@@ -50,7 +50,7 @@ describe("the panel's base length (videoOverlayWireBaseSec): the quote's own rea
   })
 
   it("a base whose length is not known (a VEO extension): none, so no warning", () => {
-    const ext = { id: "ext", type: "extend-video", position: { x: 0, y: 0 }, data: { label: "ext", duration: 5 } } as unknown as WorkflowNode
+    const ext = { id: "ext", type: "extend-video", position: { x: 0, y: 0 }, data: { label: "ext", provider: "veo-extend", duration: 5 } } as unknown as WorkflowNode
     const nodes = [overlay, upload({ url: "https://m.test/b.mp4", duration: 10 }), ext]
     const wired = [{ id: "e1", source: "b", target: "ext", targetHandle: "video" }, { id: "e2", source: "ext", target: "x", targetHandle: "video" }] as WorkflowEdge[]
     expect(videoOverlayWireBaseSec(overlay, nodes, wired)).toBeNull()

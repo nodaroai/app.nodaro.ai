@@ -135,7 +135,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { UNIT_EXECUTORS } from "@/nodes/_generated/executors";
 import { createUnitExecKit } from "./unit-exec-kit";
 import { runGraph } from "./run-graph";
-import { cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, SCENE3D_BRIEF_MAX_CHARS, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, topazTargetFpsOf, trimVideoRunFields } from "@nodaro/render-rules";
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, carriedNodeSettings, SCENE3D_BRIEF_MAX_CHARS, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, pickSunoSeparateSource, runOutputTaskFields, topazTargetFpsOf, trimVideoRunFields } from "@nodaro/render-rules";
 import { overlayCompositionKey } from "@/lib/image-overlay-platform";
 import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES, effectiveAudioSyncReference, orderAudioSyncSources } from "@/lib/audio-sync";
 import { videoOverlayIssueText } from "@/lib/video-overlay-i18n";
@@ -6758,7 +6758,8 @@ function executeNodeCore(
   if (runType === "extend-video") {
     const evData = node.data as unknown as ExtendVideoData;
     // The provider the node runs as: a retired id (`seedance-2-extend`) runs as the model it became.
-    const runsAs = canonicalVideoProvider(evData.provider);
+    // A node naming no model runs the default (EXTEND_VIDEO_DEFAULT_PROVIDER), as on the server.
+    const runsAs = canonicalVideoProvider(evData.provider || EXTEND_VIDEO_DEFAULT_PROVIDER);
     const extendNegative = inputs.negativePrompt || evData.negativePrompt || undefined;
     // The prompt every prompt-taking branch sends: the manual prompt, the wired
     // cinematography hints and the identity lock, folded by the one step the
@@ -6904,7 +6905,7 @@ function executeNodeCore(
           kieTaskId,
           prompt: prompt || "",
           negativePrompt: extendNegative,
-          provider: evData.provider || "veo-extend",
+          provider: runsAs,
           model: evData.provider === "veo-extend" ? evData.model : undefined,
           quality: evData.provider === "runway-extend" ? evData.quality : undefined,
           seeds: evData.provider === "veo-extend" ? evData.seeds : undefined,

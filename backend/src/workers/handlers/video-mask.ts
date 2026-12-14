@@ -70,6 +70,7 @@ import {
 import { mergeRecoveredFace, pickLostFaces, steadyGapLimitFrames, steadyMaskPass, type SteadyPlan } from "../../providers/video/video-mask-steady.js"
 import { reportedMaskTracks, trackMaskRegions, type MaskTrackSeed } from "../../providers/video/video-mask-tracks.js"
 import { maskComposite } from "../../providers/video/mask-composite.js"
+import { maskCompositeHeadCoverOf } from "../../providers/video/mask-head-cover.js"
 import { eraseMaskVideo, type MaskEraseBoxInput } from "../../providers/video/mask-erase.js"
 import { maskOutlineHandlers } from "./mask-outline.js"
 import {
@@ -526,8 +527,10 @@ const handleMaskComposite: HandlerFn = async function handleMaskComposite(job, c
         : "Mask Composite needs a background video and a mask video.",
     )
   }
+  // The wide head cover, as the route took it (never with the face grow: the route refuses both).
+  const headCover = maskCompositeHeadCoverOf(data.headCover)
   // The audio the render carries (pixelate / blur / solid: always the background's), not the stored choice.
-  console.log(`[worker] mask-composite ${ctx.jobId} (fill ${settings.fill}, fit ${settings.backgroundFit}, audio ${maskCompositeEffectiveAudioSource(settings)}${settings.invertMask ? ", inverted" : ""})`)
+  console.log(`[worker] mask-composite ${ctx.jobId} (fill ${settings.fill}, fit ${settings.backgroundFit}, audio ${maskCompositeEffectiveAudioSource(settings)}${settings.invertMask ? ", inverted" : ""}${headCover ? `, wide head cover${headCover.tracks ? ` (${headCover.tracks.length} track seed(s))` : ""}` : ""})`)
   const result = await maskComposite({
     ...(usesForeground ? { foregroundUrl: data.foregroundUrl } : {}),
     backgroundUrl: data.backgroundUrl,
@@ -538,6 +541,8 @@ const handleMaskComposite: HandlerFn = async function handleMaskComposite(job, c
     billedUnits: data.billedUnits,
     // The face grow (an internal child's lever, routes/mask-composite.ts): absent, the render exactly as before.
     ...(typeof data.faceGrowPct === "number" && data.faceGrowPct > 0 ? { faceGrowPct: data.faceGrowPct } : {}),
+    // The wide head cover (an internal child's lever, routes/mask-composite.ts): absent, the render exactly as before.
+    ...(headCover ? { headCover } : {}),
     // The working copy (a child job's ask, honoured by routes/mask-composite.ts only): absent, the delivery encode.
     ...(data.workingCopy === true ? { workingCopy: true } : {}),
   })
@@ -549,6 +554,8 @@ const handleMaskComposite: HandlerFn = async function handleMaskComposite(job, c
       durationSec: result.durationSec,
       // Said only when the mask was grown: a worker from before never says it, so the caller can tell.
       ...(result.faceGrow ? { faceGrow: result.faceGrow } : {}),
+      // Said only when the heads were covered wide: likewise.
+      ...(result.headCover ? { headCover: result.headCover } : {}),
     })
   } finally {
     await cleanupWorkDir(dirname(result.outputPath))

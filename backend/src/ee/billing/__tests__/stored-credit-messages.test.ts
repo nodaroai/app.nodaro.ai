@@ -172,7 +172,7 @@ async function storedRefusals(): Promise<Record<string, string>> {
   out.model_tier = (await CreditsService.checkCreditsWithProfile(USER, FREE, "flux")).error ?? "(allowed)"
   invalidateModelPricingCache()
   h.tables.set("model_pricing", { data: { credit_cost: 5, is_enabled: true, tier_restriction: null }, error: null })
-  out.model_blocked = (await CreditsService.checkCreditsWithProfile(USER, FREE, "veo3.1")).error ?? "(allowed)"
+  out.model_blocked = (await CreditsService.checkCreditsWithProfile(USER, FREE, "gemini-omni-video:4k:8")).error ?? "(allowed)"
 
   out.check_free_video = (await CreditsService.checkCreditsWithProfile(USER, FREE, "kling-3.0", false, undefined, { video: { provider: "kling-3.0", duration: 5, resolution: "720p" } })).error ?? "(allowed)"
   for (const lock of FREE_VIDEO_LOCKS) out[`free_video_${lock.kind}`] = freeVideoLockMessage(lock)

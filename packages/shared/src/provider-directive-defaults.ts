@@ -1,4 +1,5 @@
 import type { ShotSpec } from "./scene-node-types.js"
+import { canonicalVideoProvider } from "./model-constants.js"
 
 /**
  * Provider-specific directive defaults. Architecture spec §5.14.
@@ -14,8 +15,7 @@ import type { ShotSpec } from "./scene-node-types.js"
  */
 export const PROVIDER_DIRECTIVE_DEFAULTS = {
   "seedance-2": { multishot: true, disable_internal_music: true, allow_sfx: true },
-  veo3: { reference_count: "auto" as const },
-  "veo3.1": { reference_count: "auto" as const },
+  veo3_lite: { reference_count: "auto" as const },
   kling: { reference_count: "auto" as const },
   "kling-3-omni": { reference_count: "auto" as const },
   "kling-turbo": { reference_count: "auto" as const },
@@ -39,9 +39,11 @@ export const PROVIDER_DIRECTIVE_DEFAULTS = {
  * `needs_music_suppression: true`).
  */
 export function mapShotIntentToProviderDirectives(
-  provider: string,
+  rawProvider: string,
   shotIntent: ShotSpec["shot_intent"],
 ): Record<string, unknown> {
+  // A retired model (RETIRED_VIDEO_PROVIDERS) takes the directives of the model it runs as.
+  const provider = canonicalVideoProvider(rawProvider) as string
   const directives: Record<string, unknown> = {
     ...(PROVIDER_DIRECTIVE_DEFAULTS[provider as keyof typeof PROVIDER_DIRECTIVE_DEFAULTS] ?? {}),
   }

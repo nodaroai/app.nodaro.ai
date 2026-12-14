@@ -103,6 +103,33 @@ export interface LaunchEvidence {
   mark(ownWords: boolean): ShortageMarked
 }
 
+/**
+ * The evidence of a launch run ONCE, with no retry around it (an ffprobe: it
+ * takes no ffmpeg slot, and its callers hold budgets of their own): its own
+ * words alone — the kernel's count is read only around a retried launch
+ * (`box-shortage.ts`). Its mark is what has a person read that the server is
+ * busy (`userFacingMessage`) instead of `spawn ffprobe EAGAIN`.
+ */
+export const OWN_WORDS_ONLY: LaunchEvidence = { mark: (ownWords) => (ownWords ? { resourceShortage: true } : {}) }
+
+/** How a failed launch ended, as Node's execFile / spawn error says it. */
+export interface LaunchFailure {
+  readonly killed?: boolean
+  readonly name?: string
+  readonly code?: unknown
+  readonly syscall?: unknown
+}
+
+/**
+ * The box's passing shortage, from a failed launch's full stderr or its spawn
+ * error — or, whatever the launch printed, from the kernel having just refused
+ * this container a process or a thread (`evidence`). Never a stopped launch.
+ */
+export function launchShortageMark(error: LaunchFailure, stderr: string | undefined, evidence: LaunchEvidence): ShortageMarked {
+  if (error.killed === true || error.name === "AbortError") return {}
+  return evidence.mark(stderrShowsShortage(stderr) || spawnShowsShortage(error))
+}
+
 export interface ShortageRetryDeps {
   readonly now: () => number
   readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>

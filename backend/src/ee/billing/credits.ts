@@ -1079,15 +1079,12 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedream-5-flash-i2i": 10,     // 1K / 2K flat (KIE size lever, no composites)
   // ── Video Generation (I2V / T2V) ──
   "minimax": 143,                 // (6s, 1080p)
-  "veo3": 1000,                    // (VEO 3.1 Quality)
-  "veo3.1": 150,                  // (VEO 3.1 Fast @ 720p)
-  "veo3.1:1080p": 170,            // (VEO 3.1 Fast @ 1080p)
+  // `veo3` (VEO 3.1 Quality) and `veo3.1` (VEO 3.1 Fast) were retired by KIE on
+  // 2026-12-09: their ids are priced as veo3_lite (RETIRED_VIDEO_PROVIDERS).
   "veo3_lite": 75,               // (VEO 3.1 Lite @ 720p)
   "veo3_lite:1080p": 90,         // (VEO 3.1 Lite @ 1080p)
   // Direct-4K generation (base 1080p → chained get-4k-video). Base cost, NO markup
   // (admin panel applies markup). KIE: ceil(KIE_cr/4). docs.kie.ai VEO 3.1 4K.
-  "veo3:4k": 1300,                // (VEO 3.1 Quality @ 4K — a 1080p generation plus the 4K upscale, so above the flat veo3)
-  "veo3.1:4k": 450,               // (VEO 3.1 Fast @ 4K)
   "veo3_lite:4k": 380,           // (VEO 3.1 Lite @ 4K)
   "kling": 280,                   // (10s no-audio fallback)
   // Kling 2.6 duration-tiered pricing (5s/10s, audio doubles cost)
@@ -6931,7 +6928,7 @@ function estimateNodeCredits(
   const measuredFor = (type: MeasuredInputStepType): WireSecOf => (sourceId) => wires.measuredSec(sourceId, measuredInputStepId(type, node.data?.provider))
   const nemotronWireSec: WireSecOf = (sourceId) => wires.measuredSec(sourceId, "nemotron", { voiceTakeAsMinimum: NEMOTRON_WIRE_READ_OPTIONS.voiceTakeAsMinimum })
   // A parameter node (Provider, Duration, a picker) is read, never run: no
-  // job, no charge. A Provider's data names a model ("veo3"), which the
+  // job, no charge. A Provider's data names a model ("veo3_lite"), which the
   // lookups below would otherwise price as a run of that model. The editor's
   // estimate already counts executable nodes only.
   if (PARAMETER_NODE_TYPES.has(node.type)) return 0

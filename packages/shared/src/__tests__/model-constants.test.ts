@@ -3,6 +3,7 @@ import {
   VIDEO_MODEL_CAPS,
   modelsForInputMode,
   preferredInputModeForModel,
+  videoModelCapsOf,
   seedance2AudioLimitSec,
   findSeedance2AudioOverLimit,
 } from "../model-constants.js"
@@ -48,13 +49,14 @@ describe("modelsForInputMode", () => {
   it("returns only kling-3-omni for multi_shot", () => {
     const models = modelsForInputMode("multi_shot")
     expect(models).toContain("kling-3-omni")
-    expect(models).not.toContain("veo3.1")
+    expect(models).not.toContain("veo3_lite")
     expect(models).not.toContain("hailuo-2.3-pro")
   })
 
-  it("returns veo3.1 and seedance-2 for video_continuation", () => {
+  it("returns seedance-2 for video_continuation, and no VEO (its Extend tiers are retired)", () => {
     const models = modelsForInputMode("video_continuation")
-    expect(models).toContain("veo3.1")
+    expect(models).not.toContain("veo3_lite")
+    expect(models).not.toContain("veo3.1")
     expect(models).toContain("seedance-2")
     expect(models).not.toContain("hailuo-2.3-pro")
   })
@@ -89,7 +91,14 @@ describe("preferredInputModeForModel", () => {
 
   it("returns undefined for an unregistered model so the caller keeps its default", () => {
     expect(preferredInputModeForModel("seedance-2-fast")).toBeUndefined()
-    expect(preferredInputModeForModel("veo3")).toBeUndefined()
+  })
+
+  it("reads a retired model (veo3.1, veo3) as the model it runs as", () => {
+    expect(videoModelCapsOf("veo3.1")).toBe(VIDEO_MODEL_CAPS["veo3_lite"])
+    expect(videoModelCapsOf("veo3")).toBe(VIDEO_MODEL_CAPS["veo3_lite"])
+    expect(videoModelCapsOf("does-not-exist")).toBeUndefined()
+    expect(videoModelCapsOf(undefined)).toBeUndefined()
+    expect(preferredInputModeForModel("veo3.1")).toBe(preferredInputModeForModel("veo3_lite"))
   })
 
   it("returns undefined for undefined input", () => {

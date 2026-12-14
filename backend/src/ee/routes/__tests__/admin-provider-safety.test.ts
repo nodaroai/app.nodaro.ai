@@ -104,7 +104,7 @@ describe("GET /v1/admin/provider-safety", () => {
     expect(lora.levers[0]!.options.find((o) => o.relation === "looser")!.lock).toBe("never-loosen")
     const kie = data.groups.find((g) => g.provider === "kie")!
     expect(kie.withoutLever.length).toBeGreaterThan(20)
-    expect(kie.withoutLever).toContain("veo3")
+    expect(kie.withoutLever).toContain("veo3_lite")
   })
 
   it("is admin only", async () => {

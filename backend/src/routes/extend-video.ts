@@ -66,7 +66,7 @@ import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { LTX_EXTEND_PER_SECOND_CREDIT_ID, catalogExtendCreditId, grokExtendCreditId, grokExtendSeconds, ltxExtendDurationSec, pixverseExtendQuality } from "@nodaro/shared/credits"
 import type { ConnectedReference, DescribedReference } from "@nodaro/shared/types"
 import { connectedReferenceSchema, describedReferenceSchema, DESCRIBED_REFERENCE_LIMIT } from "../lib/connected-reference-schema.js"
-import { SEEDANCE_EXTEND_4K_SOURCE_CODE, seedanceExtend4kSourceProblem } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, SEEDANCE_EXTEND_4K_SOURCE_CODE, seedanceExtend4kSourceProblem } from "@nodaro/render-rules"
 import { geminiOmniExtendAddedCreditId, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtendRateCreditId } from "@nodaro/render-rules"
 import { EXTEND_REFERENCE_IMAGE_PROVIDERS, extendSourceTooShortMessage, isTailRecipeProvider, tailRecipeSeconds, TAIL_RECIPES } from "../lib/extend-recipe.js"
 import { EXTEND_DURATION_MAX_SEC, EXTEND_DURATION_SECONDS, describeSeconds } from "../lib/extend-durations.js"
@@ -183,7 +183,7 @@ export function resolveExtendVideoIdentifier(body: Record<string, unknown> | und
   // A retired id is priced as the provider it runs as. A request's was already
   // rewritten by the app-wide hook; a direct caller gets the same answer
   // rather than the retired id's own (Seedance 2.0) price row.
-  const provider = canonicalVideoProvider(typeof body?.provider === "string" ? body.provider : "veo-extend")
+  const provider = canonicalVideoProvider(typeof body?.provider === "string" ? body.provider : EXTEND_VIDEO_DEFAULT_PROVIDER)
   if (provider === "veo-extend" && body?.model === "quality") {
     return "veo-extend:quality"
   }
@@ -248,7 +248,7 @@ const measuredSourcePictureSec = new WeakMap<FastifyRequest, number>()
  */
 export async function extendVideoComputeCredits(body: unknown, req: FastifyRequest): Promise<number | undefined> {
   const b = body as Record<string, unknown> | undefined
-  const provider = canonicalVideoProvider(typeof b?.provider === "string" ? b.provider : "veo-extend")
+  const provider = canonicalVideoProvider(typeof b?.provider === "string" ? b.provider : EXTEND_VIDEO_DEFAULT_PROVIDER)
   if (!isExtendChargedBySecondsSent(provider)) return undefined
   return sentChargedExtendBaseCredits({ provider, duration: b?.duration, resolution: b?.resolution, sourcePictureSec: measuredSourcePictureSec.get(req) })
 }

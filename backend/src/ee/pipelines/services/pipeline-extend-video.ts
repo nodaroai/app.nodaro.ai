@@ -30,7 +30,7 @@ export interface PipelineExtendVideoArgs {
   pipelineEntityId?: string
   userId: string
   /** KIE taskId of the prior VEO clip (output_data.kieTaskId on its jobs row).
-   *  Required for VEO 3.1 (`veo3` / `veo3.1`). Unused by the Seedance 2 path. */
+   *  Required for VEO 3.1 (`veo3_lite`). Unused by the Seedance 2 path. */
   priorClipKieTaskId?: string
   /** R2 URL of the prior clip — used by Seedance 2's `reference_video_urls`
    *  workaround. Required for `seedance-2` / `seedance-2-fast`. */
@@ -41,7 +41,7 @@ export interface PipelineExtendVideoArgs {
   priorLastFrameUrl?: string
   /** Motion / continuation prompt for the extended segment. */
   prompt: string
-  /** Video model — "veo3", "veo3.1" (VEO Extend), or "seedance-2" /
+  /** Video model — a VEO 3.1 id (VEO Extend), or "seedance-2" /
    *  "seedance-2-fast" (i2v + reference_video_urls workaround). */
   model: string
   /** Optional duration for the extended segment (Seedance 2 honours this;
@@ -165,10 +165,10 @@ export async function pipelineExtendVideo(
     })
   }
 
-  // Only VEO 3.1 (and its older "veo3" alias) are routed through VEO Extend.
+  // Only VEO 3.1 (`veo3_lite`, and the retired ids that run as it) is routed through VEO Extend.
   if (!model.startsWith("veo")) {
     throw new Error(
-      `pipelineExtendVideo: unsupported model '${model}' for Method 3 (only veo3 / veo3.1 / seedance-2 / seedance-2-fast are wired).`,
+      `pipelineExtendVideo: unsupported model '${model}' for Method 3 (only VEO 3.1 / seedance-2 / seedance-2-fast are wired).`,
     )
   }
 

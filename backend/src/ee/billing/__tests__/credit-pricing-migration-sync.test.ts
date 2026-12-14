@@ -350,6 +350,16 @@ const KNOWN_GHOST_IDENTIFIERS: ReadonlySet<string> = new Set([
   "seedance-2-extend:8s:1080p",
   "seedance-2-extend:12s:1080p",
   "seedance-2-extend:15s:1080p",
+  // ── veo3.1 (VEO 3.1 Fast) and veo3 (VEO 3.1 Quality) — retired 2026-12-09:
+  //    KIE serves VEO 3.1 Lite only; a stored "veo3.1" / "veo3" runs, and is
+  //    priced, as veo3_lite. Migration 951 deletes the rows; the older INSERTs
+  //    and UPDATEs (007, 017, 059, 100, 174, 221, 288, 452) stay on disk,
+  //    hence documented here. ──
+  "veo3",
+  "veo3:4k",
+  "veo3.1",
+  "veo3.1:1080p",
+  "veo3.1:4k",
   // ── Disabled / experimental providers ──
   "tangoflux",
   "musicgen",

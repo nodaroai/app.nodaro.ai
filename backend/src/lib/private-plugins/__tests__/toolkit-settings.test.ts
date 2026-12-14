@@ -392,6 +392,42 @@ describe("tk.settings: the mask step's model", () => {
   })
 })
 
+describe("tk.settings: the wide head cover", () => {
+  beforeEach(() => {
+    h.masking = null
+    h.motion = null
+    h.faceGrow = null
+    h.failed = false
+  })
+
+  it("answers it only to an engine that lists it, in any mode; to any other no key, so every head as found, never no masking", async () => {
+    h.masking = {
+      "nodaro-prism": { mode: "always", fill: "solid", headCover: "wide" },
+      "nodaro-pulse": { mode: "off", headCover: "wide" },
+    }
+    try {
+      setPluginSupports({ castSwap: { ...CS, maskFills: ["blur", "depth", "none", "solid"], headCovers: ["wide"] } } as never)
+      const masking = await buildToolkit().settings!.nodaroMotionMasking!()
+      expect(masking!["nodaro-prism"]).toEqual({ mode: "always", fill: "solid", headCover: "wide" })
+      expect(masking!["motion-pro"]).toEqual(masking!["nodaro-prism"])
+      expect(masking!["nodaro-pulse"]).toEqual({ mode: "off", headCover: "wide" })
+      // An engine from before it (or an empty list): the entry without the key, every head covered as found.
+      for (const castSwap of [{ ...CS, maskFills: ["blur", "depth", "none", "solid"] }, { ...CS, maskFills: ["blur", "depth", "none", "solid"], headCovers: [] }]) {
+        setPluginSupports({ castSwap } as never)
+        const older = await buildToolkit().settings!.nodaroMotionMasking!()
+        expect(older!["nodaro-prism"], JSON.stringify(castSwap)).toEqual({ mode: "always", fill: "solid" })
+        expect(older!["nodaro-pulse"]).toEqual({ mode: "off" })
+      }
+    } finally {
+      _resetPluginSupportsForTests()
+    }
+  })
+
+  it("the host says its Mask Composite takes the cover (capabilities.maskCompositeHeadCover)", () => {
+    expect(buildToolkit().capabilities?.maskCompositeHeadCover).toBe(true)
+  })
+})
+
 describe("tk.settings: the depth model size", () => {
   beforeEach(() => {
     h.masking = null

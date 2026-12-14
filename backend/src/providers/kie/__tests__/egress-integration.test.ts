@@ -90,7 +90,7 @@ describe("video create sites — full egress dimensions from the wire body (G9)"
     const seen: EgressCall[] = []
     setEgressDecorator({ decorate: (c: EgressCall) => { seen.push(c); return null } })
     try {
-      await new KieVideoProvider().textToVideo("a dog", "veo3", 8, "16:9", { resolution: "1080p" }, { modelKey: "veo3" })
+      await new KieVideoProvider().textToVideo("a dog", "veo3_lite", 8, "16:9", { resolution: "1080p" }, { modelKey: "veo3_lite" })
       const call = seen.find((c) => c.operation === "veo.generate")
       expect(call).toBeDefined()
       expect(call!.dimensions.resolution).toBe("1080p")
@@ -276,16 +276,16 @@ describe("runVeoTask — routes through the egress seam on the VEO endpoint", ()
       // Real signature: (model, prompt, imageUrls?, options?, reconcileOpts?).
       // OUR modelKey + the duration dimension ride the reconcileOpts (5th arg).
       await runVeoTask(
-        "veo3",
+        "veo3_lite",
         "a dog",
         undefined,
         { duration: 8 },
-        { modelKey: "veo3", dimensions: { duration: "8" } },
+        { modelKey: "veo3_lite", dimensions: { duration: "8" } },
       )
       const create = seen.find((c) => c.operation === "veo.generate")
       expect(create).toBeDefined()
       expect(create!.provider).toBe("kie")
-      expect(create!.modelKey).toBe("veo3")
+      expect(create!.modelKey).toBe("veo3_lite")
       expect(create!.dimensions).toEqual({ duration: "8" })
     } finally {
       clearEgressDecorator()

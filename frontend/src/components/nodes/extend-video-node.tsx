@@ -23,7 +23,7 @@ import { videoNodeSizing } from "./video-node-defaults"
 import { computeDeleteResultUpdates } from "@/lib/utils"
 import type { ExtendVideoData, WorkflowNode } from "@/types/nodes"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
-import { EXTEND_VIDEO_MODELS } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, EXTEND_VIDEO_MODELS } from "@nodaro/render-rules"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { extendVideoPricingUnits } from "@/lib/extend-video-estimate"
 import { useLocalizeOptionLabel } from "@/lib/i18n/labels"
@@ -53,7 +53,7 @@ function ExtendVideoNodeComponent({ id, data, selected }: NodeProps) {
   const [videoError, setVideoError] = useState(false)
   const localizeOption = useLocalizeOptionLabel()
   // The provider the node runs as: a retired id (`seedance-2-extend`) runs as the model it became.
-  const extendProvider = canonicalVideoProvider(nodeData.provider || "veo-extend")
+  const extendProvider = canonicalVideoProvider(nodeData.provider || EXTEND_VIDEO_DEFAULT_PROVIDER)
   // The model the node runs, named from its menu row ("Seedance 2.5", "VEO
   // Extend", …). The sentence adds "Extend" itself in every language ("Estender
   // com {provider}"), so a label that already ends in it is named without it.

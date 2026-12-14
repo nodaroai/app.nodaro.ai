@@ -1,8 +1,9 @@
-import { execFile } from "node:child_process"
+import { execFile, type ExecFileException } from "node:child_process"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
+import { OWN_WORDS_ONLY, launchShortageMark } from "../providers/video/ffmpeg-shortage-retry.js"
 
 /** Inspect a bounded, local copy only. Playlists, external URLs and MOV data
  * references cannot turn retention into a second download or filesystem reader. */
@@ -16,7 +17,11 @@ export async function probeRetainedVideo(body: Buffer): Promise<{
     const { stdout } = await promisify(execFile)("ffprobe", [
       "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm",
       "-show_entries", "format=format_name,duration:stream=codec_type,width,height,duration", "-of", "json", path,
-    ], { timeout: 30_000, maxBuffer: 128 * 1024 })
+    ], { timeout: 30_000, maxBuffer: 128 * 1024 }).catch((err: ExecFileException & { stderr?: unknown }) => {
+      // A probe the server could not start (no process free) reads as the server being busy, not `spawn ffprobe EAGAIN`.
+      const mark = launchShortageMark(err, typeof err.stderr === "string" ? err.stderr : undefined, OWN_WORDS_ONLY)
+      throw mark.resourceShortage ? Object.assign(new Error(err.message, { cause: err }), mark) : err
+    })
     const parsed = JSON.parse(stdout) as {
       format?: { format_name?: string; duration?: string };
       streams?: Array<{ codec_type?: string; width?: number; height?: number; duration?: string }>

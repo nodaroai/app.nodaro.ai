@@ -142,8 +142,10 @@ describe("stripe-config", () => {
       expect(FREE_TIER_RESTRICTIONS.dailyCreditCap).toBeNull()
     })
 
-    it("blockedModels includes veo3", () => {
-      expect(FREE_TIER_RESTRICTIONS.blockedModels).toContain("veo3")
+    it("blockedModels holds the 4K composites; the retired veo3 / veo3.1 left with their models", () => {
+      expect(FREE_TIER_RESTRICTIONS.blockedModels).toContain("gemini-omni-video:4k:8")
+      expect(FREE_TIER_RESTRICTIONS.blockedModels).not.toContain("veo3")
+      expect(FREE_TIER_RESTRICTIONS.blockedModels).not.toContain("veo3.1")
     })
 
     it("blocks the 4K tier of BOTH Gemini Omni SKUs (video + flash)", () => {

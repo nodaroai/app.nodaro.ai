@@ -44,6 +44,7 @@ import { useWorkflowStore, type PresentationViewMode, type PresentationSettings 
 import { useRepairedVideoStates } from "@/hooks/use-repaired-video"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
 import { appFieldValueOf, appOfferedValues } from "@/lib/app-left-out-choices"
+import { runningAllowedValues } from "@nodaro/shared/models"
 import type { WorkflowNode, PresentationDisplay, GeneratedResult } from "@/types/nodes"
 import {
   getInputNodes,
@@ -1406,7 +1407,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
                 }
               }}
               // An app's choices left out at publish are not offered (lib/app-left-out-choices.ts).
-              allowedValues={isFullscreen ? appOfferedValues(leftOutChoices, item.nodeId, dataKey, item.allowedValues, appFieldValueOf(nodes, presInputValues)) : item.allowedValues}
+              allowedValues={isFullscreen ? appOfferedValues(leftOutChoices, item.nodeId, dataKey, item.allowedValues, appFieldValueOf(nodes, presInputValues)) : runningAllowedValues(dataKey, item.allowedValues)}
               maxLength={item.maxLength}
               readOnly={inputsReadOnly ?? (isShareReadOnly || isRunning || isTerminal)}
               customLabel={customTitle}

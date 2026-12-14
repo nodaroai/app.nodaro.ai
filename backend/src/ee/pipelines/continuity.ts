@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { VIDEO_MODEL_CAPS } from "@nodaro/shared/models"
+import { videoModelCapsOf } from "@nodaro/shared/models"
 import type { SceneNodeData, ShotSpec, VideoCriticFrameMode } from "@nodaro/shared/pipeline"
 import { pipelineOwnedAssetUrlsById } from "../../lib/pipeline-asset-ownership.js"
 import { pipelineExtractFrame } from "./services/pipeline-extract-frame.js"
@@ -346,7 +346,7 @@ export async function allocateReferenceSlots(
   // passes the image model's higher cap); otherwise default to the VIDEO
   // model's maxReferenceImages (Stage 7 animate), or 1 when unknown.
   const budget =
-    args.maxReferences ?? VIDEO_MODEL_CAPS[sceneNodeData.video_model]?.maxReferenceImages ?? 1
+    args.maxReferences ?? videoModelCapsOf(sceneNodeData.video_model)?.maxReferenceImages ?? 1
 
   if (budget === 1 && slots.length > 1) {
     // 1-ref provider degradation. Continuity anchor wins, others dropped.

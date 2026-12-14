@@ -47,8 +47,8 @@ describe("a catalog model's name and description where the deployment hides its 
 
   it("leave a model that names no provider as written", () => {
     standProviderDetailsHidden(true)
-    expect(catalogModelLabel("veo3")).toBe(RAW("veo3").label)
-    expect(catalogModelDescription("veo3")).toBe(RAW("veo3").description)
+    expect(catalogModelLabel("veo3_lite")).toBe(RAW("veo3_lite").label)
+    expect(catalogModelDescription("veo3_lite")).toBe(RAW("veo3_lite").description)
   })
 
   it("name no hidden provider for any model", () => {
