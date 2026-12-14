@@ -67,9 +67,10 @@ async function listReply(scopes: readonly Scope[]): Promise<string> {
 /**
  * Each case runs with the editor agent features it names (EDITOR_AGENT_FEATURES):
  * none, as by default, unless its key ends in `+crew` (crews on), `+runs` (runs
- * on) or `+crew+runs` (both).
+ * on), `+crew+runs` (both), `+projects` (project reads on) or
+ * `+crew+runs+projects` (all three).
  */
-const CASES: ReadonlyArray<[key: string, cloud: boolean, scopes: readonly Scope[], features?: ReadonlyArray<"crew" | "runs">]> = [
+const CASES: ReadonlyArray<[key: string, cloud: boolean, scopes: readonly Scope[], features?: ReadonlyArray<"crew" | "runs" | "projects">]> = [
   ["cloud/every-scope", true, ALL_SCOPES],
   ["cloud/all", true, ALL_GRANTED],
   ["cloud/jobs", true, ["jobs:read"]],
@@ -86,6 +87,11 @@ const CASES: ReadonlyArray<[key: string, cloud: boolean, scopes: readonly Scope[
   ["cloud/all+runs", true, ALL_GRANTED, ["runs"]],
   ["community/every-scope+runs", false, ALL_SCOPES, ["runs"]],
   ["cloud/every-scope+crew+runs", true, ALL_SCOPES, ["crew", "runs"]],
+  // With project reads on, likewise: the two project tools join a Cloud grant that holds editor:read.
+  ["cloud/every-scope+projects", true, ALL_SCOPES, ["projects"]],
+  ["cloud/all+projects", true, ALL_GRANTED, ["projects"]],
+  ["community/every-scope+projects", false, ALL_SCOPES, ["projects"]],
+  ["cloud/every-scope+crew+runs+projects", true, ALL_SCOPES, ["crew", "runs", "projects"]],
 ]
 
 describe("tools/list — the whole reply, recorded per edition × grant", () => {
@@ -115,6 +121,11 @@ describe("tools/list — the whole reply, recorded per edition × grant", () => 
     expect(actual["community/every-scope+runs"]).toEqual(actual["community/every-scope"])
     expect(actual["cloud/every-scope+runs"]!.tools).toBe(actual["cloud/every-scope"]!.tools + 4)
     expect(actual["cloud/every-scope+crew+runs"]!.tools).toBe(actual["cloud/every-scope"]!.tools + 6)
+    // Project reads on likewise: the two project tools, nothing more.
+    expect(actual["cloud/all+projects"]).toEqual(actual["cloud/all"])
+    expect(actual["community/every-scope+projects"]).toEqual(actual["community/every-scope"])
+    expect(actual["cloud/every-scope+projects"]!.tools).toBe(actual["cloud/every-scope"]!.tools + 2)
+    expect(actual["cloud/every-scope+crew+runs+projects"]!.tools).toBe(actual["cloud/every-scope"]!.tools + 8)
     if (process.env.UPDATE_TOOL_LIST_WIRE === "1") {
       writeFileSync(FIXTURE_PATH, `${JSON.stringify(actual, null, 2)}\n`)
       return

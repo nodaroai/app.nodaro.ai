@@ -182,5 +182,51 @@
       "count": 570,
       "sha256": "73e2361a4f549b869b9a63f049df45bff7bb86d14558d9298c9b8b7de9682eeb"
     }
+  },
+  "cloud+crew+runs+projects": {
+    "initialize": {
+      "count": 1,
+      "sha256": "5b5f7112a4fd5f5da5ad6bf0595aea90e4aa93420bd3582a4760a9b159f72efb"
+    },
+    "resources": {
+      "count": 74,
+      "sha256": "b640d72d8c209b8bbfdb9ec70b879bcbd33de1da38dfbdc5198be81395ee34c2"
+    },
+    "calls 202": {
+      "count": 574,
+      "sha256": "e27e75085dc41c5b5f6ea9af7881753a6cc62d83dffda60f5910ee740e94a002"
+    },
+    "calls 400": {
+      "count": 574,
+      "sha256": "fc373969718f9421328f243d24fbb2266bc40fa2046b1cb53799736cd5b6909f"
+    },
+    "calls 402": {
+      "count": 574,
+      "sha256": "04d36a307cb4fd75731953a49fbf194b622dd13d9d4dc93e77d192462f8fe4a2"
+    },
+    "calls 403": {
+      "count": 574,
+      "sha256": "37cf09626bd48faada43e210b9c087043ae127d77c3a13d1eecc604211b0e984"
+    },
+    "calls 404": {
+      "count": 574,
+      "sha256": "242d52d10126760f6ae79bc48ed5433deb380feaa0197f23670ff717cfe9ae8c"
+    },
+    "calls 409": {
+      "count": 574,
+      "sha256": "857c15ed0aeb489ebd7811668ae090872ed4d3ab689aa010b3847a0182f21b97"
+    },
+    "calls 429": {
+      "count": 574,
+      "sha256": "e71adce688dd77b54cf06e0ff313ae6980713ed41e38768c28230f0b9170c23f"
+    },
+    "calls 500": {
+      "count": 574,
+      "sha256": "254be90354377358d4cb96ca114bdcf8aea6b8737bc940a4ed1e5d9cc34c5f3f"
+    },
+    "calls 503": {
+      "count": 574,
+      "sha256": "8061f9e0c893d9b15d422a1e32d361939e6c6f80f5c5d90bf3cc34b8fb135873"
+    }
   }
 }

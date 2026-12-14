@@ -4,7 +4,7 @@
 
 Every tool the Nodaro MCP server offers and every parameter it takes, read from the server's own input schemas. What each tool is for, and how the tools fit together, is in the [MCP Tool Reference](tools.md).
 
-This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md)).
+This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool or a parameter marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md)).
 
 A parameter written `a.b` is the field `b` of the object `a`, and `a[].b` is the field `b` of each item in the array `a`.
 
@@ -1732,6 +1732,16 @@ Needs `assets:read`.
 | `language` | string | yes | A language code the dub lists, or "source" for the original speech. From 2 to 10 characters. |
 | `format` | string |  | The file format. Default srt. One of `srt`, `vtt`. |
 
+## `get_editor_project`
+
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `projects`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `project_id` | string | yes | The project_id list_editor_projects answered. |
+| `version` | integer |  | Read this version's content instead of the saved project's. From 1 to 2147483647. |
+| `with_file` | boolean |  | Also return the project's file, every address removed. Default false. |
+
 ## `get_editor_session`
 
 Needs `editor:read` · Nodaro Cloud only.
@@ -2149,6 +2159,16 @@ Needs `assets:read`.
 |---|---|---|---|
 | `search` | string |  | Words that must all appear in the creature's name or description (any case). Use this when the user named one — do not page through the list hoping to find it. At most 200 characters. |
 | `limit` | integer |  | Max creatures to return (default 50, max 100). From 1 to 100. |
+
+## `list_editor_projects`
+
+Needs `editor:read` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `projects`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `limit` | integer |  | Projects on a page. Default 20. From 1 to 50. |
+| `before` | string |  | The next_before the previous page answered, exactly as answered. At most 120 characters. |
+| `name_contains` | string |  | Only projects whose name holds this text, case ignored. From 1 to 120 characters. |
 
 ## `list_favorites`
 
@@ -2625,6 +2645,7 @@ Needs `editor:read` · Nodaro Cloud only.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `project_id` | string |  | The editor project to open (the cut value in the editor's address). |
+| `version` | integer |  | A version of project_id to continue from: the link asks the person to restore it. From 1 to 2147483647. Only where `EDITOR_AGENT_FEATURES` lists `projects`. |
 
 ## `overlay_images`
 

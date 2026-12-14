@@ -36,6 +36,8 @@ const EDITOR_SESSION_TOOLS = [
   "editor_get_run",
   "editor_answer_run",
   "editor_stop_run",
+  "list_editor_projects",
+  "get_editor_project",
 ]
 
 async function invokerWith(scopes: readonly Scope[], clientName: string) {
@@ -43,10 +45,10 @@ async function invokerWith(scopes: readonly Scope[], clientName: string) {
 }
 
 describe("the Copilot and the editor-session tools", () => {
-  // Crews and runs on (EDITOR_AGENT_FEATURES=crew,runs), so the crew, show and run tools are there to be withheld too.
+  // Crews, runs and project reads on (EDITOR_AGENT_FEATURES=crew,runs,projects), so the crew, show, run and project tools are there to be withheld too.
   const featuresBefore = config.EDITOR_AGENT_FEATURES
   beforeAll(() => {
-    config.EDITOR_AGENT_FEATURES = ["crew", "runs"]
+    config.EDITOR_AGENT_FEATURES = ["crew", "runs", "projects"]
   })
   afterAll(() => {
     config.EDITOR_AGENT_FEATURES = featuresBefore

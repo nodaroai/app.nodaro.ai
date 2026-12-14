@@ -177,6 +177,22 @@ describe("tools offered only with an editor agent feature (EDITOR_AGENT_FEATURES
     expect(block).toContain("§ Only where the deployment's [`EDITOR_AGENT_FEATURES`](../deployment.md) lists `runs`")
   })
 
+  it("a parameter taken only with a feature, on a tool offered without it, says which feature in its row; the tool itself stays unmarked", () => {
+    const withParam: ToolSurface = {
+      ...surface("cloud", {
+        open_editor_session: [{ all: ["workflows:read"] }, { project_id: z.string().optional().describe("The project."), version: z.number().int().min(1).optional().describe("A version.") }],
+      }),
+      features: ["crew", "runs", "projects"],
+    }
+    withParam.tools.open_editor_session!.paramFeatures = { version: ["projects"] }
+    const doc = renderToolParametersDoc(withParam, none)
+    expect(doc).toContain("a tool or a parameter marked **only where `EDITOR_AGENT_FEATURES` lists** a feature")
+    expect(doc).toContain("## `open_editor_session`\n\nNeeds `workflows:read` · Nodaro Cloud only.\n")
+    expect(doc).toContain("| `version` | integer |  | A version. At least 1. Only where `EDITOR_AGENT_FEATURES` lists `projects`. |")
+    expect(doc).toContain("| `project_id` | string |  | The project. |")
+    expect(renderScopesBlock(withParam, none)).not.toMatch(/[‡§]|EDITOR_AGENT_FEATURES/)
+  })
+
   it("a surface whose tools need no feature renders exactly as before: no mark, no legend, the old intro", () => {
     expect(renderScopesBlock(cloud, community)).not.toMatch(/[‡§]|EDITOR_AGENT_FEATURES/)
     expect(renderToolParametersDoc(cloud, community)).not.toMatch(/EDITOR_AGENT_FEATURES|editor agent feature/)

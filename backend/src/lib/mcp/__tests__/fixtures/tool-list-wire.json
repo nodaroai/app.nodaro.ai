@@ -68,5 +68,25 @@
     "tools": 285,
     "bytes": 619914,
     "sha256": "ac82ce663a3067b48cc7fd631dd94b2c4a4d55d86620d8e2e7a2257c9c6640be"
+  },
+  "cloud/every-scope+projects": {
+    "tools": 281,
+    "bytes": 609645,
+    "sha256": "b9e18afdf7402377f0aafe463a45b000ef90e96556947673c4ff14a79d1ee275"
+  },
+  "cloud/all+projects": {
+    "tools": 262,
+    "bytes": 584290,
+    "sha256": "4dbf1ca26d48195e717e3a408b4f3328dfbfd4446e5dc8662aab045630b600f3"
+  },
+  "community/every-scope+projects": {
+    "tools": 204,
+    "bytes": 468906,
+    "sha256": "70cad90084e01f77d70d1a7befacf59b7374cfec7982490e81d586a3e10c4f4a"
+  },
+  "cloud/every-scope+crew+runs+projects": {
+    "tools": 287,
+    "bytes": 624018,
+    "sha256": "af64161bce664980f61aad34e51a90fc996be9eb337b70c0ebfee4af4d56bdfe"
   }
 }

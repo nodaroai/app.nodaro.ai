@@ -28,10 +28,12 @@ function featuresIn(surface: ToolSurface): string[] {
 /** A feature's footnote mark: one of FEATURE_MARKS, then numbered. */
 const featureMark = (index: number): string => FEATURE_MARKS[index] ?? `‡${index + 1}`
 
-/** Where a tool exists only with editor agent features on: the sentence the docs say it in. */
+/** Where a tool, or a parameter of one, exists only with editor agent features on: the sentence the docs say it in. */
 function featuresText(features: readonly string[]): string {
   return `only where \`EDITOR_AGENT_FEATURES\` lists ${features.map(code).join(" and ")}`
 }
+
+const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** A `<` that does not open a price figure's invisible `<!-- credits: <id> -->` (`lib/mcp/tools/_credit-hint.ts`). */
 const LT_OUTSIDE_PRICE_ANNOTATION = /<(?!!--\s*credits(?:-rate)?:[^>]*-->)/g
@@ -274,8 +276,8 @@ export function renderToolParametersDoc(cloud: ToolSurface, community: ToolSurfa
     "",
     "Every tool the Nodaro MCP server offers and every parameter it takes, read from the server's own input schemas. What each tool is for, and how the tools fit together, is in the [MCP Tool Reference](tools.md).",
     "",
-    featuresIn(cloud).length
-      ? "This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md))."
+    featuresIn(cloud).length || Object.values(cloud.tools).some((tool) => tool.paramFeatures)
+      ? "This page shows Nodaro Cloud with every scope granted and every editor agent feature on. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs, and a tool or a parameter marked **only where `EDITOR_AGENT_FEATURES` lists** a feature is offered only by a deployment that turns that feature on (none is on by default; see [Deployment](../deployment.md))."
       : "This page shows Nodaro Cloud with every scope granted. A client sees only the tools its scopes allow (see [Scopes](tools.md#scopes)), and tools marked **Nodaro Cloud only** are not offered by self-hosted Community and Business installs.",
     "",
     "A parameter written `a.b` is the field `b` of the object `a`, and `a[].b` is the field `b` of each item in the array `a`.",
@@ -290,7 +292,8 @@ export function renderToolParametersDoc(cloud: ToolSurface, community: ToolSurfa
     const rows: Row[] = []
     const required = new Set((tool.input.required ?? []) as string[])
     for (const [param, schema] of Object.entries((tool.input.properties ?? {}) as Record<string, Json>)) {
-      collectRows(param, schema, required.has(param), 0, rows)
+      const features = tool.paramFeatures?.[param]
+      collectRows(param, schema, required.has(param), 0, rows, features?.length ? `${capitalized(featuresText(features))}.` : undefined)
     }
     if (!rows.length) {
       lines.push("No parameters.")

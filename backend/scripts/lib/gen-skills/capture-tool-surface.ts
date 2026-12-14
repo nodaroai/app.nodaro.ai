@@ -129,43 +129,74 @@ async function gateOf(tool: string): Promise<ToolGate> {
   return { any }
 }
 
-/** The tools registered for every scope while only `features` of the editor agent features are on. */
-async function toolsWithFeatures(features: readonly string[]): Promise<Set<string>> {
+/** The tools registered for every scope while only `features` of the editor agent features are on: each with its top-level parameters. */
+async function toolsWithFeatures(features: readonly string[]): Promise<Map<string, Set<string>>> {
   const on = config.EDITOR_AGENT_FEATURES
   config.EDITOR_AGENT_FEATURES = [...features] as typeof on
   try {
-    return new Set((await captureMcpToolSchemas(ALL_SCOPES)).map((t) => t.name))
+    return new Map((await captureMcpToolSchemas(ALL_SCOPES)).map((t) => [t.name, new Set(Object.keys(t.inputSchema))]))
   } finally {
     config.EDITOR_AGENT_FEATURES = on
   }
 }
 
+/** What a tool, and each of its parameters, is offered only with. */
+interface FeatureNeeds {
+  tools: Map<string, string[]>
+  /** Tool → parameter → features: a parameter of a tool offered without them that exists only with them. */
+  params: Map<string, Map<string, string[]>>
+}
+
 /**
- * The editor agent features each tool is offered only with, read off the
- * registrations as the scope gates are: a feature whose withholding hides a
- * tool is one it needs. Every tool missing with all of them off must need at
- * least one, or the generation fails rather than documenting it as always
- * offered.
+ * The editor agent features each tool, and each parameter of a tool, is
+ * offered only with, read off the registrations as the scope gates are: a
+ * feature whose withholding hides a tool, or one of its parameters, is one it
+ * needs. Every tool missing with all of them off, and every parameter missing
+ * from a tool there, must need at least one, or the generation fails rather
+ * than documenting it as always offered.
  */
-async function featuresByTool(names: readonly string[]): Promise<Map<string, string[]>> {
+async function featureNeeds(tools: ReadonlyMap<string, ReadonlySet<string>>): Promise<FeatureNeeds> {
   const on = [...config.EDITOR_AGENT_FEATURES]
-  const needs = new Map<string, string[]>()
+  const needs: FeatureNeeds = { tools: new Map(), params: new Map() }
+  const add = <K>(map: Map<K, string[]>, key: K, feature: string) => map.set(key, [...(map.get(key) ?? []), feature])
   for (const feature of on) {
     const without = await toolsWithFeatures(on.filter((f) => f !== feature))
-    for (const name of names) if (!without.has(name)) needs.set(name, [...(needs.get(name) ?? []), feature])
+    for (const [name, params] of tools) {
+      const kept = without.get(name)
+      if (!kept) {
+        add(needs.tools, name, feature)
+        continue
+      }
+      for (const param of params) {
+        if (kept.has(param)) continue
+        const byParam = needs.params.get(name) ?? new Map<string, string[]>()
+        needs.params.set(name, add(byParam, param, feature))
+      }
+    }
   }
   const none = await toolsWithFeatures([])
-  const unexplained = names.filter((name) => !none.has(name) && !needs.has(name))
+  const unexplained = [...tools.keys()].filter((name) => !none.has(name) && !needs.tools.has(name))
   if (unexplained.length) throw new Error(`${unexplained.join(", ")}: offered only with editor agent features on, but no single feature hides it`)
+  const unexplainedParams = [...tools].flatMap(([name, params]) => {
+    const kept = none.get(name)
+    return kept ? [...params].filter((param) => !kept.has(param) && !needs.params.get(name)?.has(param)).map((param) => `${name}.${param}`) : []
+  })
+  if (unexplainedParams.length) throw new Error(`${unexplainedParams.join(", ")}: taken only with editor agent features on, but no single feature hides it`)
   return needs
 }
 
 const all = [...(await captureMcpToolSchemas(ALL_SCOPES))].sort((a, b) => a.name.localeCompare(b.name))
-const features = await featuresByTool(all.map((t) => t.name))
+const needs = await featureNeeds(new Map(all.map((t) => [t.name, new Set(Object.keys(t.inputSchema))])))
 const surface: ToolSurface = { edition, scopes: [...ALL_SCOPES], features: [...config.EDITOR_AGENT_FEATURES], tools: {} }
 for (const tool of all) {
-  const needs = features.get(tool.name)
-  surface.tools[tool.name] = { gate: await gateOf(tool.name), input: inputJsonSchema(tool.inputSchema), ...(needs ? { features: needs } : {}) }
+  const features = needs.tools.get(tool.name)
+  const params = needs.params.get(tool.name)
+  surface.tools[tool.name] = {
+    gate: await gateOf(tool.name),
+    input: inputJsonSchema(tool.inputSchema),
+    ...(features ? { features } : {}),
+    ...(params ? { paramFeatures: Object.fromEntries(params) } : {}),
+  }
 }
 
 writeFileSync(outPath, JSON.stringify(surface))
