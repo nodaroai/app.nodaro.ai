@@ -106,9 +106,12 @@ export function videoFaceMeshPartsOfLayers(
  * landmark model in place of the basic one; the lines' colours and widths are 2026-11-01's. 2026-11-03: a face gets
  * lines only when it is found in at least 3 frames of its track (found faces
  * at the same place in frames at most 2 apart): one found in a frame or two
- * is never drawn.
+ * is never drawn. 2026-12-14: with a mask, a feature something in front of
+ * the face covers (a hand or a microphone over the mouth, a hand over an eye)
+ * is left out: its lip outline, or an eye's outline and its iris; a face whose
+ * features are all in view draws exactly as before.
  */
-export const VIDEO_FACE_MESH_RECIPE = "2026-11-03"
+export const VIDEO_FACE_MESH_RECIPE = "2026-12-14"
 
 const VIDEO_FACE_MESH_BUCKETS_SEC = [5, 10, 15, 30, 60, 120, 300] as const
 
@@ -138,7 +141,12 @@ export interface VideoFaceMeshRequest {
   readonly videoUrl: string
   /** The clip the lines are DRAWN on (default `videoUrl`). Same frame count. */
   readonly drawOnUrl?: string
-  /** A mask video (white = covered, same frame count): only faces whose box centre lies inside it are drawn. */
+  /**
+   * A mask video of the heads (white = covered, same frame count): only faces
+   * whose box centre lies inside it are drawn, and a face's lip outline, or an
+   * eye's outline and its iris, is left out where most of it lies outside the
+   * mask (something in front of the face covers it).
+   */
   readonly maskUrl?: string
   /** Draw only faces at least this % of the frame's height (default 0 = off). */
   readonly minFaceHeightPct?: number
@@ -187,6 +195,18 @@ export interface VideoFaceMeshOutput {
   readonly framesWithFaces: number
   /** Faces drawn, summed over the frames (0 = nothing drawn; the clip comes back as it was sent). */
   readonly facesDrawn: number
+  /**
+   * Frames where a face's lip outline was left out because something in front
+   * of the face (a hand, a microphone) covers its mouth, judged against the
+   * mask. Present only for a request with `maskUrl` that draws the lips.
+   */
+  readonly framesWithLipsCovered?: number
+  /**
+   * Frames where a face's eye outline, and its iris, was left out because
+   * something in front of the face covers that eye. Present only for a
+   * request with `maskUrl` that draws the eyes or the irises.
+   */
+  readonly framesWithEyesCovered?: number
   /** The map the lines were coloured from (a request with `depthUrl`); absent = gray tones of the pixel under them. */
   readonly colormap?: VideoDepthColormap
   /** What was drawn when it was not the full mesh (a request with `parts` `"features"` or `"mouth"`); absent = the full mesh. */

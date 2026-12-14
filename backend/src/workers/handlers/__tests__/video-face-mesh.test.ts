@@ -85,6 +85,26 @@ describe("handleVideoFaceMesh", () => {
     expect(mocks.cleanupWorkDir).toHaveBeenCalledWith("/w")
   })
 
+  it("the frames where a covered mouth's or eye's lines were left out: answered beside the counts when the drawer judged them, absent otherwise", async () => {
+    mocks.drawFaceMeshVideo.mockResolvedValue({
+      outputPath: "/w/face-mesh.mp4", width: 720, height: 1280, frames: 505, framesWithFaces: 491, facesDrawn: 841,
+      framesWithLipsCovered: 120, framesWithEyesCovered: 0, cpuMs: 20_000,
+    })
+    await handleVideoFaceMesh(job({ videoUrl: "https://x/clip.mp4", maskUrl: "https://x/mask.mp4", parts: "features" }), ctx)
+    expect(mocks.markJobCompleted.mock.calls[0]![1].output_data).toEqual({
+      videoUrl: "https://r2/mesh.mp4", thumbnailUrl: "https://r2/thumb.jpg",
+      width: 720, height: 1280, frames: 505, framesWithFaces: 491, facesDrawn: 841,
+      framesWithLipsCovered: 120, framesWithEyesCovered: 0, parts: "features", recipe: VIDEO_FACE_MESH_RECIPE,
+    })
+    // Judged for the lips alone (the lip outline drawn): only that count.
+    mocks.drawFaceMeshVideo.mockResolvedValue({
+      outputPath: "/w/face-mesh.mp4", width: 720, height: 1280, frames: 505, framesWithFaces: 491, facesDrawn: 841, framesWithLipsCovered: 7, cpuMs: 20_000,
+    })
+    await handleVideoFaceMesh(job({ videoUrl: "https://x/clip.mp4", maskUrl: "https://x/mask.mp4", parts: "mouth" }), ctx)
+    expect(mocks.markJobCompleted.mock.calls[1]![1].output_data).toMatchObject({ framesWithLipsCovered: 7 })
+    expect(mocks.markJobCompleted.mock.calls[1]![1].output_data).not.toHaveProperty("framesWithEyesCovered")
+  })
+
   it("no drawOnUrl (or the same clip): drawn on the clip itself, downloaded once; no zone = null", async () => {
     await handleVideoFaceMesh(job({ videoUrl: "https://x/clip.mp4", drawOnUrl: "https://x/clip.mp4", zone: null }), ctx)
     expect(mocks.downloadFile).toHaveBeenCalledTimes(1)

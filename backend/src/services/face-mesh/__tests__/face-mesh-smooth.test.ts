@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { FaceMeshTracker, OneEuroFilter, boxIou, faceScale, matchFaceBoxes } from "../face-mesh-smooth.js"
 import { FACE_MESH_VISIBILITY, edgeVisibility } from "../face-mesh-visibility.js"
 import { CONTOUR_EDGES } from "../face-mesh-draw.js"
+import { FACE_MESH_COVER, type FaceMeshFeatureSight } from "../face-mesh-covered.js"
 import { turnedFace } from "./face-3d.fixture.js"
 
 describe("OneEuroFilter", () => {
@@ -185,5 +186,67 @@ describe("FaceMeshTracker.track: the depths and what the face hides, held steady
     t.track([], contours)
     const again = meshed(60)
     expect(t.track([again], contours)[0]!.visibility).toEqual(contours(again.points, again.depth))
+  })
+})
+
+describe("FaceMeshTracker.track: which features are covered, held steady so a line never flickers off for a frame", () => {
+  const box = { x: 0.4, y: 0.3, w: 0.2, h: 0.4 }
+  const face = turnedFace(0, { height: 300 })
+  /** One frame of the face with its features' answers in that frame. */
+  const meshed = (sight?: FaceMeshFeatureSight) => ({ box, points: face.points, ...(sight ? { sight } : {}) })
+  const seen = { lips: 1, leftEye: 1, rightEye: 1 }
+  const lipsCovered = { lips: 0, leftEye: 1, rightEye: 1 }
+  /** What `track` answers frame by frame at `fps` for the answers given. */
+  const run = (sights: FaceMeshFeatureSight[], fps = 30) => {
+    const t = new FaceMeshTracker(fps)
+    return sights.map((s) => t.track([meshed(s)])[0]!.covered)
+  }
+
+  it("no sight carried (no mask): no covered answered, and the points are exactly as before", () => {
+    const [plain] = new FaceMeshTracker(30).track([meshed()])
+    expect(plain).not.toHaveProperty("covered")
+    const a = new FaceMeshTracker(30)
+    const b = new FaceMeshTracker(30)
+    for (let i = 0; i < 10; i++) {
+      const shimmer = face.points.map((v) => v + (i % 2 === 0 ? 0.5 : -0.5))
+      const [withSight] = a.track([{ box, points: shimmer, sight: i % 3 === 0 ? lipsCovered : seen }])
+      const [without] = b.track([{ box, points: shimmer }])
+      expect(withSight!.points).toEqual(without!.points)
+    }
+  })
+
+  it("every feature in view: nothing covered, on every frame", () => {
+    expect(run(Array.from({ length: 30 }, () => seen))).toEqual(Array.from({ length: 30 }, () => []))
+  })
+
+  it("a new face covered from its first frame is left out at once", () => {
+    expect(run([lipsCovered, lipsCovered])).toEqual([["lips"], ["lips"]])
+  })
+
+  it(`one frame read covered among frames in view (a mask's flicker) leaves nothing out, at ${24} fps and up`, () => {
+    for (const fps of [24, 25, 30, 60]) {
+      const frames = [...Array.from({ length: 10 }, () => seen), lipsCovered, ...Array.from({ length: 10 }, () => seen)]
+      expect(run(frames, fps).every((c) => c!.length === 0), `${fps} fps`).toBe(true)
+    }
+  })
+
+  it(`covered from a frame on: left out from its second covered frame at 30 fps (held under ${FACE_MESH_COVER.coveredBelow}), drawn again from its second frame back in view`, () => {
+    const frames = [...Array.from({ length: 10 }, () => seen), ...Array.from({ length: 10 }, () => lipsCovered), ...Array.from({ length: 10 }, () => seen)]
+    const out = run(frames, 30)
+    expect(out.map((c) => (c!.includes("lips") ? 1 : 0)).join("")).toBe("0".repeat(11) + "1".repeat(10) + "0".repeat(9))
+    // The eyes, in view throughout, are never left out.
+    expect(out.some((c) => c!.includes("leftEye") || c!.includes("rightEye"))).toBe(false)
+  })
+
+  it("only the features carried are answered, in the features' order", () => {
+    expect(run([{ rightEye: 0, lips: 0 }])).toEqual([["lips", "rightEye"]])
+    expect(run([{ lips: 1 }])).toEqual([[]])
+  })
+
+  it("a face not drawn in a frame is forgotten: drawn again, its answers start afresh", () => {
+    const t = new FaceMeshTracker(30)
+    for (let i = 0; i < 10; i++) t.track([meshed(seen)])
+    t.track([])
+    expect(t.track([meshed(lipsCovered)])[0]!.covered).toEqual(["lips"])
   })
 })

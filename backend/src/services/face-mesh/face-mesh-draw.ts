@@ -24,6 +24,10 @@
  * face's far side is left out, and a line slipping behind the cheek or the
  * nose is drawn fainter as it goes (`CONTOUR_FADE_LEVELS`); an iris fades as
  * its eye's outline does. With the contours off nothing is left out.
+ * Whatever is drawn, a feature something in front of the face covers (a hand
+ * or a microphone over the mouth, given each face's `covered`,
+ * `face-mesh-covered.ts`) is left out: the lip outline, or an eye's outline
+ * and its iris.
  * No colour of their own (decided by the admin 2026-11-01: a video model
  * copied the former blue / green lines into its result): every line is a tone
  * of the picture under it (`lineTone`) — the wireframe × 0.6, the outlines
@@ -51,6 +55,7 @@ import sharp from "sharp"
 import { FACE_MESH_VISIBILITY } from "./face-mesh-visibility.js"
 import { FACE_MESH_POINTS } from "./face-mesh-model.js"
 import { irisSvg } from "./face-mesh-irises.js"
+import { hiddenPointsOf, type FaceMeshFeature } from "./face-mesh-covered.js"
 import {
   MESH_EDGES,
   layerSetOf,
@@ -179,10 +184,12 @@ export const CONTOUR_FADE_LEVELS = 8
 
 const r1 = (v: number): string => (Math.round(v * 10) / 10).toString()
 
-function pathOf(edges: Uint16Array, px: Float64Array, dx: number, dy: number): string {
+/** `edges` as one path; an edge whose first point is `hidden` (a covered feature's, `hiddenPointsOf`) is left out. */
+function pathOf(edges: Uint16Array, px: Float64Array, dx: number, dy: number, hidden?: Uint8Array): string {
   let d = ""
   for (let i = 0; i < edges.length; i += 2) {
     const a = edges[i]!, b = edges[i + 1]!
+    if (hidden?.[a]) continue
     d += `M${r1(px[2 * a]! - dx)} ${r1(px[2 * a + 1]! - dy)}L${r1(px[2 * b]! - dx)} ${r1(px[2 * b + 1]! - dy)}`
   }
   return d
@@ -195,14 +202,16 @@ const levelOf = (v: number | undefined): number => Math.round(Math.min(1, Math.m
  * those edges starting at edge `from` of the layout: `d` for each strength
  * level, index `CONTOUR_FADE_LEVELS` the whole lines. Each edge's pieces at
  * one level in a row are one segment, so an edge drawn whole is its own
- * "M a L b", exactly as `pathOf` draws it.
+ * "M a L b", exactly as `pathOf` draws it. An edge whose first point is
+ * `hidden` is left out, as `pathOf` leaves it out (its pieces keep their place).
  */
-function fadingPathsOf(edges: Uint16Array, visibility: ArrayLike<number>, from: number, px: Float64Array, dx: number, dy: number): string[] {
+function fadingPathsOf(edges: Uint16Array, visibility: ArrayLike<number>, from: number, px: Float64Array, dx: number, dy: number, hidden?: Uint8Array): string[] {
   const pieces = FACE_MESH_VISIBILITY.pieces
   const d: string[] = Array.from({ length: CONTOUR_FADE_LEVELS + 1 }, () => "")
   const at = (a: number, b: number, t: number, k: 0 | 1): number => (t === 0 ? px[2 * a + k]! : t === 1 ? px[2 * b + k]! : px[2 * a + k]! + (px[2 * b + k]! - px[2 * a + k]!) * t)
   for (let e = 0; e < edges.length; e += 2) {
     const a = edges[e]!, b = edges[e + 1]!
+    if (hidden?.[a]) continue
     const base = (from + (e >> 1)) * pieces
     for (let k = 0; k < pieces; ) {
       const level = levelOf(visibility[base + k])
@@ -260,6 +269,10 @@ const fadedLayersOf = (bodies: readonly string[], w: number, h: number): FaceMes
  * order; `edgeVisibility` over `visibilityLayoutOf`'s edges) is read only
  * with the contours on: what a face hides is left out, what fades is drawn
  * fainter (`fadedSvgs`, `meshFadedSvgs`). A face with none is drawn whole.
+ * `covered` (per face, in `faces`' order; `face-mesh-covered.ts`) names the
+ * features something in front of the face covers: their outlines, and an
+ * eye's iris with its outline, are left out, whatever else is drawn. A face
+ * with none covered (left out, or empty) is drawn exactly as without it.
  */
 export function faceMeshOverlay(
   faces: readonly ArrayLike<number>[],
@@ -267,6 +280,7 @@ export function faceMeshOverlay(
   height: number,
   drawing: FaceMeshDrawing = "full",
   visibility?: readonly (ArrayLike<number> | undefined)[],
+  covered?: readonly (readonly FaceMeshFeature[] | undefined)[],
 ): FaceMeshOverlay | null {
   if (faces.length === 0) return null
   const set: FaceMeshLayerSet = layerSetOf(drawing)
@@ -309,6 +323,7 @@ export function faceMeshOverlay(
     const stroke = `stroke-width="${r1(outlineWidth)}"`
     const meshStroke = `stroke-width="${r1(d.mesh)}"`
     const seen = layout ? visibility?.[i] : undefined
+    const hidden = hiddenPointsOf(covered?.[i])
     if (set.wireframe) {
       if (seen && layout?.meshPointsFrom !== undefined) {
         const paths = meshPathsOf(seen, layout.meshPointsFrom, d.px, left, top)
@@ -320,15 +335,17 @@ export function faceMeshOverlay(
     }
     if (outlineEdges.length > 0) {
       if (!seen) {
-        outline += `<path d="${pathOf(outlineEdges, d.px, left, top)}" ${stroke}/>`
+        outline += `<path d="${pathOf(outlineEdges, d.px, left, top, hidden)}" ${stroke}/>`
       } else {
-        const paths = fadingPathsOf(outlineEdges, seen, 0, d.px, left, top)
+        const paths = fadingPathsOf(outlineEdges, seen, 0, d.px, left, top, hidden)
         outline += `<path d="${paths[CONTOUR_FADE_LEVELS]}" ${stroke}/>`
         for (let level = 1; level < CONTOUR_FADE_LEVELS; level++) if (paths[level]) faded[level] += `<path d="${paths[level]}" ${stroke}/>`
       }
     }
     if (set.irises) {
       for (const side of ["left", "right"] as const) {
+        // An iris goes with its eye: left out when its eye is covered.
+        if (covered?.[i]?.includes(side === "left" ? "leftEye" : "rightEye")) continue
         const level = seen ? irisLevelOf(seen, side === "left" ? layout?.leftIris : layout?.rightIris) : CONTOUR_FADE_LEVELS
         if (level === 0) continue
         // Each SVG it may go in gets its own copy of the clip, so the ids are unique per SVG.
