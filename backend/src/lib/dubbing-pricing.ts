@@ -1,6 +1,7 @@
 import { SEED_AUDIO_DUBBING_ID } from "@nodaro/shared/models"
 import { dubbingModelIdentifier } from "./dubbing-model.js"
 import { probeMediaDuration } from "../providers/video/ffmpeg-utils.js"
+import { probeNotRunCause, probeUnavailableFor } from "../providers/video/probe-guard.js"
 import { validateProjectDubbing } from "../providers/elevenlabs/dubbing-project.js"
 import { DUBBING_MAX_DURATION_SEC } from "../providers/elevenlabs/dubbing.js"
 import { getAppSettings } from "./app-settings.js"
@@ -90,7 +91,15 @@ export async function projectDubbingCreditOverride(jobName: string, payload: Rec
   }
   const url = typeof payload.videoUrl === "string" ? payload.videoUrl : typeof payload.audioUrl === "string" ? payload.audioUrl : undefined
   validateProjectDubbing({ url }, payload)
-  const seconds = await probeMediaDuration(url!)
+  let seconds: number
+  try {
+    seconds = await probeMediaDuration(url!)
+  } catch (err) {
+    // A probe the server was too short of processes or threads to run: the node fails in the busy sentence
+    // (`probeUnavailableFor`), never in ffprobe's own words. Any other failure, a timeout included, as it is.
+    if (probeNotRunCause(err) === "busy") throw new Error(probeUnavailableFor("busy").message, { cause: err })
+    throw err
+  }
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 1800) throw new Error("Hebrew dubbing requires a readable source no longer than 30 minutes.")
   // The length as measured, never rounded up: the hold below forgives a hair
   // past a minute, and the worker's limit and the recorded cost read this.

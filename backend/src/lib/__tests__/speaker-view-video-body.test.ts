@@ -9,6 +9,7 @@ import { describe, it, expect, vi } from "vitest"
 import { isWholeClipEdl } from "@nodaro/render-rules"
 import { ClipMeasureError } from "../clip-measure.js"
 import { speakerViewVideoBody, speakerViewVideoPrecheck } from "../speaker-view-video-body.js"
+import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
 
 const URL = "https://cdn.example.test/uploads/videos/clip.mp4"
 const words = (labels: string[]) => ({ words: labels.map((speaker, i) => ({ text: `w${i}`, start: i, end: i + 0.5, speaker })) })
@@ -92,6 +93,18 @@ describe("speakerViewVideoBody", () => {
     const d = deps({ measure: vi.fn(async () => { throw new ClipMeasureError("unmeasured", "Could not tell exactly how long this video runs.") }) })
     const v = await speakerViewVideoBody({ videoUrl: URL, transcript: TRANSCRIPT }, d)
     expect(v).toMatchObject({ kind: "refuse", status: 422, code: "video_unreadable", message: "Could not tell exactly how long this video runs." })
+  })
+
+  it("answers a clip the server could not read just now with the retryable 503 probe_unavailable, never video_unreadable", async () => {
+    const d = deps({ measure: vi.fn(async () => { throw new ClipMeasureError("unavailable", PROBE_UNAVAILABLE.message) }) })
+    const v = await speakerViewVideoBody({ videoUrl: URL, transcript: TRANSCRIPT }, d)
+    expect(v).toEqual({ kind: "refuse", status: 503, code: "probe_unavailable", message: PROBE_UNAVAILABLE.message })
+  })
+
+  it("a file over the cap is still 422 video_too_large, with its sentence", async () => {
+    const d = deps({ measure: vi.fn(async () => { throw new ClipMeasureError("too-large", "This video is over the 500 MB limit, so it cannot be checked. Use a smaller file.") }) })
+    const v = await speakerViewVideoBody({ videoUrl: URL, transcript: TRANSCRIPT }, d)
+    expect(v).toEqual({ kind: "refuse", status: 422, code: "video_too_large", message: "This video is over the 500 MB limit, so it cannot be checked. Use a smaller file." })
   })
 
   it("D18: refuses a source that is not wider than the target, before any charge", async () => {

@@ -2003,7 +2003,26 @@ describe("probeStreamEnds", () => {
     mocks.spawnScripts.push({ stdout: "0,0,1,K__\n5,5,1,K__\n" })
     const ends = await probeStreamEnds("/tmp/half-broken.mp4")
     expect(ends.video).toMatchObject({ state: "unmeasured", reason: expect.stringMatching(/probeStreamEnds: ffprobe exit 1 on stream 0: Invalid data/) })
+    expect(ends.video).not.toHaveProperty("couldNotRun")
     expect(ends.audio).toEqual({ state: "measured", endSec: 6 })
+  })
+
+  // A scan the server could not run is not the file's doing: a caller that
+  // refuses an unmeasured track (Speaker View's clip measure) must be able to
+  // tell it apart, so it never blames the file for a busy server.
+  it("a scan the server could not run (a refused spawn, or one that could not create its threads) leaves THAT track unmeasured and `couldNotRun`", async () => {
+    execFileOnce(listingOf("0", [V0, A1]))
+    mocks.spawnScripts.push({ stdout: "", spawnError: Object.assign(new Error("spawn ffprobe EAGAIN"), { code: "EAGAIN", errno: -35, syscall: "spawn ffprobe" }) as NodeJS.ErrnoException })
+    mocks.spawnScripts.push({ stdout: "", code: 1, stderr: "[h264 @ 0x1] pthread_create() failed: Resource temporarily unavailable" })
+    const ends = await probeStreamEnds("/tmp/busy.mp4")
+    expect(ends.video).toMatchObject({ state: "unmeasured", couldNotRun: "busy", reason: expect.stringMatching(/spawn ffprobe EAGAIN/) })
+    expect(ends.audio).toMatchObject({ state: "unmeasured", couldNotRun: "busy" })
+  })
+
+  it("a scan whose ffprobe never started for another reason (not on the PATH) is `couldNotRun: \"not-run\"`, not busy", async () => {
+    execFileOnce(listingOf("0", [V0]))
+    mocks.spawnScripts.push({ stdout: "", spawnError: Object.assign(new Error("spawn ffprobe ENOENT"), { code: "ENOENT", errno: -2, syscall: "spawn ffprobe" }) as NodeJS.ErrnoException })
+    expect((await probeStreamEnds("/tmp/nobinary.mp4")).video).toMatchObject({ state: "unmeasured", couldNotRun: "not-run" })
   })
 
   it("throws only when the stream listing itself cannot be read", async () => {

@@ -7928,7 +7928,9 @@ takes the language into the same project, so nothing is uploaded again; any
 other dub takes it as a new dub of the same source, with the same settings.
 Refuses with `dubbing_language_exists` (409) for a language the dub already
 has, `unreadable_dubbing_source` (422) when the dub's source or length can no
-longer be read, and with the refusals of `get()`.
+longer be read, `probe_unavailable` (503) when, adding Hebrew to a regular dub,
+the server could not read its source just then (run it again), and with the
+refusals of `get()`.
 
 ```ts
 const dub = await client.dubbing.get(jobId)

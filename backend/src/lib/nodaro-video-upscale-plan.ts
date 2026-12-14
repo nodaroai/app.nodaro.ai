@@ -56,7 +56,7 @@ import {
 import { rheaRunFields, type RheaRunFields } from "./topaz-rhea-plan.js"
 import { nodaroTransparentAvailable } from "./nodaro-transparent-available.js"
 import { probeVideoSource } from "../providers/video/ffmpeg-utils.js"
-import { causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
+import { probeNotRunCause, probeUnavailableFor } from "../providers/video/probe-guard.js"
 import { displayedFrame } from "./displayed-frame.js"
 import { PRE_CHARGE_PROBE_TIMEOUT_MS } from "./pre-charge-probe-bounds.js"
 import { guardedPacketScan, videoTrackHeaderOf, videoTrackLengthFrom, type VideoTrackLength } from "./video-track-length.js"
@@ -144,8 +144,9 @@ export class NodaroVideoUpscaleTooLargeError extends Error {
  * `input_failed`).
  */
 export class NodaroVideoUpscaleTryAgainError extends Error {
-  constructor(readonly code: "input_busy" | "input_timed_out" | "input_failed") {
-    super("Couldn't fetch the clip just now. Try again in a moment.")
+  /** `message`: the busy sentence when the server was short of processes or threads (`probeUnavailableFor`); else the copy's own. */
+  constructor(readonly code: "input_busy" | "input_timed_out" | "input_failed", message = "Couldn't fetch the clip just now. Try again in a moment.") {
+    super(message)
     this.name = "NodaroVideoUpscaleTryAgainError"
   }
 }
@@ -247,10 +248,21 @@ function withinLength(source: Source): Source {
   return source
 }
 
-/** A failure of the box (an ffprobe the platform killed or timed out, or one marked as its shortage of processes or threads), not of the clip. */
+/**
+ * A failure of the box (an ffprobe the platform killed or timed out, or one the server's shortage of processes or
+ * threads failed: marked, or in the system's words — `probeNotRunCause`, so a link the guard refused for a reason of
+ * its own stays the clip's refusal, whatever the read printed after it), not of the clip.
+ */
 function isBoxFailure(err: unknown): boolean {
   const flags = err as { killed?: unknown; timedOut?: unknown } | null
-  return flags !== null && typeof flags === "object" && (flags.killed === true || flags.timedOut === true || causedByResourceShortage(err))
+  return flags !== null && typeof flags === "object" && (flags.killed === true || flags.timedOut === true || probeNotRunCause(err) === "busy")
+}
+
+/** The box failure's try-again: in the busy sentence when the server was short of processes or threads (`probeUnavailableFor`), never for a probe that ran out of time. */
+function boxTryAgain(err: unknown): NodaroVideoUpscaleTryAgainError {
+  return probeNotRunCause(err) === "busy"
+    ? new NodaroVideoUpscaleTryAgainError("input_failed", probeUnavailableFor("busy").message)
+    : new NodaroVideoUpscaleTryAgainError("input_failed")
 }
 
 /** The copy's refusal as this model's own sentence; anything else (a cancellation, the link switch, the upload policy) is thrown as it is. */
@@ -258,7 +270,7 @@ function asPlanRefusal(err: unknown): unknown {
   if (err instanceof OutsideInputTooLargeError) return new NodaroVideoUpscaleTooLargeError()
   if (err instanceof OutsideInputInspectRefusedError) {
     if (err.reason instanceof NodaroVideoUpscaleTooLongError) return err.reason
-    if (isBoxFailure(err.reason)) return new NodaroVideoUpscaleTryAgainError("input_failed")
+    if (isBoxFailure(err.reason)) return boxTryAgain(err.reason)
     console.warn(`[nodaro-video-upscale-plan] the clip's probe failed: ${err.reason instanceof Error ? err.reason.message : String(err.reason)}`)
     return new NodaroVideoUpscaleSourceUnreadableError()
   }
@@ -309,7 +321,7 @@ export async function planNodaroVideoUpscale(
       source = await measureClip(stored.url, ctx.signal)
     } catch (err) {
       if (ctx.signal?.aborted) throw err
-      if (isBoxFailure(err)) throw new NodaroVideoUpscaleTryAgainError("input_failed")
+      if (isBoxFailure(err)) throw boxTryAgain(err)
       console.warn(`[nodaro-video-upscale-plan] the stored clip's probe failed: ${err instanceof Error ? err.message : String(err)}`)
       throw new NodaroVideoUpscaleSourceUnreadableError()
     }

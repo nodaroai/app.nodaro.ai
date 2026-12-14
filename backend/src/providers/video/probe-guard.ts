@@ -42,7 +42,7 @@ import { isPrivateOrReservedIP } from "@nodaro/shared/workflow"
 import { hasUrlParserHazard } from "@nodaro/shared/video"
 import { SINGLE_FILE_DEMUXERS } from "./single-file-demuxers.js"
 import { isNetworkProbeSource, namesALink, optionFileProblem } from "./link-arguments.js"
-import { causedByResourceShortage } from "./ffmpeg-shortage-retry.js"
+import { BOX_SHORTAGE_MESSAGE, causedByResourceShortage, spawnShowsShortage } from "./ffmpeg-shortage-retry.js"
 
 /**
  * Why a probe link was refused: `address` — it is, or its host resolves to, a
@@ -581,6 +581,86 @@ export function probeNotRun(err: unknown): boolean {
 }
 
 /**
+ * The server's own passing shortage of processes or threads failed `err`: its
+ * launch's mark (`causedByResourceShortage`, `ffmpeg-shortage-retry.ts`), a
+ * spawn refused with EAGAIN that carries no mark yet (`spawnShowsShortage`,
+ * the rule the mark itself is set by), or the system's own words for it
+ * ({@link SERVER_SHORT_RE}, which {@link probeLinkRefusal} reads too). Read
+ * through the cause chain. Says nothing of time: a caller asks about a timeout
+ * first.
+ */
+export function probeServerShort(err: unknown): boolean {
+  if (causedByResourceShortage(err)) return true
+  if (causeChain(err).some((e) => spawnShowsShortage(e as { code?: unknown; syscall?: unknown }))) return true
+  return SERVER_SHORT_RE.test(failureWords(err))
+}
+
+/**
+ * A read the server could not run, for its own reasons and never the file's
+ * (an ffprobe, or an ffmpeg decode, alike): its reader never started or was
+ * stopped by its caller ({@link probeNotRun}), or the server was short of
+ * processes or threads ({@link probeServerShort}: a spawn refused with EAGAIN,
+ * a run that started and could not create its threads, a retried launch the
+ * kernel's count marked). Never a read that ran out of time. What
+ * {@link PROBE_UNAVAILABLE} answers where a measurement must tell a busy
+ * server from a file it cannot read — a downloaded clip's, a decoded audio
+ * file's — so a person is told to run it again, never that their file is bad.
+ * Read through the cause chain.
+ */
+export function probeCouldNotRun(err: unknown): boolean {
+  return probeNotRunCause(err) !== undefined
+}
+
+/**
+ * Why the server could not run a read ({@link probeCouldNotRun}): `busy` — it
+ * was short of processes or threads ({@link probeServerShort}); `not-run` —
+ * its reader never started for another reason (a missing binary, too many
+ * open files) or was stopped by its caller ({@link probeNotRun}). Undefined
+ * for a read that ran out of time (marked or not), for one that ran and
+ * failed on the file, and for a link the guard refused for a reason of its own
+ * (`reason` on the error: the link's answer, whatever the read printed after
+ * it). A cause exactly where {@link probeLinkRefusal} answers
+ * `probe_unavailable`, in the same words ({@link probeUnavailableFor}).
+ */
+export type ProbeNotRunCause = "busy" | "not-run"
+
+export function probeNotRunCause(err: unknown): ProbeNotRunCause | undefined {
+  // The same precedence as {@link probeLinkRefusal}, so the two never disagree on one failure.
+  if (readTimedOut(err)) return undefined
+  const reason = (err as { reason?: unknown } | null)?.reason
+  // A link the guard refused as no ordinary media file, or whose host it could not look up for now: that refusal's answer.
+  if (reason === "container" || reason === "dns") return undefined
+  if (probeNotRun(err)) return probeServerShort(err) ? "busy" : "not-run"
+  // A refusal the guard gave for any other reason of its own (a private address, a host that does not exist) is
+  // that reason's answer, whatever the read printed after it — never "busy".
+  if (reason !== undefined) return undefined
+  // A reader that ran and failed for the server's shortage: its launch's mark, or the system's words.
+  return causedByResourceShortage(err) || SERVER_SHORT_RE.test(failureWords(err)) ? "busy" : undefined
+}
+
+/**
+ * What a measuring route answers when the server was too short of processes
+ * or threads to run its read: the same retryable code and status as
+ * {@link PROBE_UNAVAILABLE}, in the sentence a person reads for every failure
+ * the server's shortage causes (`BOX_SHORTAGE_MESSAGE`, `userFacingMessage`).
+ */
+export const PROBE_SERVER_BUSY = Object.freeze({
+  code: PROBE_UNAVAILABLE.code,
+  message: BOX_SHORTAGE_MESSAGE,
+})
+
+/**
+ * The `probe_unavailable` answer for a read the server could not run, worded
+ * by its cause — the ONE place that choice is made, so every measurement that
+ * answers it says the same: {@link PROBE_SERVER_BUSY} when the server was busy,
+ * {@link PROBE_UNAVAILABLE} ("Could not read the link just now — run it
+ * again.") for a reader that never started for another reason or was stopped.
+ */
+export function probeUnavailableFor(cause: ProbeNotRunCause): typeof PROBE_UNAVAILABLE | typeof PROBE_SERVER_BUSY {
+  return cause === "busy" ? PROBE_SERVER_BUSY : PROBE_UNAVAILABLE
+}
+
+/**
  * A reader that started but could not get what it needed from the SERVER
  * (decided 2026-11-17): a thread or a process it could not create. ffmpeg /
  * ffprobe then print the system's own words ("Resource temporarily
@@ -612,6 +692,10 @@ const failureWords = (err: unknown): string =>
 const downloadTimedOut = (err: unknown): boolean =>
   causeChain(err).some((e) => { const m = (e as { message?: unknown }).message; return typeof m === "string" && m.startsWith("Download timeout") })
 
+/** A read that ran out of time anywhere in the chain (a stop whose cause is a timeout is a timeout), or our own download's. */
+const readTimedOut = (err: unknown): boolean =>
+  causeChain(err).some((c) => (c as { timedOut?: unknown }).timedOut === true || (c as { name?: unknown }).name === "TimeoutError") || downloadTimedOut(err)
+
 /** A Node error code in the chain that says the host failed for now. */
 const hostCodeForNow = (err: unknown): boolean =>
   causeChain(err).some((e) => { const c = (e as { code?: unknown }).code; return typeof c === "string" && HOST_FOR_NOW_CODES.has(c) })
@@ -626,7 +710,9 @@ const hostCodeForNow = (err: unknown): boolean =>
  * - a read the server could not run (its reader failed to start, or it was
  *   stopped, or it started but the server was short of threads or memory —
  *   its words, or its launch's shortage mark, `causedByResourceShortage`)
- *   → 503 {@link PROBE_UNAVAILABLE}, `probe_unavailable`;
+ *   → 503 `probe_unavailable`: in the busy sentence ({@link PROBE_SERVER_BUSY})
+ *   when the server's shortage was the cause, else {@link PROBE_UNAVAILABLE}'s
+ *   (`probeUnavailableFor`, the one place that choice is made);
  * - a host that failed the read for now (a 5xx, a dropped or timed-out
  *   connection) → 503 {@link LINK_HOST_UNREACHABLE}, `source_unreachable`;
  * - a host that does not exist (reason `host`) → 400 {@link LINK_HOST_NOT_FOUND},
@@ -643,9 +729,10 @@ export function probeLinkRefusal(err: unknown): { readonly code: ProbeLinkRefusa
   if (notMedia) return notMedia
   const reason = (err as { reason?: unknown } | null)?.reason
   if (reason === "dns") return LINK_HOST_UNREACHABLE
-  // Out of time anywhere in the chain (a stop whose cause is a timeout is a timeout), or our own download's.
-  if (causeChain(err).some((c) => (c as { timedOut?: unknown }).timedOut === true || (c as { name?: unknown }).name === "TimeoutError") || downloadTimedOut(err)) return LINK_READ_TIMED_OUT
-  if (probeNotRun(err)) return PROBE_UNAVAILABLE
+  if (readTimedOut(err)) return LINK_READ_TIMED_OUT
+  // A reader that never started or was stopped: in the busy sentence when the
+  // server's shortage was the cause (`probeUnavailableFor`), else the link's.
+  if (probeNotRun(err)) return probeUnavailableFor(probeServerShort(err) ? "busy" : "not-run")
   if (reason === "host") return LINK_HOST_NOT_FOUND
   if (reason === "address") return LINK_NOT_PUBLIC
   // A refusal the guard gave for its own reason is that reason's answer: what
@@ -653,10 +740,10 @@ export function probeLinkRefusal(err: unknown): { readonly code: ProbeLinkRefusa
   if (reason !== undefined) return undefined
   // The server short of threads or processes: by the launch's own mark
   // (`ffmpeg-shortage-retry.ts`, a launch the kernel's count marked may print
-  // nothing that says so), or by the system's words.
-  if (causedByResourceShortage(err)) return PROBE_UNAVAILABLE
+  // nothing that says so), or by the system's words — busy, in the busy sentence.
+  if (causedByResourceShortage(err)) return probeUnavailableFor("busy")
   const words = failureWords(err)
-  if (SERVER_SHORT_RE.test(words)) return PROBE_UNAVAILABLE
+  if (SERVER_SHORT_RE.test(words)) return probeUnavailableFor("busy")
   if (HOST_FOR_NOW_RE.test(words) || hostCodeForNow(err)) return LINK_HOST_UNREACHABLE
   return undefined
 }

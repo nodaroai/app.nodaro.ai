@@ -16,6 +16,7 @@ import { drivingAudioMaxSec, drivingAudioOf, drivingAudioRun, drivingAudioTooLon
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { CLIP_PRICE_GRACE_SEC } from "@nodaro/shared/media"
 import { measureAudio } from "./lip-sync-inputs.js"
+import { PROBE_UNAVAILABLE, probeRefusalStatus, probeUnavailableFor } from "../providers/video/probe-guard.js"
 import { LIP_SYNC_MEASURE_SLOT_WAIT_MS, LIP_SYNC_RUN_MEASURE_SLOT_WAIT_MS } from "./lip-sync-download-slots.js"
 import { safeUrlSchema } from "./url-validator.js"
 import { probeImageSource } from "./image-source-probe.js"
@@ -70,6 +71,11 @@ export async function measureDrivingAudio(args: {
       return { ok: false, code: "audio_busy", message: `${label}: too many audio files are being measured right now. Nothing was charged; try again in a moment.` }
     case "stopped":
       return { ok: false, code: "audio_measure_stopped", message: `${label}: measuring the audio took too long on our side and was stopped. Nothing was charged; try again in a moment.` }
+    // The server could not run the reading (no process or thread free): nothing is known of the clip. Worded by why.
+    case "unavailable": {
+      const answer = probeUnavailableFor(reading.cause)
+      return { ok: false, code: answer.code, message: `${label}: ${answer.message}` }
+    }
     case "has_video":
       return { ok: false, code: "audio_has_video", message: `${label} takes an audio file; this one is a video. Wire its audio (an MP3, WAV, M4A, AAC, OGG or FLAC file) instead. Nothing was charged.` }
     case "too_large":
@@ -175,12 +181,13 @@ export function drivingAudioFreeVideoRequest(provider: string, measured: { reado
 /**
  * The HTTP status a refusal of the driving clip answers with — one mapper for
  * every route that reads one (Generate Video's two, Lip Sync's): busy is a 429
- * (try again in a moment), a stopped reading a 503 (ours), the rest the
- * request's own (400).
+ * (try again in a moment), a stopped reading or one the server could not run a
+ * 503 (ours), the rest the request's own (400).
  */
 export function drivingAudioRefusalStatus(code: string): number {
   if (code === "audio_busy") return 429
   if (code === "audio_measure_stopped") return 503
+  if (code === PROBE_UNAVAILABLE.code) return probeRefusalStatus(code)
   return 400
 }
 

@@ -60,6 +60,8 @@ vi.mock("@/lib/import-gate.js", () => ({
 
 import { dubbingRoutes } from "../dubbing.js"
 import { registerServerOnlyBodyKeysHook } from "../../middleware/server-only-body-keys.js"
+import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
 
 const USER_ID = "00000000-0000-4000-8000-000000000001"
 // The deployment's own storage (lib/own-storage-url.ts reads it from the env).
@@ -193,6 +195,75 @@ describe("POST /v1/dubbing — priced per minute of the dubbed span", () => {
     const res = await post({ videoUrl: "https://cdn.example.com/v.mp4" })
     expect(res.statusCode).toBe(413)
     expect(mocks.guardCalls).toEqual([])
+  })
+})
+
+// A dub into Hebrew needs its source's measured length, so a source it cannot
+// measure is refused (422 unreadable_dubbing_source). When the length could not
+// be read because the server could not run its probe (no process or thread
+// free, its ffprobe never started), nothing is known of the source: the
+// retryable 503 probe_unavailable — in the busy sentence when the server was
+// short of processes or threads — never a sentence that blames the source. Every other language holds the 30-minute ceiling for
+// any source it cannot measure, busy or not, exactly as before.
+describe("POST /v1/dubbing — a length the server could not read is not the source's fault", () => {
+  const UPLOAD = "https://cdn.example.com/v.mp4"
+  const UNREADABLE = { code: "unreadable_dubbing_source", message: "Could not read the video duration. Import the source again before dubbing into Hebrew." }
+  const busySpawn = () => Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+
+  it("Hebrew: a probe whose launch was marked as the server's shortage is the retryable 503 probe_unavailable, in the busy sentence, before anything is reserved", async () => {
+    mocks.probe.mockRejectedValue(busySpawn())
+    const res = await post({ targetLanguage: "he", videoUrl: UPLOAD })
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toEqual({ error: { code: "probe_unavailable", message: BOX_SHORTAGE_MESSAGE } })
+    expect(mocks.guardCalls).toEqual([])
+    expect(mocks.insert).not.toHaveBeenCalled()
+  })
+
+  it("Hebrew: a probe that could not create its threads (marked, though it started) is the busy 503; one whose ffprobe never started for another reason is the 503 in PROBE_UNAVAILABLE's words", async () => {
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: pthread_create() failed: Resource temporarily unavailable"), { killed: false, timedOut: false, resourceShortage: true }))
+    expect((await post({ targetLanguage: "he", videoUrl: UPLOAD })).json().error).toEqual({ code: "probe_unavailable", message: BOX_SHORTAGE_MESSAGE })
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: spawn ffprobe EMFILE"), { killed: false, timedOut: false, notStarted: true }))
+    const res = await post({ targetLanguage: "he", videoUrl: UPLOAD })
+    expect(res.statusCode).toBe(503)
+    expect(res.json().error).toEqual({ code: "probe_unavailable", message: PROBE_UNAVAILABLE.message })
+  })
+
+  it("Hebrew: a source ffprobe ran on and could not read keeps 422 unreadable_dubbing_source, word for word", async () => {
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: moov atom not found"), { killed: false, timedOut: false }))
+    const res = await post({ targetLanguage: "he", videoUrl: UPLOAD })
+    expect(res.statusCode).toBe(422)
+    expect(res.json()).toEqual({ error: UNREADABLE })
+    expect(mocks.guardCalls).toEqual([])
+  })
+
+  it("Hebrew: a probe that ran out of time keeps 422 unreadable_dubbing_source, word for word", async () => {
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: Command failed"), { killed: true, timedOut: true }))
+    const res = await post({ targetLanguage: "he", videoUrl: UPLOAD })
+    expect(res.statusCode).toBe(422)
+    expect(res.json()).toEqual({ error: UNREADABLE })
+  })
+
+  it("Hebrew: a probe that ran out of time AND carries the shortage mark is a timeout — 422 unreadable_dubbing_source, as before", async () => {
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: Resource temporarily unavailable"), { killed: true, timedOut: true, resourceShortage: true }))
+    const res = await post({ targetLanguage: "he", videoUrl: UPLOAD })
+    expect(res.statusCode).toBe(422)
+    expect(res.json()).toEqual({ error: UNREADABLE })
+  })
+
+  it("Hebrew: a link probe whose ffprobe printed the server's shortage with no mark (what probeLinkRefusal reads as probe_unavailable) is the 503 too", async () => {
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: [h264 @ 0x1] Error while opening decoder: Resource temporarily unavailable"), { killed: false, timedOut: false }))
+    const res = await post({ targetLanguage: "he", videoUrl: UPLOAD })
+    expect(res.statusCode).toBe(503)
+    expect(res.json().error).toEqual({ code: "probe_unavailable", message: BOX_SHORTAGE_MESSAGE })
+  })
+
+  it("any other language: a probe the server could not run holds the 30-minute ceiling and is marked to settle, exactly as any source it cannot measure", async () => {
+    mocks.probe.mockRejectedValue(busySpawn())
+    const res = await post({ videoUrl: UPLOAD })
+    expect(res.statusCode).toBe(200)
+    expect(mocks.guardCalls).toEqual([1200])
+    expect(inserted().input_data).toMatchObject({ reservedCeiling: true })
+    expect(queued()).toMatchObject({ reservedCeiling: true })
   })
 })
 

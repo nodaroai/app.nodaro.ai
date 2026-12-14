@@ -93,6 +93,7 @@ vi.mock("@/lib/voice-policy.js", async (importOriginal) => ({
 import { dubbingLanguageRoutes } from "../dubbing-languages.js"
 import { registerServerOnlyBodyKeysHook } from "../../middleware/server-only-body-keys.js"
 import { DUBBING_PROBLEMS } from "@/lib/dubbing-problems.js"
+import { PROBE_SERVER_BUSY } from "@/providers/video/probe-guard.js"
 
 function projectFamily(over: Partial<ResolvedDubFamily> = {}): ResolvedDubFamily {
   return {
@@ -244,6 +245,20 @@ describe("adding a language to a regular dub", () => {
     const res = await add({ targetLanguage: "he" })
     expect(res.statusCode, res.body).toBe(200)
     expect(mocks.guardCalls).toEqual([{ model: "elevenlabs-dubbing-v2", runModel: "elevenlabs-dubbing-v2", credits: 198 }])
+  })
+
+  it("into Hebrew, a length the server could not read just now is the retryable 503 probe_unavailable; one it could not read for the file's own reasons stays unreadable_dubbing_source", async () => {
+    mocks.family = regularFamily({ type: "dubbing", targetLanguage: "fr", videoUrl: UPLOAD, probedDurationSec: 95 })
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true }))
+    const busy = await add({ targetLanguage: "he" })
+    expect(busy.statusCode).toBe(503)
+    expect(busy.json()).toEqual({ error: { code: "probe_unavailable", message: PROBE_SERVER_BUSY.message } })
+    mocks.probe.mockRejectedValue(Object.assign(new Error("ffprobe failed: moov atom not found"), { killed: false, timedOut: false }))
+    const unreadable = await add({ targetLanguage: "he" })
+    expect(unreadable.statusCode).toBe(422)
+    expect(unreadable.json().error.code).toBe("unreadable_dubbing_source")
+    expect(mocks.guardCalls).toEqual([])
+    expect(mocks.insert).not.toHaveBeenCalled()
   })
 
   it("holds a link to the import gate again, with the confirmation the request gives", async () => {

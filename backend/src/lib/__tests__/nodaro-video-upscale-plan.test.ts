@@ -88,6 +88,8 @@ import {
 import { LinkImportsDisabledError } from "../link-imports.js"
 import { UploadBlockedError } from "../upload-policy.js"
 import { JobCancelledError } from "../job-cancellation.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
+import { ProbeSourceBlockedError } from "../../providers/video/probe-guard.js"
 
 const URL = "https://media.example.test/clip.mp4"
 const USER = { userId: "user-a" }
@@ -240,12 +242,31 @@ describe("planNodaroVideoUpscale", () => {
     expect(((await planNodaroVideoUpscale(URL, "1080p", USER, "sharp").catch((e: unknown) => e)) as NodaroVideoUpscaleTryAgainError).code).toBe("input_failed")
   })
 
-  it("a probe the server could not start (marked as its shortage) reads as try again, never as an unreadable clip — a copied clip's and a stored one's", async () => {
+  it("a probe the server could not start (marked as its shortage) reads as try again in the busy sentence, never as an unreadable clip — a copied clip's and a stored one's", async () => {
     probe.fail = Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
     for (const src of [URL, OWN]) {
       const err = await planNodaroVideoUpscale(src, "1080p", USER, "sharp").catch((e: unknown) => e)
       expect(err, src).toBeInstanceOf(NodaroVideoUpscaleTryAgainError)
       expect((err as NodaroVideoUpscaleTryAgainError).code).toBe("input_failed")
+      expect((err as Error).message).toBe(BOX_SHORTAGE_MESSAGE)
+    }
+  })
+
+  it("a probe that printed the server's shortage with no mark is the busy try-again too; one killed at its limit keeps its own sentence", async () => {
+    probe.fail = Object.assign(new Error("ffprobe failed: [h264 @ 0x1] Error while opening decoder: Resource temporarily unavailable"), { killed: false, timedOut: false })
+    for (const src of [URL, OWN]) {
+      const err = await planNodaroVideoUpscale(src, "1080p", USER, "sharp").catch((e: unknown) => e)
+      expect(err, src).toMatchObject({ code: "input_failed", message: BOX_SHORTAGE_MESSAGE })
+    }
+    probe.fail = Object.assign(new Error("ffprobe failed: Command failed"), { killed: true, timedOut: true, resourceShortage: true })
+    const timedOut = await planNodaroVideoUpscale(URL, "1080p", USER, "sharp").catch((e: unknown) => e)
+    expect(timedOut).toMatchObject({ code: "input_failed", message: "Couldn't fetch the clip just now. Try again in a moment." })
+  })
+
+  it("a guard refusal whose read printed the server-short words (on a line naming the link) is the clip's refusal, as before — never the busy try-again", async () => {
+    probe.fail = Object.assign(new ProbeSourceBlockedError("address", "probeVideoSource: blocked — 10.0.0.5 is a private address"), { cause: new Error("ffprobe failed: https://10.0.0.5/v.mp4: Resource temporarily unavailable") })
+    for (const src of [URL, OWN]) {
+      expect(await planNodaroVideoUpscale(src, "1080p", USER, "sharp").catch((e: unknown) => e), src).toBeInstanceOf(NodaroVideoUpscaleSourceUnreadableError)
     }
   })
 

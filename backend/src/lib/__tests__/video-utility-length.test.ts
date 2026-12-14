@@ -47,6 +47,7 @@ vi.mock("../video-utility-probe.js", () => {
 })
 
 import { OWN_STORAGE_MEASURE_MAX_BYTES, measureVideoUtilityCharge, videoUtilityRefusalStatus } from "../video-utility-length.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
 
 const SELF_HOST = "http://localhost:3000/storage/nodaro-assets"
 const CLOUD = "https://media.example.com"
@@ -246,18 +247,47 @@ describe("a link the guard allows is probed where it is, never downloaded", () =
   it("a read the server could not run (its reader failed to start, or was stopped) is retryable: 503 probe_unavailable, never \"may be corrupted\"", async () => {
     const unavailable = { ok: false, code: "probe_unavailable", message: "Could not read the video just now — run it again." }
     for (const failure of [
-      // The runners' rejection of a spawn that failed (EAGAIN, EMFILE…), and the spawn's own error.
-      Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true }),
+      // A spawn that failed for another reason than the server's shortage (too many open files), as the runners and the spawn put it.
+      Object.assign(new Error("ffprobe failed: spawn ffprobe EMFILE"), { killed: false, timedOut: false, notStarted: true }),
       Object.assign(new Error("spawn ffprobe EMFILE"), { code: "EMFILE", syscall: "spawn ffprobe" }),
       // A read stopped by its own signal, not by the client or a sibling clip.
       Object.assign(new Error("The operation was aborted"), { name: "AbortError" }),
-      // A probe that ran but could not create its threads: its launch marked it as the server's shortage.
-      Object.assign(new Error("ffprobe failed: [h264 @ 0x1] pthread_create() failed: Resource temporarily unavailable"), { killed: false, timedOut: false, resourceShortage: true }),
     ]) {
       m.probeVideoSource.mockRejectedValueOnce(failure)
       await expect(measureVideoUtilityCharge("trim-video", trim(PUBLIC))).resolves.toEqual(unavailable)
     }
     expect(videoUtilityRefusalStatus("probe_unavailable")).toBe(503)
+  })
+
+  // The server short of processes or threads is the cause: the busy sentence every
+  // failure the shortage causes reads as, under the same retryable code.
+  it("a read the server was too busy to run is 503 probe_unavailable in the busy sentence, for any clip of the run", async () => {
+    const busy = { ok: false, code: "probe_unavailable", message: BOX_SHORTAGE_MESSAGE }
+    for (const failure of [
+      // The runners' rejection of a spawn refused for want of a process (marked), and the spawn's own EAGAIN.
+      Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true }),
+      Object.assign(new Error("spawn ffprobe EAGAIN"), { code: "EAGAIN", syscall: "spawn ffprobe" }),
+      // A probe that ran but could not create its threads: marked, or only in the system's words.
+      Object.assign(new Error("ffprobe failed: [h264 @ 0x1] pthread_create() failed: Resource temporarily unavailable"), { killed: false, timedOut: false, resourceShortage: true }),
+      Object.assign(new Error("ffprobe failed: [h264 @ 0x1] Error while opening decoder: Resource temporarily unavailable"), { killed: false, timedOut: false }),
+    ]) {
+      m.probeVideoSource.mockRejectedValueOnce(failure)
+      await expect(measureVideoUtilityCharge("trim-video", trim(PUBLIC))).resolves.toEqual(busy)
+    }
+    // Out of time and marked: a timeout, as before.
+    m.probeVideoSource.mockRejectedValueOnce(Object.assign(new Error("ffprobe failed: Command failed"), { killed: true, timedOut: true, resourceShortage: true }))
+    await expect(measureVideoUtilityCharge("trim-video", trim(PUBLIC))).resolves.toMatchObject({ ok: false, code: "probe_timeout" })
+  })
+
+  // A hop the guard refused for its own reason is the link's to fix, whatever
+  // the read printed after it (here, words a busy server would print, on a line
+  // that names the link): the 400 it always was, never 503 busy.
+  it("a guard refusal whose read printed the server-short words keeps its 400: a private address is media_link_bad_host, a playlist media_link_not_a_file", async () => {
+    const cause = new Error("ffprobe failed: https://10.0.0.5/v.mp4: Resource temporarily unavailable")
+    m.probeVideoSource.mockRejectedValueOnce(Object.assign(new m.ProbeSourceBlockedError("address", "probeVideoSource: blocked — 10.0.0.5 is a private address"), { cause }))
+    await expect(measureVideoUtilityCharge("trim-video", trim(PUBLIC))).resolves.toMatchObject({ ok: false, code: "media_link_bad_host", message: expect.stringMatching(/private or reserved address/) })
+    m.probeVideoSource.mockRejectedValueOnce(Object.assign(new m.ProbeSourceBlockedError("container" as "address", "probeVideoSource: blocked — a hls link is not an ordinary media file"), { cause, demuxer: "hls" }))
+    await expect(measureVideoUtilityCharge("trim-video", trim(PUBLIC))).resolves.toMatchObject({ ok: false, code: "media_link_not_a_file" })
   })
 
   it("a lookup failure on another host (a redirect target the guard never resolved) is not retryable: unreadable", async () => {

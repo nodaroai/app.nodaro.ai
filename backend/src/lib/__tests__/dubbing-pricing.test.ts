@@ -7,6 +7,7 @@ vi.mock("../../ee/billing/credits.js", () => ({ getModelCreditBaseCost: mocks.ra
 vi.mock("../config.js", async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), hasCredits: () => mocks.credits.on }))
 vi.mock("../../services/workflow-engine/video-analysis-post-probe.js", () => ({ probeSocialPostDurationSec: mocks.postProbe }))
 import { projectDubbingCreditOverride, stampDubbingDuration } from "../dubbing-pricing.js"
+import { BOX_SHORTAGE_MESSAGE, causedByResourceShortage } from "../../providers/video/ffmpeg-shortage-retry.js"
 
 beforeEach(() => {
   mocks.probe.mockReset()
@@ -34,6 +35,22 @@ describe("Hebrew (the project lane)", () => {
   it.each([0, NaN, 1801])("rejects an unpriceable span before reserving: %s", async (duration) => {
     mocks.probe.mockResolvedValue(duration)
     await expect(projectDubbingCreditOverride("dubbing", { targetLanguage: "he", videoUrl: "https://r2.example/video.mp4" })).rejects.toThrow("30 minutes")
+  })
+  // A workflow run's Hebrew dub: its probe the server was too busy to run fails
+  // the node in the busy sentence, never in ffprobe's own words.
+  it("a probe the server was too busy to run fails in the busy sentence (its cause kept); any other failure, and a timeout, as they are", async () => {
+    const busy = Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+    mocks.probe.mockRejectedValue(busy)
+    const err = await projectDubbingCreditOverride("dubbing", { targetLanguage: "he", videoUrl: "https://r2.example/video.mp4" }).catch((e: unknown) => e)
+    expect((err as Error).message).toBe(BOX_SHORTAGE_MESSAGE)
+    expect((err as Error).cause).toBe(busy)
+    expect(causedByResourceShortage(err)).toBe(true)
+    const unreadable = Object.assign(new Error("ffprobe failed: moov atom not found"), { killed: false, timedOut: false })
+    mocks.probe.mockRejectedValue(unreadable)
+    expect(await projectDubbingCreditOverride("dubbing", { targetLanguage: "he", videoUrl: "https://r2.example/video.mp4" }).catch((e: unknown) => e)).toBe(unreadable)
+    const timedOut = Object.assign(new Error("ffprobe failed: Command failed"), { killed: true, timedOut: true, resourceShortage: true })
+    mocks.probe.mockRejectedValue(timedOut)
+    expect(await projectDubbingCreditOverride("dubbing", { targetLanguage: "he", videoUrl: "https://r2.example/video.mp4" }).catch((e: unknown) => e)).toBe(timedOut)
   })
   it("is never stamped by the every-language step (its own override probes)", async () => {
     const payload: Record<string, unknown> = { targetLanguage: "he", videoUrl: "https://r2.example/video.mp4" }

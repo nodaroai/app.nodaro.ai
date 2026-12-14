@@ -156,8 +156,10 @@ export interface DubbingAddLanguageResult {
 
 /**
  * The error codes the dubbing reads and the add-language call answer beside
- * the platform's own (`not_found`, `unauthorized`, `validation_error`). Each
- * is the `error.code` of the response body.
+ * the platform's own (`not_found`, `unauthorized`, `validation_error`, and the
+ * measuring routes' retryable `probe_unavailable`, a 503: adding Hebrew to a
+ * regular dub whose source the server could not read just then). Each is the
+ * `error.code` of the response body.
  */
 export const DUBBING_ERROR_CODES = [
   /** 422: the job is not a dub. */

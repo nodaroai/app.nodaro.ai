@@ -10,8 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 
 const state = vi.hoisted(() => ({
-  /** What the audio decodes to, in seconds, "damaged" (it does not decode to its end) or "stopped" (its decode hit its own time limit). */
-  audio: 42 as number | "damaged" | "stopped",
+  /** What the audio decodes to, in seconds, "damaged" (it does not decode to its end), "stopped" (its decode hit its own time limit) or "busy" (the server could not start the decode). */
+  audio: 42 as number | "damaged" | "stopped" | "busy",
   /** The payer cannot cover the model's cheapest run: the guard's 402 for it. */
   broke: false,
   /** The models the floor check was asked about. */
@@ -45,6 +45,7 @@ vi.mock("@/providers/video/decoded-audio-length.js", async (importOriginal) => {
     measureDecodedAudio: async () => {
       if (state.audio === "damaged") throw new orig.AudioReadStoppedError("decoded 4.000 s of the 42.000 s the flac file states")
       if (state.audio === "stopped") throw Object.assign(new Error("ffmpeg failed: killed"), { killed: true, timedOut: true })
+      if (state.audio === "busy") throw Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
       return { overCap: false, samples: Math.round(state.audio * 44_100), seconds: state.audio }
     },
   }
@@ -158,6 +159,15 @@ describe("POST /v1/lip-sync — LTX 2.5 Fast", () => {
     const res = await post(body(over))
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe(code)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it("a reading the server could not run is the busy answer (503 probe_unavailable), before the hold", async () => {
+    state.audio = "busy"
+    const res = await post(body())
+    expect(res.statusCode).toBe(503)
+    expect(res.json().error.code).toBe("probe_unavailable")
     expect(reserveCreditsForJob).not.toHaveBeenCalled()
     expect(videoQueue.add).not.toHaveBeenCalled()
   })

@@ -19,10 +19,12 @@ import {
   namesALink,
   OWN_STORAGE_PROBE_MAX_BYTES,
   probeInputArgs,
+  probeNotRunCause,
   ProbeSourceBlockedError,
   storedCopyProbeArgs,
   unguardedProbeLinkRefusal,
   withProbeEgress,
+  type ProbeNotRunCause,
   type ProbeSourceBlockReason,
 } from "./probe-guard.js"
 import { csvFields } from "./ffprobe-csv.js"
@@ -1849,8 +1851,14 @@ export type TrackEnd =
    *  ffprobe's duration is then last-minus-first timestamp and UNDER-states the
    *  content the render plays straight through (a 20 s joined file declares
    *  10 s). A plain scan failure gets none either: there the declaration can
-   *  UNDER-report too (a Xing-less VBR mp3 of 600 s declares 554 s). */
-  | { readonly state: "unmeasured"; readonly reason: string; readonly declaredEndSec?: number }
+   *  UNDER-report too (a Xing-less VBR mp3 of 600 s declares 554 s).
+   *  `couldNotRun` is set ONLY when the track's packet scan was a read the
+   *  server could not run, and says why (`probeNotRunCause`: `busy` — the
+   *  server was short of processes or threads; `not-run` — its ffprobe never
+   *  started for another reason) — nothing is known of the file then, so a
+   *  caller that refuses an unmeasured track tells a person to run it again,
+   *  never that their file is at fault. */
+  | { readonly state: "unmeasured"; readonly reason: string; readonly declaredEndSec?: number; readonly couldNotRun?: ProbeNotRunCause }
 
 /** The picture and sound tracks of one source file. */
 export interface StreamEnds {
@@ -1946,7 +1954,9 @@ export async function probeStreamEnds(filePath: string): Promise<StreamEnds> {
         ? { state: "unmeasured", reason: `stream ${index} carries no packet timestamps` }
         : { state: "measured", endSec: end - startSec }
     } catch (err) {
-      return { state: "unmeasured", reason: err instanceof Error ? err.message : String(err) }
+      // A scan the server could not run keeps that fact and why (`couldNotRun`): its reason alone would read as the file's.
+      const couldNotRun = probeNotRunCause(err)
+      return { state: "unmeasured", reason: err instanceof Error ? err.message : String(err), ...(couldNotRun ? { couldNotRun } : {}) }
     }
   }
   return { video: await measure(video), audio: await measure(audio) }

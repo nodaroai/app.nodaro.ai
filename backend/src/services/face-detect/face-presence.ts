@@ -13,9 +13,11 @@
  * enough frames were decoded and judged and none held a face; and `unknown` —
  * the host cannot detect (no model, no native binary: every community install
  * without the pack), the size or length is unusable, or too few frames decoded
- * to say. A rule that refuses on faces refuses on `none` alone, so the
- * measurement never fails and a run is never refused for a probe that could
- * not look.
+ * to say. A rule that refuses on faces refuses on `none` alone, so a run is
+ * never refused for a probe that could not look. One exception to answering:
+ * too few frames because the server was too short of processes or threads to
+ * decode them (`probeNotRunCause` "busy") throws that failure, so the caller
+ * knows the gap is the server's and does not keep the answer (clip-measure.ts).
  *
  * Several evenly spread frames rather than the first few: a title card or a
  * black lead-in must not make a talking-head clip read as faceless. A clip
@@ -23,6 +25,7 @@
  * is the cost of "a few frames", and the node that opts in says so in its docs.
  */
 import { withFfmpegSlot } from "../../providers/video/ffmpeg-utils.js"
+import { probeNotRunCause } from "../../providers/video/probe-guard.js"
 import { ffmpegEffectiveThreads } from "../../providers/video/ffmpeg-threads.js"
 import { streamBgrFrames } from "./detect-faces.js"
 import { faceDetectPeakMemoryMiB, faceDetectTimeoutMs } from "./face-detect-budget.js"
@@ -69,6 +72,8 @@ export async function detectFacePresence(
     return await withFfmpegSlot(async (): Promise<FacePresence> => {
       const input = new Float32Array(3 * pw * ph)
       let judged = 0
+      // A sample the server was too busy to decode (no process or thread free): kept, to say why if too few were judged.
+      let busy: unknown
       for (let i = 0; i < FACE_PRESENCE_SAMPLES; i++) {
         const seekSec = (durationMs * (i + 0.5)) / FACE_PRESENCE_SAMPLES / 1000
         try {
@@ -78,13 +83,18 @@ export async function detectFacePresence(
             const outputs = await session.run(input, pw, ph)
             if (decodeYunet(outputs, { pw, ph, width: w, height: h, minScore: FACE_PRESENCE_MIN_SCORE }).length > 0) return "present"
           }
-        } catch {
+        } catch (err) {
           // One sample that would not decode is not the clip: the rest still count.
+          if (busy === undefined && probeNotRunCause(err) === "busy") busy = err
         }
       }
-      return judged >= FACE_PRESENCE_MIN_JUDGED ? "none" : "unknown"
+      if (judged >= FACE_PRESENCE_MIN_JUDGED) return "none"
+      // Too few judged because the server was busy: the caller is told so, never a quiet unknown.
+      if (busy !== undefined) throw busy
+      return "unknown"
     }, { timeoutMs, peakMemoryMiB, label: "face-presence" })
-  } catch {
+  } catch (err) {
+    if (probeNotRunCause(err) === "busy") throw err
     return "unknown"
   }
 }

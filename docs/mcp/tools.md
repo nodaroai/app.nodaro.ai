@@ -3742,8 +3742,9 @@ Hebrew dub takes the language into the same project, so nothing is uploaded
 again; any other dub takes it as a new dub of the same source, with the same
 settings. A language the dub already has is refused with
 `dubbing_language_exists`, and a dub whose source or length can no longer be
-read with `unreadable_dubbing_source`; the other refusals are those of
-`get_dubbing`.
+read with `unreadable_dubbing_source`; adding Hebrew to a regular dub whose
+source the server could not read just then answers `probe_unavailable` (run
+it again); the other refusals are those of `get_dubbing`.
 
 **Input:** `job_id`, `target_language`; optional `confirmation_id` (the
 content rights confirmation, for a dub made from a link someone else holds).

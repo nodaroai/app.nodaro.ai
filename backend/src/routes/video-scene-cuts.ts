@@ -39,8 +39,7 @@ import { formatZodError } from "../lib/zod-error.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { createsChildJob } from "../lib/job-submission-context.js"
 import { cleanupWorkDir, createWorkDir, downloadFile } from "../providers/video/ffmpeg-utils.js"
-import { causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
-import { PROBE_UNAVAILABLE, probeRefusalStatus } from "../providers/video/probe-guard.js"
+import { probeNotRunCause, probeRefusalStatus, probeUnavailableFor } from "../providers/video/probe-guard.js"
 import { maskGeometryPeakMemoryMiB, videoMaskFfmpegTimeoutMs } from "../providers/video/video-mask.js"
 import { SCENE_CUTS_INPUT_ARGS, detectCutTimes, probeSceneCutsClip } from "../services/scene-cut-frames.js"
 import { CLIENT_CLOSED, clientGoneSignal } from "../lib/client-gone.js"
@@ -101,10 +100,12 @@ export async function videoSceneCutsRoutes(app: FastifyInstance) {
         durationSec = probe.durationSec
         geometry = { width: probe.width, height: probe.height }
       } catch (err) {
-        // A probe the server could not run for want of a process or a thread: the
-        // retryable answer every measuring route gives (`probeLinkRefusal`), never "not a video".
-        if (causedByResourceShortage(err)) {
-          return reply.status(probeRefusalStatus(PROBE_UNAVAILABLE.code)).send({ error: { code: PROBE_UNAVAILABLE.code, message: PROBE_UNAVAILABLE.message } })
+        // A probe the server could not run for want of a process or a thread (its
+        // launch's mark, or the system's words): the retryable probe_unavailable in
+        // the busy sentence (`probeUnavailableFor`), never "not a video".
+        if (probeNotRunCause(err) === "busy") {
+          const busy = probeUnavailableFor("busy")
+          return reply.status(probeRefusalStatus(busy.code)).send({ error: { code: busy.code, message: busy.message } })
         }
         return reply.status(400).send({ error: { code: "video_unreadable", message: "The file is not a video that can be read." } })
       }

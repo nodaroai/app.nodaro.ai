@@ -59,6 +59,7 @@ import { join } from "node:path"
 import { stat } from "node:fs/promises"
 import { cleanupWorkDir, createWorkDir, downloadFile, probeMediaStreams, type DownloadLimits } from "../providers/video/ffmpeg-utils.js"
 import { isAudioReadStopped, isStoppedLaunch, measureDecodedAudio, type DecodedAudioLength } from "../providers/video/decoded-audio-length.js"
+import { PROBE_UNAVAILABLE, probeNotRunCause, probeUnavailableFor, type ProbeNotRunCause } from "../providers/video/probe-guard.js"
 import { planImageSize } from "./image-min-size.js"
 import { probeImageSource } from "./image-source-probe.js"
 import { unitRateBaseCredits } from "./credit-base-cost.js"
@@ -296,6 +297,14 @@ export type LipSyncRefusalCode =
   | "lip_sync_audio_busy"
   /** The measurement itself was stopped (its time limit): the server's failure, not the file's — retry. */
   | "lip_sync_audio_measure_stopped"
+  /**
+   * The server could not run the measurement's decode or probe (its ffmpeg or
+   * ffprobe never started, or the server was short of processes or threads):
+   * nothing is known of the file — retry. The measuring routes' code for it,
+   * worded by why (`probeUnavailableFor`: the busy sentence for a server short
+   * of processes or threads).
+   */
+  | typeof PROBE_UNAVAILABLE.code
 
 const MB = 1_000_000
 const mb = (bytes: number) => `${Math.round((bytes / MB) * 10) / 10} MB`
@@ -305,6 +314,13 @@ export type AudioReading =
   | { readonly kind: "busy" }
   /** The decode (or its probe of the file's stated length) was stopped by its own time limit: not the file's fault. */
   | { readonly kind: "stopped" }
+  /**
+   * The decode, or the probe of the file's streams, could not be run, and why
+   * (`probeNotRunCause`): `busy` — the server was short of processes or
+   * threads; `not-run` — its ffmpeg or ffprobe never started for another
+   * reason. Not the file's fault; nothing is known of it.
+   */
+  | { readonly kind: "unavailable"; readonly cause: ProbeNotRunCause }
   | { readonly kind: "too_large" }
   /** `cut_short`: the decoder stopped part-way through the file (`AudioReadStoppedError`). */
   | { readonly kind: "unreadable"; readonly why: "download" | "slow" | "decode" | "cut_short" }
@@ -343,7 +359,10 @@ export async function measureAudio(
     if (opts?.audioOnly) {
       try {
         if ((await probeMediaStreams(path, { userFile: true })).hasVideo) return { kind: "has_video" }
-      } catch {
+      } catch (err) {
+        // A probe the server could not run says nothing of the file.
+        const notRun = probeNotRunCause(err)
+        if (notRun) return { kind: "unavailable", cause: notRun }
         return { kind: "unreadable", why: "decode" }
       }
     }
@@ -352,6 +371,9 @@ export async function measureAudio(
       length = await measureDecodedAudio(path, { capSec, ...(formats ? { formats } : {}) })
     } catch (err) {
       if (isStoppedLaunch(err)) return { kind: "stopped" }
+      // A decode the server could not run (no process or thread free, its ffmpeg never started) says nothing of the file.
+      const notRun = probeNotRunCause(err)
+      if (notRun) return { kind: "unavailable", cause: notRun }
       return { kind: "unreadable", why: isAudioReadStopped(err) ? "cut_short" : "decode" }
     }
     return length ? { kind: "measured", length } : { kind: "unreadable", why: "decode" }
@@ -439,6 +461,10 @@ function audioRefusal(
         code: "lip_sync_audio_measure_stopped",
         message: `${label}: measuring the audio took too long on our side and was stopped. Nothing is charged; try again in a moment.`,
       }
+    case "unavailable": {
+      const answer = probeUnavailableFor(audio.cause)
+      return { ok: false, code: answer.code, message: `${label}: ${answer.message}` }
+    }
     case "too_large":
       return { ok: false, code: "audio_too_large", message: `${label} takes an audio file under ${mb(rule.audio.maxSourceBytes)}; this one is larger.` }
     // Lip Sync never asks for an audio-only file; a reader that did is answered all the same.
@@ -477,7 +503,8 @@ function unsafeLinkRefusal(label: string, field: string, url: string): Extract<L
  * image — against its model's limits. Only for a model priced by the length of
  * its audio (`lipSyncAudioPricingOf`); undefined for every other model, which
  * is never probed. Never throws: a probe that fails is a refusal ("could not
- * be read"), because the run cannot be priced without it. Every link it
+ * be read"), because the run cannot be priced without it — the retryable
+ * `probe_unavailable` when the server could not run it. Every link it
  * fetches must be http(s) and public (`safeUrlSchema`) before anything is
  * fetched.
  */

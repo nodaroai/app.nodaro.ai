@@ -17,6 +17,7 @@ import { LIP_SYNC_PROVIDERS, lipSyncLeverClearPatch, lipSyncResolutionRefusal, r
 import { drivingAudioCreditId, drivingAudioLipSyncResolution, drivingAudioOf, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, lipSyncAudioRateOf, referenceAudioLipSyncCreditId } from "@nodaro/shared/credits"
 import { drivingAudioFaceRefusal, drivingAudioFreeVideoRequest, drivingAudioRefusalStatus, measureDrivingAudio, type DrivingAudioMeasure } from "../lib/driving-audio-measure.js"
 import { checkLipSyncInputs, lipSyncAudioPricingOf, lipSyncHeldCreditId, lipSyncModelLabel, lipSyncRateBaseCredits } from "../lib/lip-sync-inputs.js"
+import { PROBE_UNAVAILABLE, probeRefusalStatus } from "../providers/video/probe-guard.js"
 import { lipSyncFloorRefusal } from "../lib/lip-sync-floor-check.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { probeAndCheckRefAudio, sentReferenceAudioUrls } from "../lib/ref-audio-probe.js"
@@ -205,10 +206,11 @@ function faceInputRefusal(provider: string, imageUrl: unknown, videoUrl: unknown
   return undefined
 }
 
-/** The status a measuring refusal answers with: busy is a 429 (try again in a moment), a stopped measurement a 503 (ours), the rest the request's (400). */
+/** The status a measuring refusal answers with: busy is a 429 (try again in a moment), a stopped measurement or one the server could not run a 503 (ours), the rest the request's (400). */
 function measureRefusalStatus(code: string): number {
   if (code === "lip_sync_audio_busy") return 429
   if (code === "lip_sync_audio_measure_stopped") return 503
+  if (code === PROBE_UNAVAILABLE.code) return probeRefusalStatus(code)
   return 400
 }
 

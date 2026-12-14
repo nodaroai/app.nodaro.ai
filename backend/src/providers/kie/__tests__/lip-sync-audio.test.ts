@@ -107,6 +107,8 @@ import { LIP_SYNC_AUDIO_RATES } from "@nodaro/shared/credits"
 import { isDeterministicJobError } from "../../../lib/deterministic-job-error.js"
 import { LIP_SYNC_INPUT_RULES, audioReadStoppedMessage, lipSyncAudioPricingOf } from "../../../lib/lip-sync-inputs.js"
 import { AudioReadStoppedError } from "../../video/decoded-audio-length.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../video/ffmpeg-shortage-retry.js"
+import { userFacingMessage } from "../../../lib/user-facing-error.js"
 import {
   LIP_SYNC_ENCODE_TOLERANCE_SEC,
   LIP_SYNC_PAD_MARGIN_SEC,
@@ -357,6 +359,30 @@ describe("a file that is not the one priced is refused — deterministic, nothin
     const err = await prepare(10).catch((e: unknown) => e)
     expect(err).toBe(stopped)
     expect(isDeterministicJobError(err)).toBe(false)
+  })
+
+  // The server short of processes or threads (the runner's shortage mark): not
+  // the file's fault. Thrown as it is, as the runners' own shortage failures
+  // are, so the queue tries the job again and its last failure reads as the
+  // server being busy — never "could not decode the audio", never final now.
+  it("a decode the server was too busy to run is thrown as it is (retried; the busy sentence when it fails), never deterministic, nothing sent", async () => {
+    serve({ bytes: 400_000 })
+    const busy = Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+    state.measures = [busy]
+    const err = await new KieVideoProvider().lipSync("https://cdn.test/face.png", URL_, "hi", "omnihuman-2-0", undefined, 10, undefined, { billedSeconds: 10 }).catch((e: unknown) => e)
+    expect(err).toBe(busy)
+    expect(isDeterministicJobError(err)).toBe(false)
+    expect(userFacingMessage(err, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+    expect(state.ffmpegArgs).toEqual([])
+    expect(state.uploaded).toEqual([])
+    expect(state.kieInputs).toEqual([])
+  })
+
+  it("a busy decode that ran out of time is a stopped launch, as before: thrown as it is", async () => {
+    serve({ bytes: 400_000 })
+    const stopped = Object.assign(new Error("ffmpeg failed: killed"), { killed: true, timedOut: true, resourceShortage: true })
+    state.measures = [stopped]
+    expect(await prepare(10).catch((e: unknown) => e)).toBe(stopped)
   })
 
   it("a padded encode that still measures under 4 s is never sent (a retryable failure, not deterministic)", async () => {

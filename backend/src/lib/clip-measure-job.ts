@@ -12,15 +12,16 @@
  *     goes on) keeps one measurement per address across instances; an
  *     instance that dies stops renewing it and the lease runs out, so the next
  *     poll starts it again;
- *   - a REFUSAL (no picture, unreadable, too big) is held for a few seconds so
- *     a poll can read its sentence; it is never cached as an answer;
+ *   - a REFUSAL (no picture, unreadable, too big, a read the server could not
+ *     run just now) is held for a few seconds so a poll can read its sentence;
+ *     it is never cached as an answer;
  *   - if the answer could not be written to the cache, the finished job holds
  *     it in the marker for a few minutes, so polling never restarts the download.
  *
  * The work runs in this process, detached from the request that started it.
  */
 import { createHash } from "node:crypto"
-import { ClipMeasureError, measureClip, peekClip, type ClipMeasureErrorCode, type MeasuredClip, type MeasureClipOptions } from "./clip-measure.js"
+import { CLIP_MEASURE_ERROR_CODES, ClipMeasureError, measureClip, peekClip, type ClipMeasureErrorCode, type MeasuredClip, type MeasureClipOptions } from "./clip-measure.js"
 
 export type ClipJobState =
   | { readonly status: "ready"; readonly clip: MeasuredClip }
@@ -61,7 +62,8 @@ type Marker =
   | { readonly status: "ready"; readonly clip: MeasuredClip }
   | { readonly status: "failed"; readonly code: ClipMeasureErrorCode; readonly message: string }
 
-const CODES: readonly string[] = ["invalid-url", "unreadable", "no-picture", "unmeasured", "too-large"]
+/** The refusals a marker may hold: the measurement's own list, so a new reason is read back, never dropped as junk. */
+const CODES: readonly string[] = CLIP_MEASURE_ERROR_CODES
 
 function parseMarker(raw: string | null): Marker | null {
   if (!raw) return null

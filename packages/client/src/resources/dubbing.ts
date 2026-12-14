@@ -42,8 +42,10 @@ export type {
  *
  * A refusal is a `NodaroError` whose `code` is one of `DubbingErrorCode`
  * (`dubbing_not_ready` while the dub is still being made, `dubbing_failed`,
- * `not_a_dubbing_job`, `dubbing_unavailable`, …), with the HTTP status in
- * `status`; a `404` is a `NotFoundError` that keeps its own `code`.
+ * `not_a_dubbing_job`, `dubbing_unavailable`, …) or one of the platform's own
+ * (`validation_error`, `unauthorized`, and the measuring routes' retryable
+ * `probe_unavailable`, a 503), with the HTTP status in `status`; a `404` is a
+ * `NotFoundError` that keeps its own `code`.
  */
 
 /** Input for {@link DubbingResource.create}: every option of a dub. The same type as `DubbingInput`, which `voices.dub()` takes. */
@@ -107,7 +109,10 @@ export class DubbingResource {
    * as in `get()`. Offer it only where `get(jobId).capabilities.addLanguage` is
    * true. Charged per started minute of the dub, at the price
    * `get(jobId).addLanguage` names. Refuses with `dubbing_language_exists`
-   * (409) for a language the dub already has, and with the refusals of `get()`.
+   * (409) for a language the dub already has, with `probe_unavailable` (503,
+   * one of the platform's own codes) when, adding Hebrew to a regular dub, the
+   * server could not read its source just then (run it again), and with the
+   * refusals of `get()`.
    * A dub made from someone else's link takes `confirmationId` again where the
    * deployment asks for one, as `create()` does.
    */

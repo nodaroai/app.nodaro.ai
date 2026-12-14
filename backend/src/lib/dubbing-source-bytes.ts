@@ -31,6 +31,7 @@ import { DUBBING_MAX_DURATION_SEC, DUBBING_MAX_SOURCE_BYTES } from "../providers
 import { cleanupWorkDir, createWorkDir } from "../providers/video/ffmpeg-utils.js"
 import { classifyMediaSource, isVideoMode, type MediaSlot } from "../providers/video/media-source.js"
 import { isStoppedLaunch, measureDecodedAudio, type DecodedAudioLength } from "../providers/video/decoded-audio-length.js"
+import { causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
 
 /**
  * How far past its held minutes a dub's sound may play: a decoder and the
@@ -142,23 +143,27 @@ export interface PreparedDubbingUpload {
  * its length was measured (the measure was of another file, or the file states
  * less than it plays), and passes when the run was held at the ceiling (the
  * service reads it, its reading is held to the ceiling at delivery, and the run
- * settles to the span it dubbed).
+ * settles to the span it dubbed). A decode the server's shortage of processes
+ * or threads failed (the runners' mark) is no reading of the file: a measured
+ * run throws it as it is, so the queue tries again and its last failure reads
+ * as the server being busy; a run held at the ceiling passes, as above.
  */
 async function holdToPaidLength(path: string, held: DubbingHeldSpan): Promise<void> {
   if (dubbingWindowFitsHold(held)) return
+  const measured = typeof held.probedDurationSec === "number" && held.probedDurationSec > 0
   let decoded: DecodedAudioLength | undefined
   try {
     decoded = await measureDecodedAudio(path, { capSec: dubbingSentLimitSec(held) })
   } catch (err) {
     // Our side stopped the decode (its time limit): not the file's fault, tried again.
     if (isStoppedLaunch(err)) throw err
+    // The server too busy to run the decode: never the refusal below, which blames the file.
+    if (measured && causedByResourceShortage(err)) throw err
     // Anything else — a decode that stopped part-way (`isAudioReadStopped`) as
     // much as one that read nothing — leaves the length unknown (below).
   }
   if (decoded === undefined) {
-    if (typeof held.probedDurationSec === "number" && held.probedDurationSec > 0) {
-      throw new DeterministicJobError(DUBBING_SOUND_UNREADABLE_MESSAGE)
-    }
+    if (measured) throw new DeterministicJobError(DUBBING_SOUND_UNREADABLE_MESSAGE)
     return
   }
   if (decodedDubbingExceedsHold(decoded, held)) throw new DeterministicJobError(dubbingOverHoldMessage(held))

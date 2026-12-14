@@ -6,7 +6,9 @@
  * server's run make the same number once.
  */
 import { describe, it, expect, vi } from "vitest"
-import { ClipMeasureError, clipCacheKey, measureClip, parseFrameSize, type ClipMeasureDeps } from "../clip-measure.js"
+import { CLIP_MEASURE_ERROR_CODES, ClipMeasureError, clipCacheKey, clipMeasureRefusalOf, measureClip, parseFrameSize, type ClipMeasureDeps } from "../clip-measure.js"
+import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
 
 const URL = "https://cdn.example.test/uploads/videos/clip.mp4"
 
@@ -100,6 +102,120 @@ describe("measureClip", () => {
     const d = deps()
     d.store.set(clipCacheKey(URL), "{")
     await expect(measureClip(URL, d)).resolves.toMatchObject({ durationMs: 14_600 })
+  })
+})
+
+// A read the server could not run (no process or thread free, or its reader
+// never started) says nothing about the file: it is the busy answer every
+// measuring route gives (`probe_unavailable`), never "unreadable" or
+// "unmeasured". A file the reader ran on and could not read, and a read that
+// ran out of time, keep their answers word for word.
+describe("measureClip: a read the server could not run is not the clip's fault", () => {
+  const UNREADABLE = "Could not read this video. Check that the file is a video that plays, then run again."
+  const UNMEASURED = "Could not tell exactly how long this video runs, so Speaker View cannot cut it. Re-export it as an MP4 and try again."
+
+  it("a stream listing whose launch was marked as the server's shortage is `unavailable`, with the busy sentence and the launch as its cause", async () => {
+    const refused = Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+    const d = deps({ streamEnds: vi.fn(async () => { throw refused }) })
+    const err = await measureClip(URL, d).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ClipMeasureError)
+    expect(err).toMatchObject({ code: "unavailable", message: BOX_SHORTAGE_MESSAGE })
+    expect((err as ClipMeasureError).cause).toBe(refused)
+  })
+
+  it("a stream listing that could not create its threads (marked, though it started) is `unavailable` too, in the busy sentence", async () => {
+    const short = Object.assign(new Error("ffprobe failed: [h264 @ 0x1] pthread_create() failed: Resource temporarily unavailable"), { killed: false, timedOut: false, resourceShortage: true })
+    const d = deps({ streamEnds: vi.fn(async () => { throw short }) })
+    await expect(measureClip(URL, d)).rejects.toMatchObject({ code: "unavailable", message: BOX_SHORTAGE_MESSAGE })
+  })
+
+  it("a stream listing whose reader never started for another reason (too many open files) is `unavailable`, in PROBE_UNAVAILABLE's words", async () => {
+    const d = deps({ streamEnds: vi.fn(async () => { throw Object.assign(new Error("ffprobe failed: spawn ffprobe EMFILE"), { killed: false, timedOut: false, notStarted: true }) }) })
+    await expect(measureClip(URL, d)).rejects.toMatchObject({ code: "unavailable", message: PROBE_UNAVAILABLE.message })
+  })
+
+  it("a picture track whose packet scan the server could not run is `unavailable`, never `unmeasured`, worded by why", async () => {
+    const busy = deps({ streamEnds: vi.fn(async () => ({ video: { state: "unmeasured" as const, reason: "ffprobe failed to spawn: spawn ffprobe EAGAIN", couldNotRun: "busy" as const }, audio: { state: "measured" as const, endSec: 5 } })) })
+    await expect(measureClip(URL, busy)).rejects.toMatchObject({ code: "unavailable", message: BOX_SHORTAGE_MESSAGE })
+    const notRun = deps({ streamEnds: vi.fn(async () => ({ video: { state: "unmeasured" as const, reason: "ffprobe failed to spawn: spawn ffprobe ENOENT", couldNotRun: "not-run" as const }, audio: { state: "absent" as const } })) })
+    await expect(measureClip(URL, notRun)).rejects.toMatchObject({ code: "unavailable", message: PROBE_UNAVAILABLE.message })
+  })
+
+  it("a file the reader ran on and could not read keeps `unreadable`, word for word", async () => {
+    const d = deps({ streamEnds: vi.fn(async () => { throw Object.assign(new Error("ffprobe failed: moov atom not found"), { killed: false, timedOut: false }) }) })
+    await expect(measureClip(URL, d)).rejects.toMatchObject({ code: "unreadable", message: UNREADABLE })
+  })
+
+  it("a picture track that could not be measured for the file's own reasons keeps `unmeasured`, word for word", async () => {
+    const d = deps({ streamEnds: vi.fn(async () => ({ video: { state: "unmeasured" as const, reason: "probeStreamEnds: ffprobe exit 1 on stream 0: Invalid data found when processing input" }, audio: { state: "absent" as const } })) })
+    await expect(measureClip(URL, d)).rejects.toMatchObject({ code: "unmeasured", message: UNMEASURED })
+  })
+
+  it("a read that ran out of time keeps today's answers: the listing `unreadable`, the packet scan `unmeasured`", async () => {
+    const listing = deps({ streamEnds: vi.fn(async () => { throw Object.assign(new Error("ffprobe failed: Command failed"), { killed: true, timedOut: true }) }) })
+    await expect(measureClip(URL, listing)).rejects.toMatchObject({ code: "unreadable", message: UNREADABLE })
+    const scan = deps({ streamEnds: vi.fn(async () => ({ video: { state: "unmeasured" as const, reason: "probeStreamEnds: ffprobe timed out after 3600000ms on stream 0" }, audio: { state: "absent" as const } })) })
+    await expect(measureClip(URL, scan)).rejects.toMatchObject({ code: "unmeasured", message: UNMEASURED })
+  })
+
+  it("a stream listing that ran out of time AND carries the shortage mark is a timeout: `unreadable`, as before", async () => {
+    const d = deps({ streamEnds: vi.fn(async () => { throw Object.assign(new Error("ffprobe failed: Resource temporarily unavailable"), { killed: true, timedOut: true, resourceShortage: true }) }) })
+    await expect(measureClip(URL, d)).rejects.toMatchObject({ code: "unreadable", message: UNREADABLE })
+  })
+
+  it("a stream listing that printed the server's shortage with no mark is `unavailable` too", async () => {
+    const d = deps({ streamEnds: vi.fn(async () => { throw Object.assign(new Error("ffprobe failed: [h264 @ 0x1] Error while opening decoder: Resource temporarily unavailable"), { killed: false, timedOut: false }) }) })
+    await expect(measureClip(URL, d)).rejects.toMatchObject({ code: "unavailable" })
+  })
+
+  it("a busy answer is never cached: the next ask measures again", async () => {
+    const short = Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { resourceShortage: true })
+    const d = deps({ streamEnds: vi.fn().mockRejectedValueOnce(short).mockResolvedValue({ video: { state: "measured" as const, endSec: 14.6 }, audio: { state: "absent" as const } }) })
+    await expect(measureClip(URL, d)).rejects.toMatchObject({ code: "unavailable" })
+    await expect(measureClip(URL, d)).resolves.toMatchObject({ durationMs: 14_600 })
+  })
+
+  it("every code has one HTTP answer: busy is the retryable 503 probe_unavailable; a file over the cap, or one that cannot be read or measured, the 422s", () => {
+    expect(clipMeasureRefusalOf("unavailable")).toEqual({ status: 503, code: PROBE_UNAVAILABLE.code })
+    expect(clipMeasureRefusalOf("too-large")).toEqual({ status: 422, code: "video_too_large" })
+    for (const code of ["invalid-url", "unreadable", "no-picture", "unmeasured"] as const) {
+      expect(clipMeasureRefusalOf(code)).toEqual({ status: 422, code: "video_unreadable" })
+    }
+    expect([...CLIP_MEASURE_ERROR_CODES].sort()).toEqual(["invalid-url", "no-picture", "too-large", "unavailable", "unmeasured", "unreadable"])
+  })
+})
+
+// A size read or a face look the server was too busy to run leaves the
+// measurement without its size, or with faces "unknown". That answer is given
+// (nothing is refused for it), but never cached: the next run measures again
+// instead of living with the gap for an hour. A size or a face look that failed
+// for the file's own reasons is cached as before.
+describe("measureClip: a measurement a busy server left incomplete is not cached", () => {
+  const busy = () => Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+
+  it("a size read the server was too busy to run: answered without the size, not cached — the next ask measures again", async () => {
+    const d = deps({ frameSize: vi.fn().mockRejectedValueOnce(busy()).mockResolvedValue({ width: 640, height: 360 }) })
+    await expect(measureClip(URL, d)).resolves.toEqual({ durationMs: 14_600 })
+    expect(d.store.size).toBe(0)
+    await expect(measureClip(URL, d)).resolves.toEqual({ durationMs: 14_600, width: 640, height: 360 })
+    expect(d.download).toHaveBeenCalledTimes(2)
+    expect(d.store.size).toBe(1)
+  })
+
+  it("a face look the server was too busy to run: faces unknown, not cached", async () => {
+    const d = deps({ facePresence: vi.fn().mockRejectedValueOnce(Object.assign(new Error("spawn ffmpeg EAGAIN"), { code: "EAGAIN", syscall: "spawn ffmpeg" })).mockResolvedValue("present" as const) })
+    await expect(measureClip(URL, d)).resolves.toMatchObject({ faces: "unknown" })
+    expect(d.store.size).toBe(0)
+    await expect(measureClip(URL, d)).resolves.toMatchObject({ faces: "present" })
+    expect(d.download).toHaveBeenCalledTimes(2)
+  })
+
+  it("a size or a face look that failed for any other reason is cached as before", async () => {
+    const d = deps({ frameSize: vi.fn(async () => { throw new Error("clip-measure: ffprobe size listing has no picture size") }), facePresence: vi.fn(async () => { throw new Error("no detector") }) })
+    await expect(measureClip(URL, d)).resolves.toEqual({ durationMs: 14_600, faces: "unknown" })
+    expect(d.store.size).toBe(1)
+    await measureClip(URL, d)
+    expect(d.download).toHaveBeenCalledTimes(1)
   })
 })
 

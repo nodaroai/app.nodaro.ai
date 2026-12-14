@@ -36,6 +36,8 @@ import {
 } from "../dubbing-source-bytes.js"
 import { AudioReadStoppedError } from "../../providers/video/decoded-audio-length.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
+import { userFacingMessage } from "../user-facing-error.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
 
 const played = (seconds: number) => ({ overCap: false as const, samples: Math.round(seconds * 44_100), seconds })
 
@@ -167,6 +169,25 @@ describe("prepareDubbingUpload", () => {
     const err = await prepareDubbingUpload("https://example.com/talk.mp4", "video", { probedDurationSec: 60 }).catch((e: unknown) => e)
     expect(err).toBe(stopped)
     expect(isDeterministicJobError(err)).toBe(false)
+  })
+
+  // The server short of processes or threads (the runners' mark) is not the
+  // file's fault. A measured dub, which would be refused for a decode it cannot
+  // trust, throws it as it is, as the runners' own shortage failures are: the
+  // queue tries again and the last failure reads as the server being busy. A
+  // dub held at the ceiling is sent as before, as for any decode it cannot read.
+  it("a decode the server was too busy to run: a measured dub throws it as it is (retried; the busy sentence), never DUBBING_SOUND_UNREADABLE_MESSAGE", async () => {
+    const busy = Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+    m.measureDecodedAudio.mockRejectedValueOnce(busy)
+    const err = await prepareDubbingUpload("https://example.com/talk.mp4", "video", { probedDurationSec: 60 }).catch((e: unknown) => e)
+    expect(err).toBe(busy)
+    expect(isDeterministicJobError(err)).toBe(false)
+    expect(userFacingMessage(err, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+  })
+
+  it("a decode the server was too busy to run, on a dub held at the 30-minute ceiling, is sent as before", async () => {
+    m.measureDecodedAudio.mockRejectedValueOnce(Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { resourceShortage: true }))
+    await expect(prepareDubbingUpload("https://example.com/talk.mp4", "video", {})).resolves.toMatchObject({ videoMode: true })
   })
 
   it("a window that fits the hold needs no decode", async () => {
