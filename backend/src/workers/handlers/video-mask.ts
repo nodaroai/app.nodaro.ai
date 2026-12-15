@@ -19,6 +19,13 @@
  * for long enough returns), removes pops, and sends the largest subjects lost for longer to the
  * model once more (at most 3 requests, each kept for a retry like a chunk). An
  * extra request that fails only leaves that subject lost; it never fails the job.
+ * With `maxObjects` (SAM 3.1), every request — the extra ones included — says
+ * how many subjects the model may follow. With `objectMasks` (SAM 3.1), the
+ * clip's own requests also ask for each subject's own mask: the mask video and
+ * every other output are made exactly as without it, and the subjects are
+ * reported (`objects`) and kept in one file (`objectMasksUrl`,
+ * providers/video/video-mask-objects.ts); a model that answers without them
+ * leaves `objectMasks: "unavailable"` and the job completes as usual.
  * The fal request is NOT registered with the reconcile cron (see
  * providers/fal/sam3-video.ts): a crash re-runs the job on its BullMQ retry,
  * the pre-task sweep is the backstop. Masks are intermediate artifacts — never
@@ -37,12 +44,13 @@
 import { dirname, join } from "node:path"
 import { gzipSync, gunzipSync } from "node:zlib"
 import { maskCompositeEffectiveAudioSource, maskCompositeUsesForeground, resolveMaskCompositeSettings, resolveVideoMaskProvider, resolveVideoMaskRedetectSec, VIDEO_MASK_LIMITS, VIDEO_MASK_RECIPE } from "@nodaro/shared/media"
-import { listObjectsByPrefixWithMeta, readR2ObjectBuffer, uploadFileToR2 } from "../../lib/storage.js"
+import { listObjectsByPrefixWithMeta, readR2ObjectBuffer, uploadFileToR2, uploadFileWithKeyToR2 } from "../../lib/storage.js"
 import { jobScratchPrefix, uploadJobScratchBuffer, uploadJobScratchFile } from "../../lib/job-scratch.js"
 import { runPostProcessing } from "../../lib/post-processing-error.js"
 import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 import { withinTimeout } from "../../lib/concurrency-lanes/within-timeout.js"
-import { runSam3Video } from "../../providers/fal/sam3-video.js"
+import { runSam3Video, type Sam3ObjectFrames } from "../../providers/fal/sam3-video.js"
+import { collectObjectMasks, reportedObjectMasks, writeObjectMasksFile } from "../../providers/video/video-mask-objects.js"
 import { detectCutFrames } from "../../services/scene-cut-frames.js"
 import { cleanupWorkDir, createWorkDir, runFfmpeg } from "../../providers/video/ffmpeg-utils.js"
 import {
@@ -118,7 +126,21 @@ const STEADY_EXTRA_REQUEST_TIMEOUT_MS = 120_000
 /** The kill budget of an extra request's cut. Its deadline can only stop the wait for a slot, never a launch already admitted. */
 const STEADY_EXTRA_CUT_TIMEOUT_MS = 60_000
 
-interface CachedChunk {
+/** What a request asks the model beyond the prompt and threshold: each absent / false unless the job asked for it. */
+interface ModelAsk {
+  readonly objectMasks: boolean
+  readonly maxObjects?: number
+}
+
+/** A request's answer as the job uses it. */
+interface MaskAnswer {
+  readonly rle: readonly string[]
+  /** Asked for (`objectMasks`): each frame's objects, null when the model answered without them. */
+  readonly objects?: Sam3ObjectFrames | null
+  readonly cost: number | null
+}
+
+interface CachedChunk extends MaskAnswer {
   readonly model: string
   readonly geometry: MaskGeometry
   readonly chunk: MaskChunk
@@ -126,9 +148,17 @@ interface CachedChunk {
   readonly perShot?: boolean
   /** Kept by a `redetectEverySec` run (absent on chunks kept before it existed, or with it off = 0). */
   readonly redetectEverySec?: number
-  readonly rle: readonly string[]
-  readonly cost: number | null
+  /** Kept by a request that asked for each object's mask (absent = false); it then carries `objects`. */
+  readonly objectMasks?: boolean
+  /** Kept by a request sent with `maxObjects` (absent = the model's own limit). */
+  readonly maxObjects?: number
 }
+
+/** The keys a kept chunk records for `ask` (none when it asked for nothing more). */
+const askMarks = (ask: ModelAsk) => ({
+  ...(ask.objectMasks ? { objectMasks: true } : {}),
+  ...(ask.maxObjects !== undefined ? { maxObjects: ask.maxObjects } : {}),
+})
 
 const sameGeometry = (a: MaskGeometry, b: MaskGeometry) =>
   a.width === b.width && a.height === b.height && a.frameRate === b.frameRate
@@ -138,7 +168,7 @@ const sameGeometry = (a: MaskGeometry, b: MaskGeometry) =>
  * folder, which the job's end empties. A BullMQ retry after the model
  * answered — a failed chunk, encode or upload, a worker restart — draws those
  * chunks instead of paying for them again. Only for the same model, geometry,
- * chunk plan, `perShot` and `redetectEverySec` (the source is prepared again on every attempt,
+ * chunk plan, `perShot`, `redetectEverySec` and ask (`objectMasks`, `maxObjects`) (the source is prepared again on every attempt,
  * and so are its cuts — an attempt can plan other chunks than the last one,
  * so every kept answer for a chunk is looked at, not only the first). Any
  * read problem counts as no cache.
@@ -150,6 +180,7 @@ async function readCachedChunks(
   chunks: readonly MaskChunk[],
   perShot: boolean,
   redetectEverySec: number,
+  ask: ModelAsk,
 ): Promise<Map<number, CachedChunk>> {
   const found = new Map<number, CachedChunk>()
   try {
@@ -163,7 +194,10 @@ async function readCachedChunks(
         const cached = JSON.parse(gunzipSync(body).toString("utf8")) as CachedChunk
         const samePlan = cached.chunk?.startFrame === chunk.startFrame && cached.chunk?.frames === chunk.frames && (cached.perShot ?? false) === perShot
           && (cached.redetectEverySec ?? 0) === redetectEverySec
-        if (cached.model === model && cached.geometry && sameGeometry(cached.geometry, geometry) && samePlan && Array.isArray(cached.rle)) {
+        // The same ask: the limit changes the mask itself, and an answer asked for objects carries them (or null).
+        const sameAsk = (cached.objectMasks ?? false) === ask.objectMasks && cached.maxObjects === ask.maxObjects
+          && (!ask.objectMasks || cached.objects === null || Array.isArray(cached.objects))
+        if (cached.model === model && cached.geometry && sameGeometry(cached.geometry, geometry) && samePlan && sameAsk && Array.isArray(cached.rle)) {
           found.set(chunk.index, cached)
           break
         }
@@ -215,6 +249,8 @@ interface SteadyPassJob {
   readonly minPct: number
   readonly maxPct: number
   readonly zone: MaskZone | null
+  /** The job's subject limit, sent with every extra request too (absent = the model's own). Never `objectMasks`: the kept objects are the clip's own requests'. */
+  readonly maxObjects?: number
 }
 
 /**
@@ -243,7 +279,7 @@ async function requestExtraAnswer(chunk: MaskChunk, s: SteadyPassJob) {
     const videoUrl = await withinTimeout(uploadJobScratchFile(clipPath, `mask-src-c${chunk.index}`, "mp4", "video/mp4", jobId), timeLeft(), passed)
     signal.throwIfAborted()
     return await withinTimeout(
-      runSam3Video({ model: s.model, videoUrl, prompt: s.prompt, threshold: s.threshold, frameCount: chunk.frames }),
+      runSam3Video({ model: s.model, videoUrl, prompt: s.prompt, threshold: s.threshold, frameCount: chunk.frames, ...(s.maxObjects !== undefined ? { maxObjects: s.maxObjects } : {}) }),
       timeLeft(),
       passed,
     )
@@ -283,7 +319,8 @@ async function runSteadyPass(rle: readonly string[], s: SteadyPassJob) {
     f.startFrame,
     { index: 10_000 + f.startFrame, startFrame: f.startFrame, frames: f.endFrame - f.startFrame },
   ])).values()]
-  const kept = await readCachedChunks(jobId, model, geometry, looks, perShot, redetectEverySec)
+  const ask: ModelAsk = { objectMasks: false, ...(s.maxObjects !== undefined ? { maxObjects: s.maxObjects } : {}) }
+  const kept = await readCachedChunks(jobId, model, geometry, looks, perShot, redetectEverySec, ask)
   if (kept.size > 0) console.log(`[worker] video-mask ${jobId}: drawing ${kept.size}/${looks.length} extra request(s) an earlier attempt paid for`)
   const answers = await withProgressRamp(s.job, jobId, { start: 80, cap: 88 }, () =>
     mapLimit(looks, CHUNK_CONCURRENCY, async (chunk): Promise<{ readonly startFrame: number; readonly rle?: readonly string[]; readonly cost: number | null }> => {
@@ -292,7 +329,7 @@ async function runSteadyPass(rle: readonly string[], s: SteadyPassJob) {
         let answer: { readonly rle: readonly string[]; readonly cost: number | null } | undefined = kept.get(chunk.index)
         if (!answer) {
           answer = await requestExtraAnswer(chunk, s)
-          await cacheChunk(jobId, { model, geometry, chunk, ...(perShot ? { perShot } : {}), ...(redetectEverySec > 0 ? { redetectEverySec } : {}), rle: answer.rle, cost: answer.cost })
+          await cacheChunk(jobId, { model, geometry, chunk, ...(perShot ? { perShot } : {}), ...(redetectEverySec > 0 ? { redetectEverySec } : {}), ...askMarks(ask), rle: answer.rle, cost: answer.cost })
         }
         cost = answer.cost
         assertFrameCountMatches(answer.rle.length, chunk.frames)
@@ -337,7 +374,7 @@ async function runSteadyPass(rle: readonly string[], s: SteadyPassJob) {
 }
 
 const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
-  const { videoUrl, prompt, threshold, provider, holdLastMask, minSubjectHeightPct, maxSubjectHeightPct, zone: rawZone, perShot: rawPerShot, redetectEverySec: rawRedetect, steadyRegions, tracks: wantsTracks } = job.data as {
+  const { videoUrl, prompt, threshold, provider, holdLastMask, minSubjectHeightPct, maxSubjectHeightPct, zone: rawZone, perShot: rawPerShot, redetectEverySec: rawRedetect, steadyRegions, tracks: wantsTracks, objectMasks: rawObjectMasks, maxObjects: rawMaxObjects } = job.data as {
     jobId: string
     videoUrl: string
     prompt: string
@@ -351,6 +388,8 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
     redetectEverySec?: number
     steadyRegions?: boolean
     tracks?: boolean
+    objectMasks?: boolean
+    maxObjects?: number
   }
   // Absent (a job queued before perShot existed) = one pass over the whole clip.
   const perShot = rawPerShot === true
@@ -359,7 +398,10 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
   const redetectEverySec = resolveVideoMaskRedetectSec(rawRedetect)
   const model = resolveVideoMaskProvider(provider)
   const detection = threshold ?? VIDEO_MASK_LIMITS.THRESHOLD_DEFAULT
-  console.log(`[worker] video-mask ${ctx.jobId}: "${prompt}" (${model}, threshold ${detection})`)
+  // Absent (every job that did not ask, and one queued before they existed): the requests of today.
+  const maxObjects = typeof rawMaxObjects === "number" && Number.isInteger(rawMaxObjects) ? rawMaxObjects : undefined
+  const ask: ModelAsk = { objectMasks: rawObjectMasks === true, ...(maxObjects !== undefined ? { maxObjects } : {}) }
+  console.log(`[worker] video-mask ${ctx.jobId}: "${prompt}" (${model}, threshold ${detection}${maxObjects !== undefined ? `, up to ${maxObjects} subjects` : ""}${ask.objectMasks ? ", each subject's own mask" : ""})`)
 
   const workDir = await createWorkDir("video-mask")
   try {
@@ -385,7 +427,7 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
     }
     await setJobProgress(job, ctx.jobId, 10)
 
-    const cached = await readCachedChunks(ctx.jobId, model, prepared.geometry, chunks, perShot, redetectEverySec)
+    const cached = await readCachedChunks(ctx.jobId, model, prepared.geometry, chunks, perShot, redetectEverySec, ask)
     if (cached.size > 0) console.log(`[worker] video-mask ${ctx.jobId}: drawing ${cached.size}/${chunks.length} chunk(s) an earlier attempt paid for`)
     const missing = chunks.filter((c) => !cached.has(c.index))
     // A long clip is cut once, locally; a one-chunk clip goes as it is.
@@ -394,7 +436,7 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
       : []
 
     const answers = await withProgressRamp(job, ctx.jobId, { start: 10, cap: 80 }, () =>
-      mapLimit(chunks, CHUNK_CONCURRENCY, async (chunk): Promise<{ rle: readonly string[]; cost: number | null }> => {
+      mapLimit(chunks, CHUNK_CONCURRENCY, async (chunk): Promise<MaskAnswer> => {
         const hit = cached.get(chunk.index)
         if (hit) return hit
         // What the model sees goes to the job's scratch folder (no quota,
@@ -404,17 +446,24 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
           : prepared.normalisedPath
             ? await uploadJobScratchFile(prepared.normalisedPath, "mask-src-c0", "mp4", "video/mp4", ctx.jobId)
             : videoUrl
-        const answer = await runSam3Video({ model, videoUrl: modelInputUrl, prompt, threshold: detection, frameCount: chunk.frames })
+        const answer = await runSam3Video({ model, videoUrl: modelInputUrl, prompt, threshold: detection, frameCount: chunk.frames, ...askMarks(ask) })
         assertFrameCountMatches(answer.rle.length, chunk.frames)
-        await cacheChunk(ctx.jobId, { model, geometry: prepared.geometry, chunk, ...(perShot ? { perShot } : {}), ...(redetect ? { redetectEverySec } : {}), rle: answer.rle, cost: answer.cost })
-        return { rle: answer.rle, cost: answer.cost }
+        const objects = ask.objectMasks ? { objects: answer.objects ?? null } : {}
+        await cacheChunk(ctx.jobId, { model, geometry: prepared.geometry, chunk, ...(perShot ? { perShot } : {}), ...(redetect ? { redetectEverySec } : {}), ...askMarks(ask), rle: answer.rle, ...objects, cost: answer.cost })
+        return { rle: answer.rle, ...objects, cost: answer.cost }
       }),
     )
     const cost = answers.every((a) => a.cost === null) ? null : answers.reduce((sum, a) => sum + (a.cost ?? 0), 0)
     // perShot / redetect: each chunk fitted to exactly its planned frames, so a count the tolerance let
     // through in one chunk never moves the next chunk's masks off its boundary (dozens of short re-detection
     // chunks would otherwise add up to a drift). Both off: joined as the model answered.
-    const modelRle = perShot || redetect ? answers.flatMap((a, i) => fitMaskFrames(a.rle, chunks[i]!.frames)) : answers.flatMap((a) => a.rle)
+    const fitted = perShot || redetect
+    const modelRle = fitted ? answers.flatMap((a, i) => fitMaskFrames(a.rle, chunks[i]!.frames)) : answers.flatMap((a) => a.rle)
+    // objectMasks: each request's subjects on the mask's frames, joined exactly as its masks just were (null:
+    // a request answered without them). Read before the answers are let go; the strings are shared, not copied.
+    const objectMasks = ask.objectMasks
+      ? collectObjectMasks(answers.map((a, i) => ({ objects: a.objects, length: fitted ? chunks[i]!.frames : a.rle.length })))
+      : undefined
     // The chunks' own arrays are no longer needed: let them go, so a frame the size filter replaces
     // leaves no second copy behind (the retry cache already holds the model's answer).
     answers.length = 0
@@ -449,7 +498,7 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
     // and never for longer than HOLD_MAX_SEC (a cut the scan missed, a subject that left).
     // steadyRegions: the steady pass takes the hold's place, so a subject is never both held and filled.
     const steady = steadyRegions === true
-      ? await runSteadyPass(afterFilters, { job, jobId: ctx.jobId, model, prompt, threshold: detection, localPath: prepared.localPath, workDir, geometry: prepared.geometry, chunks, cutFrames, perShot, redetectEverySec, minPct, maxPct, zone })
+      ? await runSteadyPass(afterFilters, { job, jobId: ctx.jobId, model, prompt, threshold: detection, localPath: prepared.localPath, workDir, geometry: prepared.geometry, chunks, cutFrames, perShot, redetectEverySec, minPct, maxPct, zone, ...(maxObjects !== undefined ? { maxObjects } : {}) })
       : undefined
     const held = !steady && holdLastMask === true
       ? await holdLastMaskFrames(afterFilters, prepared.geometry.width * prepared.geometry.height, cutFrames, holdMaxFrames(prepared.geometry.frameRate))
@@ -470,6 +519,19 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
       ? reportedMaskTracks((await trackMaskRegions(rle, prepared.geometry.width, prepared.geometry.height, cutFrames, steadyGapLimitFrames(prepared.geometry.frameRate))).tracks)
       : undefined
 
+    // objectMasks: each subject reported like a track, and all of them written to one file (uploaded with the mask).
+    // The model's own masks: nothing above (filters, hold, steady pass) touched them.
+    const objectsPath = join(workDir, "object-masks.gz")
+    const objectReport = objectMasks
+      ? await reportedObjectMasks(objectMasks, prepared.geometry.width, prepared.geometry.height)
+      : undefined
+    if (objectMasks) {
+      const bytes = await writeObjectMasksFile(objectsPath, objectMasks, { width: prepared.geometry.width, height: prepared.geometry.height, frames: rle.length })
+      console.log(`[worker] video-mask ${ctx.jobId}: ${objectMasks.size} subject(s) with their own masks (${Math.round(bytes / 1024)} KB gzipped)`)
+    } else if (objectMasks === null) {
+      console.warn(`[worker] video-mask ${ctx.jobId}: the model answered without each subject's own mask; completing without them`)
+    }
+
     const maskPath = join(workDir, "mask.mp4")
     const { coveredFraction } = noneLeft || emptiedBySteady
       ? await renderMaskVideo(rle, prepared.geometry, maskPath, { allowEmpty: true })
@@ -479,6 +541,10 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
     // POST-PROVIDER: the segmentation is delivered and paid for; an upload
     // failure from here on is post-delivery (no refund).
     const maskUrl = await runPostProcessing(() => uploadFileToR2(maskPath, ctx.jobId, "video", ctx.jobUserId))
+    // The job's own file (its key in the job's family, so the job's expiry deletes it), counted like the mask.
+    const objectMasksUrl = objectMasks
+      ? await runPostProcessing(() => uploadFileWithKeyToR2(objectsPath, `video-mask-objects/${ctx.jobId}.gz`, "application/gzip", ctx.jobUserId))
+      : undefined
     const thumbnailUrl = await generateAndUploadThumbnail(maskUrl, ctx.jobId, ctx.jobUserId)
     if (!await shouldSaveJobResult(ctx.jobId)) return
     const ok = await markJobCompleted(ctx.jobId, {
@@ -501,6 +567,10 @@ const handleVideoMask: HandlerFn = async function handleVideoMask(job, ctx) {
         // Asked for with `tracks`: each subject's frames and its largest box, and the shot starts they were
         // followed between (what Mask Erase is sent back with `eraseTracks`).
         ...(tracked ? { tracks: tracked.tracks, tracksOmitted: tracked.omitted, cutFrames } : {}),
+        // Asked for with `objectMasks`: each subject the model followed and the file of their own masks
+        // (`VideoMaskObjectMasksFile`); "unavailable" when the model answered without them.
+        ...(objectReport && objectMasksUrl ? { objects: objectReport.objects, objectsOmitted: objectReport.omitted, objectMasksUrl } : {}),
+        ...(objectMasks === null ? { objectMasks: "unavailable" } : {}),
         // What made this mask: a mask stored and reused later is out of date once it changes.
         recipe: VIDEO_MASK_RECIPE,
       },

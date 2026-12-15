@@ -140,7 +140,26 @@ export const VIDEO_MASK_LIMITS = {
   REDETECT_EVERY_SEC_MAX: 10,
   /** The panel's step (the API takes any value in range). */
   REDETECT_EVERY_SEC_STEP: 1,
+  /**
+   * `maxObjects` (request-level, `VIDEO_MASK_OBJECT_PROVIDERS` only): the most
+   * subjects the model follows in one request, a whole number in this range.
+   * Left out, the model's own limit (16).
+   */
+  MAX_OBJECTS_MIN: 1,
+  MAX_OBJECTS_MAX: 128,
 } as const
+
+/**
+ * The models that take the request-level `objectMasks` and `maxObjects`
+ * (`VideoMaskRequest`). A request that sends either field with any other
+ * model is refused (400) before anything is charged.
+ */
+export const VIDEO_MASK_OBJECT_PROVIDERS: readonly VideoMaskProvider[] = ["sam-3.1"]
+
+/** Whether `provider` takes `objectMasks` / `maxObjects` (`VIDEO_MASK_OBJECT_PROVIDERS`). */
+export function videoMaskTakesObjectFields(provider: VideoMaskProvider): boolean {
+  return VIDEO_MASK_OBJECT_PROVIDERS.includes(provider)
+}
 
 /**
  * The version of what a Video Mask run's mask looks like for a given clip and
@@ -262,4 +281,63 @@ export interface VideoMaskRequest {
    *  that first appears mid-shot is masked from the next boundary on. Not a cut:
    *  `holdLastMask` holds across these boundaries. Slower (more requests); same price. */
   readonly redetectEverySec?: number
+  /** Also keep each subject's own mask (`VIDEO_MASK_OBJECT_PROVIDERS` only; sent with
+   *  another model it is a 400). The mask video and every other output field are made
+   *  exactly as without it; the output then also carries `objects` (one entry per
+   *  subject the model followed, `VideoMaskObjectInfo`; at most 48 — the ones on the
+   *  most frames, in the order they start — with the rest counted in `objectsOmitted`)
+   *  and `objectMasksUrl`, a gzipped JSON file of every subject's mask on every frame
+   *  (`VideoMaskObjectMasksFile`) — or, when the model answered without them,
+   *  `objectMasks: "unavailable"` (the job still completes). Same price. */
+  readonly objectMasks?: boolean
+  /** The most subjects the model follows in one request, `VIDEO_MASK_LIMITS.MAX_OBJECTS_MIN`–`MAX`
+   *  (a whole number; `VIDEO_MASK_OBJECT_PROVIDERS` only, a 400 with another model). Left out,
+   *  the model's own limit (16). Same price. */
+  readonly maxObjects?: number
+}
+
+/** One subject of a Video Mask run's `objects` (`objectMasks: true`). */
+export interface VideoMaskObjectInfo {
+  /** Its key in the `objectMasksUrl` file. Unique within the job. */
+  readonly id: number
+  /** The first and last frame it has a mask on (0-based, inclusive). */
+  readonly fromFrame: number
+  readonly toFrame: number
+  /** The frames it has a non-empty mask on. */
+  readonly frames: number
+  /** The frame to look at it on: where its box is largest while no wider or taller than 40 % of
+   *  the frame (its smallest when every box is larger), preferring a box clear of the frame's
+   *  edges and a frame where it is one piece. */
+  readonly viewFrame: number
+  /** Its bounding box on `viewFrame`, % of the frame (two decimals). */
+  readonly viewBox: { readonly leftPct: number; readonly topPct: number; readonly rightPct: number; readonly bottomPct: number }
+}
+
+/**
+ * The file at a Video Mask run's `objectMasksUrl` (`objectMasks: true`),
+ * gzipped JSON: every subject the model followed and its own mask on each
+ * frame it has one on. A frame left out of a subject's entry is empty for it.
+ *
+ * Each mask is the MODEL's own, as it answered: before the mask video's
+ * processing (the size and zone filters, the hold, the steady pass are not
+ * applied to it). Each is a run-length string over the frame's pixels in
+ * row-major order: space-separated (start, length) pairs with a ONE-BASED
+ * start (pixel index = start − 1), as `decodeMaskRle` in the backend reads
+ * every Video Mask frame. `width` / `height` are the frames the masks were
+ * drawn on (the mask video's own size).
+ *
+ * Ids: with one model request, the model's own object ids. A clip sent in
+ * several requests (longer than 1,800 frames, `perShot`, `redetectEverySec`)
+ * numbers each request's subjects after the previous request's: the model
+ * follows a subject within one request only, so a subject on screen across
+ * two requests is two entries.
+ */
+export interface VideoMaskObjectMasksFile {
+  readonly v: 1
+  readonly width: number
+  readonly height: number
+  /** The mask video's frame count. */
+  readonly frames: number
+  /** Subject id → frame index (0-based) → that subject's mask on that frame. */
+  readonly objects: Readonly<Record<string, Readonly<Record<string, string>>>>
 }

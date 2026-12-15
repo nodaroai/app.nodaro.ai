@@ -35,6 +35,13 @@ The mask is an ordinary video, so it connects anywhere a video does. Its main pa
 
 The finished job also reports `recipe`: the version of the masking algorithm that made the mask. It changes whenever the same clip and settings would give a different mask (a new cut rule or hold, for example), so a mask kept for reuse can tell it is out of date.
 
+### API only: each subject's own mask
+
+Two request fields of `POST /v1/video-mask` have no setting on the node; both need the `sam-3.1` model (with `sam-3` either one is refused with a `400` before anything is charged) and neither changes the price:
+
+- `objectMasks: true` keeps each subject the model followed apart. The mask video and every other output field are made exactly as without it; the job's output adds `objects` (each subject's `id`, `fromFrame`, `toFrame`, `frames` and the `viewFrame` / `viewBox` to look at it on; at most 48, the ones on the most frames, with `objectsOmitted` counting the rest) and `objectMasksUrl`, a gzipped JSON file `{ v: 1, width, height, frames, objects: { "<id>": { "<frame>": "<mask>" } } }` holding every subject's own mask on every frame it has one on. These masks are the model's own: the size and zone cuts, *Hold mask when the subject is lost* and the other mask processing are not applied to them. Each is space-separated (start, length) pairs over the frame's pixels, row by row, with a one-based start. The model follows a subject within one request only, so on a clip sent in several requests (longer than 1,800 frames, or with either *Detect again* setting on) a subject on screen across two requests is two entries. If the model answers without them, the job still completes, with `objectMasks: "unavailable"` in its output.
+- `maxObjects` (a whole number, `1`–`128`) is the most subjects the model follows in one request; left out, the model's own limit of 16. Raise it for a clip with more subjects than that.
+
 A link must be an ordinary video or audio file, not a streaming playlist (HLS, DASH): such a link is refused with a `400` before anything is charged — see [media links](../../features/media-links.md).
 
 ## Limits

@@ -1,0 +1,21 @@
+{
+  "_note": "SCHEMA-DERIVED, NOT RECORDED. Written by hand 2026-12-14 from the published schema of fal-ai/sam-3-1/video-rle for return_object_rles: true (`objects`: per frame, one { object_id, rle, box? } per tracked object; box is [cx, cy, w, h] normalized; each rle in the merged rle's encoding). No live answer with objects has been seen yet: replace this with a recorded one (trimmed, like sam3-video-rle.json) once a run returns it. Geometry 16x8, 3 frames, 2 objects; each frame's merged rle is the union of its objects' masks. Frame 1 lists only object 0; frame 2 lists object 0 with an empty mask.",
+  "width": 16,
+  "height": 8,
+  "response": {
+    "rle": ["18 3 27 3 34 3 43 3", "19 3 35 3", "28 3 44 3"],
+    "objects": [
+      [
+        { "object_id": 0, "rle": "18 3 34 3", "box": [0.15625, 0.25, 0.1875, 0.25] },
+        { "object_id": 1, "rle": "27 3 43 3", "box": [0.71875, 0.25, 0.1875, 0.25] }
+      ],
+      [
+        { "object_id": 0, "rle": "19 3 35 3", "box": [0.21875, 0.25, 0.1875, 0.25] }
+      ],
+      [
+        { "object_id": 0, "rle": "" },
+        { "object_id": 1, "rle": "28 3 44 3", "box": [0.78125, 0.25, 0.1875, 0.25] }
+      ]
+    ]
+  }
+}

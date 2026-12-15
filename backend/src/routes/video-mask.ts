@@ -13,7 +13,14 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { VIDEO_MASK_DEFAULTS, VIDEO_MASK_LIMITS, VIDEO_MASK_PROVIDERS, DEFAULT_VIDEO_MASK_PROVIDER } from "@nodaro/shared/media"
+import {
+  VIDEO_MASK_DEFAULTS,
+  VIDEO_MASK_LIMITS,
+  VIDEO_MASK_OBJECT_PROVIDERS,
+  VIDEO_MASK_PROVIDERS,
+  DEFAULT_VIDEO_MASK_PROVIDER,
+  videoMaskTakesObjectFields,
+} from "@nodaro/shared/media"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { insertJob } from "../lib/insert-job.js"
 import { videoQueue } from "../lib/queue.js"
@@ -65,7 +72,26 @@ export const videoMaskBody = z.object({
   // Report the mask's subjects: `tracks` (each one's frames and its largest box) and the `cutFrames` they were
   // followed between, in the job's output. Left out, the job carries no such field.
   tracks: z.boolean().optional(),
+  // Also keep each subject's own mask, as the model answered it (`objects` + the `objectMasksUrl` file in the
+  // output; the mask video is made as without it). VIDEO_MASK_OBJECT_PROVIDERS only. Left out, no such field.
+  objectMasks: z.boolean().optional(),
+  // The most subjects the model follows in one request (left out: the model's own limit). VIDEO_MASK_OBJECT_PROVIDERS
+  // only. Left out, no such field.
+  maxObjects: z.number().int().min(VIDEO_MASK_LIMITS.MAX_OBJECTS_MIN).max(VIDEO_MASK_LIMITS.MAX_OBJECTS_MAX).optional(),
 })
+
+/**
+ * The request-level fields only some models take (`VIDEO_MASK_OBJECT_PROVIDERS`),
+ * sent with another model: each is named, whatever its value. Empty when the
+ * request is fine.
+ */
+function objectFieldIssues(data: z.infer<typeof videoMaskBody>): Array<{ path: string; message: string }> {
+  if (videoMaskTakesObjectFields(data.provider)) return []
+  const models = VIDEO_MASK_OBJECT_PROVIDERS.map((p) => `"${p}"`).join(" or ")
+  return (["objectMasks", "maxObjects"] as const)
+    .filter((field) => data[field] !== undefined)
+    .map((field) => ({ path: field, message: `${field} needs provider ${models}; this request uses "${data.provider}"` }))
+}
 
 /**
  * Measures the clip before the credit guard prices it, refuses one that can't
@@ -121,6 +147,13 @@ export async function videoMaskRoutes(app: FastifyInstance) {
       const message = `minSubjectHeightPct (${lo}) is above maxSubjectHeightPct (${hi}) — no subject could be kept`
       return reply.status(400).send({
         error: { code: "validation_error", message, issues: [{ path: "minSubjectHeightPct", message }] },
+      })
+    }
+    // objectMasks / maxObjects with a model that takes neither: refused before the job exists or anything is held.
+    const objectIssues = objectFieldIssues(parsed.data)
+    if (objectIssues.length > 0) {
+      return reply.status(400).send({
+        error: { code: "validation_error", message: objectIssues.map((i) => i.message).join("; "), issues: objectIssues },
       })
     }
     const userId = req.userId

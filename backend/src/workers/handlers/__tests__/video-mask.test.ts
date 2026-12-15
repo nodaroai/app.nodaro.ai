@@ -1,3 +1,4 @@
+// @test-reads-none reads back only the object masks file a job writes into the test's own temporary folder
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 /**
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   runSam3Video: vi.fn(),
   maskComposite: vi.fn(async () => ({ outputPath: "/tmp/mc/output.mp4", width: 640, height: 360, durationSec: 3 })),
   uploadFileToR2: vi.fn(async (_p: string, id: string) => `https://r2/videos/${id}.mp4`),
+  uploadFileWithKeyToR2: vi.fn(async (_p: string, key: string, _type: string, _user?: string) => `https://r2/${key}`),
   listObjectsByPrefixWithMeta: vi.fn(async (): Promise<Array<{ key: string }>> => []),
   readR2ObjectBuffer: vi.fn(async (_key: string): Promise<Buffer | null> => null),
   uploadJobScratchFile: vi.fn(async (_p: string, name: string) => `https://r2/tmp/${name}.mp4`),
@@ -43,6 +45,7 @@ vi.mock("@/providers/fal/sam3-video.js", () => ({ runSam3Video: mocks.runSam3Vid
 vi.mock("@/providers/video/mask-composite.js", () => ({ maskComposite: mocks.maskComposite }))
 vi.mock("@/lib/storage.js", () => ({
   uploadFileToR2: mocks.uploadFileToR2,
+  uploadFileWithKeyToR2: mocks.uploadFileWithKeyToR2,
   listObjectsByPrefixWithMeta: mocks.listObjectsByPrefixWithMeta,
   readR2ObjectBuffer: mocks.readR2ObjectBuffer,
 }))
@@ -68,9 +71,12 @@ vi.mock("@/workers/shared.js", () => ({
   withProgressRamp: async (_job: unknown, _id: string, _o: unknown, fn: () => Promise<unknown>) => fn(),
 }))
 
-import { gzipSync } from "node:zlib"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { gunzipSync, gzipSync } from "node:zlib"
 import { videoMaskHandlers } from "../video-mask.js"
-import { VIDEO_MASK_RECIPE } from "@nodaro/shared/media"
+import { VIDEO_MASK_RECIPE, type VideoMaskObjectMasksFile } from "@nodaro/shared/media"
 import { encodeMaskRle } from "@/providers/video/video-mask-steady.js"
 import { maskGeometryPeakMemoryMiB } from "@/providers/video/video-mask.js"
 
@@ -1253,6 +1259,214 @@ describe("video-mask handler — steadyRegions", () => {
     }))
     await run({ steadyRegions: true, perShot: true })
     expect(cuts()).toEqual([[20, 50]])
+  })
+
+  it("maxObjects: an extra request is sent with the job's limit too, and never asks for each object's mask", async () => {
+    prepare(40)
+    answerWith(clip(40, [face]), () => ({ rle: Array(20).fill(frame(face)), requestId: "e", cost: 0.01 }))
+    mocks.createWorkDir.mockResolvedValueOnce(await workDirOnDisk())
+    await run({ steadyRegions: true, maxObjects: 40, objectMasks: true })
+    const [main, extra] = mocks.runSam3Video.mock.calls.map((c) => c[0] as Record<string, unknown>)
+    expect(main).toMatchObject({ frameCount: 40, maxObjects: 40, objectMasks: true })
+    expect(extra).toEqual({ model: "sam-3.1", videoUrl: "https://r2/tmp/mask-src-c10020.mp4", prompt: "the dog", threshold: 0.5, frameCount: 20, maxObjects: 40 })
+    // Kept for a retry under the same limit, with no objects (it asked for none).
+    const keptExtra = mocks.uploadJobScratchBuffer.mock.calls.map((c) => JSON.parse(gunzipSync((c as unknown as [Buffer])[0]).toString()) as Record<string, unknown>)
+      .find((k) => (k.chunk as { index: number }).index === 10020)!
+    expect(keptExtra).toMatchObject({ maxObjects: 40 })
+    expect(keptExtra).not.toHaveProperty("objectMasks")
+    expect(keptExtra).not.toHaveProperty("objects")
+  })
+})
+
+/** A real folder for a job that writes its object masks file (the work dir is otherwise only a name). */
+const workDirsOnDisk: string[] = []
+async function workDirOnDisk(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "vm-worker-"))
+  workDirsOnDisk.push(dir)
+  return dir
+}
+afterEach(async () => {
+  await Promise.all(workDirsOnDisk.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+describe("video-mask handler — objectMasks and maxObjects", () => {
+  const { width, height } = geometry
+  type Box = { readonly top: number; readonly left: number; readonly size: number }
+  const frame = (...boxes: readonly Box[]) => {
+    const pixels = new Uint8Array(width * height)
+    for (const { top, left, size } of boxes) for (let row = top; row < top + size; row++) pixels.fill(255, row * width + left, row * width + left + size)
+    return encodeMaskRle(pixels, width, height)
+  }
+  const big: Box = { top: 40, left: 40, size: 100 }
+  const small: Box = { top: 40, left: 400, size: 20 }
+  /** An answer whose objects are the boxes given per frame (id, box), its merged mask their union. */
+  const withObjects = (perFrame: ReadonlyArray<ReadonlyArray<readonly [number, Box]>>, cost = 0.03) => ({
+    rle: perFrame.map((objects) => frame(...objects.map(([, b]) => b))),
+    objects: perFrame.map((objects) => objects.map(([objectId, b]) => ({ objectId, rle: frame(b) }))),
+    requestId: "r",
+    cost,
+  })
+  const prepare = (frameCount: number) => mocks.prepareVideoMaskSource.mockResolvedValue({ localPath: "/tmp/vm/source.mp4", frameCount, geometry })
+  const completed = () => (mocks.markJobCompleted.mock.calls[0] as unknown as [string, { output_data: Record<string, unknown>; provider_cost: number | null }])[1]
+  const rendered = () => (mocks.renderMaskVideo.mock.calls[0] as unknown as [string[]])[0]
+  const NEW_KEYS = ["objects", "objectsOmitted", "objectMasksUrl", "objectMasks"]
+  const kept = () => mocks.uploadJobScratchBuffer.mock.calls.map((c) => JSON.parse(gunzipSync((c as unknown as [Buffer])[0]).toString()) as Record<string, unknown>)
+  const fileIn = async (dir: string) => JSON.parse(gunzipSync(await readFile(join(dir, "object-masks.gz"))).toString("utf8")) as VideoMaskObjectMasksFile
+
+  it("left out: the request of before, nothing kept or written for them, and none of their output fields", async () => {
+    prepare(3)
+    mocks.runSam3Video.mockResolvedValue(withObjects([[[0, big]], [[0, big]], [[0, big]]]))
+    await run({ steadyRegions: false, tracks: true })
+    expect(mocks.runSam3Video).toHaveBeenCalledWith({ model: "sam-3.1", videoUrl: "https://x/clip.mp4", prompt: "the dog", threshold: 0.5, frameCount: 3 })
+    for (const key of ["objectMasks", "maxObjects", "objects"]) expect(kept()[0]).not.toHaveProperty(key)
+    expect(mocks.uploadFileWithKeyToR2).not.toHaveBeenCalled()
+    for (const key of NEW_KEYS) expect(completed().output_data).not.toHaveProperty(key)
+  })
+
+  it("maxObjects alone: sent with the request and kept with its answer; no objects asked for, none reported", async () => {
+    prepare(3)
+    mocks.runSam3Video.mockResolvedValue(answer(3))
+    await run({ maxObjects: 128 })
+    expect(mocks.runSam3Video).toHaveBeenCalledWith({ model: "sam-3.1", videoUrl: "https://x/clip.mp4", prompt: "the dog", threshold: 0.5, frameCount: 3, maxObjects: 128 })
+    expect(kept()[0]).toMatchObject({ maxObjects: 128 })
+    expect(kept()[0]).not.toHaveProperty("objectMasks")
+    expect(mocks.uploadFileWithKeyToR2).not.toHaveBeenCalled()
+    for (const key of NEW_KEYS) expect(completed().output_data).not.toHaveProperty(key)
+  })
+
+  it("objectMasks: the mask, its pipeline and every other output exactly as without it; the objects reported and their file uploaded beside the mask", async () => {
+    const settings = { holdLastMask: true, minSubjectHeightPct: 10, zone: { leftPct: 1 }, tracks: true }
+    // The small subject is dropped from the mask by the size cut; frame 2 is empty (held).
+    const reply = withObjects([[[0, big], [1, small]], [[0, big], [1, small]], [], [[0, big]]])
+    prepare(4)
+    mocks.runSam3Video.mockResolvedValue({ rle: reply.rle, requestId: "r", cost: 0.03 })
+    await run(settings)
+    const before = { rendered: rendered(), completed: completed() }
+    vi.clearAllMocks()
+
+    const dir = await workDirOnDisk()
+    mocks.createWorkDir.mockResolvedValueOnce(dir)
+    prepare(4)
+    mocks.runSam3Video.mockResolvedValue(reply)
+    await run({ ...settings, objectMasks: true })
+    expect(mocks.runSam3Video).toHaveBeenCalledWith({ model: "sam-3.1", videoUrl: "https://x/clip.mp4", prompt: "the dog", threshold: 0.5, frameCount: 4, objectMasks: true })
+    expect(rendered()).toEqual(before.rendered)
+    const { objects, objectsOmitted, objectMasksUrl, ...rest } = completed().output_data
+    expect(rest).toEqual(before.completed.output_data)
+    expect(completed().provider_cost).toBe(before.completed.provider_cost)
+    expect(objectsOmitted).toBe(0)
+    expect(objects).toEqual([
+      { id: 0, fromFrame: 0, toFrame: 3, frames: 3, viewFrame: 0, viewBox: { leftPct: 6.25, topPct: 11.11, rightPct: 21.88, bottomPct: 38.89 } },
+      { id: 1, fromFrame: 0, toFrame: 1, frames: 2, viewFrame: 0, viewBox: { leftPct: 62.5, topPct: 11.11, rightPct: 65.63, bottomPct: 16.67 } },
+    ])
+    // The job's own file, in its key family, counted to its owner like the mask.
+    expect(mocks.uploadFileWithKeyToR2).toHaveBeenCalledWith(join(dir, "object-masks.gz"), `video-mask-objects/${ctx.jobId}.gz`, "application/gzip", "user1")
+    expect(objectMasksUrl).toBe(`https://r2/video-mask-objects/${ctx.jobId}.gz`)
+    expect(mocks.commitJobCredits).toHaveBeenCalledWith("ul1", ctx.jobId)
+  })
+
+  it("the file: { v: 1, width, height, frames, objects } with each object's own mask as the model answered it, filtered and held subjects included", async () => {
+    const reply = withObjects([[[0, big], [1, small]], [[0, big], [1, small]], [], [[0, big]]])
+    const dir = await workDirOnDisk()
+    mocks.createWorkDir.mockResolvedValueOnce(dir)
+    prepare(4)
+    mocks.runSam3Video.mockResolvedValue(reply)
+    await run({ objectMasks: true, minSubjectHeightPct: 10, holdLastMask: true })
+    // The mask lost the small subject and held frame 2; the file keeps the model's own answer.
+    expect(rendered()).toEqual([frame(big), frame(big), frame(big), frame(big)])
+    expect(await fileIn(dir)).toEqual({
+      v: 1,
+      width,
+      height,
+      frames: 4,
+      objects: { 0: { 0: frame(big), 1: frame(big), 3: frame(big) }, 1: { 0: frame(small), 1: frame(small) } },
+    })
+  })
+
+  it("the model answered without them: completes and charges as usual, objectMasks \"unavailable\", no file", async () => {
+    prepare(3)
+    mocks.runSam3Video.mockResolvedValue({ ...answer(3), objects: null })
+    await run({ objectMasks: true })
+    expect(mocks.uploadFileWithKeyToR2).not.toHaveBeenCalled()
+    expect(completed().output_data).toMatchObject({ objectMasks: "unavailable", frames: 3, kept: true })
+    for (const key of ["objects", "objectsOmitted", "objectMasksUrl"]) expect(completed().output_data).not.toHaveProperty(key)
+    expect(mocks.commitJobCredits).toHaveBeenCalledWith("ul1", ctx.jobId)
+    // Kept as answered (null), so a retry does not ask again.
+    expect(kept()[0]).toMatchObject({ objectMasks: true, objects: null })
+  })
+
+  it("per shot: each request's objects on its own frames (a short answer has none on the frames the fit adds), ids numbered on", async () => {
+    mocks.detectCutFrames.mockResolvedValue([31])
+    const dir = await workDirOnDisk()
+    mocks.createWorkDir.mockResolvedValueOnce(dir)
+    prepare(97)
+    mocks.runSam3Video.mockImplementation(async (p: { frameCount: number }) =>
+      // Shot 0 answers 29 of its 31 frames (inside the tolerance): its mask is fitted, its objects are not.
+      withObjects(Array.from({ length: p.frameCount === 31 ? 29 : p.frameCount }, () => [[0, big], [2, small]] as const)))
+    await run({ objectMasks: true, perShot: true })
+    expect(completed().output_data.objects).toEqual([
+      expect.objectContaining({ id: 0, fromFrame: 0, toFrame: 28, frames: 29 }),
+      expect.objectContaining({ id: 2, fromFrame: 0, toFrame: 28, frames: 29 }),
+      expect.objectContaining({ id: 3, fromFrame: 31, toFrame: 96, frames: 66 }),
+      expect.objectContaining({ id: 5, fromFrame: 31, toFrame: 96, frames: 66 }),
+    ])
+    const file = await fileIn(dir)
+    expect(file.frames).toBe(97)
+    expect(Object.keys(file.objects)).toEqual(["0", "2", "3", "5"])
+  })
+
+  it("a long clip joined as answered: each request's objects start where its masks were joined", async () => {
+    const long = { width, height, frameRate: "30/1", durationSec: 133.3 }
+    mocks.prepareVideoMaskSource.mockResolvedValue({ localPath: "/tmp/vm/source.mp4", frameCount: 4000, geometry: long })
+    mocks.createWorkDir.mockResolvedValueOnce(await workDirOnDisk())
+    const first = frame(big)
+    mocks.runSam3Video.mockImplementation(async (p: { frameCount: number; videoUrl: string }) => {
+      // The first request answers one frame more than its 1,800 (inside the tolerance): the next ones start one frame later.
+      const frames = p.videoUrl.endsWith("-c0.mp4") ? 1801 : p.frameCount
+      // Object 0 on each request's first frame only (built by hand: drawing thousands of empty frames is slow).
+      return {
+        rle: Array.from({ length: frames }, (_, f) => (f === 0 ? first : "")),
+        objects: Array.from({ length: frames }, (_, f) => (f === 0 ? [{ objectId: 0, rle: first }] : [])),
+        requestId: "r",
+        cost: 0.03,
+      }
+    })
+    await run({ objectMasks: true })
+    expect((completed().output_data.objects as Array<{ id: number; fromFrame: number }>).map((o) => [o.id, o.fromFrame])).toEqual([[0, 0], [1, 1801], [2, 3601]])
+  })
+
+  it("a retry draws a kept answer with its objects, and asks again for one kept without them or under another limit", async () => {
+    prepare(3)
+    const reply = withObjects([[[0, big]], [[0, big]], [[0, big]]])
+    const prefix = `tmp/provider-input/${ctx.jobId}/`
+    const keptAs = (over: Record<string, unknown>) => gzipSync(JSON.stringify({ model: "sam-3.1", geometry, chunk: { index: 0, startFrame: 0, frames: 3 }, rle: reply.rle, cost: 0.03, ...over }))
+    mocks.listObjectsByPrefixWithMeta.mockResolvedValue([{ key: `${prefix}sam3-rle-c0-aa.gz` }])
+
+    mocks.createWorkDir.mockResolvedValueOnce(await workDirOnDisk())
+    mocks.readR2ObjectBuffer.mockResolvedValue(keptAs({ objectMasks: true, maxObjects: 64, objects: reply.objects }))
+    await run({ objectMasks: true, maxObjects: 64 })
+    expect(mocks.runSam3Video).not.toHaveBeenCalled()
+    expect(completed().output_data.objects).toEqual([expect.objectContaining({ id: 0, frames: 3 })])
+
+    for (const stale of [{}, { maxObjects: 64 }, { objectMasks: true, objects: reply.objects }, { objectMasks: true, maxObjects: 16, objects: reply.objects }]) {
+      vi.clearAllMocks()
+      mocks.listObjectsByPrefixWithMeta.mockResolvedValue([{ key: `${prefix}sam3-rle-c0-aa.gz` }])
+      mocks.readR2ObjectBuffer.mockResolvedValue(keptAs(stale))
+      mocks.runSam3Video.mockResolvedValue(reply)
+      mocks.createWorkDir.mockResolvedValueOnce(await workDirOnDisk())
+      prepare(3)
+      await run({ objectMasks: true, maxObjects: 64 })
+      expect(mocks.runSam3Video).toHaveBeenCalledTimes(1)
+    }
+
+    // A job that asks for neither never draws an answer kept under a limit.
+    vi.clearAllMocks()
+    mocks.listObjectsByPrefixWithMeta.mockResolvedValue([{ key: `${prefix}sam3-rle-c0-aa.gz` }])
+    mocks.readR2ObjectBuffer.mockResolvedValue(keptAs({ maxObjects: 64 }))
+    mocks.runSam3Video.mockResolvedValue(answer(3))
+    prepare(3)
+    await run({})
+    expect(mocks.runSam3Video).toHaveBeenCalledTimes(1)
   })
 })
 
