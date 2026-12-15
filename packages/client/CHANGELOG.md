@@ -1,5 +1,13 @@
 # @nodaro/sdk
 
+## 2.93.1
+
+### Patch Changes
+
+- 22c259c: Document GPT-6.3 Astra among the models that read PDF documents (`referenceFileUrls`).
+- Updated dependencies [22c259c]
+  - @nodaro/shared@3.88.0
+
 ## 2.93.0
 
 ### Minor Changes
