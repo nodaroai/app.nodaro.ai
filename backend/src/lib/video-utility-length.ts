@@ -1,8 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify"
 import type { ZodTypeAny } from "zod"
 import { assertSafeProbeSource, ProbeSourceBlockedError, readOwnStoredCopy, type ProbeSourceBlockReason } from "../providers/video/ffmpeg-utils.js"
-import { MEDIA_LINK_BAD_HOST, NOT_A_MEDIA_FILE, OWN_STORAGE_PROBE_MAX_BYTES, PROBE_UNAVAILABLE, probeNotRun } from "../providers/video/probe-guard.js"
-import { causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
+import { MEDIA_LINK_BAD_HOST, NOT_A_MEDIA_FILE, OWN_STORAGE_PROBE_MAX_BYTES, PROBE_UNAVAILABLE, probeNotRunCause, probeUnavailableFor } from "../providers/video/probe-guard.js"
 import { DOWNLOAD_TIMEOUT_MS } from "../providers/video/ffmpeg-timeouts.js"
 import { PRE_CHARGE_PROBE_TIMEOUT_MS, ROUTE_MEASURE_DEADLINE_MS } from "./pre-charge-probe-bounds.js"
 import { unitRateBaseCredits } from "./credit-base-cost.js"
@@ -130,6 +129,8 @@ function refusalOf(failure: ClipFailure, index: number, count: number): VideoUti
   if (failure === "timeout") return { ok: false, code: "probe_timeout", message: `Timed out reading ${which} — run it again.` }
   if (failure === "unreachable") return { ok: false, code: "source_unreachable", message: `Could not reach ${which} — run it again.` }
   if (failure === "unavailable") return { ok: false, code: PROBE_UNAVAILABLE.code, message: `Could not read ${which} just now — run it again.` }
+  // The server short of processes or threads: the busy sentence, whichever clip it was reading (`probeUnavailableFor`).
+  if (failure === "busy") return { ok: false, ...probeUnavailableFor("busy") }
   if (failure === "nohost") return { ok: false, code: MEDIA_LINK_BAD_HOST, message: `Could not read ${which}: its host was not found. Check the link.` }
   if (failure === "private") {
     return {
@@ -147,13 +148,14 @@ function refusalOf(failure: ClipFailure, index: number, count: number): VideoUti
  * could not be resolved for now (`unreachable`, retryable) or does not exist
  * (`nohost`, for good), it is on a private or reserved address that is not
  * this install's own storage (`private`, at the first hop or a redirect), the
- * server could not run the read (`unavailable`:
- * its reader failed to start or was stopped, retryable), or the request's client went away (`aborted`: nothing
+ * server could not run the read (`unavailable`: its reader failed to start or
+ * was stopped; `busy`: it was short of processes or threads — both
+ * retryable), or the request's client went away (`aborted`: nothing
  * is answered, created or reserved), or the link is not an ordinary media
  * file (`notmedia`: a streaming playlist, a manifest). `stopped`: another clip of the same
  * measure failed first, so this one's read was stopped — never the answer.
  */
-type ClipFailure = "unreadable" | "timeout" | "unreachable" | "unavailable" | "nohost" | "private" | "notmedia" | "aborted" | "stopped"
+type ClipFailure = "unreadable" | "timeout" | "unreachable" | "unavailable" | "busy" | "nohost" | "private" | "notmedia" | "aborted" | "stopped"
 
 /** ffprobe's own lookup of a host failed; the host it names is captured. */
 const FFPROBE_LOOKUP_FAILED = /Failed to resolve hostname\s+\[?([^\s\]:]+)/i
@@ -202,9 +204,11 @@ function failureOf(err: unknown, bounds: MeasureBounds, readSignal: AbortSignal 
   if (readSignal?.aborted) return "stopped"
   // A read that ran out of time is retryable even when a hop was refused on the way.
   if (timedOut(err) || timedOut((err as { cause?: unknown } | null)?.cause)) return "timeout"
-  // The server could not run the read (its reader failed to start, or it was
-  // stopped, or its launch was marked as the server's shortage): retryable.
-  if (probeNotRun(err) || causedByResourceShortage(err)) return "unavailable"
+  // The server could not run the read: retryable, worded by why — short of
+  // processes or threads (its launch's mark, or the system's words) is `busy`;
+  // a reader that failed to start for another reason, or was stopped, `unavailable`.
+  const notRun = probeNotRunCause(err)
+  if (notRun) return notRun === "busy" ? "busy" : "unavailable"
   const refused = refusalReason(err)
   if (refused) return refused === "dns" ? "unreachable" : refused === "host" ? "nohost" : refused === "address" ? "private" : refused === "container" ? "notmedia" : "unreadable"
   return ffprobeLookupOfGuardedHostFailed(err, url) ? "unreachable" : "unreadable"

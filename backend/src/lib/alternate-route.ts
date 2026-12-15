@@ -54,7 +54,7 @@ import { supabase } from "./supabase.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
 import { beginPlannedVideoSegment } from "./video-send-start.js"
 import { getJobId, throwIfJobCancelled } from "./job-cancellation.js"
-import { readRouteLedger, recordRouteStart, recordRouteStartRef, recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd, withdrawRouteStart, type RouteCostBasis } from "./video-route-ledger.js"
+import { readRouteLedger, recordDroppedRouteResult, recordRouteStart, recordRouteStartRef, recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd, withdrawRouteStart, type RouteCostBasis } from "./video-route-ledger.js"
 import { DrainAbortError, isWorkerDraining } from "./worker-drain.js"
 import { redactProviderDetail } from "./provider-error-detail.js"
 import { jobCostColumns } from "./job-cost-columns.js"
@@ -63,6 +63,7 @@ import {
   ALTERNATE_ROUTE_DRAFT_MESSAGE,
   ALTERNATE_ROUTE_KEY,
   ALTERNATE_ROUTE_PROVIDER_KIND,
+  ROUTE_TEXT_BODY_KEYS,
   alternateRouteRecordOf,
   alternateRouteReference,
   alternateRouteRequestOf,
@@ -77,7 +78,11 @@ import {
 import type { ProviderResult, ReconcileOpts } from "../providers/provider.interface.js"
 import { hasCredits } from "./config.js"
 import { isRoutableVideoModel } from "./video-route-policy.js"
-import { routedOnlyByPolicy } from "@nodaro/render-rules"
+import { isRouteSwitchableTaskType, routedOnlyByPolicy } from "@nodaro/render-rules"
+import { randomUUID } from "node:crypto"
+import { getRuntimeEnv } from "./runtime-env.js"
+import { videoRouteRetryHere } from "./video-route-retry.js"
+import { routeTakesTaskTypeHere } from "./video-route-task-type-switches.js"
 import { foreignVideoRouteStamp, VIDEO_ROUTE_STAMP_KEY, rowlessRouteTaskId, rowlessRunTokenFor, videoRouteRequestKey, videoRouteStamp, videoRouteStampOf, type VideoRouteStamp } from "./video-route-decision.js"
 import { getAppSettings, settingsReadFailed } from "./app-settings.js"
 import { noteRouteFailure } from "./video-route-failures.js"
@@ -291,13 +296,15 @@ interface JobRead {
   provider_kind: string | null
   provider_task_id: string | null
   input_data: Record<string, unknown> | null
+  /** Set when the person asked the run to stop (lib/stop-rule.ts): a stopped run is never retried. */
+  stop_requested_at?: string | null
 }
 
 async function readJob(jobId: string): Promise<JobRead | null> {
   // trash-read: a run's own lifecycle — what the job holds right now, deleted or not.
   const { data, error } = await supabase
     .from("jobs")
-    .select("status, parent_job_id, provider_kind, provider_task_id, input_data")
+    .select("status, parent_job_id, provider_kind, provider_task_id, input_data, stop_requested_at")
     .eq("id", jobId)
     .maybeSingle()
   if (error) {
@@ -443,6 +450,14 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
     row = await readJobStrict(jobId)
     const stamp = row ? routedOf(row, jobId) : undefined
     if (stamp && row) {
+      // A run sent once on the default supplier already is never routed again, whatever
+      // the switch says now (one retry at most, ever): a re-pick or a later send of it is
+      // the default supplier's, as a job that fell back is; while the recovery's resend
+      // holds the row, that resend's.
+      if (routedRetryOf(row.input_data, jobId)?.outcome === "retried-on-default") {
+        if (row.provider_kind === ALTERNATE_ROUTE_PROVIDER_KIND && row.provider_task_id) throw new AlternateRoutePendingError(PENDING_MESSAGE)
+        return fellBackSend(run, routeJob, row)
+      }
       if (!service) {
         // Priced at the platform's own price: the default provider runs it at that same price,
         // unless a task of the route's already exists (never a second run beside it).
@@ -695,7 +710,11 @@ interface Polling {
   inputData: Record<string, unknown> | null
   saved: boolean
   plannedCostUsd: number | undefined
-  /** The default request an unrouted run falls back to; a routed run has none (it never falls back). */
+  /**
+   * The default request an unrouted run falls back to. A routed run at the
+   * platform's price carries it too, for its retry on the default supplier
+   * (taken by `runRoutedSend`, never here); one priced on the route has none.
+   */
   fallback?: SavedDefaultRequest
   /** Set while the reference is not saved: the save is retried on every read. */
   unsaved?: { runningInput: Record<string, unknown> }
@@ -760,6 +779,17 @@ async function pollToResult(service: PluginAlternateRoutesService, polling: Poll
         await sleep(ALTERNATE_ROUTE_POLL_MS)
         continue
       }
+      // Where a retry could follow it, the job's one decision is taken for the route before it
+      // is delivered; a result read after the run was sent on the default supplier is dropped.
+      if (p.routed) {
+        const delivery = await claimRouteDelivery(p.jobId, p.held, p.inputData, "worker")
+        if (delivery === "dropped") {
+          lateRouteResultDropped(p.jobId, p.routeId, p.taskRef, usd(polled.providerCostUsd))
+          // What the route billed for it is the platform's own cost: on its send's ledger row, never as a delivery.
+          await recordDroppedRouteResult(p.jobId, p.send ?? 1, p.taskRef, polled, "worker")
+        }
+        if (delivery !== "deliver") throw new AlternateRoutePendingError(PENDING_MESSAGE)
+      }
       const providerMs = usd(polled.providerMs)
       // (A platform-priced run's quote is a record only, often absent: never compared.)
       if (p.routed && p.routed.priceMode !== "platform" && polled.billedSec !== undefined && polled.billedSec > p.routed.quotedSec) {
@@ -787,7 +817,7 @@ async function pollToResult(service: PluginAlternateRoutesService, polling: Poll
       const refused = polled.state === "failed" && isRouteContentRefusal(polled)
       if (p.routed && (polled.state === "failed" || polled.state === "expired")) await recordRouteTaskOutcome(p.jobId, p.send ?? 1, "", p.taskRef, polled.state, refused ? contentRefusalDetail(polled.message) : undefined)
       if (p.routed && refused) throw routedContentRefusal(p.jobId, p.routed.model, polled.message)
-      if (p.routed) throw routedFailure(p.jobId, p.routed, `its task ${polled.state}`)
+      if (p.routed) throw withRetryTag(routedFailure(p.jobId, p.routed, `its task ${polled.state}`), { kind: polled.state, held: p.held })
       // (An unrouted run always carries its default request; one without it is left to the recovery, never resent blind.)
       if (!p.fallback) throw new AlternateRoutePendingError(PENDING_MESSAGE)
       return fallBack(p.jobId, p.held, p.inputData, { state: "fell-back", at: Date.now(), routeId: p.routeId, taskRef: p.taskRef, reason: polled.state, fallback: p.fallback })
@@ -922,8 +952,8 @@ async function recordAttempt(jobId: string, inputData: Record<string, unknown>):
  * send's task ended in failure. A failure is recorded on the job's route
  * record with its send number, so a later send knows the earlier one is over.
  */
-async function runRoutedSend(service: PluginAlternateRoutesService, run: AlternateRouteRun, row: JobRead, stamp: VideoRouteStamp): Promise<ProviderResult> {
-  const { jobId } = run.reconcileOpts!.routeJob!
+async function runRoutedSend(service: PluginAlternateRoutesService, run: AlternateRouteRun, row: JobRead, stamp: VideoRouteStamp): Promise<ProviderResult | SendDefault | null> {
+  const { jobId, jobType } = run.reconcileOpts!.routeJob!
   const send = run.reconcileOpts?.routeJob?.send ?? 1
   let current = row
   let requote = false
@@ -952,6 +982,17 @@ async function runRoutedSend(service: PluginAlternateRoutesService, run: Alterna
     return await runRouted(service, run, current, stamp, undefined, { send, requote })
   } catch (err) {
     if ((err as { routedFailure?: unknown } | null)?.routedFailure === true) {
+      // The route accepted the run and ended it for a reason of its own: sent once on the default
+      // supplier where the retry runs (the job's one decision, `retryRoutedRunOnDefault`).
+      const tag = retryTagOf(err)
+      if (tag) {
+        const answer = await retryRoutedRunOnDefault({ jobId, jobType, inputData: row.input_data, held: tag.held, kind: tag.kind, by: { where: "worker" } })
+        // The lane sends it next: the request saved with the claim, as the content check answered it.
+        if (answer.retry === true) return defaultAfter(answer.fallback)
+        // Another process took the job's one retry: the job is that retry's.
+        if (answer.retry === "taken" && answer.decision === "retried-on-default") throw new AlternateRoutePendingError(PENDING_MESSAGE)
+        // A delivery claimed for this send that never finished, its task now ended: as before (below).
+      }
       const reason = (err as { startUnanswered?: unknown }).startUnanswered === true
         ? "start-unanswered"
         : err instanceof RoutedContentRefusalError ? ROUTE_CONTENT_REFUSED_CODE
@@ -1046,7 +1087,7 @@ async function afterBusyTask(jobId: string, stamp: VideoRouteStamp, busy: RouteB
     // A refused start created no task: its start is withdrawn, so nothing waits on it. A busy task is recorded failed.
     if (busy.startRefused) await withdrawRouteStart(jobId, busy.send)
     else await recordRouteTaskOutcome(jobId, busy.send, "", busy.taskRef, "failed", { busy: true, tries: done + 1 })
-    throw routedBusyFailure(jobId, stamp, why)
+    throw withRetryTag(routedBusyFailure(jobId, stamp, why), { kind: "busy", held: busy.held })
   }
   const triesLeft = waitUntil === undefined ? done < ROUTE_BUSY_RESENDS : Date.now() < waitUntil
   if (!now || !triesLeft) return final(waitUntil === undefined ? `the model was at capacity on ${done + 1} tries` : `the route had no room within its ${stamp.waitSec} s wait (${done + 1} tries)`)
@@ -1113,6 +1154,350 @@ function routedBusyFailure(jobId: string, stamp: VideoRouteStamp, why: string): 
   return Object.assign(new Error(ROUTED_BUSY_MESSAGE), { deterministic: true as const, routedFailure: true as const, routeBusy: true as const })
 }
 
+// ── The retry on the default supplier ──
+//
+// A routed run charged at the PLATFORM's price (`priceMode: "platform"`) is held,
+// charged and refunded exactly as a default-provider job (`stampSettlesOnRoute`).
+// When the route accepted it and then ended it with no result, for a reason of
+// the route's own (a `RoutedRetryKind`), and the environment's switch lists the
+// run's own environment (`videoRouteRetryHere`, lib/video-route-retry.ts), the
+// run is sent ONCE on the default supplier: the default request saved with its
+// claim, under the same job and the same hold. Never for a content refusal (by
+// the route or by the content check), a cancel, a request the route cannot carry,
+// or a run charged at the route's own price: those end as they always did. The
+// switch off, every case ends as it always did.
+
+/**
+ * `input_data` key of a routed send's ONE decision once its route has answered:
+ * sent once more on the default supplier (`retried-on-default`), or delivered by
+ * the route (`delivered-by-route`). Written only by a compare-and-set on the
+ * decision the writer read (none, or an earlier send's delivery: a later send of
+ * the job decides again), so of every process acting on the job, one decides
+ * each send: a job is retried at most once, ever (after a retry nothing is
+ * decided again, and the route never gets the job again), and a route result
+ * read after its retry was taken is never delivered. A server-only key (`__`):
+ * dropped from every caller body and from what a job's owner reads
+ * (lib/server-only-keys.ts).
+ */
+export const ROUTED_RETRY_KEY = "__videoRouteRetried"
+
+/** The decision's column, and its own id's (`attempt`), as filters name them: typed, so a renamed key fails to compile. */
+const DECISION_COLUMN: `input_data->${typeof ROUTED_RETRY_KEY}` = "input_data->__videoRouteRetried"
+const DECISION_ATTEMPT_COLUMN: `input_data->${typeof ROUTED_RETRY_KEY}->>attempt` = "input_data->__videoRouteRetried->>attempt"
+
+
+/** Why a routed run is sent on the default supplier: the route accepted it, then ended it with no result, for a reason of its own. */
+export type RoutedRetryKind = "start-refused" | "start-unanswered" | "failed" | "expired" | "busy"
+
+const RETRY_KINDS: ReadonlySet<string> = new Set<RoutedRetryKind>(["start-refused", "start-unanswered", "failed", "expired", "busy"])
+
+/** The job's one decision after its route answered ({@link ROUTED_RETRY_KEY}). */
+export interface RoutedRetryRecord {
+  readonly outcome: "retried-on-default" | "delivered-by-route"
+  readonly at: number
+  /** The job it was written for: a copy on another job's input is not that job's decision. */
+  readonly jobId: string
+  /** The environment whose process wrote it. */
+  readonly env: string
+  readonly by: "worker" | "recovery"
+  /** The writer's own id for this write, so a write whose answer was lost is still known as its own. */
+  readonly attempt: string
+  /** Which send of the job it is about. */
+  readonly send: number
+  readonly routeId?: string
+  /** With `retried-on-default`: why the route's run ended. */
+  readonly reason?: RoutedRetryKind
+}
+
+/** Job `jobId`'s decision ({@link ROUTED_RETRY_KEY}), or undefined when it has none (or another job's). */
+export function routedRetryOf(inputData: unknown, jobId: string): RoutedRetryRecord | undefined {
+  const raw = (inputData as Record<string, unknown> | null | undefined)?.[ROUTED_RETRY_KEY]
+  if (typeof raw !== "object" || raw === null) return undefined
+  const r = raw as Record<string, unknown>
+  if (r.jobId !== jobId || (r.outcome !== "retried-on-default" && r.outcome !== "delivered-by-route")) return undefined
+  return {
+    outcome: r.outcome,
+    at: typeof r.at === "number" && Number.isFinite(r.at) ? r.at : 0,
+    jobId,
+    env: typeof r.env === "string" ? r.env : "",
+    by: r.by === "recovery" ? "recovery" : "worker",
+    attempt: typeof r.attempt === "string" ? r.attempt : "",
+    send: typeof r.send === "number" && Number.isInteger(r.send) && r.send > 0 ? r.send : 1,
+    ...(typeof r.routeId === "string" && r.routeId ? { routeId: r.routeId } : {}),
+    ...(typeof r.reason === "string" && RETRY_KINDS.has(r.reason) ? { reason: r.reason as RoutedRetryKind } : {}),
+  }
+}
+
+/**
+ * What the job's decision leaves to send `send`:
+ *   - `taken: "retried"`: the job's one retry was taken (by any send): nothing
+ *     is decided again, and a route result is never delivered;
+ *   - `taken: "delivered"`: this send (or a later one) was delivered by the route;
+ *   - `open`: this send is undecided. `replaces` is an earlier send's delivery
+ *     the decision writes over (its compare-and-set requires exactly that one).
+ */
+type SendDecision = { readonly taken: "retried" | "delivered" } | { readonly open: true; readonly replaces?: RoutedRetryRecord }
+
+function decisionFor(inputData: unknown, jobId: string, send: number): SendDecision {
+  const decided = routedRetryOf(inputData, jobId)
+  if (!decided) return { open: true }
+  if (decided.outcome === "retried-on-default") return { taken: "retried" }
+  return decided.send >= send ? { taken: "delivered" } : { open: true, replaces: decided }
+}
+
+/** Reads the job, never throwing: a read that fails is no answer (null). */
+async function readJobQuiet(jobId: string): Promise<JobRead | null> {
+  try {
+    return await readJob(jobId)
+  } catch (err) {
+    console.warn(`[alternate-route] job ${jobId}: reading the job failed: ${errText(err)}`)
+    return null
+  }
+}
+
+/** What a send's decision writes with it (`writeDecision`). */
+type DecisionWrite =
+  /** The worker's retry: its lane sends the default request next. */
+  | { readonly kind: "retry-worker"; readonly input: Record<string, unknown> }
+  /** The recovery's retry, under its resend token. */
+  | { readonly kind: "retry-recovery"; readonly input: Record<string, unknown>; readonly token: string }
+  /** The route's delivery: the decision only. */
+  | { readonly kind: "delivery"; readonly input: Record<string, unknown> }
+
+/**
+ * The one write of a send's decision: a compare-and-set on the row as the
+ * writer read it — this route's kind holding `held`, a live status, and the
+ * decision it read (none, or the earlier send's it replaces). True when it landed.
+ */
+async function writeDecision(jobId: string, held: string, replaces: RoutedRetryRecord | undefined, write: DecisionWrite): Promise<boolean> {
+  try {
+    const update = write.kind === "retry-worker"
+      ? supabase.from("jobs").update({
+        // Back on the pickup kind, restamped, as `recordFallback` writes it: the lane's
+        // default send takes it from here (its gate, its send mark, its task id), and
+        // until that send is marked a cancel can still take the job (the stop rule).
+        provider_kind: "pre-task",
+        provider_task_id: null,
+        provider_call_started_at: new Date().toISOString(),
+        input_data: write.input,
+        // A planned figure saved with the route's reference is not the default supplier's.
+        ...(await jobCostColumns(null)),
+      })
+      : write.kind === "retry-recovery"
+        // The recovery's resend claim, as its resend of an unrouted run writes it: from now
+        // on every compare-and-set keyed on the task id held before misses.
+        //
+        // A user's cancel is refused from here on (as it was before, while the row held the
+        // route's task): the token is a task id, and any task id is a paid call out (the stop
+        // rule, lib/stop-rule.ts), so the cancel answers in flight and the run goes on — one
+        // default send, delivered and charged. The row is NOT released (to `pre-task`, no task
+        // id) so that a cancel could take it: the recovery acts on a row its worker left, and
+        // that job's queue entry can still be re-picked (a stalled job); a re-pick that found
+        // the row released, with this retry's decision on it, would send the default request
+        // itself beside this one. The token keeps that re-pick waiting (`takeAlternateRoute`)
+        // until the default task is on the row. Pinned step by step:
+        // lib/reconcile/__tests__/alternate-route-retry-cancel.test.ts.
+        ? supabase.from("jobs").update({ provider_task_id: write.token, input_data: write.input })
+        : supabase.from("jobs").update({ input_data: write.input })
+    const onHeldTask = update
+      .eq("id", jobId)
+      .eq("provider_kind", ALTERNATE_ROUTE_PROVIDER_KIND)
+      .eq("provider_task_id", held)
+      .in("status", [...LIVE_STATUSES])
+    // A retry lands only on a run nobody asked to stop: a stop between the caller's read and this write makes it miss.
+    const live = write.kind === "delivery" ? onHeldTask : onHeldTask.is("stop_requested_at", null)
+    const undecided = replaces ? live.eq(DECISION_ATTEMPT_COLUMN, replaces.attempt) : live.is(DECISION_COLUMN, null)
+    const { data, error } = await undecided.select("id")
+    if (error) {
+      console.warn(`[alternate-route] job ${jobId}: recording the route's decision failed: ${error.message}`)
+      return false
+    }
+    return Array.isArray(data) && data.length > 0
+  } catch (err) {
+    console.warn(`[alternate-route] job ${jobId}: recording the route's decision failed: ${errText(err)}`)
+    return false
+  }
+}
+
+/**
+ * The lanes whose routed run the RECOVERY can deliver from the default
+ * supplier (`finalizeRecoveredMedia` delivers a generation as it is). Every
+ * other lane finishes its provider's clip in its own handler (an extend
+ * stitches it, a voiced video lays its voice on it), so only its worker retries
+ * it: the recovery ends such a run as it always did.
+ */
+export const ROUTED_RECOVERY_DELIVERS_JOB_TYPES: ReadonlySet<string> = new Set(["image-to-video", "text-to-video"])
+
+/** The retry a routed failure carries: why the route ended the run, and the task id the row held then. Set where the error is made. */
+interface RetryTag {
+  readonly kind: RoutedRetryKind
+  readonly held: string
+}
+
+function withRetryTag<E extends Error>(err: E, tag: RetryTag): E {
+  return Object.assign(err, { retryOnDefault: tag })
+}
+
+function retryTagOf(err: unknown): RetryTag | undefined {
+  const tag = (err as { retryOnDefault?: unknown } | null)?.retryOnDefault as Partial<RetryTag> | undefined
+  return tag && typeof tag.kind === "string" && RETRY_KINDS.has(tag.kind) && typeof tag.held === "string" ? (tag as RetryTag) : undefined
+}
+
+/** A run charged at the platform's price, decided in this environment: the only runs a retry is ever asked about. */
+function platformStampHere(inputData: Record<string, unknown> | null, jobId: string): VideoRouteStamp | undefined {
+  const stamp = videoRouteStampOf(inputData, jobId)
+  return stamp?.priceMode === "platform" && stamp.env === getRuntimeEnv() ? stamp : undefined
+}
+
+export interface RoutedRetryAsk {
+  readonly jobId: string
+  readonly jobType: string | null
+  /** The job's input as the caller read it: its signed decision says whether a retry may ever apply. */
+  readonly inputData: Record<string, unknown> | null
+  /** The task id the caller holds (the route's claim or reference): the retry lands only while the row still holds it. */
+  readonly held: string
+  readonly kind: RoutedRetryKind
+  /**
+   * Who sends the default request. The worker: its lane sends it next, so the
+   * row goes back to the pickup kind with no task id (a cancel can still take
+   * it until the lane marks its send). The recovery: under its resend token
+   * (`alt:resending:<uuid>`), as its resend of an unrouted run is.
+   */
+  readonly by: { readonly where: "worker" } | { readonly where: "recovery"; readonly token: string }
+}
+
+export type RoutedRetryAnswer =
+  /** Not a run the retry is for, the switch is off here, or the person asked the run to stop: the run ends as it always did. */
+  | { readonly retry: false }
+  /**
+   * The send's one decision was taken already, and which:
+   *   - `retried-on-default`: the job's retry (any process's): the caller writes
+   *     nothing and leaves the job to it;
+   *   - `delivered-by-route`: this send's result was claimed for delivery, and
+   *     the delivery never finished (its task now reads ended): the caller ends
+   *     the run as it always did — failed and refunded, only while the row still
+   *     holds the task (`held`) — so the hold is never left behind.
+   */
+  | { readonly retry: "taken"; readonly decision: RoutedRetryRecord["outcome"] }
+  /** The retry is this caller's: send `fallback` once on the default supplier. `input` is what the row now holds. */
+  | { readonly retry: true; readonly fallback: SavedDefaultRequest; readonly input: Record<string, unknown> }
+
+/**
+ * THE retry decision of a routed run, for both places a routed run can end:
+ * the worker (`runRoutedSend`) and the recovery (lib/reconcile/alternate-route.ts).
+ * Asked only after the route ended a send with no result (`ask.kind`). Takes the
+ * send's one decision with ONE compare-and-set on the row as the caller holds it
+ * — this route's kind and task id, a live status, and the decision it read
+ * (`writeDecision`) — so of every process acting on the job, at most one retries
+ * it, once. Writes no credit: the hold stays as it is, and the run is charged or
+ * refunded at its end as any default-provider run is.
+ *
+ * A decision already taken is read first, whatever the switch says now: the job
+ * is its retry's, never failed beside it; or its send was claimed for the
+ * route's delivery, never retried after it ("taken", naming which). A run the
+ * person asked to stop (`stop_requested_at`) is never retried: it ends as
+ * before, and the retry's write misses a stop that lands after this read.
+ */
+export async function retryRoutedRunOnDefault(ask: RoutedRetryAsk): Promise<RoutedRetryAnswer> {
+  const { jobId } = ask
+  if (!RETRY_KINDS.has(ask.kind) || !platformStampHere(ask.inputData, jobId)) return { retry: false }
+  if (ask.by.where === "recovery" && !ROUTED_RECOVERY_DELIVERS_JOB_TYPES.has(ask.jobType ?? "")) return { retry: false }
+  const row = await readJobQuiet(jobId)
+  if (!row) return { retry: false }
+  const record = alternateRouteRecordOf(row.input_data)
+  const send = record?.send ?? 1
+  const decision = decisionFor(row.input_data, jobId, send)
+  if ("taken" in decision) return takenAnswer(decision.taken)
+  // A run the person asked to stop is not sent again: it ends as it always did.
+  if (row.stop_requested_at) return { retry: false }
+  // The environment's switch, read through the kept settings: off (no row), the run ends as it always did.
+  if (!(await videoRouteRetryHere())) return { retry: false }
+  if (row.provider_kind !== ALTERNATE_ROUTE_PROVIDER_KIND || row.provider_task_id !== ask.held || !row.status || !LIVE_STATUSES.includes(row.status)) return { retry: false }
+  const fallback = record?.fallback
+  if (record?.routed !== true || !fallback || (record.env !== undefined && record.env !== getRuntimeEnv())) return { retry: false }
+  const stamp = platformStampHere(row.input_data, jobId)
+  if (!stamp) return { retry: false }
+
+  const attempt = randomUUID()
+  const taskRef = alternateRouteTaskRefOf(ask.held) ?? record.taskRef
+  const mark: RoutedRetryRecord = { outcome: "retried-on-default", at: Date.now(), jobId, env: getRuntimeEnv(), by: ask.by.where, attempt, send, routeId: stamp.routeId, reason: ask.kind }
+  const routeRecord: AlternateRouteRecord = {
+    state: ask.by.where === "worker" ? "fell-back" : "resubmitting",
+    at: Date.now(),
+    routeId: stamp.routeId,
+    ...(taskRef ? { taskRef } : {}),
+    reason: ask.kind,
+    routed: true,
+    send,
+    fallback,
+  }
+  const input: Record<string, unknown> = { ...withAlternateRouteRecord(row.input_data, routeRecord), [ROUTED_RETRY_KEY]: mark }
+  const write: DecisionWrite = ask.by.where === "worker" ? { kind: "retry-worker", input } : { kind: "retry-recovery", input, token: ask.by.token }
+  if (await writeDecision(jobId, ask.held, decision.replaces, write)) {
+    console.warn(`[alternate-route] job ${jobId}: routed ${stamp.model} send ${send} ended (${ask.kind}); sending it once on the default supplier (${ask.by.where})`)
+    return { retry: true, fallback, input }
+  }
+  // Not written, or its answer lost: what the row holds now says whose decision it is.
+  const now = await readJobQuiet(jobId)
+  if (routedRetryOf(now?.input_data, jobId)?.attempt === attempt && now?.input_data) return { retry: true, fallback, input: now.input_data }
+  const after = decisionFor(now?.input_data, jobId, send)
+  if ("taken" in after) return takenAnswer(after.taken)
+  return { retry: false }
+}
+
+function takenAnswer(taken: "retried" | "delivered"): RoutedRetryAnswer {
+  return { retry: "taken", decision: taken === "retried" ? "retried-on-default" : "delivered-by-route" }
+}
+
+/**
+ * Before a routed send's route result is delivered (the worker's read, or the
+ * recovery's): where a retry could follow it, the send's one decision is taken
+ * for the route first, by the same compare-and-set the retry needs, so no retry
+ * can follow a delivery, and no delivery a retry.
+ *   - "deliver": deliver it, as before — a run no retry is for (charged at the
+ *     route's price, or saving no default request), the switch off here, or a
+ *     decision for the route already taken;
+ *   - "dropped": the job was sent on the default supplier first. This result is
+ *     a late one: never delivered, never charged to the person (the route may
+ *     bill for it: that cost is the platform's). The caller raises the alert;
+ *   - "unknown": the decision could not be written or read: delivered by a
+ *     later read, never now.
+ * A retry already taken is read first, whatever the switch says now.
+ */
+export async function claimRouteDelivery(
+  jobId: string,
+  held: string,
+  inputData: Record<string, unknown> | null,
+  by: "worker" | "recovery",
+): Promise<"deliver" | "dropped" | "unknown"> {
+  const stamp = platformStampHere(inputData, jobId)
+  if (!stamp) return "deliver"
+  const row = await readJobQuiet(jobId)
+  if (!row) return (await videoRouteRetryHere()) ? "unknown" : "deliver"
+  const record = alternateRouteRecordOf(row.input_data)
+  const send = record?.send ?? 1
+  const decision = decisionFor(row.input_data, jobId, send)
+  if ("taken" in decision) return decision.taken === "retried" ? "dropped" : "deliver"
+  // A send that saved no default request (no retry can follow it), a row that moved on
+  // with no decision (it ended, or holds another task), or the switch off here: as before.
+  if (!record?.fallback || row.provider_kind !== ALTERNATE_ROUTE_PROVIDER_KIND || row.provider_task_id !== held) return "deliver"
+  if (!(await videoRouteRetryHere())) return "deliver"
+  const mark: RoutedRetryRecord = { outcome: "delivered-by-route", at: Date.now(), jobId, env: getRuntimeEnv(), by, attempt: randomUUID(), send, routeId: stamp.routeId }
+  if (await writeDecision(jobId, held, decision.replaces, { kind: "delivery", input: { ...(row.input_data ?? {}), [ROUTED_RETRY_KEY]: mark } })) return "deliver"
+  const now = await readJobQuiet(jobId)
+  if (!now) return "unknown"
+  const after = decisionFor(now.input_data, jobId, send)
+  if ("taken" in after) return after.taken === "retried" ? "dropped" : "deliver"
+  // Still held, live, and undecided: the write itself failed. A retry could still land, so not now.
+  if (now.provider_kind === ALTERNATE_ROUTE_PROVIDER_KIND && now.provider_task_id === held && now.status && LIVE_STATUSES.includes(now.status)) return "unknown"
+  return "deliver"
+}
+
+/** The alert of a route result read after its run was sent on the default supplier: dropped, never delivered or charged. */
+function lateRouteResultDropped(jobId: string, routeId: string, taskRef: string, reportedUsd: number | undefined): void {
+  console.error(`[ALERT] job ${jobId}: alternate route ${routeId} task ${taskRef} delivered after the run was sent on the default supplier; its late result is dropped, never delivered or charged to the person${reportedUsd !== undefined ? ` (the route reported ${reportedUsd.toFixed(4)} USD for it, a cost of the platform's)` : ""}.`)
+}
+
 async function runRoutedOnce(
   service: PluginAlternateRoutesService,
   run: AlternateRouteRun,
@@ -1153,6 +1538,19 @@ async function runRoutedOnce(
   if (!base) {
     if (stepsAside) throw stepAside("the prepared request has a setting the route cannot carry")
     throw routedFailure(jobId, stamp, "the prepared request has a setting the route cannot carry")
+  }
+  // A task type the route takes only where an environment's switch says so (a HappyWan
+  // edit) is asked about again right before the send, by the rule admission asked
+  // (`routeTakesTaskTypeHere`): switched off here since the run was admitted, it never
+  // reaches the route. A run at the platform's price goes to the default provider at that
+  // price, before anything is checked or claimed; one priced on the route cannot, and fails,
+  // refunded. The switch is read for a switchable pair only: every other run is never asked.
+  if (!prepared && !(await routeTakesTaskTypeHere(stamp.model, base.referenceTaskType))) {
+    const why = isRouteSwitchableTaskType(stamp.model, base.referenceTaskType)
+      ? `the route takes ${base.referenceTaskType} runs of ${stamp.model} only where its switch is on, and it is off here`
+      : `the route does not take ${base.referenceTaskType} runs of ${stamp.model}`
+    if (stamp.priceMode === "platform") throw stepAside(why)
+    throw switchedOffFailure(jobId, stamp, why)
   }
   // The lengths of the clips this run really sends: a finalize's are the
   // draft's (signed with the decision); a generation's are measured here,
@@ -1206,9 +1604,11 @@ async function runRoutedOnce(
     stamp = resigned
     row = { ...row, input_data: { ...(row.input_data ?? {}), [VIDEO_ROUTE_STAMP_KEY]: resigned } }
   }
-  // A routed record carries NO default request: a routed run never falls back, and a host that
-  // does not know routed runs (an older build reading the same database) finds nothing to resend
-  // to the default upstream — it can only fail and refund the job.
+  // A routed record carries a default request only for a run charged at the platform's price
+  // (`savedDefaultOf`, below): what the retry on the default supplier sends. A run priced on the
+  // route saves none: it is never sent to the default upstream, and a host that does not know
+  // routed runs (an older build reading the same database) finds nothing to resend — it can only
+  // fail and refund the job.
   // The busy resends this send already had (lib/routed-busy.ts), and the end of its wait for
   // room, stay on its record, so a re-pick never adds tries or waits longer.
   const priorRecord = alternateRouteRecordOf(row.input_data)
@@ -1223,7 +1623,10 @@ async function runRoutedOnce(
   // same send (its second start, a start after a wait for room) sends the first answer.
   const sent = await CheckedRouteSend.video(checked, req, { jobId })
   await throwIfJobCancelled()
-  let claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 1, send: sendOf.send, ...busyResends })
+  // Saved whatever the switch says now: it may be switched on while the run is out.
+  const fallback = !prepared && stamp.priceMode === "platform" ? savedDefaultOf(run, req, sent) : undefined
+  const saving = fallback ? { fallback } : {}
+  let claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 1, send: sendOf.send, ...busyResends, ...saving })
   const claimed = await claim(jobId, claimedInput, sent)
   if (claimed === "error") throw new AlternateRoutePendingError(PENDING_MESSAGE)
   if (claimed === "lost") {
@@ -1254,17 +1657,17 @@ async function runRoutedOnce(
         console.error(`[ALERT] job ${jobId}: the alternate route ${stamp.routeId} account cannot hold a ${stamp.model} run (insufficient balance); this is not a model failure.`)
       }
       if (created === "unknown") {
-        console.error(`[ALERT] job ${jobId}: alternate route ${stamp.routeId} start got no answer; a paid task may exist upstream (possible orphan paid task). Not resent; the job fails and is refunded.`)
-        throw Object.assign(routedFailure(jobId, stamp, "the start got no answer"), { startUnanswered: true as const })
+        console.error(`[ALERT] job ${jobId}: alternate route ${stamp.routeId} start got no answer; a paid task may exist upstream (possible orphan paid task). The route does not get it again.`)
+        throw withRetryTag(Object.assign(routedFailure(jobId, stamp, "the start got no answer"), { startUnanswered: true as const }), { kind: "start-unanswered", held: ALTERNATE_ROUTE_CLAIM_REF })
       }
       // Nothing was created: a run that waits for room starts again after a wait (`runRouted`), until its wait is over.
       if (waitsForRoom) throw new RouteBusyError("", sendOf.send, ALTERNATE_ROUTE_CLAIM_REF, true)
       if (attempt >= 2) {
         console.warn(`[alternate-route] job ${jobId}: route ${stamp.routeId} refused the run again: ${errText(err)}`)
-        throw routedFailure(jobId, stamp, `the start was refused twice (${code ?? "refused"})`)
+        throw withRetryTag(routedFailure(jobId, stamp, `the start was refused twice (${code ?? "refused"})`), { kind: "start-refused", held: ALTERNATE_ROUTE_CLAIM_REF })
       }
       console.warn(`[alternate-route] job ${jobId}: route ${stamp.routeId} refused the run before creating a task; trying once more: ${errText(err)}`)
-      claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 2, send: sendOf.send, ...busyResends })
+      claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 2, send: sendOf.send, ...busyResends, ...saving })
       if (!(await recordAttempt(jobId, claimedInput))) throw new AlternateRoutePendingError(PENDING_MESSAGE)
       await throwIfJobCancelled()
     }
@@ -1272,10 +1675,10 @@ async function runRoutedOnce(
   const taskRef = typeof started?.taskRef === "string" && started.taskRef.length > 0 ? started.taskRef : undefined
   if (!taskRef) {
     console.error(`[ALERT] job ${jobId}: alternate route ${stamp.routeId} start resolved without a task reference; a paid task may exist upstream (possible orphan paid task). Not resent.`)
-    throw routedFailure(jobId, stamp, "the start gave no task reference")
+    throw withRetryTag(routedFailure(jobId, stamp, "the start gave no task reference"), { kind: "start-unanswered", held: ALTERNATE_ROUTE_CLAIM_REF })
   }
   const plannedCostUsd = usd(started?.plannedCostUsd)
-  const runningInput = withAlternateRouteRecord(row.input_data, { state: "running", at: Date.now(), routeId: stamp.routeId, taskRef, routed: true, send: sendOf.send, ...busyResends })
+  const runningInput = withAlternateRouteRecord(row.input_data, { state: "running", at: Date.now(), routeId: stamp.routeId, taskRef, routed: true, send: sendOf.send, ...busyResends, ...saving })
   let save = await saveReference(jobId, taskRef, plannedCostUsd, runningInput)
   if (save === "error") save = await saveReference(jobId, taskRef, plannedCostUsd, runningInput)
   if (save === "not-live") return refuseNotLive(jobId, stamp.routeId, taskRef)
@@ -1291,11 +1694,41 @@ async function runRoutedOnce(
     routed: stamp,
     send: sendOf.send,
     busyResendable: true,
+    ...saving,
     ...(saved ? {} : { unsaved: { runningInput } }),
   })
-  // A routed run never falls back, so a null here cannot happen; never send the default request.
+  // A routed run never falls back from here (its retry is `runRoutedSend`'s), so a null cannot happen; never send the default request.
   if (!result || isSendDefault(result)) throw routedFailure(jobId, stamp, "the run ended without a result")
   return result
+}
+
+/** A run priced on the route whose task type was switched off here: not sent anywhere, failed and refunded. Not a failure of the route: not counted toward its alert. */
+function switchedOffFailure(jobId: string, stamp: VideoRouteStamp, why: string): Error {
+  console.warn(`[alternate-route] job ${jobId}: routed ${stamp.model} run not sent: ${why}`)
+  return Object.assign(new Error(ROUTED_FAILURE_MESSAGE), { deterministic: true as const, routedFailure: true as const })
+}
+
+/**
+ * The default request a routed run at the platform's price saves with its
+ * claim: the lane's prepared default body, with the texts the route's content
+ * check answered (`defaultBodyAnswered`, marked `answered` with the texts it
+ * was asked), and the mode that check ran in. Only when the routed request's
+ * texts are the default body's own — a route request that words them
+ * otherwise (MAGI-2's frame sentence) saves none, since its check never read
+ * the default body's texts — and the run then ends as a routed run always did.
+ */
+function savedDefaultOf(run: AlternateRouteRun, asked: PluginAlternateRouteRequest, sent: CheckedRouteSend<PluginAlternateRouteRequest>): SavedDefaultRequest | undefined {
+  for (const [field, key] of Object.entries(ROUTE_TEXT_BODY_KEYS) as Array<[keyof typeof ROUTE_TEXT_BODY_KEYS, string]>) {
+    if (asked[field] !== run.body[key]) return undefined
+  }
+  const body = defaultBodyAnswered(run.body, sent.request)
+  return {
+    taskModel: run.taskModel,
+    modelKey: run.provider,
+    body,
+    ...(body !== run.body ? { answered: true as const, askedTexts: routeTextsOf(run.body) } : {}),
+    ...(sent.checkedIn ? { checkedIn: sent.checkedIn } : {}),
+  }
 }
 
 /**

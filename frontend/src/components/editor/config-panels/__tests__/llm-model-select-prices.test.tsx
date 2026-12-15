@@ -67,7 +67,7 @@ describe("LlmModelSelect prices", () => {
     expect(screen.getByTestId(`llm-model-price-${GROK}`)).toHaveTextContent("≈2 CR")
   })
 
-  it.each(["gpt-6.2-sol", "gpt-6.2-astra", "gemini-4-neon"])("a node's effort leaves the %s row on its bare key", async (model) => {
+  it.each(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra", "gemini-4-neon"])("a node's effort leaves the %s row on its bare key", async (model) => {
     const key = llmPriceKey("llm-chat", model)
     api.answer = { data: { [key]: 4 }, missing: [], estimates: [key] }
     render(<LlmModelSelect feature="llm-chat" value={model} reasoningEffort="high" onChange={() => {}} />)

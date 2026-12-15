@@ -28,6 +28,10 @@ const PATHOLOGICAL: Record<string, string> = {
   "angle and bar brackets": "<|.".repeat(N / 3),
   "word slashes": "ab/".repeat(N / 3),
   "letters before localhost": `${"a".repeat(N)}localhost`,
+  "a long run of marks on a letter": `a${"\u05C5".repeat(N)}`,
+  "letters and marks": "a\u05C5".repeat(N / 2),
+  "a bullet, then marks": `a•${"\u0301".repeat(N)}`,
+  "bullets": "a•".repeat(N / 2),
 }
 /** Generous for a linear read of 100,000 characters (a few ms), and still far below a quadratic one (seconds). */
 const BUDGET_MS = scaledTimeout(400)

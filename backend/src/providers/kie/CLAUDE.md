@@ -252,6 +252,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 |-----------|-------------|---------|
 | `wan` (v2v) | `wan/2-6-video-to-video` | [wan 2.6 v2v](https://docs.kie.ai/market/wan/2-6-video-to-video.md) |
 | `kling` (motion) | `kling-2.6/motion-control` | [kling motion](https://docs.kie.ai/market/kling/motion-control.md) |
+| `veo-extend` (Extend Video) | `POST /api/v1/veo/extend` + `veo/record-info` (`runVeoExtendTask`, client.ts): `taskId` of the user's own VEO 3.1 task, `prompt`, optional `seeds`, and `model: "lite"` ALWAYS sent (`VEO_EXTEND_TIER`) — the endpoint's own default is `fast`, which KIE retired with `quality` on 2026-12-09 ("please use lite"); a request, job or node naming `fast` / `quality` runs, and is priced, as Lite (`RETIRED_VEO_EXTEND_TIERS` in @nodaro/shared, the same rule as the retired generation tiers; one price row, `veo-extend`). Offered only where that row's admin switch (`model_pricing.is_enabled`) is on: migration 952 switched it off and 953 leaves the switch alone, so it stays off until a live Lite run has passed and it is turned on at /admin/models. `lite` on this endpoint is from its last legacy doc (snapshot 2026-07-30); KIE's current page documents only the market form (`createTask`, `model: "veo/extend"`, `input.task_id`, `input.model: "lite"`), which this lane does not send | [veo3 extend](https://docs.kie.ai/veo3-api/extend-video.md) |
 | `pixverse-v6-extend` (Extend Video) | `pixverse-v6/extend` (bespoke `runPixverseExtend`, `pixverse-extend.ts`: the `video_url` form only — never `taskId`, which takes only a PixVerse task of the same account; allow-listed body `prompt` as written, integer `duration` 1-15, `quality` 360p-1080p, `generate_audio_switch` always sent, `seed` required, random when not given). Returns the WHOLE source with the extension joined, not the new seconds alone. Prices: `pixverse-v6-extend:<N>s:<quality>[:audio]` | [pixverse v6 extend](https://docs.kie.ai/market/pixverse/extend.md) |
 | `grok-extend` (Extend Video) | `grok-imagine/extend` (bespoke `runGrokExtend`, `grok-extend.ts`: `task_id` only — a successful `grok-imagine/text-to-video` or `image-to-video` task of this account, no URL form; allow-listed body `prompt` as written, `extend_at` a number ≥ 2 (the source's picture length, cut down to the hundredth — never past its last frame), `extend_times` the STRING `"6"` or `"10"`). Grok's own clips only: `resolveGrokExtendSource` (`lib/grok-extend-source.ts`) refuses every other source before the reservation (`grok_extend_source`). Billed for the seconds added at the SOURCE's resolution; returns the WHOLE source with the extension joined, delivered as it is (the worker sends the task id the check matched). Prices: `grok-extend:<6\|10>s:<480p\|720p>`, the resolution only ever the source check's | [grok extend](https://docs.kie.ai/market/grok-imagine/extend.md) |
 | ~~`topaz` (upscale)~~ | ~~`topaz/video-upscale`~~ | **RETIRED 2026-10-25** — runs on Replicate (`providers/replicate/topaz.ts`); config kept for the credit audit |
@@ -606,18 +607,32 @@ holds except:
   output is held at `min(ceil(clip) + 1, 45)` s plus the clip's input row and
   charged at the delivered whole seconds (capped at the hold, an `[ALERT]`
   past it) plus the same input row (`refVideoRunRendersRequestedLength` is
-  false for a listed edit). **An edit runs on the default provider only,
-  whatever the model's saved routing says** (decided 2026-12-10, until an
-  edit has been measured on the alternate route): the routable entry lists
-  `reference` and `extend` in `routeTakesReferenceTaskTypes`, never `edit`
-  (`video-routes.ts`, `routeTakesReferenceTaskType`), so the run's
-  admission, the platform's price, `/v1/quote`, the reference-video
-  estimates, the workflow estimates and the route's hidden choices all treat
-  it as the default's — exclusive or supplier-following routing included,
-  never a refusal — and the default send's gate never asks the route about it
-  (`askedVerdict`). It is held and charged at its own rows as above, and a
-  source that cannot be read takes the worst-case default hold. Taking edits
-  on the route later is one entry in that list.
+  false for a listed edit). **An edit runs on the default provider unless the
+  environment's edit switch is on** (decided 2026-12-10; the switch since
+  2026-12-14): the routable entry lists `reference` and `extend` in
+  `routeTakesReferenceTaskTypes`, never `edit`. `edit` is a switchable task
+  type (`isRouteSwitchableTaskType`): the route takes it only for a model
+  whose kept row `video_route_task_types` lists the run's environment
+  (Admin → Video route → Switches per environment,
+  `GET`/`PUT /v1/admin/video-routes/switches`). One rule answers both,
+  `routeTakesReferenceTaskType(model, taskType, switches)` (`video-routes.ts`),
+  read on the server through `videoRouteTakesTaskTypeHere`
+  (`lib/video-route-task-types.ts`) and in the editor through
+  `GET /v1/surface/availability` `models.routeTaskTypes`. With no row (every
+  environment until one is ticked) the run's admission, the platform's price,
+  `/v1/quote`, the reference-video estimates, the workflow estimates and the
+  route's hidden choices all treat an edit as the default's — exclusive or
+  supplier-following routing included, never a refusal — and the default
+  send's gate never asks the route about it (`askedVerdict`). A routed send
+  asks the switch again before it starts (`runRoutedSend`): switched off
+  since its admission, a platform-priced edit steps aside to the default
+  provider and one charged at the route's own price fails, refunded. Tick an
+  environment only once it runs an engine package build that takes HappyWan
+  edits on the route; before that, ticking it hides HappyWan edits in the
+  editor and refuses them. An edit is held and charged at its own rows as
+  above wherever it runs, and a source that cannot be read takes the
+  worst-case default hold. Its wait on the default provider follows its edit
+  curve up to `EDIT_WAIT_CAP_MS` (`HAPPYWAN_RENDER_BUDGET` in `models.ts`).
 - **Extend Video** (`happywan-extend` / `happywan-prime-extend`, decided
   2026-12-10): Seedance 2.5's tail recipe (`TAIL_RECIPES`): the source's last
   10 s as Video1, `reference_task_type: "extend"` with `aspect_ratio:
@@ -1339,7 +1354,6 @@ Models available on KIE.ai that we have NOT implemented. Check this list when ad
 | Sora 2 Pro Storyboard | Multi-shot | Interesting for Director Mode (future) | [docs](https://docs.kie.ai/market/sora-2-pro-storyboard/index.md) |
 | Wan 2.2 Animate Move/Replace | Motion | Niche features | [docs](https://docs.kie.ai/market/wan/2-2-animate-move.md) |
 | Wan 2.2 Speech2Video | S2V | Speech-to-video not yet evaluated | [docs](https://docs.kie.ai/market/wan/2-2-a14b-text-to-video-turbo.md) |
-| VEO 3.1 Extend | Video extend | New feature, not yet evaluated | [docs](https://docs.kie.ai/veo3-api/extend-video.md) |
 | VEO 3.1 1080P/4K | Upscale | Resolution upgrades for VEO output | [docs](https://docs.kie.ai/veo3-api/get-veo-3-1080-p-video.md) |
 
 ### Audio Models — Not Implemented
@@ -1504,6 +1518,15 @@ Six SKUs on the standard `createTask` lane. Flare and Sunburst are billed by
   at 18 rather than run as 16. A workflow run sends its first 16 (the
   assembler's reference cap, then `maxInputImages`), so a saved graph keeps
   running.
+- **A very large input picture fails a 4K edit** on Flare and Sunburst: `[400]
+  Invalid image file or unsupported format`, about a minute in, uncharged.
+  Measured 2026-12-14 on Sunburst with one picture, only its size changed:
+  5910x8865 and 5461x8192 failed (the first as a 1.9 MB file too: pixels, not
+  bytes), 2730x4096 rendered; the 5910x8865 one rendered at 1K and failed on
+  Flare at 4K. So both edit ids declare `maxInputImageSide: 4096` (`models.ts`)
+  and every input picture past it is sent as a copy scaled down to it, shape
+  kept, on both lanes (`inputImageSideCap`, `image.ts`). Not with a mask: the
+  mask is drawn to the picture's own size. Raise the cap only with a run.
 - All six 2.6 models send an explicit field list (`inputFields` in `models.ts`):
   their schemas are `additionalProperties: false`, and a worker passes along
   whatever a node carries. A new setting joins the list with the feature.

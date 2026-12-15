@@ -13,6 +13,8 @@ const clip = vi.hoisted(() => ({ measure: vi.fn() }))
 const MEASURE = { measureWholeClip: (url: string) => clip.measure(url), probeRetryDelayMs: 0 }
 import { INTRO_CARD_MIN_SEC, prepareUseCase, usecaseReviewerPresent, usecaseWholeClipUrl } from "../request.js"
 import { ClipMeasureError, clipCacheKey, measureClip, peekClip, type ClipMeasureDeps } from "../../clip-measure.js"
+import { PROBE_UNAVAILABLE } from "../../../providers/video/probe-guard.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../../providers/video/ffmpeg-shortage-retry.js"
 import { USE_CASE_BODIES, type UseCaseBody } from "../bodies.js"
 
 const tightenEpisodeBody = USE_CASE_BODIES["tighten-episode"]
@@ -408,6 +410,13 @@ describe("prepareUseCase for Speaker Layout (decided 2026-10-17)", () => {
     clip.measure.mockRejectedValue(shortOfThreads)
     expect(await prepareUseCase("speaker-layout", sl(), MEASURE)).toMatchObject({ ok: false, status: 503, code: "probe_unavailable" })
   })
+  it("a measurement the server could not run (no cause to read: a packet scan it could not start) → the retryable 503 probe_unavailable, never media_unreadable", async () => {
+    clip.measure.mockRejectedValue(new ClipMeasureError("unavailable", PROBE_UNAVAILABLE.message))
+    expect(await prepareUseCase("speaker-layout", sl(), MEASURE)).toEqual({ ok: false, status: 503, code: "probe_unavailable", message: `The recording: ${PROBE_UNAVAILABLE.message}` })
+    // A server too busy to run the read: the measurement's busy sentence, after the recording's name.
+    clip.measure.mockRejectedValue(new ClipMeasureError("unavailable", BOX_SHORTAGE_MESSAGE))
+    expect(await prepareUseCase("speaker-layout", sl(), MEASURE)).toEqual({ ok: false, status: 503, code: "probe_unavailable", message: `The recording: ${BOX_SHORTAGE_MESSAGE}` })
+  })
   it("any other measuring error is not a refusal: it is thrown", async () => {
     clip.measure.mockRejectedValue(new Error("redis down"))
     await expect(prepareUseCase("speaker-layout", sl(), MEASURE)).rejects.toThrow("redis down")
@@ -513,9 +522,9 @@ describe("prepareUseCase: an input that could not be read for now", () => {
     expect((await prepareUseCase("tighten-episode", body(), MEASURE)).ok).toBe(true)
     expect(probe.streams).toHaveBeenCalledTimes(2)
   })
-  it("still short on the second read: 503 probe_unavailable, run it again", async () => {
+  it("still short on the second read: 503 probe_unavailable, in the busy sentence after the input's name", async () => {
     probe.streams.mockRejectedValue(ffprobeSaid("Resource temporarily unavailable"))
-    expect(await prepareUseCase("tighten-episode", body(), MEASURE)).toMatchObject({ ok: false, status: 503, code: "probe_unavailable", message: expect.stringMatching(/run it again/) })
+    expect(await prepareUseCase("tighten-episode", body(), MEASURE)).toMatchObject({ ok: false, status: 503, code: "probe_unavailable", message: `The recording: ${BOX_SHORTAGE_MESSAGE}` })
     expect(probe.streams).toHaveBeenCalledTimes(2)
     expect(probe.duration).not.toHaveBeenCalled()
   })

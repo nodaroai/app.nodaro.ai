@@ -575,6 +575,30 @@ describe("extend-video: the run's own output task", () => {
   })
 })
 
+// VEO Extend has one tier, Lite. The editor reads the node's stored `model`
+// through the shared rule (`veoExtendTier`) before it sends, so a saved node
+// always runs, as the workflow engine runs it: a retired, oddly cased or
+// unknown value (an import, an agent's write) is sent as Lite, never as it is
+// for the route to refuse.
+describe("extend-video: VEO Extend sends Lite whatever the node stores", () => {
+  async function sent(data: Record<string, unknown>) {
+    mockResolveNodeInputs.mockReturnValue({ videoUrl: "http://source.mp4" })
+    mockExtendVideo.mockResolvedValue({ jobId: "j1" })
+    mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
+    await executeNode(makeNode("extend-video", { prompt: "she turns", provider: "veo-extend", kieTaskId: "orig-veo-task", ...data }), makeCtx())
+    await mockPollJobWithNodeUpdate.mock.calls[0][1]()
+    return mockExtendVideo.mock.calls[0][0] as Record<string, unknown>
+  }
+
+  it.each([
+    undefined, null, "", "   ", "lite", "LITE", "fast", "quality", "  Quality ",
+    "ultra", "veo3_lite", 3, true, { tier: "lite" }, ["lite"],
+  ])("a node storing %j sends model: lite", async (model) => {
+    const body = await sent(model === undefined ? { seeds: 12345 } : { model, seeds: 12345 })
+    expect(body).toMatchObject({ provider: "veo-extend", kieTaskId: "orig-veo-task", model: "lite", seeds: 12345 })
+  })
+})
+
 // Grok extends its own clip by the upstream task (as VEO's), the seconds it
 // adds sent as the estimate prices them; the resolution is its source's, read
 // by the server, never sent. A run with no upstream task is still sent: the

@@ -194,6 +194,13 @@ export interface KieModelConfig {
    * its doc URL and fetch date.
    */
   acceptedImageFormats?: readonly string[]
+  /**
+   * The longest side, in pixels, of an input picture this SKU is sent. A larger
+   * one is scaled down to it first, its shape kept (`ensureImageForProvider`'s
+   * `maxDimension`), unless the request carries a mask drawn to the picture's
+   * own size. Declare it only from a measured run, with the date.
+   */
+  maxInputImageSide?: number
   /** The content-filter settings this SKU exposes (lib/provider-safety.ts applies them; docs/nodes/ states the page). */
   safetyLevers?: readonly SafetyLever[]
   aspectRatioParam?: string    // Non-standard aspect ratio param name (default: "aspect_ratio"; e.g., "ratio")
@@ -339,6 +346,31 @@ export interface KieRenderBudget {
   readonly longKind: "every-covered-run" | "past-standard-ceiling"
   /** The render the rate was measured on, and when. */
   readonly measured: string
+  /**
+   * An edit's own budget, where edits render on another curve than the rate
+   * above (an edit: the declared `edit` task type, or the edit-mode re-send).
+   * Absent ⇒ an edit is polled like any other run of its length.
+   */
+  readonly edit?: KieEditRenderBudget
+}
+
+/**
+ * The poll budget of a model's edits, from measured edit renders: an edit is
+ * polled for `margin` × the render time `renders` gives for the seconds it
+ * renders — the first render's time at or below its length, a straight line
+ * between two renders, and the last two renders' slope past the last — never
+ * past `EDIT_WAIT_CAP_MS` (long-render.ts: the long kind's staleness threshold
+ * less the reconcile's recovery window), and never for less than the edit
+ * waited before it had this budget (its generation sizing) or the standard
+ * ceiling.
+ */
+export interface KieEditRenderBudget {
+  /** The longest edit render measured at each output length, by length, ascending (at least two). */
+  readonly renders: readonly { readonly outputSec: number; readonly renderSec: number }[]
+  /** How many times that render time an edit is polled for. */
+  readonly margin: number
+  /** The edit renders measured, and when; what is derived and not measured. */
+  readonly measured: string
 }
 
 /** Seedance 2.5 at 4K (decided 2026-11-25). A 30 s render is not measured. */
@@ -373,13 +405,38 @@ export const MAGI_2_RENDER_BUDGET: KieRenderBudget = {
  * for 30 minutes (2 × the measured run), and a run whose budget passes the
  * standard ceiling (longer than 28 s, an Auto run or an edit) is recorded as
  * `kie-long-video`. Measured on HappyWan only; Prime's render time is not
- * measured and is given the same budget.
+ * measured and is given the same rate.
+ *
+ * An edit renders far slower than a generation of its length, so it has a
+ * budget of its own (`edit`): no edit is cut off before 1.5 × the longest
+ * edit render measured for its length, up to `EDIT_WAIT_CAP_MS`
+ * (long-render.ts). A 6 s HappyWan edit is polled 187 times (30.03 min), a
+ * 30 s one 250 times (40.53 min), and one of 40 s or more, or of a length not
+ * known, 276 times (44.87 min, the cap). Prime's edit curve stays below its
+ * Auto run's sizing, so a Prime edit is polled a flat 187 times (30.03 min)
+ * at every length.
  */
 export const HAPPYWAN_RENDER_BUDGET: KieRenderBudget = {
   secPerOutputSec: 20,
   margin: 2,
   longKind: "past-standard-ceiling",
   measured: "a 45 s 1080p HappyWan text-to-video run took 885 s from its creation to its completion on staging (2026-12-10)",
+  edit: {
+    renders: [{ outputSec: 6, renderSec: 1194 }, { outputSec: 40, renderSec: 1794 }],
+    margin: 1.5,
+    measured: "HappyWan edits (read 2026-12-14): 4 to 6 s clips took 5.6 to 19.9 min, a 40 s clip 29.9 min",
+  },
+}
+
+/** HappyWan Prime: HappyWan's rate, and edits on HappyWan's curve scaled by Prime's one measured edit. */
+export const HAPPYWAN_PRIME_RENDER_BUDGET: KieRenderBudget = {
+  ...HAPPYWAN_RENDER_BUDGET,
+  edit: {
+    // 1194 × 306 / 1194 at 6 s; 1794 × 306 / 1194 at 40 s (not measured).
+    renders: [{ outputSec: 6, renderSec: 306 }, { outputSec: 40, renderSec: 1794 * 306 / 1194 }],
+    margin: 1.5,
+    measured: "a 6 s HappyWan Prime edit took 5.1 min (read 2026-12-14); its 40 s point is HappyWan's scaled by that edit, not measured",
+  },
 }
 
 /**
@@ -457,6 +514,17 @@ const FLUX_3_KLEIN_FORMAT_FIELDS_I2I = {
 // `seed` is an integer from 0 to 2147483647 on both schemas (fetched 2026-11-12).
 const FLUX_3_KLEIN_SEED_RANGE = { min: 0, max: 2147483647 } as const
 const GPT_IMAGE_2_6_FIELDS = ["prompt", "aspect_ratio", "resolution", "quality", "background", "moderation"] as const
+/**
+ * GPT Image 2.6 Flare and Sunburst fail an edit at 4K whose input picture is
+ * very large: "[400] Invalid image file or unsupported format", about a minute
+ * in, uncharged. Measured 2026-12-14 on Sunburst with one picture, only its
+ * size changed: 5910x8865 and 5461x8192 failed (the first also as a 1.9 MB
+ * file, so the limit is on pixels, not bytes), 2730x4096 rendered; the 5910x8865
+ * picture rendered at 1K and failed on Flare at 4K too. The schemas state no
+ * limit. 4096 is the size that rendered, above the longest side of any output
+ * (3840); raise it only with a run.
+ */
+const GPT_IMAGE_2_6_MAX_INPUT_SIDE = 4096
 const GPT_IMAGE_2_6_FIELDS_I2I = [...GPT_IMAGE_2_6_FIELDS, "input_urls"] as const
 const GPT_IMAGE_2_6_ECONOMY_FIELDS = ["prompt", "aspect_ratio", "background"] as const
 const GPT_IMAGE_2_6_ECONOMY_FIELDS_I2I = [...GPT_IMAGE_2_6_ECONOMY_FIELDS, "input_urls"] as const
@@ -835,6 +903,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     inputFields: GPT_IMAGE_2_6_FIELDS_I2I,
     inputFieldsByFormat: GPT_IMAGE_2_6_FORMAT_FIELDS_I2I,
     maxInputImages: requestImageLimit("gpt-image-2-6-flare-i2i"),
+    maxInputImageSide: GPT_IMAGE_2_6_MAX_INPUT_SIDE,
     safetyLevers: [MODERATION_LEVER],
     credits: 7.82,
     cost: 0.0391,  // medium 1K, 1:1. KIE bills by tokens; the job records the real figure
@@ -862,6 +931,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     inputFields: GPT_IMAGE_2_6_FIELDS_I2I,
     inputFieldsByFormat: GPT_IMAGE_2_6_FORMAT_FIELDS_I2I,
     maxInputImages: requestImageLimit("gpt-image-2-6-sunburst-i2i"),
+    maxInputImageSide: GPT_IMAGE_2_6_MAX_INPUT_SIDE,
     safetyLevers: [MODERATION_LEVER],
     credits: 7.82,
     cost: 0.0391,  // medium 1K, 1:1. KIE bills by tokens; the job records the real figure
@@ -2028,7 +2098,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
   "happywan-prime": {
     model: "happywan/video-prime",
-    renderBudget: HAPPYWAN_RENDER_BUDGET,
+    renderBudget: HAPPYWAN_PRIME_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 140,            // KIE: 28 cr/s × 5 (5s @720P default tier)
     cost: 0.70,
@@ -2444,7 +2514,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
   "happywan-prime": {
     model: "happywan/video-prime",
-    renderBudget: HAPPYWAN_RENDER_BUDGET,
+    renderBudget: HAPPYWAN_PRIME_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 140,            // KIE: 28 cr/s × 5 (5s @720P default tier)
     cost: 0.70,

@@ -42,13 +42,15 @@ const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(v
 export type Stripped = { value: unknown; removed: number; bytes: number } | { overLimit: true }
 
 /**
- * How much text the walk may read for one file, as a multiple of the file's
- * cap: what it reads is what it keeps (at most the cap) and what it
+ * How much text one read may give the allowlist (its media list and its
+ * file's walk together, `agentProjectContent`), as a multiple of the file's
+ * cap: what the walk reads is what it keeps (at most the cap) and what it
  * withholds. A real project withholds a few addresses per clip, a small part
  * of what it keeps (the realistic project in the tests withholds text about 7%
  * the size of its copy, and reads, keys included, about three quarters of it),
- * so three times the cap for withheld text is a wide margin, and no file makes
- * the allowlist read more than four times the cap.
+ * and names its media in a few thousand characters, so three times the cap
+ * for withheld text and the media is a wide margin, and no project makes the
+ * allowlist read more than four times the cap in one read.
  */
 export const AGENT_READ_BUDGET_FACTOR = 4
 
@@ -193,19 +195,71 @@ export interface AgentProjectContent {
 const ASSET_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MEDIA_ID_MAX_CHARS = 200
 
-/** A media entry of the page's file, read as the page reads it: in the person's Media only with an address, else on one device. */
-function mediaItem(mediaId: string, raw: unknown): AgentMediaItem | null {
-  if (mediaId.length === 0 || mediaId.length > MEDIA_ID_MAX_CHARS || !mayStay(mediaId)) return null
+/** Thrown by a read's allowlist reader the moment its budget is spent. */
+const SPENT = new Error("the read's budget is spent")
+
+/**
+ * The allowlist as one project read reads it: every text's length counted before it is read, against one budget of
+ * characters for the whole read (the media list and the file's walk), and `SPENT` thrown past it. A text longer than
+ * the allowlist reads is withheld unread, at no cost (as the walk withholds it).
+ */
+function budgetedReader(budget: number): { mayStay: (text: string) => boolean; left: () => number } {
+  let left = budget
+  return {
+    mayStay: (text) => {
+      if (text.length > AGENT_LEAF_MAX_CHARS) return false
+      if (text.length > left) throw SPENT
+      left -= text.length
+      return mayStay(text)
+    },
+    left: () => left,
+  }
+}
+
+/** A media entry of the page's file, read as the page reads it: in the person's Media only with an address, else on one device. Its id, name, type and asset id read with `read`. */
+function mediaItem(mediaId: string, raw: unknown, read: (text: string) => boolean): AgentMediaItem | null {
+  if (!mediaIdMayStay(mediaId, read)) return null
   const entry = isRecord(raw) ? raw : {}
   const inMedia = typeof entry.ref === "string" && typeof entry.name === "string" && typeof entry.type === "string" && typeof entry.assetUrl === "string"
-  const type = typeof entry.type === "string" && MEDIA_TYPE.test(entry.type) ? entry.type.toLowerCase() : null
+  const name = shownText(entry.name, read)
+  // A media type's shape, and then the allowlist itself: a vendor tree can be a host's name ("application/vnd.evil.com").
+  const type = typeof entry.type === "string" && MEDIA_TYPE.test(entry.type) && read(entry.type.toLowerCase()) ? entry.type.toLowerCase() : null
   return {
     mediaId,
-    name: shownText(entry.name),
+    name,
     type,
-    assetId: inMedia && typeof entry.assetId === "string" && ASSET_ID.test(entry.assetId) && mayStay(entry.assetId) ? entry.assetId : null,
+    assetId: inMedia && typeof entry.assetId === "string" && ASSET_ID.test(entry.assetId) && read(entry.assetId) ? entry.assetId : null,
     onOneDeviceOnly: !inMedia,
   }
+}
+
+/** Whether a media entry's id may be passed on (an entry whose id may not is not listed, nor counted). */
+const mediaIdMayStay = (mediaId: string, read: (text: string) => boolean): boolean => mediaId.length > 0 && mediaId.length <= MEDIA_ID_MAX_CHARS && read(mediaId)
+
+/**
+ * The media list, its entries read in order with `read`: the first `AGENT_MEDIA_LISTED_MAX` whose id may stay are
+ * listed, and `mediaMore` counts the others whose id may stay. Once the read's budget is spent, the entry being read
+ * and every one after it are counted in `mediaMore` unread.
+ */
+function mediaList(entries: ReadonlyArray<[string, unknown]>, read: (text: string) => boolean): Pick<AgentProjectContent, "media" | "mediaMore"> {
+  const media: AgentMediaItem[] = []
+  let more = 0
+  let at = 0
+  try {
+    for (; at < entries.length; at++) {
+      const [mediaId, raw] = entries[at]!
+      if (media.length < AGENT_MEDIA_LISTED_MAX) {
+        const item = mediaItem(mediaId, raw, read)
+        if (item) media.push(item)
+      } else if (mediaIdMayStay(mediaId, read)) {
+        more++
+      }
+    }
+  } catch (err) {
+    if (err !== SPENT) throw err
+    more += entries.length - at
+  }
+  return { media, ...(more > 0 ? { mediaMore: more } : {}) }
 }
 
 /** The media part of a content: what a read without the file answers (and what is kept for the next one, by content hash). */
@@ -217,14 +271,17 @@ export const mediaPartOf = (content: AgentProjectContent): AgentProjectContent =
  * and with `withFile` the editor's project file (`projectJson`; the whole
  * document when it is not such an envelope) with every address removed, or
  * `fileTooLarge` as soon as that passes `fileMaxBytes` of JSON text.
+ *
+ * One read has one bound: what the allowlist reads for the media list (`mediaList`) and for the file's walk
+ * (`withoutAddresses`) together is held to `AGENT_READ_BUDGET_FACTOR` times `fileMaxBytes` characters. The media
+ * list reads first; the walk is given what it left.
  */
 export function agentProjectContent(doc: unknown, opts: { withFile: boolean; fileMaxBytes: number }): AgentProjectContent {
+  const reader = budgetedReader(opts.fileMaxBytes * AGENT_READ_BUDGET_FACTOR)
   const envelope = isRecord(doc) && doc.format === 1 && Object.hasOwn(doc, "projectJson") && isRecord(doc.media) ? doc : null
-  const items = envelope ? Object.entries(envelope.media as Record<string, unknown>).map(([id, raw]) => mediaItem(id, raw)).filter((m): m is AgentMediaItem => m !== null) : null
-  const media = items === null ? null : items.slice(0, AGENT_MEDIA_LISTED_MAX)
-  const content: AgentProjectContent = { media, ...(items !== null && items.length > AGENT_MEDIA_LISTED_MAX ? { mediaMore: items.length - AGENT_MEDIA_LISTED_MAX } : {}) }
+  const content: AgentProjectContent = envelope ? mediaList(Object.entries(envelope.media as Record<string, unknown>), reader.mayStay) : { media: null }
   if (!opts.withFile) return content
-  const stripped = withoutAddresses(envelope ? envelope.projectJson : doc, { maxBytes: opts.fileMaxBytes })
+  const stripped = withoutAddresses(envelope ? envelope.projectJson : doc, { maxBytes: opts.fileMaxBytes, readBudget: reader.left() })
   if ("overLimit" in stripped) return { ...content, fileTooLarge: { limit: opts.fileMaxBytes } }
   return { ...content, file: stripped.value, removedAddresses: stripped.removed }
 }

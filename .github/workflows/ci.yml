@@ -64,6 +64,10 @@ env:
 # and Push Database Migrations (production credentials).
 # tools/__tests__/ci-preparation-gates.test.mjs holds every copy identical and
 # lists every hosted job with its reason.
+# Self-hosted queue order: the first jobs of a run (prepare-packages,
+# test-dedup-harness) also need the label nodaro-ci-start. A few home runners
+# carry nodaro-ci but not nodaro-ci-start, so they only take the later jobs of
+# runs that have already started, and a started run is never stuck behind new ones.
 jobs:
   # Classifies the PR's changed paths so the two expensive suites only run
   # when their tree (or anything shared) changed. Frontend Tests + Backend
@@ -190,7 +194,7 @@ jobs:
 
   prepare-packages:
     name: Prepare Shared Packages
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci", "nodaro-ci-start"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -489,7 +493,7 @@ jobs:
     name: Test De-dup Harness
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.testdedup != 'false') }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci", "nodaro-ci-start"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -2053,11 +2057,18 @@ jobs:
           # The script exits non-zero on an empty list, which set -e turns into
           # a failed step rather than a probe that checks nothing.
           UC_PATHS=$(node scripts/use-case-probe-paths.mjs)
+          # A self-hosted machine runs several jobs side by side, and the two
+          # editions of this job often boot at the same moment: a fixed port can
+          # already belong to another job's backend, and the probes below would
+          # then ask the wrong edition. Take a free port for this boot.
+          PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
+          export PORT
+          echo "Backend port: $PORT"
           node dist/server.js > /tmp/backend.log 2>&1 &
           BACKEND_PID=$!
           echo "Started backend pid=$BACKEND_PID"
           for i in $(seq 1 45); do
-            if curl -sf http://127.0.0.1:9000/health > /dev/null 2>&1; then
+            if curl -sf "http://127.0.0.1:$PORT/health" > /dev/null 2>&1; then
               echo "Backend booted successfully after ${i}s"
               # Core routes on every edition: each use-case node's run and
               # continue ($UC_PATHS). Asked on the internal lane (the
@@ -2067,7 +2078,7 @@ jobs:
               # has no profile to read from the stub database and the handler's
               # validation answers.
               for UC_PATH in $UC_PATHS; do
-                UC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:9000$UC_PATH" \
+                UC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:${PORT}$UC_PATH" \
                   -H 'content-type: application/json' \
                   -H "x-internal-orchestrator-secret: $INTERNAL_ORCHESTRATOR_SECRET" \
                   -d '{}')
@@ -2088,7 +2099,7 @@ jobs:
               # routing in both editions and can't discriminate).
               #   community -> ee billing routes must NOT be registered (404)
               #   cloud     -> must be registered (anything but 404)
-              WEBHOOK_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:9000/v1/billing/stripe-webhook)
+              WEBHOOK_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:$PORT/v1/billing/stripe-webhook")
               echo "stripe-webhook probe: $WEBHOOK_STATUS (edition: $EDITION)"
               if [ "$EDITION" = "community" ] && [ "$WEBHOOK_STATUS" != "404" ]; then
                 echo "FAIL: community edition registered an ee billing route (expected 404, got $WEBHOOK_STATUS)"

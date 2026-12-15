@@ -96,6 +96,7 @@ import {
   SEED_AUDIO_DIALOGUE_ID,
   SEED_AUDIO_DUBBING_ID,
   SEED_AUDIO_V2A_ID,
+  veoExtendTier,
 } from "@nodaro/shared/models";
 import { dialogueFillerWordsFor, dialogueHoldsReplica, dialogueLineStyleFor, dialogueSpeakersFor, dialogueTakesReplica } from "@/lib/dialogue-direction";
 import { dialogueCloneRunProblem, ttsCloneRunProblem } from "@/lib/voice-clone";
@@ -6906,7 +6907,9 @@ function executeNodeCore(
           prompt: prompt || "",
           negativePrompt: extendNegative,
           provider: runsAs,
-          model: evData.provider === "veo-extend" ? evData.model : undefined,
+          // VEO Extend's one tier, Lite, whatever the node stores (a retired or
+          // unknown value too): a saved node always runs, as the workflow engine runs it.
+          model: evData.provider === "veo-extend" ? veoExtendTier(evData.model) : undefined,
           quality: evData.provider === "runway-extend" ? evData.quality : undefined,
           seeds: evData.provider === "veo-extend" ? evData.seeds : undefined,
           userId: ctx.userId,

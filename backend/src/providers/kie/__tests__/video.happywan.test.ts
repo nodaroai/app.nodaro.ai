@@ -333,6 +333,48 @@ describe("HappyWan — editing a clip (decided 2026-12-09)", () => {
   })
 })
 
+// The poll: an edit is sized on its clip's measured length at the edit's own
+// render budget (`renderBudget.edit`, models.ts; render-budgets.test.ts holds
+// the figures). The runner hands the poller the clip lengths it was given.
+describe("HappyWan — how long the default send is polled", () => {
+  const SOURCE = "https://x/source.mp4"
+  const PROMPT = "Make it winter in Video1."
+  /** The poll ceiling handed to runKieTask. */
+  const pollAttempts = () => mocks.mockRunKieTask.mock.calls[0][3] as number
+
+  // An edit waits what it waited before (an Auto run: 187 polls, 30 min) or its curve's wait if
+  // longer, never past the long kind's threshold less 30 min (276 polls, 44.87 min).
+  it.each([
+    ["happywan", [6], 187],
+    ["happywan", [40], 276],
+    ["happywan", [44.2], 276],
+    ["happywan", undefined, 276],
+    ["happywan-prime", [6], 187],
+    ["happywan-prime", undefined, 187],
+  ] as const)("%s: an edit of a %j s clip is polled %d times", async (model, durations, attempts) => {
+    await provider.textToVideo(PROMPT, model, -1, "adaptive", {
+      referenceVideoUrls: [SOURCE], referenceTaskType: "edit", resolution: "1080p",
+      ...(durations ? { referenceVideoDurationsSec: [...durations] } : {}),
+    })
+    expect(captured()).toMatchObject({ reference_task_type: "edit", duration: -1 })
+    expect(pollAttempts()).toBe(attempts)
+  })
+
+  it("a generation is polled as before: a 45 s run 187 times, a 10 s reference run at the standard ceiling", async () => {
+    await provider.textToVideo(PROMPT, "happywan", 45, "16:9", { resolution: "1080p" })
+    expect(pollAttempts()).toBe(187)
+    again()
+    await provider.textToVideo(PROMPT, "happywan", 10, "16:9", { resolution: "1080p", referenceVideoUrls: [SOURCE], referenceVideoDurationsSec: [6] })
+    expect(captured()).toMatchObject({ reference_task_type: "reference" })
+    expect(pollAttempts()).toBe(120)
+  })
+
+  it("Wan 3.0, which declares no render budget, keeps the standard ceiling", async () => {
+    await provider.textToVideo(PROMPT, "wan-3", 10, "16:9", { resolution: "1080p", referenceVideoUrls: [SOURCE], referenceVideoDurationsSec: [6] })
+    expect(pollAttempts()).toBe(120)
+  })
+})
+
 describe("HappyWan — reported provider cost (KIE credits × $0.005 a second)", () => {
   const cases: Array<[string, string, number, number]> = [
     ["happywan", "480p", 5, 0.25],

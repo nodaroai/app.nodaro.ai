@@ -44,6 +44,13 @@ vi.mock("../ffmpeg-timeouts.js", async (importOriginal) => ({
 
 const { downloadFile, DEFAULT_DOWNLOAD_LIMITS } = await import("../ffmpeg-utils.js")
 
+// How long a download took is measured on the wall clock, and a loaded CI host
+// (several jobs on one machine) runs the server, the streams and the timers late.
+// The upper bounds on that time double in CI; each test still asserts which rule
+// ended the download (its message), so a late but correct end passes and a wrong
+// rule still fails. Locally the bounds are as written.
+const BUSY_HOST = process.env.CI ? 2 : 1
+
 /** A real collector runs throughout (the reported case kept streaming only
  *  after one ran). Whether a collection strands a fetch-only abort depends on
  *  the runtime, so this cannot reproduce the old failure on demand: that the
@@ -162,7 +169,7 @@ describe("downloadFile default path (real HTTP, real streams, test limits)", () 
     routes.set("/slow-for-its-size", (res) => { trackClose("/slow-for-its-size", res); trickle(res, 16, 100, { length: 1024 }) })
     const { err, ms } = await timed(underGc(downloadFile(`${base}/slow-for-its-size`, join(dir, "slow-for-its-size"))))
     expect(err?.message).toMatch(/^Download timeout: longer than 1 s for its size/)
-    expect(ms).toBeLessThan(1_500)
+    expect(ms).toBeLessThan(1_500 * BUSY_HOST)
     await vi.waitFor(() => expect(closedAt.get("/slow-for-its-size")).toBeGreaterThan(0), { timeout: 1_000 })
   })
 

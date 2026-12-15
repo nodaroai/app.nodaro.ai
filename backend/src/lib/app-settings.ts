@@ -1,4 +1,4 @@
-import { markSettingsReadFailed } from "./app-settings-read-status.js"
+import { markSettingsReadFailed, settingsReadFailed } from "./app-settings-read-status.js"
 export { settingsReadFailed } from "./app-settings-read-status.js"
 import type { ModelMakerId } from "@nodaro/shared/model-catalog"
 import { supabase } from "./supabase.js"
@@ -280,6 +280,15 @@ export interface AppSettings {
    */
   cost_shortfall_auto_pause_enabled: boolean
   /**
+   * Whether the live reconcile sweep returns, at its attempt cap, the hold of a
+   * metered text-model run whose call started and whose cost was never
+   * recorded (`METERED_SWEEP_RETURN_UNKNOWN_COST_KEY`, read through
+   * {@link meteredSweepReturnsUnknownCost}). Only a stored `true` is on;
+   * absent, any other value, or a read that failed: off — the sweep then
+   * charges that hold whole at the cap, as before.
+   */
+  metered_sweep_return_unknown_cost?: boolean
+  /**
    * Which route each routable video model takes, per service
    * (video-route-policy.ts). Absent / null = never saved: every model on the
    * default route.
@@ -289,10 +298,65 @@ export interface AppSettings {
   video_route_price_factors?: VideoRoutePriceFactors
   /** What each environment's route lists, as its API published it (lib/alternate-route-prices.ts). Raw; read per environment. */
   video_route_listing?: unknown
+  /**
+   * The environments where the alternate route takes each switchable model and
+   * task type ({@link VIDEO_ROUTE_TASK_TYPES_KEY}). Raw: read, and judged, only
+   * by `videoRouteTakesTaskTypeHere` (lib/video-route-task-types.ts). Absent =
+   * never saved: the route takes none of them anywhere.
+   */
+  video_route_task_types?: unknown
+  /**
+   * The environments where a routed run that failed is sent once more on the
+   * default supplier ({@link VIDEO_ROUTE_RETRY_KEY}). Raw: read, and judged,
+   * only by `videoRouteRetryHere` (lib/video-route-retry.ts). Absent = never
+   * saved: it runs nowhere.
+   */
+  video_route_retry?: unknown
   /** The content check's settings for this environment (content-check-settings.ts). No row: everything off. */
   content_check_settings: ContentCheckSettings
   /** Whether a hook of any environment sharing this database was ever saved in a mode that sends answered texts (CONTENT_CHECK_REPLACEMENTS_KEY, or such a mode in any environment's row now). Absent: never. */
   content_check_replacements_applied?: boolean
+}
+
+/**
+ * The app_settings row that switches on the live reconcile sweep's return of a
+ * metered text-model run's hold when its call started and its cost was never
+ * recorded (`lib/reconcile/sync-sweep.ts`). Off unless it holds `true`.
+ * Switched by a platform operator through `PUT /v1/admin/settings/:key`.
+ * One row for every environment that shares the database, so they all flip
+ * at once. Switch it on only once the analytics lane function
+ * (`analytics_run_lane`) maps `anthropic-sync-heartbeat` as it maps
+ * `anthropic-sync`: while it is on, streamed runs carry that kind, and are
+ * otherwise filed under an unknown lane in the admin numbers.
+ */
+export const METERED_SWEEP_RETURN_UNKNOWN_COST_KEY = "metered_sweep_return_unknown_cost"
+
+/**
+ * The alternate route's switch per model and task type: `{ [model]: { [taskType]:
+ * { environments: string[] } } }`, one row every environment on the database
+ * reads, each for its own name. Kept here, not in its reader's module, so this
+ * file imports nothing that imports it back.
+ */
+export const VIDEO_ROUTE_TASK_TYPES_KEY = "video_route_task_types"
+
+/** The retry on the default supplier of a failed routed run: `{ environments: string[] }`, read like the row above. */
+export const VIDEO_ROUTE_RETRY_KEY = "video_route_retry"
+
+/**
+ * Whether the live sweep returns a cost-unknown metered hold at its cap: the
+ * {@link METERED_SWEEP_RETURN_UNKNOWN_COST_KEY} row, read through
+ * {@link getAppSettings} (its kept copy, trusted while the settings version
+ * it was read at is current and for 60 s at most). A read that fails — an
+ * error, or a throw — is OFF, never on. Never throws.
+ */
+export async function meteredSweepReturnsUnknownCost(): Promise<boolean> {
+  try {
+    const settings = await getAppSettings()
+    if (settingsReadFailed(settings)) return false
+    return settings.metered_sweep_return_unknown_cost === true
+  } catch {
+    return false
+  }
 }
 
 // The settings are kept in memory so a job does not read every row each time.
@@ -540,8 +604,20 @@ async function refreshSettings(): Promise<AppSettings> {
       settings.video_route_listing = row.value
       continue
     }
+    if (row.key === VIDEO_ROUTE_TASK_TYPES_KEY) {
+      settings.video_route_task_types = row.value
+      continue
+    }
+    if (row.key === VIDEO_ROUTE_RETRY_KEY) {
+      settings.video_route_retry = row.value
+      continue
+    }
     if (row.key === videoRoutePriceFactorsKey()) {
       settings.video_route_price_factors = parseVideoRoutePriceFactors(row.value)
+      continue
+    }
+    if (row.key === METERED_SWEEP_RETURN_UNKNOWN_COST_KEY) {
+      settings.metered_sweep_return_unknown_cost = row.value === true
       continue
     }
     if (row.key === "cost_shortfall_auto_pause_enabled" && typeof row.value === "boolean") {

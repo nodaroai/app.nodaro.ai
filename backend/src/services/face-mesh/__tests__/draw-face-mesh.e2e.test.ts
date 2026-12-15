@@ -1,4 +1,4 @@
-// @test-watches backend/src/services/face-detect/__tests__/fixtures/rt4k-540p2-gop.mp4
+// @test-watches backend/src/services/face-detect/__tests__/fixtures/rt4k-540p2-gop.mp4 backend/src/services/face-detect/__tests__/fixtures/rt4k-540p2-gop.ort-dets.json
 /**
  * The face mesh on real clips — real ffmpeg, real onnxruntime-node, the pinned
  * models. The faces: Speaker Frames' parity fixture (26 frames of four seated
@@ -10,7 +10,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -20,6 +20,8 @@ import { releaseYunetSession } from "../../face-detect/yunet-session.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FACES = join(HERE, "..", "..", "face-detect", "__tests__", "fixtures", "rt4k-540p2-gop.mp4")
+/** The fixture's face detections, frame by frame (`../../face-detect/__tests__/fixtures/README.md`). */
+const FACES_DETS = join(HERE, "..", "..", "face-detect", "__tests__", "fixtures", "rt4k-540p2-gop.ort-dets.json")
 const OFF = { minFaceHeightPct: 0, maxFaceHeightPct: 0, zone: null }
 
 let dir: string
@@ -240,6 +242,52 @@ describe("drawFaceMeshVideo", () => {
     const all = await drawFaceMeshVideo({ videoPath: source, drawOnPath: source, maskPath: maskClip("white.mp4", "white", SHORT_FRAMES), filters: OFF, outputPath: join(dir, "all.mp4") })
     expect(all.facesDrawn).toBeGreaterThanOrEqual(SHORT_FRAMES)
   }, 120_000)
+
+  it("a mask over every head leaves out nothing (the frames no mask draws, byte for byte); a hole in it over each mouth leaves out the lip outlines alone", async () => {
+    const source = facesShort()
+    const decoded = (path: string) => framesOf(path).frames
+    const run = (maskPath: string, parts: "features" | "mouth", name: string) =>
+      drawFaceMeshVideo({ videoPath: source, drawOnPath: source, maskPath, parts, filters: OFF, outputPath: join(dir, name) })
+    // Every feature on the mask: drawn exactly as without one, and nothing counted covered.
+    const plain = await drawFacesOnce({ parts: "features" }, join(dir, "cover-plain.mp4"), source)
+    const white = maskClip("cover-white.mp4", "white", SHORT_FRAMES)
+    const inView = await run(white, "features", "cover-white-out.mp4")
+    expect([inView.framesWithFaces, inView.facesDrawn]).toEqual([plain.framesWithFaces, plain.facesDrawn])
+    expect([inView.framesWithLipsCovered, inView.framesWithEyesCovered]).toEqual([0, 0])
+    const [a, b] = [decoded(join(dir, "cover-white-out.mp4")), decoded(join(dir, "cover-plain.mp4"))]
+    expect(a.flatMap((f, i) => (f.equals(b[i]!) ? [] : [i])), "the frames that differ").toEqual([])
+    // What a hand in front of a mouth leaves out of the head's mask: a hole under each face box's centre, from the
+    // fixture's own detections (centre-form boxes; the centre itself stays white, so the face is still drawn).
+    const dets = JSON.parse(readFileSync(FACES_DETS, "utf8")) as { frames: Array<Array<{ box: [number, number, number, number]; score: number }>> }
+    const [mw, mh] = [960, 540]
+    const gray = Buffer.alloc(mw * mh * SHORT_FRAMES, 255)
+    dets.frames.slice(0, SHORT_FRAMES).forEach((faces, f) => {
+      for (const { box: [cx, cy, w, h], score } of faces) {
+        if (score < 0.6) continue
+        for (let y = Math.round((cy + 0.12 * h) * mh); y <= Math.round((cy + 0.62 * h) * mh); y++) {
+          for (let x = Math.round((cx - 0.45 * w) * mw); x <= Math.round((cx + 0.45 * w) * mw); x++) gray[f * mw * mh + y * mw + x] = 0
+        }
+      }
+    })
+    const holes = join(dir, "cover-holes.mp4")
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", `${mw}x${mh}`, "-r", "2", "-i", "pipe:0",
+      "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", holes], { input: gray })
+    const covered = await run(holes, "features", "cover-holes-out.mp4")
+    // The same faces drawn on the same frames (their eyes), every one of them with its lips left out.
+    expect([covered.framesWithFaces, covered.facesDrawn]).toEqual([plain.framesWithFaces, plain.facesDrawn])
+    expect(covered.framesWithLipsCovered).toBe(covered.framesWithFaces)
+    expect(covered.framesWithEyesCovered).toBe(0)
+    const lines = (path: string) => changedPerFrame(path, source).reduce((s, n) => s + n, 0)
+    expect(lines(join(dir, "cover-holes-out.mp4"))).toBeLessThan(lines(join(dir, "cover-plain.mp4")))
+    expect(lines(join(dir, "cover-holes-out.mp4"))).toBeGreaterThan(0)
+    // The lip outline alone: nothing left to draw on any face, so no face is counted drawn and no frame gets a line.
+    const mouth = await run(holes, "mouth", "cover-holes-mouth.mp4")
+    expect([mouth.framesWithFaces, mouth.facesDrawn, mouth.framesWithLipsCovered]).toEqual([0, 0, SHORT_FRAMES])
+    expect(mouth).not.toHaveProperty("framesWithEyesCovered")
+    // No frame carries a line: what differs from the source is the encode's own noise (`framesWithLines`' floor).
+    const mouthChanged = changedPerFrame(join(dir, "cover-holes-mouth.mp4"), source)
+    expect(mouthChanged.every((n) => n < 50), `${mouthChanged}`).toBe(true)
+  }, 180_000)
 
   it("the size limits leave faces out: none of these is a third of the frame tall", async () => {
     const r = await drawFaceMeshVideo({ videoPath: FACES, drawOnPath: FACES, filters: { ...OFF, minFaceHeightPct: 33 }, outputPath: join(dir, "big.mp4") })

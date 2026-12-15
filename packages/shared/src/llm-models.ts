@@ -46,7 +46,7 @@ export interface LlmModelDef {
   kieFormat: KieApiFormat
   /** For chat-completions: the slug prefix (e.g. "gemini-3-flash").
    *  For messages: the model id sent in the body (e.g. "claude-haiku-4-5-v1messages").
-   *  For responses: the model id sent in the body (e.g. "gpt-5-4"). */
+   *  For responses: the model id sent in the body (e.g. "gpt-6-1-sol"). */
   kieSlugOrModel: string
   /**
    * The registry id of the model the aggregator ACTUALLY answers this id's KIE
@@ -66,6 +66,18 @@ export interface LlmModelDef {
    * default may point at a retired model (registry test).
    */
   retired?: true
+  /**
+   * true = its provider retired the model and nothing serves it any more, so
+   * no call naming it can be answered. Only together with `retired` (registry
+   * test), so it leaves every menu and advertised list while the id stays in
+   * {@link LLM_MODEL_IDS}: a saved node or API call that names it still
+   * validates, and is then REFUSED before any credit is held, on every lane
+   * and every install, with {@link llmNoLongerServedMessage} (the backend's
+   * model door, `model_not_available`). It is never moved to another model,
+   * and the KIE lane refuses it too, before any request is built. Its rate row
+   * may stay, for history. No default may point at it (registry test).
+   */
+  noLongerServed?: true
   vendor: LlmVendor
   supportsImages: boolean
   maxOutputTokens: number
@@ -77,8 +89,12 @@ export interface LlmModelDef {
    * - "kie-response-format"     → KIE chat-completions `response_format: json_schema`
    *                               (verified enforced for Gemini via KIE).
    * - "responses-json-schema"   → KIE codex/v1/responses `text.format: json_schema`
-   *                               (live-verified 2026-07-14 for gpt-5.4/5.5 and the
-   *                               whole GPT-5.6 family, text AND vision inputs).
+   *                               (live-verified 2026-07-14 for GPT-5.4/5.5, since
+   *                               retired, and the whole GPT-5.6 family, text AND
+   *                               vision inputs; not
+   *                               applied on every call by 2026-12-14, so the GPT
+   *                               models measured that day also carry the schema
+   *                               in the prompt — `kieSchemaAlsoInPrompt`).
    * - undefined                 → no native mode; callers fall back to parse + retry.
    * Capability-driven so `llmCompleteStructured` never hardcodes provider ids.
    */
@@ -115,6 +131,25 @@ export interface LlmModelDef {
    * `kie-response-format` (registry test).
    */
   kieSchemaInPrompt?: true
+  /**
+   * A structured call on the KIE responses lane ALSO carries its schema in the
+   * developer message: the caller's system prompt, then the one-object rule and
+   * the schema in the wire form `text.format` is sent (keyword-named properties
+   * aliased and restored on the answer), the text the chat-completions
+   * prompt-JSON lane sends. `text.format` is still sent, unchanged. For a model
+   * whose KIE endpoint does not apply `text.format` on every serving path
+   * (measured per model, dated on its entry): the answer then follows the prompt
+   * alone, so the schema has to be in the prompt for the first attempt to fit.
+   *
+   * Distinct from `kieSchemaInPrompt`, which REPLACES the request field. Here
+   * the field stays and the prompt is added, so a request's size counts both
+   * (`sentSchemaText` in the backend), and `llmCompleteStructured` parses,
+   * validates and re-asks every answer as it does for any model. Only on a
+   * `kieFormat: "responses"` model whose `structuredOutputMode` is
+   * `responses-json-schema`, and every GPT on that lane either declares it or
+   * is named with its reason (registry test).
+   */
+  kieSchemaAlsoInPrompt?: true
   /** If set, fallback to direct Anthropic SDK with this model ID when KIE.ai fails */
   directFallbackModel?: string
   /**
@@ -268,9 +303,12 @@ export interface LlmModelDef {
   /**
    * KIE's NON-streaming endpoint for this model is unreliable (measured);
    * `llmComplete` serves it by opening the streaming wire and collapsing it to
-   * one response. Streaming responses do not reliably carry
-   * `credits_consumed`, so provider cost on this path comes from the rate
-   * table (`backend/src/lib/pricing/llm-cost.ts`) rather than the real charge.
+   * one response. When that stream states the call's charge
+   * (`credits_consumed`, read off its frames) provider cost is the billed
+   * figure; when it states none, it is the rate table's estimate
+   * (`backend/src/lib/pricing/llm-cost.ts`). A failure that reported no usage
+   * is tried again, up to the transport-retry ladder's length and inside the
+   * call's one deadline; a failure that reported usage never is.
    *
    * Declared per model — a per-model condition on KIE's side, like the
    * Claude-lane one behind `callKieMessagesCollapsed`. The flag says WHICH
@@ -877,6 +915,17 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     supportsTemperature: false,
     preferKie: true,
   },
+  // ── GPT-5.4 / GPT-5.5 (retired, answered by GPT-6.1 Sol) ─────────────────
+  // Retired 2026-12-14: the aggregator's responses endpoint answers both old
+  // ids with an in-band `410` (model retired, nothing charged), and neither has
+  // a lane of its own anywhere else. Decided 2026-12-14: GPT-6.1 Sol answers
+  // them, on its own endpoint and named outright (`kieServedAs`). They have no
+  // direct lane, so EVERYTHING about the call is GPT-6.1 Sol's: its wire flags,
+  // effort ladder, caps, schema handling and rate row (a registry test holds
+  // every field but the names to GPT-6.1 Sol's). A saved `none` effort (GPT-5.5
+  // offered it) runs at Auto, as on GPT-6.1 Sol; GPT-5.4 gains `xhigh`/`max`.
+  // Both leave every picker; saved nodes and API callers that name them keep
+  // running.
   {
     id: "gpt-5.4",
     displayName: "GPT-5.4",
@@ -886,12 +935,17 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     desc: "Older GPT, premium quality",
     tier: "premium",
     kieFormat: "responses",
-    kieSlugOrModel: "gpt-5-4",
+    kieSlugOrModel: "gpt-6-1-sol",
+    kieServedAs: "gpt-6.1-sol",
+    retired: true,
     vendor: "openai",
     structuredOutputMode: "responses-json-schema",
     supportsImages: true,
     maxOutputTokens: 16384,
-    reasoningEfforts: ["low", "medium", "high"],
+    reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+    supportsTemperature: false,
+    thinkingDefaultOn: true,
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.5",
@@ -900,13 +954,17 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     desc: "Previous flagship GPT, deep reasoning",
     tier: "premium",
     kieFormat: "responses",
-    kieSlugOrModel: "gpt-5-5",
+    kieSlugOrModel: "gpt-6-1-sol",
+    kieServedAs: "gpt-6.1-sol",
+    retired: true,
     vendor: "openai",
     structuredOutputMode: "responses-json-schema",
     supportsImages: true,
     maxOutputTokens: 16384,
-    reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
+    reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
+    thinkingDefaultOn: true,
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.6-luna",
@@ -922,6 +980,11 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     maxOutputTokens: 16384,
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
+    // Measured 2026-12-14: `text.format` was not applied on 1 of 1 schema call
+    // (wrong key names, the JSON wrapped as `<escape>{ … }</escape>`). With the
+    // schema also in the developer message it returned the right keys and enum,
+    // still inside that wrapper, which the answer's JSON is read out of.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.6-terra",
@@ -937,6 +1000,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     maxOutputTokens: 16384,
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.6-sol",
@@ -972,6 +1039,70 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // figure. That is the price of a lane that answers, and it is the same
     // trade astra already makes.
     kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
+  },
+  // ── GPT-6.3 Astra ─────────────────────────────────────────────────────────
+  // The GPT-6 wire (codex/v1/responses, derived from `vendor`); KIE's doc is
+  // 6.2 Astra's page with the name swapped. Live-probed 2026-12-14 (57 calls):
+  // each effort level sent and echoed back, `none` refused with a 400;
+  // `temperature: 0.2` echoed back as 1 → ignored; data-URI vision; a PDF read
+  // inline and by link.
+  //
+  // KIE answers this model on two serving paths, picked per call, and they
+  // differ in three ways:
+  //  - Input and charge. One reports real top-level `usage.input_tokens` and
+  //    states a charge that covers them. The other reported `input_tokens: 0`
+  //    for every short prompt and stated a charge for the output alone; for a
+  //    long prompt it reported an input count and charged for it. Both state
+  //    the charge on a streamed reply's last frame as well, and a stated
+  //    charge is what a call is billed (`llmAttemptCostUsd`, rule 1); a reply
+  //    that states none follows 6.2 Astra's rule
+  //    (`kieInputCheckedWhenUnstated`, backend/src/lib/llm/kie-cost.ts).
+  //  - `text.format` json_schema. The second path applied it on 18 of 18
+  //    calls: the schema's keys and enum, even on a prompt that asked for
+  //    prose (`maxItems` and `additionalProperties` are not held under
+  //    `strict: false`). The first path dropped it on 2 of 2: the echo read
+  //    `text.format.type: "text"` and the answer followed the prompt alone.
+  //    Every structured answer is validated and asked again, as for any model.
+  //    Measured again 2026-12-14 (12 schema calls): not applied on 2, applied
+  //    on the other path's 10 of 10. See `kieSchemaAlsoInPrompt` below.
+  //  - A document on a non-stream call: see `kieCollapseStream` below.
+  {
+    id: "gpt-6.3-astra",
+    displayName: "GPT-6.3 Astra",
+    series: "GPT",
+    desc: "Flagship GPT-6.3, deepest reasoning",
+    tier: "premium",
+    kieFormat: "responses",
+    kieSlugOrModel: "gpt-6-3-astra",
+    vendor: "openai",
+    // A PDF goes inline as an `input_file` part, 6.2 Astra's shape (probed 2026-12-14).
+    fileWire: { kie: "input-file" },
+    structuredOutputMode: "responses-json-schema",
+    supportsImages: true,
+    maxOutputTokens: 16384,
+    // KIE's documented enum; each level was sent and echoed back (2026-12-14).
+    // No `none`: KIE refuses it for this model, so a `none` request runs at Auto.
+    reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+    supportsTemperature: false,
+    // With no effort sent the echo read `medium`, and the structured calls
+    // reported reasoning tokens (39 to 201), counted inside `output_tokens`.
+    thinkingDefaultOn: true,
+    // SERVED COLLAPSED (measured 2026-12-14). On the serving path that reports
+    // no input, a NON-stream call that sent a PDF came back `completed` with
+    // an empty `output`, still charged: 6 of 9 plain calls. The same request
+    // streamed carried its answer on 7 of 7, on either path. Text and image
+    // calls answered on both wires. Unlike the older collapsed models, this
+    // stream states its charge (`credits_consumed` on `response.completed`),
+    // so provider cost stays the billed figure.
+    kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 12 schema
+    // calls, on one serving path (the other applied it on 10 of 10). With the
+    // schema also in the developer message the calls fit it on both paths.
+    kieSchemaAlsoInPrompt: true,
   },
   // ── GPT-6.2 Astra ─────────────────────────────────────────────────────────
   // The GPT-6 wire (codex/v1/responses, derived from `vendor`); KIE's doc is
@@ -983,6 +1114,15 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
   // reports REAL top-level `usage.input_tokens`, so it is not in
   // `kieInputUntrusted`'s list (backend/src/lib/llm/kie-cost.ts).
   //
+  // Re-probed 2026-12-14 (28 calls): KIE now answers it on two serving paths,
+  // as it does 6.3 Astra. One reports the real input count, as above. The
+  // other served 5 of its 11 document calls, reported `input_tokens: 0` and
+  // stated a charge for the output alone. Every reply stated its charge,
+  // streamed ones included, and a stated charge is what a call is billed.
+  // `text.format` was NOT applied on any of the 14 schema calls, all answered
+  // on the path that reports input: the answer followed the prompt alone.
+  // Every structured answer is validated and asked again, as for any model.
+  //
   // KIE's own instructions: one call in twelve reported 26,903 input tokens
   // for a 53-token prompt (the others reported the prompt alone). Not
   // modelled (decided 2026-11-22); see `KIE_ADDED_INPUT_TOKENS` in
@@ -991,7 +1131,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     id: "gpt-6.2-astra",
     displayName: "GPT-6.2 Astra",
     series: "GPT",
-    desc: "Flagship GPT-6.2, deepest reasoning",
+    // Demoted 2026-12-14 when gpt-6.3-astra registered above — the flagship
+    // copy is the current top GPT's only, and worded to stay distinct from
+    // gpt-6-astra's and gpt-5.6-sol's "Previous flagship" lines.
+    desc: "Previous flagship GPT-6.2, deep reasoning",
     tier: "premium",
     kieFormat: "responses",
     kieSlugOrModel: "gpt-6-2-astra",
@@ -1009,6 +1152,17 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // reasoning tokens (21 on a two-step puzzle), counted inside
     // `output_tokens` (total = input + output).
     thinkingDefaultOn: true,
+    // SERVED COLLAPSED from 2026-12-14, for 6.3 Astra's reason. The November
+    // probe's non-stream 11/11 no longer holds for a call that sends a PDF: on
+    // the serving path that reports no input, 3 of 7 plain calls came back
+    // `completed` with an empty `output`, still charged, while 4 of 4 streamed
+    // ones carried their answer. The stream states its charge on its last
+    // frame, so provider cost stays the billed figure.
+    kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 14 of 14 schema
+    // calls (see above). With the schema also in the developer message the
+    // calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-6-astra",
@@ -1037,7 +1191,7 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     vendor: "openai",
     // Live-verified 2026-09-06: `text.format: json_schema` is passed through
     // and ENFORCED — the server echoed `strict: true` and returned
-    // schema-valid JSON.
+    // schema-valid JSON. Not so on 2026-12-14: see `kieSchemaAlsoInPrompt`.
     structuredOutputMode: "responses-json-schema",
     // text + image + file inputs per KIE's doc. No video/audio — see the
     // image-only LLM_MODALITY_CAPS row below.
@@ -1068,6 +1222,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // gpt-5.4/5.5/5.6 non-stream reliably (live-verified 2026-07-14), which is
     // why this is per-model and not a lane-wide flag.
     kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   // ── GPT-6 Luna / Sol / 6.1 Sol ────────────────────────────────────────────
   // Same KIE endpoint and dialect as gpt-6-astra (codex/v1/responses; the doc
@@ -1081,6 +1239,9 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
   // `credits_consumed` stays the real provider charge.
   // Their ladder is WIDER than astra's doc-enum one: `none` and `max` were each
   // sent and echoed back by the endpoint (6.1 sol excepted below).
+  // Measured again 2026-12-14: for Sol and 6.1 Sol `text.format` was not
+  // applied on 2 of 2 schema calls each (see `kieSchemaAlsoInPrompt` on them);
+  // Luna's calls were refused, the provider having retired it.
   {
     id: "gpt-6-luna",
     displayName: "GPT-6 Luna",
@@ -1089,6 +1250,12 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     tier: "economy",
     kieFormat: "responses",
     kieSlugOrModel: "gpt-6-luna",
+    // Retired 2026-12-14: the aggregator answers it with an in-band `410`
+    // (model retired, nothing charged) and nothing else serves it. Decided
+    // 2026-12-14: a call that names it is refused with a clear message before
+    // any credit is held, never moved to another model.
+    retired: true,
+    noLongerServed: true,
     vendor: "openai",
     structuredOutputMode: "responses-json-schema",
     supportsImages: true,
@@ -1114,6 +1281,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
     thinkingDefaultOn: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   // ── GPT-6.2 Sol ───────────────────────────────────────────────────────────
   // The GPT-6 wire, as 6.2 Astra (above). Live-probed 2026-11-22 (9 calls):
@@ -1121,7 +1292,9 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
   // `credits_consumed`, `text.format` json_schema ENFORCED, data-URI vision, an
   // inline PDF read, `temperature` ignored (echo 1), REAL top-level
   // `usage.input_tokens` on every call (not in `kieInputUntrusted`'s list) and
-  // no instructions of KIE's own counted in them.
+  // no instructions of KIE's own counted in them. Measured again 2026-12-14:
+  // `text.format` was not applied on 8 of 8 schema calls (see
+  // `kieSchemaAlsoInPrompt` below).
   {
     id: "gpt-6.2-sol",
     displayName: "GPT-6.2 Sol",
@@ -1145,6 +1318,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // reasoning tokens (18 on a two-step puzzle), counted inside
     // `output_tokens` (total = input + output).
     thinkingDefaultOn: true,
+    // Measured 2026-12-14: `text.format` was not applied on 8 of 8 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-6.1-sol",
@@ -1153,6 +1330,8 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // Measured slow: 30–76 s for 500–1,100 output tokens (2026-10-08), roughly
     // twice gpt-6-sol on the same request — say so where the picker shows it.
     // No longer "Newest" since gpt-6.2-sol registered above (2026-11-22).
+    // It also answers the retired GPT-5.4 and GPT-5.5 (their `kieServedAs`), so
+    // a change to how its call is built is theirs too (registry test).
     desc: "Previous GPT-6 Sol, thorough but slower",
     tier: "premium",
     kieFormat: "responses",
@@ -1168,6 +1347,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
     thinkingDefaultOn: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-6.1-terra",
@@ -1180,7 +1363,8 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // 6.1 Sol's page with the name swapped and `none` added to the effort enum.
     // Live-probed 2026-11-12: non-stream 16/16, `text.format` json_schema
     // ENFORCED (asked for prose, it returned schema JSON with the enum
-    // honoured), data-URI vision, SSE deltas. Unlike luna / sol / 6.1 sol it
+    // honoured; not so on 2026-12-14, see `kieSchemaAlsoInPrompt` below),
+    // data-URI vision, SSE deltas. Unlike luna / sol / 6.1 sol it
     // reports REAL top-level `usage.input_tokens` — see `kieInputUntrusted` in
     // backend/src/lib/llm/kie-cost.ts.
     //
@@ -1207,6 +1391,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // NO `thinkingDefaultOn`: with no effort sent (and at low / medium / high)
     // the probe reported 0 reasoning tokens; only xhigh (8) and max (27)
     // reasoned, and those already floor the cap (`raiseToReasoningFloor`).
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "grok-4.6",
@@ -1513,6 +1701,27 @@ export function isLlmModelRetired(id: string): boolean {
   return getLlmModel(id)?.retired === true
 }
 
+/**
+ * True when `id` names a model its provider retired and nothing serves any
+ * more (see `LlmModelDef.noLongerServed`), read as every lookup reads an id
+ * ({@link getLlmModel}). False for anything else, a non-string included (the
+ * value may be request input).
+ */
+export function isLlmModelNoLongerServed(id: unknown): boolean {
+  return typeof id === "string" && getLlmModel(id)?.noLongerServed === true
+}
+
+/**
+ * The refusal a call naming a model nothing serves any more gets (see
+ * `LlmModelDef.noLongerServed`), from the model's own name, or undefined for
+ * any other value. The one place the sentence is written: the backend's model
+ * door and its KIE-lane backstop both answer with it.
+ */
+export function llmNoLongerServedMessage(id: unknown): string | undefined {
+  const model = typeof id === "string" ? getLlmModel(id) : undefined
+  return model?.noLongerServed === true ? `${model.displayName} was retired by its provider. Pick another model.` : undefined
+}
+
 /** The models a picker may OFFER: the registry minus retired entries. The
  *  accepted set is still {@link LLM_MODEL_IDS}. */
 export const PICKABLE_LLM_MODELS: readonly LlmModelDef[] = LLM_MODELS.filter((m) => !m.retired)
@@ -1553,8 +1762,9 @@ export function structuredWireMode(
 /**
  * Does a structured call on `modelId` (unset = `feature`'s default model) send
  * its schema ({@link structuredWireMode})? On the wire, or in the system prompt
- * on a lane that carries it there (`kieSchemaInPrompt`): either way the model
- * reads it, so a request's size counts it. A schema that is not sent is not
+ * on a lane that carries it there (`kieSchemaInPrompt`), or both
+ * (`kieSchemaAlsoInPrompt`): either way the model reads it, so a request's size
+ * counts it (both copies, where both are sent). A schema that is not sent is not
  * read by the model. A model the registry does not know counts as yes (the
  * larger size).
  */
@@ -1818,8 +2028,9 @@ export function defaultReasoningEffort(feature: string, modelId?: string): LlmRe
  *
  * `file` (decided 2026-11-13): the model reads documents (PDF) sent with the
  * call. Declared on each model that does — GPT-6.1 Terra, Gemini 4 Hydrogen
- * from 2026-11-17, and Gemini 4 Neon, GPT-6.2 Sol and GPT-6.2 Astra from
- * 2026-11-22 — and never derived for any other: absent means
+ * from 2026-11-17, Gemini 4 Neon, GPT-6.2 Sol and GPT-6.2 Astra from
+ * 2026-11-22, and GPT-6.3 Astra from 2026-12-14 — and never derived for any
+ * other: absent means
  * no. Read it through {@link llmAcceptsFiles}. A model that declares it also
  * declares how a file is sent to it (`fileWire` on its registry entry).
  */
@@ -1908,6 +2119,9 @@ export const LLM_MODALITY_CAPS: Record<string, LlmModalityCaps> = {
   // both (probed 2026-11-22). No video, no audio.
   "gpt-6.2-sol":       { image: true,  video: false, audio: false, file: true },
   "gpt-6.2-astra":     { image: true,  video: false, audio: false, file: true },
+  // KIE's GPT-6.3 Astra doc lists the same inputs; an image and a PDF were
+  // both read (probed 2026-12-14). No video, no audio.
+  "gpt-6.3-astra":     { image: true,  video: false, audio: false, file: true },
   "grok-4.6":          { image: true,  video: false, audio: false },
   "grok-4.7":          { image: true,  video: false, audio: false },
   "claude-sonnet-5":   { image: true,  video: false, audio: false },

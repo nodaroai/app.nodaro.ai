@@ -1444,6 +1444,67 @@ export function canonicalVideoProvider<T>(provider: T): T | string {
 }
 
 /**
+ * VEO Extend's (`veo-extend`) tier: Lite, the one tier the provider still
+ * serves. Its docs say the other two, `fast` and `quality`, "are no longer
+ * available as of 2026-12-09; please use lite".
+ */
+export const VEO_EXTEND_TIER = "lite" as const
+export type VeoExtendTier = typeof VEO_EXTEND_TIER
+
+/**
+ * The tiers an Extend Video request or node may name in its `model` field:
+ * Lite, and each retired tier of {@link RETIRED_VEO_EXTEND_TIERS}. Read in any
+ * letter case, trimmed ({@link readVeoExtendTier}).
+ */
+export const VEO_EXTEND_REQUEST_TIERS = [VEO_EXTEND_TIER, "fast", "quality"] as const
+export type VeoExtendRequestTier = typeof VEO_EXTEND_REQUEST_TIERS[number]
+
+/**
+ * VEO Extend's retired tiers, each with the tier it runs as. `fast` (the
+ * default before Lite) and `quality` run, and are priced, as Lite, as the
+ * retired generation tiers run as VEO 3.1 Lite ({@link RETIRED_VIDEO_PROVIDERS}):
+ * a saved node, an app run, a pipeline or an API call naming one keeps working,
+ * is never refused for its tier and is never charged the old tier's price.
+ * This map is the one place that rule lives.
+ */
+export const RETIRED_VEO_EXTEND_TIERS: Readonly<Record<Exclude<VeoExtendRequestTier, VeoExtendTier>, VeoExtendTier>> = {
+  fast: VEO_EXTEND_TIER,
+  quality: VEO_EXTEND_TIER,
+}
+
+/**
+ * What a VEO Extend `model` value names, the one rule every path reads:
+ * - no tier (`undefined`, `null`, or a string that is empty once trimmed):
+ *   Lite;
+ * - `lite`, or a retired tier ({@link RETIRED_VEO_EXTEND_TIERS}), in any letter
+ *   case and trimmed: the tier it runs as, Lite;
+ * - anything else (another string, a number, an object): `null`, unknown.
+ *
+ * A request (`POST /v1/extend-video`, its quote) refuses an unknown value
+ * before anything is held, so a caller naming a tier that never existed hears
+ * about it; a saved node runs it as Lite ({@link veoExtendTier}), since VEO
+ * Extend has no tier to choose and the editor no longer shows one to fix.
+ */
+export function readVeoExtendTier(value: unknown): VeoExtendTier | null {
+  if (value === undefined || value === null) return VEO_EXTEND_TIER
+  if (typeof value !== "string") return null
+  const named = value.trim().toLowerCase()
+  if (named === "" || named === VEO_EXTEND_TIER) return VEO_EXTEND_TIER
+  return Object.hasOwn(RETIRED_VEO_EXTEND_TIERS, named)
+    ? RETIRED_VEO_EXTEND_TIERS[named as keyof typeof RETIRED_VEO_EXTEND_TIERS]
+    : null
+}
+
+/**
+ * The tier a VEO Extend run sends for the `model` its node, job or (already
+ * accepted) request names: {@link readVeoExtendTier}'s answer, and Lite for an
+ * unknown value, so a saved node always runs.
+ */
+export function veoExtendTier(requested: unknown): VeoExtendTier {
+  return readVeoExtendTier(requested) ?? VEO_EXTEND_TIER
+}
+
+/**
  * A published app's allowed values for one exposed field, as the run reads
  * them: on a `provider` field each retired video model id becomes the model it
  * runs as, duplicates dropped, order kept; any other field's values come back
@@ -6015,10 +6076,12 @@ export const VIDEO_MODEL_CAPS: Record<string, VideoModelCapabilities> = {
   },
   // VEO 3.1 Lite, the VEO tier KIE still serves: a scene saved on the retired
   // `veo3.1` / `veo3` reads these caps through videoModelCapsOf. No
-  // `video_continuation`: a VEO continuation goes through VEO Extend, whose
-  // `fast` and `quality` tiers KIE retired on 2026-12-09 and which has no
-  // `lite` tier here yet, so the planner never offers it and the critic stops
-  // a stored one at plan time instead of at the provider.
+  // `video_continuation`: a VEO continuation goes through VEO Extend, which
+  // now runs on its Lite tier, but no run has yet shown that a Lite extend
+  // continues a `veo3_lite` task (or one made on the tiers KIE retired on
+  // 2026-12-09). A continuation that fails does so at animate time, after the
+  // earlier shots spent their credits, so the planner does not offer it and
+  // the critic stops a stored one at plan time.
   "veo3_lite": {
     inputModes: ["first_frame", "text"],
     supportsVideoExtension: false,

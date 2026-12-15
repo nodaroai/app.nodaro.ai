@@ -3,6 +3,7 @@ import { Worker } from "node:worker_threads"
 import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
 import type { HeavyJob, HeavyResult, VersionToRebuild } from "./heavy-jobs.js"
+import type { AddressRule } from "./project-addresses.js"
 import { refuse } from "./refusal.js"
 
 /**
@@ -244,10 +245,10 @@ function dispatch(slot: Slot, running: Running, job: HeavyJob, transfer: ArrayBu
       void worker.terminate().catch(() => undefined).finally(() => settle(() => reject(new HeavyJobKilled(why))))
     }
     const timer = setTimeout(() => kill("timeout"), limits.timeoutMsByKind[job.kind] ?? limits.timeoutMs)
-    const onMessage = (m: { id?: number; result?: HeavyResult; refusal?: { status: number; code: string }; failed?: string }) => {
+    const onMessage = (m: { id?: number; result?: HeavyResult; refusal?: { status: number; code: string; detail?: string }; failed?: string }) => {
       if (m?.id !== id || killed) return
       if (m.result) settle(() => resolve(m.result!))
-      else if (m.refusal) settle(() => reject(refuse(m.refusal!.status, m.refusal!.code)))
+      else if (m.refusal) settle(() => reject(refuse(m.refusal!.status, m.refusal!.code, m.refusal!.detail)))
       else settle(() => reject(Object.assign(new Error("editor-project job failed"), { name: m.failed ?? "Error" })))
     }
     const onError = (err: { code?: unknown }) => kill(err?.code === "ERR_WORKER_OUT_OF_MEMORY" ? "memory" : "crashed")
@@ -277,11 +278,16 @@ const overLimits = (err: unknown): boolean => err instanceof HeavyJobKilled && e
 /** A save's own work past its limits is 422 `too_complex`. */
 const asSaveRefusal = (err: unknown): unknown => (overLimits(err) ? refuse(422, "too_complex") : err)
 
-/** PUT: the body (gzip) as canonical text and its gzip, checked against `hash`. */
-export async function canonicalContent(body: Uint8Array, hash: string): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
+/**
+ * PUT: the body (gzip) as canonical text and its gzip, checked against `hash`,
+ * and against the address rule when `addresses` is set (422
+ * `address_not_allowed`, project-addresses.ts). Every route that saves passes
+ * the rule it derived (`addressRuleOf`); null, the default, holds nothing.
+ */
+export async function canonicalContent(body: Uint8Array, hash: string, addresses: AddressRule = null): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
   const copy = owned(body)
   try {
-    const result = await run({ kind: "content", body: copy, hash }, [copy.buffer as ArrayBuffer])
+    const result = await run({ kind: "content", body: copy, hash, addresses }, [copy.buffer as ArrayBuffer])
     if (result.kind !== "content") throw new Error("unexpected job result")
     return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names }
   } catch (err) {
@@ -289,12 +295,16 @@ export async function canonicalContent(body: Uint8Array, hash: string): Promise<
   }
 }
 
-/** PATCH: the client's patch (gzip) applied to the saved file (gzip), checked against `hash`. */
-export async function patchedContent(patch: Uint8Array, base: Uint8Array, hash: string): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
+/**
+ * PATCH: the client's patch (gzip) applied to the saved file (gzip), checked
+ * against `hash`; the whole result held to the address rule when `addresses`
+ * is set.
+ */
+export async function patchedContent(patch: Uint8Array, base: Uint8Array, hash: string, addresses: AddressRule = null): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
   const p = owned(patch)
   const b = owned(base)
   try {
-    const result = await run({ kind: "patch", patch: p, base: b, hash }, [p.buffer as ArrayBuffer, b.buffer as ArrayBuffer])
+    const result = await run({ kind: "patch", patch: p, base: b, hash, addresses }, [p.buffer as ArrayBuffer, b.buffer as ArrayBuffer])
     if (result.kind !== "content") throw new Error("unexpected job result")
     return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names }
   } catch (err) {
@@ -329,17 +339,23 @@ export async function versionPatch(base: Uint8Array, baseHash: string, current: 
   }
 }
 
-/** A version's whole content as gzip, rebuilt and verified (500 `version_unreadable` otherwise, past the limits included), with the file names it holds. */
+/**
+ * A version's whole content as gzip, rebuilt and verified (500
+ * `version_unreadable` otherwise, past the limits included), with the file
+ * names it holds; held to the address rule when `addresses` is set (a restore
+ * by an app: 422 `address_not_allowed`).
+ */
 export async function versionContent(
   file: Uint8Array,
   version: VersionToRebuild,
   base: { file: Uint8Array; content_hash: string } | null,
+  addresses: AddressRule = null,
 ): Promise<{ gz: Buffer; names: string[] }> {
   const f = owned(file)
   const b = base ? owned(base.file) : null
   try {
     const result = await run(
-      { kind: "version", file: f, version: { kind: version.kind, content_hash: version.content_hash }, base: b && base ? { file: b, content_hash: base.content_hash } : null },
+      { kind: "version", file: f, version: { kind: version.kind, content_hash: version.content_hash }, base: b && base ? { file: b, content_hash: base.content_hash } : null, addresses },
       b ? [f.buffer as ArrayBuffer, b.buffer as ArrayBuffer] : [f.buffer as ArrayBuffer],
     )
     if (result.kind !== "version") throw new Error("unexpected job result")

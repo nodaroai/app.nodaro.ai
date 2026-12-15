@@ -424,6 +424,7 @@ describe("an LLM stream takes its slot inside the stream", () => {
       // reconcile sweep's clock starts at the call.
       expect(firstStamp < freedAt).toBe(true)
       expect(String(m.db.current.jobs[0]!.provider_call_started_at) >= freedAt).toBe(true)
+      // The setting that switches a watched call to its own kind is off here (its default): the row keeps its kind.
       expect(m.db.current.jobs[0]!.provider_kind).toBe("anthropic-sync")
       await until(async () => ((await laneOf("llm"))?.running ?? 0) === 0)
     }

@@ -659,6 +659,34 @@ describe("VEO onTaskCreated", () => {
     expect(recordInfoCalled).toBe(true)
   })
 
+  // The endpoint's own default tier is `fast`, retired on 2026-12-09: the
+  // body always names Lite, the one tier the provider serves.
+  it("runVeoExtendTask always sends the Lite tier, with the task, the prompt and the seed", async () => {
+    const bodies: Record<string, unknown>[] = []
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes("/veo/extend")) {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+        return new Response(JSON.stringify({ code: 0, data: { taskId: "veo-extend-2" } }), { status: 200 })
+      }
+      if (url.includes("/veo/record-info")) {
+        return new Response(JSON.stringify({
+          code: 0,
+          data: { taskId: "veo-extend-2", successFlag: 1, response: { resultUrls: ["https://veo.example/extended.mp4"] } },
+        }), { status: 200 })
+      }
+      throw new Error(`unexpected url ${url}`)
+    })
+
+    const { runVeoExtendTask } = await import("../client.js")
+    await withTimers(() => runVeoExtendTask("prior-task-id", "keep walking"))
+    await withTimers(() => runVeoExtendTask("prior-task-id", "keep walking", "lite", 12345))
+
+    expect(bodies).toEqual([
+      { taskId: "prior-task-id", prompt: "keep walking", model: "lite" },
+      { taskId: "prior-task-id", prompt: "keep walking", model: "lite", seeds: 12345 },
+    ])
+  })
+
   it("runVeo4kTask calls onTaskCreated in the async path (taskId for polling)", async () => {
     let onTaskCreatedTaskId: string | null = null
     let recordInfoCalled = false

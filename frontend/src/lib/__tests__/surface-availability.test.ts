@@ -6,6 +6,7 @@ import {
   isWebScrapeSourceUnavailable,
   isWebScrapeSourceHiddenFromUsers,
   loadSurfaceAvailability,
+  routeTaskTypeSwitchesNow,
   resetSurfaceAvailability,
   subscribeSurfaceAvailability,
   surfaceAvailabilityFailed,
@@ -282,5 +283,37 @@ describe("surface-availability — a read that failed, told apart from one still
     release?.()
     await first
     expect(surfaceAvailabilityFailed()).toBe(false)
+  })
+})
+
+// The task types the alternate route is switched on to take in this environment (`models.routeTaskTypes`,
+// HappyWan's edit): the quotes read the shared rule with these switches. Before an answer, from a
+// server that predates the field, or for an entry it cannot read: every switch off, as before.
+describe("surface-availability — the route's switched-on task types", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("every switch is off before an answer lands", () => {
+    expect(routeTaskTypeSwitchesNow()("happywan", "edit")).toBe(false)
+  })
+
+  it("an answer that names none, or a server that predates the field: every switch off", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ nodes: { denied: [] }, models: { denied: [] } }) })))
+    await loadSurfaceAvailability(async () => ({}), "viewer-1")
+    expect(surfaceAvailabilityLoaded()).toBe(true)
+    expect(routeTaskTypeSwitchesNow()("happywan", "edit")).toBe(false)
+  })
+
+  it("reads each model's switched-on task types; anything it cannot read is off", async () => {
+    const routeTaskTypes = { happywan: ["edit", 7], "happywan-prime": "edit", kling: null }
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ nodes: { denied: [] }, models: { denied: [], routeTaskTypes } }) })))
+    await loadSurfaceAvailability(async () => ({}), "viewer-2")
+    const switches = routeTaskTypeSwitchesNow()
+    expect(switches("happywan", "edit")).toBe(true)
+    expect(switches("happywan", "reference")).toBe(false)
+    expect(switches("happywan-prime", "edit")).toBe(false)
+    expect(switches("kling", "edit")).toBe(false)
+    // A sign-out drops it with the rest of the answer.
+    resetSurfaceAvailability()
+    expect(routeTaskTypeSwitchesNow()("happywan", "edit")).toBe(false)
   })
 })

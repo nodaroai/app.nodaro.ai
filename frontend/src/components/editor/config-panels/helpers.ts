@@ -934,10 +934,8 @@ export function getModelIdentifier(
     return seedanceVideoEditCreditId(provider, data.v2vResolution as string | undefined, data.draft === true)
   }
 
-  // Extend-video: VEO quality costs more than fast
-  if (nodeType === "extend-video" && provider === "veo-extend" && data.model === "quality") {
-    return "veo-extend:quality"
-  }
+  // Extend-video: VEO Extend has one price, its Lite tier's, whatever tier the
+  // node names (a saved `fast` / `quality` runs as Lite): its bare id.
 
   // Extend-video: LTX 2.3 Pro is priced per second added — its per-second row,
   // which every estimate multiplies by the seconds (PRICING_UNIT_ESTIMATORS).

@@ -125,6 +125,7 @@ import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import type { DeclaredSeedanceTaskType, TopazVideoResolution } from "@nodaro/shared/models"
 import { isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { veoExtendTier } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
 import { houseModelTiming } from "../../lib/house-model-timeouts.js"
 import { deliverHouseModelRun } from "../../lib/house-model-delivery.js"
@@ -2940,7 +2941,8 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
     kieTaskId: string
     prompt: string
     provider: "veo-extend" | "runway-extend"
-    model?: "fast" | "quality"
+    // VEO's tier: Lite, or (a job queued before the move) a retired tier that runs as Lite.
+    model?: string
     seeds?: number
     quality?: "720p" | "1080p"
   }
@@ -2956,7 +2958,7 @@ const handleExtendVideo: HandlerFn = async function handleExtendVideo(job, ctx) 
     { start: 5, cap: 45 },
     async (): Promise<{ url: string; taskId: string | undefined }> => {
       if (provider === "veo-extend") {
-        const { resultJson, taskId } = await runVeoExtendTask(kieTaskId, prompt, model, seeds, { onTaskCreated: extendOnTaskCreated })
+        const { resultJson, taskId } = await runVeoExtendTask(kieTaskId, prompt, veoExtendTier(model), seeds, { onTaskCreated: extendOnTaskCreated })
         const url = resultJson.resultUrls?.[0]
         if (!url) throw new Error("VEO extend succeeded but no URL found")
         return { url, taskId }

@@ -32,7 +32,7 @@ const COMMIT_SITES: Record<string, { count: number; why: string }> = {
   "ee/billing/commit-at-charged-price.ts": { count: 3, why: "Suno / transcription runs priced at another id: never a routable video price id" },
   "ee/billing/llm-cancel-settle.ts": { count: 1, why: NOT_VIDEO },
   "ee/billing/llm-side-hold-impl.ts": { count: 1, why: NOT_VIDEO },
-  "ee/billing/llm-billing-impl.ts": { count: 4, why: NOT_VIDEO },
+  "ee/billing/llm-billing-impl.ts": { count: 5, why: NOT_VIDEO },
   "ee/billing/llm-fixed-plus-calls-impl.ts": { count: 1, why: NOT_VIDEO },
   "lib/sync-llm-meter.ts": { count: 1, why: NOT_VIDEO },
   "routes/pipelines.ts": { count: 1, why: NOT_VIDEO },

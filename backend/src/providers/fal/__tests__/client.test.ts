@@ -31,6 +31,7 @@ vi.mock("@fal-ai/client", () => ({
 vi.mock("@/lib/reconcile/fire-on-task-created.js", () => ({ fireOnTaskCreated: mockFire }))
 
 import {
+  FalRequestError,
   FalSubmitAmbiguousError,
   submitOnceFetch,
   runFalRequest,
@@ -44,7 +45,13 @@ import {
   PROVIDER_UNREACHABLE_MESSAGE,
   ProviderTransportError,
 } from "../../transport-error.js"
-import { mayHaveStartedProviderWork } from "../../../lib/network-errors.js"
+import { NETWORK_FAILURE_MESSAGE, isTransportError, mayHaveStartedProviderWork } from "../../../lib/network-errors.js"
+import {
+  PROVIDER_ERROR_MESSAGE,
+  PROVIDER_INPUT_MEDIA_MESSAGE,
+  PROVIDER_REJECTED_SETTINGS_MESSAGE,
+  PROVIDER_TIMED_OUT_MESSAGE,
+} from "../../provider-failure-sentences.js"
 import { userFacingMessage } from "../../../lib/user-facing-error.js"
 import { providerDetailOf } from "../../../lib/provider-error-detail.js"
 import { LaneWaitTimeoutError } from "../../../lib/concurrency-lanes/errors.js"
@@ -257,13 +264,16 @@ describe("runFalRequest", () => {
     )
   })
 
-  it("throws a prefixed error when the queue reports a failed status", async () => {
+  it("a failed queue status reads as a sentence, and fal's words with the request id are the stored detail", async () => {
     mockSubmit.mockResolvedValue({ request_id: "req-err" })
     mockStatus.mockResolvedValue({ status: "ERROR", error: "model exploded" })
 
-    await expect(
-      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
-    ).rejects.toThrow("fal request failed (req-err): model exploded")
+    const err = await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(FalRequestError)
+    expect((err as FalRequestError).message).toBe(PROVIDER_ERROR_MESSAGE)
+    expect((err as FalRequestError).internalDetails).toBe("fal request failed (req-err): model exploded")
+    expect((err as FalRequestError).requestId).toBe("req-err")
+    expect((err as FalRequestError).ended).toBe(true)
   })
 
   // Decided 2026-11-17: resuming a request and retrying a failed status read
@@ -315,7 +325,12 @@ describe("runFalRequest", () => {
     mockStatus.mockResolvedValue({ status: "IN_PROGRESS" })
     await expect(
       runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, maxPolls: 4 }),
-    ).rejects.toThrow("fal request failed (req-slow): timed out after 4 polls")
+    ).rejects.toMatchObject({
+      name: "FalWaitTimedOutError",
+      message: PROVIDER_TIMED_OUT_MESSAGE,
+      internalDetails: "fal request failed (req-slow): timed out after 4 polls",
+      requestId: "req-slow",
+    })
     expect(mockStatus).toHaveBeenCalledTimes(4)
   })
 
@@ -328,7 +343,10 @@ describe("runFalRequest", () => {
       mockStatus.mockImplementation(async () => { now += 40_000; return { status: "IN_PROGRESS" } })
       await expect(
         runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, maxPolls: 1000, maxWaitMs: 100_000 }),
-      ).rejects.toThrow("fal request failed (req-late): timed out after 100 s")
+      ).rejects.toMatchObject({
+        message: PROVIDER_TIMED_OUT_MESSAGE,
+        internalDetails: "fal request failed (req-late): timed out after 100 s",
+      })
       // 0 s, 40 s, 80 s: three reads; the 120 s mark is past the bound.
       expect(mockStatus).toHaveBeenCalledTimes(3)
     } finally {
@@ -343,7 +361,10 @@ describe("runFalRequest", () => {
 
     await expect(
       runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
-    ).rejects.toThrow("fal request failed (req-boom): 422 Unprocessable Entity")
+    ).rejects.toMatchObject({
+      message: PROVIDER_ERROR_MESSAGE,
+      internalDetails: "fal request failed (req-boom): 422 Unprocessable Entity",
+    })
   })
 
   it("surfaces fal ApiError status + body.detail when the message is empty", async () => {
@@ -359,13 +380,50 @@ describe("runFalRequest", () => {
       }),
     )
 
-    // Reason must NOT be empty after the colon — it must carry the HTTP status
-    // and the body detail (the regex requires content after the colon).
-    await expect(
-      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
-    ).rejects.toThrow(
+    // The stored detail must NOT be empty after the colon — it must carry the
+    // HTTP status and the body detail (the regex requires content after the
+    // colon). The person reads a sentence: fal could not read the file.
+    const err = await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }).catch((e: unknown) => e)
+    expect((err as FalRequestError).internalDetails).toMatch(
       /fal request failed \(req-sparse\): HTTP 422: .*video_url could not be fetched/,
     )
+    expect((err as FalRequestError).message).toBe(PROVIDER_INPUT_MEDIA_MESSAGE)
+    expect((err as FalRequestError).status).toBe(422)
+  })
+
+  // The failure production showed its owner on 2026-12-14: the request id,
+  // the HTTP status and the JSON of fal's answer, as the failure itself.
+  it("a 422 that refuses the request reads as a refused request, never as fal's JSON", async () => {
+    mockSubmit.mockResolvedValue({ request_id: "0a1b2c3d-0000-4000-8000-000000000001" })
+    mockStatus.mockResolvedValue({ status: "COMPLETED" })
+    const detail = [{ loc: ["body", "video_url"], msg: "Failed to propagate masks after loading frames. Try adjusting prompts or reducing video length.", type: "value_error" }]
+    mockResult.mockRejectedValue(Object.assign(new Error("Unprocessable Entity"), { status: 422, body: { detail } }))
+
+    const err = await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }).catch((e: unknown) => e)
+    expect((err as FalRequestError).message).toBe(PROVIDER_REJECTED_SETTINGS_MESSAGE)
+    expect((err as FalRequestError).message).not.toMatch(/fal|422|loc|value_error|0a1b2c3d/)
+    expect((err as FalRequestError).internalDetails).toBe(
+      `fal request failed (0a1b2c3d-0000-4000-8000-000000000001): HTTP 422: ${JSON.stringify(detail)}: Unprocessable Entity`,
+    )
+    expect((err as FalRequestError).detail).toEqual(detail)
+    // What the job stores for the detail is these words, redacted.
+    expect(providerDetailOf(err)).toContain("Failed to propagate masks")
+    // And the sentence is what a worker writes for the person.
+    expect(userFacingMessage(err, "fallback")).toBe(PROVIDER_REJECTED_SETTINGS_MESSAGE)
+  })
+
+  it("a result fetch that dropped in the network keeps its raw words as the message: the network readers know it by them", async () => {
+    mockSubmit.mockResolvedValue({ request_id: "req-net" })
+    mockStatus.mockResolvedValue({ status: "COMPLETED" })
+    mockResult.mockRejectedValue(new TypeError("fetch failed"))
+
+    const err = await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }).catch((e: unknown) => e)
+    expect((err as FalRequestError).message).toBe("fal request failed (req-net): fetch failed")
+    expect(isTransportError(err)).toBe(true)
+    // Raw network words are never a job's stored detail: they can name a host.
+    expect((err as FalRequestError).internalDetails).toBeUndefined()
+    expect(providerDetailOf(err)).toBeNull()
+    expect(userFacingMessage(err, "fallback")).toBe(NETWORK_FAILURE_MESSAGE)
   })
 })
 

@@ -7928,7 +7928,9 @@ takes the language into the same project, so nothing is uploaded again; any
 other dub takes it as a new dub of the same source, with the same settings.
 Refuses with `dubbing_language_exists` (409) for a language the dub already
 has, `unreadable_dubbing_source` (422) when the dub's source or length can no
-longer be read, and with the refusals of `get()`.
+longer be read, `probe_unavailable` (503) when, adding Hebrew to a regular dub,
+the server could not read its source just then (run it again), and with the
+refusals of `get()`.
 
 ```ts
 const dub = await client.dubbing.get(jobId)
@@ -8549,6 +8551,8 @@ videoMask(input: {
   } | null
   perShot?: boolean               // default false; detect the subject again in every shot (scene cuts found first)
   redetectEverySec?: number       // 0 (off, default) or 1..10; also detect the subject again every N s
+  objectMasks?: boolean           // sam-3.1 only; also keep each subject's own mask (objects + objectMasksUrl)
+  maxObjects?: number             // sam-3.1 only; 1..128 whole, the most subjects followed per request (default: the model's 16)
 }): Promise<{ jobId: string }>
 ```
 
@@ -8571,8 +8575,19 @@ most that many seconds (a last piece under 8 frames joins the one before), so
 someone who walks in or turns to the camera mid-shot is masked from the next
 boundary on; `holdLastMask` holds across these boundaries (they are not cuts).
 Each piece is one more model request, so it is slower; the price does not
-change, and the output's `chunks` counts the requests. Full reference:
-[Video Mask](./nodes/ai-video/video-mask.md).
+change, and the output's `chunks` counts the requests. `objectMasks: true`
+(SAM 3.1) also keeps each subject the model followed apart: the mask video and
+every other field are made exactly as without it, and the output adds
+`objects` (`VideoMaskObjectInfo`: each subject's `id`, `fromFrame`, `toFrame`,
+`frames` and the `viewFrame` / `viewBox` to look at it on; at most 48, with
+`objectsOmitted` counting the rest) and `objectMasksUrl`, a gzipped JSON file
+of every subject's own mask on every frame (`VideoMaskObjectMasksFile`), as the
+model answered it — before the size / zone cuts and `holdLastMask`. When the
+model answers without them the job still completes, with
+`objectMasks: "unavailable"`. `maxObjects` (SAM 3.1, 1–128) sets the most
+subjects the model follows in one request (left out, its own 16). Either field
+with `provider: "sam-3"` is a 400 `validation_error`; neither changes the
+price. Full reference: [Video Mask](./nodes/ai-video/video-mask.md).
 
 #### `maskComposite(input)`
 

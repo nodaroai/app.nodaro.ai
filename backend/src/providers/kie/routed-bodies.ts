@@ -16,6 +16,7 @@
  * (ee/billing/video-route-request.ts), through the same functions, so the
  * request a route decides and prices is the request it is sent.
  */
+import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvider, isKling4RunnerProvider, speaksWan3Request } from "@nodaro/shared/models"
 import { KLING_4_FLASH_KEYFRAME_MODEL } from "./models.js"
 import { neutralizeUndeclaredMentions } from "./kling4.js"
 
@@ -50,17 +51,56 @@ export function wan3RoutedBody(body: Body): Record<string, unknown> {
  * the route request's name for it. An automatic length (`duration: -1`) is
  * carried as it is.
  *
- * Only a generation (`reference`, or no type) and Extend Video's `extend` are
- * ever sent on the route: an edit runs on the default provider whatever the
- * routing says (decided 2026-12-10, `routeTakesReferenceTaskTypes`). The
- * edit's type is still carried here, because the default send's gate
+ * A generation (`reference`, or no type) and Extend Video's `extend` are sent
+ * on the route wherever it is chosen; an edit only in the environments whose
+ * switch says so (`routeSwitchableTaskTypes`, @nodaro/render-rules), and on
+ * the default provider everywhere else, whatever the routing says. The type is
+ * carried here either way, because the default send's gate
  * (lib/default-run-gate.ts) reads the routed form of the body it is about to
- * send, and an edit there is never asked about the route.
+ * send ({@link defaultSendGateBody}), and an edit the route does not take here
+ * is never asked about the route.
  */
 export function happywanRoutedBody(body: Body): Record<string, unknown> {
   const out = without(wan3RoutedBody(body), "reference_task_type")
   if (body.reference_task_type !== undefined) out.omni_reference_task_type = body.reference_task_type
   return out
+}
+
+/**
+ * A default body of the Wan 3.0 request (`speaksWan3Request`: Wan 3.0 and
+ * HappyWan, each with Prime) in the route request's words, as its runner
+ * (`runWan3`, providers/kie/video.ts) hands the route: HappyWan's words for a
+ * HappyWan model, Wan 3.0's for the others.
+ */
+export function wan3RequestRoutedBody(modelKey: string, body: Body): Record<string, unknown> {
+  return isHappyWanProvider(modelKey) ? happywanRoutedBody(body) : wan3RoutedBody(body)
+}
+
+/**
+ * The view of a default request of `modelKey` that THE default send's gate
+ * (lib/default-run-gate.ts) is handed, from the body as it is sent and the
+ * task model (endpoint) it was built for. One function for both places a
+ * routed run's saved default request is sent from — the worker's lane (each
+ * bespoke runner below) and the recovery's resend
+ * (lib/reconcile/alternate-route.ts `sendSavedDefault`, with the task model
+ * saved beside the body) — so the two can never judge one request apart.
+ *
+ * Each model whose runner builds a routed form of its own is handed that form,
+ * picked by the same tests the runners' dispatch uses: the Wan 3.0 request
+ * family ({@link wan3RequestRoutedBody}, which names a HappyWan request's
+ * reference task type where the gate reads it, `omni_reference_task_type`),
+ * Kling 4.0 and Flash ({@link kling4RoutedBody}, by the endpoint), Gemini Omni
+ * Flash 1.2 ({@link geminiOmni12RoutedBody}) and Grok Imagine Video 1.5
+ * ({@link grokVideo15RoutedBody}): the keys the gate builds the route service's
+ * question from. Every other model: the body as it is (its runner hands its
+ * gate the body it sends).
+ */
+export function defaultSendGateBody(modelKey: string, taskModel: string, body: Body): Readonly<Record<string, unknown>> {
+  if (speaksWan3Request(modelKey)) return wan3RequestRoutedBody(modelKey, body)
+  if (isKling4RunnerProvider(modelKey)) return kling4RoutedBody(taskModel, body)
+  if (isGeminiOmniPerSecondProvider(modelKey)) return geminiOmni12RoutedBody(body)
+  if (isGrokVideo15Provider(modelKey)) return grokVideo15RoutedBody(body)
+  return body
 }
 
 /**

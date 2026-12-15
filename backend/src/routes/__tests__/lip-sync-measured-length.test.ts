@@ -15,8 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 
 const state = vi.hoisted(() => ({
-  /** What the audio decodes to, in seconds, "damaged" (it does not decode to its end) or "stopped" (its decode hit its own time limit). */
-  audio: 42 as number | "damaged" | "stopped",
+  /** What the audio decodes to, in seconds, "damaged" (it does not decode to its end), "stopped" (its decode hit its own time limit) or "busy" (the server could not start the decode). */
+  audio: 42 as number | "damaged" | "stopped" | "busy",
   /** The payer cannot cover the model's cheapest run: the guard's 402 for it. */
   broke: false,
   /** The models the floor check was asked about. */
@@ -43,6 +43,7 @@ vi.mock("@/providers/video/decoded-audio-length.js", async (importOriginal) => {
     measureDecodedAudio: async () => {
       if (state.audio === "damaged") throw new orig.AudioReadStoppedError("decoded 4.000 s of the 42.000 s the flac file states")
       if (state.audio === "stopped") throw Object.assign(new Error("ffmpeg failed: killed"), { killed: true, timedOut: true })
+      if (state.audio === "busy") throw Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
       return { overCap: false, samples: Math.round(state.audio * 44_100), seconds: state.audio }
     },
   }
@@ -220,6 +221,15 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
     const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: body(provider) })
     expect(res.statusCode).toBe(503)
     expect(res.json().error.code).toBe("lip_sync_audio_measure_stopped")
+    expect(state.guardCalls).toEqual([])
+    expect(insertJob).not.toHaveBeenCalled()
+  })
+
+  it.each(LENGTH_PRICED)("%s: a measurement the server could not run is the busy answer — a 503 probe_unavailable to retry, never a 400 about the file", async (provider) => {
+    state.audio = "busy"
+    const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: body(provider) })
+    expect(res.statusCode).toBe(503)
+    expect(res.json().error).toEqual({ code: "probe_unavailable", message: expect.stringMatching(/: The server is busy right now and could not finish this — try again in a few minutes\.$/) })
     expect(state.guardCalls).toEqual([])
     expect(insertJob).not.toHaveBeenCalled()
   })

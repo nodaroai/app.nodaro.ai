@@ -146,8 +146,8 @@ const videoAuditPricingHint = onceInCredits(() => [true, false]
  * provider type, so a new provider fails the typecheck here until it says which.
  */
 const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" | null>> = {
-  // Hidden since its provider retired both of its tiers (`docsHidden`), so EXTEND_MODELS leaves it out;
-  // its fast / quality lever (`veo_quality`) left the tool with it.
+  // VEO continues a VEO 3.1 clip made here, by its task. It runs on one tier, Lite, so the tool
+  // has no tier lever (the fast / quality one, `veo_quality`, left with those retired tiers).
   "veo-extend": "task",
   // Hidden with the other Runway models (`docsHidden`), so EXTEND_MODELS leaves it out; its
   // 720p / 1080p lever (`runway_resolution`) left the tool with it.
@@ -162,13 +162,17 @@ const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" |
   "happywan-extend": "url",
   "happywan-prime-extend": "url",
   "pixverse-v6-extend": "url",
-  // Grok continues only a Grok Imagine video made here, by its task.
+  // Grok continues only a Grok Imagine video made here, by its task (as VEO's).
   "grok-extend": "task",
 }
 
 /**
  * The models `extend_video` offers, in the provider list's order. Never one the
  * catalog hides from the docs (`docsHidden`: a model its provider cannot serve now).
+ * Built once, so the admin's model switch (`model_pricing.is_enabled`) is not
+ * read here: a switched-off model (VEO Extend, as it ships) is still named, and
+ * a call naming it is refused by the run route's model door before anything is
+ * held, while `list_models` leaves it out.
  */
 const EXTEND_MODELS = EXTEND_VIDEO_PROVIDERS.filter((p) => EXTEND_SOURCE_INPUT[p] !== null && !MODEL_CATALOG[p]?.docsHidden)
 /** The Video to Video models `modify_video` names: never one the catalog hides from the docs (`docsHidden`). */
@@ -926,7 +930,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Extend Video",
       description:
-        "Extend a video. grok-extend continues a Grok Imagine video you made here (from text or an image) by its task_id from that job (NOT the URL), adding 6 or 10 s at that video's own resolution; any other video is refused before anything is charged. " +
+        "Extend a video. veo-extend continues a VEO 3.1 video you made here, on VEO 3.1 Lite, and requires the task_id from that job (NOT the URL). " +
+        "grok-extend continues a Grok Imagine video you made here (from text or an image) by its task_id the same way, adding 6 or 10 s at that video's own resolution; any other video is refused before anything is charged. " +
         `${URL_EXTEND_LABEL} extend ANY video by URL (or asset id) — they generate what happens next and join it to the source (2.5: from its last 10 s, billed per second sent + added); ` +
         `gemini-omni-flash-1-2-extend continues only a 16:9 or 9:16 video (any other shape is refused before anything is charged), from its last 10 s, billed per second sent + added (8 s at 720p on a 10 s+ source: ${creditHint(geminiOmniExtendQuoteCreditId({ duration: 8, resolution: "720p" }))}); it does not continue dialogue. ` +
         "describe only the continuation content in `prompt` (plain action description — no 'reference video' phrasing needed).",

@@ -89,11 +89,12 @@ export interface StopRuleRow {
  * The `provider_kind` values a call-start stamp can carry when no paid call
  * went out under this rule: the worker's pickup sentinel (`pre-task`, a beat,
  * not a call) and the measured LLM calls, which D10 settles at their actual
- * (`anthropic-sync`, `copilot-turn`). Any other stamped kind is a synchronous
+ * (`anthropic-sync`, its heartbeat-watched twin `anthropic-sync-heartbeat`,
+ * `copilot-turn`). Any other stamped kind is a synchronous
  * call to a provider that bills it whole (`markProviderCallStart`), so a kind
  * added later is held to the rule by default.
  */
-const NOT_HELD_CALL_KINDS: readonly string[] = ["pre-task", "anthropic-sync", "copilot-turn"]
+const NOT_HELD_CALL_KINDS: readonly string[] = ["pre-task", "anthropic-sync", "anthropic-sync-heartbeat", "copilot-turn"]
 
 /** A synchronous provider call started on this row: a call-start stamp under a kind that bills the call whole. */
 function syncCallStarted(row: StopRuleRow): boolean {

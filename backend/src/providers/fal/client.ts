@@ -18,8 +18,9 @@
  *    Real failures surface either as a non-typed terminal status from the REST
  *    queue OR as a thrown `ApiError` from `result()`. We defend against BOTH:
  *    a defensive `status === "ERROR"/"FAILED"` check (forward-proof) AND a
- *    try/catch around `result()` that re-throws with the request id, so callers
- *    always get a `fal request failed (<id>): <reason>` shape.
+ *    try/catch around `result()` that re-throws with the request id, so the
+ *    stored detail always has a `fal request failed (<id>): <reason>` shape
+ *    ({@link FalRequestError}: the person reads a sentence, not that text).
  */
 
 import { fal } from "@fal-ai/client"
@@ -34,7 +35,8 @@ import {
   PROVIDER_UNREACHABLE_MESSAGE,
   providerTransportErrorIn,
 } from "../transport-error.js"
-import { isNeverDeliveredTransportError, isTimeoutError, isTransportError } from "../../lib/network-errors.js"
+import { isNeverDeliveredTransportError, isTimeoutError, isTransportError, readableFailureText } from "../../lib/network-errors.js"
+import { PROVIDER_TIMED_OUT_MESSAGE, providerFailureSentence } from "../provider-failure-sentences.js"
 import { POLL_MISSED, pollDrops, pollPause, pollRead } from "../poll-read.js"
 import { checkSupplierSend, sendJobIdOf, type SupplierSendCheck } from "../../lib/content-check-send.js"
 
@@ -238,10 +240,20 @@ function falFailureReason(error: unknown, fallback: string): string {
 }
 
 /**
- * A failed fal request: the message is `fal request failed (<id>): <reason>`
- * (unchanged), and the HTTP status and the provider's own `detail`, when the
- * failure carried them, ride on the error so a caller can classify a refusal
- * without parsing the flattened reason.
+ * A failed fal request. Its `message` is the sentence a person reads, chosen
+ * by what fal answered (`providerFailureSentence`: a refused request, a file
+ * fal could not read, a block by its filter, any other failure), and
+ * `internalDetails` is the text `fal request failed (<id>): <reason>`, kept as
+ * the job's stored detail (lib/provider-error-detail.ts). fal's words reached
+ * people as the failure itself until 2026-12-14 (its request id, the HTTP
+ * status and the JSON of its answer). The HTTP status and the provider's own
+ * `detail`, when the failure carried them, ride on the error so a caller can
+ * classify a refusal without parsing the flattened reason.
+ *
+ * A reason that is raw network text (a result fetch that dropped: "fetch
+ * failed", a socket code) stays the message, as it always was: the network
+ * readers (lib/network-errors.ts) know a network failure by those words, and
+ * the job-failure funnel turns them into its own sentence.
  */
 export class FalRequestError extends Error {
   readonly requestId: string
@@ -254,11 +266,20 @@ export class FalRequestError extends Error {
    * the request may have finished well and can be fetched again.
    */
   readonly ended: boolean
+  /**
+   * fal's own words for the failure, with the request id: the job's stored
+   * detail. Absent for a network failure, whose raw words are the message and
+   * are never stored as a detail (lib/job-failure.ts: they can name a host).
+   */
+  readonly internalDetails?: string
   constructor(requestId: string, reason: string, source: unknown, ended = false) {
-    super(`fal request failed (${requestId}): ${reason}`)
+    const words = `fal request failed (${requestId}): ${reason}`
+    const networkWords = readableFailureText(words) !== words
+    super(networkWords ? words : providerFailureSentence(statusOfFailure(source), words))
     this.name = "FalRequestError"
     this.requestId = requestId
     this.ended = ended
+    if (!networkWords) this.internalDetails = words
     // A queue status can carry its failure as plain text: kept as the detail.
     if (typeof source === "string" && source.trim()) this.detail = source
     if (source && typeof source === "object") {
@@ -268,6 +289,29 @@ export class FalRequestError extends Error {
       const detail = body && typeof body === "object" ? (body as Record<string, unknown>).detail : body
       if (detail !== undefined && detail !== null) this.detail = detail
     }
+  }
+}
+
+/** The HTTP status a failure signal carried (a thrown `ApiError`), or undefined (a queue status, a plain string). */
+function statusOfFailure(source: unknown): number | undefined {
+  const status = source && typeof source === "object" ? (source as { status?: unknown }).status : undefined
+  return typeof status === "number" ? status : undefined
+}
+
+/**
+ * A wait for fal's answer that ran out (the polls, or the wall clock): fal
+ * said nothing of the request, which may still finish. Its `message` is the
+ * sentence a person reads and `internalDetails` the stored detail, with the
+ * request id. Not a {@link FalRequestError}: that one is fal's own answer.
+ */
+export class FalWaitTimedOutError extends Error {
+  readonly requestId: string
+  readonly internalDetails: string
+  constructor(requestId: string, waited: string) {
+    super(PROVIDER_TIMED_OUT_MESSAGE)
+    this.name = "FalWaitTimedOutError"
+    this.requestId = requestId
+    this.internalDetails = `fal request failed (${requestId}): timed out after ${waited}`
   }
 }
 
@@ -392,11 +436,7 @@ export async function runFalRequest(opts: {
     await pollPause(interval)
   }
 
-  throw new Error(
-    pastDeadline()
-      ? `fal request failed (${requestId}): timed out after ${Math.round((opts.maxWaitMs ?? 0) / 1000)} s`
-      : `fal request failed (${requestId}): timed out after ${maxPolls} polls`,
-  )
+  throw new FalWaitTimedOutError(requestId, pastDeadline() ? `${Math.round((opts.maxWaitMs ?? 0) / 1000)} s` : `${maxPolls} polls`)
 }
 
 /**

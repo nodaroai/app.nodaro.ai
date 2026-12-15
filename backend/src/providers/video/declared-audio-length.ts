@@ -43,6 +43,7 @@
  * Read like the decode reads (the same protocol and container whitelist).
  */
 import { runFfprobeCapture } from "./ffmpeg-utils.js"
+import { causedByResourceShortage } from "./ffmpeg-shortage-retry.js"
 import { matroskaNamesItsIndex } from "./matroska-index.js"
 
 /** The demuxers (ffmpeg names) whose stated length is exact. */
@@ -153,7 +154,10 @@ export function parseDeclaredLength(stdout: string, stderr: string): DeclaredAud
  * (the decode's own whitelist) — a Matroska file's only when its muxer
  * finished it (`matroskaNamesItsIndex`). Undefined when ffprobe cannot read
  * the file — the decode's other checks still apply; a probe that was STOPPED
- * (its time limit) rejects as it is, so a worker retries it.
+ * (its time limit) rejects as it is, so a worker retries it, and so does one
+ * the server's shortage of processes or threads failed (the runners' mark):
+ * nothing is known of the file then, and the decode answers busy where the
+ * stated length would have decided (`decodeAudioToPcm`).
  */
 export async function probeDeclaredAudioLength(path: string, inputArgs: readonly string[]): Promise<DeclaredAudioLength | undefined> {
   let declared: DeclaredAudioLength | undefined
@@ -162,6 +166,7 @@ export async function probeDeclaredAudioLength(path: string, inputArgs: readonly
     declared = parseDeclaredLength(stdout, stderr)
   } catch (err) {
     if (typeof err === "object" && err !== null && (err as { killed?: unknown }).killed === true) throw err
+    if (causedByResourceShortage(err)) throw err
     return undefined
   }
   if (declared?.format === "matroska" && declared.seconds !== undefined && !(await matroskaNamesItsIndex(path))) return { format: declared.format }

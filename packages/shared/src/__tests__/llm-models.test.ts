@@ -34,6 +34,8 @@ import {
   PICKABLE_LLM_MODELS,
   pickableLlmModels,
   isLlmModelRetired,
+  isLlmModelNoLongerServed,
+  llmNoLongerServedMessage,
   REASONING_OUTPUT_FLOOR,
   reasoningOutputFloor,
   llmServesDirect,
@@ -48,6 +50,7 @@ import {
   LLM_REFERENCE_FILE_MIME_TYPES,
   llmAcceptsFiles,
   llmFileWire,
+  llmSendsSchema,
 } from "../llm-models.js"
 import type { LlmModelDef, LlmTier, LlmFeature } from "../llm-models.js"
 import { PIPELINE_ACCEPTED_SCRIPT_LLMS, PIPELINE_LEGACY_PINNED_SCRIPT_LLMS, PIPELINE_PINNABLE_SCRIPT_LLMS, PipelineConfigSchema } from "../pipeline-types.js"
@@ -81,6 +84,7 @@ const EXPECTED_MODEL_IDS = [
   "gpt-5.6-luna",
   "gpt-5.6-terra",
   "gpt-5.6-sol",
+  "gpt-6.3-astra",
   "gpt-6.2-astra",
   "gpt-6-astra",
   "gpt-6-luna",
@@ -143,14 +147,14 @@ describe("LLM_MODELS data integrity", () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it("has 9 economy, 8 standard, 20 premium models", () => {
+  it("has 9 economy, 8 standard, 21 premium models", () => {
     const tierCounts: Record<LlmTier, number> = { economy: 0, standard: 0, premium: 0 }
     for (const model of LLM_MODELS) {
       tierCounts[model.tier]++
     }
     expect(tierCounts.economy).toBe(9)
     expect(tierCounts.standard).toBe(8)
-    expect(tierCounts.premium).toBe(20)
+    expect(tierCounts.premium).toBe(21)
   })
 
   it("all three kieFormats are represented", () => {
@@ -717,6 +721,8 @@ describe("STRUCTURED_VISION_MODELS", () => {
         // gemini-4-neon is NOT here: KIE did not enforce its schema.
         "gpt-6.2-sol",
         "gpt-6.2-astra",
+        // 2026-12-14 — text.format json_schema on KIE, as 6.2 Astra; vision read.
+        "gpt-6.3-astra",
       ].sort(),
     )
   })
@@ -993,6 +999,139 @@ describe("retired / KIE-redirect invariants", () => {
       expect(retired.has(id), `LLM_FEATURE_DEFAULTS["${feature}"]`).toBe(false)
     }
     expect(retired.has(DESCRIBE_TO_PICKER_FALLBACK_MODEL)).toBe(false)
+  })
+
+  // What decides how a call on the KIE lane is built and read. A model the
+  // aggregator answers with another model (`kieServedAs`) sends that model's
+  // call, so each of these is the answering model's.
+  const KIE_LANE_KEYS = [
+    "kieFormat", "kieSlugOrModel", "kieSchemaInPrompt", "kieSchemaAlsoInPrompt", "kieCollapseStream",
+    "structuredOutputMode", "structuredOutputHint", "fileWire", "reasoningEfforts", "thinkingDefaultOn",
+    "supportsTemperature", "effortBelowLowestSendsLowest", "effortPriced", "vendor", "supportsImages",
+  ] as const satisfies readonly (keyof LlmModelDef)[]
+  // A model's names, and the flags that say it is retired and by whom it is
+  // answered: everything a served-as model may differ in from the model that
+  // answers it when it has no lane of its own.
+  const NAME_KEYS: ReadonlySet<string> = new Set(["id", "displayName", "series", "desc", "retired", "kieServedAs"])
+  const hasDirectLane = (m: LlmModelDef) => m.directGeminiModel !== undefined || m.directFallbackModel !== undefined
+
+  it("a model another model answers sends that model's KIE call: every lane flag is the answering model's", () => {
+    for (const m of LLM_MODELS.filter((x) => x.kieServedAs)) {
+      const target = getLlmModel(m.kieServedAs!)!
+      for (const key of KIE_LANE_KEYS) expect(m[key], `${m.id}.${key} (answered by ${target.id})`).toEqual(target[key])
+    }
+  })
+
+  it("one with no lane of its own is the answering model in all but its names: wire, effort ladder, caps, tier and media", () => {
+    const servedOnlyAs = LLM_MODELS.filter((x) => x.kieServedAs && !hasDirectLane(x))
+    expect(servedOnlyAs.map((m) => m.id).sort()).toEqual(["gpt-5.4", "gpt-5.5"])
+    for (const m of servedOnlyAs) {
+      const target = getLlmModel(m.kieServedAs!)!
+      const keys = new Set([...Object.keys(m), ...Object.keys(target)].filter((k) => !NAME_KEYS.has(k)))
+      for (const key of keys) {
+        expect((m as unknown as Record<string, unknown>)[key], `${m.id}.${key} (answered by ${target.id})`).toEqual((target as unknown as Record<string, unknown>)[key])
+      }
+      expect(getLlmModalityCaps(m.id), m.id).toEqual(getLlmModalityCaps(target.id))
+      expect(LLM_MODALITY_CAPS[m.id], m.id).toEqual(LLM_MODALITY_CAPS[target.id])
+    }
+  })
+
+  it("a model nothing serves is retired, answered by no other model, and no model's redirect target", () => {
+    for (const m of LLM_MODELS.filter((x) => x.noLongerServed)) {
+      expect(m.retired, m.id).toBe(true)
+      expect(m.kieServedAs, m.id).toBeUndefined()
+      expect(LLM_MODELS.some((x) => x.kieServedAs === m.id), m.id).toBe(false)
+    }
+  })
+
+  it("no default points at a model nothing serves", () => {
+    for (const [feature, id] of Object.entries(LLM_FEATURE_DEFAULTS)) {
+      expect(isLlmModelNoLongerServed(id), `LLM_FEATURE_DEFAULTS["${feature}"]`).toBe(false)
+    }
+    expect(isLlmModelNoLongerServed(DESCRIBE_TO_PICKER_FALLBACK_MODEL)).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// GPT-5.4 and GPT-5.5 retirement (2026-12-14): the aggregator refuses both old
+// ids as retired, and GPT-6.1 Sol answers them (decided 2026-12-14). The ids
+// leave the pickers; every saved node and API call that names them keeps
+// running, on GPT-6.1 Sol's call and rate.
+// ---------------------------------------------------------------------------
+describe("GPT-5.4 and GPT-5.5 retirement (answered by GPT-6.1 Sol)", () => {
+  it.each(["gpt-5.4", "gpt-5.5"])("%s sends GPT-6.1 Sol's id and declares that GPT-6.1 Sol answers it", (id) => {
+    const m = getLlmModel(id)
+    expect(m?.kieSlugOrModel).toBe("gpt-6-1-sol")
+    expect(m?.kieServedAs).toBe("gpt-6.1-sol")
+  })
+
+  it("a lookup by GPT-6.1 Sol's id resolves to GPT-6.1 Sol, never to a retired id registered before it", () => {
+    expect(getLlmModel("gpt-6-1-sol")?.id).toBe("gpt-6.1-sol")
+  })
+
+  it("the old wire ids still resolve to the retired ids (stored configs and job rows carry them)", () => {
+    expect(getLlmModel("gpt-5-4")?.id).toBe("gpt-5.4")
+    expect(getLlmModel("gpt-5-5")?.id).toBe("gpt-5.5")
+  })
+
+  it.each(["gpt-5.4", "gpt-5.5"])("%s is retired: still registered, accepted and resolvable, but never offered", (id) => {
+    expect(isLlmModelRetired(id)).toBe(true)
+    expect(isLlmModelNoLongerServed(id)).toBe(false)
+    expect(llmNoLongerServedMessage(id)).toBeUndefined()
+    expect(LLM_MODEL_IDS).toContain(id)
+    // The structured-vision list doubles as a backend route gate.
+    expect(STRUCTURED_VISION_MODELS.map((m) => m.id)).toContain(id)
+    expect(PICKABLE_LLM_MODELS.map((m) => m.id)).not.toContain(id)
+    expect(orderedLlmModels().map((m) => m.id)).not.toContain(id)
+    expect(pickableLlmModels(id).map((m) => m.id)).toContain(id)
+  })
+
+  it("a saved effort becomes what GPT-6.1 Sol does with it: `none` runs at Auto, `xhigh`/`max` are kept", () => {
+    for (const id of ["gpt-5.4", "gpt-5.5"]) {
+      expect(availableReasoningEfforts(id)).toEqual(availableReasoningEfforts("gpt-6.1-sol"))
+      for (const effort of LLM_REASONING_EFFORTS) {
+        expect(effectiveReasoningEffort(id, effort), `${id} @ ${effort}`).toBe(effectiveReasoningEffort("gpt-6.1-sol", effort))
+      }
+    }
+    expect(effectiveReasoningEffort("gpt-5.5", "none")).toBeUndefined()
+    expect(effectiveReasoningEffort("gpt-5.4", "max")).toBe("max")
+  })
+
+  it("bills on GPT-6.1 Sol's rung, at every effort", () => {
+    for (const id of ["gpt-5.4", "gpt-5.5"]) {
+      for (const effort of [undefined, ...LLM_REASONING_EFFORTS]) {
+        expect(buildLlmCreditIdentifier("llm-chat", id, effort), `${id} @ ${effort}`).toBe(buildLlmCreditIdentifier("llm-chat", "gpt-6.1-sol", effort))
+      }
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// GPT-6 Luna (2026-12-14): its provider retired it and nothing serves it, so a
+// call naming it is refused with a clear message before anything is held
+// (decided 2026-12-14). The id stays registered so a saved node still loads.
+// ---------------------------------------------------------------------------
+describe("GPT-6 Luna (retired, no longer served)", () => {
+  it("is retired and no longer served, while its id stays accepted and resolvable", () => {
+    expect(isLlmModelRetired("gpt-6-luna")).toBe(true)
+    expect(isLlmModelNoLongerServed("gpt-6-luna")).toBe(true)
+    expect(LLM_MODEL_IDS).toContain("gpt-6-luna")
+    expect(getLlmModel("gpt-6-luna")?.id).toBe("gpt-6-luna")
+    expect(PICKABLE_LLM_MODELS.map((m) => m.id)).not.toContain("gpt-6-luna")
+    expect(groupLlmModelsByVendor(LLM_MODELS).flatMap((g) => g.models.map((m) => m.id))).not.toContain("gpt-6-luna")
+  })
+
+  it("its refusal is written from its own name, and no other value has one", () => {
+    expect(llmNoLongerServedMessage("gpt-6-luna")).toBe("GPT-6 Luna was retired by its provider. Pick another model.")
+    expect(llmNoLongerServedMessage("gpt-6.1-sol")).toBeUndefined()
+    expect(llmNoLongerServedMessage("no-such-model")).toBeUndefined()
+    expect(llmNoLongerServedMessage(undefined)).toBeUndefined()
+    expect(llmNoLongerServedMessage({ id: "gpt-6-luna" })).toBeUndefined()
+    expect(isLlmModelNoLongerServed(42)).toBe(false)
+  })
+
+  it("is the only model nothing serves", () => {
+    expect(LLM_MODELS.filter((m) => m.noLongerServed).map((m) => m.id)).toEqual(["gpt-6-luna"])
   })
 })
 
@@ -1300,8 +1439,8 @@ describe("gpt-6.1-terra exposure", () => {
 })
 
 describe("the `file` modality cap (documents, decided 2026-11-13)", () => {
-  it("is declared on GPT-6.1 Terra, GPT-6.2 Sol and Astra, Gemini 4 Hydrogen and Neon, and never derived for another model", () => {
-    const readers = ["gemini-4-neon", "gemini-4-hydrogen", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"]
+  it("is declared on GPT-6.1 Terra, GPT-6.2 Sol and Astra, GPT-6.3 Astra, Gemini 4 Hydrogen and Neon, and never derived for another model", () => {
+    const readers = ["gemini-4-neon", "gemini-4-hydrogen", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"]
     expect(LLM_FILE_MODELS.map((m) => m.id)).toEqual(readers)
     expect(Object.entries(LLM_MODALITY_CAPS).filter(([, c]) => c.file).map(([id]) => id).sort()).toEqual([...readers].sort())
     for (const m of LLM_MODELS) expect(llmAcceptsFiles(m.id), m.id).toBe(readers.includes(m.id))
@@ -1324,6 +1463,8 @@ describe("the `file` modality cap (documents, decided 2026-11-13)", () => {
     // Probed 2026-11-22: an inline `input_file` part on the responses dialect.
     "gpt-6.2-sol": { kie: "input-file" },
     "gpt-6.2-astra": { kie: "input-file" },
+    // Probed 2026-12-14: an inline `input_file` part on the responses dialect.
+    "gpt-6.3-astra": { kie: "input-file" },
     // Probed 2026-11-22: an `image_url` part on the aggregator's
     // chat-completions dialect. No direct lane.
     "gemini-4-neon": { kie: "image-url" },
@@ -1449,10 +1590,12 @@ describe("gpt-6.2 sol / astra exposure", () => {
     expect(ids.indexOf("gpt-6-astra")).toBe(ids.indexOf("gpt-6.2-astra") + 1)
   })
 
+  // Sol is served non-stream; Astra collapsed since 2026-12-14 (its
+  // non-stream wire answered a PDF call with an empty `output`).
   it.each([
-    ["gpt-6.2-sol", "gpt-6-2-sol", "GPT-6.2 Sol"],
-    ["gpt-6.2-astra", "gpt-6-2-astra", "GPT-6.2 Astra"],
-  ])("%s: premium GPT on the codex responses wire with an enforced schema, KIE only, non-stream", (id, slug, name) => {
+    ["gpt-6.2-sol", "gpt-6-2-sol", "GPT-6.2 Sol", undefined],
+    ["gpt-6.2-astra", "gpt-6-2-astra", "GPT-6.2 Astra", true],
+  ])("%s: premium GPT on the codex responses wire with an enforced schema, KIE only", (id, slug, name, collapsed) => {
     const m = getLlmModel(id)!
     expect(m.displayName).toBe(name)
     expect(m.series).toBe("GPT")
@@ -1464,7 +1607,7 @@ describe("gpt-6.2 sol / astra exposure", () => {
     expect(m.structuredOutputMode).toBe("responses-json-schema")
     expect(STRUCTURED_VISION_MODELS.map((x) => x.id)).toContain(id)
     expect(m.supportsTemperature).toBe(false)
-    expect(m.kieCollapseStream).toBeUndefined()
+    expect(m.kieCollapseStream).toBe(collapsed)
     expect(m.effortPriced).toBeUndefined()
     expect(m.thinkingDefaultOn).toBe(true)
     expect(supportsAdvancedMode(id)).toBe(false)
@@ -1479,12 +1622,76 @@ describe("gpt-6.2 sol / astra exposure", () => {
     expect(effectiveReasoningEffort(id, "max")).toBe("max")
   })
 
-  it("Sol bills at GPT-6.1 Sol's tier; Astra takes the flagship copy and GPT-6 Astra no longer claims it", () => {
+  // 6.2 Astra held the flagship copy from 2026-11-22 until GPT-6.3 Astra took
+  // it (2026-12-14); its line now names it the previous flagship.
+  it("Sol bills at GPT-6.1 Sol's tier; Astra is the previous flagship, and neither it nor GPT-6 Astra claims the flagship copy", () => {
     expect(getLlmTier("gpt-6.2-sol")).toBe(getLlmTier("gpt-6.1-sol"))
-    expect(getLlmModel("gpt-6.2-astra")?.desc).toMatch(/^Flagship/)
+    expect(getLlmModel("gpt-6.2-astra")?.desc).toBe("Previous flagship GPT-6.2, deep reasoning")
+    expect(getLlmModel("gpt-6.2-astra")?.desc).not.toMatch(/^Flagship/)
     expect(getLlmModel("gpt-6-astra")?.desc).not.toMatch(/^Flagship/)
     expect(getLlmModel("gpt-6.1-sol")?.desc).not.toMatch(/Newest/)
-    expect(LLM_MODELS.filter((m) => m.vendor === "openai" && m.desc.startsWith("Flagship")).map((m) => m.id)).toEqual(["gpt-6.2-astra"])
+    expect(LLM_MODELS.filter((m) => m.vendor === "openai" && m.desc.startsWith("Flagship")).map((m) => m.id)).toEqual(["gpt-6.3-astra"])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-14 addition: GPT-6.3 Astra (KIE codex responses lane probed that
+// day). Placed new-first, directly above the model it leads.
+// ---------------------------------------------------------------------------
+describe("gpt-6.3-astra exposure", () => {
+  it("is listed directly above GPT-6.2 Astra", () => {
+    const ids = LLM_MODELS.map((m) => m.id)
+    expect(ids.indexOf("gpt-6.2-astra")).toBe(ids.indexOf("gpt-6.3-astra") + 1)
+  })
+
+  it("premium GPT on the codex responses wire with a schema mode, KIE only, served collapsed", () => {
+    const m = getLlmModel("gpt-6.3-astra")!
+    expect(m.displayName).toBe("GPT-6.3 Astra")
+    expect(m.series).toBe("GPT")
+    expect(m.tier).toBe("premium")
+    expect(m.vendor).toBe("openai")
+    expect(m.kieFormat).toBe("responses")
+    expect(m.kieSlugOrModel).toBe("gpt-6-3-astra")
+    expect(getLlmModel("gpt-6-3-astra")?.id).toBe("gpt-6.3-astra")
+    // Never resolves to its sibling, nor the sibling to it.
+    expect(getLlmModel("gpt-6-2-astra")?.id).toBe("gpt-6.2-astra")
+    expect(m.structuredOutputMode).toBe("responses-json-schema")
+    expect(STRUCTURED_VISION_MODELS.map((x) => x.id)).toContain("gpt-6.3-astra")
+    expect(m.supportsTemperature).toBe(false)
+    // Its non-stream wire answered a PDF call with an empty `output` on one
+    // serving path, so it is served over the streaming wire and collapsed,
+    // as 6.2 Astra is since the same day.
+    expect(m.kieCollapseStream).toBe(true)
+    expect(getLlmModel("gpt-6.2-astra")?.kieCollapseStream).toBe(true)
+    expect(m.effortPriced).toBeUndefined()
+    expect(m.thinkingDefaultOn).toBe(true)
+    expect(m.maxOutputTokens).toBe(16384)
+    expect(supportsAdvancedMode("gpt-6.3-astra")).toBe(false)
+    expect(getLlmModalityCaps("gpt-6.3-astra")).toEqual({ image: true, video: false, audio: false, file: true })
+    expect(VIDEO_ANALYSIS_LLM_MODELS).not.toContain("gpt-6.3-astra")
+    expect(llmFileWire("gpt-6.3-astra")).toEqual({ kie: "input-file" })
+    expect(Object.values(LLM_FEATURE_DEFAULTS)).not.toContain("gpt-6.3-astra")
+  })
+
+  it("offers low…max with medium inside, never `none` (KIE refuses it): a `none` request runs at Auto", () => {
+    expect(availableReasoningEfforts("gpt-6.3-astra")).toEqual(["low", "medium", "high", "xhigh", "max"])
+    expect(effectiveReasoningEffort("gpt-6.3-astra", "none")).toBeUndefined()
+    expect(effectiveReasoningEffort("gpt-6.3-astra", "max")).toBe("max")
+    expect(effectiveReasoningEffort("gpt-6.3-astra", undefined)).toBeUndefined()
+  })
+
+  it("bills at 6.2 Astra's tier, and holds the only flagship copy among the GPTs", () => {
+    expect(getLlmTier("gpt-6.3-astra")).toBe(getLlmTier("gpt-6.2-astra"))
+    expect(buildLlmCreditIdentifier("llm-chat", "gpt-6.3-astra")).toBe("llm-chat:premium")
+    expect(buildLlmCreditIdentifier("llm-chat", "gpt-6.3-astra", "max")).toBe("llm-chat:premium")
+    expect(getLlmModel("gpt-6.3-astra")?.desc).toBe("Flagship GPT-6.3, deepest reasoning")
+    expect(LLM_MODELS.filter((m) => m.vendor === "openai" && m.desc.startsWith("Flagship")).map((m) => m.id)).toEqual(["gpt-6.3-astra"])
+  })
+
+  it("every previous-flagship GPT line is distinct, so the picker tells them apart", () => {
+    const previous = LLM_MODELS.filter((m) => m.vendor === "openai" && m.desc.startsWith("Previous flagship")).map((m) => m.desc)
+    expect(previous).toContain("Previous flagship GPT-6.2, deep reasoning")
+    expect(new Set(previous).size).toBe(previous.length)
   })
 })
 
@@ -1580,13 +1787,21 @@ describe("gpt-6-astra exposure", () => {
     // 2026-09-17 a live gpt-5.6-sol call returned the same `server_error`,
     // retiring the 2026-07-14 "the GPT-5.6 family is fine non-stream" reading.
     // So llm-client collapses the streaming wire for THESE models only. Adding
-    // a third is a deliberate act, never copy-paste: the flag moves a model's
-    // provider cost onto the rate-table estimate, because SSE does not reliably
-    // carry `credits_consumed`.
+    // one is a deliberate act, never copy-paste: on those two models' streams
+    // KIE states no `credits_consumed`, so the flag moves their provider cost
+    // onto the rate-table estimate. gpt-6.3-astra and gpt-6.2-astra joined
+    // (decided 2026-12-14) because their non-stream wire answered a PDF call
+    // `completed` with an empty `output`, still charged (6.2 Astra: 3 of 7
+    // plain calls, 4 of 4 streamed ones answered); their streams do state
+    // `credits_consumed` on the last frame, so their provider cost stays the
+    // stated charge. gpt-6.2-sol is not collapsed.
     const collapsed = LLM_MODELS.filter((m) => m.kieCollapseStream !== undefined).map((m) => m.id)
-    expect(collapsed.sort()).toEqual(["gpt-5.6-sol", "gpt-6-astra"])
+    expect(collapsed.sort()).toEqual(["gpt-5.6-sol", "gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra"])
     expect(getLlmModel("gpt-6-astra")?.kieCollapseStream).toBe(true)
     expect(getLlmModel("gpt-5.6-sol")?.kieCollapseStream).toBe(true)
+    expect(getLlmModel("gpt-6.3-astra")?.kieCollapseStream).toBe(true)
+    expect(getLlmModel("gpt-6.2-astra")?.kieCollapseStream).toBe(true)
+    expect(getLlmModel("gpt-6.2-sol")?.kieCollapseStream).toBeUndefined()
   })
 })
 
@@ -1595,7 +1810,7 @@ describe("effectiveReasoningEffort", () => {
     expect(effectiveReasoningEffort("claude-sonnet-5", "max")).toBe("max")
   })
   it("clamps down to the highest supported level ≤ requested", () => {
-    expect(effectiveReasoningEffort("gpt-5.4", "xhigh")).toBe("high")
+    expect(effectiveReasoningEffort("kimi-k3", "xhigh")).toBe("high")
   })
   it("returns undefined when the model has no levels", () => {
     expect(effectiveReasoningEffort("gemini-3-flash", "high")).toBeUndefined()
@@ -1631,8 +1846,8 @@ describe("buildLlmCreditIdentifier effort bump (xhigh/max only)", () => {
     expect(buildLlmCreditIdentifier("llm-chat", "claude-sonnet-4.6", "xhigh")).toBe("llm-chat:premium")
   })
   it("bump uses the CLAMPED effort (xhigh on a low/medium/high model clamps to high → no bump)", () => {
-    expect(buildLlmCreditIdentifier("llm-chat", "gpt-5.4", "xhigh")).toBe("llm-chat:premium")
-    // gpt-5.4 is premium anyway; the real clamp case:
+    expect(buildLlmCreditIdentifier("llm-chat", "kimi-k3", "xhigh")).toBe("llm-chat:premium")
+    // kimi-k3 is premium anyway; the real clamp case:
     expect(buildLlmCreditIdentifier("llm-chat", "gemini-3-flash", "max")).toBe("llm-chat:economy")
     // gemini-3.6-flash tops out at "high" — max clamps to high, never bumps.
     expect(effectiveReasoningEffort("gemini-3.6-flash", "max")).toBe("high")
@@ -1965,5 +2180,75 @@ describe("llmServesDirect (decided 2026-10-08: priced on the lane it runs on)", 
   it("llmTierCreditIds lists the four rungs in order", () => {
     expect(llmTierCreditIds("llm-chat")).toEqual(["llm-chat:economy", "llm-chat", "llm-chat:premium", "llm-chat:premium-direct"])
     expect(LLM_CREDIT_RUNGS).toEqual(["economy", "standard", "premium", "premium-direct"])
+  })
+})
+
+// A GPT structured call on the aggregator's responses lane also carries its
+// JSON Schema in the developer message (decided 2026-12-14): the endpoint did
+// not apply `text.format` on every serving path (measured 2026-12-14, 77
+// calls), while the same call with the schema written into the instructions
+// fit the schema on every model measured.
+describe("kieSchemaAlsoInPrompt (the schema in the instructions as well as `text.format`)", () => {
+  /**
+   * GPT models on the aggregator's responses lane that do NOT declare the
+   * flag, each with its reason. A new GPT on this connection either declares
+   * the flag or is named here: it states its case. Empty since 2026-12-14:
+   * the three GPTs once named here were retired that day, two of them are now
+   * answered by GPT-6.1 Sol (and take its flag) and the third is never sent.
+   */
+  const NOT_MEASURED: Readonly<Record<string, string>> = {}
+  const gptOnResponses = LLM_MODELS.filter((m) => m.vendor === "openai" && m.kieFormat === "responses")
+
+  it("is declared by exactly the ten GPT models measured and the two retired ids GPT-6.1 Sol answers", () => {
+    expect(LLM_MODELS.filter((m) => m.kieSchemaAlsoInPrompt).map((m) => m.id).sort()).toEqual([
+      "gpt-5.4", "gpt-5.5",
+      "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
+      "gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra",
+      "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+    ])
+  })
+
+  it("a model another model answers declares exactly what that model declares", () => {
+    for (const m of gptOnResponses.filter((x) => x.kieServedAs)) {
+      expect(m.kieSchemaAlsoInPrompt, m.id).toBe(getLlmModel(m.kieServedAs!)?.kieSchemaAlsoInPrompt)
+    }
+  })
+
+  it("only on a responses-lane model whose structured mode is `responses-json-schema`, which it keeps", () => {
+    for (const m of LLM_MODELS.filter((x) => x.kieSchemaAlsoInPrompt)) {
+      expect(m.kieFormat, m.id).toBe("responses")
+      expect(m.structuredOutputMode, m.id).toBe("responses-json-schema")
+      // `text.format` is still sent: the schema is counted, and trust is unchanged.
+      expect(llmSendsSchema(m.id), m.id).toBe(true)
+      // Distinct from the flag that REPLACES the request field.
+      expect(m.kieSchemaInPrompt, m.id).toBeUndefined()
+    }
+  })
+
+  it("every GPT on the responses lane declares it or is named with its reason — retired ones included, unless nothing serves them", () => {
+    // A retired GPT still runs (on its own endpoint or on the one that answers
+    // it), so it states its case like any other; only a model no call is ever
+    // sent for (`noLongerServed`) has none to state.
+    for (const m of gptOnResponses.filter((x) => !x.noLongerServed)) {
+      const declared = m.kieSchemaAlsoInPrompt === true
+      const exempt = Object.hasOwn(NOT_MEASURED, m.id)
+      expect(declared || exempt, `${m.id}: declare kieSchemaAlsoInPrompt or name it in NOT_MEASURED with its reason`).toBe(true)
+    }
+  })
+
+  it("every exemption names a registered GPT on the responses lane that does not declare it", () => {
+    for (const [id, reason] of Object.entries(NOT_MEASURED)) {
+      const m = getLlmModel(id)
+      expect(m?.id, id).toBe(id)
+      expect(gptOnResponses.map((x) => x.id), id).toContain(id)
+      expect(m?.kieSchemaAlsoInPrompt, id).toBeUndefined()
+      expect(reason.length, id).toBeGreaterThan(0)
+    }
+  })
+
+  it("no other vendor on the responses lane declares it (they were not measured)", () => {
+    for (const m of LLM_MODELS.filter((x) => x.kieFormat === "responses" && x.vendor !== "openai")) {
+      expect(m.kieSchemaAlsoInPrompt, m.id).toBeUndefined()
+    }
   })
 })

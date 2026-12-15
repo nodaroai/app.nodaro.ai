@@ -4,6 +4,11 @@
  * a show can refuse a batch that would never reach the editor before it draws
  * anything (`batchRefusal`), then apply it after the gesture (`postBatch`).
  *
+ * Before anything is posted, the panel reads the batch's operations for an
+ * address or a file path (`op-addresses.ts`), behind the server, which read
+ * them first: a batch with one is refused (`address_in_operation`) and never
+ * reaches the editor.
+ *
  * The batch goes under the batch id the server made, only on the revision it
  * was built on. An editor that keeps the deadline is handed it (`commitBy`)
  * and starts no commit after it, answering `too_late` with nothing changed
@@ -31,6 +36,7 @@ import {
   type Deadline,
   type Outcome,
 } from "./command-kit"
+import { addressInOperations } from "./op-addresses"
 
 export interface AgentBatch {
   readonly label: string
@@ -55,6 +61,13 @@ export function batchOf(edit: Readonly<Record<string, unknown>>, agent: string, 
 /** Why the batch would never reach the editor, before anything is posted; null when it may go. */
 export function batchRefusal(batch: AgentBatch, ctx: CommandContext): Outcome | null {
   if (!batch.batchId || batch.ops.length === 0) return fail("invalid_command", "The command came without its batch id or operations.")
+  const address = addressInOperations(batch.ops)
+  if (address) {
+    return fail("address_in_operation", `Operation ${address.index} carries an address, a link or a file path, which the editor tab does not take. Nothing was applied.`, {
+      index: address.index,
+      field: address.field,
+    })
+  }
   if (ctx.stacks.wasSent(batch.batchId)) return fail("batch_already_sent", `Batch ${batch.batchId} was already sent to the editor; it was not sent again.`)
   const waiting = batch.ops.find((op) => typeof op.ref === "string" && ctx.importing.has(op.ref))
   if (waiting) return fail("media_still_importing", "That file is still being added to the editor.", { ref: waiting.ref })

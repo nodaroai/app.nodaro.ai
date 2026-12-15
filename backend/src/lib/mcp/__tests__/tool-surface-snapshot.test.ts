@@ -2136,6 +2136,12 @@ const MASK_COMPOSITE_SOLID_FILL_BYTES = 57
 // 582_803 B, 2_389 B more (generate_video 1_302, animate_image 1_087), with 4 B of headroom before it, which this
 // keeps. No tool reaches the per-tool budget.
 const VIDEO_AGENT_GUIDANCE_BYTES = 2_389
+// RAISED by VEO Extend on the Lite tier (2026-12-15): `extend_video` names `veo-extend` again (its model list and
+// the sentence saying it continues a VEO 3.1 video on VEO 3.1 Lite by its task). No tool was added and no
+// argument, so the membership fixtures do NOT move (tool-list-wire.json does). Measured by this suite with the
+// change merged onto the video guidance for agents: 582_845 B in all, 38 B over the 582_807 B budget as it stood;
+// raised by 42 B, so the list keeps its 4 B of headroom. No tool reaches the per-tool budget.
+const VEO_EXTEND_LITE_BYTES = 42
 
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
@@ -2405,7 +2411,8 @@ export const TOOL_WIRE_BUDGET = {
     SPLIT_INTO_LAYERS_NB3_BYTES +
     SEED_AUDIO_SURFACES_BYTES +
     MASK_COMPOSITE_SOLID_FILL_BYTES +
-    VIDEO_AGENT_GUIDANCE_BYTES,
+    VIDEO_AGENT_GUIDANCE_BYTES +
+    VEO_EXTEND_LITE_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }
@@ -2517,12 +2524,17 @@ describe("tool surface — wire budget (cloud, all scopes)", () => {
 //   version and says what each of its five outcomes means (666 B).
 // - All three on: the sixteen tools, 30_180 B (2026-12-14), the largest still
 //   editor_show.
-const EDITOR_SESSION_TOOLS_BYTES = 11_715 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_517 + 85
-const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_276 + 85
-const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_078 + 85
-const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 15_817 + 85
-const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_180 + 85
+// - Every state grew by 79 B on 2026-12-14: editor_apply_edits (2_709 B) says
+//   no field of an operation may hold an address or a file path, and that
+//   files are placed by id (11_794, 19_596, 18_355, 26_157, 15_936, 30_299 B).
+// - Every state grew by 61 B more the same day: editor_apply_edits (2_770 B) says
+//   on-video text may name a domain and that a refusal lists every problem.
+const EDITOR_SESSION_TOOLS_BYTES = 11_855 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_BYTES = 19_657 + 85
+const EDITOR_SESSION_TOOLS_WITH_RUNS_BYTES = 18_416 + 85
+const EDITOR_SESSION_TOOLS_WITH_CREW_AND_RUNS_BYTES = 26_218 + 85
+const EDITOR_SESSION_TOOLS_WITH_PROJECTS_BYTES = 15_997 + 85
+const EDITOR_SESSION_TOOLS_WITH_ALL_FEATURES_BYTES = 30_360 + 85
 
 describe("tool surface — wire budget (cloud, editor-session tools)", () => {
   it.each([

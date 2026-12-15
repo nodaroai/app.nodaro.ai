@@ -342,7 +342,7 @@ describe("cancelInFlightChildJobs — adoption split (audit A2)", () => {
     mocks.rows.push({ id: "j-pre", input_data: { node_id: "node-1", type: "generate-image" }, provider_task_id: null })
     await cancelInFlightChildJobs("exec-1", "owner-1")
     expect(mocks.flipCalls[0]).toContainEqual(["is", ["provider_task_id", null]])
-    expect(mocks.flipCalls[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(mocks.flipCalls[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"]])
     expect(mocks.flipCalls[0]).toContainEqual(["is", ["video_send_started_at", null]])
 
     schema.ready = false

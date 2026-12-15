@@ -3,7 +3,7 @@
  * responses (GPT family, Grok) adapters, each reached through its guarded wrapper.
  */
 
-import type { LlmModelDef, LlmVendor } from "@nodaro/shared/llm-models"
+import { llmNoLongerServedMessage, type LlmModelDef, type LlmVendor } from "@nodaro/shared/llm-models"
 import { config } from "../config.js"
 import { LlmLaneError, LlmStreamResponseError, guardLaneAccount } from "../llm-errors.js"
 import { KIE_API_BASE } from "../../providers/kie/client.js"
@@ -17,7 +17,13 @@ import {
   kieResponseFormat,
   kieResponsesTextFormat,
 } from "./message-builders.js"
-import { kieChatPromptJsonFormat, kieClaudePromptJson, kiePromptJsonFloorRequest, kiePromptJsonText } from "./structured-schema.js"
+import {
+  kieChatPromptJsonFormat,
+  kieClaudePromptJson,
+  kiePromptJsonFloorRequest,
+  kiePromptJsonText,
+  kieResponsesPromptJsonFormat,
+} from "./structured-schema.js"
 import { assertKieEnvelope, assertMediaIngested, buildResponse, extractActualUsd } from "./response.js"
 import { requestChars } from "./kie-cost.js"
 import { llmLaneStopEstimateAddedInputTokens } from "../pricing/llm-cost.js"
@@ -59,8 +65,15 @@ const KIE_CLAUDE_NONSTREAM_VERIFIED = false
  * for one (router, lane-fallback, exhaustion-fallback); this is the backstop at
  * the one door every KIE request goes through, so a new path that forgets the
  * flag fails here — before any request is built — instead of spending a call.
+ *
+ * Nor is a model nothing serves any more (`noLongerServed`): every request
+ * naming one is refused before any credit is held (the model door,
+ * `model_not_available`); a path that skipped that door fails here with the
+ * same sentence and the same code, and never reaches the provider.
  */
 export function assertKieServable(model: LlmModelDef): void {
+  const retired = llmNoLongerServedMessage(model.id)
+  if (retired) throw Object.assign(new Error(retired), { code: "model_not_available" as const })
   if (model.directOnly) {
     throw new Error(`Model ${model.id} is served only on its direct lane (directOnly) — no KIE request is built for it`)
   }
@@ -472,6 +485,8 @@ async function callKieResponses(model: LlmModelDef, req: LlmRequest): Promise<Ll
   const { eff, maxTokens } = deriveParams(model, req)
   const body: Record<string, unknown> = {
     model: model.kieSlugOrModel,
+    // A `kieSchemaAlsoInPrompt` model's structured call: the schema in the
+    // developer message as well as in `text.format` (buildResponsesInput).
     input: buildResponsesInput(req, model),
     stream: false,
     ...(eff !== undefined ? { reasoning: { effort: eff } } : {}),
@@ -513,8 +528,19 @@ async function callKieResponses(model: LlmModelDef, req: LlmRequest): Promise<Ll
     usage,
     extractActualUsd(data),
     "kie",
-    req,
+    responsesFloorRequest(model, req),
   )
+}
+
+/**
+ * The request as the media fail-open guard reads it on the responses lane: a
+ * `kieSchemaAlsoInPrompt` structured call's developer message carries the
+ * schema text too, so its floor rises by that text (`kiePromptJsonFloorRequest`),
+ * as on the chat-completions prompt-JSON lane. Any other request as it is.
+ */
+function responsesFloorRequest(model: LlmModelDef, req: LlmRequest): LlmRequest {
+  const promptJson = kieResponsesPromptJsonFormat(model, req)
+  return promptJson ? kiePromptJsonFloorRequest(req, promptJson.system) : req
 }
 
 async function streamKieResponses(
@@ -571,14 +597,16 @@ async function streamKieResponses(
  * fail ~2 attempts in 3, and the structured route's 3 attempts turn that into
  * roughly a third of drafts dying after ~100 s of 500s.
  *
- * Cost note: KIE's SSE does not reliably carry `credits_consumed`, so
- * `parseSseStream` falls back to the rate-table estimate for `providerCost`.
- * That is the deliberate trade — an estimated cost on a call that succeeds
- * beats an exact cost on one that mostly doesn't.
+ * Cost note: `parseSseStream` reads `credits_consumed` off the stream when
+ * KIE states it there (GPT-6.2 Astra's and GPT-6.3 Astra's streams did on
+ * every probe call, 2026-12-14) and falls back to the rate-table estimate
+ * for `providerCost` when it does not (measured for gpt-6-astra, 2026-09-06).
+ * An estimated cost on a call that succeeds beats an exact cost on one that
+ * mostly doesn't.
  */
 async function callKieResponsesCollapsed(model: LlmModelDef, req: LlmRequest): Promise<LlmResponse> {
   // No caller wants the tokens — this is the non-streaming entry point.
-  // ONE deadline for both attempts: the caller's `timeoutMs` stays a bound on
+  // ONE deadline for every attempt: the caller's `timeoutMs` stays a bound on
   // the whole call. Without a shared signal each attempt gets its own full
   // budget and a timed-out first attempt buys the second another 120 s (240 s
   // on the structured route) — the retry exists to clear a FAST silent close,
@@ -622,10 +650,11 @@ async function callKieResponsesCollapsed(model: LlmModelDef, req: LlmRequest): P
 
   // 1 of the 6 streaming probes produced no `response.completed` (a silent failure / error
   // frame) after 35 s, which a retry clears — both shapes arrive as a throw (the error frame
-  // from parseSseStream, the silent close from the guard above). Bounded at one attempt: for a
-  // responses-format model there is no direct-vendor lane behind this, so a genuinely down
-  // endpoint must still surface fast rather than multiply the caller's wait, and the SHARED
-  // deadline is checked before a second attempt is started at all.
+  // from parseSseStream, the silent close from the guard above). Bounded twice: by the
+  // transport-retry ladder (`withTransportRetry`: up to five more attempts, each only after a
+  // failure that reported no usage) and by the SHARED deadline, which is checked before another
+  // attempt is started at all. For a responses-format model there is no direct-vendor lane
+  // behind this, so a genuinely down endpoint must still surface inside the caller's own wait.
   const res = await withTransportRetry(model.id, req, once, () => signal.aborted)
 
   // This lane bypasses `buildResponse`, so the media fail-open guard has to be
@@ -634,7 +663,8 @@ async function callKieResponsesCollapsed(model: LlmModelDef, req: LlmRequest): P
   // docstring promises on all three. Deliberately OUTSIDE the retry: an
   // un-ingested media answer is the provider answering, not the stream failing,
   // and re-asking costs a second billed call for no better odds — the same
-  // no-retry treatment `callKieResponses` gives it through `buildResponse`.
-  assertMediaIngested(model, req, res.usage)
+  // no-retry treatment `callKieResponses` gives it through `buildResponse`,
+  // with the floor raised the same way for a schema carried in the prompt.
+  assertMediaIngested(model, responsesFloorRequest(model, req), res.usage)
   return res
 }

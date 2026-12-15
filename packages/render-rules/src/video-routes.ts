@@ -65,6 +65,18 @@ interface RoutableVideoModel {
    */
   readonly routeTakesReferenceTaskTypes?: readonly string[]
   /**
+   * The reference task types the route takes only in the environments whose
+   * switch says so (HappyWan's and HappyWan Prime's `edit`): each is a type
+   * {@link routeTakesReferenceTaskTypes} leaves out, and one the route can
+   * carry. Where the switch is off, or nothing has asked it, a request that
+   * declares one runs on the default provider as if it were not listed here.
+   * The switch is the backend's settings row `video_route_task_types`, per
+   * environment; this package never reads it: a caller hands its answer in
+   * ({@link RouteTaskTypeSwitches}). Admin → Video route lists these pairs
+   * ({@link VIDEO_ROUTE_SWITCHABLE_TASK_TYPES}).
+   */
+  readonly routeSwitchableTaskTypes?: readonly string[]
+  /**
    * A started run of the model is finished, delivered and charged when it is
    * stopped (backend `lib/stop-rule.ts`), on either route: its send is marked
    * before the task exists, and a resumed run adopts it — the node or fan-out
@@ -126,11 +138,12 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
   // HappyWan (and Prime): the same request shape and defaults as Wan 3.0, its
   // generation head and its Extend Video head (decided 2026-12-10: the route
-  // takes a declared extension). An edit (`edit`) runs on the default provider
-  // only until one has been measured on the route (decided 2026-12-10): the
-  // route takes a reference run and Extend Video's extension, never an edit.
-  "happywan": { priceHeads: { "happywan": "generate", "happywan-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
-  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  // takes a declared extension). The route takes a reference run and Extend
+  // Video's extension everywhere; an edit (`edit`) only in the environments
+  // whose switch says so (`routeSwitchableTaskTypes`), and on the default
+  // provider everywhere else, as before the switch existed.
+  "happywan": { priceHeads: { "happywan": "generate", "happywan-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], routeSwitchableTaskTypes: ["edit"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  "happywan-prime": { priceHeads: { "happywan-prime": "generate", "happywan-prime-extend": "extend" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, routeTakesReferenceTaskTypes: ["reference", "extend"], routeSwitchableTaskTypes: ["edit"], stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
   // Text, first and last frame, and references: one generation head, its 2K
   // and 768P rows both under it.
   "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: MINIMAX_H3_ASKS },
@@ -177,18 +190,46 @@ export function routedOnlyByPolicy(model: unknown): boolean {
 }
 
 /**
+ * This environment's switch for a switchable pair (`RoutableVideoModel.routeSwitchableTaskTypes`):
+ * whether the route takes `taskType` for `model` here. The backend answers it
+ * from its settings row; a caller with none to hand passes nothing, which is
+ * "off" for every pair. Asked only for a switchable pair, never for any other.
+ */
+export type RouteTaskTypeSwitches = (model: string, taskType: string) => boolean
+
+/** Every switch off: what a caller that has read no switch asks with. */
+const NO_SWITCH_ON: RouteTaskTypeSwitches = () => false
+
+/** The pairs the route takes only where an environment's switch says so, in table order: what Admin → Video route offers a tick for. */
+export const VIDEO_ROUTE_SWITCHABLE_TASK_TYPES: readonly { readonly model: string; readonly taskType: string }[] = Object.freeze(
+  Object.entries(ROUTABLE_VIDEO_MODEL_TABLE).flatMap(([model, entry]) =>
+    (entry.routeSwitchableTaskTypes ?? []).map((taskType) => Object.freeze({ model, taskType })),
+  ),
+)
+
+/** Whether `taskType` is one the route takes for `model` only where an environment's switch says so (see `RoutableVideoModel.routeSwitchableTaskTypes`). */
+export function isRouteSwitchableTaskType(model: unknown, taskType: unknown): boolean {
+  if (typeof model !== "string" || typeof taskType !== "string") return false
+  return ROUTABLE_VIDEO_MODEL_TABLE[model]?.routeSwitchableTaskTypes?.includes(taskType) === true
+}
+
+/**
  * Whether a request of `model` that declares `taskType` may be offered to the
  * route (see `RoutableVideoModel.routeTakesReferenceTaskTypes`, decided
  * 2026-12-10): true for a request that declares no type (unset, empty or
  * `auto`) and for every type of a model that lists none; else whether the
- * model lists it. The type is the request's own, as declared — never one
- * narrowed to what the catalog lists. False means the request runs on the
- * default provider at its own price, whatever the saved routing says.
+ * model lists it, or lists it as switchable and `switches` says the route
+ * takes it here (`RoutableVideoModel.routeSwitchableTaskTypes`; no `switches`:
+ * off, the answer from before the switch existed). The type is the request's
+ * own, as declared — never one narrowed to what the catalog lists. False
+ * means the request runs on the default provider at its own price, whatever
+ * the saved routing says.
  */
-export function routeTakesReferenceTaskType(model: unknown, taskType: unknown): boolean {
+export function routeTakesReferenceTaskType(model: unknown, taskType: unknown, switches: RouteTaskTypeSwitches = NO_SWITCH_ON): boolean {
   if (taskType === undefined || taskType === null || taskType === "" || taskType === "auto") return true
   const listed = typeof model === "string" ? ROUTABLE_VIDEO_MODEL_TABLE[model]?.routeTakesReferenceTaskTypes : undefined
-  return listed === undefined || (typeof taskType === "string" && listed.includes(taskType))
+  if (listed === undefined || (typeof taskType === "string" && listed.includes(taskType))) return true
+  return isRouteSwitchableTaskType(model, taskType) && switches(model as string, taskType as string) === true
 }
 
 /** Whether a stopped run of `model` whose task started is finished and charged (see `RoutableVideoModel.stopFinishesStartedRun`). */

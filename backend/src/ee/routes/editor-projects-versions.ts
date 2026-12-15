@@ -2,7 +2,7 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import { z } from "zod"
 import { editorProjectWriteScope } from "../lib/editor-projects/app-scopes.js"
 import { refuse, refusalOf, sendEditorProjectError } from "../lib/editor-projects/errors.js"
-import { callerOf, holderOf, projectIdOf, sendValidationError, versionNumber } from "../lib/editor-projects/request.js"
+import { addressRuleOf, callerOf, holderOf, projectIdOf, sendValidationError, versionNumber } from "../lib/editor-projects/request.js"
 import { readProject, readVersionRecord, type ProjectRow } from "../lib/editor-projects/rows.js"
 import type { EditorProjectGates } from "../lib/editor-projects/gates.js"
 import { requireRoomFor } from "../lib/editor-projects/storage-ceiling.js"
@@ -37,7 +37,9 @@ import { SAVE_RATE_LIMIT, commit } from "./editor-projects-file.js"
  *        thinned only after the restore's save has landed: until then, no
  *        version (version n included) is removed. When the project's own
  *        saved file is missing there is no state to keep: version n is saved
- *        as the repair (`repaired: true`).
+ *        as the repair (`repaired: true`). A connected app's restore holds
+ *        version n's content to the address rule first, as its saves are
+ *        (422 `address_not_allowed`, before anything is cut or saved).
  *
  * Reading a version is `GET /:id/file?version=n` (editor-projects.ts).
  */
@@ -137,8 +139,10 @@ export async function editorProjectVersionRoutes(app: FastifyInstance, opts: { g
     // the saved file the restore replaces.
     const savedBytes = row.size_bytes ?? 0
     await requireRoomFor(ctx.userId, Math.max(savedBytes, version.size_bytes))
-    // Rebuilt and verified before anything is cut or saved (the gzip of its canonical text).
-    const { gz, names } = await readVersionContent(ctx, version)
+    // Rebuilt and verified before anything is cut or saved (the gzip of its canonical text). A connected app's
+    // restore holds the version's whole content to the address rule there (422 `address_not_allowed`): restoring
+    // would make it the project's content again. Refused, nothing is cut, saved or released.
+    const { gz, names } = await readVersionContent(ctx, version, addressRuleOf(req))
     // The current state, kept as a version. A failure here fails the restore —
     // except a current file that is missing or unreadable: there is no state
     // to keep, and saving version n is the repair. A repair deletes no file

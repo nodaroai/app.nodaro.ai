@@ -7,6 +7,7 @@ import { MediaTooLargeError, fetchMediaFromUrl } from "../providers/elevenlabs/c
 import { cleanupWorkDir, createWorkDir } from "../providers/video/ffmpeg-utils.js"
 import { isStoppedLaunch, measureDecodedAudio } from "../providers/video/decoded-audio-length.js"
 import { isRetryableProbeRefusal, probeLinkRefusal } from "../providers/video/probe-guard.js"
+import { causedByResourceShortage } from "../providers/video/ffmpeg-shortage-retry.js"
 import { DeterministicJobError } from "./deterministic-job-error.js"
 import { probeSoundLengthSec } from "./video-utility-probe.js"
 
@@ -116,17 +117,19 @@ export const VOICE_CHANGER_SENT_OVER_CAP_MESSAGE =
 /**
  * The length of a local audio file as it PLAYS: decoded up to just past what a
  * run may send (the cap, its grace and the send tolerance). A decode our side
- * stopped (its time limit) is left as it is, so the job is tried again; a file
- * the decoder cannot read, could not read to its end (its length cannot be
- * trusted) or that has no sound is refused for good, and so is one that plays
- * past the cap.
+ * stopped (its time limit) is left as it is, so the job is tried again, and so
+ * is one the server's shortage of processes or threads failed (the runners'
+ * mark: its last failure reads as the server being busy, `userFacingMessage`);
+ * a file the decoder cannot read, could not read to its end (its length cannot
+ * be trusted) or that has no sound is refused for good, and so is one that
+ * plays past the cap.
  */
 async function sentDecodedSec(path: string): Promise<number> {
   let decoded: Awaited<ReturnType<typeof measureDecodedAudio>>
   try {
     decoded = await measureDecodedAudio(path, { capSec: VOICE_CHANGER_MAX_SEC + CLIP_PRICE_GRACE_SEC + VOICE_CHANGER_SENT_LENGTH_TOLERANCE_SEC })
   } catch (err) {
-    if (isStoppedLaunch(err)) throw err
+    if (isStoppedLaunch(err) || causedByResourceShortage(err)) throw err
     throw new DeterministicJobError(VOICE_CHANGER_SENT_UNREADABLE_MESSAGE, { cause: err })
   }
   if (decoded === undefined) throw new DeterministicJobError(VOICE_CHANGER_SENT_UNREADABLE_MESSAGE)

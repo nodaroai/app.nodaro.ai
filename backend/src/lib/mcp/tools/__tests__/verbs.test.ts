@@ -544,9 +544,9 @@ describe("extend_video verb", () => {
     const tool = (await listTools(server)).find((t) => t.name === "extend_video")!
     const schema = tool.inputSchema as { required?: string[]; properties: Record<string, { enum?: unknown[]; minimum?: number; maximum?: number }> }
     const properties = schema.properties
-    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and VEO Extend and Runway
-    // Extend, which the catalog hides from the docs (`docsHidden`); still a required argument.
-    expect(properties.model.enum).toEqual(["seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend", "grok-extend"])
+    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend, which the
+    // catalog hides from the docs (`docsHidden`); still a required argument.
+    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "happywan-extend", "happywan-prime-extend", "pixverse-v6-extend", "grok-extend"])
     expect(schema.required).toEqual(expect.arrayContaining(["prompt", "model"]))
     // The retired id is accepted, never offered or named.
     expect(JSON.stringify(tool)).not.toContain("seedance-2-extend")
@@ -699,15 +699,18 @@ describe("extend_video verb", () => {
     expect(received.body).toBeUndefined()
   })
 
-  it("VEO Extend is not offered (its provider retired both tiers): a call naming it is refused and sends nothing", async () => {
+  it("VEO Extend runs on its prior task with no tier lever (Lite is its one tier) and is sent no length (it adds its own)", async () => {
     const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify })
     const tool = (await listTools(server)).find((t) => t.name === "extend_video")!
-    expect(JSON.stringify(tool)).not.toMatch(/veo-extend|veo_quality/)
-    const result = await callTool(server, "extend_video", { prompt: "more", model: "veo-extend", task_id: "k-1" })
-    expect(result.isError).toBe(true)
-    expect(received.body).toBeUndefined()
+    expect(tool.description).toContain("veo-extend continues a VEO 3.1 video you made here, on VEO 3.1 Lite")
+    expect(JSON.stringify(tool)).not.toContain("veo_quality")
+    const result = await callTool(server, "extend_video", { prompt: "more", model: "veo-extend", task_id: "k-1", duration: 10, seed: 12345 })
+    expect(result.isError).toBeUndefined()
+    expect(received.body).toMatchObject({ provider: "veo-extend", taskId: "k-1", prompt: "more", seeds: 12345 })
+    expect(received.body).not.toHaveProperty("duration")
+    expect(received.body).not.toHaveProperty("model")
   })
 
   it("a Seedance extend with no source names the video it needs, and sends nothing", async () => {

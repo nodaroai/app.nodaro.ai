@@ -19,9 +19,11 @@
  *
  * What the agent reads (`version` in the session view, where `projects` is on):
  *   - `pending`: no tab has paired yet;
- *   - `restored` / `kept_latest` / `not_restored` (the restore was refused;
- *     `reason`, when the tab gave one: `storage_full`, `held_elsewhere` (another
- *     tab held the project and the person did not take it over) or `failed`);
+ *   - `restored` / `kept_latest` / `not_restored` (the tab did not confirm a
+ *     restore of this version, and one may still have landed; `reason`, when
+ *     the tab gave one: `storage_full`, `held_elsewhere` (another tab held the
+ *     project and the person did not take it over) or `failed`; none when the
+ *     project has no such version);
  *   - `unknown`: a tab paired without saying (a page older than version links
  *     opens the latest and says nothing). Read the timeline to see what is open.
  */

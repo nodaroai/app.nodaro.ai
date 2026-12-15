@@ -34,7 +34,6 @@ import {
   createSanitizedError,
   runKieTask,
   runVeoTask,
-  runVeoExtendTask,
   MAX_POLL_ATTEMPTS_VIDEO,
   MAX_POLL_ATTEMPTS_LIP_SYNC_LONG,
 } from "./client.js"
@@ -92,7 +91,7 @@ import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
 import { applyMinimaxH3Params, minimaxH3TaskModel } from "./minimax-h3-request.js"
-import { geminiOmni12RoutedBody, grokVideo15RoutedBody, happywanRoutedBody, kling4RoutedBody, wan3RoutedBody } from "./routed-bodies.js"
+import { defaultSendGateBody, geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RequestRoutedBody } from "./routed-bodies.js"
 import { join } from "node:path"
 import { longRenderPollAttempts } from "./long-render.js"
 import { readFile } from "node:fs/promises"
@@ -1665,7 +1664,8 @@ async function runGeminiOmni12(
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, geminiOmni12RoutedBody(sendBody))
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, modelConfig.model, sendBody))
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
@@ -1716,8 +1716,8 @@ async function runGeminiOmni12(
  *
  * The alternate route may run the prepared request instead (`takeRoute`, as on
  * every routed send), built from the same body in the route request's words
- * (`wan3RoutedBody`, `happywanRoutedBody`); the default request below is
- * unchanged.
+ * (`wan3RequestRoutedBody`); the default request below is unchanged, and its
+ * gate is handed the view the recovery's resend hands it (`defaultSendGateBody`).
  *
  * HappyWan takes an automatic length (`duration: -1`, the model picks it, held
  * at the longest), sent as asked; its cost is the output at the longest until
@@ -1795,7 +1795,6 @@ async function runWan3(
   const tierCostUsd = (isHappyWanProvider(modelKey)
     ? happywanSendCostUsd(modelKey, resolution, sendOutputSec(modelKey, input) ?? snapped, referenceSec)
     : wan3SendCostUsd(modelKey, resolution, snapped, referenceSec)) ?? modelConfig.cost
-  const routedBodyOf = isHappyWanProvider(modelKey) ? happywanRoutedBody : wan3RoutedBody
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
@@ -1806,13 +1805,16 @@ async function runWan3(
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
-    routedBody: async () => routedBodyOf(input),
+    routedBody: async () => wan3RequestRoutedBody(modelKey, input),
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, routedBodyOf(sendBody), wan3Facts)
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, modelConfig.model, sendBody), wan3Facts)
+  // Polled on its model's budget with the clips' measured lengths: an edit (`reference_task_type: "edit"`,
+  // `duration: -1`) renders its source's length, so it is sized on that clip, not on the model's longest.
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), videoTaskAttemptBudget(modelKey, sendBody, options), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2093,7 +2095,8 @@ async function runKling4(
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, sendBody))
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, model, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
     model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
@@ -2224,7 +2227,8 @@ async function runGrokVideo15(
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(sendBody))
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, modelConfig.model, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
@@ -4476,22 +4480,11 @@ export class KieVideoProvider
 // =====================================================================
 
 /**
- * Method 3 inputs (v4.1 spec §5.13.6). Both wrappers below accept the same
- * shape so the upcoming `pipelineExtendVideo` service wrapper (Task E1) can
- * dispatch to either provider with one parameter set.
- *
- * Note on `priorClipKieTaskId` vs `priorClipUrl`: KIE's VEO Extend endpoint
- * REQUIRES the `taskId` of the original VEO generation (videos must have been
- * generated through the VEO3.1 API itself — extension by URL is not supported
- * per https://docs.kie.ai/veo3-api/extend-video.md). The service-wrapper layer
- * MUST resolve `priorClipKieTaskId` from the prior shot's persisted
- * `jobs.output_data.kieTaskId`. If the prior shot wasn't generated by VEO,
- * extension is impossible and the wrapper throws — Section H Shot List Critic
- * will gate this at planning time so it shouldn't reach execution.
+ * Method 3 inputs (v4.1 spec §5.13.6) for the Seedance wrapper below. A VEO
+ * continuation does not go through a wrapper here: it runs as an Extend Video
+ * job (`pipelineExtendVideo` → the extend-video worker → `runVeoExtendTask`).
  */
 export interface KieExtendVideoArgs {
-  /** Required for VEO — KIE taskId of the original VEO clip. */
-  priorClipKieTaskId?: string
   /** Required for Seedance — URL of the prior clip. (Currently unsupported
    *  by KIE — see kieExtendVideoSeedance below.) */
   priorClipUrl?: string
@@ -4499,10 +4492,6 @@ export interface KieExtendVideoArgs {
   prompt: string
   /** Optional duration (provider-snapped). */
   duration?: number
-  /** Optional VEO model variant override. */
-  veoModelVariant?: "fast" | "quality" | "lite"
-  /** Optional seed (10000-99999). */
-  seed?: number
 }
 
 export interface KieExtendVideoResult {
@@ -4510,48 +4499,6 @@ export interface KieExtendVideoResult {
   cost?: number
   kieTaskId: string
   providerMs?: number
-}
-
-/**
- * VEO 3.1 video extension. Thin wrapper over `runVeoExtendTask` so the
- * pipeline service-wrapper (Task E1) doesn't need to know about KIE-specific
- * client internals. KIE requires the original taskId — extension by URL is
- * NOT supported.
- *
- * Throws `provider_not_available:veo3.1-extend:missing_task_id` if the caller
- * doesn't pass `priorClipKieTaskId`. Service-wrapper layer is responsible for
- * resolving the taskId from the prior shot's persisted job output.
- */
-export async function kieExtendVideoVEO(
-  args: KieExtendVideoArgs,
-): Promise<KieExtendVideoResult> {
-  const { priorClipKieTaskId, prompt, veoModelVariant, seed } = args
-  if (!priorClipKieTaskId) {
-    throw createSanitizedError(
-      "provider_not_available:veo3.1-extend:missing_task_id — VEO Extend requires the original taskId; extension by URL is not supported by KIE.",
-      "Video extension",
-    )
-  }
-  // veoModelVariant: "lite" → fall back to "fast" (VEO Extend only accepts fast/quality).
-  const model: "fast" | "quality" =
-    veoModelVariant === "quality" ? "quality" : "fast"
-  // OUR Nodaro key: VEO Quality tier → "veo3", Fast → "veo3.1" (NOT the KIE
-  // "fast"/"quality" wire value). No reconcileOpts flows through this wrapper.
-  const result = await runVeoExtendTask(priorClipKieTaskId, prompt, model, seed, {
-    modelKey: model === "quality" ? "veo3" : "veo3.1",
-  })
-  const url = result.resultJson.resultUrls?.[0]
-  if (!url) {
-    throw createSanitizedError(
-      "VEO extend succeeded but no resultUrl",
-      "Video extension",
-    )
-  }
-  return {
-    url,
-    kieTaskId: result.taskId,
-    providerMs: result.providerMs,
-  }
 }
 
 /**

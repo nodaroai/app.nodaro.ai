@@ -41,15 +41,18 @@ const canEdit = (grant: unknown): boolean => grant === "edit"
 /**
  * What each outcome of a session opened on a version means (the session view's `version`, only where the
  * deployment turns project reads on). The tab restores first and connects after, so `pending` covers a person
- * still choosing or restoring: it is read again. Only `restored` says the version was restored; on `unknown`
- * nothing was, as far as the agent can know, so it never assumes a restore and reads the timeline.
+ * still choosing or restoring: it is read again. Only `restored` says the version was restored. `not_restored`
+ * says only that the tab did not confirm a restore: one can have landed before the tab failed to open it, so the
+ * agent reads the timeline rather than asking for the restore again. On `unknown` nothing was restored, as far as
+ * the agent can know, so it never assumes a restore and reads the timeline.
  */
 const VERSION_OUTCOMES =
   "pending: no tab has connected yet (the link not opened, or the person still choosing or restoring): read again before assuming anything; " +
   "restored: they restored it, and the tab holds that version; kept_latest: they kept the latest; " +
-  "not_restored: the restore failed (reason, when given: storage_full, held_elsewhere or failed), and the latest stays; unknown: the tab connected without saying, and it stays unknown. " +
+  "not_restored: the tab did not confirm the restore, which may still have landed (reason when known: storage_full, held_elsewhere or failed; none if the project lacks that version): do not just ask for it again; " +
+  "unknown: the tab connected without saying, and it stays unknown. " +
   "Every outcome but pending is final. " +
-  "Only restored means a restore happened: never assume one, and read the timeline (editor_get_timeline) before you edit"
+  "Only restored says a restore happened: never assume one, and read the timeline (editor_get_timeline) to see what is open before you edit"
 
 /** A version asked without the project it is a version of: refused before anything is sent. */
 const VERSION_WITHOUT_PROJECT = toolRefusal(
@@ -78,7 +81,7 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         "project_id (the cut value in the editor's address) opens that project; without it the session works in the project the tab has open. " +
         (projectsOn
           ? "version (with project_id; a number from get_editor_project's versions) only asks: opening the link, the person chooses to restore that version or keep the latest. " +
-            "Read version.outcome in get_editor_session: only restored means the tab holds that version (pending: read again; kept_latest, not_restored, unknown: it does not as far as you can know). " +
+            "Read version.outcome in get_editor_session: only restored means the tab holds that version (pending: read again). " +
             "Never assume a restore: read the timeline. "
           : "") +
         `Read before you edit, and keep answers small: ask for operations and frames only when needed. ${TAB_HINT} Free: no credits.`,

@@ -86,6 +86,7 @@
  */
 import { rm, stat } from "node:fs/promises"
 import { runFfmpegCapture } from "./ffmpeg-utils.js"
+import { causedByResourceShortage } from "./ffmpeg-shortage-retry.js"
 import { SINGLE_FILE_DEMUXERS } from "./single-file-demuxers.js"
 import { audioPeakMemoryMiB } from "./ffmpeg-memory-model.js"
 import { adtsStrayTailBytes } from "./adts-frames.js"
@@ -322,7 +323,9 @@ async function demuxStopLostNothing(inputPath: string, declared: DeclaredAudioLe
  * module doc's steps 2 to 4), with ffmpeg's error when it cannot read the
  * file (no audio track, not media, a container not in `formats`) — callers
  * decide what each means — and with the launch's own error when it (or the
- * probe of the file's stated length) was stopped (`killed`).
+ * probe of the file's stated length) was stopped (`killed`), or when the
+ * server's shortage of processes or threads failed it (the runners' mark; for
+ * the stated-length probe, only where that length would have decided).
  */
 export async function decodeAudioToPcm(
   inputPath: string,
@@ -339,9 +342,20 @@ export async function decodeAudioToPcm(
   if (samples <= 0) return undefined
   const seconds = samples / DECODED_AUDIO_RATE_HZ
   // Our own MP3 is read as MP3 only, which states no exact length: no probe.
-  const declared = formats.some((f) => DECLARED_LENGTH_FORMATS.has(f))
-    ? await probeDeclaredAudioLength(inputPath, localInputArgs(formats))
-    : undefined
+  let declared: DeclaredAudioLength | undefined
+  // The stated-length probe the server was too short of processes or threads
+  // to run (the runners' mark): nothing is known of the file. Kept, and thrown
+  // only where the stated length would have decided (step 4) — never a refusal
+  // of the file for a length the server could not read.
+  let declaredBusy: unknown
+  if (formats.some((f) => DECLARED_LENGTH_FORMATS.has(f))) {
+    try {
+      declared = await probeDeclaredAudioLength(inputPath, localInputArgs(formats))
+    } catch (err) {
+      if (!causedByResourceShortage(err)) throw err
+      declaredBusy = err
+    }
+  }
   // 2. Clearly shorter than the length the file states.
   if (declared?.seconds !== undefined && declared.seconds - seconds > DECLARED_LENGTH_TOLERANCE_SEC) {
     throw new AudioReadStoppedError(`decoded ${seconds.toFixed(3)} s of the ${declared.seconds.toFixed(3)} s the ${declared.format} file states`)
@@ -352,7 +366,11 @@ export async function decodeAudioToPcm(
   if (damage !== undefined) throw new AudioReadStoppedError(`the file reports damage: ${damage.trim()}`)
   // 4. The demuxer stopped on an error, and something may be lost.
   const stopped = lines.find((line) => DEMUX_STOPPED.test(line))
-  if (stopped !== undefined && !(await demuxStopLostNothing(inputPath, declared))) throw new AudioReadStoppedError(stopped.trim())
+  if (stopped !== undefined && !(await demuxStopLostNothing(inputPath, declared))) {
+    // The stated length that could have forgiven the stop went unread for the server's shortage: busy, not the file.
+    if (declaredBusy !== undefined) throw declaredBusy
+    throw new AudioReadStoppedError(stopped.trim())
+  }
   return { overCap: false, samples, seconds }
 }
 

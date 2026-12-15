@@ -27,6 +27,7 @@ import type { ReconcileOpts } from "../provider.interface.js"
 import type { RunFailureClass } from "../../lib/run-failure-class.js"
 import { checkKieSend, kieSendInert } from "../../lib/content-check-send.js"
 import { kieSendContext, type KieSendCheck } from "./content-check-fields.js"
+import { VEO_EXTEND_TIER, type VeoExtendTier } from "@nodaro/shared/models"
 
 const DEBUG = config.NODE_ENV === "development"
 
@@ -1691,6 +1692,10 @@ async function pollVeoRecordInfo(
  * VEO 3.1 Extend — continue a VEO video with a new prompt.
  * API: POST /api/v1/veo/extend
  * Polls: GET /api/v1/veo/record-info (same as runVeoTask)
+ *
+ * The tier (`model`) is always sent: Lite, the one the provider still serves.
+ * The endpoint's own default is `fast`, retired on 2026-12-09, so a body with
+ * no tier would ask for a tier that no longer runs.
  */
 /** What a VEO extend sends: its prompt (the clip it continues is a task of the job's own). */
 export const VEO_EXTEND_SEND: KieSendCheck = { check: { texts: ["prompt"] } }
@@ -1699,14 +1704,14 @@ export const VEO_EXTEND_SEND: KieSendCheck = { check: { texts: ["prompt"] } }
 export async function runVeoExtendTask(
   taskId: string,
   prompt: string,
-  model?: "fast" | "quality",
+  tier: VeoExtendTier = VEO_EXTEND_TIER,
   seeds?: number,
   reconcileOpts?: ReconcileOpts,
 ): ReturnType<typeof runVeoExtendTaskOnce> {
   const sendPrompt = kieSendInert(VEO_EXTEND_SEND)
     ? prompt
-    : (await checkKieSend({ prompt }, VEO_EXTEND_SEND, kieSendContext(reconcileOpts?.modelKey, "veo3", { reconcileOpts }))).prompt
-  return runVeoExtendTaskResent(taskId, sendPrompt, model, seeds, reconcileOpts)
+    : (await checkKieSend({ prompt }, VEO_EXTEND_SEND, kieSendContext(reconcileOpts?.modelKey, "veo-extend", { reconcileOpts }))).prompt
+  return runVeoExtendTaskResent(taskId, sendPrompt, tier, seeds, reconcileOpts)
 }
 
 const runVeoExtendTaskResent = withProviderTimeoutRetry("VEO Extend", runVeoExtendTaskOnce)
@@ -1715,7 +1720,7 @@ const runVeoExtendTaskResent = withProviderTimeoutRetry("VEO Extend", runVeoExte
 async function runVeoExtendTaskOnce(
   taskId: string,
   prompt: string,
-  model?: "fast" | "quality",
+  tier: VeoExtendTier,
   seeds?: number,
   reconcileOpts?: ReconcileOpts,
 ): Promise<{
@@ -1737,7 +1742,7 @@ async function runVeoExtendTaskOnce(
   const requestBody: Record<string, unknown> = {
     taskId,
     prompt,
-    model: model ?? "fast",
+    model: tier,
   }
   if (seeds !== undefined) requestBody.seeds = seeds
 

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { SPEAKER_VIEW_VIDEO_NOT_LIVE_MESSAGE, speakerViewVideoModeLive } from "@nodaro/render-rules"
 import { createClipMeasureJob, defaultClipJobDeps, type ClipJobState, type ClipMeasureJob } from "../lib/clip-measure-job.js"
+import { clipMeasureRefusalOf } from "../lib/clip-measure.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { clipMeasureStartLimiter } from "../lib/clip-measure-limit.js"
@@ -33,7 +34,8 @@ import { getSizeLimit } from "../utils/file-validation.js"
  *            202 { data: { status: "running", retryAfterMs } }
  * Errors:    400 validation_error, 401 unauthorized, 422 video_unreadable | video_too_large,
  *            429 rate_limit_exceeded, 503 video_mode_not_live (until Speaker View AND
- *            Speaker Frames are priced, R15).
+ *            Speaker Frames are priced, R15), 503 probe_unavailable (the server could
+ *            not run its read of the file just now: run it again — `clipMeasureRefusalOf`).
  */
 export const clipLengthBody = z.object({ videoUrl: safeUrlSchema })
 
@@ -61,8 +63,8 @@ export function clipLengthRoutes(deps: ClipLengthRouteDeps = defaultDeps()) {
     const answer = (reply: FastifyReply, state: ClipJobState) => {
       if (state.status === "ready") return reply.status(200).send({ data: { status: "ready", ...state.clip } })
       if (state.status === "failed") {
-        const code = state.code === "too-large" ? "video_too_large" : "video_unreadable"
-        return reply.status(422).send({ error: { code, message: state.message } })
+        const refusal = clipMeasureRefusalOf(state.code)
+        return reply.status(refusal.status).send({ error: { code: refusal.code, message: state.message } })
       }
       return reply.status(202).send({ data: { status: "running", retryAfterMs: RETRY_AFTER_MS } })
     }

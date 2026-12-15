@@ -660,8 +660,11 @@ describe("a size-scaled download (downloadRate)", () => {
   /** Grace 1 s, then ≥ 10 bytes per 1 s window; a known size at 10 B/s; at most 60 s. */
   const rate = { responseMs: 1_000, windowMs: 1_000, minBytesPerWindow: 10, floorBytesPerSec: 10, maxMs: 60_000 }
 
+  /** Set once a "stall" body has handed over its first bytes and been asked for more: the copy is reading. */
+  let stalled = false
   /** The MP4's first bytes at once, then `count` × 20 bytes, one every `everyMs` (or silence for ever). */
   function trickle(count: number, everyMs: number | "stall") {
+    stalled = false
     let sent = -1
     return () => ({
       ok: true,
@@ -670,7 +673,7 @@ describe("a size-scaled download (downloadRate)", () => {
       body: new ReadableStream<Uint8Array>({
         async pull(controller) {
           if (sent === -1) { sent = 0; controller.enqueue(new Uint8Array(MP4)); return }
-          if (everyMs === "stall") return new Promise<void>(() => undefined)
+          if (everyMs === "stall") { stalled = true; return new Promise<void>(() => undefined) }
           if (sent === count) { controller.close(); return }
           await new Promise((r) => setTimeout(r, everyMs))
           sent++
@@ -708,6 +711,12 @@ describe("a size-scaled download (downloadRate)", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] })
     h.responses.set(OUTSIDE, trickle(0, "stall"))
     const copying = copyOutsideInput(OUTSIDE, video({ maxBytes: 10_000, timeoutMs: 2_000, downloadRate: rate })).then((v) => v, (e: unknown) => e)
+    // Fake time starts only once the copy is really reading the body: on a busy CI host
+    // the real I/O before it (the temp file) can take longer than fake steps take to
+    // reach the 60 s ceiling. setImmediate and performance are real here.
+    const t0 = performance.now()
+    while (!stalled && performance.now() - t0 < 30_000) await new Promise((r) => setImmediate(r))
+    expect(stalled).toBe(true)
     // Ended by the window rule after the 1 s grace — never the 60 s ceiling. (How
     // many fake steps that takes depends on how fast this runner's real I/O is.)
     expect(await runUntil(copying, 250, 60_000)).toBeLessThan(60_000)

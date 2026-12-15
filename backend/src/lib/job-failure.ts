@@ -46,6 +46,17 @@ import { adminOnlyDetail } from "./admin-only-detail.js"
  * pipeline/app paths write it) could not be failed by the reconcile sweep at
  * all. It now can, and this matches `CANCELLABLE_STATUSES`.
  */
+/**
+ * `whileNothingBilled` as ONE PostgREST `or=(…)` filter: (no cost or a cost
+ * not above zero) AND (no ledger, a ledger with no call count, or zero
+ * calls), written out as the six `and(…)` pairs — one `or` with nested
+ * `and`s is the form other queries here already send; two `or` filters on one
+ * query are not.
+ */
+const NOTHING_BILLED_FILTER = (["provider_cost.is.null", "provider_cost.lte.0"] as const)
+  .flatMap((cost) => (["llm_billing.is.null", "llm_billing->>calls.is.null", "llm_billing->>calls.eq.0"] as const).map((ledger) => `and(${cost},${ledger})`))
+  .join(",")
+
 export const FAILABLE_STATUSES: readonly string[] = IN_FLIGHT_JOB_STATUSES.filter((s) => !isParkedJobStatus(s))
 
 export interface MarkJobFailedInput {
@@ -78,7 +89,11 @@ export interface MarkJobFailedInput {
   readonly reconcile_attempts?: number
   readonly reconcile_last_error?: string
   /** Statuses this failure may flip FROM. Defaults to FAILABLE_STATUSES.
-   *  `["pending_review"]` is the review reject path and nothing else. */
+   *  A narrower live set is common (`["processing"]`, `["queued"]`). Two
+   *  values outside that set each have one writer: `["pending_review"]`, the
+   *  review reject path; `["failed"]`, the live sweep's rewrite of the sentence
+   *  on a job it failed itself, once its holds are confirmed returned
+   *  (`lib/reconcile/sync-sweep.ts`). */
   readonly from?: readonly string[]
   /** Flip only while the row still holds this `provider_task_id` (a claim the caller made). Absent: any. */
   readonly whileTaskIdIs?: string
@@ -94,6 +109,15 @@ export interface MarkJobFailedInput {
    *  claimed it, since the read makes the flip match no row
    *  (`lib/reconcile/extend-video.ts`, decided 2026-12-10). Absent: any. */
   readonly whileStampsAre?: { readonly providerCallStartedAt: string | null; readonly finalizeClaimedAt: string | null }
+  /** Flip only while the row records no billed call: `provider_cost` absent
+   *  or not above zero, and the billing ledger (`llm_billing`, the column of
+   *  `LLM_BILLING_LEDGER_COLUMN`) absent or with a call count absent or zero —
+   *  the complement of what the metered sweep reads as billed on the row (a
+   *  ledger's `calls` is a whole count, so "not above zero" is "zero"). A route
+   *  that recorded its billed answer since the caller's read makes the flip
+   *  match no row (the live sweep's return, `lib/reconcile/sync-sweep.ts`).
+   *  Absent: any. */
+  readonly whileNothingBilled?: true
   /**
    * Leave the job's stored files where they are: neither what a video store
    * kept beside its playable copy nor a set's pictures is discarded by this
@@ -194,9 +218,12 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
     const atClaim = stamps === undefined
       ? atCall
       : stamps.finalizeClaimedAt === null ? atCall.is("finalize_claimed_at", null) : atCall.eq("finalize_claimed_at", stamps.finalizeClaimedAt)
+    // The ledger's column by name: this module's static graph stays supabase + job-status
+    // (__tests__/job-failure.test.ts holds the name to LLM_BILLING_LEDGER_COLUMN).
+    const unbilled = input.whileNothingBilled ? atClaim.or(NOTHING_BILLED_FILTER) : atClaim
     // user_id + server_output (695): what a video store kept beside its
     // playable copy, discarded below.
-    return atClaim.select(cols)
+    return unbilled.select(cols)
   })
 
   if (error) {

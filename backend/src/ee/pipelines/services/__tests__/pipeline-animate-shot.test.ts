@@ -315,7 +315,7 @@ describe("pipelineAnimateShot", () => {
         expect.objectContaining({
           kieTaskId: "prior_task_abc",
           provider: "veo-extend",
-          model: "fast",
+          model: "lite",
         }),
       )
     })

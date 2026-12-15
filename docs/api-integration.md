@@ -3386,8 +3386,11 @@ language, else `unit` (the server does not know that language, so it sends the
 words and you pick). `display` is absent where no unit is configured, and every
 other field is unchanged.
 
-Cancelling a metered LLM job never charges its whole hold. A job whose call
-has started is charged what it used and the rest is refunded. A job cancelled
+Cancelling a metered LLM job charges only what it used, with one exception. A
+job whose call has started is charged what it used and the rest is refunded;
+if the server serving the call stopped before it could record what the call
+used, the hold is kept and, when that is still unknown after several checks,
+charged whole. A job cancelled
 before its call starts is refunded, except for what an earlier attempt of the
 same job already used. A single
 `POST /v1/jobs/:id/cancel` of a running one answers `inFlight: true` and lets
@@ -3438,6 +3441,7 @@ No scopes required.
 | `models.deniedModes` | Modes of a model the deployment offers that it cannot run, each written `<model id>:<mode>`. Today the one it can list is `nodaro-video-upscale:transparent`, on a deployment that cannot run Nodaro Video Upscale's Transparent mode: there a request with no `mode` runs (and is priced) in Sharp, and an explicit `"mode": "transparent"` is refused with `503 provider_unavailable`. Empty where every mode runs. A server that predates the field omits it: read that as none. |
 | `models.ugcClipCeilingSec` | The longest clip, in seconds, that the video models this deployment renders [UGC Clip](./nodes/ai-video/ugc-clip.md) with can make. An estimate made before a run plans each UGC clip at this length: the step after it (Combine Videos, Trim, Loop, Video SFX, Video Depth and the other steps priced by their input's length) is quoted from it, as the server's own estimate and listed price are. It is present only where the deployment names those models. When it is absent, plan each clip at the longest clip any video model in `GET /v1/models` can make. A server that predates the field omits it. |
 | `models.hiddenChoices` | (Cloud edition only) Per model id, the values of each setting the model is not offered right now, for example `{ "<model id>": { "resolution": ["1080p"], "duration": ["15", "auto"], "sound": ["on"] } }`. Each value is text: a length is whole seconds or `auto`, `sound` is `on` or `off`, `aspectRatio` and `referenceTaskType` are the values a request sends, an `input` is `first-frame`, `last-frame`, `reference-image`, `reference-video`, `reference-audio` or `keyframes`, and a `mode` is a model mode (`t2v`, `i2v`, `v2v`, `extend`, `lip-sync`). Do not offer these values: a request that makes one is refused with `422 route_cannot_take_request` (`reason: "choice_not_offered"`, naming the choice), never changed to another value. Present only where some model hides something: absent means every value is offered. |
+| `models.routeTaskTypes` | Names, per model id, the task types the deployment's alternate route is switched on to take in this environment beyond those it always takes (for example `{ "<model id>": ["edit"] }`); present only where one is on. |
 | `webScrapeSources.denied` / `.hiddenFromUsers` | Web Scrape sources withdrawn with the node that governs them (the Instagram source follows the Instagram node), in the same two views. |
 | `worlds` | Every world of the shared site header — `explore`, `image`, `video`, `music`, `trends`, `motion`, `voice`, `app` (the workflow editor) and `studio` — in the deployment's display order (`worlds.order` in its [surface profile](./deployment.md#keys-read-by-client-apps)). A newer server may add a world; handle an id you do not know. |
 | `worlds[].enabled` | `true` when the deployment's `worlds.allow` lets the world through (or sets none) and every node type the world runs is available to the caller: `image` runs `generate-image`, `video` runs `generate-video` and `text-to-video`, `music` runs `suno-generate`, `trends` and `motion` run `cast-swap`, `voice` runs `voice-changer-pro`; `explore`, `app` and `studio` run no node of their own. The table is published as `WORLD_REQUIRED_NODE_TYPES` in `@nodaro/shared/runtime-config`. |
@@ -3753,7 +3757,9 @@ so a value the model doesn't support is ignored, never a 400:
   (`ltx-2.5-fast:<N>s:<resolution>`, every whole second from 2 s; `duration`
   is not read). A shorter or longer clip, a second clip, or a file whose length
   cannot be read is a 400 before the hold (`audio_too_short`, `audio_too_long`,
-  `audio_unreadable`, `audio_has_video` for a video file, `validation_error`). On free credits it runs at 720p for
+  `audio_unreadable`, `audio_has_video` for a video file, `validation_error`); a
+  clip the server could not read just then is a `503 probe_unavailable` before
+  the hold (nothing is wrong with the clip: run it again). On free credits it runs at 720p for
   audio up to 4 s. An audio clip sent with `ltx-2.5-pro` is not sent and does
   not change the model.
   The `fps` field is read only by a model with a frame-rate setting; every
@@ -10049,6 +10055,63 @@ over the last one. Two uses at close:
   the saved content is not that hash when its turn comes, it is
   `409 base_mismatch` and releases nothing.
 
+### What an OAuth app may save
+
+A project an OAuth app token saves may name media only from the person's
+library on this deployment's storage. Every save it makes (`PUT` and `PATCH
+/:id/file`; for a `PATCH`, the whole content the patch makes, not only the
+patch) and every restore it asks for (`POST /:id/versions/:n/restore`) is
+checked before anything is stored:
+
+- **Media.** A media entry's `assetUrl` (an entry of the content's `media`
+  object, the files the editor fetches when the project opens) is absent, or
+  the `https:` address of a file on this deployment's storage: the address one
+  of the person's assets has. An entry without one names a file kept on the
+  person's device only.
+- **Source fields.** `src`, `audioSrc`, `thumbnailUrl`,
+  `thumbnail`, the `reverseConform…` fields, and any field named like a source
+  (a name that, in any letter case and without `_`, `-`, `.` or spaces, begins
+  with `src`, `url`, `uri` or `href`, or ends in `src`, `srcset`, `url`, `uri`,
+  `href` or `path`) are absent, empty (`""`), a number,
+  a boolean or `null`, or exactly what the editor writes there itself: a
+  reversed clip's (`isReversed: true`) copy as the editor records it (its
+  `blob:` address, its `media/<id>/cache/reverse-conform/<key>.mp4` path, its
+  key and status), and a project's inline cover picture as a JPEG, PNG or WebP
+  `data:` image. The editor finds each clip's file again by its media id, so
+  leave its `src` empty.
+- **Fields the editor draws with.** A field named like a colour (`color`,
+  `fillColor`, `backgroundColor`, …) holds a colour: a hex colour, a colour
+  function such as `rgba(0, 0, 0, 0.5)` or `oklch(0.65 0.2 250)`, or a
+  colour's name. So does a composition control that sets a colour, in its
+  default value and in every override of it. A font family is a font's name
+  (letters, digits and spaces), an `id` is made of `A-Z a-z 0-9 _ . : -`, a
+  gradient map's `customStops` are hex colours joined by commas, and a mask's
+  `maskFeather` is a number.
+- **Maps keyed by ids.** Their keys are ids of the editor's shape (never
+  `__proto__`, `constructor` or `prototype`), and each value is what the
+  editor keeps there: `media` (at the top of the content) maps a media id to
+  an entry object, read as above; a Lottie item's `textOverrides` map a slot
+  (`s:<id>`) or text layer's index to text, its `colorOverrides` map a slot or
+  `c<n>` to a colour, and its `slotOverrides` map a slot id to a number or a
+  pair of numbers; a composition item's `compositionControlOverrides` map a
+  control's id to the text or colour that control sets (an override whose
+  control is gone holds a colour, or text without `(`, `)` or `\`). Nothing
+  else, so nothing can be nested inside one.
+
+Any other text is not read: a title, a caption or a label may say anything,
+web addresses included.
+
+Content that breaks one of these is refused `422 address_not_allowed`. The
+`message` names the field's path in the content, never its value:
+
+```json
+{ "error": "address_not_allowed", "message": "media.8d116ece-1738-47d9-bd9c-172411e20b8f.assetUrl: a media file is named only by its address in the person's library on this deployment's storage" }
+```
+
+Nothing is stored, no version is cut, and the claim stays as it was. To use a
+file from somewhere else, add it to the person's storage first (see
+[Direct uploads](#direct-uploads)), then name the address it has there.
+
 ### Versions
 
 A version is cut by the server from the content already saved, never from
@@ -10089,7 +10152,11 @@ the project's content:
 2. When version `n` is the content saved now, the answer is
    `{ revision, unchanged: true }` and nothing else happens.
 3. Version `n` is read and checked; one that cannot be read is
-   `500 version_unreadable` and nothing has changed.
+   `500 version_unreadable` and nothing has changed. Asked by an OAuth app,
+   its content is also checked as an app's save is
+   ([What an OAuth app may save](#what-an-oauth-app-may-save)): content that
+   names media from outside the person's library is
+   `422 address_not_allowed` and nothing has changed.
 4. The current content is kept as a version labelled `Before restore`
    (author `you`), unless it already is the newest version. If that fails,
    the restore fails and nothing has changed. The one exception is a project
@@ -10147,6 +10214,7 @@ the rate-limit envelope (too many requests this minute; retry after
 | 422 | `patch_failed` | The patch takes a disallowed operation, has too many, or does not apply. |
 | 422 | `too_complex` | The save would cost too much: a patch with more than 2,000 `add` / `remove` operations on an array position (a path whose last part is a number, empty, or `-`), or work past the time or memory limit (rarely, a version cut whose check of the saved content passes them). Nothing was stored: send the whole content with `PUT`, or smaller content. |
 | 422 | `upload_blocked` | This deployment does not accept the content. |
+| 422 | `address_not_allowed` | An OAuth app's save or restore whose content names media from outside the person's library, or holds something else in a source field or a field the editor draws with (see [What an OAuth app may save](#what-an-oauth-app-may-save)). `message` names the field's path in the content, never its value. Nothing was stored and the claim is unchanged. |
 | 429 | `busy` | Another save, cut, restore or version read of yours is running (or, rarely, the server had no capacity free within 10 seconds): retry after `retry-after` (1 second). |
 | 500 | `file_missing` | The saved content's file is missing from storage or unreadable (on a read, a cut, a save of the same content, or a `PATCH` whose base file is gone). Saving different content with `PUT` repairs it, and so does restoring a version whose content differs from the content the project names (restoring one with that same content answers `unchanged` and repairs nothing). |
 | 500 | `version_unreadable` | A version's stored content is missing or does not match what was cut, or rebuilding it passed the time or memory limit. A version stored against an unreadable version is unreadable too; other versions are unaffected. |
@@ -10450,7 +10518,7 @@ app (Nodaro's sign-in for apps). Every call is checked:
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `POST` | `/v1/editor-agent/internal/sessions` | `{ projectId?, version?, clientName, agentName?, grant: "read" \| "edit" }` (`version` only where project reads are on, and only with `projectId`) | `{ sessionId, link, expiresAt, sessionExpiresAt, projectId, grant, version? }` |
-| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds, crew?, run?, personRun? }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back; `crew` while one is declared and the session has not ended; `run` — the session's newest Edit with AI run `{ runId, state }`, or `null` — and `personRun` only where the deployment turns runs on; `version: { asked, outcome, reason? }` only where project reads are on, for a session opened on a version) |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds, crew?, run?, personRun? }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back; `crew` while one is declared and the session has not ended; `run` — the session's newest Edit with AI run `{ runId, state }`, or `null` — and `personRun` only where the deployment turns runs on; `version: { asked, outcome, reason? }` only where project reads are on, for a session opened on a version; in `mediaAdds`, an item's `reason` is one of the codes the tab and the server write, any other read as `failed`, and its `assetId`, `ref` and `mediaId` are `null` when the tab sent one that cannot be passed on) |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/close` | — | `{ closed: true, alreadyEnded }` |
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId?, renamed? }` |
 | `PUT` | `/v1/editor-agent/internal/sessions/:sid/crew` | `{ agents: [{ agent, name, color?, role?, home? }] }` (at most 8; `[]` clears the crew) | `{ crew, shown, note? }` |
@@ -10458,7 +10526,8 @@ app (Nodaro's sign-in for apps). Every call is checked:
 | `GET` | `/v1/editor-agent/internal/projects/:id` | `?version&withFile` (only where project reads are on) | `{ projectId, name, revision, updatedAt, openInTab, versions, versionsMore?, content: { version, media, mediaMore?, file?, removedAddresses? } }` |
 
 Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
-expectRevision }` (`expectRevision` is required: the revision the batch was
+expectRevision }` (`ops` hold no address and no file path, see **The
+operations of an edit** below; `expectRevision` is required: the revision the batch was
 built on, so a batch sent twice cannot land twice; the server adds the
 `batchId` the edit is undone and found by, and answers it), `undo { batchId, agent? }` (`batchId` is required:
 the `batchId` the `apply` answered; the tab undoes that batch only while it is
@@ -10468,7 +10537,8 @@ which means it was undone already), `add_media { items: [{ assetId, url, name,
 mime, nameFrom?, madeName? }], place?, label, agent }` (the server adds the
 `requestId` the tab reports the import on, and answers `renamed` for files it
 added under their made name; each `url` is an `https` file of the deployment's
-own storage; see **An added file's name** below), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
+own storage, and `place.trackId` one of the editor's track ids, letters,
+digits, `_` and `-`; see **An added file's name** below), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
 12 times; the answer adds `urls`, `sheetUrl`, `expiresAt` and the sheet, or
 the single frame, as `image: { mimeType, data }`). `agent` is a short id
 (lowercase letters, digits and dashes) and defaults to `agent`. An `agent`
@@ -10537,6 +10607,85 @@ extension outside the list (".jfif", ".wma", ".bmp", ".json", ".pdf") or a
 dotted stem ("final.cut.mov"); four numbers joined by dots ("2.0.1.3"); and
 Japanese text with no space or bracket after a file name ("intro.movを…").
 Write such a word with a space ("Dr. Smith", "final cut.mov").
+
+**The operations of an edit.** The `ops` of an `apply`, and of a show's
+`edit`, are read whole before anything reaches the tab, every key and every
+string at every depth, whatever field it sits in; they are read again where
+the command is handed to the tab. They name media only by their ids in the
+editor's media: a file is added with `add_media`, then placed with
+`placeMedia` or `addClip` by its `mediaId` (or the `ref` it was added under).
+Refused, and the whole batch with it, with nothing sent to the tab:
+
+- these fields, whatever they hold (even nothing or a bare file name):
+  `src`, `audioSrc`, `thumbnailUrl`, `thumbnail`, any field whose name begins
+  with `reverseConform`, `src`, `url`, `uri` or `href`, and any whose name
+  ends in `Src`, `Srcset`, `Url`, `Uri`, `Href` or `Path` (in any case, also
+  with `_` or `-`: `preview_src`, `imageURI`), with or without a plural `s`
+  (rule `source_key`);
+- a key that is a name every object already has (`__proto__`,
+  `constructor`, `prototype`, `toString`, …: `reserved_name`);
+- an id (a value of a field named `id`, `ids`, `…Id`, `…Ids`, `…ID` or
+  `…_id`, also in a list) other than letters, digits, `_`, `-`, `.` and `:`,
+  or one of those names (`id_shape`, `reserved_name`);
+- in on-video text (a text item's `text`, its `textSpans` and
+  `textLayoutDrafts`, a subtitle item's `cues`, a clip's
+  `transcriptCaptions.cues`, the `cues` and their `words` of
+  `addTranscriptCaptions`, a lottie's `textOverrides`), only what could load
+  (`address`): a scheme a browser acts on (`http`, `https`, `ftp`, `file`,
+  `data`, `blob`, `filesystem`, `javascript`, `vbscript`, `ws`, `wss`,
+  `about`, `view-source`, `mailto`, `tel`, `sms` and the like) straight before
+  a colon with something other than a space after it, a text that starts
+  `javascript:` or `vbscript:`, two slashes or backslashes in a row (`//`,
+  `\\`, `/\`, `\/`), or a CSS function that loads (`url(`, `image-set(`,
+  `-webkit-image-set(`, `image(`, `cross-fade(`, `element(`, `src(`,
+  `paint(`; an ordinary word's plural written `(s)` or
+  `(es)` after `url`, `src`, `image`, `element` or `paint` is text). A domain,
+  a dotted name, a path, an "@" and prose with a colon stand there
+  ("Visit example.com", "Node.js", "Title:Main", "Data: 3 clips");
+- in every other key and string (a label, a marker's, track's or sequence's
+  name, a colour, a font, an id, a field the editor adds later): any scheme
+  (a word straight before a colon with something other than a space after
+  it, such as `https:`, `blob:x` or `name:value`, and anything that starts
+  `javascript:`, `vbscript:` or `data:`), `//`, a backslash, a CSS function
+  that loads, an IPv6 address, an IPv4 address written with a hex or octal
+  part or as one hex number, `user@host` (an ASCII user name before the "@"),
+  `localhost`, a path (a word with a slash, other than a slash alone, a slash
+  between numbers such as `24/7` or `1/2/2024`, or one slash between two
+  parts each letters and digits or a number such as `and/or`, `Q1/Q2`,
+  `1-1/2` or `1/2-inch`), or a web address as **Text the person is shown**
+  reads one (`address`, `web_address`).
+
+Each text is also read with its ASCII percent escapes and character
+references decoded, and as a URL parser reads it (width forms undone,
+invisible characters, tabs and line breaks dropped). The editor's own ids
+written with a colon (an effect's keyframe property
+`effect:<type>:<effect id>:<parameter>`, `pathVertex:<n>:<component>`, a lottie
+slot's override key `s:<slot id>`), times and ratios (`12:30`, `16:9`), a LUT
+effect's colour table as base64 in `params.lutData`, its name in
+`params.lutName` as a `.cube` file's name, and ordinary punctuation are fine.
+Known limits outside on-video text, which refuse some ordinary text: a word,
+a colon and a word with no space ("Title:Main", "re:invent"), and every limit
+of **Text the person is shown** above ("Mr.Smith", "Node.js",
+"final.cut.mov"); `//` anywhere, on-video text included ("Intro // Outro"),
+and a backslash ("¯\\_(ツ)_/¯", which on-video text may hold); a path's
+shape ("S/M/L", "a.m./p.m.", "H.264/HEVC"); an ASCII letter or digit straight before "@" ("meet@noon");
+"localhost"; two colons after a hex digit ("Type::Name"); and, as a whole
+value, "127" with one or two more numbers after a dot ("127.5"). Write such a
+text with a space ("Title: Main", "S, M, L", "a.m. or p.m.").
+
+A batch is read to at most 32 levels deep, 250,000 values, a key of 128
+characters, a text of 16,384 characters (a colour table of 262,144),
+1,048,576 characters of keys and texts in all, and 524,288 characters of
+different keys and texts; past any of them it is refused too (`too_deep`,
+`too_many_values`, `key_too_long`, `text_too_long`, `too_much_text`,
+`too_much_to_read`). A refusal is `400 validation_error`: its
+`details.issue` names the first problem by the operation's index and the
+field's path (`args.ops.2.updates.src: …`, or the object holding a key that
+holds an address), and `details.problems` lists up to 20 problems, each
+`{ op, field, rule, hint }`, the hint saying what to write instead; neither
+ever repeats the value. The tab reads the batch again before the editor sees
+it and refuses one the server let through (`422 address_in_operation`,
+`details.index` and `details.field`).
 
 **An added file's name.** Each `add_media` item's `name` is the name the
 editor shows in its media, and its `nameFrom` says whose it is. A name the
@@ -11198,14 +11347,18 @@ Otherwise a string of the file is kept only when it is one of these:
   - a web address as **Text the person is shown** reads one (a bare media file
     name is plain text), also once a dot written out ("example[.]com",
     "example ( . ) com", "example<dot>com", "example |.| com") or a look-alike
-    of one is read as a dot;
+    of one is read as a dot. A bullet or another character drawn as a single
+    dot (`•`, `●`, `⦁`, `🞄`, `ᐧ`, `་`, `๏`, `𐄁`, `ꞏ`, `ˑ`) straight between
+    two words or two digits ("example•com"), a combining mark of another
+    script set on a letter between two words, and a combining mark between
+    two digits that does not draw the digit itself (as a keycap, an
+    enclosing mark or a line under, over or through it does), are read as
+    a dot too;
   - a host's name (a registrable domain, or a name on a private network such
     as `nas.local` or `db.internal`) once a spoken dot ("example dot com",
     "nas dot local"), a full stop with spaces before it ("example . com") or a
     look-alike of one with spaces beside it ("example 。 com",
-    "example ∙ com") is read as a dot. "polka dot dress", "the end . Then",
-    "Hello. World" and "example. com" (a space after the full stop only: a
-    sentence's) and a middle dot between words ("Studio · Live") stay.
+    "example ∙ com") is read as a dot.
 
 A key of the file is read as a string is, and a key holding any dot is
 withheld. The editor writes no dotted key, and a dotted name can be a host's on
@@ -11227,29 +11380,38 @@ same shape:
   domain's name ("the end . Now", "It works . It is");
 - a word, a colon and a word ("Title:Main" is also a custom scheme's address);
 - a dotted word ("Mr.Smith" or "St.Louis" is also a host's name on a private
-  network);
+  network), and a bullet or a letter drawn as a dot straight between two
+  words ("Rock•Pop", a transcription written with the sinological dot `ꞏ`);
 - "Visit example.com", or "logo@2x.png";
 - a file name with any other extension;
 - a long CamelCase name;
 - an eight to ten digit number.
 
+No check of one string at a time can recognise every way of writing an
+address. Numbers in the file (JSON numbers) are passed on as they are.
+
 An agent that needs every word opens a session and reads the timeline. A name,
-a version's label or author, or a file's name that is not kept is answered
-`null`.
+a version's label or author, or a file's name or type that is not kept is
+answered `null`. A name that is kept is cut to 120 characters, and the cut is
+read again: one that would not be kept is shortened at a space or a dot until
+it would be (`null` when nothing is left).
 
 The file is at most 96 KB of JSON once its addresses are removed, a removed key
-counting as if it had stayed. What a file costs to read is bounded too: the
-reader counts each key and string before it reads it, and reads at most
-393,216 characters of keys and strings (four times the cap's bytes, counted in
-characters), however much is withheld. Either
-limit answers `413 file_too_large` (`details: { limit }`) as soon as it is
-passed, and the project can still be read without the file.
+counting as if it had stayed. What a read costs is bounded too: the reader
+counts each key and string before it reads it, and one read reads at most
+393,216 characters (four times the cap's bytes, counted in characters) of the
+media list's ids, names and asset ids and the file's keys and strings
+together, however much is withheld. The media list is read first; once the
+bound is spent there, the media not read are counted in `mediaMore`. Either
+limit answers `413 file_too_large` (`details: { limit }`) as soon as the file
+passes it, and the project can still be read without the file.
 
 **What one account may read**, counted on each server instance (the limiter
 keeps its counts in each process). Lists and reads together, 60 a minute; of
 those, reads with `version` or `withFile`, 10 a minute
 (`429 projects_rate_limited`, `details: { retryAfterSeconds, scope }`, with a
-`Retry-After` header). A refused request counts too.
+`Retry-After` header). A refused request counts too, except one refused for its
+query or for a malformed project id, which is refused before it is counted.
 
 A read of the stored content runs one at a time per account, from its first
 storage read to its last job, and is waited for up to 3 seconds, then
@@ -11304,11 +11466,11 @@ editor restores it as its own History does, then pairs.
 
 The tab says what the person chose with its pairing:
 
-- `versionOutcome` is `restored`, `kept_latest` or `not_restored` (the restore
-  was refused).
-- `not_restored` may carry `versionReason`: `storage_full`, `held_elsewhere`
-  (another tab held the project and the person did not take it over) or
-  `failed`.
+- `versionOutcome` is `restored`, `kept_latest` or `not_restored` (the tab
+  did not confirm a restore of this version; one may still have landed).
+- `not_restored` may carry `versionReason`, when it is known: `storage_full`,
+  `held_elsewhere` (another tab held the project and the person did not take
+  it over) or `failed`. There is none when the project has no such version.
 - The pairing names the version the page asked the person about (`version`, a
   whole number from 1). The outcome is kept only when that is the version the
   session was opened on. Without it, or with another number, the outcome is
@@ -11325,9 +11487,11 @@ The tab says what the person chose with its pairing:
 The session view then carries `version: { asked, outcome, reason? }`. `outcome`
 is one of those three, `pending` until a tab has paired, or `unknown` when a tab
 paired without saying (an editor older than version links opens the latest and
-says nothing), and `unknown` stays `unknown`. **`pending` and `unknown` mean
-nothing is known to have been restored:** the agent reads the timeline to see
-what is open, and never acts as if the version were restored.
+says nothing), and `unknown` stays `unknown`. **Only `restored` says the
+version was restored.** `pending` and `unknown` mean nothing is known to have
+been restored, and `not_restored` that the tab did not confirm a restore: the
+agent reads the timeline to see what is open, never acts as if the version
+were restored, and does not simply ask for the restore again.
 
 ### Errors
 
@@ -11592,6 +11756,7 @@ A refusal answers the error envelope ([§8](#8-error-envelope)):
 | `422` | `unreadable_dubbing_source` | adding: the dub's source or its length can no longer be read |
 | `413` | `media_duration_exceeds_limit` | adding: the dub is longer than 30 minutes |
 | `400` | `unsupported_dubbing_settings` | adding to a regular dub: its source or settings cannot be dubbed into that language (a dub into Hebrew takes an uploaded file, with automatic speakers, the original voices and background, and no start/end window) |
+| `503` | `probe_unavailable` | adding Hebrew to a regular dub: the server could not read the dub's source just then, so its length is not known — nothing is wrong with the source; run it again |
 
 ### Voice Changer & Voice Changer Pro
 
@@ -11645,7 +11810,7 @@ for the formulas). Off Cloud, the four `voice-changer-pro*` routes are absent (4
 | `POST` | `/v1/podcast-pack/:id/start` | `{ tool }`: start, free, a tool the pack `:id` paid for that did not start (one listed in its `notStarted`), on the recording and settings the pack kept; answers `202 { jobId, executionId, tool }`, the tool's run to follow. Once per tool: a tool that already has a run in its pack is refused (`409`; a failed run is continued free from its own `/continue` route). Refused while the pack is still starting its tools (`409 pack_starting`) and for a pack held for review (`409 pack_under_review`), which stops everything under it: its tools are stopped, and continuing one is refused too. |
 | `POST` | `/v1/use-case-fee` | A use-case node's per-run fee, charged on its own, for a client that runs the node's planning itself and builds the result in its own editor (`{ type (a use-case node type: clip-pack, episode-trailer, episode-chapters, tighten-episode, speaker-layout, …), workflowId? }`). It is the node's own fee at the price a canvas run of the node is charged, for example **11 credits**<!-- credits: use-case-fee:clip-pack --> for Clip Pack, settled at once on a job of its own. Call it once the result is made, so a run that made nothing is never charged it. Refused before anything is held: a type that is not a use-case node `400 validation_error`, a node this deployment does not offer `403 node_not_available`, not enough credits `402 insufficient_credits`. Cloud only. → `200 { jobId }`. |
 | `POST` | `/v1/camera-switch` | Put each cut of an edit on the camera of whoever is speaking — the sound never changes (`{ edl, transcript (with speaker labels), speakerMap?, speakerNames?, minShotMs?, leadMs?, lagMs?, maxShotMs?, wideEvery?, layoutHints? }`; `lagMs` (whole ms, 0–5000, default 0) delays each cut, the counterpart of `leadMs`; `output_data.json` = the switched EDL for `/v1/apply-edl`, `output_data.transcript` = the transcript with `speakerNames` applied). **11 credits**<!-- credits: camera-switch --> flat per run. Refused before anything is created: `400 invalid_edl` when `edl` is not one master-clock edit (a clip set, a chapters plan), `422 no_speakers` when the transcript has no speaker labels. Runs on nodaro.ai; a self-hosted install relays it once connected and otherwise answers `503 nodaro_connection_required`. Full reference: [Camera Switch](./nodes/processing-video/camera-switch.md). → job. |
-| `POST` | `/v1/speaker-view` | Render an edit with the speakers laid out on screen, from the original cameras with the master audio (`{ edl | videoUrl, transcript?, quality?: final\|proxy, targetAspect?: 16:9\|9:16\|1:1\|4:5, layout?, switch?: { type, durationMs? }, emphasis?: { style, durationMs? }, accentColor?: "#RRGGBB", speakerRegions?: [{ source, speaker, region }], tracks?, motion?: static\|glide, clipKey?, planBasis?, renderBasis? }` — `tracks` is Speaker Frames' output descriptor, never the boxes, its labels overriding the stored file's by track id; a camera the render follows (a slot without its own crop in the EDL) whose file or offset changed since Speaker Frames ran, or tracks no Speaker Frames run of the account made, are refused `400 invalid_tracks` before anything is created — a check made by the editor's Run, by a workflow run and by the route itself, on nodaro.ai and on a self-hosted install alike (a self-hosted install makes it against its own Speaker Frames run before it relays the render, and nodaro.ai leaves the relayed render to it); `output_data` = `videoUrl` + `thumbnailUrl`, `json` = the edit as rendered, `transcript` = the wired transcript remapped through it, absent when none was wired). With no `switch` the speakers are cut, and with no `emphasis` none is drawn (the editor writes its own defaults onto a node on the canvas once it reads its edit). `accentColor` is the Border emphasis's colour; `clipKey` (`<first inMs>-<last outMs>`), `planBasis` and `renderBasis` (16 lowercase hex digits each) are stamps returned on the result as sent, as on Apply EDL. Send exactly one of `edl` and `videoUrl` (a public http(s) link to a video, cut whole at the speakers' turns, `targetAspect` defaulting to 9:16): with `videoUrl` the `transcript` is required and must name its speakers, the server measures the picture's real length once and builds the one-clip edit itself, and a clip whose length cannot be measured (`422 video_unreadable`), a file over 500 MB (`422 video_too_large`), both or neither input (`400 invalid_input`), a missing transcript (`400 transcript_required`, `422 no_speakers`) or a video already as narrow as the target aspect (`400 source_not_wider`) is refused before anything is created. Priced per minute of output in two tiers by how many speakers are on screen at once (see the [Speaker View node page](./nodes/processing-video/speaker-view.md#credit-cost)): reserved on the edit as given, charged on the rendered cut's own minutes. Runs on nodaro.ai; a self-hosted install relays it once connected (otherwise `503 nodaro_connection_required`), and first refuses `422 source_too_large`, naming the source and its size, when a source stored on the install is over the 500 MB a relay can send — use a public URL for a large camera file. A `quality: proxy` render is private. → job. |
+| `POST` | `/v1/speaker-view` | Render an edit with the speakers laid out on screen, from the original cameras with the master audio (`{ edl | videoUrl, transcript?, quality?: final\|proxy, targetAspect?: 16:9\|9:16\|1:1\|4:5, layout?, switch?: { type, durationMs? }, emphasis?: { style, durationMs? }, accentColor?: "#RRGGBB", speakerRegions?: [{ source, speaker, region }], tracks?, motion?: static\|glide, clipKey?, planBasis?, renderBasis? }` — `tracks` is Speaker Frames' output descriptor, never the boxes, its labels overriding the stored file's by track id; a camera the render follows (a slot without its own crop in the EDL) whose file or offset changed since Speaker Frames ran, or tracks no Speaker Frames run of the account made, are refused `400 invalid_tracks` before anything is created — a check made by the editor's Run, by a workflow run and by the route itself, on nodaro.ai and on a self-hosted install alike (a self-hosted install makes it against its own Speaker Frames run before it relays the render, and nodaro.ai leaves the relayed render to it); `output_data` = `videoUrl` + `thumbnailUrl`, `json` = the edit as rendered, `transcript` = the wired transcript remapped through it, absent when none was wired). With no `switch` the speakers are cut, and with no `emphasis` none is drawn (the editor writes its own defaults onto a node on the canvas once it reads its edit). `accentColor` is the Border emphasis's colour; `clipKey` (`<first inMs>-<last outMs>`), `planBasis` and `renderBasis` (16 lowercase hex digits each) are stamps returned on the result as sent, as on Apply EDL. Send exactly one of `edl` and `videoUrl` (a public http(s) link to a video, cut whole at the speakers' turns, `targetAspect` defaulting to 9:16): with `videoUrl` the `transcript` is required and must name its speakers, the server measures the picture's real length once and builds the one-clip edit itself, and a clip whose length cannot be measured (`422 video_unreadable`), a file over 500 MB (`422 video_too_large`), both or neither input (`400 invalid_input`), a missing transcript (`400 transcript_required`, `422 no_speakers`) or a video already as narrow as the target aspect (`400 source_not_wider`) is refused before anything is created; a clip the server could not read just then is answered `503 probe_unavailable` (nothing is wrong with the clip: run it again), before anything is created too. Priced per minute of output in two tiers by how many speakers are on screen at once (see the [Speaker View node page](./nodes/processing-video/speaker-view.md#credit-cost)): reserved on the edit as given, charged on the rendered cut's own minutes. Runs on nodaro.ai; a self-hosted install relays it once connected (otherwise `503 nodaro_connection_required`), and first refuses `422 source_too_large`, naming the source and its size, when a source stored on the install is over the 500 MB a relay can send — use a public URL for a large camera file. A `quality: proxy` render is private. → job. |
 | `POST` | `/v1/speaker-frames` | Find where each speaker's face is, per camera (`{ edl?, videoUrl?, transcript?, excludeSourceIds? }` — exactly one of `edl` (one EDL, a clip pack run once over the union of its clips, or a clip set) and `videoUrl`; `output_data.json` = the stored face-track file's descriptor: `url`, `sha256`, `bytes` and per-camera track summaries). Priced per started block of 1,000 sampled frames (at least one block), reserved from the frames the server counts itself — the edit's kept spans on the ticked cameras, or the video's measured length — and charged on the frames the run sampled. Runs on nodaro.ai; a self-hosted install relays it once connected (otherwise, or when nodaro.ai rejects the install's connection, `503 nodaro_connection_required`), sending only detection copies it builds itself of the cameras it samples — never an original: every other source of the edit (the master audio, an unticked camera) goes as a placeholder URL nodaro.ai never reads — and answers `503 speaker_frames_relay_unavailable` while nodaro.ai does not take runs from a connected install. → job. |
 | `GET` | `/v1/speaker-frames/capabilities` | `{ relay, source }`: whether this server runs a Speaker Frames job relayed from a connected self-host (a self-host asks nodaro.ai's copy). `source`: `server`, `nodaro.ai`, `nodaro.ai-unreachable`, `nodaro.ai-rejected` (the install's connection was rejected) or `not-connected`. |
 | `POST` | `/v1/apply-edl` | Render an edit decision list into one video or audio file, local FFmpeg, keyless (`{ edl, sources?: [url] (positional overrides of edl.sources[i].url), transcript?, output?: video\|audio, quality?: final\|proxy, crossfadeMs?: 0–5000, clipKey?: "<first inMs>-<last outMs>", planBasis?: <16 lowercase hex digits> }`; `output_data` = `videoUrl` + `thumbnailUrl` or `audioUrl`, `quality`, `clipKey` and `planBasis` when sent, `renderBasis` (the render's own settings and sources, stamped by the server), and `json` = the transcript remapped through the cut when one was sent). Priced per minute of rendered output: **11 credits**<!-- credits-rate: apply-edl --> **× ceil(output_seconds ÷ 60)** at `final`, **1.1 credit**<!-- credits-rate: apply-edl:proxy --> **× ceil(output_seconds ÷ 60)** for a `proxy` Preview, the run's total rounded up to a whole credit (minimum one minute; a Preview is always private). An EDL the renderer cannot render, or one over 180 minutes of output, is a `400 invalid_edl` naming the segment and rule before any credits are reserved. Full reference: [Apply EDL](./nodes/processing-video/apply-edl.md). → job. |
@@ -11657,7 +11822,7 @@ for the formulas). Off Cloud, the four `voice-changer-pro*` routes are absent (4
 | `POST` | `/v1/generate-mask` | Text-prompted image segmentation (Grounded SAM) → a black-and-white mask image, white = the subject (`{ imageUrl, prompt (1–500 chars, e.g. "the person"), threshold?: 0–1 (default 0.3; lower selects more) }`; a malformed body is a `400 validation_error`). → `{ jobId }`; output `{ maskUrl, imageUrl }` — `maskUrl` is the mask PNG, `imageUrl` the source image passed through unchanged. Price: `GET /v1/credits/model-cost?model=generate-mask`. Full reference: [Generate Mask](./nodes/ai-image/generate-mask.md). |
 | `POST` | `/v1/split-into-layers` | One image → a base picture and separate layers, each element on its own transparent PNG (`{ imageUrl, maxLayers?, size?, prompt?, sessionId?, origin? }`, plus an optional `Idempotency-Key` header: a retry with the same key answers `{ jobId, deduped: true }` for the job it already started — unless the first request was answered `500 internal_error` because its job could not be queued: that job is failed and refunded at once, and the retry starts a new run (in the rare case that the failure cannot be confirmed, either it did not land, and a retry with the same key is answered with that job — if that job then fails, send the request again with a new key — or it landed with only its answer lost, and the key was freed with it, so a retry with the same key starts a new run); `sessionId` files the job in one of your sessions and `origin` tags it with your app's slug, as on every job-creating route; `imageUrl` an http(s) URL; `maxLayers` 1–99, default 9 — more elements than that merge into fewer layers, none is dropped; `size` `"1K"\|"1.5K"\|"2K"\|"auto"`, default `"1K"` — each image's pixel budget, about one megapixel at 1K, while `"auto"` keeps the picture's own size, between 1K and 2K; `prompt` up to 2,000 characters — what to separate, optionally with `<bbox>x1 y1 x2 y2</bbox>` marks (0–1000); left empty, the main elements are found automatically. A malformed body is a `400 validation_error` before any credits are held). → `{ jobId }`; output `{ imageUrl, layers, layerData, layerCount, layersNotSaved, libraryImages }`: `imageUrl` is the base picture (an opaque PNG), `layers` each layer's file, bottom to top, and `layerData` one `{ name?, description?, zIndex, width?, height?, box?, boxNormalized?, url, baseUrl }` per layer in the same order, `baseUrl` naming the base picture the layer was cut from (the job's own `imageUrl`). `zIndex` is the stacking order (1 sits on the base, higher is drawn above); `box` (`{ x1, y1, x2, y2 }`, top-left and bottom-right) is where the layer sits on the base, in the BASE's pixels, and `boxNormalized` the same box on a 0–1000 scale of the base's width and height; `width` / `height` are the layer FILE's own pixels — a layer is cropped to its element at about the size's pixel budget, so scale it to its `box` to put it back in place. A run holds the price of the most images it may return (`maxLayers` + 1, the base included) at its size and is charged only for the images it returns (1K and 1.5K are priced alike, 2K and auto alike): the default run holds **104 credits**<!-- credits: split-into-layers:1k:10 -->, 3 layers returned at 1K are **44 credits**<!-- credits: split-into-layers:1k:4 --> (**74 credits**<!-- credits: split-into-layers:2k:4 --> at 2K or auto), and `maxLayers: 5` at 1K holds **64 credits**<!-- credits: split-into-layers:1k:6 -->. A run that finds no element completes with the base only (`layers` empty) at the one-image price. A layer that cannot be saved after a few tries is left out and counted in `layersNotSaved`, and the run is charged only for the images saved; a run whose base picture cannot be saved fails and is refunded. `POST /v1/quote` with `{ "type": "split-into-layers", "params": <this body> }` states a run's hold before it starts ([Run quotes](#run-quotes)). Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md). |
 | `POST` | `/v1/long-image` | One very tall picture from a prompt: a webpage design or a product detail page (`{ mode?, prompt, resolution?, length?, productImageUrls?, styleImageUrl?, subjectImageUrl?, sessionId?, origin? }`, plus an optional `Idempotency-Key` header: a retry with the same key answers `{ jobId, deduped: true }` for the job it already started). `mode` `"webpage"` (default) or `"ecommerce"`; `prompt` 1–20,000 characters; `resolution` `"1K"\|"2K"`, default `"2K"`. A product page (`ecommerce`) takes `productImageUrls`, one to three http(s) links (the first is `@image_1` in the prompt; an entry may be `null` to keep the numbering of the ones after it), and `length` `"short"\|"medium"\|"long"`, default `"medium"`; a webpage design takes an optional `styleImageUrl` (`@style`) and `subjectImageUrl` (`@subject`). Any other `@` before a letter, digit or `_` is sent as the full-width `＠`, which the model does not read as a picture's name. A body that mixes the two modes' fields, has an empty prompt, or is a product page with no product picture is a `400 validation_error` before any credits are held. → `{ jobId }`; output `{ imageUrl, imageMimeType }`: the picture, stored as what it is (PNG or JPEG; one over the stored-image size limit is re-encoded to fit it). A run is charged the price of its mode, length, size and the pictures it sends: a webpage design at 2K with no picture is **296 credits**<!-- credits: long-image:webpage:2K -->, a medium product page at 2K with one product picture **274 credits**<!-- credits: long-image:ecommerce:medium:2K:1ref -->; a run that fails is refunded. `POST /v1/quote` with `{ "type": "long-image", "params": <this body> }` states a run's price before it starts ([Run quotes](#run-quotes)). Full reference: [Long Image](./nodes/ai-image/long-image.md). |
-| `POST` | `/v1/video-mask` | Text-prompted video segmentation (SAM 3.1 / SAM 3) → a black-and-white mask video, white = the subject (`{ videoUrl, prompt (≤500 chars; commas track several subjects), threshold?: 0.05–0.95 (default 0.5), provider?: "sam-3.1" (default) \| "sam-3" (about half the price), holdLastMask?: boolean (default false — frames where the subject is lost, under 0.002 % of the picture, repeat the most recent non-empty mask; frames before the first detection stay empty; the output then carries `heldFrames`), minSubjectHeightPct?: 0–100 (default 0 = off — drops every connected region shorter than that % of the frame height, before holdLastMask; the output then carries `droppedRegions`), maxSubjectHeightPct?: 0–100 (default 0 = off — the mirror: drops regions taller than that %; with both set a region is kept when min ≤ height ≤ max, and min > max is a 400 `validation_error`), zone?: { leftPct?, rightPct?, topPct?, bottomPct? } \| null (each 0–49 % of the frame cut off that side, a side left out is 0; default null = off — keeps only the regions whose bounding-box centre is inside the rectangle left, after the size cuts and before holdLastMask), perShot?: boolean (default false — the clip's scene cuts are found first and each shot is segmented on its own: the subject is detected again after every cut, holdLastMask never crosses a cut, each shot's mask is fitted to that shot's exact frame count; on a clip with no cut it is one shot: the same mask, fitted to the clip's exact frame count), redetectEverySec?: 0 \| 1–10 (default 0 = off — the subject is also detected again every that many seconds: the clip, or each shot with perShot, is sent to the model in pieces of at most that length, a last piece under 8 frames joining the one before; holdLastMask holds across these boundaries; slower — one more request per piece — at the same price; a value between 0 and 1 or above 10 is a 400) }`). Clips up to 5 minutes at 30 fps (a faster clip counts proportionally longer; over 60 s is segmented in chunks); a clip that can't be read or is over the limit is refused with 400 `invalid_video_duration` / `video_duration_exceeds_limit` before anything is charged. Priced by length: `sam-3.1-video:<n>s` / `sam-3-video:<n>s` for n = 5, 10, 15, 30, 60, 90, 120, 180, 240, 300 (SAM 3.1: 55<!-- credits: sam-3.1-video:5s --> … 3108 credits<!-- credits: sam-3.1-video:300s -->; SAM 3: 28<!-- credits: sam-3-video:5s --> … 1555<!-- credits: sam-3-video:300s -->) → job; output `{ videoUrl, thumbnailUrl, width, height, frames, chunks, shots, coverage, kept, recipe }` (`shots` is 1 unless perShot found cuts; `recipe` is the version of the masking algorithm that made it (`VIDEO_MASK_RECIPE` in `@nodaro/shared/media`), which changes whenever the same clip and settings would give a different mask; `kept` is false only when the size / zone filters left nothing on any frame — read it rather than `coverage`, which is rounded to 4 decimals). Full reference: [Video Mask](./nodes/ai-video/video-mask.md). |
+| `POST` | `/v1/video-mask` | Text-prompted video segmentation (SAM 3.1 / SAM 3) → a black-and-white mask video, white = the subject (`{ videoUrl, prompt (≤500 chars; commas track several subjects), threshold?: 0.05–0.95 (default 0.5), provider?: "sam-3.1" (default) \| "sam-3" (about half the price), holdLastMask?: boolean (default false — frames where the subject is lost, under 0.002 % of the picture, repeat the most recent non-empty mask; frames before the first detection stay empty; the output then carries `heldFrames`), minSubjectHeightPct?: 0–100 (default 0 = off — drops every connected region shorter than that % of the frame height, before holdLastMask; the output then carries `droppedRegions`), maxSubjectHeightPct?: 0–100 (default 0 = off — the mirror: drops regions taller than that %; with both set a region is kept when min ≤ height ≤ max, and min > max is a 400 `validation_error`), zone?: { leftPct?, rightPct?, topPct?, bottomPct? } \| null (each 0–49 % of the frame cut off that side, a side left out is 0; default null = off — keeps only the regions whose bounding-box centre is inside the rectangle left, after the size cuts and before holdLastMask), perShot?: boolean (default false — the clip's scene cuts are found first and each shot is segmented on its own: the subject is detected again after every cut, holdLastMask never crosses a cut, each shot's mask is fitted to that shot's exact frame count; on a clip with no cut it is one shot: the same mask, fitted to the clip's exact frame count), redetectEverySec?: 0 \| 1–10 (default 0 = off — the subject is also detected again every that many seconds: the clip, or each shot with perShot, is sent to the model in pieces of at most that length, a last piece under 8 frames joining the one before; holdLastMask holds across these boundaries; slower — one more request per piece — at the same price; a value between 0 and 1 or above 10 is a 400), objectMasks?: boolean (SAM 3.1 only — also keep each subject's own mask: the mask video and every other output field are made exactly as without it, and the output adds `objects` — one entry per subject the model followed, `{ id, fromFrame, toFrame, frames, viewFrame, viewBox }` (frames 0-based and inclusive, `frames` the ones it has a mask on, `viewFrame` / `viewBox` the frame to look at it on and its bounding box there in % of the frame: its largest box no wider or taller than 40 % of the frame, preferring one clear of the frame's edges and a frame where it is one piece), at most 48, the ones on the most frames, with `objectsOmitted` counting the rest — and `objectMasksUrl`, a gzipped JSON file `{ v: 1, width, height, frames, objects: { "<id>": { "<frame>": "<mask>" } } }` with every subject's own mask on every frame it has one on, as the model answered it: before the size and zone cuts, holdLastMask and the other mask processing; each mask is space-separated (start, length) pairs over the frame's pixels in row-major order with a one-based start, on the mask video's own `width` × `height`; a clip sent in several requests (over 1,800 frames, perShot, redetectEverySec) numbers each request's subjects after the previous request's, so a subject on screen across two requests is two entries; when the model answers without them the job still completes, with `objectMasks: "unavailable"` in its output), maxObjects?: 1–128 (SAM 3.1 only — the most subjects the model follows in one request; left out, the model's own limit of 16; raise it for a clip with more subjects than that); either field with `provider: "sam-3"` is a 400 `validation_error` naming it (whatever its value), before anything is charged; neither changes the price }`). Clips up to 5 minutes at 30 fps (a faster clip counts proportionally longer; over 60 s is segmented in chunks); a clip that can't be read or is over the limit is refused with 400 `invalid_video_duration` / `video_duration_exceeds_limit` before anything is charged. Priced by length: `sam-3.1-video:<n>s` / `sam-3-video:<n>s` for n = 5, 10, 15, 30, 60, 90, 120, 180, 240, 300 (SAM 3.1: 55<!-- credits: sam-3.1-video:5s --> … 3108 credits<!-- credits: sam-3.1-video:300s -->; SAM 3: 28<!-- credits: sam-3-video:5s --> … 1555<!-- credits: sam-3-video:300s -->) → job; output `{ videoUrl, thumbnailUrl, width, height, frames, chunks, shots, coverage, kept, recipe }` (`shots` is 1 unless perShot found cuts; `recipe` is the version of the masking algorithm that made it (`VIDEO_MASK_RECIPE` in `@nodaro/shared/media`), which changes whenever the same clip and settings would give a different mask; `kept` is false only when the size / zone filters left nothing on any frame — read it rather than `coverage`, which is rounded to 4 decimals; with objectMasks it also carries `objects`, `objectsOmitted` and `objectMasksUrl`, or `objectMasks: "unavailable"`). Full reference: [Video Mask](./nodes/ai-video/video-mask.md). |
 | `POST` | `/v1/mask-composite` | A foreground video over a background video through a mask video (white = foreground), local FFmpeg, keyless, **11 credits**<!-- credits-rate: mask-composite --> **per started 5 s of the result** (the video it follows measured first; over 300 s → 400 `video_duration_exceeds_limit`) (`{ foregroundUrl?, backgroundUrl, maskUrl, invertMask?, feather?: 0–20, grow?: -10–10, opacity?: 0–1 (default 1; inside the mask, opacity × fill + (1 − opacity) × background), fill?: video\|pixelate\|blur\|solid (default video; solid = one flat mid grey, #808080), pixelSizePct?: 0.2–10 (default 1.25; block = max(2, round(width × pct ÷ 100)) px), blurStrengthPct?: 0.1–20 (default 2; gaussian sigma = width × pct ÷ 100 px, at most 1024), backgroundFit?: cover\|contain\|stretch, audioSource?: foreground\|background\|mix\|none }`; the result follows the foreground's size, rate and length — the background loops, the mask holds its last frame. `foregroundUrl` is required for `fill: "video"` (400 `validation_error` without it); `pixelate` / `blur` fill the mask with the background itself and `solid` with grey; the three take no foreground (one sent is ignored), follow and are priced on the background, and the result always carries the background's sound (`audioSource` is ignored)) → job; output `{ videoUrl, thumbnailUrl, width, height, durationSec }`. Full reference: [Mask Composite](./nodes/processing-video/mask-composite.md). |
 | `POST` | `/v1/site-capture` | A web page captured at phone width: full page + up to 8 section stills and a section map, **11 credits**<!-- credits: site-capture --> (`{ url, maxStills?: 3–8 }`). Always answers `{ jobId, status: "pending" }` at once; poll `GET /v1/jobs/:id`. Blocked, empty, unreachable or failed captures are refunded; a site that answers 403 or 429, or shows only a bot challenge, counts as blocked. Each still is shot with its section scrolled into view, so sections that appear as you scroll are captured too. A still that renders as one flat colour, or as mostly one empty band, is shot once more and then skipped: the next section takes its place (`still_blank_skipped:<section order>` in `warnings`). A section whose heading still does not show once it is on screen (a carousel slide that is not showing, for one) is skipped (`still_hidden_skipped:<section order>`), and the stills stop after about 45 s with what they have (`stills_time_budget`). `facts[]` are whole figures on one line (a price with its period, a count with its noun, a percentage, a date). A robots.txt disallow, an unreadable robots.txt, an address that does not resolve, or missing media storage is a 422 before any charge. Output `{ pageUrl, finalUrl, title, lang, dir, fullPage, stills[], sections[], facts[], usableStills, warnings[] }`; a failed job carries `error.code`. Served only where capture is enabled on the install (`SITE_CAPTURE_ENABLED`, on by default); elsewhere the route answers 404. |
 | `POST` | `/v1/save-to-storage` | Server-side copy of an external URL into storage (`{ mediaUrl, filename?, mediaType? }`) → job. An image is stored as what its bytes are: a PNG, JPEG, WebP or GIF keeps its own extension and content type (`…/<id>.webp`, `image/webp`); any other file is stored as `…/<id>.png`. |

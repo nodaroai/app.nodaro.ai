@@ -4,6 +4,7 @@ import { config } from "../config.js"
 import { IMPORT_VIA_HEADER } from "../import-via.js"
 import { MCP_APP_HEADER, MCP_AUTH_KIND_HEADER, MCP_NO_APP } from "../mcp-caller-auth.js"
 import { withJobSubmissionContext } from "../job-submission-context.js"
+import { mcpJobSource } from "../job-source.js"
 import { withoutServerOnlyKeys } from "../server-only-keys.js"
 import type { McpSession } from "./session.js"
 
@@ -112,13 +113,25 @@ export function mcpInject(fastify: FastifyInstance, session: McpSession, opts: M
   // filing a job in a session needs `assets:write` there too, and a plugin
   // route passes it on to the requests it makes. The scope matches the bare
   // url, so a request with a query has none (an unknown grant: no session).
+  //
+  // So does the session's surface: a job the route creates records `mcp` and
+  // the client's name (`mcpJobSource`), exactly what a tool that puts
+  // `mcp_client` in its body records, whether the tool does or not. Without it
+  // a tool that leaves the field out (Video Remake's, a trend run's, Full
+  // Quality's) recorded `internal`. Only the recorded surface: the
+  // `mcp_client` column, which other rules read, is still the body's alone.
+  const source = mcpJobSource(session.clientName)
+  const provenance = {
+    ...(opts.sessionId !== undefined ? { sessionId: opts.sessionId } : {}),
+    ...(source ? { source } : {}),
+  }
   return withJobSubmissionContext(
     {
       userId: session.userId,
       method: opts.method,
       url: opts.url,
       grant: session.scopes,
-      ...(opts.sessionId !== undefined ? { provenance: { sessionId: opts.sessionId } } : {}),
+      ...(Object.keys(provenance).length > 0 ? { provenance } : {}),
       ...(opts.onJobCreated ? { onJobCreated: opts.onJobCreated } : {}),
     },
     () => inject(fastify, session, opts),

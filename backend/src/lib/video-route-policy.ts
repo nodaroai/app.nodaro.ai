@@ -15,7 +15,7 @@
  * reverse.
  */
 import { z } from "zod"
-import { isRoutablePriceId, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, type RoutedPriceKind } from "@nodaro/render-rules"
+import { isRoutablePriceId, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, type RoutedPriceKind, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { getRuntimeEnv } from "./runtime-env.js"
 
 /**
@@ -186,10 +186,13 @@ export function parseVideoRoutePolicy(value: unknown): VideoRoutePolicy | null {
  * request's): a request that declares a type the route does not take
  * (`routeTakesReferenceTaskType`, @nodaro/render-rules — HappyWan's `edit`)
  * is "default" whatever the policy says (decided 2026-12-10). Required, so a
- * new caller says which request it decides for.
+ * new caller says which request it decides for. `switches`: this environment's
+ * switches of the route's switchable task types (`routeTaskTypeSwitchesHere`,
+ * lib/video-route-task-type-switches.ts); none handed in is every switch off,
+ * the answer from before the switch existed.
  */
-export function videoRouteChoiceFor(policy: VideoRoutePolicy | null | undefined, model: string, service: string | undefined, taskType: unknown): VideoRouteChoice {
-  if (!routeTakesReferenceTaskType(model, taskType)) return "default"
+export function videoRouteChoiceFor(policy: VideoRoutePolicy | null | undefined, model: string, service: string | undefined, taskType: unknown, switches?: RouteTaskTypeSwitches): VideoRouteChoice {
+  if (!routeTakesReferenceTaskType(model, taskType, switches)) return "default"
   const entry = policy?.models[model]
   if (!entry) return "default"
   const own = service !== undefined ? entry.services?.[service] : undefined

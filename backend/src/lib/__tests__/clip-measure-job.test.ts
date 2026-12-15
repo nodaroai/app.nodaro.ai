@@ -7,6 +7,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { ClipMeasureError, type MeasuredClip } from "../clip-measure.js"
 import { clipJobMarkerKey, createClipMeasureJob, type ClipJobDeps } from "../clip-measure-job.js"
+import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
 
 const URL = "https://cdn.example.test/uploads/videos/clip.mp4"
 const CLIP: MeasuredClip = { durationMs: 14_600, width: 3840, height: 2160, faces: "present" }
@@ -95,6 +96,14 @@ describe("clip measure job", () => {
     await settle()
     await expect(job.poll(URL)).resolves.toEqual({ status: "failed", code: "no-picture", message: "This file has no picture." })
     expect(JSON.parse(store.get(clipJobMarkerKey(URL))!)).toMatchObject({ status: "failed" })
+  })
+
+  it("holds a measurement the server could not run with its own code, so a poll reads the busy answer (never `running`, never `unreadable`)", async () => {
+    const { d } = deps({ measure: vi.fn(async () => { throw new ClipMeasureError("unavailable", PROBE_UNAVAILABLE.message) }) })
+    const job = createClipMeasureJob(d)
+    await job.start(URL)
+    await settle()
+    await expect(job.poll(URL)).resolves.toEqual({ status: "failed", code: "unavailable", message: PROBE_UNAVAILABLE.message })
   })
 
   it("turns an unexpected error into a plain sentence, not the raw error", async () => {

@@ -1,8 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { hasUrlParserHazard } from "@nodaro/shared/video"
-import { isOurCdnUrl } from "../../lib/cdn-host.js"
 import { editorAgentFeatureOn } from "../../lib/config.js"
+import { isOwnStorageAddress } from "../../lib/own-storage-address.js"
 import { isMissingTableError } from "../../lib/postgrest-errors.js"
 import { readProject } from "../lib/editor-projects/rows.js"
 import { sendRefusal, tabErrorOf } from "../lib/editor-agent/errors.js"
@@ -33,10 +32,11 @@ import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { editorAgentSessions, type SessionStore, type SessionView } from "../lib/editor-agent/sessions.js"
 import { runsOn } from "../lib/editor-agent/run-kinds.js"
 import { editorAgentRuns, type RunStore } from "../lib/editor-agent/run-store.js"
-import { showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
+import { EDITOR_ID_PATTERN, showArgs, showBudgetMs } from "../lib/editor-agent/show.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
 import { versionExists } from "../lib/editor-agent/project-reads.js"
 import { sessionVersionNumber, sessionVersionView } from "../lib/editor-agent/session-version.js"
+import { shownMediaAdds } from "../lib/editor-agent/media-adds-shown.js"
 
 /**
  * The agent's side of an editor agent session (Cloud), reached ONLY by the
@@ -117,26 +117,8 @@ const createBody = z
 /** Where project reads are on: a session may be opened on a version of its project (`session-version.ts`). */
 const createBodyWithVersion = createBody.extend({ version: sessionVersionNumber.optional() }).strict()
 const closeBody = z.object({}).strict()
-
-/**
- * A file of this deployment's own storage, over https: the tab fetches what it
- * is told to add, and an agent may only name the caller's own stored files
- * (the MCP tool resolves each asset id as the caller). No credentials in the
- * address, no address two URL parsers read differently, and no transform of
- * the content network (`/cdn-cgi/…`, which can name another source).
- */
-function isOwnStorageAddress(url: string): boolean {
-  if (hasUrlParserHazard(url)) return false
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return false
-  }
-  if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return false
-  if (/\/cdn-cgi\//i.test(parsed.pathname)) return false
-  return isOurCdnUrl(url, process.env.R2_PUBLIC_URL ?? "", process.env.R2_PUBLIC_FALLBACK_DOMAIN ?? "")
-}
+/** What opening and closing a session take: read by the guard that no operation reaches a tab unchecked (`op-addresses-guard.test.ts`). */
+export const AGENT_SESSION_BODIES = [createBodyWithVersion, closeBody] as const
 
 const agent = agentArg
 const label = labelArg
@@ -157,7 +139,9 @@ const COMMANDS = [
               z
                 .object({
                   assetId: z.string().min(1).max(64),
-                  url: z.string().url().max(2_048).refine(isOwnStorageAddress, "a file of this deployment's own storage, over https"),
+                  // The tab fetches what it is told to add: a file of this deployment's own storage (lib/own-storage-address.ts),
+                  // which the MCP tool resolved as the caller to the caller's own stored asset.
+                  url: z.string().url().max(2_048).refine((url) => isOwnStorageAddress(url), "a file of this deployment's own storage, over https"),
                   mime: z.string().regex(/^(image|video|audio)\/[A-Za-z0-9.+-]{1,100}$/),
                   // A name the agent gives is refused unless it can be shown as written; the stored file's own never is (`filesForTab`).
                   ...addedFileNaming,
@@ -168,7 +152,8 @@ const COMMANDS = [
             .min(1)
             .max(MAX_ADD_ITEMS),
           place: z
-            .object({ atSeconds: z.number().finite().min(0), trackId: z.string().min(1).max(64).optional(), newTrack: z.enum(["above", "below"]).optional() })
+            // The tab writes `trackId` into the placement it makes: a track id of the editor's, never anything else.
+            .object({ atSeconds: z.number().finite().min(0), trackId: z.string().max(64).regex(EDITOR_ID_PATTERN).optional(), newTrack: z.enum(["above", "below"]).optional() })
             .strict()
             .optional(),
           label: label.default("Add media"),
@@ -191,6 +176,8 @@ const COMMANDS = [
     .strict(),
 ] as const
 const commandBody = z.discriminatedUnion("kind", [...COMMANDS, z.object({ kind: z.literal("show"), args: showArgs }).strict()])
+/** Every command an agent may send a tab, as the route reads it: read by the guard that no operation reaches a tab unchecked (`op-addresses-guard.test.ts`). */
+export const AGENT_COMMAND_BODY = commandBody
 /** Where crews are off there is no show: a show is refused as any kind the route does not know (400), as before shows existed. */
 const commandBodyWithoutShow = z.discriminatedUnion("kind", [...COMMANDS])
 
@@ -288,7 +275,8 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       // Where crews are off the view names none (one declared before they were turned off included).
       // Where projects are on, a session opened on a version names it and what the person chose.
       const versionShown = withProjects ? sessionVersionView(record) : null
-      const shown = { ...(crewOn ? view : withoutCrew(view)), ...(versionShown ? { version: versionShown } : {}) }
+      // The tab's media reports reach the agent only as known codes and checked ids (media-adds-shown.ts).
+      const shown = { ...(crewOn ? view : withoutCrew(view)), mediaAdds: shownMediaAdds(view.mediaAdds), ...(versionShown ? { version: versionShown } : {}) }
       if (!withRuns) return reply.header("cache-control", "no-store").send(shown)
       // Where runs are on: the session's newest run (still named the hour an ended session is kept), and whether the person's own run is on.
       const { newest, personRun } = await runs().sessionRuns(record.sessionId, { afterEnd: record.state === "ended" })

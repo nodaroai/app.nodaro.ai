@@ -299,6 +299,16 @@ export const EDITOR_AGENT_ERRORS = {
     next: fixed("Call get_editor_session until the item says added, then place it."),
     fromTab: true,
   },
+  // The panel's own reading of a batch's operations, behind the server's (`op-addresses.ts`): what a server that let one through hears.
+  address_in_operation: {
+    status: 422,
+    message: (d) =>
+      `Operation ${num(d.index) ?? "?"} carries an address, a link or a file path, which the editor tab does not take. Nothing was applied.`,
+    next: fixed(
+      "Media come in only through the editor's media: add a file with editor_add_media, then place it with placeMedia or addClip by its id. Send the batch again without the address.",
+    ),
+    fromTab: true,
+  },
   nothing_to_undo: {
     status: 409,
     message: fixed("This agent has no batch left to undo in this session."),

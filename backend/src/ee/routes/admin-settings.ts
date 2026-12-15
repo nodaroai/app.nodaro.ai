@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
-import { invalidateSettingsCache } from "../../lib/app-settings.js"
+import { VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY, invalidateSettingsCache } from "../../lib/app-settings.js"
 import { invalidateConsentConfigCache } from "../lib/consent-config.js"
 import { WELCOME_OFFER_ENABLED_KEY, invalidateWelcomeOfferConfigCache } from "../lib/welcome-offer-config.js"
 import { invalidateSignupGrantConfigCache } from "../lib/signup-grant-config.js"
@@ -40,6 +40,9 @@ const DEDICATED_SETTING_ROUTES: Readonly<Record<string, string>> = Object.freeze
   [PROVIDER_SAFETY_OVERRIDES_KEY]: "PUT /v1/admin/provider-safety",
   // Set by the content check's save alone, and never cleared.
   [CONTENT_CHECK_REPLACEMENTS_KEY]: "PUT /v1/admin/content-check/settings",
+  // A row with one malformed entry reads as never saved (every switch off): saved validated, both together.
+  [VIDEO_ROUTE_TASK_TYPES_KEY]: "PUT /v1/admin/video-routes/switches",
+  [VIDEO_ROUTE_RETRY_KEY]: "PUT /v1/admin/video-routes/switches",
 })
 
 /**
@@ -263,7 +266,10 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       }
     }
 
-    if (key === "consent_enabled" || key === WELCOME_OFFER_ENABLED_KEY || key === SITE_STEPS_UNIQUE_PERIODS_KEY) {
+    // `metered_sweep_return_unknown_cost` (lib/app-settings.ts
+    // METERED_SWEEP_RETURN_UNKNOWN_COST_KEY): read as on only when `true` is
+    // stored, so a typo would silently stay off; refused here instead.
+    if (key === "consent_enabled" || key === WELCOME_OFFER_ENABLED_KEY || key === SITE_STEPS_UNIQUE_PERIODS_KEY || key === "metered_sweep_return_unknown_cost") {
       if (typeof value !== "boolean") {
         return reply.status(400).send({
           error: { code: "validation_error", message: `${key} must be a boolean` },

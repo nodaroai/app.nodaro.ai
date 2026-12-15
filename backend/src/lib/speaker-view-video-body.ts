@@ -27,7 +27,7 @@ import {
   speakerViewVideoEdit,
   speakerViewVideoTranscriptIssue,
 } from "@nodaro/render-rules"
-import { ClipMeasureError, type MeasureClipOptions, type MeasuredClip } from "./clip-measure.js"
+import { ClipMeasureError, clipMeasureRefusalOf, type MeasureClipOptions, type MeasuredClip } from "./clip-measure.js"
 import { safeUrlSchema } from "./url-validator.js"
 
 export interface SpeakerViewVideoRefusal {
@@ -117,7 +117,11 @@ export async function speakerViewVideoFinish(
   try {
     clip = await (opts ? measure(pending.url, opts) : measure(pending.url))
   } catch (err) {
-    if (err instanceof ClipMeasureError) return refuse(422, err.code === "too-large" ? "video_too_large" : "video_unreadable", err.message)
+    if (err instanceof ClipMeasureError) {
+      // The one mapping every clip-measuring route gives: a read the server could not run is the retryable 503.
+      const refusal = clipMeasureRefusalOf(err.code)
+      return refuse(refusal.status, refusal.code, err.message)
+    }
     throw err
   }
   const built = speakerViewVideoEdit({ url: pending.url, clip, transcript: pending.transcript, targetAspect: pending.targetAspect })

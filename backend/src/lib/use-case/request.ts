@@ -25,7 +25,7 @@ import {
   type UseCaseSources,
 } from "@nodaro/render-rules"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
-import { isRetryableProbeRefusal, probeLinkRefusal } from "../../providers/video/probe-guard.js"
+import { PROBE_UNAVAILABLE, isRetryableProbeRefusal, probeLinkRefusal } from "../../providers/video/probe-guard.js"
 import { ClipMeasureError, type MeasuredClip } from "../clip-measure.js"
 import { readUseCaseStreams, type StreamsRead, type TransientProbeRefusal } from "./probe-streams.js"
 import type { UseCaseBody } from "./bodies.js"
@@ -71,7 +71,8 @@ export type PreparedUseCase =
  * recording per hour), behind the start limit. Null is "not measured": no
  * shape refusal here — the estimate quotes, the run's Speaker View refuses.
  * A `ClipMeasureError` is the recording's refusal (`media_unreadable`), or a
- * retryable 503 when what failed was not the file's own (its `cause`).
+ * retryable 503 when what failed was not the file's own (its `cause`, or its
+ * code `unavailable`: a read the server could not run).
  */
 export interface PrepareUseCaseOptions {
   readonly measureWholeClip: (url: string) => Promise<MeasuredClip | null>
@@ -276,6 +277,9 @@ async function wholeClipRefusal(
     clip = await measure(url)
   } catch (err) {
     if (err instanceof ClipMeasureError) {
+      // A read the server could not run (it may carry no cause to read: a packet scan it could not start): a retryable 503.
+      // Its sentence is the measurement's own, worded by why (`probeUnavailableFor`: the busy sentence for a server short of processes or threads).
+      if (err.code === "unavailable") return unavailable({ code: PROBE_UNAVAILABLE.code, message: `The recording: ${err.message}` })
       // A download or a read that failed for now (its cause, decided 2026-11-17): a retryable 503, never "the file".
       const forNow = probeLinkRefusal(err.cause)
       if (forNow && isRetryableProbeRefusal(forNow)) return unavailable({ code: forNow.code, message: `The recording: ${forNow.message}` })

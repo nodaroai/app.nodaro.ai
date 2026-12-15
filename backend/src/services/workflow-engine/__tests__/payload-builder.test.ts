@@ -1378,7 +1378,23 @@ describe("buildPayload", () => {
       const result = buildPayload(n, jobId, inputs)
       expect(result.jobName).toBe("extend-video")
       expect(result.payload.kieTaskId).toBe("task-1")
-      expect(result.payload.model).toBe("fast")
+      // A node saved on the retired fast tier runs on Lite, priced on VEO Extend's one row.
+      expect(result.payload.model).toBe("lite")
+      expect(result.modelIdentifier).toBe("veo-extend")
+    })
+
+    // The same table as the route's (extend-video-veo-lite.test.ts): a tier it
+    // knows runs as Lite on both paths; an unknown value, which the route
+    // refuses at the request, still runs as Lite here, since a saved node has
+    // no tier to choose and no menu left to repair it with.
+    it.each([
+      undefined, null, "", "   ", "lite", "LITE", "fast", "quality", "  Quality ",
+      "ultra", "veo3_lite", 3, true, { tier: "lite" }, ["lite"],
+    ])("extend-video on VEO, stored tier %j: Lite, on the one veo-extend row", (model) => {
+      const n = node("n1", "extend-video", { provider: "veo-extend", ...(model !== undefined ? { model } : {}) })
+      const result = buildPayload(n, jobId, { kieTaskId: "task-1" })
+      expect(result.payload.model).toBe("lite")
+      expect(result.modelIdentifier).toBe("veo-extend")
     })
 
     it.each([

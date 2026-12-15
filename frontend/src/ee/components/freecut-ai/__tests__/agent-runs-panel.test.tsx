@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 /**
  * The panel's side of an agent's Edit with AI run, through its run port: the
@@ -129,10 +129,18 @@ async function quoted(port: RunPort, plan: { steps: string[] } = { steps: ["paus
   }
 }
 
+/** The person presses something in the panel (before any dialog opens): they are at work in it. */
+function personInPanel() {
+  fireEvent.pointerDown(document.body, { pointerId: 9 })
+  fireEvent.pointerUp(document.body, { pointerId: 9 })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(run, { calls: [], question: false, hold: false, release: null })
   trust.untrusted = false
+  // Each test starts with the person not yet at work in the panel (its window has not had the focus since).
+  fireEvent.blur(window)
 })
 afterEach(() => vi.useRealTimers())
 
@@ -199,7 +207,8 @@ describe("an agent's Edit with AI run in the panel", () => {
     expect(answer).toEqual({ ok: true, value: { state: "awaiting_person" } })
     const dialog = await screen.findByRole("dialog")
     expect(dialog).toHaveTextContent("Example Desktop asks to run Edit with AI on your video")
-    expect(screen.getByRole("button", { name: "Not now" })).toHaveFocus()
+    // The focus is on the dialog itself, never on Not now or Allow: a stray Space or Enter presses nothing.
+    expect(dialog.firstElementChild).toHaveFocus()
     const allow = screen.getByRole("button", { name: "Allow" })
     expect(allow).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(allow)
@@ -210,7 +219,7 @@ describe("an agent's Edit with AI run in the panel", () => {
     fireEvent.keyDown(allow, { key: "Enter" })
     fireEvent.keyUp(allow, { key: "Enter" })
     expect(server.limit).not.toHaveBeenCalled()
-    // Enter starts the wait over, as every key but Tab, Shift and an armed Space does.
+    // Enter starts the wait over, as every key but Tab, a modifier alone and an armed Space does.
     expect(allow).toHaveAttribute("aria-disabled", "true")
     await waitFor(() => expect(allow).toHaveAttribute("aria-disabled", "false"), { timeout: 2_000 })
     await act(async () => {
@@ -293,6 +302,7 @@ describe("a waiting run's dialog", () => {
     const quote = await quoted(port)
     const runOf = (runId: string): WaitingRun => ({ runId, quote, limit: { set: true, credits: 10, spent: 5, left: 5 }, clientName: "Example Desktop", start: () => {} })
     const onAllow = vi.fn(async () => null)
+    personInPanel()
     const view = render(waitingDialogOf(runOf(RUN), port, onAllow, () => {}))
     const allowOf = () => within(view.container).getByRole("button", { name: "Allow" })
     await waitFor(() => expect(allowOf()).toHaveAttribute("aria-disabled", "false"), { timeout: 2_000 })
@@ -430,10 +440,11 @@ describe("the session's spending limit, shown in the panel", () => {
 })
 
 describe("the dialog asking the person to allow a limit", () => {
-  const open = async (plan?: { steps: string[]; picture?: { instruction: string; what?: string } }) => {
+  const open = async (plan?: { steps: string[]; musicStyle?: string; picture?: { instruction: string; what?: string } }) => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
     const env = setup()
     await waitFor(() => expect(env.port.controls()).not.toBeNull())
+    personInPanel()
     const quote = await quoted(env.port, plan)
     await env.port.controls()!.start({ runId: RUN, quote, awaitingPerson: true, limit: { set: true, credits: 10, spent: 5, left: 5 } })
     await screen.findByRole("dialog")
@@ -508,10 +519,12 @@ describe("the dialog asking the person to allow a limit", () => {
     act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
-  // The person's Tab from Not now to Allow (the browser moves the focus as the Tab's default action).
+  // The person's Tab from Not now to Allow (the dialog moves the focus on every Tab itself).
   const tabToAllow = (allow: HTMLElement) => {
-    fireEvent.keyDown(screen.getByRole("button", { name: "Not now" }), { key: "Tab" })
-    act(() => allow.focus())
+    const notNow = screen.getByRole("button", { name: "Not now" })
+    act(() => notNow.focus())
+    fireEvent.keyDown(notNow, { key: "Tab" })
+    expect(allow).toHaveFocus()
   }
 
   it("never allows on letting go of a press held from before Allow works, though Allow turned on during the hold", async () => {
@@ -607,7 +620,7 @@ describe("the dialog asking the person to allow a limit", () => {
     const { allow, server } = await open()
     await steadied(allow)
     await act(async () => {
-      fireEvent.pointerDown(allow, { pointerType: "touch" })
+      fireEvent.pointerDown(allow, { pointerType: "touch", pointerId: 1 })
       pointerRelease(allow)
     })
     expect(server.limit).toHaveBeenCalledWith(65, RUN)
@@ -729,7 +742,7 @@ describe("the dialog asking the person to allow a limit", () => {
     expect(server.limit).toHaveBeenCalledWith(65, RUN)
   })
 
-  it("never allows typing on Allow: the focus came to it before Allow worked, and every key but Tab and Shift starts the wait over", async () => {
+  it("never allows typing on Allow: the focus came to it before Allow worked, and every key but Tab starts the wait over", async () => {
     const { allow, server } = await open()
     // Tab, meant for the person's own form, before Allow works: the focus comes to Allow.
     fireEvent.keyDown(screen.getByRole("button", { name: "Not now" }), { key: "Tab" })
@@ -986,15 +999,16 @@ describe("the dialog asking the person to allow a limit", () => {
       await new Promise((resolve) => setTimeout(resolve, 700))
     })
     expect(allow).toHaveAttribute("aria-disabled", "true")
+    // The focus back with no blur seen (a focus event would start a new period, in which only their next input counts).
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
-    fireEvent.focus(window)
+    act(() => port.layoutChanged())
     await steadied(allow)
   })
 
   it("forgets a key or a pointer whose release was never seen once the window lost and regained the focus", async () => {
     const { allow, server } = await open()
-    // Meta held as the person switched away (Cmd+Tab): its release is never seen.
-    fireEvent.keyDown(document.body, { key: "Meta", code: "MetaLeft" })
+    // A key held as the person switched away: its release is never seen.
+    fireEvent.keyDown(document.body, { key: "a", code: "KeyA" })
     // A pointer pressed elsewhere whose release is never seen either.
     fireEvent.pointerDown(document.body, { pointerId: 4 })
     await steadied(allow)
@@ -1002,6 +1016,11 @@ describe("the dialog asking the person to allow a limit", () => {
     expect(server.limit).not.toHaveBeenCalled()
     fireEvent.blur(window)
     fireEvent.focus(window)
+    // Back in the panel, the person presses a key in it again (a focus alone is not them).
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "Tab", code: "Tab" })
+      fireEvent.keyUp(document.body, { key: "Tab", code: "Tab" })
+    })
     await steadied(allow)
     await act(async () => noPointerClick(allow))
     expect(server.limit).toHaveBeenCalledWith(65, RUN)
@@ -1031,6 +1050,25 @@ describe("the dialog asking the person to allow a limit", () => {
       fireEvent.click(allow, { detail: 1 })
     })
     expect(server.limit).not.toHaveBeenCalled()
+  })
+
+  it("never lets a ready period found under the old amount begin in the moment the amount changes: a press on Allow then is refused", async () => {
+    const { allow, server } = await open()
+    await steadied(allow)
+    fireEvent.click(screen.getAllByRole("radio")[1]!)
+    await act(async () => {
+      fireEvent.pointerDown(allow, { pointerId: 3 })
+      fireEvent.pointerUp(allow, { pointerId: 3 })
+      fireEvent.click(allow, { detail: 1 })
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    await steadied(allow)
+    await act(async () => {
+      fireEvent.pointerDown(allow, { pointerId: 4 })
+      fireEvent.pointerUp(allow, { pointerId: 4 })
+      fireEvent.click(allow, { detail: 1 })
+    })
+    expect(server.limit).toHaveBeenCalledTimes(1)
   })
 
   it("after a limit too low or one not set, Allow does not work in the moment the dialog changes, nor until it has waited again", async () => {
@@ -1211,7 +1249,8 @@ describe("the dialog asking the person to allow a limit", () => {
     const items = Array.from(dialog.querySelectorAll<HTMLElement>("button, input"))
     items.at(-1)!.focus()
     fireEvent.keyDown(document, { key: "Tab" })
-    expect(document.activeElement).toBe(items[0])
+    // Round to the first stop: the part of the card that scrolls, named by the dialog's title.
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: /asks to run Edit with AI/ }))
     fireEvent.keyDown(document, { key: "Escape" })
     expect(screen.queryByRole("dialog")).toBeNull()
     await waitFor(() => expect(server.report).toHaveBeenCalledWith(RUN, expect.objectContaining({ state: "declined" })))
@@ -1237,5 +1276,716 @@ describe("the dialog asking the person to allow a limit", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
     await waitFor(() => expect(server.report).toHaveBeenCalledWith(RUN, expect.objectContaining({ state: "declined" })))
     run.release?.()
+  })
+  const cardOf = () => screen.getByRole("dialog").firstElementChild as HTMLElement
+  const wait = (ms: number) =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms))
+    })
+  // One browser's tap: its pointerdown and pointerup are the finger's (id 0), the click that follows names a mouse (id 1).
+  const fingerDown = (el: HTMLElement, pointerId = 0) => fireEvent.pointerDown(el, { pointerId, pointerType: "touch" })
+  const fingerUp = (el: HTMLElement, pointerId = 0, init: PointerEventInit = {}) => fireEvent.pointerUp(el, { pointerId, pointerType: "touch", ...init })
+  const tapClick = (el: HTMLElement) => fireEvent(el, new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerId: 1, pointerType: "mouse" }))
+
+  it("allows a tap on Allow once it works whose click names another pointer than its press (one browser's way)", async () => {
+    const { allow, server } = await open()
+    await steadied(allow)
+    await act(async () => {
+      fingerDown(allow)
+      fingerUp(allow)
+      tapClick(allow)
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("never allows such a tap pressed before Allow worked, let go off Allow, or with another pointer, click or key between its release and its click", async () => {
+    const { allow, port, server } = await open()
+    // Pressed before Allow worked, let go once it works.
+    fingerDown(allow)
+    await steadied(allow)
+    await act(async () => {
+      fingerUp(allow)
+      tapClick(allow)
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    act(() => port.layoutChanged())
+    await steadied(allow)
+    // Let go on something else.
+    await act(async () => {
+      fingerDown(allow)
+      fingerUp(screen.getByRole("button", { name: "Not now" }))
+      tapClick(allow)
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    // A finger is held to the element it pressed: let go over something else there, it is not let go on Allow.
+    const cover = document.createElement("div")
+    document.body.appendChild(cover)
+    document.elementFromPoint = ((x: number) => (x === 999 ? cover : allow)) as typeof document.elementFromPoint
+    try {
+      await act(async () => {
+        fingerDown(allow)
+        fingerUp(allow, 0, { clientX: 999, clientY: 0 })
+        tapClick(allow)
+      })
+      expect(server.limit).not.toHaveBeenCalled()
+    } finally {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint
+      cover.remove()
+    }
+    // Another pointer let go between the finger's release and its click.
+    await act(async () => {
+      fingerDown(allow)
+      fingerUp(allow)
+      fireEvent.pointerUp(allow, { pointerId: 5 })
+      tapClick(allow)
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    // A click elsewhere between them (the click that follows is not the next thing after the release).
+    await act(async () => {
+      fingerDown(allow)
+      fingerUp(allow)
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("heading"), { detail: 0 })
+      tapClick(allow)
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    // A key between them.
+    await act(async () => {
+      fingerDown(allow)
+      fingerUp(allow)
+      fireEvent.keyDown(allow, { key: "Tab" })
+      tapClick(allow)
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    // Still working all along: the tap itself, with nothing between, allows.
+    expect(allow).toHaveAttribute("aria-disabled", "false")
+    await act(async () => {
+      fingerDown(allow)
+      fingerUp(allow)
+      tapClick(allow)
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("puts the focus on the dialog itself, so a stray Space or Enter presses nothing, before or after Allow works", async () => {
+    const { allow, server } = await open()
+    const card = cardOf()
+    expect(card).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Not now" })).not.toHaveFocus()
+    for (const key of [" ", "Enter"]) {
+      fireEvent.keyDown(card, { key })
+      fireEvent.keyUp(card, { key })
+    }
+    await steadied(allow)
+    for (const key of [" ", "Enter"]) {
+      fireEvent.keyDown(card, { key })
+      fireEvent.keyUp(card, { key })
+    }
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expect(server.limit).not.toHaveBeenCalled()
+    expect(server.report).not.toHaveBeenCalledWith(RUN, expect.objectContaining({ state: "declined" }))
+  })
+
+  it("keeps the app's name, the price and both buttons reachable however long the agent's texts are, and sets those texts off as the app's words", async () => {
+    await open({ steps: ["music", "picture"], musicStyle: "M".repeat(200), picture: { instruction: "P".repeat(300), what: "the sky" } })
+    const dialog = screen.getByRole("dialog")
+    // Centred only while it fits: a card taller than the panel starts at its top, where it scrolls from.
+    expect(cardOf().className.split(/\s+/)).toContain("m-auto")
+    expect(dialog.className.split(/\s+/)).not.toEqual(expect.arrayContaining(["items-center"]))
+    expect(dialog.className.split(/\s+/)).not.toEqual(expect.arrayContaining(["justify-center"]))
+    expect(dialog.className.split(/\s+/)).toContain("overflow-y-auto")
+    // A name with no spaces breaks anywhere rather than running out of the card.
+    expect(within(screen.getByRole("dialog")).getByRole("heading").querySelector("span")!.className).toContain("[overflow-wrap:anywhere]")
+    // The agent's texts: each in its own block labelled as the app's words, a few lines shown, the rest scrolled inside it.
+    // Each block has a name of its own that begins with the caption shown and says which text it holds.
+    // All but the card's foot scrolls inside the card, reachable by keyboard and named by the dialog's title; the foot
+    // (both buttons and the line under them) stays in place below it.
+    const scrolls = screen.getByRole("region", { name: /asks to run Edit with AI/ })
+    expect(scrolls.className.split(/\s+/)).toEqual(expect.arrayContaining(["overflow-y-auto", "min-h-24", "shrink"]))
+    expect(scrolls).toHaveAttribute("tabindex", "0")
+    expect(scrolls).toContainElement(within(dialog).getByRole("heading"))
+    for (const button of within(dialog).getAllByRole("button")) expect(scrolls).not.toContainElement(button)
+    expect(cardOf().lastElementChild).toContainElement(screen.getByRole("button", { name: "Allow" }))
+    // The card is at most the panel's height, so the foot stays on screen; never so short that what scrolls has no room.
+    expect(cardOf().className.split(/\s+/)).toContain("max-h-[max(100%,16rem)]")
+    expect(cardOf().lastElementChild!.className.split(/\s+/)).toContain("shrink-0")
+    const words = within(dialog).getAllByRole("region").filter((r) => r !== scrolls)
+    expect(words.map((w) => w.getAttribute("aria-label"))).toEqual(["The app wrote: music", "The app wrote: change in the picture"])
+    expect(screen.getByRole("region", { name: "The app wrote: music" }).textContent).toBe("M".repeat(200))
+    expect(screen.getByRole("region", { name: "The app wrote: change in the picture" }).textContent).toBe("P".repeat(300))
+    const captions = [...dialog.querySelectorAll("figcaption")]
+    expect(captions.map((c) => c.textContent)).toEqual(["The app wrote:", "The app wrote:"])
+    for (const block of words) {
+      expect(block.className.split(/\s+/)).toEqual(expect.arrayContaining(["max-h-12", "overflow-y-auto", "[overflow-wrap:anywhere]"]))
+      // Reachable by keyboard to scroll it.
+      expect(block).toHaveAttribute("tabindex", "0")
+      expect(block.querySelector("blockquote")).not.toBeNull()
+    }
+  })
+
+  it("moves a focus that came to Allow before it worked off Allow as it begins to work, says it works, and one Tab brings the focus back as a fresh arrival", async () => {
+    const { allow, server } = await open()
+    const said = within(screen.getByRole("dialog")).getAllByRole("status").find((el) => el.getAttribute("aria-live") === "polite")!
+    const notNow = screen.getByRole("button", { name: "Not now" })
+    // Tab before Allow works: the focus comes to Allow.
+    act(() => notNow.focus())
+    fireEvent.keyDown(notNow, { key: "Tab" })
+    expect(allow).toHaveFocus()
+    expect(said).toHaveTextContent("")
+    await steadied(allow)
+    // As it begins to work, the focus leaves Allow for the dialog itself (the ring visibly leaves Allow), and it is said.
+    expect(allow).not.toHaveFocus()
+    expect(cardOf()).toHaveFocus()
+    expect(said).toHaveTextContent("Allow is ready")
+    // Space now presses nothing, and the wait starts over (and is said again as it ends).
+    await act(async () => {
+      fireEvent.keyDown(cardOf(), { key: " " })
+      fireEvent.keyUp(cardOf(), { key: " " })
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    expect(said).toHaveTextContent("")
+    await steadied(allow)
+    expect(said).toHaveTextContent("Allow is ready")
+    // One Tab brings the focus back to Allow, as the person's own arrival in this ready period: Space allows.
+    fireEvent.keyDown(cardOf(), { key: "Tab" })
+    expect(allow).toHaveFocus()
+    await act(async () => {
+      fireEvent.keyDown(allow, { key: " " })
+      spaceUp(allow)
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("moves the focus itself on every Tab and Shift+Tab, among its own controls in order (a radio group is one stop), so no browser's Tab leaves it", async () => {
+    const { allow } = await open()
+    const scrolls = screen.getByRole("region", { name: /asks to run Edit with AI/ })
+    const notNow = screen.getByRole("button", { name: "Not now" })
+    const radios = screen.getAllByRole("radio")
+    const typed = screen.getByLabelText(/Or type a limit/)
+    const tab = (shiftKey = false) => {
+      const at = document.activeElement as HTMLElement
+      const event = createEvent.keyDown(at, { key: "Tab", shiftKey })
+      fireEvent(at, event)
+      return event.defaultPrevented
+    }
+    expect(cardOf()).toHaveFocus()
+    // In the order they are seen: the part that scrolls, its controls, then the foot.
+    for (const next of [scrolls, radios[0]!, typed, notNow, allow, scrolls]) {
+      // Where one browser's Tab skips buttons and leaves the dialog for the page.
+      expect(tab()).toBe(true)
+      expect(next).toHaveFocus()
+    }
+    // Backwards: from the first stop to the dialog itself, and from the dialog itself to the first stop.
+    expect(tab(true)).toBe(true)
+    expect(cardOf()).toHaveFocus()
+    expect(tab(true)).toBe(true)
+    expect(scrolls).toHaveFocus()
+    act(() => allow.focus())
+    expect(tab(true)).toBe(true)
+    expect(notNow).toHaveFocus()
+    expect(tab(true)).toBe(true)
+    expect(typed).toHaveFocus()
+    // Control+Tab and Command+Tab are the browser's own: left alone.
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+      const event = createEvent.keyDown(notNow, { key: "Tab", ...mod })
+      act(() => notNow.focus())
+      fireEvent(notNow, event)
+      expect(event.defaultPrevented).toBe(false)
+      expect(notNow).toHaveFocus()
+    }
+    // The checked radio is the group's stop.
+    act(() => radios[2]!.click())
+    act(() => notNow.focus())
+    tab(true)
+    tab(true)
+    expect(radios[2]).toHaveFocus()
+  })
+
+  it("never brings the focus to Allow backwards: no run of Shift+Tab from anywhere reaches it, so Shift+Tab then Space never allows; Tab on to Allow then Space does", async () => {
+    const { allow, server } = await open()
+    const scrolls = screen.getByRole("region", { name: /asks to run Edit with AI/ })
+    const shiftTabs = () => {
+      for (let i = 0; i < 12; i++) {
+        fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true })
+        expect(allow).not.toHaveFocus()
+      }
+    }
+    // From each control and from the dialog itself.
+    for (const from of [cardOf(), scrolls, screen.getAllByRole("radio")[0]!, screen.getByLabelText(/Or type a limit/), screen.getByRole("button", { name: "Not now" }), allow]) {
+      act(() => from.focus())
+      shiftTabs()
+    }
+    // From the dialog itself as Allow begins to work with the focus on it (moved off it, its Tab brings it back).
+    act(() => allow.focus())
+    await steadied(allow)
+    expect(cardOf()).toHaveFocus()
+    shiftTabs()
+    // Shift+Tab then Space from the dialog itself: the focus is on the part that scrolls, never Allow.
+    act(() => cardOf().focus())
+    fireEvent.keyDown(cardOf(), { key: "Tab", shiftKey: true })
+    expect(scrolls).toHaveFocus()
+    await act(async () => {
+      fireEvent.keyDown(scrolls, { key: " " })
+      spaceUp(scrolls)
+    })
+    expect(server.limit).not.toHaveBeenCalled()
+    // Forwards past the other controls to Allow, then Space: allowed.
+    await steadied(allow)
+    expect(scrolls).toHaveFocus()
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(document.activeElement!, { key: "Tab" })
+    expect(allow).toHaveFocus()
+    await act(async () => {
+      fireEvent.keyDown(allow, { key: " " })
+      spaceUp(allow)
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("reads a modifier alone as nothing: it never starts the wait over, and one held from before does not refuse a screen reader's click", async () => {
+    const { allow, port, server } = await open()
+    await steadied(allow)
+    fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft", ctrlKey: true })
+    expect(allow).toHaveAttribute("aria-disabled", "false")
+    fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" })
+    // Held from before the wait started over, and still held as a screen reader activates Allow (Control+Option+Space).
+    act(() => port.layoutChanged())
+    fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft", ctrlKey: true })
+    fireEvent.keyDown(document.body, { key: "Alt", code: "AltLeft", ctrlKey: true, altKey: true })
+    await steadied(allow)
+    // Let go just as the screen reader's click comes: a modifier let go is no key from before either.
+    await act(async () => {
+      fireEvent.keyUp(document.body, { key: "Alt", code: "AltLeft" })
+      fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" })
+      noPointerClick(allow)
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("allows Space after Option+Tab brought the focus to Allow once it works (a screen reader's way)", async () => {
+    const { allow, server } = await open()
+    const notNow = screen.getByRole("button", { name: "Not now" })
+    act(() => notNow.focus())
+    await steadied(allow)
+    fireEvent.keyDown(notNow, { key: "Alt", code: "AltLeft", altKey: true })
+    fireEvent.keyDown(notNow, { key: "Tab", code: "Tab", altKey: true })
+    expect(allow).toHaveFocus()
+    fireEvent.keyUp(allow, { key: "Tab", code: "Tab", altKey: true })
+    fireEvent.keyUp(allow, { key: "Alt", code: "AltLeft" })
+    await act(async () => {
+      fireEvent.keyDown(allow, { key: " " })
+      spaceUp(allow)
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("never arms on a modifier alone, and a click made with a modifier held follows the usual rules", async () => {
+    const { allow, port, server } = await open()
+    // A key from before still down: an activation with nothing armed is refused while it is.
+    act(() => port.layoutChanged())
+    fireEvent.keyDown(document.body, { key: "a", code: "KeyA" })
+    await steadied(allow)
+    tabToAllow(allow)
+    for (const key of ["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"]) {
+      fireEvent.keyDown(allow, { key })
+      fireEvent.keyUp(allow, { key })
+    }
+    await act(async () => noPointerClick(allow))
+    expect(server.limit).not.toHaveBeenCalled()
+    expect(allow).toHaveAttribute("aria-disabled", "false")
+    fireEvent.keyUp(document.body, { key: "a", code: "KeyA" })
+    await tick()
+    // A press on Allow with Shift held is a press like any other.
+    fireEvent.keyDown(document.body, { key: "Shift", code: "ShiftLeft", shiftKey: true })
+    await act(async () => {
+      fireEvent.pointerDown(allow, { pointerId: 1, shiftKey: true })
+      fireEvent.pointerUp(allow, { pointerId: 1, shiftKey: true })
+      fireEvent.click(allow, { detail: 1, shiftKey: true })
+    })
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("is hidden whenever it is not open, and Allow neither works nor allows once the dialog is no longer open", async () => {
+    const { allow, server } = await open()
+    const dialog = screen.getByRole("dialog")
+    const classes = dialog.className.split(/\s+/)
+    expect(classes).toContain("open:flex")
+    expect(classes).not.toContain("flex")
+    await steadied(allow)
+    // Closed by the browser, its close event not yet come.
+    act(() => dialog.removeAttribute("open"))
+    await act(async () => pointerClick(allow))
+    expect(server.limit).not.toHaveBeenCalled()
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+    await wait(700)
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("does not work while the dialog is open but not modal, where the browser has modal dialogs", async () => {
+    const real = Element.prototype.matches
+    const showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "")
+      this.dataset.modal = "1"
+    })
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", { value: showModal, configurable: true })
+    const matches = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+      return selector === ":modal" ? (this as HTMLElement).dataset.modal === "1" : real.call(this, selector)
+    })
+    try {
+      const { allow, port, server } = await open()
+      expect(showModal).toHaveBeenCalledTimes(1)
+      await steadied(allow)
+      // No longer modal (the browser took it out of its top layer): refused, and it does not work again.
+      const dialog = screen.getByRole("dialog")
+      act(() => {
+        delete dialog.dataset.modal
+      })
+      await act(async () => pointerClick(allow))
+      expect(server.limit).not.toHaveBeenCalled()
+      act(() => port.layoutChanged())
+      await wait(700)
+      expect(allow).toHaveAttribute("aria-disabled", "true")
+    } finally {
+      matches.mockRestore()
+      delete (HTMLDialogElement.prototype as { showModal?: unknown }).showModal
+    }
+  })
+
+  it("declines, as Not now does, when the browser asks to close the dialog (a back gesture) or closes it, and not when it closes after the agent stopped the run", async () => {
+    const { port, server } = await open()
+    const declined = (runId: string) => vi.mocked(server.report).mock.calls.some(([id, body]) => id === runId && body.state === "declined")
+    const cancel = new Event("cancel", { cancelable: true })
+    act(() => {
+      // Escape and the browser's close request in one moment: one answer.
+      fireEvent.keyDown(document, { key: "Escape" })
+      screen.getByRole("dialog").dispatchEvent(cancel)
+    })
+    expect(cancel.defaultPrevented).toBe(true)
+    await waitFor(() => expect(declined(RUN)).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(vi.mocked(server.report).mock.calls.filter(([id, body]) => id === RUN && body.state === "declined")).toHaveLength(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    // Closed by the browser.
+    const second = "run_7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    await port.controls()!.start({ runId: second, quote: await quoted(port), awaitingPerson: true, limit: { set: true, credits: 10, spent: 5, left: 5 } })
+    const dialog = await screen.findByRole("dialog")
+    // A close event while it is still open (open again by then) is no close.
+    act(() => {
+      dialog.dispatchEvent(new Event("close"))
+    })
+    expect(screen.getByRole("dialog")).toBe(dialog)
+    act(() => {
+      dialog.removeAttribute("open")
+      dialog.dispatchEvent(new Event("close"))
+    })
+    await waitFor(() => expect(declined(second)).toBe(true))
+    // The agent stops the third run while it waits: the dialog closes, and that close is no answer.
+    const close = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute("open")
+      this.dispatchEvent(new Event("close"))
+    })
+    Object.defineProperty(HTMLDialogElement.prototype, "close", { value: close, configurable: true })
+    try {
+      const third = "run_9b2e1f4c-5d6a-4e7b-8c9d-0a1b2c3d4e5f"
+      await port.controls()!.start({ runId: third, quote: await quoted(port), awaitingPerson: true, limit: { set: true, credits: 10, spent: 5, left: 5 } })
+      await screen.findByRole("dialog")
+      act(() => {
+        port.controls()!.stop(third)
+      })
+      expect(close).toHaveBeenCalled()
+      await wait(50)
+      expect(declined(third)).toBe(false)
+    } finally {
+      delete (HTMLDialogElement.prototype as { close?: unknown }).close
+    }
+  })
+
+  it("does not start its wait over for what the agent does that the dialog does not show: a video added during a press", async () => {
+    const { allow, port, server } = await open()
+    await steadied(allow)
+    fireEvent.pointerDown(allow, { pointerId: 1 })
+    act(() => port.addVideo({ mediaId: "media-7", url: "https://cdn.example.com/b-roll.mp4", name: "b-roll.mp4" }))
+    expect(allow).toHaveAttribute("aria-disabled", "false")
+    await act(async () => pointerRelease(allow, 1))
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("begins to work while the agent adds videos again and again, and starts over when the session's limit changes", async () => {
+    const { allow, port } = await open()
+    for (let i = 0; i < 8; i++) {
+      act(() => port.addVideo({ mediaId: `media-${i + 10}`, url: `https://cdn.example.com/${i}.mp4`, name: `${i}.mp4` }))
+      await wait(100)
+    }
+    expect(allow).toHaveAttribute("aria-disabled", "false")
+    act(() => port.setLimit({ set: true, credits: 500, spent: 5, left: 495 }))
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("gives the focus back as it closes only while the panel still has the focus: never takes it from the page around the panel", async () => {
+    const before = document.createElement("button")
+    document.body.appendChild(before)
+    before.focus()
+    const { port } = await open()
+    expect(cardOf()).toHaveFocus()
+    // The person went on in the page around the panel; then the agent stops the run.
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    act(() => {
+      port.controls()!.stop(RUN)
+    })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(before).not.toHaveFocus()
+    before.remove()
+  })
+
+  it("shows the limit the server now holds once one was set, though the app stopped the run while it was being set", async () => {
+    const { allow, port, server } = await open()
+    let answer: () => void = () => {}
+    vi.mocked(server.limit).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ ok: true, value: { limit: { set: true, credits: 65, spent: 5, left: 60 }, starting: true } })
+        }),
+    )
+    await steadied(allow)
+    await act(async () => pointerClick(allow))
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+    act(() => {
+      port.controls()!.stop(RUN)
+    })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    await act(async () => answer())
+    expect(port.limit()).toEqual({ set: true, credits: 65, spent: 5, left: 60 })
+    expect(await screen.findByRole("group", { name: "Spending limit for this session" })).toHaveTextContent("This app may spend up to 65")
+  })
+
+  it("leaves the question open, saying the limit could not be set, when no session is there to set it in", async () => {
+    const { allow, port, server } = await open()
+    // The session ended while the dialog waits (its limit with it: the wait starts over).
+    act(() => port.setServer(null))
+    await steadied(allow)
+    await act(async () => pointerClick(allow))
+    expect(server.limit).not.toHaveBeenCalled()
+    expect(await screen.findByText("The limit could not be set. Try again.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Not now" })).toHaveAttribute("aria-disabled", "false")
+  })
+})
+
+describe("a dialog the app opens while the person is in the page around the panel", () => {
+  // The browser's top layer without the focus. jsdom has a popover's hiding style but not its top layer: shown, it drops it.
+  const stubPopover = () => {
+    const shown = vi.fn(function (this: HTMLElement) {
+      this.removeAttribute("popover")
+    })
+    Object.defineProperty(HTMLElement.prototype, "showPopover", { value: shown, configurable: true })
+    Object.defineProperty(HTMLElement.prototype, "hidePopover", { value: () => {}, configurable: true })
+    return shown
+  }
+  const unstubPopover = () => {
+    delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover
+    delete (HTMLElement.prototype as { hidePopover?: unknown }).hidePopover
+  }
+  const steadied = (allow: HTMLElement) => waitFor(() => expect(allow).toHaveAttribute("aria-disabled", "false"), { timeout: 2_000 })
+  const pointerClick = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { pointerId: 1 })
+    fireEvent.pointerUp(el, { pointerId: 1 })
+    fireEvent.click(el, { detail: 1 })
+  }
+
+  it("opens on top without taking the focus, and Allow cannot begin to work until the person presses in the panel: a focus that arrives otherwise is not them", async () => {
+    const shown = stubPopover()
+    const outside = document.createElement("input")
+    document.body.appendChild(outside)
+    outside.focus()
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    // A browser with modal dialogs (jsdom has none): showModal takes the focus, so it is not called until the person is here.
+    const real = Element.prototype.matches
+    const showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "")
+      this.dataset.modal = "1"
+    })
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", { value: showModal, configurable: true })
+    const matches = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+      return selector === ":modal" ? (this as HTMLElement).dataset.modal === "1" : real.call(this, selector)
+    })
+    try {
+      const { port, server } = setup()
+      await waitFor(() => expect(port.controls()).not.toBeNull())
+      await port.controls()!.start({ runId: RUN, quote: await quoted(port), awaitingPerson: true, limit: { set: true, credits: 10, spent: 5, left: 5 } })
+      const dialog = await screen.findByRole("dialog")
+      expect(shown).toHaveBeenCalledTimes(1)
+      expect(showModal).not.toHaveBeenCalled()
+      expect(dialog).toHaveAttribute("open")
+      // The person's typing stays where it was.
+      expect(outside).toHaveFocus()
+      const allow = screen.getByRole("button", { name: "Allow" })
+      const card = dialog.firstElementChild as HTMLElement
+      // A script of the page around the panel gives the panel the focus, onto the dialog: the person has not pressed anything in it.
+      vi.spyOn(document, "hasFocus").mockReturnValue(true)
+      act(() => card.focus())
+      fireEvent.focus(window)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700))
+      })
+      expect(allow).toHaveAttribute("aria-disabled", "true")
+      // Their first press in the panel, on Allow itself: never Allow's, and the wait starts from it.
+      await act(async () => pointerClick(allow))
+      expect(server.limit).not.toHaveBeenCalled()
+      // Modal now, the focus on the dialog itself.
+      expect(showModal).toHaveBeenCalledTimes(1)
+      expect(card).toHaveFocus()
+      await steadied(allow)
+      await act(async () => pointerClick(allow))
+      expect(server.limit).toHaveBeenCalledWith(65, RUN)
+    } finally {
+      matches.mockRestore()
+      delete (HTMLDialogElement.prototype as { showModal?: unknown }).showModal
+      unstubPopover()
+      outside.remove()
+    }
+  })
+
+  it("is never left hidden as a popover the browser would not show: it opens modal as before", async () => {
+    Object.defineProperty(HTMLElement.prototype, "showPopover", {
+      value: () => {
+        throw new DOMException("not shown", "InvalidStateError")
+      },
+      configurable: true,
+    })
+    Object.defineProperty(HTMLElement.prototype, "hidePopover", { value: () => {}, configurable: true })
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    try {
+      const { port, server } = setup()
+      await waitFor(() => expect(port.controls()).not.toBeNull())
+      personInPanel()
+      await port.controls()!.start({ runId: RUN, quote: await quoted(port), awaitingPerson: true, limit: { set: true, credits: 10, spent: 5, left: 5 } })
+      const dialog = await screen.findByRole("dialog")
+      expect(dialog.parentElement).not.toHaveAttribute("popover")
+      const allow = screen.getByRole("button", { name: "Allow" })
+      await steadied(allow)
+      await act(async () => pointerClick(allow))
+      expect(server.limit).toHaveBeenCalledWith(65, RUN)
+    } finally {
+      unstubPopover()
+    }
+  })
+
+  it("counts a key, a press that became a scroll, or a screen reader's activation in the panel as the person being there too, each never Allow's", async () => {
+    stubPopover()
+    const firsts: Array<[string, (allow: HTMLElement, card: HTMLElement) => void]> = [
+      ["a key", (_allow, card) => {
+        fireEvent.keyDown(card, { key: "Tab" })
+        fireEvent.keyUp(document.activeElement!, { key: "Tab" })
+      }],
+      ["a press the browser cancelled (a scroll)", (_allow, card) => {
+        fireEvent.pointerDown(card, { pointerId: 3, pointerType: "touch" })
+        fireEvent.pointerCancel(card, { pointerId: 3, pointerType: "touch" })
+      }],
+      ["a screen reader's activation of Allow, with no pointer or key", (allow) => fireEvent.click(allow, { detail: 0 })],
+    ]
+    try {
+      for (const [what, first] of firsts) {
+        vi.spyOn(document, "hasFocus").mockReturnValue(false)
+        const { port, server } = setup()
+        await waitFor(() => expect(port.controls()).not.toBeNull())
+        await port.controls()!.start({ runId: RUN, quote: await quoted(port), awaitingPerson: true, limit: { set: true, credits: 10, spent: 5, left: 5 } })
+        const dialog = await screen.findByRole("dialog")
+        const allow = screen.getByRole("button", { name: "Allow" })
+        const card = dialog.firstElementChild as HTMLElement
+        vi.spyOn(document, "hasFocus").mockReturnValue(true)
+        act(() => card.focus())
+        await act(async () => first(allow, card))
+        expect(server.limit, what).not.toHaveBeenCalled()
+        await steadied(allow)
+        await act(async () => pointerClick(allow))
+        expect(server.limit, what).toHaveBeenCalledWith(65, RUN)
+        cleanup()
+        vi.clearAllMocks()
+      }
+    } finally {
+      unstubPopover()
+    }
+  })
+})
+
+describe("where the browser tells whether Allow is seen unhidden (the page around the panel included)", () => {
+  afterEach(() => vi.unstubAllGlobals())
+  /** An IntersectionObserver whose entries say `isVisible` (v2) or not; `report` calls back the one watching an element. */
+  const stubObserver = (v2: boolean, throws = false) => {
+    const observers: Array<{ readonly callback: IntersectionObserverCallback; readonly targets: Element[] }> = []
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        readonly targets: Element[] = []
+        readonly callback: IntersectionObserverCallback
+        constructor(callback: IntersectionObserverCallback) {
+          if (throws) throw new Error("not here")
+          this.callback = callback
+          observers.push(this)
+        }
+        observe(el: Element) {
+          this.targets.push(el)
+        }
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return []
+        }
+      },
+    )
+    vi.stubGlobal("IntersectionObserverEntry", v2 ? class { get isVisible() { return false } } : class {})
+    return (el: Element, isVisible: boolean) =>
+      act(() => {
+        for (const o of observers) if (o.targets.includes(el)) o.callback([{ target: el, isVisible, isIntersecting: true } as unknown as IntersectionObserverEntry], o as unknown as IntersectionObserver)
+      })
+  }
+  const open = async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    const env = setup()
+    await waitFor(() => expect(env.port.controls()).not.toBeNull())
+    personInPanel()
+    await env.port.controls()!.start({ runId: RUN, quote: await quoted(env.port), awaitingPerson: true, limit: { set: true, credits: 10, spent: 5, left: 5 } })
+    await screen.findByRole("dialog")
+    return { ...env, allow: screen.getByRole("button", { name: "Allow" }) }
+  }
+  const steadied = (allow: HTMLElement) => waitFor(() => expect(allow).toHaveAttribute("aria-disabled", "false"), { timeout: 2_000 })
+  const pointerClick = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { pointerId: 1 })
+    fireEvent.pointerUp(el, { pointerId: 1 })
+    fireEvent.click(el, { detail: 1 })
+  }
+  const wait = (ms: number) =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms))
+    })
+
+  it("does not work until the browser says Allow is seen, starts over when it is hidden, and refuses a click then", async () => {
+    const report = stubObserver(true)
+    const { allow, server } = await open()
+    await wait(700)
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+    report(allow, true)
+    await steadied(allow)
+    // Something the page around the panel draws comes over Allow.
+    report(allow, false)
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+    await act(async () => pointerClick(allow))
+    expect(server.limit).not.toHaveBeenCalled()
+    await wait(700)
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+    report(allow, true)
+    await steadied(allow)
+    await act(async () => pointerClick(allow))
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
+  it("works as before where the browser cannot tell: an observer without that, or one that cannot be made", async () => {
+    for (const [v2, throws] of [
+      [false, false],
+      [true, true],
+    ] as const) {
+      stubObserver(v2, throws)
+      const { allow } = await open()
+      await steadied(allow)
+      cleanup()
+      vi.unstubAllGlobals()
+    }
   })
 })

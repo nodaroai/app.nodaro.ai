@@ -199,7 +199,7 @@ describe("marking people and making their masks", { timeout: scaledTimeout(20_00
     routes[`POST ${BASE}/face-mask/variants/advance`] = () => ({ body: { data: { changed: false, revision: "rev-1", faceMaskState: { status: "approved", reasons: [], variants: making } } } })
     renderEditor()
     expect(await screen.findByText("Being made")).toBeInTheDocument()
-    await waitFor(() => expect(sentTo(`POST ${BASE}/face-mask/variants/advance`).length).toBeGreaterThan(0), { timeout: 8_000 })
+    await waitFor(() => expect(sentTo(`POST ${BASE}/face-mask/variants/advance`).length).toBeGreaterThan(0), { timeout: scaledTimeout(8_000) })
 
     const approved = variants({
       variants: [{ emptySlots: ["amy"], status: "approved", variant: { emptySlots: ["amy"], key: "pv1:k", url: "https://cdn.test/v.mp4", frames: 360, jobId: "j", stats: { coverage: 0.02, erasedRegions: 3 }, approvedAt: "t" } }],
@@ -212,9 +212,10 @@ describe("marking people and making their masks", { timeout: scaledTimeout(20_00
     })
     renderEditor()
     // The editor loads its steps settings too: under CI load the first paint can take past findAll's 1 s default.
-    expect(await screen.findAllByLabelText("The mask for runs without Amy", {}, { timeout: 5000 })).not.toHaveLength(0)
-    // Two whole editors are rendered (each with every step section): ~10 s on a quiet machine, past 20 s under CI load.
-  }, 40_000)
+    expect(await screen.findAllByLabelText("The mask for runs without Amy", {}, { timeout: scaledTimeout(5000) })).not.toHaveLength(0)
+    // Two whole editors are rendered (each with every step section): ~10 s on a quiet machine, and past 40 s on a slow
+    // CI host, so the limit scales there like every other one (a fixed 40 s failed a run that tested nothing wrong).
+  }, scaledTimeout(40_000))
 
   it("says the marks have no run effect on a trend with examples, and that more than 3 people can't be published", async () => {
     routes[`GET ${BASE}`] = () => ({

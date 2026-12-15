@@ -16,9 +16,11 @@ vi.mock("@/lib/admin-check.js", () => ({
   checkIsAdmin: vi.fn().mockResolvedValue(true),
 }))
 
-vi.mock("@/lib/app-settings.js", () => ({
-  invalidateSettingsCache: vi.fn(),
-}))
+// The setting keys are the real ones (the route refuses the video route's switches by key).
+vi.mock("@/lib/app-settings.js", async (orig) => {
+  const { VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY } = await orig<typeof import("@/lib/app-settings.js")>()
+  return { invalidateSettingsCache: vi.fn(), VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY }
+})
 
 // We need to mock require-admin properly - it imports checkIsAdmin
 vi.mock("@/ee/middleware/require-admin.js", async () => {
@@ -286,6 +288,20 @@ describe("PUT /v1/admin/settings/cost_shortfall_auto_pause_enabled", () => {
   })
 })
 
+describe("PUT /v1/admin/settings — the video route's switches have their own route", () => {
+  // A whole row with one malformed entry reads as never saved (every switch off), so the rows are
+  // written only by the route that validates them against the switchable pairs.
+  it.each(["video_route_task_types", "video_route_retry"])("refuses %s and names the switches route", async (key) => {
+    const res = await app.inject({
+      method: "PUT", url: `/v1/admin/settings/${key}`,
+      payload: { value: { environments: ["staging"] }, userId: "admin-1" },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain("/v1/admin/video-routes/switches")
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})
+
 describe("PUT /v1/admin/settings — concurrency lane keys have their own routes", () => {
   // The switch is a map keyed by runtime environment: a write here would
   // replace the whole map (one environment erasing the other's key) and skip
@@ -537,6 +553,26 @@ describe("PUT /v1/admin/settings/site_steps_unique_periods — different browser
       vi.mocked(supabase.from).mockReturnValue({ upsert: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) }) } as never)
       const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
       expect(res.statusCode, JSON.stringify(value)).toBe(200)
+    }
+  })
+})
+
+describe("PUT /v1/admin/settings/metered_sweep_return_unknown_cost — the live sweep's return of a hold whose cost was never recorded", () => {
+  const URL = "/v1/admin/settings/metered_sweep_return_unknown_cost"
+
+  it("takes true or false, and nothing else (a typo would silently stay off)", async () => {
+    for (const value of ["true", 1, "on"]) {
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(400)
+      expect(res.json().error.message).toContain("metered_sweep_return_unknown_cost")
+    }
+    expect(supabase.from).not.toHaveBeenCalled()
+    for (const value of [true, false]) {
+      const single = vi.fn().mockResolvedValue({ data: { key: "metered_sweep_return_unknown_cost", value, updated_at: "2026-12-14" }, error: null })
+      vi.mocked(supabase.from).mockReturnValue({ upsert: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) }) } as never)
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(200)
+      expect(invalidateSettingsCache).toHaveBeenCalled()
     }
   })
 })

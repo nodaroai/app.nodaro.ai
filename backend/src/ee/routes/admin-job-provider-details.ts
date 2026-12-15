@@ -65,7 +65,7 @@ const RECOVERY_NOTE_TWINS: ReadonlyMap<string, string> = new Map([
 ])
 
 /** The metered settle sweep's notes (lib/reconcile/metered-sweep-attempts.ts), served without the words after their mark. */
-const METERED_NOTE_MARKS = ["metered_settle_retry:billed", "metered_settle_retry"] as const
+const METERED_NOTE_MARKS = ["metered_settle_retry:billed", "metered_settle_retry:cost-unknown", "metered_settle_retry"] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)

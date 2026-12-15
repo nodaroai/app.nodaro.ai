@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   /** The probe of a video's extracted track. */
   sec: 8 as number | "unreadable" | "not-run",
   /** The decode of an audio file's sound. */
-  decoded: 8 as number | "unreadable" | "stopped-part-way" | "killed" | "over-cap" | "nothing",
+  decoded: 8 as number | "unreadable" | "stopped-part-way" | "killed" | "busy" | "busy-killed" | "over-cap" | "nothing",
   tooLarge: false,
   calls: [] as string[],
 }))
@@ -44,6 +44,9 @@ vi.mock("../../providers/video/decoded-audio-length.js", async (importOriginal) 
       if (state.decoded === "unreadable") throw new Error("Invalid data found when processing input")
       if (state.decoded === "stopped-part-way") throw new orig.AudioReadStoppedError("decoded 9.000 s of the 300.000 s the mp3 file states")
       if (state.decoded === "killed") throw Object.assign(new Error("ffmpeg killed"), { killed: true })
+      // The runner's rejection of a launch the server's shortage of processes or threads failed: marked.
+      if (state.decoded === "busy") throw Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true })
+      if (state.decoded === "busy-killed") throw Object.assign(new Error("ffmpeg killed"), { killed: true, timedOut: true, resourceShortage: true })
       if (state.decoded === "over-cap") return { overCap: true }
       if (state.decoded === "nothing") return undefined
       return { overCap: false, samples: Math.round(state.decoded * 44_100), seconds: state.decoded }
@@ -76,6 +79,8 @@ import {
   fetchVoiceChangerAudio,
 } from "../voice-changer-run.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
+import { userFacingMessage } from "../user-facing-error.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
 
 beforeEach(() => {
   state.sec = 8
@@ -171,6 +176,20 @@ describe("fetchVoiceChangerAudio — an audio-mode run", () => {
     const err = await fetchVoiceChangerAudio("https://cdn.test/a.mp3", 1).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(Error)
     expect(isDeterministicJobError(err)).toBe(false)
+  })
+
+  // Not the file's fault: thrown as it is, as the runners' own shortage failures
+  // are, so the queue tries again and the last failure reads as the server being busy.
+  it("a decode the server was too busy to run is left retryable as it is, and reads as the server being busy — never \"couldn't read the length\"", async () => {
+    state.decoded = "busy"
+    const err = await fetchVoiceChangerAudio("https://cdn.test/a.mp3", 1).catch((e: unknown) => e)
+    expect(isDeterministicJobError(err)).toBe(false)
+    expect((err as { resourceShortage?: unknown }).resourceShortage).toBe(true)
+    expect(userFacingMessage(err, "fallback")).toBe(BOX_SHORTAGE_MESSAGE)
+    expect(state.calls.at(-1)).toBe("cleanup /tmp/vc-work")
+    // Stopped at its limit as well as marked: a stopped decode, retryable as before.
+    state.decoded = "busy-killed"
+    expect(isDeterministicJobError(await fetchVoiceChangerAudio("https://cdn.test/a.mp3", 1).catch((e: unknown) => e))).toBe(false)
   })
 
   it("a file past the byte cap is refused, deterministic, never written or decoded", async () => {

@@ -34,8 +34,15 @@ export const harness = {
   caller: {} as Record<string, string>,
 }
 
-/** A credential the stand-in auth hook sets as the real one would: a person's session, their personal API key, the MCP server's internal hop, or a connected app's token with these scopes. */
-export type Caller = { kind: "session" } | { kind: "api_token" } | { kind: "internal" } | { kind: "app"; scopes: readonly string[] }
+/**
+ * A credential the stand-in auth hook sets as the real one would: a person's session, their personal API key, an
+ * internal request with no mark, the MCP server's internal hop (internal, with the marks `mcpInject` sets), or a
+ * connected app's token with these scopes.
+ */
+export type Caller = { kind: "session" } | { kind: "api_token" } | { kind: "internal" } | { kind: "mcp" } | { kind: "app"; scopes: readonly string[] }
+
+/** The marks `mcpInject` sets on every request it makes (`lib/mcp/internal-request.ts`). */
+const MCP_MARKS = { "x-internal-import-via": "mcp", "x-internal-mcp-auth-kind": "app_token", "x-internal-mcp-app": "app-1" }
 
 async function instance(): Promise<FastifyInstance> {
   const app = Fastify({ logger: false })
@@ -46,7 +53,7 @@ async function instance(): Promise<FastifyInstance> {
     const kind = req.headers["x-test-credential"]
     if (kind === "session") req.authKind = "jwt"
     if (kind === "api_token") req.authKind = "api_token"
-    if (kind === "internal") {
+    if (kind === "internal" || kind === "mcp") {
       req.authKind = "internal"
       req.isInternalCall = true
     }
@@ -91,7 +98,11 @@ export async function onAnotherInstance<T>(fn: () => Promise<T>): Promise<T> {
 /** Runs `fn` with every helper below sending as `caller`. */
 export async function asCaller<T>(caller: Caller, fn: () => Promise<T>): Promise<T> {
   const before = harness.caller
-  harness.caller = { "x-test-credential": caller.kind, ...(caller.kind === "app" ? { "x-test-app-scopes": caller.scopes.join(" ") } : {}) }
+  harness.caller = {
+    "x-test-credential": caller.kind,
+    ...(caller.kind === "app" ? { "x-test-app-scopes": caller.scopes.join(" ") } : {}),
+    ...(caller.kind === "mcp" ? MCP_MARKS : {}),
+  }
   try {
     return await fn()
   } finally {

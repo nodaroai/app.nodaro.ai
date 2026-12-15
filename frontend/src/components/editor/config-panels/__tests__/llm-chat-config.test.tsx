@@ -384,6 +384,15 @@ describe("LLMChatConfig — documents (referenceFileUrls)", () => {
     expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ referenceFileUrls: undefined }))
   })
 
+  it.each(["gpt-6.3-astra"])("shows the file input for %s too (decided 2026-12-14), and keeps the node's files", (llmModel) => {
+    const { onUpdate } = renderConfig({ llmModel, referenceFileUrls: ["https://media.example/uploads/documents/report.pdf"] })
+    openReferences()
+    const refs = screen.getByTestId("llm-file-refs")
+    expect(within(refs).getByText("Files (PDF)")).toBeInTheDocument()
+    expect(within(refs).getByText("report.pdf")).toBeInTheDocument()
+    expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ referenceFileUrls: undefined }))
+  })
+
   it("keeps the node's files on Gemini 4 Hydrogen", () => {
     const { onUpdate } = renderConfig({ llmModel: "gemini-4-hydrogen", referenceFileUrls: ["https://media.example/a.pdf"] })
     expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ referenceFileUrls: undefined }))

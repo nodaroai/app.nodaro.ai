@@ -18,9 +18,13 @@
  * billed recorded is billed-unknown and keeps its hold to the D10 cap, as in
  * the live sweep, R60) — and the row stays `cancelled`. A settle that cannot be confirmed is retried
  * on later ticks (the attempts counter advances on the cancelled row); at the
- * D10 attempt cap the live sweep's own cap rule runs: a billed hold is charged
- * whole (reported), one never confirmed billed is refunded. Nothing is left
- * reserved silently.
+ * D10 attempt cap the shared cap rule runs WITHOUT the live sweep's option
+ * (`liveSweep`): a billed or billed-unknown hold is charged whole, one never
+ * confirmed billed is refunded. Unlike the live sweep, a billed-unknown hold
+ * is never returned here: the person chose when to cancel, so returning it
+ * would let an answer go free. This pass marks a billed-unknown hold with the
+ * billed mark, and reads the live sweep's cost-unknown mark (left on a row
+ * before its cancel) exactly like it. Nothing is left reserved silently.
  *
  * Driven from the reserved usage logs (not the cancelled jobs): the set of
  * reserved holds on cancelled rows is small and drains as they settle, where
@@ -32,7 +36,7 @@ import { llmMeteredSchemaReady } from "../llm-metered-schema-gate.js"
 import { declaredJobBudgetMs } from "../job-budget.js"
 import { NODE_TIMEOUT_MS } from "../../services/workflow-engine/types.js"
 import { STALE_THRESHOLD_MS, MIN_STALE_THRESHOLD_MS, type ProviderKind } from "./types.js"
-import { METERED_SWEEP_MAX_ATTEMPTS, bumpMeteredSweepAttempts, meteredBilledConfirmed } from "./metered-sweep-attempts.js"
+import { METERED_SWEEP_MAX_ATTEMPTS, bumpMeteredSweepAttempts, meteredHoldKept } from "./metered-sweep-attempts.js"
 
 /** Per-tick cap, as the main scan's. */
 const BATCH_LIMIT = 500
@@ -268,7 +272,7 @@ async function settleCancelledLedgerHold(jobId: string, job: CancelledJobRow): P
     return
   }
   // Not confirmed (a read or a commit failed): never refunded on a guess.
-  await bumpMeteredSweepAttempts(jobId, attempt, "cancelled fixed + calls hold: its settle was not confirmed", meteredBilledConfirmed(lastError), CANCELLED)
+  await bumpMeteredSweepAttempts(jobId, attempt, "cancelled fixed + calls hold: its settle was not confirmed", meteredHoldKept(lastError), CANCELLED)
   if (attempt >= METERED_SWEEP_MAX_ATTEMPTS) {
     const { insertAppReport } = await import("../app-reports.js")
     await insertAppReport({
@@ -297,9 +301,11 @@ async function settleCancelledJobHolds(
   const attempt = reconcileAttempts + 1
 
   if (attempt >= METERED_SWEEP_MAX_ATTEMPTS) {
-    // D10 at the cap — the live sweep's own rule, on the cancelled row: a
-    // billed hold is charged whole (and reported); one never confirmed billed
-    // answers `not-metered` and is refunded here. The row stays cancelled.
+    // D10 at the cap — the shared rule, on the cancelled row, without the live
+    // sweep's option (never `liveSweep`: a hold is never returned on a run its
+    // owner cancelled): a billed or billed-unknown hold is charged whole; one
+    // never confirmed billed answers `not-metered` and is refunded here. The
+    // row stays cancelled.
     const { settleSweptMeteredLlmJob } = await import("../llm-billing.js")
     const verdict = await settleSweptMeteredLlmJob({ id: jobId, reconcile_attempts: reconcileAttempts, reconcile_last_error: lastError }, { statuses: CANCELLED })
     if (verdict === "not-metered") {
@@ -315,7 +321,7 @@ async function settleCancelledJobHolds(
     const fromRow = await meteredSpendFromRow(jobId, log.chargeId)
     if (!fromRow || fromRow.readFailed) {
       // What the job billed is unknown: never settled or refunded on a guess.
-      await bumpMeteredSweepAttempts(jobId, attempt, "cancelled hold: its billing ledger could not be read", meteredBilledConfirmed(lastError), CANCELLED)
+      await bumpMeteredSweepAttempts(jobId, attempt, "cancelled hold: its billing ledger could not be read", meteredHoldKept(lastError), CANCELLED)
       return
     }
     if (!fromRow.spend.billedAnything) {
@@ -323,11 +329,12 @@ async function settleCancelledJobHolds(
       // STARTED (stamped, no pre-call marker) may have been billed with its
       // spend never written (its process died mid-call). Billed-unknown: the
       // hold is kept to the D10 cap rule (charged whole there), never
-      // refunded; an earlier tick's billed confirmation counts the same.
+      // refunded; an earlier tick's mark counts the same — billed, or the
+      // live sweep's cost unknown, left before the cancel.
       // Unreadable → retried unconfirmed. Only a call that never started is
       // refunded (the settle below, with the empty spend).
       const { readLlmCallStart } = await import("../llm-billing-ledger.js")
-      const started = meteredBilledConfirmed(lastError) ? "started" : await readLlmCallStart(jobId)
+      const started = meteredHoldKept(lastError) ? "started" : await readLlmCallStart(jobId)
       if (started === "unknown") {
         await bumpMeteredSweepAttempts(jobId, attempt, "cancelled hold: its call start could not be read", false, CANCELLED)
         return
@@ -343,7 +350,7 @@ async function settleCancelledJobHolds(
         jobId,
         attempt,
         "cancelled hold: its settle was not confirmed",
-        fromRow.spend.billedAnything || meteredBilledConfirmed(lastError),
+        fromRow.spend.billedAnything || meteredHoldKept(lastError),
         CANCELLED,
       )
       return

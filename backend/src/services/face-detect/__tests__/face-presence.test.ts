@@ -17,6 +17,8 @@ const fx = vi.hoisted(() => ({
   framesPerSpawn: 1,
   /** Spawns (1-based) that fail with a non-zero exit. */
   failSpawns: new Set<number>(),
+  /** Spawns (1-based) the system refuses a process (spawn EAGAIN: the server's shortage). */
+  busySpawns: new Set<number>(),
   /** Faces the fake session reports, per call (1-based): a frame number → faces. */
   facesAt: (_call: number): number => 0,
   sessionError: undefined as Error | undefined,
@@ -39,7 +41,7 @@ vi.mock("../../../providers/video/ffmpeg-process.js", () => ({
     const vf = args[args.indexOf("-vf") + 1] ?? ""
     const m = /scale=(\d+):(\d+)/.exec(vf)
     const size = Number(m?.[1] ?? 0) * Number(m?.[2] ?? 0) * 3
-    const failing = fx.failSpawns.has(n)
+    const failing = fx.failSpawns.has(n) || fx.busySpawns.has(n)
     const frames = Array.from({ length: failing ? 0 : fx.framesPerSpawn }, () => Buffer.alloc(size, 7))
     const proc = new EventEmitter() as EventEmitter & { stdout: Readable; stderr: Readable; kill: () => boolean; exitCode: number | null }
     proc.stdout = Readable.from(frames)
@@ -47,6 +49,11 @@ vi.mock("../../../providers/video/ffmpeg-process.js", () => ({
     proc.exitCode = null
     proc.kill = () => true
     const code = fx.failSpawns.has(n) ? 1 : 0
+    if (fx.busySpawns.has(n)) {
+      // The process never started: the spawn's own error, as Node raises it.
+      proc.stdout.on("end", () => setImmediate(() => proc.emit("error", Object.assign(new Error("spawn ffmpeg EAGAIN"), { code: "EAGAIN", errno: -35, syscall: "spawn ffmpeg" }))))
+      return proc
+    }
     proc.stdout.on("end", () => setImmediate(() => { proc.exitCode = code; proc.emit("close", code, null) }))
     return proc
   },
@@ -91,6 +98,7 @@ vi.mock("../yunet-session.js", async () => {
 
 import { detectFacePresence, FACE_PRESENCE_SAMPLES } from "../face-presence.js"
 import { FaceDetectorUnavailableError } from "../yunet-model.js"
+import { probeNotRunCause } from "../../../providers/video/probe-guard.js"
 
 const clip = { durationMs: 80_000, width: 3840, height: 2160 }
 
@@ -99,6 +107,7 @@ beforeEach(() => {
   fx.spawns = []
   fx.framesPerSpawn = 1
   fx.failSpawns = new Set()
+  fx.busySpawns = new Set()
   fx.facesAt = () => 0
   fx.sessionError = undefined
   fx.calls = 0
@@ -158,6 +167,25 @@ describe("detectFacePresence", () => {
     // Six of the eight decodes fail with nothing written: two frames is too few to call a clip faceless.
     fx.failSpawns = new Set([1, 2, 3, 4, 5, 6])
     expect(await detectFacePresence("/tmp/clip.mp4", clip)).toBe("unknown")
+  })
+
+  // Too few frames because the server could not start the decodes (no process
+  // free) says nothing of the clip, and the caller must know it was the server:
+  // the busy failure is thrown, so the measurement is not kept (clip-measure.ts).
+  it("too few frames because the server was too busy to decode them: the busy failure is thrown, never a quiet unknown", async () => {
+    fx.busySpawns = new Set([1, 2, 3, 4, 5, 6, 7, 8])
+    const err = await detectFacePresence("/tmp/clip.mp4", clip).then(() => null, (e: unknown) => e)
+    expect(probeNotRunCause(err)).toBe("busy")
+  })
+
+  it("a few busy decodes among enough judged frames still judge the clip", async () => {
+    fx.busySpawns = new Set([1, 2])
+    expect(await detectFacePresence("/tmp/clip.mp4", clip)).toBe("none")
+    fx.spawns = []
+    fx.calls = 0
+    fx.busySpawns = new Set([1])
+    fx.facesAt = (call) => (call === 1 ? 1 : 0)
+    expect(await detectFacePresence("/tmp/clip.mp4", clip)).toBe("present")
   })
 
   it("is unknown without a usable size or length", async () => {

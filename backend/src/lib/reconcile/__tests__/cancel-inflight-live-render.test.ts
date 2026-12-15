@@ -257,7 +257,7 @@ describe("anything that is not a live budgeted render keeps today's cancel + ref
     expect(db.refunds).toEqual(["j-render"])
     // Its flip carries the stop rule's filters, and a worker's pickup beat (`pre-task`) is not a paid call: it passes.
     expect(db.casFilters[0]).toMatchObject({ "is:provider_task_id": null, "is:video_send_started_at": null })
-    expect(db.casFilters[0]!.or).toEqual(["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"])
+    expect(db.casFilters[0]!.or).toEqual(["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,anthropic-sync-heartbeat,copilot-turn)"])
   })
 
   it("WITHOUT the resume option, a job whose paid call went out between the read and the write is not cancelled: it finishes, charged (the stop rule)", async () => {

@@ -248,8 +248,15 @@ function partSubjects(open: OpenTrack[], all: OpenTrack[], frame: number): void 
 
 const pct = (value: number, of: number): number => Number(((100 * value) / of).toFixed(2))
 
+/** One frame of a subject: the union of its regions' boxes there, and how many regions it is. */
+export interface MaskSubjectFrame {
+  readonly frame: number
+  readonly box: MaskRegionBox
+  readonly regions: number
+}
+
 /** One track's frames, first to last: its regions' union box on each, and how many regions it has there. */
-function framesOf(track: OpenTrack): Array<{ readonly frame: number; readonly box: MaskRegionBox; readonly regions: number }> {
+function framesOf(track: OpenTrack): MaskSubjectFrame[] {
   const byFrame = new Map<number, { box: MaskRegionBox; regions: number }>()
   for (const s of track.strands) {
     for (let i = 0; i < s.frames.length; i++) {
@@ -300,6 +307,40 @@ function viewOf(frames: ReadonlyArray<{ readonly frame: number; readonly box: Ma
 function without<T>(list: readonly T[], drop: (item: T) => boolean): readonly T[] {
   const kept = list.filter((item) => !drop(item))
   return kept.length > 0 ? kept : list
+}
+
+/** Where a subject is best looked at: `MaskTrackInfo.viewFrame` and `viewBox`. */
+export interface MaskSubjectView {
+  readonly viewFrame: number
+  readonly viewBox: MaskTrackInfo["viewBox"]
+}
+
+/**
+ * The frame to look at a subject on, and its box there (`MaskTrackInfo.viewFrame`
+ * / `viewBox`), from its frames (at least one): by `viewOf`'s order among the
+ * frames it is one region on, when it has any, after leaving out the frames
+ * `skip` names, when it has others. The ONE rule a mask's subjects are viewed
+ * by: Video Mask's `tracks` (skipping the frames a track was last fused with a
+ * subject that then came away) and its `objects` (each the model's own subject)
+ * both report through it. Pure.
+ */
+export function maskSubjectView(
+  frames: readonly MaskSubjectFrame[],
+  width: number,
+  height: number,
+  skip: (frame: number) => boolean = () => false,
+): MaskSubjectView {
+  const whole = without(without(frames, (at) => skip(at.frame)), (at) => at.regions > 1)
+  const view = viewOf(whole, width, height)
+  return {
+    viewFrame: view.frame,
+    viewBox: {
+      leftPct: pct(view.box.left, width),
+      topPct: pct(view.box.top, height),
+      rightPct: pct(view.box.right, width),
+      bottomPct: pct(view.box.bottom + 1, height),
+    },
+  }
 }
 
 /**
@@ -367,21 +408,13 @@ export async function trackMaskRegions(
   const tracks = all.map((t, id): MaskTrackInfo => {
     t.id = id
     const frames = framesOf(t)
-    const whole = without(without(frames, (at) => t.fused.has(at.frame)), (at) => at.regions > 1)
-    const view = viewOf(whole, width, height)
     const splitFrames = frames.filter((at) => at.regions > 1).length
     return {
       id,
       fromFrame: frames[0]!.frame,
       toFrame: frames[frames.length - 1]!.frame,
       frames: frames.length,
-      viewFrame: view.frame,
-      viewBox: {
-        leftPct: pct(view.box.left, width),
-        topPct: pct(view.box.top, height),
-        rightPct: pct(view.box.right, width),
-        bottomPct: pct(view.box.bottom + 1, height),
-      },
+      ...maskSubjectView(frames, width, height, (frame) => t.fused.has(frame)),
       ...(splitFrames > 0 ? { splitFrames } : {}),
     }
   })
@@ -395,9 +428,13 @@ export async function trackMaskRegions(
 
 /**
  * The tracks a mask reports: at most `MASK_TRACKS_MAX_REPORTED`, the ones on
- * the most frames, in the order they start; `omitted` counts the rest. Pure.
+ * the most frames, in the order they start; `omitted` counts the rest. Video
+ * Mask's `objects` are capped by the same rule. Pure.
  */
-export function reportedMaskTracks(tracks: readonly MaskTrackInfo[], max: number = MASK_TRACKS_MAX_REPORTED): { readonly tracks: MaskTrackInfo[]; readonly omitted: number } {
+export function reportedMaskTracks<T extends { readonly id: number; readonly frames: number }>(
+  tracks: readonly T[],
+  max: number = MASK_TRACKS_MAX_REPORTED,
+): { readonly tracks: T[]; readonly omitted: number } {
   if (tracks.length <= max) return { tracks: [...tracks], omitted: 0 }
   const kept = new Set([...tracks].sort((a, b) => b.frames - a.frames || a.id - b.id).slice(0, max).map((t) => t.id))
   return { tracks: tracks.filter((t) => kept.has(t.id)), omitted: tracks.length - max }

@@ -14,6 +14,7 @@ import { config } from "./config.js"
 import { getRuntimeEnv } from "./runtime-env.js"
 import { constantTimeEqualStr } from "./constant-time.js"
 import type { PluginAlternateRouteRequest, PluginAlternateRoutesService } from "./private-plugins/types.js"
+import type { RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { isRoutableVideoModel, videoRouteChoiceFor, type VideoRoutePolicy } from "./video-route-policy.js"
 
 /** What a process's route service can do, as the decision reads it. */
@@ -62,6 +63,13 @@ export interface VideoRouteAsk {
   readonly service: string
   /** The request as it is known at admission; `service` and `kind` set. */
   readonly request: PluginAlternateRouteRequest
+  /**
+   * This environment's switches of the route's switchable task types
+   * (`routeTaskTypeSwitchesHere`, lib/video-route-task-type-switches.ts), read
+   * by the caller: this decision is pure. Absent: every switch off, the answer
+   * from before the switch existed.
+   */
+  readonly switches?: RouteTaskTypeSwitches
 }
 
 /**
@@ -75,7 +83,7 @@ export function decideVideoRoute(
   ask: VideoRouteAsk,
 ): VideoRouteDecision {
   if (!isRoutableVideoModel(ask.model)) return { route: "default", why: "not-routable" }
-  if (videoRouteChoiceFor(policy, ask.model, ask.service, ask.request.referenceTaskType) !== "alternate") return { route: "default", why: "setting" }
+  if (videoRouteChoiceFor(policy, ask.model, ask.service, ask.request.referenceTaskType, ask.switches) !== "alternate") return { route: "default", why: "setting" }
   if (!view) return { route: "refused", why: "no-route" }
   if (!view.v2) return { route: "refused", why: "route-v1" }
   if (!view.capable(ask.model)) return { route: "refused", why: "not-capable" }

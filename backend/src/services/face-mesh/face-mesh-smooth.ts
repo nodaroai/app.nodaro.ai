@@ -26,9 +26,16 @@
  * (`FACE_MESH_VISIBILITY.smoothingCutoffHz`), so a line fades in and out over
  * a few frames and never flickers. The points themselves are smoothed exactly
  * as without them.
+ *
+ * A face may carry, too, which of its features something in front of it
+ * covers in that frame (`sight`, `face-mesh-covered.ts`): each feature's
+ * answer is held steady by the same low-pass, and the feature is left out
+ * while the held answer is under `FACE_MESH_COVER.coveredBelow` (`covered`).
+ * Nothing else changes with it.
  */
 import type { FaceBox } from "./face-mesh-filters.js"
 import { FACE_MESH_VISIBILITY } from "./face-mesh-visibility.js"
+import { FACE_MESH_COVER, FACE_MESH_FEATURES, type FaceMeshFeature, type FaceMeshFeatureSight } from "./face-mesh-covered.js"
 
 export const FACE_MESH_ONE_EURO = {
   /** Hz: the cut-off of a still point. */
@@ -115,6 +122,8 @@ export interface MeshedFace {
   readonly points: Float64Array
   /** Each point's depth, in the same pixels (smaller = nearer the camera): carried only when the drawing needs it. */
   readonly depth?: Float64Array
+  /** Which of its features are seen (1) or covered (0) in this frame (`featureSight`): carried only with a mask. */
+  readonly sight?: FaceMeshFeatureSight
 }
 
 /** A face as the tracker answers it: smoothed. */
@@ -125,6 +134,8 @@ export interface TrackedFace {
   readonly depth?: Float64Array
   /** What the `visibility` asked answered for the smoothed face, held steady over time (when asked, and the face carried depths). */
   readonly visibility?: Float32Array
+  /** The features left out as covered, held steady over time (when the face carried its `sight`; empty: none). */
+  readonly covered?: readonly FaceMeshFeature[]
 }
 
 /** What a face hides, per piece (`edgeVisibility` over a list of edges), from its points and depths. */
@@ -135,6 +146,7 @@ interface Track {
   readonly filters: OneEuroFilter[]
   depthFilters?: OneEuroFilter[]
   visibilityFilters?: OneEuroFilter[]
+  sightFilters?: { [K in FaceMeshFeature]?: OneEuroFilter }
 }
 
 /** The low-pass a piece's visibility is held with: a fixed cut-off (no speed term — a flicker must not open it). */
@@ -161,7 +173,8 @@ export class FaceMeshTracker {
   /**
    * As `next`, with each face's depths smoothed too (when it carries them),
    * and, given `visibility`, what the smoothed face hides, held steady per
-   * piece over time. The points are exactly `next`'s.
+   * piece over time; with each face's `sight`, the features left out as
+   * covered (`covered`). The points are exactly `next`'s.
    */
   track(faces: readonly MeshedFace[], visibility?: VisibilityOf): TrackedFace[] {
     const trackOf = matchFaceBoxes(faces.map((f) => f.box), this.tracks.map((t) => t.box))
@@ -173,16 +186,27 @@ export class FaceMeshTracker {
       next.push(track)
       const scale = faceScale(f.points)
       const points = f.points.map((v, k) => track.filters[k]!.filter(v, this.dt, scale))
-      if (!f.depth) return { points }
+      const covered = f.sight ? { covered: this.coveredOf(track, f.sight) } : {}
+      if (!f.depth) return { points, ...covered }
       const depthFilters = (track.depthFilters ??= Array.from({ length: f.depth.length }, () => new OneEuroFilter()))
       const depth = f.depth.map((v, k) => depthFilters[k]!.filter(v, this.dt, scale))
-      if (!visibility) return { points, depth }
+      if (!visibility) return { points, depth, ...covered }
       const raw = visibility(points, depth)
       const filters = (track.visibilityFilters ??= Array.from({ length: raw.length }, visibilityFilter))
-      return { points, depth, visibility: raw.map((v, k) => Math.min(1, Math.max(0, filters[k]!.filter(v, this.dt)))) }
+      return { points, depth, visibility: raw.map((v, k) => Math.min(1, Math.max(0, filters[k]!.filter(v, this.dt)))), ...covered }
     })
     this.tracks = next
     return out
+  }
+
+  /** The features of `sight` whose answer, held steady on `track`, is under `FACE_MESH_COVER.coveredBelow`, in `FACE_MESH_FEATURES` order. */
+  private coveredOf(track: Track, sight: FaceMeshFeatureSight): FaceMeshFeature[] {
+    const filters = (track.sightFilters ??= {})
+    return FACE_MESH_FEATURES.filter((f) => {
+      const seen = sight[f]
+      if (seen === undefined) return false
+      return (filters[f] ??= visibilityFilter()).filter(seen, this.dt) < FACE_MESH_COVER.coveredBelow
+    })
   }
 }
 

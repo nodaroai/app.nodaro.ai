@@ -965,8 +965,9 @@ describe("actual-cost capture from KIE credits_consumed", () => {
       system: "",
       messages: [{ role: "user", content: "hi" }],
     })
-    // table estimate = (1000 * 0.70 + 500 * 5.60) / 1e6 = 0.0035
-    // actual = 1 credit * $0.005 = 0.005 → drift = |0.005-0.0035|/0.0035 ≈ 0.4286 (> 0.25)
+    // GPT-5.4 is answered by GPT-6.1 Sol and estimated at its rate:
+    // table estimate = (1000 * 0.60 + 500 * 3.00) / 1e6 = 0.0021
+    // actual = 1 credit * $0.005 = 0.005 → drift = |0.005-0.0021|/0.0021 ≈ 1.38 (> 0.25)
     expect(res.providerCost).toBeCloseTo(0.005, 10)
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy.mock.calls[0][0]).toContain("[llm-cost-drift]")

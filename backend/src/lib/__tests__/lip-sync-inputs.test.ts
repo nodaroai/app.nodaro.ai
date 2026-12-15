@@ -66,6 +66,8 @@ import {
 import { getLipSyncMaxAudioSeconds, isPerSecondLipSyncProvider, pickLipSyncBucket } from "@nodaro/shared/credits"
 import { LIP_SYNC_PROVIDERS } from "@nodaro/shared/models"
 import { AudioReadStoppedError } from "../../providers/video/decoded-audio-length.js"
+import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
 import { LIP_SYNC_MEASURE_SLOT_WAIT_MS, LIP_SYNC_RUN_MEASURE_SLOT_WAIT_MS, lipSyncMeasureSlots } from "../lip-sync-download-slots.js"
 
 const OK_IMAGE = { size: { width: 1024, height: 1536 }, sizeBytes: 2_000_000 }
@@ -363,6 +365,51 @@ describe("checkLipSyncInputs — the bucketed models", () => {
     expect(checked).toMatchObject({ ok: false, code: "lip_sync_audio_measure_stopped" })
     expect((checked as { message: string }).message).toMatch(/try again/)
     expect((checked as { message: string }).message).not.toMatch(/decode|re-export/i)
+  })
+
+  // A decode the server could not run says nothing about the file: the
+  // retryable `probe_unavailable`, never "could not decode the audio". The
+  // server short of processes or threads (its ffmpeg refused a process, or it
+  // could not create its threads) is told in the busy sentence; a decoder that
+  // never started for another reason keeps PROBE_UNAVAILABLE's words.
+  it.each(["kling-avatar", "omnihuman-2-0"])("%s: a decode the server could not run is probe_unavailable, never \"could not decode\", worded by why", async (provider) => {
+    const label = provider === "kling-avatar" ? "Kling Avatar Standard" : "OmniHuman 2.0"
+    for (const failure of [
+      Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { killed: false, timedOut: false, notStarted: true, resourceShortage: true }),
+      Object.assign(new Error("ffmpeg failed: [aac @ 0x1] pthread_create() failed: Resource temporarily unavailable"), { killed: false, timedOut: false, resourceShortage: true }),
+    ]) {
+      state.decoded = failure
+      expect(await check({ provider })).toEqual({ ok: false, code: "probe_unavailable", message: `${label}: ${BOX_SHORTAGE_MESSAGE}` })
+    }
+    state.decoded = Object.assign(new Error("ffmpeg failed: spawn ffmpeg EMFILE"), { killed: false, timedOut: false, notStarted: true })
+    expect(await check({ provider })).toEqual({ ok: false, code: "probe_unavailable", message: `${label}: ${PROBE_UNAVAILABLE.message}` })
+  })
+
+  it("a file ffmpeg ran on and refused keeps audio_unreadable word for word, and a decode stopped at its limit keeps lip_sync_audio_measure_stopped", async () => {
+    state.decoded = Object.assign(new Error("ffmpeg failed: Invalid data found when processing input"), { killed: false, timedOut: false })
+    expect(await check()).toEqual({
+      ok: false,
+      code: "audio_unreadable",
+      message: "OmniHuman 2.0 could not decode the audio. Use a common audio file (MP3, WAV, AIFF, M4A, AAC, Ogg, FLAC, WebM or WMA) with an audio track.",
+    })
+    state.decoded = Object.assign(new Error("ffmpeg failed: killed"), { killed: true, timedOut: true })
+    expect(await check()).toEqual({
+      ok: false,
+      code: "lip_sync_audio_measure_stopped",
+      message: "OmniHuman 2.0: measuring the audio took too long on our side and was stopped. Nothing is charged; try again in a moment.",
+    })
+  })
+
+  it("a decode stopped at its limit that ALSO carries the shortage mark is a stopped measurement, as before (never probe_unavailable)", async () => {
+    state.decoded = Object.assign(new Error("ffmpeg failed: Resource temporarily unavailable"), { killed: true, timedOut: true, resourceShortage: true })
+    expect(await check()).toMatchObject({ ok: false, code: "lip_sync_audio_measure_stopped" })
+  })
+
+  it("the workflow run refuses a decode the server could not run the same way, holding nothing", async () => {
+    state.decoded = Object.assign(new Error("ffmpeg failed: spawn ffmpeg EAGAIN"), { notStarted: true, resourceShortage: true })
+    const payload: Record<string, unknown> = { provider: "kling-avatar", audioUrl: AUDIO, imageUrl: IMAGE, lipSyncBilledSeconds: 15 }
+    expect(await stampLipSyncInputs("lip-sync", payload)).toEqual({ code: "probe_unavailable", message: `Kling Avatar Standard: ${BOX_SHORTAGE_MESSAGE}` })
+    expect(payload).not.toHaveProperty("lipSyncBilledSeconds")
   })
 
   it("audio at most 50 ms past a bucket's length is held in that bucket (decoders disagree at a file's end); past that, the next", async () => {

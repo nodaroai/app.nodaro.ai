@@ -7,8 +7,15 @@ import type { FastifyInstance } from "fastify"
  */
 
 const edition = vi.hoisted(() => ({ cloud: true }))
-/** An internal caller acting for a user: how this test reaches a route through the real auth hook. */
+/** An internal caller acting for a user: refused on these routes (they are the person's own), whatever it names. */
 const SECRET = vi.hoisted(() => "editor-projects-registration-secret-0123456789")
+/** A person's own personal API key: how this test reaches a route through the real auth hook. */
+const PERSONAL_KEY = vi.hoisted(() => `ndr_${"e".repeat(64)}`)
+vi.mock("@/lib/api-token-resolver.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api-token-resolver.js")>()),
+  resolveApiToken: async (token: string) =>
+    token === PERSONAL_KEY ? { id: "t1", userId: "00000000-0000-4000-8000-000000000001", workflowIds: [], rateLimit: 120, tokenHash: "h", workspaceId: null } : null,
+}))
 
 vi.mock("@/lib/config.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/config.js")>()
@@ -78,8 +85,7 @@ describe("editor-project route registration", () => {
   it("on the real app, a gzip save reaches its own checks: a malformed id is 404, an over-limit body 413", async () => {
     const built = await boot(true)
     const headers = {
-      "x-internal-orchestrator-secret": SECRET,
-      "x-internal-user-id": "00000000-0000-4000-8000-000000000001",
+      authorization: `Bearer ${PERSONAL_KEY}`,
       "content-type": "application/gzip",
       "x-holder": "tab-aaaa-1111",
       "x-content-hash": "a".repeat(64),
@@ -100,14 +106,25 @@ describe("editor-project route registration", () => {
     expect(patchTooLarge.statusCode).toBe(413)
   }, 60_000)
 
+  it("on the real app, a request on the internal lane finds no route, the MCP server's hop or any other", async () => {
+    const built = await boot(true)
+    const internal = { "x-internal-orchestrator-secret": SECRET, "x-internal-user-id": "00000000-0000-4000-8000-000000000001" }
+    const marks = [{}, { "x-internal-import-via": "mcp", "x-internal-mcp-auth-kind": "app_token", "x-internal-mcp-app": "app-1" }, { "x-internal-import-via": "app" }]
+    for (const mark of marks) {
+      const res = await built.inject({ method: "GET", url: "/v1/editor-projects", headers: { ...internal, ...mark } })
+      expect([res.statusCode, res.json()], JSON.stringify(mark)).toEqual([404, { error: "Not Found", message: "Route GET:/v1/editor-projects not found", statusCode: 404 }])
+    }
+    // The same request with the person's own key reaches the route.
+    expect((await built.inject({ method: "GET", url: "/v1/editor-projects", headers: { authorization: `Bearer ${PERSONAL_KEY}` } })).statusCode).not.toBe(404)
+  }, 60_000)
+
   it("on the real app, an anonymous call is 401 in the general envelope; a save with no content type, or one no parser takes, is 415 in the framework's shape", async () => {
     const built = await boot(true)
     const anonymous = await built.inject({ method: "GET", url: "/v1/editor-projects" })
     expect(anonymous.statusCode).toBe(401)
     expect(anonymous.json()).toMatchObject({ error: { code: "unauthorized" } })
     const headers = {
-      "x-internal-orchestrator-secret": SECRET,
-      "x-internal-user-id": "00000000-0000-4000-8000-000000000001",
+      authorization: `Bearer ${PERSONAL_KEY}`,
       "x-holder": "tab-aaaa-1111",
       "x-content-hash": "a".repeat(64),
     }

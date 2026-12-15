@@ -18,7 +18,9 @@
  *
  * Cost is a download of the file and a demux (no decode of the whole file). The answer is cached
  * per address in Redis (several instances share it) and concurrent callers in
- * one process share a single measurement; a failure is never cached. The
+ * one process share a single measurement; a failure is never cached, nor a
+ * measurement the server was too busy to complete (its size or its face look
+ * missing for the server's shortage of processes or threads). The
  * download uses the staged big-media limits (a drip-feed fails within a minute;
  * a fast source cannot fill the disk).
  */
@@ -27,6 +29,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { safeUrlSchema } from "./url-validator.js"
+import { PROBE_UNAVAILABLE, probeNotRunCause, probeRefusalStatus, probeUnavailableFor, type ProbeNotRunCause } from "../providers/video/probe-guard.js"
 
 export type ClipFaces = "present" | "none" | "unknown"
 
@@ -40,13 +43,25 @@ export interface MeasuredClip {
   readonly faces?: ClipFaces
 }
 
-export type ClipMeasureErrorCode = "invalid-url" | "unreadable" | "no-picture" | "unmeasured" | "too-large"
+/**
+ * Every reason a measurement cannot be made — the one list, read by the
+ * background job's marker as well (`clip-measure-job.ts`). `unavailable`: the
+ * server could not run its read of the downloaded file just now (its ffprobe
+ * never started, or the server was short of processes or threads,
+ * `probeNotRunCause`) — nothing is known of the file, so it is retryable and
+ * told in the words `probeUnavailableFor` gives its cause (the busy sentence
+ * for a server short of processes or threads), never as the file's fault.
+ */
+export const CLIP_MEASURE_ERROR_CODES = ["invalid-url", "unreadable", "no-picture", "unmeasured", "too-large", "unavailable"] as const
+
+export type ClipMeasureErrorCode = (typeof CLIP_MEASURE_ERROR_CODES)[number]
 
 /**
  * A measurement that cannot be made, with a sentence a person can act on. An
  * `unreadable` one carries what failed as its `cause` (decided 2026-11-17), so
  * a caller can tell a download or a read that failed for now from a file that
- * cannot be read.
+ * cannot be read; an `unavailable` one carries the read the server could not
+ * run, when there was one to carry.
  */
 export class ClipMeasureError extends Error {
   constructor(readonly code: ClipMeasureErrorCode, message: string, options?: { readonly cause?: unknown }) {
@@ -55,10 +70,30 @@ export class ClipMeasureError extends Error {
   }
 }
 
+/**
+ * The HTTP answer for a measurement that cannot be made, shared by the two
+ * routes that answer a clip measurement as it is (`POST /v1/media/clip-length`,
+ * `POST /v1/speaker-view` with a `videoUrl`): a read the server could not run
+ * just now is the retryable `503 probe_unavailable` (`probeRefusalStatus`); a
+ * file over the cap is `422 video_too_large`; any other is
+ * `422 video_unreadable`. The message is the measurement's own. Speaker Layout
+ * (`use-case/request.ts`) answers in its own codes instead: `media_unreadable`,
+ * or its retryable 503s.
+ */
+export function clipMeasureRefusalOf(code: ClipMeasureErrorCode): { readonly status: number; readonly code: string } {
+  if (code === "unavailable") return { status: probeRefusalStatus(PROBE_UNAVAILABLE.code), code: PROBE_UNAVAILABLE.code }
+  return { status: 422, code: code === "too-large" ? "video_too_large" : "video_unreadable" }
+}
+
+/** A read of the downloaded file the server could not run: its own answer, worded by why, never the file's ({@link CLIP_MEASURE_ERROR_CODES}). */
+const couldNotRun = (why: ProbeNotRunCause, cause?: unknown): ClipMeasureError =>
+  new ClipMeasureError("unavailable", probeUnavailableFor(why).message, cause === undefined ? undefined : { cause })
+
 type TrackEndLike =
   | { readonly state: "absent" }
   | { readonly state: "measured"; readonly endSec: number }
-  | { readonly state: "unmeasured"; readonly reason: string }
+  /** `couldNotRun`: the track's scan was a read the server could not run, and why (`probeStreamEnds`). */
+  | { readonly state: "unmeasured"; readonly reason: string; readonly couldNotRun?: ProbeNotRunCause }
 
 export interface ClipMeasureDeps {
   readonly download: (url: string, dest: string, opts?: { readonly maxBytes?: number }) => Promise<void>
@@ -119,7 +154,12 @@ const tooLarge = (err: unknown, maxBytes: number | undefined): ClipMeasureError 
   return new ClipMeasureError("too-large", `This video is over the ${mb} MB limit, so it cannot be checked. Use a smaller file.`)
 }
 
-async function measureUncached(url: string, deps: ClipMeasureDeps, opts: MeasureClipOptions): Promise<MeasuredClip> {
+/**
+ * The measurement, and whether it may be cached: not when the server was too
+ * busy to read the picture's size or to look for faces (`probeNotRunCause`
+ * "busy") — the answer is given without them, and the next run measures again.
+ */
+async function measureUncached(url: string, deps: ClipMeasureDeps, opts: MeasureClipOptions): Promise<{ readonly measured: MeasuredClip; readonly cacheable: boolean }> {
   const dir = await mkdtemp(join(tmpdir(), "clip-measure-"))
   const path = join(dir, "clip.mp4")
   try {
@@ -136,18 +176,29 @@ async function measureUncached(url: string, deps: ClipMeasureDeps, opts: Measure
       ends = await deps.streamEnds(path)
     } catch (err) {
       console.warn(`[clip-measure] demux failed: ${err instanceof Error ? err.message : String(err)}`)
+      // The server could not run the read (no process or thread free, its reader never started): retryable, not the file.
+      const notRun = probeNotRunCause(err)
+      if (notRun) throw couldNotRun(notRun, err)
       throw new ClipMeasureError("unreadable", "Could not read this video. Check that the file is a video that plays, then run again.", { cause: err })
     }
     if (ends.video.state === "absent") throw new ClipMeasureError("no-picture", "This file has no picture, so Speaker View has nothing to frame.")
+    // The picture's packet scan the server could not run: nothing is known of the file, so it is not "unmeasured".
+    if (ends.video.state === "unmeasured" && ends.video.couldNotRun !== undefined) {
+      console.warn(`[clip-measure] picture scan could not run: ${ends.video.reason}`)
+      throw couldNotRun(ends.video.couldNotRun)
+    }
     if (ends.video.state !== "measured" || !(ends.video.endSec > 0)) {
       throw new ClipMeasureError("unmeasured", "Could not tell exactly how long this video runs, so Speaker View cannot cut it. Re-export it as an MP4 and try again.")
     }
     const durationMs = Math.floor(ends.video.endSec * 1000)
     if (durationMs < 1) throw new ClipMeasureError("unmeasured", "This video is too short to cut.")
+    // A read the server was too busy to run leaves a gap that is the server's, not the clip's: never cached.
+    let busyGap = false
     let size: { width: number; height: number } | undefined
     try {
       size = await deps.frameSize(path)
-    } catch {
+    } catch (err) {
+      if (probeNotRunCause(err) === "busy") busyGap = true
       size = undefined
     }
     const clip = { durationMs, ...(size ?? {}) }
@@ -157,10 +208,11 @@ async function measureUncached(url: string, deps: ClipMeasureDeps, opts: Measure
         faces = await deps.facePresence(path, clip)
       } catch (err) {
         console.warn(`[clip-measure] face look failed: ${err instanceof Error ? err.message : String(err)}`)
+        if (probeNotRunCause(err) === "busy") busyGap = true
         faces = "unknown"
       }
     }
-    return { ...clip, ...(faces ? { faces } : {}) }
+    return { measured: { ...clip, ...(faces ? { faces } : {}) }, cacheable: !busyGap }
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined)
   }
@@ -204,7 +256,9 @@ export async function measureClip(url: string, deps: ClipMeasureDeps = defaultDe
   const running = inflight.get(flightKey)
   if (running) return running
   const job = measureUncached(url, deps, opts)
-    .then(async (measured) => {
+    .then(async ({ measured, cacheable }) => {
+      // A measurement a busy server left without its size or its face look is answered, never kept.
+      if (!cacheable) return measured
       try {
         await deps.cacheSet(key, JSON.stringify(measured), CACHE_TTL_SECONDS)
       } catch {

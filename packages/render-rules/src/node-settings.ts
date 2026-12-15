@@ -68,6 +68,9 @@ export const EXTRA_NODE_SETTINGS: Readonly<Record<string, readonly string[]>> = 
   "generate-video-pro": ["suppressedCanonicalCharacterIds"],
   "reference-board": ["entityName", "entityDescription"],
   "generate-image": ["subject"],
+  // VEO Extend's former tier: it has no tier to choose (it runs on Lite), but an older node's stored
+  // `model` (`lite`, `fast`, `quality`) is still read, and runs as Lite (`veoExtendTier`, @nodaro/shared).
+  "extend-video": ["model"],
 }
 
 /** The copies of a node's inputs its run wrote, and the plans rebuilt from them each run. */

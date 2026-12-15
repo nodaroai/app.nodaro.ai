@@ -1399,6 +1399,13 @@ describe("POST /v1/trends/:slug/runs", () => {
       expect(engine.calls[0]!.stamps?.grant).toEqual(["workflows:execute", "assets:write"])
     })
 
+    it("the run's job records the MCP session's surface, never the hop's `internal` (run_trend sends no mcp_client)", async () => {
+      const res = await viaMcp(["workflows:execute", "assets:write"])
+      expect(res.statusCode).toBe(202)
+      expect(engine.calls[0]!.body).not.toHaveProperty("mcp_client")
+      expect(engine.calls[0]!.stamps).toMatchObject({ source: "mcp", sourceDetail: "test" })
+    })
+
     it("an internal call no server-side scope vouches for cannot pass a session (404)", async () => {
       const res = await app.inject({
         method: "POST", url: "/v1/trends/neon-dance/runs",

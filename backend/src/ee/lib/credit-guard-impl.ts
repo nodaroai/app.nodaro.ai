@@ -36,7 +36,7 @@ import { EDITOR_RUN_UNVERIFIABLE_BODY, editorAgentRunAtHold, runPartRefusedBody 
 import { runPartsOfRoute } from "./editor-agent/run-parts.js"
 import { editorAgentFeatureOn } from "../../lib/config.js"
 import { AGENT_RUN_MARK_FAILED_BODY, AgentRunMarkError } from "../billing/agent-run-cap.js"
-import { jobSourceColumns } from "../../lib/job-source.js"
+import { requestJobSource } from "../../lib/stamped-job-source.js"
 
 /** 403 body code when an extension-granted account has not consented yet. */
 export { CONSENT_REQUIRED_CODE } from "./consent-required.js"
@@ -51,10 +51,34 @@ interface GuardProfileRow extends CreditProfile, StorageProfile {
   welcome_consent_pending?: boolean | null
 }
 
+/**
+ * The detail a job's row was stamped with, so the run's app an editor agent
+ * run's binding names is put after what the row itself records (a child on the
+ * insert funnel records its parent's; a row of the plugin toolkit's own lane,
+ * the request's). The request's own where the row cannot be read.
+ */
+async function stampedSourceDetail(jobId: string, req: FastifyRequest): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.from("jobs").select("source_detail").eq("id", jobId).maybeSingle()
+    if (!error && data) {
+      const detail = (data as { source_detail?: unknown }).source_detail
+      return typeof detail === "string" && detail !== "" ? detail : null
+    }
+  } catch {
+    // The request's own, below.
+  }
+  return requestJobSource(req).sourceDetail
+}
+
 // Per-instance monthly spend rollup for the community-connect cap. Reads the
 // jobs ledger (source_detail carries the appId — stamped by insertJob) with a
 // 60s in-process cache so the guard adds at most one extra query per minute
 // per instance. Failure is fail-open: the cap is containment, not billing.
+// Top-level jobs only: a child job (a step a run starts from its worker,
+// `parent_job_id` set) records its parent's surface (lib/stamped-job-source.ts),
+// so an app's run's steps read `app` too, and the cap counts what it counted
+// before they did — the jobs the app itself asked for (no child ever recorded
+// `app` before then).
 const instanceSpendCache = new Map<string, { value: number; expires: number }>()
 
 async function monthlyInstanceSpend(userId: string, appId: string): Promise<number> {
@@ -71,6 +95,7 @@ async function monthlyInstanceSpend(userId: string, appId: string): Promise<numb
       .eq("user_id", userId)
       .eq("source", "app")
       .eq("source_detail", appId)
+      .is("parent_job_id", null)
       .gte("created_at", monthStart.toISOString())
     const total = (data ?? []).reduce((sum, row) => sum + ((row as { credits: number | null }).credits ?? 0), 0)
     instanceSpendCache.set(key, { value: total, expires: Date.now() + 60_000 })
@@ -886,7 +911,7 @@ export async function reserveCreditsForJobImpl(
         usageLogId: reservation.usageLogId,
         creditsReserved: reservation.creditsReserved,
         jobId,
-        sourceDetail: jobSourceColumns(req).source_detail,
+        sourceDetail: await stampedSourceDetail(jobId, req),
       })
       bound = runClaim
       runClaim = undefined

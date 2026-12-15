@@ -24,6 +24,7 @@ import { PromptEditButton } from "./prompt-edit-button"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { NODE_VISUAL_SCALE_FLOOR } from "@/lib/zoom-floor"
 import { isModelUnavailable, useSurfaceAvailability } from "@/lib/surface-availability"
+import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import {
   supportsAdvancedMode,
   availableReasoningEfforts,
@@ -150,7 +151,7 @@ export function LlmChatQuickToolbar({
 
   const currentModel = data.llmModel || LLM_FEATURE_DEFAULTS["llm-chat"]
   const modelEntry = useMemo(() => LLM_MODELS.find((m) => m.id === currentModel), [currentModel])
-  const modelLabel = modelEntry?.displayName ?? currentModel
+  const modelLabel = modelEntry ? llmModelShownName(modelEntry) : currentModel
 
   // Reasoning effort — only rendered when the current model declares levels.
   // Options/labels are single-sourced from EFFORT_LABELS() (shared with

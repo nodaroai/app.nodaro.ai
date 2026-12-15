@@ -128,7 +128,7 @@ import { jobBlockOf, jobBlockedBody } from "../job-policy.js"
 import { firePluginTrigger, listActivePluginTriggers } from "../plugin-triggers.js"
 import { readJobExecution } from "./job-execution.js"
 import { sendTelegramBotTextFor } from "./social-toolkit.js"
-import { jobSourceColumns } from "../job-source.js"
+import { requestJobSource, stampedSourceColumns } from "../stamped-job-source.js"
 import { assemblyIntermediateId, getJobId, getJobUserId, throwIfJobCancelled } from "../job-cancellation.js"
 import { assertOwnDeferredChild, resolveDeferredChild } from "../deferred-child-settlement.js"
 import { releaseOwnRun } from "../run-release.js"
@@ -1272,8 +1272,10 @@ async function insertJobWithProvenance(
 
 /**
  * `tk.http.insertJobWithIdempotencyKey` — the plugin contract's own insert
- * lane. The row is the plugin's: the calling surface (`lib/job-source.ts`,
- * when `req` is given) goes UNDER it, so the plugin's own columns win, as in
+ * lane. The row is the plugin's: the calling surface (when `req` is given,
+ * `requestJobSource`: a surface server code vouched for on an internal hop,
+ * an MCP tool's, else the request's own) goes UNDER it, so the plugin's own
+ * columns win, as in
  * `insertJob`; the P14 payer pair from `billingContext` goes OVER it, the ONE
  * exception to caller-wins, as in `withJobProvenance`. No session or origin is
  * stamped: that is `insertJobWithProvenance`. A new row of a request the engine
@@ -1290,7 +1292,13 @@ async function insertJobWithIdempotencyKey(
   billingContext?: PluginBillingContext,
   req?: FastifyRequest,
 ): Promise<{ id: string; created: boolean }> {
-  const row = withRouteValuesHeldOnInsert({ ...(req ? jobSourceColumns(req) : {}), ...data, ...billingPairColumns(billingContext) })
+  // Never a parent's surface: this lane stamps no `parent_job_id`, and a row
+  // that carried its parent's surface without it would read as a top-level job
+  // of that caller everywhere a child is told apart by its parent (an app's
+  // spend cap, webhooks, the lists). A child request on this lane records the
+  // hop, `internal`, as it always has.
+  const surface = req ? stampedSourceColumns(requestJobSource(req)) : {}
+  const row = withRouteValuesHeldOnInsert({ ...surface, ...data, ...billingPairColumns(billingContext) })
   try {
     const result = await insertStampedJobIdempotent<{ id: string }>(row, idempotencyKey)
     if (req && result.created) await keepStepsOfRun(req, [result.row.id])
@@ -1949,6 +1957,9 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   platformRunReports: true,
   // `tk.adminVideoRoute`: the per-model routing choices, read and changed with the admin page's rules.
   adminVideoRoute: true,
+  // The alternate route's switch per model, task type and environment (lib/video-route-task-types.ts): this host has
+  // it. With no `video_route_task_types` row it takes no switchable task type anywhere.
+  videoRouteTaskTypes: true,
   // tk.adminPricing (where credits exist): the price list, its markups and the offers on sale (ee/billing/admin-pricing.ts).
   adminPricing: true,
   // tk.operatorAlerts: a plugin files an internal alert in the admin's list, deduplicated by key (ee/billing/video-route-alerts.ts).
@@ -2471,7 +2482,9 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       // `kind` is narrowed to the reconcile `ProviderKind` union at the call
       // boundary — the video-analysis handler only ever passes `"pre-task"`
       // (a valid member); the cast keeps the contract's `string` param without
-      // importing the union type here.
+      // importing the union type here. The stream heartbeat's own kind is
+      // refused by the stamps themselves (persistence.ts): no plugin can make a
+      // job's hold returnable without a heartbeat.
       markProviderCallStart: (jobId, kind) =>
         markProviderCallStart(jobId, kind as Parameters<typeof markProviderCallStart>[1]),
       markProviderCallStartIfLive: (jobId, kind) =>

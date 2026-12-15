@@ -116,6 +116,9 @@ describe("llmPriceKey: the effort, on a model whose price depends on it (`effort
       // GPT-6.2 Sol and Astra add nothing of KIE's own that is modelled: the bare key at every effort.
       expect(llmPriceKey("llm-chat", "gpt-6.2-sol", effort), String(effort)).toBe("llm-chat:gpt-6.2-sol")
       expect(llmPriceKey("llm-chat", "gpt-6.2-astra", effort), String(effort)).toBe("llm-chat:gpt-6.2-astra")
+      // GPT-6.3 Astra likewise (2026-12-14), Advanced-mode flag or not (it has no direct lane).
+      expect(llmPriceKey("llm-chat", "gpt-6.3-astra", effort), String(effort)).toBe("llm-chat:gpt-6.3-astra")
+      expect(llmPriceKey("ai-writer", "gpt-6.3-astra", effort, true), String(effort)).toBe("ai-writer:gpt-6.3-astra")
       // Gemini 4 Neon has no direct lane: an Advanced-mode flag never moves its key.
       expect(llmPriceKey("llm-chat", "gemini-4-neon", effort, true), String(effort)).toBe("llm-chat:gemini-4-neon")
     }
@@ -185,6 +188,7 @@ describe("effortBelowLowestSendsLowest (Kimi K3 and K3.1 Pro)", () => {
     expect(effectiveReasoningEffort("gemini-4-neon", "none")).toBeUndefined()
     expect(effectiveReasoningEffort("gpt-6.2-sol", "none")).toBeUndefined()
     expect(effectiveReasoningEffort("gpt-6.2-astra", "none")).toBeUndefined()
+    expect(effectiveReasoningEffort("gpt-6.3-astra", "none")).toBeUndefined()
   })
 })
 
@@ -222,6 +226,7 @@ describe("structured output: a trusted mode vs a schema hint", () => {
     expect(llmSendsSchema("gemini-4-neon")).toBe(true)
     expect(llmSendsSchema("gpt-6.2-sol")).toBe(true)
     expect(llmSendsSchema("gpt-6.2-astra")).toBe(true)
+    expect(llmSendsSchema("gpt-6.3-astra")).toBe(true)
     expect(llmSendsSchema("gpt-6.1-terra")).toBe(true)
     expect(llmSendsSchema("gpt-5.2")).toBe(false)
     // Unset model = the feature's default; an unknown model counts it.

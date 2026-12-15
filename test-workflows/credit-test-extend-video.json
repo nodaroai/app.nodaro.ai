@@ -52,7 +52,7 @@
       "type": "extend-video",
       "position": { "x": 900, "y": 0 },
       "data": {
-        "label": "VEO Extend fast (19cr)",
+        "label": "VEO Extend, saved on the retired fast tier (runs as Lite, 75cr)",
         "provider": "veo-extend",
         "prompt": "Continue the scene with smooth natural motion",
         "model": "fast",
@@ -64,7 +64,7 @@
       "type": "extend-video",
       "position": { "x": 900, "y": 200 },
       "data": {
-        "label": "VEO Extend quality (79cr)",
+        "label": "VEO Extend, saved on the retired quality tier (runs as Lite, 75cr)",
         "provider": "veo-extend",
         "prompt": "Continue the scene with smooth natural motion",
         "model": "quality",

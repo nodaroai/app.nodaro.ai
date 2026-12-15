@@ -6,7 +6,7 @@
  * long request), so a cost read from it is close to nothing whatever was sent.
  */
 import { getLlmModel } from "@nodaro/shared/llm-models"
-import { calculateLlmCost } from "../pricing/llm-cost.js"
+import { calculateLlmCost, kieAnsweringModelId } from "../pricing/llm-cost.js"
 import type { LlmFailureUsage } from "../llm-errors.js"
 import { extractActualUsd } from "./response.js"
 import { DEFAULT_FILE_SIZES, llmFileSizes } from "./file-sizes.js"
@@ -75,8 +75,15 @@ export function documentInputFloorTokens(req: LlmRequest): number {
  * shares the endpoint and the `gpt-6` prefix but reports its real input count,
  * the instructions KIE adds included (measured 2026-11-12), so costing it from
  * the request's size would leave those billed tokens out. GPT-6.2 Sol and
- * GPT-6.2 Astra report their real input count too (probed 2026-11-22), so
- * neither is listed (their unstated-charge rule is {@link KIE_INPUT_CHECKED_WHEN_UNSTATED}).
+ * GPT-6.2 Astra reported their real input count too (probed 2026-11-22), so
+ * neither is listed. On 2026-12-14 GPT-6.2 Astra and GPT-6.3 Astra each
+ * reported 0 on one of their two serving paths (6.2 Astra on document calls,
+ * 6.3 Astra on any short prompt), always beside a stated charge, which is
+ * what such a call is billed. Both stay unlisted, so the count their other
+ * path reports is kept (their unstated-charge rule is
+ * {@link KIE_INPUT_CHECKED_WHEN_UNSTATED}). Both lists are read by the model
+ * that answers the call (`kieAnsweringModelId`): GPT-5.4 and GPT-5.5, answered
+ * by GPT-6.1 Sol since 2026-12-14, take its entry without being listed.
  */
 const KIE_INPUT_UNREPORTED: ReadonlySet<string> = new Set(["gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol"])
 
@@ -86,7 +93,9 @@ const KIE_INPUT_UNREPORTED: ReadonlySet<string> = new Set(["gpt-6-astra", "gpt-6
  * reported 26,903 input tokens for a 53-token prompt on one probe call in
  * twelve (2026-11-22), and KIE's stated charge for that call was far below
  * what the reported count would imply. GPT-6.2 Sol is on the same endpoint
- * and wire. A reply that states a charge is billed that charge, as for every
+ * and wire, and so is GPT-6.3 Astra (decided 2026-12-14), which reports its
+ * real input on one of KIE's serving paths and, for a short prompt, 0 on the
+ * other (a 0 is plausible, so it is billed as reported). A reply that states a charge is billed that charge, as for every
  * model. A reply that states none has its reported input checked against our
  * own size estimate of the request ({@link kieInputCheckedWhenUnstated}): an
  * implausible count (over {@link KIE_INPUT_IMPLAUSIBLE_FACTOR} times the
@@ -99,7 +108,7 @@ const KIE_INPUT_UNREPORTED: ReadonlySet<string> = new Set(["gpt-6-astra", "gpt-6
  * (`documentInputFloorTokens`) for a call that sent files; these models keep
  * both their genuine counts and that floor.
  */
-const KIE_INPUT_CHECKED_WHEN_UNSTATED: ReadonlySet<string> = new Set(["gpt-6.2-sol", "gpt-6.2-astra"])
+const KIE_INPUT_CHECKED_WHEN_UNSTATED: ReadonlySet<string> = new Set(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"])
 
 /**
  * How many times our size estimate a reported input count may be before it is
@@ -112,7 +121,7 @@ export const KIE_INPUT_IMPLAUSIBLE_FACTOR = 4
 /** Whether a `modelId` reply with no stated charge has its reported input checked against the request's size ({@link KIE_INPUT_CHECKED_WHEN_UNSTATED}). */
 export function kieInputCheckedWhenUnstated(modelId: string): boolean {
   const model = getLlmModel(modelId)
-  return Boolean(model && KIE_INPUT_CHECKED_WHEN_UNSTATED.has(model.id))
+  return Boolean(model && KIE_INPUT_CHECKED_WHEN_UNSTATED.has(kieAnsweringModelId(model)))
 }
 
 /**
@@ -126,7 +135,7 @@ export function kieInputCheckedWhenUnstated(modelId: string): boolean {
 export function kieInputUntrusted(modelId: string): boolean {
   const model = getLlmModel(modelId)
   if (!model) return false
-  return model.vendor === "anthropic" || KIE_INPUT_UNREPORTED.has(model.id)
+  return model.vendor === "anthropic" || KIE_INPUT_UNREPORTED.has(kieAnsweringModelId(model))
 }
 
 /**

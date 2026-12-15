@@ -20,7 +20,11 @@
  *      the irises' 10 points too when they are drawn); with the contours on,
  *      their depths too, and what each face hides of its lines
  *      (`face-mesh-visibility.ts`) is worked out from them and held steady
- *      the same way;
+ *      the same way; with a mask, which of its features (the lips, each eye)
+ *      something in front of it covers, read in step 2 from that frame's
+ *      points and mask (`face-mesh-covered.ts`), is held steady the same way,
+ *      and a covered feature's lines are left out (`framesWithLipsCovered`,
+ *      `framesWithEyesCovered`);
  *   5. the lines of the layers asked for (`parts`, or `layers`:
  *      `face-mesh-layers.ts`) are drawn on the clip they go on (`drawOnPath`:
  *      the masked or depth clip) at their place (`face-mesh-draw.ts`), as fractions of the
@@ -62,6 +66,7 @@ import { faceGetsMesh, type FaceMeshFilters } from "./face-mesh-filters.js"
 import { FaceMeshTracker, type MeshedFace } from "./face-mesh-smooth.js"
 import { FaceMeshLookahead, type DecidedFrame } from "./face-mesh-tracks.js"
 import { compositeFaceMesh, faceMeshOverlay, type FaceMeshDrawing } from "./face-mesh-draw.js"
+import { coverFeaturesOf, drawsAnyLine, featureSight } from "./face-mesh-covered.js"
 import { drawsIrises, hidesFarSide, layerSetOf, visibilityLayoutOf, visibilityOfLayout } from "./face-mesh-layers.js"
 import { depthColormapTable } from "./depth-colormaps.js"
 import { faceMeshPeakMemoryMiB, faceMeshTimeoutMs } from "./face-mesh-budget.js"
@@ -116,6 +121,14 @@ export interface DrawFaceMeshResult {
   readonly frames: number
   readonly framesWithFaces: number
   readonly facesDrawn: number
+  /**
+   * Frames where a face's lip outline was left out because something covers
+   * its mouth (`face-mesh-covered.ts`). Present only when it was judged: a
+   * mask given and the lips drawn.
+   */
+  readonly framesWithLipsCovered?: number
+  /** Frames where a face's eye outline (and its iris) was left out as covered: present only with a mask and the eyes or irises drawn. */
+  readonly framesWithEyesCovered?: number
   /** This process's CPU inside the hold, ms (detection, landmarks, drawing, JS) — not the ffmpeg children. */
   readonly cpuMs: number
 }
@@ -490,6 +503,10 @@ export async function drawFaceMeshVideo(input: DrawFaceMeshInput): Promise<DrawF
     const tracker = new FaceMeshTracker(fpsOf(frameRate))
     const drawing: FaceMeshDrawing = input.layers ? { layers: input.layers } : (input.parts ?? "full")
     const layers = layerSetOf(drawing)
+    // With a mask, the features drawn (the lips, the eyes) are judged covered or not on each face, frame by frame.
+    const coverFeatures = maskStream ? coverFeaturesOf(layers) : []
+    const judgesLips = coverFeatures.includes("lips")
+    const judgesEyes = coverFeatures.includes("leftEye")
     // With the contours on, every line leaves out what the face hides: only then are the depths needed.
     const contours = hidesFarSide(layers)
     const layout = contours ? visibilityLayoutOf(layers) : undefined
@@ -505,15 +522,22 @@ export async function drawFaceMeshVideo(input: DrawFaceMeshInput): Promise<DrawF
     let written = 0
     let framesWithFaces = 0
     let facesDrawn = 0
+    let framesWithLipsCovered = 0
+    let framesWithEyesCovered = 0
     /**
      * A decided frame, drawn and written: the smoothing gets every frame, in
      * order, with only the faces drawn on it (a face left out of a frame is
-     * forgotten), and the counts are what is drawn.
+     * forgotten), and the counts are what is drawn: a face whose every line
+     * is a covered feature's (the lip outline alone, its mouth covered) gets
+     * none, and is not counted drawn.
      */
     const writeDecided = async ({ item, drawn }: DecidedFrame<HeldFrame, MeshedFace>): Promise<void> => {
       const tracked = tracker.track(drawn, contours ? contourVisibility : undefined)
-      const smoothed = tracked.map((f) => f.points.map((v, i) => v / (i % 2 === 0 ? det.width : det.height)))
-      const overlay = faceMeshOverlay(smoothed, draw.width, draw.height, drawing, contours ? tracked.map((f) => f.visibility) : undefined)
+      if (judgesLips && tracked.some((f) => f.covered?.includes("lips"))) framesWithLipsCovered++
+      if (judgesEyes && tracked.some((f) => f.covered?.includes("leftEye") || f.covered?.includes("rightEye"))) framesWithEyesCovered++
+      const lined = tracked.filter((f) => drawsAnyLine(layers, f.covered))
+      const smoothed = lined.map((f) => f.points.map((v, i) => v / (i % 2 === 0 ? det.width : det.height)))
+      const overlay = faceMeshOverlay(smoothed, draw.width, draw.height, drawing, contours ? lined.map((f) => f.visibility) : undefined, lined.map((f) => f.covered))
       if (overlay) {
         framesWithFaces++
         facesDrawn += smoothed.length
@@ -543,8 +567,9 @@ export async function drawFaceMeshVideo(input: DrawFaceMeshInput): Promise<DrawF
         })
         // The faces FOUND in this frame: through the filters, and present to the landmark model.
         const found: MeshedFace[] = []
+        const maskFrame = maskGray && maskSize ? { gray: maskGray, ...maskSize } : undefined
         for (const face of faces) {
-          if (!faceGetsMesh(face, input.filters, maskGray && maskSize ? { gray: maskGray, ...maskSize } : undefined)) continue
+          if (!faceGetsMesh(face, input.filters, maskFrame)) continue
           const roi = roiOfFace(face, det.width, det.height)
           fillFaceMeshInput(bgr, det.width, det.height, roi, meshInput)
           const out = await mesh.run(meshInput)
@@ -552,7 +577,9 @@ export async function drawFaceMeshVideo(input: DrawFaceMeshInput): Promise<DrawF
           const fractions = landmarksToFrame(out.landmarks, roi, det.width, det.height, FACE_MESH_INPUT_SIZE, points)
           // The tracker smooths in pixels of the found clip (the depths too: `landmarkDepths` is in the same pixels).
           const pixels = fractions.map((v, i) => v * (i % 2 === 0 ? det.width : det.height))
-          found.push(contours ? { box: face, points: pixels, depth: landmarkDepths(out.landmarks, roi, FACE_MESH_INPUT_SIZE, points) } : { box: face, points: pixels })
+          // What covers its features is read here, on this frame's own points and mask (the mask's buffer is the next frame's by the time it is drawn).
+          const sight = maskFrame && coverFeatures.length > 0 ? { sight: featureSight(fractions, maskFrame, coverFeatures) } : {}
+          found.push(contours ? { box: face, points: pixels, depth: landmarkDepths(out.landmarks, roi, FACE_MESH_INPUT_SIZE, points), ...sight } : { box: face, points: pixels, ...sight })
         }
         // Held as copies (the decoders reuse their buffers); a frame with no face found never gets lines, so no depth.
         const held: HeldFrame = { rgb: Buffer.from(rgb), ...(depthRgb && found.length > 0 ? { depth: Buffer.from(depthRgb) } : {}) }
@@ -576,7 +603,14 @@ export async function drawFaceMeshVideo(input: DrawFaceMeshInput): Promise<DrawF
     }
     if (n !== frames) throw new FaceMeshInputError(`the clips gave ${n} of the ${frames} frames counted`)
     const cpu = process.cpuUsage(cpu0)
-    return { framesWithFaces, facesDrawn, cpuMs: Math.round((cpu.user + cpu.system) / 1000) }
+    return {
+      framesWithFaces,
+      facesDrawn,
+      // Counted only where they were judged: a mask read and that feature drawn.
+      ...(judgesLips ? { framesWithLipsCovered } : {}),
+      ...(judgesEyes ? { framesWithEyesCovered } : {}),
+      cpuMs: Math.round((cpu.user + cpu.system) / 1000),
+    }
   }, { timeoutMs, peakMemoryMiB, label: "video face mesh" })
 
   return { outputPath: input.outputPath, ...draw, frames, ...counted }

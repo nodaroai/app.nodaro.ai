@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest } from "fastify"
 import type { ClipJobState } from "../../lib/clip-measure-job.js"
 import { SPEAKER_VIEW_VIDEO_NOT_LIVE_MESSAGE } from "@nodaro/render-rules"
 import { clipLengthRoutes } from "../clip-length.js"
+import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
 
 const CLIP = { durationMs: 14_600, width: 640, height: 360, faces: "present" as const }
 const URL = "https://cdn.example.test/a.mp4"
@@ -99,6 +100,25 @@ describe("POST /v1/media/clip-length (a background measurement, polled)", () => 
     const res = await post(app, { videoUrl: "https://cdn.example.test/a.mp3" })
     expect(res.statusCode).toBe(422)
     expect(res.json()).toEqual({ error: { code: "video_unreadable", message: "This file has no picture." } })
+  })
+
+  it("answers a clip that could not be read or measured with 422 video_unreadable and the measurement's own sentence", async () => {
+    for (const code of ["unreadable", "unmeasured"] as const) {
+      const message = code === "unreadable"
+        ? "Could not read this video. Check that the file is a video that plays, then run again."
+        : "Could not tell exactly how long this video runs, so Speaker View cannot cut it. Re-export it as an MP4 and try again."
+      const { app } = await makeApp({ poll: { status: "failed", code, message } })
+      const res = await post(app, { videoUrl: URL })
+      expect(res.statusCode).toBe(422)
+      expect(res.json()).toEqual({ error: { code: "video_unreadable", message } })
+    }
+  })
+
+  it("answers a measurement the server could not run just now with the retryable 503 probe_unavailable, never video_unreadable", async () => {
+    const { app } = await makeApp({ poll: { status: "failed", code: "unavailable", message: PROBE_UNAVAILABLE.message } })
+    const res = await post(app, { videoUrl: URL })
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toEqual({ error: { code: "probe_unavailable", message: PROBE_UNAVAILABLE.message } })
   })
 
   it("names a file over the size cap as such", async () => {

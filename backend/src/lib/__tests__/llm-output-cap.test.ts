@@ -178,7 +178,7 @@ describe("KIE responses (GPT)", () => {
       usage: { input_tokens: 40, output_tokens: 100 },
     }))
 
-    const err = await llmComplete({ modelId: "gpt-5.4", system: "s", messages: USER, maxTokens: 100 })
+    const err = await llmComplete({ modelId: "gpt-5.6-terra", system: "s", messages: USER, maxTokens: 100 })
       .catch((e: unknown) => e)
 
     expect(err).toBeInstanceOf(LlmOutputTruncatedError)
@@ -193,7 +193,7 @@ describe("KIE responses (GPT)", () => {
       usage: { input_tokens: 40, output_tokens: 10 },
     }))
 
-    const res = await llmComplete({ modelId: "gpt-5.4", system: "s", messages: USER, maxTokens: 100 })
+    const res = await llmComplete({ modelId: "gpt-5.6-terra", system: "s", messages: USER, maxTokens: 100 })
 
     expect(res.text).toBe("whole")
   })
@@ -209,7 +209,7 @@ describe("KIE responses (GPT)", () => {
       },
     ], false))
 
-    const err = await llmStream({ modelId: "gpt-5.4", system: "s", messages: USER, maxTokens: 100 }, () => {})
+    const err = await llmStream({ modelId: "gpt-5.6-terra", system: "s", messages: USER, maxTokens: 100 }, () => {})
       .catch((e: unknown) => e)
 
     expect(err).toBeInstanceOf(LlmOutputTruncatedError)

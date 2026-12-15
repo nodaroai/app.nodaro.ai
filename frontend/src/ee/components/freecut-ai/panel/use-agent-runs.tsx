@@ -46,6 +46,7 @@ import { pictureRateId, quoteOf, sameParts, type TabQuoteAnswer } from "@/ee/lib
 import { createRunReporter, reasonOf, type RunReporter } from "@/ee/lib/freecut-ai/agent/run-reporter"
 import { runVideoOf } from "@/ee/lib/freecut-ai/agent/run-video"
 import { AgentRunAttribution } from "../agent/agent-run-attribution"
+import { panelPresence } from "../agent/panel-presence"
 import { RunLimitDialog, type WaitingRun } from "../agent/run-limit-dialog"
 import { RunLimitLine, type LowerOutcome } from "../agent/run-limit-line"
 import type { EditSession } from "./use-edit-session"
@@ -103,6 +104,11 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
     waitingRef.current = next
     setWaiting(next)
   }
+  // Whether the person is at work in the panel is read from its start, before any app asks: a dialog that opens while
+  // they work in it knows they are here, and one the page around the panel merely gave the focus to does not.
+  useEffect(() => {
+    if (port) panelPresence()
+  }, [port])
 
   /** A run's reporter, posting while the session's runs are known on; the end's answer updates the limit shown (for its own session). */
   const reporterOf = useCallback(
@@ -318,16 +324,20 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
   }
   const allow = async (run: WaitingRun, credits: number): Promise<{ readonly required?: number; readonly failed?: boolean } | null> => {
     const server = port?.liveServer()
-    if (!server || waitingRef.current?.runId !== run.runId) return null
+    if (waitingRef.current?.runId !== run.runId) return null
+    // No session to set it in: not set, and the question stays open (Not now still answers it).
+    if (!server) return { failed: true }
     // The person's own run started meanwhile: this one cannot, and is declined before anything is set.
     if (personBusy()) {
       decline(run)
       return null
     }
     const answer = await server.limit(credits, run.runId)
+    // The limit the server now holds is the one shown, whatever became of the run meanwhile (declined, stopped by the app,
+    // runs turned off): the panel never shows another figure than the session's own.
+    if (answer.ok && port?.server() === server) port.setLimit(answer.value.limit)
     // Stopped, or runs turned off, while the limit was set: nothing starts.
     if (waitingRef.current?.runId !== run.runId) return null
-    if (answer.ok && port?.server() === server) port.setLimit(answer.value.limit)
     if (answer.ok && answer.value.starting) {
       showWaiting(null)
       // Allowed, but the person's own run took the panel first: it never starts, and is declined (given back).

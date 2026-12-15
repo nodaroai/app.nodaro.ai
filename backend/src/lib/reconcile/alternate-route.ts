@@ -13,6 +13,10 @@
  *               its claim swaps the held task id for a fresh token, so no
  *               other writer's compare-and-set can land after it), and the row
  *               moves to that upstream's kind, where its own recovery takes over;
+ *               A ROUTED run is failed and refunded instead — or, charged at the
+ *               platform's price where the environment's retry switch lists its
+ *               own environment, sent once on the default upstream the same way
+ *               (`retryRoutedRunOnDefault`, the decision the worker takes too);
  *   - done with no result file (charged) → never resent: left alone with one
  *               alert, until the age bound fails and refunds it;
  *   - running → bump `reconcile_attempts` (the inline re-pick reads on to its budget first);
@@ -67,8 +71,20 @@ import {
   routedProviderUsed,
   withAlternateRouteRecord,
   type AlternateRouteRecord,
+  type SavedDefaultRequest,
 } from "../alternate-route-request.js"
-import { ALTERNATE_ROUTE_BUDGET_MS, ALTERNATE_ROUTE_MAX_READ_FAILURES, ALTERNATE_ROUTE_POLL_MS, ROUTED_FAILURE_MESSAGE, noteDoneWithoutResult } from "../alternate-route.js"
+import {
+  ALTERNATE_ROUTE_BUDGET_MS,
+  ALTERNATE_ROUTE_MAX_READ_FAILURES,
+  ALTERNATE_ROUTE_POLL_MS,
+  ROUTED_FAILURE_MESSAGE,
+  ROUTED_RECOVERY_DELIVERS_JOB_TYPES,
+  claimRouteDelivery,
+  noteDoneWithoutResult,
+  retryRoutedRunOnDefault,
+  type RoutedRetryKind,
+} from "../alternate-route.js"
+import { isRouteBusy } from "../routed-busy.js"
 import { foreignVideoRouteStamp, videoRouteStampOf } from "../video-route-decision.js"
 import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusalError } from "../routed-content-refusal.js"
 import { KieError, MAX_POLL_ATTEMPTS, createKieTask, createUpstreamFailureError, isInputVideoRefusal } from "../../providers/kie/client.js"
@@ -78,12 +94,13 @@ import { checkModeCovers } from "../content-check-prepared.js"
 import { jobBlockHintOf } from "../safety-block.js"
 import { jobBlockOf } from "../job-policy.js"
 import { deriveKieEgressDimensions } from "../../providers/kie/egress-dimensions.js"
+import { defaultSendGateBody } from "../../providers/kie/routed-bodies.js"
 import { bumpAttemptsOrExhaust } from "./bump-attempts.js"
 import { finalizeRecoveredMedia, reconcileKieJob } from "./kie.js"
 import { providerKindForVideoModel } from "./provider-kind.js"
 import { STALE_THRESHOLD_MS } from "./types.js"
 import { jobCostColumns } from "../job-cost-columns.js"
-import { recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd } from "../video-route-ledger.js"
+import { recordDroppedRouteResult, recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd } from "../video-route-ledger.js"
 import { stillQueued } from "./queue-entry.js"
 import { ROUTED_WAIT_JOB_TYPES, ROUTED_WAIT_MS, routedWaitEnded } from "../routed-wait.js"
 
@@ -331,8 +348,11 @@ export async function reconcileAlternateRouteJob(
     current.provider_task_id !== row.provider_task_id ||
     !FAILABLE_STATUSES.includes(current.status)
   ) return
+  // Every environment's recovery reads the one job table: another environment's
+  // routed run is its own recovery's, left alone here before anything is written.
   if (foreignVideoRouteStamp(current.input_data)) return
   const record = alternateRouteRecordOf(current.input_data)
+  if (record?.routed === true && record.env !== undefined && record.env !== getRuntimeEnv()) return
   const service = getPluginServices().alternateRoutes
   if (!service) return leaveAlone(row.id, current, "no alternate route service in this process")
 
@@ -350,7 +370,7 @@ export async function reconcileAlternateRouteJob(
     // still be in flight on a worker that only lost its lock — left for a later look.
     if (ageMs(current.provider_call_started_at) < ALTERNATE_ROUTE_CLAIM_GRACE_MS) return
     console.error(`[ALERT] job ${row.id}: claimed for an alternate route with no task reference saved; a paid task may exist upstream (possible orphan paid task). ${record?.routed ? "Failing and refunding the routed run." : "Sending the default request."}`)
-    return resendDefault(row.id, current, record, "claimed-without-reference", "The alternate route was claimed but no task reference was saved.", opts)
+    return resendDefault(row.id, current, record, "claimed-without-reference", "The alternate route was claimed but no task reference was saved.", opts, false, "start-unanswered")
   }
   if (!record?.routeId) return leaveAlone(row.id, current, "no route named on the record")
 
@@ -388,7 +408,9 @@ export async function reconcileAlternateRouteJob(
         ? { refusal: { code: ROUTE_CONTENT_REFUSED_CODE, words: redactProviderDetail(polled.message) ?? "" } }
         : undefined)
     }
-    return resendDefault(row.id, current, record, polled.state, polled.message, opts, refused)
+    // How the route ended it, for a retry on the default upstream (a model still at capacity is the route's busy).
+    const retryKind: RoutedRetryKind = polled.state === "failed" && isRouteBusy(polled) ? "busy" : polled.state
+    return resendDefault(row.id, current, record, polled.state, polled.message, opts, refused, retryKind)
   }
   const done = polled as Extract<PluginAlternateRoutePoll, { state: "done" }>
   const url = typeof done.resultUrl === "string" && done.resultUrl.length > 0 ? done.resultUrl : undefined
@@ -400,12 +422,27 @@ export async function reconcileAlternateRouteJob(
     }
     return leaveAlone(row.id, current, `alternate route task ${taskRef} read done without a result file`, { alert: true })
   }
+  // Where a retry could follow it, the send's one decision is taken for the route before
+  // anything is delivered or recorded; a result read after the job was sent on the default
+  // upstream is a late one, dropped: never delivered, never charged to the person.
+  if (record.routed) {
+    const delivery = await claimRouteDelivery(row.id, current.provider_task_id, current.input_data, "recovery")
+    if (delivery === "dropped") {
+      console.error(`[ALERT] job ${row.id}: alternate route task ${taskRef} delivered after the job was sent on the default upstream; its late result is dropped, never delivered or charged to the person${usd(done.providerCostUsd) !== undefined ? ` (the route reported ${usd(done.providerCostUsd)!.toFixed(4)} USD for it, a cost of the platform's)` : ""}.`)
+      // What the route billed for it is the platform's own cost: on its send's ledger row, never as a delivery.
+      await recordDroppedRouteResult(row.id, record.send ?? 1, taskRef, done, "recovery")
+      return
+    }
+    // Not decided (the decision could not be written or read): a later look delivers it, up to the
+    // age bound; past it the job is failed and refunded, never left holding its credits.
+    if (delivery === "unknown") return leaveAlone(row.id, current, `alternate route task ${taskRef} read done, and its delivery could not be decided`, { alert: true })
+  }
   // A routed run of a lane whose handler post-processes the provider's clip
   // (an extend stitches it, voiced video and lip-sync lay the voice on it,
   // entity motion attaches it) is never delivered raw from here: its worker
   // is gone, so the job fails and is refunded rather than shipping an
   // unfinished clip. Only the two plain generation lanes are recovered.
-  if (record.routed && row.job_type !== "image-to-video" && row.job_type !== "text-to-video") {
+  if (record.routed && !ROUTED_RECOVERY_DELIVERS_JOB_TYPES.has(row.job_type ?? "")) {
     // Reached only when no queue job is left to resume it (a re-pick runs the
     // lane's own handler, which reads this same task and finishes the clip:
     // workers/video-worker.ts `resumesRoutedTask`). The route billed it: the
@@ -468,6 +505,12 @@ export async function reconcileAlternateRouteJob(
  * its claim is never sent again (the token ages out and the job is failed and
  * refunded). With no saved request the job is failed and refunded.
  *
+ * A ROUTED run is failed and refunded, never sent here — unless the route
+ * ended it for a reason of its own (`retryKind`) and the job's one retry is
+ * this process's (`retryRoutedRunOnDefault`: charged at the platform's price,
+ * the switch listing its environment, its default request saved with its
+ * claim): then that retry's claim is the token claim, and the send is the same.
+ *
  * After the move the new task is read at once: polled to its end inline (a
  * re-pick inside a live queue handler), or stamped so the next cron tick reads
  * it instead of waiting out the kind's stale threshold.
@@ -480,11 +523,13 @@ async function resendDefault(
   upstreamMessage: string,
   opts?: { claimant?: FinalizeClaimant; pollToEnd?: boolean },
   contentRefused = false,
+  /** How the route ended the run, when a routed run may be retried on the default upstream for it. */
+  retryKind?: RoutedRetryKind,
 ): Promise<void> {
   const held = current.provider_task_id as string
   const fallback = record?.fallback
-  // A run the admin routed was priced on the route: it is never sent to the
-  // default upstream. It fails and is refunded instead.
+  // A run the admin routed is never sent to the default upstream for a content
+  // refusal, nor when no retry is this process's: it fails and is refunded instead.
   if (record?.routed || videoRouteStampOf(current.input_data, jobId)) {
     if (contentRefused) {
       // The route refused its content: the platform's own content-refusal sentence and hint, as the worker writes them
@@ -501,11 +546,36 @@ async function resendDefault(
       if (flipped) await refundReservedCreditsForJob(jobId)
       return
     }
+    // A decision taken for this send's delivery: the fail below lands only while the row still holds the route's task.
+    let pinned = false
+    if (retryKind) {
+      // The retry's decision puts this token on the row in the route task's place, in one write: a
+      // user's cancel stays refused as in flight from the failed read to the default task's move,
+      // never accepted and then followed by this send (why the row is not released for a cancel
+      // instead: `writeDecision`, lib/alternate-route.ts).
+      const token = `${ALTERNATE_ROUTE_RESENDING_PREFIX}${randomUUID()}`
+      const answer = await retryRoutedRunOnDefault({ jobId, jobType: current.job_type, inputData: current.input_data, held, kind: retryKind, by: { where: "recovery", token } })
+      // Another process took the job's one retry: the job is that retry's.
+      if (answer.retry === "taken" && answer.decision === "retried-on-default") return
+      // This send's result was claimed for delivery, and the delivery never finished (its task now
+      // reads ended): failed and refunded as before, while the row still holds that task.
+      if (answer.retry === "taken") pinned = true
+      if (answer.retry === true) {
+        console.warn(`[reconcile/alternate-route] job ${jobId}: routed run ended (${reason}); sending it once on the default upstream`)
+        return sendSavedDefault(jobId, current, answer.input, answer.fallback, token, reason, {
+          ...(record?.routeId ? { routeId: record.routeId } : {}),
+          ...(record?.taskRef ? { taskRef: record.taskRef } : {}),
+          routed: true,
+          send: record?.send ?? 1,
+        }, opts)
+      }
+    }
     console.warn(`[reconcile/alternate-route] job ${jobId}: routed run ended (${reason}); failing and refunding it, never resending`)
     const flipped = await markJobFailed(jobId, {
       error_message: ROUTED_FAILURE_MESSAGE,
       error_detail: endedDetail(reason),
       reconcile_last_error: "alternate_route_failed",
+      ...(pinned ? { whileTaskIdIs: held } : {}),
     })
     if (flipped) await refundReservedCreditsForJob(jobId)
     return
@@ -530,17 +600,49 @@ async function resendDefault(
     .select("id")
   if (claimError) console.warn(`[reconcile/alternate-route] job ${jobId}: claiming the resend failed: ${claimError.message}`)
   if (!claimed?.length) return
+  return sendSavedDefault(jobId, current, current.input_data, fallback, token, reason, {
+    ...(record.routeId ? { routeId: record.routeId } : {}),
+    ...(record.taskRef ? { taskRef: record.taskRef } : {}),
+  }, opts)
+}
 
+/**
+ * The send of a resend whose token claim this process holds: the default-run
+ * gate, the default upstream's task, and the move onto its kind — for a
+ * fallback and for a routed run's retry alike. `claimedInput` is the input the
+ * row held at its claim (a retry's decision in it is kept on the moved row, so
+ * a late route result read anywhere is still dropped); `moved` is what the
+ * moved record keeps of the route's.
+ */
+async function sendSavedDefault(
+  jobId: string,
+  current: CurrentRow,
+  claimedInput: Record<string, unknown> | null,
+  fallback: SavedDefaultRequest,
+  token: string,
+  reason: string,
+  moved: Pick<AlternateRouteRecord, "routeId" | "taskRef" | "routed" | "send">,
+  opts?: { claimant?: FinalizeClaimant; pollToEnd?: boolean },
+): Promise<void> {
   // The same gate as every default send (lib/default-run-gate.ts), asked only by
   // the holder of the claim, so no other process can decide this resend at the
   // same time: a resend the routing keeps off the default provider, whose
   // routing is not known, or charged below its cost is never sent. The route
   // already ended, so nothing would try it again: the job fails and its hold is
-  // returned, only while it still holds this claim.
+  // returned, only while it still holds this claim. The gate is handed what the
+  // worker's lane hands it for the same request, so the two places never judge
+  // one request apart: the view of the saved body for its model and endpoint
+  // (`defaultSendGateBody`: a HappyWan edit's task type where the gate reads it,
+  // the route request's keys the route service is asked about), and the
+  // reference clips' measured lengths the run's signed decision carries (the
+  // lengths its worker read from the job), so the cost check prices the clips
+  // the run sends, not the longest a model takes.
+  const clipsSec = videoRouteStampOf(current.input_data, jobId)?.referenceVideoDurationsSec
   const decision = await defaultSendDecision({
     provider: fallback.modelKey,
     reconcileOpts: { routeJob: { jobId, jobType: (current.job_type ?? "image-to-video") as AlternateRouteJobType } },
-    body: fallback.body,
+    body: defaultSendGateBody(fallback.modelKey, fallback.taskModel, fallback.body),
+    ...(clipsSec ? { facts: { referenceVideoSec: clipsSec } } : {}),
   })
   if (decision !== "allowed") {
     console.warn(`[reconcile/alternate-route] job ${jobId}: alternate route ended (${reason}); the default request is not sent (${decision}); failing and refunding it`)
@@ -573,15 +675,14 @@ async function resendDefault(
   // The cron reads a row once it is past its kind's threshold: a resend the
   // cron made is stamped just past it, so the next tick reads the new task.
   const stampedAt = opts?.pollToEnd ? Date.now() : Date.now() - STALE_THRESHOLD_MS[kind] - 1_000
-  const movedInput = withAlternateRouteRecord(current.input_data, {
+  const movedInput = withAlternateRouteRecord(claimedInput, {
     state: "fell-back",
     at: Date.now(),
     reason,
     fallback,
-    ...(record.routeId ? { routeId: record.routeId } : {}),
-    ...(record.taskRef ? { taskRef: record.taskRef } : {}),
+    ...moved,
   })
-  const { data: moved, error: moveError } = await supabase
+  const { data: movedRow, error: moveError } = await supabase
     .from("jobs")
     .update({
       provider_kind: kind,
@@ -596,7 +697,7 @@ async function resendDefault(
     .eq("provider_task_id", token)
     .in("status", [...FAILABLE_STATUSES])
     .select("id")
-  if (!moved?.length) {
+  if (!movedRow?.length) {
     console.error(`[ALERT] job ${jobId}: default task ${newTaskId} was sent but the job moved on, so nothing waits on it (possible orphan paid task). ${moveError?.message ?? ""}`)
     return
   }

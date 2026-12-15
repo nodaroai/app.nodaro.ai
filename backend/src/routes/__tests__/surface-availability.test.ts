@@ -34,6 +34,11 @@ vi.mock("@/lib/node-registry.js", () => ({
 /** Whether this install can run Nodaro Video Upscale's Transparent mode (`models.deniedModes`): on unless a test turns it off. */
 const transparent = vi.hoisted(() => ({ available: true }))
 vi.mock("@/lib/nodaro-transparent-available.js", () => ({ nodaroTransparentAvailable: () => transparent.available }))
+/** The pairs this environment switched the alternate route on for (`video_route_task_types`): none unless a test switches one on. */
+const switches = vi.hoisted(() => ({ on: new Set<string>() }))
+vi.mock("@/lib/video-route-task-types.js", () => ({
+  videoRouteTakesTaskTypeHere: async (model: string, taskType: string) => switches.on.has(`${model}:${taskType}`),
+}))
 // surfaceGateOpen() must be true for the profile case below.
 vi.mock("@/lib/config.js", () => ({
   config: { EDITION: "cloud" },
@@ -57,6 +62,10 @@ import { ownLabelModelIds } from "../../lib/house-models-served.js"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../test/house-models.js"
 import { adoptUgcClipModels, clearUgcClipCeiling } from "../../lib/private-plugins/ugc-clip-ceiling-registry.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { LLM_MODELS } from "@nodaro/shared/llm-models"
+
+/** The models nothing serves any more (GPT-6 Luna): refused on every install, so listed as denied on every install. */
+const NO_LONGER_SERVED = LLM_MODELS.filter((m) => m.noLongerServed).map((m) => m.id)
 
 const USER = "user-1"
 const ADMIN = "admin-1"
@@ -83,6 +92,7 @@ afterEach(async () => {
   __resetSurfaceProfileCacheForTests()
   __resetModelSwitchForTests()
   transparent.available = true
+  switches.on = new Set()
   clearUgcClipCeiling()
 })
 
@@ -99,20 +109,25 @@ const hideScrapers = () => __resetAvailabilityOverridesForTests({ nodes: new Set
 describe("GET /v1/surface/availability", () => {
   // A stock install serves no house model: the catalog's one is hidden, and is
   // no restriction — it withholds only itself.
-  it("stock deployment: nothing denied but the unserved house model, nothing hidden, no restriction, for anyone", async () => {
+  it("stock deployment: nothing denied but the unserved house model and the models nothing serves, nothing hidden, no restriction, for anyone", async () => {
     for (const who of [USER, ADMIN]) {
       const body = (await get(who)).json()
       expect(body.nodes).toEqual({ denied: [], hiddenFromUsers: [] })
-      expect(body.models).toEqual({ denied: [...ownLabelModelIds()], restricted: false, deniedModes: [] })
+      expect({ ...body.models, denied: [...body.models.denied].sort() }).toEqual({
+        denied: [...ownLabelModelIds(), ...NO_LONGER_SERVED].sort(),
+        restricted: false,
+        deniedModes: [],
+      })
     }
     expect([...ownLabelModelIds()]).toContain("nodaro-image-upscale")
+    expect(NO_LONGER_SERVED).toEqual(["gpt-6-luna"])
   })
 
   it("a model the admin switched off on its pricing row is denied for everyone — admins too", async () => {
     __resetModelSwitchForTests(["flux-flex"])
     for (const who of [USER, ADMIN]) {
       const body = (await get(who)).json()
-      expect([...body.models.denied].sort()).toEqual(["flux-flex", ...ownLabelModelIds()].sort())
+      expect([...body.models.denied].sort()).toEqual(["flux-flex", ...ownLabelModelIds(), ...NO_LONGER_SERVED].sort())
       expect(body.models.restricted).toBe(false)
     }
   })
@@ -120,7 +135,7 @@ describe("GET /v1/surface/availability", () => {
   it("a deployment that serves its house models lists none of them as denied", async () => {
     serveEveryHouseModel()
     try {
-      expect((await get(USER)).json().models).toEqual({ denied: [], restricted: false, deniedModes: [] })
+      expect((await get(USER)).json().models).toEqual({ denied: NO_LONGER_SERVED, restricted: false, deniedModes: [] })
     } finally {
       serveNoHouseModel()
     }
@@ -149,6 +164,16 @@ describe("GET /v1/surface/availability", () => {
     const id = Object.keys(MODEL_CATALOG).find((m) => MODEL_CATALOG[m]!.kind === "video" && Math.max(0, ...(MODEL_CATALOG[m]!.durations ?? [])) === 30)!
     expect(adoptUgcClipModels({ clipModels: () => [id] })).toBe(30)
     for (const who of [USER, ADMIN]) expect((await get(who)).json().models.ugcClipCeilingSec).toBe(30)
+  })
+
+  // The editor prices a run the alternate route takes only where it is switched on (HappyWan's edit) as
+  // the route's: it is told the switches' answer here, never the rule or the row.
+  it("names the task types the alternate route is switched on to take here, for anyone, only where one is", async () => {
+    for (const who of [USER, ADMIN]) expect((await get(who)).json().models).not.toHaveProperty("routeTaskTypes")
+    switches.on = new Set(["happywan:edit"])
+    for (const who of [USER, ADMIN]) expect((await get(who)).json().models.routeTaskTypes).toEqual({ happywan: ["edit"] })
+    switches.on = new Set(["happywan:edit", "happywan-prime:edit"])
+    expect((await get(USER)).json().models.routeTaskTypes).toEqual({ happywan: ["edit"], "happywan-prime": ["edit"] })
   })
 
   it("says whether the deployment restricts models — never for a switched-off row alone", async () => {

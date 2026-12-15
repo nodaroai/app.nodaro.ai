@@ -166,7 +166,7 @@ afterEach(async () => {
 
 describe("the held-settlement decision, where provider details are hidden", () => {
   it("serves no page: the page and its edits answer not found", async () => {
-    for (const [method, url] of [["GET", URL], ["PUT", URL], ["POST", `${URL}/revert`], ["PUT", `${URL}/factors`]] as const) {
+    for (const [method, url] of [["GET", URL], ["PUT", URL], ["POST", `${URL}/revert`], ["PUT", `${URL}/factors`], ["GET", "/v1/admin/video-routes/switches"], ["PUT", "/v1/admin/video-routes/switches"]] as const) {
       const res = await app.inject({ method, url, headers: { "x-user": OPERATOR }, payload: method === "GET" ? undefined : {} })
       expect(res.statusCode, `${method} ${url}`).toBe(404)
     }

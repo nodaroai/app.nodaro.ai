@@ -164,7 +164,6 @@
  "backend/src/providers/apify/__tests__/site-capture-actor.test.ts",
  "backend/src/providers/apify/__tests__/site-capture-page-function.test.ts",
  "backend/src/providers/apify/__tests__/site-capture-page.test.ts",
- "backend/src/providers/fal/__tests__/sam3-video.test.ts",
  "backend/src/providers/nodaro/__tests__/run-on-cloud.test.ts",
  "backend/src/providers/video/__tests__/apply-edl-frame-grid.test.ts",
  "backend/src/providers/video/__tests__/apply-edl-golden.test.ts",

@@ -62,6 +62,7 @@ import { uploadJobScratchFile } from "../../lib/job-scratch.js"
 import { cleanupWorkDir, createWorkDir, runFfmpeg } from "../video/ffmpeg-utils.js"
 import { audioPeakMemoryMiB } from "../video/ffmpeg-memory-model.js"
 import { mp3EncodeArgs } from "../video/mp3-encode.js"
+import { causedByResourceShortage } from "../video/ffmpeg-shortage-retry.js"
 import {
   DECODED_AUDIO_RATE_HZ,
   decodeAudioToPcm,
@@ -156,14 +157,17 @@ const mbOf = (bytes: number) => `${Math.round(bytes / 100_000) / 10} MB`
  * Decode the caller's downloaded file into `pcmPath`: its length, or a
  * refusal. ffmpeg refusing the file — or stopping part-way through it — is the
  * file's doing (deterministic); a launch that was stopped (its time limit) is
- * not, and is thrown as it is.
+ * not, and is thrown as it is; nor is one the server's shortage of processes
+ * or threads failed (the runners' mark): thrown as it is, as the runners' own
+ * shortage failures are, so the queue tries again and its last failure reads
+ * as the server being busy (`userFacingMessage`).
  */
 async function decodeSource(path: string, pcmPath: string, capSec: number, label: string): Promise<DecodedAudioLength> {
   let length: DecodedAudioLength | undefined
   try {
     length = await decodeAudioToPcm(path, pcmPath, { capSec })
   } catch (err) {
-    if (isStoppedLaunch(err)) throw err
+    if (isStoppedLaunch(err) || causedByResourceShortage(err)) throw err
     if (isAudioReadStopped(err)) throw new DeterministicJobError(`${audioReadStoppedMessage(label)} Nothing is charged.`, { cause: err })
     throw new DeterministicJobError(`${label} could not decode the audio. Nothing is charged.`, { cause: err })
   }

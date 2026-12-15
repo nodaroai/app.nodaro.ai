@@ -19,6 +19,11 @@ on:
   push:
     branches: [dev, main]
 permissions: { contents: read }
+# A newer push to the same pull request cancels this one; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Guard-for-the-guards: a workflow file with a YAML/actions error silently
   # loses ALL its triggers (schedule included) — exactly how the mirror

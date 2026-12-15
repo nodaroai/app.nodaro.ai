@@ -69,6 +69,17 @@
  * library it happened to use. The CLI is unaffected: Node sends no Origin, so
  * its explicit `cli/<version>` still applies.
  *
+ * ## The request's surface, and the row's
+ *
+ * `deriveJobSource` answers for the REQUEST, live, and the gates that read it
+ * (`payg-surface-guard`, the welcome-consent gate, presence) want exactly
+ * that: an internal hop is `internal` to them. What a job ROW records is
+ * decided in `stamped-job-source.ts`, which starts from this and adds the two
+ * server-only answers a hop may carry: the surface server code vouched for
+ * (an MCP session's, a trend route's caller's), and, for a child job, the
+ * surface its parent job was recorded under. So a Video Remake started from
+ * the web shows `web` on the run and on every step it starts.
+ *
  * NOTE `workflow` is deliberately NOT derived here. A job that belongs to an
  * orchestrated run is identified by `workflow_execution_id` being set, which is
  * already a column and already exact. Re-deriving it into `source` would create
@@ -179,6 +190,9 @@ export const EDITOR_AGENT_RUN_DETAIL = "editor agent"
 export function withEditorAgentRun(callerDetail: string | null, appId: string): string {
   const suffix = appId ? `${EDITOR_AGENT_RUN_DETAIL} ${appId}`.slice(0, DETAIL_MAX) : EDITOR_AGENT_RUN_DETAIL
   if (!callerDetail) return suffix
+  // Already named (a child job records its parent's detail, which the run's
+  // binding of the parent already named): left as it is, never named twice.
+  if (callerDetail === suffix || callerDetail.endsWith(` · ${suffix}`)) return callerDetail
   const room = DETAIL_MAX - suffix.length - " · ".length
   return room > 0 ? `${callerDetail.slice(0, room)} · ${suffix}` : suffix
 }
@@ -221,6 +235,18 @@ export function deriveJobSource(req: FastifyRequest): DerivedJobSource {
   if (fromHeader) return fromHeader
 
   return { source: "api", sourceDetail: null }
+}
+
+/**
+ * The surface of a request an MCP session makes, by the session's client name:
+ * exactly what `deriveJobSource` answers for a body that carries
+ * `mcp_client: clientName` (the same cut, the same cap), so a tool that sends
+ * the field and one that does not record the same values. Null for an empty
+ * name, as an empty `mcp_client` is no MCP signal.
+ */
+export function mcpJobSource(clientName: string): DerivedJobSource | null {
+  const name = extractMcpClient({ mcp_client: clientName })
+  return name ? { source: "mcp", sourceDetail: detail(name) } : null
 }
 
 /**

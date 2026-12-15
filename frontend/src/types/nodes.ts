@@ -3175,7 +3175,6 @@ export type ExtendVideoData = PromptAffixFields & {
   provider: ExtendVideoProvider
   prompt: string
   negativePrompt?: string
-  model?: "fast" | "quality"      // VEO only
   seeds?: number                   // VEO only
   quality?: "720p" | "1080p"      // Runway only
   extendMode?: "start" | "end"    // LTX 2.3 Pro only — default "end"
@@ -6199,7 +6198,7 @@ export type LLMChatData = PromptAffixFields & {
   referenceVideoUrls?: readonly string[]
   /** Audio reference URLs. Only used when llmModel supports audio (Gemini family). */
   referenceAudioUrls?: readonly string[]
-  /** Document links (PDF, up to 5). Only used when llmModel reads files (`llmAcceptsFiles`: GPT-6.1 Terra, GPT-6.2 Sol, GPT-6.2 Astra, Gemini 4 Hydrogen, Gemini 4 Neon). */
+  /** Document links (PDF, up to 5). Only used when llmModel reads files (`llmAcceptsFiles`: GPT-6.1 Terra, GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.3 Astra, Gemini 4 Hydrogen, Gemini 4 Neon). */
   referenceFileUrls?: readonly string[]
 }
 

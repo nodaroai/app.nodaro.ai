@@ -10,6 +10,8 @@ import {
   nodesHiddenFromUsers,
   USER_VIEWER,
   ADMIN_VIEWER,
+  deniedModelRejectionMessage,
+  noLongerServedModelsOf,
 } from "../surface-deny.js"
 import { __resetSurfaceProfileCacheForTests } from "../surface-profile.js"
 import { __resetModelSwitchForTests } from "../model-switch.js"
@@ -51,6 +53,48 @@ describe("surface-deny — model deny reads the profile", () => {
     __resetSurfaceProfileCacheForTests()
     expect(isModelDenied("veo3")).toBe(true)
     expect(filterDeniedModels([{ id: "veo3" }, { id: "flux" }])).toEqual([{ id: "flux" }])
+  })
+})
+
+// ── A model nothing serves any more (GPT-6 Luna, retired by its provider) ────
+
+describe("surface-deny — a model nothing serves any more", () => {
+  const LUNA = "GPT-6 Luna was retired by its provider. Pick another model."
+
+  it("is denied on every install, restricted or not, even where a restriction lists it", () => {
+    expect(isModelDenied("gpt-6-luna")).toBe(true)
+    expect(effectiveDeniedModelIds()).toContain("gpt-6-luna")
+    process.env.NODARO_SURFACE_PROFILE = JSON.stringify({ models: { allow: ["gpt-6-luna"] } })
+    __resetSurfaceProfileCacheForTests()
+    expect(isModelDenied("gpt-6-luna")).toBe(true)
+  })
+
+  it("the models another model answers are not denied", () => {
+    expect(isModelDenied("gpt-5.4")).toBe(false)
+    expect(isModelDenied("gpt-5.5")).toBe(false)
+    expect(isModelDenied("gemini-3.7-flash")).toBe(false)
+  })
+
+  it("the refusal is the model's own sentence; any other id keeps the deployment sentence beside it", () => {
+    expect(deniedModelRejectionMessage(["gpt-6-luna"])).toBe(LUNA)
+    const mixed = deniedModelRejectionMessage(["gpt-6-luna", "veo3"])
+    expect(mixed.startsWith(LUNA)).toBe(true)
+    expect(mixed).toContain("veo3")
+    expect(deniedModelRejectionMessage(["veo3"])).not.toContain("retired")
+  })
+
+  it("noLongerServedModelsOf: the ids a request runs that nothing serves, only when the request names one", () => {
+    expect(noLongerServedModelsOf({ llmModel: "gpt-6-luna" }, () => ["gpt-6-luna"])).toEqual(["gpt-6-luna"])
+    expect(noLongerServedModelsOf({ nested: [{ llmModel: "gpt-6-luna" }] }, () => ["gpt-6-luna", "gpt-6-luna"])).toEqual(["gpt-6-luna"])
+    // A request that names none is never asked what it runs.
+    const ids = () => {
+      throw new Error("not asked")
+    }
+    expect(noLongerServedModelsOf({ llmModel: "gpt-5.4" }, ids)).toEqual([])
+    // Named, but the request runs another model: nothing to refuse.
+    expect(noLongerServedModelsOf({ note: "gpt-6-luna" }, () => ["gpt-6.1-sol"])).toEqual([])
+    // A failing resolution refuses nothing here (the route's own checks still run).
+    expect(noLongerServedModelsOf({ llmModel: "gpt-6-luna" }, ids)).toEqual([])
   })
 })
 

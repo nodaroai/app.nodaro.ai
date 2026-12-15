@@ -21,6 +21,7 @@ import type { LlmContentBlock, LlmRequest, LlmResponse } from "../lib/llm-client
 import { LLM_VIDEO_FPS_MAX } from "../lib/llm/types.js"
 import { LlmSpend, reserveLlmCall, settleLlmJob, type LlmReserveResult, stampSyncLlmCallStart } from "../lib/llm-billing.js"
 import { abortOnClientDisconnect, addCallToSpend, billedEvidence, meteredFailureMessage, meteredTextPrecheck, recordMeteredJobOutput } from "../lib/metered-text-route.js"
+import { withLiveStreamHeartbeat } from "../lib/live-stream-heartbeat.js"
 import { LLM_FILE_MODELS, LLM_MODEL_IDS, LLM_REASONING_EFFORTS, LLM_REFERENCE_FILES_MAX, buildLlmCreditIdentifier, resolveLlmCreditId, LLM_FEATURE_DEFAULTS, getLlmModalityCaps, llmAcceptsFiles, llmMaxAttachments, llmFileWire } from "@nodaro/shared/llm-models"
 import { LlmFileError, prepareLlmFiles, type LlmFileBlock } from "../lib/llm-files.js"
 import { discardLlmFileLinks, planLlmFileLinks, storeLlmFileLinks, type LlmFileLinkStep } from "../lib/llm-file-link.js"
@@ -686,7 +687,8 @@ export async function llmChatRoutes(app: FastifyInstance) {
         const spend = new LlmSpend()
         let finalResponse: LlmResponse
         try {
-          finalResponse = await withFileLinks(job.id, request, links.plan, (sent) => llmStream(
+          // The heartbeat keeps a call still in flight from reading as dead to the sweep.
+          finalResponse = await withLiveStreamHeartbeat(job.id, () => withFileLinks(job.id, request, links.plan, (sent) => llmStream(
             sent,
             (delta) => {
               if (sse.isClosed) return
@@ -694,7 +696,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
               sse.sendEvent({ type: "token", data: delta })
             },
             abortController.signal,
-          ))
+          )))
         } catch (err) {
           // A stream the person stopped is charged its estimated usage (D2:
           // `LlmStreamAbortedError`); one stopped before it was sent billed
@@ -753,7 +755,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
       let fullText = ""
 
       try {
-        const finalResponse = await withFileLinks(job.id, request, links.plan, (sent) => llmStream(
+        const finalResponse = await withLiveStreamHeartbeat(job.id, () => withFileLinks(job.id, request, links.plan, (sent) => llmStream(
           sent,
           (delta) => {
             if (sse.isClosed) return
@@ -761,7 +763,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
             sse.sendEvent({ type: "token", data: delta })
           },
           abortController.signal,
-        ))
+        )))
 
         await supabase
           .from("jobs") // tenant-scope-ignore: job.id is server-generated in this request

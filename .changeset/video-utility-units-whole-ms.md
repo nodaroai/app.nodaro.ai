@@ -1,5 +1,0 @@
----
-"@nodaro/shared": minor
----
-
-Trim Video, Loop Video and Combine Videos count their 5-second units on whole milliseconds. An output length worked out from decimal seconds (a cut's end less its start, a clip less its trims, copies of a clip, clips joined less their overlaps) could land a hair past a 5-second mark through floating-point arithmetic alone — a cut from 6.1 to 16.1 seconds came out at 10.000000000000002 seconds — and was then counted one unit more. `estimateTrimVideoCredits`, `estimateLoopVideoCredits`, `estimateCombineVideosCredits` and `estimateLoopTrimAddonCredits` now round the length to the millisecond before counting, so such a cut is 2 units, while a length genuinely past a mark (10.001 seconds) still counts the next one. The rule only ever lowers the plain count, and never below one unit for a positive length. It is exported as `startedLengthUnits(lengthSec, unitSec)` from `@nodaro/shared/credits` (new export), so the editor and the server count length-priced units with one rule; a unit that is not a whole number of milliseconds is counted the plain way.

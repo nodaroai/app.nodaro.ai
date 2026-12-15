@@ -597,6 +597,17 @@ export class MediaResource {
    * `holdLastMask` holds across them. Each piece is one more model request
    * (three run at a time), so it is slower; the price does not change. The
    * output's `chunks` counts the requests.
+   *
+   * `objectMasks: true` (SAM 3.1 only) also keeps each subject the model
+   * followed apart: the mask video and every other output field are made
+   * exactly as without it, and the output adds `objects`
+   * (`VideoMaskObjectInfo[]`, at most 48, with `objectsOmitted` counting the
+   * rest) and `objectMasksUrl`, a gzipped JSON file of every subject's own
+   * mask on every frame (`VideoMaskObjectMasksFile`), as the model answered it
+   * — or `objectMasks: "unavailable"` when the model answered without them
+   * (the job still completes). `maxObjects` (SAM 3.1 only, 1–128) is the most
+   * subjects the model follows in one request (left out, its own 16). Either
+   * with `provider: "sam-3"` is a 400; neither changes the price.
    */
   videoMask(input: VideoMaskRequest): Promise<{ jobId: string }> {
     return this.client.request<{ jobId: string }>("POST", "/v1/video-mask", { body: input })

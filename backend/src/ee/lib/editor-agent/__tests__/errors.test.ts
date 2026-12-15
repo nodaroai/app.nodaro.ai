@@ -41,6 +41,7 @@ describe("the editor agent error catalogue", () => {
       revision_required: 422,
       op_failed: 422,
       media_still_importing: 409,
+      address_in_operation: 422,
       nothing_to_undo: 409,
       not_newest: 409,
       too_late: 409,
@@ -84,6 +85,15 @@ describe("the editor agent error catalogue", () => {
     for (const [code, status] of Object.entries(expected)) {
       expect(EDITOR_AGENT_ERRORS[code as EditorAgentErrorCode].status, code).toBe(status)
     }
+  })
+
+  it("a tab that refuses a batch for an address in an operation is heard as such, naming the operation and never the value", () => {
+    const refused = tabErrorOf({ code: "address_in_operation", message: "x", details: { index: 3, field: "item.src" } }, { kind: "apply", batchId: "b_1" })
+    expect(refused.status).toBe(422)
+    expect(refused.body.error.code).toBe("address_in_operation")
+    expect(refused.body.error.message).toMatch(/^Operation 3 carries an address/)
+    expect(refused.body.error.recovery).toMatch(/editor_add_media/)
+    expect(refused.body.error.details).toEqual({ index: 3, field: "item.src" })
   })
 
   it("no tab may answer with a refusal of the project reads: they are the server's own", () => {

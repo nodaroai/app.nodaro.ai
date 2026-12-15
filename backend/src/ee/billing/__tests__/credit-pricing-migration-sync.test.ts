@@ -360,6 +360,11 @@ const KNOWN_GHOST_IDENTIFIERS: ReadonlySet<string> = new Set([
   "veo3.1",
   "veo3.1:1080p",
   "veo3.1:4k",
+  // ── veo-extend:quality (VEO Extend's Quality tier) — retired 2026-12-09:
+  //    VEO Extend runs on Lite only, and a request naming `quality` runs,
+  //    and is priced, as Lite on the bare `veo-extend` row. Migration 953
+  //    deletes the row; the older INSERTs (059, 288) stay on disk. ──
+  "veo-extend:quality",
   // ── Disabled / experimental providers ──
   "tangoflux",
   "musicgen",

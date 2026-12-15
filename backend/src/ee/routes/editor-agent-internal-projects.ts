@@ -55,7 +55,8 @@ import { PRINTABLE } from "../lib/editor-agent/shown-text.js"
  * as one job takes on a running worker, `heavyJobWarmMaxMs`, then `busy`),
  * never across a storage read.
  * A read without the file answers from the summary kept for its content when
- * there is one. A refused request is counted too. Nothing is logged of a request: the name filter is
+ * there is one. A refused request is counted too, but for a query that does not
+ * parse or a malformed project id, refused before the count. Nothing is logged of a request: the name filter is
  * redacted from the request log (`lib/log-redaction.ts`), and no name or
  * file content is ever written to a log.
  */
@@ -174,11 +175,11 @@ export async function editorAgentInternalProjectsRoutes(app: FastifyInstance, de
       if (!agent) return reply
       const query = queryOf(readQuery, req, reply)
       if (!query) return reply
+      const id = req.params.id.toLowerCase()
+      // A malformed id is a project that does not exist, refused before it is counted: it costs nothing.
+      if (!UUID.test(id)) return sendRefusal(reply, "project_not_found")
       if (!(await counted(req, reply, reads, "reads"))) return reply
       if ((query.version !== undefined || query.withFile) && !(await counted(req, reply, fileReads, "file"))) return reply
-      const id = req.params.id.toLowerCase()
-      // A malformed id is a project that does not exist.
-      if (!UUID.test(id)) return sendRefusal(reply, "project_not_found")
       return answer(reply, () => agentProjectRead({ userId: agent.userId, log: req.log, gates, queue, turnWaitMs: deps.turnWaitMs ?? PROJECT_READ_TURN_WAIT_MS, slotWaitMs: deps.slotWaitMs ?? heavyJobWarmMaxMs() }, id, { version: query.version, withFile: query.withFile }))
     }),
   )

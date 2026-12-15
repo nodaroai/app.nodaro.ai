@@ -10,7 +10,7 @@ import { structuredWireMode, type LlmModelDef, type LlmReasoningEffort } from "@
 import { KIE_INLINE_DATA_URL_MAX_CHARS } from "../kie-inline-image.js"
 import { anthropicStrictToolSchema } from "../json-schema-strict.js"
 import { deriveParams } from "./params.js"
-import { kieChatPromptJson, kieClaudePromptJson, kiePromptJsonSystem, kieWireSchema } from "./structured-schema.js"
+import { kieChatPromptJson, kieClaudePromptJson, kiePromptJsonSystem, kieResponsesPromptJsonFormat, kieWireSchema } from "./structured-schema.js"
 import type { LlmContentBlock, LlmRequest } from "./types.js"
 
 // ---------------------------------------------------------------------------
@@ -237,11 +237,18 @@ export function anthropicStructuredTool(
  * `model` is the model the body is for: a document rides this dialect only for
  * a model that declares it (`fileWire.kie: "input-file"`). Left out, or a
  * model that declares no such shape, a document throws.
+ *
+ * A structured call on a `kieSchemaAlsoInPrompt` model also carries its schema
+ * in the developer message (`kieResponsesPromptJsonFormat`,
+ * ./structured-schema.ts) — even with no system prompt of the caller's, the
+ * rule and the schema still go; `text.format` is sent beside it as before
+ * ({@link kieResponsesTextFormat}). Every other request's input is unchanged.
  */
-export function buildResponsesInput(req: LlmRequest, model?: Pick<LlmModelDef, "fileWire">): Array<Record<string, unknown>> {
+export function buildResponsesInput(req: LlmRequest, model?: LlmModelDef): Array<Record<string, unknown>> {
   const input: Array<Record<string, unknown>> = []
-  if (req.system) {
-    input.push({ role: "developer", content: req.system })
+  const system = (model && kieResponsesPromptJsonFormat(model, req)?.system) ?? req.system
+  if (system) {
+    input.push({ role: "developer", content: system })
   }
   for (const m of req.messages) {
     if (typeof m.content === "string") {
@@ -345,20 +352,27 @@ interface KieSchemaFormat {
 }
 
 /**
- * KIE responses-API `text` param for models that natively enforce a JSON
- * schema on the {family}/v1/responses endpoints (gpt-5.4/5.5 + the GPT-5.6
- * family — live-verified 2026-07-14; grok-4.6 — live-verified 2026-08-18;
- * text AND vision inputs; the format is
- * echoed back and output arrives schema-shaped). Same `strict: false`
- * rationale as {@link kieResponseFormat}; `llmCompleteStructured`'s
- * validate+retry remains the actual guarantee. Returns undefined for models
- * without the mode. The schema goes on the wire through `kieWireSchema`.
+ * KIE responses-API `text` param for models that take a JSON schema on the
+ * {family}/v1/responses endpoints (gpt-5.4/5.5 + the GPT-5.6 family —
+ * live-verified 2026-07-14; grok-4.6 — live-verified 2026-08-18; text AND
+ * vision inputs; the format is echoed back and output arrives schema-shaped).
+ * Same `strict: false` rationale as {@link kieResponseFormat};
+ * `llmCompleteStructured`'s validate+retry remains the actual guarantee.
+ * Returns undefined for models without the mode. The schema goes on the wire
+ * through `kieWireSchema`.
+ *
+ * On a `kieSchemaAlsoInPrompt` model (the GPT models: measured 2026-12-14, the
+ * endpoint did not apply this field on every serving path) the body is the
+ * same, and the schema also rides the developer message
+ * ({@link buildResponsesInput}); the answer is then read as a prompt-JSON one,
+ * any fence or surrounding text removed before the caller's names are put back
+ * (`kieResponsesPromptJsonFormat`, ./structured-schema.ts).
  */
 export function kieResponsesTextFormat(model: LlmModelDef, req: LlmRequest): KieSchemaFormat | undefined {
   if (!req.jsonSchema || structuredWireMode(model) !== "responses-json-schema") return undefined
   const wire = kieWireSchema(req.jsonSchema, model)
   return {
     body: { format: { type: "json_schema", name: req.jsonSchema.name, strict: false, schema: wire.schema } },
-    restoreText: wire.restoreText,
+    restoreText: kieResponsesPromptJsonFormat(model, req)?.restoreText ?? wire.restoreText,
   }
 }

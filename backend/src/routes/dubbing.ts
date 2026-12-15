@@ -29,6 +29,7 @@ import { rawBodyRecord } from "../lib/run-model.js"
 import { DUBBING_MAX_DURATION_SEC, DUBBING_FALLBACK_SECONDS } from "../providers/elevenlabs/dubbing.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
 import { dropClientMeasureFields, requestMeasure, setRequestMeasure } from "../lib/request-measure.js"
+import { PROBE_UNAVAILABLE, probeLinkRefusal, probeRefusalStatus } from "../providers/video/probe-guard.js"
 import {
   isSeedAudioDubbing,
   measureSeedAudioDubbing,
@@ -114,7 +115,10 @@ export async function refuseDubbingUnderVoiceLock(_req: FastifyRequest, reply: F
  * for creditGuard's computeCredits and the handler; a client's own
  * `__probedDurationSec` is dropped first. A source that cannot be measured is never rejected for it:
  * the run holds the 30-minute ceiling, the worker enforces the cap post-start,
- * and delivery settles the hold to the length dubbed. Mirrors
+ * and delivery settles the hold to the length dubbed — except a dub into Hebrew,
+ * which needs the length: refused `422 unreadable_dubbing_source`, or the
+ * retryable `503 probe_unavailable` when the server could not run the probe
+ * (`probeLinkRefusal`). Mirrors
  * probeDurationPreHandler (video-sfx) / probeAudioDurationPreHandler (ai-avatar).
  */
 export async function probeDubbingDurationPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -184,12 +188,22 @@ export async function probeDubbingDurationPreHandler(req: FastifyRequest, reply:
     : undefined
   const startTime = typeof body.startTime === "number" ? body.startTime : undefined
   const endTime = typeof body.endTime === "number" ? body.endTime : undefined
+  // The probe's failure as every link-measuring route reads it (`probeLinkRefusal`), when the length went unread.
+  let probeRefusal: ReturnType<typeof probeLinkRefusal>
   const probedSec = mediaUrl || sourceUrl
     ? await measureDubbingSourceSec({ mediaUrl, sourceUrl }, (err) => {
+        probeRefusal = probeLinkRefusal(err)
         req.log.warn({ err }, "dubbing: source probe failed; holding the 30-minute ceiling")
       })
     : undefined
   if (typeof body.targetLanguage === "string" && usesDubbingProject(body.targetLanguage) && probedSec == null) {
+    // A dub into Hebrew needs the length: a probe the server could not run (its ffprobe never started, or the
+    // server was short of processes or threads, marked or in the system's words) is the retryable 503
+    // probe_unavailable, worded by its cause (the busy sentence for a busy server), never a sentence that blames
+    // the source. Any other failure, a timeout included, keeps the 422 below.
+    if (probeRefusal?.code === PROBE_UNAVAILABLE.code) {
+      return void reply.code(probeRefusalStatus(probeRefusal.code)).send({ error: { code: probeRefusal.code, message: probeRefusal.message } })
+    }
     return void reply.code(422).send({ error: { code: "unreadable_dubbing_source", message: "Could not read the video duration. Import the source again before dubbing into Hebrew." } })
   }
   const effective = effectiveDubbedSeconds(probedSec, startTime, endTime)

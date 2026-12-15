@@ -65,6 +65,11 @@ env:
   YOUTUBE_DL_SKIP_DOWNLOAD: "1"
   ONNXRUNTIME_NODE_INSTALL: skip
 
+# A newer push to the same pull request cancels this one; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   contract:
     if: github.repository == 'nodaroai/app.nodaro.ai-internal'

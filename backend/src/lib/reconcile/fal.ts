@@ -17,6 +17,7 @@ import { deliverRheaOutput } from "../topaz-rhea-delivery.js"
 import { watermarkLocalVideoAndUpload } from "../../workers/shared.js"
 import { supabase } from "../supabase.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
+import { PROVIDER_ERROR_MESSAGE } from "../../providers/provider-failure-sentences.js"
 import type { ReconcileOpts } from "./kie.js"
 import type { StoredVideo } from "../video-result-store.js"
 
@@ -214,7 +215,7 @@ export async function reconcileFalJob(row: FalJobRow, opts?: FalReconcileOpts): 
   if (remote.status === "ERROR") {
     await markFailed(
       row.id,
-      "Generation failed on the provider. Please try again.",
+      PROVIDER_ERROR_MESSAGE,
       // remote.error is raw provider text — redact it before it reaches
       // error_detail (M-2b); never pass it through as-is.
       redactProviderDetail(remote.error) ?? "fal request failed",

@@ -1,8 +1,8 @@
 /**
  * A structured call's schema as the model reads it: the wire form KIE is sent
  * ({@link kieWireSchema}), the prompt-JSON lanes that carry it in the system
- * prompt instead of a request field, and the text a request's size counts for
- * it ({@link sentSchemaText}).
+ * prompt instead of a request field (or, on the responses lane, beside one),
+ * and the text a request's size counts for it ({@link sentSchemaText}).
  *
  * Pure — no lane, no network, no image code — so billing sizes a request from
  * the same text the lanes send (`requestChars`, `llmRequestInputBound`).
@@ -58,10 +58,27 @@ export function kieChatPromptJson(model: LlmModelDef, req: LlmRequest): boolean 
 }
 
 /**
- * The system prompt of a {@link kieClaudePromptJson} or {@link kieChatPromptJson}
- * call: the caller's, then the one-object rule and `jsonSchema.schema` (the
- * form the lane sends — the caller's own on the Claude lane, the wire form on
- * the chat-completions one).
+ * Is this a structured call that KIE's responses lane sends with its schema in
+ * the developer message AS WELL AS in `text.format`? For a model whose endpoint
+ * does not apply `text.format` on every serving path (`kieSchemaAlsoInPrompt`,
+ * measured per model 2026-12-14: on one path the answer followed the prompt
+ * alone, while the same call with the schema also in the developer message fit
+ * it). The developer message carries the schema in the wire form `text.format`
+ * is sent ({@link kieResponsesPromptJsonFormat}); the field itself is sent
+ * unchanged, and the answer is read as a prompt-JSON one (any fence or
+ * surrounding text removed, the caller's names put back), then parsed,
+ * validated and re-asked by the structured loop as for any model. There is no
+ * direct lane behind these models, so no backup ask.
+ */
+export function kieResponsesPromptJson(model: LlmModelDef, req: LlmRequest): boolean {
+  return req.jsonSchema !== undefined && model.kieSchemaAlsoInPrompt === true
+}
+
+/**
+ * The system prompt of a {@link kieClaudePromptJson}, {@link kieChatPromptJson}
+ * or {@link kieResponsesPromptJson} call: the caller's, then the one-object rule
+ * and `jsonSchema.schema` (the form the lane sends — the caller's own on the
+ * Claude lane, the wire form on the chat-completions and responses ones).
  */
 export function kiePromptJsonSystem(system: string, jsonSchema: JsonSchemaField): string {
   return [
@@ -80,7 +97,7 @@ export function kiePromptJsonText(text: string): string {
 /**
  * The caller's schema as KIE is sent it: in its JSON-schema request fields
  * (`response_format`, the responses lane's `text.format`) and in the prompt of
- * a {@link kieChatPromptJson} call.
+ * a {@link kieChatPromptJson} or {@link kieResponsesPromptJson} call.
  *
  * KIE's chat-completions validator reads a property NAMED like a keyword
  * (`type`) as that keyword and refuses the request
@@ -143,9 +160,34 @@ export interface PromptJsonFormat {
  */
 export function kieChatPromptJsonFormat(model: LlmModelDef, req: LlmRequest): PromptJsonFormat | undefined {
   if (!req.jsonSchema || !kieChatPromptJson(model, req)) return undefined
-  const wire = kieWireSchema(req.jsonSchema, model)
+  return promptJsonFormat(model, req, req.jsonSchema)
+}
+
+/**
+ * The developer message of a {@link kieResponsesPromptJson} call and the way
+ * its answer gets back to the caller's names, or undefined for any other
+ * request. The schema goes in as the wire form `text.format` is sent
+ * ({@link kieWireSchema}), so the prompt and the field name every property
+ * alike; the answer is restored as {@link kieChatPromptJsonFormat}'s is.
+ */
+export function kieResponsesPromptJsonFormat(model: LlmModelDef, req: LlmRequest): PromptJsonFormat | undefined {
+  if (!req.jsonSchema || !kieResponsesPromptJson(model, req)) return undefined
+  const format = promptJsonFormat(model, req, req.jsonSchema)
   return {
-    system: kiePromptJsonSystem(req.system, { name: req.jsonSchema.name, schema: wire.schema }),
+    system: format.system,
+    // An answer with no JSON in it (only whitespace, an empty code fence) is
+    // handed on as the model wrote it. Reduced to "", a streamed call would read
+    // it as "no output" and fail for good; as written it fails validation, and
+    // the structured loop asks again, as it did before the schema joined the prompt.
+    restoreText: (text) => format.restoreText(text) || text,
+  }
+}
+
+/** The prompt-JSON system text of `req` with its schema in the wire form, and the answer's way back. */
+function promptJsonFormat(model: LlmModelDef, req: LlmRequest, jsonSchema: JsonSchemaField): PromptJsonFormat {
+  const wire = kieWireSchema(jsonSchema, model)
+  return {
+    system: kiePromptJsonSystem(req.system, { name: jsonSchema.name, schema: wire.schema }),
     // Fence first: with no alias the restore is the identity and would keep it.
     restoreText: (text) => wire.restoreText(kiePromptJsonText(text)),
   }
@@ -162,7 +204,8 @@ const PROMPT_JSON_FLOOR_CHARS_PER_TOKEN = 4
 
 /**
  * The request as the media fail-open guard (`assertMediaIngested`) reads it on a
- * {@link kieChatPromptJson} call, whose sent system prompt is `sentSystem`. The
+ * {@link kieChatPromptJson} or {@link kieResponsesPromptJson} call, whose sent
+ * system prompt (developer message) is `sentSystem`. The
  * schema and the one-object rule now ride the prompt, so even a reply that never
  * saw the media reports that many more prompt tokens; the caller's
  * `minPromptTokens` is raised by them (estimated a little high), so the floor
@@ -184,15 +227,23 @@ export function kiePromptJsonFloorRequest(req: LlmRequest, sentSystem: string): 
  * prompt adds to the caller's: the one-object rule and the schema as sent —
  * the compact wire form on a {@link kieChatPromptJson} model (the form Google's
  * own lane is sent too), the caller's own on a {@link kieClaudePromptJson} one.
- * Every other model counts the caller's schema as JSON, as before.
+ * A {@link kieResponsesPromptJson} model sends the schema twice, so both are
+ * counted: the caller's schema as JSON (the request field, counted as before)
+ * and what its developer message adds. Every other model counts the caller's
+ * schema as JSON, as before.
  */
 export function sentSchemaText(req: LlmRequest): string {
   const jsonSchema = req.jsonSchema
   if (!jsonSchema || !llmSendsSchema(req.modelId, req.feature)) return ""
   const id = req.modelId || (req.feature ? LLM_FEATURE_DEFAULTS[req.feature as LlmFeature] : undefined)
   const model = id ? getLlmModel(id) : undefined
+  const field = JSON.stringify(jsonSchema.schema)
+  if (model && kieResponsesPromptJson(model, req)) {
+    const added = kieResponsesPromptJsonFormat(model, req)?.system.slice(req.system.length) ?? ""
+    return field + added
+  }
   const promptJson = model && kieChatPromptJson(model, req)
     ? kieChatPromptJsonFormat(model, req)?.system
     : model && kieClaudePromptJson(model, req) ? kiePromptJsonSystem(req.system, jsonSchema) : undefined
-  return promptJson === undefined ? JSON.stringify(jsonSchema.schema) : promptJson.slice(req.system.length)
+  return promptJson === undefined ? field : promptJson.slice(req.system.length)
 }

@@ -91,6 +91,7 @@ openApiRegistry.registerPath({
         "`unreadable_dubbing_source`: the dub's source or length can no longer be read",
     },
     502: { description: "`dubbing_read_failed`: the dubbing service did not answer; try again" },
+    503: { description: "`probe_unavailable`: adding Hebrew to a regular dub, the server could not read the dub's source just then; run it again" },
   },
 })
 

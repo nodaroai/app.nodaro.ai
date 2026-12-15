@@ -56,6 +56,8 @@ import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.j
 import { hiddenChoiceOfRequest } from "./video-route-choices.js"
 import { registerRoutedNodeEstimators, type RoutedNodeEstimateArgs, type RoutedNodeEstimators } from "./routed-node-estimators.js"
 import { stampSeedanceReferenceTaskType } from "../../lib/seedance-task-type-stamp.js"
+import { routeTaskTypeSwitchesHere } from "../../lib/video-route-task-type-switches.js"
+import type { RouteTaskTypeSwitches } from "@nodaro/render-rules"
 
 /** Why the route a setting names cannot run a model at all, in an operator's words (by refusal reason). */
 const ROUTE_UNAVAILABLE_WORDS: Readonly<Record<string, string>> = {
@@ -149,6 +151,8 @@ export async function consultRoute(args: {
   parsed: RoutedPriceId
   settings: Awaited<ReturnType<typeof getAppSettings>>
   view: RouteView | null
+  /** This environment's switches of the route's switchable task types, as the caller's own gate read them; absent: every switch off. */
+  switches?: RouteTaskTypeSwitches
 }): Promise<RoutedConsult> {
   return consultMeasuredRoute({ ...args, ...(await measuredRouteRequest(args)) })
 }
@@ -226,13 +230,14 @@ function consultMeasuredRoute(args: {
   view: RouteView | null
   request: PluginAlternateRouteRequest
   referenceUnreadable: boolean
+  switches?: RouteTaskTypeSwitches
 }): RoutedConsult {
   const { parsed, referenceUnreadable } = args
   const request = adjustedRouteRequest(args.jobType, args.input, args.request)
   const unread = referenceUnreadable ? { referenceUnreadable } : {}
   const unsupported = unsupportedSetting(args.jobType, args.input, parsed.model)
   if (unsupported) return { decision: { route: "refused", why: "not-accepted", detail: unsupported }, request, ...unread }
-  const decision = decideVideoRoute(args.settings.video_route_policy, args.view, { model: parsed.model, service: args.service, request })
+  const decision = decideVideoRoute(args.settings.video_route_policy, args.view, { model: parsed.model, service: args.service, request, ...(args.switches ? { switches: args.switches } : {}) })
   if (decision.route !== "alternate") return { decision, request, ...unread }
   // Taken, but not quoted (no `quote`): the caller refuses it (`routedConsultRefusal`), never at the default price.
   return { decision, request, ...quoteMeasuredRequest({ ...args, request }), ...unread }
@@ -353,13 +358,14 @@ export async function admitRoutedVideo(args: {
   if (!JOB_TYPES.has(jobType)) return null
   const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
   const service = videoRouteServiceOf({ jobType, parentJobType: parent?.jobType })
-  // A request whose reference task type the route does not take (HappyWan's edit) runs on the
-  // default provider at its own price whatever the routing says, and nothing it asks is refused
-  // for the route (decided 2026-12-10).
-  if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input: row.input_data ?? {} })) return null
+  // A request whose reference task type the route does not take (HappyWan's edit, where this
+  // environment's switch is off) runs on the default provider at its own price whatever the
+  // routing says, and nothing it asks is refused for the route (decided 2026-12-10).
+  const switches = await routeTaskTypeSwitchesHere([parsed.model])
+  if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input: row.input_data ?? {} }, switches)) return null
   const taskType = routedRequestTaskType({ jobType, model: parsed.model, input: row.input_data ?? {} })
   if (mayHide) refuseHiddenChoice({ jobId: args.jobId, priceId: args.priceId, parsed, jobType: jobType as AlternateRouteJobType, parent, service, input: row.input_data ?? {}, choices })
-  if (videoRouteChoiceFor(policy, parsed.model, service, taskType) !== "alternate") return null
+  if (videoRouteChoiceFor(policy, parsed.model, service, taskType, switches) !== "alternate") return null
 
   // Never a decision already on the row: whatever is there (a replay's, or a
   // value that reached the input some other way) is replaced by this one,
@@ -368,7 +374,7 @@ export async function admitRoutedVideo(args: {
   const input = row.input_data ?? {}
   const view = args.view === undefined ? currentRouteView(modelOfPriceId) : args.view
   const consult = await consultRoute({
-    jobId: args.jobId, jobType: jobType as AlternateRouteJobType, parent, service, input, priceId: args.priceId, parsed, settings, view,
+    jobId: args.jobId, jobType: jobType as AlternateRouteJobType, parent, service, input, priceId: args.priceId, parsed, settings, view, switches,
   })
   const { decision, request, quote, factorKey } = consult
   if (decision.route !== "alternate" || !quote || !factorKey) {
@@ -627,12 +633,13 @@ export async function quoteRoutedVideo(args: {
   const parent = args.parentJobId ? await readParent(args.parentJobId) : null
   const service = videoRouteServiceOf({ jobType: args.jobType, parentJobType: parent?.jobType })
   // Quoted at the default price, as its admission holds it (decided 2026-12-10).
-  if (!routeTakesRequestTaskType({ jobType: args.jobType, model: parsed.model, input: args.input })) return null
+  const switches = await routeTaskTypeSwitchesHere([parsed.model])
+  if (!routeTakesRequestTaskType({ jobType: args.jobType, model: parsed.model, input: args.input }, switches)) return null
   const taskType = routedRequestTaskType({ jobType: args.jobType, model: parsed.model, input: args.input })
   if (mayHide) refuseHiddenChoice({ jobId: "quote", priceId: args.priceId, parsed, jobType: args.jobType, parent, service, input: args.input, choices })
-  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, service, taskType) !== "alternate") return null
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, service, taskType, switches) !== "alternate") return null
   const consult = await consultRoute({
-    jobId: "quote", jobType: args.jobType, parent, service, input: args.input, priceId: args.priceId, parsed, settings, view: currentRouteView(modelOfPriceId),
+    jobId: "quote", jobType: args.jobType, parent, service, input: args.input, priceId: args.priceId, parsed, settings, view: currentRouteView(modelOfPriceId), switches,
   })
   if (consult.decision.route !== "alternate" || !consult.quote) {
     // Declined by a route that falls back to the default provider: quoted at the default price, as its admission holds it.
@@ -813,6 +820,8 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
   view: RouteView | null
   /** Whether the route falls back to the default provider for a request it declines (lib/route-choices.ts). */
   fallsBackToDefault?: (model: string) => boolean
+  /** This environment's switches (`routeTaskTypeSwitchesForEveryModel`), read where the estimate starts; absent: every switch off. */
+  switches?: RouteTaskTypeSwitches
 }): { kind: "route"; credits: number; alsoDefault?: true } | { kind: "default" } | null {
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || parsed.kind === "draft-finalize") return null
@@ -831,7 +840,8 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
     // The reference task type the run declares with these clips, as admission reads it: one the route
     // does not take (HappyWan's edit, declared only with its one clip) runs on the default provider at
     // the default price; a type the run drops (an Edit with no clip wired) is the route's (decided 2026-12-10).
-    if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input })) {
+    // Where this environment's switch takes it (`args.switches`), it is the route's, as admission reads it.
+    if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input }, args.switches)) {
       defaultToo = true
       continue
     }
@@ -841,7 +851,7 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
     const request = lengths.length > 0 && lengths.every((d) => d !== undefined)
       ? { ...seated, referenceVideoDurationsSec: lengths as number[] }
       : seated
-    const consult = consultMeasuredRoute({ jobType, service, input, priceId: args.priceId, parsed, settings: args.settings, view: args.view, request, referenceUnreadable: false })
+    const consult = consultMeasuredRoute({ jobType, service, input, priceId: args.priceId, parsed, settings: args.settings, view: args.view, request, referenceUnreadable: false, ...(args.switches ? { switches: args.switches } : {}) })
     if (consult.decision.route === "alternate" && consult.quote) {
       credits = Math.max(credits ?? 0, consult.quote.chargedCredits)
       continue
@@ -879,6 +889,8 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
  */
 export function listedRoutedNode(args: RoutedNodeEstimateArgs & {
   settings: Awaited<ReturnType<typeof getAppSettings>>
+  /** As `estimateRoutedNode`'s. */
+  switches?: RouteTaskTypeSwitches
 }): { kind: "default" } | { kind: "listed" } | null {
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || parsed.kind === "draft-finalize") return null
@@ -894,7 +906,7 @@ export function listedRoutedNode(args: RoutedNodeEstimateArgs & {
     if (err instanceof RouteCannotTakeRequestError) return { kind: "listed" }
     throw err
   }
-  return candidates.some((clips) => routeTakesRequestTaskType({ jobType, model: parsed.model, input: estimateRunInput(args, clips).input }))
+  return candidates.some((clips) => routeTakesRequestTaskType({ jobType, model: parsed.model, input: estimateRunInput(args, clips).input }, args.switches))
     ? { kind: "listed" }
     : { kind: "default" }
 }
@@ -919,9 +931,10 @@ export async function routedRefVideoHoldQuote(args: {
   if (!anyModelRouted(settings.video_route_policy)) return null
   const service = args.routeService ?? (await ambientJobType())
   if (!service) return null
-  // A request whose task type the route does not take (HappyWan's edit) is the default's, an
-  // unreadable clip included: held at its own worst case, never refused here (decided 2026-12-10).
-  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service, args.referenceTaskType) !== "alternate") return null
+  // A request whose task type the route does not take (HappyWan's edit, where this environment's
+  // switch is off) is the default's, an unreadable clip included: held at its own worst case,
+  // never refused here (decided 2026-12-10).
+  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service, args.referenceTaskType, await routeTaskTypeSwitchesHere([args.provider])) !== "alternate") return null
   const secs = args.durationsSec.map((d) => (typeof d === "number" && Number.isFinite(d) && d > 0 ? d : Number.NaN))
   // A clip whose length could not be read (a file that is gone, or not a video): refused, never priced on a guess.
   if (secs.some(Number.isNaN)) throw new RouteCannotTakeRequestError(args.provider, "reference_unreadable", "reference-length-unread")
@@ -974,8 +987,9 @@ export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promi
   if (!isRoutableVideoModel(args.provider)) return null
   const settings = await getVideoRouteSettings(args.provider)
   const service = args.routeService ?? "image-to-video"
-  // A request whose task type the route does not take (HappyWan's edit): the default estimate (decided 2026-12-10).
-  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service, args.referenceTaskType) !== "alternate") return null
+  // A request whose task type the route does not take (HappyWan's edit, where this environment's
+  // switch is off): the default estimate (decided 2026-12-10).
+  if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service, args.referenceTaskType, await routeTaskTypeSwitchesHere([args.provider])) !== "alternate") return null
   // A request the route declines, on a model it does not take exclusively, runs on the default
   // provider (lib/route-choices.ts): the default estimate stands (null).
   const fallsBack = (await routeChoicesNow()).fallsBackToDefault(args.provider)

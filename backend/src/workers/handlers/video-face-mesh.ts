@@ -9,7 +9,10 @@
  * without the model fail deterministically (refunded once); no face is not a
  * failure (`facesDrawn: 0`). A job with `parts` other than `"full"` draws only
  * those and says so in its `output_data.parts`; a job with `layers` draws those
- * and names them in its `output_data.layers` (only those on).
+ * and names them in its `output_data.layers` (only those on). A job with a
+ * mask leaves out the lips or an eye that something in front of the face
+ * covers, and counts the frames (`framesWithLipsCovered`,
+ * `framesWithEyesCovered`, each only when that feature is drawn).
  */
 import { join } from "node:path"
 import {
@@ -113,6 +116,8 @@ const handleVideoFaceMesh: HandlerFn = async function handleVideoFaceMesh(job, c
     await setJobProgress(job, ctx.jobId, 90)
     console.log(
       `[worker] video-face-mesh ${ctx.jobId}: ${r.facesDrawn} face(s) drawn on ${r.framesWithFaces}/${r.frames} frames, ` +
+        `${r.framesWithLipsCovered !== undefined ? `lips covered on ${r.framesWithLipsCovered}, ` : ""}` +
+        `${r.framesWithEyesCovered !== undefined ? `an eye covered on ${r.framesWithEyesCovered}, ` : ""}` +
         `${(r.cpuMs / Math.max(1, r.frames)).toFixed(1)} CPU-ms a frame`,
     )
 
@@ -129,6 +134,9 @@ const handleVideoFaceMesh: HandlerFn = async function handleVideoFaceMesh(job, c
         frames: r.frames,
         framesWithFaces: r.framesWithFaces,
         facesDrawn: r.facesDrawn,
+        // Frames where a covered mouth's or eye's lines were left out: answered only when judged (a mask, that feature drawn).
+        ...(r.framesWithLipsCovered !== undefined ? { framesWithLipsCovered: r.framesWithLipsCovered } : {}),
+        ...(r.framesWithEyesCovered !== undefined ? { framesWithEyesCovered: r.framesWithEyesCovered } : {}),
         ...(depthPath ? { colormap } : {}),
         // What was drawn when not the whole mesh, so the caller words what is on the clip (absent: the whole mesh, as before).
         ...(layers ? { layers } : parts !== "full" ? { parts } : {}),

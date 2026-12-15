@@ -56,6 +56,9 @@ interface LlmModelRateUsd {
 // so compare the two rows with that in mind (confirmed 2026-09-06).
 const GEMINI_3_8_FLASH_KIE_RATE: LlmModelRateUsd = { inputPricePerM: 0.225, outputPricePerM: 1.125 }
 
+// GPT-6.1 Sol's KIE row (its list price: see the GPT-6 rows below).
+const GPT_6_1_SOL_KIE_RATE: LlmModelRateUsd = { inputPricePerM: 0.60, outputPricePerM: 3.00 }
+
 /** Per-model USD/M-token provider rates, keyed by the shared LLM_MODEL_IDS enum. */
 const LLM_MODEL_RATES_USD_PER_M: Record<string, LlmModelRateUsd> = {
   "gemini-3-flash":    { inputPricePerM: 0.15,  outputPricePerM: 0.90 },
@@ -104,11 +107,14 @@ const LLM_MODEL_RATES_USD_PER_M: Record<string, LlmModelRateUsd> = {
   // reasoning, as Hydrogen's. KIE only: no direct row (no direct lane).
   "gemini-4-neon":     { inputPricePerM: 1.20,  outputPricePerM: 6.00 },
   // KIE-routed models below are pinned to KIE's published list prices
-  // (kie.ai/claude-opus-4-7, kie.ai/gpt-5-4, kie.ai/gpt-5-5, kie.ai/gpt-5-6,
-  // kie.ai/claude-sonnet-5, kie.ai/claude-opus-4-8).
+  // (kie.ai/claude-opus-4-7, kie.ai/gpt-5-6, kie.ai/claude-sonnet-5,
+  // kie.ai/claude-opus-4-8).
   "claude-opus-4.7":   { inputPricePerM: 1.425, outputPricePerM: 7.15 },
-  "gpt-5.4":           { inputPricePerM: 0.70,  outputPricePerM: 5.60 },
-  "gpt-5.5":           { inputPricePerM: 1.40,  outputPricePerM: 8.40 },
+  // KIE answers GPT-5.4 and GPT-5.5 with GPT-6.1 Sol since 2026-12-14
+  // (registry `kieServedAs`), so their row IS 6.1 Sol's — the same object, so
+  // the three cannot drift.
+  "gpt-5.4":           GPT_6_1_SOL_KIE_RATE,
+  "gpt-5.5":           GPT_6_1_SOL_KIE_RATE,
   "gpt-5.6-luna":      { inputPricePerM: 0.28,  outputPricePerM: 1.68 },
   "gpt-5.6-terra":     { inputPricePerM: 0.70,  outputPricePerM: 4.20 },
   "gpt-5.6-sol":       { inputPricePerM: 1.40,  outputPricePerM: 8.40 },
@@ -133,7 +139,7 @@ const LLM_MODEL_RATES_USD_PER_M: Record<string, LlmModelRateUsd> = {
   // and the drift warning will read low on input.
   "gpt-6-luna":        { inputPricePerM: 0.03,  outputPricePerM: 0.15 },
   "gpt-6-sol":         { inputPricePerM: 0.60,  outputPricePerM: 3.00 },
-  "gpt-6.1-sol":       { inputPricePerM: 0.60,  outputPricePerM: 3.00 },
+  "gpt-6.1-sol":       GPT_6_1_SOL_KIE_RATE,
   // GPT-6.1 Terra — KIE list price 60/300 KIE-credits per M ($0.005/credit),
   // read 2026-11-12; cached input 3, cache writes 75 credits/M (unmodelled, as
   // for the rows above). Unlike the three above it reports REAL top-level
@@ -143,11 +149,21 @@ const LLM_MODEL_RATES_USD_PER_M: Record<string, LlmModelRateUsd> = {
   // GPT-6.2 Sol / Astra — KIE list prices ($0.005/credit), read 2026-11-22.
   // Sol: 120/600 credits per M, cached input 6, cache writes 150. Astra:
   // 480/2400, cached input 24, cache writes 600. Flat uncached band only, as
-  // for the rows above (cache tiers unmodelled). Both report REAL top-level
-  // `usage.input_tokens`, and `credits_consumed` matched these rates × the
-  // reported counts on the probe calls, the streamed ones included.
+  // for the rows above (cache tiers unmodelled). Both reported REAL top-level
+  // `usage.input_tokens` (2026-11-22), and `credits_consumed` matched these
+  // rates × the reported counts on the probe calls, the streamed ones
+  // included. On 2026-12-14 a document call to Astra on the serving path that
+  // reports `input_tokens: 0` was charged for its output alone.
   "gpt-6.2-sol":       { inputPricePerM: 0.60,  outputPricePerM: 3.00 },
   "gpt-6.2-astra":     { inputPricePerM: 2.40,  outputPricePerM: 12.00 },
+  // GPT-6.3 Astra — KIE list prices ($0.005/credit), read 2026-12-14: 480/2400
+  // credits per M, cached input 24, cache writes 600, the same as 6.2 Astra.
+  // Flat uncached band only. Where a reply reported its input uncached,
+  // `credits_consumed` matched these rates × the reported counts, streamed
+  // replies included; a short prompt on the serving path that reports
+  // `input_tokens: 0` was charged for its output alone, and a repeated long
+  // prompt there at the cached-input rate.
+  "gpt-6.3-astra":     { inputPricePerM: 2.40,  outputPricePerM: 12.00 },
   // KIE list price 160/480 KIE-credits per M ($0.005/credit) — 40% of xAI's
   // official $2/$6 (confirmed 2026-08-18, docs.kie.ai/market/grok/grok-4-6).
   // Cached input reprices to $0.20/M on KIE's side; the table models the flat
@@ -548,7 +564,7 @@ export function llmLaneAddedInputTokens(
 ): number {
   if (lane !== "kie") return 0
   const model = typeof modelOrId === "string" ? getLlmModel(modelOrId) : modelOrId
-  const added = model ? KIE_ADDED_INPUT_TOKENS[model.id] : undefined
+  const added = model ? KIE_ADDED_INPUT_TOKENS[kieAnsweringModelId(model)] : undefined
   if (!added) return 0
   // The KIE lane clamps against the aggregator's ladder (`advanced = false`).
   return effectiveReasoningEffort(model!.id, reasoningEffort) === undefined ? added.withoutEffort : added.withEffort
@@ -568,8 +584,20 @@ export function llmLaneStopEstimateAddedInputTokens(
 ): number {
   if (lane !== "kie") return 0
   const model = typeof modelOrId === "string" ? getLlmModel(modelOrId) : modelOrId
-  const stop = model ? KIE_ADDED_INPUT_TOKENS[model.id]?.stopEstimate : undefined
+  const stop = model ? KIE_ADDED_INPUT_TOKENS[kieAnsweringModelId(model)]?.stopEstimate : undefined
   return stop ?? llmLaneAddedInputTokens(modelOrId, lane, reasoningEffort)
+}
+
+/**
+ * The registry id whose call `model`'s KIE lane sends: the model it is served
+ * as (`kieServedAs`), else itself. Every per-model fact about that lane that is
+ * keyed by id (the input KIE adds here, the input KIE leaves out of its count
+ * in `kie-cost.ts`) is read through it, so a model another model answers takes
+ * that model's facts by construction. Its rate row is shared outright instead
+ * (the same object), as `calculateLlmCost` takes a bare id.
+ */
+export function kieAnsweringModelId(model: Pick<LlmModelDef, "id" | "kieServedAs">): string {
+  return model.kieServedAs ?? model.id
 }
 
 /** Test/introspection hook: model ids whose KIE lane adds input of its own. */

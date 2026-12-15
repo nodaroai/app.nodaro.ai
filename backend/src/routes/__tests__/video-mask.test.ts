@@ -174,6 +174,58 @@ describe("POST /v1/video-mask", () => {
     for (const v of ["yes", 1, null]) expect((await post({ ...body, tracks: v })).statusCode).toBe(400)
   })
 
+  it("objectMasks and maxObjects: left out, neither reaches the queue or the job; on SAM 3.1 (the default) both pass through", async () => {
+    probe.mockResolvedValue({ width: 640, height: 360, durationSeconds: 3, fps: 30 })
+    const body = { videoUrl: "https://example.com/c.mp4", prompt: "the face", userId: USER }
+    expect((await post(body)).statusCode).toBe(200)
+    for (const key of ["objectMasks", "maxObjects"]) {
+      expect(vi.mocked(videoQueue.add).mock.lastCall?.[1]).not.toHaveProperty(key)
+      expect(inserted?.input_data).not.toHaveProperty(key)
+    }
+    expect((await post({ ...body, objectMasks: true, maxObjects: 64 })).statusCode).toBe(200)
+    expect(videoQueue.add).toHaveBeenLastCalledWith("video-mask", expect.objectContaining({ objectMasks: true, maxObjects: 64 }))
+    expect(inserted?.input_data).toMatchObject({ objectMasks: true, maxObjects: 64, provider: "sam-3.1" })
+    // Priced exactly as without them.
+    expect(guardedId).toBe("sam-3.1-video:5s")
+    expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "job-vm-1", "sam-3.1-video:5s")
+    expect((await post({ ...body, provider: "sam-3.1", objectMasks: false })).statusCode).toBe(200)
+    expect(videoQueue.add).toHaveBeenLastCalledWith("video-mask", expect.objectContaining({ objectMasks: false }))
+    for (const v of [1, 128]) {
+      expect((await post({ ...body, maxObjects: v })).statusCode).toBe(200)
+      expect(videoQueue.add).toHaveBeenLastCalledWith("video-mask", expect.objectContaining({ maxObjects: v }))
+    }
+  })
+
+  it("refuses a maxObjects outside 1–128 or not a whole number, and an objectMasks that is not a boolean", async () => {
+    probe.mockResolvedValue({ width: 640, height: 360, durationSeconds: 3, fps: 30 })
+    const body = { videoUrl: "https://example.com/c.mp4", prompt: "the face", userId: USER }
+    for (const v of [0, 129, 1.5, -1, "16", null]) {
+      const res = await post({ ...body, maxObjects: v })
+      expect(res.statusCode).toBe(400)
+      expect(res.body).toContain("maxObjects")
+    }
+    for (const v of ["yes", 1, null]) expect((await post({ ...body, objectMasks: v })).statusCode).toBe(400)
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ objectMasks: true }, ["objectMasks"]],
+    [{ objectMasks: false }, ["objectMasks"]],
+    [{ maxObjects: 32 }, ["maxObjects"]],
+    [{ objectMasks: true, maxObjects: 32 }, ["objectMasks", "maxObjects"]],
+  ])("SAM 3 with %o: a 400 naming each field, before a job, a hold or a queue entry", async (extra, fields) => {
+    probe.mockResolvedValue({ width: 640, height: 360, durationSeconds: 3, fps: 30 })
+    const res = await post({ videoUrl: "https://example.com/c.mp4", prompt: "the face", provider: "sam-3", userId: USER, ...extra })
+    expect(res.statusCode).toBe(400)
+    const { error } = res.json() as { error: { code: string; message: string; issues: Array<{ path: string; message: string }> } }
+    expect(error.code).toBe("validation_error")
+    expect(error.issues.map((i) => i.path)).toEqual(fields)
+    for (const issue of error.issues) expect(issue.message).toBe(`${issue.path} needs provider "sam-3.1"; this request uses "sam-3"`)
+    expect(inserted).toBeUndefined()
+    expect(reserve).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
   it("redetectEverySec defaults to 0 (off), passes 0 and 1–10 through (onto the job's input too), refuses anything else", async () => {
     probe.mockResolvedValue({ width: 640, height: 360, durationSeconds: 3, fps: 30 })
     const body = { videoUrl: "https://example.com/c.mp4", prompt: "the face", userId: USER }

@@ -48,6 +48,7 @@ vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => {
 import { videoSceneCutsRoutes, SCENE_CUTS_INPUT_ARGS, SCENE_CUTS_MAX_BYTES } from "../video-scene-cuts.js"
 import { withJobSubmissionContext } from "../../lib/job-submission-context.js"
 import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
+import { BOX_SHORTAGE_MESSAGE } from "../../providers/video/ffmpeg-shortage-retry.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const PARENT = "00000000-0000-4000-8000-0000000000aa"
@@ -181,13 +182,20 @@ describe("POST /v1/video-scene-cuts — a child step (real ffmpeg)", () => {
     expect(SCENE_CUTS_INPUT_ARGS).toEqual(["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,matroska,webm"])
   }, 60_000)
 
-  // The answer every measuring route gives a read the server could not run
-  // (`probeLinkRefusal`'s PROBE_UNAVAILABLE): retryable, never "not a video".
-  it("answers 503 probe_unavailable, not video_unreadable, when the server could not start the probe", async () => {
+  // A read the server was too short of processes or threads to run: the
+  // retryable probe_unavailable, in the busy sentence, never "not a video".
+  it("answers 503 probe_unavailable in the busy sentence, not video_unreadable, when the server was too busy to run the probe", async () => {
     probeFailure = Object.assign(new Error("ffprobe failed: spawn ffprobe EAGAIN"), { notStarted: true, resourceShortage: true })
     const res = await asChild({ videoUrl: ONE_SHOT })
     expect(res.statusCode).toBe(503)
-    expect(res.json().error).toEqual({ code: PROBE_UNAVAILABLE.code, message: PROBE_UNAVAILABLE.message })
+    expect(res.json().error).toEqual({ code: PROBE_UNAVAILABLE.code, message: BOX_SHORTAGE_MESSAGE })
+  })
+
+  it("a probe that ran out of time while also marked as the server's shortage keeps the 400, as before", async () => {
+    probeFailure = Object.assign(new Error("ffprobe failed: Command failed"), { killed: true, timedOut: true, resourceShortage: true })
+    const res = await asChild({ videoUrl: ONE_SHOT })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe("video_unreadable")
   })
 
   it("a probe that ran and could not read the file keeps the 400", async () => {

@@ -8,7 +8,16 @@
  */
 import { describe, it, expect } from "vitest"
 import { LLM_MODELS } from "@nodaro/shared/llm-models"
-import { LlmRateMissingError, calculateLlmCost, directRatedModelIds, hasLlmRate } from "../llm-cost.js"
+import {
+  LlmRateMissingError,
+  calculateLlmCost,
+  directRatedModelIds,
+  hasLlmRate,
+  kieAnsweringModelId,
+  llmLaneAddedInputTokens,
+  llmLaneStopEstimateAddedInputTokens,
+} from "../llm-cost.js"
+import { kieInputCheckedWhenUnstated, kieInputUntrusted } from "../../llm/kie-cost.js"
 
 describe("serving lane selects the rate band", () => {
   it("defaults to the KIE band so every pre-existing call site is unchanged", () => {
@@ -114,6 +123,29 @@ describe("KIE-redirected models", () => {
     for (const m of LLM_MODELS.filter((x) => x.kieServedAs)) {
       expect(calculateLlmCost(m.id, usage, "kie"), m.id).toBe(calculateLlmCost(m.kieServedAs!, usage, "kie"))
     }
+  })
+
+  it("costs GPT-5.4 and GPT-5.5 exactly as GPT-6.1 Sol, the model that answers them (2026-12-14)", () => {
+    for (const id of ["gpt-5.4", "gpt-5.5"]) {
+      expect(LLM_MODELS.find((m) => m.id === id)?.kieServedAs, id).toBe("gpt-6.1-sol")
+      expect(calculateLlmCost(id, usage, "kie"), id).toBe(calculateLlmCost("gpt-6.1-sol", usage, "kie"))
+    }
+  })
+
+  it("every id-keyed fact about the KIE lane is the answering model's: the input KIE adds, and whether its input count is billed from", () => {
+    for (const m of LLM_MODELS.filter((x) => x.kieServedAs)) {
+      const target = m.kieServedAs!
+      expect(kieAnsweringModelId(m), m.id).toBe(target)
+      expect(kieInputUntrusted(m.id), m.id).toBe(kieInputUntrusted(target))
+      expect(kieInputCheckedWhenUnstated(m.id), m.id).toBe(kieInputCheckedWhenUnstated(target))
+      for (const effort of [undefined, "none", "low", "high", "max"]) {
+        expect(llmLaneAddedInputTokens(m.id, "kie", effort), `${m.id} @ ${effort}`).toBe(llmLaneAddedInputTokens(target, "kie", effort))
+        expect(llmLaneStopEstimateAddedInputTokens(m.id, "kie", effort), `${m.id} @ ${effort}`).toBe(llmLaneStopEstimateAddedInputTokens(target, "kie", effort))
+      }
+    }
+    // GPT-6.1 Sol's endpoint reports no input count, so the two it answers are costed from the request's size too.
+    expect(kieInputUntrusted("gpt-5.4")).toBe(true)
+    expect(kieInputUntrusted("gpt-5.5")).toBe(true)
   })
 })
 

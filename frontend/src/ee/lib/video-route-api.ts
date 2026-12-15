@@ -206,6 +206,42 @@ export function decideVideoRouteHold(args: { jobId: string; decision: "confirm" 
   return send(`${PATH}/holds/${encodeURIComponent(args.jobId)}`, { method: "POST", body: JSON.stringify({ decision: args.decision, ...(args.expectedChargedCredits !== undefined ? { expectedChargedCredits: args.expectedChargedCredits } : {}) }) }, "Could not decide the held settlement")
 }
 
+/**
+ * Admin → Video route, the route's switches per environment (`/v1/admin/video-routes/switches`,
+ * backend/src/ee/routes/admin-video-route-switches.ts): which switchable task types the alternate route
+ * takes, and where a run it accepted and failed is run again on the default provider. Each names the
+ * environments it is on in; nothing saved is every switch off.
+ */
+export interface VideoRouteSwitchesView {
+  /** model → task type → the environments where the route takes it. */
+  taskTypes: Record<string, Record<string, { environments: string[] }>>
+  retry: { environments: string[] }
+  /** The pairs the route can be switched to take. */
+  switchable: { model: string; taskType: string }[]
+  /** The recorded environments, then any other a saved row names. */
+  environments: string[]
+}
+
+export type VideoRouteSwitches = Pick<VideoRouteSwitchesView, "taskTypes" | "retry">
+
+const SWITCHES_PATH = "/v1/admin/video-routes/switches"
+
+async function sendSwitches(init: RequestInit, fallback: string): Promise<VideoRouteSwitchesView> {
+  const res = await fetch(SWITCHES_PATH, { ...init, headers: { ...(await getAuthHeaders()), ...(init.body ? { "Content-Type": "application/json" } : {}) } })
+  const body = (await res.json().catch(() => null)) as { data?: VideoRouteSwitchesView; error?: { message?: string } } | null
+  if (!res.ok || !body?.data) throw new Error(body?.error?.message ?? fallback)
+  return body.data
+}
+
+export function fetchVideoRouteSwitches(): Promise<VideoRouteSwitchesView> {
+  return sendSwitches({ method: "GET" }, "Could not load the video route's switches")
+}
+
+/** Saves both switches whole (each environment's ticks). */
+export function saveVideoRouteSwitches(switches: VideoRouteSwitches): Promise<VideoRouteSwitchesView> {
+  return sendSwitches({ method: "PUT", body: JSON.stringify(switches) }, "Could not save the video route's switches")
+}
+
 /** `policy` with each model and service the route takes today set to the alternate route (a first save's starting point). */
 export function withLegacyRouting(policy: VideoRoutePolicy, legacy: VideoRouteView["legacyRouting"]): VideoRoutePolicy {
   if (!legacy || legacy.length === 0) return policy

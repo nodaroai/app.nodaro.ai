@@ -24,6 +24,7 @@ afterEach(() => {
 })
 
 import { telegramPublisher } from "../telegram.js"
+import { TELEGRAM_CHAT_NOT_FOUND_MESSAGE } from "../telegram-failure.js"
 
 function mediaResponse(bytes: number, contentLength?: string): Response {
   return {
@@ -71,7 +72,7 @@ describe("telegram send-audio", () => {
     expect(res).toEqual({ success: false, error: "Audio exceeds Telegram 50MB limit" })
   })
 
-  it("surfaces a Telegram API failure", async () => {
+  it("a Telegram API failure reads as a sentence, never as Telegram's own words", async () => {
     safeFetchMock.mockResolvedValue(mediaResponse(1024, "1024"))
     globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ ok: false, description: "CHAT_NOT_FOUND" }) }) as Response) as typeof fetch
     const res = await telegramPublisher.publish(
@@ -79,6 +80,6 @@ describe("telegram send-audio", () => {
       { action: "send-audio", mediaUrl: "https://cdn.test/a.mp3" },
       { chatId: "@c" },
     )
-    expect(res).toEqual({ success: false, error: "CHAT_NOT_FOUND" })
+    expect(res).toEqual({ success: false, error: TELEGRAM_CHAT_NOT_FOUND_MESSAGE })
   })
 })
