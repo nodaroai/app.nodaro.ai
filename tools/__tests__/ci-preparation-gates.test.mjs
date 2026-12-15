@@ -167,6 +167,12 @@ const HOSTED_JOBS = {
   migrate: ['ubuntu-latest', 'production database credentials'],
 }
 const POOL = `fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]')`
+// The first jobs of a run also need nodaro-ci-start, so runners kept without it
+// only serve runs that have already started.
+const START_JOBS = ['prepare-packages', 'test-dedup-harness']
+const START_POOL = `fromJSON('["self-hosted", "linux", "x64", "nodaro-ci", "nodaro-ci-start"]')`
+const poolOf = (name) => (START_JOBS.includes(name) ? START_POOL : POOL)
+const labelsOf = (name) => ['self-hosted', 'linux', 'x64', 'nodaro-ci', ...(START_JOBS.includes(name) ? ['nodaro-ci-start'] : [])]
 const VERIFIED_PREFIX = "needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || "
 const runsOn = (name) => jobs[name].match(/^    runs-on: (.+)$/m)?.[1]
 const expressionOf = (name) => runsOn(name).match(/^\$\{\{ (.+) \}\}$/)?.[1]
@@ -203,7 +209,7 @@ test('every Railway job routes through the one shared expression', () => {
     assert.equal(expression.startsWith(VERIFIED_PREFIX), VERIFIED_ON_SLIM.includes(name),
       `${name}: only ${VERIFIED_ON_SLIM.join(', ')} drop to ubuntu-slim on a verified tree`)
     assert.ok(expression.endsWith(` || '${RAILWAY_JOBS[name]}'`), `${name}: its hosted fallback stays ${RAILWAY_JOBS[name]}`)
-    assert.equal(coreOf(name), reference, `${name}: copy the routing expression verbatim from frontend-test-shards`)
+    assert.equal(coreOf(name), reference.replace(POOL, poolOf(name)), `${name}: copy the routing expression verbatim from frontend-test-shards`)
   }
 })
 
@@ -229,24 +235,24 @@ for (const name of Object.keys(RAILWAY_JOBS)) test(`${name} preserves hosted fal
     { CI_RAILWAY_ENABLED: '', CI_RAILWAY_PILOT_BRANCH: '', ...vars }, JSON.parse, { changes: { outputs: { mode } } })
   assert.equal(route(base, {}), hosted)
   assert.equal(route(base, { CI_RAILWAY_PILOT_BRANCH: 'another-branch' }), hosted)
-  assert.deepEqual(route(base, { CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), ['self-hosted', 'linux', 'x64', 'nodaro-ci'])
-  assert.deepEqual(route(base, { CI_RAILWAY_ENABLED: 'true' }), ['self-hosted', 'linux', 'x64', 'nodaro-ci'])
+  assert.deepEqual(route(base, { CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), labelsOf(name))
+  assert.deepEqual(route(base, { CI_RAILWAY_ENABLED: 'true' }), labelsOf(name))
   assert.equal(route({ ...base, repository: 'public/mirror' }, { CI_RAILWAY_ENABLED: 'true' }), hosted)
   assert.equal(route({ ...base, event: { pull_request: { head: { repo: { full_name: 'outsider/fork' } } } } },
     { CI_RAILWAY_ENABLED: 'true', CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), hosted)
   const main = { ...base, event_name: 'push', ref: 'refs/heads/main', head_ref: '', event: {} }
   assert.equal(route(main, { CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), hosted)
-  assert.deepEqual(route(main, { CI_RAILWAY_ENABLED: 'true' }), ['self-hosted', 'linux', 'x64', 'nodaro-ci'])
+  assert.deepEqual(route(main, { CI_RAILWAY_ENABLED: 'true' }), labelsOf(name))
   assert.equal(route({ ...main, ref: 'refs/heads/other' }, { CI_RAILWAY_ENABLED: 'true' }), hosted)
   // The post-merge dev run uses the same pool as main.
-  assert.deepEqual(route({ ...main, ref: 'refs/heads/dev' }, { CI_RAILWAY_ENABLED: 'true' }, 'post-merge'), ['self-hosted', 'linux', 'x64', 'nodaro-ci'])
+  assert.deepEqual(route({ ...main, ref: 'refs/heads/dev' }, { CI_RAILWAY_ENABLED: 'true' }, 'post-merge'), labelsOf(name))
   if (VERIFIED_ON_SLIM.includes(name)) {
     // A verified tree only prints its reason: the cheapest runner, whatever the routing.
     assert.equal(route(main, { CI_RAILWAY_ENABLED: 'true' }, 'verified'), 'ubuntu-slim')
     assert.equal(route(base, { CI_RAILWAY_ENABLED: 'true' }, 'verified'), 'ubuntu-slim')
   } else {
     // Everything else does its full work on a verified main push.
-    assert.deepEqual(route(main, { CI_RAILWAY_ENABLED: 'true' }, 'verified'), ['self-hosted', 'linux', 'x64', 'nodaro-ci'])
+    assert.deepEqual(route(main, { CI_RAILWAY_ENABLED: 'true' }, 'verified'), labelsOf(name))
     assert.equal(route(main, {}, 'verified'), hosted)
   }
 })
