@@ -995,9 +995,10 @@ describe("GET /v1/jobs — type / origin (client-app run lists)", () => {
 describe("GET /v1/jobs/:id — job_type", () => {
   it("selects job_type (allowlisted and typed in the SDK, previously never selected)", async () => {
     let selected = ""
-    vi.mocked(supabase.from).mockImplementation(() => {
+    // Only the jobs read counts: a settings version row may be read in the same request (row-version).
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
       const chain = {
-        select: vi.fn((cols: string) => { selected = cols; return chain }),
+        select: vi.fn((cols: string) => { if (table === "jobs") selected = cols; return chain }),
         eq: vi.fn(() => chain),
         is: vi.fn(() => chain),
         single: vi.fn().mockResolvedValue({ data: { ...sampleJob, user_id: TEST_USER_ID }, error: null }),
