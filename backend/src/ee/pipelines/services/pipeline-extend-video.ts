@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
-import { isSeedance2Provider, pricedOutputDurationSec } from "@nodaro/shared/models"
+import { isSeedance2Provider, pricedOutputDurationSec, veoExtendTier, type VeoExtendRequestTier } from "@nodaro/shared/models"
 import { runPipelineWorkerJob } from "./_run-worker-job.js"
 
 /**
@@ -47,8 +47,9 @@ export interface PipelineExtendVideoArgs {
   /** Optional duration for the extended segment (Seedance 2 honours this;
    *  VEO Extend is fixed at 8s per KIE's spec). */
   duration?: number
-  /** Optional VEO variant override; defaults to "fast". */
-  veoModelVariant?: "fast" | "quality"
+  /** Optional VEO Extend tier: Lite, the one served (and the default); a
+   *  retired tier (`fast`, `quality`) runs, and is priced, as Lite. */
+  veoModelVariant?: VeoExtendRequestTier
   /** Optional seed (10000–99999). */
   seeds?: number
   /** Optional shot_id, for the jobs row's input_data trail. */
@@ -179,11 +180,10 @@ export async function pipelineExtendVideo(
   }
 
   const provider = "veo-extend" as const
-  const veoModel: "fast" | "quality" = veoModelVariant === "quality" ? "quality" : "fast"
-  // VEO Extend uses the "veo-extend:quality" composite identifier when the
-  // user picks the quality variant (mirrors `/v1/extend-video`'s
-  // `resolveExtendVideoIdentifier`).
-  const modelIdentifier = veoModel === "quality" ? "veo-extend:quality" : "veo-extend"
+  // VEO Extend runs on Lite whatever tier was asked for, at its one price
+  // (mirrors `/v1/extend-video`'s `resolveExtendVideoIdentifier`).
+  const veoModel = veoExtendTier(veoModelVariant)
+  const modelIdentifier = provider
 
   return runPipelineWorkerJob({
     supabase,

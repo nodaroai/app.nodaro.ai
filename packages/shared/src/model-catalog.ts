@@ -4129,13 +4129,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   },
 
   // ── Extend / Upscale ──
-  // VEO Extend is withheld since 2026-12-09: the provider retired both of its
-  // tiers (fast, the default, and quality) and serves only a lite tier this
-  // lane does not send yet. Migration 952 switched its ids off
-  // (`model_pricing.is_enabled`), which hides it from every menu and refuses a
-  // run before any credits are held; turning the rows on at /admin/models
-  // brings it back. `docsHidden` keeps it out of the docs and the agent tools'
-  // model lists until it is removed here.
+  // VEO Extend runs on VEO 3.1 Lite, the one tier the provider still serves
+  // (`VEO_EXTEND_TIER`); its `fast` and `quality` tiers were retired on
+  // 2026-12-09, and a request or saved node naming either runs, and is
+  // priced, as Lite (`RETIRED_VEO_EXTEND_TIERS`). One price row: a flat price
+  // per extension. Listed here, but offered only where that row's admin switch
+  // (`model_pricing.is_enabled`) is on: migration 952 switched it off, and it
+  // stays off until a live run on the Lite tier has passed. While it is off,
+  // /v1/models, MCP list_models and the model menus leave it out, and a run is
+  // refused before any credits are held.
   "veo-extend": {
     id: "veo-extend",
     kind: "video",
@@ -4143,13 +4145,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "Google",
     maker: "google",
     label: "VEO Extend",
-    docsHidden: true,
     series: "VEO",
-    description: "Extend an existing VEO 3.1 clip by another segment.",
+    description: "Continue a VEO 3.1 clip you made here by another segment, on VEO 3.1 Lite.",
     useCases: ["extend"],
     pricing: [
-      { identifier: "veo-extend", credits: 190, note: "VEO 3.1 Fast default" },
-      { identifier: "veo-extend:quality", credits: 790, note: "VEO 3.1 Quality" },
+      { identifier: "veo-extend", credits: 75, note: "VEO 3.1 Lite, per extension (flat)" },
     ],
   },
   // Withheld with the other Runway models (see the note at `runway-kie`).

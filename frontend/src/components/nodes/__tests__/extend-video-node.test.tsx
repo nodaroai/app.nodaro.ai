@@ -75,9 +75,10 @@ describe("Extend Video card — the Run price", () => {
   it("a node naming no provider quotes the Seedance 2.5 extend it runs (the default), never the node-type row", () => {
     expect(mount({}).quote).toEqual(mount({ provider: "seedance-2-5-extend" }).quote)
     expect(mount({}).quote?.id).toMatch(/^seedance-2-5-extend:/)
-    // A saved VEO node keeps its model, and its price row, as it was.
+    // A saved VEO node keeps its model, on VEO Extend's one row: a retired tier runs, and is priced, as Lite.
     expect(mount({ provider: "veo-extend" }).quote).toEqual({ id: "veo-extend", units: 1 })
-    expect(mount({ provider: "veo-extend", model: "quality" }).quote).toEqual({ id: "veo-extend:quality", units: 1 })
+    expect(mount({ provider: "veo-extend", model: "quality" }).quote).toEqual({ id: "veo-extend", units: 1 })
+    expect(mount({ provider: "veo-extend", model: "fast" }).quote).toEqual({ id: "veo-extend", units: 1 })
   })
 
   it("a node on the retired id quotes the Seedance 2.5 row it runs as", () => {

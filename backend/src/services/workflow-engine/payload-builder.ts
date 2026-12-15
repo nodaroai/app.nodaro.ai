@@ -229,6 +229,7 @@ import {
   SEED_AUDIO_DUBBING_ID,
   SEED_AUDIO_SEPARATION_ID,
   SEED_AUDIO_V2A_ID,
+  veoExtendTier,
 } from "@nodaro/shared/models"
 import {
   isRenderNodeType,
@@ -6189,19 +6190,18 @@ function buildPayloadOf(
         const evLabel = typeof data.label === "string" && data.label.trim() ? data.label : "Extend Video"
         throw codedMediaRefusal("video_required", `Node "${evLabel}": no source generation found upstream. Connect a VEO or Runway video node.`)
       }
-      const evModel = evProvider === "veo-extend"
-        ? (evProvider + (data.model === "quality" ? ":quality" : ""))
-        : evProvider
+      // VEO Extend has one price, its Lite tier's, whatever tier the node names.
       return {
         jobName: "extend-video",
         queueName: "video-generation",
-        modelIdentifier: evModel,
+        modelIdentifier: evProvider,
         payload: {
           jobId,
           kieTaskId: evTask,
           prompt: buildExtendPrompt(),
           provider: evProvider,
-          model: evProvider === "veo-extend" ? (data.model ?? "fast") : undefined,
+          // VEO: Lite, whatever tier the node names (a retired `fast` / `quality` runs as Lite).
+          model: evProvider === "veo-extend" ? veoExtendTier(data.model) : undefined,
           quality: evProvider === "runway-extend" ? (data.quality ?? "720p") : undefined,
           seeds: evProvider === "veo-extend" ? data.seeds : undefined,
           usageLogId,

@@ -93,7 +93,8 @@ describe("a mapped video node re-runs the call it was made from", () => {
   it("extend_video, VEO and Runway: the prior task", () => {
     const veo = { taskId: "veo-task-1", prompt: "keep walking", provider: "veo-extend", model: "quality", seeds: 12345 }
     expect(nodeFor("/v1/extend-video", veo)?.inputs).toEqual([])
-    expect(run("/v1/extend-video", veo)).toMatchObject({ kieTaskId: "veo-task-1", provider: "veo-extend", model: "quality", seeds: 12345, prompt: "keep walking" })
+    // A call that named the retired quality tier re-runs on Lite, the one VEO Extend tier.
+    expect(run("/v1/extend-video", veo)).toMatchObject({ kieTaskId: "veo-task-1", provider: "veo-extend", model: "lite", seeds: 12345, prompt: "keep walking" })
     const runway = { taskId: "rw-1", prompt: "pan left", provider: "runway-extend", quality: "1080p" }
     expect(run("/v1/extend-video", runway)).toMatchObject({ kieTaskId: "rw-1", provider: "runway-extend", quality: "1080p" })
   })

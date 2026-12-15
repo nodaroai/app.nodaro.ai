@@ -50,7 +50,7 @@
  "get_node_skill episode-trailer": "tools: list_models make_trailer run_workflow | models: elevenlabs-stt",
  "get_node_skill era": "tools: get_picker_catalog list_models | models: -",
  "get_node_skill exposure-settings": "tools: get_picker_catalog list_models | models: -",
- "get_node_skill extend-video": "tools: extend_video list_models | models: seedance-2-5-extend",
+ "get_node_skill extend-video": "tools: extend_video list_models | models: seedance-2-5-extend veo-extend=\"VEO Extend\" veo3_lite=\"VEO 3.1 Lite\"",
  "get_node_skill extract-audio": "tools: list_models | models: -",
  "get_node_skill extract-field": "tools: list_models | models: -",
  "get_node_skill extract-frame": "tools: extract_frame list_models | models: -",

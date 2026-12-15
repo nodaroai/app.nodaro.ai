@@ -1015,11 +1015,11 @@ Needs `workflows:execute`.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `prompt` | string | yes | From 1 to 8000 characters. |
-| `task_id` | string |  | Task id of the prior generation, its output providerTaskId (grok-extend only). At least 1 character. |
+| `task_id` | string |  | Task id of the prior generation, its output providerTaskId (veo-extend / grok-extend only). At least 1 character. |
 | `kie_task_id` | string |  | Use task_id. At least 1 character. |
 | `video_url` | string (URL) |  | Source video URL (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / kling-4-extend / gemini-omni-flash-1-2-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only) |
 | `video_asset_id` | string |  | Nodaro job/upload asset id whose output is a video (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / kling-4-extend / gemini-omni-flash-1-2-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only) |
-| `model` | string | yes | One of `seedance-2-5-extend`, `seedance-2-5-flash-extend`, `seedance-2-0-extend`, `kling-4-extend`, `gemini-omni-flash-1-2-extend`, `happywan-extend`, `happywan-prime-extend`, `pixverse-v6-extend`, `grok-extend`. |
+| `model` | string | yes | One of `veo-extend`, `seedance-2-5-extend`, `seedance-2-5-flash-extend`, `seedance-2-0-extend`, `kling-4-extend`, `gemini-omni-flash-1-2-extend`, `happywan-extend`, `happywan-prime-extend`, `pixverse-v6-extend`, `grok-extend`. |
 | `duration` | integer |  | Seconds to add: seedance-2-5-extend / seedance-2-5-flash-extend 4–30 seconds (default 8), seedance-2-0-extend 4–15 seconds (default 8), kling-4-extend 3–30 seconds (default 5), gemini-omni-flash-1-2-extend 3–10 seconds (default 8), happywan-extend / happywan-prime-extend 2–45 seconds (default 5), pixverse-v6-extend 1–15 seconds (default 5), grok-extend 6 or 10 seconds (default 6). Any other length is refused. From 1 to 45. |
 | `resolution` | string |  | Extension resolution (seedance-2-5-extend: 480p, 720p, 1080p or 4k; seedance-2-5-flash-extend: 480p or 720p; seedance-2-0-extend / happywan-extend / happywan-prime-extend: 480p, 720p or 1080p; kling-4-extend: 720p or 1080p; gemini-omni-flash-1-2-extend: 360p, 720p, 1080p or 4k; pixverse-v6-extend: 360p, 540p, 720p or 1080p; default 720p — match the source for the cleanest seam). Any other is refused. One of `360p`, `480p`, `540p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
 | `generate_audio` | boolean |  | Continue the soundtrack into the extension (seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend / happywan-extend / happywan-prime-extend / pixverse-v6-extend only, default true) |

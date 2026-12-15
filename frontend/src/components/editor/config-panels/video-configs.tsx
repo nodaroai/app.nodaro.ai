@@ -5762,22 +5762,7 @@ export function ExtendVideoConfig({ data, onUpdate, sources, fieldMappings, onMa
       </MappableField>
 
 
-      {data.provider === "veo-extend" && (
-        <div>
-          <Label className="text-xs">{t("field.model")}</Label>
-          <Select
-            value={data.model || "fast"}
-            onValueChange={(v) => onUpdate({ model: v as "fast" | "quality" })}
-          >
-            <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="fast">{t("audiocfg.fast")}</SelectItem>
-              <SelectItem value="quality">{t("field.quality")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
+      {/* VEO Extend has one tier, Lite (a node saved on the retired `fast` / `quality` runs as Lite): no tier menu. */}
       {data.provider === "veo-extend" && (
         <div>
           <Label className="text-xs">{t("field.seedOptional")}</Label>

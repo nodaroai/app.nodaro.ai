@@ -1,11 +1,11 @@
 /**
  * Phase 1C.3 — Method 3: Video extension provider wrappers.
- * Tests `kieExtendVideoVEO` (wired) and `kieExtendVideoSeedance` (stubbed).
+ * Tests `kieExtendVideoSeedance` (stubbed). A VEO continuation runs as an
+ * Extend Video job, through the extend-video worker (its tests are there).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  mockRunVeoExtendTask: vi.fn(),
   mockRunKieTask: vi.fn(),
   mockRunVeoTask: vi.fn(),
   mockCreateSanitizedError: vi.fn(
@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../client.js", () => ({
   runKieTask: mocks.mockRunKieTask,
   runVeoTask: mocks.mockRunVeoTask,
-  runVeoExtendTask: mocks.mockRunVeoExtendTask,
   createSanitizedError: mocks.mockCreateSanitizedError,
   MAX_POLL_ATTEMPTS_VIDEO: 120,
   MAX_POLL_ATTEMPTS_LIP_SYNC_LONG: 600,
@@ -41,45 +40,10 @@ vi.mock("../../video/ffmpeg-utils.js", () => ({
   cleanupWorkDir: vi.fn(),
 }))
 
-import { kieExtendVideoVEO, kieExtendVideoSeedance } from "../video.js"
+import { kieExtendVideoSeedance } from "../video.js"
 
 beforeEach(() => {
   vi.clearAllMocks()
-})
-
-describe("kieExtendVideoVEO", () => {
-  it("happy path: forwards taskId + prompt to runVeoExtendTask and returns url/taskId", async () => {
-    mocks.mockRunVeoExtendTask.mockResolvedValue({
-      resultJson: { resultUrls: ["https://cdn.kie.ai/extended.mp4"] },
-      taskId: "veo_extend_task_xyz",
-      providerMs: 41000,
-    })
-    const result = await kieExtendVideoVEO({
-      priorClipKieTaskId: "veo_orig_abc",
-      prompt: "the figure continues walking into the mist",
-      veoModelVariant: "quality",
-      seed: 12345,
-    })
-    expect(mocks.mockRunVeoExtendTask).toHaveBeenCalledWith(
-      "veo_orig_abc",
-      "the figure continues walking into the mist",
-      "quality",
-      12345,
-      expect.objectContaining({ modelKey: "veo3" }),
-    )
-    expect(result).toEqual({
-      url: "https://cdn.kie.ai/extended.mp4",
-      kieTaskId: "veo_extend_task_xyz",
-      providerMs: 41000,
-    })
-  })
-
-  it("worker failure: throws provider_not_available when priorClipKieTaskId is missing", async () => {
-    await expect(
-      kieExtendVideoVEO({ prompt: "extend me" }),
-    ).rejects.toThrow(/provider_not_available:veo3\.1-extend:missing_task_id/)
-    expect(mocks.mockRunVeoExtendTask).not.toHaveBeenCalled()
-  })
 })
 
 describe("kieExtendVideoSeedance", () => {

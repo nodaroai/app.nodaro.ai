@@ -53,7 +53,7 @@ describe("modelsForInputMode", () => {
     expect(models).not.toContain("hailuo-2.3-pro")
   })
 
-  it("returns seedance-2 for video_continuation, and no VEO (its Extend tiers are retired)", () => {
+  it("returns seedance-2 for video_continuation, and no VEO (a scene continuation on VEO Extend's Lite tier is not checked yet)", () => {
     const models = modelsForInputMode("video_continuation")
     expect(models).not.toContain("veo3_lite")
     expect(models).not.toContain("veo3.1")

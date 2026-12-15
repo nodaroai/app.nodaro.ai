@@ -2397,8 +2397,11 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "ltx-2.3-pro-retake:per-second": 40,
   "runway-kie": 30,               // (5s, 720p)
   // ── Video Extend ──
-  "veo-extend": 190,              // (VEO 3.1 Fast default)
-  "veo-extend:quality": 790,      // (VEO 3.1 Quality)
+  // VEO Extend runs on VEO 3.1 Lite, one flat price per extension; a request
+  // on its retired `fast` or `quality` tier runs, and is priced, as Lite
+  // (`RETIRED_VEO_EXTEND_TIERS`, @nodaro/shared). Seeded by
+  // `953_veo_extend_lite.sql` at the same value.
+  "veo-extend": 75,
   "runway-extend": 320,           // (Runway extend)
   // ── VEO Upscale ──
   "veo-1080p": 20,                // (VEO 3.1 1080p)
@@ -9220,10 +9223,8 @@ export function getNodeModelIdentifier(
     }
   }
 
-  // Extend-video: VEO quality costs more than fast
-  if (nodeType === "extend-video" && provider === "veo-extend" && data.model === "quality") {
-    return "veo-extend:quality"
-  }
+  // Extend-video: VEO Extend has one price, its Lite tier's, whatever tier the
+  // node names (a retired `fast` / `quality` runs as Lite): the bare id below.
 
   // Extend-video: LTX 2.3 Pro is priced per second added — the per-second row,
   // which sumWorkflowEstimate multiplies by the seconds (estimatePricingUnits).

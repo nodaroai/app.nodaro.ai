@@ -132,15 +132,15 @@ describe("POST /v1/extend-video — LTX 2.3 Pro is priced per second added", () 
     expect(queued()?.duration).toBe(6)
   })
 
-  it("every other provider keeps its row-priced guard", async () => {
+  it("every other provider keeps its row-priced guard (VEO on its one row, a retired tier included)", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/v1/extend-video",
       payload: { provider: "veo-extend", kieTaskId: "task-1", prompt: "keep going", model: "quality", userId: USER },
     })
     expect(res.statusCode).toBe(200)
-    expect(guardCalls).toEqual([{ model: "veo-extend:quality", credits: undefined }])
-    expect(reserveCalls).toEqual([{ model: "veo-extend:quality", creditOverride: undefined }])
+    expect(guardCalls).toEqual([{ model: "veo-extend", credits: undefined }])
+    expect(reserveCalls).toEqual([{ model: "veo-extend", creditOverride: undefined }])
   })
 })
 

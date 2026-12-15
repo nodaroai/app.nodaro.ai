@@ -480,6 +480,7 @@ describe("no migration locks or unlocks a price itself (from migration 901 on)",
  */
 const PRICE_DELETE_ALLOWLIST: ReadonlyMap<string, string> = new Map<string, string>([
   ["951_retire_veo_3_1_fast_and_quality.sql", "VEO 3.1 Fast (veo3.1) and Quality (veo3) were retired by the provider on 2026-12-09; their ids run and are priced as veo3_lite, so no run reads these rows"],
+  ["953_veo_extend_lite.sql", "VEO Extend's Quality tier (veo-extend:quality) was retired by the provider on 2026-12-09; a request naming it runs and is priced as Lite on the bare veo-extend row, so no run reads this row"],
 ])
 
 /** Each top-level statement of `sql` (comments stripped) that deletes model_pricing rows. A function body runs when it is called, not here. */

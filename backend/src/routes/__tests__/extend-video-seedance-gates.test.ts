@@ -7,7 +7,9 @@ import Fastify, { type FastifyInstance } from "fastify"
 //  - an account that never paid may not extend video (the free-credit video
 //    limits). The guard is handed the provider the request runs, never left to
 //    read the price row's name (a row can be named for no catalog model);
-//  - an availability override that withholds one of them refuses it.
+//  - an availability override that withholds one of them refuses it;
+//  - VEO Extend switched off on its pricing row (the admin's model switch) is
+//    refused before anything is held, and runs on Lite once switched on.
 // ---------------------------------------------------------------------------
 
 const { mockFrom, tableResponses } = vi.hoisted(() => {
@@ -73,6 +75,7 @@ vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => ({
 }))
 
 import { extendVideoRoutes } from "../extend-video.js"
+import { reserveCreditsForJob } from "../../middleware/credit-guard.js"
 import { registerRetiredVideoProviderHook } from "../../middleware/retired-video-provider.js"
 import { videoQueue } from "../../lib/queue.js"
 import { invalidateModelPricingCache } from "../../ee/billing/credits.js"
@@ -300,5 +303,57 @@ describe("POST /v1/extend-video — availability", () => {
     expect(res.statusCode).toBe(403)
     expect(res.json().error.message).toContain("seedance-2-5-extend")
     expect((await post("seedance-2-0-extend")).statusCode).toBe(200)
+  })
+})
+
+// VEO Extend ships with its row switched off (migration 952; 953 leaves the
+// switch as it is) until a live run on its Lite tier has passed. While it is
+// off a run is refused at the guard's model door, before any job row, credit
+// hold or queue entry; once it is on, it runs on Lite.
+describe("POST /v1/extend-video — VEO Extend and the admin's model switch", () => {
+  const postVeo = (model?: string) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/extend-video",
+      payload: { provider: "veo-extend", taskId: "veo-task-1", prompt: "she walks out of frame", ...(model !== undefined ? { model } : {}) },
+    })
+  const jobsWritten = () => mockFrom.mock.calls.filter(([table]) => table === "jobs").length
+
+  it.each([undefined, "lite", "fast", "quality"])("switched off: refused 403 model_not_available (tier %s), nothing recorded, held or queued", async (model) => {
+    profile(true)
+    __resetModelSwitchForTests(["veo-extend"])
+    const refused = await postVeo(model)
+    expect(refused.statusCode).toBe(403)
+    expect(refused.json().error.code).toBe("model_not_available")
+    expect(refused.json().error.message).toContain("veo-extend")
+    expect(jobsWritten()).toBe(0)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  // A process whose switch cache has not caught up yet (it refreshes every
+  // 60 s) still reads the row's switch in the Cloud credit check.
+  it("switched off on its row, before this process's switch cache has it: refused 403 model_disabled, nothing recorded, held or queued", async () => {
+    profile(true)
+    __resetModelSwitchForTests()
+    tableResponses.set("model_pricing", { data: { credit_cost: 75, is_enabled: false, tier_restriction: null }, error: null })
+    invalidateModelPricingCache()
+    const refused = await postVeo()
+    expect(refused.statusCode).toBe(403)
+    expect(refused.json().error.code).toBe("model_disabled")
+    expect(jobsWritten()).toBe(0)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
+  it("switched on: runs on Lite, reserved on its one row", async () => {
+    profile(true)
+    __resetModelSwitchForTests([])
+    tableResponses.set("model_pricing", { data: { credit_cost: 75, is_enabled: true, tier_restriction: null }, error: null })
+    invalidateModelPricingCache()
+    const res = await postVeo("fast")
+    expect(res.statusCode).toBe(200)
+    expect(vi.mocked(reserveCreditsForJob).mock.calls[0]?.[3]).toBe("veo-extend")
+    expect(vi.mocked(videoQueue.add).mock.calls[0]?.[1]).toMatchObject({ provider: "veo-extend", kieTaskId: "veo-task-1", model: "lite" })
   })
 })

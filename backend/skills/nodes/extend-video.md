@@ -1,7 +1,7 @@
 ---
 node_type: extend-video
-generated_at: 2026-12-13T20:53:33.862Z
-generated_from: c598412000
+generated_at: 2026-12-14T00:10:20.658Z
+generated_from: cb7b3c10e8
 ---
 
 # Extend Video
@@ -23,7 +23,6 @@ generated_from: c598412000
 - `promptPrefix?: string`
 - `promptSuffix?: string`
 - `negativePrompt?: string`
-- `model?: "fast" | "quality"`
 - `seeds?: number`
 - `quality?: "720p" | "1080p"`
 - `extendMode?: "start" | "end"`
@@ -84,7 +83,7 @@ generated_from: c598412000
 
 ## Common gotchas
 
-(Add prose here.)
+- VEO Extend (`veo-extend`) has no tier to choose: it runs on VEO 3.1 Lite, and the node has no `model` field to set. A `model` an older node or caller still carries (`lite`, or the retired `fast` / `quality`, in any letter case) is accepted and runs, and is priced, as Lite. On `POST /v1/extend-video` any other `model` value is refused (`validation_error`) before credits are held; a saved node carrying one still runs, as Lite.
 
 <!-- AUTO-GEN:START examples -->
 ## Worked example

@@ -230,6 +230,11 @@ export {
   RETIRED_VIDEO_PROVIDERS,
   canonicalVideoProvider,
   runningAllowedValues,
+  VEO_EXTEND_TIER,
+  VEO_EXTEND_REQUEST_TIERS,
+  RETIRED_VEO_EXTEND_TIERS,
+  veoExtendTier,
+  readVeoExtendTier,
   VIDEO_GEN_COLLAPSED_T2V_IDS,
   resolveVideoProviderForMode,
   resolveVideoModeForInputs,
@@ -358,6 +363,7 @@ export type { ImageRunKind } from "../model-constants.js"
 export type { VideoReferenceCounts } from "../model-constants.js"
 export type { Ltx25Provider } from "../model-constants.js"
 export type { Kling3Mode } from "../model-constants.js"
+export type { VeoExtendTier, VeoExtendRequestTier } from "../model-constants.js"
 export {
   CAST_SWAP_POST_PROMPT_MAX,
   TREND_PROMPT_LIMITS,

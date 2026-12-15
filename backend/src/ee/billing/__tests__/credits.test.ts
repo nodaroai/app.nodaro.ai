@@ -936,16 +936,14 @@ describe("CreditsService", () => {
       ])).toBe(10) // matches model_pricing (mig 059); STATIC was a stale 5
     })
 
-    it("resolves extend-video veo-extend:quality", () => {
-      expect(CreditsService.estimateWorkflowBaseCredits([
-        { type: "extend-video", data: { provider: "veo-extend", model: "quality" } },
-      ])).toBe(790)
-    })
-
-    it("resolves extend-video veo-extend fast (base)", () => {
-      expect(CreditsService.estimateWorkflowBaseCredits([
-        { type: "extend-video", data: { provider: "veo-extend", model: "fast" } },
-      ])).toBe(190)
+    it("resolves extend-video veo-extend at its one Lite row, whatever tier the node names (a retired fast / quality runs as Lite)", () => {
+      for (const model of [undefined, "lite", "fast", "quality"]) {
+        expect(CreditsService.estimateWorkflowBaseCredits([
+          { type: "extend-video", data: { provider: "veo-extend", ...(model !== undefined ? { model } : {}) } },
+        ])).toBe(STATIC_CREDIT_COSTS["veo-extend"])
+        expect(getNodeModelIdentifier({ type: "extend-video", data: { provider: "veo-extend", ...(model !== undefined ? { model } : {}) } })).toBe("veo-extend")
+      }
+      expect(STATIC_CREDIT_COSTS["veo-extend:quality"]).toBeUndefined()
     })
 
     it("quotes an extend-video node naming no provider as the Seedance 2.5 extend it runs (the default; never the node-type row)", () => {
@@ -953,7 +951,7 @@ describe("CreditsService", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([{ type: "extend-video", data: {} }])).toBe(CreditsService.estimateWorkflowBaseCredits([seedance]))
       expect(getNodeModelIdentifier({ type: "extend-video", data: {} })).toBe(getNodeModelIdentifier(seedance))
       // A saved VEO node keeps its model and its rows.
-      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "extend-video", data: { provider: "veo-extend", model: "quality" } }])).toBe(STATIC_CREDIT_COSTS["veo-extend:quality"])
+      expect(CreditsService.estimateWorkflowBaseCredits([{ type: "extend-video", data: { provider: "veo-extend", model: "quality" } }])).toBe(STATIC_CREDIT_COSTS["veo-extend"])
       expect(getNodeModelIdentifier({ type: "extend-video", data: { provider: "veo-extend" } })).toBe("veo-extend")
     })
 

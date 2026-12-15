@@ -4,8 +4,10 @@
  * Continues a video with a new prompt.
  *
  * Providers:
- * - veo-extend: VEO 3.1 extend (POST /api/v1/veo/extend) — needs the source
- *   generation's KIE taskId
+ * - veo-extend: VEO 3.1 extend (POST /api/v1/veo/extend) on its Lite tier —
+ *   needs the source generation's KIE taskId. A retired tier (`fast`,
+ *   `quality`) named in `model` runs, and is priced, as Lite
+ *   (`RETIRED_VEO_EXTEND_TIERS`, @nodaro/shared).
  * - runway-extend: Runway extend (POST /api/v1/runway/extend) — likewise
  * - ltx-2.3-pro: LTX 2.3 Pro extend, from a video URL
  * - seedance-2-5-extend / seedance-2-5-flash-extend / seedance-2-0-extend /
@@ -54,6 +56,8 @@ import {
   applyVideoNegativePrompt,
   canonicalVideoProvider,
   isCatalogExtendProvider,
+  readVeoExtendTier,
+  veoExtendTier,
   isGrokExtendProvider,
   isPixverseExtendProvider,
   refVideoAspectProblem,
@@ -92,7 +96,12 @@ export const extendVideoBody = z.object({
   negativePrompt: z.string().max(PROMPT_HARD_CEILING).optional(), // Always optional — injected into prompt as "Avoid: …" for non-native providers
   userPrompt: z.string().max(PROMPT_HARD_CEILING).optional(),
   provider: z.enum(EXTEND_VIDEO_PROVIDERS),
-  model: z.enum(["fast", "quality"]).optional(), // VEO only
+  // VEO only: its tier. Lite is the one the provider serves; no tier (absent,
+  // null, empty), `lite` or a retired tier (`fast`, `quality`), in any letter
+  // case, runs and is priced as Lite. Any other string is refused by
+  // `extendRequestProblem` (`readVeoExtendTier`, @nodaro/shared), a non-string
+  // here.
+  model: z.union([z.string().max(64), z.null()]).optional(),
   seeds: z.number().int().min(10000).max(99999).optional(), // VEO only
   quality: z.enum(["720p", "1080p"]).optional(), // Runway only
   extendMode: z.enum(["start", "end"]).optional(), // LTX 2.3 Pro only
@@ -184,9 +193,8 @@ export function resolveExtendVideoIdentifier(body: Record<string, unknown> | und
   // rewritten by the app-wide hook; a direct caller gets the same answer
   // rather than the retired id's own (Seedance 2.0) price row.
   const provider = canonicalVideoProvider(typeof body?.provider === "string" ? body.provider : EXTEND_VIDEO_DEFAULT_PROVIDER)
-  if (provider === "veo-extend" && body?.model === "quality") {
-    return "veo-extend:quality"
-  }
+  // VEO Extend has one price, its Lite tier's, whatever tier the body names
+  // (a retired `fast` / `quality` runs as Lite): the bare id, at the end.
   // LTX 2.3 Pro extend is priced per second added: the per-second row, which
   // the guard and the workflow run multiply by the seconds
   // (ltxExtendBaseCredits).
@@ -262,6 +270,11 @@ type ExtendVideoBody = z.infer<typeof extendVideoBody>
  */
 function extendRequestProblem(data: ExtendVideoBody): string | null {
   const { provider, videoUrl, prompt, duration } = data
+  // `model` is VEO Extend's tier: a value that names no tier it knows is
+  // refused before anything is held (a saved node runs it as Lite instead).
+  if (readVeoExtendTier(data.model) === null) {
+    return "model must be lite, VEO Extend's one tier (fast and quality are still accepted and run as Lite)"
+  }
   if (provider === "ltx-2.3-pro") {
     if (!videoUrl) return "videoUrl is required for ltx-2.3-pro"
   } else if (isTailRecipeProvider(provider)) {
@@ -423,6 +436,13 @@ async function prepareExtendPrice(req: FastifyRequest, reply: FastifyReply): Pro
   // reservation, the job and the queue all read the seconds that run.
   const data = retiredLengthInWindow(parsed.data, req.retiredVideoProvider)
   if (data !== parsed.data) req.body = { ...(req.body as Record<string, unknown>), duration: data.duration }
+  // A VEO Extend tier it knows (none, `lite`, a retired `fast` / `quality`, any
+  // letter case) is the tier it runs as, Lite, so the guard, the job's record
+  // and the queue all read the tier that runs. An unknown one is refused below.
+  const namedTier = readVeoExtendTier(data.model)
+  if (data.provider === "veo-extend" && data.model !== undefined && namedTier !== null && data.model !== namedTier) {
+    req.body = { ...(req.body as Record<string, unknown>), model: namedTier }
+  }
   const problem = extendRequestProblem(data)
   if (problem) {
     return reply.status(400).send({ error: { code: "validation_error", message: problem } })
@@ -683,7 +703,8 @@ export async function extendVideoRoutes(app: FastifyInstance) {
             kieTaskId,
             prompt: effectivePrompt,
             provider,
-            model,
+            // VEO: the tier it runs on, Lite whatever tier was named.
+            ...(provider === "veo-extend" ? { model: veoExtendTier(model) } : {}),
             seeds,
             quality,
             usageLogId,

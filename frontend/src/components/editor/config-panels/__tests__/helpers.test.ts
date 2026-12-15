@@ -463,9 +463,10 @@ describe("getModelIdentifier", () => {
     const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } })
     expect(getModelIdentifier(extend({}))).toBe(getModelIdentifier(extend({ provider: "seedance-2-5-extend" })))
     expect(getModelIdentifier(extend({}))).toMatch(/^seedance-2-5-extend:/)
-    // A saved VEO node keeps its model and its price rows.
+    // A saved VEO node keeps its model, on VEO Extend's one row: a retired tier runs, and is priced, as Lite.
     expect(getModelIdentifier(extend({ provider: "veo-extend" }))).toBe("veo-extend")
-    expect(getModelIdentifier(extend({ provider: "veo-extend", model: "quality" }))).toBe("veo-extend:quality")
+    expect(getModelIdentifier(extend({ provider: "veo-extend", model: "quality" }))).toBe("veo-extend")
+    expect(getModelIdentifier(extend({ provider: "veo-extend", model: "fast" }))).toBe("veo-extend")
   })
 
   it("returns the llm credit identifier for llm-chat nodes", () => {

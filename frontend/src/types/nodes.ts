@@ -3175,7 +3175,6 @@ export type ExtendVideoData = PromptAffixFields & {
   provider: ExtendVideoProvider
   prompt: string
   negativePrompt?: string
-  model?: "fast" | "quality"      // VEO only
   seeds?: number                   // VEO only
   quality?: "720p" | "1080p"      // Runway only
   extendMode?: "start" | "end"    // LTX 2.3 Pro only — default "end"
