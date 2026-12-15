@@ -85,7 +85,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
-import { deriveJobSource } from "../../lib/job-source.js"
+import { requestJobSource } from "../../lib/stamped-job-source.js"
 import {
   depthColormapSent,
   depthModelSizeSent,
@@ -389,7 +389,7 @@ export function registerTrendFaceMaskRoutes(app: FastifyInstance, deps: TrendFac
           ...(sceneStep ? { steps: { sceneDescription: structuredClone(sceneStep) } } : {}),
         },
         typeof key === "string" && key ? { "idempotency-key": key } : {},
-        { origin: "trends-admin", source: deriveJobSource(req) },
+        { origin: "trends-admin", source: requestJobSource(req) },
       )
       if (res.statusCode < 200 || res.statusCode >= 300) return relay(reply, res)
       const jobId = jobIdOf(res.body)

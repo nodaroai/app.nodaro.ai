@@ -42,7 +42,7 @@ import { z } from "zod"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { config } from "../../lib/config.js"
 import { supabase } from "../../lib/supabase.js"
-import { deriveJobSource } from "../../lib/job-source.js"
+import { requestJobSource } from "../../lib/stamped-job-source.js"
 import { insertSyncJob } from "../../lib/insert-job.js"
 import { buildJobInputData } from "../../lib/job-input-data.js"
 import { markJobFailed } from "../../lib/job-failure.js"
@@ -482,7 +482,7 @@ export function registerTrendFaceMaskVariantRoutes(app: FastifyInstance, deps: T
               fromMask: { ...from, maskUrl: step.maskUrl },
             },
             { "idempotency-key": `${FACE_MASK_VARIANT_JOB_TYPE}:${job.jobId}:make` },
-            { origin: "trends-admin", source: deriveJobSource(req) },
+            { origin: "trends-admin", source: requestJobSource(req) },
           )
           const makeJobId = res.statusCode >= 200 && res.statusCode < 300 ? jobIdOf(res.body) : null
           if (makeJobId) updates.push({ jobId: job.jobId, job: { ...job, makeJobId } })

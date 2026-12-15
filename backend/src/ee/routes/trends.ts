@@ -74,7 +74,7 @@ import { formatZodError } from "../../lib/zod-error.js"
 import { afterKeyset, decodeCursor, encodeCursor, findOwnSession, type Keyset } from "../../lib/generation-sessions.js"
 import { resolveRequestOrigin } from "../../lib/client-origin-scope.js"
 import { callerGrantOf, grantMayWriteSessions } from "../../lib/job-submission-context.js"
-import { deriveJobSource } from "../../lib/job-source.js"
+import { requestJobSource } from "../../lib/stamped-job-source.js"
 import {
   InvalidTrendCursorError,
   TrendsUnavailableError,
@@ -839,7 +839,7 @@ export async function trendRoutes(app: FastifyInstance) {
           "/v1/cast-swap",
           composed.body,
           typeof key === "string" && key ? { "idempotency-key": key } : {},
-          { ...(origin ? { origin } : {}), source: deriveJobSource(req) },
+          { ...(origin ? { origin } : {}), source: requestJobSource(req) },
         )
         if (res.statusCode < 200 || res.statusCode >= 300) return publicRefusal(reply, res)
         const jobId = jobIdOf(res.body)

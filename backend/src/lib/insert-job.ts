@@ -30,15 +30,14 @@
 import type { FastifyRequest } from "fastify"
 import { supabase } from "./supabase.js"
 import { insertWithIdempotencyKey, type IdempotentInsertResult } from "./idempotent-insert.js"
-import { jobSourceColumns } from "./job-source.js"
 import { extractMcpClient } from "./extract-mcp-client.js"
 import {
   JobSubmissionIdentityError,
   jobSubmissionColumns,
   jobSubmissionParentJobId,
-  trustedProvenanceOf,
   withoutJobSubmissionContext,
 } from "./job-submission-context.js"
+import { parentJobSource, requestJobSource, stampedSourceColumns, type StampedJobSource } from "./stamped-job-source.js"
 import type { BillingContext } from "./billing-context.js"
 import {
   ALL_POLICIES_ALLOWED_ID,
@@ -115,20 +114,24 @@ export function billingPairColumns(ctx: BillingContext | undefined): Record<stri
  *
  * `source` / `source_detail` are the request's own surface — or, on an
  * internal hop whose server-side scope names the ORIGINATING request's
- * surface (the trend routes relaying a run), that one, so a browser's run
- * does not read as `internal`. Caller columns still win over either.
+ * surface (MCP's `mcpInject`, the trend routes relaying a run), that one, so
+ * an agent's or a browser's run does not read as `internal` — or, for a CHILD
+ * job, `inherited`: the surface its parent was recorded under, which the async
+ * lanes read first (`stamped-job-source.ts`), so every step of a run records
+ * the request that started it. Caller columns still win over any of them.
  */
 export function withJobProvenance(
   req: FastifyRequest,
   row: Record<string, unknown>,
   sessionId: string | null = null,
   origin: string | null = null,
+  inherited: StampedJobSource | null = null,
 ): Record<string, unknown> {
   const mcpClient = extractMcpClient(req.body)
   const parentJobId = jobSubmissionParentJobId(req)
-  const originating = trustedProvenanceOf(req)?.source
   return {
-    ...(originating ? { source: originating.source, source_detail: originating.sourceDetail } : jobSourceColumns(req)),
+    // A parent's surface only together with its id: a row that records one records both.
+    ...stampedSourceColumns((parentJobId ? inherited : null) ?? requestJobSource(req)),
     ...(mcpClient ? { mcp_client: mcpClient } : {}),
     ...withRequestOrigin(withoutSessionColumn(withoutJobSubmissionContext(row)), origin),
     ...billingPairColumns(req.billingContext),
@@ -139,14 +142,17 @@ export function withJobProvenance(
 }
 
 /**
- * The two request-derived values the request lanes stamp, resolved in the
- * order a refusal should come in: the origin first (a pure check), then the
- * session (a database read). Both refusals are typed errors the lanes hand to
- * `sendInternalError` — 400 and 404 — before any row exists.
+ * The request-derived values the request lanes stamp, resolved in the order a
+ * refusal should come in: the origin first (a pure check), then the session (a
+ * database read). Both refusals are typed errors the lanes hand to
+ * `sendInternalError` — 400 and 404 — before any row exists. Last, for a child
+ * job only, the surface its parent was recorded under (one read by id, never
+ * a refusal: null when it cannot be read).
  */
-async function requestStamps(req: FastifyRequest): Promise<{ origin: string | null; sessionId: string | null }> {
+async function requestStamps(req: FastifyRequest): Promise<{ origin: string | null; sessionId: string | null; inherited: StampedJobSource | null }> {
   const origin = resolveRequestOrigin(req)
-  return { origin, sessionId: await resolveRequestSession(req) }
+  const sessionId = await resolveRequestSession(req)
+  return { origin, sessionId, inherited: await parentJobSource(req) }
 }
 
 /** A refusal of the request itself (not a database failure): the non-throwing lanes return it as their error. */
@@ -336,8 +342,8 @@ export async function insertJob<T = { id: string }>(
 ): Promise<InsertJobResult<T>> {
   let stamped: Record<string, unknown>
   try {
-    const { origin, sessionId } = await requestStamps(req)
-    stamped = withJobProvenance(req, row, sessionId, origin)
+    const { origin, sessionId, inherited } = await requestStamps(req)
+    stamped = withJobProvenance(req, row, sessionId, origin, inherited)
   }
   catch (error) {
     if (isRequestRefusal(error)) return { data: null, error }
@@ -443,8 +449,8 @@ export async function insertJobs<T = { id: string }>(
 ): Promise<InsertJobResult<T[]>> {
   let stamped: Record<string, unknown>[]
   try {
-    const { origin, sessionId } = await requestStamps(req)
-    stamped = rows.map((r) => withJobProvenance(req, r, sessionId, origin))
+    const { origin, sessionId, inherited } = await requestStamps(req)
+    stamped = rows.map((r) => withJobProvenance(req, r, sessionId, origin, inherited))
   }
   catch (error) {
     if (isRequestRefusal(error)) return { data: null, error }
@@ -477,8 +483,8 @@ export async function insertJobIdempotent<T = { id: string }>(
 ): Promise<IdempotentInsertResult<T>> {
   // Throws InvalidClientOriginError / GenerationSessionNotFoundError like any
   // other insert failure here; its callers' catch answers them 400 / 404.
-  const { origin, sessionId } = await requestStamps(req)
-  const stamped = withJobProvenance(req, row, sessionId, origin) as Record<string, unknown> & { user_id: string }
+  const { origin, sessionId, inherited } = await requestStamps(req)
+  const stamped = withJobProvenance(req, row, sessionId, origin, inherited) as Record<string, unknown> & { user_id: string }
   // This helper THROWS on DB error, so it throws on a block too — its four
   // callers already wrap it in `try { … } catch (err) { sendInternalError(…) }`,
   // which now answers 422 job_blocked for free.

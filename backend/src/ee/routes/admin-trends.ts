@@ -118,7 +118,7 @@ import { supabase } from "../../lib/supabase.js"
 import { ADMIN_ROLES, checkIsAdmin } from "../../lib/admin-check.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { afterKeyset, findOwnSession } from "../../lib/generation-sessions.js"
-import { deriveJobSource } from "../../lib/job-source.js"
+import { requestJobSource } from "../../lib/stamped-job-source.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { TREND_PUBLISH_ENVIRONMENTS, listEngineEnvironments, withFreshPlatform } from "../lib/engine-environments.js"
 import { faceMeshMinFaceHeightCarried, platformHoldOfFaceMeshMinFaceHeight } from "../lib/nodaro-motion-face-mesh.js"
@@ -861,7 +861,7 @@ export async function adminTrendsRoutes(app: FastifyInstance) {
         typeof key === "string" && key ? { "idempotency-key": key } : {},
         // A test run is labelled as one; like a public run it is filed in no
         // session (the session above is checked, not applied).
-        { origin: "trends-admin", source: deriveJobSource(req) },
+        { origin: "trends-admin", source: requestJobSource(req) },
       )
       if (res.statusCode < 200 || res.statusCode >= 300) return relay(reply, res)
       const jobId = jobIdOf(res.body)

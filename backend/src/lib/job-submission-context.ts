@@ -25,7 +25,11 @@ export interface TrustedJobProvenance {
   readonly origin?: string
   /** A generation session to file the job in: the caller's own, or the job is refused (404). */
   readonly sessionId?: string
-  /** The originating request's surface (`source` / `source_detail`), derived server-side from it. */
+  /**
+   * The originating request's surface (`source` / `source_detail`), derived
+   * server-side from it: an MCP session's (`mcpInject`), the outer request's
+   * a trend route relays. What the job's row records (`stamped-job-source.ts`).
+   */
   readonly source?: { readonly source: string; readonly sourceDetail: string | null }
 }
 
@@ -79,7 +83,7 @@ export async function withJobSubmissionContext<T>(request: {
   readonly trustedPluginCaller?: boolean
   /**
    * Server-only: the provenance of the user this request acts for — set by
-   * MCP's `mcpInject` (a tool's session), the trend routes' `engineRequest`
+   * MCP's `mcpInject` (a tool's session and its surface), the trend routes' `engineRequest`
    * (the calling client's origin and surface) and the plugin toolkit's
    * `internalRequest` (only what plugin code declared in its `provenance`
    * option). Read by the job funnel through `trustedProvenanceOf`.

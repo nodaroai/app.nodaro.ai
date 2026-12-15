@@ -46,7 +46,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
-import { deriveJobSource } from "../../lib/job-source.js"
+import { requestJobSource } from "../../lib/stamped-job-source.js"
 import { IN_FLIGHT_JOB_STATUSES } from "../../lib/job-status.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { DraftConflictError, getDraftState, saveDraft } from "../lib/trends/store.js"
@@ -364,7 +364,7 @@ export function registerTrendUpscaleRoutes(app: FastifyInstance, deps: TrendUpsc
         "/v1/video-upscale",
         { videoUrl: from.fromUrl, provider: "topaz", targetResolution: resolution },
         typeof key === "string" && key ? { "idempotency-key": key } : {},
-        { origin: "trends-admin", source: deriveJobSource(req) },
+        { origin: "trends-admin", source: requestJobSource(req) },
       )
       if (res.statusCode < 200 || res.statusCode >= 300) return relay(reply, res)
       jobId = jobIdOf(res.body)

@@ -983,7 +983,9 @@ function previewZone(stored: unknown): FaceMaskingZone | null | undefined {
  * hard `paygSurfaceGuard` block here, as on 3d-scene's paid run.
  *
  * `provenance` is what the run's job carries of the caller's request: its
- * client `origin` and its surface (`source` / `source_detail`). It travels in
+ * client `origin` and its surface (`source` / `source_detail`, as a row of its
+ * own would record it, `requestJobSource`: a run an MCP tool starts through
+ * this route stays `mcp`, never the hop's `internal`). It travels in
  * the server-side submission scope, never in the payload (the internal hop
  * ignores a body `origin` / `sessionId`). A trend run is filed in no session.
  * The caller's grant (`callerGrantOf`: an OAuth app's or an MCP session's

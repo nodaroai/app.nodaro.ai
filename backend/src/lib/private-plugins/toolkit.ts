@@ -128,7 +128,7 @@ import { jobBlockOf, jobBlockedBody } from "../job-policy.js"
 import { firePluginTrigger, listActivePluginTriggers } from "../plugin-triggers.js"
 import { readJobExecution } from "./job-execution.js"
 import { sendTelegramBotTextFor } from "./social-toolkit.js"
-import { jobSourceColumns } from "../job-source.js"
+import { requestJobSource, stampedSourceColumns } from "../stamped-job-source.js"
 import { assemblyIntermediateId, getJobId, getJobUserId, throwIfJobCancelled } from "../job-cancellation.js"
 import { assertOwnDeferredChild, resolveDeferredChild } from "../deferred-child-settlement.js"
 import { releaseOwnRun } from "../run-release.js"
@@ -1272,8 +1272,10 @@ async function insertJobWithProvenance(
 
 /**
  * `tk.http.insertJobWithIdempotencyKey` — the plugin contract's own insert
- * lane. The row is the plugin's: the calling surface (`lib/job-source.ts`,
- * when `req` is given) goes UNDER it, so the plugin's own columns win, as in
+ * lane. The row is the plugin's: the calling surface (when `req` is given,
+ * `requestJobSource`: a surface server code vouched for on an internal hop,
+ * an MCP tool's, else the request's own) goes UNDER it, so the plugin's own
+ * columns win, as in
  * `insertJob`; the P14 payer pair from `billingContext` goes OVER it, the ONE
  * exception to caller-wins, as in `withJobProvenance`. No session or origin is
  * stamped: that is `insertJobWithProvenance`. A new row of a request the engine
@@ -1290,7 +1292,13 @@ async function insertJobWithIdempotencyKey(
   billingContext?: PluginBillingContext,
   req?: FastifyRequest,
 ): Promise<{ id: string; created: boolean }> {
-  const row = withRouteValuesHeldOnInsert({ ...(req ? jobSourceColumns(req) : {}), ...data, ...billingPairColumns(billingContext) })
+  // Never a parent's surface: this lane stamps no `parent_job_id`, and a row
+  // that carried its parent's surface without it would read as a top-level job
+  // of that caller everywhere a child is told apart by its parent (an app's
+  // spend cap, webhooks, the lists). A child request on this lane records the
+  // hop, `internal`, as it always has.
+  const surface = req ? stampedSourceColumns(requestJobSource(req)) : {}
+  const row = withRouteValuesHeldOnInsert({ ...surface, ...data, ...billingPairColumns(billingContext) })
   try {
     const result = await insertStampedJobIdempotent<{ id: string }>(row, idempotencyKey)
     if (req && result.created) await keepStepsOfRun(req, [result.row.id])

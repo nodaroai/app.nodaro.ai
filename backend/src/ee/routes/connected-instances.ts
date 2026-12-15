@@ -61,6 +61,8 @@ export async function connectedInstancesRoutes(app: FastifyInstance) {
             .eq("user_id", req.userId!)
             .eq("source", "app")
             .eq("source_detail", row.app_id)
+            // What the cap counts (credit-guard-impl.ts): the jobs the app asked for, not the steps they start.
+            .is("parent_job_id", null)
             .gte("created_at", monthStart.toISOString())
           const spentThisMonth = (spendRows ?? []).reduce(
             (sum, j) => sum + ((j as { credits: number | null }).credits ?? 0),

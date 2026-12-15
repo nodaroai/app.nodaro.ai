@@ -1088,6 +1088,7 @@
         "backend/src/lib/sse.ts",
         "backend/src/lib/sso-linking.ts",
         "backend/src/lib/sso-providers.ts",
+        "backend/src/lib/stamped-job-source.ts",
         "backend/src/lib/stated-credit-messages.ts",
         "backend/src/lib/step-of-run.ts",
         "backend/src/lib/still-input-image.ts",
