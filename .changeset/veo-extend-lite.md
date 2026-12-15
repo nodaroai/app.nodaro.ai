@@ -1,5 +1,0 @@
----
-"@nodaro/shared": minor
----
-
-VEO Extend (`veo-extend`) runs on VEO 3.1 Lite, the one tier the provider still serves: the catalog entry is no longer `docsHidden`, and its pricing is one row, `veo-extend` (a flat price per extension); the `veo-extend:quality` row is gone. Whether it is offered is the deployment's model switch on that row (`model_pricing.is_enabled`), which starts off: while it is off, `/v1/models` and the model menus leave it out, and a run is refused before any credits are held. New in `@nodaro/shared/models`: `VEO_EXTEND_TIER` (`"lite"`), `VEO_EXTEND_REQUEST_TIERS` (the tiers an Extend Video request may name: `lite`, and the retired `fast` and `quality`), `RETIRED_VEO_EXTEND_TIERS` (each retired tier with the tier it runs as), `readVeoExtendTier(value)` (Lite for none or a tier it knows, `null` for anything else) and `veoExtendTier(requested)`, which reads any of them, or none, as Lite, so a saved node or a request on `fast` or `quality` runs, and is priced, as Lite.
