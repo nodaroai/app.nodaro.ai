@@ -13,6 +13,7 @@ import { isModelSwitchedOff, switchedOffModelIds } from "./model-switch.js"
 import { houseModelServed, houseRuleWithholdsAModel, isOwnLabelModel } from "./house-models-served.js"
 import { nodaroTransparentAvailable } from "./nodaro-transparent-available.js"
 import { NODARO_VIDEO_UPSCALE_TRANSPARENT_MODE_ID } from "@nodaro/render-rules"
+import { isLlmModelNoLongerServed, llmNoLongerServedMessage } from "@nodaro/shared/llm-models"
 
 /**
  * Backend-authoritative node/model availability for a deployment (B1 + B5).
@@ -327,8 +328,9 @@ export function isHouseModelUnserved(id: string): boolean {
 
 /** True when this deployment does not offer this model id. */
 export function isModelDenied(id: string): boolean {
-  // A house model this install does not serve is no model here at all.
-  if (isHouseModelUnserved(id)) return true
+  // A house model this install does not serve is no model here at all, and an
+  // LLM model nothing serves any more is no model anywhere.
+  if (isHouseModelUnserved(id) || isLlmModelNoLongerServed(id)) return true
   // Layer 4 first: the admin's switch is not something an override can lift.
   if (isModelSwitchedOff(id)) return true
   const override = availabilityOverride("models")
@@ -355,6 +357,26 @@ export function unservedHouseModelsOf(ids: () => readonly unknown[]): string[] |
 /** How deep {@link namesHouseModel} reads a request body: a field, an item of a list, or a field one object down. */
 const NAMES_HOUSE_MODEL_MAX_DEPTH = 3
 
+/** True when `body` holds a string `matches` accepts, read as {@link namesHouseModel} reads it. Never throws. */
+function bodyNames(body: unknown, matches: (id: string) => boolean): boolean {
+  return stringsNamedIn(body).some(matches)
+}
+
+/**
+ * Every string `body` holds, read as {@link namesHouseModel} reads a body (a
+ * field, an item of a list, a field one object down). Never throws.
+ */
+export function stringsNamedIn(body: unknown, depth = 0): string[] {
+  try {
+    if (typeof body === "string") return [body]
+    if (depth >= NAMES_HOUSE_MODEL_MAX_DEPTH || body === null || typeof body !== "object") return []
+    const values = Array.isArray(body) ? body : Object.values(body as Record<string, unknown>)
+    return values.flatMap((v) => stringsNamedIn(v, depth + 1))
+  } catch {
+    return []
+  }
+}
+
 /**
  * True when a request body names a house model anywhere a string can stand
  * (a field, an item of a list, a field of a nested object, up to
@@ -363,15 +385,27 @@ const NAMES_HOUSE_MODEL_MAX_DEPTH = 3
  * house model (house-models-tables.test.ts holds every default), so a request
  * runs one only by naming it. Never throws.
  */
-export function namesHouseModel(body: unknown, depth = 0): boolean {
+export function namesHouseModel(body: unknown): boolean {
+  return bodyNames(body, isOwnLabelModel)
+}
+
+/**
+ * The models nothing serves any more (`noLongerServed`, `@nodaro/shared/llm-models`)
+ * among the ids `ids()` reads — judged on EVERY install, restricted or not,
+ * because such a model runs nowhere. Asked only where one is possible: `body`
+ * names one, read as {@link namesHouseModel} reads it (no default model is one —
+ * a registry test holds every default), so `ids` is not called for any other
+ * request, and a throw from it judges nothing.
+ */
+export function noLongerServedModelsOf(body: unknown, ids: () => readonly unknown[]): string[] {
+  if (!bodyNames(body, isLlmModelNoLongerServed)) return []
+  let named: readonly unknown[]
   try {
-    if (typeof body === "string") return isOwnLabelModel(body)
-    if (depth >= NAMES_HOUSE_MODEL_MAX_DEPTH || body === null || typeof body !== "object") return false
-    const values = Array.isArray(body) ? body : Object.values(body as Record<string, unknown>)
-    return values.some((v) => namesHouseModel(v, depth + 1))
+    named = ids()
   } catch {
-    return false
+    return []
   }
+  return [...new Set(named)].filter((id): id is string => typeof id === "string" && isLlmModelNoLongerServed(id))
 }
 
 /**
@@ -411,12 +445,21 @@ function overrideWithholdsAModel(override: ReadonlySet<string>): boolean {
   return withholds
 }
 
-/** Shared refusal text for a denied model, parallel to the node message. */
+/**
+ * Shared refusal text for a denied model, parallel to the node message. A model
+ * nothing serves any more is refused with its own sentence
+ * (`llmNoLongerServedMessage`, `@nodaro/shared/llm-models`); any other id with
+ * the deployment's.
+ */
 export function deniedModelRejectionMessage(ids: readonly string[]): string {
-  return (
-    `This workflow uses ${ids.length > 1 ? "models that are" : "a model that is"} not available on this deployment: ` +
-    `${ids.join(", ")}. Switch to an available model to run this workflow.`
-  )
+  const retired = ids.map(llmNoLongerServedMessage).filter((m): m is string => m !== undefined)
+  const withheld = ids.filter((id) => !isLlmModelNoLongerServed(id))
+  if (withheld.length === 0) return retired.join(" ")
+  return [
+    ...retired,
+    `This workflow uses ${withheld.length > 1 ? "models that are" : "a model that is"} not available on this deployment: ` +
+      `${withheld.join(", ")}. Switch to an available model to run this workflow.`,
+  ].join(" ")
 }
 
 /** The coded run-time refusal of a denied model — one shape for every door

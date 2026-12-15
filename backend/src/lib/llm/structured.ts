@@ -9,7 +9,7 @@ import { LlmPlatformExhaustedError, LlmStreamAbortedError, LlmStreamResponseErro
 import { directLaneLatch } from "../llm-platform-exhaustion.js"
 import { extractJsonFromAIResponse } from "../json-utils.js"
 import { restrictObjectSchemas } from "../json-schema-strict.js"
-import { resolveModel } from "./params.js"
+import { assertModelStillServed, resolveModel } from "./params.js"
 import { llmPrimaryLane } from "../pricing/llm-cost.js"
 import { anthropicKeySet, geminiKeySet } from "./anthropic-availability.js"
 import { assertInlineVideoLane, callGeminiDirectLane, claudeMustServeDirect, llmComplete, llmSlot } from "./router.js"
@@ -158,6 +158,7 @@ export async function llmStreamStructured<T>(
   opts?: StructuredStreamOptions,
 ): Promise<StructuredLlmOutput<T>> {
   const model = resolveModel(req)
+  assertModelStillServed(model)
   assertInlineVideoLane(req, model)
   const onToolJson = opts?.onToolJson
   if (!onToolJson || !canStreamStructured(model, req)) {

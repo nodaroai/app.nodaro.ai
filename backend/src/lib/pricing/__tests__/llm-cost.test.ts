@@ -83,9 +83,9 @@ describe("calculateLlmCost", () => {
     // 1M/1M: 2.00 + 10.00 = 12.00 (400/2000 KIE credits @ $0.005)
     expect(calculateLlmCost("claude-opus-5", { inputTokens: 1_000_000, outputTokens: 1_000_000 })).toBeCloseTo(12.0, 10)
   })
-  it("prices gpt-5.5 at KIE list rates", () => {
-    // (1000 * 1.40 + 500 * 8.40) / 1_000_000 = 0.0056
-    expect(calculateLlmCost("gpt-5.5", { inputTokens: 1000, outputTokens: 500 })).toBeCloseTo(0.0056, 10)
+  it("prices gpt-5.5 at GPT-6.1 Sol's KIE list rates — the model that answers it since 2026-12-14", () => {
+    // (1000 * 0.60 + 500 * 3.00) / 1_000_000 = 0.0021
+    expect(calculateLlmCost("gpt-5.5", { inputTokens: 1000, outputTokens: 500 })).toBeCloseTo(0.0021, 10)
   })
   it("prices gemini-3.8-flash at KIE list rates", () => {
     // 45/225 KIE credits per M @ $0.005 = $0.225/$1.125.

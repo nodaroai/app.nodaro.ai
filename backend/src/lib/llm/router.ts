@@ -7,7 +7,7 @@ import { config } from "../config.js"
 import type { LlmServingLane } from "../pricing/llm-cost.js"
 import { callGeminiDirect as callGeminiDirectUnguarded, streamGeminiDirect as streamGeminiDirectUnguarded } from "../gemini/client.js"
 import { guardLaneAccount } from "../llm-errors.js"
-import { deriveParams, resolveModel } from "./params.js"
+import { assertModelStillServed, deriveParams, resolveModel } from "./params.js"
 import { anthropicKeySet } from "./anthropic-availability.js"
 import { callKie, streamKie } from "./kie-lane.js"
 import { callAnthropicDirect, streamAnthropicDirect } from "./anthropic-lane.js"
@@ -66,6 +66,7 @@ export function llmSlot(req: LlmRequest, model: LlmModelDef): SlotRequest {
 
 export async function llmComplete(req: LlmRequest): Promise<LlmResponse> {
   const model = resolveModel(req)
+  assertModelStillServed(model)
   assertInlineVideoLane(req, model)
   return withConcurrencySlot(llmSlot(req, model), () => completeOnLanes(req, model))
 }
@@ -313,6 +314,7 @@ export async function llmStream(
   signal?: AbortSignal,
 ): Promise<LlmResponse> {
   const model = resolveModel(req)
+  assertModelStillServed(model)
   assertInlineVideoLane(req, model)
   // The stream's own signal ends only a wait for the slot: an already-aborted
   // stream still reaches its lane and fails there as it always has

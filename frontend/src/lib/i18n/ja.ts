@@ -1568,6 +1568,7 @@ export const ja: ChromeDict = {
   "cfgshared.provider": "プロバイダー",
   "cfgshared.addAnotherModel": "別のモデルを追加",
   "cfgshared.removeModel": "{name} を外す",
+  "cfgshared.llmModelNoLongerRuns": "{model}（実行できなくなりました）",
   "cfgshared.noModelsMatch": "一致するモデルがありません。",
   "cfgshared.custom": "カスタム",
   "cfgshared.add": "追加",

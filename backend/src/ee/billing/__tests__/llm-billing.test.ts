@@ -462,6 +462,24 @@ describe("reserveLlmCall", () => {
     expect(jobDeletes()).toEqual([expect.objectContaining({ filters: [["id", JOB]] })])
   })
 
+  it("reserveLlmCall refuses a model nothing serves any more: 403 model_not_available, nothing held, the job row deleted", async () => {
+    const reply = fakeReply()
+    const result = await reserveLlmCall(fakeReq(), reply as unknown as FastifyReply, JOB, {
+      feature: "llm-chat",
+      calls: [
+        { modelId: "claude-opus-5.5", request: textReq("claude-opus-5.5", 100) },
+        { modelId: "gpt-6-luna", request: textReq("gpt-6-luna", 100) },
+      ],
+    })
+    expect(result).toBeUndefined()
+    expect(reply.statusCode).toBe(403)
+    expect(reply.body).toEqual({
+      error: { code: "model_not_available", message: "GPT-6 Luna was retired by its provider. Pick another model." },
+    })
+    expect(reserveCalls()).toHaveLength(0)
+    expect(jobDeletes()).toEqual([expect.objectContaining({ filters: [["id", JOB]] })])
+  })
+
   it("text-to-picker: 3 parallel batches hold the sum of three 1-attempt holds", async () => {
     const batches = [30000, 20000, 9000].map((chars) => textReq("claude-opus-5.5", chars, 4000))
     const each = batches.map((request) => llmHoldBaseCredits("claude-opus-5.5", { request }))

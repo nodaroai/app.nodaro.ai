@@ -28,8 +28,8 @@ When the prompt (or a template) produces a single block with no `===NEXT===` mar
 | Instructions (System Prompt) | `string` | `""` | Optional system instructions that guide the model's behavior and output format. Labeled **Instructions (System Prompt)** in the config panel and **Instructions** on the node handle |
 | User Input | `string` | `""` | The main prompt. Can include references to upstream nodes via field mappings |
 | Model | `string` | `gemini-3.6-flash` | LLM model picked via the model selector — drives both capability and credit cost (see [Credit pricing](#credit-pricing)) |
-| Temperature | `number` | `0.7` | Creativity control (0 = deterministic, 1 = more creative). Ignored by models that reject the parameter (Claude Opus 4.7, GPT-5.5, the GPT-5.6 and GPT-6 families, Grok 4.6 and 4.7, Claude Sonnet 5 and 5.5, Claude Opus 4.8, 5 and 5.5, Claude Fable 5, Kimi K3 and K3.1 Pro, DeepSeek V4.1 Flash, and Gemini 4 Neon, whose provider documents temperature as having no effect) |
-| Max Tokens | `number` | `8192` | Maximum output length in tokens. A model's reasoning counts toward it, so the cap has a floor: at `xhigh`/`max` effort — and at **every** effort, including `Auto`, for the models that reason by default — it is raised to 32768 (Claude Haiku 5.5, Claude Opus 5, Claude Sonnet 5.5, Claude Opus 5.5, Claude Fable 5, Grok 4.6 and 4.7, the GPT-6 family except GPT-6.1 Terra, Kimi K3 and K3.1 Pro, DeepSeek V4.1 Flash, Gemini 4 Argon, Gemini 4 Carbon, Gemini 4 Neon and Gemini 4 Hydrogen), 16384 (Gemini 3.8 Flash, Gemini 3.1 Pro) or 8192 (Gemini 3 Flash, Gemini 3.6 Flash). If the model still reaches the cap before it finishes, the run **fails** with a *cut off* error and is charged for the text the model wrote before it was cut off (the provider billed it) — a partial answer is never saved or passed to the next node. DeepSeek V4.1 Flash does not accept an output cap at all, so Max Tokens does not limit its answer |
+| Temperature | `number` | `0.7` | Creativity control (0 = deterministic, 1 = more creative). Ignored by models that reject the parameter (Claude Opus 4.7, GPT-5.4 and GPT-5.5 (answered by GPT-6.1 Sol), the GPT-5.6 and GPT-6 families, Grok 4.6 and 4.7, Claude Sonnet 5 and 5.5, Claude Opus 4.8, 5 and 5.5, Claude Fable 5, Kimi K3 and K3.1 Pro, DeepSeek V4.1 Flash, and Gemini 4 Neon, whose provider documents temperature as having no effect) |
+| Max Tokens | `number` | `8192` | Maximum output length in tokens. A model's reasoning counts toward it, so the cap has a floor: at `xhigh`/`max` effort — and at **every** effort, including `Auto`, for the models that reason by default — it is raised to 32768 (Claude Haiku 5.5, Claude Opus 5, Claude Sonnet 5.5, Claude Opus 5.5, Claude Fable 5, Grok 4.6 and 4.7, the GPT-6 family except GPT-6.1 Terra, GPT-5.4 and GPT-5.5 (answered by GPT-6.1 Sol), Kimi K3 and K3.1 Pro, DeepSeek V4.1 Flash, Gemini 4 Argon, Gemini 4 Carbon, Gemini 4 Neon and Gemini 4 Hydrogen), 16384 (Gemini 3.8 Flash, Gemini 3.1 Pro) or 8192 (Gemini 3 Flash, Gemini 3.6 Flash). If the model still reaches the cap before it finishes, the run **fails** with a *cut off* error and is charged for the text the model wrote before it was cut off (the provider billed it) — a partial answer is never saved or passed to the next node. DeepSeek V4.1 Flash does not accept an output cap at all, so Max Tokens does not limit its answer |
 | # of runs | `number` | `1` | How many generations to produce per Run click (1–4 in the node's quick toolbar). Each run is charged separately — the Run button shows the multiplied estimate |
 | Effort | `string` | `Auto` | Reasoning effort for models that support it — hidden entirely for models with no reasoning levels. See [Reasoning effort](#reasoning-effort) |
 | Files (PDF) | `string[]` | — | `referenceFileUrls`: up to 5 PDF documents (100 pages in all) the model reads with the prompt — upload one in the **References** section or paste a public link. Shown only for a model that reads files (today **GPT-6.1 Terra**, **GPT-6.2 Sol**, **GPT-6.2 Astra**, **GPT-6.3 Astra**, **Gemini 4 Hydrogen** and **Gemini 4 Neon**). See [Files (PDF)](#files-pdf) |
@@ -48,7 +48,6 @@ The model is chosen from the shared LLM model selector — a searchable picker g
 | Claude Haiku 4.5 | Economy | image only |
 | Claude Haiku 5.5 | Economy | image only |
 | GPT-5.6 Luna | Economy | image only |
-| GPT-6 Luna | Economy | image only |
 | DeepSeek V4.1 Flash | Economy | image only |
 | Claude Sonnet 4.6 | Standard | image only |
 | GPT-5.2 | Standard | image only |
@@ -64,8 +63,6 @@ The model is chosen from the shared LLM model selector — a searchable picker g
 | Gemini 4 Neon | Premium | image + video + audio |
 | Gemini 4 Hydrogen | Premium | image + video + audio |
 | Claude Opus 4.7 | Premium | image only |
-| GPT-5.4 | Premium | image only |
-| GPT-5.5 | Premium | image only |
 | GPT-5.6 Sol | Premium | image only |
 | GPT-6.3 Astra | Premium | image only |
 | GPT-6.2 Astra | Premium | image only |
@@ -81,6 +78,10 @@ The model is chosen from the shared LLM model selector — a searchable picker g
 | Kimi K3.1 Pro | Premium | image only |
 
 **Gemini 3.7 Flash is retired.** The selector no longer offers it, but a node or API call that already names `gemini-3.7-flash` keeps running at the same price. On the standard route it is usually answered by Gemini 3.8 Flash; with **Advanced mode** on, Gemini 3.7 Flash itself answers. Its Max Tokens floor stays at 8192. Pick Gemini 3.8 Flash for new work.
+
+**GPT-5.4 and GPT-5.5 are retired** (2026-12-14): their provider no longer serves them. The selector no longer offers them, and a node or API call that already names `gpt-5.4` or `gpt-5.5` is answered by GPT-6.1 Sol and runs exactly as GPT-6.1 Sol does: its price, its Effort levels (`low`…`max`, no `none`), its Max Tokens floor (32768) and no Temperature. A saved Effort GPT-6.1 Sol does not have, `none` (GPT-5.5 offered it), runs at Auto, where the model still reasons; GPT-5.4 gains `xhigh` and `max`. Pick GPT-6.1 Sol or GPT-6.2 Sol for new work.
+
+**GPT-6 Luna is retired** (2026-12-14): its provider no longer serves it, and no other model answers in its place. A node, app run or API/MCP call that names `gpt-6-luna` is refused before any credit is held, with *GPT-6 Luna was retired by its provider. Pick another model.* (`403`, code `model_not_available`). A saved node keeps the model, shown as *GPT-6 Luna (no longer runs)*, until you pick another one, for example GPT-5.6 Luna.
 
 The default model is Gemini 3.6 Flash (economy tier). Most models expose reasoning levels and show an **Effort** selector next to the model picker (the exceptions: Gemini 3 Flash, Claude Haiku 4.5, GPT-5.2, and Gemini 3.1 Pro have no effort lever — though the two Gemini models gain one under **Advanced mode**, which reaches the provider's fuller range) — see [Reasoning effort](#reasoning-effort).
 
@@ -181,7 +182,6 @@ A run is charged for the tokens it actually used — its prompt (instructions, u
 
 | Model | Typical run |
 |-------|-------------|
-| GPT-6 Luna | ≈2 credits<!-- credits: llm-chat:gpt-6-luna --> |
 | Gemini 3.6 Flash (default) | ≈3 credits<!-- credits: llm-chat:gemini-3.6-flash --> |
 | Claude Sonnet 5.5 | ≈4 credits<!-- credits: llm-chat:claude-sonnet-5.5 --> |
 | Claude Opus 5.5 | ≈6 credits<!-- credits: llm-chat:claude-opus-5.5 --> |
@@ -213,7 +213,7 @@ effort usually spends more output tokens reasoning, and those tokens are charged
 model's rate. On a **Claude** model any effort other than Auto runs the call on Anthropic's
 own API, at that lane's rate (see [Credit pricing](#credit-pricing)).
 
-- GPT-6.1 Sol has no `none` level (its ladder is low…max): a `none` request runs at the vendor default
+- GPT-6.1 Sol has no `none` level (its ladder is low…max): a `none` request runs at the vendor default. So do GPT-5.4 and GPT-5.5, which GPT-6.1 Sol answers
 - Kimi K3 exposes `low`/`medium`/`high` only — requests above `high` clamp down to it, and a `none` request runs at `low`
 - Kimi K3.1 Pro exposes `low`/`high`/`max` — a `none` request runs at `low`, `medium` clamps down to `low`, `xhigh` to `high`. At **Auto** it reasons at its provider's default, `max`
 - On both Kimi models a `none` request runs at their lowest level, `low`, rather than at Auto: Auto sends no effort, and the model then reasons at its provider's default
@@ -230,7 +230,7 @@ own API, at that lane's rate (see [Credit pricing](#credit-pricing)).
 - Use the Instructions (System Prompt) to define output format, tone, and constraints — good instructions dramatically improve consistency.
 - Reference upstream nodes in the User Input via field mappings for dynamic, context-aware prompts.
 - Keep Temperature at 0.7 for a balance of creativity and coherence. Lower it for factual or structured output; raise it for brainstorming.
-- For long-form content, raise Max Tokens. The default (8192) handles most cases, but an answer that reaches the cap fails the run (charged for what the model wrote) rather than being saved cut off. At `xhigh`/`max` effort the cap is automatically floored — and so it is at **every** effort, including `Auto`, on the models that reason by default, whose reasoning tokens share the output budget on every call: 32768 for Claude Haiku 5.5, Claude Opus 5, Claude Sonnet 5.5, Claude Opus 5.5, Claude Fable 5, Grok 4.6 and 4.7, the GPT-6 family except GPT-6.1 Terra, Kimi K3 and K3.1 Pro, DeepSeek V4.1 Flash, Gemini 4 Argon, Gemini 4 Carbon, Gemini 4 Neon and Gemini 4 Hydrogen; 16384 for Gemini 3.8 Flash and Gemini 3.1 Pro; 8192 for Gemini 3 Flash and Gemini 3.6 Flash. A small Max Tokens on those models is raised to the floor, so it cannot starve the answer.
+- For long-form content, raise Max Tokens. The default (8192) handles most cases, but an answer that reaches the cap fails the run (charged for what the model wrote) rather than being saved cut off. At `xhigh`/`max` effort the cap is automatically floored — and so it is at **every** effort, including `Auto`, on the models that reason by default, whose reasoning tokens share the output budget on every call: 32768 for Claude Haiku 5.5, Claude Opus 5, Claude Sonnet 5.5, Claude Opus 5.5, Claude Fable 5, Grok 4.6 and 4.7, the GPT-6 family except GPT-6.1 Terra, GPT-5.4 and GPT-5.5 (answered by GPT-6.1 Sol), Kimi K3 and K3.1 Pro, DeepSeek V4.1 Flash, Gemini 4 Argon, Gemini 4 Carbon, Gemini 4 Neon and Gemini 4 Hydrogen; 16384 for Gemini 3.8 Flash and Gemini 3.1 Pro; 8192 for Gemini 3 Flash and Gemini 3.6 Flash. A small Max Tokens on those models is raised to the floor, so it cannot starve the answer.
 - If a run fails with *The answer was cut off*, ask for a shorter answer in the instructions, lower **Effort**, or raise Max Tokens.
 - If a run fails with *Content policy violation*, the provider's safety or recitation filter withheld the answer (on a Gemini model running on Google's own API this includes a reply stopped for reciting existing text). Nothing is saved, the run is charged only for what the provider billed for the refused request (nothing when it billed nothing), and it is not retried on another model — rephrase the request, or ask for an original answer rather than reproduced text.
 - For image-prompt fan-out (Photo Shoot Planner / Product Catalog Writer / Storyboard Writer), connect a reference image upstream — running these templates is blocked without one. The Custom template does not require one.

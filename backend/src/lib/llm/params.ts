@@ -4,6 +4,7 @@
 
 import {
   getLlmModel,
+  llmNoLongerServedMessage,
   LLM_FEATURE_DEFAULTS,
   effectiveReasoningEffort,
   type LlmModelDef,
@@ -46,6 +47,17 @@ export function resolveModel(req: LlmRequest): LlmModelDef {
     throw new Error(`Unknown LLM model: ${modelId}`)
   }
   return model
+}
+
+/**
+ * Refuses a model nothing serves any more (`noLongerServed`) with its own
+ * sentence and the model door's code. Asked by every entry point of the client
+ * before a slot is taken or a lane chosen, so a call pinned to a lane the
+ * model never had is answered with the same sentence as any other.
+ */
+export function assertModelStillServed(model: LlmModelDef): void {
+  const retired = llmNoLongerServedMessage(model.id)
+  if (retired) throw Object.assign(new Error(retired), { code: "model_not_available" as const })
 }
 
 /** Effective request timeout on the direct lanes — per-request override, else the 120 s default. */

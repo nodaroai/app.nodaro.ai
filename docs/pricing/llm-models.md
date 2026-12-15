@@ -41,15 +41,12 @@ Workflow Copilot is priced separately and is not charged by these rates.
 | Gemini 4 Hydrogen | `gemini-4-hydrogen` | Provider's own API | 825<!-- credits-llm-rate: gemini-4-hydrogen:direct:input --> | 4,125<!-- credits-llm-rate: gemini-4-hydrogen:direct:output --> |
 | Claude Opus 4.7 | `claude-opus-4.7` | Aggregator (default) | 785<!-- credits-llm-rate: claude-opus-4.7:kie:input --> | 3,933<!-- credits-llm-rate: claude-opus-4.7:kie:output --> |
 | Claude Opus 4.7 | `claude-opus-4.7` | Provider's own API | 2,750<!-- credits-llm-rate: claude-opus-4.7:direct:input --> | 13,750<!-- credits-llm-rate: claude-opus-4.7:direct:output --> |
-| GPT-5.4 | `gpt-5.4` | Aggregator (default) | 385<!-- credits-llm-rate: gpt-5.4:kie:input --> | 3,080<!-- credits-llm-rate: gpt-5.4:kie:output --> |
-| GPT-5.5 | `gpt-5.5` | Aggregator (default) | 770<!-- credits-llm-rate: gpt-5.5:kie:input --> | 4,620<!-- credits-llm-rate: gpt-5.5:kie:output --> |
 | GPT-5.6 Luna | `gpt-5.6-luna` | Aggregator (default) | 154<!-- credits-llm-rate: gpt-5.6-luna:kie:input --> | 924<!-- credits-llm-rate: gpt-5.6-luna:kie:output --> |
 | GPT-5.6 Terra | `gpt-5.6-terra` | Aggregator (default) | 385<!-- credits-llm-rate: gpt-5.6-terra:kie:input --> | 2,310<!-- credits-llm-rate: gpt-5.6-terra:kie:output --> |
 | GPT-5.6 Sol | `gpt-5.6-sol` | Aggregator (default) | 770<!-- credits-llm-rate: gpt-5.6-sol:kie:input --> | 4,620<!-- credits-llm-rate: gpt-5.6-sol:kie:output --> |
 | GPT-6.3 Astra | `gpt-6.3-astra` | Aggregator (default) | 1,320<!-- credits-llm-rate: gpt-6.3-astra:kie:input --> | 6,600<!-- credits-llm-rate: gpt-6.3-astra:kie:output --> |
 | GPT-6.2 Astra | `gpt-6.2-astra` | Aggregator (default) | 1,320<!-- credits-llm-rate: gpt-6.2-astra:kie:input --> | 6,600<!-- credits-llm-rate: gpt-6.2-astra:kie:output --> |
 | GPT-6 Astra | `gpt-6-astra` | Aggregator (default) | 1,540<!-- credits-llm-rate: gpt-6-astra:kie:input --> | 7,700<!-- credits-llm-rate: gpt-6-astra:kie:output --> |
-| GPT-6 Luna | `gpt-6-luna` | Aggregator (default) | 17<!-- credits-llm-rate: gpt-6-luna:kie:input --> | 83<!-- credits-llm-rate: gpt-6-luna:kie:output --> |
 | GPT-6 Sol | `gpt-6-sol` | Aggregator (default) | 330<!-- credits-llm-rate: gpt-6-sol:kie:input --> | 1,650<!-- credits-llm-rate: gpt-6-sol:kie:output --> |
 | GPT-6.2 Sol | `gpt-6.2-sol` | Aggregator (default) | 330<!-- credits-llm-rate: gpt-6.2-sol:kie:input --> | 1,650<!-- credits-llm-rate: gpt-6.2-sol:kie:output --> |
 | GPT-6.1 Sol | `gpt-6.1-sol` | Aggregator (default) | 330<!-- credits-llm-rate: gpt-6.1-sol:kie:input --> | 1,650<!-- credits-llm-rate: gpt-6.1-sol:kie:output --> |

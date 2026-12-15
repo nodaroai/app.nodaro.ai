@@ -30,11 +30,12 @@ const { llmInputTokenBound, llmRequestInputBound } = await import("../../ee/bill
 
 const CODEX_URL = "https://api.kie.ai/codex/v1/responses"
 
-/** The ten models measured (2026-12-14). */
+/** The ten models measured (2026-12-14), and the two retired ids GPT-6.1 Sol answers: their call IS GPT-6.1 Sol's. */
 const FLAGGED = [
   "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol",
   "gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra",
   "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra",
+  "gpt-5.4", "gpt-5.5",
 ] as const
 /** The other vendors on the responses lane: not measured, so unchanged. */
 const UNCHANGED: ReadonlyArray<readonly [string, string]> = [
@@ -126,8 +127,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("the ten measured GPT models: the schema in the developer message AND as text.format", () => {
-  it("the registry flags exactly these ten", () => {
+describe("the ten measured GPT models (and the two retired ids GPT-6.1 Sol answers): the schema in the developer message AND as text.format", () => {
+  it("the registry flags exactly these twelve", () => {
     expect(LLM_MODELS.filter((m) => m.kieSchemaAlsoInPrompt).map((m) => m.id).sort()).toEqual([...FLAGGED].sort())
   })
 

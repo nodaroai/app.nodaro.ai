@@ -1518,6 +1518,7 @@ export const he: ChromeDict = {
   "cfgshared.provider": "ספק",
   "cfgshared.addAnotherModel": "הוספת מודל נוסף",
   "cfgshared.removeModel": "הסרת {name}",
+  "cfgshared.llmModelNoLongerRuns": "{model} (כבר לא פועל)",
   "cfgshared.noModelsMatch": "אין מודלים תואמים.",
   "cfgshared.custom": "מותאם אישית",
   "cfgshared.add": "הוספה",

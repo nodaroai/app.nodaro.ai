@@ -43,6 +43,8 @@ import { parseMeteredLlmId } from "./metered-llm-id.js"
 import { sendLlmModelUnpriced } from "./llm-unpriced-reply.js"
 import type { MeteredLlmFeature } from "./llm-typical-usage.js"
 import { applyServiceMarkup } from "./service-margin.js"
+import { isLlmModelNoLongerServed } from "@nodaro/shared/llm-models"
+import { deniedModelRejectionMessage } from "../../lib/surface-deny.js"
 
 /** The 401 a metered call without a user is answered with (the auth middleware's shape). */
 export function sendUnauthenticated(reply: FastifyReply): void {
@@ -63,6 +65,16 @@ export async function reserveLlmCallImpl(
   // `undefined` promises a reply was sent: an unauthenticated call gets the guard's 401, never silence.
   if (!req.userId) {
     sendUnauthenticated(reply)
+    return undefined
+  }
+  // A model nothing serves any more is refused here too, before anything is
+  // priced or held: a caller that reserves without passing the guard's model
+  // door (a plugin route that names its own model) gets the same 403, and the
+  // job row goes with it.
+  const retired = [...new Set(args.calls.map((call) => call.modelId))].filter(isLlmModelNoLongerServed)
+  if (retired.length > 0) {
+    await deleteJob(jobId)
+    reply.status(403).send({ error: { code: "model_not_available", message: deniedModelRejectionMessage(retired) } })
     return undefined
   }
   let hold: { chargeId: string; holdCredits: number }

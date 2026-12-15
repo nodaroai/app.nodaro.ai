@@ -16,6 +16,8 @@ export {
   PICKABLE_LLM_MODELS,
   pickableLlmModels,
   isLlmModelRetired,
+  isLlmModelNoLongerServed,
+  llmNoLongerServedMessage,
   type LlmVendor,
   type LlmModelGroup,
   VIDEO_ANALYSIS_LLM_MODELS,

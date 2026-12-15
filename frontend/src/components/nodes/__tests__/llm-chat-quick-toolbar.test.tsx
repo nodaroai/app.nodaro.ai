@@ -188,9 +188,9 @@ describe("buildModelChangePatch", () => {
   it("clears reasoningEffort when the next model doesn't support the current level", () => {
     const patch = buildModelChangePatch(
       { llmModel: "gpt-5.6-terra", reasoningEffort: "max" } as never,
-      "gpt-5.4",
+      "kimi-k3",
     )
-    expect(patch.llmModel).toBe("gpt-5.4")
+    expect(patch.llmModel).toBe("kimi-k3")
     expect(patch).toHaveProperty("reasoningEffort", undefined)
   })
 
@@ -204,8 +204,8 @@ describe("buildModelChangePatch", () => {
   })
 
   it("leaves the patch to just llmModel when there was no reasoningEffort set", () => {
-    const patch = buildModelChangePatch({ llmModel: "gemini-3-flash" } as never, "gpt-5.4")
-    expect(patch).toEqual({ llmModel: "gpt-5.4" })
+    const patch = buildModelChangePatch({ llmModel: "gemini-3-flash" } as never, "kimi-k3")
+    expect(patch).toEqual({ llmModel: "kimi-k3" })
     expect(patch).not.toHaveProperty("reasoningEffort")
   })
 

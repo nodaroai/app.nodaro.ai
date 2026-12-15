@@ -22,6 +22,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useAutoExecute } from "@/hooks/use-auto-execute"
 import { REDUCE_STRATEGIES } from "@nodaro/shared/workflow"
 import { LLM_FEATURE_DEFAULTS, getLlmModel, pickableLlmModels } from "@nodaro/shared/llm-models"
+import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import { REDUCE_INPUT_KIND_OPTIONS, reduceInputKindLabel } from "@/components/editor/config-panels/reduce-strategy-forms"
 import type { ReduceNodeData } from "@/types/nodes"
 
@@ -136,7 +137,8 @@ function ReduceNodeComponent({ id, data, selected }: NodeProps) {
     typeof strategyConfig.llmModel === "string" && strategyConfig.llmModel
       ? strategyConfig.llmModel
       : LLM_FEATURE_DEFAULTS["pick-best-llm"]
-  const judgeModelLabel = getLlmModel(judgeModelId)?.displayName ?? judgeModelId
+  const judgeModel = getLlmModel(judgeModelId)
+  const judgeModelLabel = judgeModel ? llmModelShownName(judgeModel) : judgeModelId
 
   const upstreamCount = typeof nodeData.__upstreamCount === "number" ? nodeData.__upstreamCount : undefined
   const candidates = nodeData.lastInputs ?? []
@@ -223,7 +225,7 @@ function ReduceNodeComponent({ id, data, selected }: NodeProps) {
                   {pickableLlmModels(judgeModelId).map((m) => (
                     <SelectItem key={m.id} value={m.id} className="text-xs">
                       <span className="flex flex-col gap-0.5">
-                        <span>{m.displayName}</span>
+                        <span>{llmModelShownName(m)}</span>
                         <span className="text-[11px] leading-tight text-muted-foreground">{localizeDesc(m.desc)}</span>
                       </span>
                     </SelectItem>

@@ -1464,6 +1464,7 @@ export const es: ChromeDict = {
   "cfgshared.provider": "Proveedor",
   "cfgshared.addAnotherModel": "Añadir otro modelo",
   "cfgshared.removeModel": "Quitar {name}",
+  "cfgshared.llmModelNoLongerRuns": "{model} (ya no funciona)",
   "cfgshared.noModelsMatch": "Ningún modelo coincide.",
   "cfgshared.custom": "Personalizado",
   "cfgshared.add": "Añadir",

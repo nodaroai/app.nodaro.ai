@@ -6,7 +6,7 @@
  * long request), so a cost read from it is close to nothing whatever was sent.
  */
 import { getLlmModel } from "@nodaro/shared/llm-models"
-import { calculateLlmCost } from "../pricing/llm-cost.js"
+import { calculateLlmCost, kieAnsweringModelId } from "../pricing/llm-cost.js"
 import type { LlmFailureUsage } from "../llm-errors.js"
 import { extractActualUsd } from "./response.js"
 import { DEFAULT_FILE_SIZES, llmFileSizes } from "./file-sizes.js"
@@ -81,7 +81,9 @@ export function documentInputFloorTokens(req: LlmRequest): number {
  * 6.3 Astra on any short prompt), always beside a stated charge, which is
  * what such a call is billed. Both stay unlisted, so the count their other
  * path reports is kept (their unstated-charge rule is
- * {@link KIE_INPUT_CHECKED_WHEN_UNSTATED}).
+ * {@link KIE_INPUT_CHECKED_WHEN_UNSTATED}). Both lists are read by the model
+ * that answers the call (`kieAnsweringModelId`): GPT-5.4 and GPT-5.5, answered
+ * by GPT-6.1 Sol since 2026-12-14, take its entry without being listed.
  */
 const KIE_INPUT_UNREPORTED: ReadonlySet<string> = new Set(["gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol"])
 
@@ -119,7 +121,7 @@ export const KIE_INPUT_IMPLAUSIBLE_FACTOR = 4
 /** Whether a `modelId` reply with no stated charge has its reported input checked against the request's size ({@link KIE_INPUT_CHECKED_WHEN_UNSTATED}). */
 export function kieInputCheckedWhenUnstated(modelId: string): boolean {
   const model = getLlmModel(modelId)
-  return Boolean(model && KIE_INPUT_CHECKED_WHEN_UNSTATED.has(model.id))
+  return Boolean(model && KIE_INPUT_CHECKED_WHEN_UNSTATED.has(kieAnsweringModelId(model)))
 }
 
 /**
@@ -133,7 +135,7 @@ export function kieInputCheckedWhenUnstated(modelId: string): boolean {
 export function kieInputUntrusted(modelId: string): boolean {
   const model = getLlmModel(modelId)
   if (!model) return false
-  return model.vendor === "anthropic" || KIE_INPUT_UNREPORTED.has(model.id)
+  return model.vendor === "anthropic" || KIE_INPUT_UNREPORTED.has(kieAnsweringModelId(model))
 }
 
 /**

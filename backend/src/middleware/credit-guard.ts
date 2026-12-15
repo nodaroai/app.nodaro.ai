@@ -8,6 +8,7 @@ import {
   deniedNodeRejectionMessage,
   modelRestrictionConfigured,
   namesHouseModel,
+  noLongerServedModelsOf,
   unservedHouseModelsOf,
 } from "../lib/surface-deny.js"
 import { deniedRouteCapabilityForUser } from "../lib/availability-viewer.js"
@@ -247,12 +248,14 @@ function runModelIds(runsOn: string | readonly string[] | undefined): readonly u
 /**
  * The models `req` RUNS on (`CreditGuardOpts.runModel`) that this deployment
  * withholds. Where models are restricted, every model it runs on is judged.
- * Without a restriction, only the house rule: a house model this install does
- * not serve (`unservedHouseModelsOf`), asked only where one is possible — this
- * install is not known to serve every house model (`servesEveryHouseModel`,
- * read first: it never asks), and the body names one (`namesHouseModel`; no
- * default model is a house model). Anywhere else `runModel` is never
- * called, and any answer but an unserved house model (or a throw) changes
+ * Without a restriction, only the two rules for a model that runs nowhere
+ * here: an LLM model nothing serves any more (`noLongerServedModelsOf`, asked
+ * on every install, only when the body names one), then a house model this
+ * install does not serve (`unservedHouseModelsOf`), asked only where one is
+ * possible — this install is not known to serve every house model
+ * (`servesEveryHouseModel`, read first: it never asks), and the body names
+ * one (`namesHouseModel`; no default model is a house model). Anywhere else
+ * `runModel` is never called, and any other answer (or a throw) changes
  * nothing. `alreadyJudged` is the raw `provider` the deny has already passed.
  * The guard refuses with these; `POST /v1/quote` asks the same question of the
  * run's own pricing chain, so a quote never prices what the run refuses.
@@ -264,6 +267,9 @@ export function withheldRunModels(
 ): string[] {
   if (!runModel) return []
   if (!modelRestrictionConfigured()) {
+    // A model nothing serves is refused on every install: only a body naming one asks `runModel`.
+    const retired = noLongerServedModelsOf(req.body, () => runModelIds(runModel(req))).filter((id) => id !== alreadyJudged)
+    if (retired.length > 0) return retired
     // An install that serves every house model reads nothing more; one that
     // does not reads the body, and only a body naming one asks `runModel`.
     if (servesEveryHouseModel() || !namesHouseModel(req.body)) return []
@@ -330,10 +336,11 @@ export function deniedRunModels(
     // Not when it is the raw provider: that was judged above, or is an engine name that is no model.
     if (typeof resolved === "string" && resolved && resolved !== rawProvider && isModelDenied(resolved)) return [resolved]
   }
-  // The model the request RUNS on (`CreditGuardOpts.runModel`), asked only
+  // The model the request RUNS on (`CreditGuardOpts.runModel`), asked
   // where models are restricted: a request that names no model runs on a
   // default the route fills in after this guard, and that default is a
-  // model the deployment may withhold.
+  // model the deployment may withhold. Elsewhere only for a model that runs
+  // nowhere here (`withheldRunModels`).
   return withheldRunModels(req, opts?.runModel, judgedProvider)
 }
 

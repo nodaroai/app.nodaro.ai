@@ -71,6 +71,7 @@ import { sourceCharacterNames, sourceOriginId } from "./source-character-names"
 import { DEFAULT_LABEL_BY_SOURCE, type ReferenceSource, type ConnectedReference } from "@nodaro/shared/types"
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { VIDEO_ANALYSIS_TIER_ORDER, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
+import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import { clampSmartCutWindow, SMART_CUT_WINDOW_MIN, SMART_CUT_WINDOW_MAX, SMART_CUT_WINDOW_DEFAULT } from "@nodaro/shared/edl"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { VIDEO_DEPTH_PROVIDERS, VIDEO_DEPTH_MODEL_SIZES, VIDEO_DEPTH_RESOLUTIONS, videoDepthLevers, videoDepthColormaps, resolveVideoDepthColormap, resolveVideoDepthProvider } from "@nodaro/shared/media"
@@ -5079,7 +5080,7 @@ function GenerateVideoProConfigImpl({ data, onUpdate, sources, fieldMappings, on
           <SelectContent>
             {pickableLlmModels(data.plannerModel ?? "claude-opus-4.7").map((m) => (
               <SelectItem key={m.id} value={m.id}>
-                {m.displayName}
+                {llmModelShownName(m)}
               </SelectItem>
             ))}
           </SelectContent>

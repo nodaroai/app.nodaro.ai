@@ -1464,6 +1464,7 @@ export const ko: ChromeDict = {
   "cfgshared.provider": "공급자",
   "cfgshared.addAnotherModel": "다른 모델 추가",
   "cfgshared.removeModel": "{name} 제거",
+  "cfgshared.llmModelNoLongerRuns": "{model} (더 이상 실행되지 않음)",
   "cfgshared.noModelsMatch": "일치하는 모델이 없습니다.",
   "cfgshared.custom": "사용자 지정",
   "cfgshared.add": "추가",

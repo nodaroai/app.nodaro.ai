@@ -20,6 +20,7 @@ import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { llmPickerPriceLabel, useLlmModelPrices } from "@/hooks/use-llm-price"
 import { llmPricingMode, useLlmPricingMode } from "@/hooks/use-llm-pricing-mode"
 import { llmModelFor, llmNodeFeature } from "@/lib/llm-price-ids"
+import { llmModelShownName } from "@/lib/llm-model-shown-name"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import {
   MODIFY_IMAGE_MODELS,
@@ -185,8 +186,9 @@ export interface QuickConfigControl {
    *  not subscribe to the graph at all. */
   readonly needsGraph?: boolean
   /** Values a stored node may carry that the menu no longer OFFERS: a retired
-   *  LLM model, which still runs, or a model retired from Lip Sync, whose run
-   *  the server refuses with its own sentence. Never snapped away (the person
+   *  LLM model, which still runs (on the model that answers it) unless nothing
+   *  serves it any more, or a model retired from Lip Sync; a run of one that is
+   *  not served is refused by the server with its own sentence. Never snapped away (the person
    *  picks what replaces it), labelled on the trigger, accepted on an app run
    *  (to be run, or refused with that sentence), and never listed. Static on
    *  purpose, so a static `options` list stays one an app publisher can
@@ -550,9 +552,10 @@ const sunoVocalControl = (): QuickConfigControl => ({
 /** Models retired from Lip Sync: a saved node keeps one (its run is refused), the strip never offers it. */
 const RETIRED_LIP_SYNC_OPTIONS: ReadonlyArray<QuickConfigOption> = Object.entries(RETIRED_LIP_SYNC_PROVIDERS).map(([value, label]) => ({ value, label }))
 
-/** Retired LLM models: a saved node keeps (and runs) one, the strip never offers it. */
+/** Retired LLM models: a saved node keeps one, the strip never offers it. It runs on the model that
+ *  answers it, or, for one nothing serves any more, is refused with its own sentence: its label says so. */
 const retiredLlmOptions = (models: readonly LlmModelDef[]): ReadonlyArray<QuickConfigOption> =>
-  models.filter((m) => m.retired).map((m) => ({ value: m.id, label: m.displayName }))
+  models.filter((m) => m.retired).map((m) => ({ value: m.id, label: llmModelShownName(m) }))
 
 const llmModelControl = (): QuickConfigControl => ({
   field: "llmModel",

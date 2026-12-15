@@ -335,7 +335,7 @@ import { maskFormatConflict } from "../../lib/image-format-schema.js"
 import { selectLoraRoutingForMentions } from "../../lib/character-lora.js"
 import { config, llmMeteredPricing } from "../../lib/config.js"
 import { resolveScriptModelId, type ScriptProvider } from "../../providers/script/script-generator.js"
-import { availabilityChecksFor, isNodeDenied, nodeNotAvailableError, isModelDenied, modelNotAvailableError, modelRestrictionConfigured, namesHouseModel, unservedHouseModelsOf, USER_VIEWER, type AvailabilityViewer } from "../../lib/surface-deny.js"
+import { availabilityChecksFor, isNodeDenied, nodeNotAvailableError, isModelDenied, modelNotAvailableError, modelRestrictionConfigured, namesHouseModel, noLongerServedModelsOf, stringsNamedIn, unservedHouseModelsOf, USER_VIEWER, type AvailabilityViewer } from "../../lib/surface-deny.js"
 import { jobRunModelOfBuild } from "../../lib/run-model.js"
 import {
   addCaptionsEngine,
@@ -3098,7 +3098,8 @@ function voiceLockRefusal(message: string): Error & { code?: string } {
  * one is refused at the top of the build (`model_not_available`), before the
  * executor reserves anything. Without a restriction only the house rule is
  * judged (`refuseUnservedHouseDefaultModel`): a house model this install does
- * not serve, and nothing else.
+ * not serve, and nothing else. An LLM model nothing serves any more is judged
+ * on every install (`refuseNoLongerServedModel`).
  */
 export function buildPayload(
   rawNode: SimpleNode,
@@ -3111,9 +3112,35 @@ export function buildPayload(
   // The provider the node was handed, read before the build (which may rewrite `resolvedInputs`).
   const handed = { provider: resolvedInputs.provider }
   const built = buildPayloadOf(rawNode, jobId, resolvedInputs, usageLogId, buildCtx)
+  refuseNoLongerServedModel(rawNode, handed, built)
   if (restricted) refuseWithheldDefaultModel(rawNode, handed, buildCtx, built)
   else refuseUnservedHouseDefaultModel(rawNode, handed, buildCtx, built)
   return built
+}
+
+/**
+ * An LLM model nothing serves any more (`noLongerServed`) is refused on every
+ * install, restricted or not, with its own sentence (`model_not_available`),
+ * before the executor reserves anything. Judged: the model the built job runs
+ * (`jobRunModelOfBuild`) and every model id the payload hands the worker,
+ * whatever its field (`llmModel`, which Content Recipe and Content Ideas run
+ * on; Generate Video Pro's `plannerModel`; a judge one level down) — what the
+ * job carries is what it runs. Asked only when the node's data, its handed
+ * provider or the payload names one (`noLongerServedModelsOf`; no default
+ * model is one).
+ */
+function refuseNoLongerServedModel(
+  rawNode: SimpleNode,
+  handed: Pick<ResolvedInputs, "provider">,
+  built: PayloadResult,
+): void {
+  // Each is read on its own, so the payload is read as deep as the ids below read it.
+  const named = [rawNode.data, handed.provider, built.payload].flatMap((part) => stringsNamedIn(part))
+  const retired = noLongerServedModelsOf(named, () => [
+    jobRunModelOfBuild(built.jobName, built.payload, built.modelIdentifier),
+    ...stringsNamedIn(built.payload),
+  ])
+  if (retired.length > 0) throw modelNotAvailableError(retired)
 }
 
 /**

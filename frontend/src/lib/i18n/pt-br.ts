@@ -1464,6 +1464,7 @@ export const ptBR: ChromeDict = {
   "cfgshared.provider": "Provedor",
   "cfgshared.addAnotherModel": "Adicionar outro modelo",
   "cfgshared.removeModel": "Remover {name}",
+  "cfgshared.llmModelNoLongerRuns": "{model} (não funciona mais)",
   "cfgshared.noModelsMatch": "Nenhum modelo encontrado.",
   "cfgshared.custom": "Personalizado",
   "cfgshared.add": "Adicionar",

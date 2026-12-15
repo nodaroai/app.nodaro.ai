@@ -34,6 +34,8 @@ import {
   PICKABLE_LLM_MODELS,
   pickableLlmModels,
   isLlmModelRetired,
+  isLlmModelNoLongerServed,
+  llmNoLongerServedMessage,
   REASONING_OUTPUT_FLOOR,
   reasoningOutputFloor,
   llmServesDirect,
@@ -998,6 +1000,139 @@ describe("retired / KIE-redirect invariants", () => {
     }
     expect(retired.has(DESCRIBE_TO_PICKER_FALLBACK_MODEL)).toBe(false)
   })
+
+  // What decides how a call on the KIE lane is built and read. A model the
+  // aggregator answers with another model (`kieServedAs`) sends that model's
+  // call, so each of these is the answering model's.
+  const KIE_LANE_KEYS = [
+    "kieFormat", "kieSlugOrModel", "kieSchemaInPrompt", "kieSchemaAlsoInPrompt", "kieCollapseStream",
+    "structuredOutputMode", "structuredOutputHint", "fileWire", "reasoningEfforts", "thinkingDefaultOn",
+    "supportsTemperature", "effortBelowLowestSendsLowest", "effortPriced", "vendor", "supportsImages",
+  ] as const satisfies readonly (keyof LlmModelDef)[]
+  // A model's names, and the flags that say it is retired and by whom it is
+  // answered: everything a served-as model may differ in from the model that
+  // answers it when it has no lane of its own.
+  const NAME_KEYS: ReadonlySet<string> = new Set(["id", "displayName", "series", "desc", "retired", "kieServedAs"])
+  const hasDirectLane = (m: LlmModelDef) => m.directGeminiModel !== undefined || m.directFallbackModel !== undefined
+
+  it("a model another model answers sends that model's KIE call: every lane flag is the answering model's", () => {
+    for (const m of LLM_MODELS.filter((x) => x.kieServedAs)) {
+      const target = getLlmModel(m.kieServedAs!)!
+      for (const key of KIE_LANE_KEYS) expect(m[key], `${m.id}.${key} (answered by ${target.id})`).toEqual(target[key])
+    }
+  })
+
+  it("one with no lane of its own is the answering model in all but its names: wire, effort ladder, caps, tier and media", () => {
+    const servedOnlyAs = LLM_MODELS.filter((x) => x.kieServedAs && !hasDirectLane(x))
+    expect(servedOnlyAs.map((m) => m.id).sort()).toEqual(["gpt-5.4", "gpt-5.5"])
+    for (const m of servedOnlyAs) {
+      const target = getLlmModel(m.kieServedAs!)!
+      const keys = new Set([...Object.keys(m), ...Object.keys(target)].filter((k) => !NAME_KEYS.has(k)))
+      for (const key of keys) {
+        expect((m as unknown as Record<string, unknown>)[key], `${m.id}.${key} (answered by ${target.id})`).toEqual((target as unknown as Record<string, unknown>)[key])
+      }
+      expect(getLlmModalityCaps(m.id), m.id).toEqual(getLlmModalityCaps(target.id))
+      expect(LLM_MODALITY_CAPS[m.id], m.id).toEqual(LLM_MODALITY_CAPS[target.id])
+    }
+  })
+
+  it("a model nothing serves is retired, answered by no other model, and no model's redirect target", () => {
+    for (const m of LLM_MODELS.filter((x) => x.noLongerServed)) {
+      expect(m.retired, m.id).toBe(true)
+      expect(m.kieServedAs, m.id).toBeUndefined()
+      expect(LLM_MODELS.some((x) => x.kieServedAs === m.id), m.id).toBe(false)
+    }
+  })
+
+  it("no default points at a model nothing serves", () => {
+    for (const [feature, id] of Object.entries(LLM_FEATURE_DEFAULTS)) {
+      expect(isLlmModelNoLongerServed(id), `LLM_FEATURE_DEFAULTS["${feature}"]`).toBe(false)
+    }
+    expect(isLlmModelNoLongerServed(DESCRIBE_TO_PICKER_FALLBACK_MODEL)).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// GPT-5.4 and GPT-5.5 retirement (2026-12-14): the aggregator refuses both old
+// ids as retired, and GPT-6.1 Sol answers them (decided 2026-12-14). The ids
+// leave the pickers; every saved node and API call that names them keeps
+// running, on GPT-6.1 Sol's call and rate.
+// ---------------------------------------------------------------------------
+describe("GPT-5.4 and GPT-5.5 retirement (answered by GPT-6.1 Sol)", () => {
+  it.each(["gpt-5.4", "gpt-5.5"])("%s sends GPT-6.1 Sol's id and declares that GPT-6.1 Sol answers it", (id) => {
+    const m = getLlmModel(id)
+    expect(m?.kieSlugOrModel).toBe("gpt-6-1-sol")
+    expect(m?.kieServedAs).toBe("gpt-6.1-sol")
+  })
+
+  it("a lookup by GPT-6.1 Sol's id resolves to GPT-6.1 Sol, never to a retired id registered before it", () => {
+    expect(getLlmModel("gpt-6-1-sol")?.id).toBe("gpt-6.1-sol")
+  })
+
+  it("the old wire ids still resolve to the retired ids (stored configs and job rows carry them)", () => {
+    expect(getLlmModel("gpt-5-4")?.id).toBe("gpt-5.4")
+    expect(getLlmModel("gpt-5-5")?.id).toBe("gpt-5.5")
+  })
+
+  it.each(["gpt-5.4", "gpt-5.5"])("%s is retired: still registered, accepted and resolvable, but never offered", (id) => {
+    expect(isLlmModelRetired(id)).toBe(true)
+    expect(isLlmModelNoLongerServed(id)).toBe(false)
+    expect(llmNoLongerServedMessage(id)).toBeUndefined()
+    expect(LLM_MODEL_IDS).toContain(id)
+    // The structured-vision list doubles as a backend route gate.
+    expect(STRUCTURED_VISION_MODELS.map((m) => m.id)).toContain(id)
+    expect(PICKABLE_LLM_MODELS.map((m) => m.id)).not.toContain(id)
+    expect(orderedLlmModels().map((m) => m.id)).not.toContain(id)
+    expect(pickableLlmModels(id).map((m) => m.id)).toContain(id)
+  })
+
+  it("a saved effort becomes what GPT-6.1 Sol does with it: `none` runs at Auto, `xhigh`/`max` are kept", () => {
+    for (const id of ["gpt-5.4", "gpt-5.5"]) {
+      expect(availableReasoningEfforts(id)).toEqual(availableReasoningEfforts("gpt-6.1-sol"))
+      for (const effort of LLM_REASONING_EFFORTS) {
+        expect(effectiveReasoningEffort(id, effort), `${id} @ ${effort}`).toBe(effectiveReasoningEffort("gpt-6.1-sol", effort))
+      }
+    }
+    expect(effectiveReasoningEffort("gpt-5.5", "none")).toBeUndefined()
+    expect(effectiveReasoningEffort("gpt-5.4", "max")).toBe("max")
+  })
+
+  it("bills on GPT-6.1 Sol's rung, at every effort", () => {
+    for (const id of ["gpt-5.4", "gpt-5.5"]) {
+      for (const effort of [undefined, ...LLM_REASONING_EFFORTS]) {
+        expect(buildLlmCreditIdentifier("llm-chat", id, effort), `${id} @ ${effort}`).toBe(buildLlmCreditIdentifier("llm-chat", "gpt-6.1-sol", effort))
+      }
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// GPT-6 Luna (2026-12-14): its provider retired it and nothing serves it, so a
+// call naming it is refused with a clear message before anything is held
+// (decided 2026-12-14). The id stays registered so a saved node still loads.
+// ---------------------------------------------------------------------------
+describe("GPT-6 Luna (retired, no longer served)", () => {
+  it("is retired and no longer served, while its id stays accepted and resolvable", () => {
+    expect(isLlmModelRetired("gpt-6-luna")).toBe(true)
+    expect(isLlmModelNoLongerServed("gpt-6-luna")).toBe(true)
+    expect(LLM_MODEL_IDS).toContain("gpt-6-luna")
+    expect(getLlmModel("gpt-6-luna")?.id).toBe("gpt-6-luna")
+    expect(PICKABLE_LLM_MODELS.map((m) => m.id)).not.toContain("gpt-6-luna")
+    expect(groupLlmModelsByVendor(LLM_MODELS).flatMap((g) => g.models.map((m) => m.id))).not.toContain("gpt-6-luna")
+  })
+
+  it("its refusal is written from its own name, and no other value has one", () => {
+    expect(llmNoLongerServedMessage("gpt-6-luna")).toBe("GPT-6 Luna was retired by its provider. Pick another model.")
+    expect(llmNoLongerServedMessage("gpt-6.1-sol")).toBeUndefined()
+    expect(llmNoLongerServedMessage("no-such-model")).toBeUndefined()
+    expect(llmNoLongerServedMessage(undefined)).toBeUndefined()
+    expect(llmNoLongerServedMessage({ id: "gpt-6-luna" })).toBeUndefined()
+    expect(isLlmModelNoLongerServed(42)).toBe(false)
+  })
+
+  it("is the only model nothing serves", () => {
+    expect(LLM_MODELS.filter((m) => m.noLongerServed).map((m) => m.id)).toEqual(["gpt-6-luna"])
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -1675,7 +1810,7 @@ describe("effectiveReasoningEffort", () => {
     expect(effectiveReasoningEffort("claude-sonnet-5", "max")).toBe("max")
   })
   it("clamps down to the highest supported level ≤ requested", () => {
-    expect(effectiveReasoningEffort("gpt-5.4", "xhigh")).toBe("high")
+    expect(effectiveReasoningEffort("kimi-k3", "xhigh")).toBe("high")
   })
   it("returns undefined when the model has no levels", () => {
     expect(effectiveReasoningEffort("gemini-3-flash", "high")).toBeUndefined()
@@ -1711,8 +1846,8 @@ describe("buildLlmCreditIdentifier effort bump (xhigh/max only)", () => {
     expect(buildLlmCreditIdentifier("llm-chat", "claude-sonnet-4.6", "xhigh")).toBe("llm-chat:premium")
   })
   it("bump uses the CLAMPED effort (xhigh on a low/medium/high model clamps to high → no bump)", () => {
-    expect(buildLlmCreditIdentifier("llm-chat", "gpt-5.4", "xhigh")).toBe("llm-chat:premium")
-    // gpt-5.4 is premium anyway; the real clamp case:
+    expect(buildLlmCreditIdentifier("llm-chat", "kimi-k3", "xhigh")).toBe("llm-chat:premium")
+    // kimi-k3 is premium anyway; the real clamp case:
     expect(buildLlmCreditIdentifier("llm-chat", "gemini-3-flash", "max")).toBe("llm-chat:economy")
     // gemini-3.6-flash tops out at "high" — max clamps to high, never bumps.
     expect(effectiveReasoningEffort("gemini-3.6-flash", "max")).toBe("high")
@@ -2057,21 +2192,26 @@ describe("kieSchemaAlsoInPrompt (the schema in the instructions as well as `text
   /**
    * GPT models on the aggregator's responses lane that do NOT declare the
    * flag, each with its reason. A new GPT on this connection either declares
-   * the flag or is named here: it states its case.
+   * the flag or is named here: it states its case. Empty since 2026-12-14:
+   * the three GPTs once named here were retired that day, two of them are now
+   * answered by GPT-6.1 Sol (and take its flag) and the third is never sent.
    */
-  const NOT_MEASURED: Readonly<Record<string, string>> = {
-    "gpt-5.4": "refused by the provider as retired, so nothing could be measured",
-    "gpt-5.5": "refused by the provider as retired, so nothing could be measured",
-    "gpt-6-luna": "refused by the provider as retired, so nothing could be measured",
-  }
+  const NOT_MEASURED: Readonly<Record<string, string>> = {}
   const gptOnResponses = LLM_MODELS.filter((m) => m.vendor === "openai" && m.kieFormat === "responses")
 
-  it("is declared by exactly the ten GPT models measured", () => {
+  it("is declared by exactly the ten GPT models measured and the two retired ids GPT-6.1 Sol answers", () => {
     expect(LLM_MODELS.filter((m) => m.kieSchemaAlsoInPrompt).map((m) => m.id).sort()).toEqual([
+      "gpt-5.4", "gpt-5.5",
       "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
       "gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra",
       "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
     ])
+  })
+
+  it("a model another model answers declares exactly what that model declares", () => {
+    for (const m of gptOnResponses.filter((x) => x.kieServedAs)) {
+      expect(m.kieSchemaAlsoInPrompt, m.id).toBe(getLlmModel(m.kieServedAs!)?.kieSchemaAlsoInPrompt)
+    }
   })
 
   it("only on a responses-lane model whose structured mode is `responses-json-schema`, which it keeps", () => {
@@ -2085,8 +2225,11 @@ describe("kieSchemaAlsoInPrompt (the schema in the instructions as well as `text
     }
   })
 
-  it("every GPT on the responses lane that is not retired declares it or is named with its reason", () => {
-    for (const m of gptOnResponses.filter((x) => !x.retired)) {
+  it("every GPT on the responses lane declares it or is named with its reason — retired ones included, unless nothing serves them", () => {
+    // A retired GPT still runs (on its own endpoint or on the one that answers
+    // it), so it states its case like any other; only a model no call is ever
+    // sent for (`noLongerServed`) has none to state.
+    for (const m of gptOnResponses.filter((x) => !x.noLongerServed)) {
       const declared = m.kieSchemaAlsoInPrompt === true
       const exempt = Object.hasOwn(NOT_MEASURED, m.id)
       expect(declared || exempt, `${m.id}: declare kieSchemaAlsoInPrompt or name it in NOT_MEASURED with its reason`).toBe(true)

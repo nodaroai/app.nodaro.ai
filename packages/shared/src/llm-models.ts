@@ -46,7 +46,7 @@ export interface LlmModelDef {
   kieFormat: KieApiFormat
   /** For chat-completions: the slug prefix (e.g. "gemini-3-flash").
    *  For messages: the model id sent in the body (e.g. "claude-haiku-4-5-v1messages").
-   *  For responses: the model id sent in the body (e.g. "gpt-5-4"). */
+   *  For responses: the model id sent in the body (e.g. "gpt-6-1-sol"). */
   kieSlugOrModel: string
   /**
    * The registry id of the model the aggregator ACTUALLY answers this id's KIE
@@ -66,6 +66,18 @@ export interface LlmModelDef {
    * default may point at a retired model (registry test).
    */
   retired?: true
+  /**
+   * true = its provider retired the model and nothing serves it any more, so
+   * no call naming it can be answered. Only together with `retired` (registry
+   * test), so it leaves every menu and advertised list while the id stays in
+   * {@link LLM_MODEL_IDS}: a saved node or API call that names it still
+   * validates, and is then REFUSED before any credit is held, on every lane
+   * and every install, with {@link llmNoLongerServedMessage} (the backend's
+   * model door, `model_not_available`). It is never moved to another model,
+   * and the KIE lane refuses it too, before any request is built. Its rate row
+   * may stay, for history. No default may point at it (registry test).
+   */
+  noLongerServed?: true
   vendor: LlmVendor
   supportsImages: boolean
   maxOutputTokens: number
@@ -77,8 +89,9 @@ export interface LlmModelDef {
    * - "kie-response-format"     → KIE chat-completions `response_format: json_schema`
    *                               (verified enforced for Gemini via KIE).
    * - "responses-json-schema"   → KIE codex/v1/responses `text.format: json_schema`
-   *                               (live-verified 2026-07-14 for gpt-5.4/5.5 and the
-   *                               whole GPT-5.6 family, text AND vision inputs; not
+   *                               (live-verified 2026-07-14 for GPT-5.4/5.5, since
+   *                               retired, and the whole GPT-5.6 family, text AND
+   *                               vision inputs; not
    *                               applied on every call by 2026-12-14, so the GPT
    *                               models measured that day also carry the schema
    *                               in the prompt — `kieSchemaAlsoInPrompt`).
@@ -902,6 +915,17 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     supportsTemperature: false,
     preferKie: true,
   },
+  // ── GPT-5.4 / GPT-5.5 (retired, answered by GPT-6.1 Sol) ─────────────────
+  // Retired 2026-12-14: the aggregator's responses endpoint answers both old
+  // ids with an in-band `410` (model retired, nothing charged), and neither has
+  // a lane of its own anywhere else. Decided 2026-12-14: GPT-6.1 Sol answers
+  // them, on its own endpoint and named outright (`kieServedAs`). They have no
+  // direct lane, so EVERYTHING about the call is GPT-6.1 Sol's: its wire flags,
+  // effort ladder, caps, schema handling and rate row (a registry test holds
+  // every field but the names to GPT-6.1 Sol's). A saved `none` effort (GPT-5.5
+  // offered it) runs at Auto, as on GPT-6.1 Sol; GPT-5.4 gains `xhigh`/`max`.
+  // Both leave every picker; saved nodes and API callers that name them keep
+  // running.
   {
     id: "gpt-5.4",
     displayName: "GPT-5.4",
@@ -911,12 +935,17 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     desc: "Older GPT, premium quality",
     tier: "premium",
     kieFormat: "responses",
-    kieSlugOrModel: "gpt-5-4",
+    kieSlugOrModel: "gpt-6-1-sol",
+    kieServedAs: "gpt-6.1-sol",
+    retired: true,
     vendor: "openai",
     structuredOutputMode: "responses-json-schema",
     supportsImages: true,
     maxOutputTokens: 16384,
-    reasoningEfforts: ["low", "medium", "high"],
+    reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+    supportsTemperature: false,
+    thinkingDefaultOn: true,
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.5",
@@ -925,13 +954,17 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     desc: "Previous flagship GPT, deep reasoning",
     tier: "premium",
     kieFormat: "responses",
-    kieSlugOrModel: "gpt-5-5",
+    kieSlugOrModel: "gpt-6-1-sol",
+    kieServedAs: "gpt-6.1-sol",
+    retired: true,
     vendor: "openai",
     structuredOutputMode: "responses-json-schema",
     supportsImages: true,
     maxOutputTokens: 16384,
-    reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
+    reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
+    thinkingDefaultOn: true,
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.6-luna",
@@ -1217,6 +1250,12 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     tier: "economy",
     kieFormat: "responses",
     kieSlugOrModel: "gpt-6-luna",
+    // Retired 2026-12-14: the aggregator answers it with an in-band `410`
+    // (model retired, nothing charged) and nothing else serves it. Decided
+    // 2026-12-14: a call that names it is refused with a clear message before
+    // any credit is held, never moved to another model.
+    retired: true,
+    noLongerServed: true,
     vendor: "openai",
     structuredOutputMode: "responses-json-schema",
     supportsImages: true,
@@ -1291,6 +1330,8 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // Measured slow: 30–76 s for 500–1,100 output tokens (2026-10-08), roughly
     // twice gpt-6-sol on the same request — say so where the picker shows it.
     // No longer "Newest" since gpt-6.2-sol registered above (2026-11-22).
+    // It also answers the retired GPT-5.4 and GPT-5.5 (their `kieServedAs`), so
+    // a change to how its call is built is theirs too (registry test).
     desc: "Previous GPT-6 Sol, thorough but slower",
     tier: "premium",
     kieFormat: "responses",
@@ -1658,6 +1699,27 @@ export const LLM_MODEL_IDS = LLM_MODELS.map((m) => m.id)
 /** True when the model is registered but retired (see `LlmModelDef.retired`). */
 export function isLlmModelRetired(id: string): boolean {
   return getLlmModel(id)?.retired === true
+}
+
+/**
+ * True when `id` names a model its provider retired and nothing serves any
+ * more (see `LlmModelDef.noLongerServed`), read as every lookup reads an id
+ * ({@link getLlmModel}). False for anything else, a non-string included (the
+ * value may be request input).
+ */
+export function isLlmModelNoLongerServed(id: unknown): boolean {
+  return typeof id === "string" && getLlmModel(id)?.noLongerServed === true
+}
+
+/**
+ * The refusal a call naming a model nothing serves any more gets (see
+ * `LlmModelDef.noLongerServed`), from the model's own name, or undefined for
+ * any other value. The one place the sentence is written: the backend's model
+ * door and its KIE-lane backstop both answer with it.
+ */
+export function llmNoLongerServedMessage(id: unknown): string | undefined {
+  const model = typeof id === "string" ? getLlmModel(id) : undefined
+  return model?.noLongerServed === true ? `${model.displayName} was retired by its provider. Pick another model.` : undefined
 }
 
 /** The models a picker may OFFER: the registry minus retired entries. The

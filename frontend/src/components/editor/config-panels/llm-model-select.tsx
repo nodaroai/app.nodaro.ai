@@ -22,6 +22,7 @@ import { modelMatchesQuery } from "@/lib/model-search"
 import { isModelUnavailable, useSurfaceAvailability } from "@/lib/surface-availability"
 import { ModelDescriptionHint } from "./model-description-hint"
 import { llmPickerPriceLabel, useLlmModelPrices } from "@/hooks/use-llm-price"
+import { llmModelShownName } from "@/lib/llm-model-shown-name"
 
 export function TIER_LABELS(): Record<LlmTier, string> {
   return {
@@ -125,7 +126,7 @@ export function LlmModelSelect({ feature, value, onChange, filter, labelAction, 
             className="h-8 w-full justify-between px-2 text-xs font-normal"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate">{current?.displayName ?? currentValue}</span>
+              <span className="truncate">{current ? llmModelShownName(current) : currentValue}</span>
               {current && (
                 <span className={cn("shrink-0 text-[11px]", TIER_BADGE_CLASSES[current.tier])}>
                   {TIER_LABELS()[current.tier]}

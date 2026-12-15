@@ -3,7 +3,7 @@
  * responses (GPT family, Grok) adapters, each reached through its guarded wrapper.
  */
 
-import type { LlmModelDef, LlmVendor } from "@nodaro/shared/llm-models"
+import { llmNoLongerServedMessage, type LlmModelDef, type LlmVendor } from "@nodaro/shared/llm-models"
 import { config } from "../config.js"
 import { LlmLaneError, LlmStreamResponseError, guardLaneAccount } from "../llm-errors.js"
 import { KIE_API_BASE } from "../../providers/kie/client.js"
@@ -65,8 +65,15 @@ const KIE_CLAUDE_NONSTREAM_VERIFIED = false
  * for one (router, lane-fallback, exhaustion-fallback); this is the backstop at
  * the one door every KIE request goes through, so a new path that forgets the
  * flag fails here — before any request is built — instead of spending a call.
+ *
+ * Nor is a model nothing serves any more (`noLongerServed`): every request
+ * naming one is refused before any credit is held (the model door,
+ * `model_not_available`); a path that skipped that door fails here with the
+ * same sentence and the same code, and never reaches the provider.
  */
 export function assertKieServable(model: LlmModelDef): void {
+  const retired = llmNoLongerServedMessage(model.id)
+  if (retired) throw Object.assign(new Error(retired), { code: "model_not_available" as const })
   if (model.directOnly) {
     throw new Error(`Model ${model.id} is served only on its direct lane (directOnly) — no KIE request is built for it`)
   }

@@ -1528,6 +1528,7 @@ export const en = {
   "cfgshared.provider": "Provider",
   "cfgshared.addAnotherModel": "Add another model",
   "cfgshared.removeModel": "Remove {name}",
+  "cfgshared.llmModelNoLongerRuns": "{model} (no longer runs)",
   "cfgshared.noModelsMatch": "No models match.",
   "cfgshared.custom": "Custom",
   "cfgshared.add": "Add",
