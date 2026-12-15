@@ -17,7 +17,13 @@ import {
   kieResponseFormat,
   kieResponsesTextFormat,
 } from "./message-builders.js"
-import { kieChatPromptJsonFormat, kieClaudePromptJson, kiePromptJsonFloorRequest, kiePromptJsonText } from "./structured-schema.js"
+import {
+  kieChatPromptJsonFormat,
+  kieClaudePromptJson,
+  kiePromptJsonFloorRequest,
+  kiePromptJsonText,
+  kieResponsesPromptJsonFormat,
+} from "./structured-schema.js"
 import { assertKieEnvelope, assertMediaIngested, buildResponse, extractActualUsd } from "./response.js"
 import { requestChars } from "./kie-cost.js"
 import { llmLaneStopEstimateAddedInputTokens } from "../pricing/llm-cost.js"
@@ -472,6 +478,8 @@ async function callKieResponses(model: LlmModelDef, req: LlmRequest): Promise<Ll
   const { eff, maxTokens } = deriveParams(model, req)
   const body: Record<string, unknown> = {
     model: model.kieSlugOrModel,
+    // A `kieSchemaAlsoInPrompt` model's structured call: the schema in the
+    // developer message as well as in `text.format` (buildResponsesInput).
     input: buildResponsesInput(req, model),
     stream: false,
     ...(eff !== undefined ? { reasoning: { effort: eff } } : {}),
@@ -513,8 +521,19 @@ async function callKieResponses(model: LlmModelDef, req: LlmRequest): Promise<Ll
     usage,
     extractActualUsd(data),
     "kie",
-    req,
+    responsesFloorRequest(model, req),
   )
+}
+
+/**
+ * The request as the media fail-open guard reads it on the responses lane: a
+ * `kieSchemaAlsoInPrompt` structured call's developer message carries the
+ * schema text too, so its floor rises by that text (`kiePromptJsonFloorRequest`),
+ * as on the chat-completions prompt-JSON lane. Any other request as it is.
+ */
+function responsesFloorRequest(model: LlmModelDef, req: LlmRequest): LlmRequest {
+  const promptJson = kieResponsesPromptJsonFormat(model, req)
+  return promptJson ? kiePromptJsonFloorRequest(req, promptJson.system) : req
 }
 
 async function streamKieResponses(
@@ -637,7 +656,8 @@ async function callKieResponsesCollapsed(model: LlmModelDef, req: LlmRequest): P
   // docstring promises on all three. Deliberately OUTSIDE the retry: an
   // un-ingested media answer is the provider answering, not the stream failing,
   // and re-asking costs a second billed call for no better odds — the same
-  // no-retry treatment `callKieResponses` gives it through `buildResponse`.
-  assertMediaIngested(model, req, res.usage)
+  // no-retry treatment `callKieResponses` gives it through `buildResponse`,
+  // with the floor raised the same way for a schema carried in the prompt.
+  assertMediaIngested(model, responsesFloorRequest(model, req), res.usage)
   return res
 }

@@ -78,7 +78,10 @@ export interface LlmModelDef {
    *                               (verified enforced for Gemini via KIE).
    * - "responses-json-schema"   → KIE codex/v1/responses `text.format: json_schema`
    *                               (live-verified 2026-07-14 for gpt-5.4/5.5 and the
-   *                               whole GPT-5.6 family, text AND vision inputs).
+   *                               whole GPT-5.6 family, text AND vision inputs; not
+   *                               applied on every call by 2026-12-14, so the GPT
+   *                               models measured that day also carry the schema
+   *                               in the prompt — `kieSchemaAlsoInPrompt`).
    * - undefined                 → no native mode; callers fall back to parse + retry.
    * Capability-driven so `llmCompleteStructured` never hardcodes provider ids.
    */
@@ -115,6 +118,25 @@ export interface LlmModelDef {
    * `kie-response-format` (registry test).
    */
   kieSchemaInPrompt?: true
+  /**
+   * A structured call on the KIE responses lane ALSO carries its schema in the
+   * developer message: the caller's system prompt, then the one-object rule and
+   * the schema in the wire form `text.format` is sent (keyword-named properties
+   * aliased and restored on the answer), the text the chat-completions
+   * prompt-JSON lane sends. `text.format` is still sent, unchanged. For a model
+   * whose KIE endpoint does not apply `text.format` on every serving path
+   * (measured per model, dated on its entry): the answer then follows the prompt
+   * alone, so the schema has to be in the prompt for the first attempt to fit.
+   *
+   * Distinct from `kieSchemaInPrompt`, which REPLACES the request field. Here
+   * the field stays and the prompt is added, so a request's size counts both
+   * (`sentSchemaText` in the backend), and `llmCompleteStructured` parses,
+   * validates and re-asks every answer as it does for any model. Only on a
+   * `kieFormat: "responses"` model whose `structuredOutputMode` is
+   * `responses-json-schema`, and every GPT on that lane either declares it or
+   * is named with its reason (registry test).
+   */
+  kieSchemaAlsoInPrompt?: true
   /** If set, fallback to direct Anthropic SDK with this model ID when KIE.ai fails */
   directFallbackModel?: string
   /**
@@ -925,6 +947,11 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     maxOutputTokens: 16384,
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
+    // Measured 2026-12-14: `text.format` was not applied on 1 of 1 schema call
+    // (wrong key names, the JSON wrapped as `<escape>{ … }</escape>`). With the
+    // schema also in the developer message it returned the right keys and enum,
+    // still inside that wrapper, which the answer's JSON is read out of.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.6-terra",
@@ -940,6 +967,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     maxOutputTokens: 16384,
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-5.6-sol",
@@ -975,6 +1006,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // figure. That is the price of a lane that answers, and it is the same
     // trade astra already makes.
     kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   // ── GPT-6.3 Astra ─────────────────────────────────────────────────────────
   // The GPT-6 wire (codex/v1/responses, derived from `vendor`); KIE's doc is
@@ -999,6 +1034,8 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
   //    `strict: false`). The first path dropped it on 2 of 2: the echo read
   //    `text.format.type: "text"` and the answer followed the prompt alone.
   //    Every structured answer is validated and asked again, as for any model.
+  //    Measured again 2026-12-14 (12 schema calls): not applied on 2, applied
+  //    on the other path's 10 of 10. See `kieSchemaAlsoInPrompt` below.
   //  - A document on a non-stream call: see `kieCollapseStream` below.
   {
     id: "gpt-6.3-astra",
@@ -1029,6 +1066,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // stream states its charge (`credits_consumed` on `response.completed`),
     // so provider cost stays the billed figure.
     kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 12 schema
+    // calls, on one serving path (the other applied it on 10 of 10). With the
+    // schema also in the developer message the calls fit it on both paths.
+    kieSchemaAlsoInPrompt: true,
   },
   // ── GPT-6.2 Astra ─────────────────────────────────────────────────────────
   // The GPT-6 wire (codex/v1/responses, derived from `vendor`); KIE's doc is
@@ -1085,6 +1126,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // ones carried their answer. The stream states its charge on its last
     // frame, so provider cost stays the billed figure.
     kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 14 of 14 schema
+    // calls (see above). With the schema also in the developer message the
+    // calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-6-astra",
@@ -1113,7 +1158,7 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     vendor: "openai",
     // Live-verified 2026-09-06: `text.format: json_schema` is passed through
     // and ENFORCED — the server echoed `strict: true` and returned
-    // schema-valid JSON.
+    // schema-valid JSON. Not so on 2026-12-14: see `kieSchemaAlsoInPrompt`.
     structuredOutputMode: "responses-json-schema",
     // text + image + file inputs per KIE's doc. No video/audio — see the
     // image-only LLM_MODALITY_CAPS row below.
@@ -1144,6 +1189,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // gpt-5.4/5.5/5.6 non-stream reliably (live-verified 2026-07-14), which is
     // why this is per-model and not a lane-wide flag.
     kieCollapseStream: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   // ── GPT-6 Luna / Sol / 6.1 Sol ────────────────────────────────────────────
   // Same KIE endpoint and dialect as gpt-6-astra (codex/v1/responses; the doc
@@ -1157,6 +1206,9 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
   // `credits_consumed` stays the real provider charge.
   // Their ladder is WIDER than astra's doc-enum one: `none` and `max` were each
   // sent and echoed back by the endpoint (6.1 sol excepted below).
+  // Measured again 2026-12-14: for Sol and 6.1 Sol `text.format` was not
+  // applied on 2 of 2 schema calls each (see `kieSchemaAlsoInPrompt` on them);
+  // Luna's calls were refused, the provider having retired it.
   {
     id: "gpt-6-luna",
     displayName: "GPT-6 Luna",
@@ -1190,6 +1242,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
     thinkingDefaultOn: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   // ── GPT-6.2 Sol ───────────────────────────────────────────────────────────
   // The GPT-6 wire, as 6.2 Astra (above). Live-probed 2026-11-22 (9 calls):
@@ -1197,7 +1253,9 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
   // `credits_consumed`, `text.format` json_schema ENFORCED, data-URI vision, an
   // inline PDF read, `temperature` ignored (echo 1), REAL top-level
   // `usage.input_tokens` on every call (not in `kieInputUntrusted`'s list) and
-  // no instructions of KIE's own counted in them.
+  // no instructions of KIE's own counted in them. Measured again 2026-12-14:
+  // `text.format` was not applied on 8 of 8 schema calls (see
+  // `kieSchemaAlsoInPrompt` below).
   {
     id: "gpt-6.2-sol",
     displayName: "GPT-6.2 Sol",
@@ -1221,6 +1279,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // reasoning tokens (18 on a two-step puzzle), counted inside
     // `output_tokens` (total = input + output).
     thinkingDefaultOn: true,
+    // Measured 2026-12-14: `text.format` was not applied on 8 of 8 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-6.1-sol",
@@ -1244,6 +1306,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
     supportsTemperature: false,
     thinkingDefaultOn: true,
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "gpt-6.1-terra",
@@ -1256,7 +1322,8 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // 6.1 Sol's page with the name swapped and `none` added to the effort enum.
     // Live-probed 2026-11-12: non-stream 16/16, `text.format` json_schema
     // ENFORCED (asked for prose, it returned schema JSON with the enum
-    // honoured), data-URI vision, SSE deltas. Unlike luna / sol / 6.1 sol it
+    // honoured; not so on 2026-12-14, see `kieSchemaAlsoInPrompt` below),
+    // data-URI vision, SSE deltas. Unlike luna / sol / 6.1 sol it
     // reports REAL top-level `usage.input_tokens` — see `kieInputUntrusted` in
     // backend/src/lib/llm/kie-cost.ts.
     //
@@ -1283,6 +1350,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // NO `thinkingDefaultOn`: with no effort sent (and at low / medium / high)
     // the probe reported 0 reasoning tokens; only xhigh (8) and max (27)
     // reasoned, and those already floor the cap (`raiseToReasoningFloor`).
+    // Measured 2026-12-14: `text.format` was not applied on 2 of 2 schema calls
+    // (the answer followed the prompt alone). With the schema also in the
+    // developer message the calls fit it.
+    kieSchemaAlsoInPrompt: true,
   },
   {
     id: "grok-4.6",
@@ -1629,8 +1700,9 @@ export function structuredWireMode(
 /**
  * Does a structured call on `modelId` (unset = `feature`'s default model) send
  * its schema ({@link structuredWireMode})? On the wire, or in the system prompt
- * on a lane that carries it there (`kieSchemaInPrompt`): either way the model
- * reads it, so a request's size counts it. A schema that is not sent is not
+ * on a lane that carries it there (`kieSchemaInPrompt`), or both
+ * (`kieSchemaAlsoInPrompt`): either way the model reads it, so a request's size
+ * counts it (both copies, where both are sent). A schema that is not sent is not
  * read by the model. A model the registry does not know counts as yes (the
  * larger size).
  */

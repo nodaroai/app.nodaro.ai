@@ -432,7 +432,10 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
     const padded = await llmCompleteStructured(req, Mood)
     expect(padded.attempts).toHaveLength(1)
     const size = kieInputTokens(padded.attempts[0]!.requestChars)
-    expect(size).toBeLessThan(100)
+    // The schema rides the developer message as well as text.format (`kieSchemaAlsoInPrompt`,
+    // 2026-12-14), so the size counts both; the padded count is still far past the implausible line.
+    expect(size).toBeLessThan(200)
+    expect(26_903).toBeGreaterThan(KIE_INPUT_IMPLAUSIBLE_FACTOR * size)
     expect(billedUsd("gpt-6.2-astra", req, { output: padded })).toBeCloseTo(costAt("gpt-6.2-astra", size), 12)
     fetchMock.mockResolvedValueOnce(replyFor("gpt-6.2-astra", replyOf("gpt-6.2-astra", 3 * size)))
     const genuine = await llmCompleteStructured(req, Mood)
@@ -452,7 +455,10 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
     const attempts = (err as { usage?: { attempts?: Array<{ requestChars: number }> } }).usage?.attempts ?? []
     expect(attempts).toHaveLength(1)
     const size = kieInputTokens(attempts[0]!.requestChars)
-    expect(size).toBeLessThan(100)
+    // The schema rides the developer message as well as text.format (`kieSchemaAlsoInPrompt`,
+    // 2026-12-14), so the size counts both; the padded count is still far past the implausible line.
+    expect(size).toBeLessThan(200)
+    expect(26_903).toBeGreaterThan(KIE_INPUT_IMPLAUSIBLE_FACTOR * size)
     expect(billedUsd("gpt-6.2-astra", req, { error: err })).toBeCloseTo(costAt("gpt-6.2-astra", size), 12)
     // The same failure arriving bare (a usage-carrying lane error) is billed the same way.
     const bare = new LlmStreamResponseError("cut off", { inputTokens: 26_903, outputTokens: 7, complete: false }, "kie")

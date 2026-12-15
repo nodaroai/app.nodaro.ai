@@ -48,6 +48,7 @@ import {
   LLM_REFERENCE_FILE_MIME_TYPES,
   llmAcceptsFiles,
   llmFileWire,
+  llmSendsSchema,
 } from "../llm-models.js"
 import type { LlmModelDef, LlmTier, LlmFeature } from "../llm-models.js"
 import { PIPELINE_ACCEPTED_SCRIPT_LLMS, PIPELINE_LEGACY_PINNED_SCRIPT_LLMS, PIPELINE_PINNABLE_SCRIPT_LLMS, PipelineConfigSchema } from "../pipeline-types.js"
@@ -2044,5 +2045,67 @@ describe("llmServesDirect (decided 2026-10-08: priced on the lane it runs on)", 
   it("llmTierCreditIds lists the four rungs in order", () => {
     expect(llmTierCreditIds("llm-chat")).toEqual(["llm-chat:economy", "llm-chat", "llm-chat:premium", "llm-chat:premium-direct"])
     expect(LLM_CREDIT_RUNGS).toEqual(["economy", "standard", "premium", "premium-direct"])
+  })
+})
+
+// A GPT structured call on the aggregator's responses lane also carries its
+// JSON Schema in the developer message (decided 2026-12-14): the endpoint did
+// not apply `text.format` on every serving path (measured 2026-12-14, 77
+// calls), while the same call with the schema written into the instructions
+// fit the schema on every model measured.
+describe("kieSchemaAlsoInPrompt (the schema in the instructions as well as `text.format`)", () => {
+  /**
+   * GPT models on the aggregator's responses lane that do NOT declare the
+   * flag, each with its reason. A new GPT on this connection either declares
+   * the flag or is named here: it states its case.
+   */
+  const NOT_MEASURED: Readonly<Record<string, string>> = {
+    "gpt-5.4": "refused by the provider as retired, so nothing could be measured",
+    "gpt-5.5": "refused by the provider as retired, so nothing could be measured",
+    "gpt-6-luna": "refused by the provider as retired, so nothing could be measured",
+  }
+  const gptOnResponses = LLM_MODELS.filter((m) => m.vendor === "openai" && m.kieFormat === "responses")
+
+  it("is declared by exactly the ten GPT models measured", () => {
+    expect(LLM_MODELS.filter((m) => m.kieSchemaAlsoInPrompt).map((m) => m.id).sort()).toEqual([
+      "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
+      "gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra",
+      "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+    ])
+  })
+
+  it("only on a responses-lane model whose structured mode is `responses-json-schema`, which it keeps", () => {
+    for (const m of LLM_MODELS.filter((x) => x.kieSchemaAlsoInPrompt)) {
+      expect(m.kieFormat, m.id).toBe("responses")
+      expect(m.structuredOutputMode, m.id).toBe("responses-json-schema")
+      // `text.format` is still sent: the schema is counted, and trust is unchanged.
+      expect(llmSendsSchema(m.id), m.id).toBe(true)
+      // Distinct from the flag that REPLACES the request field.
+      expect(m.kieSchemaInPrompt, m.id).toBeUndefined()
+    }
+  })
+
+  it("every GPT on the responses lane that is not retired declares it or is named with its reason", () => {
+    for (const m of gptOnResponses.filter((x) => !x.retired)) {
+      const declared = m.kieSchemaAlsoInPrompt === true
+      const exempt = Object.hasOwn(NOT_MEASURED, m.id)
+      expect(declared || exempt, `${m.id}: declare kieSchemaAlsoInPrompt or name it in NOT_MEASURED with its reason`).toBe(true)
+    }
+  })
+
+  it("every exemption names a registered GPT on the responses lane that does not declare it", () => {
+    for (const [id, reason] of Object.entries(NOT_MEASURED)) {
+      const m = getLlmModel(id)
+      expect(m?.id, id).toBe(id)
+      expect(gptOnResponses.map((x) => x.id), id).toContain(id)
+      expect(m?.kieSchemaAlsoInPrompt, id).toBeUndefined()
+      expect(reason.length, id).toBeGreaterThan(0)
+    }
+  })
+
+  it("no other vendor on the responses lane declares it (they were not measured)", () => {
+    for (const m of LLM_MODELS.filter((x) => x.kieFormat === "responses" && x.vendor !== "openai")) {
+      expect(m.kieSchemaAlsoInPrompt, m.id).toBeUndefined()
+    }
   })
 })

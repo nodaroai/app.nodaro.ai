@@ -30,6 +30,7 @@ vi.mock("../config.js", () => ({
 
 const { llmComplete, llmStream, llmCompleteStructured } = await import("../llm-client.js")
 const { kieInputUntrusted, requestChars } = await import("../llm/kie-cost.js")
+const { kiePromptJsonSystem } = await import("../llm/structured-schema.js")
 const { LlmSpend } = await import("../llm-spend.js")
 
 function rawResponse(raw: string): Response {
@@ -151,7 +152,11 @@ describe("the wire each 2026-11 model is sent", () => {
     // Carbon sends its schema, so a request's size counts it; gpt-5.2 sends none.
     expect(requestChars(req("gemini-4-carbon"))).toBe(1 + JSON.stringify(schema).length)
     expect(requestChars(req("gpt-5.2"))).toBe(1)
-    expect(requestChars(req("gpt-6.1-terra"))).toBe(1 + JSON.stringify(schema).length)
+    // Kimi sends it as text.format alone, so its size counts it once.
+    expect(requestChars(req("kimi-k3.1-pro"))).toBe(1 + JSON.stringify(schema).length)
+    // Terra sends it as text.format AND in the developer message (`kieSchemaAlsoInPrompt`,
+    // 2026-12-14), so its size counts both: the field's schema and the rule + schema the prompt adds.
+    expect(requestChars(req("gpt-6.1-terra"))).toBe(1 + JSON.stringify(schema).length + kiePromptJsonSystem("", { name: "r", schema }).length)
   })
 })
 
