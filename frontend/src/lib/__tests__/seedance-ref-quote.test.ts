@@ -1,5 +1,6 @@
 // @test-watches backend/src/lib/__tests__/fixtures/seedance-reference-auto-quote.json backend/src/lib/__tests__/fixtures/seedance-draft-edit-quote.json
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, afterEach } from "vitest"
+import { __resetSurfaceAvailabilityForTests } from "../surface-availability"
 import { patchNodeData } from "@/lib/workflow-node"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -344,6 +345,53 @@ describe("seedanceRefQuoteRequest — Video to Video's Seedance edit lane", () =
   it("Seedance's edit lane with no clip wired asks nothing, as before (its route takes the edit)", () => {
     const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "720p" })
     expect(seedanceRefQuoteRequest(v, [v], [], undefined, true)).toBeUndefined()
+  })
+})
+
+// Where this environment switched the route on for a HappyWan model's edit (the availability answer's
+// `models.routeTaskTypes`), its edit is the route's like any routed run: the Run asks the server for
+// the run's own price, as admission holds it. The other model's edit, and every answer that switches
+// nothing on, keep the default-only request above.
+describe("seedanceRefQuoteRequest — a HappyWan edit switched onto the route here", () => {
+  afterEach(() => __resetSurfaceAvailabilityForTests(null))
+  const switchOn = (routeTaskTypes: Record<string, string[]>) => __resetSurfaceAvailabilityForTests({ nodes: [], models: [], routeTaskTypes })
+
+  it.each(["happywan", "happywan-prime"])("%s: the Run asks the server for the edit's own price; the other model's edit stays the default's", (provider) => {
+    const other = provider === "happywan" ? "happywan-prime" : "happywan"
+    const v2v = (model: string) => node("v2v", "video-to-video", { provider: model, v2vResolution: "720p", prompt: "make it winter" })
+    const ge = (model: string) => node("ge", "generate-video", { provider: model, duration: 10, resolution: "720p", referenceTaskType: "edit" })
+    const asked = (n: WorkflowNode, handle: string) => seedanceRefQuoteRequest(n, [upload, n], [edge("clip", n.id, handle)], undefined, true)
+    const before = { v2v: asked(v2v(provider), "video"), ge: asked(ge(provider), "videoReferences"), other: asked(v2v(other), "video"), unwired: seedanceRefQuoteRequest(v2v(provider), [v2v(provider)], [], undefined, true) }
+    expect(before.v2v).not.toHaveProperty("runQuote")
+
+    switchOn({ [provider]: ["edit"] })
+    const edit = asked(v2v(provider), "video")
+    expect(edit?.runQuote).toMatchObject({ type: "video-to-video", params: { provider } })
+    expect(edit?.routeService).toBeDefined()
+    const generated = asked(ge(provider), "videoReferences")
+    expect(generated?.runQuote).toMatchObject({ params: { provider, referenceTaskType: "edit", referenceVideoUrls: [CLIP] } })
+    expect(generated?.routeService).toBe("text-to-video")
+    // No clip wired yet: nothing is asked, as for any model whose route takes the edit.
+    expect(seedanceRefQuoteRequest(v2v(provider), [v2v(provider)], [], undefined, true)).toBeUndefined()
+    expect(before.unwired).toMatchObject({ unknownReferenceVideos: 1 })
+    // The other model's edit is the default-only request it was.
+    expect(asked(v2v(other), "video")).toEqual(before.other)
+    expect(before.ge).not.toHaveProperty("runQuote")
+  })
+
+  it("an answer that switches nothing on leaves every request as it was", () => {
+    const requests = () => ["happywan", "happywan-prime", "seedance-2-5"].flatMap((provider) => {
+      const v = node("v2v", "video-to-video", { provider, v2vResolution: "720p", prompt: "make it winter" })
+      const g = node("gv", "generate-video", { provider, duration: 10, resolution: "720p", referenceTaskType: "reference" })
+      return [
+        seedanceRefQuoteRequest(v, [upload, v], [edge("clip", "v2v", "video")], undefined, true),
+        seedanceRefQuoteRequest(v, [v], [], undefined, true),
+        seedanceRefQuoteRequest(g, [upload, g], [edge("clip", "gv", "videoReferences")], undefined, true),
+      ]
+    })
+    const none = requests()
+    switchOn({})
+    expect(requests()).toEqual(none)
   })
 })
 

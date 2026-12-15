@@ -520,7 +520,9 @@ describe("an admin-routed run", () => {
     expect(s.poll).toHaveBeenCalledWith("route-1", "task-7")
   })
 
-  it("saves NO default request on a routed record: an older host reading the same database has nothing to resend", async () => {
+  // A run charged at the platform's price saves its default request with the claim (its one retry on
+  // the default supplier sends it): lib/__tests__/alternate-route-retry.test.ts.
+  it("saves NO default request on the record of a run charged at the route's own price: nothing there is ever resent", async () => {
     service()
     const seen: Array<Record<string, unknown>> = []
     mocks.failWrite.when = (patch) => {

@@ -19,10 +19,13 @@ export type RoutedNodeEstimate = { kind: "route"; credits: number; alsoDefault?:
 /** A routed node's run, as its estimate reads it, and the price id its run is held under. */
 export type RoutedNodeEstimateArgs = RoutedRunEstimateArgs & { readonly priceId: string }
 
+/** Whether this environment switched the route on for a model's switchable task type (lib/video-route-task-type-switches.ts). */
+type Switches = (model: string, taskType: string) => boolean
+
 // The settings and route view are passed through as the caller holds them (typed loosely: this leaf imports no routing module).
 export interface RoutedNodeEstimators {
-  estimateRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown; view: unknown; fallsBackToDefault?: (model: string) => boolean }): RoutedNodeEstimate
-  listedRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown }): RoutedNodeEstimate
+  estimateRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown; view: unknown; fallsBackToDefault?: (model: string) => boolean; switches?: Switches }): RoutedNodeEstimate
+  listedRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown; switches?: Switches }): RoutedNodeEstimate
 }
 
 let registered: RoutedNodeEstimators | undefined

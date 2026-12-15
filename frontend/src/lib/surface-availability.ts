@@ -10,7 +10,7 @@ import {
 } from "@nodaro/shared/runtime-config"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { LLM_MODELS } from "@nodaro/shared/llm-models"
-import { parseRouteHiddenChoices, type RouteHiddenChoices } from "@nodaro/render-rules"
+import { parseRouteHiddenChoices, type RouteHiddenChoices, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { runtimeSurfaceProfile } from "./surface-profile"
 
 /**
@@ -69,6 +69,8 @@ let fetched: {
   modelModes: ReadonlySet<string>
   /** Per model, the values of each setting it is not offered right now (`models.hiddenChoices`, backend lib/route-choices.ts). */
   hiddenChoices: ReadonlyMap<string, RouteHiddenChoices>
+  /** Per model, the task types the alternate route is switched on to take here (`models.routeTaskTypes`, backend lib/video-route-task-type-switches.ts). */
+  routeTaskTypes: ReadonlyMap<string, ReadonlySet<string>>
   /** The longest clip of the models this deployment renders UGC Clip with (`models.ugcClipCeilingSec`); undefined when the answer names none. */
   ugcClipCeilingSec: number | undefined
   hiddenFromUsers: ReadonlySet<string>
@@ -193,7 +195,7 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
     }
     const json = (await res.json()) as {
       nodes?: { denied?: unknown; hiddenFromUsers?: unknown }
-      models?: { denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; ugcClipCeilingSec?: unknown }
+      models?: { denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; routeTaskTypes?: unknown; ugcClipCeilingSec?: unknown }
       webScrapeSources?: { denied?: unknown; hiddenFromUsers?: unknown }
       worlds?: unknown
     }
@@ -213,6 +215,8 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
       modelModes: toSet(json.models?.deniedModes),
       // A server that predates the field (or hides nothing) offers every choice.
       hiddenChoices: answerHiddenChoices(json.models?.hiddenChoices),
+      // A server that predates the field (or switches nothing on): every switch off.
+      routeTaskTypes: answerRouteTaskTypes(json.models?.routeTaskTypes),
       // A server that predates the field, or a deployment that names no UGC clip models: none.
       ugcClipCeilingSec: answerCeilingSec(json.models?.ugcClipCeilingSec),
       hiddenFromUsers: toSet(json.nodes?.hiddenFromUsers),
@@ -262,6 +266,18 @@ function answerHiddenChoices(value: unknown): ReadonlyMap<string, RouteHiddenCho
   return out
 }
 
+/** The answer's `models.routeTaskTypes`: each model's list of task types; an entry or a value it cannot read switches nothing on. */
+function answerRouteTaskTypes(value: unknown): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, ReadonlySet<string>>()
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return out
+  for (const [model, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!Array.isArray(raw)) continue
+    const types = raw.filter((t): t is string => typeof t === "string")
+    if (types.length > 0) out.set(model, new Set(types))
+  }
+  return out
+}
+
 /** A ceiling the answer gives: a positive, finite number of seconds; anything else is none. */
 function answerCeilingSec(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined
@@ -291,6 +307,8 @@ export function __resetSurfaceAvailabilityForTests(
     modelModes?: string[]
     /** `models.hiddenChoices`; defaults to none. */
     hiddenChoices?: Record<string, RouteHiddenChoices>
+    /** `models.routeTaskTypes`; defaults to none. */
+    routeTaskTypes?: Record<string, string[]>
     /** `models.ugcClipCeilingSec`; defaults to none. */
     ugcClipCeilingSec?: number
     hiddenFromUsers?: string[]
@@ -305,6 +323,7 @@ export function __resetSurfaceAvailabilityForTests(
         modelsRestricted: next.modelsRestricted ?? false,
         modelModes: new Set(next.modelModes ?? []),
         hiddenChoices: answerHiddenChoices(next.hiddenChoices ?? {}),
+        routeTaskTypes: answerRouteTaskTypes(next.routeTaskTypes ?? {}),
         ugcClipCeilingSec: answerCeilingSec(next.ugcClipCeilingSec),
         hiddenFromUsers: new Set(next.hiddenFromUsers ?? []),
         webScrapeSources: {
@@ -495,6 +514,21 @@ export function servedUgcClipCeilingSec(): number | undefined {
 export function routeHiddenChoicesOf(model: string | null | undefined): RouteHiddenChoices | null {
   if (!model || !fetched) return null
   return fetched.hiddenChoices.get(model) ?? null
+}
+
+/**
+ * This environment's switches for the task types the alternate route takes only
+ * where a switch says so (`models.routeTaskTypes`: HappyWan's and Prime's edit),
+ * as the shared rule reads them (`routeTakesReferenceTaskType`, @nodaro/render-rules).
+ * Every switch is off before the answer lands, after a failed read, from a
+ * server that predates the field, and where none is on: the quotes then read
+ * the rule as before, and the server stays the authority (its hold follows its
+ * own read of the switch). Readers that draw subscribe with `useSurfaceAvailability()`.
+ */
+export function routeTaskTypeSwitchesNow(): RouteTaskTypeSwitches {
+  const on = fetched?.routeTaskTypes
+  if (!on || on.size === 0) return () => false
+  return (model, taskType) => on.get(model)?.has(taskType) ?? false
 }
 
 /**

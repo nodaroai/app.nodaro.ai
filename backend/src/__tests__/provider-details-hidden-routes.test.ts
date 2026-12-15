@@ -22,6 +22,9 @@ const NOT_SERVED_WHERE_HIDDEN = [
   "PUT /v1/admin/video-route",
   "POST /v1/admin/video-route/revert",
   "PUT /v1/admin/video-route/factors",
+  // Its switches per environment (ee/routes/admin-video-route-switches.ts, registered with the page).
+  "GET /v1/admin/video-routes/switches",
+  "PUT /v1/admin/video-routes/switches",
   // The provider account's balance (ee/routes/admin-kie-credits.ts).
   "GET /v1/admin/kie-credits",
   // The credit audit: each charge against what the provider cost (admin-credit-audit.ts, admin-credit-audit-llm.ts).

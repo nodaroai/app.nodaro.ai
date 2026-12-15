@@ -41,6 +41,7 @@ import type { PluginAlternateRoutesService, PluginAlternateRouteRequest, PluginP
 import { ALTERNATE_ROUTE_JOB_TYPES, type AlternateRouteJobType } from "../../lib/alternate-route-request.js"
 import { priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
 import { routeTakesReferenceTaskType } from "@nodaro/render-rules"
+import { routeTaskTypeSwitchesHere } from "../../lib/video-route-task-type-switches.js"
 import { routedRequestTaskType } from "./video-route-request.js"
 import { markJobFailedDetailed } from "../../lib/job-failure.js"
 import { refundJobHoldsConfirmed } from "../../lib/credits-job-lifecycle.js"
@@ -185,11 +186,13 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
   const input = row.input_data ?? {}
   // A draft's full render follows its draft, whatever the policy says now.
   if (parsed.kind === "draft-finalize") return decidePlatformFinalize(service, args, parsed, held, { input, parent, jobType, userId: row.user_id ?? null, settings })
-  // A request whose reference task type the route does not take (HappyWan's edit) runs on the default
-  // provider whatever the routing says: the platform route is never asked for it (decided 2026-12-10).
+  // A request whose reference task type the route does not take (HappyWan's edit, where this
+  // environment's switch is off) runs on the default provider whatever the routing says: the
+  // platform route is never asked for it (decided 2026-12-10).
   const taskType = routedRequestTaskType({ jobType, model: parsed.model, input })
-  if (!routeTakesReferenceTaskType(parsed.model, taskType)) return null
-  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc, taskType) === "alternate") return null
+  const switches = await routeTaskTypeSwitchesHere([parsed.model])
+  if (!routeTakesReferenceTaskType(parsed.model, taskType, switches)) return null
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc, taskType, switches) === "alternate") return null
   // A draft is taken at the platform's price only by a service that binds its full render to the
   // supplier that made it (`platformRouteDrafts`): a route draft can then always be rendered at the
   // platform's price, or is refused, never stranded. Any other service never gets a draft, as before.

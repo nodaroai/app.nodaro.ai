@@ -97,6 +97,14 @@ export function routeCompletedAtOf(reported: { completedAt?: unknown }): { compl
   return typeof reported.completedAt === "string" ? { completedAt: reported.completedAt } : {}
 }
 
+/**
+ * The time the route's own record says a task finished, as the ledger keeps it: a time in the
+ * future is no finish time yet and is taken as now (a bill is never moved past every day checked).
+ */
+function completedAtOf(v: unknown): string | undefined {
+  return typeof v === "string" && Number.isFinite(Date.parse(v)) ? new Date(Math.min(Date.parse(v), Date.now())).toISOString() : undefined
+}
+
 /** The verified bill a done read reported ({@link verifiedTaskUsd}); null when it reported none. */
 export function verifiedReportedUsd(reported: { providerCostUsd?: number | null }): number | null {
   return billUsd(reported.providerCostUsd)
@@ -245,8 +253,7 @@ export function routeBillingAtOf(row: { detail?: unknown; outcome?: unknown; cre
 export async function recordRouteTask(jobId: string, send: number, ref: string | null, billedUsd: number | null | undefined, key = "", estimatedUsd?: number | null, basis?: RouteCostBasis, opts: { completedAt?: string } = {}): Promise<boolean> {
   const billed = billUsd(billedUsd)
   const estimated = finiteUsd(estimatedUsd)
-  // A time in the future is no finish time yet: it is taken as now (a bill is never moved past every day checked).
-  const completedAt = typeof opts.completedAt === "string" && Number.isFinite(Date.parse(opts.completedAt)) ? new Date(Math.min(Date.parse(opts.completedAt), Date.now())).toISOString() : undefined
+  const completedAt = completedAtOf(opts.completedAt)
   const write = async (): Promise<boolean> => {
     const at = new Date().toISOString()
     // With no bill: the row is written once and never over another (a bill already there is kept).
@@ -423,6 +430,78 @@ export async function recordRouteTaskOutcome(
       .eq("job_id", jobId).eq("kind", "task").eq("send", send).eq("key", key).is("billed_usd", null)
       .in("outcome", ["failed", "expired", "unresolved"]).select("id")
     return !error && Array.isArray(data) && data.length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Records a result the route delivered for send `send` AFTER the job had been
+ * sent on the default supplier instead (its one retry: lib/alternate-route.ts
+ * `claimRouteDelivery` answered "dropped"). That result is never delivered or
+ * charged to the person, so what the route billed for it is the platform's own
+ * cost — a second run paid for one delivered.
+ *
+ * It goes on the send's task row as a bill that is never a delivery: the row
+ * keeps how the send ended (`failed` / `expired`, read before the retry) or,
+ * with none recorded, is written `unresolved` (given up on). That is the shape
+ * a given-up send whose bill arrived later already has, which every cost
+ * report counts — the daily reconciliation (ee/billing/video-route-account.ts),
+ * the ledger's billed total and the loss rule (ee/billing/video-route-loss.ts)
+ * — and no settlement ever charges or reports as the route's delivery.
+ * `detail.lateResultDropped` says why it is there: who dropped it, when, and
+ * the bill the route reported (null: none).
+ *
+ * A bill already on the row is the route's first figure and is kept; a row
+ * already marked is left as it is; a delivered row (no outcome, or `done`) is
+ * never touched. Never throws: false when it could not be recorded (the
+ * caller's alert line then stays the only record).
+ */
+export async function recordDroppedRouteResult(
+  jobId: string,
+  send: number,
+  ref: string,
+  reported: { readonly providerCostUsd?: number | null; readonly estimatedCostUsd?: number | null; readonly costBasis?: unknown; readonly completedAt?: unknown },
+  by: "worker" | "recovery",
+): Promise<boolean> {
+  const billed = billUsd(reported.providerCostUsd)
+  const estimated = finiteUsd(reported.estimatedCostUsd)
+  const basis = routeCostBasisOf(reported) ?? "receipt"
+  const completedAt = completedAtOf(reported.completedAt)
+  const at = new Date().toISOString()
+  const mark = { at, by, reportedUsd: billed }
+  try {
+    // No row says how the send ended: one written given up on, with its bill and why.
+    const inserted = await ledger().insert({
+      job_id: jobId, env: getRuntimeEnv(), kind: "task", send, key: "", ref, billed_usd: billed, outcome: "unresolved",
+      ...(billed !== null ? { cost_basis: basis } : {}),
+      ...(estimated !== null ? { estimated_usd: estimated } : {}),
+      detail: { lateResultDropped: mark, ...(billed !== null ? { billedAt: at } : {}), ...(completedAt ? { completedAt } : {}) },
+      updated_at: at,
+    })
+    if (!inserted.error) return true
+    if (inserted.error.code !== "23505") return false
+    // The send's row is there: its bill and why go on it, a compare-and-set on its stamp (as `recordRouteTask`).
+    for (let cas = 0; cas < 4; cas++) {
+      const read = await ledger().select("id, ref, outcome, billed_usd, detail, updated_at").eq("job_id", jobId).eq("kind", "task").eq("send", send).eq("key", "").limit(1)
+      const row = ((read.data ?? []) as Array<Record<string, unknown>>)[0]
+      if (read.error || !row) return false
+      // A delivered send stays delivered, its bill the one a settlement reads.
+      if (deliveredTask({ outcome: outcomeOf(row.outcome) })) return false
+      const kept = detailOf(row.detail) ?? {}
+      if (kept.lateResultDropped !== undefined) return true
+      const billsNow = billed !== null && verifiedTaskUsd(row) === null
+      const { data, error } = await ledger().update({
+        ...(billsNow ? { billed_usd: billed, cost_basis: basis } : {}),
+        ...(estimated !== null ? { estimated_usd: estimated } : {}),
+        ...(typeof row.ref === "string" ? {} : { ref }),
+        detail: { ...kept, lateResultDropped: mark, ...(billsNow ? { billedAt: at } : {}), ...(completedAt && typeof kept.completedAt !== "string" ? { completedAt } : {}) },
+        updated_at: nextLedgerStamp(row.updated_at),
+      }).eq("id", row.id).eq("updated_at", row.updated_at).in("outcome", ["failed", "expired", "unresolved"]).select("id")
+      if (error) return false
+      if (Array.isArray(data) && data.length > 0) return true
+    }
+    return false
   } catch {
     return false
   }

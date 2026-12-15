@@ -28,6 +28,7 @@ import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { parseSeedanceRefQuoteKey, seedanceRefQuoteKey } from "@/lib/seedance-ref-quote"
 import { useNodeVideoPrice } from "../use-seedance-ref-price"
+import { __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
 
 const upload = { id: "clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "clip", url: "https://cdn.example/clip.mp4" } }
 const gv = { id: "gv", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "gv", provider: "seedance-2-5", duration: 8 } }
@@ -162,5 +163,24 @@ describe("useNodeVideoPrice", () => {
     expect(result.current).toEqual({ credits: undefined, creditsRange: undefined, runCredits: 0, quoted: true })
     // No other request stands in for it.
     expect(quote.keys.filter((k) => k !== undefined && k !== key)).toEqual([])
+  })
+})
+
+// A HappyWan edit switched onto the route in this environment (the availability answer's
+// `models.routeTaskTypes`) is quoted as the route's run: the node asks again when that answer lands
+// (the workflow store re-reads its nodes on every answer, use-workflow-store.ts).
+describe("useNodeVideoPrice — the route's switches arrive after the first paint", () => {
+  it("re-keys a HappyWan edit once the answer switches its edit onto the route", () => {
+    const edit = { id: "v2v", type: "video-to-video", position: { x: 0, y: 0 }, data: { label: "v2v", provider: "happywan", v2vResolution: "720p", prompt: "make it winter" } }
+    useWorkflowStore.setState({ nodes: [upload, edit] as never, edges: [{ id: "e", source: "clip", target: "v2v", sourceHandle: "video", targetHandle: "video" }] as never })
+    /** The node's own key, the last one asked (the hook also asks a fallback key, undefined here). */
+    const asked = () => quote.keys.filter((k): k is string => k !== undefined).at(-1)!
+    renderHook(() => useNodeVideoPrice("v2v", 0))
+    const first = asked()
+    expect(parseSeedanceRefQuoteKey(first)).not.toHaveProperty("runQuote")
+    act(() => __resetSurfaceAvailabilityForTests({ nodes: [], models: [], routeTaskTypes: { happywan: ["edit"] } }))
+    expect(parseSeedanceRefQuoteKey(asked())?.runQuote).toMatchObject({ type: "video-to-video", params: { provider: "happywan" } })
+    act(() => __resetSurfaceAvailabilityForTests(null))
+    expect(asked()).toBe(first)
   })
 })

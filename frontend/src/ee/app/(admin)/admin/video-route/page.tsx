@@ -16,6 +16,7 @@ import {
 import { type VideoRouteAccountDay, type VideoRouteChoice, type VideoRoutePolicy, type VideoRouteView } from "@/ee/lib/video-route-api"
 import { money, usd } from "./money"
 import { RoutePanelNotice } from "./route-panel-notice"
+import { RouteSwitchesSection } from "./route-switches-section"
 import { SpendDaysSection } from "./spend-days-section"
 
 /**
@@ -410,6 +411,8 @@ function VideoRouteScreen() {
           Revert all to default
         </Button>
       </div>
+
+      <RouteSwitchesSection />
 
       <section className="flex flex-col gap-2">
         <h2 className="font-medium">What the route took (last 7 days)</h2>

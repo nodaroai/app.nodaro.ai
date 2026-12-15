@@ -10,6 +10,7 @@
  *   PUT  /v1/admin/video-route           { policy }: save the whole policy (audit-logged)
  *   POST /v1/admin/video-route/revert    every model back on the default route (always allowed; audit-logged)
  *   PUT  /v1/admin/video-route/factors   { factors }: edit or reset the correction factors (audit-logged)
+ *   GET / PUT /v1/admin/video-routes/switches   the route's switches per environment (admin-video-route-switches.ts)
  *   POST /v1/admin/video-route/holds/:jobId   { decision, expectedChargedCredits }: confirm a held bill (charge in full), settle an unbilled run at its quote, or reject either (release, a recorded loss); audit-logged
  *
  * Settings belong to this environment. New jobs follow its selected supplier;
@@ -73,6 +74,7 @@ import { resolveRouteLedger } from "../../lib/video-route-resolve.js"
 import { videoRouteSchemaState } from "../../lib/video-route-schema.js"
 import { CONFIRM_ROUNDING_CREDITS } from "../billing/video-route-receipt.js"
 import { previewRoutedSettlement, recoverRoutedSettlement, RoutedSettleHeld } from "../billing/video-route-settlement.js"
+import { registerVideoRouteSwitchesRoutes } from "./admin-video-route-switches.js"
 
 const holdParams = z.strictObject({ jobId: z.string().uuid() })
 // `confirm`: charge a held bill in full. `quote`: charge an unbilled run at its quote. `reject`: release either.
@@ -438,6 +440,9 @@ export async function adminVideoRouteRoutes(app: FastifyInstance): Promise<void>
       return sendInternalError(reply, req, e, "Failed to save the video route price factors")
     }
   })
+
+  // The route's switches per environment: served with this page, never where provider details are hidden.
+  registerVideoRouteSwitchesRoutes(app)
 }
 
 /**

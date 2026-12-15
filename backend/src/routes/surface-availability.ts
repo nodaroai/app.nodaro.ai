@@ -13,6 +13,10 @@ import { viewerForUser } from "../lib/availability-viewer.js"
 import { routeChoicesNow } from "../lib/route-choices.js"
 import { registeredUgcClipCeilingSec } from "../lib/private-plugins/ugc-clip-ceiling-registry.js"
 
+/** The switched-on task types (loaded on first use, as route-choices.ts loads the settings): a read that fails names none. */
+const switchedOnHere = (): Promise<Record<string, string[]>> =>
+  import("../lib/video-route-task-type-switches.js").then((m) => m.routeTaskTypesSwitchedOnHere()).catch(() => ({}))
+
 /**
  * The EFFECTIVE node/model availability for this deployment (B5) — the
  * browser mirror of the three-layer funnel lib/surface-deny.ts resolves
@@ -67,11 +71,19 @@ import { registeredUgcClipCeilingSec } from "../lib/private-plugins/ugc-clip-cei
  * editor plans each UGC Clip at it, as the server's quote and listing do, so a
  * Trim, Loop, Combine Videos or Video SFX after one is quoted alike on both.
  * Present only when registered; absent, both plan at the catalog's longest clip.
+ *
+ * `models.routeTaskTypes` names, per model, the task types the alternate route
+ * is switched on to take in this environment, beyond those it always takes
+ * (`video_route_task_types`, lib/video-route-task-type-switches.ts: HappyWan's
+ * and Prime's edit): the editor's quotes read the shared rule
+ * (`routeTakesReferenceTaskType`) with these switches, so a switched-on edit is
+ * priced as the route's, as its run is held. Present only where one is on.
  */
 export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
   app.get("/v1/surface/availability", async (req, reply) => {
-    const [viewer, choices] = await Promise.all([viewerForUser(req.userId), routeChoicesNow()])
+    const [viewer, choices, switchedOn] = await Promise.all([viewerForUser(req.userId), routeChoicesNow(), switchedOnHere()])
     const hiddenChoices = Object.keys(choices.byModel).length > 0 ? { hiddenChoices: choices.byModel } : {}
+    const routeTaskTypes = Object.keys(switchedOn).length > 0 ? { routeTaskTypes: switchedOn } : {}
     const ugcClipCeilingSec = registeredUgcClipCeilingSec()
     const ugcCeiling = ugcClipCeilingSec !== undefined ? { ugcClipCeilingSec } : {}
     return reply.header("Cache-Control", "private, no-store").send({
@@ -79,7 +91,7 @@ export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
         denied: effectiveDeniedNodeTypes(viewer),
         hiddenFromUsers: viewer.admin ? nodesHiddenFromUsers() : [],
       },
-      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices, ...ugcCeiling },
+      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices, ...routeTaskTypes, ...ugcCeiling },
       webScrapeSources: {
         denied: effectiveDeniedWebScrapeSources(viewer),
         hiddenFromUsers: viewer.admin ? webScrapeSourcesHiddenFromUsers() : [],

@@ -8,7 +8,9 @@ vi.mock("../supabase.js", () => ({
     return { update: () => chain, upsert: h.upsert }
   } },
 }))
-const { decideRouteSettleHold, holdRouteSettle, isRoutedJobRow, patchRouteSettle, recordRouteStartRef, recordRouteSettle, recordRouteTask, routeBillingAtOf, routeCostBasisOf, verifiedReportedUsd, verifiedTaskUsd } = await import("../video-route-ledger.js")
+const { decideRouteSettleHold, deliveredTask, holdRouteSettle, isRoutedJobRow, patchRouteSettle, readRouteLedger, recordDroppedRouteResult, recordRouteStartRef, recordRouteSettle, recordRouteTask, routeBillingAtOf, routeCostBasisOf, verifiedReportedUsd, verifiedTaskUsd } = await import("../video-route-ledger.js")
+const { ledgerBilledUsd, routeLossOf } = await import("../../ee/billing/video-route-loss.js")
+const { ledgerTasksBilledBetween } = await import("../../ee/billing/video-route-account.js")
 const { getRuntimeEnv } = await import("../runtime-env.js")
 const { createFakeTables } = await import("../../ee/billing/__tests__/helpers/fake-tables.js")
 beforeEach(() => {
@@ -281,5 +283,86 @@ describe("the settle row's kept detail", () => {
     const rejected = settleRow(row({ state: "retry", decision: "rejected" }), { insertError: { code: "23505", message: "duplicate" } })
     expect(await holdRouteSettle("job", { credits: 1500, billedUsd: 3, quotedUsd: 0.2, note: "15x" })).toBe(false)
     expect(rejected.row).toMatchObject({ state: "retry", decision: "rejected" })
+  })
+})
+
+describe("a route's late result, dropped after its job was sent on the default supplier", () => {
+  const at = "2026-12-14T10:00:00.000+00:00"
+  const reported = { providerCostUsd: 0.6, estimatedCostUsd: 0.5, costBasis: "receipt" as const }
+  const ledgerOf = (rows: Array<Record<string, unknown>>) => {
+    const db = createFakeTables({ video_route_ledger: rows })
+    h.table = () => db.client.from("video_route_ledger")
+    return db
+  }
+  const startRow = { id: 1, job_id: "job", env: getRuntimeEnv(), kind: "start", send: 1, key: "", ref: "task-9", created_at: at, updated_at: at }
+  const endedRow = (outcome: string, extra: Record<string, unknown> = {}) => ({ id: 2, job_id: "job", env: getRuntimeEnv(), kind: "task", send: 1, key: "", ref: "task-9", billed_usd: null, outcome, detail: null, created_at: at, updated_at: at, ...extra })
+
+  it("goes on the send's task row as a bill that is never a delivery: how the send ended is kept, with the bill and why", async () => {
+    const db = ledgerOf([startRow, endedRow("expired")])
+    expect(await recordDroppedRouteResult("job", 1, "task-9", reported, "worker")).toBe(true)
+    const row = db.rows("video_route_ledger", { kind: "task" })[0]!
+    expect(row).toMatchObject({ outcome: "expired", billed_usd: 0.6, cost_basis: "receipt", estimated_usd: 0.5 })
+    expect(row.detail).toMatchObject({ lateResultDropped: { by: "worker", reportedUsd: 0.6, at: expect.any(String) }, billedAt: expect.any(String) })
+    // The day it counts on: the read that brought its bill (the send was read as ended before).
+    expect(routeBillingAtOf(row)).toBe((row.detail as Record<string, unknown>).billedAt)
+    const ledger = await readRouteLedger("job")
+    expect(ledger.tasks).toEqual([expect.objectContaining({ send: 1, outcome: "expired", billedUsd: 0.6 })])
+    expect(deliveredTask(ledger.tasks[0]!)).toBe(false)
+    expect(ledger.unresolvedStarts).toEqual([])
+  })
+
+  it("with no row saying how the send ended: written given up on (unresolved), billed, with why; its start is no longer open", async () => {
+    const db = ledgerOf([startRow])
+    expect(await recordDroppedRouteResult("job", 1, "task-9", reported, "recovery")).toBe(true)
+    const row = db.rows("video_route_ledger", { kind: "task" })[0]!
+    expect(row).toMatchObject({ outcome: "unresolved", billed_usd: 0.6, cost_basis: "receipt", ref: "task-9" })
+    expect(row.detail).toMatchObject({ lateResultDropped: { by: "recovery", reportedUsd: 0.6 }, billedAt: expect.any(String) })
+    const ledger = await readRouteLedger("job")
+    expect(deliveredTask(ledger.tasks[0]!)).toBe(false)
+    expect(ledger.unresolvedStarts).toEqual([])
+  })
+
+  it("every cost report counts it: the account's daily reconciliation, the ledger's billed total and the loss rule; the settlement report still says the default supplier delivered", async () => {
+    ledgerOf([startRow, endedRow("failed")])
+    await recordDroppedRouteResult("job", 1, "task-9", reported, "worker")
+    const ledger = await readRouteLedger("job")
+    expect(ledgerBilledUsd(ledger)).toBe(0.6)
+    expect(routeLossOf(ledger, "delivered", 0.5)).toMatchObject({ usd: 0.6, unbilled: false })
+    // What `reportPlatformSettled` reports as the route's delivery: none.
+    expect(ledger.tasks.filter(deliveredTask)).toEqual([])
+    const day = await ledgerTasksBilledBetween(new Date(Date.now() - 60_000), new Date(Date.now() + 60_000))
+    expect(day).toEqual([expect.objectContaining({ jobId: "job", billedUsd: 0.6, outcome: "failed" })])
+  })
+
+  it("never over a delivered send, never a second bill, and a second record of the same result changes nothing", async () => {
+    const delivered = ledgerOf([startRow, endedRow("done", { outcome: null, billed_usd: 0.4 })])
+    expect(await recordDroppedRouteResult("job", 1, "task-9", reported, "worker")).toBe(false)
+    expect(delivered.rows("video_route_ledger", { kind: "task" })[0]).toMatchObject({ outcome: null, billed_usd: 0.4, detail: null })
+
+    const billed = ledgerOf([startRow, endedRow("expired", { billed_usd: 0.3, cost_basis: "receipt" })])
+    expect(await recordDroppedRouteResult("job", 1, "task-9", reported, "worker")).toBe(true)
+    const row = () => billed.rows("video_route_ledger", { kind: "task" })[0]!
+    // A bill already on the row is the route's first figure: kept, with why it is there.
+    expect(row()).toMatchObject({ billed_usd: 0.3, outcome: "expired" })
+    expect(row().detail).toMatchObject({ lateResultDropped: { reportedUsd: 0.6 } })
+    expect(row().detail).not.toHaveProperty("billedAt")
+    const first = structuredClone(row())
+    expect(await recordDroppedRouteResult("job", 1, "task-9", { providerCostUsd: 0.9 }, "recovery")).toBe(true)
+    expect(row()).toEqual(first)
+  })
+
+  it("no bill reported: its estimate and why are kept, never a bill", async () => {
+    const db = ledgerOf([startRow, endedRow("expired")])
+    expect(await recordDroppedRouteResult("job", 1, "task-9", { estimatedCostUsd: 0.5 }, "worker")).toBe(true)
+    const row = db.rows("video_route_ledger", { kind: "task" })[0]!
+    expect(row).toMatchObject({ billed_usd: null, estimated_usd: 0.5, outcome: "expired" })
+    expect(row.detail).toMatchObject({ lateResultDropped: { reportedUsd: null } })
+    expect(row.detail).not.toHaveProperty("billedAt")
+  })
+
+  it("a write that fails says so (never throws): the alert line stays the record", async () => {
+    const db = ledgerOf([startRow])
+    db.failNextWrite("video_route_ledger")
+    expect(await recordDroppedRouteResult("job", 1, "task-9", reported, "worker")).toBe(false)
   })
 })

@@ -298,6 +298,20 @@ export interface AppSettings {
   video_route_price_factors?: VideoRoutePriceFactors
   /** What each environment's route lists, as its API published it (lib/alternate-route-prices.ts). Raw; read per environment. */
   video_route_listing?: unknown
+  /**
+   * The environments where the alternate route takes each switchable model and
+   * task type ({@link VIDEO_ROUTE_TASK_TYPES_KEY}). Raw: read, and judged, only
+   * by `videoRouteTakesTaskTypeHere` (lib/video-route-task-types.ts). Absent =
+   * never saved: the route takes none of them anywhere.
+   */
+  video_route_task_types?: unknown
+  /**
+   * The environments where a routed run that failed is sent once more on the
+   * default supplier ({@link VIDEO_ROUTE_RETRY_KEY}). Raw: read, and judged,
+   * only by `videoRouteRetryHere` (lib/video-route-retry.ts). Absent = never
+   * saved: it runs nowhere.
+   */
+  video_route_retry?: unknown
   /** The content check's settings for this environment (content-check-settings.ts). No row: everything off. */
   content_check_settings: ContentCheckSettings
   /** Whether a hook of any environment sharing this database was ever saved in a mode that sends answered texts (CONTENT_CHECK_REPLACEMENTS_KEY, or such a mode in any environment's row now). Absent: never. */
@@ -316,6 +330,17 @@ export interface AppSettings {
  * otherwise filed under an unknown lane in the admin numbers.
  */
 export const METERED_SWEEP_RETURN_UNKNOWN_COST_KEY = "metered_sweep_return_unknown_cost"
+
+/**
+ * The alternate route's switch per model and task type: `{ [model]: { [taskType]:
+ * { environments: string[] } } }`, one row every environment on the database
+ * reads, each for its own name. Kept here, not in its reader's module, so this
+ * file imports nothing that imports it back.
+ */
+export const VIDEO_ROUTE_TASK_TYPES_KEY = "video_route_task_types"
+
+/** The retry on the default supplier of a failed routed run: `{ environments: string[] }`, read like the row above. */
+export const VIDEO_ROUTE_RETRY_KEY = "video_route_retry"
 
 /**
  * Whether the live sweep returns a cost-unknown metered hold at its cap: the
@@ -577,6 +602,14 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === "video_route_listing") {
       settings.video_route_listing = row.value
+      continue
+    }
+    if (row.key === VIDEO_ROUTE_TASK_TYPES_KEY) {
+      settings.video_route_task_types = row.value
+      continue
+    }
+    if (row.key === VIDEO_ROUTE_RETRY_KEY) {
+      settings.video_route_retry = row.value
       continue
     }
     if (row.key === videoRoutePriceFactorsKey()) {

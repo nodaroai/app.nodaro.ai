@@ -32,7 +32,7 @@
  * service, or one without `routeChoices`, nothing is read and nothing is hidden;
  * a member that throws or answers anything else says nothing of that model.
  */
-import { parseRouteHiddenChoices, routeTakesReferenceTaskType, type RouteChoiceSetting, type RouteHiddenChoices } from "@nodaro/render-rules"
+import { VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, parseRouteHiddenChoices, routeTakesReferenceTaskType, type RouteChoiceSetting, type RouteHiddenChoices, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { hasCredits } from "./config.js"
 import { getPluginServices, pluginServicesLoaded } from "./private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "./private-plugins/types.js"
@@ -124,18 +124,19 @@ export function publishedRouteChoices(raw: unknown, env = getRuntimeEnv()): Read
 /**
  * `hidden` without what a request the route never takes asks (decided
  * 2026-12-10): a reference task type the model's route does not take
- * (`routeTakesReferenceTaskType`, @nodaro/render-rules — HappyWan's `edit`)
- * runs on the default provider whatever the routing says, so the route's
- * answer cannot hide it, nor the mode it makes (`v2v`, an edit's mode,
- * `routeChoiceMode`). Null when nothing is left. Pure.
+ * (`routeTakesReferenceTaskType`, @nodaro/render-rules — HappyWan's `edit`,
+ * where this environment's switch is off) runs on the default provider
+ * whatever the routing says, so the route's answer cannot hide it, nor the
+ * mode it makes (`v2v`, an edit's mode, `routeChoiceMode`). Null when nothing
+ * is left. Pure: `switches` is read by the caller.
  */
-function withoutDefaultOnlyRequests(model: string, hidden: RouteHiddenChoices | null): RouteHiddenChoices | null {
+function withoutDefaultOnlyRequests(model: string, hidden: RouteHiddenChoices | null, switches?: RouteTaskTypeSwitches): RouteHiddenChoices | null {
   if (!hidden) return null
   const out: Partial<Record<RouteChoiceSetting, readonly string[]>> = {}
   for (const setting of Object.keys(hidden) as RouteChoiceSetting[]) {
     const values = (hidden[setting] ?? []).filter((v) => {
-      if (setting === "referenceTaskType") return routeTakesReferenceTaskType(model, v)
-      if (setting === "mode" && v === "v2v") return routeTakesReferenceTaskType(model, "edit")
+      if (setting === "referenceTaskType") return routeTakesReferenceTaskType(model, v, switches)
+      if (setting === "mode" && v === "v2v") return routeTakesReferenceTaskType(model, "edit", switches)
       return true
     })
     if (values.length > 0) out[setting] = values
@@ -143,14 +144,18 @@ function withoutDefaultOnlyRequests(model: string, hidden: RouteHiddenChoices | 
   return Object.keys(out).length > 0 ? out : null
 }
 
-/** The view over a set of answers. Pure. */
-export function routeChoicesFrom(answers: Readonly<Record<string, RouteModelChoices>>): RouteChoicesNow {
+/**
+ * The view over a set of answers. Pure. `switches`: this environment's
+ * switches of the route's switchable task types (`routeTaskTypeSwitchesHere`);
+ * absent, every switch off.
+ */
+export function routeChoicesFrom(answers: Readonly<Record<string, RouteModelChoices>>, switches?: RouteTaskTypeSwitches): RouteChoicesNow {
   if (Object.keys(answers).length === 0) return NOTHING_SAID
   const answerOf = (model: string) => (Object.hasOwn(answers, model) ? answers[model] : undefined)
   // Hidden whenever the model is answered for: the answer names only what no path can serve.
   const byModel: Record<string, RouteHiddenChoices> = {}
   for (const model of Object.keys(answers)) {
-    const hidden = withoutDefaultOnlyRequests(model, answers[model]!.cannotServe)
+    const hidden = withoutDefaultOnlyRequests(model, answers[model]!.cannotServe, switches)
     if (hidden) byModel[model] = hidden
   }
   const hiddenFor = (model: string): RouteHiddenChoices | null => (Object.hasOwn(byModel, model) ? byModel[model]! : null)
@@ -198,6 +203,18 @@ export function routeChoicesSnapshot(): Readonly<Record<string, RouteModelChoice
 }
 
 /**
+ * This environment's switches of the switchable task types of the models
+ * `answers` names; nothing read (and the settings reader never loaded) when
+ * none of them has one.
+ */
+async function switchesFor(answers: Readonly<Record<string, RouteModelChoices>>): Promise<RouteTaskTypeSwitches | undefined> {
+  const models = Object.keys(answers)
+  if (!VIDEO_ROUTE_SWITCHABLE_TASK_TYPES.some((p) => models.includes(p.model))) return undefined
+  const { routeTaskTypeSwitchesHere } = await import("./video-route-task-type-switches.js")
+  return routeTaskTypeSwitchesHere(models)
+}
+
+/**
  * THE choices hidden right now, and which models fall back to the default
  * provider (see the module's comment). Never throws. Community / Business:
  * nothing, nothing read. A process with the plugins: its route service's
@@ -212,10 +229,11 @@ export async function routeChoicesNow(): Promise<RouteChoicesNow> {
       if (!service || typeof service.routeChoices !== "function") return NOTHING_SAID
       const answers = serviceAnswers(service)
       publishWhenChanged(answers)
-      return routeChoicesFrom(answers)
+      return routeChoicesFrom(answers, await switchesFor(answers))
     }
     const settings = await appSettings()
-    return routeChoicesFrom(publishedRouteChoices(settings.video_route_listing))
+    const answers = publishedRouteChoices(settings.video_route_listing)
+    return routeChoicesFrom(answers, await switchesFor(answers))
   } catch (err) {
     console.warn(`[route-choices] the hidden choices could not be read; nothing is hidden: ${err instanceof Error ? err.message : String(err)}`)
     return NOTHING_SAID

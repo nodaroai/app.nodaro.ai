@@ -1,15 +1,15 @@
-import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
+import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
-import { routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType } from "@nodaro/render-rules"
+import { routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
 import { buildKling4Request } from "../../providers/kie/kling4.js"
 import { buildGeminiOmni12RequestWith, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12Resolution } from "../../providers/kie/gemini-omni-12-request.js"
 import { buildGrokVideo15Request } from "../../providers/kie/grok-video-15.js"
 import { buildMinimaxH3Body, MINIMAX_H3_DEFAULT_DURATION_SEC } from "../../providers/kie/minimax-h3-request.js"
-import { geminiOmni12RoutedBody, grokVideo15RoutedBody, happywanRoutedBody, kling4RoutedBody, wan3RoutedBody } from "../../providers/kie/routed-bodies.js"
+import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RequestRoutedBody } from "../../providers/kie/routed-bodies.js"
 import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/kie/routed-media.js"
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
@@ -60,15 +60,17 @@ export function routedRequestTaskType(args: { jobType: string; model: string; in
 /**
  * Whether the route takes a request by the reference task type its input
  * declares (`routedRequestTaskType`, `routeTakesReferenceTaskType`): a type
- * it does not take (HappyWan's edit) runs on the default provider whatever
- * the routing says (decided 2026-12-10). The ONE gate admission and its quote
- * ask of a job's stored input, and the workflow estimates ask of the input the
- * run will write (the executor's own stamp on the clips they enumerate), so a
- * type the run drops for its media (an Edit with no clip wired) is routed on
- * all of them alike.
+ * it does not take (HappyWan's edit, where this environment's switch is off)
+ * runs on the default provider whatever the routing says (decided 2026-12-10).
+ * The ONE gate admission and its quote ask of a job's stored input, and the
+ * workflow estimates ask of the input the run will write (the executor's own
+ * stamp on the clips they enumerate), so a type the run drops for its media
+ * (an Edit with no clip wired) is routed on all of them alike. `switches`:
+ * this environment's switches of the route's switchable task types
+ * (`routeTaskTypeSwitchesHere`); none handed in is every switch off.
  */
-export function routeTakesRequestTaskType(args: { jobType: string; model: string; input: Record<string, unknown> }): boolean {
-  return routeTakesReferenceTaskType(args.model, routedRequestTaskType(args))
+export function routeTakesRequestTaskType(args: { jobType: string; model: string; input: Record<string, unknown> }, switches?: RouteTaskTypeSwitches): boolean {
+  return routeTakesReferenceTaskType(args.model, routedRequestTaskType(args), switches)
 }
 
 /**
@@ -320,11 +322,11 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
         ...(req.generateAudio !== undefined ? { audio: { sound: req.generateAudio } } : {}),
         omitSeed: true,
         // A declared task type is built as `runWan3` builds it: HappyWan's extension is
-        // sent as one. An edit is never admitted to the route: it runs on the default
-        // provider only (decided 2026-12-10).
+        // sent as one, and so is an edit, which is admitted to the route only where this
+        // environment's switch takes it (`routeSwitchableTaskTypes`, @nodaro/render-rules).
         ...(req.referenceTaskType ? { referenceTaskType: req.referenceTaskType } : {}),
       })
-      return isHappyWanProvider(req.model) ? happywanRoutedBody(input) : wan3RoutedBody(input)
+      return wan3RequestRoutedBody(req.model, input)
     }
     if (isKling4RunnerProvider(req.model)) {
       const { model, input } = buildKling4Request({

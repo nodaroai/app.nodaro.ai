@@ -34,6 +34,11 @@ vi.mock("@/lib/node-registry.js", () => ({
 /** Whether this install can run Nodaro Video Upscale's Transparent mode (`models.deniedModes`): on unless a test turns it off. */
 const transparent = vi.hoisted(() => ({ available: true }))
 vi.mock("@/lib/nodaro-transparent-available.js", () => ({ nodaroTransparentAvailable: () => transparent.available }))
+/** The pairs this environment switched the alternate route on for (`video_route_task_types`): none unless a test switches one on. */
+const switches = vi.hoisted(() => ({ on: new Set<string>() }))
+vi.mock("@/lib/video-route-task-types.js", () => ({
+  videoRouteTakesTaskTypeHere: async (model: string, taskType: string) => switches.on.has(`${model}:${taskType}`),
+}))
 // surfaceGateOpen() must be true for the profile case below.
 vi.mock("@/lib/config.js", () => ({
   config: { EDITION: "cloud" },
@@ -83,6 +88,7 @@ afterEach(async () => {
   __resetSurfaceProfileCacheForTests()
   __resetModelSwitchForTests()
   transparent.available = true
+  switches.on = new Set()
   clearUgcClipCeiling()
 })
 
@@ -149,6 +155,16 @@ describe("GET /v1/surface/availability", () => {
     const id = Object.keys(MODEL_CATALOG).find((m) => MODEL_CATALOG[m]!.kind === "video" && Math.max(0, ...(MODEL_CATALOG[m]!.durations ?? [])) === 30)!
     expect(adoptUgcClipModels({ clipModels: () => [id] })).toBe(30)
     for (const who of [USER, ADMIN]) expect((await get(who)).json().models.ugcClipCeilingSec).toBe(30)
+  })
+
+  // The editor prices a run the alternate route takes only where it is switched on (HappyWan's edit) as
+  // the route's: it is told the switches' answer here, never the rule or the row.
+  it("names the task types the alternate route is switched on to take here, for anyone, only where one is", async () => {
+    for (const who of [USER, ADMIN]) expect((await get(who)).json().models).not.toHaveProperty("routeTaskTypes")
+    switches.on = new Set(["happywan:edit"])
+    for (const who of [USER, ADMIN]) expect((await get(who)).json().models.routeTaskTypes).toEqual({ happywan: ["edit"] })
+    switches.on = new Set(["happywan:edit", "happywan-prime:edit"])
+    expect((await get(USER)).json().models.routeTaskTypes).toEqual({ happywan: ["edit"], "happywan-prime": ["edit"] })
   })
 
   it("says whether the deployment restricts models — never for a switched-off row alone", async () => {

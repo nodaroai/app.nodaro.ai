@@ -66,6 +66,7 @@ import { buildNodeRefMap } from "@/lib/node-refs"
 import { expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
 import { resolveNodeInputs } from "@/components/editor/workflow-editor/node-input-resolver"
 import { seedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
+import { routeTaskTypeSwitchesNow } from "@/lib/surface-availability"
 import { sendsReferenceVideo } from "@/lib/audio-reference-handles"
 
 export { SEEDANCE_REF_QUOTE_PREFIX, seedanceRefQuoteKey, isSeedanceRefQuoteKey, parseSeedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
@@ -100,11 +101,13 @@ function asksServerWithoutClips(provider: string | undefined): boolean {
  * The Video to Video edit lane's model (a node that stores none runs the
  * default) when the route takes no edit of it (`routeTakesReferenceTaskType`:
  * HappyWan, HappyWan Prime), so its edit runs on the default provider whatever
- * the routing says (decided 2026-12-10); undefined for any other model.
+ * the routing says (decided 2026-12-10); undefined for any other model, and for
+ * one whose edit this environment switched onto the route (the availability
+ * answer's `models.routeTaskTypes`, `routeTaskTypeSwitchesNow`).
  */
 function editOnDefaultProvider(stored: unknown): string | undefined {
   const provider = videoToVideoProviderOf(stored)
-  return isSeedanceVideoEditProvider(provider) && isRoutableVideoModel(provider) && !routeTakesReferenceTaskType(provider, SEEDANCE_VIDEO_EDIT_TASK_TYPE)
+  return isSeedanceVideoEditProvider(provider) && isRoutableVideoModel(provider) && !routeTakesReferenceTaskType(provider, SEEDANCE_VIDEO_EDIT_TASK_TYPE, routeTaskTypeSwitchesNow())
     ? provider
     : undefined
 }
@@ -208,11 +211,12 @@ export function seedanceRefQuoteRequest(
   // always declares): that one runs on the default provider whatever the routing says, so it is
   // priced at its own price, never quoted on the route (decided 2026-12-10). A generation node's type
   // is read as its run resolves it on the wired clips (`seedanceTaskTypeAsRun`): an Edit with no clip
-  // to edit declares nothing, and that run is the route's like any generation.
+  // to edit declares nothing, and that run is the route's like any generation. An edit this
+  // environment switched onto the route (`routeTaskTypeSwitchesNow`) is asked of the server like one.
   const runTaskType = isGeneration
     ? seedanceTaskTypeAsRun({ provider, duration, data, referenceVideoSec: wiredReferenceVideoSec(node.id, nodes, rawEdges, rerunIds) }).taskType
     : SEEDANCE_VIDEO_EDIT_TASK_TYPE
-  const routable = isRoutableVideoModel(provider) && routeTakesReferenceTaskType(provider, runTaskType)
+  const routable = isRoutableVideoModel(provider) && routeTakesReferenceTaskType(provider, runTaskType, routeTaskTypeSwitchesNow())
   if (!billsClips && !(forRun && routable)) return undefined
 
   // Resolve only the wires whose clip is already what the run will send.

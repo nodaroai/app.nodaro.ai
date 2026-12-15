@@ -5009,6 +5009,17 @@ export interface PluginCapabilities {
   /** `tk.adminVideoRoute`: a plugin's admin screen may read and change the per-model routing choices. */
   readonly adminVideoRoute?: boolean
   /**
+   * The host decides per environment whether the alternate route takes a
+   * switchable task type of a model (an `edit` of a HappyWan model): its
+   * settings row `video_route_task_types` lists, per model and task type, the
+   * environments where it does (lib/video-route-task-types.ts). It states only
+   * that this host has the switch: with no row, or this environment not
+   * listed, every such run stays on the default supplier. A router treats
+   * such a task type as routable only where this is true. False (or absent):
+   * an older host, which never sends one down the route.
+   */
+  readonly videoRouteTaskTypes?: boolean
+  /**
    * `tk.adminPricing` exists where credits exist (`PluginAdminPricingToolkit`):
    * the price list, its markups and the offers on sale, read and saved as the
    * admin's pricing pages do. False (or absent): an older host, with no such

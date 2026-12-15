@@ -21,7 +21,11 @@ vi.mock("@/lib/admin-check.js", () => ({
   checkIsAdmin: vi.fn().mockResolvedValue(true),
 }))
 
-vi.mock("@/lib/app-settings.js", () => ({ invalidateSettingsCache: vi.fn() }))
+// The setting keys are the real ones (the route refuses the video route's switches by key).
+vi.mock("@/lib/app-settings.js", async (orig) => {
+  const { VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY } = await orig<typeof import("@/lib/app-settings.js")>()
+  return { invalidateSettingsCache: vi.fn(), VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY }
+})
 
 vi.mock("@/ee/middleware/require-admin.js", async () => {
   const { checkIsAdmin } = await import("@/lib/admin-check.js")

@@ -7,9 +7,11 @@ import { hasAdmin } from "@/lib/edition"
 import {
   decideVideoRouteHold,
   fetchVideoRoute,
+  fetchVideoRouteSwitches,
   revertVideoRoutePolicy,
   saveVideoRouteFactors,
   saveVideoRoutePolicy,
+  saveVideoRouteSwitches,
   VideoRouteRefused,
   type VideoRouteView,
 } from "@/ee/lib/video-route-api"
@@ -38,3 +40,20 @@ export const useSaveVideoRoutePolicy = () => useVideoRouteMutation(saveVideoRout
 export const useRevertVideoRoutePolicy = () => useVideoRouteMutation((_: void) => revertVideoRoutePolicy())
 export const useSaveVideoRouteFactors = () => useVideoRouteMutation(saveVideoRouteFactors)
 export const useDecideVideoRouteHold = () => useVideoRouteMutation(decideVideoRouteHold)
+
+/** The route's switches per environment (GET/PUT /v1/admin/video-routes/switches): a save answers the view as saved. */
+export const VIDEO_ROUTE_SWITCHES_KEY = ["admin", "video-routes", "switches"] as const
+
+export function useVideoRouteSwitches() {
+  return useQuery({ queryKey: VIDEO_ROUTE_SWITCHES_KEY, queryFn: fetchVideoRouteSwitches, enabled: hasAdmin(), staleTime: 30_000 })
+}
+
+export function useSaveVideoRouteSwitches() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: saveVideoRouteSwitches,
+    onSuccess: (view) => qc.setQueryData(VIDEO_ROUTE_SWITCHES_KEY, view),
+    // A refused save shows the switches as they are saved now.
+    onError: () => void qc.invalidateQueries({ queryKey: VIDEO_ROUTE_SWITCHES_KEY }),
+  })
+}

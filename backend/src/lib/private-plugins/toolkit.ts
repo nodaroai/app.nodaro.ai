@@ -1957,6 +1957,9 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   platformRunReports: true,
   // `tk.adminVideoRoute`: the per-model routing choices, read and changed with the admin page's rules.
   adminVideoRoute: true,
+  // The alternate route's switch per model, task type and environment (lib/video-route-task-types.ts): this host has
+  // it. With no `video_route_task_types` row it takes no switchable task type anywhere.
+  videoRouteTaskTypes: true,
   // tk.adminPricing (where credits exist): the price list, its markups and the offers on sale (ee/billing/admin-pricing.ts).
   adminPricing: true,
   // tk.operatorAlerts: a plugin files an internal alert in the admin's list, deduplicated by key (ee/billing/video-route-alerts.ts).

@@ -16,9 +16,11 @@ vi.mock("@/lib/admin-check.js", () => ({
   checkIsAdmin: vi.fn().mockResolvedValue(true),
 }))
 
-vi.mock("@/lib/app-settings.js", () => ({
-  invalidateSettingsCache: vi.fn(),
-}))
+// The setting keys are the real ones (the route refuses the video route's switches by key).
+vi.mock("@/lib/app-settings.js", async (orig) => {
+  const { VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY } = await orig<typeof import("@/lib/app-settings.js")>()
+  return { invalidateSettingsCache: vi.fn(), VIDEO_ROUTE_RETRY_KEY, VIDEO_ROUTE_TASK_TYPES_KEY }
+})
 
 // We need to mock require-admin properly - it imports checkIsAdmin
 vi.mock("@/ee/middleware/require-admin.js", async () => {
@@ -283,6 +285,20 @@ describe("PUT /v1/admin/settings/cost_shortfall_auto_pause_enabled", () => {
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().error.message).toContain("cost_shortfall_auto_pause_enabled")
+  })
+})
+
+describe("PUT /v1/admin/settings — the video route's switches have their own route", () => {
+  // A whole row with one malformed entry reads as never saved (every switch off), so the rows are
+  // written only by the route that validates them against the switchable pairs.
+  it.each(["video_route_task_types", "video_route_retry"])("refuses %s and names the switches route", async (key) => {
+    const res = await app.inject({
+      method: "PUT", url: `/v1/admin/settings/${key}`,
+      payload: { value: { environments: ["staging"] }, userId: "admin-1" },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toContain("/v1/admin/video-routes/switches")
+    expect(supabase.from).not.toHaveBeenCalled()
   })
 })
 

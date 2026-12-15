@@ -219,6 +219,7 @@ import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { anyModelRouted } from "../../lib/video-route-policy.js"
 import { routeListingSource } from "../../lib/alternate-route-prices.js"
 import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.js"
+import { routeTaskTypeSwitchesForEveryModel } from "../../lib/video-route-task-type-switches.js"
 import { hiddenRouteChoiceGraphRefusal } from "../../lib/route-choice-refusal.js"
 import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
 import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits } from "./seedance-ref-video-estimate.js"
@@ -4353,6 +4354,9 @@ export async function getChargedPriceTable(): Promise<ChargedPriceTable> {
   if (!estimators) return { ...table, unrouted: chargedPriceTableFrom(rows, settings, editPlanPerMinute) }
   const { estimateRoutedNode, listedRoutedNode } = estimators
   const view = routed.view
+  // This environment's switches (a HappyWan edit the route takes only where it is switched on),
+  // read once here and handed to each node's sync estimate, as admission reads them for its run.
+  const switches = await routeTaskTypeSwitchesForEveryModel()
   return {
     ...table,
     unrouted: chargedPriceTableFrom(rows, settings, editPlanPerMinute),
@@ -4361,8 +4365,8 @@ export async function getChargedPriceTable(): Promise<ChargedPriceTable> {
     // admission keeps it on the default route, the published listing (the safe figure)
     // where it routes — never the default per-second rate of a routed model.
     routedNode: pluginServicesLoaded()
-      ? (args: Parameters<NonNullable<ChargedPriceTable["routedNode"]>>[0]) => estimateRoutedNode({ ...args, settings, view, fallsBackToDefault: choices.fallsBackToDefault })
-      : (args: Parameters<NonNullable<ChargedPriceTable["routedNode"]>>[0]) => listedRoutedNode({ ...args, settings }),
+      ? (args: Parameters<NonNullable<ChargedPriceTable["routedNode"]>>[0]) => estimateRoutedNode({ ...args, settings, view, fallsBackToDefault: choices.fallsBackToDefault, switches })
+      : (args: Parameters<NonNullable<ChargedPriceTable["routedNode"]>>[0]) => listedRoutedNode({ ...args, settings, switches }),
   }
 }
 

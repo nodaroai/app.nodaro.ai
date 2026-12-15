@@ -280,6 +280,21 @@ write. HappyWan and HappyWan Prime name `reference` and Extend Video's
 `extend`, never `edit`, so an edit on either runs on the default provider
 while their generations and extensions route (decided 2026-12-10).
 
+A deployment can switch the route on for such an edit, per environment. An
+entry names the types its route takes only where a switch says so apart
+(`routeSwitchableTaskTypes`; HappyWan's and HappyWan Prime's `edit`), and
+Admin → Video route, "Switches per environment", lists for each the
+environments whose route takes it (the `video_route_task_types` setting; an
+environment is known by its own name, and one that names none is listed
+nowhere). Where an environment is listed, such a request is the route's like
+any type its entry names; everywhere else, including every environment while
+nothing is saved, it runs on the default provider as above. Every reader
+above asks the same rule with the environment's switch, and so does the
+editor's own quote, told the switches that are on by `models.routeTaskTypes`
+of `GET /v1/surface/availability`; the routed send asks it once more just
+before it goes out, and a run switched off since its admission goes to the
+default provider (one priced on the route fails, its credits returned).
+
 A followed extend also stores its provider task (decided 2026-12-10), where
 the deployment setting `EXTEND_VIDEO_STORES_TASK` is on (off by default: the
 release that reads a stored task ships first, and the writers are turned on
@@ -562,6 +577,41 @@ since, or the prepared request has a setting the route cannot carry) goes to
 the default provider at the same price, provided nothing of that send was
 claimed on the route yet; after a claim it fails and is refunded, never sent
 twice. The ask also carries `chargedCredits`, the credits the run is held for.
+
+### Sent once more on the default provider
+
+A platform-priced run that the route accepted and then ended with no result
+can be sent once more on the default provider, where a deployment has switched
+that on for its environment (the `video_route_retry` setting, Admin → Video
+route, "Switches per environment"). While nothing is saved every environment is
+off, and every such run ends as before: failed, its credits returned. The ends
+it covers are the route's own: a start refused twice, a start that got no
+answer or no task reference, a task that failed or expired, and a model still
+at capacity after its tries. A refusal of the run's content, a run charged at
+the route's own price and a run of an environment the switch does not list are
+never sent again, and neither is a run that carries the person's request to
+stop. Today only a run that stops between its segments records that request: a
+Stop on any other run whose task is on the route lets the task finish, so a
+failure of that task is still sent again. The retry sends the default
+request saved with the route's claim, under the same job and the same hold,
+and is charged as a default-provider run; the default send's own check (its
+routing and its cost) decides it like any other default send, and is asked the
+same question by the worker and by the recovery.
+
+Each send takes exactly one decision, in one compare-and-set on the row as it
+was read (`retryRoutedRunOnDefault` and `claimRouteDelivery`,
+`lib/alternate-route.ts`): the retry, or the route's delivery of a result.
+Whichever lands first holds, for the worker and the recovery alike, so a job
+is never retried twice, nor both retried and delivered. A route result read
+after the retry is a late one: dropped, never delivered or charged to the
+person, and recorded on the route's ledger as the platform's own cost
+(`recordDroppedRouteResult`, `lib/video-route-ledger.ts`). A send claimed for
+delivery that never finished, its task then read ended, is failed and refunded
+as before, only while the row still holds that task; a delivery whose decision
+cannot be written is left for a later look up to the age bound, then failed and
+refunded. The recovery sends only the two plain generation lanes again
+(image-to-video and text-to-video, which it can deliver); a lane that finishes
+its clip in its own handler is sent again by its worker only.
 
 A plugin's own admin screen may read and change the saved per-model routing
 choices through `tk.adminVideoRoute` (`ee/billing/video-route-admin-model.ts`),

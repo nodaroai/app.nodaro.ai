@@ -91,7 +91,7 @@ import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
 import { applyMinimaxH3Params, minimaxH3TaskModel } from "./minimax-h3-request.js"
-import { geminiOmni12RoutedBody, grokVideo15RoutedBody, happywanRoutedBody, kling4RoutedBody, wan3RoutedBody } from "./routed-bodies.js"
+import { defaultSendGateBody, geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RequestRoutedBody } from "./routed-bodies.js"
 import { join } from "node:path"
 import { longRenderPollAttempts } from "./long-render.js"
 import { readFile } from "node:fs/promises"
@@ -1664,7 +1664,8 @@ async function runGeminiOmni12(
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, geminiOmni12RoutedBody(sendBody))
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, modelConfig.model, sendBody))
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
@@ -1715,8 +1716,8 @@ async function runGeminiOmni12(
  *
  * The alternate route may run the prepared request instead (`takeRoute`, as on
  * every routed send), built from the same body in the route request's words
- * (`wan3RoutedBody`, `happywanRoutedBody`); the default request below is
- * unchanged.
+ * (`wan3RequestRoutedBody`); the default request below is unchanged, and its
+ * gate is handed the view the recovery's resend hands it (`defaultSendGateBody`).
  *
  * HappyWan takes an automatic length (`duration: -1`, the model picks it, held
  * at the longest), sent as asked; its cost is the output at the longest until
@@ -1794,7 +1795,6 @@ async function runWan3(
   const tierCostUsd = (isHappyWanProvider(modelKey)
     ? happywanSendCostUsd(modelKey, resolution, sendOutputSec(modelKey, input) ?? snapped, referenceSec)
     : wan3SendCostUsd(modelKey, resolution, snapped, referenceSec)) ?? modelConfig.cost
-  const routedBodyOf = isHappyWanProvider(modelKey) ? happywanRoutedBody : wan3RoutedBody
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
@@ -1805,13 +1805,16 @@ async function runWan3(
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
-    routedBody: async () => routedBodyOf(input),
+    routedBody: async () => wan3RequestRoutedBody(modelKey, input),
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, routedBodyOf(sendBody), wan3Facts)
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, modelConfig.model, sendBody), wan3Facts)
+  // Polled on its model's budget with the clips' measured lengths: an edit (`reference_task_type: "edit"`,
+  // `duration: -1`) renders its source's length, so it is sized on that clip, not on the model's longest.
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), videoTaskAttemptBudget(modelKey, sendBody, options), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2092,7 +2095,8 @@ async function runKling4(
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, sendBody))
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, model, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
     model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
@@ -2223,7 +2227,8 @@ async function runGrokVideo15(
   })
   if ("result" in route) return route.result
   const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(sendBody))
+  // The gate's view of the body (`defaultSendGateBody`): the one the recovery's resend of a saved default request hands it too.
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, modelConfig.model, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     modelConfig.model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },

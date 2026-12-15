@@ -107,10 +107,11 @@ describe("HappyWan's render budget", () => {
     }
   })
 
-  it.each(["happywan", "happywan-prime"])("%s: an Auto run and an edit (duration -1) are polled as the model's longest clip, 45 s", (model) => {
+  it.each(["happywan", "happywan-prime"])("%s: an Auto run (duration -1) is polled as the model's longest clip, 45 s", (model) => {
     const longest = polledMs(model, { resolution: "1080P", duration: 45 })
     expect(polledMs(model, { resolution: "1080P", duration: -1 })).toBe(longest)
-    expect(polledMs(model, { resolution: "1080P", duration: -1, aspect_ratio: "adaptive", reference_task_type: "edit" })).toBe(longest)
+    // A reference run at Auto is not an edit.
+    expect(polledMs(model, { resolution: "1080P", duration: -1, reference_task_type: "reference" })).toBe(longest)
   })
 
   it.each(["happywan", "happywan-prime"])("%s: a short run keeps the standard ceiling and kind", (model) => {
@@ -128,6 +129,235 @@ describe("HappyWan's render budget", () => {
 
   it("the reconcile threshold of a long render is past the longest poll plus a stored preview's encode", () => {
     expect(STALE_THRESHOLD_MS["kie-long-video"] - polledMs("happywan", { resolution: "1080P", duration: 45 })).toBeGreaterThanOrEqual(30 * 60_000)
+  })
+})
+
+/**
+ * A HappyWan edit (a Video to Video edit: the request declares
+ * `reference_task_type: "edit"` and sends `duration: -1`, the clip's own
+ * length) renders far slower than a generation of the same length. Measured
+ * edits: 4 to 6 s clips took 5.6 to 19.9 min, a 40 s clip 29.9 min (regular);
+ * a 6 s clip 5.1 min (Prime). An edit waits what it waited before edits had a
+ * curve of their own, or 1.5 times the longest render measured for its length
+ * if that is longer (flat up to 6 s, straight to 40 s and on the same slope
+ * past it; Prime's measures are the regular ones scaled by its 6 s edit,
+ * 5.1 / 19.9), never past the long kind's staleness threshold less the 30
+ * minutes the reconcile keeps to deliver a late finish.
+ */
+describe("HappyWan's edit budget", () => {
+  const MIN = 60_000
+  /** What the reconcile keeps after the longest poll: the window to deliver a late finish before the job is failed and refunded. */
+  const RECOVERY_WINDOW_MS = 30 * MIN
+  const CAP_MS = STALE_THRESHOLD_MS["kie-long-video"] - RECOVERY_WINDOW_MS
+  /** The longest wait the poll grid gives at or under `ms`. */
+  const gridUnder = (ms: number) => {
+    let attempts = 0
+    while (waitedMs(attempts + 1) <= ms) attempts++
+    return waitedMs(attempts)
+  }
+  const polledMs = (model: string, input: Record<string, unknown>) => waitedMs(longRenderPollAttempts(model, input, MAX_POLL_ATTEMPTS_VIDEO))
+  /** The longest regular edit measured for `sec` of clip, in ms. */
+  const regularMeasuredMs = (sec: number) => (sec <= 6 ? 19.9 * MIN : 19.9 * MIN + (sec - 6) * (10 * MIN / 34))
+  const measuredMs = (model: string, sec: number) => (model === "happywan" ? regularMeasuredMs(sec) : regularMeasuredMs(sec) * (5.1 / 19.9))
+  /** The edit's body as HappyWan's request carries it, with the clip's length known (or not) to the poll. */
+  const editInput = { resolution: "1080P", duration: -1, aspect_ratio: "adaptive", reference_task_type: "edit" }
+  const editPolledMs = (model: string, clipSec: number | undefined) =>
+    waitedMs(longRenderPollAttempts(model, editInput, MAX_POLL_ATTEMPTS_VIDEO, clipSec === undefined ? {} : { referenceVideoSec: [clipSec] }))
+
+  /**
+   * What each HappyWan edit waited before edits had a curve of their own, read
+   * from long-render.ts before the change (both models had the same budget):
+   * by how the edit is declared, then by `duration` (rows: -1, 0, 6, 15, 30,
+   * 40, 45, none sent), then by the clip lengths the poll was told (columns:
+   * none, 6, 20, 40, 45, unknown). `reference_task_type` (HappyWan's own
+   * request) was not read as an edit then; the routed key and the edit
+   * context were.
+   */
+  const DURATIONS = [-1, 0, 6, 15, 30, 40, 45, undefined] as const
+  const CLIPS = [undefined, [6], [20], [40], [45], [null]] as const
+  const MARKERS: Record<string, { input: Record<string, unknown>; ctx: { edit?: boolean } }> = {
+    reference_task_type: { input: { reference_task_type: "edit" }, ctx: {} },
+    omni_reference_task_type: { input: { omni_reference_task_type: "edit" }, ctx: {} },
+    "edit context": { input: {}, ctx: { edit: true } },
+  }
+  const A = 1_802_000
+  const S = 1_132_000
+  const READ_AS_EDIT = [[A, S, S, 1_602_000, A, A], [A, S, S, 1_602_000, A, A], [S, S, S, S, S, S], [S, S, S, S, S, S], Array(6).fill(1_202_000), Array(6).fill(1_602_000), Array(6).fill(A), [S, S, S, S, S, S]]
+  const BEFORE: Record<string, number[][]> = {
+    reference_task_type: [Array(6).fill(A), Array(6).fill(A), Array(6).fill(S), Array(6).fill(S), Array(6).fill(1_202_000), Array(6).fill(1_602_000), Array(6).fill(A), Array(6).fill(S)],
+    omni_reference_task_type: READ_AS_EDIT,
+    "edit context": READ_AS_EDIT,
+  }
+  const everyEdit = function* () {
+    for (const model of ["happywan", "happywan-prime"]) {
+      for (const [marker, { input: mark, ctx }] of Object.entries(MARKERS)) {
+        for (const [di, duration] of DURATIONS.entries()) {
+          for (const [ci, clips] of CLIPS.entries()) {
+            const input = { resolution: "1080P", ...(duration === undefined ? {} : { duration }), ...mark }
+            const context = { ...ctx, ...(clips === undefined ? {} : { referenceVideoSec: [...clips] }) }
+            yield { key: `${model} | ${marker} | duration ${String(duration)} | clips ${clips === undefined ? "none" : String(clips[0])}`, model, input, context, before: BEFORE[marker]![di]![ci]! }
+          }
+        }
+      }
+    }
+  }
+
+  it("no edit of either model waits less than it did before, at any length, clip or declaration", () => {
+    let compared = 0
+    for (const { key, model, input, context, before } of everyEdit()) {
+      expect(waitedMs(longRenderPollAttempts(model, input, MAX_POLL_ATTEMPTS_VIDEO, context)), key).toBeGreaterThanOrEqual(before)
+      compared += 1
+    }
+    expect(compared).toBe(288)
+  })
+
+  it("every edit of either model leaves the reconcile 30 minutes after its poll to deliver a late finish", () => {
+    for (const { key, model, input, context } of everyEdit()) {
+      expect(STALE_THRESHOLD_MS["kie-long-video"] - waitedMs(longRenderPollAttempts(model, input, MAX_POLL_ATTEMPTS_VIDEO, context)), key).toBeGreaterThanOrEqual(30 * 60_000)
+    }
+    for (const model of ["happywan", "happywan-prime"]) {
+      for (let sec = 1; sec <= 45; sec++) expect(STALE_THRESHOLD_MS["kie-long-video"] - editPolledMs(model, sec), `${model} ${sec} s`).toBeGreaterThanOrEqual(30 * 60_000)
+    }
+  })
+
+  it("the edit is read under the key HappyWan's request carries (`reference_task_type`), and under the routed body's", () => {
+    // Read as an edit, a 40 s clip is polled on the edit curve, past a generation of the model's longest clip.
+    expect(editPolledMs("happywan", 40)).toBeGreaterThan(polledMs("happywan", { resolution: "1080P", duration: -1 }))
+    const routedKey = { resolution: "1080P", duration: -1, omni_reference_task_type: "edit" }
+    expect(waitedMs(longRenderPollAttempts("happywan", routedKey, MAX_POLL_ATTEMPTS_VIDEO, { referenceVideoSec: [40] }))).toBe(editPolledMs("happywan", 40))
+  })
+
+  it("HappyWan: a 6 s edit waits what it waits today (30 min), a 40 s and a 45 s edit 44.87 min", () => {
+    expect(editPolledMs("happywan", 6)).toBe(1_802_000)
+    expect(editPolledMs("happywan", 40)).toBe(2_692_000)
+    expect(editPolledMs("happywan", 45)).toBe(2_692_000)
+    expect(editPolledMs("happywan", 45)).toBe(gridUnder(CAP_MS))
+  })
+
+  it("HappyWan Prime: a 6 s and a 45 s edit wait what they wait today (30 min)", () => {
+    expect(editPolledMs("happywan-prime", 6)).toBe(1_802_000)
+    expect(editPolledMs("happywan-prime", 45)).toBe(1_802_000)
+  })
+
+  it.each(["happywan", "happywan-prime"])("%s: no edit of 1 to 45 s is cut off before 1.5 × the longest render measured for its length, up to the cap", (model) => {
+    // Every measured render (up to 40 s) is inside the cap.
+    expect(1.5 * measuredMs(model, 40)).toBeLessThanOrEqual(CAP_MS)
+    for (let sec = 1; sec <= 45; sec++) {
+      for (const clip of [sec, sec - 0.4]) {
+        // Fractional clip lengths are sized on the next whole second.
+        const full = 1.5 * measuredMs(model, clip)
+        expect(editPolledMs(model, clip), `${clip} s`).toBeGreaterThanOrEqual(full <= CAP_MS ? full : gridUnder(CAP_MS))
+      }
+    }
+  })
+
+  it.each(["happywan", "happywan-prime"])("%s: an edit is never polled for less than a generation of the same length", (model) => {
+    for (let sec = 1; sec <= 45; sec++) expect(editPolledMs(model, sec), `${sec} s`).toBeGreaterThanOrEqual(polledMs(model, { resolution: "1080P", duration: sec }))
+  })
+
+  it.each(["happywan", "happywan-prime"])("%s: an edit whose clip length is unknown is sized as the model's longest clip, 45 s", (model) => {
+    expect(editPolledMs(model, undefined)).toBe(editPolledMs(model, 45))
+    expect(waitedMs(longRenderPollAttempts(model, editInput, MAX_POLL_ATTEMPTS_VIDEO, { referenceVideoSec: [null] }))).toBe(editPolledMs(model, 45))
+  })
+
+  it("an edit is recorded as a long render", () => {
+    for (const model of ["happywan", "happywan-prime"]) expect(providerKindForVideoModel(model, { resolution: "1080p", duration: -1 })).toBe("kie-long-video")
+  })
+
+  it("every budget's longest edit poll is below the long kind's staleness threshold", () => {
+    for (const key of videoKeys) {
+      if (!kieRenderBudget(key)) continue
+      const longest = longRenderPollAttempts(key, { resolution: "4k", dynamic_range: "hdr", duration: -1, reference_task_type: "edit" }, MAX_POLL_ATTEMPTS_VIDEO, { edit: true })
+      expect(STALE_THRESHOLD_MS["kie-long-video"], key).toBeGreaterThan(waitedMs(longest))
+    }
+  })
+})
+
+/**
+ * Every wait that is not a HappyWan edit is what it was before the edit had a
+ * budget of its own, to the millisecond: read from long-render.ts before the
+ * change, across the models with a budget (and two without), sizes, lengths,
+ * task types and edit contexts. Entries not listed waited the standard
+ * ceiling (1 132 000 ms); long renders not listed were not long.
+ */
+describe("every wait but a HappyWan edit's is unchanged", () => {
+  const INPUTS: Record<string, Record<string, unknown>> = {
+    fourK15: { resolution: "4k", duration: 15 },
+    fourKEditOmni: { resolution: "4k", duration: -1, omni_reference_task_type: "edit" },
+    hdr10: { resolution: "1080p", dynamic_range: "hdr", duration: 10 },
+    p1080x30: { resolution: "1080p", duration: 30 },
+    p1080x45: { resolution: "1080P", duration: 45 },
+    p1080auto: { resolution: "1080p", duration: -1 },
+    p720ref10: { resolution: "720p", duration: 10, reference_task_type: "reference" },
+    p720extend8: { resolution: "720p", duration: 8, reference_task_type: "extend" },
+    p480x5: { resolution: "480p", duration: 5 },
+    none: {},
+    // HappyWan's edit key, on every model: no budget without an edit curve reads it.
+    p1080autoRefEdit: { resolution: "1080p", duration: -1, reference_task_type: "edit" },
+    fourKAutoRefEdit: { resolution: "4k", duration: -1, reference_task_type: "edit" },
+  }
+  const CONTEXTS: Record<string, { referenceVideoSec?: number[]; edit?: boolean }> = {
+    none: {}, clip6: { referenceVideoSec: [6] }, clip6edit: { referenceVideoSec: [6], edit: true }, clip40edit: { referenceVideoSec: [40], edit: true },
+  }
+  const MODELS = ["seedance-2-5", "kling-4", "kling-4-keyframes", "magi-2", "happywan", "happywan-prime", "wan-3", "seedance-2"]
+  const BEFORE: Record<string, number> = {
+    "seedance-2-5|fourK15|none": 1682000, "seedance-2-5|fourK15|clip6": 1682000, "seedance-2-5|fourK15|clip6edit": 1682000, "seedance-2-5|fourK15|clip40edit": 1682000,
+    "seedance-2-5|fourKEditOmni|none": 3362000, "seedance-2-5|fourKEditOmni|clip40edit": 3362000,
+    "kling-4|fourK15|none": 1352000, "kling-4|fourK15|clip6": 1352000, "kling-4|fourK15|clip6edit": 1352000, "kling-4|fourK15|clip40edit": 1352000,
+    "kling-4|fourKEditOmni|none": 2702000, "kling-4|fourKEditOmni|clip40edit": 2702000,
+    "kling-4-keyframes|fourK15|none": 1352000, "kling-4-keyframes|fourK15|clip6": 1352000, "kling-4-keyframes|fourK15|clip6edit": 1352000, "kling-4-keyframes|fourK15|clip40edit": 1352000,
+    "kling-4-keyframes|fourKEditOmni|none": 2702000, "kling-4-keyframes|fourKEditOmni|clip40edit": 2702000,
+    "magi-2|fourK15|none": 1382000, "magi-2|fourK15|clip6": 1382000, "magi-2|fourK15|clip6edit": 1382000, "magi-2|fourK15|clip40edit": 1382000,
+    "magi-2|fourKEditOmni|none": 2762000, "magi-2|fourKEditOmni|clip40edit": 2762000,
+    "magi-2|p1080x30|none": 2762000, "magi-2|p1080x30|clip6": 2762000, "magi-2|p1080x30|clip6edit": 2762000, "magi-2|p1080x30|clip40edit": 2762000,
+    "magi-2|p1080x45|none": 4142000, "magi-2|p1080x45|clip6": 4142000, "magi-2|p1080x45|clip6edit": 4142000, "magi-2|p1080x45|clip40edit": 4142000,
+    "magi-2|p1080auto|none": 2762000, "magi-2|p1080auto|clip6": 2762000, "magi-2|p1080auto|clip40edit": 2762000,
+    "happywan|fourKEditOmni|none": 1802000, "happywan|fourKEditOmni|clip40edit": 1602000,
+    "happywan|p1080x30|none": 1202000, "happywan|p1080x30|clip6": 1202000, "happywan|p1080x30|clip6edit": 1202000, "happywan|p1080x30|clip40edit": 1202000,
+    "happywan|p1080x45|none": 1802000, "happywan|p1080x45|clip6": 1802000, "happywan|p1080x45|clip6edit": 1802000, "happywan|p1080x45|clip40edit": 1802000,
+    "happywan|p1080auto|none": 1802000, "happywan|p1080auto|clip6": 1802000, "happywan|p1080auto|clip40edit": 1602000,
+    "happywan-prime|fourKEditOmni|none": 1802000, "happywan-prime|fourKEditOmni|clip40edit": 1602000,
+    "happywan-prime|p1080x30|none": 1202000, "happywan-prime|p1080x30|clip6": 1202000, "happywan-prime|p1080x30|clip6edit": 1202000, "happywan-prime|p1080x30|clip40edit": 1202000,
+    "happywan-prime|p1080x45|none": 1802000, "happywan-prime|p1080x45|clip6": 1802000, "happywan-prime|p1080x45|clip6edit": 1802000, "happywan-prime|p1080x45|clip40edit": 1802000,
+    "happywan-prime|p1080auto|none": 1802000, "happywan-prime|p1080auto|clip6": 1802000, "happywan-prime|p1080auto|clip40edit": 1602000,
+    "seedance-2-5|fourKAutoRefEdit|none": 3362000, "seedance-2-5|fourKAutoRefEdit|clip6": 3362000, "seedance-2-5|fourKAutoRefEdit|clip40edit": 3362000,
+    "kling-4|fourKAutoRefEdit|none": 2702000, "kling-4|fourKAutoRefEdit|clip6": 2702000, "kling-4|fourKAutoRefEdit|clip40edit": 2702000,
+    "kling-4-keyframes|fourKAutoRefEdit|none": 2702000, "kling-4-keyframes|fourKAutoRefEdit|clip6": 2702000, "kling-4-keyframes|fourKAutoRefEdit|clip40edit": 2702000,
+    "magi-2|p1080autoRefEdit|none": 2762000, "magi-2|p1080autoRefEdit|clip6": 2762000, "magi-2|p1080autoRefEdit|clip40edit": 2762000,
+    "magi-2|fourKAutoRefEdit|none": 2762000, "magi-2|fourKAutoRefEdit|clip6": 2762000, "magi-2|fourKAutoRefEdit|clip40edit": 2762000,
+  }
+  const LONG_BEFORE = new Set([
+    ...["seedance-2-5", "kling-4", "kling-4-keyframes"].flatMap((m) => ["-1", "5", "15", "29", "30", "45", "undefined"].map((d) => `${m}|4k|${d}`)),
+    ...["magi-2"].flatMap((m) => ["-1", "15", "29", "30", "45"].flatMap((d) => ["480p", "1080p", "4k"].map((r) => `${m}|${r}|${d}`))),
+    ...["happywan", "happywan-prime"].flatMap((m) => ["-1", "29", "30", "45"].flatMap((d) => ["480p", "1080p", "4k"].map((r) => `${m}|${r}|${d}`))),
+  ])
+  const isHappyWanEdit = (model: string, input: Record<string, unknown>, ctx: { edit?: boolean }) =>
+    model.startsWith("happywan") && (ctx.edit === true || input.omni_reference_task_type === "edit" || input.reference_task_type === "edit")
+
+  it("each model's wait, at every size, length, task type and context that is not a HappyWan edit", () => {
+    let compared = 0
+    for (const model of MODELS) {
+      for (const [ik, input] of Object.entries(INPUTS)) {
+        for (const [ck, ctx] of Object.entries(CONTEXTS)) {
+          if (isHappyWanEdit(model, input, ctx)) continue
+          const key = `${model}|${ik}|${ck}`
+          expect(waitedMs(longRenderPollAttempts(model, input, MAX_POLL_ATTEMPTS_VIDEO, ctx)), key).toBe(BEFORE[key] ?? 1_132_000)
+          compared += 1
+        }
+      }
+    }
+    expect(compared).toBe(324)
+  })
+
+  it("which runs are recorded as long renders", () => {
+    for (const model of MODELS) {
+      for (const d of [-1, 5, 15, 29, 30, 45, undefined]) {
+        for (const r of ["480p", "1080p", "4k"]) {
+          const key = `${model}|${r}|${String(d)}`
+          expect(isLongKieVideoRender(model, r, d, "sdr"), key).toBe(LONG_BEFORE.has(key))
+        }
+      }
+    }
   })
 })
 

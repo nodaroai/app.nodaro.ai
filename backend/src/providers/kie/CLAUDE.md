@@ -607,18 +607,32 @@ holds except:
   output is held at `min(ceil(clip) + 1, 45)` s plus the clip's input row and
   charged at the delivered whole seconds (capped at the hold, an `[ALERT]`
   past it) plus the same input row (`refVideoRunRendersRequestedLength` is
-  false for a listed edit). **An edit runs on the default provider only,
-  whatever the model's saved routing says** (decided 2026-12-10, until an
-  edit has been measured on the alternate route): the routable entry lists
-  `reference` and `extend` in `routeTakesReferenceTaskTypes`, never `edit`
-  (`video-routes.ts`, `routeTakesReferenceTaskType`), so the run's
-  admission, the platform's price, `/v1/quote`, the reference-video
-  estimates, the workflow estimates and the route's hidden choices all treat
-  it as the default's — exclusive or supplier-following routing included,
-  never a refusal — and the default send's gate never asks the route about it
-  (`askedVerdict`). It is held and charged at its own rows as above, and a
-  source that cannot be read takes the worst-case default hold. Taking edits
-  on the route later is one entry in that list.
+  false for a listed edit). **An edit runs on the default provider unless the
+  environment's edit switch is on** (decided 2026-12-10; the switch since
+  2026-12-14): the routable entry lists `reference` and `extend` in
+  `routeTakesReferenceTaskTypes`, never `edit`. `edit` is a switchable task
+  type (`isRouteSwitchableTaskType`): the route takes it only for a model
+  whose kept row `video_route_task_types` lists the run's environment
+  (Admin → Video route → Switches per environment,
+  `GET`/`PUT /v1/admin/video-routes/switches`). One rule answers both,
+  `routeTakesReferenceTaskType(model, taskType, switches)` (`video-routes.ts`),
+  read on the server through `videoRouteTakesTaskTypeHere`
+  (`lib/video-route-task-types.ts`) and in the editor through
+  `GET /v1/surface/availability` `models.routeTaskTypes`. With no row (every
+  environment until one is ticked) the run's admission, the platform's price,
+  `/v1/quote`, the reference-video estimates, the workflow estimates and the
+  route's hidden choices all treat an edit as the default's — exclusive or
+  supplier-following routing included, never a refusal — and the default
+  send's gate never asks the route about it (`askedVerdict`). A routed send
+  asks the switch again before it starts (`runRoutedSend`): switched off
+  since its admission, a platform-priced edit steps aside to the default
+  provider and one charged at the route's own price fails, refunded. Tick an
+  environment only once it runs an engine package build that takes HappyWan
+  edits on the route; before that, ticking it hides HappyWan edits in the
+  editor and refuses them. An edit is held and charged at its own rows as
+  above wherever it runs, and a source that cannot be read takes the
+  worst-case default hold. Its wait on the default provider follows its edit
+  curve up to `EDIT_WAIT_CAP_MS` (`HAPPYWAN_RENDER_BUDGET` in `models.ts`).
 - **Extend Video** (`happywan-extend` / `happywan-prime-extend`, decided
   2026-12-10): Seedance 2.5's tail recipe (`TAIL_RECIPES`): the source's last
   10 s as Video1, `reference_task_type: "extend"` with `aspect_ratio:

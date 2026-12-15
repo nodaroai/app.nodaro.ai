@@ -22,6 +22,11 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.routeChoices).toBe(true)
   })
 
+  it("advertises that this host decides per environment which task types the alternate route takes (lib/video-route-task-types.ts)", () => {
+    // It states only that the switch exists: with no `video_route_task_types` row every edit stays on the default supplier.
+    expect(buildToolkit().capabilities?.videoRouteTaskTypes).toBe(true)
+  })
+
   it("advertises mix-audio ducking", () => {
     expect(buildToolkit().capabilities?.mixAudioDuck).toBe(true)
   })
