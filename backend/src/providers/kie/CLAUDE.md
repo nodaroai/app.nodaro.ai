@@ -1504,6 +1504,15 @@ Six SKUs on the standard `createTask` lane. Flare and Sunburst are billed by
   at 18 rather than run as 16. A workflow run sends its first 16 (the
   assembler's reference cap, then `maxInputImages`), so a saved graph keeps
   running.
+- **A very large input picture fails a 4K edit** on Flare and Sunburst: `[400]
+  Invalid image file or unsupported format`, about a minute in, uncharged.
+  Measured 2026-12-14 on Sunburst with one picture, only its size changed:
+  5910x8865 and 5461x8192 failed (the first as a 1.9 MB file too: pixels, not
+  bytes), 2730x4096 rendered; the 5910x8865 one rendered at 1K and failed on
+  Flare at 4K. So both edit ids declare `maxInputImageSide: 4096` (`models.ts`)
+  and every input picture past it is sent as a copy scaled down to it, shape
+  kept, on both lanes (`inputImageSideCap`, `image.ts`). Not with a mask: the
+  mask is drawn to the picture's own size. Raise the cap only with a run.
 - All six 2.6 models send an explicit field list (`inputFields` in `models.ts`):
   their schemas are `additionalProperties: false`, and a worker passes along
   whatever a node carries. A new setting joins the list with the feature.

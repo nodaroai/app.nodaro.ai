@@ -264,6 +264,15 @@ function applyFlux3KleinResolution(provider: string, input: Record<string, unkno
 
 /** The resolution value on the wire, wherever `applyResolutionParam` put it. */
 /**
+ * The cap on an input picture's longer side for this model (`maxInputImageSide`).
+ * None while the request carries a mask: a mask is drawn to the picture's own
+ * size, and scaling the picture would move it under the mask.
+ */
+function inputImageSideCap(modelConfig: KieModelConfig, maskHeld: boolean): number | undefined {
+  return maskHeld ? undefined : modelConfig.maxInputImageSide
+}
+
+/**
  * Keeps a request inside a strict schema: removes every key a model with an
  * explicit field list does not take, and every input image past the most it
  * accepts. The source is first, so what goes is the last references; the price
@@ -479,6 +488,7 @@ export class KieImageProvider
           inputLabel: `reference image #${i + 1}`,
           preferLossless: true,
           preserveGeometry: callerMask,
+          maxDimension: inputImageSideCap(modelConfig, callerMask),
         })
       // Kling Image 4.0 prepares a few at a time: each conversion decodes the
       // whole picture, and its request may carry up to 40 (10 subjects of 4
@@ -1018,6 +1028,7 @@ export class KieImageProvider
           // the over-cap fallback downscale must not move the pixel grid under
           // it — that would edit the wrong region and look like a model bug.
           preserveGeometry: typeof input.mask_url === "string" && input.mask_url.length > 0,
+          maxDimension: inputImageSideCap(modelConfig, typeof input.mask_url === "string" && input.mask_url.length > 0),
         })
 
     // Same resolution-key rule as generateImage (models.ts `resolutionParam`).

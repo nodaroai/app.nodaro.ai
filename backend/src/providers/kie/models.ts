@@ -194,6 +194,13 @@ export interface KieModelConfig {
    * its doc URL and fetch date.
    */
   acceptedImageFormats?: readonly string[]
+  /**
+   * The longest side, in pixels, of an input picture this SKU is sent. A larger
+   * one is scaled down to it first, its shape kept (`ensureImageForProvider`'s
+   * `maxDimension`), unless the request carries a mask drawn to the picture's
+   * own size. Declare it only from a measured run, with the date.
+   */
+  maxInputImageSide?: number
   /** The content-filter settings this SKU exposes (lib/provider-safety.ts applies them; docs/nodes/ states the page). */
   safetyLevers?: readonly SafetyLever[]
   aspectRatioParam?: string    // Non-standard aspect ratio param name (default: "aspect_ratio"; e.g., "ratio")
@@ -457,6 +464,17 @@ const FLUX_3_KLEIN_FORMAT_FIELDS_I2I = {
 // `seed` is an integer from 0 to 2147483647 on both schemas (fetched 2026-11-12).
 const FLUX_3_KLEIN_SEED_RANGE = { min: 0, max: 2147483647 } as const
 const GPT_IMAGE_2_6_FIELDS = ["prompt", "aspect_ratio", "resolution", "quality", "background", "moderation"] as const
+/**
+ * GPT Image 2.6 Flare and Sunburst fail an edit at 4K whose input picture is
+ * very large: "[400] Invalid image file or unsupported format", about a minute
+ * in, uncharged. Measured 2026-12-14 on Sunburst with one picture, only its
+ * size changed: 5910x8865 and 5461x8192 failed (the first also as a 1.9 MB
+ * file, so the limit is on pixels, not bytes), 2730x4096 rendered; the 5910x8865
+ * picture rendered at 1K and failed on Flare at 4K too. The schemas state no
+ * limit. 4096 is the size that rendered, above the longest side of any output
+ * (3840); raise it only with a run.
+ */
+const GPT_IMAGE_2_6_MAX_INPUT_SIDE = 4096
 const GPT_IMAGE_2_6_FIELDS_I2I = [...GPT_IMAGE_2_6_FIELDS, "input_urls"] as const
 const GPT_IMAGE_2_6_ECONOMY_FIELDS = ["prompt", "aspect_ratio", "background"] as const
 const GPT_IMAGE_2_6_ECONOMY_FIELDS_I2I = [...GPT_IMAGE_2_6_ECONOMY_FIELDS, "input_urls"] as const
@@ -835,6 +853,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     inputFields: GPT_IMAGE_2_6_FIELDS_I2I,
     inputFieldsByFormat: GPT_IMAGE_2_6_FORMAT_FIELDS_I2I,
     maxInputImages: requestImageLimit("gpt-image-2-6-flare-i2i"),
+    maxInputImageSide: GPT_IMAGE_2_6_MAX_INPUT_SIDE,
     safetyLevers: [MODERATION_LEVER],
     credits: 7.82,
     cost: 0.0391,  // medium 1K, 1:1. KIE bills by tokens; the job records the real figure
@@ -862,6 +881,7 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     inputFields: GPT_IMAGE_2_6_FIELDS_I2I,
     inputFieldsByFormat: GPT_IMAGE_2_6_FORMAT_FIELDS_I2I,
     maxInputImages: requestImageLimit("gpt-image-2-6-sunburst-i2i"),
+    maxInputImageSide: GPT_IMAGE_2_6_MAX_INPUT_SIDE,
     safetyLevers: [MODERATION_LEVER],
     credits: 7.82,
     cost: 0.0391,  // medium 1K, 1:1. KIE bills by tokens; the job records the real figure
