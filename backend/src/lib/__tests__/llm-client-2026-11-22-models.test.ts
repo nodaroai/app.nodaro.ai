@@ -8,9 +8,12 @@
  *   to), reasoning billed once inside `completion_tokens`, and its schema as a
  *   `response_format` hint with an off-enum answer re-asked;
  * - GPT-6.2 Sol / Astra: the codex responses family path with their KIE slug,
- *   non-stream, no sampling param, the full low…max ladder, a trusted
- *   `text.format` schema, a PDF as an inline `input_file`, and their real
- *   top-level input count read and trusted.
+ *   no sampling param, the full low…max ladder, a trusted `text.format`
+ *   schema, a PDF as an inline `input_file`, and their real top-level input
+ *   count read and trusted. Sol is served non-stream; Astra is served
+ *   collapsed since 2026-12-14 (a non-streaming call opens `stream: true` and
+ *   its codex stream is collapsed into one answer), so every Astra reply below
+ *   arrives as a stream.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { z } from "zod"
@@ -65,6 +68,42 @@ const SOL_AUTO_REPLY = JSON.stringify({
   },
   credits_consumed: 0.02,
 })
+
+/**
+ * GPT-6.2 Astra is served collapsed (`kieCollapseStream`, decided 2026-12-14):
+ * its non-stream wire answered a PDF call `completed` with an empty `output`,
+ * still charged, on 3 of 7 plain calls, while 4 of 4 streamed calls answered.
+ * GPT-6.2 Sol stays non-stream.
+ */
+const COLLAPSED = "gpt-6.2-astra"
+
+/**
+ * A non-stream reply re-sent the way KIE streams it on the codex path: the
+ * answer as one `response.output_text.delta` frame, then the terminal event
+ * (`response.completed`, or `response.incomplete` for a cut-off reply)
+ * carrying the response — its output and usage — with the stated charge at
+ * the event's top level, as on the 2026-12-14 probe's last frames.
+ */
+function asCodexStream(modelId: string, json: string): string {
+  const { credits_consumed: credits, ...reply } = JSON.parse(json) as Record<string, any>
+  const text = ((reply.output ?? []) as Array<{ content?: Array<{ type: string; text?: string }> }>)
+    .flatMap((o) => o.content ?? [])
+    .filter((c) => c.type === "output_text")
+    .map((c) => c.text ?? "")
+    .join("")
+  const status = (reply.status as string | undefined) ?? "completed"
+  const type = status === "incomplete" ? "response.incomplete" : "response.completed"
+  const frames: Array<Record<string, unknown>> = [
+    { sequence_number: 0, response: { model: modelId, status: "in_progress", output: [] }, type: "response.created" },
+    ...(text ? [{ type: "response.output_text.delta", sequence_number: 1, output_index: 0, content_index: 0, delta: text }] : []),
+    { sequence_number: text ? 2 : 1, response: { ...reply, model: modelId, status }, ...(credits !== undefined ? { credits_consumed: credits } : {}), type },
+  ]
+  return frames.map((f) => `event: ${String(f.type)}\ndata: ${JSON.stringify(f)}\n\n`).join("")
+}
+
+/** A reply on the wire `modelId` is served: a codex stream for the collapsed model, the non-stream JSON otherwise. */
+const replyFor = (modelId: string, json: string): Response =>
+  modelId === COLLAPSED ? sseResponse(asCodexStream(modelId, json)) : rawResponse(json)
 
 let fetchMock: ReturnType<typeof vi.fn>
 const bodyOf = (call = 0) => JSON.parse((fetchMock.mock.calls[call]?.[1] as { body: string }).body) as Record<string, any>
@@ -168,18 +207,20 @@ describe("Gemini 4 Neon's structured output goes through parse, validate and re-
 
 describe("the wire GPT-6.2 Sol and Astra are sent", () => {
   it.each([
-    ["gpt-6.2-sol", "gpt-6-2-sol"],
-    ["gpt-6.2-astra", "gpt-6-2-astra"],
-  ])("%s posts to codex/v1/responses with its KIE slug, non-stream, no sampling param, every level as asked", async (modelId, slug) => {
-    fetchMock.mockImplementation(async () => rawResponse(SOL_AUTO_REPLY))
-    await llmComplete({ modelId, system: "be terse", messages: [{ role: "user", content: "hi" }], temperature: 0.2 })
+    { modelId: "gpt-6.2-sol", slug: "gpt-6-2-sol", wire: "non-stream", stream: false },
+    { modelId: "gpt-6.2-astra", slug: "gpt-6-2-astra", wire: "collapsed onto the streaming wire", stream: true },
+  ])("$modelId posts to codex/v1/responses with its KIE slug, $wire, no sampling param, every level as asked", async ({ modelId, slug, stream }) => {
+    fetchMock.mockImplementation(async () => replyFor(modelId, SOL_AUTO_REPLY))
+    const res = await llmComplete({ modelId, system: "be terse", messages: [{ role: "user", content: "hi" }], temperature: 0.2 })
+    expect(res.text).toBe("2.25")
     for (const reasoningEffort of ["none", "low", "medium", "high", "xhigh", "max"] as const) {
       await llmComplete({ modelId, system: "", messages: [{ role: "user", content: "a" }], reasoningEffort })
     }
     expect(fetchMock.mock.calls[0]?.[0]).toBe(CODEX_URL)
     const body = bodyOf()
     expect(body.model).toBe(slug)
-    expect(body.stream).toBe(false)
+    expect(body.stream).toBe(stream)
+    for (let i = 1; i < 7; i++) expect(bodyOf(i).stream, String(i)).toBe(stream)
     expect(body.temperature).toBeUndefined()
     expect(body.reasoning).toBeUndefined()
     expect(bodyOf(1).reasoning).toBeUndefined()
@@ -187,23 +228,65 @@ describe("the wire GPT-6.2 Sol and Astra are sent", () => {
   })
 
   it.each(["gpt-6.2-sol", "gpt-6.2-astra"])("%s sends a PDF as an inline `input_file` part", async (modelId) => {
-    fetchMock.mockResolvedValue(rawResponse(SOL_AUTO_REPLY))
+    fetchMock.mockImplementation(async () => replyFor(modelId, SOL_AUTO_REPLY))
     await llmComplete({
       modelId,
       system: "",
       messages: [{ role: "user", content: [{ type: "file_base64", filename: "doc.pdf", mediaType: "application/pdf", data: "JVBERi0=", pages: 2 }, { type: "text", text: "codename?" }] }],
     })
     expect(bodyOf().input[0].content[0]).toEqual({ type: "input_file", filename: "doc.pdf", file_data: "data:application/pdf;base64,JVBERi0=" })
+    expect(bodyOf().stream).toBe(modelId === COLLAPSED)
   })
 
   it.each(["gpt-6.2-sol", "gpt-6.2-astra"])("%s sends its schema as an enforced `text.format` json_schema", async (modelId) => {
-    fetchMock.mockResolvedValue(rawResponse(JSON.stringify({
+    fetchMock.mockImplementation(async () => replyFor(modelId, JSON.stringify({
       output: [{ type: "message", content: [{ type: "output_text", text: '{"mood":"happy"}' }] }],
       usage: { input_tokens: 85, output_tokens: 29 },
     })))
     const out = await llmCompleteStructured({ modelId, system: "", messages: [{ role: "user", content: "mood?" }] }, z.object({ mood: z.enum(["happy", "sad"]) }))
     expect(out.output).toEqual({ mood: "happy" })
     expect(bodyOf().text?.format).toMatchObject({ type: "json_schema" })
+    expect(bodyOf().stream).toBe(modelId === COLLAPSED)
+  })
+})
+
+describe("GPT-6.2 Astra is served collapsed (decided 2026-12-14)", () => {
+  const PDF_REQ: LlmRequest = {
+    modelId: "gpt-6.2-astra",
+    system: "",
+    messages: [{ role: "user", content: [{ type: "file_base64", filename: "doc.pdf", mediaType: "application/pdf", data: "JVBERi0=", pages: 2 }, { type: "text", text: "codename?" }] }],
+  }
+
+  it("a non-streaming call that sends a PDF returns the streamed answer, with the stream's stated charge as its credits and provider cost", async () => {
+    // The recorded codex stream, re-labelled: its last frame states 0.03 credits beside the response.
+    const stream = TERRA_STREAM.replaceAll("gpt-6.1-terra", "gpt-6.2-astra")
+    expect(stream).toContain('"credits_consumed":0.03,"type":"response.completed"')
+    fetchMock.mockImplementation(async () => sseResponse(stream))
+    const res = await llmComplete(PDF_REQ)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(CODEX_URL)
+    expect(bodyOf().stream).toBe(true)
+    expect(bodyOf().input[0].content[0]).toEqual({ type: "input_file", filename: "doc.pdf", file_data: "data:application/pdf;base64,JVBERi0=" })
+    expect(res.text).toBe("Red, green, blue")
+    expect(res.usage).toEqual({ inputTokens: 4400, outputTokens: 9 })
+    expect(res.creditsUsd).toBeCloseTo(0.03 * 0.005, 12)
+    expect(res.providerCost).toBeCloseTo(0.03 * 0.005, 12)
+  })
+
+  it("a stream that completes with usage and no text is a billed failure on one call, never re-dialled", async () => {
+    // The answer a retry would bring: had the failure been re-dialled, the call would resolve with it.
+    fetchMock
+      .mockResolvedValueOnce(replyFor("gpt-6.2-astra", JSON.stringify({ status: "completed", output: [], usage: { input_tokens: 0, output_tokens: 8 }, credits_consumed: 0.02 })))
+      .mockImplementation(async () => replyFor("gpt-6.2-astra", SOL_AUTO_REPLY))
+    const err = await llmComplete(PDF_REQ).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(LlmStreamResponseError)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const usage = (err as InstanceType<typeof LlmStreamResponseError>).usage
+    expect(usage).toMatchObject({ inputTokens: 0, outputTokens: 8 })
+    expect(usage.creditsUsd).toBeCloseTo(0.02 * 0.005, 12)
+    const spend = new LlmSpend()
+    spend.add("gpt-6.2-astra", PDF_REQ, { error: err })
+    expect(spend.costUsd).toBeCloseTo(0.02 * 0.005, 12)
   })
 })
 
@@ -268,7 +351,8 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
     return spend.costUsd
   }
 
-  it("is declared for exactly the two GPT-6.2 models, with a factor of 4, and neither joins the unreported-input list", () => {
+  // Exact membership, GPT-6.3 Astra included (2026-12-14), is pinned in llm-client-2026-12-14-models.test.ts.
+  it("is declared for both GPT-6.2 models, with a factor of 4, and neither joins the unreported-input list", () => {
     expect(KIE_INPUT_IMPLAUSIBLE_FACTOR).toBe(4)
     for (const id of ["gpt-6.2-sol", "gpt-6.2-astra"]) {
       expect(kieInputCheckedWhenUnstated(id), id).toBe(true)
@@ -281,7 +365,7 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
   it("(a) dense input — reported about 3 times the estimate, no stated charge — is billed as reported", async () => {
     const req = reqOf("gpt-6.2-astra")
     const reported = 3 * sizeOf(req)
-    fetchMock.mockResolvedValue(rawResponse(replyOf("gpt-6.2-astra", reported)))
+    fetchMock.mockResolvedValue(replyFor("gpt-6.2-astra", replyOf("gpt-6.2-astra", reported)))
     const res = await llmComplete(req)
     expect(billedUsd("gpt-6.2-astra", req, { response: res })).toBeCloseTo(costAt("gpt-6.2-astra", reported), 12)
   })
@@ -290,15 +374,15 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
     const req = reqOf("gpt-6.2-astra")
     const size = sizeOf(req)
     for (const [reported, billedInput] of [[4 * size, 4 * size], [4 * size + 1, size]] as const) {
-      fetchMock.mockResolvedValueOnce(rawResponse(replyOf("gpt-6.2-astra", reported)))
+      fetchMock.mockResolvedValueOnce(replyFor("gpt-6.2-astra", replyOf("gpt-6.2-astra", reported)))
       const res = await llmComplete(req)
       expect(billedUsd("gpt-6.2-astra", req, { response: res }), String(reported)).toBeCloseTo(costAt("gpt-6.2-astra", billedInput), 12)
     }
   })
 
-  it.each(["gpt-6.2-sol", "gpt-6.2-astra"])("(b) %s non-stream: 26,903 reported for a 150-character prompt is billed from the estimate", async (modelId) => {
+  it.each(["gpt-6.2-sol", "gpt-6.2-astra"])("(b) %s, a non-streaming call (served collapsed for Astra): 26,903 reported for a 150-character prompt is billed from the estimate", async (modelId) => {
     const req = reqOf(modelId)
-    fetchMock.mockResolvedValue(rawResponse(replyOf(modelId, 26_903)))
+    fetchMock.mockResolvedValue(replyFor(modelId, replyOf(modelId, 26_903)))
     const res = await llmComplete(req)
     expect(res.usage).toEqual({ inputTokens: 26_903, outputTokens: 7 })
     expect(res.creditsUsd).toBeUndefined()
@@ -325,7 +409,7 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
 
   it("(c) a 3-page PDF reported at 26,903 input with no stated charge is billed at the documents' floor — not 26,903, not below the floor", async () => {
     const req: LlmRequest = { modelId: "gpt-6.2-astra", system: "", messages: [{ role: "user", content: [{ type: "file_base64", filename: "d.pdf", mediaType: "application/pdf", data: "JVBERi0=", pages: 3 }, { type: "text", text: "sum" }] }] }
-    fetchMock.mockResolvedValue(rawResponse(replyOf("gpt-6.2-astra", 26_903)))
+    fetchMock.mockResolvedValue(replyFor("gpt-6.2-astra", replyOf("gpt-6.2-astra", 26_903)))
     const res = await llmComplete(req)
     const floor = documentInputFloorTokens(req)
     expect(floor).toBeGreaterThan(sizeOf(req))
@@ -344,13 +428,13 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
     const Mood = z.object({ mood: z.enum(["happy", "sad"]) })
     const req = reqOf("gpt-6.2-astra")
     // A structured attempt's size counts the schema it sent too (`requestChars` of the attempt's own request).
-    fetchMock.mockResolvedValueOnce(rawResponse(replyOf("gpt-6.2-astra", 26_903)))
+    fetchMock.mockResolvedValueOnce(replyFor("gpt-6.2-astra", replyOf("gpt-6.2-astra", 26_903)))
     const padded = await llmCompleteStructured(req, Mood)
     expect(padded.attempts).toHaveLength(1)
     const size = kieInputTokens(padded.attempts[0]!.requestChars)
     expect(size).toBeLessThan(100)
     expect(billedUsd("gpt-6.2-astra", req, { output: padded })).toBeCloseTo(costAt("gpt-6.2-astra", size), 12)
-    fetchMock.mockResolvedValueOnce(rawResponse(replyOf("gpt-6.2-astra", 3 * size)))
+    fetchMock.mockResolvedValueOnce(replyFor("gpt-6.2-astra", replyOf("gpt-6.2-astra", 3 * size)))
     const genuine = await llmCompleteStructured(req, Mood)
     expect(billedUsd("gpt-6.2-astra", req, { output: genuine })).toBeCloseTo(costAt("gpt-6.2-astra", 3 * size), 12)
   })
@@ -358,7 +442,7 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
   it("(d) a failed attempt that billed usage: a padded count is billed from the estimate", async () => {
     const req = reqOf("gpt-6.2-astra")
     // A structured call whose answer was cut off at the cap: KIE billed it, and the call fails.
-    fetchMock.mockResolvedValue(rawResponse(JSON.stringify({
+    fetchMock.mockResolvedValue(replyFor("gpt-6.2-astra", JSON.stringify({
       ...JSON.parse(replyOf("gpt-6.2-astra", 26_903)),
       status: "incomplete",
       incomplete_details: { reason: "max_output_tokens" },
@@ -376,7 +460,7 @@ describe("a GPT-6.2 reply with NO stated charge: an implausible input count is b
   })
 
   it("(e) a reply that DOES state a charge is still billed that figure", async () => {
-    fetchMock.mockResolvedValue(rawResponse(replyOf("gpt-6.2-astra", 26_903, { credits_consumed: 0.73 })))
+    fetchMock.mockResolvedValue(replyFor("gpt-6.2-astra", replyOf("gpt-6.2-astra", 26_903, { credits_consumed: 0.73 })))
     const req = reqOf("gpt-6.2-astra")
     const res = await llmComplete(req)
     const spend = new LlmSpend()
@@ -393,7 +477,7 @@ describe("a structured attempt carries its documents' floor, as a plain one does
       system: "",
       messages: [{ role: "user", content: [{ type: "file_base64", filename: "d.pdf", mediaType: "application/pdf", data: "JVBERi0=", pages: 3 }, { type: "text", text: "mood?" }] }],
     }
-    fetchMock.mockResolvedValue(rawResponse(JSON.stringify({
+    fetchMock.mockResolvedValue(replyFor("gpt-6.2-astra", JSON.stringify({
       output: [{ type: "message", content: [{ type: "output_text", text: '{"mood":"happy"}' }] }],
       usage: { input_tokens: 26_903, output_tokens: 7 },
     })))

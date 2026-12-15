@@ -679,7 +679,7 @@ describe("POST /v1/llm-chat/generate — documents on Gemini 4 Hydrogen", () => 
     const app = await buildApp()
     const res = await app.inject({ method: "POST", url: "/v1/llm-chat/generate", payload: payload("gemini-4-carbon", ["https://media.example/a.pdf"]) })
     expect(res.statusCode).toBe(400)
-    expect(JSON.parse(res.body).error).toEqual({ code: "modality_not_supported", message: "Model gemini-4-carbon does not read files. Switch to Gemini 4 Neon, Gemini 4 Hydrogen, GPT-6.2 Astra, GPT-6.2 Sol or GPT-6.1 Terra." })
+    expect(JSON.parse(res.body).error).toEqual({ code: "modality_not_supported", message: "Model gemini-4-carbon does not read files. Switch to Gemini 4 Neon, Gemini 4 Hydrogen, GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol or GPT-6.1 Terra." })
     expect(files.prepared).toEqual([])
   })
 })

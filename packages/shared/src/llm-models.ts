@@ -268,9 +268,12 @@ export interface LlmModelDef {
   /**
    * KIE's NON-streaming endpoint for this model is unreliable (measured);
    * `llmComplete` serves it by opening the streaming wire and collapsing it to
-   * one response. Streaming responses do not reliably carry
-   * `credits_consumed`, so provider cost on this path comes from the rate
-   * table (`backend/src/lib/pricing/llm-cost.ts`) rather than the real charge.
+   * one response. When that stream states the call's charge
+   * (`credits_consumed`, read off its frames) provider cost is the billed
+   * figure; when it states none, it is the rate table's estimate
+   * (`backend/src/lib/pricing/llm-cost.ts`). A failure that reported no usage
+   * is tried again, up to the transport-retry ladder's length and inside the
+   * call's one deadline; a failure that reported usage never is.
    *
    * Declared per model — a per-model condition on KIE's side, like the
    * Claude-lane one behind `callKieMessagesCollapsed`. The flag says WHICH
@@ -973,6 +976,60 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // trade astra already makes.
     kieCollapseStream: true,
   },
+  // ── GPT-6.3 Astra ─────────────────────────────────────────────────────────
+  // The GPT-6 wire (codex/v1/responses, derived from `vendor`); KIE's doc is
+  // 6.2 Astra's page with the name swapped. Live-probed 2026-12-14 (57 calls):
+  // each effort level sent and echoed back, `none` refused with a 400;
+  // `temperature: 0.2` echoed back as 1 → ignored; data-URI vision; a PDF read
+  // inline and by link.
+  //
+  // KIE answers this model on two serving paths, picked per call, and they
+  // differ in three ways:
+  //  - Input and charge. One reports real top-level `usage.input_tokens` and
+  //    states a charge that covers them. The other reported `input_tokens: 0`
+  //    for every short prompt and stated a charge for the output alone; for a
+  //    long prompt it reported an input count and charged for it. Both state
+  //    the charge on a streamed reply's last frame as well, and a stated
+  //    charge is what a call is billed (`llmAttemptCostUsd`, rule 1); a reply
+  //    that states none follows 6.2 Astra's rule
+  //    (`kieInputCheckedWhenUnstated`, backend/src/lib/llm/kie-cost.ts).
+  //  - `text.format` json_schema. The second path applied it on 18 of 18
+  //    calls: the schema's keys and enum, even on a prompt that asked for
+  //    prose (`maxItems` and `additionalProperties` are not held under
+  //    `strict: false`). The first path dropped it on 2 of 2: the echo read
+  //    `text.format.type: "text"` and the answer followed the prompt alone.
+  //    Every structured answer is validated and asked again, as for any model.
+  //  - A document on a non-stream call: see `kieCollapseStream` below.
+  {
+    id: "gpt-6.3-astra",
+    displayName: "GPT-6.3 Astra",
+    series: "GPT",
+    desc: "Flagship GPT-6.3, deepest reasoning",
+    tier: "premium",
+    kieFormat: "responses",
+    kieSlugOrModel: "gpt-6-3-astra",
+    vendor: "openai",
+    // A PDF goes inline as an `input_file` part, 6.2 Astra's shape (probed 2026-12-14).
+    fileWire: { kie: "input-file" },
+    structuredOutputMode: "responses-json-schema",
+    supportsImages: true,
+    maxOutputTokens: 16384,
+    // KIE's documented enum; each level was sent and echoed back (2026-12-14).
+    // No `none`: KIE refuses it for this model, so a `none` request runs at Auto.
+    reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+    supportsTemperature: false,
+    // With no effort sent the echo read `medium`, and the structured calls
+    // reported reasoning tokens (39 to 201), counted inside `output_tokens`.
+    thinkingDefaultOn: true,
+    // SERVED COLLAPSED (measured 2026-12-14). On the serving path that reports
+    // no input, a NON-stream call that sent a PDF came back `completed` with
+    // an empty `output`, still charged: 6 of 9 plain calls. The same request
+    // streamed carried its answer on 7 of 7, on either path. Text and image
+    // calls answered on both wires. Unlike the older collapsed models, this
+    // stream states its charge (`credits_consumed` on `response.completed`),
+    // so provider cost stays the billed figure.
+    kieCollapseStream: true,
+  },
   // ── GPT-6.2 Astra ─────────────────────────────────────────────────────────
   // The GPT-6 wire (codex/v1/responses, derived from `vendor`); KIE's doc is
   // 6.2 Sol's page with the name swapped. Live-probed 2026-11-22 (12 calls):
@@ -983,6 +1040,15 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
   // reports REAL top-level `usage.input_tokens`, so it is not in
   // `kieInputUntrusted`'s list (backend/src/lib/llm/kie-cost.ts).
   //
+  // Re-probed 2026-12-14 (28 calls): KIE now answers it on two serving paths,
+  // as it does 6.3 Astra. One reports the real input count, as above. The
+  // other served 5 of its 11 document calls, reported `input_tokens: 0` and
+  // stated a charge for the output alone. Every reply stated its charge,
+  // streamed ones included, and a stated charge is what a call is billed.
+  // `text.format` was NOT applied on any of the 14 schema calls, all answered
+  // on the path that reports input: the answer followed the prompt alone.
+  // Every structured answer is validated and asked again, as for any model.
+  //
   // KIE's own instructions: one call in twelve reported 26,903 input tokens
   // for a 53-token prompt (the others reported the prompt alone). Not
   // modelled (decided 2026-11-22); see `KIE_ADDED_INPUT_TOKENS` in
@@ -991,7 +1057,10 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     id: "gpt-6.2-astra",
     displayName: "GPT-6.2 Astra",
     series: "GPT",
-    desc: "Flagship GPT-6.2, deepest reasoning",
+    // Demoted 2026-12-14 when gpt-6.3-astra registered above — the flagship
+    // copy is the current top GPT's only, and worded to stay distinct from
+    // gpt-6-astra's and gpt-5.6-sol's "Previous flagship" lines.
+    desc: "Previous flagship GPT-6.2, deep reasoning",
     tier: "premium",
     kieFormat: "responses",
     kieSlugOrModel: "gpt-6-2-astra",
@@ -1009,6 +1078,13 @@ export const LLM_MODELS: readonly LlmModelDef[] = [
     // reasoning tokens (21 on a two-step puzzle), counted inside
     // `output_tokens` (total = input + output).
     thinkingDefaultOn: true,
+    // SERVED COLLAPSED from 2026-12-14, for 6.3 Astra's reason. The November
+    // probe's non-stream 11/11 no longer holds for a call that sends a PDF: on
+    // the serving path that reports no input, 3 of 7 plain calls came back
+    // `completed` with an empty `output`, still charged, while 4 of 4 streamed
+    // ones carried their answer. The stream states its charge on its last
+    // frame, so provider cost stays the billed figure.
+    kieCollapseStream: true,
   },
   {
     id: "gpt-6-astra",
@@ -1818,8 +1894,9 @@ export function defaultReasoningEffort(feature: string, modelId?: string): LlmRe
  *
  * `file` (decided 2026-11-13): the model reads documents (PDF) sent with the
  * call. Declared on each model that does — GPT-6.1 Terra, Gemini 4 Hydrogen
- * from 2026-11-17, and Gemini 4 Neon, GPT-6.2 Sol and GPT-6.2 Astra from
- * 2026-11-22 — and never derived for any other: absent means
+ * from 2026-11-17, Gemini 4 Neon, GPT-6.2 Sol and GPT-6.2 Astra from
+ * 2026-11-22, and GPT-6.3 Astra from 2026-12-14 — and never derived for any
+ * other: absent means
  * no. Read it through {@link llmAcceptsFiles}. A model that declares it also
  * declares how a file is sent to it (`fileWire` on its registry entry).
  */
@@ -1908,6 +1985,9 @@ export const LLM_MODALITY_CAPS: Record<string, LlmModalityCaps> = {
   // both (probed 2026-11-22). No video, no audio.
   "gpt-6.2-sol":       { image: true,  video: false, audio: false, file: true },
   "gpt-6.2-astra":     { image: true,  video: false, audio: false, file: true },
+  // KIE's GPT-6.3 Astra doc lists the same inputs; an image and a PDF were
+  // both read (probed 2026-12-14). No video, no audio.
+  "gpt-6.3-astra":     { image: true,  video: false, audio: false, file: true },
   "grok-4.6":          { image: true,  video: false, audio: false },
   "grok-4.7":          { image: true,  video: false, audio: false },
   "claude-sonnet-5":   { image: true,  video: false, audio: false },

@@ -46,6 +46,7 @@ Workflow Copilot is priced separately and is not charged by these rates.
 | GPT-5.6 Luna | `gpt-5.6-luna` | Aggregator (default) | 154<!-- credits-llm-rate: gpt-5.6-luna:kie:input --> | 924<!-- credits-llm-rate: gpt-5.6-luna:kie:output --> |
 | GPT-5.6 Terra | `gpt-5.6-terra` | Aggregator (default) | 385<!-- credits-llm-rate: gpt-5.6-terra:kie:input --> | 2,310<!-- credits-llm-rate: gpt-5.6-terra:kie:output --> |
 | GPT-5.6 Sol | `gpt-5.6-sol` | Aggregator (default) | 770<!-- credits-llm-rate: gpt-5.6-sol:kie:input --> | 4,620<!-- credits-llm-rate: gpt-5.6-sol:kie:output --> |
+| GPT-6.3 Astra | `gpt-6.3-astra` | Aggregator (default) | 1,320<!-- credits-llm-rate: gpt-6.3-astra:kie:input --> | 6,600<!-- credits-llm-rate: gpt-6.3-astra:kie:output --> |
 | GPT-6.2 Astra | `gpt-6.2-astra` | Aggregator (default) | 1,320<!-- credits-llm-rate: gpt-6.2-astra:kie:input --> | 6,600<!-- credits-llm-rate: gpt-6.2-astra:kie:output --> |
 | GPT-6 Astra | `gpt-6-astra` | Aggregator (default) | 1,540<!-- credits-llm-rate: gpt-6-astra:kie:input --> | 7,700<!-- credits-llm-rate: gpt-6-astra:kie:output --> |
 | GPT-6 Luna | `gpt-6-luna` | Aggregator (default) | 17<!-- credits-llm-rate: gpt-6-luna:kie:input --> | 83<!-- credits-llm-rate: gpt-6-luna:kie:output --> |

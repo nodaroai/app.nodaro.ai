@@ -143,11 +143,21 @@ const LLM_MODEL_RATES_USD_PER_M: Record<string, LlmModelRateUsd> = {
   // GPT-6.2 Sol / Astra — KIE list prices ($0.005/credit), read 2026-11-22.
   // Sol: 120/600 credits per M, cached input 6, cache writes 150. Astra:
   // 480/2400, cached input 24, cache writes 600. Flat uncached band only, as
-  // for the rows above (cache tiers unmodelled). Both report REAL top-level
-  // `usage.input_tokens`, and `credits_consumed` matched these rates × the
-  // reported counts on the probe calls, the streamed ones included.
+  // for the rows above (cache tiers unmodelled). Both reported REAL top-level
+  // `usage.input_tokens` (2026-11-22), and `credits_consumed` matched these
+  // rates × the reported counts on the probe calls, the streamed ones
+  // included. On 2026-12-14 a document call to Astra on the serving path that
+  // reports `input_tokens: 0` was charged for its output alone.
   "gpt-6.2-sol":       { inputPricePerM: 0.60,  outputPricePerM: 3.00 },
   "gpt-6.2-astra":     { inputPricePerM: 2.40,  outputPricePerM: 12.00 },
+  // GPT-6.3 Astra — KIE list prices ($0.005/credit), read 2026-12-14: 480/2400
+  // credits per M, cached input 24, cache writes 600, the same as 6.2 Astra.
+  // Flat uncached band only. Where a reply reported its input uncached,
+  // `credits_consumed` matched these rates × the reported counts, streamed
+  // replies included; a short prompt on the serving path that reports
+  // `input_tokens: 0` was charged for its output alone, and a repeated long
+  // prompt there at the cached-input rate.
+  "gpt-6.3-astra":     { inputPricePerM: 2.40,  outputPricePerM: 12.00 },
   // KIE list price 160/480 KIE-credits per M ($0.005/credit) — 40% of xAI's
   // official $2/$6 (confirmed 2026-08-18, docs.kie.ai/market/grok/grok-4-6).
   // Cached input reprices to $0.20/M on KIE's side; the table models the flat

@@ -87,7 +87,7 @@ function documentFloorApplies(a: LlmAttemptSpend): a is LlmAttemptSpend & { file
  *     (`kieCostUsd`);
  *  3. on the `kie` lane for a model whose reported input can carry KIE's own
  *     instructions (`kieInputCheckedWhenUnstated`: GPT-6.2 Sol and Astra,
- *     decided 2026-11-22), with no stated charge, not a stopped stream's
+ *     decided 2026-11-22, and GPT-6.3 Astra, decided 2026-12-14), with no stated charge, not a stopped stream's
  *     estimate, and a reported input over `KIE_INPUT_IMPLAUSIBLE_FACTOR` times
  *     the request's size: that size in (characters ÷ 4, never below its
  *     documents' floor when it sent files), the reported output out, at the
