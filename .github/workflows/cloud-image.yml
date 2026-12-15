@@ -93,7 +93,8 @@ jobs:
     # access), NEVER in the public mirror. A mirrored copy of this file no-ops
     # here.
     if: github.repository == 'nodaroai/app.nodaro.ai-internal'
-    runs-on: ubuntu-latest
+    # Home runners when CI_HOME_RUNNER is true; GitHub-hosted otherwise (the rollback).
+    runs-on: ${{ vars.CI_HOME_RUNNER == 'true' && 'home-ci' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
