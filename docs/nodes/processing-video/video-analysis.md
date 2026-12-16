@@ -570,3 +570,9 @@ refunded.
 ## Admin job details
 
 Where provider details are visible, the admin job page lists structured analysis attempts with their supplier, model, requested effort, token usage and cost basis. Missing charges appear as unknown. Correction attempts are numbered within each structured call. Older jobs have no breakdown.
+
+### First-use offers
+
+A personal account that claimed its signup credits and has never paid can use its first Smart analysis across Video Analysis, the workflow node, Studio or Recast. Below the offer ceiling, the account spends its available credits and the offer covers the shortfall. The first run uses this benefit even when the balance covers it. Video Remake has its own allowance.
+
+Generating prompts from an existing Smart analysis has a separate first use for personal accounts, including subscribers. A paid request reserves and charges the displayed premium price once, even when the selected range returns several prompts. Generating the videos themselves is a separate purchase.

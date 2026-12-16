@@ -95,6 +95,7 @@ import {
 } from "@nodaro/shared/media"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { pricedAsId } from "../../lib/retired-price-id.js"
+import { isSmartCharge, analysisOffers, claimAnalysisOffer } from "../lib/analysis-offers.js"
 import { COVERED_METADATA_KEY, coveredMarkOf, type CoveredMark } from "../../lib/covered-step.js"
 import { aiAvatarCreditIdOf, switchXQuoteCreditId } from "../../lib/probed-credit-ids.js"
 import { nodaroTransparentAvailable } from "../../lib/nodaro-transparent-available.js"
@@ -4922,6 +4923,12 @@ export class CreditsService {
     const pools = spendableBalance(profile, webFree)
     const { subscriptionCredits, topupCredits } = pools
     // A covered first Remake run's own step may also draw on its cover (684).
+    if (isSmartCharge(modelIdentifier) && gates.personalBalance && pools.totalBalance < pricing.creditCost) {
+      const offer = await analysisOffers(userId, surface?.billingContext)
+      if (pricing.creditCost < (offer?.smartCeiling ?? 0)) {
+        return { allowed: true, required: Math.max(0, pools.totalBalance), watermark }
+      }
+    }
     const totalBalance = pools.totalBalance + Math.max(0, surface?.firstRemakeCover ?? 0)
 
     // Check if user has enough credits. BYPASSED for a workspace payer: the
@@ -5098,6 +5105,7 @@ export class CreditsService {
        * (`metadata.covered`), which every settle above the hold reads. Never
        * with `oncePerJob` or `sideHold`.
        */
+      analysisPromptSource?: string
       covered?: string
     },
   ): Promise<ReserveResult> {
@@ -5125,7 +5133,7 @@ export class CreditsService {
     // Get credit cost: route-supplied override or DB lookup.
     // A metered LLM id reserves its hold (a positive override) or nothing —
     // never a free 0-credit row through the zero-cost branch below (A1).
-    const pricing = await pricingWithOverride(modelIdentifier, creditOverride)
+    let pricing = await pricingWithOverride(modelIdentifier, creditOverride)
     // Fetch tier once — needed for the atomic daily cap below, and (unless
     // overridden) for the watermark decision. Under a deployment payer this
     // is the PAYER's row: its grade is what the entitlement gates ran on at
@@ -5208,6 +5216,11 @@ export class CreditsService {
     const covered = options?.covered
     if (covered && (options?.oncePerJob || options?.sideHold)) throw new Error("A covered step holds nothing: it takes no job-once or side hold")
     if ((options?.oncePerJob || options?.sideHold) && pricing.creditCost <= 0) throw new Error("Job reservations require positive configured credits")
+    if (!ws && !dep && !covered && !options?.sideHold && !options?.oncePerJob && pricing.creditCost > 0
+        && (isSmartCharge(modelIdentifier) || options?.analysisPromptSource)) {
+      const creditCost = await claimAnalysisOffer(userId, jobId, pricing.creditCost, options?.analysisPromptSource)
+      pricing = { ...pricing, creditCost }
+    }
     if (pricing.creditCost === 0 || covered) {
       const { data: usageLog } = await supabase
         .from("usage_logs")

@@ -37,6 +37,7 @@ import { type LlmPlannedCall, type LlmReserveResult, type LlmSettleOutcome, type
 import type { LlmRequest } from "../../lib/llm/types.js"
 import { CreditsService } from "./credits.js"
 import { computeActualCredits } from "./credit-anomaly.js"
+import { promptGrant } from "../lib/analysis-offers.js"
 import { LlmUnpricedModelError, llmChargeId, llmHoldBaseCredits } from "./llm-metered.js"
 import { chargeForSettle } from "./agent-run-cap.js"
 import { parseMeteredLlmId } from "./metered-llm-id.js"
@@ -89,6 +90,9 @@ export async function reserveLlmCallImpl(
     sendLlmModelUnpriced(reply, err)
     return undefined
   }
+  // Verified analysis prompts use the premium tier (first free). A metered
+  // reservation would bill the account again when the worker settles.
+  if (args.feature === "llm-structured" && promptGrant(req)) return { metered: false }
   const { chargeId } = hold
   // A plugin's hold cap (`lib/llm-hold-cap.ts`): never held above it. The settle still charges the actual (D1), and a
   // hold committed whole (D10) is this one.
