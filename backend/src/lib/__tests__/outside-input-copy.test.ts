@@ -717,9 +717,10 @@ describe("a size-scaled download (downloadRate)", () => {
     const t0 = performance.now()
     while (!stalled && performance.now() - t0 < 30_000) await new Promise((r) => setImmediate(r))
     expect(stalled).toBe(true)
-    // Ended by the window rule after the 1 s grace — never the 60 s ceiling. (How
-    // many fake steps that takes depends on how fast this runner's real I/O is.)
-    expect(await runUntil(copying, 250, 60_000)).toBeLessThan(60_000)
+    // The initial bytes cover the first window. The next window is empty.
+    // Stop the clock there, well before the size deadline, and await real
+    // stream and temp-file cleanup before checking the result and slot.
+    await vi.advanceTimersByTimeAsync(rate.responseMs + rate.windowMs)
     expect(await copying).toBeInstanceOf(OutsideInputUnreadableError)
     expect(vi.mocked(console.warn).mock.calls.flat().join(" ")).toMatch(/download refused: Video download timed out: too slow/)
     expect(h.uploads).toEqual([])
