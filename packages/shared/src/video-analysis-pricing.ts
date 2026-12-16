@@ -177,10 +177,10 @@ export const VIDEO_ANALYSIS_BUCKET_CREDITS: Record<string, number> = {
   // Priced above the economy tiers because it genuinely costs more to run;
   // the only tier whose accuracy is validated against a hand-counted edit
   // list, re-validated at the current plan before this schedule shipped.
-  "video-analysis:smart:60s": 416,
-  "video-analysis:smart:180s": 508,
-  "video-analysis:smart:360s": 1280,
-  "video-analysis:smart:600s": 2097,
+  "video-analysis:smart:60s": 544,
+  "video-analysis:smart:180s": 726,
+  "video-analysis:smart:360s": 1389,
+  "video-analysis:smart:600s": 2271,
 }
 
 /**
@@ -200,6 +200,9 @@ export function pickVideoAnalysisBucket(durationSec: number): number {
 }
 
 export function buildVideoAnalysisCreditId(model: string, durationSec?: number): string {
+  if (model === "smart" && durationSec !== undefined && durationSec > 0) {
+    return `video-analysis:smart:${Math.min(VIDEO_ANALYSIS_MAX_DURATION_SEC, Math.ceil(durationSec))}s`
+  }
   const bucket = durationSec !== undefined && durationSec > 0
     ? pickVideoAnalysisBucket(Math.min(durationSec, VIDEO_ANALYSIS_MAX_DURATION_SEC))
     : VIDEO_ANALYSIS_MAX_DURATION_SEC // unknown → ceiling composite (the ONLY silent-ceiling path)
@@ -209,6 +212,40 @@ export function buildVideoAnalysisCreditId(model: string, durationSec?: number):
 export function bucketSecondsFromCreditId(creditId: string): number | null {
   const m = /^video-analysis:.+:(\d+)s$/.exec(creditId)
   return m ? Number(m[1]) : null
+}
+
+/** Smart interpolates between listed prices after the endpoints have been
+ * priced for this deployment. Keep the legacy 360s row for exact lookups. */
+export const SMART_SHORT_PRICES: Record<string, number> = {
+  "video-analysis:smart:1s": 235,
+  "video-analysis:smart:20s": 408,
+  "video-analysis:smart:30s": 453,
+}
+
+export function smartAnalysisSpan(id: string) {
+  const match = /^video-analysis:smart:([1-9]\d{0,2})s$/.exec(id)
+  if (!match) return
+  const sec = Number(match[1])
+  const stops = [1, 20, 30, 60, 180, 600]
+  if (sec === 360 || stops.includes(sec)) return
+  const upper = stops.findIndex(s => s > sec)
+  if (upper <= 0) return
+  const a = stops[upper - 1]!, b = stops[upper]!
+  const left = buildVideoAnalysisCreditId("smart", a)
+  const right = buildVideoAnalysisCreditId("smart", b)
+  return {
+    rows: [left, right], gateRow: right,
+    base(rowOf: (key: string) => number | undefined) {
+      const lo = rowOf(left), hi = rowOf(right)
+      if (lo === undefined || hi === undefined) return
+      return lo + Math.ceil((hi - lo) * (sec - a) / (b - a))
+    },
+  }
+}
+
+export function smartAnalysisBase(id: string): number | undefined {
+  const row = (key: string) => SMART_SHORT_PRICES[key] ?? VIDEO_ANALYSIS_BUCKET_CREDITS[key]
+  return smartAnalysisSpan(id)?.base(row) ?? row(id)
 }
 
 export function videoAnalysisNumWindows(bucketSec: number): number {

@@ -28,7 +28,7 @@
  * The id is marked up at `priceMarginKey(id)` (lib/speech-credits.ts): the id
  * the request's guard marks up at.
  */
-import { parseVoiceChangerProAnalyzeQuoteCreditId, parseVoiceChangerProQuoteCreditId, type VoiceChangerProQuoteCreditIdParts } from "@nodaro/shared/credits"
+import { smartAnalysisSpan, parseVoiceChangerProAnalyzeQuoteCreditId, parseVoiceChangerProQuoteCreditId, type VoiceChangerProQuoteCreditIdParts } from "@nodaro/shared/credits"
 import { speechLengthPricingEnabled } from "../../lib/config.js"
 import { parseQuoteCreditId, quoteBaseCredits } from "../../lib/unit-quote-rates.js"
 import {
@@ -120,6 +120,8 @@ export function parsePricedVoiceChangerProAnalyzeQuote(id: string): number | und
 
 /** The whole-request quote `id` names, or undefined for every other id. */
 export function wholeRequestQuoteOf(id: string): WholeRequestQuote | undefined {
+  const smart = smartAnalysisSpan(id)
+  if (smart) return smart
   const rate = parseQuoteCreditId(id)
   if (rate) {
     return {

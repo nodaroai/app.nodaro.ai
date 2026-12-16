@@ -2026,16 +2026,14 @@ ignored. The other tiers (`ultra`, `pro`, `fast`, `mixed`, `mixed-fast`) and the
 editor and in workflows, including workflows run over MCP — and on
 `POST /v1/video-analysis`, which takes `llmModel` / `selectionMode`.
 
-**Pricing** — duration-bucketed credits for the Smart analysis. The bucket is
-the smallest of 60s / 180s / 360s / 600s that fits the video's probed duration.
-The values below are the credits a run is charged:
+**Pricing** — Smart charges per started second. The examples below are for those exact durations.
 
-| Tier | ≤60s | ≤180s | ≤360s | ≤600s |
+| Tier | 60s | 180s | 360s | 600s |
 |------|------|-------|-------|-------|
-| `smart` (highest accuracy) | 458<!-- credits: video-analysis:smart:60s --> | 559<!-- credits: video-analysis:smart:180s --> | 1408<!-- credits: video-analysis:smart:360s --> | 2307<!-- credits: video-analysis:smart:600s --> |
+| `smart` (highest accuracy) | 599<!-- credits: video-analysis:smart:60s --> | 799<!-- credits: video-analysis:smart:180s --> | 1528<!-- credits: video-analysis:smart:360s --> | 2499<!-- credits: video-analysis:smart:600s --> |
 
-The live tool description carries these same numbers — it prices each bucket's
-credit id at server start. `list_models` and `GET /v1/credits/model-cost` give
+The tool description shows example prices at server start.
+`list_models` and `GET /v1/credits/model-cost` give
 the live figure if an admin has repriced one since.
 
 ### `video_audit`
