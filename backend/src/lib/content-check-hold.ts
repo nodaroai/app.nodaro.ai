@@ -136,6 +136,7 @@ export type NotHeldReason = "not_holding" | "no_files" | "record_failed" | "alre
 const HOLD_COLUMNS = "id, job_id, severe, held_state, held_keys, held_sources, held_until, held_purged_at, held_attempt_at"
 
 interface HoldRow {
+  signals?: { worst_at_sec?: unknown } | null
   id?: unknown
   job_id?: unknown
   severe?: unknown
@@ -601,6 +602,7 @@ export async function readHold(checkId: string): Promise<HoldRecord | null> {
 
 /** A check's hold as the admin list shows it: its state and how many held copies exist; never a key. */
 export interface HoldState {
+  readonly flaggedAtSec?: number
   readonly state: HeldState
   readonly heldCount: number
 }
@@ -609,7 +611,7 @@ export interface HoldState {
 export async function readHoldStates(checkIds: readonly string[]): Promise<Map<string, HoldState>> {
   const ids = [...new Set(checkIds)]
   if (ids.length === 0) return new Map()
-  const { data, error } = await checksTable().select("id, held_state, held_sources").in("id", ids).eq("runtime_env", getRuntimeEnv())
+  const { data, error } = await checksTable().select("id, held_state, held_sources, signals").in("id", ids).eq("runtime_env", getRuntimeEnv())
   if (error) {
     if (noHoldYet(error)) return new Map()
     throw new Error(`the hold states could not be read: ${error.message}`)
@@ -617,7 +619,9 @@ export async function readHoldStates(checkIds: readonly string[]): Promise<Map<s
   return new Map((data ?? []).flatMap((row) => {
     if (typeof row.id !== "string" || !isState(row.held_state)) return []
     const heldCount = Array.isArray(row.held_sources) ? row.held_sources.filter((s) => sourceOf(s)?.held === true).length : 0
-    return [[row.id, { state: row.held_state, heldCount }] as const]
+    const sec = row.signals?.worst_at_sec
+    const time = typeof sec === "number" && Number.isFinite(sec) && sec >= 0 ? { flaggedAtSec: sec } : {}
+    return [[row.id, { state: row.held_state, heldCount, ...time }] as const]
   }))
 }
 

@@ -118,6 +118,20 @@ const manifest = (id = CHECK) => app.inject({ method: "GET", url: `/v1/admin/con
 const file = (index: number | string, headers: Record<string, string> = {}, id = CHECK) =>
   app.inject({ method: "GET", url: `/v1/admin/content-check/checks/${id}/held/${index}`, headers })
 
+describe("POST /v1/admin/content-check/checks/:id/release", () => {
+  const release = (payload = {}) => app.inject({ method: "POST", url: `/v1/admin/content-check/checks/${CHECK}/release`, payload })
+  it("refuses a non-admin before reading the record", async () => {
+    h.admin = false
+    expect((await release()).statusCode).toBe(403)
+    expect(hold.readHold).not.toHaveBeenCalled()
+  })
+  it("never accepts a destination or releases a partially held result", async () => {
+    expect((await release({ url: "https://example.test" })).statusCode).toBe(400)
+    expect((await release()).statusCode).toBe(409)
+    expect(h.order).toEqual([])
+  })
+})
+
 describe("GET /v1/admin/content-check/checks/:id/held", () => {
   it("lists counts, kinds, sizes, the state and the expiry, and never a key, a source or an address", async () => {
     const res = await manifest()

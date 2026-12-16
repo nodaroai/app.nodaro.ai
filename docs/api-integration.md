@@ -12368,3 +12368,15 @@ it in its workflow, checking that the active revision has not changed meanwhile.
 ### Character Motion metadata
 
 Character Motion catalog options include optional `motion` metadata at both compact and full detail. It carries authored `requires`, `startPose`/`endPose`, `endVisibility`, `handsAfter`, `needsFreeHands`, `kind`, `fixedPace`, `counterpart`, search `aliases`, and `deprecated`/`replacementId`. Missing fields mean unknown. Preserve retired IDs when loading saved workflows; hide them from new choices. See [Character Motion](nodes/parameters/character-motion.md) for composition, naming, review and advisory-diagnostic behavior. `client.pickerCatalogs.get("character-motion")` exposes this as `PickerOption.motion`; the structural type is `CharacterMotionMetadata` from `@nodaro/shared`.
+
+## Admin review of held videos
+
+With `CONTENT_CHECK_HOLD_FILES` enabled, the Content Check and job pages
+offer inline video review through the authenticated, audited held-file route.
+`GET /v1/admin/content-check/checks/:id/held` may include `release` set to
+`ready` or `released`. A platform operator can send an empty JSON object to
+`POST /v1/admin/content-check/checks/:id/release` for an eligible [held video](design/content-check.md).
+Success returns `data.jobId`. Retrying a completed release during the hold
+returns the same job without charging or filing another asset. A missing
+hold returns 404 and an ineligible release returns 409. After a 503 refresh
+the job to check whether the release committed.

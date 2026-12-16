@@ -15,6 +15,7 @@
  *   GET  /v1/admin/content-check/stuck-charges?limit      kept charges whose settle has not landed (credits only)
  *   POST /v1/admin/content-check/stuck-charges/:checkId/settle   settle one now (platform operators; audit-logged first)
  *   POST /v1/admin/content-check/stuck-charges/:checkId/refund   refund one (platform operators; audit-logged first)
+ *   POST /v1/admin/content-check/checks/:id/release       restore one reviewed video without another charge
  *   GET  /v1/admin/content-check/checks/:id/held          a blocked check's held files: count, kinds, sizes, state, expiry
  *   GET  /v1/admin/content-check/checks/:id/held/:index   one held file's bytes (audit-logged first; Range)
  *
@@ -361,7 +362,7 @@ async function withHeldStates<T extends { rows: Array<{ id: string; hook: string
       ...list,
       rows: list.rows.map((r) => {
         const hold = states.get(r.id)
-        return hold ? { ...r, heldState: hold.state, heldCount: hold.heldCount } : r
+        return hold ? { ...r, heldState: hold.state, heldCount: hold.heldCount, flaggedAtSec: hold.flaggedAtSec } : r
       }),
     }
   } catch (e) {
@@ -595,6 +596,25 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       return refundKeptCharge(jobId, checkId)
     }))
 
+  app.post("/v1/admin/content-check/checks/:id/release", { preHandler: requirePlatformOperator, config: CHARGE_ACTION_LIMIT }, async (req, reply) => {
+    const params = heldParams.safeParse(req.params)
+    if (!params.success) return badRequest(reply, params.error)
+    const body = z.strictObject({}).safeParse(req.body)
+    if (!body.success) return badRequest(reply, body.error)
+    try {
+      const { readHold } = await import("../../lib/content-check-hold.js")
+      const record = await readHold(params.data.id)
+      if (!record) return reply.status(404).send({ error: NOTHING_HELD })
+      const { releaseVideo } = await import("../lib/content-check-release.js")
+      const result = await releaseVideo(record, req.userId!)
+      if (result !== "released") return reply.status(409).send({ error: { code: "not_releasable", message: "This video is no longer eligible for release." } })
+      return reply.send({ data: { jobId: record.jobId } })
+    } catch {
+      req.log.error({ checkId: params.data.id }, "Could not verify video release")
+      return reply.status(503).send({ error: { code: "release_failed", message: "Release could not be verified. Refresh the job before trying again." } })
+    }
+  })
+
   app.get("/v1/admin/content-check/checks/:id/held", { preHandler: requireAdmin }, async (req, reply) => {
     const params = heldParams.safeParse(req.params)
     if (!params.success) return badRequest(reply, params.error)
@@ -602,7 +622,13 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       const { readHold } = await import("../../lib/content-check-hold.js")
       const record = await readHold(params.data.id)
       if (!record) return reply.status(404).send({ error: NOTHING_HELD })
-      return reply.send({ data: heldManifestOf(record) })
+      const manifest = heldManifestOf(record)
+      if (manifest.files.some(f => f.kind === "video") && await canSave(req)) {
+        const { videoReleaseState } = await import("../lib/content-check-release.js")
+        const release = await videoReleaseState(record, req.userId!).catch(() => "unavailable")
+        if (release !== "unavailable") return reply.send({ data: { ...manifest, release } })
+      }
+      return reply.send({ data: manifest })
     } catch (e) {
       return sendInternalError(reply, req, e, "Failed to read the check's held files")
     }
@@ -658,6 +684,7 @@ export async function adminContentCheckRoutes(app: FastifyInstance): Promise<voi
       req.log.error({ route: req.routeOptions.url, err: e }, "Content check: the texts sent could not be read")
       sentTexts = null
     }
-    return reply.send({ data: { rows: contentCheckJobRowsServed(await withDecidingItems(req, contentCheckJobRowsOf(res.data))), sentTexts } })
+    const list = await withHeldStates(req, { rows: contentCheckJobRowsOf(res.data) })
+    return reply.send({ data: { rows: contentCheckJobRowsServed(await withDecidingItems(req, list.rows)), sentTexts } })
   })
 }

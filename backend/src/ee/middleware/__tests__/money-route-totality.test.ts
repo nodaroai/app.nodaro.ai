@@ -72,6 +72,8 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
   // Not money either, but the same boundary: whether the platform checks what it sends to a
   // supplier, and what comes back, is the platform's call. The named write, never a bare
   // `updateSettingsRow(`, which would also catch the video-route PUTs.
+  // Overriding a platform content block belongs to the same operator as setting the check.
+  { re: /releaseVideo\(/, what: "releases a video held by the platform and restores its storage charge" },
   { re: /saveContentCheckSettingsRow\(/, what: "writes the content check settings (whether the platform checks supplier requests and results)" },
   // A blocked result's kept charge (Admin → Content Check → Stuck charges): settling it charges its
   // owner the held run; refunding it gives the hold back and stops any later charge.
@@ -196,6 +198,7 @@ describe("money-route totality", () => {
       "PUT /v1/admin/provider-safety",
       // The content check's settings (ee/routes/admin-content-check.ts).
       "PUT /v1/admin/content-check/settings",
+      "POST /v1/admin/content-check/checks/:id/release",
     ]) {
       expect(gatedPaths, `${expected} must carry requirePlatformOperator`).toContain(expected)
     }

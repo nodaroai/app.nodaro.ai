@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useT } from "@/lib/i18n"
 import { fetchHeldOutputBlob, type ReviewMediaKind } from "@/ee/lib/review-api"
@@ -22,13 +22,16 @@ export function MediaPreview({
   index,
   mediaKind,
   heldCheckId,
+  flaggedAtSec,
 }: {
   readonly jobId: string
   readonly index: number
   readonly mediaKind: ReviewMediaKind
   /** A content check's held file instead of a held job's output. */
   readonly heldCheckId?: string
+  readonly flaggedAtSec?: number
 }) {
+  const video = useRef<HTMLVideoElement>(null)
   const t = useT()
   const [src, setSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -80,8 +83,25 @@ export function MediaPreview({
     return <img data-testid="review-media" src={src} alt="" className="max-h-64 rounded-md object-contain" />
   }
   if (mediaKind === "video") {
-    // eslint-disable-next-line jsx-a11y/media-has-caption -- a held job's generated video under review; no captions exist for it
-    return <video data-testid="review-media" src={src} controls className="max-h-64 w-full rounded-md" />
+    const seek = () => {
+      const player = video.current
+      if (player && flaggedAtSec !== undefined && flaggedAtSec < player.duration) {
+        player.pause()
+        player.currentTime = flaggedAtSec
+      }
+    }
+    return (
+      <div className="space-y-2">
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a held job's generated video under review; no captions exist for it */}
+        <video ref={video} data-testid="review-media" src={src} controls playsInline onLoadedMetadata={seek}
+          onError={() => setFailed(true)} className={heldCheckId ? "max-h-[52vh] w-full rounded-md bg-black" : "max-h-64 w-full rounded-md"} />
+        {flaggedAtSec !== undefined && (
+          <button type="button" className="min-h-11 text-sm underline underline-offset-4" onClick={seek}>
+            Jump to flagged frame · {flaggedAtSec}s
+          </button>
+        )}
+      </div>
+    )
   }
   if (mediaKind === "audio") {
     // eslint-disable-next-line jsx-a11y/media-has-caption -- a held job's generated audio under review; no captions exist for it
