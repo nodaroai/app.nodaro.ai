@@ -1,5 +1,6 @@
 -- ============================================================================
--- Behavioral proof: `assets.recorded_reference` (migration 528).
+-- Behavioral proof: `assets.recorded_reference` (migration 528, and 962's
+-- MCP upload keys).
 --
 -- A library row is proof of whose object it names only when a storing path
 -- wrote it when it stored the bytes. A row that RECORDS a url someone named (a
@@ -136,7 +137,19 @@ INSERT INTO assets (id, user_id, type, filename, mime_type, size_bytes, r2_key, 
    'uploads/images/44444444-4444-4444-8444-444444444444.png', 'u', 'url_import', NULL, NULL, NULL, NULL),
   -- a row naming no key
   ('a5000000-0000-4000-8000-000000526031', '00000000-0000-4000-8000-000000526001', 'image', 'x', 'image/png', 0,
-   NULL, 'u', 'generated', NULL, NULL, NULL, NULL);
+   NULL, 'u', 'generated', NULL, NULL, NULL, NULL),
+  -- an MCP upload (prepare_*_upload, migration 962)
+  ('a5000000-0000-4000-8000-000000526032', '00000000-0000-4000-8000-000000526001', 'image', 'x', 'image/png', 10,
+   'uploads/image/00000000-0000-4000-8000-000000526001/44444444-4444-4444-8444-444444444444.png', 'u', 'manual_upload', NULL, NULL, NULL, NULL),
+  -- an MCP upload through the handoff page or widget (no extension)
+  ('a5000000-0000-4000-8000-000000526033', '00000000-0000-4000-8000-000000526001', 'video', 'x', 'video/mp4', 10,
+   'uploads/handoff/video/00000000-0000-4000-8000-000000526001/44444444-4444-4444-8444-444444444444', 'u', 'manual_upload', NULL, NULL, NULL, NULL),
+  -- an MCP upload key attached to a pipeline entity
+  ('a5000000-0000-4000-8000-000000526034', '00000000-0000-4000-8000-000000526001', 'image', 'x', 'image/png', 10,
+   'uploads/handoff/image/00000000-0000-4000-8000-000000526001/44444444-4444-4444-8444-444444444444', 'u', 'manual_upload', NULL, NULL, 'b0000000-0000-4000-8000-000000526001', NULL),
+  -- an MCP-shaped key for a kind no upload tool mints
+  ('a5000000-0000-4000-8000-000000526035', '00000000-0000-4000-8000-000000526001', 'document', 'x', 'application/pdf', 10,
+   'uploads/document/00000000-0000-4000-8000-000000526001/44444444-4444-4444-8444-444444444444.pdf', 'u', 'manual_upload', NULL, NULL, NULL, NULL);
 
 DO $$
 DECLARE
@@ -171,7 +184,11 @@ DECLARE
     "a5000000-0000-4000-8000-000000526028": true,
     "a5000000-0000-4000-8000-000000526029": true,
     "a5000000-0000-4000-8000-000000526030": true,
-    "a5000000-0000-4000-8000-000000526031": false
+    "a5000000-0000-4000-8000-000000526031": false,
+    "a5000000-0000-4000-8000-000000526032": false,
+    "a5000000-0000-4000-8000-000000526033": false,
+    "a5000000-0000-4000-8000-000000526034": true,
+    "a5000000-0000-4000-8000-000000526035": true
   }';
   k text;
 BEGIN
