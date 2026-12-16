@@ -519,6 +519,7 @@
         "backend/src/lib/alternate-route-prices.ts",
         "backend/src/lib/alternate-route-request.ts",
         "backend/src/lib/alternate-route.ts",
+        "backend/src/lib/analysis-attempts.ts",
         "backend/src/lib/anthropic.ts",
         "backend/src/lib/api-auth-mode.ts",
         "backend/src/lib/api-token-resolver.ts",
