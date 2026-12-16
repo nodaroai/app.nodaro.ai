@@ -71,6 +71,7 @@ vi.mock("@/lib/supabase.js", () => {
   return {
     supabase: {
       from: mockFrom,
+      rpc: vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST202" } }),
       auth: {
         getUser: vi.fn().mockResolvedValue({
           data: { user: { id: "user-123" } },
@@ -271,6 +272,17 @@ describe("GET /v1/user/credits", () => {
     const body = res.json()
     expect(body.data).toEqual(balance)
     expect(mockGetBalance).toHaveBeenCalledWith(TEST_USER_ID)
+  })
+
+  it("returns the personal offers alongside the balance after migration", async () => {
+    const { supabase } = await import("@/lib/supabase.js")
+    const offers = { smartCeiling: 800, freePrompt: true }
+    vi.mocked(supabase.rpc).mockReturnValueOnce(Promise.resolve({ data: offers, error: null }) as never)
+    mockGetBalance.mockResolvedValue({ subscriptionCredits: 0, topupCredits: 0, dailySpent: 0, tier: "free" })
+    const res = await authedGet("/v1/user/credits")
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data.analysisOffers).toEqual(offers)
+    expect(supabase.rpc).toHaveBeenCalledWith("analysis_offers", { p_user_id: TEST_USER_ID })
   })
 
   it("returns cached balance within 15s TTL", async () => {

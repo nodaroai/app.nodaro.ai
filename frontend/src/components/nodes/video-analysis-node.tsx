@@ -13,7 +13,7 @@ import { EditableNodeLabel } from "./editable-node-label"
 import { HandleWithPopover, HANDLE_COLORS } from "./handle-with-popover"
 import { NodeJobProgress } from "./node-job-progress"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { useModelCredits } from "@/ee/hooks/use-model-credits"
+import { useAnalysisCredits } from "@/ee/hooks/use-model-credits"
 import { useUpstreamVideoDuration } from "@/hooks/use-upstream-video-duration"
 import { useUpstreamVideoProbe } from "@/hooks/use-upstream-video-probe"
 import { ACCEPTS_VIDEO_OR_POST_LINK, wiredSocialPostsVideoSec } from "@/lib/video-analysis-handles"
@@ -65,7 +65,7 @@ function VideoAnalysisNodeComponent({ id, data, selected }: NodeProps) {
       ),
     [model, postsVideoSec, probedDuration, upstreamDuration, probedVideoDuration],
   )
-  const credits = useModelCredits(creditModelId)
+  const credits = useAnalysisCredits(creditModelId)
   const [treeOpen, setTreeOpen] = useState(false)
   const labelFor = useAnalysisLabeler(result)
 
