@@ -378,7 +378,7 @@ every downstream consumer should render from today.
 
 ## Credit Cost
 
-**Smart** charges for each started second. The first second costs 259<!-- credits: video-analysis:smart:1s --> credits. Each additional second through 20 seconds adds 10 credits. A 5-second clip costs 299 credits and a 15-second clip costs 399 credits.
+**Smart** charges for each started second. The first second costs 259<!-- credits: video-analysis:smart:1s --> credits. A 5-second clip costs 299<!-- credits: video-analysis:smart:5s --> credits and a 15-second clip costs 399<!-- credits: video-analysis:smart:15s --> credits.
 Between the following points, interpolate in proportion to elapsed seconds and round up to a whole credit. When duration is unknown, the estimate uses the ten-minute maximum.
 
 | Seconds | 20 | 30 | 60 | 180 | 600 |
