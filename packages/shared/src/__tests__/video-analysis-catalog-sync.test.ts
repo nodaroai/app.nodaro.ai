@@ -166,7 +166,7 @@ describe("bare video-analysis node-type credit id", () => {
     // nothing asserted) grew it once more, moving the pin 8_706 -> 9_082, and
     // the fast-tier move to gemini-3.8-flash (2026-11-13) wrote 2097: smart's
     // donor rolls roll the fast model too.
-    expect(ceiling).toBe(2097)
+    expect(ceiling).toBe(2271)
   })
 
   it("the bare id still bounds the default tier at the ceiling bucket", () => {

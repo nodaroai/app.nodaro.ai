@@ -53,7 +53,7 @@ import {
   type CinematicResolution,
   VIDEO_ANALYSIS_DURATION_BUCKETS,
   VIDEO_ANALYSIS_MAX_DURATION_SEC,
-  VIDEO_ANALYSIS_BUCKET_CREDITS,
+  VIDEO_ANALYSIS_BUCKET_CREDITS, SMART_SHORT_PRICES, smartAnalysisSpan,
   buildVideoAnalysisCreditId,
   VIDEO_AUDIT_BUCKET_CREDITS,
   buildVideoAuditCreditId,
@@ -1007,6 +1007,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // `video-analysis-catalog-sync.test.ts` and written by migration 277.
   "video-analysis": Math.max(...Object.values(VIDEO_ANALYSIS_BUCKET_CREDITS)),
   ...VIDEO_ANALYSIS_STATIC,
+  ...SMART_SHORT_PRICES,
   // ── Video Audit ("AI Audit") — duration-bucketed, two families (analysis
   // wired vs auto-run). See VIDEO_AUDIT_STATIC above; values are the
   // precomputed VIDEO_AUDIT_BUCKET_CREDITS table in @nodaro/shared, written to
@@ -4155,11 +4156,23 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
 /** The row reads under way, by id (`getModelCreditBaseCost`). */
 const pricingRowReads = new Map<string, Promise<ModelPricing>>()
 
+// Dev can run the new binary before the seed migration. Mirror only that
+// migration's conditional updates so a 30s quote cannot outrank a 60s one.
+// A locked or custom row always wins.
+const previousSmartSeeds = new Map([
+  ["video-analysis:smart:60s", 416], ["video-analysis:smart:180s", 508],
+  ["video-analysis:smart:360s", 1280], ["video-analysis:smart:600s", 2097],
+  ["video-analysis:smart", 2097], ["video-analysis", 2097],
+])
+function seededCost(id: string, cost: number, locked?: boolean | null): number {
+  return locked === false && previousSmartSeeds.get(id) === cost ? STATIC_CREDIT_COSTS[id] ?? cost : cost
+}
+
 /** One id's `model_pricing` row, else its `STATIC_CREDIT_COSTS` entry; neither is `PriceNotConfiguredError`. The caller caches it. */
 async function readPricingRow(modelIdentifier: string): Promise<ModelPricing> {
   const { data, error } = await supabase
     .from("model_pricing")
-    .select("credit_cost, is_enabled, tier_restriction")
+    .select("credit_cost, is_enabled, tier_restriction, admin_locked")
     .eq("model_identifier", modelIdentifier)
     .single()
 
@@ -4176,7 +4189,7 @@ async function readPricingRow(modelIdentifier: string): Promise<ModelPricing> {
     }
     base = { creditCost: staticCost, isEnabled: true, tierRestriction: null }
   } else {
-    base = { creditCost: data.credit_cost, isEnabled: data.is_enabled, tierRestriction: data.tier_restriction }
+    base = { creditCost: seededCost(modelIdentifier, data.credit_cost, data.admin_locked), isEnabled: data.is_enabled, tierRestriction: data.tier_restriction }
   }
   return base
 }
@@ -4196,6 +4209,14 @@ export async function getModelCreditCostFromDB(identifier: string): Promise<Mode
   const base = await getModelCreditBaseCost(modelIdentifier)
   // Apply markup from admin settings (cached 60s separately)
   const settings = await getAppSettings()
+  const span = smartAnalysisSpan(modelIdentifier)
+  if (span) {
+    const amounts = new Map(await Promise.all(span.rows.map(async key =>
+      [key, (await getModelCreditCostFromDB(key)).creditCost] as const)))
+    const creditCost = span.base(key => amounts.get(key))
+    if (creditCost === undefined) throw new PriceNotConfiguredError(modelIdentifier)
+    return { ...base, creditCost }
+  }
   const creditCost = applyServiceMarkup(base.creditCost, settings, priceMarginKey(modelIdentifier))
   return creditCost === base.creditCost ? base : { ...base, creditCost }
 }
@@ -4301,16 +4322,16 @@ async function readModelPricingRows(): Promise<ReadonlyMap<string, number> | nul
   for (let from = 0; ; ) {
     const { data, error } = await supabase
       .from("model_pricing")
-      .select("model_identifier, credit_cost")
+      .select("model_identifier, credit_cost, admin_locked")
       .order("model_identifier", { ascending: true })
       .range(from, from + 999)
     if (error) {
       console.error("[credits] Failed to read model_pricing for the price table:", error.message)
       return null
     }
-    const page = (data ?? []) as Array<{ model_identifier: string; credit_cost: unknown }>
+    const page = (data ?? []) as Array<{ model_identifier: string; credit_cost: unknown; admin_locked?: boolean }>
     for (const row of page) {
-      if (typeof row.credit_cost === "number") rows.set(row.model_identifier, row.credit_cost)
+      if (typeof row.credit_cost === "number") rows.set(row.model_identifier, seededCost(row.model_identifier, row.credit_cost, row.admin_locked))
     }
     if (page.length === 0) return rows
     from += page.length
@@ -4435,6 +4456,14 @@ export function chargedPriceTableFrom(
     // a metered LLM id at its charge id (`:direct` is the same charge).
     charge: (asked, baseCredits) => {
       const identifier = pricedAsId(asked)
+      const span = smartAnalysisSpan(identifier)
+      if (span) {
+        const row = (id: string) => rows.get(id) ?? STATIC_CREDIT_COSTS[id]
+        if (span.base(row) === baseCredits) {
+          const charged = span.base(id => applyServiceMarkup(row(id)!, settings, id))
+          if (charged !== undefined) return charged
+        }
+      }
       const metered = meteredLlmCallsOf(identifier)?.metered
       const key = metered ? llmChargeId(metered.feature, metered.modelId) : priceMarginKey(identifier)
       return applyServiceMarkup(baseCredits, settings, key)

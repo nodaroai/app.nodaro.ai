@@ -3275,8 +3275,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         `\`youtube_url\`. Maximum duration ${VIDEO_ANALYSIS_MAX_DURATION_SEC / 60} minutes ` +
         `(${VIDEO_ANALYSIS_MAX_DURATION_SEC}s) for any source; YouTube live streams are rejected.\n\n` +
         `**Pricing** — this tool always runs the ${VIDEO_ANALYSIS_TIER_LABELS[MCP_VIDEO_ANALYSIS_TIER]} analysis ` +
-        "(the highest-accuracy tier), billed per duration bucket (" +
-        `${VIDEO_ANALYSIS_DURATION_BUCKETS.map((b) => `≤${b}s`).join(" / ")}): ` +
+        "(the highest-accuracy tier), billed per started second. Example prices for (" +
+        `${VIDEO_ANALYSIS_DURATION_BUCKETS.map((b) => `${b}s`).join(" / ")}): ` +
         `${videoAnalysisPricingHint()}.`,
       inputSchema: {
         video_asset_id: z.string().uuid().optional().describe("Nodaro video job id or uploaded-asset id."),

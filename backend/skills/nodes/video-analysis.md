@@ -1,7 +1,7 @@
 ---
 node_type: video-analysis
-generated_at: 2026-11-30T19:42:30.008Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-16T08:01:14.863Z
+generated_from: 9320be3fb8
 ---
 
 # Video Analysis
@@ -9,7 +9,7 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `video-analysis`
 **Category:** processing
-**Credit cost:** `200-2307` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Credit cost:** `200-2499` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
 **Inputs (target handles):** `video`
 **Outputs (source handles):** `json`, `text`
 
