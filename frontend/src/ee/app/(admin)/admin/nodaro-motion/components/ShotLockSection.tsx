@@ -29,11 +29,13 @@
 // false), the switches say that nothing reads them here yet.
 
 import { useId } from "react"
+import { NODARO_MOTION_ENGINES } from "@nodaro/shared/models"
 import { STYLES, stylesForMedia } from "@nodaro/prompts/pickers"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import type { NodaroMotionEngine, NodaroMotionShotLock, NodaroMotionShotLockByRunType, NodaroMotionShotLockEntry, NodaroMotionShotLockValue, NodaroMotionShotLockView } from "@/lib/api"
+import { EngineRunsNote } from "./EngineRunsNote"
 
 export const SHOT_LOCK_HEADING = "Shot lock"
 
@@ -71,9 +73,19 @@ export const SHOT_LOCK_RUN_TYPES_UNOFFERED =
 export const shotLockRunTypesMissing = (envs: readonly string[]) =>
   `Not read by run type yet in: ${envs.join(", ")}. There the line is written only while Ordinary run and Art style + roles are both on with nothing else set; any other choice is off there.`
 
-/** The engines that take an art style: only they have the two art-style rows and the exceptions (the server's own list). */
-export const SHOT_LOCK_STYLE_ENGINES: readonly NodaroMotionEngine[] = ["nodaro-prism"]
-const takesStyle = (engine: NodaroMotionEngine) => SHOT_LOCK_STYLE_ENGINES.includes(engine)
+/**
+ * Whether an engine takes an art style: only such an engine has the two art-style rows and the exceptions (the
+ * server's own list). Typed over the engine list, so a new engine does not compile until it says.
+ */
+const SHOT_LOCK_TAKES_STYLE: Readonly<Record<NodaroMotionEngine, boolean>> = {
+  "nodaro-prism": true,
+  "nodaro-pulse": false,
+  "nodaro-wave": false,
+}
+/** The engines that take an art style, in the engines' order. */
+export const SHOT_LOCK_STYLE_ENGINES: readonly NodaroMotionEngine[] = NODARO_MOTION_ENGINES.filter((engine) => SHOT_LOCK_TAKES_STYLE[engine])
+// An id the list does not know (a stored entry from elsewhere) takes none.
+const takesStyle = (engine: NodaroMotionEngine) => SHOT_LOCK_TAKES_STYLE[engine] === true
 
 /** One engine's entry read whole: every switch said, the exceptions as listed. "on" is Ordinary run and Art style + roles. */
 export interface ShotLockResolved {
@@ -187,6 +199,7 @@ export function ShotLockSection({ view, value, onChange, saveError }: Props) {
         return (
           <fieldset key={engine.id} className="flex min-w-0 flex-col gap-2 rounded-md border p-3" aria-describedby={hintId}>
             <legend className="px-1 font-medium">{engine.name}</legend>
+            <EngineRunsNote engine={engine.id} name={engine.name} />
             {SHOT_LOCK_RUN_TYPES.map((type) => {
               const switchId = `${id}-${engine.id}-${type.key}`
               const typeHintId = `${switchId}-hint`

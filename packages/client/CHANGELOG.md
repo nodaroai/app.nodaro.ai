@@ -1,5 +1,27 @@
 # @nodaro/sdk
 
+## 2.94.0
+
+### Minor Changes
+
+- 629807b: Expose separate Smart Analysis and prompt generation offers on personal credit balances.
+- 67215f3: Video Remake: `VideoRemakeEngine` gains `"nodaro-wave"` (Nodaro Wave: 480p, 720p or 1080p, no draft and no Full Quality), and `VideoRemakeEngineChoice` gains `"nodaro-wave-prime"` (Nodaro Wave Prime, a faster run of Nodaro Wave at its own price). Both are offered only where the deployment has switched them on; a run, estimate, role plan or intent check naming either anywhere else is refused 503 `engine_unavailable`.
+
+  New types: `VideoRemakeChoiceId` (every choice beside an engine: the Flash choices and Nodaro Wave Prime), `VideoRemakeChoiceKind` (`"flash"` or `"prime"`) and `VideoRemakeChoiceOption`. `styleChoice()` may answer a `choices` map: per engine, each choice's kind, name, sizes, limits and whether it is offered here. Its `engines` map holds Nodaro Wave only where it is offered.
+
+  `nodes.runAndWait("video-to-video", …)` now refuses every Video Remake engine and every choice beside one (Flash choices included) before anything is sent, since the route only quotes them. `nodes.run("video-to-video", …)` with a choice as `provider` types as the Video Remake quote, whose `engine` (and its run body's) may name the choice.
+
+  CLI: `video-remake full-quality`'s help says that no engine but Nodaro Prism makes drafts.
+
+### Patch Changes
+
+- cd68c88: `VideoMaskRequest` (`POST /v1/video-mask`, `media.videoMask()`) takes two optional fields, both for the `sam-3.1` model only (`VIDEO_MASK_OBJECT_PROVIDERS`, `videoMaskTakesObjectFields`; with `sam-3` either is a 400): `objectMasks: true` keeps each subject's own mask beside the mask video — the job's output then carries `objects` (`VideoMaskObjectInfo[]`) and `objectMasksUrl`, a gzipped JSON file described by `VideoMaskObjectMasksFile`, or `objectMasks: "unavailable"` when the model answered without them — and `maxObjects` (`VIDEO_MASK_LIMITS.MAX_OBJECTS_MIN`–`MAX_OBJECTS_MAX`, 1–128) sets the most subjects the model follows in one request. Left out, a request and its output are exactly as before. `media.videoMask()` documents both.
+- Updated dependencies [86ce9c1]
+- Updated dependencies [9320be3]
+- Updated dependencies [cd68c88]
+- Updated dependencies [67215f3]
+  - @nodaro/shared@3.90.0
+
 ## 2.93.1
 
 ### Patch Changes

@@ -153,6 +153,7 @@ export interface ContentCheckListRow {
   heldState?: HeldFilesState
   /** …with at least one copy held (a hold whose every file could not be copied, or one finished with the switch off, has none). */
   heldCount?: number
+  flaggedAtSec?: number
   /** Present when the check's record names the item that decided it and the server read it. */
   decidingItem?: ContentCheckDecidingItem
 }
@@ -175,6 +176,9 @@ export interface ContentCheckAccount {
 }
 
 export interface ContentCheckJobRow {
+  heldState?: HeldFilesState
+  heldCount?: number
+  flaggedAtSec?: number
   id: string
   createdAt: string
   hook: ContentCheckHook
@@ -288,7 +292,12 @@ export interface HeldFile {
 }
 
 /** A blocked check's held files. */
+export function releaseHeldVideo(checkId: string): Promise<{ jobId: string }> {
+  return sendData("POST", `/checks/${encodeURIComponent(checkId)}/release`, {})
+}
+
 export interface HeldFiles {
+  release?: "ready" | "released"
   state: HeldFilesState
   heldUntil: string | null
   purgedAt: string | null

@@ -4,7 +4,8 @@ import { editorAgentFeatureOn } from "../../lib/config.js"
 import { isOwnStorageAddress } from "../../lib/own-storage-address.js"
 import { isMissingTableError } from "../../lib/postgrest-errors.js"
 import { readProject } from "../lib/editor-projects/rows.js"
-import { sendRefusal, tabErrorOf } from "../lib/editor-agent/errors.js"
+import { sendRefusal } from "../lib/editor-agent/errors.js"
+import { tabAnswerForApp } from "../lib/editor-agent/tab-answers.js"
 import { framesAskedCount, giveBackFrames } from "../lib/editor-agent/frame-budget.js"
 import { agentOf, onlyTheMcpHop, ownSessionOf, perUser, UUID, type SessionRequest } from "../lib/editor-agent/agent-gate.js"
 import { isReservedAgentId } from "../lib/editor-agent/builtin-agent-names.js"
@@ -384,14 +385,13 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
         }
         return sendRefusal(reply, outcome.code, outcome.details)
       }
-      const answer = outcome.reply
-      if (!answer.ok) {
-        if ("refusal" in answer) return sendRefusal(reply, answer.refusal.code, answer.refusal.details)
-        const { status, body: refusal } = tabErrorOf(answer.error, { kind, ...commandIdsOf(args) })
-        return reply.status(status).header("cache-control", "no-store").send(refusal)
-      }
+      // What the tab wrote reaches the app only as the read allowlist passes it (`tab-answers.ts`).
+      const answer = tabAnswerForApp(kind, outcome.reply, { kind, ...commandIdsOf(args) })
+      if (!answer.ok) return reply.status(answer.status).header("cache-control", "no-store").send(answer.body)
       return reply.header("cache-control", "no-store").send({
-        result: answer.result ?? null,
+        result: answer.result,
+        // What was withheld from a result that is not an object, counted beside it (an object result counts its own).
+        ...(answer.removedAddresses !== undefined ? { removedAddresses: answer.removedAddresses } : {}),
         ...(batchId ? { batchId } : {}),
         ...(requestId ? { requestId } : {}),
         ...(files && files.renamed.length > 0 ? { renamed: files.renamed } : {}),

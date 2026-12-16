@@ -545,7 +545,9 @@ describe("Shot list", { timeout: scaledTimeout(20_000) }, () => {
     renderWith(<Harness envs={SHOT_ENVS} />)
     await waitFor(() => expect(precise()).toBeEnabled())
     const [flexModel] = within(shotList()).getAllByRole("combobox", { name: "Model" })
-    await waitFor(() => expect(flexModel).toHaveValue("gemini-3.1-pro"))
+    // The default is visible before the separate model list has loaded.
+    await within(flexModel!).findByRole("option", { name: "Test Haiku" })
+    expect(flexModel).toHaveValue("gemini-3.1-pro")
     await user.selectOptions(flexModel!, "claude-haiku-5.5")
     expect(last()).toEqual({ shotList: { flex: { mode: "on", llm: { model: "claude-haiku-5.5", inputs: ["clip", "rolePhotos"], maxChars: 4000 } } } })
     await user.click(within(shotList()).getByRole("button", { name: "Flex shot list: use the engine's default" }))

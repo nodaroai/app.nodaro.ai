@@ -11,13 +11,24 @@
  *    usage logs and side holds — its database reads answered from the case's
  *    rows by the double `job-run-credits.test.ts` uses too
  *    (`helpers/run-credits-db.ts`);
- *  - each engine case's group (`pulse` / `prism`) is the one the internal
- *    engine id names (`castSwapEngineFrom`, Seedance 2.5 when none).
+ *  - each engine case's group (`prism` / `pulse` / `wave`) is the one the
+ *    engine of the run names (`castSwapEngineOfRun`: a choice id is a run of
+ *    its engine; Seedance 2.5 when none), through the wire's own record of
+ *    each engine's group (`MOTION_ENGINE_OF`, migration 963). Every engine id
+ *    and every choice id has a case, so a new one fails here until the SQL
+ *    files it.
  */
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { CAST_SWAP_ENGINE_WHEN_OMITTED, castSwapEngineFrom } from "@nodaro/shared/models"
+import {
+  CAST_SWAP_ENGINES,
+  CAST_SWAP_ENGINE_WHEN_OMITTED,
+  NODARO_MOTION_ENGINES,
+  VIDEO_REMAKE_CHOICE_IDS,
+  castSwapEngineOfRun,
+} from "@nodaro/shared/models"
+import { MOTION_ENGINES, MOTION_ENGINE_OF, type MotionEngine } from "../../ee/lib/motion-price-check/wire.js"
 import { db, resetDb } from "./helpers/run-credits-db.js"
 
 interface CaseJob {
@@ -47,7 +58,7 @@ interface RunCase {
 }
 interface EngineCase {
   engine: string | null
-  expected: "pulse" | "prism"
+  expected: MotionEngine
 }
 
 function fixture<T>(name: string): T {
@@ -124,9 +135,15 @@ describe("the Motion price check's engine — one rule for SQL and TypeScript", 
     expect(ENGINE_CASES.some((c) => c.engine === null)).toBe(true)
   })
 
+  it("has a case for every public and internal engine id and every choice id, and one in every group", () => {
+    const named = new Set(ENGINE_CASES.map((c) => c.engine))
+    for (const id of [...NODARO_MOTION_ENGINES, ...CAST_SWAP_ENGINES, ...VIDEO_REMAKE_CHOICE_IDS]) expect(named, id).toContain(id)
+    expect(new Set(ENGINE_CASES.map((c) => c.expected))).toEqual(new Set(MOTION_ENGINES))
+  })
+
   for (const c of ENGINE_CASES) {
     it(`${String(c.engine)} runs on ${c.expected}`, () => {
-      expect((castSwapEngineFrom(c.engine) ?? CAST_SWAP_ENGINE_WHEN_OMITTED) === "kling-4" ? "pulse" : "prism").toBe(c.expected)
+      expect(MOTION_ENGINE_OF[castSwapEngineOfRun(c.engine) ?? CAST_SWAP_ENGINE_WHEN_OMITTED]).toBe(c.expected)
     })
   }
 })

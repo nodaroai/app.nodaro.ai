@@ -19,6 +19,7 @@
  * The defaults need neither: they are what every engine does today.
  */
 import { engineTakesStyleOnly } from "../../lib/nodaro-motion-style-only.js"
+import type { EngineEntryRefusals } from "../../lib/nodaro-motion-engine-keys.js"
 import { TREND_PUBLISH_ENVIRONMENTS, type EngineEnvironment } from "./engine-environments.js"
 
 function runsStyleOnly(environments: readonly EngineEnvironment[], name: string): boolean {
@@ -42,6 +43,16 @@ export function noEnvironmentRunsStyleOnly(environments: readonly EngineEnvironm
  * sentence for the switch route and the prompt-parts route.
  */
 export const PULSE_RUNS_NO_STYLE_ONLY_MESSAGE = "Nodaro Pulse takes no art style, so it runs no style-only runs."
+
+/** The same refusal for Nodaro Wave: it takes no art style in this stage. */
+export const WAVE_RUNS_NO_STYLE_ONLY_MESSAGE = "Nodaro Wave takes no art style yet, so it runs no style-only runs."
+
+/** Per engine, why it runs no style-only runs (400 `style_only_engine`), or null where it runs them. */
+export const STYLE_ONLY_REFUSED_FOR: EngineEntryRefusals = {
+  "nodaro-prism": null,
+  "nodaro-pulse": PULSE_RUNS_NO_STYLE_ONLY_MESSAGE,
+  "nodaro-wave": WAVE_RUNS_NO_STYLE_ONLY_MESSAGE,
+}
 
 /** The style-only row's refusal while `noEnvironmentRunsStyleOnly`. */
 export const NO_ENGINE_RUNS_STYLE_ONLY_MESSAGE = "No Cast Swap engine runs style-only runs yet: keep the defaults (Original clip, Template), or wait for the engine."

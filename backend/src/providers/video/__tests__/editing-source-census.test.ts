@@ -47,6 +47,7 @@ const STREAM_COPY = "stream-copies the picture it was given, so a copy of the co
  */
 const FIXED_ENCODE = "re-encodes the picture at its own fixed settings, the same it used on the preview"
 const DOOR_SITES: Readonly<Record<string, string>> = {
+  "lib/video-prompt-grid.ts :: frameGrid": "samples the analyzed clip as given into a temporary JPEG grid at fixed dimensions",
   "providers/video/add-captions.ts :: addCaptions": FIXED_ENCODE,
   "providers/video/assemble-narrated-video.ts :: assembleNarratedVideo": `${FIXED_ENCODE} (each block normalized at Combine's CRF 18, then joined by copy)`,
   "providers/video/combine-videos.ts :: combineVideos": `${FIXED_ENCODE} (every clip normalized at CRF 18 before any join, its fast path copying only those)`,

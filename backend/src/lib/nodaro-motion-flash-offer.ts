@@ -8,7 +8,10 @@
  *
  * The `app_settings` row `nodaro_motion_flash_offer`:
  * `{ "nodaro-prism"?: FlashOffer, "nodaro-pulse"?: FlashOffer }`, keyed by
- * Video Remake's PUBLIC engine ids, `FlashOffer = "off" | "on"`.
+ * Video Remake's PUBLIC engine ids, `FlashOffer = "off" | "on"`. Only an
+ * engine with a Flash choice has an entry (`NODARO_MOTION_FLASH_OFFER_ENGINES`,
+ * read from the choices table): Nodaro Wave has none, so "on" for it is
+ * refused on save and an entry for it is dropped on read.
  *
  * - No row, an engine left out, or `"off"`: that engine's Flash choice is not
  *   offered (`style-choice` answers `flash` false for it) and a request naming
@@ -36,8 +39,15 @@
  * module is pure (no database).
  */
 import { z } from "zod"
-import { NODARO_MOTION_ENGINES, type NodaroMotionEngine } from "@nodaro/shared/models"
-import { byEngineSchema, parseByEngine, type ByEngine } from "./nodaro-motion-engine-keys.js"
+import {
+  NODARO_MOTION_ENGINES,
+  NODARO_MOTION_ENGINE_NAMES,
+  videoRemakeChoicesOf,
+  videoRemakeFlashEngineFrom,
+  type NodaroMotionEngine,
+  type VideoRemakeFlashEngine,
+} from "@nodaro/shared/models"
+import { byEngineSchema, parseByEngine, type ByEngine, type EngineEntryRefusals } from "./nodaro-motion-engine-keys.js"
 
 export const NODARO_MOTION_FLASH_OFFER_KEY = "nodaro_motion_flash_offer"
 
@@ -53,13 +63,34 @@ export type NodaroMotionFlashOfferForPlugin = Partial<Record<NodaroMotionEngine,
 
 const flashOfferSchema = z.enum(NODARO_MOTION_FLASH_OFFERS)
 
-/** What an admin saves: strict (an unknown engine or value is refused). */
+/** What an admin saves: strict (an unknown engine or value is refused; "on" for an engine with no Flash choice is refused by the route, `FLASH_OFFER_REFUSED_FOR`). */
 export const nodaroMotionFlashOfferSchema: z.ZodType<NodaroMotionFlashOffer> = byEngineSchema(flashOfferSchema)
 
-/** The setting with every `"off"` entry left out (the same as never set): what is stored. A new object. */
+/**
+ * An engine's Flash choice: its row of kind `"flash"` in the choices table
+ * (`VIDEO_REMAKE_CHOICES`), or undefined for an engine that has none (Nodaro
+ * Wave, whose faster choice is a Prime one).
+ */
+export function flashChoiceOf(engine: NodaroMotionEngine): VideoRemakeFlashEngine | undefined {
+  return videoRemakeFlashEngineFrom(videoRemakeChoicesOf(engine).find((choice) => choice.kind === "flash")?.id)
+}
+
+/** The engines that have a Flash choice, in the engine list's order: the only ones Offer Flash has an entry for. */
+export const NODARO_MOTION_FLASH_OFFER_ENGINES: readonly NodaroMotionEngine[] = NODARO_MOTION_ENGINES.filter((engine) => flashChoiceOf(engine) !== undefined)
+
+/** Per engine, why Flash cannot be offered on it (400 `flash_offer_engine`: it has no Flash choice), or null where it can. */
+export const FLASH_OFFER_REFUSED_FOR: EngineEntryRefusals = Object.fromEntries(
+  NODARO_MOTION_ENGINES.map((engine) => [engine, flashChoiceOf(engine) ? null : `${NODARO_MOTION_ENGINE_NAMES[engine]} has no Flash choice, so it has no Offer Flash.`]),
+) as Record<NodaroMotionEngine, string | null>
+
+/**
+ * The setting with every `"off"` entry left out (the same as never set), and
+ * any entry for an engine with no Flash choice (it has nothing to offer):
+ * what is stored. A new object.
+ */
 export function flashOffersOn(setting: NodaroMotionFlashOffer | null | undefined): NodaroMotionFlashOffer {
   const out: NodaroMotionFlashOffer = {}
-  for (const engine of NODARO_MOTION_ENGINES) {
+  for (const engine of NODARO_MOTION_FLASH_OFFER_ENGINES) {
     if (setting?.[engine] === "on") out[engine] = "on"
   }
   return out
@@ -70,9 +101,9 @@ export function anyFlashOfferOn(setting: NodaroMotionFlashOffer | null | undefin
   return Object.keys(flashOffersOn(setting)).length > 0
 }
 
-/** One engine's Offer Flash: `"off"` unless the setting turns it on. */
+/** One engine's Offer Flash: `"off"` unless the setting turns it on; always `"off"` for an engine with no Flash choice. */
 export function flashOfferOf(setting: NodaroMotionFlashOffer | null | undefined, engine: NodaroMotionEngine): NodaroMotionFlashOfferValue {
-  return setting?.[engine] === "on" ? "on" : "off"
+  return flashOffersOn(setting)[engine] ?? "off"
 }
 
 /**

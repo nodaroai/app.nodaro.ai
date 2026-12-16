@@ -8107,6 +8107,7 @@ export async function saveGeneratedToLibrary(params: {
 // ============================================================
 
 export interface UserBalance {
+  analysisOffers?: { smartCeiling: number | null; freePrompt: boolean }
   /** Present only when the free-credit video limits apply (the account never
    *  paid): the editor locks the video options the server would refuse. */
   freeVideoLimits?: { enabled: boolean; maxSeconds: number }
@@ -12836,14 +12837,18 @@ export interface CastSwapPulseReferenceAudioValue {
 export type CastSwapPulseReferenceAudioByResolution = Partial<Record<CastSwapPulseResolution, CastSwapPulseReferenceAudioValue>>
 
 /**
- * The engine a trend version stores, by its INTERNAL id (admin only): Seedance
- * 2.5 (Nodaro Prism: 480p draft, 720p, 1080p) or Kling 4 (Nodaro
- * Pulse: 720p, 1080p; no draft). People see the public ids (`NodaroMotionEngine`).
+ * An engine by its INTERNAL id (admin only), the shared list's
+ * (`CAST_SWAP_ENGINES`): Seedance 2.5 (Nodaro Prism: 480p draft, 720p, 1080p),
+ * Kling 4 (Nodaro Pulse: 720p, 1080p; no draft) or `happywan` (Nodaro Wave:
+ * 480p, 720p, 1080p; no draft). What a trend version stores, and the
+ * `internal` of each engine an admin view lists. The trend editor offers
+ * Nodaro Prism and Nodaro Pulse only. People see the public ids
+ * (`NodaroMotionEngine`).
  */
-export type AdminTrendEngine = "seedance-2-5" | "kling-4"
+export type AdminTrendEngine = import("@nodaro/shared/models").CastSwapEngine
 
-/** Video Remake's public engine ids, as every user-facing response names them. */
-export type NodaroMotionEngine = "nodaro-prism" | "nodaro-pulse"
+/** Video Remake's public engine ids, as every user-facing response names them: the shared list's (`NODARO_MOTION_ENGINES`). */
+export type NodaroMotionEngine = import("@nodaro/shared/models").NodaroMotionEngine
 
 /** The public ids the engines had before; an older server may still answer one. */
 export type NodaroMotionLegacyEngine = "motion-prism" | "motion-pulse" | "motion-pro" | "motion-lite"
@@ -14200,6 +14205,8 @@ export type VideoRemakeDefaults = Partial<Record<NodaroMotionEngine, {
 export interface VideoRemakeDefaultsView {
   defaults: VideoRemakeDefaults
   engines: { id: NodaroMotionEngine; name: string }[]
+  /** The styles each engine's default may take (a save of another is refused): Nodaro Wave Precise only. */
+  styles: Partial<Record<NodaroMotionEngine, ("precise" | "motion")[]>>
   resolutions: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
   quality: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
 }
@@ -14358,6 +14365,40 @@ export async function saveNodaroMotionFlashOffer(flashOffer: NodaroMotionFlashOf
     await apiRequest<{ data: NodaroMotionFlashOfferView }>(ADMIN_NODARO_MOTION_FLASH_OFFER, "apiErr.saveNodaroMotion", {
       method: "PUT",
       body: { flashOffer },
+    })
+  ).data
+}
+
+// ---- Admin: where Video Remake offers its listed engines and choices (/v1/admin/video-remake/offer) ----
+
+/**
+ * The `video_remake_offer` setting: for each LISTED engine or choice id (Nodaro
+ * Wave, Nodaro Wave Prime), the environments that offer it. An id left out is
+ * offered nowhere; an environment offers it only where its engine package
+ * also runs it. Not one of the stored settings sets' sections.
+ */
+export type VideoRemakeOffer = Partial<Record<string, { environments: string[] }>>
+
+export interface VideoRemakeOfferView {
+  offer: VideoRemakeOffer
+  /** The listed ids, in order. */
+  ids: Array<{ id: string; name: string; type: "engine" | "choice" }>
+  /** Each environment, and whether its engine package runs each engine and choice id (every one, not only the listed). */
+  environments: Array<{ id: string; runs: Record<string, boolean> }>
+}
+
+const ADMIN_VIDEO_REMAKE_OFFER = "/v1/admin/video-remake/offer"
+
+export async function fetchVideoRemakeOffer(): Promise<VideoRemakeOfferView> {
+  return (await apiRequest<{ data: VideoRemakeOfferView }>(ADMIN_VIDEO_REMAKE_OFFER, "apiErr.loadNodaroMotion")).data
+}
+
+/** Saves the whole setting (it replaces the row). */
+export async function saveVideoRemakeOffer(offer: VideoRemakeOffer): Promise<VideoRemakeOfferView> {
+  return (
+    await apiRequest<{ data: VideoRemakeOfferView }>(ADMIN_VIDEO_REMAKE_OFFER, "apiErr.saveNodaroMotion", {
+      method: "PUT",
+      body: { offer },
     })
   ).data
 }

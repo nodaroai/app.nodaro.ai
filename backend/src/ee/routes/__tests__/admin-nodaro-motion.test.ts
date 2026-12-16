@@ -86,6 +86,7 @@ const as = { "x-user": "00000000-0000-4000-8000-0000000000ad" }
 const ENGINES = [
   { id: "nodaro-prism", name: "Nodaro Prism", internal: "seedance-2-5" },
   { id: "nodaro-pulse", name: "Nodaro Pulse", internal: "kling-4" },
+  { id: "nodaro-wave", name: "Nodaro Wave", internal: "happywan" },
 ]
 
 describe("GET /v1/admin/video-remake/masking", () => {

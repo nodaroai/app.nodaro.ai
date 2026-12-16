@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { ReactElement } from "react"
 import { toast } from "sonner"
+import { NODARO_MOTION_ENGINES, VIDEO_REMAKE_CHOICE_IDS } from "@nodaro/shared/models"
 import type {
   AdminTrendData,
   AdminTrendDetail,
@@ -42,8 +43,38 @@ export function sentTo(key: string): unknown[] {
     .map(([, init]) => (init?.body === undefined ? undefined : JSON.parse(String(init.body))))
 }
 
+/**
+ * An environment's `runs` as GET /v1/admin/video-remake/offer answers it: a key for EVERY engine and choice id (not
+ * only the listed ones), each run unless `over` says otherwise.
+ */
+export function offerRuns(over: Readonly<Record<string, boolean>> = {}): Record<string, boolean> {
+  return { ...Object.fromEntries([...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_CHOICE_IDS].map((id) => [id, true])), ...over }
+}
+
+/**
+ * Answers every test starts with (`resetRoutes` puts them back; a test's own route replaces one). The admin Video
+ * Remake page asks where its listed engines are offered on every render (its "Offered in" section and the note under
+ * each engine's settings): by default nothing is offered and no environment reports its engine package, so no tick
+ * and no note is shown, and the page reads as it did before the section.
+ */
+const DEFAULT_ROUTES: Readonly<Record<string, Route>> = {
+  "GET /v1/admin/video-remake/offer": () => ({
+    body: {
+      data: {
+        offer: {},
+        ids: [
+          { id: "nodaro-wave", name: "Nodaro Wave", type: "engine" },
+          { id: "nodaro-wave-prime", name: "Nodaro Wave Prime", type: "choice" },
+        ],
+        environments: [],
+      },
+    },
+  }),
+}
+
 export function resetRoutes() {
   for (const k of Object.keys(routes)) delete routes[k]
+  Object.assign(routes, DEFAULT_ROUTES)
   fetchMock.mockClear()
 }
 

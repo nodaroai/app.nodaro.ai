@@ -8,18 +8,20 @@
  * files come down through the admin route only: there is no address to share.
  *
  * A picture up to `INLINE_PICTURE_BYTES` is shown inline (MediaPreview keeps
- * it in the tab only while the dialog is open). A video, a sound, any other
+ * it in the tab only while the dialog is open). A sound, any other
  * file and a larger picture are never fetched on their own: each is offered
  * as a download, fetched only when the admin asks for it.
  *
  * English only (an operator surface).
  */
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { useState } from "react"
 import { Download, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useHeldFiles } from "@/ee/hooks/queries/use-content-check"
-import { ContentCheckApiError, fetchHeldFileBlob, type HeldFile, type HeldFiles } from "@/ee/lib/content-check-api"
+import { ContentCheckApiError, fetchHeldFileBlob, releaseHeldVideo, type HeldFile, type HeldFiles } from "@/ee/lib/content-check-api"
 import { MediaPreview } from "../review/media-preview"
 import { formatWhen } from "./format"
 
@@ -87,7 +89,10 @@ function HeldFileDownload({ checkId, file }: { checkId: string; file: HeldFile }
   )
 }
 
-function HeldFileItem({ checkId, file }: { checkId: string; file: HeldFile }) {
+interface HeldProps { checkId: string; flaggedAtSec?: number }
+
+function HeldFileItem({ checkId, file, flaggedAtSec }: HeldProps & { file: HeldFile }) {
+  const [preview, setPreview] = useState(false)
   return (
     <li className="space-y-1">
       <p className="text-sm text-muted-foreground">
@@ -95,6 +100,17 @@ function HeldFileItem({ checkId, file }: { checkId: string; file: HeldFile }) {
       </p>
       {!file.held ? (
         <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">Not held: this file could not be copied, and was deleted all the same.</p>
+      ) : file.kind === "video" ? (
+        <div className="space-y-2">
+          {preview ? (
+            <MediaPreview jobId={checkId} heldCheckId={checkId} index={file.index} mediaKind="video" flaggedAtSec={flaggedAtSec} />
+          ) : (
+            <Button type="button" className="min-h-11" onClick={() => setPreview(true)}>
+              {flaggedAtSec === undefined ? "Preview video" : `Preview flagged frame · ${flaggedAtSec}s`}
+            </Button>
+          )}
+          <HeldFileDownload checkId={checkId} file={file} />
+        </div>
       ) : showsInline(file) ? (
         <MediaPreview jobId={checkId} heldCheckId={checkId} index={file.index} mediaKind="image" />
       ) : (
@@ -104,7 +120,31 @@ function HeldFileItem({ checkId, file }: { checkId: string; file: HeldFile }) {
   )
 }
 
-function HeldFilesBody({ checkId }: { checkId: string }) {
+function ReleaseVideo({ checkId, state }: { checkId: string; state: "ready" | "released" }) {
+  const client = useQueryClient()
+  const release = useMutation({
+    mutationFn: () => releaseHeldVideo(checkId),
+    retry: false,
+    onSuccess: ({ jobId }) => {
+      void client.invalidateQueries({ queryKey: queryKeys.admin.contentCheck })
+      void client.invalidateQueries({ queryKey: queryKeys.admin.jobPage(jobId) })
+    },
+  })
+  if (state === "released" || release.isSuccess) {
+    return <p role="status" className="text-sm font-medium">Released to the owner’s library. The original charge was kept.</p>
+  }
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <p className="text-sm">Release marks this block incorrect and restores the video to the original job and library. The existing charge stays. No workflow will restart.</p>
+      <Button type="button" className="min-h-11" disabled={release.isPending} onClick={() => release.mutate()}>
+        {release.isPending ? "Releasing…" : "Release video"}
+      </Button>
+      {release.isError && <p role="alert" className="text-sm text-destructive">{release.error.message}</p>}
+    </div>
+  )
+}
+
+function HeldFilesBody({ checkId, flaggedAtSec }: HeldProps) {
   const query = useHeldFiles(checkId)
   if (query.isPending) {
     return (
@@ -122,10 +162,12 @@ function HeldFilesBody({ checkId }: { checkId: string }) {
   return (
     <div className="space-y-4">
       <p className="text-sm">{stateSentence(held)}</p>
+      {held.state === "held" && held.release && <ReleaseVideo checkId={checkId} state={held.release} />}
       {held.state === "held" && held.files.length > 0 && (
         <ul className="space-y-4" aria-label="Held files">
           {held.files.map((file) => (
-            <HeldFileItem key={file.index} checkId={checkId} file={file} />
+            <HeldFileItem key={file.index} checkId={checkId} file={file}
+              flaggedAtSec={file.from === "output" && held.files.filter(f => f.kind === "video" && f.from === "output").length === 1 ? flaggedAtSec : undefined} />
           ))}
         </ul>
       )}
@@ -134,7 +176,7 @@ function HeldFilesBody({ checkId }: { checkId: string }) {
 }
 
 /** "Held files" on a blocked result whose files are held, and the dialog it opens. */
-export function HeldFilesButton({ checkId }: { checkId: string }) {
+export function HeldFilesButton({ checkId, flaggedAtSec }: HeldProps) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -147,7 +189,7 @@ export function HeldFilesButton({ checkId }: { checkId: string }) {
             <DialogTitle>Held files</DialogTitle>
             <DialogDescription>A blocked result&apos;s files, kept for review. Each view is recorded in the admin log.</DialogDescription>
           </DialogHeader>
-          {open && <HeldFilesBody checkId={checkId} />}
+          {open && <HeldFilesBody checkId={checkId} flaggedAtSec={flaggedAtSec} />}
         </DialogContent>
       </Dialog>
     </>

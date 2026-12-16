@@ -352,6 +352,8 @@ describe("every read through a pointer asks for the owner's rows", () => {
  */
 const SERVER_MADE_KEYS: Readonly<Record<string, string>> = {
   "backend/src/lib/storage.ts": "defines the deleters",
+  "backend/src/ee/lib/content-check-release.ts":
+    "cleanup deletes only fresh random video and thumbnail destinations generated in this attempt, never a held key or a source read from a row",
   "backend/src/lib/storage-delete.ts":
     "the delete funnel (decided 2026-10-08): deletes exactly the keys its callers pass and records what failed; every caller is in this census itself",
   "backend/src/lib/private-plugins/types.ts": "declares the plugin toolkit's deleter type; deletes nothing",

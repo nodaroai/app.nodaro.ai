@@ -100,6 +100,7 @@ import { readNodaroMotionPromptParts } from "../../lib/nodaro-motion-prompt-part
 import { readNodaroMotionMotion } from "../../lib/nodaro-motion-motion-store.js"
 import { CAST_SWAP_STYLES } from "@nodaro/shared/models"
 import { loadedEngineHasPromptParts } from "../lib/cast-swap-prompt-parts.js"
+import { enginePackageUnavailable, loadedPackageKnowsEngine } from "../lib/nodaro-motion-engine-package-gate.js"
 import {
   directRunPromptMayGrow,
   directRunPromptPartsInvalid,
@@ -167,6 +168,7 @@ import { NODARO_MOTION_PRISM_REFERENCE_AUDIO_SECTION, registerNodaroMotionPrismR
 import { NODARO_MOTION_STEPS_SECTION, registerNodaroMotionStepsRoutes } from "./admin-nodaro-motion-steps.js"
 import { NODARO_MOTION_STYLE_SECTION, registerNodaroMotionStyleRoutes } from "./admin-nodaro-motion-style.js"
 import { NODARO_MOTION_DEFAULTS_SECTION, registerVideoRemakeDefaultsRoutes } from "./admin-nodaro-motion-defaults.js"
+import { registerVideoRemakeOfferRoutes } from "./admin-video-remake-offer.js"
 import { NODARO_MOTION_PROMPT_WORDING_SECTION, registerNodaroMotionPromptWordingRoutes } from "./admin-nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_STYLE_ONLY_SECTION, registerNodaroMotionStyleOnlyRoutes } from "./admin-nodaro-motion-style-only.js"
 import { NODARO_MOTION_PRECISE_ART_STYLE_SECTION, registerNodaroMotionPreciseArtStyleRoutes } from "./admin-nodaro-motion-precise-art-style.js"
@@ -379,6 +381,7 @@ export async function adminNodaroMotionRoutes(app: FastifyInstance) {
   registerNodaroMotionStepsRoutes(app)
   registerNodaroMotionStyleRoutes(app)
   registerVideoRemakeDefaultsRoutes(app)
+  registerVideoRemakeOfferRoutes(app)
   registerNodaroMotionPromptWordingRoutes(app)
   registerNodaroMotionStyleOnlyRoutes(app)
   registerNodaroMotionPreciseArtStyleRoutes(app)
@@ -420,6 +423,10 @@ export async function adminNodaroMotionRoutes(app: FastifyInstance) {
       const meshTurnsOn = changed.some((engine) => drawsFaceMesh(masking[engine]) && !drawsFaceMesh(before?.[engine]))
       if (changed.length > 0 && loadedEngineHasPromptParts()) {
         const saved = (await readNodaroMotionPromptParts()).promptParts
+        // An engine this package does not run is never asked (it would check its default engine's prompt): its
+        // masking changing with a saved prompt cannot be checked here, so the save is refused.
+        const unchecked = changed.find((engine) => CAST_SWAP_STYLES.some((style) => saved?.[engine]?.[style] !== undefined) && !loadedPackageKnowsEngine(engine))
+        if (unchecked) return sendRefusal(reply, enginePackageUnavailable(unchecked))
         const motion = (await readNodaroMotionMotion()).motion
         // The Precise shot list's marker counts too, on an engine that runs it.
         const steps = loadedEngineTakesShotList() ? (await readNodaroMotionSteps()).steps : null

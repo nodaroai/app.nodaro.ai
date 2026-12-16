@@ -1,4 +1,4 @@
-// @test-watches backend/src/ee/lib/editor-agent/op-addresses.ts backend/src/ee/lib/editor-agent/op-text-rules.ts backend/src/ee/lib/editor-agent/source-keys.ts backend/src/ee/lib/editor-agent/__tests__/fixtures/editor-operations.json backend/src/ee/lib/editor-agent/__tests__/fixtures/ordinary-captions.json frontend/src/ee/lib/freecut-ai/**/*.ts
+// @test-watches backend/src/ee/lib/editor-agent/op-addresses.ts backend/src/ee/lib/editor-agent/op-text-rules.ts backend/src/ee/lib/editor-agent/editor-id-shapes.ts backend/src/ee/lib/editor-agent/source-keys.ts backend/src/ee/lib/editor-agent/__tests__/fixtures/editor-operations.json backend/src/ee/lib/editor-agent/__tests__/fixtures/ordinary-captions.json frontend/src/ee/lib/freecut-ai/**/*.ts
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -36,9 +36,9 @@ import { harness } from "./command-harness"
 const ROOT = join(import.meta.dirname, "../../../../../../..")
 const SERVER_WALK = readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/op-addresses.ts"), "utf8")
 const SERVER_TEXT = readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/op-text-rules.ts"), "utf8")
-// The source-key rule the walk shares with the check of project files (source-keys.ts).
+const SERVER_IDS = readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/editor-id-shapes.ts"), "utf8")
 const SERVER_KEYS = readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/source-keys.ts"), "utf8")
-const SERVER = `${SERVER_WALK}\n${SERVER_TEXT}\n${SERVER_KEYS}`
+const SERVER = `${SERVER_WALK}\n${SERVER_TEXT}\n${SERVER_IDS}\n${SERVER_KEYS}`
 const FIXTURE = JSON.parse(readFileSync(join(ROOT, "backend/src/ee/lib/editor-agent/__tests__/fixtures/editor-operations.json"), "utf8")) as {
   kinds: string[]
   benign: Array<Record<string, unknown> & { op: string }>
@@ -145,6 +145,11 @@ describe("what the panel refuses", () => {
     }
     // The same prose outside on-video text is read strictly.
     expect(addressInOperations([{ op: "addMarkers", markers: [{ frame: 0, label: "Title:Main" }] }])).toEqual({ index: 0, field: "markers.0.label" })
+    // And so is anything one level below an on-video text, or under it: the paths are matched exactly.
+    expect(addressInOperations([{ op: "updateItem", id: "x", updates: { textOverrides: { a: { b: "Title:Main" } } } }])).toEqual({ index: 0, field: "updates.textOverrides.a.b" })
+    expect(addressInOperations([{ op: "updateItem", id: "x", updates: { text: { x: "Title:Main" } } }])).toEqual({ index: 0, field: "updates.text.x" })
+    expect(addressInOperations([{ op: "addText", text: ["Title:Main"] }])).toEqual({ index: 0, field: "text.0" })
+    expect(addressInOperations([{ op: "updateItem", id: "x", updates: { textOverrides: { a: "Title:Main" } } }])).toBeNull()
   })
 
   it("a CSS function that loads, wherever it is written", () => {
@@ -168,6 +173,12 @@ describe("what the panel refuses", () => {
     const nested = JSON.parse('[{"op":"updateItem","id":"c","updates":{"__proto__":{"x":1}}}]') as unknown[]
     expect(addressInOperations(nested)).toEqual({ index: 0, field: "updates.__proto__" })
     expect(addressInOperations([{ op: "updateItem", id: "e2366239-9f75-4779-9273-602749030af1", updates: { trackId: "track-1" } }])).toBeNull()
+    // An id in the editor's shape is not read for a scheme or a dotted name; the same value elsewhere is.
+    for (const id of ["track:2", "a:1", "lut:kodak-2383", "media:3f2a"]) {
+      expect(addressInOperations([{ op: "updateItem", id, updates: { trackId: id } }]), id).toBeNull()
+      expect(addressInOperations([{ op: "removeItems", ids: [id] }]), id).toBeNull()
+      expect(addressInOperations([{ op: "addMarkers", markers: [{ frame: 0, label: id }] }]), id).not.toBeNull()
+    }
   })
 
   it("a batch nested past the server's depth", () => {

@@ -22,12 +22,21 @@ const state = vi.hoisted(() => ({
   nodeRefusals: {} as Record<string, { code: string; message: string }>,
   nodeDoorsAsked: [] as string[],
   engines: ["nodaro-prism", "nodaro-pulse"] as string[],
+  /** The per-run choices other than Flash the package declares (`castSwap.choices`); undefined: none, as an older package. */
+  choices: undefined as string[] | undefined,
   /** Whether each Flash choice is offered (Offer Flash, `video-remake-flash.ts`). */
   flashOffered: {} as Record<string, boolean>,
+  /** The settings the offer reader reads (`video_remake_offer`); the real reader decides what is offered. */
+  settings: {} as Record<string, unknown>,
 }))
 vi.mock("@/lib/video-remake-flash.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/video-remake-flash.js")>()),
   flashChoiceOffered: async (choice: string) => state.flashOffered[choice] === true,
+}))
+vi.mock("@/lib/app-settings.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/app-settings.js")>()),
+  getAppSettings: async () => state.settings,
+  settingsReadFailed: () => false,
 }))
 
 vi.mock("@/lib/config.js", () => ({
@@ -51,7 +60,7 @@ vi.mock("@/lib/surface-deny.js", async (importOriginal) => ({
 }))
 vi.mock("@/lib/private-plugins/supports-registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/private-plugins/supports-registry.js")>()),
-  getPluginSupports: () => ({ castSwap: { engines: state.engines } }),
+  getPluginSupports: () => ({ castSwap: { engines: state.engines, ...(state.choices ? { choices: state.choices } : {}) } }),
 }))
 vi.mock("@/lib/url-validator.js", async () => {
   const { z } = await import("zod")
@@ -69,7 +78,7 @@ import { insertJob } from "@/lib/insert-job.js"
 import { videoQueue } from "@/lib/queue.js"
 import { reserveCreditsForJob } from "@/middleware/credit-guard.js"
 import { handleTextToVideoRequest } from "../text-to-video.js"
-import { VIDEO_TO_VIDEO_NODE_PROVIDERS, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
+import { NODARO_MOTION_ENGINES, VIDEO_REMAKE_CHOICE_IDS, VIDEO_TO_VIDEO_NODE_PROVIDERS, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
 import { assertNoVideoRemakeEngineOnNode } from "@/lib/video-remake-engine-quote.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
@@ -133,7 +142,9 @@ describe("POST /v1/video-to-video — Video Remake's engines are quoted, never r
     state.nodeRefusals = {}
     state.nodeDoorsAsked = []
     state.engines = ["nodaro-prism", "nodaro-pulse"]
+    state.choices = undefined
     state.flashOffered = {}
+    state.settings = {}
     await boot()
   })
 
@@ -351,7 +362,7 @@ describe("POST /v1/video-to-video — Video Remake's engines are quoted, never r
   })
 
   it("the ids are the route's own: not Video to Video models, and the route's schema does not take them", () => {
-    for (const id of ["nodaro-prism", "nodaro-pulse"]) {
+    for (const id of [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_CHOICE_IDS]) {
       expect(VIDEO_TO_VIDEO_NODE_PROVIDERS as readonly string[]).not.toContain(id)
       expect(VIDEO_TO_VIDEO_PROVIDERS as readonly string[]).not.toContain(id)
       expect(videoToVideoBody.safeParse({ videoUrl: CLIP, prompt: "x", provider: id }).success).toBe(false)
@@ -411,6 +422,154 @@ describe("POST /v1/video-to-video — Video Remake's engines are quoted, never r
 
     it("any other provider passes on to the route's own pricing", async () => {
       expect((await quote({ provider: "wan" })).json()).toEqual({ data: { reachedPricing: true } })
+      expect(state.estimates).toEqual([])
+    })
+  })
+
+  /**
+   * Nodaro Wave and its Prime choice: a choice id is accepted exactly where its engine is, and refused the same way
+   * (503 `engine_unavailable`, the sentence naming the choice), before the engine's estimate is asked. What is offered
+   * is the real offer reader's answer (lib/cast-swap-engines.ts), from the package, the `video_remake_offer` row and
+   * this environment's name.
+   */
+  describe("Nodaro Wave and Nodaro Wave Prime: accepted exactly where offered", () => {
+    const WITH_WAVE = ["nodaro-prism", "nodaro-pulse", "nodaro-wave", "seedance-2-5", "kling-4", "happywan"]
+    const LISTED = (envs: string[], ids: string[] = ["nodaro-wave", "nodaro-wave-prime"]) => ({
+      video_remake_offer: Object.fromEntries(ids.map((id) => [id, { environments: envs }])),
+    })
+    const WAVE_ESTIMATE = { engine: "happywan", totalCredits: 300, expectedCredits: 300, breakdown: { base: 20, references: 0, motion: 280 }, settlesLower: false }
+    const PRIME_ESTIMATE = { ...WAVE_ESTIMATE, engine: "nodaro-wave-prime", totalCredits: 120, expectedCredits: 120 }
+    const unavailable = (name: string) => ({ error: { code: "engine_unavailable", message: `${name} is not available on this deployment yet.` } })
+    let savedEnv: string | undefined
+
+    beforeEach(() => {
+      savedEnv = process.env.RAILWAY_ENVIRONMENT_NAME
+      process.env.RAILWAY_ENVIRONMENT_NAME = "staging"
+    })
+    afterEach(() => {
+      if (savedEnv === undefined) delete process.env.RAILWAY_ENVIRONMENT_NAME
+      else process.env.RAILWAY_ENVIRONMENT_NAME = savedEnv
+    })
+
+    const offerHere = () => {
+      state.engines = WITH_WAVE
+      state.choices = ["nodaro-wave-prime"]
+      state.settings = LISTED(["staging"])
+    }
+
+    it("Prime where offered: quoted as its choice, the run naming it, the engine's estimate asked with the choice id as written", async () => {
+      offerHere()
+      state.estimate = { status: 200, body: PRIME_ESTIMATE }
+      const res = await run({ provider: "nodaro-wave-prime" })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().videoRemake.quote).toMatchObject({ engine: "nodaro-wave-prime", engineName: "Nodaro Wave Prime", totalCredits: 120 })
+      expect(res.json().videoRemake.run.body).toEqual({ videoUrl: CLIP, roles: [], postPrompt: "make it night", engine: "nodaro-wave-prime" })
+      expect(res.json().message).toContain("Nodaro Wave Prime is a Video Remake engine")
+      // Never sent without an engine id (the package would quote its default engine).
+      expect(state.estimates).toHaveLength(1)
+      expect(state.estimates[0]!.body.engine).toBe("nodaro-wave-prime")
+      expectNothingStarted()
+    })
+
+    it("Prime where offered, the engine's answer naming no engine: still quoted as the choice asked", async () => {
+      offerHere()
+      const { engine: _engine, ...noEngine } = PRIME_ESTIMATE
+      state.estimate = { status: 200, body: noEngine }
+      const res = await run({ provider: "nodaro-wave-prime" })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().videoRemake.quote).toMatchObject({ engine: "nodaro-wave-prime", engineName: "Nodaro Wave Prime" })
+    })
+
+    it("Nodaro Wave where offered: quoted, the engine's estimate asked with its internal id", async () => {
+      offerHere()
+      state.estimate = { status: 200, body: WAVE_ESTIMATE }
+      const res = await run({ provider: "nodaro-wave" })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().videoRemake.quote).toMatchObject({ engine: "nodaro-wave", engineName: "Nodaro Wave", totalCredits: 300 })
+      expect(res.json().videoRemake.run.body.engine).toBe("nodaro-wave")
+      expect(state.estimates[0]!.body.engine).toBe("happywan")
+    })
+
+    it.each<[string, () => void]>([
+      ["a package without Nodaro Wave", () => { state.settings = LISTED(["staging"]) }],
+      ["a package with it, no row", () => { state.engines = WITH_WAVE; state.choices = ["nodaro-wave-prime"] }],
+      ["a package with it, listed in another environment", () => { offerHere(); state.settings = LISTED(["production"]) }],
+      ["a package with it, listed here, no environment name", () => { offerHere(); delete process.env.RAILWAY_ENVIRONMENT_NAME }],
+    ])("not offered (%s): Nodaro Wave and its Prime choice are refused 503 engine_unavailable, each by its own name, nothing asked", async (_case, arrange) => {
+      arrange()
+      for (const [provider, name] of [["nodaro-wave", "Nodaro Wave"], ["nodaro-wave-prime", "Nodaro Wave Prime"]] as const) {
+        const res = await run({ provider })
+        expect(res.statusCode, provider).toBe(503)
+        expect(res.json(), provider).toEqual(unavailable(name))
+        const quoted = await quote({ provider })
+        expect(quoted.statusCode, provider).toBe(503)
+        expect(quoted.json(), provider).toEqual(unavailable(name))
+      }
+      expect(state.estimates).toEqual([])
+      expectNothingStarted()
+    })
+
+    it("Prime where its engine is offered and it is not: refused by its own name; the engine still quoted", async () => {
+      offerHere()
+      state.settings = LISTED(["staging"], ["nodaro-wave"])
+      const prime = await run({ provider: "nodaro-wave-prime" })
+      expect(prime.statusCode).toBe(503)
+      expect(prime.json()).toEqual(unavailable("Nodaro Wave Prime"))
+      expect(state.estimates).toEqual([])
+      state.estimate = { status: 200, body: WAVE_ESTIMATE }
+      expect((await run({ provider: "nodaro-wave" })).statusCode).toBe(200)
+    })
+
+    it("Prime where the package does not declare it: refused, even listed here", async () => {
+      offerHere()
+      state.choices = undefined
+      const res = await run({ provider: "nodaro-wave-prime" })
+      expect(res.statusCode).toBe(503)
+      expect(res.json()).toEqual(unavailable("Nodaro Wave Prime"))
+      expect(state.estimates).toEqual([])
+    })
+
+    it("the model door asks for the choice id too, as for a Flash choice", async () => {
+      offerHere()
+      state.deniedModels = ["nodaro-wave-prime"]
+      const res = await run({ provider: "nodaro-wave-prime" })
+      expect(res.statusCode).toBe(403)
+      expect(res.json().error.code).toBe("model_not_available")
+      expect(state.estimates).toEqual([])
+    })
+
+    it("the model door asks for Nodaro Wave's public ids only: a denied Video to Video model happywan refuses neither, and no refusal names it", async () => {
+      offerHere()
+      state.deniedModels = ["happywan"]
+      for (const provider of ["nodaro-wave", "nodaro-wave-prime"]) {
+        expect((await run({ provider })).statusCode, provider).toBe(200)
+      }
+      for (const [provider, denied] of [["nodaro-wave", "nodaro-wave"], ["nodaro-wave-prime", "nodaro-wave"], ["nodaro-wave-prime", "nodaro-wave-prime"]]) {
+        state.estimates = []
+        state.deniedModels = [denied!, "happywan"]
+        const res = await run({ provider })
+        expect(res.statusCode, `${provider} ${denied}`).toBe(403)
+        expect(res.json().error.code).toBe("model_not_available")
+        expect(res.body).not.toContain("happywan")
+        expect(res.json().error.message).toContain(denied)
+        expect(state.estimates).toEqual([])
+      }
+    })
+
+    it("POST /v1/quote agrees: Prime's quote under its own id", async () => {
+      offerHere()
+      state.estimate = { status: 200, body: PRIME_ESTIMATE }
+      const res = await quote({ provider: "nodaro-wave-prime" })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().data).toMatchObject({ identifier: "nodaro-wave-prime", reserve: 120 })
+      expect(res.json().data.warnings[0].message).toContain("Nodaro Wave Prime is a Video Remake engine")
+    })
+
+    it("the Flash choices keep their own refusal and answer, beside Wave offered", async () => {
+      offerHere()
+      const off = await run({ provider: "nodaro-prism-flash" })
+      expect(off.statusCode).toBe(409)
+      expect(off.json().error).toEqual({ code: "flash_not_offered", message: "Nodaro Prism Flash isn't available right now. Choose Nodaro Prism." })
       expect(state.estimates).toEqual([])
     })
   })
@@ -499,7 +658,7 @@ describe("POST /v1/video-to-video — Video Remake's engines are quoted, never r
 })
 
 describe("a workflow node cannot run on a Video Remake engine", () => {
-  it.each(["nodaro-prism", "nodaro-pulse"])("%s as a node's provider is refused with provider_not_supported", (provider) => {
+  it.each(["nodaro-prism", "nodaro-pulse", "nodaro-wave", "nodaro-wave-prime"])("%s as a node's provider is refused with provider_not_supported", (provider) => {
     let thrown: (Error & { code?: string }) | undefined
     try {
       assertNoVideoRemakeEngineOnNode(provider, "Video to Video")
@@ -510,7 +669,11 @@ describe("a workflow node cannot run on a Video Remake engine", () => {
     expect(thrown?.message).toContain("POST /v1/video-remake")
   })
 
-  it("every model of the node passes", () => {
+  it("names Nodaro Wave Prime by its own name", () => {
+    expect(() => assertNoVideoRemakeEngineOnNode("nodaro-wave-prime", "Remake")).toThrow(/cannot run on nodaro-wave-prime\. Nodaro Wave Prime is a Video Remake engine/)
+  })
+
+  it("every model of the node passes (its own happywan edit model among them)", () => {
     for (const provider of [...VIDEO_TO_VIDEO_NODE_PROVIDERS, undefined]) {
       expect(() => assertNoVideoRemakeEngineOnNode(provider, "Video to Video")).not.toThrow()
     }

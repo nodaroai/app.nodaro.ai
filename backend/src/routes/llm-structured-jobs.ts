@@ -1,3 +1,4 @@
+import { preparePromptShape } from "../lib/video-prompt-format.js"
 import type { FastifyInstance, FastifyRequest, LightMyRequestResponse } from "fastify"
 import { z } from "zod"
 import { resolveLlmCreditId } from "@nodaro/shared/llm-models"
@@ -249,6 +250,7 @@ export async function llmStructuredJobsRoutes(app: FastifyInstance) {
       if (!config.KIE_API_KEY && !config.ANTHROPIC_API_KEY) {
         return reply.status(503).send({ error: { code: "provider_unavailable", message: "LLM API key not configured" } })
       }
+      if (parsed.data.origin === "video-analysis") preparePromptShape(parsed.data)
       const prepared = prepareStructuredRequest(parsed.data)
       if (!prepared.ok) return reply.status(prepared.status).send({ error: prepared.error })
 

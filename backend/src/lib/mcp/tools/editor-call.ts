@@ -63,6 +63,24 @@ export function agentShape(value: unknown): unknown {
   return out
 }
 
+/**
+ * The count of what was withheld from a command's result that is not an object, which the route sends beside
+ * `result` (`removedAddresses`); an object result counts its own inside it. Empty when nothing was withheld.
+ */
+export function withheldBeside(body: Record<string, unknown>): { removedAddresses?: number } {
+  const count = body.removedAddresses
+  return typeof count === "number" && count > 0 ? { removedAddresses: count } : {}
+}
+
+/**
+ * A command's result as a tool answers it: the result itself, or, for a result that is not an object and had
+ * something withheld from it, `{ result, removed_addresses }`, so the count is never lost.
+ */
+export function commandResult(body: Record<string, unknown>): unknown {
+  const count = withheldBeside(body)
+  return agentShape(count.removedAddresses !== undefined ? { result: body.result ?? null, ...count } : (body.result ?? null))
+}
+
 export function jsonResult(value: unknown): EditorToolResult {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] }
 }

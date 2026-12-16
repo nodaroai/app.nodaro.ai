@@ -4,6 +4,7 @@
  * call keeps the type it had. `runAndWait` refuses before anything is sent.
  */
 import { describe, it, expect, expectTypeOf, vi } from "vitest"
+import { NODARO_MOTION_ENGINES, VIDEO_REMAKE_CHOICE_IDS } from "@nodaro/shared/models"
 import { createClient, StaticTokenAuth, NodaroError, isVideoToVideoRemakeQuote } from "../index.js"
 import type {
   NodeQuote,
@@ -58,6 +59,18 @@ describe("types", () => {
     expectTypeOf(() => nodes.quote("video-to-video", { videoUrl: "u", prompt: "p", provider: "nodaro-prism" })).returns.resolves.toEqualTypeOf<NodeQuote>()
   })
 
+  it("a per-run choice beside an engine (Flash, Prime) resolves the quote too, and the quote and run name it", () => {
+    const nodes = client(vi.fn() as unknown as FetchMock).nodes
+    for (const provider of ["nodaro-wave-prime", "nodaro-prism-flash"] as const) {
+      expectTypeOf(() => nodes.run("video-to-video", { videoUrl: "u", prompt: "p", provider })).returns.resolves.toEqualTypeOf<VideoToVideoRemakeQuote>()
+    }
+    expectTypeOf<"nodaro-wave-prime">().toMatchTypeOf<VideoToVideoRemakeParams["provider"]>()
+    expectTypeOf<"nodaro-wave-prime">().toMatchTypeOf<VideoToVideoRemakeQuote["videoRemake"]["quote"]["engine"]>()
+    expectTypeOf<"nodaro-wave-prime">().toMatchTypeOf<VideoToVideoRemakeRun["engine"]>()
+    // Still not Video to Video models.
+    expectTypeOf<"nodaro-wave-prime">().not.toMatchTypeOf<NonNullable<VideoToVideoParams["provider"]>>()
+  })
+
   it("the quote carries no jobId, and its run body is a Video Remake run", () => {
     expectTypeOf<VideoToVideoRemakeQuote["jobId"]>().toEqualTypeOf<undefined>()
     expectTypeOf<VideoToVideoRemakeQuote["quoteOnly"]>().toEqualTypeOf<true>()
@@ -100,11 +113,22 @@ describe("nodes.run / quote / runAndWait", () => {
     expect(quote.reserve).toBe(220)
   })
 
-  it.each(["nodaro-prism", "nodaro-pulse"])("runAndWait with %s is refused before anything is sent", async (provider) => {
+  // Every Video Remake engine and every choice beside one (Flash, Prime): the route only quotes them.
+  it.each([...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_CHOICE_IDS])("runAndWait with %s is refused before anything is sent", async (provider) => {
     const fetchMock = vi.fn(() => mockOk(QUOTE)) as unknown as FetchMock
     const err = await client(fetchMock).nodes.runAndWait("video-to-video", { videoUrl: "u", prompt: "p", provider } as Record<string, unknown>).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(NodaroError)
     expect((err as NodaroError).code).toBe("quote_only_provider")
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  // An internal or earlier engine id is no provider the route quotes: it is sent, and the server answers for it.
+  it.each(["seedance-2-5", "kling-4", "happywan", "motion-pro", "happywan-prime"])("runAndWait with %s is sent, never refused as a Video Remake engine", async (provider) => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({ ok: false, status: 400, json: async () => ({ error: { code: "validation_error", message: "m" } }) } as unknown as Response),
+    ) as unknown as FetchMock
+    const err = await client(fetchMock).nodes.runAndWait("video-to-video", { videoUrl: "u", prompt: "p", provider } as Record<string, unknown>).catch((e: unknown) => e)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect((err as NodaroError).code).not.toBe("quote_only_provider")
   })
 })

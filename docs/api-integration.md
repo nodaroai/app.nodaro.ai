@@ -6968,18 +6968,21 @@ engine's own limits apply (Pulse takes fewer images per run than the 30 Prism
 allows), and the route refuses what it cannot run.
 
 **Run defaults.** Admin → Video Remake → Run defaults sets the starting style,
-quality, and resolution for Prism and Pulse. `GET /v1/video-remake/style-choice`
+quality, and resolution for Prism and Pulse (and Nodaro Wave, where it is
+offered). `GET /v1/video-remake/style-choice`
 returns them in `defaults` by engine ID. Direct runs and estimates, including
 SDK and MCP calls, use these defaults for omitted fields. Prism starts in Flex
-(`"motion"`); Pulse starts in Precise. Quality defaults apply only at sizes
+(`"motion"`); Pulse and Nodaro Wave start in Precise. Quality defaults apply only at sizes
 where both Quality modes are offered. Pass a field explicitly to choose a
 different value, subject to the existing forced-style rules.
 
 **The size delivered.** `resolution` is the size you receive. Nodaro Prism
 and Nodaro Pulse deliver `"720p"` (the usual fallback), `"1080p"` or `"4k"`
-(lower-case); their Flash choices `"720p"` (the default) or `"1080p"`. A
-deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
-`resolutions`, per engine choice the sizes it offers there, smallest first:
+(lower-case); their Flash choices `"720p"` (the default) or `"1080p"`; Nodaro
+Wave and Nodaro Wave Prime, where offered, `"480p"`, `"720p"` or `"1080p"`,
+never upscaled. A deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
+`resolutions`, per engine choice the sizes it offers there (Nodaro Wave Prime
+under its own id, `"nodaro-wave-prime"`, only where it is offered), smallest first:
 
 ```json
 {
@@ -7214,6 +7217,42 @@ same way as the engines (see the Video to Video node page). The job
 records the choice in `input_data.engine`, and a completed job's output in its
 `engine`.
 
+**Nodaro Wave.** A third engine, `"nodaro-wave"` (Nodaro Wave), and its choice
+`"nodaro-wave-prime"` (Nodaro Wave Prime) are offered only where the
+deployment has switched them on. Anywhere else a run, an estimate,
+`POST /v1/video-remake/plan-roles` or `POST /v1/video-remake/intent` naming either is refused `503 engine_unavailable` ("Nodaro Wave is not available on
+this deployment yet."), before anything is read or held.
+`GET /v1/video-remake/style-choice` answers Nodaro Wave in `engines` (always
+`"precise"`: it runs Precise only, so no style control is shown for it) and in
+its other per-engine maps only where it is offered, and Nodaro Wave Prime in
+`choices` (below). Nodaro Wave remakes a clip of 2 to 45 seconds in one take,
+Precise only, at `"480p"`, `"720p"` or `"1080p"`, with up to 30 pictures; it
+has no draft, no Full Quality and no art style. Nodaro Wave Prime is a faster
+choice of it at its own price (the estimate, sent with the same body, shows
+it), with the same sizes and limits. Nodaro Wave has no Flash choice.
+
+**Choices.** `GET /v1/video-remake/style-choice` also answers `choices`: per
+engine offered here, the choices beside it, each
+`{ id, kind, name, offered, resolutions, maxImages?, maxSec? }`. `kind` is
+`"flash"` (faster, at a lower price) or `"prime"` (faster, at its own price);
+word a choice only as its kind says. `offered` says whether a run may name it
+here (a Flash choice: as `flash` says); show only those that are. `resolutions`
+are the sizes it renders; which sizes a run of it is delivered at is
+`resolutions`'s to say (The size delivered, above). `maxImages` and `maxSec`
+are its own limits where it takes less than its engine:
+
+```json
+{
+  "choices": {
+    "nodaro-prism": [{ "id": "nodaro-prism-flash", "kind": "flash", "name": "Nodaro Prism Flash", "offered": true, "resolutions": ["480p", "720p"], "maxImages": 10 }],
+    "nodaro-pulse": [{ "id": "nodaro-pulse-flash", "kind": "flash", "name": "Nodaro Pulse Flash", "offered": false, "resolutions": ["720p"], "maxSec": 20 }]
+  }
+}
+```
+
+A server from before it leaves `choices` out: offer the Flash choices `flash`
+answers, and no other.
+
 **Style.** `style` says how the run follows the clip: `"precise"` follows the
 clip exactly; `"motion"` follows
 the clip's movement and takes the looks of the people, pets and products from
@@ -7227,7 +7266,8 @@ run ignores it: the trend decides.
 Motion: every run and estimate on that engine then uses it, whatever `style`
 says. `GET /v1/video-remake/style-choice` (public, no
 sign-in needed) says which, per engine:
-`{ engines: { "nodaro-prism": Choice, "nodaro-pulse": Choice } }` (with the
+`{ engines: { "nodaro-prism": Choice, "nodaro-pulse": Choice } }` (and
+`"nodaro-wave"` where it is offered; with the
 `styleOnly`, `preciseArtStyle`, `preciseArtStyleAlone` and `customStyle` maps
 described below), where
 `Choice` is `"user"` (you choose, as above), `"precise"` or `"flex"` (Motion,
@@ -7298,10 +7338,15 @@ Pulse takes none (`400 art_style_needs_prism`, on a Precise run as on a Motion
 one).
 
 **Video Remake is the recommended way to edit, modify, restyle or transfer
-the motion of a clip.** Its two engines are also named providers of
-`POST /v1/video-to-video`: a request there with `provider: "nodaro-prism"` or
-`"nodaro-pulse"` starts nothing and answers `200` with this section's quote
-and the request to send here:
+the motion of a clip.** Its engines are also named providers of
+`POST /v1/video-to-video`: a request there with `provider: "nodaro-prism"`,
+`"nodaro-pulse"` or (where it is offered) `"nodaro-wave"`, or a choice beside
+one where it is offered (`"nodaro-prism-flash"`, `"nodaro-pulse-flash"`,
+`"nodaro-wave-prime"`), starts nothing and answers `200` with this section's quote
+and the request to send here (both name the choice, when one was named). An
+engine or choice that is not offered here is refused as a run naming it is:
+`409 flash_not_offered` for a Flash choice, `503 engine_unavailable` for
+Nodaro Wave and Nodaro Wave Prime:
 `{ "quoteOnly": true, "message": "…", "videoRemake": { "quote": { engine, engineName, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, resolution?, motionRoute? }, "run": { "method": "POST", "path": "/v1/video-remake", "body": { videoUrl, roles: [], postPrompt, engine, resolution?, draft?, motionRoute? } } } }` (`run.body.motionRoute` is `{ token }`, the quote's motion-route decision, when the quote carries `motionRoute.token`: send the body as it is and the run is made as quoted).
 There is no `jobId` and nothing is held. The run is `POST /v1/video-remake`
 with `videoRemake.run.body`. The request's `prompt` becomes `postPrompt`; the
@@ -10625,8 +10670,15 @@ Refused, and the whole batch with it, with nothing sent to the tab:
 - a key that is a name every object already has (`__proto__`,
   `constructor`, `prototype`, `toString`, …: `reserved_name`);
 - an id (a value of a field named `id`, `ids`, `…Id`, `…Ids`, `…ID` or
-  `…_id`, also in a list) other than letters, digits, `_`, `-`, `.` and `:`,
-  or one of those names (`id_shape`, `reserved_name`);
+  `…_id`, also in a list) other than letters, digits, `_`, `-` and `.`, with
+  `:` only in one of the editor's own colon ids (an effect's or a path
+  vertex's keyframe property, `project:<project id>:cover`), or one of those
+  names (`id_shape`, `reserved_name`): `track:2` is no id the editor writes,
+  and would read back withheld. An id in that shape is not read as text for a
+  web address (`intro.v2` stands, and reads back `null`, as a dotted word
+  does): an id field is looked up, never loaded. It is refused only when it
+  holds `localhost`, an IPv6 address, an IPv4 number with a hex or octal part,
+  or `127.` and one or two parts (`address`);
 - in on-video text (a text item's `text`, its `textSpans` and
   `textLayoutDrafts`, a subtitle item's `cues`, a clip's
   `transcriptCaptions.cues`, the `cues` and their `words` of
@@ -10873,6 +10925,47 @@ Each item of a media request reads `requested` until the tab reports on it
 sent (no tab connected) reads `failed`. A session lists its newest 20 media
 requests in `mediaAdds`.
 
+**What the tab answers.** Everything the editor tab writes reaches the agent
+read by the rule a project's file is read by (see
+[The person's projects, and a session on a version](#the-persons-projects-and-a-session-on-a-version)):
+a command's `result`, the editor's words and `details` of a refusal it made,
+and an Edit with AI run's quote and report. Each string and each key of it, at
+any depth, is kept only when that rule keeps it: a string that is not kept
+reads `null`, a key that is not kept is dropped with its value, and the answer
+counts both in `removedAddresses` (absent when nothing was removed). The count
+is always this server's: a `removedAddresses` the tab writes itself is not
+passed on. It sits inside a `result` that is an object; a `result` that is not
+one (a text or a list, which the editor does not answer) carries it beside
+`result` in the answer instead (`{ result, removedAddresses }`). Numbers
+and booleans are passed on as they are, and so is every id the editor writes
+(an item's, a track's, a marker's, a media entry's, a batch's), so an item
+whose text reads `null` is still found and edited by its id. A text that reads
+`null` in an answer that counts `removedAddresses` was withheld, not empty:
+never write a read item back whole (that would blank its text in the editor);
+edit it by its id and send only the fields you change. When the
+editor's words of a refusal are not kept, the refusal carries the server's
+own sentence and code without them. The only addresses an answer holds are
+the ones this server writes itself: the session's `link`, and a frames
+answer's `urls`, `sheetUrl`, `expiresAt` and `image`, which come from what
+this server stored. The editor's list of operations (`timeline` with
+`withOperations`) reads whole. Some ordinary text is withheld with the
+addresses, as in a project's file: a caption or a name such as "Visit
+example.com", a dotted word ("Mr.Smith", "Node.js"), a word, a dot
+look-alike and a word ("Apple・Google"), a file name whose extension is
+neither a media one nor one of the file types listed there, "word/word"
+("and/or", "4K/60") or two slashes, a word, a colon and a word
+("Title:Main"), text that names "localhost", and a colour written with a slash before its alpha
+("rgb(255 0 0 / 50%)"). The editor's own colon ids read back whole, the same
+list an edit accepts: an effect's and a path vertex's keyframe property, a
+project's cover picture, and the key of an animation's text or colour slot
+(`s:<slot>` in `textOverrides` and `colorOverrides`, its slot id letters,
+digits, spaces, `_` and `-`). Only the name and the colons are the editor's:
+each part after the name is read as any text is, so a slot id that reads as an
+address is withheld, and an edit refuses the same key. Only a slot's key may
+be a key; the other colon ids are values. The person sees every word in the editor itself. An answer whose copy would
+be over 2 MB is not passed on (`413 answer_too_large`, as for any answer
+over 2 MB); the rule reads each key and string of an answer at most once.
+
 **Frames budget.** An account may store 240 frame images a clock hour (a
 contact sheet counts as one), so at most 120 MiB of stored frames an hour;
 across the turn of an hour a burst can take up to twice that. A frames
@@ -11057,6 +11150,14 @@ a run still going ends `interrupted` (`reason: "session_ended"`), and the
 record stays readable, by the same app and account only, for the hour the
 ended session is kept (`tab: "ended"`); nothing in it changes after that, and
 the session view still names it as the session's newest run.
+
+What the panel reported (`video`'s `name`, `willDo`, `cannot`,
+`alreadyDone`, `reason`, `stage`, `steps` with their `says`, `working`,
+`feed`, `question`, `made`, `batches`, `summary`) is read as **What the tab
+answers** says, and so is what the tab quoted; the server's own fields (ids,
+states, times, `plan` as the agent sent it, `parts` and every amount) are
+passed on as they are. Each string not kept reads `null`, counted in
+`removedAddresses`.
 
 **The run's question.** A run asks only when it finds, at run time, a step it
 cannot do, or a part that would add to its charge. Whoever answers first
@@ -11321,7 +11422,13 @@ Otherwise a string of the file is kept only when it is one of these:
   (a registrable domain, or a private network's such as `nas.local`);
 - one of the editor's own ids or names that read like an address, whole:
   - an effect's keyframe property (`effect:<type>:<effect id>:<parameter>`);
+  - a path vertex's keyframe property (`pathVertex:<index>:<component>`, the
+    component one of `positionX`, `positionY`, `inX`, `inY`, `outX`, `outY`);
   - a project's cover picture (`project:<project id>:cover`);
+  - an animation slot's override key (`s:<slot id>`, the slot id letters,
+    digits, spaces, `_` and `-`), also as a key;
+
+  each part after the name of one of these is still read as any text is;
   - the properties a composition's controls name (`text.text`, `text.color`,
     `shape.fillColor`, `shape.strokeColor`);
 - a bare file name with no other dot whose extension is one of these file
@@ -11390,7 +11497,8 @@ same shape:
 No check of one string at a time can recognise every way of writing an
 address. Numbers in the file (JSON numbers) are passed on as they are.
 
-An agent that needs every word opens a session and reads the timeline. A name,
+A timeline read in a session is read by the same rule (see **What the tab
+answers**): the person sees every word in the editor itself. A name,
 a version's label or author, or a file's name or type that is not kept is
 answered `null`. A name that is kept is cut to 120 characters, and the cut is
 read again: one that would not be kept is shortened at a space or a dot until
@@ -12368,3 +12476,15 @@ it in its workflow, checking that the active revision has not changed meanwhile.
 ### Character Motion metadata
 
 Character Motion catalog options include optional `motion` metadata at both compact and full detail. It carries authored `requires`, `startPose`/`endPose`, `endVisibility`, `handsAfter`, `needsFreeHands`, `kind`, `fixedPace`, `counterpart`, search `aliases`, and `deprecated`/`replacementId`. Missing fields mean unknown. Preserve retired IDs when loading saved workflows; hide them from new choices. See [Character Motion](nodes/parameters/character-motion.md) for composition, naming, review and advisory-diagnostic behavior. `client.pickerCatalogs.get("character-motion")` exposes this as `PickerOption.motion`; the structural type is `CharacterMotionMetadata` from `@nodaro/shared`.
+
+## Admin review of held videos
+
+With `CONTENT_CHECK_HOLD_FILES` enabled, the Content Check and job pages
+offer inline video review through the authenticated, audited held-file route.
+`GET /v1/admin/content-check/checks/:id/held` may include `release` set to
+`ready` or `released`. A platform operator can send an empty JSON object to
+`POST /v1/admin/content-check/checks/:id/release` for an eligible [held video](design/content-check.md).
+Success returns `data.jobId`. Retrying a completed release during the hold
+returns the same job without charging or filing another asset. A missing
+hold returns 404 and an ineligible release returns 409. After a 503 refresh
+the job to check whether the release committed.

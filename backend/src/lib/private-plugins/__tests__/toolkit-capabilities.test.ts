@@ -119,6 +119,12 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.nodaroEngineIds).toBe(true)
   })
 
+  it("advertises that Video Remake refuses every engine and choice it does not offer here, by any id", () => {
+    // middleware/__tests__/nodaro-motion-engine-offer.test.ts proves the refusal (happywan and nodaro-wave-prime
+    // included); a plugin admits those ids only where this is true.
+    expect(buildToolkit().capabilities?.videoRemakeOffer).toBe(true)
+  })
+
   it("advertises Video Remake's routes: /v1/video-remake beside /v1/cast-swap in every gate, guard and hook", () => {
     // lib/__tests__/video-remake-paths.test.ts, route-node-gate.test.ts and the engine hook tests prove the host side.
     expect(buildToolkit().capabilities?.videoRemake).toBe(true)

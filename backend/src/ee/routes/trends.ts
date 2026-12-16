@@ -62,7 +62,6 @@ import {
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
   videoRemakeFlashEngineFrom,
-  videoRemakeFlashEngineOf,
   type NodaroMotionEngine,
   type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
@@ -92,6 +91,7 @@ import { emptyFillLookOf, emptyFillOf, type TrendEmptyFill } from "../lib/trends
 import { PUBLIC_READ_LIMIT, guestKeep, guestLocale, keptHit, sendPublicRead, sendUnkeptPublicRead } from "../lib/trends/public-read.js"
 import { watchTrendCatalogForEdge } from "../lib/trends/catalog-stamp.js"
 import { neutralBreakdown, privacyCreditsOf, withStepFolded } from "../../lib/nodaro-motion-quote.js"
+import { flashChoiceOf } from "../../lib/nodaro-motion-flash-offer.js"
 import { publishedTagUsage, readTagLabels, tagLabel, type TagLabels } from "../lib/trends/tags.js"
 import { TrendRunError, composeTrendRun, type ComposedTrendRun } from "../lib/trends/compose.js"
 import { listedExamples, shownOriginal, storedExampleRequest } from "../lib/trends/public-examples.js"
@@ -780,8 +780,9 @@ export async function trendRoutes(app: FastifyInstance) {
         const privacyCredits = privacyCreditsOf(quote)
         // The engine it priced: the engine's own answer when it names one, else the trend's (what the body sent).
         const priced = castSwapEngineFrom(quote.engine) ?? prepared.composed.needs.engine
-        // A Flash trend's quote names its choice (the engine answers it; the trend's own when it does not).
-        const flash = videoRemakeFlashEngineFrom(quote.engine) ?? (prepared.composed.needs.flash ? videoRemakeFlashEngineOf(nodaroMotionEngineOf(prepared.composed.needs.engine)) : undefined)
+        // A Flash trend's quote names its choice (the engine answers it; the trend's own when it does not). An engine
+        // with no Flash choice has none to name (validation refuses such a trend, and it never runs).
+        const flash = videoRemakeFlashEngineFrom(quote.engine) ?? (prepared.composed.needs.flash ? flashChoiceOf(nodaroMotionEngineOf(prepared.composed.needs.engine)) : undefined)
         return {
           data: {
             expectedCredits: expected,

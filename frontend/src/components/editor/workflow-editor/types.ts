@@ -10,7 +10,7 @@ import { extendVideoPricingUnits } from "@/lib/extend-video-estimate";
 import { videoRetakePricingUnits } from "@/lib/video-retake-estimate";
 import { audioSyncCreditId, audioSyncWiredSourceCount } from "@/lib/audio-sync";
 import { wiredSocialPostsVideoSec } from "@/lib/video-analysis-handles";
-import { AUDIO_ISOLATION_RATE_ID, VOICE_CHANGER_RATE_ID, V2V_CLIP_RATE_IDS, WAN_VIDEOEDIT_FLOOR_CREDIT_ID, v2vSeededRowCredits, buildVideoAnalysisCreditId, bucketSecondsFromCreditId, VIDEO_ANALYSIS_BUCKET_CREDITS, buildVideoAuditCreditId, VIDEO_AUDIT_BUCKET_CREDITS, buildVideoCreditModelIdentifier, contentRecipeCreditId, contentIdeasCreditId } from "@nodaro/shared/credits"
+import { AUDIO_ISOLATION_RATE_ID, VOICE_CHANGER_RATE_ID, V2V_CLIP_RATE_IDS, WAN_VIDEOEDIT_FLOOR_CREDIT_ID, v2vSeededRowCredits, buildVideoAnalysisCreditId, bucketSecondsFromCreditId, smartAnalysisBase, VIDEO_ANALYSIS_BUCKET_CREDITS, buildVideoAuditCreditId, VIDEO_AUDIT_BUCKET_CREDITS, buildVideoCreditModelIdentifier, contentRecipeCreditId, contentIdeasCreditId } from "@nodaro/shared/credits"
 import type { SelectorFields } from "@nodaro/shared/workflow"
 import { buildScraperCreditId, isScraperActor, SCRAPER_CREDIT_COSTS, META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode } from "@nodaro/shared/social"
 import { resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -285,7 +285,7 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   // Kept equal to VIDEO_ANALYSIS_BUCKET_CREDITS' table-wide ceiling
   // (smart:600s) so this rare-path fallback never under-quotes; re-sync by
   // hand whenever that table reprices (last: 2026-11-13, the fast-tier move).
-  "video-analysis": 2097,
+  "video-analysis": 2271,
   // Like video-analysis above, the real per-run cost is bucketed — here by
   // FAMILY × duration (see estimateNodeCredits + the node's live badge). This
   // key is the bare `video-audit` model id, so it carries that id's catalog
@@ -739,6 +739,7 @@ export function estimateNodeCredits(
     const durationSec = fromPosts !== null
       ? fromPosts
       : (probed && probed.url === node.data.youtubeUrl ? probed.durationSec : undefined) ?? probedWired?.durationSec
+    if (model === "smart") return smartAnalysisBase(buildVideoAnalysisCreditId(model, durationSec)) ?? NODE_CREDIT_COSTS["video-analysis"] ?? 0
     const bucketSec = bucketSecondsFromCreditId(buildVideoAnalysisCreditId(model, durationSec))
     // The $-derived formula moved to the private @nodaroai/cloud-plugins formula (output published as VIDEO_ANALYSIS_BUCKET_CREDITS)
     // (S5) — look up the precomputed credit table instead of computing it here.

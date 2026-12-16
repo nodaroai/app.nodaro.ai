@@ -176,6 +176,11 @@ export interface AdminJobCredit {
 }
 
 export interface AdminJob {
+  analysisAttempts?: Array<{
+    analysisRoute?: { window: number; roll: number; reason: string; waitMs: number }
+    model: string; supplier: string; effort: string | null; attempt: number; status: string
+    inputTokens: number | null; outputTokens: number | null; usd: number | null; basis: string
+  }>
   readonly id: string
   readonly status: string
   readonly job_type: string | null
@@ -539,6 +544,7 @@ export interface AdminJobsPage {
 // workflow_execution_id column exists in DB but not in generated Supabase types
 /** An admin job row as the server sends it, before the browser enriches it. */
 export interface JobRow {
+  analysisAttempts?: AdminJob["analysisAttempts"]
   id: string
   status: string
   job_type: string | null
@@ -641,6 +647,7 @@ export async function enrichAdminJobRows(jobs: readonly JobRow[]): Promise<Admin
     id: j.id,
     status: j.status,
     job_type: j.job_type ?? null,
+    ...(j.analysisAttempts && { analysisAttempts: j.analysisAttempts }),
     credits: j.credits,
     credit: j.credit ?? null,
     provider: j.provider ?? null,
@@ -719,6 +726,7 @@ export function useAdminJobsInfinite(
 
 /** What the detail view reads of one job that a list row leaves out, and its failure as that same read has it. */
 export interface AdminJobDetail {
+  analysisAttempts?: AdminJob["analysisAttempts"]
   readonly input_data: Record<string, unknown> | null
   readonly output_data: Record<string, unknown> | null
   /**
@@ -737,6 +745,7 @@ export async function fetchAdminJobDetail(jobId: string): Promise<AdminJobDetail
   if (!res.ok) throw await adminError(res, "Failed to load the job")
   const body = (await res.json()) as {
     data: {
+      analysisAttempts?: AdminJob["analysisAttempts"]
       input_data?: Record<string, unknown> | null
       output_data?: Record<string, unknown> | null
       error_message?: string | null
@@ -744,6 +753,7 @@ export async function fetchAdminJobDetail(jobId: string): Promise<AdminJobDetail
     }
   }
   return {
+    ...(body.data.analysisAttempts && { analysisAttempts: body.data.analysisAttempts }),
     input_data: body.data.input_data ?? null,
     output_data: body.data.output_data ?? null,
     error_message: body.data.error_message ?? null,

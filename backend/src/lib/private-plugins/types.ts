@@ -3307,6 +3307,7 @@ export interface PluginLlmMultimodalRequest {
    * fallback would produce differently-grounded analysis instead of an error.
    * Pass `"kie"` explicitly to opt a non-analysis multimodal caller out.
    */
+  analysisRoute?: { window: number; roll: number; reason: string; waitMs: number }
   requireLane?: "direct" | "kie"
   /**
    * Reject the response unless the provider reports at least this many PROMPT
@@ -4884,6 +4885,23 @@ export interface PluginCapabilities {
    */
   readonly nodaroEngineIds?: boolean
   /**
+   * The host offers each Video Remake engine and per-run choice only where
+   * the deployment says so (`GET /v1/video-remake/style-choice` names only
+   * those), and refuses an engine or choice it does not offer here, by any
+   * id it is named by, the internal ones included (`503` with `error.code:
+   * "engine_unavailable"`, before the plugin's route sees the request), on
+   * these routes only, under `/v1/video-remake` and `/v1/cast-swap` alike: a
+   * run and its estimate (`POST /`, `POST /estimate`), `POST /plan-roles` and
+   * `POST /intent` (middleware/nodaro-motion-engine.ts). Every other route
+   * (a job's Full Quality, face mask, custom style, describe style, prompt
+   * parts, steps) passes the engine as sent, unchecked by the host. So a
+   * plugin may admit `happywan` (Nodaro Wave's internal
+   * id) and the choice `"nodaro-wave-prime"` on those routes only where this
+   * is true: an older host would let a request naming them through wherever
+   * the plugin is loaded.
+   */
+  readonly videoRemakeOffer?: boolean
+  /**
    * The host serves Video Remake's routes under `/v1/video-remake/*` as well
    * as `/v1/cast-swap/*`: its node gate, credit-guarded route list, public
    * routes and engine hooks read both prefixes alike. A plugin registers the
@@ -5345,8 +5363,9 @@ export interface PluginFaceMasking {
 
 /**
  * Video Remake's face masking per engine, keyed by the PUBLIC engine ids
- * (`"nodaro-prism"` = Seedance 2.5, `"nodaro-pulse"` = Kling 4). An engine
- * left out masks nothing.
+ * (`"nodaro-prism"` = Seedance 2.5, `"nodaro-pulse"` = Kling 4,
+ * `"nodaro-wave"`, which never had another id). An engine left out masks
+ * nothing.
  *
  * TRANSITION SHIM (the engine renames): every entry is answered under its
  * current key and each of its earlier ones (`"motion-prism"` and
@@ -5356,7 +5375,7 @@ export interface PluginFaceMasking {
  * once every environment pins a plugin that reads the current ones.
  */
 export type PluginNodaroMotionMasking = Partial<
-  Record<"nodaro-prism" | "nodaro-pulse" | "motion-prism" | "motion-pulse" | "motion-pro" | "motion-lite", PluginFaceMasking>
+  Record<"nodaro-prism" | "nodaro-pulse" | "nodaro-wave" | "motion-prism" | "motion-pulse" | "motion-pro" | "motion-lite", PluginFaceMasking>
 >
 
 /** A Cast Swap prompt part's id (`@nodaro/render-rules` `CAST_SWAP_PROMPT_PART_IDS`; a mirror, pinned by a type test). */
@@ -6319,6 +6338,12 @@ export interface PluginSupports {
    *   answers `flash` false (lib/nodaro-motion-flash-offer.ts
    *   `engineTakesFlashChoices`). An engine that still declares the retired
    *   `flashModel` is never told the old test's setting.
+   * - `choices`: the per-run choices other than Flash the engine runs
+   *   (`@nodaro/shared/models` `VIDEO_REMAKE_CHOICES`, e.g.
+   *   `"nodaro-wave-prime"`), each named in `engine` as written. The host
+   *   offers one only where its engine is offered and the deployment lists
+   *   it (`capabilities.videoRemakeOffer`). Additive-optional: absent ⇒ the
+   *   engine runs no such choice, and the host offers none.
    * - `roleFace` (Cast Swap engine ≥ 0.495.0, decided 2026-11-20): a person
    *   role (a direct run's, its estimate's and a trend run's) takes
    *   `face: "new" | "original"` beside `body` / `outfit` / `hair`. Absent
@@ -6529,7 +6554,7 @@ export interface PluginSupports {
     readonly trendRun: boolean
     readonly faceMasking?: boolean
     readonly trendPrePrompt?: boolean
-    readonly engines?: readonly ("nodaro-prism" | "nodaro-pulse" | "nodaro-prism-flash" | "nodaro-pulse-flash" | "motion-prism" | "motion-pulse" | "motion-pro" | "motion-lite" | "seedance-2-5" | "kling-4")[]
+    readonly engines?: readonly ("nodaro-prism" | "nodaro-pulse" | "nodaro-wave" | "nodaro-prism-flash" | "nodaro-pulse-flash" | "motion-prism" | "motion-pulse" | "motion-pro" | "motion-lite" | "seedance-2-5" | "kling-4" | "happywan")[]
     readonly engineAliases?: boolean
     readonly videoRemakeRoutes?: boolean
     readonly storedFaceMask?: boolean
@@ -6596,6 +6621,7 @@ export interface PluginSupports {
     /** The retired admin-only flash-model test (engines ≤ 0.503.0): read by nothing. */
     readonly flashModel?: boolean
     readonly flashChoices?: boolean
+    readonly choices?: readonly string[]
     readonly shotListFps?: boolean
     readonly roleFace?: boolean
     readonly roleFaceStoredMask?: boolean

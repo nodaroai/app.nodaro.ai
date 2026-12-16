@@ -11,7 +11,7 @@
  *    error` → `Acme had a server error`, `NODARO` in capitals);
  *  - a product built on the platform's name is said as the deployment's own
  *    screens say it: Video Remake is Video Remake, and its engines keep their
- *    names, Nodaro Prism and Nodaro Pulse, on every deployment (never
+ *    names, Nodaro Prism, Nodaro Pulse and Nodaro Wave, on every deployment (never
  *    rewritten); a house model is offered under the deployment's own
  *    label ("Acme Image Upscale", as the tools app names it); a product the
  *    screens have no word for is said generically, never as a brand of the
@@ -179,7 +179,7 @@ export function statedName(text: string, opts: { json?: boolean } = {}): string 
 }
 
 /** Video Remake's engines, named alike on every deployment: never rewritten. */
-const KEPT_NAMES = /(\bNodaro (?:Prism|Pulse)\b|\bNODARO (?:PRISM|PULSE)\b)/
+const KEPT_NAMES = /(\bNodaro (?:Prism|Pulse|Wave)\b|\bNODARO (?:PRISM|PULSE|WAVE)\b)/
 
 /** The rules applied to `text`, the name already escaped for it; the engines' names (odd parts) are left as they are. */
 function rewritten(text: string, written: string): string {

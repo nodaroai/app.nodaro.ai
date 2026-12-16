@@ -11,6 +11,7 @@ import { NODARO_MOTION_PROMPT_PARTS_KEY, parseNodaroMotionPromptParts, type Noda
 import { NODARO_MOTION_MOTION_KEY, parseNodaroMotionMotion, type NodaroMotionMotion } from "./nodaro-motion-motion.js"
 import { NODARO_MOTION_STYLE_KEY, parseNodaroMotionStyle, type NodaroMotionStyle } from "./nodaro-motion-style.js"
 import { VIDEO_REMAKE_DEFAULTS_KEY, parseVideoRemakeDefaults, type VideoRemakeDefaults } from "./video-remake-defaults.js"
+import { VIDEO_REMAKE_OFFER_KEY, parseVideoRemakeOffer, type VideoRemakeOffer } from "./video-remake-offer.js"
 import { NODARO_MOTION_PROMPT_WORDING_KEY, parseNodaroMotionPromptWording, type NodaroMotionPromptWording } from "./nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_STYLE_ONLY_KEY, parseNodaroMotionStyleOnly, type NodaroMotionStyleOnly } from "./nodaro-motion-style-only.js"
 import { NODARO_MOTION_NO_PERSON_KEY, parseNodaroMotionNoPerson, type NodaroMotionNoPerson } from "./nodaro-motion-no-person.js"
@@ -164,6 +165,13 @@ export interface AppSettings {
    */
   nodaro_motion_style: NodaroMotionStyle | null
   video_remake_defaults?: VideoRemakeDefaults | null
+  /**
+   * Where Video Remake offers its `listed` engines and choices
+   * (video-remake-offer.ts): per id, the environments that offer it. Read only
+   * through `offeredVideoRemakeEngines` / `offeredVideoRemakeChoices`
+   * (cast-swap-engines.ts). Absent or null = never saved (offered nowhere).
+   */
+  video_remake_offer?: VideoRemakeOffer | null
   /**
    * Video Remake's Flex prompt wording per engine
    * (nodaro-motion-prompt-wording.ts), for direct runs: the engines an admin
@@ -494,6 +502,10 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === VIDEO_REMAKE_DEFAULTS_KEY) {
       settings.video_remake_defaults = parseVideoRemakeDefaults(row.value)
+      continue
+    }
+    if (row.key === VIDEO_REMAKE_OFFER_KEY) {
+      settings.video_remake_offer = parseVideoRemakeOffer(row.value)
       continue
     }
     if (row.key === NODARO_MOTION_PROMPT_WORDING_KEY) {

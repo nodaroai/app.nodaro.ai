@@ -279,6 +279,11 @@ describe("recordedReferenceByShape — migration 528's classification, row by ro
     ["a row with no upload_source", row({ upload_source: null, r2_key: UPLOAD_KEY }), true],
     ["a size-less row with no job, whatever its source", row({ upload_source: "url_import", size_bytes: 0, r2_key: UPLOAD_KEY }), true],
     ["a row naming no key", row({ upload_source: "generated", size_bytes: 0, r2_key: null }), false],
+    // Migration 962: the MCP upload lanes' keys, in the uploader's own folder.
+    ["an MCP upload (prepare_*_upload)", row({ r2_key: `uploads/image/${SELF}/${UPLOAD_ID}.png` }), false],
+    ["an MCP upload through the handoff page or widget (no extension)", row({ r2_key: `uploads/handoff/video/${SELF}/${UPLOAD_ID}` }), false],
+    ["an MCP upload key attached to a pipeline entity", row({ pipeline_entity_id: "e1", r2_key: `uploads/handoff/image/${SELF}/${UPLOAD_ID}` }), true],
+    ["an MCP-shaped key for a kind no upload tool mints", row({ r2_key: `uploads/document/${SELF}/${UPLOAD_ID}.pdf` }), true],
   ])("%s", (_name, r, expected) => {
     expect(recordedReferenceByShape(r as never)).toBe(expected)
   })

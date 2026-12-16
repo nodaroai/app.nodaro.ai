@@ -218,7 +218,7 @@ export function placeholderReferenceUrl(reference: number): string {
  * What one direct run may carry, as the Cast Swap engine's run body fixes it
  * (mirrored here): `maxRoles` roles in all — person, pet, product and
  * location roles in any mix, with no cap per kind — of 1–3 images each, 30
- * images in all (on Kling 4, `CAST_SWAP_KLING_MAX_IMAGES`), 5 fixed
+ * images in all (each engine's own cap: `DIRECT_RUN_MAX_IMAGES`), 5 fixed
  * references of 1–3 images with a line of up to 500 characters, and role
  * names of up to 200.
  *
@@ -261,16 +261,30 @@ const CHIPS_OF: Readonly<Record<string, readonly string[]>> = {
 export const DIRECT_RUN_USER_PROMPT_ROOM = 1000
 
 /**
+ * The most pictures one direct run of each engine carries, roles and fixed
+ * references together: what `largeDirectRun` fills. One number per engine, so
+ * a new engine states its own and never takes another engine's.
+ */
+export const DIRECT_RUN_MAX_IMAGES: Readonly<Record<CastSwapEngine, number>> = {
+  // Nodaro Prism: the run body's shared cap.
+  "seedance-2-5": CAST_SWAP_RUN_LIMITS.maxImages,
+  // Nodaro Pulse.
+  "kling-4": CAST_SWAP_KLING_MAX_IMAGES,
+  // Nodaro Wave: its own limit, 30 reference pictures.
+  happywan: 30,
+}
+
+/**
  * A large direct run (`CAST_SWAP_RUN_LIMITS`), for checking overrides with
  * room for the user: every role the run allows with its longest name and a
  * picture (a role without one writes nothing), then every fixed reference
  * with its longest line, then more pictures per role, while the engine's
- * image cap lasts; a pre and a post prompt of `DIRECT_RUN_USER_PROMPT_ROOM`
+ * image cap (`DIRECT_RUN_MAX_IMAGES`) lasts; a pre and a post prompt of `DIRECT_RUN_USER_PROMPT_ROOM`
  * characters each, and a clip with sound.
  */
 export function largeDirectRun(engine: CastSwapEngine): Required<Pick<PromptPartsRequest, "roles" | "references" | "prePrompt" | "postPrompt" | "hasAudio">> {
   const L = CAST_SWAP_RUN_LIMITS
-  let left: number = engine === "kling-4" ? CAST_SWAP_KLING_MAX_IMAGES : L.maxImages
+  let left: number = DIRECT_RUN_MAX_IMAGES[engine]
   const kinds = L.roles.flatMap(([kind, n]) => Array.from({ length: n }, () => kind))
   const counts = kinds.map(() => 0)
   for (let i = 0; i < kinds.length && left > 0; i++, left--) counts[i] = 1

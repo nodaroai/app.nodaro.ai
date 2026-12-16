@@ -2067,6 +2067,10 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   // Video Remake's engine ids nodaro-prism / nodaro-pulse are read and answered (every earlier id still read):
   // a plugin answers them only where this is set.
   nodaroEngineIds: true,
+  // Video Remake offers each engine and choice only where the deployment says so, and refuses any other by every
+  // id it is named by, 503 engine_unavailable, before the plugin's route (middleware/nodaro-motion-engine.ts): a
+  // plugin admits happywan and nodaro-wave-prime only where this is set.
+  videoRemakeOffer: true,
   // Video Remake: the /v1/video-remake prefix beside /v1/cast-swap in every route-keyed gate, guard and hook
   // (lib/video-remake-paths.ts): a plugin registers its /v1/video-remake routes only where this is set.
   videoRemake: true,
@@ -2769,6 +2773,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
             // differently-grounded analysis instead of an error. A caller that
             // genuinely wants the aggregator passes `requireLane: "kie"`.
             requireLane: req.requireLane ?? "direct",
+            analysisRoute: req.analysisRoute,
             // Media fail-open guard — only the caller knows how much media it
             // sent, so the floor rides the request. See the contract docstring.
             minPromptTokens: req.minPromptTokens,

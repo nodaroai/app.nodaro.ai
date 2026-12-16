@@ -30,6 +30,7 @@ import { supabase } from "../../lib/supabase.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { REMAKE_FAULT_SEVERITIES, readRemakeFaults, severityOf, type RemakeFault, type RemakeFaultSeverity } from "../lib/remake-faults.js"
+import { MOTION_ENGINES, motionEngineOf, type MotionEngine } from "../lib/motion-price-check/wire.js"
 
 /** The list function's offset is an INT. */
 const MAX_OFFSET = 2_147_483_647
@@ -51,7 +52,8 @@ export const remakeFaultsQuery = z
     to: instant,
     severity: z.enum(REMAKE_FAULT_SEVERITIES).optional(),
     kind: z.string().trim().min(1).max(120).optional(),
-    engine: z.enum(["prism", "pulse"]).optional(),
+    // The price check's groups, as `admin_motion_engine` files a run (migration 963).
+    engine: z.enum(MOTION_ENGINES).optional(),
     offset: z.coerce.number().int().min(0).max(MAX_OFFSET).optional(),
     limit: z.coerce.number().int().min(1).max(200).optional(),
   })
@@ -70,7 +72,7 @@ export interface RemakeFaultRun {
   jobType: string | null
   status: string
   fullQuality: boolean
-  engine: "prism" | "pulse"
+  engine: MotionEngine
   /** The size the engine made the run at (480p, 720p, 1080p); null where none is recorded. */
   resolution: string | null
   /** The size delivered (it may be "4k"); for a run that has not completed, the size asked where it is known, else null. */
@@ -105,7 +107,7 @@ function runOf(row: Rec): RemakeFaultRun | null {
     jobType: str(row.job_type),
     status: str(row.status) ?? "",
     fullQuality: row.full_quality === true,
-    engine: row.engine === "pulse" ? "pulse" : "prism",
+    engine: motionEngineOf(row.engine),
     resolution: str(row.resolution),
     deliveredResolution: str(row.delivered_resolution),
     draft: row.draft === true,

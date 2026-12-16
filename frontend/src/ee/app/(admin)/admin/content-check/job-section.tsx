@@ -17,6 +17,7 @@
  * Where the deployment hides its provider details, no check names its
  * supplier and the note says nothing of another provider.
  */
+import { HeldFilesButton } from "./held-files-dialog"
 import { useJobContentChecks } from "@/ee/hooks/queries/use-content-check"
 import type { ContentCheckJobRow, ContentCheckSentTexts } from "@/ee/lib/content-check-api"
 import { DECIDING_ITEM_NOTE, DECISION_LABELS, HOOK_LABELS, checkErrorNote, decisionTone, formatCount, formatMs, formatWhen } from "./format"
@@ -110,6 +111,9 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
                   <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${decisionTone(row.decision)}`}>
                     {DECISION_LABELS[row.decision]}
                   </span>
+                  {row.hook === "result" && row.decision === "blocked" && row.heldState === "held" && (row.heldCount ?? 0) > 0 && (
+                    <HeldFilesButton checkId={row.id} flaggedAtSec={row.flaggedAtSec} />
+                  )}
                   {row.severe && <span className="ms-1 text-xs font-semibold text-red-700 dark:text-red-400">Severe</span>}
                   {row.checkError && <div className="text-xs text-muted-foreground">{checkErrorNote(row.checkError)}</div>}
                 </td>

@@ -85,6 +85,7 @@ const RUNS = { styleOnly: true }
 const ENGINES = [
   { id: "nodaro-prism", name: "Nodaro Prism", internal: "seedance-2-5" },
   { id: "nodaro-pulse", name: "Nodaro Pulse", internal: "kling-4" },
+  { id: "nodaro-wave", name: "Nodaro Wave", internal: "happywan" },
 ]
 const llm = (model: string) => ({ mode: "llm", llm: { model, instructions: "test instructions", inputs: ["extraPrompt"], maxChars: 1000 } })
 

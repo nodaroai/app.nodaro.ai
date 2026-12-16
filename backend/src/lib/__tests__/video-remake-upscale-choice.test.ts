@@ -23,6 +23,12 @@ describe("whether the engine reads the admin's rows as kill switches", () => {
 })
 
 describe("upscaleStepOffered: the admin's kill switch for one step, read as the engine reads it", () => {
+  it("offers Nodaro Wave no step: it delivers the sizes it makes, never reading Nodaro Prism's rows", () => {
+    for (const precise of [{ "480p": "720p", "720p": "1080p", "1080p": "4k" }, null]) {
+      for (const size of ["480p", "720p", "1080p"] as const) expect(upscaleStepOffered("nodaro-wave", size, precise), size).toBe(false)
+    }
+  })
+
   afterEach(() => {
     topaz.disabled = false
   })

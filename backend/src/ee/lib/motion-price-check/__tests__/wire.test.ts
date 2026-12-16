@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { CREDIT_BASE_USD } from "@nodaro/shared/models"
-import { listOf, runDetailOf, runOfRow, totalOfRow } from "../wire.js"
+import { CAST_SWAP_ENGINES, CREDIT_BASE_USD } from "@nodaro/shared/models"
+import { MOTION_ENGINES, MOTION_ENGINE_OF, listOf, motionEngineOf, runDetailOf, runOfRow, totalOfRow } from "../wire.js"
 
 const RUN = "00000000-0000-4000-8000-0000000000a1"
 const USER = "00000000-0000-4000-8000-0000000000e1"
@@ -60,6 +60,26 @@ describe("runOfRow", () => {
       held: null, taken: null, lengthSec: null, quoteTotal: null, quoteAllowed: null, email: null,
       fullQuality: true, draftJobId: OTHER_RUN, kind: "hand", trendName: null, engine: "pulse", style: "flex",
     })
+  })
+})
+
+describe("the engine groups", () => {
+  it("are the three the database files runs under, each engine in exactly one", () => {
+    expect(MOTION_ENGINES).toEqual(["prism", "pulse", "wave"])
+    expect(Object.keys(MOTION_ENGINE_OF).sort()).toEqual([...CAST_SWAP_ENGINES].sort())
+    expect(MOTION_ENGINE_OF).toEqual({ "seedance-2-5": "prism", "kling-4": "pulse", happywan: "wave" })
+  })
+
+  it("a run row keeps its group: a Wave run is never read as Prism", () => {
+    expect(runOfRow(runRow({ engine: "wave" })).engine).toBe("wave")
+    expect(runOfRow(runRow({ engine: "pulse" })).engine).toBe("pulse")
+    expect(runOfRow(runRow({ engine: "prism" })).engine).toBe("prism")
+  })
+
+  it("reads a value that is no group as Prism, the database's own default", () => {
+    expect(motionEngineOf("wave")).toBe("wave")
+    expect(motionEngineOf("kling-4")).toBe("prism")
+    expect(motionEngineOf(null)).toBe("prism")
   })
 })
 

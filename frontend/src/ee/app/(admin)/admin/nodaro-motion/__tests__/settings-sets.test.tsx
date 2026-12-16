@@ -86,6 +86,7 @@ beforeEach(() => {
   routes["GET /v1/admin/video-remake/defaults"] = () => ({ body: { data: {
     defaults: { "nodaro-prism": { style: "motion" }, "nodaro-pulse": { style: "precise" } },
     engines: ENGINES,
+    styles: { "nodaro-prism": ["precise", "motion"], "nodaro-pulse": ["precise", "motion"], "nodaro-wave": ["precise"] },
     resolutions: {},
     quality: {},
   } } })

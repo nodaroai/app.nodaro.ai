@@ -29,7 +29,9 @@
  * Each save's check (below) words a Flex run's overrides as the engine's
  * saved wording does. The
  * engine's answer is relayed as it is; an engine without the route is 503
- * `engine_unsupported`.
+ * `engine_unsupported`. A preview of an engine this environment's package
+ * does not run is never asked: 503 `engine_unavailable`
+ * (`nodaro-motion-engine-package-gate.ts`).
  *
  * The PUT takes the overrides as text (empty = the default, dropped; `"-"`
  * removes the part). Every engine and style with overrides is checked on a
@@ -108,6 +110,7 @@ import { readNodaroMotionSteps } from "../../lib/nodaro-motion-steps-store.js"
 import type { NodaroMotionSteps } from "../../lib/nodaro-motion-steps.js"
 import { loadedEngineTakesShotList } from "../../lib/cast-swap-steps.js"
 import { askPromptParts, nonEmptyTexts } from "../lib/cast-swap-prompt-parts.js"
+import { enginePackageUnavailable, loadedPackageKnowsEngine } from "../lib/nodaro-motion-engine-package-gate.js"
 import {
   directRunPromptPartsInvalid,
   directRunPromptProblems,
@@ -119,12 +122,14 @@ import {
 import { promptWordingOf } from "../../lib/nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_SHOT_LOCKS, shotLockMayBeOn, shotLockShownOn, type NodaroMotionShotLockValue } from "../../lib/nodaro-motion-shot-lock.js"
 import { engineTakesPreviz } from "../../lib/nodaro-motion-previz.js"
-import { PULSE_TAKES_NO_PREVIZ_MESSAGE, platformHoldOfPrevizPromptParts, previzPromptPartsSetOrChanged } from "../lib/nodaro-motion-previz-prompt-parts-gate.js"
+import { PREVIZ_REFUSED_FOR, platformHoldOfPrevizPromptParts, previzPromptPartsSetOrChanged } from "../lib/nodaro-motion-previz-prompt-parts-gate.js"
+import type { EngineEntryRefusals } from "../../lib/nodaro-motion-engine-keys.js"
+import { FLEX_REFUSED_FOR } from "../../lib/nodaro-motion-motion.js"
 import { CAST_SWAP_PROMPT_WORDINGS, type CastSwapPromptWording } from "@nodaro/render-rules"
 import { engineTakesStyleOnly } from "../../lib/nodaro-motion-style-only.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { listEngineEnvironments } from "../lib/engine-environments.js"
-import { PULSE_RUNS_NO_STYLE_ONLY_MESSAGE, cannotRunStyleOnlyMessage, environmentsThatCannotRunStyleOnly } from "../lib/nodaro-motion-style-only-gate.js"
+import { STYLE_ONLY_REFUSED_FOR, cannotRunStyleOnlyMessage, environmentsThatCannotRunStyleOnly } from "../lib/nodaro-motion-style-only-gate.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { defineNodaroMotionSettingsSection, sendRefusal, type NodaroMotionSaveRefusal } from "../lib/nodaro-motion-settings-section.js"
 import { audit } from "./admin-trends-lifecycle.js"
@@ -229,8 +234,37 @@ const STYLE_ONLY_UNSUPPORTED: NodaroMotionSaveRefusal = {
   error: { code: "engine_unsupported", message: "This environment's Cast Swap engine cannot run style-only runs yet, so it cannot show or check their prompt parts." },
 }
 
-/** 400 for anything style-only on Pulse (it takes no art style, so the entry would never be read). */
-const PULSE_RUNS_NO_STYLE_ONLY: NodaroMotionSaveRefusal = { status: 400, error: { code: "style_only_engine", message: PULSE_RUNS_NO_STYLE_ONLY_MESSAGE } }
+/**
+ * Per key, the engines that have no such prompt, each with the 400's code and
+ * its sentence (an entry for one would never be read): a style-only prompt on
+ * an engine that takes no art style, a previz prompt on one that takes no 3D
+ * previz clip, a Flex prompt on one that runs no Flex. Every engine has a
+ * Precise prompt.
+ */
+const PROMPT_REFUSED_FOR: Readonly<Record<NodaroMotionPromptPartsKey, { code: string; refusals: EngineEntryRefusals } | null>> = {
+  precise: null,
+  motion: { code: "flex_engine", refusals: FLEX_REFUSED_FOR },
+  styleOnly: { code: "style_only_engine", refusals: STYLE_ONLY_REFUSED_FOR },
+  previz: { code: "previz_engine", refusals: PREVIZ_REFUSED_FOR },
+}
+
+/** The 400 for `engine`'s prompt of `key` when it has none, or null. */
+function promptRefusal(engine: NodaroMotionEngine, key: NodaroMotionPromptPartsKey): NodaroMotionSaveRefusal | null {
+  const refused = PROMPT_REFUSED_FOR[key]
+  const message = refused?.refusals[engine]
+  return refused && message ? { status: 400, error: { code: refused.code, message } } : null
+}
+
+/** The first prompt the edit holds that its engine has none of (key by key, then engine by engine), or null. */
+function editRefusal(next: NodaroMotionPromptParts): NodaroMotionSaveRefusal | null {
+  for (const key of NODARO_MOTION_PROMPT_PARTS_KEYS) {
+    for (const engine of NODARO_MOTION_ENGINES) {
+      const refusal = next[engine]?.[key] ? promptRefusal(engine, key) : null
+      if (refusal) return refusal
+    }
+  }
+  return null
+}
 
 /** Whether this environment's engine takes a 3D previz clip, so its set may be previewed and checked. */
 function loadedEngineTakesPreviz(): boolean {
@@ -242,9 +276,6 @@ const PREVIZ_UNSUPPORTED: NodaroMotionSaveRefusal = {
   status: 503,
   error: { code: "engine_unsupported", message: "This environment's Cast Swap engine takes no 3D previz clip yet, so it cannot show or check its prompt parts." },
 }
-
-/** 400 for anything previz on Pulse (it takes no previz clip, so the entry would never be read). */
-const PULSE_TAKES_NO_PREVIZ: NodaroMotionSaveRefusal = { status: 400, error: { code: "previz_engine", message: PULSE_TAKES_NO_PREVIZ_MESSAGE } }
 
 /** Whether `next` sets or changes any engine's `previz` entry over `before` (removing one does not count). */
 function setsOrChangesPreviz(next: NodaroMotionPromptParts, before: NodaroMotionPromptParts | null): boolean {
@@ -263,8 +294,20 @@ function styleOnlyUnsupported(reply: FastifyReply) {
   return sendRefusal(reply, STYLE_ONLY_UNSUPPORTED)
 }
 
-function pulseRunsNoStyleOnly(reply: FastifyReply) {
-  return sendRefusal(reply, PULSE_RUNS_NO_STYLE_ONLY)
+/**
+ * The first engine this environment's package does not run whose entry the
+ * edit sets or changes (any key), or undefined: such an entry cannot be checked
+ * here. An entry removed needs no check.
+ */
+function uncheckableEngine(next: NodaroMotionPromptParts, before: NodaroMotionPromptParts | null): NodaroMotionEngine | undefined {
+  return NODARO_MOTION_ENGINES.find(
+    (engine) =>
+      !loadedPackageKnowsEngine(engine) &&
+      NODARO_MOTION_PROMPT_PARTS_KEYS.some((key) => {
+        const texts = next[engine]?.[key]
+        return texts !== undefined && !sameTexts(texts, before?.[engine]?.[key])
+      }),
+  )
 }
 
 /** Whether `a` and `b` hold the same texts (both absent counts as the same). */
@@ -300,8 +343,8 @@ export const NODARO_MOTION_PROMPT_PARTS_SECTION = defineNodaroMotionSettingsSect
   body: putBody,
   prepare: (body) => {
     const next = savedFrom(body.promptParts)
-    if (next["nodaro-pulse"]?.styleOnly) return { refusal: PULSE_RUNS_NO_STYLE_ONLY }
-    if (next["nodaro-pulse"]?.previz) return { refusal: PULSE_TAKES_NO_PREVIZ }
+    const refusal = editRefusal(next)
+    if (refusal) return { refusal }
     return { value: { promptParts: next } }
   },
   // A new or changed style-only entry waits for every environment's engine (an older app drops the entry it holds).
@@ -345,9 +388,11 @@ export function registerNodaroMotionPromptPartRoutes(app: FastifyInstance): void
     if (!parsed.success) return badRequest(reply, parsed.error)
     try {
       const { engine, style: s } = parsed.data
-      if (s === "styleOnly" && engine === "nodaro-pulse") return pulseRunsNoStyleOnly(reply)
+      const refusal = promptRefusal(engine, s)
+      if (refusal) return sendRefusal(reply, refusal)
+      // An engine this package does not run: never asked (it would answer its default engine's prompt under that name).
+      if (!loadedPackageKnowsEngine(engine)) return sendRefusal(reply, enginePackageUnavailable(engine))
       if (s === "styleOnly" && !loadedEngineTakesStyleOnly()) return styleOnlyUnsupported(reply)
-      if (s === "previz" && engine === "nodaro-pulse") return sendRefusal(reply, PULSE_TAKES_NO_PREVIZ)
       if (s === "previz" && !loadedEngineTakesPreviz()) return sendRefusal(reply, PREVIZ_UNSUPPORTED)
       const overrides = parsed.data.overrides
         ? nonEmptyTexts(parsed.data.overrides)
@@ -384,6 +429,10 @@ export function registerNodaroMotionPromptPartRoutes(app: FastifyInstance): void
       const before = (await readNodaroMotionPromptParts()).promptParts
       const refusal = await NODARO_MOTION_PROMPT_PARTS_SECTION.engineRefusal!(prepared.value, before === null ? null : { promptParts: before })
       if (refusal) return sendRefusal(reply, refusal)
+      // An engine this package does not run is never asked (it would check its default engine's prompt): a new or
+      // changed entry of it is refused, as it cannot be checked here; an unchanged one is kept as checked when saved.
+      const unchecked = uncheckableEngine(next, before)
+      if (unchecked) return sendRefusal(reply, enginePackageUnavailable(unchecked))
       const problems: DirectRunPromptProblem[] = []
       const motion = (await readNodaroMotionMotion()).motion
       const masking = (await readNodaroMotionMasking()).masking
@@ -393,6 +442,8 @@ export function registerNodaroMotionPromptPartRoutes(app: FastifyInstance): void
       // And with the engine's shot lock, whose line counts against the prompt's limit.
       const shotLock = await savedShotLock()
       for (const engine of NODARO_MOTION_ENGINES) {
+        // Its entry is unchanged (else refused above): kept as checked when it was saved.
+        if (!loadedPackageKnowsEngine(engine)) continue
         for (const s of NODARO_MOTION_PROMPT_PARTS_KEYS) {
           const texts = next[engine]?.[s]
           if (!texts) continue

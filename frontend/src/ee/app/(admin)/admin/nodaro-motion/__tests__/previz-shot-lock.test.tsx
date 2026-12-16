@@ -35,7 +35,14 @@ import { toast } from "sonner"
 import { ENVIRONMENTS, fetchMock, renderWith, resetRoutes, routes, sentTo } from "../../trends/__tests__/harness"
 import AdminNodaroMotionPage from "../page"
 import { PREVIZ_HEADING, PREVIZ_SWITCH_LABEL, PREVIZ_SWITCH_NAME, PREVIZ_UNSUPPORTED, previzSwitchHint, previzToSaved } from "../components/PrevizSection"
-import { SHOT_LOCK_HEADING, SHOT_LOCK_HINT, SHOT_LOCK_RUN_TYPES_UNOFFERED, SHOT_LOCK_UNSUPPORTED, shotLockToSaved } from "../components/ShotLockSection"
+import {
+  SHOT_LOCK_HEADING,
+  SHOT_LOCK_HINT,
+  SHOT_LOCK_RUN_TYPES_UNOFFERED,
+  SHOT_LOCK_STYLE_ENGINES,
+  SHOT_LOCK_UNSUPPORTED,
+  shotLockToSaved,
+} from "../components/ShotLockSection"
 import { PLAN_ROLES_SWITCH_LABEL } from "../components/PlanRolesSection"
 import { shotLockChanges } from "../use-shot-lock-section"
 import { tabsOf } from "../components/PromptPartsTabs"
@@ -240,6 +247,10 @@ describe("Admin → Video Remake → Shot lock", () => {
   it("shotLockToSaved keeps the engines that are on; shotLockChanges names what a draft changes", () => {
     expect(shotLockToSaved(null)).toEqual({})
     expect(shotLockToSaved({ "nodaro-prism": "off", "nodaro-pulse": "on" })).toEqual({ "nodaro-pulse": "on" })
+    // Only Prism takes an art style (the server's list): Nodaro Wave, like Pulse, has its first switch alone.
+    expect(SHOT_LOCK_STYLE_ENGINES).toEqual(["nodaro-prism"])
+    expect(shotLockToSaved({ "nodaro-wave": { ordinary: "on", styleAlone: "on", styles: { anime: "on" } } })).toEqual({ "nodaro-wave": "on" })
+    expect(shotLockToSaved({ "nodaro-wave": { styleWithRoles: "on" } })).toEqual({})
     expect(shotLockChanges({}, {})).toEqual({})
     expect(shotLockChanges({ "nodaro-prism": "on" }, { "nodaro-prism": "on" })).toEqual({})
     expect(shotLockChanges({ "nodaro-prism": "on" }, {})).toEqual({ "nodaro-prism": { ordinary: "on" } })
@@ -273,6 +284,8 @@ describe("the engine prompt beside them", { timeout: scaledTimeout(20_000) }, ()
     for (const body of previewsOf("nodaro-prism", "previz")) expect(body).toEqual({ engine: "nodaro-prism", style: "previz", overrides: {} })
     expect(tabsOf("nodaro-prism", ["precise", "motion", "styleOnly", "previz"])).toEqual(["precise", "motion", "styleOnly", "previz"])
     expect(tabsOf("nodaro-pulse", ["precise", "motion", "styleOnly", "previz"])).toEqual(["precise", "motion"])
+    // Nodaro Wave takes no art style alone and no 3D previz clip either.
+    expect(tabsOf("nodaro-wave", ["precise", "motion", "styleOnly", "previz"])).toEqual(["precise", "motion"])
     expect(tabsOf("nodaro-prism", ["precise", "motion"])).toEqual(["precise", "motion"])
   })
 })

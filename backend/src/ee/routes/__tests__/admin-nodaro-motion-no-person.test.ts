@@ -84,6 +84,7 @@ const READS = { noPersonSourceClip: true }
 const ENGINES = [
   { id: "nodaro-prism", name: "Nodaro Prism", internal: CAST_SWAP_ENGINE_OF_NODARO_MOTION["nodaro-prism"] },
   { id: "nodaro-pulse", name: "Nodaro Pulse", internal: CAST_SWAP_ENGINE_OF_NODARO_MOTION["nodaro-pulse"] },
+  { id: "nodaro-wave", name: "Nodaro Wave", internal: CAST_SWAP_ENGINE_OF_NODARO_MOTION["nodaro-wave"] },
 ]
 const REFUSAL = "No Cast Swap engine reads this setting yet: keep the default (on), or wait for the engine."
 

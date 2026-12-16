@@ -75,7 +75,8 @@ import { CAST_SWAP_PROMPT_STYLES } from "@nodaro/render-rules"
 import { CAST_SWAP_ENGINE_OF_NODARO_MOTION, NODARO_MOTION_ENGINES, NODARO_MOTION_ENGINE_NAMES } from "@nodaro/shared/models"
 import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
-import { NODARO_MOTION_MOTION_KEY, nodaroMotionMotionSchema, type NodaroMotionMotion } from "../../lib/nodaro-motion-motion.js"
+import { FLEX_REFUSED_FOR, NODARO_MOTION_MOTION_KEY, motionEntrySetsAnything, nodaroMotionMotionSchema, type NodaroMotionMotion } from "../../lib/nodaro-motion-motion.js"
+import { engineEntryRefusal } from "../../lib/nodaro-motion-engine-keys.js"
 import { readNodaroMotionMotion, saveNodaroMotionMotion } from "../../lib/nodaro-motion-motion-store.js"
 import { readNodaroMotionPromptParts } from "../../lib/nodaro-motion-prompt-parts-store.js"
 import { readNodaroMotionMasking } from "../../lib/nodaro-motion-masking-store.js"
@@ -169,6 +170,9 @@ export const NODARO_MOTION_MOTION_SECTION = defineNodaroMotionSettingsSection({
   label: "Motion style",
   body: putBody,
   prepare: (body) => {
+    // An engine that runs no Flex takes no Flex setting (an empty entry is the defaults, and sets nothing).
+    const refused = engineEntryRefusal(body.motion, FLEX_REFUSED_FOR, motionEntrySetsAnything)
+    if (refused) return { refusal: { status: 400, error: { code: "flex_engine", message: refused.message } } }
     // A set of face mesh layers a parts value names is saved as that value (the full mesh: neither key).
     const motion = canonicalLayersOf(body.motion)
     // The fills "none" and "solid", a depth fill's blur and a blur above 5 % are the Precise setting's alone:
@@ -296,6 +300,9 @@ export function registerNodaroMotionMotionRoutes(app: FastifyInstance): void {
         const wording = await savedFlexWording()
         const problems: DirectRunPromptProblem[] = []
         for (const engine of NODARO_MOTION_ENGINES) {
+          // An engine that runs no Flex (its Flex prompt is refused on save) has no Flex prompt to check: one stored by
+          // hand is never asked about.
+          if (FLEX_REFUSED_FOR[engine] !== null) continue
           const texts = saved?.[engine]?.motion
           if (!texts) continue
           const found = await directRunPromptProblems(

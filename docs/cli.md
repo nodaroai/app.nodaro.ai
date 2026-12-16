@@ -347,8 +347,8 @@ nodaro trends runs [--trend <slug>] [--limit <n>] [--cursor <c>] [--json]   # yo
 nodaro trends favorite <slug>                            # and: nodaro trends unfavorite <slug>
 
 # Video Remake — Full Quality: finish a Nodaro Prism draft (a Video Remake or trend run made
-# with draft: true, `--draft` on `trends`) at 1080p, as the same take (Cloud edition). A plain run and every
-# Nodaro Pulse run have none: run those again at 1080p instead
+# with draft: true, `--draft` on `trends`) at 1080p, as the same take (Cloud edition). A plain run, every
+# Nodaro Pulse run and every Nodaro Wave run (where offered) have none: run those again at 1080p instead
 nodaro video-remake full-quality estimate <jobId> [--json]
 #   free quote: "about N credits", each part of the quote
 #   by label (Video Remake + the 1080p render, which is 0 when an earlier try's render is reused) and until when

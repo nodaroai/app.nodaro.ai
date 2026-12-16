@@ -34,6 +34,7 @@
 import { z } from "zod"
 import { CAST_SWAP_PROMPT_STYLES, type CastSwapPromptStyle } from "@nodaro/render-rules"
 import type { CastSwapStyle } from "@nodaro/shared/models"
+import { refusedWhereNoFlex } from "./video-remake-defaults.js"
 import {
   depthColormapSent,
   faceMaskingMotionSchema,
@@ -46,7 +47,7 @@ import {
   type FaceMaskingDepthColormap,
   type FaceMaskingScene,
 } from "./cast-swap-face-masking.js"
-import { byEngineSchema, parseByEngine, withEarlierEngineKeys, type ByEngine, type ByEngineForPlugin } from "./nodaro-motion-engine-keys.js"
+import { byEngineSchema, parseByEngine, withEarlierEngineKeys, type ByEngine, type ByEngineForPlugin, type EngineEntryRefusals } from "./nodaro-motion-engine-keys.js"
 
 export const NODARO_MOTION_MOTION_KEY = "nodaro_motion_motion"
 
@@ -76,6 +77,18 @@ export const nodaroMotionMotionEntrySchema = z.strictObject({
 
 /** What an admin saves: strict (an unknown engine or key is refused). */
 export const nodaroMotionMotionSchema: z.ZodType<NodaroMotionMotion> = byEngineSchema(nodaroMotionMotionEntrySchema)
+
+/**
+ * Per engine, why it takes no Flex setting (400 `flex_engine`: this Motion
+ * setting, and the engine's Flex prompt parts), or null where it runs Flex
+ * (`ENGINE_RUNS_FLEX`, the one fact). Nodaro Wave runs Precise only in this stage.
+ */
+export const FLEX_REFUSED_FOR: EngineEntryRefusals = refusedWhereNoFlex((name) => `${name} runs Precise only for now, so it takes no Flex settings.`)
+
+/** Whether an engine's Motion entry sets anything (an empty one is the defaults). */
+export function motionEntrySetsAnything(entry: NodaroMotionMotionEntry): boolean {
+  return entry.masking !== undefined || entry.promptStyle !== undefined
+}
 
 /** The setting with each entry also under its earlier key (a fresh copy): what the toolkit answers. */
 export function withEarlierMotionKeys(motion: NodaroMotionMotion): NodaroMotionMotionForPlugin {

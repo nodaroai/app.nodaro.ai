@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, expectTypeOf, it, vi } from "vitest"
 import {
   CastSwapResource,
   VideoRemakeResource,
@@ -39,7 +39,16 @@ import {
   type VideoRemakeStyleChoiceOption,
   type VideoRemakeJobOutput,
   type VideoRemakeResolution,
+  type VideoRemakeChoiceId,
+  type VideoRemakeChoiceKind,
+  type VideoRemakeChoiceOption,
 } from "../../index.js"
+import type {
+  NodaroMotionEngine,
+  VideoRemakeChoiceId as SharedVideoRemakeChoiceId,
+  VideoRemakeChoiceKind as SharedVideoRemakeChoiceKind,
+  VideoRemakeFlashEngine as SharedVideoRemakeFlashEngine,
+} from "@nodaro/shared/models"
 
 function mockOk<T>(body: T, status = 200) {
   return Promise.resolve({ ok: true, status, json: async () => body } as unknown as Response)
@@ -246,8 +255,43 @@ describe("videoRemake resource", () => {
     const flashOnly: VideoRemakeFlashEngine = "nodaro-prism-flash"
     // @ts-expect-error — no such Flash choice
     const bad: VideoRemakeFlashEngine = "nodaro-pulse"
+    // @ts-expect-error — Nodaro Wave Prime is a choice, but no Flash choice
+    const primeIsNoFlash: VideoRemakeFlashEngine = "nodaro-wave-prime"
     const offered: VideoRemakeStyleChoice["flash"] = { "nodaro-prism": true, "nodaro-pulse": false }
-    expect([choice, flashOnly, bad, offered]).toHaveLength(4)
+    expect([choice, flashOnly, bad, primeIsNoFlash, offered]).toHaveLength(5)
+  })
+
+  it("Nodaro Wave and Nodaro Wave Prime are posted and answered as they are, never read as another engine", async () => {
+    for (const engine of ["nodaro-wave", "nodaro-wave-prime"] as const) {
+      const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "job-w" }, 202)).mockReturnValueOnce(mockOk({ engine, totalCredits: 3, breakdown: {}, settlesLower: false }))
+      const client = make(fetchMock)
+      const run: VideoRemakeParams = { ...params, engine }
+      await client.videoRemake.run(run)
+      const quote = await client.videoRemake.estimate(run)
+      expect(quote.engine).toBe(engine)
+      for (const call of fetchMock.mock.calls) expect(JSON.parse((call[1] as { body: string }).body)).toMatchObject({ engine })
+    }
+    const wave: VideoRemakeEngine = "nodaro-wave"
+    const prime: VideoRemakeEngineChoice = "nodaro-wave-prime"
+    const ids: VideoRemakeChoiceId[] = ["nodaro-prism-flash", "nodaro-pulse-flash", "nodaro-wave-prime"]
+    const kinds: VideoRemakeChoiceKind[] = ["flash", "prime"]
+    // @ts-expect-error — the internal engine id is never public
+    const internal: VideoRemakeEngine = "happywan"
+    // @ts-expect-error — nor is it a documented request id
+    const internalRun: VideoRemakeParams["engine"] = "happywan"
+    // @ts-expect-error — a choice is not an engine
+    const choiceAsEngine: VideoRemakeEngine = "nodaro-wave-prime"
+    // @ts-expect-error — the model a choice runs on is not its id
+    const model: VideoRemakeChoiceId = "happywan-prime"
+    expect([wave, prime, ids, kinds, internal, internalRun, choiceAsEngine, model]).toHaveLength(8)
+  })
+
+  it("the SDK's engine and choice ids are exactly @nodaro/shared's", () => {
+    expectTypeOf<VideoRemakeEngine>().toEqualTypeOf<NodaroMotionEngine>()
+    expectTypeOf<VideoRemakeChoiceId>().toEqualTypeOf<SharedVideoRemakeChoiceId>()
+    expectTypeOf<VideoRemakeChoiceKind>().toEqualTypeOf<SharedVideoRemakeChoiceKind>()
+    expectTypeOf<VideoRemakeFlashEngine>().toEqualTypeOf<SharedVideoRemakeFlashEngine>()
+    expectTypeOf<VideoRemakeEngineChoice>().toEqualTypeOf<NodaroMotionEngine | SharedVideoRemakeChoiceId>()
   })
 
   it("leaves engine out of the body when it is not given (the route runs Nodaro Prism)", async () => {
@@ -258,7 +302,7 @@ describe("videoRemake resource", () => {
   })
 
   it("types engine and the Full Quality kind: only the documented values", () => {
-    const engines: VideoRemakeEngine[] = ["nodaro-prism", "nodaro-pulse"]
+    const engines: VideoRemakeEngine[] = ["nodaro-prism", "nodaro-pulse", "nodaro-wave"]
     // @ts-expect-error — not an engine
     const badEngine: VideoRemakeEngine = "kling-3"
     // @ts-expect-error — an old id is not a public engine (it is never returned)
@@ -611,6 +655,31 @@ describe("videoRemake resource", () => {
     expect(url).toBe("https://api.example.com/v1/video-remake/style-choice")
     expect(init.method).toBe("GET")
     expect(init.body).toBeUndefined()
+  })
+
+  it("styleChoice answers Nodaro Wave only where it is offered, and each engine's choices with their kind, typed", async () => {
+    const choices: VideoRemakeStyleChoice["choices"] = {
+      "nodaro-prism": [{ id: "nodaro-prism-flash", kind: "flash", name: "Nodaro Prism Flash", offered: false, resolutions: ["480p", "720p"], maxImages: 10 }],
+      "nodaro-pulse": [{ id: "nodaro-pulse-flash", kind: "flash", name: "Nodaro Pulse Flash", offered: true, resolutions: ["720p"], maxSec: 20 }],
+      "nodaro-wave": [{ id: "nodaro-wave-prime", kind: "prime", name: "Nodaro Wave Prime", offered: true, resolutions: ["480p", "720p", "1080p"] }],
+    }
+    const offered: VideoRemakeStyleChoice = { engines: { "nodaro-prism": "user", "nodaro-pulse": "user", "nodaro-wave": "precise" }, choices }
+    // Where Nodaro Wave is not offered (and from an older server), the answer has no key for it, and no choices map.
+    const notOffered: VideoRemakeStyleChoice = { engines: { "nodaro-prism": "user", "nodaro-pulse": "user" } }
+    for (const answer of [offered, notOffered]) {
+      const client = make(vi.fn().mockReturnValueOnce(mockOk(answer)))
+      expect(await client.videoRemake.styleChoice()).toEqual(answer)
+    }
+    expectTypeOf(offered.engines["nodaro-prism"]).toEqualTypeOf<VideoRemakeStyleChoiceOption>()
+    expectTypeOf(offered.engines["nodaro-wave"]).toEqualTypeOf<VideoRemakeStyleChoiceOption | undefined>()
+    const prime: VideoRemakeChoiceOption | undefined = offered.choices?.["nodaro-wave"]?.[0]
+    expect(prime?.kind).toBe("prime")
+    expect(notOffered.engines["nodaro-wave"]).toBeUndefined()
+    // @ts-expect-error — a choice is listed under its engine, never as an engine of its own
+    const asEngine: VideoRemakeStyleChoice["choices"] = { "nodaro-wave-prime": [] }
+    // @ts-expect-error — a choice option names a choice id, never an engine id
+    const engineAsChoice: VideoRemakeChoiceOption = { id: "nodaro-wave", kind: "prime", name: "x", offered: true, resolutions: [] }
+    expect([asEngine, engineAsChoice]).toHaveLength(2)
   })
 
   it("styleChoice passes styleOnly through, per engine, typed", async () => {

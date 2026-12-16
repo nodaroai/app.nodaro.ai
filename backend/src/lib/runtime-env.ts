@@ -67,6 +67,17 @@ export function getRuntimeEnv(): string {
   return DEFAULT_RUNTIME_ENV
 }
 
+/**
+ * The runtime environment's own name (`getRuntimeEnv`), or `undefined` for a
+ * deployment that has none: neither variable set, so it would answer the
+ * default (`DEFAULT_RUNTIME_ENV`). What a setting that lists environments
+ * reads, so a self-hosted or local install is never taken for a listed one.
+ */
+export function namedRuntimeEnv(): string | undefined {
+  const env = getRuntimeEnv()
+  return env === DEFAULT_RUNTIME_ENV ? undefined : env
+}
+
 /** The slice of the PostgREST filter builder the sweeps need. */
 export interface RuntimeEnvScopableQuery {
   eq(column: string, value: string): this

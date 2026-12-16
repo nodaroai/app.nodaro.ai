@@ -29,4 +29,11 @@ describe("the Video Remake settings sections", () => {
     expect([...MOTION_SETTINGS_KEYS].sort()).toEqual([...server].sort())
     expect(new Set(MOTION_SETTINGS_KEYS).size).toBe(MOTION_SETTINGS_KEYS.length)
   })
+
+  it("leave out where the listed engines and choices are offered (Offered in): it is no stored setting", () => {
+    // The `video_remake_offer` setting (OfferedInSection.tsx) is saved on its own: a set never holds it, and loading
+    // one never changes where an engine is offered. Its route declares no settings section, so it is in neither list.
+    expect(MOTION_SETTINGS_KEYS).not.toContain("offer")
+    expect(serverKeys()).not.toContain("offer")
+  })
 })

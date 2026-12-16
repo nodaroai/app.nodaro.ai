@@ -22,7 +22,7 @@ import { editorAgentFeatureOn } from "../../config.js"
 import { EDITOR_WRITE_SCOPE, FRAME_BUDGET_PER_HOUR, FRAME_WIDTHS, FRAMES_COMMANDS_PER_MINUTE, MAX_FRAMES, PROJECT_REF_PATTERN, PROJECT_VERSION_MAX } from "../editor-session-limits.js"
 import type { McpSession } from "../session.js"
 import type { RegisterOpts } from "./verbs-image.js"
-import { EDITOR_READ_GATE, EDITOR_SESSIONS_URL, agentShape, callEditor, commandsUrl, jsonResult, refusalResult, toolRefusal, type EditorToolResult } from "./editor-call.js"
+import { EDITOR_READ_GATE, EDITOR_SESSIONS_URL, agentShape, callEditor, commandResult, commandsUrl, jsonResult, refusalResult, toolRefusal, withheldBeside, type EditorToolResult } from "./editor-call.js"
 import { editorSessionArgs } from "./_editor-args.js"
 
 /** When the tab is not there: what the person can do about it. */
@@ -180,6 +180,7 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         "Read the timeline open in the session's editor tab: its revision, the tracks and clips (in the editor's own format), and recent_batches, the latest edits with their batch_id. " +
         "Read it before every edit and pass its revision to editor_apply_edits as expect_revision. " +
         "with_operations: true also lists the operations editor_apply_edits takes and their fields (once per session is enough; it makes the answer larger). " +
+        "Text holding an address reads null (counted in removed_addresses); ids and numbers are always kept. " +
         `${TAB_HINT} Free.`,
       inputSchema: {
         ...editorSessionArgs,
@@ -195,7 +196,7 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         payload: { kind: "timeline", args: { withOperations: args.with_operations ?? false } },
       })
       if (!out.ok) return refusalResult(out.refusal)
-      return jsonResult(agentShape(out.body.result ?? null))
+      return jsonResult(commandResult(out.body))
     },
   )
 
@@ -230,7 +231,8 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         },
       })
       if (!out.ok) return refusalResult(out.refusal)
-      return framesResult(out.body.result)
+      const result = out.body.result && typeof out.body.result === "object" ? (out.body.result as Record<string, unknown>) : {}
+      return framesResult({ ...result, ...withheldBeside(out.body) })
     },
   )
 }

@@ -67,6 +67,8 @@ describe("registerVideoRemakeQualityHook", () => {
     )
 
     it("keeps every other key, in its order, and drops it where the new prefix is routed to an engine serving the old one alone", async () => {
+      // An engine that runs Nodaro Pulse (an engine it does not declare is refused before this hook) but takes no quality.
+      setPluginSupports({ castSwap: { engines: ["nodaro-prism", "nodaro-pulse", "seedance-2-5", "kling-4"] } } as never)
       const got = await seen({ videoUrl: "v", quality: "full", engine: "nodaro-pulse", draft: false }, "/v1/video-remake/estimate", { oldPrefixOnly: true })
       expect(got.raw).toBe(JSON.stringify({ videoUrl: "v", engine: "kling-4", draft: false }))
     })
