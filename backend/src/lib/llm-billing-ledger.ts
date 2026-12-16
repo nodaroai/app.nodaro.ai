@@ -313,3 +313,22 @@ export async function readLlmCallStart(jobId: string): Promise<"started" | "not-
     return "unknown"
   }
 }
+
+// Separate shape from a metered ledger: these observations never affect
+// settlement, cancellation or recovery of the fixed-price analysis job.
+type AnalysisAttempt = import("./analysis-attempts.js").AnalysisAttempt
+export async function readAnalysisAttempts(id: string): Promise<AnalysisAttempt[]> {
+  const { data, error } = await supabase.from("jobs").select(LLM_BILLING_LEDGER_COLUMN)
+    .eq("job_type", "video-analysis").eq("id", id).maybeSingle()
+  if (error) throw error
+  const value = data?.[LLM_BILLING_LEDGER_COLUMN]?.analysisAttempts
+  return Array.isArray(value) ? value : []
+}
+
+export async function saveAnalysisAttempts(id: string, rows: AnalysisAttempt[]) {
+  const previous = await readAnalysisAttempts(id)
+  const { error } = await supabase.from("jobs").update({
+    [LLM_BILLING_LEDGER_COLUMN]: { analysisAttempts: [...previous, ...rows] },
+  }).eq("job_type", "video-analysis").eq("id", id)
+  if (error) throw error
+}

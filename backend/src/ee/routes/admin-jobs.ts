@@ -494,6 +494,11 @@ export async function adminJobsRoutes(app: FastifyInstance): Promise<void> {
       const { usage_log_id: _log, ...job } = row
       // Where provider details are hidden, the job as adminJobRowShown serves it.
       const shown = providerDetailsHidden() ? adminJobRowShown(job) : job
+      if (!providerDetailsHidden() && job.job_type === "video-analysis") {
+        const { readAnalysisAttempts } = await import("../../lib/llm-billing-ledger.js")
+        const attempts = await readAnalysisAttempts(jobId).catch(() => [])
+        if (attempts.length) Object.assign(shown, { analysisAttempts: attempts })
+      }
       return reply.send({ data: { ...shown, credit: adminJobCredit(runCreditsOf(row.id, credits)), child_count: childCount } })
     },
   )

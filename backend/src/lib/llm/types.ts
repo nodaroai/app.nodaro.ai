@@ -129,6 +129,7 @@ export interface LlmMessage {
 }
 
 export interface LlmRequest {
+  analysisRoute?: { window: number; roll: number; reason: string; waitMs: number }
   modelId: string
   system: string
   messages: LlmMessage[]
