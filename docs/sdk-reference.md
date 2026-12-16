@@ -10702,7 +10702,9 @@ pictures (`catalogs.images: "own"`) returns its own `imageUrl` for the options
 it gave one, and may add **`imageLargeUrl`** (`PickerOption.imageLargeUrl`):
 the option's enlarged picture, for where your picker shows it big (on hover,
 zoomed, in a detail view). Only such a deployment sends it; draw `imageUrl`
-wherever an option has none. Its pictures are either absolute URLs on its media
+wherever an option has none. It may also add **`imageClipUrl`**
+(`PickerOption.imageClipUrl`): a short clip on its media host (an absolute
+`https` address), made to play over the picture, looping and muted. Its pictures are either absolute URLs on its media
 host or files it ships on its own site; for the latter, `imageUrl` and
 `imageLargeUrl` are a **path on the site** (`"/brand/style/noir.webp"`), so
 resolve them against the address you call the API at
@@ -10778,7 +10780,7 @@ list(opts?: { detail?: "compact" | "full" }): Promise<CatalogsListResponse>
 ones — read them per picker with `client.pickerCatalogs.get(nodeType)`. One
 exception: a deployment that shows its own picker pictures returns `data` with
 `curated: false` — the bundled catalogs, carrying its pictures.
-Options carry the same `imageUrl` (and, on such a deployment, `imageLargeUrl`),
+Options carry the same `imageUrl` (and, on such a deployment, `imageLargeUrl` and `imageClipUrl`),
 and person / styling the same `sections`, as `client.pickerCatalogs.get`.
 `detail: "compact"` (default) carries `id`, `label`, `category`, `term`, `icon`;
 `detail: "full"` additionally carries each option's `description` and

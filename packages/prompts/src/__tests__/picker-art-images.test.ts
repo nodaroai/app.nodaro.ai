@@ -323,20 +323,27 @@ describe("restyle previews (RESTYLE_PREVIEWS)", () => {
 
 describe("a deployment's own pictures (PickerImageOptions.own)", () => {
   const MEDIA = "https://media.example.com/p"
-  const OWN: Record<string, { url: string; largeUrl?: string }> = {
-    "style/anime": { url: `${MEDIA}/anime.webp`, largeUrl: `${MEDIA}/anime.large.webp` },
+  const OWN: Record<string, { url: string; largeUrl?: string; clipUrl?: string }> = {
+    "style/anime": { url: `${MEDIA}/anime.webp`, largeUrl: `${MEDIA}/anime.large.webp`, clipUrl: `${MEDIA}/anime.mp4` },
+    "style/cinematic": { url: `${MEDIA}/cinematic.webp`, clipUrl: `${MEDIA}/cinematic.webm` },
     "person/man": { url: `${MEDIA}/man.webp` },
   }
   const own = (catalogId: string, optionId: string) => OWN[`${catalogId}/${optionId}`]
   const OWN_REST: PickerImageOptions = { ...CLOUD, srcSet: true, own }
   const OWN_MCP: PickerImageOptions = { ...CLOUD, own }
 
-  it("pictures an option by what it returns, with the enlarged picture when a srcset is asked for", () => {
+  it("pictures an option by what it returns, with the enlarged picture and the clip when a srcset is asked for", () => {
     expect(pickerOptionImage({ nodeType: "style", catalogId: "style" }, "style", "anime", OWN_REST)).toEqual({
       url: `${MEDIA}/anime.webp`,
       largeUrl: `${MEDIA}/anime.large.webp`,
+      clipUrl: `${MEDIA}/anime.mp4`,
+    })
+    expect(pickerOptionImage({ nodeType: "style", catalogId: "style" }, "style", "cinematic", OWN_REST)).toEqual({
+      url: `${MEDIA}/cinematic.webp`,
+      clipUrl: `${MEDIA}/cinematic.webm`,
     })
     expect(pickerOptionImage({ nodeType: "style", catalogId: "style" }, "style", "anime", OWN_MCP)).toEqual({ url: `${MEDIA}/anime.webp` })
+    expect(pickerOptionImage({ nodeType: "style", catalogId: "style" }, "style", "cinematic", OWN_MCP)).toEqual({ url: `${MEDIA}/cinematic.webp` })
     expect(pickerOptionImage({ nodeType: "person", catalogId: "person" }, "type", "man", OWN_REST)).toEqual({ url: `${MEDIA}/man.webp` })
   })
 
@@ -346,6 +353,7 @@ describe("a deployment's own pictures (PickerImageOptions.own)", () => {
         const expected = own(c.catalogId, option.id)
         expect(option.imageUrl, `${c.catalogId}/${option.id}`).toBe(expected?.url)
         expect(option.imageLargeUrl, `${c.catalogId}/${option.id}`).toBe(expected?.largeUrl)
+        expect(option.imageClipUrl, `${c.catalogId}/${option.id}`).toBe(expected?.clipUrl)
         expect(option.imageSrcSet).toBeUndefined()
       }
     }
@@ -363,13 +371,24 @@ describe("a deployment's own pictures (PickerImageOptions.own)", () => {
     const counted = Object.fromEntries(
       summarizePickerCatalogs({ images: OWN_MCP }).filter((s) => s.imageCount > 0).map((s) => [s.catalogId, s.imageCount]),
     )
-    expect(counted).toEqual({ style: 1, person: 1 })
+    expect(counted).toEqual({ style: 2, person: 1 })
   })
 
-  it("without it, nothing changes: no option carries imageLargeUrl", () => {
+  it("without it, nothing changes: no option carries imageLargeUrl or imageClipUrl", () => {
     for (const images of [CLOUD, COMMUNITY, { ...CLOUD, srcSet: true }]) {
       for (const c of getRegisteredPickerCatalogs()) {
-        expect(projectedOptions(c, images).filter(({ option }) => option.imageLargeUrl !== undefined)).toEqual([])
+        const projected = projectedOptions(c, images)
+        expect(projected.filter(({ option }) => option.imageLargeUrl !== undefined)).toEqual([])
+        expect(projected.filter(({ option }) => option.imageClipUrl !== undefined)).toEqual([])
+      }
+    }
+  })
+
+  it("the MCP form (no srcset asked for) carries neither the enlarged picture nor the clip", () => {
+    for (const c of getRegisteredPickerCatalogs()) {
+      for (const { option } of projectedOptions(c, OWN_MCP)) {
+        expect(option.imageLargeUrl).toBeUndefined()
+        expect(option.imageClipUrl).toBeUndefined()
       }
     }
   })

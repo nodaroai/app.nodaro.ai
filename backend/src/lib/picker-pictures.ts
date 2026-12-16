@@ -35,17 +35,26 @@ export interface PickerPictureEntry {
    * serves there too.
    */
   readonly enlargedPictureUrl?: string
+  /**
+   * A short clip of the option, played over its picture wherever the picker
+   * shows it (the tile and the enlarged view): looping, muted, only while it
+   * is on screen, the picture staying until the clip plays and whenever it
+   * cannot. An absolute https address of a clip (`.mp4`, `.webm`, `.mov` or
+   * `.m4v`) on this install's media host. Optional: without one, the option
+   * shows its picture alone, exactly as before clips existed.
+   */
+  readonly clipUrl?: string
 }
 
 /**
  * The keys an entry carries. A key outside it is refused, so a misspelt one
- * cannot pass silently; a later member (a motion clip) is added here, which
- * leaves every entry registered today valid.
+ * cannot pass silently; a later member is added here, which leaves every entry
+ * registered today valid.
  */
-const ENTRY_KEYS: ReadonlySet<string> = new Set(["catalogId", "optionId", "pictureUrl", "enlargedPictureUrl"])
+const ENTRY_KEYS: ReadonlySet<string> = new Set(["catalogId", "optionId", "pictureUrl", "enlargedPictureUrl", "clipUrl"])
 const ADDRESS_KEYS = ["pictureUrl", "enlargedPictureUrl"] as const
 
-/** A path that names a clip: an entry carries pictures only. */
+/** A path that names a clip: what `clipUrl` must name, and what a picture address may not. */
 const CLIP_PATH = /\.(mp4|webm|mov|m4v)$/i
 
 let entries: readonly PickerPictureEntry[] = []
@@ -89,7 +98,40 @@ function addressProblem(key: (typeof ADDRESS_KEYS)[number], value: unknown): str
   if (!isOurCdnUrl(value, config.R2_PUBLIC_URL ?? "", config.R2_PUBLIC_FALLBACK_DOMAIN ?? "")) {
     return `${key} ${JSON.stringify(value)} is not an https address on this install's media host (${host})`
   }
+  if (carriesCredentials(value)) return `${key} ${JSON.stringify(value)} carries a user name or a password`
   if (CLIP_PATH.test(new URL(value).pathname)) return `${key} ${JSON.stringify(value)} is a clip, not a picture`
+  return undefined
+}
+
+/**
+ * Whether an address on the media host names a user or a password: the host
+ * check compares origins, which leave them out, and a browser refuses to load
+ * such an address, while the catalog replies would publish it as written.
+ */
+function carriesCredentials(address: string): boolean {
+  const url = new URL(address)
+  return url.username !== "" || url.password !== ""
+}
+
+/**
+ * The problem with a clip address, or undefined when it is an https address
+ * of a clip on this install's media host — the media-host half of the
+ * picture rule (lib/cdn-host.ts), naming a clip instead of a picture. A path
+ * on the site is refused: the site rule (lib/site-picture-path.ts) and the
+ * boot's file check (lib/site-picture-files.ts) know pictures only.
+ */
+function clipProblem(value: unknown): string | undefined {
+  const host = mediaHostLabel()
+  if (host === "") return "clipUrl: this install has no media host (R2_PUBLIC_URL), and a clip must be an https address on it"
+  if (typeof value !== "string") return `clipUrl must be an https address of a clip on this install's media host (${host})`
+  if (isSitePath(value)) {
+    return `clipUrl ${JSON.stringify(value)} is a path on this site: a clip must be an https address on this install's media host (${host})`
+  }
+  if (!isOurCdnUrl(value, config.R2_PUBLIC_URL ?? "", config.R2_PUBLIC_FALLBACK_DOMAIN ?? "")) {
+    return `clipUrl ${JSON.stringify(value)} is not an https address on this install's media host (${host})`
+  }
+  if (carriesCredentials(value)) return `clipUrl ${JSON.stringify(value)} carries a user name or a password`
+  if (!CLIP_PATH.test(new URL(value).pathname)) return `clipUrl ${JSON.stringify(value)} is not a clip (a .mp4, .webm, .mov or .m4v file)`
   return undefined
 }
 
@@ -108,6 +150,10 @@ function entryProblems(raw: unknown, index: number): string[] {
   if (raw.enlargedPictureUrl !== undefined) {
     const enlarged = addressProblem("enlargedPictureUrl", raw.enlargedPictureUrl)
     if (enlarged) problems.push(enlarged)
+  }
+  if (raw.clipUrl !== undefined) {
+    const clip = clipProblem(raw.clipUrl)
+    if (clip) problems.push(clip)
   }
   return problems.map((p) => `${named}: ${p}`)
 }
@@ -128,6 +174,9 @@ function entryProblems(raw: unknown, index: number): string[] {
  *     origin of `R2_PUBLIC_URL`, or the `R2_PUBLIC_FALLBACK_DOMAIN` host
  *     (lib/cdn-host.ts, the same rule as every other "our own media" check) —
  *     that names no clip;
+ *   - a clip address (`clipUrl`) that is not an https address on this
+ *     install's media host naming a clip (`.mp4`, `.webm`, `.mov`, `.m4v`),
+ *     a path on this site included;
  *   - an option registered twice, in this call or an earlier one.
  *
  * Whether each catalog and option exists is checked once `register()` has
@@ -160,6 +209,7 @@ export function registerPickerPictures(list: readonly PickerPictureEntry[]): voi
       optionId: e.optionId,
       pictureUrl: e.pictureUrl,
       ...(e.enlargedPictureUrl !== undefined ? { enlargedPictureUrl: e.enlargedPictureUrl } : {}),
+      ...(e.clipUrl !== undefined ? { clipUrl: e.clipUrl } : {}),
     })
   })
   if (problems.length > 0) throw new Error(`picker pictures: ${problems.join("; ")}`)

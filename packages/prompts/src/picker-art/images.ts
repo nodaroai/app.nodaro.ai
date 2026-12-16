@@ -45,6 +45,11 @@ export interface PickerOwnPicture {
   readonly url: string
   /** Its enlarged version, when the deployment gave one; either form, like `url`. */
   readonly largeUrl?: string
+  /**
+   * A short clip to play over the picture (looping, muted), when the
+   * deployment gave one: an absolute https address, used as given.
+   */
+  readonly clipUrl?: string
 }
 
 /** Hosts whose Cloudflare zone resizes on the fly (`/cdn-cgi/image/`, `/cdn-cgi/media/`). */
@@ -93,6 +98,12 @@ export interface PickerOptionImage {
    * (`srcSet: true`, the same request that asks for a srcset).
    */
   readonly largeUrl?: string
+  /**
+   * A short clip to play over the picture — present only for a deployment's
+   * own picture that has one (`PickerImageOptions.own`), when asked for
+   * (`srcSet: true`, like `largeUrl`).
+   */
+  readonly clipUrl?: string
 }
 
 /**
@@ -148,9 +159,19 @@ export function pickerOptionImage(
   return render ? renderImage(render, images.srcSet === true) : undefined
 }
 
-function ownImage(own: PickerOwnPicture | undefined, withLarge: boolean): PickerOptionImage | undefined {
+/**
+ * A deployment's own picture as a picker option's image. The enlarged picture
+ * and the clip ride only on a reply that asked for a srcset (`withExtras`: the
+ * REST replies, whose readers draw the picture); the MCP tools leave both out.
+ */
+function ownImage(own: PickerOwnPicture | undefined, withExtras: boolean): PickerOptionImage | undefined {
   if (!own) return undefined
-  return withLarge && own.largeUrl ? { url: own.url, largeUrl: own.largeUrl } : { url: own.url }
+  if (!withExtras) return { url: own.url }
+  return {
+    url: own.url,
+    ...(own.largeUrl ? { largeUrl: own.largeUrl } : {}),
+    ...(own.clipUrl ? { clipUrl: own.clipUrl } : {}),
+  }
 }
 
 /** The absolute picture URL of one picker option, or undefined — `pickerOptionImage(...)?.url`. */

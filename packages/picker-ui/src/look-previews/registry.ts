@@ -47,6 +47,15 @@ export function getLookPreviewLargeUrl(pickerKey: string, id: string): string | 
   return registered[pickerKey]?.[id] === undefined ? ownLookPicture(pickerKey, id)?.largeUrl : undefined
 }
 
+/**
+ * The clip to play over the option's picture: only a deployment's own picture
+ * has one (a render that is itself a clip plays as such). Read it beside
+ * `useLookPreviewUrl`, which re-renders when it arrives.
+ */
+export function getLookPreviewClipUrl(pickerKey: string, id: string): string | undefined {
+  return registered[pickerKey]?.[id] === undefined ? ownLookPicture(pickerKey, id)?.clipUrl : undefined
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   const unsubscribeOwn = subscribeOwnPickerPictures(listener)

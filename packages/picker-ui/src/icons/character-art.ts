@@ -40,6 +40,15 @@ export function characterArtUrl(family: CharacterArtFamily, id: string): string 
   return platformPickerPicturesShown() ? characterArtPath(family, id) : ownPickerPicture(family, id)?.url
 }
 
+/**
+ * The clip to play over an option's photo: only a deployment's own picture
+ * has one (own-pictures.ts `clipUrl`), so undefined wherever the platform's
+ * photos show.
+ */
+export function characterArtClipUrl(family: CharacterArtFamily, id: string): string | undefined {
+  return platformPickerPicturesShown() ? undefined : ownPickerPicture(family, id)?.clipUrl
+}
+
 /** Whether any option of the family has a photo this deployment shows (the platform's, or its own). */
 export function hasCharacterArt(family: string): family is CharacterArtFamily {
   if (family === "sections" || !Object.hasOwn(CHARACTER_ART_FILES, family)) return false

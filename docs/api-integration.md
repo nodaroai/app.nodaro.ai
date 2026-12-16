@@ -4819,6 +4819,13 @@ last item below.) These are the pictures the editor's pickers show:
   else, and wherever an option has no `imageLargeUrl`. The MCP tool leaves
   `imageLargeUrl` out, as it leaves out `imageSrcSet`. Only such a deployment
   ever sends `imageLargeUrl`.
+- **A deployment's own clips (`imageClipUrl`).** Such a deployment can also
+  give an option a short clip. The REST replies then carry it as
+  `imageClipUrl`: an absolute `https` address of a `.mp4`, `.webm`, `.mov`
+  or `.m4v` file on the deployment's media host, made to play over the
+  option's picture (looping and muted, the way the editor plays it). An
+  option without one is pictured by `imageUrl` alone. The MCP tool leaves
+  `imageClipUrl` out, and only such a deployment ever sends it.
 - **A path on the deployment's site.** A deployment's own picture is either an
   absolute URL on its media host or a file it ships on its own site. For the
   latter, the REST routes (`/v1/picker-catalogs`, `/v1/catalogs`, so the SDK)
@@ -4872,7 +4879,7 @@ Query param (a bad value returns 400 `validation_error`):
 
 | Param | Values | Purpose |
 |---|---|---|
-| `detail` | `compact` (default) / `full` | `compact`: `id`, `label`, `category`, `term`, `icon`, `imageUrl` (when the option has a picture), `imageSrcSet` / `imageLargeUrl` (see [Pictures](#pictures-imageurl-sections)). `full`: additionally includes each option's `description` and `promptHint`. |
+| `detail` | `compact` (default) / `full` | `compact`: `id`, `label`, `category`, `term`, `icon`, `imageUrl` (when the option has a picture), `imageSrcSet` / `imageLargeUrl` / `imageClipUrl` (see [Pictures](#pictures-imageurl-sections)). `full`: additionally includes each option's `description` and `promptHint`. |
 
 Each `ProjectedCatalog` is `{ nodeType, label, catalogId, kind, valueField?, defaultValue?, categoryOrder?, categoryLabels?, detail, options?, fields?, dimensions?, sections? }` — single-dim catalogs carry `options`; multi-dim catalogs carry `dimensions` (one `{ field, label, options }` per field); a single-dim catalog with secondary parameter fields (`transition`, `character-fx`: `position` / `duration` / `intensity`; `character-motion`: `position` / `pace`) carries both. Each option is `{ id, label, category?, term, icon?, imageUrl?, description?, promptHint? }` — `imageUrl` and `sections` follow the [picture rules above](#pictures-imageurl-sections); `term` rides at **both** detail levels so a thin client can render `label` and inject the compact professional term without a second `detail=full` fetch. The shape is deliberately tag/policy-free.
 

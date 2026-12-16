@@ -2244,7 +2244,8 @@ ships.
 
 - The REST replies a browser on the site reads — `GET /v1/catalogs`,
   `GET /v1/picker-catalogs` and `/v1/picker-catalogs/{nodeType}` (`imageUrl`,
-  `imageLargeUrl`), `GET /v1/node-presets/factory` and `/factory/groups`
+  `imageLargeUrl`; a clip, `imageClipUrl`, is always on the media host),
+  `GET /v1/node-presets/factory` and `/factory/groups`
   (`previewUrl`, `previewUrls`) — carry the path as registered. It resolves
   against whichever of the deployment's hosts the page is on, so one reply
   works on all of them and the public cache can share it. A client on another
@@ -2596,6 +2597,8 @@ logo is dropped with a warning and the rest of `brand` is kept.
       pictureUrl: "/brand/pictures/style/cinematic.3f9a2c1e.webp",
       // …or one on its media host. Optional: the larger version, where a picker shows the option big.
       enlargedPictureUrl: "https://media.example.com/pictures/style/cinematic-large.webp",
+      // Optional: a short clip, played over the picture. Only on the media host.
+      clipUrl: "https://media.example.com/pictures/style/cinematic.mp4",
     },
   ])
   ```
@@ -2610,14 +2613,22 @@ logo is dropped with a warning and the rest of `brand` is kept.
     - **an `https` address on this install's own media host**: the origin of
       `R2_PUBLIC_URL`, or the `R2_PUBLIC_FALLBACK_DOMAIN` host, the same rule
       the platform applies to its other "our own media" checks. An address on
-      any other host, the Nodaro CDN included, is refused, and so is one that
-      names a clip (`.mp4`, `.webm`, `.mov`, `.m4v`): an entry carries
-      pictures only. Installs with different media hosts (a staging and a
-      production install, say) register different addresses.
+      any other host, the Nodaro CDN included, is refused, and so is a
+      picture address that names a clip (`.mp4`, `.webm`, `.mov`, `.m4v`):
+      a clip goes in `clipUrl`. Installs with different media hosts (a
+      staging and a production install, say) register different addresses.
+    - **A clip (`clipUrl`, optional)** is an `https` address on the media
+      host only, never a path on the site, and names a `.mp4`, `.webm`,
+      `.mov` or `.m4v` file. An entry without one is drawn exactly as before.
+    - An address on the media host, a picture's or a clip's, carries no user
+      name or password (`https://user:pass@…`): a browser would not load it,
+      and the catalog replies would publish it.
   - **Refused at registration.** A call with an entry that is not an object, a
     missing or blank `catalogId` / `optionId`, a key an entry does not carry
     (a misspelt one), an address that is neither a path on the site that
-    passes the path rule nor an address on the media host, or an option
+    passes the path rule nor an address on the media host, an address that
+    carries a user name or password, a `clipUrl` that is not an `https`
+    address of a clip on the media host, or an option
     registered twice (in that call or an earlier one) registers none of its
     entries and throws, naming every problem. The overlay loader turns that
     into a refused boot, as it does for a preset pack.
@@ -2649,6 +2660,14 @@ logo is dropped with a warning and the rest of `brand` is kept.
     drawn where a picture is drawn large (a canvas node, a large picker tile);
     a character photo is drawn from `pictureUrl` alone. Without an enlarged
     picture, the picture serves there too.
+  - **A clip.** The REST replies carry it as `imageClipUrl`; the MCP tool
+    leaves it out. In the editor it plays over the option's picture wherever
+    that picture is drawn, the large views included, the way the platform's
+    Camera Motion tiles play theirs: looping, muted, only while the tile is on
+    screen, never in a slot too small to read motion in (an icon, a chip) and
+    never when the viewer's system asks for reduced motion. The picture shows
+    until the clip plays, and stays when it fails to load or the browser
+    refuses to play it.
   - **Keys.** A picture belongs to a catalog and an option id. An option id
     that appears in several of one catalog's settings (the `auto` of a
     Transition's position, duration and intensity) gets the same picture in

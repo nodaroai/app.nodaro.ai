@@ -173,6 +173,39 @@ describe("applyServerPickerPictures: a deployment's own pictures, from GET /v1/c
     expect(ui.characterArtUrl("person", "man")).toBe("/brand/person/man.webp")
   })
 
+  it('"own": a clip the reply carries is registered beside its picture, and an option without one has none', async () => {
+    const ui = await boot(true, "own")
+    const reply = [
+      {
+        nodeType: "camera-motion",
+        catalogId: "camera-motions",
+        kind: "single",
+        options: [
+          { id: "dolly-in", label: "Dolly in", imageUrl: `${MEDIA}/dolly.webp`, imageClipUrl: `${MEDIA}/dolly.mp4` },
+          { id: "pan-left", label: "Pan left", imageUrl: `${MEDIA}/pan.webp` },
+          // Only an https address of a clip is taken: never http, a path on the site or a picture.
+          { id: "pan-right", label: "Pan right", imageUrl: `${MEDIA}/pan-right.webp`, imageClipUrl: "http://media.example.com/p/pan-right.mp4" },
+          { id: "tilt-up", label: "Tilt up", imageUrl: `${MEDIA}/tilt.webp`, imageClipUrl: "/brand/camera/tilt.mp4" },
+          { id: "tilt-down", label: "Tilt down", imageUrl: `${MEDIA}/tilt-down.webp`, imageClipUrl: `${MEDIA}/tilt-down.webp` },
+          // A clip without a picture pictures nothing: the clip plays only over a picture.
+          { id: "crane-up", label: "Crane up", imageClipUrl: `${MEDIA}/crane.mp4` },
+        ],
+      },
+      { nodeType: "person", catalogId: "person", kind: "multi", dimensions: [{ field: "type", label: "Type", options: [{ id: "man", label: "Man", imageUrl: `${MEDIA}/man.webp`, imageClipUrl: `${MEDIA}/man.WEBM` }] }] },
+    ]
+    expect(ui.applyServerPickerPictures(reply)).toBe(6)
+    expect(ui.getLookPreviewUrl("camera-motion", "dolly-in")).toBe(`${MEDIA}/dolly.webp`)
+    expect(ui.getLookPreviewClipUrl("camera-motion", "dolly-in")).toBe(`${MEDIA}/dolly.mp4`)
+    expect(ui.getLookPreviewClipUrl("camera-motion", "pan-left")).toBeUndefined()
+    for (const id of ["pan-right", "tilt-up", "tilt-down"]) {
+      expect(ui.getLookPreviewUrl("camera-motion", id)).toBeDefined()
+      expect(ui.getLookPreviewClipUrl("camera-motion", id)).toBeUndefined()
+    }
+    expect(ui.getLookPreviewUrl("camera-motion", "crane-up")).toBeUndefined()
+    expect(ui.getLookPreviewClipUrl("camera-motion", "crane-up")).toBeUndefined()
+    expect(ui.characterArtClipUrl("person", "man")).toBe(`${MEDIA}/man.WEBM`)
+  })
+
   for (const images of [undefined, "default", "none", "platform"]) {
     it(`${JSON.stringify(images ?? "no setting")}: takes nothing from the reply`, async () => {
       const ui = await boot(true, images)
