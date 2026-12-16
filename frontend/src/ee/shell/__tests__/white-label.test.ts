@@ -72,6 +72,46 @@ describe("whiteLabelAppsMenus", () => {
     expect(whiteLabelAppsMenus({ menus: true, apps: ["image-upscale"], pictures })).toEqual({ appsMenus: true, offeredApps: ["image-upscale"], appPictures: pictures })
     expect(whiteLabelAppsMenus({ menus: true, pictures: {} })).not.toHaveProperty("appPictures")
   })
+
+  const WORDS = {
+    he: {
+      "video-social": { name: "שינוי צורת סרטון", tagline: "אותו סרטון: עומד, שוכב או ריבוע" },
+      "video-captions": { use: "כשכל מילה צריכה להיראות על המסך" },
+    },
+  }
+  const CLIPS = { "tile:video:createVideo": "https://media.example.com/clips/create.mp4", "video-social": "https://media.example.com/clips/social.webm" }
+
+  it("without its own words or clips, the props are exactly what they were", () => {
+    const before = whiteLabelAppsMenus({ menus: true, apps: ["video-social"] })
+    expect(before).toEqual({ appsMenus: true, offeredApps: ["video-social"] })
+    for (const none of [undefined, {}, null]) {
+      expect(whiteLabelAppsMenus({ menus: true, apps: ["video-social"], words: none, clips: none })).toEqual(before)
+    }
+  })
+
+  it("its own words and clips ride along to the header, where it asks for the menus", () => {
+    expect(whiteLabelAppsMenus({ menus: true, apps: ["video-social"], words: WORDS, clips: CLIPS })).toEqual({
+      appsMenus: true,
+      offeredApps: ["video-social"],
+      appWords: WORDS,
+      appClips: CLIPS,
+    })
+    // No menus, no header menus to say them in.
+    expect(whiteLabelAppsMenus({ menus: false, words: WORDS, clips: CLIPS })).toEqual({})
+  })
+
+  it("only what the contract keeps reaches the header: a blank word, an unknown field, a clip that is not https or not a clip are left out", () => {
+    const props = whiteLabelAppsMenus({
+      menus: true,
+      words: { he: { "video-social": { name: "  שם  ", tagline: "   ", other: "x" }, "Bad Id": { name: "x" } } },
+      clips: { "video-social": "http://media.example.com/a.mp4", "tile:video:createVideo": "https://media.example.com/a.png", "video-captions": "https://media.example.com/c.mov" },
+    })
+    expect(props.appWords).toEqual({ he: { "video-social": { name: "שם" } } })
+    expect(props.appClips).toEqual({ "video-captions": "https://media.example.com/c.mov" })
+    const nothingKept = whiteLabelAppsMenus({ menus: true, words: { he: { "video-social": { name: " " } } }, clips: { a: "/a.mp4" } })
+    expect(nothingKept).not.toHaveProperty("appWords")
+    expect(nothingKept).not.toHaveProperty("appClips")
+  })
 })
 
 describe("whiteLabelWorldMenus", () => {

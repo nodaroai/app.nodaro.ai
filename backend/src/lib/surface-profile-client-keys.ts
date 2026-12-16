@@ -1,5 +1,4 @@
 import { z } from "zod"
-import { LANGUAGES } from "@nodaro/shared/i18n"
 import {
   MAX_APP_EXAMPLES,
   MAX_APP_EXAMPLE_ASK,
@@ -21,6 +20,8 @@ import {
   type WorldId,
 } from "@nodaro/shared/runtime-config"
 import type { SurfaceAppExample, SurfaceSample, SurfaceSamples, SurfaceToolApps, SurfaceVideoSample, SurfaceWorlds } from "./surface-profile.js"
+import { canonicalLocaleId } from "./surface-locale-id.js"
+import { readToolAppClips, readToolAppWords } from "./surface-tool-app-words.js"
 
 /**
  * The surface-profile keys the client apps read through /config.js (worlds,
@@ -136,7 +137,22 @@ export const surfaceToolAppsSchema = z
     const pictures = toolAppPictures(raw.pictures)
     const apps = toolAppIds(raw.apps)
     const examples = toolAppExamples(raw.examples)
-    return { menus: asked("menus"), pages: asked("pages"), ...(pictures ? { pictures } : {}), ...(apps ? { apps } : {}), ...(examples ? { examples } : {}) }
+    // Words and clips: what is well formed is kept, each problem said once. A
+    // problem never fails this parse (a worker would then serve the stock
+    // profile); the API's boot refuses to start on it instead
+    // (surface-tool-app-settings.ts).
+    const { words, problems: wordProblems } = readToolAppWords(raw.words)
+    const { clips, problems: clipProblems } = readToolAppClips(raw.clips)
+    for (const problem of [...wordProblems, ...clipProblems]) console.warn(`[surface-profile] ${problem} — left out`)
+    return {
+      menus: asked("menus"),
+      pages: asked("pages"),
+      ...(pictures ? { pictures } : {}),
+      ...(apps ? { apps } : {}),
+      ...(examples ? { examples } : {}),
+      ...(words ? { words } : {}),
+      ...(clips ? { clips } : {}),
+    }
   })
 
 /**
@@ -436,12 +452,7 @@ export const catalogImagesSchema = z
     return "none"
   })
 
-/** A locale id as the platform ships it ("pt-br" → "pt-BR"), or undefined. Read lazily: some suites mock the i18n entry empty. */
-export function canonicalLocaleId(v: unknown): string | undefined {
-  if (typeof v !== "string") return undefined
-  const lower = v.trim().toLowerCase()
-  return (LANGUAGES ?? []).find((l) => l.id.toLowerCase() === lower)?.id
-}
+export { canonicalLocaleId }
 
 /** Cosmetic: nothing usable leaves the key out, so every language stays offered. */
 export const localeOfferedSchema = z

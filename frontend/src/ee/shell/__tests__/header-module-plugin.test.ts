@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest"
 
 import {
   HOSTED_HEADER_ID,
+  installedAppKeys,
+  shellAppKeysFile,
   installedVersion,
   isPackageInstalled,
   MEDIA_EDITOR_ID,
@@ -14,6 +16,7 @@ import {
   SITE_A11Y_ID,
   SITE_HEADER_ID,
   SITE_LOCALE_ID,
+  SHELL_APP_KEYS_FILE,
   SITE_VERSION_FILE,
   siteHeaderDecision,
   siteHeaderModule,
@@ -42,7 +45,7 @@ const HOSTED_STUB = "/stub/hosted-header.ts"
 const RESOLVED_HOSTED = `\0${HOSTED_HEADER_ID}`
 const FORCED_OFF = { define: { "import.meta.env.VITE_SHARED_HEADER": JSON.stringify("false") } }
 
-function plugin(installed: boolean, env: Record<string, string>): Plugin {
+function plugin(installed: boolean, env: Record<string, string>, appKeys: string | null = null): Plugin {
   return siteHeaderModule({
     root: "/repo/frontend",
     stubPath: STUB,
@@ -52,6 +55,7 @@ function plugin(installed: boolean, env: Record<string, string>): Plugin {
     hostedHeaderStubPath: HOSTED_STUB,
     isInstalled: () => installed,
     readVersion: () => (installed ? "0.12.0" : null),
+    readAppKeys: () => (installed ? appKeys : null),
     readEnv: () => env,
   })
 }
@@ -170,6 +174,72 @@ describe("the site's shell-version.json", () => {
     const dev = plugin(true, ON)
     await runConfig(dev, "serve")
     expect(emitted(dev)).toEqual([])
+  })
+})
+
+describe("the header's apps and tiles beside the build (shell-app-keys.json)", () => {
+  const LISTS = { apps: ["video-social"], tiles: ["tile:video:createVideo", "video-social"] }
+  const KEYS = `${JSON.stringify(LISTS, null, 2)}\n`
+
+  it("a cloud build with the header built in leaves the package's two lists beside it", async () => {
+    for (const env of [ON, { ...ON, VITE_SHARED_HEADER: "white-label" }]) {
+      const p = plugin(true, env, KEYS)
+      await runConfig(p, "build")
+      const files = emitted(p)
+      expect(files.map((f) => [f.type, f.fileName])).toEqual([
+        ["asset", SITE_VERSION_FILE],
+        ["asset", SHELL_APP_KEYS_FILE],
+      ])
+      expect(files[1]?.source).toBe(`${JSON.stringify(LISTS)}\n`)
+    }
+  })
+
+  it("writes the two lists and nothing else the package's file holds", () => {
+    expect(shellAppKeysFile(JSON.stringify({ ...LISTS, note: "x", apps: ["a"] }))).toBe(`${JSON.stringify({ apps: ["a"], tiles: LISTS.tiles })}\n`)
+    expect(shellAppKeysFile(JSON.stringify({ tiles: [], apps: [] }))).toBe(`${JSON.stringify({ apps: [], tiles: [] })}\n`)
+  })
+
+  it("a list that is not two lists of keys fails the build, naming the file (an image carrying it would refuse every deployment's words and clips at boot)", async () => {
+    for (const broken of ["{not json", "[]", "null", JSON.stringify({ apps: ["a"] }), JSON.stringify({ apps: "a", tiles: [] }), JSON.stringify({ apps: [""], tiles: [] }), JSON.stringify({ apps: [7], tiles: [] })]) {
+      expect(() => shellAppKeysFile(broken)).toThrow(/app-keys\.json/)
+      await expect(runConfig(plugin(true, ON, broken), "build")).rejects.toThrow(/app-keys\.json/)
+    }
+  })
+
+  it("none where the header is not built in, on another build, on the dev server, or from a version that publishes none", async () => {
+    const without = async (p: Plugin, command: "build" | "serve" = "build") => {
+      await runConfig(p, command)
+      return emitted(p).map((f) => f.fileName)
+    }
+    expect(await without(plugin(true, { VITE_EDITION: "cloud" }, KEYS))).toEqual([SITE_VERSION_FILE])
+    expect(await without(plugin(true, { ...ON, VITE_EDITION: "business" }, KEYS))).toEqual([])
+    expect(await without(plugin(true, ON, KEYS), "serve")).toEqual([])
+    expect(await without(plugin(true, ON, null))).toEqual([SITE_VERSION_FILE])
+  })
+
+  it("installedAppKeys reads the package's own ./app-keys.json export (a path, or { default }); null when the package or its export is absent; throws when the export names no file", () => {
+    const root = mkdtempSync(join(tmpdir(), "site-header-app-keys-"))
+    try {
+      const frontend = join(root, "frontend")
+      mkdirSync(frontend)
+      expect(installedAppKeys(frontend)).toBeNull()
+      const pkg = join(root, "node_modules", "@nodaroai", "shell")
+      mkdirSync(join(pkg, "dist"), { recursive: true })
+      // A version from before the list: no export.
+      writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@nodaroai/shell", version: "0.43.7", exports: { ".": "./dist/index.js" } }))
+      expect(installedAppKeys(frontend)).toBeNull()
+      // Exported, file missing: a broken install, not an older version.
+      writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@nodaroai/shell", exports: { "./app-keys.json": "./dist/app-keys.json" } }))
+      expect(() => installedAppKeys(frontend)).toThrow(/exports \.\/app-keys\.json .* but carries no readable file there/)
+      writeFileSync(join(pkg, "dist", "app-keys.json"), KEYS)
+      expect(installedAppKeys(frontend)).toBe(KEYS)
+      writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@nodaroai/shell", exports: { "./app-keys.json": { default: "./dist/app-keys.json" } } }))
+      expect(installedAppKeys(frontend)).toBe(KEYS)
+      writeFileSync(join(pkg, "package.json"), "{not json")
+      expect(installedAppKeys(frontend)).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

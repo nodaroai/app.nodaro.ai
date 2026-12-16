@@ -2777,11 +2777,58 @@ logo is dropped with a warning and the rest of `brand` is kept.
     this list: it does not know which node types an app runs, so a deployment
     that turns `menus` on names its apps here for both headers on the site to
     show the same ones.
+  - `words`: the deployment's own words for a mini app, by language, then by
+    app id: `{ "he": { "video-social": { "name": "…", "tagline": "…" } } }`.
+    A language is one this build's pages are shown in, as its key manifests
+    list them (`en`, `de`, `es`, `he`, `ja`, `ko` and `pt-BR`), written in
+    any case. An app gives any of `name`, `tagline` (its one
+    line), `use` (who it suits) and `get` (what one gets), and each word it
+    gives replaces the product's in that language wherever the app is named:
+    the headers' apps-first menus (its tile, its row, its card and the
+    search), the tools app's list of apps, the app's own page and the page's
+    title. A word left out, and every language not named, keep the product's
+    words. A word is plain text of 1 to 400 characters once trimmed: valid
+    Unicode (no lone surrogate), with no HTML tag, `<!` or `<?`, no
+    character reference (`&amp;`), no control character other than a
+    line break, no bidi embedding or override (U+202A to U+202E; a mark or an
+    isolate is fine), and no `{placeholder}`.
+  - `clips`: a short clip for a tile of the apps-first menus, by the keys
+    `pictures` uses (an app's id, or `tile:<world>:<tile>`), each an
+    `https://` address of a `.mp4`, `.webm`, `.mov` or `.m4v` file. The tile
+    plays it muted and looping over its picture, only while the tile is on
+    screen; the picture stays until the clip plays, and where the clip does
+    not load or the visitor asked for less motion. Like a picture, a clip is
+    played only from this site or `mediaOrigin`: a clip on any other host is
+    not played and its tile keeps its picture, so keep the clips on the
+    deployment's own media storage. A key is 1 to 80 characters, and an
+    address carries no user name or password. At most 200.
+
+  With `words` or `clips` set, every process that builds the app (the API
+  server, and on Cloud the video worker and the video director) refuses to
+  start, naming every problem, when an entry cannot be used as given: a
+  language that is not one, is named twice, or is one no page of this build
+  is shown in; an app id that is not one of this build's apps; a word that
+  is empty, too long or not plain text, or a field other than the four; a
+  clip key that is not one of the header's tiles; or a clip address that is
+  not `https://`, carries a user name or password, or is not a clip. It also
+  refuses when the two would take the surface that `/config.js` carries past
+  its size limit, or would leave room in it only by leaving out the
+  deployment's `strings` (when the strings fit without them). This build's
+  apps and tiles are the header package's own list, which a cloud build that
+  carries the header writes beside its output (`shell-app-keys.json`), and
+  the tools app's apps, read from its key manifest
+  (`ui-strings-manifest.tools.json`); its languages are the ones its key
+  manifests list (`ui-strings-manifest.flow.json` and the tools app's). A
+  word is checked against the lists the build carries; where it carries
+  neither, `words` cannot be checked and is refused whole, and `clips` is
+  refused without the header's list. Every other process leaves an entry
+  that is not well formed out, with a warning.
 
   On an image that carries the shared header, the editor's white-label header
   follows the same keys, so it and the tools app's header agree: a world named
   in `worlds.soon` is a tab marked "Soon", and with `menus` its tabs open the
-  apps-first menus with the apps of `apps` and the pictures of `pictures`.
+  apps-first menus with the apps of `apps`, the pictures of `pictures`, the
+  words of `words` and the clips of `clips`.
 - `samples`: `{ "image": [...], "video": [...] }` — the deployment's own
   welcome samples, shown where Nodaro's sites show Nodaro's (a white-label
   deployment never shows those). At most 12 a world. Every address is a path

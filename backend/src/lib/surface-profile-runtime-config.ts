@@ -41,8 +41,32 @@ function configuredProfile(): SurfaceProfile | null {
  * default (`configuredProfile`).
  */
 export function renderSurfaceProfileForRuntimeConfig(readManifest?: ReadUiStringManifest): string {
-  const profile = configuredProfile()
-  if (!profile) return ""
+  const { text, bytesWithStrings } = renderRuntimeSurface(readManifest)
+  if (bytesWithStrings !== undefined) {
+    console.warn(`[surface-profile] strings dropped — the surface with them is ${bytesWithStrings} bytes, over the ${RUNTIME_SURFACE_MAX_BYTES}-byte limit for /config.js`)
+  }
+  return text
+}
+
+/** The surface /config.js carries, and what its `strings` would have taken when they had to be left out. */
+export interface RuntimeSurfaceRender {
+  /** What /config.js carries ("" — the browser's own default). */
+  readonly text: string
+  /** The bytes the surface would take with `strings`, when they were set and valid but did not fit (so `text` has none); undefined otherwise. */
+  readonly bytesWithStrings?: number
+}
+
+/**
+ * renderSurfaceProfileForRuntimeConfig's render, printing nothing, with the
+ * size the surface would take with `strings` when they were left out for it.
+ * `shape` renders the configured profile as it changes it: the boot check of
+ * `toolApps.words` and `toolApps.clips` asks whether the strings fit without
+ * them (surface-tool-app-settings.ts).
+ */
+export function renderRuntimeSurface(readManifest?: ReadUiStringManifest, shape: (profile: SurfaceProfile) => SurfaceProfile = (profile) => profile): RuntimeSurfaceRender {
+  const configured = configuredProfile()
+  if (!configured) return { text: "" }
+  const profile = shape(configured)
   // REDACTION: three `billing` keys are backend-only by contract, and
   // /config.js is world-readable — so they are stripped here, at the ONE
   // render point, rather than trusted to a frontend that must never receive
@@ -82,7 +106,7 @@ export function renderSurfaceProfileForRuntimeConfig(readManifest?: ReadUiString
   const { payerAccount, defaultAllowanceUnits, allowances } = profile.billing
   const redactBilling = payerAccount !== undefined || defaultAllowanceUnits !== undefined || allowances !== undefined
   const redactInputLinks = profile.imports?.inputLinks !== undefined
-  if (!redactBilling && !redactInputLinks && profile.strings === undefined && profile.jobs === undefined && profile.mcp === undefined) return JSON.stringify(profile)
+  if (!redactBilling && !redactInputLinks && profile.strings === undefined && profile.jobs === undefined && profile.mcp === undefined) return { text: JSON.stringify(profile) }
   const { strings: rawStrings, jobs: _jobs, mcp: _mcp, ...rest } = profile
   const out: Record<string, unknown> = { ...rest }
   if (redactInputLinks && profile.imports) out.imports = { links: profile.imports.links }
@@ -96,13 +120,11 @@ export function renderSurfaceProfileForRuntimeConfig(readManifest?: ReadUiString
     out.billing = billing
   }
   const strings = browserStrings(rawStrings, profile.locale.offered, readManifest)
-  if (!strings) return JSON.stringify(out)
+  if (!strings) return { text: JSON.stringify(out) }
   const withStrings = JSON.stringify({ ...out, strings })
-  if (Buffer.byteLength(withStrings, "utf8") <= RUNTIME_SURFACE_MAX_BYTES) return withStrings
-  console.warn(
-    `[surface-profile] strings dropped — the surface with them is ${Buffer.byteLength(withStrings, "utf8")} bytes, over the ${RUNTIME_SURFACE_MAX_BYTES}-byte limit for /config.js`,
-  )
-  return JSON.stringify(out)
+  const bytesWithStrings = Buffer.byteLength(withStrings, "utf8")
+  if (bytesWithStrings <= RUNTIME_SURFACE_MAX_BYTES) return { text: withStrings }
+  return { text: JSON.stringify(out), bytesWithStrings }
 }
 
 /**

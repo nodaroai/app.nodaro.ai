@@ -150,6 +150,8 @@ describe("the backend's surface projection reaches a reader whole", () => {
             },
           ],
         },
+        words: { he: { "video-social": { name: "שינוי צורת סרטון", tagline: "אותו סרטון: עומד, שוכב או ריבוע" } }, "pt-BR": { "video-captions": { use: "Legendas em cada vídeo" } } },
+        clips: { "tile:image:createImage": "https://media.acme.example/create.mp4", "image-upscale": "https://media.acme.example/upscale.webm" },
       },
       samples: {
         image: [{ prompt: "a lighthouse at dusk", picture: "/brand/samples/lighthouse.webp", model: "model-a", aspectRatio: "16:9", center: true }],
@@ -223,7 +225,7 @@ describe("the backend's surface projection reaches a reader whole", () => {
       imports: { links: true },
       header: "default",
       worlds: {},
-      toolApps: { menus: false, pages: false, pictures: {}, examples: {} },
+      toolApps: { menus: false, pages: false, pictures: {}, examples: {}, words: {}, clips: {} },
       samples: { image: [], video: [] },
       strings: {},
     })
@@ -244,7 +246,7 @@ describe("the backend's surface projection reaches a reader whole", () => {
       },
     })
     expect(rendered.toolApps).toEqual({ menus: false, pages: true, examples: { "image-upscale": [kept] } })
-    expect((read as { toolApps: unknown }).toolApps).toEqual({ menus: false, pages: true, pictures: {}, examples: { "image-upscale": [kept] } })
+    expect((read as { toolApps: unknown }).toolApps).toEqual({ menus: false, pages: true, pictures: {}, examples: { "image-upscale": [kept] }, words: {}, clips: {} })
 
     // The key is the deployment's to set whatever its header: it reaches a page as `toolApps.pictures` does.
     const plain = readerView({ toolApps: { examples: { "image-upscale": [kept] } } })
@@ -252,7 +254,7 @@ describe("the backend's surface projection reaches a reader whole", () => {
 
     const none = readerView({ header: "white-label", toolApps: { pages: true, examples: { "image-upscale": [{ before: "/brand/examples/alone.webp" }] } } })
     expect(none.rendered.toolApps).toEqual({ menus: false, pages: true })
-    expect((none.read as { toolApps: unknown }).toolApps).toEqual({ menus: false, pages: true, pictures: {}, examples: {} })
+    expect((none.read as { toolApps: unknown }).toolApps).toEqual({ menus: false, pages: true, pictures: {}, examples: {}, words: {}, clips: {} })
 
     // Past both limits, with a key that is no app id and an app with no example among them: the reader keeps what was rendered.
     const many = Array.from({ length: 9 }, (_, i) => ({ before: `/brand/examples/${i}-before.webp`, after: `/brand/examples/${i}-after.webp` }))
@@ -290,7 +292,7 @@ describe("the backend's surface projection reaches a reader whole", () => {
     ]
     expect((rendered.toolApps as { examples: Record<string, unknown[]> }).examples["video-captions"]).toStrictEqual(kept)
     expect((read as { toolApps: { examples: Record<string, unknown[]> } }).toolApps.examples["video-captions"]).toStrictEqual(kept)
-    expect((read as { toolApps: unknown }).toolApps).toEqual({ ...(rendered.toolApps as object), pictures: {} })
+    expect((read as { toolApps: unknown }).toolApps).toEqual({ ...(rendered.toolApps as object), pictures: {}, words: {}, clips: {} })
     warn.mockRestore()
   })
 

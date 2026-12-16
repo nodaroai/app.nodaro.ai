@@ -4,6 +4,7 @@ import {
   ME_QUERY_KEY,
   PLANS_QUERY_KEY,
   shellTranslator,
+  type HostAppWords,
   type NodaroShellProps,
   type WorldMenuPage,
 } from "@nodaroai/shell"
@@ -22,7 +23,7 @@ import { HEADER_BALANCE_KEY } from "../../lib/invalidate-balance"
 import { HEADER_QUERY_KEYS } from "../query-keys"
 import type { AccessibilityPreferences, ToggleKey } from "../../../lib/accessibility-preferences"
 import { ACCOUNT_CHANGED_EVENT } from "../../../lib/account-changed-event"
-import type { SiteHeaderProps, SiteHeaderTranslate, SiteWorldMenuPage } from "../types"
+import type { SiteHeaderProps, SiteHeaderTranslate, SiteHostAppWords, SiteWorldMenuPage } from "../types"
 import type * as appEditorTypes from "../media-editor-types"
 
 /**
@@ -58,6 +59,10 @@ export const noUnknownProps: [UnknownProps] extends [never] ? true : false = tru
  * is named is held at run time (`../__tests__/white-label-menus-package.test.tsx`).
  */
 export const menuPagesFit: Fits<SiteWorldMenuPage, WorldMenuPage> = true
+
+/** A deployment's words for one app are the package's, both ways: a word it renamed or added fails here. */
+export const hostAppWordsFit: Fits<SiteHostAppWords, HostAppWords> = true
+export const hostAppWordsFitBack: Fits<HostAppWords, SiteHostAppWords> = true
 
 /** The virtual module's translator is the package's. */
 export const translatorFits: (locale: string | undefined) => SiteHeaderTranslate = shellTranslator

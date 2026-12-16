@@ -51,6 +51,8 @@ export interface SiteHeaderHandle {
   readonly openBilling: (tab: "plans" | "credits", options?: { readonly needed?: number }) => boolean
   /** The hosted header's own: closes that screen when the header is made inert. The app never calls it. */
   readonly closeBillingForInert: () => void
+  /** The hosted header's own: its pricing links open the plans screen; `false` where Pricing is a plain link (white-label among them). The app never calls it. */
+  readonly openPricing: () => boolean
 }
 
 /**
@@ -122,6 +124,10 @@ export interface SiteHeaderProps {
   readonly offeredApps?: readonly string[]
   /** The host's own pictures for the apps menus, by key (an app's id, or `tile:<world>:<tile>`). */
   readonly appPictures?: Readonly<Record<string, string>>
+  /** The host's own clips for the apps menus' tiles, by the keys `appPictures` uses; each plays over its tile's picture while on screen. */
+  readonly appClips?: Readonly<Record<string, string>>
+  /** The host's own words for its mini apps, by language, then app id (any of name, tagline, use, get); each replaces the header's. */
+  readonly appWords?: Readonly<Record<string, Readonly<Record<string, SiteHostAppWords>>>>
   /** The deployment's own mark, drawn instead of Nodaro's. */
   readonly logo?: SiteHeaderLogo
   /** The deployment's name, said where the header would say Nodaro (white-label mode only). */
@@ -138,4 +144,12 @@ export interface SiteHeaderProps {
 export interface SiteHeaderLogo {
   readonly src: string
   readonly alt: string
+}
+
+/** A deployment's own words for one mini app in one language (`appWords`): each one given replaces the header's. */
+export interface SiteHostAppWords {
+  readonly name?: string
+  readonly tagline?: string
+  readonly use?: string
+  readonly get?: string
 }
