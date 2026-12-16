@@ -53,3 +53,13 @@ it("uses only the approved amount and never substitutes a paid reservation for a
   expect(await claimAnalysisOffer("user","job2",299)).toBe(299)
   await expect(claimAnalysisOffer("user","job3",40,source)).rejects.toThrow()
 })
+it("never falls through to metered or paid pricing on a failed prompt lookup", async () => {
+  lookup.mockResolvedValueOnce({ error: { code: "timeout" } })
+  await expect(checkPromptGrant(request(), route, "user")).rejects.toThrow("source analysis")
+  rpc.mockResolvedValueOnce({ error: { code: "timeout" } })
+  await expect(checkPromptGrant(request(), route, "user")).rejects.toThrow("prompt pricing")
+  rpc.mockResolvedValueOnce({ error: { code: "PGRST202" } })
+  const req = request()
+  expect(await checkPromptGrant(req, route, "user")).toBe(false)
+  expect(promptGrant(req)).toEqual({ source, free: false })
+})

@@ -5,9 +5,12 @@ import type { BillingContext } from "../../lib/billing-context.js"
 import { supabase } from "../../lib/supabase.js"
 
 export const isSmartCharge = (id: string) => /^video-analysis:smart:[1-9]\d{0,2}s$/.test(id)
-export async function analysisOffers(userId: string, ctx?: BillingContext) {
+export async function analysisOffers(userId: string, ctx?: BillingContext, requireQuote = false) {
   if (ctx && ctx.payer !== "user") return null
   const result = await supabase.rpc("analysis_offers", { p_user_id: userId })
+  if (requireQuote && (result?.error || !result?.data) && result?.error?.code !== "PGRST202") {
+    throw new Error("Could not verify prompt pricing. Refresh the quote.")
+  }
   if (!result?.data || result.error) return null // unavailable before the offer migration
   const data = result.data
   return {
@@ -45,10 +48,11 @@ export async function checkPromptGrant(req: FastifyRequest, route: string, userI
   if (route !== "/v1/llm/structured/jobs") return false
   const source = promptSource(req.body)
   if (!source) return false
-  const { data } = await supabase.from("jobs").select("id").eq("id", source).eq("user_id", userId)
+  const { data, error } = await supabase.from("jobs").select("id").eq("id", source).eq("user_id", userId)
     .eq("status", "completed").eq("input_data->>type", "video-analysis").eq("input_data->>llmModel", "smart").maybeSingle()
+  if (error) throw new Error("Could not verify the source analysis. Refresh the quote.")
   if (!data) return false
-  const free = (await analysisOffers(userId, req.billingContext))?.freePrompt === true
+  const free = (await analysisOffers(userId, req.billingContext, true))?.freePrompt === true
   grants.set(req, { source, free })
   return free
 }
