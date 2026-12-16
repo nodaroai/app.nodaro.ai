@@ -1,5 +1,5 @@
 -- Separate personal entitlements. A successful job stays consumed after history deletion.
-CREATE TABLE public.analysis_first_uses (
+CREATE TABLE IF NOT EXISTS public.analysis_first_uses (
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN ('smart','prompt')),
   job_id uuid UNIQUE,
@@ -11,7 +11,7 @@ CREATE TABLE public.analysis_first_uses (
 ALTER TABLE public.analysis_first_uses ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.analysis_first_uses FROM PUBLIC, anon, authenticated;
 
-CREATE FUNCTION public.analysis_offers(p_user_id uuid) RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.analysis_offers(p_user_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object(
     'smartCeiling', CASE WHEN public.first_remake_never_paid(p_user_id)
@@ -23,7 +23,7 @@ $$;
 
 -- Only a server-verified structured request may pass a source id. Recheck
 -- ownership and eligibility under the account lock before taking either offer.
-CREATE FUNCTION public.claim_analysis_offer(p_user_id uuid,p_job_id uuid,p_price integer,p_source uuid)
+CREATE OR REPLACE FUNCTION public.claim_analysis_offer(p_user_id uuid,p_job_id uuid,p_price integer,p_source uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   k text := CASE WHEN p_source IS NULL THEN 'smart' ELSE 'prompt' END;
@@ -55,7 +55,7 @@ BEGIN
   RETURN net;
 END $$;
 
-CREATE FUNCTION public.release_failed_analysis_offer() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.release_failed_analysis_offer() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF OLD.status='completed' THEN RETURN NULL; END IF;
@@ -70,6 +70,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END $$;
+DROP TRIGGER IF EXISTS release_failed_analysis_offer ON public.jobs;
 CREATE TRIGGER release_failed_analysis_offer AFTER UPDATE OF status OR DELETE ON public.jobs
   FOR EACH ROW WHEN (OLD.input_data->>'type' IN ('llm-structured','video-analysis') OR OLD.job_type='video-analysis')
   EXECUTE FUNCTION public.release_failed_analysis_offer();
