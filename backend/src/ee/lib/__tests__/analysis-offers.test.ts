@@ -3,7 +3,7 @@ import type { FastifyRequest } from "fastify"
 const { rpc, lookup, digest } = vi.hoisted(() => ({ rpc: vi.fn(), lookup: vi.fn(), digest: vi.fn() }))
 vi.mock("node:crypto", () => ({ createHash: () => ({ update: () => ({ digest }) }) }))
 vi.mock("../../../lib/supabase.js", () => ({ supabase: {
-  rpc, from: () => ({ select() { return this }, eq() { return this }, maybeSingle: lookup }),
+  rpc, from: () => ({ select() { return this }, eq() { return this }, is() { return this }, maybeSingle: lookup }),
 } }))
 import { analysisOffers, claimAnalysisOffer, checkPromptGrant, promptGrant, promptSource, isSmartCharge } from "../analysis-offers.js"
 

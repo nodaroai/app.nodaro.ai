@@ -1,3 +1,4 @@
+import { TRASHED_JOB_COLUMN } from "./public-job-data.js"
 import type { VideoAnalysisResult } from "@nodaro/shared/video"
 import type { LlmContentBlock } from "./llm/types.js"
 import { timingDirection } from "./video-prompt-format.js"
@@ -80,7 +81,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   // Anonymized requests must never reintroduce source material.
   if (selection.technique !== false) return { system, ratio, content: body.input }
   const { data, error } = await supabase.from("jobs").select("input_data,output_data")
-    .eq("id", id).eq("user_id", userId).eq("status", "completed")
+    .eq("id", id).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null).eq("status", "completed")
     .eq("input_data->>type", "video-analysis").eq("input_data->>llmModel", "smart").maybeSingle()
   if (error || !data) throw new Error("Source analysis unavailable for prompt generation")
   const result = data.output_data?.json as VideoAnalysisResult

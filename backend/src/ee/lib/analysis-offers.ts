@@ -1,3 +1,4 @@
+import { TRASHED_JOB_COLUMN } from "../../lib/public-job-data.js"
 import { promptSource } from "../../lib/video-prompt-source.js"
 export { promptSource } from "../../lib/video-prompt-source.js"
 import type { FastifyRequest } from "fastify"
@@ -27,7 +28,7 @@ export async function checkPromptGrant(req: FastifyRequest, route: string, userI
   if (route !== "/v1/llm/structured/jobs") return false
   const source = promptSource(req.body)
   if (!source) return false
-  const { data, error } = await supabase.from("jobs").select("id").eq("id", source).eq("user_id", userId)
+  const { data, error } = await supabase.from("jobs").select("id").eq("id", source).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null)
     .eq("status", "completed").eq("input_data->>type", "video-analysis").eq("input_data->>llmModel", "smart").maybeSingle()
   if (error) throw new Error("Could not verify the source analysis. Refresh the quote.")
   if (!data) return false
