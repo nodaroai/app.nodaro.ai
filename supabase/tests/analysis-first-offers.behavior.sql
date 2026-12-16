@@ -26,5 +26,8 @@ BEGIN
   UPDATE public.jobs SET status='completed' WHERE id=draft;
   DELETE FROM public.jobs WHERE id=draft;
   ASSERT public.analysis_offers(u)->>'freePrompt'='false', 'history deletion does not reset offer';
+  ASSERT NOT has_function_privilege('authenticated','public.claim_analysis_offer(uuid,uuid,integer,uuid)','EXECUTE');
+  RAISE NOTICE 'ok personal offers, eligibility, reuse and history';
+  RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED';
 END $test$;
 ROLLBACK;
