@@ -67,3 +67,24 @@ it.each([["1133:540", "21:9"], ["1:1.5456345", "2:3"], ["1080:1920", "9:16"]])("
     { endMs: 27620, prompt: "At 0.2 seconds\n\n" + expected + " · 24s" },
   ] })
 })
+
+it("recovers the complete analyzed look for older briefs without treating cinema lenses as live action", async () => {
+  const look = { styleId: "anime", style: "ink outlines", grade: "peach and blue", lighting: "sunset with soft fill",
+    lens: "seamless infinite macro zoom", genre: "fashion ad", format: "35mm", influence: "surreal editorial" }
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: { ...film, look } } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1] })
+  const input = JSON.stringify({ technique: false, instructions: "Change only the bag", shots: [shot(0, 2)] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const first = result?.content[0]
+  if (!first || typeof first === "string" || first.type !== "text") throw Error("missing brief")
+  const { styleId, ...words } = look
+  expect(JSON.parse(first.text)).toEqual({ ...JSON.parse(input), look: { ...words, medium: styleId } })
+  expect(result?.system).toContain("short story, global visual direction, then timed shots")
+  expect(result?.system).toContain("subject movement separately before camera movement")
+})
+
+it("uses only the supplied look in anonymous mode, including uncatalogued media", async () => {
+  const input = JSON.stringify({ technique: true, look: { styleId: "paper-mosaic", style: "collage" } })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(JSON.parse(result!.content as string).look).toEqual({ medium: "paper mosaic", style: "collage" })
+})
