@@ -5,7 +5,8 @@ import { supportsExtendRender, resolveGvpAnchorWire, isSeedance2Provider } from 
 import { estimateSeedanceHdCredits, estimateVideoProCredits, type VideoProEstimateInput } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import type { GenerateVideoProNodeData } from "@/types/nodes"
-import { useModelCreditCost } from "./queries/use-credits-queries"
+import { useAuth } from "@/hooks/use-auth"
+import { useModelCreditCost, useUserCredits } from "./queries/use-credits-queries"
 import { seedanceHdDraftQuery } from "@/hooks/use-model-credit-cost"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
 
@@ -19,6 +20,15 @@ export { useModelCreditCost } from "./queries/use-credits-queries"
 export function useModelCredits(modelIdentifier: string | undefined, fallback: number = 0): number {
   const { data } = useModelCreditCost(modelIdentifier)
   return data ?? fallback
+}
+
+export function useAnalysisCredits(id: string): number {
+  const price = useModelCredits(id)
+  const { user } = useAuth()
+  const readOnly = useReadOnlyCanvas()
+  const { data } = useUserCredits(!readOnly && id.startsWith("video-analysis:smart:") ? user?.id : undefined)
+  const ceiling = data?.analysisOffers?.smartCeiling
+  return data && ceiling != null && price < ceiling ? Math.min(price, Math.max(0, data.total)) : price
 }
 
 function videoProEstimateInput(data:GenerateVideoProNodeData, hasOpeningVideo = false):VideoProEstimateInput {
