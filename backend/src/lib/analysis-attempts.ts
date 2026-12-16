@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import type { LlmAttemptSpend } from "./llm/types.js"
 
 export type AnalysisAttempt = {
+  analysisRoute?: { window: number; roll: number; reason: string; waitMs: number }
   model: string
   supplier: string
   effort: string | null
@@ -15,11 +16,12 @@ export type AnalysisAttempt = {
 const active = new AsyncLocalStorage<AnalysisAttempt[]>()
 
 export function recordAnalysisAttempt(
-  spend: Partial<LlmAttemptSpend>, status: AnalysisAttempt["status"], attempt: number, effort?: string,
+  spend: Partial<LlmAttemptSpend>, status: AnalysisAttempt["status"], attempt: number, effort?: string, route?: AnalysisAttempt["analysisRoute"],
 ) {
   const rows = active.getStore()
   if (!rows) return
   rows.push({
+    ...(route && { analysisRoute: { window: route.window, roll: route.roll, reason: route.reason, waitMs: route.waitMs } }),
     model: spend.modelId ?? "unknown", supplier: spend.lane ?? "unknown", effort: effort ?? null, attempt, status,
     inputTokens: spend.inputTokens ?? null, outputTokens: spend.outputTokens ?? null,
     usd: spend.creditsUsd ?? spend.providerCost ?? null,

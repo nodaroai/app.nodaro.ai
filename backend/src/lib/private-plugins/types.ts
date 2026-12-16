@@ -3307,6 +3307,7 @@ export interface PluginLlmMultimodalRequest {
    * fallback would produce differently-grounded analysis instead of an error.
    * Pass `"kie"` explicitly to opt a non-analysis multimodal caller out.
    */
+  analysisRoute?: { window: number; roll: number; reason: string; waitMs: number }
   requireLane?: "direct" | "kie"
   /**
    * Reject the response unless the provider reports at least this many PROMPT

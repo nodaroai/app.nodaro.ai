@@ -300,12 +300,12 @@ async function runStructuredAttempts<T>(
       attemptReq = { ...req, messages, failOnRefusal: true, jsonSchema: { name: schemaName, schema: jsonSchema } }
       resp = await callAttempt(attemptReq, attempt)
     } catch (error) {
-      recordAnalysisAttempt(failedAttempt(error, attemptReq) ?? { modelId: attemptReq.modelId, lane: primaryServedLane(attemptReq) }, "failed", attempt + 1, attemptReq.reasoningEffort)
+      recordAnalysisAttempt(failedAttempt(error, attemptReq) ?? { modelId: attemptReq.modelId, lane: primaryServedLane(attemptReq) }, "failed", attempt + 1, attemptReq.reasoningEffort, attemptReq.analysisRoute)
       throw failureWithSpend(spend, error, attemptReq)
     }
     spend = addSpend(spend, resp, attemptReq)
     const answer = parseStructuredAnswer(schema, resp.text)
-    recordAnalysisAttempt(spend.attempts.at(-1)!, answer.ok ? "ok" : "invalid", attempt + 1, attemptReq.reasoningEffort)
+    recordAnalysisAttempt(spend.attempts.at(-1)!, answer.ok ? "ok" : "invalid", attempt + 1, attemptReq.reasoningEffort, attemptReq.analysisRoute)
     if (answer.ok) {
       const usage = spendUsage(spend)
       return { output: answer.data, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
@@ -330,12 +330,12 @@ async function runStructuredAttempts<T>(
     try {
       resp = await backup.call(backupReq)
     } catch (error) {
-      recordAnalysisAttempt(failedAttempt(error, backupReq) ?? { modelId: backupReq.modelId, lane: backup.lane }, "failed", attempts, backupReq.reasoningEffort)
+      recordAnalysisAttempt(failedAttempt(error, backupReq) ?? { modelId: backupReq.modelId, lane: backup.lane }, "failed", attempts, backupReq.reasoningEffort, backupReq.analysisRoute)
       throw failureWithSpend(spend, error, backupReq, backup.lane)
     }
     spend = addSpend(spend, resp, backupReq)
     const answer = parseStructuredAnswer(schema, resp.text)
-    recordAnalysisAttempt(spend.attempts.at(-1)!, answer.ok ? "ok" : "invalid", attempts, backupReq.reasoningEffort)
+    recordAnalysisAttempt(spend.attempts.at(-1)!, answer.ok ? "ok" : "invalid", attempts, backupReq.reasoningEffort, backupReq.analysisRoute)
     if (answer.ok) {
       const usage = spendUsage(spend)
       return { output: answer.data, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,

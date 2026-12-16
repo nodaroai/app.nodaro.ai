@@ -177,6 +177,7 @@ export interface AdminJobCredit {
 
 export interface AdminJob {
   analysisAttempts?: Array<{
+    analysisRoute?: { window: number; roll: number; reason: string; waitMs: number }
     model: string; supplier: string; effort: string | null; attempt: number; status: string
     inputTokens: number | null; outputTokens: number | null; usd: number | null; basis: string
   }>
