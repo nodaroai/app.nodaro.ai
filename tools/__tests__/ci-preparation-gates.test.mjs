@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { PROJECTS } from '../typecheck-all.mjs'
 
@@ -125,11 +125,8 @@ test('expensive test steps stop on superseding cancellation', () => {
   }
 })
 
-// Runners (decided 2026-10-20): every job either routes to the Railway pool
-// through the one shared expression, or is listed here as hosted, with why.
-// The value of a Railway job is its GitHub-hosted fallback — today's label, so
-// clearing CI_RAILWAY_ENABLED restores the hosted runners exactly.
-const RAILWAY_JOBS = {
+// Each home job keeps a GitHub-hosted fallback.
+const HOME_JOBS = {
   'prepare-packages': 'ubuntu-latest',
   'frontend-test-shards': 'ubuntu-latest',
   'backend-test-shards': 'ubuntu-latest',
@@ -166,13 +163,7 @@ const HOSTED_JOBS = {
   characterize: ['ubuntu-latest', 'a job container (no Docker on the pool)'],
   migrate: ['ubuntu-latest', 'production database credentials'],
 }
-const POOL = `fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]')`
-// The first jobs of a run also need nodaro-ci-start, so runners kept without it
-// only serve runs that have already started.
-const START_JOBS = ['prepare-packages', 'test-dedup-harness']
-const START_POOL = `fromJSON('["self-hosted", "linux", "x64", "nodaro-ci", "nodaro-ci-start"]')`
-const poolOf = (name) => (START_JOBS.includes(name) ? START_POOL : POOL)
-const labelsOf = (name) => ['self-hosted', 'linux', 'x64', 'nodaro-ci', ...(START_JOBS.includes(name) ? ['nodaro-ci-start'] : [])]
+const POOL = "'home-ci'"
 const VERIFIED_PREFIX = "needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || "
 const runsOn = (name) => jobs[name].match(/^    runs-on: (.+)$/m)?.[1]
 const expressionOf = (name) => runsOn(name).match(/^\$\{\{ (.+) \}\}$/)?.[1]
@@ -180,17 +171,17 @@ const expressionOf = (name) => runsOn(name).match(/^\$\{\{ (.+) \}\}$/)?.[1]
 const coreOf = (name) => {
   let expression = expressionOf(name)
   if (VERIFIED_ON_SLIM.includes(name)) expression = expression.slice(VERIFIED_PREFIX.length)
-  return expression.slice(0, -` || '${RAILWAY_JOBS[name]}'`.length)
+  return expression.slice(0, -` || '${HOME_JOBS[name]}'`.length)
 }
 
-test('every job is either routed to the Railway pool or listed as hosted, with a reason', () => {
+test('every job is either routed to the home pool or listed as hosted, with a reason', () => {
   const all = Object.keys(jobs).filter((name) => runsOn(name))
-  for (const name of all) assert.ok((name in RAILWAY_JOBS) !== (name in HOSTED_JOBS), `${name}: list it in exactly one of RAILWAY_JOBS / HOSTED_JOBS`)
-  for (const name of [...Object.keys(RAILWAY_JOBS), ...Object.keys(HOSTED_JOBS)]) assert.ok(all.includes(name), `${name} is listed but is not a job`)
+  for (const name of all) assert.ok((name in HOME_JOBS) !== (name in HOSTED_JOBS), `${name}: list it in exactly one of HOME_JOBS / HOSTED_JOBS`)
+  for (const name of [...Object.keys(HOME_JOBS), ...Object.keys(HOSTED_JOBS)]) assert.ok(all.includes(name), `${name} is listed but is not a job`)
   for (const [name, [label, why]] of Object.entries(HOSTED_JOBS)) assert.equal(runsOn(name), label, `${name} stays on ${label}: ${why}`)
   // What the pool cannot do keeps a job hosted: Docker (services, a job
   // container) and the gh CLI.
-  for (const name of Object.keys(RAILWAY_JOBS)) {
+  for (const name of Object.keys(HOME_JOBS)) {
     assert.doesNotMatch(jobs[name], /^    (services|container):/m, `${name} needs Docker, which the pool lacks`)
     assert.doesNotMatch(jobs[name], /\bgh (api|pr|run)\b|ci-mode\.mjs/, `${name} runs the gh CLI, which the runner image lacks`)
     // No repository secret reaches the pool (decided 2026-10-20); github.token
@@ -199,17 +190,47 @@ test('every job is either routed to the Railway pool or listed as hosted, with a
   }
 })
 
-test('every Railway job routes through the one shared expression', () => {
+// These checks run before npm install. Only the eight tested dev routes
+// above may opt out of hosted Actions in normal CI, even via another flag.
+test('release and stored-secret jobs stay on GitHub-hosted workers', () => {
+  assert.match(workflow, /^permissions:\n  contents: read\n  pull-requests: read\n\n/m)
+  for (const name of Object.keys(HOME_JOBS)) {
+    assert.doesNotMatch(jobs[name], /\bwrite\s*$|\bsecrets\b\s*(?:\.|\[|:)|^    environment:/m, name)
+  }
+  for (const file of readdirSync('.github/workflows').filter(f => /\.ya?ml$/.test(f))) {
+    const source = readFileSync('.github/workflows/' + file, 'utf8')
+    const [header, body] = source.split(/^jobs:\s*$/m)
+    assert.ok(body, file)
+    if (file === 'ci.yml') {
+      assert.doesNotMatch(header, /\bsecrets\b\s*[.\[]/)
+      continue // every runs-on value checked by the routing tests
+    }
+    for (const [, label] of body.matchAll(/^ +runs-on: *([^\n]*)$/gm)) {
+      if (/^ubuntu-[\w.-]+$/.test(label)) continue
+      if (file === 'community-image.yml' && label === '${{ matrix.runner }}') {
+        const labels = [...body.matchAll(/^ +runner: (.+)$/gm)]
+        assert.ok(labels.length)
+        for (const [, value] of labels) assert.match(value, /^ubuntu-[\w.-]+$/)
+        continue
+      }
+      // Manual capacity probes intentionally compare runner pools.
+      assert.equal(file, 'ci-capacity-experiment.yml', file + ' ' + label)
+      assert.doesNotMatch(source, /\bsecrets\b\s*[.\[]/)
+    }
+  }
+})
+
+test('every home job routes through the same expression', () => {
   const reference = coreOf('frontend-test-shards')
   assert.ok(reference.startsWith("github.repository == 'nodaroai/app.nodaro.ai-internal' && "), reference)
   assert.ok(reference.endsWith(` && ${POOL}`), reference)
-  for (const name of Object.keys(RAILWAY_JOBS)) {
+  for (const name of Object.keys(HOME_JOBS)) {
     const expression = expressionOf(name)
     assert.ok(expression, `${name}: runs-on must be a single expression`)
     assert.equal(expression.startsWith(VERIFIED_PREFIX), VERIFIED_ON_SLIM.includes(name),
       `${name}: only ${VERIFIED_ON_SLIM.join(', ')} drop to ubuntu-slim on a verified tree`)
-    assert.ok(expression.endsWith(` || '${RAILWAY_JOBS[name]}'`), `${name}: its hosted fallback stays ${RAILWAY_JOBS[name]}`)
-    assert.equal(coreOf(name), reference.replace(POOL, poolOf(name)), `${name}: copy the routing expression verbatim from frontend-test-shards`)
+    assert.ok(expression.endsWith(` || '${HOME_JOBS[name]}'`), `${name}: its hosted fallback stays ${HOME_JOBS[name]}`)
+    assert.equal(coreOf(name), reference, `${name}: copy the routing expression verbatim from frontend-test-shards`)
   }
 })
 
@@ -219,41 +240,39 @@ test('every Railway job routes through the one shared expression', () => {
 test('the npm download cache moves through GitHub only on hosted runners', () => {
   assert.doesNotMatch(jobs['prepare-packages'], /^          cache: npm$/m)
   assert.match(jobs['prepare-packages'], /^          cache: \$\{\{ runner\.environment == 'github-hosted' && 'npm' \|\| '' \}\}\n          package-manager-cache: false$/m)
-  for (const name of Object.keys(RAILWAY_JOBS).filter((n) => n !== 'prepare-packages' && /run: npm ci$/m.test(jobs[n]))) {
+  for (const name of Object.keys(HOME_JOBS).filter((n) => n !== 'prepare-packages' && /run: npm ci$/m.test(jobs[n]))) {
     assert.doesNotMatch(jobs[name], /^          cache: npm$/m, `${name}: cache only on hosted runners`)
     assert.match(jobs[name], /^          cache: \$\{\{ runner\.environment == 'github-hosted' && 'npm' \|\| '' \}\}\n          package-manager-cache: false$/m, name)
     assert.match(jobs[name], /- name: Restore npm downloads on Railway\n(?: {8}if: .*\n)? {8}uses: actions\/cache\/restore@v4\n {8}continue-on-error: true\n {8}timeout-minutes: 2\n {8}with:\n {10}path: ~\/\.npm\n {10}key: node-cache-\$\{\{ runner\.os \}\}-x64-npm-\$\{\{ hashFiles\('package-lock\.json'\) \}\}\n/, name)
   }
 })
 
-for (const name of Object.keys(RAILWAY_JOBS)) test(`${name} preserves hosted fallback and excludes untrusted routing`, () => {
+for (const name of Object.keys(HOME_JOBS)) test(`${name} preserves hosted fallback and excludes untrusted routing`, () => {
   const expression = expressionOf(name)
-  const hosted = RAILWAY_JOBS[name]
+  const hosted = HOME_JOBS[name]
   const repository = 'nodaroai/app.nodaro.ai-internal'
-  const base = { repository, event_name: 'pull_request', ref: 'refs/pull/1/merge', head_ref: 'feat/pilot',
+  const base = { repository, event_name: 'pull_request', ref: 'refs/pull/1/merge', base_ref: 'dev', head_ref: 'feat/pilot',
     event: { pull_request: { head: { repo: { full_name: repository } } } } }
   const route = (github, vars, mode = 'affected') => Function('github', 'vars', 'fromJSON', 'needs', `return (${expression})`)(github,
-    { CI_RAILWAY_ENABLED: '', CI_RAILWAY_PILOT_BRANCH: '', ...vars }, JSON.parse, { changes: { outputs: { mode } } })
+    { CI_HOME_BUILD_ENABLED: '', ...vars }, JSON.parse, { changes: { outputs: { mode } } })
+  const enabled = { CI_HOME_BUILD_ENABLED: 'true' }
   assert.equal(route(base, {}), hosted)
-  assert.equal(route(base, { CI_RAILWAY_PILOT_BRANCH: 'another-branch' }), hosted)
-  assert.deepEqual(route(base, { CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), labelsOf(name))
-  assert.deepEqual(route(base, { CI_RAILWAY_ENABLED: 'true' }), labelsOf(name))
-  assert.equal(route({ ...base, repository: 'public/mirror' }, { CI_RAILWAY_ENABLED: 'true' }), hosted)
-  assert.equal(route({ ...base, event: { pull_request: { head: { repo: { full_name: 'outsider/fork' } } } } },
-    { CI_RAILWAY_ENABLED: 'true', CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), hosted)
-  const main = { ...base, event_name: 'push', ref: 'refs/heads/main', head_ref: '', event: {} }
-  assert.equal(route(main, { CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), hosted)
-  assert.deepEqual(route(main, { CI_RAILWAY_ENABLED: 'true' }), labelsOf(name))
-  assert.equal(route({ ...main, ref: 'refs/heads/other' }, { CI_RAILWAY_ENABLED: 'true' }), hosted)
-  // The post-merge dev run uses the same pool as main.
-  assert.deepEqual(route({ ...main, ref: 'refs/heads/dev' }, { CI_RAILWAY_ENABLED: 'true' }, 'post-merge'), labelsOf(name))
+  assert.equal(route(base, { CI_RAILWAY_ENABLED: 'true', CI_RAILWAY_PILOT_BRANCH: 'feat/pilot' }), hosted)
+  assert.equal(route(base, enabled), 'home-ci')
+  assert.equal(route({ ...base, repository: 'public/mirror' }, enabled), hosted)
+  assert.equal(route({ ...base, event: { pull_request: { head: { repo: { full_name: 'outsider/fork' } } } } }, enabled), hosted)
+  assert.equal(route({ ...base, base_ref: 'main', head_ref: 'dev' }, enabled), hosted)
+  const main = { ...base, event_name: 'push', ref: 'refs/heads/main', head_ref: '', base_ref: '', event: {} }
+  assert.equal(route(main, enabled), hosted)
+  assert.equal(route({ ...main, ref: 'refs/heads/other' }, enabled), hosted)
+  assert.equal(route({ ...main, ref: 'refs/heads/dev' }, enabled, 'post-merge'), 'home-ci')
   if (VERIFIED_ON_SLIM.includes(name)) {
     // A verified tree only prints its reason: the cheapest runner, whatever the routing.
-    assert.equal(route(main, { CI_RAILWAY_ENABLED: 'true' }, 'verified'), 'ubuntu-slim')
-    assert.equal(route(base, { CI_RAILWAY_ENABLED: 'true' }, 'verified'), 'ubuntu-slim')
+    assert.equal(route(main, enabled, 'verified'), 'ubuntu-slim')
+    assert.equal(route(base, enabled, 'verified'), 'ubuntu-slim')
   } else {
     // Everything else does its full work on a verified main push.
-    assert.deepEqual(route(main, { CI_RAILWAY_ENABLED: 'true' }, 'verified'), labelsOf(name))
+    assert.equal(route(main, enabled, 'verified'), hosted)
     assert.equal(route(main, {}, 'verified'), hosted)
   }
 })

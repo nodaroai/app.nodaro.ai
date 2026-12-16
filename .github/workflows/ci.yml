@@ -30,7 +30,7 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 # Skip youtube-dl-exec's postinstall binary download. No CI job executes the
 # binary (the backend tests mock youtube-dl-exec), and the upstream CDN
@@ -42,32 +42,10 @@ env:
   # binaries the package already carries, so every install skips it.
   ONNXRUNTIME_NODE_INSTALL: skip
 
-# Runners. The heavy Docker-free jobs (the test shards, Prepare Shared
-# Packages, Type Check, Build Backend Once, the boot smoke, the test de-dup
-# harness) run on the disposable Railway pool (tools/ci-runner/, labels
-# self-hosted/linux/x64/nodaro-ci) through ONE expression, copied verbatim into
-# each `runs-on:` because YAML cannot share it (decided 2026-10-20):
-#   - only this repository, only pushes to main/dev and same-repository PRs
-#     (forks and the public mirror stay hosted), and only while the repository
-#     variable CI_RAILWAY_ENABLED is `true` (or the PR branch is
-#     CI_RAILWAY_PILOT_BRANCH);
-#   - otherwise the job's own GitHub-hosted label, so turning the pool off
-#     restores the hosted runners exactly;
-#   - the test shards, which do nothing on a `verified` tree, go to ubuntu-slim
-#     in that mode first. No other job may: Type Check and the builds do their
-#     full work on a verified main push.
-# Every other job keeps its own hosted runner: the short guards and the two
-# fan-ins on ubuntu-slim (a pool hop costs more queue time than they run, and
-# no repository secret reaches the pool), Diff Gate and Attribute Dev Failure
-# (the `gh` CLI, absent from the runner image), Remotion Tests (the hosted
-# Chrome), the jobs with service or job containers (no Docker on the pool),
-# and Push Database Migrations (production credentials).
-# tools/__tests__/ci-preparation-gates.test.mjs holds every copy identical and
-# lists every hosted job with its reason.
-# Self-hosted queue order: the first jobs of a run (prepare-packages,
-# test-dedup-harness) also need the label nodaro-ci-start. A few home runners
-# carry nodaro-ci but not nodaro-ci-start, so they only take the later jobs of
-# runs that have already started, and a started run is never stuck behind new ones.
+# Only ordinary dev builds may use the home fleet. Release PRs, main,
+# forks and jobs handling stored secrets always run on GitHub. The home
+# label excludes Railway. Keep the eight predicates identical (tested by
+# tools/__tests__/ci-preparation-gates.test.mjs).
 jobs:
   # Classifies the PR's changed paths so the two expensive suites only run
   # when their tree (or anything shared) changed. Frontend Tests + Backend
@@ -194,7 +172,7 @@ jobs:
 
   prepare-packages:
     name: Prepare Shared Packages
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci", "nodaro-ci-start"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -240,7 +218,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     # Enable only after validating the disposable pool; forks stay hosted.
     # A named same-repository pilot branch can opt in before general routing.
-    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     env:
       VERIFIED: ${{ needs.changes.outputs.mode == 'verified' }}
     steps:
@@ -496,7 +474,7 @@ jobs:
     name: Test De-dup Harness
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.testdedup != 'false') }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci", "nodaro-ci-start"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -541,7 +519,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.backend == 'true') }}
     # Enable only after validating the disposable pool; forks stay hosted.
     # A named same-repository pilot branch can opt in before general routing.
-    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.mode == 'verified' && 'ubuntu-slim' || github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     # Hang guard (issue #801): the job wedged 48-83 min five times in two days.
     # Every one of those was the runner's apt mirror stalling inside the old
     # `apt-get install ffmpeg` step — vitest was never reached — so that step
@@ -1080,7 +1058,7 @@ jobs:
     name: Media E2E (real ffmpeg)
     needs: [changes, prepare-packages]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.media_e2e != 'false') }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 30
     # Same job env as Backend Tests.
     env:
@@ -1148,7 +1126,7 @@ jobs:
     name: Type Check
     needs: [changes, prepare-packages]
     if: ${{ !cancelled() }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     env:
       YOUTUBE_DL_SKIP_DOWNLOAD: true
       # A per-process ceiling for the Node-based checks below (gen-skills, the
@@ -1911,7 +1889,7 @@ jobs:
     name: Build Backend Once
     needs: [prepare-packages]
     if: ${{ !cancelled() }}
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Require successful preparation
@@ -1973,7 +1951,7 @@ jobs:
     # the job fails — surfacing the exact class of bug that took down prod on
     # 2026-05-21 (Collect node strategies shipped with extensionless imports).
     name: Backend Boot Smoke Test (${{ matrix.edition }})
-    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && (vars.CI_RAILWAY_ENABLED == 'true' || vars.CI_RAILWAY_PILOT_BRANCH != '' && github.head_ref == vars.CI_RAILWAY_PILOT_BRANCH) && fromJSON('["self-hosted", "linux", "x64", "nodaro-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'nodaroai/app.nodaro.ai-internal' && vars.CI_HOME_BUILD_ENABLED == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'home-ci' || 'ubuntu-latest' }}
     # Only the compiled backend is an input — Type Check is not, so the boot
     # starts as soon as Build Backend Once is done (merging still needs Type
     # Check: it is a required check and `migrate` lists it).
