@@ -378,7 +378,14 @@ every downstream consumer should render from today.
 
 ## Credit Cost
 
-Video Analysis is **dynamically priced** by duration bucket and quality tier. The
+**Smart** charges for each started second. The first second costs 259<!-- credits: video-analysis:smart:1s --> credits. Each additional second through 20 seconds adds 10 credits. A 5-second clip costs 299 credits and a 15-second clip costs 399 credits.
+Between the following points, interpolate in proportion to elapsed seconds and round up to a whole credit. When duration is unknown, the estimate uses the ten-minute maximum.
+
+| Seconds | 20 | 30 | 60 | 180 | 600 |
+|---|---|---|---|---|---|
+| Smart credits | 449<!-- credits: video-analysis:smart:20s --> | 499<!-- credits: video-analysis:smart:30s --> | 599<!-- credits: video-analysis:smart:60s --> | 799<!-- credits: video-analysis:smart:180s --> | 2499<!-- credits: video-analysis:smart:600s --> |
+
+**Other tiers** use duration buckets. The
 bucket is the smallest of **60s / 180s / 360s / 600s** that fits the video's
 probed duration, with a **3-second pricing grace**: a video up to 1:03 is priced as
 ≤60s, up to 3:03 as ≤180s, up to 6:03 as ≤360s
@@ -396,7 +403,6 @@ charged on Nodaro Cloud.
 | `pro` (default) | 238<!-- credits: video-analysis:gemini-3.1-pro:60s --> | 256<!-- credits: video-analysis:gemini-3.1-pro:180s --> | 704<!-- credits: video-analysis:gemini-3.1-pro:360s --> | 1162<!-- credits: video-analysis:gemini-3.1-pro:600s --> |
 | `mixed` / `mixed-fast` | 303<!-- credits: video-analysis:mixed:60s --> | 328<!-- credits: video-analysis:mixed:180s --> | 823<!-- credits: video-analysis:mixed:360s --> | 1330<!-- credits: video-analysis:mixed:600s --> |
 | `ultra` (deepest reasoning) | 384<!-- credits: video-analysis:gemini-4-carbon:60s --> | 413<!-- credits: video-analysis:gemini-4-carbon:180s --> | 1160<!-- credits: video-analysis:gemini-4-carbon:360s --> | 1920<!-- credits: video-analysis:gemini-4-carbon:600s --> |
-| `smart` (highest accuracy) | 458<!-- credits: video-analysis:smart:60s --> | 559<!-- credits: video-analysis:smart:180s --> | 1408<!-- credits: video-analysis:smart:360s --> | 2307<!-- credits: video-analysis:smart:600s --> |
 
 The two mixed tiers are variants of the same advanced analysis and share one
 price: `mixed` is tuned for maximum result quality; `mixed-fast` for the most
