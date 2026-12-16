@@ -1,3 +1,5 @@
+import { saveAnalysisAttempts } from "../lib/llm-billing-ledger.js"
+import { traceAnalysis } from "../lib/analysis-attempts.js"
 import { Worker, DelayedError, UnrecoverableError, type ConnectionOptions, type Job } from "bullmq"
 import IORedis from "ioredis"
 import { config, hasCredits } from "../lib/config.js"
@@ -529,7 +531,7 @@ export function createVideoWorker() {
       // Bind a cancellation context so provider poll loops abort the moment
       // the user cancels — instead of polling the upstream job to completion.
       try {
-        await runHolding(admission.hold, () => runWithJobCancellation(jobId, jobUserId, () => runWithVideoSourceContext(jobUserId, () => handler(job, ctx), { readsOriginals: VIDEO_SOURCE_JOB_NAMES.has(job.name) }), { finalAttempt: () => isFinalJobAttempt(job) }))
+        await runHolding(admission.hold, () => runWithJobCancellation(jobId, jobUserId, () => runWithVideoSourceContext(jobUserId, () => traceAnalysis(job.name, jobId, saveAnalysisAttempts, () => handler(job, ctx)), { readsOriginals: VIDEO_SOURCE_JOB_NAMES.has(job.name) }), { finalAttempt: () => isFinalJobAttempt(job) }))
       } catch (firstErr) {
         const firstBlock = safetyBlockOf(firstErr, modelId)
         if (!firstBlock || firstBlock.maxAttempts < 2) throw firstErr
@@ -543,7 +545,7 @@ export function createVideoWorker() {
         console.warn(
           `[worker] Job ${jobId} safety-blocked on ${modelId ?? "unknown model"} — retrying the same request once inline`,
         )
-        await runHolding(admission.hold, () => runWithJobCancellation(jobId, jobUserId, () => runWithVideoSourceContext(jobUserId, () => handler(job, ctx), { readsOriginals: VIDEO_SOURCE_JOB_NAMES.has(job.name) }), { finalAttempt: () => isFinalJobAttempt(job) }))
+        await runHolding(admission.hold, () => runWithJobCancellation(jobId, jobUserId, () => runWithVideoSourceContext(jobUserId, () => traceAnalysis(job.name, jobId, saveAnalysisAttempts, () => handler(job, ctx)), { readsOriginals: VIDEO_SOURCE_JOB_NAMES.has(job.name) }), { finalAttempt: () => isFinalJobAttempt(job) }))
       }
 
       // A run its plugin asked to give back (`tk.jobs.releaseRun`, lib/run-release.ts)

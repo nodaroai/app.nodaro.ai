@@ -168,10 +168,11 @@ export function JobInfoSections({
   full,
 }: {
   job: AdminJob
-  full: { input_data: Record<string, unknown> | null; output_data: Record<string, unknown> | null } | undefined
+  full: { analysisAttempts?: AdminJob["analysisAttempts"]; input_data: Record<string, unknown> | null; output_data: Record<string, unknown> | null } | undefined
 }) {
   const providerDetailsHidden = useProviderDetailsHidden()
   const providerShown = !providerDetailsHidden
+  const calls = full?.analysisAttempts ?? job.analysisAttempts
   const hasReconcileData =
     (providerShown && (job.provider_kind != null || job.provider_task_id != null)) ||
     job.reconcile_attempts > 0 ||
@@ -183,6 +184,22 @@ export function JobInfoSections({
       {full && <JobSkippedSteps output={full.output_data} />}
       {full && <JobRunSteps output={full.output_data} />}
       <JobStepOutputs job={job} />
+      {providerShown && calls?.length ? (
+        <details className="min-w-0 rounded-lg border p-3 text-sm">
+          <summary className="cursor-pointer">Provider calls ({calls.length})</summary>
+          <div className="mt-2 divide-y">
+            {calls.map((a, i) => (
+              <div key={i} className="flex flex-wrap justify-between gap-2 py-2">
+                <div>
+                  <strong>{a.model}</strong> · {a.supplier} {a.effort && <>· {a.effort}</>}
+                  <p className="text-muted-foreground">Attempt {a.attempt} · {a.status} · {a.inputTokens ?? "—"} in / {a.outputTokens ?? "—"} out</p>
+                </div>
+                <span className="tabular-nums">{a.usd == null ? "Cost unknown" : "$" + a.usd.toFixed(6) + " · " + a.basis}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm border rounded-lg p-4">
         <div>

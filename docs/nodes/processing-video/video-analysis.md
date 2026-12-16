@@ -566,3 +566,7 @@ refunded.
   declined change) in a report. The corrected analysis comes back in this
   same shape, so anything already wired to this node's output accepts an
   audited one identically.
+
+## Admin job details
+
+Where provider details are visible, the admin job page lists structured analysis attempts with their supplier, model, requested effort, token usage and cost basis. Missing charges appear as unknown. Correction attempts are numbered within each structured call. Older jobs have no breakdown.
