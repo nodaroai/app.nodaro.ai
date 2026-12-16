@@ -1,7 +1,8 @@
 import { join } from "node:path"
 import { stat } from "node:fs/promises"
+import { downloadVideoSource } from "../providers/video/editing-source.js"
 import sharp from "sharp"
-import { cleanupWorkDir, createWorkDir, downloadFile, runFfmpeg, BIG_MEDIA_DOWNLOAD_LIMITS } from "../providers/video/ffmpeg-utils.js"
+import { cleanupWorkDir, createWorkDir, runFfmpeg, BIG_MEDIA_DOWNLOAD_LIMITS } from "../providers/video/ffmpeg-utils.js"
 
 // One bounded contact sheet. Sequential seeks use the shared ffmpeg slot
 // limiter. No uploads, job fields, cache entries or original audio.
@@ -9,7 +10,7 @@ export async function frameGrid(url: string, samples: { at: number; until: numbe
   const dir = await createWorkDir("prompt-frames")
   try {
     const file = join(dir, "source.mp4")
-    await downloadFile(url, file, { limits: BIG_MEDIA_DOWNLOAD_LIMITS, maxBytes: 512 * 1024 * 1024 })
+    await downloadVideoSource(url, file, { download: { limits: BIG_MEDIA_DOWNLOAD_LIMITS, maxBytes: 512 * 1024 * 1024 } })
     const frames: { input: string; edit: number }[] = []
     const w = samples.length > 12 ? 256 : 288, h = w
     for (const { at, until, edit } of samples) {

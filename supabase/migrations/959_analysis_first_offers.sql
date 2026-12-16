@@ -71,8 +71,14 @@ BEGIN
   RETURN NULL;
 END $$;
 DROP TRIGGER IF EXISTS release_failed_analysis_offer ON public.jobs;
-CREATE TRIGGER release_failed_analysis_offer AFTER UPDATE OF status OR DELETE ON public.jobs
-  FOR EACH ROW WHEN (OLD.input_data->>'type' IN ('llm-structured','video-analysis') OR OLD.job_type='video-analysis')
+CREATE TRIGGER release_failed_analysis_offer AFTER UPDATE OF status ON public.jobs
+  FOR EACH ROW WHEN (NEW.status IN ('failed','cancelled','canceled') AND OLD.status IS DISTINCT FROM NEW.status
+    AND (OLD.input_data->>'type' IN ('llm-structured','video-analysis') OR OLD.job_type='video-analysis'))
+  EXECUTE FUNCTION public.release_failed_analysis_offer();
+DROP TRIGGER IF EXISTS release_unstarted_analysis_offer ON public.jobs;
+CREATE TRIGGER release_unstarted_analysis_offer AFTER DELETE ON public.jobs
+  FOR EACH ROW WHEN (OLD.status='pending'
+    AND (OLD.input_data->>'type' IN ('llm-structured','video-analysis') OR OLD.job_type='video-analysis'))
   EXECUTE FUNCTION public.release_failed_analysis_offer();
 REVOKE ALL ON FUNCTION public.analysis_offers(uuid), public.claim_analysis_offer(uuid,uuid,integer,uuid),
   public.release_failed_analysis_offer() FROM PUBLIC,anon,authenticated;
