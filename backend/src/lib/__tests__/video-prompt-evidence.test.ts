@@ -88,3 +88,26 @@ it("uses only the supplied look in anonymous mode, including uncatalogued media"
   const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
   expect(JSON.parse(result!.content as string).look).toEqual({ medium: "paper mosaic", style: "collage" })
 })
+
+it("keeps the two blondes and their props separate across the reveal after an age and hair edit", async () => {
+  const slots = [
+    { slotId: "red", source: "wired-character", description: "Blonde, dark sunglasses, red dress" },
+    { slotId: "orange", source: "wired-character", description: "Silver hair, white sunglasses, gold choker, orange bikini" },
+    { slotId: "tote", source: "wired-object", owner: { slotId: "red" } },
+    { slotId: "glass", source: "wired-object", owner: { slotId: "orange" } },
+    { slotId: "other", source: "wired-character" },
+  ]
+  const scenes = film.scenes.map((scene, i) => ({ ...scene, slotRefs: i ? ["orange", "glass"] : ["red", "tote", "orange"] }))
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: { slots, scenes } } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1, 2.1] })
+  const input = JSON.stringify({ technique: false, subjects: slots.slice(0, 4), shots: [shot(0, 2), shot(2, 5)],
+    instructions: "Make the woman holding the drink young and blonde" })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const block = result?.content[1]
+  if (!block || typeof block === "string" || block.type !== "text") throw Error("missing observations")
+  expect(JSON.parse(block.text.slice(block.text.indexOf("{"))).characters).toEqual([
+    { id: "red", shots: [1], owned: ["tote"] },
+    { id: "orange", shots: [1, 2], owned: ["glass"] },
+  ])
+  expect(result?.system).toContain("short unique identifier")
+})
