@@ -203,7 +203,10 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          # A home runner keeps its npm downloads in ~/.npm between jobs; moving that
+          # cache to and from GitHub took 2-6 minutes of this job's 10 over the home line.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: package-lock.json
       - name: Pin npm 11
         run: corepack enable npm && corepack prepare npm@11.12.1 --activate

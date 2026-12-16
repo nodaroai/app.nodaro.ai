@@ -213,11 +213,12 @@ test('every Railway job routes through the one shared expression', () => {
   }
 })
 
-// Prepare Shared Packages keeps the npm download cache current (setup-node
-// saves it on a miss, hosted or not); every other job only restores it, so a
-// Railway runner never uploads a second copy on its completion path.
-test('one job saves the npm download cache; Railway jobs restore it', () => {
-  assert.match(jobs['prepare-packages'], /^          cache: npm$/m)
+// A home runner keeps its npm downloads in ~/.npm between jobs, so no job moves
+// the npm cache to or from GitHub there: on the home line that took 2-6 minutes
+// of Prepare Shared Packages' 10. Hosted runners still use setup-node's cache.
+test('the npm download cache moves through GitHub only on hosted runners', () => {
+  assert.doesNotMatch(jobs['prepare-packages'], /^          cache: npm$/m)
+  assert.match(jobs['prepare-packages'], /^          cache: \$\{\{ runner\.environment == 'github-hosted' && 'npm' \|\| '' \}\}\n          package-manager-cache: false$/m)
   for (const name of Object.keys(RAILWAY_JOBS).filter((n) => n !== 'prepare-packages' && /run: npm ci$/m.test(jobs[n]))) {
     assert.doesNotMatch(jobs[name], /^          cache: npm$/m, `${name}: cache only on hosted runners`)
     assert.match(jobs[name], /^          cache: \$\{\{ runner\.environment == 'github-hosted' && 'npm' \|\| '' \}\}\n          package-manager-cache: false$/m, name)
