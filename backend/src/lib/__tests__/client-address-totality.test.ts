@@ -16,6 +16,7 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import ts from "typescript"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 import { SCAN_TIMEOUT_MS, lineOf, parseText, relPath, sourceFiles, walk } from "./source-scan.js"
 
 /**
@@ -73,7 +74,9 @@ function readsIn(code: string): string[] {
   return addressReads(parseText("probe.ts", code))
 }
 
-describe("client addresses come from lib/client-address.ts only", { timeout: SCAN_TIMEOUT_MS }, () => {
+// This guard parses every shipped file (no substring pre-filter can match `.ip` safely): 15–35 s on a busy host,
+// so its ceiling scales on a slow CI host as every limit bought for slow work does.
+describe("client addresses come from lib/client-address.ts only", { timeout: scaledTimeout(SCAN_TIMEOUT_MS) }, () => {
   const files = sourceFiles()
 
   it("finds source files to check (the guard is wired to something)", () => {

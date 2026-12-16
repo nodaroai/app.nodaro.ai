@@ -39,10 +39,9 @@ export const isSourceKey = (key: string): boolean => isSourceKeyReading(keyReadi
 
 /**
  * A Lottie slot's id as the editor keys its overrides by it (`s:<slot id>`
- * in its text and colour overrides, the bare id in its value overrides): the
- * one shape both checks read it with (`op-text-rules.ts` `EDITOR_COLON_IDS`,
- * which writes it out for the editor panel's parity test to read, and
- * `editor-projects/project-addresses.ts`; `project-addresses.test.ts` holds
- * the two the same).
+ * in its text and colour overrides, the bare id in its value overrides): as
+ * stored in a project. Agent operations additionally exclude dots and their
+ * lookalikes so the slot key can be returned through the read allowlist.
+ * Existing projects may still contain dotted slot names.
  */
 export const LOTTIE_SLOT_ID = "[\\p{L}\\p{N} _.-]{1,128}"

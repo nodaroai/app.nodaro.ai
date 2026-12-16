@@ -19,10 +19,14 @@
  *  - a media type, whole ("video/mp4"; a vendor tree that is a host's name,
  *    a registrable domain or a private network's, does not count);
  *  - one of the editor's own ids or names that read like an address, whole:
- *    an effect's keyframe property (`effect:<type>:<effect id>:<parameter>`),
- *    a project's cover picture (`project:<project id>:cover`) and the four
- *    properties a composition's controls name (`text.text`, `text.color`,
- *    `shape.fillColor`, `shape.strokeColor`);
+ *    its colon ids, from the one list the write check reads too
+ *    (`editor-id-shapes.ts`: an effect's keyframe property
+ *    `effect:<type>:<effect id>:<parameter>`, a path vertex's keyframe
+ *    property `pathVertex:<index>:<component>`, a project's cover picture
+ *    `project:<project id>:cover`, an animation slot's override key
+ *    `s:<slot id>`, also as a key), and the four properties a composition's
+ *    controls name (`text.text`, `text.color`, `shape.fillColor`,
+ *    `shape.strokeColor`);
  *  - a bare file name whose extension cannot end a host's name (a font, a
  *    text, a colour table or a data file: `.ttf`, `.otf`, `.woff`, `.woff2`,
  *    `.txt`, `.cube`, `.lut`, `.csv`, `.json`) with no other dot. These nine
@@ -85,6 +89,7 @@
  * whole was, and shortened further at a space or a dot until it passes.
  */
 import { parse as parseDomain } from "tldts"
+import { editorColonIdOf } from "./editor-id-shapes.js"
 import { hasWebAddressInText } from "./shown-text.js"
 
 /** A name, a label or an author is cut to this many characters. */
@@ -100,15 +105,11 @@ export const AGENT_LEAF_MAX_CHARS = 4_096
 /** The longest key read as an identifier: the editor's own names are short. */
 const KEY_MAX_CHARS = 256
 
-/** One part of the editor's own ids. */
-export const ID_PART = "[A-Za-z0-9_-]{1,64}"
-
 /** Media types: a top-level type from the registry's list, a subtype of letters, digits, `+` and `-`, dots only in the vendor or personal trees. */
 export const MEDIA_TYPE = /^(?:video|audio|image|text|application|font|model)\/(?:(?:vnd|prs)\.[a-z0-9+-]+(?:\.[a-z0-9+-]+)*|[a-z0-9][a-z0-9+-]{0,99})$/i
 const VENDOR_TREE = /^[a-z]+\/(?:vnd|prs)\.(.+)$/i
-/** The editor's own ids and names that read like an address, whole. */
+/** The editor's own names that read like an address, whole (its colon ids are `editor-id-shapes.ts`'s, the write check's own list). */
 const EDITOR_NAMES: ReadonlySet<string> = new Set(["text.text", "text.color", "shape.fillColor", "shape.strokeColor"])
-const EDITOR_ID_SHAPES = [new RegExp(`^effect:${ID_PART}:${ID_PART}:${ID_PART}$`), new RegExp(`^project:${ID_PART}:cover$`)]
 /** A bare file name whose extension is no public suffix (checked: none is one), with no other dot. */
 const SAFE_FILE_NAME = /^[\p{L}\p{N} _()&'+,-]{1,120}\.(?:ttf|otf|woff2?|txt|cube|lut|csv|json)$/iu
 
@@ -301,6 +302,17 @@ function isHostName(name: string): boolean {
 /** Whether the text holds a host's name in any of its dotted names. */
 const holdsHostName = (text: string): boolean => Array.from(text.matchAll(DOTTED_NAME), (m) => m[0]).some(isHostName)
 
+/**
+ * Whether a string is one of the editor's colon ids (`editor-id-shapes.ts`) whose every part after the name passes
+ * this allowlist as text does (spoken and spaced dots, host names, numbers an address can be written as, look-alike
+ * dots): only the name and the colons are exempt. The write check reads a colon id with this same function, so what
+ * an edit accepts as one is what a read keeps.
+ */
+export function colonIdKept(text: string): boolean {
+  const id = editorColonIdOf(text)
+  return id !== null && id.parts.every((part) => passesPatterns(part))
+}
+
 /** Whether a string may be passed on to an agent (the module's header says which shapes may). */
 export function mayStay(text: string): boolean {
   if (text.length > AGENT_LEAF_MAX_CHARS) return false
@@ -310,7 +322,7 @@ export function mayStay(text: string): boolean {
 /** The patterns `mayStay` reads a string with, whatever its length (exported for the timing tests only). */
 export function passesPatterns(text: string): boolean {
   if (isAddressNumberOrDigest(text) || holdsToken(text)) return false
-  if (EDITOR_NAMES.has(text) || EDITOR_ID_SHAPES.some((shape) => shape.test(text)) || SAFE_FILE_NAME.test(text)) return true
+  if (EDITOR_NAMES.has(text) || colonIdKept(text) || SAFE_FILE_NAME.test(text)) return true
   if (MEDIA_TYPE.test(text)) {
     const vendor = VENDOR_TREE.exec(text)?.[1]
     return vendor === undefined || !isHostName(vendor)
@@ -325,6 +337,7 @@ export function passesPatterns(text: string): boolean {
   // Slashes: between two digits always; between two short words only as `WORD_SLASH` says (one slash, in a phrase).
   if (SEPARATOR.test(read.replace(DIGIT_SLASH, "")) && !isWordSlashInPhrase(read)) return false
   if (SCHEME.test(read) || ESCAPED.test(read) || IPV6.test(read) || USER_AT_HOST.test(read) || SPACE_BEFORE_DOT.test(read)) return false
+  // A bare media file name is plain text: its ending is not read as a host's (`storedFileName`).
   if (hasWebAddressInText(read, { storedFileName: true })) return false
   const written = read.replace(WRITTEN_DOTS, ".").replace(HIDDEN_SCHEMES, "http")
   if (written !== read && hasWebAddressInText(written, { storedFileName: true })) return false

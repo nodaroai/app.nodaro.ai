@@ -349,13 +349,40 @@ the person to confirm it there.
 **Answers.** The session's own keys come back in the tools' spelling
 (`session_id`, `batch_id`, `media_adds`) and its times as ISO 8601 dates.
 The editor's own data (`timeline`, `operations`, an edit's `results`) and a
-refusal's `details` come back exactly as the editor and the server wrote them,
-in their own spelling. The exceptions: a `400 validation_error` of
+refusal's `details` come back in their own spelling, as the editor and the
+server wrote them except for what is withheld (below). The exceptions: a `400 validation_error` of
 `editor_set_crew`, `editor_show` or a run tool names the argument it is about
 as you wrote it (`args.highlights.0.track_id`, `plan.music_style`), in its
 `message` and `details.issue`; and the new quote a `409 quote_changed`
 carries in `details.quote` reads as the quote `editor_run_ai_edit` answers
 (`quote_id`, `parts`, `total`, …).
+
+**What the editor tab wrote.** Everything the tab answers (a timeline, an
+edit's results, the editor's words and details of a refusal, a frames
+answer's text, an Edit with AI run's quote and report) is read by the rule
+`get_editor_project` reads a project's file by: each string and key, at any
+depth, is kept only when that rule keeps it; a string that is not kept reads
+`null`, a key that is not kept is dropped with its value, and the answer
+counts both in `removed_addresses` (absent when nothing was removed). The
+count is always the server's, never one the tab wrote; a result that is not an
+object (which the editor does not answer) comes back as
+`{ result, removed_addresses }`. Numbers, booleans and the editor's ids are
+kept, so an item whose text reads `null` is still found and edited by its
+`id`. A text that reads `null` beside a `removed_addresses` count was
+withheld, not empty: never write a read item back whole, which would blank
+that text in the editor; edit by `id` and send only the fields you change. A refusal whose editor words are not kept
+carries the server's own sentence and code without them. The only addresses
+an answer holds are the server's own: the session's `link`, and a frames
+answer's `urls` and `sheet_url`. The list of operations (`with_operations`)
+reads whole. Some ordinary text is withheld too, as in a project's file:
+"Visit example.com", a dotted word ("Mr.Smith", "Node.js"), "Apple・Google", a
+file name whose extension is not a media one, "word/word" ("and/or", "4K/60")
+or two slashes, "Title:Main", text that names
+"localhost", and a colour with a slash before its alpha ("rgb(255 0 0 / 50%)").
+The editor's own colon ids read back whole, an animation slot's key
+(`s:<slot>`) in `textOverrides` and `colorOverrides` included (the full rule:
+[What the tab answers](../api-integration.md#the-agents-routes)). The person
+sees every word in the editor itself.
 
 **Refusals.** A refusal is `isError: true` with
 `{ "error": { status, code, message, recovery, details? } }`, passed on as the
@@ -591,7 +618,10 @@ list the operations `editor_apply_edits` takes and their fields.
 
 Read before every edit and pass `revision` to `editor_apply_edits` as
 `expect_revision`. Ask for `operations` once a session; it makes the answer
-larger. An answer over 2 MB is not passed on (`413 answer_too_large`).
+larger. An answer over 2 MB is not passed on (`413 answer_too_large`). Text
+in the timeline that holds an address, and some ordinary text, reads `null`,
+counted in `removed_addresses` (see **What the editor tab wrote** above); ids
+and numbers are always kept.
 
 ---
 
@@ -608,7 +638,8 @@ Several times come back as one contact sheet image, one time as that frame.
 With `sheet: false` and several times, only the frames' addresses come back,
 with no image. The image is an MCP image item (`image/jpeg`) next to the text;
 the text holds the addresses (`urls`, `sheet_url`), each readable for a day
-(`expires_at`), and what the editor says about the frames.
+(`expires_at`), and what the editor says about the frames (read as
+**What the editor tab wrote** above says; the addresses are the server's own).
 
 Free, but limited per account: 240 images an hour (a sheet counts as one more)
 and 10 calls a minute (`429 frames_budget_exhausted`,
@@ -666,8 +697,12 @@ depth, may hold a link or a file path:
   spelling; and `__proto__`, `constructor`, `prototype` or any other name
   every object already has, as a key.
 - An id (any field named `id`, `…Id`, `…Ids` or `…_id`) is written as the
-  editor writes ids: letters, digits, `_`, `-`, `.` and `:` only, and never
-  one of those names.
+  editor writes ids: letters, digits, `_`, `-` and `.`, a `:` only in the
+  editor's own colon ids (`effect:…`, `pathVertex:…`,
+  `project:<id>:cover`), and never one of those names. Written so, it stands
+  (`intro.v2`, which reads back `null` as a dotted word does), unless it holds
+  `localhost`, an IPv6 address or an IPv4 number with a hex or octal part.
+  Take ids from `editor_get_timeline`.
 - On-video text (a text item's words and spans, caption and subtitle cues and
   their words, a lottie's text overrides) may name a domain, a dotted name, a
   path or an "@" ("Visit example.com", "Node.js", "Title:Main"). It is
@@ -1032,7 +1067,11 @@ Once an ended run's `charged` has settled, what it did not use of its debit
 goes back to the person's limit, so the next run may fit without asking the
 person again. The
 run is read from the server's record, so it answers while the tab is busy,
-hidden or gone, and for an hour after the session ended.
+hidden or gone, and for an hour after the session ended. What the panel
+reported (the video's `name`, `steps` and their `says`, `feed`, `question`,
+`made`, …), and what the tab quoted in `editor_run_ai_edit`, is read as
+**What the editor tab wrote** above says: a string not kept reads `null`,
+counted in `removed_addresses`.
 
 ---
 
@@ -1163,7 +1202,8 @@ may not is dropped with its value (`removed_addresses` counts both). Some
 ordinary text goes with them, such as "and/or", "St.Louis" or a file name
 whose extension is not a media one (the full rule:
 [The person's projects, and a session on a version](../api-integration.md#the-persons-projects-and-a-session-on-a-version));
-to read every word, open a session and read the timeline. The file is at most
+a timeline read in a session is read by the same rule; the person sees every
+word in the editor itself. The file is at most
 96 KB: a larger one is `413 file_too_large`; then open a session on the
 project and read the timeline with `editor_get_timeline`. A project never
 saved answers `"file": null`.

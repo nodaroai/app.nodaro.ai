@@ -161,6 +161,10 @@ const ADDRESSES = [
   // The loopback host's name anywhere.
   "localhost/admin notes",
   "effect:localhost:3000:x",
+  // A path vertex's property only whole, with one of the editor's six components.
+  "pathVertex:1:inX.evil.com",
+  "pathVertex:1:host",
+  "pathVertex:evil.com:inX",
   "connect to localhost now",
   // IPv4 in octal, and the unspecified IPv6 address.
   "017700000001",
@@ -196,6 +200,8 @@ const PLAIN = [
   // The editor's own ids that read like a scheme, whole.
   "effect:gaussian-blur:3f2a6b1c-1234-4abc-8def-0123456789ab:radius",
   "project:3f2a6b1c-1234-4abc-8def-0123456789ab:cover",
+  "pathVertex:0:positionX",
+  "pathVertex:12:outY",
   // Ordinary numbers and ids that look like little else.
   "2026",
   "1234567",

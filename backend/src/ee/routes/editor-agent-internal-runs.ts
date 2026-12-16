@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { agentOf, onlyTheMcpHop, ownSessionOf, perUser, type Agent, type SessionRequest } from "../lib/editor-agent/agent-gate.js"
-import { EditorAgentStoreError, sendRefusal, tabErrorOf, type Details } from "../lib/editor-agent/errors.js"
+import { EditorAgentStoreError, sendRefusal, type Details } from "../lib/editor-agent/errors.js"
+import { tabAnswerForApp, tabFieldsForApp } from "../lib/editor-agent/tab-answers.js"
 import {
   AWAY_END_S,
   COMMAND_BUDGET_MS,
@@ -135,11 +136,11 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
   /** The tab's answer to a run command that was not a result: its refusal, or the relay's, with the command's kind and run. */
   const refuseOutcome = (reply: FastifyReply, outcome: RelayOutcome, command: Details) => {
     if (outcome.status === "refused") return sendRefusal(reply, outcome.code, { ...outcome.details, ...command })
-    const answer = outcome.reply
+    if (outcome.reply.ok) return sendRefusal(reply, "editor_error")
+    // The tab's refusal reaches the app only as the read allowlist passes its words and details (`tab-answers.ts`).
+    const answer = tabAnswerForApp(String(command.kind), outcome.reply, command)
     if (answer.ok) return sendRefusal(reply, "editor_error")
-    if ("refusal" in answer) return sendRefusal(reply, answer.refusal.code, answer.refusal.details)
-    const { status, body } = tabErrorOf(answer.error, command)
-    return reply.status(status).header("cache-control", "no-store").send(body)
+    return reply.status(answer.status).header("cache-control", "no-store").send(answer.body)
   }
 
   const send = <T>(reply: FastifyReply, body: T) => reply.header("cache-control", "no-store").send(body)
@@ -164,7 +165,8 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
   /** A quote as the agent is answered it; the person's balance is read only for a grant that may read it (`credits:read`). */
   const quoteAnswer = async (record: SessionRecord, quote: RunQuote, agent: Agent) => {
     const { limit } = await runs().sessionRuns(record.sessionId)
-    return quoteView(quote, limit, agent.mayReadCredits ? await balance(record.userId, quote.total) : null)
+    // What the tab quoted reaches the app only as the read allowlist passes it.
+    return tabFieldsForApp(quoteView(quote, limit, agent.mayReadCredits ? await balance(record.userId, quote.total) : null))
   }
 
   /** The store failed once a run was made: the agent is told the run's id, to read it first (it may hold its debit and the tab). */
@@ -319,7 +321,8 @@ export async function editorAgentInternalRunsRoutes(app: FastifyInstance, deps: 
         if (settled && "state" in settled && (settled.state === "given_back" || settled.state === "kept")) run = (await runs().runOf(record.sessionId, rid)) ?? run
       }
       const charged: RunCharge | null = run.settled ? { credits: run.settled.charged, settled: true } : read ? { credits: read.credits, settled: read.settled } : null
-      return send(reply, runView(run, tab, charged, query.data.feedAfter ?? 0))
+      // What the panel reported of the run reaches the app only as the read allowlist passes it.
+      return send(reply, tabFieldsForApp(runView(run, tab, charged, query.data.feedAfter ?? 0)))
     }),
   )
 
