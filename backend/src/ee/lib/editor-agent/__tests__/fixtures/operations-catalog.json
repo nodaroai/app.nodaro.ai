@@ -1,0 +1,180 @@
+{
+  "about": "The operations catalog the editor serves an app (a timeline read with withOperations), as the editor writes it: it must reach an app whole.",
+  "operations": [
+    {
+      "op": "addText",
+      "fields": "optional: text, from (timeline frame, default 0), durationInFrames (default 90), trackId (a video track), color (hex), fontSize (default 80), fontFamily, fontWeight, textAlign, verticalAlign, label, id",
+      "does": "Adds a text item on a video track (the first one when no trackId is given); answers { id }."
+    },
+    {
+      "op": "addItem",
+      "fields": "item (a whole timeline item: type, trackId, from and durationInFrames in frames, plus the fields of its type; id optional)",
+      "does": "Adds a complete timeline item exactly as given; answers { id }."
+    },
+    {
+      "op": "updateItem",
+      "fields": "id (item id), updates (the item fields to change, e.g. { from, durationInFrames } in frames, { volume } in dB)",
+      "does": "Changes fields of an existing item in place; answers { id }."
+    },
+    {
+      "op": "moveItem",
+      "fields": "id (item id), from (new start, timeline frame); optional: trackId (destination track)",
+      "does": "Moves an item to a new start frame, and onto another track when one is given; answers { id, from }."
+    },
+    {
+      "op": "removeItems",
+      "fields": "ids (item ids)",
+      "does": "Removes exactly the items named, never their linked sound or captions; answers { removed }."
+    },
+    {
+      "op": "split",
+      "fields": "id (item id), frame (timeline frame strictly inside the item)",
+      "does": "Splits an item at a timeline frame, with its linked sound if linked selection is on; answers { leftId, rightId }."
+    },
+    {
+      "op": "trimStart",
+      "fields": "id (item id), amount (frames; positive moves the start later, negative moves it earlier)",
+      "does": "Trims or extends an item (and its linked sound) at its start, within its media and neighbours; answers { id }."
+    },
+    {
+      "op": "trimEnd",
+      "fields": "id (item id), amount (frames; positive lengthens the item, negative shortens it)",
+      "does": "Extends or trims an item (and its linked sound) at its end, within its media and the next item; answers { id }."
+    },
+    {
+      "op": "addTransition",
+      "fields": "leftClipId, rightClipId (two clips meeting at a cut); optional: durationInFrames, presentation (e.g. fade, wipe, glitch), direction (from-left|from-right|from-top|from-bottom), alignment (0-1), timing, properties",
+      "does": "Adds a transition at the cut between two clips; answers { added, id, presentation }, keep the id to change it."
+    },
+    {
+      "op": "updateTransition",
+      "fields": "id (transition id); optional, at least one: durationInFrames, presentation, direction, timing, alignment (0-1), properties",
+      "does": "Changes a transition, refused when the duration or alignment does not fit the clip handles; answers { id }."
+    },
+    {
+      "op": "removeTransition",
+      "fields": "id (transition id)",
+      "does": "Removes a transition; answers { id }."
+    },
+    {
+      "op": "addTrack",
+      "fields": "optional: kind (video or audio, default video), order (lower is higher on screen; default on top for video, at the bottom for audio)",
+      "does": "Adds an empty track; answers { trackId, name }."
+    },
+    {
+      "op": "addClip",
+      "fields": "mediaId or ref; optional: from (timeline frame, default 0), trackId, durationInFrames (default the whole file, 150 for an image)",
+      "does": "Places a media file as a clip, a video with its linked sound; answers { created: [{ id, type }] }."
+    },
+    {
+      "op": "addKeyframe",
+      "fields": "itemId, property (x, y, width, height, rotation, opacity, volume, …), frame (counted from the item start), value; optional: easing (linear, ease-in, ease-out, ease-in-out, hold, cubic-bezier, spring), easingConfig",
+      "does": "Adds a keyframe to one property of an item; answers { keyframeId }."
+    },
+    {
+      "op": "removeKeyframes",
+      "fields": "itemId, property",
+      "does": "Removes every keyframe of one property of an item; answers { itemId, property }."
+    },
+    {
+      "op": "setTransformParent",
+      "fields": "id (child item id), parentItemId (item id, or null to detach); optional: behavior (preserve-world|snap-to-parent|restore-local), frame (timeline frame, default the child start)",
+      "does": "Attaches the transform of an item to another item, or detaches it; answers { id, parentItemId }."
+    },
+    {
+      "op": "addEffect",
+      "fields": "itemId, and either effect ({ type: gpu-effect, gpuEffectType, params }) or gpuEffectType (e.g. gpu-saturation) with optional params",
+      "does": "Adds a GPU effect to an item; answers { itemId } only, so read the timeline for the new effect id."
+    },
+    {
+      "op": "removeEffect",
+      "fields": "itemId, effectId",
+      "does": "Removes one effect from an item; answers { itemId, effectId }."
+    },
+    {
+      "op": "setTransform",
+      "fields": "id (item id), transform ({ x, y as px offsets from the canvas center, width, height in px, rotation in degrees, opacity 0-1, anchorX, anchorY, cornerRadius, flipHorizontal, flipVertical })",
+      "does": "Sets the position, size, rotation or opacity of an item; answers { id }."
+    },
+    {
+      "op": "removeSourceRanges",
+      "fields": "mediaId or ref, ranges ([{ start, end }] in source seconds)",
+      "does": "Cuts those seconds of a file out of every clip of it and closes the gaps; answers { removedRangeCount, removedItemCount }."
+    },
+    {
+      "op": "duplicateItems",
+      "fields": "ids (video or image clip ids)",
+      "does": "Copies picture clips, muted, onto one track above the footage at the same place; answers { trackId, copies: [{ of, id }] }."
+    },
+    {
+      "op": "splitItems",
+      "fields": "ids (clip ids), frames (timeline frames; a frame at a clip edge or inside no named clip is skipped)",
+      "does": "Splits the named clips, and their linked sound, at each frame; answers { splits }, how many were made."
+    },
+    {
+      "op": "addTranscriptCaptions",
+      "fields": "mediaId or ref, cues ([{ text, start, end, words? }] in media seconds); optional: stylePresetId, highlight ({ color } hex, lights up each word of a cue: words [{ text, start, end }])",
+      "does": "Captions every clip of a file from transcript cues; answers { insertedItemCount, ids }."
+    },
+    {
+      "op": "placeAudio",
+      "fields": "mediaId or ref (an audio file); optional: from (timeline frame, default 0), durationInFrames (up to the file length), volumeDb (dB), fadeOutSeconds, newTrack (true for a new track), label",
+      "does": "Puts an audio file on a free audio track, or a new one below; answers { id, trackId, from, durationInFrames }."
+    },
+    {
+      "op": "placeMedia",
+      "fields": "mediaId or ref, from (timeline frame); optional: durationInFrames, sourceStartSeconds, trackId or newTrack (above|below), syncLock, volumeDb (audio only), fadeInSeconds, fadeOutSeconds, fit (cover|contain), label",
+      "does": "Places an image, a video without its sound, or an audio file at a frame; answers { id, trackId, from, durationInFrames }."
+    },
+    {
+      "op": "fitItem",
+      "fields": "id (item id), durationInFrames (new length in frames); optional: fadeOutSeconds",
+      "does": "Trims or extends an item to a length (up to its media) and resets its fade-out if given; answers { id, durationInFrames }."
+    },
+    {
+      "op": "replaceMedia",
+      "fields": "fromMediaId (the file the clips use now), toMediaId or toRef (the new file)",
+      "does": "Puts another file under every clip of one, keeping their places and source ranges; answers { ids }."
+    },
+    {
+      "op": "setCanvas",
+      "fields": "width (320-7680 px), height (240-4320 px); both rounded to even",
+      "does": "Sets the frame size of the project; answers { width, height }."
+    },
+    {
+      "op": "addMarkers",
+      "fields": "markers ([{ frame, label?, color? }]; frame is a timeline frame, color a hex such as #FFB020)",
+      "does": "Adds timeline markers; answers { ids }."
+    },
+    {
+      "op": "removeMarkers",
+      "fields": "ids (marker ids), or all: true",
+      "does": "Removes the named markers, or every marker; answers { removed }."
+    },
+    {
+      "op": "createSequence",
+      "fields": "name, pieces ([{ mediaId or ref, sourceStart, sourceEnd (seconds), transform? { x, y, width, height } (px, x and y from the canvas center) }]); optional: width, height (px, default the project size)",
+      "does": "Adds a timeline tab with the pieces back to back; the open tab stays open; answers { sequenceId, durationInFrames }."
+    },
+    {
+      "op": "removeSequence",
+      "fields": "sequenceId",
+      "does": "Deletes a timeline tab that is not open, with any clips of it; answers { sequenceId }."
+    },
+    {
+      "op": "applyLook",
+      "fields": "mediaId or ref, look (warm, cool, vivid or bw); optional: amount (0-1, default 1)",
+      "does": "Adds a color look to every picture clip of a file; answers { effects: [{ itemId, effectId }] }."
+    },
+    {
+      "op": "removeEffects",
+      "fields": "effects ([{ itemId, effectId }])",
+      "does": "Removes the named effects from their items; answers { removed }."
+    },
+    {
+      "op": "blurItems",
+      "fields": "ids (video or image clip ids), radius (0 to 50; 0 takes the blur off)",
+      "does": "Blurs picture clips, replacing any blur they had; answers { effects: [{ itemId, effectId }] }."
+    }
+  ]
+}

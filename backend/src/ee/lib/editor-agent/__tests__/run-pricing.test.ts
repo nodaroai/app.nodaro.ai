@@ -52,7 +52,7 @@ describe("a quote's parts priced on the server", () => {
       [
         fixed("broll", ["no-such-model", 3]),
         fixed("music", ["free", 1]),
-        { part: "choose", price: { kind: "llm", model: "m" } },
+        { part: "choose", price: { kind: "llm", model: "claude-sonnet-5.5" } },
       ],
       null,
       pricing(),
@@ -63,8 +63,38 @@ describe("a quote's parts priced on the server", () => {
       { part: "music", why: "zero_price" },
       { part: "choose", why: "video_length_unknown" },
     ])
-    const unrated = await priceQuoteParts([{ part: "read", price: { kind: "llm", model: "m" } }], 60, pricing({ llmHold: async () => Promise.reject(Object.assign(new Error("no rate"), { code: "llm_model_unpriced" })) }))
+    const unrated = await priceQuoteParts(
+      [{ part: "read", price: { kind: "llm", model: "claude-sonnet-5.5" } }],
+      60,
+      pricing({ llmHold: async () => Promise.reject(Object.assign(new Error("no rate"), { code: "llm_model_unpriced" })) }),
+    )
     expect(unrated.unpriced).toEqual([{ part: "read", why: "llm_model_unpriced" }])
+  })
+
+  it("never prices a model the LLM catalog does not know, or an effort off its list: no tier's price stands in for it", async () => {
+    const p = pricing()
+    const out = await priceQuoteParts(
+      [
+        { part: "choose", price: { kind: "llm", model: "cdn.example.com" } },
+        { part: "read", price: { kind: "llm", model: "m" } },
+        { part: "listen", price: { kind: "llm", model: "claude-sonnet-5.5", effort: "localhost" } },
+      ],
+      600,
+      p,
+    )
+    expect(out.parts).toEqual([])
+    expect(out.unpriced).toEqual([
+      { part: "choose", why: "llm_model_unpriced" },
+      { part: "read", why: "llm_model_unpriced" },
+      { part: "listen", why: "llm_model_unpriced" },
+    ])
+    expect(p.llmHold).not.toHaveBeenCalled()
+  })
+
+  it("names a priced model call by the catalog's own id, never by the tab's spelling", async () => {
+    // An alias the catalog reads (the model's provider slug) is priced, and named by the catalog's id.
+    const out = await priceQuoteParts([{ part: "choose", price: { kind: "llm", model: "claude-sonnet-5-5", effort: "low" } }], 60, pricing())
+    expect(out.parts.map((part) => part.price)).toEqual([{ kind: "llm", model: "claude-sonnet-5.5", effort: "low" }])
   })
 
   it("the wire takes a part only priced the way its code is, and no figure", () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import sharp from "sharp"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { imageHasMetadata } from "../../../lib/image-metadata.js"
 
 // Kling 4.0 takes JPG and PNG only: KIE fails the task with "Unsupported file
@@ -107,7 +108,8 @@ describe.each(["kling-4", "kling-4-keyframes", "kling-4-flash"])("%s takes JPG a
     expect(key).toMatch(/provider-converted.*\.jpg$/)
     expect((await sharp(buf).metadata()).format).toBe("jpeg")
     expect(buf.length).toBeLessThanOrEqual(10 * 1024 * 1024)
-  }, 30_000)
+    // Encoding a 10 MB lossless picture several times is slow work: its limit scales on a slow CI host.
+  }, scaledTimeout(30_000))
 
   it("keeps a clean JPEG and a clean PNG as they are", async () => {
     serve(await solid().jpeg().toBuffer())

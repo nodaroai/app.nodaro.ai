@@ -54,10 +54,12 @@ export const isIdKey = (key: string): boolean => ID_KEY.test(key)
 /** An id as the editor writes one. */
 export const ID_SHAPE = /^[\p{L}\p{N}_.:-]{1,256}$/u
 
+/** The editor's own ids written with a colon: the server's one list (`backend/src/ee/lib/editor-agent/editor-id-shapes.ts`). */
 export const EDITOR_COLON_IDS: readonly RegExp[] = [
   /^effect:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/,
   /^pathVertex:\d{1,6}:(?:positionX|positionY|inX|inY|outX|outY)$/,
-  /^s:[\p{L}\p{N} _.-]{1,128}$/u,
+  /^project:[A-Za-z0-9_-]{1,64}:cover$/,
+  /^s:(?:(?![\uA78F\u02D1\u1427\uA4F8])[\p{L}\p{N} _-]){1,128}$/u,
 ]
 export const SCHEME = /(?:^|[^a-z0-9+.-])[a-z][a-z0-9+.-]*:(?!\s|$)/
 export const LEADING_SCRIPT_OR_DATA = /^(?:javascript|vbscript|livescript|data):/
@@ -220,7 +222,9 @@ export interface AddressInOperation {
 
 /** Whether a string at `path` (under the key `field`) of an operation of `kind` may not be posted. */
 function refusedString(text: string, kind: string, path: readonly (string | number)[], field: string | null): boolean {
-  if (field !== null && isIdKey(field) && (!ID_SHAPE.test(text) || RESERVED_NAMES.has(text))) return true
+  // An id field holds the editor's id shape, which leaves no form that loads but a scheme's colon ("track:2"); the
+  // editor never reads an id field as an address, so an id in that shape is not read for one.
+  if (field !== null && isIdKey(field)) return !ID_SHAPE.test(text) || RESERVED_NAMES.has(text)
   if (atPath(ON_VIDEO_TEXT_PATHS[kind], path)) return isLoadableOnVideo(text)
   return isLoadable(text) && !isInlineData(kind, path, text)
 }

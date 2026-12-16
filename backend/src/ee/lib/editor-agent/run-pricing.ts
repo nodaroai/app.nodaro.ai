@@ -23,12 +23,15 @@
  *    price, and so is the part. The part's jobs may hold only that model's
  *    charge id.
  *
- * A part that cannot be priced (no price set, a model with no rate, a price of
+ * A part that cannot be priced (no price set, a model with no rate or one the
+ * LLM catalog does not know, an effort off the catalog's list, a price of
  * nothing, no video length for a model call) is listed as `unpriced` with why;
- * an agent cannot start a run whose quote lists one.
+ * an agent cannot start a run whose quote lists one. A priced part names only
+ * what the server knows: its credit ids have a price, its model is the
+ * catalog's id for it.
  */
 import { z } from "zod"
-import { resolveLlmCreditId } from "@nodaro/shared/llm-models"
+import { LLM_REASONING_EFFORTS, getLlmModel, resolveLlmCreditId } from "@nodaro/shared/llm-models"
 import { LLM_STRUCTURED_SYSTEM_MAX, LLM_TEXT_INPUT_MAX } from "@nodaro/shared/models"
 import { llmMeteredPricing } from "../../../lib/config.js"
 import { RUN_PART_PRICING, QUOTABLE_PART_CODES, type QuotablePart } from "./run-parts.js"
@@ -172,6 +175,17 @@ export function llmCeilingChars(seconds: number): number {
   return Math.min(tokens, LLM_ROUTE_MAX_TOKENS) * 3
 }
 
+/**
+ * A model call's price as the catalog names it: the model's own catalog id (an alias the catalog reads is named by
+ * it), and an effort of `LLM_REASONING_EFFORTS`. Null for a model the catalog does not know or an effort off the list.
+ */
+function catalogCall(price: Extract<PartPrice, { kind: "llm" }>): Extract<PartPrice, { kind: "llm" }> | null {
+  const model = getLlmModel(price.model)
+  if (!model) return null
+  if (price.effort !== undefined && !(LLM_REASONING_EFFORTS as readonly string[]).includes(price.effort)) return null
+  return { kind: "llm", model: model.id, ...(price.effort !== undefined ? { effort: price.effort } : {}) }
+}
+
 function whyOf(err: unknown): UnpricedPart["why"] {
   const name = (err as { name?: unknown; code?: unknown } | null)?.name
   const code = (err as { code?: unknown } | null)?.code
@@ -191,18 +205,27 @@ export async function priceQuoteParts(
   for (const { part, price } of parts) {
     try {
       if (price.kind === "llm") {
+        // Only a model of the catalog, and an effort of its list: an id the catalog does not know is never priced at a
+        // tier's fallback, and what a priced part names is the catalog's own id, never the tab's words.
+        const known = catalogCall(price)
+        if (known === null) {
+          unpriced.push({ part, why: "llm_model_unpriced" })
+          continue
+        }
         if (videoSeconds === null) {
           unpriced.push({ part, why: "video_length_unknown" })
           continue
         }
-        const hold = await pricing.llmHold(price.model, price.effort, llmCeilingChars(videoSeconds))
+        const hold = await pricing.llmHold(known.model, known.effort, llmCeilingChars(videoSeconds))
         if (!(hold.credits > 0)) {
           unpriced.push({ part, why: "zero_price" })
           continue
         }
-        priced.push({ part, credits: Math.ceil(hold.credits), estimate: true, price, chargeIds: [hold.chargeId] })
+        priced.push({ part, credits: Math.ceil(hold.credits), estimate: true, price: known, chargeIds: [hold.chargeId] })
         continue
       }
+      // A credit id is priced only when it has a price (`getModelCreditBaseCost` throws for any other: no default), so a
+      // priced part names only ids the server prices.
       let credits = 0
       for (const item of price.items) credits += (await pricing.creditPrice(item.creditId)) * item.count
       if (!(credits > 0) || !Number.isFinite(credits)) {

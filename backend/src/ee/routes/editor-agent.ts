@@ -12,6 +12,7 @@ import type { CrewEntry } from "../lib/editor-agent/crew.js"
 import { EditorAgentRefusal, refusalOf, sendRefusal } from "../lib/editor-agent/errors.js"
 import { giveBackFrames } from "../lib/editor-agent/frame-budget.js"
 import { editorAgentFrames, FramesNotStoredError, storedImageCount, type FrameImages, type FrameStore } from "../lib/editor-agent/frames-store.js"
+import { SERVER_BUILT_ADDRESS_FIELDS } from "../lib/editor-agent/tab-answers.js"
 import { ADD_REQUEST_ID_PATTERN, COMMAND_ID_PATTERN, MAX_ANSWER_BYTES, MAX_FRAMES, PING_MS, RUN_COMMAND_KINDS, SECRET_PATTERN, sha256Hex } from "../lib/editor-agent/keys.js"
 import { closeEditorAgentRelay, editorAgentRelay, type FramesAsked, type Relay, type TabReply } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
@@ -237,7 +238,7 @@ const RUN_KINDS: ReadonlySet<string> = new Set(RUN_COMMAND_KINDS)
  * never taken from the tab's own `result`, so an address or an image the agent
  * is shown is always one this server checked and stored.
  */
-const STORED_FRAME_KEYS = ["urls", "sheetUrl", "expiresAt", "image"] as const
+const STORED_FRAME_KEYS = SERVER_BUILT_ADDRESS_FIELDS.frames
 
 /** A key as letters only, any case: `sheetUrl`, `sheet_url` and `SheetURL` are one key to an agent's tools. */
 const keyLetters = (key: string): string => key.replace(/[^a-z0-9]/gi, "").toLowerCase()
