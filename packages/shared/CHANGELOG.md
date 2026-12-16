@@ -1,5 +1,24 @@
 # @nodaro/shared
 
+## 3.90.0
+
+### Minor Changes
+
+- 86ce9c1: LLM catalog: three GPT models are retired by their provider.
+
+  - `gpt-5.4` and `gpt-5.5` are now answered by GPT-6.1 Sol. They leave every model picker and advertised list but stay in `LLM_MODEL_IDS`, so saved nodes and API calls naming them keep running. Their entries now describe GPT-6.1 Sol's call: its endpoint (`kieSlugOrModel: "gpt-6-1-sol"`, `kieServedAs: "gpt-6.1-sol"`), its Effort levels (`low` to `max`), reasoning on by default, no temperature, its output caps and its structured-output handling. A saved `none` effort (GPT-5.5 offered it) now runs at Auto, as it does on GPT-6.1 Sol, and the model still reasons there. GPT-5.4 gains `xhigh` and `max`.
+  - `gpt-6-luna` is retired and nothing answers it. It stays in `LLM_MODEL_IDS`, so a request naming it is refused with a clear sentence ("GPT-6 Luna was retired by its provider. Pick another model.") rather than a validation error.
+
+  New: `LlmModelDef.noLongerServed` (only together with `retired`) marks a model nothing serves any more. `isLlmModelNoLongerServed(id)` tells whether an id names one, and `llmNoLongerServedMessage(id)` returns its refusal sentence, built from the model's display name.
+
+- 9320be3: Smart Video Analysis quotes each started second. Use buildVideoAnalysisCreditId with the source duration and request that identifier through modelCosts. Other analysis tiers retain their duration buckets.
+- cd68c88: `VideoMaskRequest` (`POST /v1/video-mask`, `media.videoMask()`) takes two optional fields, both for the `sam-3.1` model only (`VIDEO_MASK_OBJECT_PROVIDERS`, `videoMaskTakesObjectFields`; with `sam-3` either is a 400): `objectMasks: true` keeps each subject's own mask beside the mask video — the job's output then carries `objects` (`VideoMaskObjectInfo[]`) and `objectMasksUrl`, a gzipped JSON file described by `VideoMaskObjectMasksFile`, or `objectMasks: "unavailable"` when the model answered without them — and `maxObjects` (`VIDEO_MASK_LIMITS.MAX_OBJECTS_MIN`–`MAX_OBJECTS_MAX`, 1–128) sets the most subjects the model follows in one request. Left out, a request and its output are exactly as before. `media.videoMask()` documents both.
+- 67215f3: Video Remake: a third engine, `"nodaro-wave"` (Nodaro Wave), joins `NODARO_MOTION_ENGINES` and `CAST_SWAP_ENGINES`, with its name, its sizes (480p, 720p and 1080p, no draft) and an entry in every per-engine table. A deployment offers it only where it has switched it on.
+
+  Per-run choices beside an engine now live in one table, `VIDEO_REMAKE_CHOICES`: the two Flash choices and `"nodaro-wave-prime"` (Nodaro Wave Prime), each with its engine, its kind (`VIDEO_REMAKE_CHOICE_KINDS`: `"flash"` or `"prime"`), its name, its sizes and its limits. Read it with `VIDEO_REMAKE_CHOICE_IDS`, `videoRemakeChoiceFrom`, `videoRemakeChoiceOf`, `videoRemakeChoicesOf` and `nodaroMotionEngineOfChoice` (types `VideoRemakeChoice`, `VideoRemakeChoiceId`, `VideoRemakeChoiceKind`). A choice is still never read as an engine by `castSwapEngineFrom`; `castSwapEngineOfRun` answers the engine of any choice.
+
+  Every Flash export keeps its value. `videoRemakeFlashEngineOf` changes: its argument is now typed as the engines that have a Flash choice (`"nodaro-prism"` and `"nodaro-pulse"`), since Nodaro Wave has none, and it answers each of those as before. A call that passes it anything else without the type (Nodaro Wave, an unknown id) now answers `undefined`, where it used to answer `"nodaro-prism-flash"` for every value but `"nodaro-pulse"`. Ask `videoRemakeChoicesOf(engine)` for the choices of any engine. `castSwapEngineHasDraft` answers `false` for an id that is no engine, as before. `NODARO_MOTION_LEGACY_ENGINE_OF` has no key for Nodaro Wave, which never had another id, and `NODARO_MOTION_EARLIER_ENGINES_OF` lists none for it.
+
 ## 3.89.0
 
 ### Minor Changes
