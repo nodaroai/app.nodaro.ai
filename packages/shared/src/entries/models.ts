@@ -400,8 +400,16 @@ export {
   videoRemakeFlashEngineFrom,
   nodaroMotionEngineOfFlash,
   castSwapEngineOfRun,
+  VIDEO_REMAKE_CHOICE_KINDS,
+  VIDEO_REMAKE_CHOICES,
+  VIDEO_REMAKE_CHOICE_IDS,
+  videoRemakeChoiceFrom,
+  videoRemakeChoiceOf,
+  videoRemakeChoicesOf,
+  nodaroMotionEngineOfChoice,
 } from "../cast-swap-limits.js"
 export type { CastSwapEngine, CastSwapFaceMaskTarget, CastSwapKlingLength, CastSwapStyle, NodaroMotionEngine, NodaroMotionLegacyEngine, VideoRemakeFlashEngine } from "../cast-swap-limits.js"
+export type { VideoRemakeChoiceKind, VideoRemakeChoice, VideoRemakeChoiceId } from "../cast-swap-limits.js"
 export type {
   ImageAspectRatio,
   ImageResolution,

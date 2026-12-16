@@ -13,6 +13,7 @@ import { useId } from "react"
 import { Input } from "@/components/ui/input"
 import type { CastSwapFaultSeverity } from "@/lib/api"
 import type { RemakeEngine } from "@/ee/lib/remake-faults-api"
+import { ENGINE_GROUPS, engineLabel } from "../motion-price-check/format"
 
 export interface RemakeFaultFilters {
   fromDay: string
@@ -36,8 +37,7 @@ const SEVERITIES: readonly Option<RemakeFaultFilters["severity"]>[] = [
 ]
 const ENGINES: readonly Option<RemakeFaultFilters["engine"]>[] = [
   { value: "all", label: "All engines" },
-  { value: "prism", label: "Prism" },
-  { value: "pulse", label: "Pulse" },
+  ...ENGINE_GROUPS.map((engine) => ({ value: engine, label: engineLabel(engine) })),
 ]
 
 const FIELD = "flex min-w-0 flex-col gap-1"

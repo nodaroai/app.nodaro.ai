@@ -150,14 +150,21 @@ import {
   CAST_SWAP_ENGINE_WHEN_OMITTED,
   CAST_SWAP_STYLES,
   NODARO_MOTION_ENGINES,
+  NODARO_MOTION_ENGINE_NAMES,
+  VIDEO_REMAKE_CHOICE_IDS,
   castSwapEngineFrom,
+  castSwapEngineOfRun,
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
-  nodaroMotionEngineOfFlash,
+  videoRemakeChoiceFrom,
+  videoRemakeChoiceOf,
+  videoRemakeChoicesOf,
   videoRemakeFlashEngineFrom,
-  VIDEO_REMAKE_FLASH_ENGINES,
   VIDEO_REMAKE_FLASH_ENGINE_NAMES,
   type NodaroMotionEngine,
+  type VideoRemakeChoice,
+  type VideoRemakeChoiceId,
+  type VideoRemakeChoiceKind,
   type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
 import type { McpSession } from "../session.js"
@@ -170,8 +177,9 @@ import { registerTask } from "../tasks.js"
 import { isRouterNotFound } from "./_studio-helpers.js"
 import {
   castSwapLengthKey,
-  loadedEngineRuns,
   loadedEngineTakesArtStyle,
+  offeredVideoRemakeChoices,
+  offeredVideoRemakeEngines,
   loadedEngineTakesCustomStyle,
   loadedEngineTakesPlanRoles,
   loadedEngineTakesPlanRolesPreviz,
@@ -184,7 +192,7 @@ import { amountsNote, amountWord, statedAmount, statedAmountRecord, unitFields }
 import { statedName } from "../deployment-name.js"
 import { checkIntentArg, intentMismatchSentence, runIntentArg, videoRemakeIntentMismatch } from "./_video-remake-intent.js"
 import { VIDEO_REMAKE_DELIVERED_SIZES, deliveredSizeLabel, deliveredSizeOfQuote, type VideoRemakeDeliveredSize } from "../../video-remake-delivered-resolution.js"
-import { videoRemakeResolutionArg, videoRemakeResolutionSentence, type VideoRemakeSizesHere } from "../video-remake-sizes.js"
+import { videoRemakeOfferedOf, videoRemakeResolutionArg, videoRemakeResolutionSentence, type VideoRemakeSizesHere } from "../video-remake-sizes.js"
 import { loadedEngineLongClips, loadedEngineTakesPortion } from "../../video-remake-portion.js"
 import { VIDEO_REMAKE_QUALITIES, qualityQuoteOf } from "../../video-remake-quality.js"
 
@@ -287,20 +295,101 @@ interface CastSwapQuote {
   settlesLower: boolean
 }
 
+/** Every id `engine` takes: each engine's public id and each choice's, whatever this deployment offers (the call refuses one it does not). */
+const ENGINE_ARG_IDS = [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_CHOICE_IDS] as [NodaroMotionEngine | VideoRemakeChoiceId, ...(NodaroMotionEngine | VideoRemakeChoiceId)[]]
+
+/**
+ * The engines and choices the `engine` argument names here: each engine offered, and its choices (a Flash choice
+ * wherever its engine is offered, its own offer being the route's, refused flash_not_offered; every other choice
+ * only where it is offered here). What its description words and what its enum lists.
+ */
+function engineArgOffered(here: VideoRemakeSizesHere | undefined): { engines: readonly NodaroMotionEngine[]; choices: readonly VideoRemakeChoice[] } {
+  const offered = videoRemakeOfferedOf(here)
+  const choices = offered.engines
+    .flatMap((engine) => videoRemakeChoicesOf(engine))
+    .filter((choice) => choice.kind === "flash" || offered.choices.includes(choice.id))
+  return { engines: offered.engines, choices }
+}
+
 /**
  * `engine` as the tool takes it: a public id, or (still accepted from an older
  * client, never listed) an earlier public id or an internal one, read as the
- * public id it names.
+ * public id it names. A choice (`VIDEO_REMAKE_CHOICES`) as it is.
+ *
+ * It LISTS only the ids named here (`engineArgOffered`, in `ENGINE_ARG_IDS`' order), so a deployment that does not
+ * offer an engine lists what it listed before it; the generated docs, built without an engine package, list the ids
+ * offered wherever their package declares them. It TAKES every id, so a call naming one not offered here reaches the
+ * tool and gets this deployment's refusal (503 engine_unavailable, naming it by its public name), never a schema error.
  */
-export const castSwapEngineArg = z.preprocess(
-  (v) => {
-    // A Flash choice as it is (never read as its engine); every other id as the public id it names.
-    if (videoRemakeFlashEngineFrom(v)) return v
-    const engine = castSwapEngineFrom(v)
-    return engine ? nodaroMotionEngineOf(engine) : v
+export function castSwapEngineArg(here: VideoRemakeSizesHere | undefined) {
+  const named = engineArgOffered(here)
+  const listed = ENGINE_ARG_IDS.filter((id) => (named.engines as readonly string[]).includes(id) || named.choices.some((choice) => choice.id === id))
+  return z.preprocess(
+    (v) => {
+      // A choice as it is (never read as its engine); every other id as the public id it names.
+      if (videoRemakeChoiceFrom(v)) return v
+      const engine = castSwapEngineFrom(v)
+      return engine ? nodaroMotionEngineOf(engine) : v
+    },
+    // The listed ids replace the enum in the tool's JSON Schema (zod metadata); the parse still takes every id.
+    z.enum(ENGINE_ARG_IDS).meta({ enum: listed }),
+  )
+}
+
+/** What each engine is beside the others, as `video_remake`'s description names it. Typed over every engine. */
+const ENGINE_WORDS: { readonly [engine in NodaroMotionEngine]: string } = {
+  "nodaro-prism": "the default",
+  "nodaro-pulse": "no draft",
+  "nodaro-wave": "no draft, no art style",
+}
+
+/** What each engine other than the default lacks, as the `engine` argument names it. Typed over every engine. */
+const ENGINE_ARG_WORDS: { readonly [engine in NodaroMotionEngine]: string } = {
+  "nodaro-prism": "",
+  "nodaro-pulse": "no draft, no Full Quality",
+  "nodaro-wave": "no draft, no Full Quality, no art style or Flex",
+}
+
+/** "a", "a and b", "a, b and c". */
+const andList = (items: readonly string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`)
+/** "a", "a or b", "a, b or c". */
+const orList = (items: readonly string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`)
+
+/** A choice's own limits, from its row ("at most 10 images"). */
+const choiceLimits = (choice: VideoRemakeChoice): string =>
+  "maxImages" in choice ? `at most ${choice.maxImages} images` : "maxSec" in choice ? `at most ${choice.maxSec} s` : ""
+
+/**
+ * How the `engine` argument words the choices of each kind: what a kind IS beside its engine (`flash`: faster, at a
+ * lower price; `prime`: faster, at its own price), never more than that. Typed over every kind.
+ */
+const CHOICE_KIND_WORDS: { readonly [kind in VideoRemakeChoiceKind]: (choices: readonly VideoRemakeChoice[]) => string } = {
+  flash: (choices) => {
+    const named = choices.map((choice) => `"${choice.id}"${choiceLimits(choice) ? ` (${choiceLimits(choice)})` : ""}`)
+    return ` Where offered, at a lower price (else flash_not_offered): ${andList(named)}; ${choices.length > 1 ? "neither has a" : "it has no"} draft or Full Quality.`
   },
-  z.enum([...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_FLASH_ENGINES]),
-)
+  prime: (choices) => {
+    const named = choices.map((choice) => `"${choice.id}" (${choice.name}${choiceLimits(choice) ? `; ${choiceLimits(choice)}` : ""}): ${orList(choice.resolutions)}`)
+    return ` Faster, at ${choices.length > 1 ? "their" : "its"} own price: ${andList(named)}; no draft or Full Quality.`
+  },
+}
+
+/** The description's sentence on `engine`: the engines offered here, each by its name. */
+function engineSentence(here: VideoRemakeSizesHere | undefined): string {
+  const engines = videoRemakeOfferedOf(here).engines
+  return `engine picks the engine: ${orList(engines.map((engine) => `"${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}${engine === "nodaro-prism" ? ", " : "; "}${ENGINE_WORDS[engine]})`))}`
+}
+
+/** The `engine` argument's description: the engines offered here, then their choices offered here, by kind. */
+function engineArgDescription(here: VideoRemakeSizesHere | undefined): string {
+  const { engines: offered, choices } = engineArgOffered(here)
+  const engines = offered.filter((engine) => engine !== "nodaro-prism")
+  const others = engines.map((engine) => ` "${engine}" (${NODARO_MOTION_ENGINE_NAMES[engine]}): ${ENGINE_ARG_WORDS[engine]}.`).join("")
+  const kinds = [...new Set(choices.map((choice) => choice.kind))]
+  const byKind = kinds.map((kind) => CHOICE_KIND_WORDS[kind](choices.filter((choice) => choice.kind === kind))).join("")
+  const flash = choices.filter((choice) => choice.kind === "flash").length
+  return `Default "nodaro-prism" (Nodaro Prism).${others}${byKind}${flash === 0 ? "" : flash > 1 ? " Their sizes: see resolution." : " Its sizes: see resolution."}`
+}
 
 /** The longest custom style a run takes, in characters (the engine's own limit; the route refuses past it). */
 export const CUSTOM_STYLE_MAX_CHARS = 600
@@ -555,7 +644,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         "That returns a job id: poll it with wait_for_job. `preview: true` renders 4 s first, a cheaper check of the look. " +
         "Where offered, portion_start + portion_sec run a part of the clip (a source up to 10 min), priced by its length. " +
         "Where offered, a whole clip over 30 s (nodaro-prism, precise) runs in parts and may complete with only the first ones (outputData.partial: say so). " +
-        `engine picks the engine: "nodaro-prism" (Nodaro Prism, the default) or "nodaro-pulse" (Nodaro Pulse; no draft); ${videoRemakeResolutionSentence(videoRemakeSizes)}. ` +
+        `${engineSentence(videoRemakeSizes)}; ${videoRemakeResolutionSentence(videoRemakeSizes)}. ` +
         "Image and video URLs must be http(s): upload local files with the upload tools first." +
         (recastOffered(session) ? ` ${RECAST_POINTER}` : "") +
         amountsNote(),
@@ -639,11 +728,9 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
           .positive()
           .optional()
           .describe("The part's length in seconds; priced by it."),
-        engine: castSwapEngineArg
+        engine: castSwapEngineArg(videoRemakeSizes)
           .optional()
-          .describe(
-            'Default "nodaro-prism" (Nodaro Prism). "nodaro-pulse" (Nodaro Pulse): no draft, no Full Quality. Where offered, at a lower price (else flash_not_offered): "nodaro-prism-flash" (at most 10 images) and "nodaro-pulse-flash" (at most 20 s); neither has a draft or Full Quality. Their sizes: see resolution.',
-          ),
+          .describe(engineArgDescription(videoRemakeSizes)),
         style: z
           .enum(CAST_SWAP_STYLES)
           .optional()
@@ -697,20 +784,21 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
-      // A Flash choice: sent as it is (the route admits it only where offered: flash_not_offered otherwise); every
-      // rule here reads its engine.
-      const flash = videoRemakeFlashEngineFrom(args.engine)
+      // A choice: sent as it is (a Flash choice the route admits only where offered: flash_not_offered otherwise);
+      // every rule here reads its engine.
+      const choice = videoRemakeChoiceFrom(args.engine)
       // The internal id: what every Cast Swap engine takes on the wire (an older one knows no other).
-      const engine = flash !== undefined ? castSwapEngineFrom(nodaroMotionEngineOfFlash(flash)) : args.engine !== undefined ? castSwapEngineFrom(args.engine) : undefined
-      // An engine that predates the choice drops an `engine` it does not know and runs Prism:
-      // never send it a body that names another engine (quote or run).
-      if (engine !== undefined && !loadedEngineRuns(engine)) {
-        return errorResult(
-          503,
-          JSON.stringify({
-            error: { code: "engine_unavailable", message: `${nodaroMotionEngineName(engine)} is not available on this deployment yet.` },
-          }),
-        )
+      const engine = choice !== undefined ? castSwapEngineOfRun(choice) : args.engine !== undefined ? castSwapEngineFrom(args.engine) : undefined
+      // Only what this deployment offers (an engine that predates the choice drops an `engine` it does not know and
+      // runs Prism): never send a body that names another engine or choice (quote or run).
+      const unavailable = (name: string) =>
+        errorResult(503, JSON.stringify({ error: { code: "engine_unavailable", message: `${name} is not available on this deployment yet.` } }))
+      if (engine !== undefined && !(await offeredVideoRemakeEngines()).includes(nodaroMotionEngineOf(engine))) {
+        return unavailable(nodaroMotionEngineName(engine))
+      }
+      // A choice other than Flash (which keeps its own refusal at the route): refused here where it is not offered.
+      if (choice !== undefined && videoRemakeChoiceOf(choice).kind !== "flash" && !(await offeredVideoRemakeChoices()).includes(choice)) {
+        return unavailable(videoRemakeChoiceOf(choice).name)
       }
       // `direction` is the REST field, not this tool's: the loose schema lets it through, and dropping it
       // would charge for a run without the style asked for. Refused, pointing at `art_style`.
@@ -831,7 +919,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         // Sent as given (both or one: the route refuses an incomplete part, `portion_incomplete`).
         ...(args.portion_start !== undefined ? { portionStart: args.portion_start } : {}),
         ...(args.portion_sec !== undefined ? { portionSec: args.portion_sec } : {}),
-        ...(flash !== undefined ? { engine: flash } : engine !== undefined ? { engine } : {}),
+        ...(choice !== undefined ? { engine: choice } : engine !== undefined ? { engine } : {}),
         ...(args.style !== undefined ? { style: args.style } : {}),
         // The art style's id alone, never another `direction` key; when one applies is the route's to say.
         ...(args.art_style !== undefined ? { direction: { style: args.art_style } } : {}),

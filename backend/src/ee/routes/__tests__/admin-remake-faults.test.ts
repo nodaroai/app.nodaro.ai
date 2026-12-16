@@ -118,6 +118,19 @@ describe("GET /v1/admin/remake-faults", () => {
     })
   })
 
+  it("filters by each engine group, Wave included", async () => {
+    for (const engine of ["prism", "pulse", "wave"]) {
+      state.rpc.mockClear()
+      expect((await get({ from: FROM, to: TO, engine })).statusCode).toBe(200)
+      expect(listCall()).toMatchObject({ p_engine: engine })
+    }
+  })
+
+  it("answers a Wave run's group as it is, never as Prism", async () => {
+    state.rpc.mockResolvedValue({ data: { total: 1, rows: [row({ engine: "wave" })], kinds: [] }, error: null })
+    expect((await get({ from: FROM, to: TO })).json().data.runs[0].engine).toBe("wave")
+  })
+
   it("takes any kind (an open vocabulary), trimmed", async () => {
     await get({ from: FROM, to: TO, kind: "  some_future_kind " })
     expect(listCall()).toMatchObject({ p_kind: "some_future_kind" })

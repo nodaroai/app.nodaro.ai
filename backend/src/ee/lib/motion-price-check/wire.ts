@@ -11,11 +11,38 @@
  * a figure that is not there is null, never 0 — a run still in flight has no
  * difference yet, and a totals group with no settled run sums to nothing.
  */
-import { CREDIT_BASE_USD } from "@nodaro/shared/models"
+import { CREDIT_BASE_USD, type CastSwapEngine } from "@nodaro/shared/models"
 import { QUOTED_EXTRAS, readExtrasRecord, readQuoteRecord, readReuseRecord, type QuoteRecord, type QuotedExtra } from "./records.js"
 import { quoteLineOf, reusedOf, stepOf, type StepIdentity } from "./steps.js"
 
-export type MotionEngine = "prism" | "pulse"
+/**
+ * The engine groups a Video Remake run is filed under, as the database's
+ * `public.admin_motion_engine` answers them (migration 963): the price check's
+ * engine filter and totals and the Remake faults' engine filter read the same
+ * three. A run that names no engine, or one the function does not know, is
+ * filed under Prism.
+ */
+export const MOTION_ENGINES = ["prism", "pulse", "wave"] as const
+
+export type MotionEngine = (typeof MOTION_ENGINES)[number]
+
+/**
+ * The group each internal engine's runs are filed under (a choice's run, its
+ * engine's): typed over the engine list, so a new engine does not compile
+ * until it names its group. Held to the database's function by the cases in
+ * supabase/tests/fixtures/motion-engine-cases.json
+ * (backend/src/lib/__tests__/motion-price-run-cases.test.ts).
+ */
+export const MOTION_ENGINE_OF: Readonly<Record<CastSwapEngine, MotionEngine>> = {
+  "seedance-2-5": "prism",
+  "kling-4": "pulse",
+  happywan: "wave",
+}
+
+/** A row's group as the wire names it: one of the groups as the database answered it, else Prism (the function's own default). */
+export function motionEngineOf(value: unknown): MotionEngine {
+  return MOTION_ENGINES.find((engine) => engine === value) ?? "prism"
+}
 export type MotionStyle = "precise" | "flex"
 export type MotionKind = "trend" | "hand"
 export type MotionSort = "margin_usd" | "margin_pct" | "paid_usd" | "taken" | "created_at"
@@ -180,7 +207,7 @@ export function runOfRow(row: Record<string, unknown>): MotionPriceRun {
     draftJobId: str(row.draft_job_id),
     kind: row.kind === "trend" ? "trend" : "hand",
     trendName: str(row.trend_name),
-    engine: row.engine === "pulse" ? "pulse" : "prism",
+    engine: motionEngineOf(row.engine),
     style: row.style === "flex" ? "flex" : "precise",
     resolution: str(row.resolution),
     deliveredResolution: str(row.delivered_resolution),

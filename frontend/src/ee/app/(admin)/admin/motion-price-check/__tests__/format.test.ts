@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from "vitest"
 import {
+  ENGINE_GROUPS,
   MAX_RANGE_DAYS,
   defaultRange,
   engineLabel,
@@ -55,6 +56,9 @@ describe("Motion price check — figures", () => {
   it("names engines, styles and resolutions; a draft's resolution says so", () => {
     expect(engineLabel("prism")).toBe("Prism")
     expect(engineLabel("pulse")).toBe("Pulse")
+    expect(engineLabel("wave")).toBe("Wave")
+    // The filters offer every group the wire knows (the server's MOTION_ENGINES), in its order.
+    expect(ENGINE_GROUPS).toEqual(["prism", "pulse", "wave"])
     expect(styleLabel("flex")).toBe("Flex")
     expect(styleLabel("precise")).toBe("Precise")
     // A name the page does not know reads as it came, never through a prototype.

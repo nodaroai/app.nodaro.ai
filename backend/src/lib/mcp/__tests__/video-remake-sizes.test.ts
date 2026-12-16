@@ -33,7 +33,10 @@ const DELIVERED = {
   "nodaro-prism-flash": [{ size: "720p", from: "480p", native: true }, { size: "1080p", from: "720p" }],
   "nodaro-pulse-flash": [{ size: "720p", native: true }, { size: "1080p", from: "720p" }],
 }
-const TAKES = { upscaleChoice: true, preciseUpscale: true, deliveredResolution: true, deliveredResolutions: DELIVERED }
+// A package that runs both engines (one that does not run an engine leaves it out of every text).
+/** What that package offers: both engines, no choice (it runs none). */
+const BOTH = { engines: ["nodaro-prism", "nodaro-pulse"], choices: [] }
+const TAKES = { engines: ["nodaro-prism", "nodaro-pulse"], upscaleChoice: true, preciseUpscale: true, deliveredResolution: true, deliveredResolutions: DELIVERED }
 
 beforeEach(() => {
   Object.assign(h, { cloud: true, preciseUpscale: null, failed: false, throws: false, reads: 0, topazDisabled: false })
@@ -46,6 +49,7 @@ describe("resolveVideoRemakeSizes", () => {
     expect(await resolveVideoRemakeSizes()).toEqual({
       kind: "delivered",
       resolutions: { "nodaro-prism": ["720p", "1080p", "4k"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash": ["720p", "1080p"], "nodaro-pulse-flash": ["720p", "1080p"] },
+      offered: BOTH,
     })
     expect(h.reads).toBe(1)
   })
@@ -59,23 +63,24 @@ describe("resolveVideoRemakeSizes", () => {
 
   it("is the engine's own sizes where the engine does not deliver resolutions, reading no settings", async () => {
     setPluginSupports({ castSwap: { ...TAKES, deliveredResolution: false } } as never)
-    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "engine" })
+    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "engine", offered: BOTH })
     _resetPluginSupportsForTests()
-    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "engine" })
+    // No engine package: Nodaro Prism alone runs (and is named).
+    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "engine", offered: { engines: ["nodaro-prism"], choices: [] } })
     expect(h.reads).toBe(0)
   })
 
   it("is unread where the settings cannot be read, and never throws", async () => {
     setPluginSupports({ castSwap: TAKES } as never)
     h.failed = true
-    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "unread" })
+    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "unread", offered: BOTH })
     h.failed = false
     h.throws = true
-    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "unread" })
+    expect(await resolveVideoRemakeSizes()).toEqual({ kind: "unread", offered: BOTH })
   })
 
   it("reads no settings where no Prism-family step is declared", async () => {
-    setPluginSupports({ castSwap: { deliveredResolution: true, deliveredResolutions: { "nodaro-pulse": DELIVERED["nodaro-pulse"] } } } as never)
+    setPluginSupports({ castSwap: { engines: TAKES.engines, deliveredResolution: true, deliveredResolutions: { "nodaro-pulse": DELIVERED["nodaro-pulse"] } } } as never)
     const here = await resolveVideoRemakeSizes()
     expect(here).toMatchObject({ kind: "delivered", resolutions: { "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism": ["480p", "720p", "1080p"] } })
     expect(h.reads).toBe(0)
@@ -89,7 +94,8 @@ describe("resolveVideoRemakeSizes", () => {
 })
 
 describe("the words", () => {
-  const all = { kind: "delivered" as const, resolutions: { "nodaro-prism": ["720p", "1080p", "4k"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash": ["720p", "1080p"], "nodaro-pulse-flash": ["720p", "1080p"] } } as Parameters<typeof videoRemakeResolutionArg>[0]
+  const ALL_SIZES = { "nodaro-prism": ["720p", "1080p", "4k"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash": ["720p", "1080p"], "nodaro-pulse-flash": ["720p", "1080p"] }
+  const all = { kind: "delivered" as const, resolutions: ALL_SIZES } as Parameters<typeof videoRemakeResolutionArg>[0]
   const noFourK = { kind: "delivered" as const, resolutions: { "nodaro-prism": ["720p", "1080p"], "nodaro-pulse": ["720p", "1080p"], "nodaro-prism-flash": ["720p"], "nodaro-pulse-flash": ["720p"] } } as Parameters<typeof videoRemakeResolutionArg>[0]
 
   it("names the choices, explains configurable defaults and describes a refused size", () => {
@@ -120,8 +126,24 @@ describe("the words", () => {
     }
   })
 
-  it("the shape tells every answer apart", () => {
-    const shapes = [all, noFourK, { kind: "engine" as const }, { kind: "unread" as const }, undefined].map((here) => JSON.stringify(videoRemakeSizesShape(here)))
+  it("name Nodaro Wave's sizes only where it is offered here", () => {
+    const withWave = { kind: "delivered" as const, resolutions: { ...ALL_SIZES, "nodaro-wave": ["480p", "720p", "1080p"] } } as Parameters<typeof videoRemakeResolutionArg>[0]
+    // Unresolved, or resolved without it: never named.
+    expect(videoRemakeResolutionArg(withWave)).not.toContain("nodaro-wave")
+    expect(videoRemakeResolutionArg({ kind: "engine" })).not.toContain("nodaro-wave")
+    const offered = { engines: ["nodaro-prism", "nodaro-pulse", "nodaro-wave"], choices: ["nodaro-prism-flash", "nodaro-pulse-flash", "nodaro-wave-prime"] } as const
+    expect(videoRemakeResolutionArg({ ...withWave!, offered })).toContain('nodaro-wave: "480p", "720p" or "1080p"')
+    expect(videoRemakeResolutionArg({ kind: "engine", offered })).toContain('nodaro-wave: "480p" (default), "720p" or "1080p"')
+    // Offered without Nodaro Pulse: Pulse and its Flash choice are named nowhere.
+    const prismOnly = { engines: ["nodaro-prism"], choices: ["nodaro-prism-flash"] } as const
+    expect(videoRemakeResolutionArg({ ...all!, offered: prismOnly })).not.toContain("pulse")
+  })
+
+  it("the shape tells every answer apart, what is offered included", () => {
+    const offered = { engines: ["nodaro-prism", "nodaro-pulse", "nodaro-wave"], choices: [] } as const
+    const shapes = [all, noFourK, { kind: "engine" as const }, { kind: "unread" as const }, undefined, { ...all!, offered }, { kind: "engine" as const, offered }].map((here) =>
+      JSON.stringify(videoRemakeSizesShape(here)),
+    )
     expect(new Set(shapes).size).toBe(shapes.length)
   })
 })

@@ -76,7 +76,8 @@
 // (PUT /v1/admin/video-remake/shot-list-fps). Under Prism, its Precise upscale
 // (PreciseUpscaleSection.tsx, use-precise-upscale-section.tsx).
 // Save sends each setting that changed, whole; runs pick them up within a
-// minute.
+// minute. Every engine listed is shown, whatever this environment runs (EngineRunsNote.tsx says where one is not
+// run); "Offered in" (OfferedInSection.tsx) is saved on its own, apart from the stored sets.
 //
 // Below it, the engine prompt per engine and style (PromptPartsTabs.tsx),
 // saved on its own.
@@ -93,7 +94,6 @@ import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { hasAdmin } from "@/lib/edition"
-import type { AdminTrendEngine } from "@/lib/api"
 import { useEngineEnvironments, useNodaroMotionMasking, useSaveNodaroMotionMasking } from "@/ee/hooks/queries/use-admin-queries"
 import { useNodaroMotionMotion, useSaveNodaroMotionMotion } from "@/ee/hooks/queries/use-nodaro-motion-motion"
 import { useNodaroMotionPulseAudio, useSaveNodaroMotionPulseAudio } from "@/ee/hooks/queries/use-nodaro-motion-pulse-audio"
@@ -142,6 +142,9 @@ import {
 } from "../trends/clip-preparation"
 import { motionIssues, motionToSaved, toSaved } from "./model"
 import { PromptPartsTabs } from "./components/PromptPartsTabs"
+import { OfferedInSection } from "./components/OfferedInSection"
+import { EngineRunsNote } from "./components/EngineRunsNote"
+import { INTERNAL_ENGINE_NAMES } from "./engine-names"
 import { MotionColumn } from "./components/MotionColumn"
 import { StepsColumn, stepsToSaved } from "./components/StepsColumn"
 import { StyleChoiceSelect, styleToSaved } from "./components/StyleChoiceSelect"
@@ -180,12 +183,6 @@ import {
   type MotionSettingsBinding,
   type MotionSettingsBindings,
 } from "./settings-sections"
-
-/** The model each engine runs on, shown to admins beside the public name. */
-const INTERNAL_NAMES: Readonly<Record<AdminTrendEngine, string>> = {
-  "seedance-2-5": "Seedance 2.5",
-  "kling-4": "Kling 4",
-}
 
 /** Said under the Pulse audio select when this environment's engine does not take it yet. */
 const PULSE_AUDIO_UNSUPPORTED = "This environment's engine does not take it yet: its runs deliver the original audio."
@@ -567,6 +564,7 @@ export default function AdminNodaroMotionPage() {
       {previz.node}
       {shotLock.node}
       {shotListFps.node}
+      <OfferedInSection />
       {flashOffer.node}
       {defaults.node}
 
@@ -590,8 +588,9 @@ export default function AdminNodaroMotionPage() {
             {data.engines.map((engine) => (
               <section key={engine.id} aria-labelledby={`engine-${engine.id}`} className="rounded-lg border p-4">
                 <h2 id={`engine-${engine.id}`} className="mb-3 text-base font-semibold">
-                  {engine.name} <span className="font-normal text-muted-foreground">({INTERNAL_NAMES[engine.internal] ?? engine.internal})</span>
+                  {engine.name} <span className="font-normal text-muted-foreground">({INTERNAL_ENGINE_NAMES[engine.internal] ?? engine.internal})</span>
                 </h2>
+                <EngineRunsNote engine={engine.id} name={engine.name} />
                 <div role="group" aria-label={`${engine.name} Style`} className="mb-4 max-w-md">
                   {styleQuery.data ? (
                     <StyleChoiceSelect
@@ -827,7 +826,7 @@ export default function AdminNodaroMotionPage() {
         </>
       )}
       <PromptPartsTabs
-        internalNames={INTERNAL_NAMES}
+        internalNames={INTERNAL_ENGINE_NAMES}
         draft={promptParts.draft}
         onDraft={promptParts.setDraft}
         wordingDraft={wording.draft}

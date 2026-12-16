@@ -32,7 +32,8 @@
  */
 import { z } from "zod"
 import { NODARO_MOTION_ENGINES, type NodaroMotionEngine } from "@nodaro/shared/models"
-import { byEngineSchema, parseByEngine, withEarlierEngineKeys, type ByEngine, type ByEngineForPlugin } from "./nodaro-motion-engine-keys.js"
+import { refusedWhereNoFlex } from "./video-remake-defaults.js"
+import { byEngineSchema, parseByEngine, withEarlierEngineKeys, type ByEngine, type ByEngineForPlugin, type EngineEntryRefusals } from "./nodaro-motion-engine-keys.js"
 
 export const NODARO_MOTION_STYLE_KEY = "nodaro_motion_style"
 
@@ -64,21 +65,41 @@ export function forcedStyles(style: NodaroMotionStyle | null | undefined): Nodar
   return out
 }
 
-/** Whether any engine's style is forced. */
-export function anyStyleForced(style: NodaroMotionStyle | null | undefined): boolean {
-  return Object.keys(forcedStyles(style)).length > 0
+/**
+ * Per engine, why its style cannot be forced (400 `style_engine`), or null
+ * where it can (`ENGINE_RUNS_FLEX`, the one fact). Nodaro Wave runs Precise
+ * only in this stage, so there is no style to force; people choosing
+ * (`"user"`) is its only value.
+ */
+export const FORCED_STYLE_REFUSED_FOR: EngineEntryRefusals = refusedWhereNoFlex((name) => `${name} runs Precise only for now, so its style cannot be forced.`)
+
+/**
+ * The forced styles that are read: `forcedStyles` without an engine whose
+ * style cannot be forced (`FORCED_STYLE_REFUSED_FOR`), which people choose
+ * whatever the setting holds. A new object.
+ */
+function readForcedStyles(style: NodaroMotionStyle | null | undefined): NodaroMotionStyle {
+  const out = forcedStyles(style)
+  for (const engine of NODARO_MOTION_ENGINES) if (FORCED_STYLE_REFUSED_FOR[engine] !== null) delete out[engine]
+  return out
 }
 
-/** Every engine's choice, `"user"` where none is forced (a new object). */
+/** Whether any engine's style is forced (never an engine whose style cannot be). */
+export function anyStyleForced(style: NodaroMotionStyle | null | undefined): boolean {
+  return Object.keys(readForcedStyles(style)).length > 0
+}
+
+/** Every engine's choice, `"user"` where none is forced, and on an engine whose style cannot be (a new object). */
 export function styleChoices(style: NodaroMotionStyle | null | undefined): NodaroMotionStyleChoices {
+  const forced = readForcedStyles(style)
   const out = {} as NodaroMotionStyleChoices
-  for (const engine of NODARO_MOTION_ENGINES) out[engine] = forcedStyles(style)[engine] ?? "user"
+  for (const engine of NODARO_MOTION_ENGINES) out[engine] = forced[engine] ?? "user"
   return out
 }
 
 /** TRANSITION SHIM (the 2026-10-26 rename): each forced entry also under its earlier key; null when nothing is forced. */
 export function styleForPlugin(style: NodaroMotionStyle | null | undefined): NodaroMotionStyleForPlugin | null {
-  const forced = forcedStyles(style)
+  const forced = readForcedStyles(style)
   if (Object.keys(forced).length === 0) return null
   return withEarlierEngineKeys(forced) as NodaroMotionStyleForPlugin
 }
@@ -86,15 +107,26 @@ export function styleForPlugin(style: NodaroMotionStyle | null | undefined): Nod
 /**
  * The tolerant read of the stored row (`parseByEngine`): an earlier key read
  * as the current one, each engine's choice validated on its own, an invalid
- * one dropped with a warning (that engine then lets people choose). Not an
- * object reads as never saved (null).
+ * one dropped with a warning (that engine then lets people choose). A forced
+ * style stored for an engine whose style cannot be forced
+ * (`FORCED_STYLE_REFUSED_FOR`, a row written by hand) is read as people
+ * choosing, with a warning. Not an object reads as never saved (null).
  */
 export function parseNodaroMotionStyle(
   value: unknown,
   warn: (msg: string) => void = (msg) => console.warn(msg),
 ): NodaroMotionStyle | null {
   const parsed = parseByEngine(value, NODARO_MOTION_STYLE_KEY, choiceSchema, warn)
-  return parsed ? forcedStyles(parsed) : null
+  if (!parsed) return null
+  const forced = forcedStyles(parsed)
+  for (const engine of NODARO_MOTION_ENGINES) {
+    const refused = FORCED_STYLE_REFUSED_FOR[engine]
+    const stored = forced[engine]
+    if (refused === null || stored === undefined) continue
+    warn(`[${NODARO_MOTION_STYLE_KEY}] "${engine}": ${refused} Its stored "${stored}" is read as "user".`)
+    delete forced[engine]
+  }
+  return forced
 }
 
 /**

@@ -7,7 +7,7 @@ import { COMBINE_VIDEOS_MAX_CLIPS, combineVideosTooManyClipsMessage } from "../.
 import { buildCompositePrompt } from "../prompt-builder-bridge.js"
 import { passesGate, type ToolGate } from "../tool-schemas.js"
 import type { RegisterOpts } from "./verbs-image.js"
-import { videoRemakeEnginesSizes } from "../video-remake-sizes.js"
+import { videoRemakeEnginesSizes, videoRemakeOfferedOf } from "../video-remake-sizes.js"
 import { registerOverlayImagesVerb } from "./verbs-video-overlay.js"
 import { registerVideoMaskVerbs } from "./verbs-video-mask.js"
 import { registerReplaceVideoSpanVerb } from "./verbs-video-span.js"
@@ -1741,7 +1741,9 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
   // `video_remake` with `confirm: true`. Where it is not offered, a call that
   // names no model is a Seedance 2.5 edit that runs at once, as on every other
   // surface (the route, the node and the SDK keep that default everywhere).
-  const remakeEngines = videoRemakeOffered(session) ? NODARO_MOTION_ENGINES : []
+  // The engines offered here only (lib/cast-swap-engines.ts, resolved with the sizes); a call that names another is
+  // still read as Video Remake's, and refused by its quote (engine_unavailable).
+  const remakeEngines = videoRemakeOffered(session) ? videoRemakeOfferedOf(videoRemakeSizes).engines : []
   const REMAKE_ENGINE_WHEN_NO_MODEL: (typeof NODARO_MOTION_ENGINES)[number] = "nodaro-prism"
   // The sizes this tool's own models take; Video Remake's engines also deliver 4K, listed only where they are offered.
   // Seedance 2.5 renders 4K too (decided 2026-11-25), and reads 2160p / uhd as 4k (decided 2026-11-27).
@@ -1766,10 +1768,13 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "id whose output is a video), plus a `prompt` saying what to change.\n\n" +
         (remakeEngines.length
           ? "**Recommended: Video Remake** to edit, modify or restyle a clip — models " +
-            "`nodaro-prism` / `nodaro-pulse`, Nodaro's own, and what a call that names " +
+            `${remakeEngines.map((engine) => `\`${engine}\``).join(" / ")}, Nodaro's own, and what a call that names ` +
             "no model gets (on `nodaro-prism`). Nodaro Prism keeps the clip's motion, " +
             "camera and timing and changes what you ask: the cast, a prop, the place, " +
-            "the look. Nodaro Pulse: the lighter engine; no art style. Such a call " +
+            "the look. " +
+            (remakeEngines.includes("nodaro-pulse") ? "Nodaro Pulse: the lighter engine; no art style. " : "") +
+            (remakeEngines.includes("nodaro-wave") ? "Nodaro Wave: a 2-45 s clip; no art style. " : "") +
+            "Such a call " +
             "returns the PRICE QUOTE only and runs nothing: once the user accepts, run " +
             "it with `video_remake` and `confirm: true` (clip 4-30s). For a new art " +
             "style (anime, claymation, …) or reference images call `video_remake` itself.\n\n" +
@@ -1822,7 +1827,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         // Absent from a Video Remake engine's quote, which starts no job and answers `videoRemake` alone.
         jobId: z.string().optional(),
         ...(remakeEngines.length
-          ? { videoRemake: z.record(z.string(), z.unknown()).optional().describe("nodaro-prism / nodaro-pulse: the price `quote` and the video_remake `arguments` that run it. Nothing ran.") }
+          ? { videoRemake: z.record(z.string(), z.unknown()).optional().describe(`${remakeEngines.join(" / ")}: the price \`quote\` and the video_remake \`arguments\` that run it. Nothing ran.`) }
           : {}),
         prompt: z.string().optional(),
         model: z.string().optional(),

@@ -6,7 +6,7 @@
  * The range is local days: the admin picks From and To, and the page asks
  * for From's local midnight up to the local midnight after To.
  */
-import type { MotionPriceRun } from "@/ee/lib/motion-price-check-api"
+import type { MotionEngine, MotionPriceRun } from "@/ee/lib/motion-price-check-api"
 
 export const MAX_RANGE_DAYS = 30
 
@@ -46,10 +46,12 @@ export function formatPct(v: number | null): string {
   return known(v) ? `${pct.format(v)}%` : NONE
 }
 
-const ENGINE_NAMES: ReadonlyMap<string, string> = new Map([
-  ["prism", "Prism"],
-  ["pulse", "Pulse"],
-])
+/** Each engine group's name, in the filters' order: typed over the groups, so a new one does not compile until it is named. */
+const ENGINE_LABELS: Readonly<Record<MotionEngine, string>> = { prism: "Prism", pulse: "Pulse", wave: "Wave" }
+const ENGINE_NAMES: ReadonlyMap<string, string> = new Map(Object.entries(ENGINE_LABELS))
+
+/** Every engine group, as the engine filters offer them. */
+export const ENGINE_GROUPS = Object.keys(ENGINE_LABELS) as readonly MotionEngine[]
 const STYLE_NAMES: ReadonlyMap<string, string> = new Map([
   ["precise", "Precise"],
   ["flex", "Flex"],

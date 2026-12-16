@@ -14,15 +14,15 @@
  * setting again itself (`tk.settings.nodaroMotionFlashOffer()`).
  */
 import {
+  NODARO_MOTION_ENGINES,
   NODARO_MOTION_ENGINE_NAMES,
   VIDEO_REMAKE_FLASH_ENGINE_NAMES,
   nodaroMotionEngineOfFlash,
-  videoRemakeFlashEngineOf,
   type NodaroMotionEngine,
   type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
 import { getAppSettings, settingsReadFailed, type AppSettings } from "./app-settings.js"
-import { engineTakesFlashChoices, flashOfferOf } from "./nodaro-motion-flash-offer.js"
+import { engineTakesFlashChoices, flashChoiceOf, flashOfferOf } from "./nodaro-motion-flash-offer.js"
 import { getPluginSupports } from "./private-plugins/supports-registry.js"
 
 type CastSwapSupports = { readonly flashChoices?: boolean; readonly engines?: readonly string[] } | undefined
@@ -34,13 +34,17 @@ export function engineRunsFlashChoice(cs: CastSwapSupports, choice: VideoRemakeF
 
 /**
  * Per engine, whether its Flash choice is offered, from settings already read
- * (null: not read, or the read failed — nothing offered). A new object.
+ * (null: not read, or the read failed — nothing offered). Every engine is
+ * answered, one with no Flash choice false. A new object.
  */
 export function flashOfferedEngines(settings: AppSettings | null, cs: CastSwapSupports = getPluginSupports().castSwap): Record<NodaroMotionEngine, boolean> {
   const usable = settings !== null && !settingsReadFailed(settings)
-  const offered = (engine: NodaroMotionEngine) =>
-    usable && engineRunsFlashChoice(cs, videoRemakeFlashEngineOf(engine)) && flashOfferOf(settings.nodaro_motion_flash_offer, engine) === "on"
-  return { "nodaro-prism": offered("nodaro-prism"), "nodaro-pulse": offered("nodaro-pulse") }
+  const offered = (engine: NodaroMotionEngine) => {
+    // An engine's Flash choice; none for Nodaro Wave.
+    const flash = flashChoiceOf(engine)
+    return usable && flash !== undefined && engineRunsFlashChoice(cs, flash) && flashOfferOf(settings.nodaro_motion_flash_offer, engine) === "on"
+  }
+  return Object.fromEntries(NODARO_MOTION_ENGINES.map((engine) => [engine, offered(engine)])) as Record<NodaroMotionEngine, boolean>
 }
 
 /** Whether `choice` is offered now (the settings through their cache; a failed read: not offered). Never rejects. */

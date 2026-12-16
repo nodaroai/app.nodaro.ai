@@ -20,7 +20,8 @@
 --   3. The filters (severity, kind, engine), `total` before paging, the page
 --      newest first, and `kinds` (the range's, before the severity and kind
 --      filters, the engine filter applied).
---   4. The arguments it refuses (SQLSTATE 22023).
+--   4. The arguments it refuses (SQLSTATE 22023); an unknown engine with
+--      the sentence that names the three groups (migration 963).
 --   5. It has no index of its own (it reads idx_jobs_job_type).
 --   6. It is not callable from a browser (anon / authenticated).
 --
@@ -146,6 +147,7 @@ SELECT pg_temp.assert_eq('kind none recorded', pg_temp.ids(pg_temp.list(NULL, 'n
 SELECT pg_temp.assert_eq('kind + severity together', pg_temp.ids(pg_temp.list('blocked', 'intent_override')), '101');
 SELECT pg_temp.assert_eq('engine pulse', pg_temp.ids(pg_temp.list(NULL, NULL, 'pulse')), '102');
 SELECT pg_temp.assert_eq('engine prism (a run naming none is prism)', pg_temp.ids(pg_temp.list(NULL, NULL, 'prism')), '103,101');
+SELECT pg_temp.assert_eq('engine wave (taken since 963; no Wave run in the range)', pg_temp.ids(pg_temp.list(NULL, NULL, 'wave')), '');
 SELECT pg_temp.assert_json('kinds with the engine filter, before severity and kind', pg_temp.list('blocked', 'nope', 'pulse')->'kinds', '["blur_left"]');
 SELECT pg_temp.assert_eq('page 2 of 1-a-page', pg_temp.ids(pg_temp.list(NULL, NULL, NULL, 1, 1)), '102');
 SELECT pg_temp.assert_eq('page total is before paging', pg_temp.list(NULL, NULL, NULL, 1, 1)->>'total', '3');
@@ -158,6 +160,16 @@ SELECT pg_temp.assert_refused('more than 31 days', '2020-04-01', '2020-05-02 00:
 SELECT pg_temp.assert_refused('unknown severity', '2020-05-01', '2020-05-02', 'fatal', NULL, NULL, 0, 50);
 SELECT pg_temp.assert_refused('blank kind', '2020-05-01', '2020-05-02', NULL, '  ', NULL, 0, 50);
 SELECT pg_temp.assert_refused('unknown engine', '2020-05-01', '2020-05-02', NULL, NULL, 'kling', 0, 50);
+DO $$
+BEGIN
+  PERFORM public.admin_remake_fault_list('2020-05-01', '2020-05-02', NULL, NULL, 'kling', 0, 50);
+  RAISE EXCEPTION 'ASSERT FAIL [unknown engine: its sentence]: not refused';
+EXCEPTION WHEN invalid_parameter_value THEN
+  IF SQLERRM IS DISTINCT FROM 'admin_remake_fault_list: p_engine must be prism, pulse or wave, not kling' THEN
+    RAISE EXCEPTION 'ASSERT FAIL [unknown engine: its sentence]: got %', SQLERRM;
+  END IF;
+  RAISE NOTICE 'ok  unknown engine: its sentence';
+END $$;
 SELECT pg_temp.assert_refused('limit 0', '2020-05-01', '2020-05-02', NULL, NULL, NULL, 0, 0);
 SELECT pg_temp.assert_refused('limit 201', '2020-05-01', '2020-05-02', NULL, NULL, NULL, 0, 201);
 SELECT pg_temp.assert_refused('negative offset', '2020-05-01', '2020-05-02', NULL, NULL, NULL, -1, 50);

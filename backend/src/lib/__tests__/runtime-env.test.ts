@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import {
   getRuntimeEnv,
+  namedRuntimeEnv,
   scopeToRuntimeEnv,
   scopeToOtherInstalls,
   PRODUCTION_RUNTIME_ENV,
@@ -59,6 +60,23 @@ describe("getRuntimeEnv precedence", () => {
     expect(getRuntimeEnv()).toBe("staging")
     process.env.RUNTIME_ENV = "production"
     expect(getRuntimeEnv()).toBe("production")
+  })
+})
+
+describe("namedRuntimeEnv", () => {
+  it("answers the environment's own name, from either variable", () => {
+    process.env.RAILWAY_ENVIRONMENT_NAME = "staging"
+    expect(namedRuntimeEnv()).toBe("staging")
+    process.env.RUNTIME_ENV = "preview-7"
+    expect(namedRuntimeEnv()).toBe("preview-7")
+  })
+
+  it("answers undefined for a deployment with no name of its own (the default \"local\")", () => {
+    expect(namedRuntimeEnv()).toBeUndefined()
+    process.env.RUNTIME_ENV = "   "
+    expect(namedRuntimeEnv()).toBeUndefined()
+    process.env.RUNTIME_ENV = "local"
+    expect(namedRuntimeEnv()).toBeUndefined()
   })
 })
 

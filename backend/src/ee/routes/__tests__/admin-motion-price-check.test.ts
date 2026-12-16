@@ -143,6 +143,14 @@ describe("POST /runs", () => {
     })
   })
 
+  it("filters by each engine group, Wave included", async () => {
+    for (const engine of ["prism", "pulse", "wave"]) {
+      state.rpc.mockClear()
+      expect((await post("/runs", { from: FROM, to: TO, engine })).statusCode).toBe(200)
+      expect(listCall(), engine).toMatchObject({ p_engine: engine })
+    }
+  })
+
   it("sorts descending by default for every sort but the two margins", async () => {
     for (const [sort, dir] of [["taken", "desc"], ["paid_usd", "desc"], ["created_at", "desc"], ["margin_pct", "asc"], ["margin_usd", "asc"]] as const) {
       state.rpc.mockClear()

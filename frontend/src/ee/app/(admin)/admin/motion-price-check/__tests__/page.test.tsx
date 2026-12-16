@@ -398,6 +398,17 @@ describe("Admin → Motion price check", () => {
     await waitFor(() => expect(lastParams()).toMatchObject({ offset: 50 }))
     expect(screen.getByText("51–100 of 312")).toBeInTheDocument()
 
+    // Every engine group the database files runs under, Wave included.
+    const engines = screen.getByLabelText("Engine") as HTMLSelectElement
+    expect([...engines.options].map((o) => [o.value, o.textContent])).toEqual([
+      ["all", "All engines"],
+      ["prism", "Prism"],
+      ["pulse", "Pulse"],
+      ["wave", "Wave"],
+    ])
+    await user.selectOptions(engines, "wave")
+    await waitFor(() => expect(lastParams()).toMatchObject({ engine: "wave", offset: 0 }))
+
     await user.selectOptions(screen.getByLabelText("Engine"), "pulse")
     await waitFor(() => expect(lastParams()).toMatchObject({ engine: "pulse", offset: 0 }))
     expect(screen.getByText("1–50 of 312")).toBeInTheDocument()

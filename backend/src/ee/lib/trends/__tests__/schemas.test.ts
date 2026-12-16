@@ -8,15 +8,20 @@
  */
 import { describe, it, expect } from "vitest"
 import {
+  TREND_ENGINE_REFUSED,
   engineOf,
   hiddenChip,
   maxImagesOf,
   misplacedChip,
   shownChips,
+  trendChoiceId,
+  trendChoiceName,
+  trendResolutions,
   trendRunRequestSchema,
   trendVersionDataSchema,
 } from "../schemas.js"
 import type { TrendSlot, TrendVersionData } from "../types.js"
+import { VIDEO_REMAKE_FLASH_RESOLUTIONS } from "@nodaro/shared/models"
 
 const IMG = "https://cdn.example.com/a.png"
 
@@ -536,6 +541,49 @@ describe("trendVersionDataSchema — engine", () => {
   it("refuses any other engine", () => {
     expect(trendVersionDataSchema.safeParse(data({ engine: "kling-3" })).success).toBe(false)
     expect(trendVersionDataSchema.safeParse(data({ engine: "" })).success).toBe(false)
+  })
+
+  it("refuses Nodaro Wave and its choice, by every id, with a sentence of its own: trends do not run on it yet", () => {
+    for (const engine of ["nodaro-wave", "happywan", "nodaro-wave-prime"]) {
+      const r = trendVersionDataSchema.safeParse(data({ engine }))
+      expect(r.success, engine).toBe(false)
+      expect(r.error?.issues.map((i) => ({ path: i.path, message: i.message })), engine).toEqual([
+        { path: ["engine"], message: "Trends do not run on Nodaro Wave yet: pick Nodaro Prism or Nodaro Pulse." },
+      ])
+    }
+    // Any other id keeps the plain refusal.
+    expect(trendVersionDataSchema.safeParse(data({ engine: "kling-3" })).error?.issues[0]?.message).not.toMatch(/Nodaro Wave/)
+  })
+
+  it("states for every engine whether trends run on it", () => {
+    expect(TREND_ENGINE_REFUSED).toEqual({
+      "seedance-2-5": null,
+      "kling-4": null,
+      happywan: "Trends do not run on Nodaro Wave yet: pick Nodaro Prism or Nodaro Pulse.",
+    })
+  })
+
+  it("names a Flash trend by its engine's Flash choice, exactly as before", () => {
+    expect(trendChoiceId({ engine: "seedance-2-5", flash: true })).toBe("nodaro-prism-flash")
+    expect(trendChoiceId({ engine: "kling-4", flash: true })).toBe("nodaro-pulse-flash")
+    expect(trendChoiceId({ engine: "kling-4" })).toBe("nodaro-pulse")
+    expect(trendChoiceId({})).toBe("nodaro-prism")
+    expect(trendChoiceName({ engine: "seedance-2-5", flash: true })).toBe("Nodaro Prism Flash")
+    expect(trendChoiceName({ engine: "kling-4" })).toBe("Nodaro Pulse")
+  })
+
+  it("names a stored version on an engine with no Flash choice by its engine, never by another engine's Flash choice", () => {
+    // Validation refuses such a version; one written by hand still never reads as Prism's or Pulse's.
+    expect(trendChoiceId({ engine: "happywan", flash: true })).toBe("nodaro-wave")
+    expect(trendChoiceName({ engine: "happywan", flash: true })).toBe("Nodaro Wave")
+    expect(trendResolutions({ engine: "happywan", flash: true })).toEqual(["480p", "720p", "1080p"])
+  })
+
+  it("offers a Flash trend its Flash choice's sizes and any other trend its engine's, exactly as before", () => {
+    expect(trendResolutions({})).toEqual(["480p", "720p", "1080p"])
+    expect(trendResolutions({ engine: "kling-4" })).toEqual(["720p", "1080p"])
+    expect(trendResolutions({ engine: "seedance-2-5", flash: true })).toEqual(VIDEO_REMAKE_FLASH_RESOLUTIONS["nodaro-prism-flash"])
+    expect(trendResolutions({ engine: "kling-4", flash: true })).toEqual(VIDEO_REMAKE_FLASH_RESOLUTIONS["nodaro-pulse-flash"])
   })
 })
 

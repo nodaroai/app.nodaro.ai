@@ -23,9 +23,13 @@ import {
   CAST_SWAP_ENGINE_OF_NODARO_MOTION,
   CAST_SWAP_RESOLUTIONS_BY_ENGINE,
   NODARO_MOTION_ENGINES,
+  VIDEO_REMAKE_CHOICE_IDS,
   VIDEO_REMAKE_FLASH_ENGINES,
   VIDEO_REMAKE_FLASH_RESOLUTIONS,
+  videoRemakeChoiceFrom,
+  videoRemakeChoiceOf,
   type NodaroMotionEngine,
+  type VideoRemakeChoiceId,
   type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
 import type { PluginSupports } from "./private-plugins/types.js"
@@ -40,8 +44,8 @@ export type VideoRemakeDeliveredSize = (typeof VIDEO_REMAKE_DELIVERED_SIZES)[num
 /** A size the engine makes a run at, the one a delivered size may be stepped up from. */
 export type VideoRemakeEngineSize = Exclude<VideoRemakeDeliveredSize, "4k">
 
-/** An engine choice: an engine, or its Flash choice. */
-export type VideoRemakeEngineChoice = NodaroMotionEngine | VideoRemakeFlashEngine
+/** An engine choice: an engine, or one of its choices (a Flash choice, Nodaro Wave Prime). */
+export type VideoRemakeEngineChoice = NodaroMotionEngine | VideoRemakeChoiceId
 
 /** One delivered size of an engine choice as the engine declares it. */
 export interface VideoRemakeDeliveredEntry {
@@ -55,7 +59,12 @@ export interface VideoRemakeDeliveredEntry {
 /** `style-choice`'s `resolutions`: per engine choice, the sizes offered here, smallest (the default) first. */
 export type VideoRemakeResolutions = Partial<Record<VideoRemakeEngineChoice, VideoRemakeDeliveredSize[]>>
 
-const ENGINE_CHOICES: readonly VideoRemakeEngineChoice[] = [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_FLASH_ENGINES]
+/**
+ * Every engine choice the per-choice maps (`resolutions`, `quality`) are read for, in their keys' order: the engines,
+ * then the choices in the shared table's order (the Flash choices first, as before the table had another).
+ */
+export const VIDEO_REMAKE_ENGINE_CHOICES: readonly VideoRemakeEngineChoice[] = [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_CHOICE_IDS]
+const ENGINE_CHOICES = VIDEO_REMAKE_ENGINE_CHOICES
 const ENGINE_SIZES: readonly VideoRemakeEngineSize[] = ["480p", "720p", "1080p"]
 const rank = (size: VideoRemakeDeliveredSize): number => VIDEO_REMAKE_DELIVERED_SIZES.indexOf(size)
 const bySize = (a: VideoRemakeDeliveredSize, b: VideoRemakeDeliveredSize): number => rank(a) - rank(b)
@@ -95,9 +104,12 @@ export function loadedEngineDeliversTrendResolution(): boolean {
  * 720p / 1080p, Nodaro Pulse 720p / 1080p, each Flash choice its own). A new array.
  */
 export function engineMadeSizes(choice: VideoRemakeEngineChoice): VideoRemakeEngineSize[] {
+  const other = videoRemakeChoiceFrom(choice)
   const made: readonly VideoRemakeEngineSize[] = isFlash(choice)
     ? VIDEO_REMAKE_FLASH_RESOLUTIONS[choice]
-    : CAST_SWAP_RESOLUTIONS_BY_ENGINE[CAST_SWAP_ENGINE_OF_NODARO_MOTION[choice]]
+    : other !== undefined
+      ? videoRemakeChoiceOf(other).resolutions
+      : CAST_SWAP_RESOLUTIONS_BY_ENGINE[CAST_SWAP_ENGINE_OF_NODARO_MOTION[choice as NodaroMotionEngine]]
   return [...made].sort(bySize)
 }
 

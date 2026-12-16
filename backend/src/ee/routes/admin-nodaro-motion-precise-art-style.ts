@@ -47,9 +47,10 @@ import { getPluginSupports } from "../../lib/private-plugins/supports-registry.j
 import { listEngineEnvironments } from "../lib/engine-environments.js"
 import {
   NO_ENGINE_RUNS_PRECISE_ART_STYLE_MESSAGE,
-  PULSE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE,
+  PRECISE_ART_STYLE_REFUSED_FOR,
   noEnvironmentRunsPreciseArtStyle,
 } from "../lib/nodaro-motion-precise-art-style-gate.js"
+import { engineEntryRefusal } from "../../lib/nodaro-motion-engine-keys.js"
 import type { CastSwapStepsProblem } from "../../lib/cast-swap-steps.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { defineNodaroMotionSettingsSection, sendRefusal, type NodaroMotionSaveRefusal } from "../lib/nodaro-motion-settings-section.js"
@@ -80,10 +81,9 @@ export const NODARO_MOTION_PRECISE_ART_STYLE_SECTION = defineNodaroMotionSetting
   body: putBody,
   prepare: (body) => {
     const preciseArtStyle = withoutDefaultPreciseArtStyle(body[BODY_KEY])
-    // Art styles are Prism's: a Pulse entry would never be read.
-    if (preciseArtStyle["nodaro-pulse"]) {
-      return { refusal: { status: 400, error: { code: "precise_art_style_engine", message: PULSE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE } } }
-    }
+    // Art styles are Prism's: another engine's entry would never be read.
+    const refused = engineEntryRefusal(preciseArtStyle, PRECISE_ART_STYLE_REFUSED_FOR)
+    if (refused) return { refusal: { status: 400, error: { code: "precise_art_style_engine", message: refused.message } } }
     // The store validates nothing: the save-time step rules (the style-refs instruction's) are applied here.
     const problems = NODARO_MOTION_ENGINES.flatMap((engine) => {
       const entry = preciseArtStyle[engine]

@@ -121,6 +121,19 @@ describe("GET /v1/admin/video-remake/flash-offer", () => {
     expect((await app.inject({ method: "GET", url: URL, headers: as })).json().data.supported).toBe(true)
   })
 
+  it("answers Prism's and Pulse's rows byte for byte as before the third engine, and no row for an engine with no Flash choice", async () => {
+    const res = await app.inject({ method: "GET", url: URL, headers: as })
+    expect(res.body).toBe(
+      '{"data":{"flashOffer":null,"updatedAt":null,"engines":[' +
+        '{"id":"nodaro-prism","name":"Nodaro Prism","internal":"seedance-2-5","flashName":"Nodaro Prism Flash"},' +
+        '{"id":"nodaro-pulse","name":"Nodaro Pulse","internal":"kling-4","flashName":"Nodaro Pulse Flash"}' +
+        '],"supported":false,"environments":["staging"]}}',
+    )
+    // A row written by hand with Wave on: Wave has nothing to offer, so it is not answered.
+    h.row = { value: { "nodaro-prism": "on", "nodaro-wave": "on" }, updated_at: "2026-12-14T10:00:00.000Z" }
+    expect((await app.inject({ method: "GET", url: URL, headers: as })).json().data.flashOffer).toEqual({ "nodaro-prism": "on" })
+  })
+
   it("answers the stored row, an earlier engine key read as the current one and a value it does not know dropped", async () => {
     h.row = { value: { "motion-lite": "on", "nodaro-prism": "always" }, updated_at: "2026-11-19T10:00:00.000Z" }
     expect((await app.inject({ method: "GET", url: URL, headers: as })).json().data).toMatchObject({
@@ -166,6 +179,17 @@ describe("PUT /v1/admin/video-remake/flash-offer", () => {
     }
     expect((await app.inject({ method: "PUT", url: URL, headers: as, payload: { flashOffer: {}, engine: "nodaro-pulse" } })).statusCode).toBe(400)
     expect(h.upserts).toEqual([])
+  })
+
+  it("refuses 'on' for Nodaro Wave (400 flash_offer_engine: it has no Flash choice), and saves its 'off' as never set", async () => {
+    const res = await put({ "nodaro-prism": "on", "nodaro-wave": "on" })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toEqual({ code: "flash_offer_engine", message: "Nodaro Wave has no Flash choice, so it has no Offer Flash." })
+    expect(h.upserts).toEqual([])
+    expect(h.audits).toEqual([])
+    const off = await put({ "nodaro-prism": "on", "nodaro-wave": "off" })
+    expect(off.statusCode).toBe(200)
+    expect(h.upserts.map((u) => (u as { value: unknown }).value)).toEqual([{ "nodaro-prism": "on" }])
   })
 
   it("saves 'on' once ONE environment's engine runs the Flash choices, either one", async () => {

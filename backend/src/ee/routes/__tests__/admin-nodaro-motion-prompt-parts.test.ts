@@ -143,6 +143,7 @@ describe("GET /v1/admin/video-remake/prompt-parts", () => {
       engines: [
         { id: "nodaro-prism", name: "Nodaro Prism", internal: "seedance-2-5" },
         { id: "nodaro-pulse", name: "Nodaro Pulse", internal: "kling-4" },
+        { id: "nodaro-wave", name: "Nodaro Wave", internal: "happywan" },
       ],
       styles: ["precise", "motion"],
     })
@@ -376,5 +377,38 @@ describe("the Flex prompt wording", () => {
     setPluginSupports({ castSwap: NEW_ENGINE } as never)
     await previewOf({ engine: "nodaro-prism", style: "precise", overrides: { restate: "Again." } })
     expect(h.calls.at(-1)).toMatchObject({ style: "precise", promptWording: "current", overrides: { restate: "Again." } })
+  })
+})
+
+describe("the preview of an engine the loaded engine package does not run", () => {
+  const PROMPT_PARTS = { roleKinds: ["person"], fixedReferences: true, fullQuality: true, resolutions: ["720p"], trendRun: true, promptParts: true }
+  const WAVE_UNAVAILABLE = { error: { code: "engine_unavailable", message: "The engine package here does not run Nodaro Wave yet." } }
+
+  it("refuses Wave's preview (503 engine_unavailable) and never asks a package that does not run it", async () => {
+    for (const engines of [undefined, ["nodaro-prism", "nodaro-pulse", "seedance-2-5", "kling-4"]]) {
+      setPluginSupports({ castSwap: { ...PROMPT_PARTS, ...(engines ? { engines } : {}) } as never })
+      h.calls = []
+      const res = await previewOf({ engine: "nodaro-wave", style: "precise" })
+      expect(res.statusCode, String(engines)).toBe(503)
+      expect(res.json(), String(engines)).toEqual(WAVE_UNAVAILABLE)
+      expect(h.calls, String(engines)).toEqual([])
+      // Prism and Pulse: asked as before, by their internal ids, declared or not.
+      for (const [asked, sent] of [["nodaro-prism", "seedance-2-5"], ["nodaro-pulse", "kling-4"]] as const) {
+        h.calls = []
+        const ok = await previewOf({ engine: asked, style: "precise" })
+        expect(ok.statusCode, `${asked} ${String(engines)}`).toBe(200)
+        expect(h.calls.map((c) => c.engine), `${asked} ${String(engines)}`).toEqual([sent])
+      }
+    }
+  })
+
+  it("asks a package that runs Wave with Wave's internal id", async () => {
+    for (const declared of ["nodaro-wave", "happywan"]) {
+      setPluginSupports({ castSwap: { ...PROMPT_PARTS, engines: ["nodaro-prism", "nodaro-pulse", declared] } as never })
+      h.calls = []
+      const res = await previewOf({ engine: "nodaro-wave", style: "precise" })
+      expect(res.statusCode, declared).toBe(200)
+      expect(h.calls.map((c) => c.engine), declared).toEqual(["happywan"])
+    }
   })
 })

@@ -1,8 +1,10 @@
 /**
- * Video Remake's two engines as NAMED choices of `POST /v1/video-to-video`.
+ * Video Remake's engines as NAMED choices of `POST /v1/video-to-video`.
  *
  * A request to that route whose `provider` is one of Video Remake's public
- * engine ids (`"nodaro-prism"`, `"nodaro-pulse"`) starts nothing there: it is
+ * engine ids (`"nodaro-prism"`, `"nodaro-pulse"`, `"nodaro-wave"`) or one of
+ * its per-run choice ids (the shared `VIDEO_REMAKE_CHOICES`: the Flash choices,
+ * `"nodaro-wave-prime"`) starts nothing there: it is
  * answered with Video Remake's own quote for the same clip and instruction,
  * and with the request to send to `POST /v1/video-remake` to run it. This
  * file holds what that answer is made of: which ids are such a choice, the
@@ -23,16 +25,19 @@ import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import {
   CAST_SWAP_ENGINE_WHEN_OMITTED,
   NODARO_MOTION_ENGINES,
-  VIDEO_REMAKE_FLASH_ENGINE_NAMES,
   castSwapEngineFrom,
   castSwapEngineOfRun,
-  nodaroMotionEngineOfFlash,
+  nodaroMotionEngineOfChoice,
   videoRemakeFlashEngineFrom,
+  type VideoRemakeChoiceId,
   type VideoRemakeFlashEngine,
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
   type CastSwapEngine,
   type NodaroMotionEngine,
+  videoRemakeChoiceFrom,
+  // The shared row of a choice id; this file's own `videoRemakeProviderChoiceOf` reads a `provider`.
+  videoRemakeChoiceOf as videoRemakeChoiceRowOf,
 } from "@nodaro/shared/models"
 import { config } from "./config.js"
 import { callerGrantOf, withJobSubmissionContext } from "./job-submission-context.js"
@@ -55,28 +60,38 @@ export function videoRemakeEngineOf(provider: unknown): NodaroMotionEngine | und
   return NODARO_MOTION_ENGINES.find((engine) => engine === provider)
 }
 
-/** A Video Remake choice `provider` names: an engine, or (decided 2026-11-22) a Flash choice beside its engine. */
+/** A Video Remake choice `provider` names: an engine, or a per-run choice beside its engine (a row of `VIDEO_REMAKE_CHOICES`). */
 export interface VideoRemakeProviderChoice {
   /** The engine whose run it is. */
   readonly engine: NodaroMotionEngine
-  /** The Flash choice named, when one is (`"nodaro-prism-flash"`, `"nodaro-pulse-flash"`). */
+  /** The per-run choice named, when one is, as written (`"nodaro-prism-flash"`, `"nodaro-pulse-flash"`, `"nodaro-wave-prime"`). */
+  readonly choice?: VideoRemakeChoiceId
+  /** The same choice when it is a Flash one (decided 2026-11-22): it keeps its own offer and refusal (409 `flash_not_offered`). */
   readonly flash?: VideoRemakeFlashEngine
 }
 
 /**
- * The Video Remake choice `provider` names, by its current public id: an engine (`videoRemakeEngineOf`), or a Flash
- * choice (offered only where its engine's Offer Flash is on: the route refuses it otherwise, 409 `flash_not_offered`).
+ * The Video Remake choice `provider` names, by its current public id: an engine (`videoRemakeEngineOf`), or any id
+ * of the shared choices table (`videoRemakeChoiceFrom`), never a hand-written list. Whether it is offered here is
+ * the route's to say, before anything is asked: a Flash choice by its own offer (409 `flash_not_offered`), every
+ * other id where the deployment offers it (`offeredVideoRemakeEngines` / `offeredVideoRemakeChoices`, 503
+ * `engine_unavailable`), as the run route refuses it (middleware/nodaro-motion-engine.ts).
+ *
+ * Named apart from `@nodaro/shared`'s `videoRemakeChoiceOf` (a choice id's row), which this is not.
  */
-export function videoRemakeChoiceOf(provider: unknown): VideoRemakeProviderChoice | undefined {
-  const flash = videoRemakeFlashEngineFrom(provider)
-  if (flash) return { engine: nodaroMotionEngineOfFlash(flash), flash }
+export function videoRemakeProviderChoiceOf(provider: unknown): VideoRemakeProviderChoice | undefined {
+  const choice = videoRemakeChoiceFrom(provider)
+  if (choice) {
+    const flash = videoRemakeFlashEngineFrom(choice)
+    return { engine: nodaroMotionEngineOfChoice(choice), choice, ...(flash ? { flash } : {}) }
+  }
   const engine = videoRemakeEngineOf(provider)
   return engine ? { engine } : undefined
 }
 
-/** The name people read for a choice: the Flash choice's, else the engine's. */
+/** The name people read for a choice: the per-run choice's, else the engine's. */
 export function videoRemakeChoiceName(choice: VideoRemakeProviderChoice): string {
-  return choice.flash ? VIDEO_REMAKE_FLASH_ENGINE_NAMES[choice.flash] : nodaroMotionEngineName(castSwapEngineFrom(choice.engine)!)
+  return choice.choice ? videoRemakeChoiceRowOf(choice.choice).name : nodaroMotionEngineName(castSwapEngineFrom(choice.engine)!)
 }
 
 /** The fields of a Video to Video request Video Remake reads: the clip, the instruction and its own two levers. */
@@ -93,8 +108,8 @@ export interface VideoRemakeInstructionRun {
   videoUrl: string
   roles: []
   postPrompt: string
-  /** The engine, or the Flash choice named. */
-  engine: NodaroMotionEngine | VideoRemakeFlashEngine
+  /** The engine, or the per-run choice named. */
+  engine: NodaroMotionEngine | VideoRemakeChoiceId
   resolution?: VideoRemakeDeliveredSize
   draft?: boolean
   /** The quote's motion-route decision (`motionRoute.token`), when it has one: the run is made as it was quoted. */
@@ -106,7 +121,7 @@ export interface VideoRemakeInstructionRun {
  * prompt as its `postPrompt`, no role, the engine, and `resolution` / `draft`
  * when named. Built field by field: nothing else of the request reaches it.
  */
-export function videoRemakeRunOf(engine: NodaroMotionEngine | VideoRemakeFlashEngine, input: VideoRemakeInstruction): VideoRemakeInstructionRun {
+export function videoRemakeRunOf(engine: NodaroMotionEngine | VideoRemakeChoiceId, input: VideoRemakeInstruction): VideoRemakeInstructionRun {
   return {
     videoUrl: input.videoUrl,
     roles: [],
@@ -119,8 +134,8 @@ export function videoRemakeRunOf(engine: NodaroMotionEngine | VideoRemakeFlashEn
 
 /** Video Remake's quote, as people read it: the neutral key names, the engine by its public id and its name. */
 export interface VideoRemakeEngineQuote {
-  /** The engine quoted, or the Flash choice. */
-  engine: NodaroMotionEngine | VideoRemakeFlashEngine
+  /** The engine quoted, or the per-run choice. */
+  engine: NodaroMotionEngine | VideoRemakeChoiceId
   engineName: string
   /** What the run holds when it starts. */
   totalCredits: number
@@ -144,20 +159,20 @@ export interface VideoRemakeEngineQuote {
 }
 
 /** The engine's estimate answer (bare, or under `data`) as a quote; undefined when it is not one. */
-export function videoRemakeEngineQuoteOf(answer: unknown, asked: NodaroMotionEngine | VideoRemakeFlashEngine): VideoRemakeEngineQuote | undefined {
+export function videoRemakeEngineQuoteOf(answer: unknown, asked: NodaroMotionEngine | VideoRemakeChoiceId): VideoRemakeEngineQuote | undefined {
   const outer = isRec(answer) ? answer : undefined
   const quote = outer && isRec(outer.data) ? outer.data : outer
   if (!quote || typeof quote.totalCredits !== "number" || !Number.isFinite(quote.totalCredits)) return undefined
-  // A Flash choice: as the engine answers it, else as it was asked for.
-  const flash = videoRemakeFlashEngineFrom(quote.engine) ?? videoRemakeFlashEngineFrom(asked)
+  // A per-run choice (Flash, Prime): as the engine answers it, else as it was asked for.
+  const choice = videoRemakeChoiceFrom(quote.engine) ?? videoRemakeChoiceFrom(asked)
   // The engine it priced: its own answer when it names one, else the one asked for.
   const priced: CastSwapEngine = castSwapEngineOfRun(quote.engine) ?? castSwapEngineOfRun(asked) ?? CAST_SWAP_ENGINE_WHEN_OMITTED
   const privacyCredits = privacyCreditsOf(quote)
   const delivered = deliveredSizeOfQuote(quote)
   const motionRoute = motionRouteOf(quote)
   return {
-    engine: flash ?? nodaroMotionEngineOf(priced),
-    engineName: flash ? VIDEO_REMAKE_FLASH_ENGINE_NAMES[flash] : nodaroMotionEngineName(priced),
+    engine: choice ?? nodaroMotionEngineOf(priced),
+    engineName: choice ? videoRemakeChoiceRowOf(choice).name : nodaroMotionEngineName(priced),
     totalCredits: quote.totalCredits,
     ...(typeof quote.expectedCredits === "number" && Number.isFinite(quote.expectedCredits) ? { expectedCredits: quote.expectedCredits } : {}),
     // An engine that still prices the step on a line of its own has it in the engine's line (never named).
@@ -241,8 +256,11 @@ export function requestVideoRemakeEstimate(
 ): Promise<{ statusCode: number; body: string }> {
   const userId = req.userId!
   const grant = callerGrantOf(req)
-  // A Flash choice as it is (the engine hook admits it only where offered); an engine by its internal id.
-  const payload = { ...run, engine: videoRemakeFlashEngineFrom(run.engine) ?? castSwapEngineFrom(run.engine) }
+  // A per-run choice as it is written (the engine hook admits it only where offered); an engine by its internal id.
+  // Never without one: a run with no engine would be quoted as the package's default engine.
+  const engine = videoRemakeChoiceFrom(run.engine) ?? castSwapEngineFrom(run.engine)
+  if (engine === undefined) throw new Error(`Not a Video Remake engine or choice: ${String(run.engine)}`)
+  const payload = { ...run, engine }
   return withJobSubmissionContext(
     { userId, method: "POST", url: VIDEO_REMAKE_ESTIMATE_ROUTE, ...(grant !== undefined ? { grant } : {}) },
     () =>
@@ -267,11 +285,11 @@ export function requestVideoRemakeEstimate(
  * `provider_not_supported` before anything is built for the node.
  */
 export function assertNoVideoRemakeEngineOnNode(provider: unknown, nodeLabel: string): void {
-  // A Flash choice too (Nodaro Prism Flash, Nodaro Pulse Flash): a node runs none of Video Remake's choices.
-  const choice = videoRemakeChoiceOf(provider)
+  // Every choice too (Nodaro Prism Flash, Nodaro Pulse Flash, Nodaro Wave Prime): a node runs none of Video Remake's.
+  const choice = videoRemakeProviderChoiceOf(provider)
   if (!choice) return
   const err = new Error(
-    `provider_not_supported: node "${nodeLabel}" cannot run on ${choice.flash ?? choice.engine}. ${videoRemakeChoiceName(choice)} is a Video Remake engine, run through POST ${VIDEO_REMAKE_RUN_ROUTE}; a Video to Video node takes its own models only.`,
+    `provider_not_supported: node "${nodeLabel}" cannot run on ${choice.choice ?? choice.engine}. ${videoRemakeChoiceName(choice)} is a Video Remake engine, run through POST ${VIDEO_REMAKE_RUN_ROUTE}; a Video to Video node takes its own models only.`,
   ) as Error & { code?: string }
   err.code = "provider_not_supported"
   throw err

@@ -5,7 +5,14 @@ import { getAppSettings, invalidateSettingsCache } from "../../lib/app-settings.
 import { sendInternalError } from "../../lib/http-errors.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { supabase } from "../../lib/supabase.js"
-import { parseVideoRemakeDefaults, VIDEO_REMAKE_DEFAULTS_KEY, videoRemakeDefaultsOf, videoRemakeDefaultsSchema } from "../../lib/video-remake-defaults.js"
+import {
+  parseVideoRemakeDefaults,
+  storedVideoRemakeDefaults,
+  VIDEO_REMAKE_DEFAULTS_KEY,
+  videoRemakeDefaultStylesOf,
+  videoRemakeDefaultsOf,
+  videoRemakeDefaultsSchema,
+} from "../../lib/video-remake-defaults.js"
 import { deliveredResolutionsOffered } from "../../lib/video-remake-delivered-resolution.js"
 import { qualityOffered } from "../../lib/video-remake-quality.js"
 import { enginePreciseUpscale } from "../../lib/video-remake-upscale-choice.js"
@@ -27,8 +34,9 @@ export const NODARO_MOTION_DEFAULTS_SECTION = defineNodaroMotionSettingsSection(
   path: "/v1/admin/video-remake/defaults",
   label: "Run defaults",
   body: z.strictObject({ defaults: videoRemakeDefaultsSchema }),
-  prepare: (body) => ({ value: { defaults: videoRemakeDefaultsOf(body.defaults) } }),
-  readLive: async () => ({ defaults: videoRemakeDefaultsOf(await readStored()) }),
+  // Stored, held in a set and exported without an engine left at its base (`storedVideoRemakeDefaults`).
+  prepare: (body) => ({ value: { defaults: storedVideoRemakeDefaults(body.defaults) } }),
+  readLive: async () => ({ defaults: storedVideoRemakeDefaults(await readStored()) }),
 })
 
 async function view() {
@@ -38,6 +46,8 @@ async function view() {
   return {
     defaults: videoRemakeDefaultsOf(stored),
     engines: NODARO_MOTION_ENGINES.map((id) => ({ id, name: NODARO_MOTION_ENGINE_NAMES[id] })),
+    // The styles each engine's default may take (what a save of another refuses): the Style select offers these only.
+    styles: Object.fromEntries(NODARO_MOTION_ENGINES.map((id) => [id, videoRemakeDefaultStylesOf(id)])),
     resolutions: deliveredResolutionsOffered(cs, precise),
     quality: qualityOffered(cs, precise),
   }
@@ -56,7 +66,7 @@ export function registerVideoRemakeDefaultsRoutes(app: FastifyInstance): void {
     if (!parsed.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
     try {
       const before = await readStored()
-      const defaults = videoRemakeDefaultsOf(parsed.data.defaults)
+      const defaults = storedVideoRemakeDefaults(parsed.data.defaults)
       const { error } = await supabase.from("app_settings").upsert({
         key: VIDEO_REMAKE_DEFAULTS_KEY, value: defaults, updated_at: new Date().toISOString(), updated_by: req.userId!,
       }, { onConflict: "key" })

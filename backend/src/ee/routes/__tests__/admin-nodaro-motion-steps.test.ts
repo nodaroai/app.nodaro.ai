@@ -87,6 +87,7 @@ const envRow = (env: string, supports: Record<string, unknown>) => ({ env, plugi
 const ENGINES = [
   { id: "nodaro-prism", name: "Nodaro Prism", internal: "seedance-2-5" },
   { id: "nodaro-pulse", name: "Nodaro Pulse", internal: "kling-4" },
+  { id: "nodaro-wave", name: "Nodaro Wave", internal: "happywan" },
 ]
 
 const TEMPLATE = { enginePrompt: { mode: "template" } }
@@ -676,5 +677,72 @@ describe("the shot list's speech", () => {
     setPluginSupports({ castSwap: { ...CS, ...SPEECH_ENGINE } })
     await check({ engine: "nodaro-prism", steps })
     expect(engine.calls).toEqual([{ engine: "motion-prism", steps }])
+  })
+})
+
+describe("an engine the loaded engine package does not run", () => {
+  const WAVE_UNAVAILABLE = { error: { code: "engine_unavailable", message: "The engine package here does not run Nodaro Wave yet." } }
+  const PRISM_AND_PULSE = ["nodaro-prism", "nodaro-pulse", "seedance-2-5", "kling-4"] as const
+  const enginesAsked = () => engine.calls.map((c) => c.engine)
+
+  /** Defaults and check for `asked`: each status, and the engine ids the package was asked with. */
+  async function ask(asked: string) {
+    engine.calls = []
+    const d = await defaults(asked)
+    const c = await check({ engine: asked, steps: TEMPLATE })
+    return { defaults: d, check: c, sent: enginesAsked() }
+  }
+
+  it("refuses Wave's defaults and check on a package that declares Prism and Pulse only, and never asks it", async () => {
+    setPluginSupports({ castSwap: { ...CS, steps: true, engines: PRISM_AND_PULSE } })
+    for (const asked of ["nodaro-wave", "happywan"]) {
+      const r = await ask(asked)
+      expect(r.defaults.statusCode, asked).toBe(503)
+      expect(r.defaults.json(), asked).toEqual(WAVE_UNAVAILABLE)
+      expect(r.check.statusCode, asked).toBe(503)
+      expect(r.check.json(), asked).toEqual(WAVE_UNAVAILABLE)
+      expect(r.sent, asked).toEqual([])
+    }
+    // Prism and Pulse: asked exactly as before, by the ids this package knows.
+    for (const [asked, sent] of [["nodaro-prism", "nodaro-prism"], ["nodaro-pulse", "nodaro-pulse"]] as const) {
+      const r = await ask(asked)
+      expect([r.defaults.statusCode, r.check.statusCode], asked).toEqual([200, 200])
+      expect(r.defaults.json(), asked).toEqual({ data: engine.reply })
+      expect(r.sent, asked).toEqual([sent, sent])
+    }
+  })
+
+  it("refuses Wave on a package from before the engine lists (none declared); Prism and Pulse by their earlier ids, as before", async () => {
+    for (const asked of ["nodaro-wave", "happywan"]) {
+      const r = await ask(asked)
+      expect([r.defaults.statusCode, r.check.statusCode], asked).toEqual([503, 503])
+      expect(r.check.json(), asked).toEqual(WAVE_UNAVAILABLE)
+      expect(r.sent, asked).toEqual([])
+    }
+    for (const [asked, sent] of [["nodaro-prism", "motion-prism"], ["nodaro-pulse", "motion-pulse"]] as const) {
+      const r = await ask(asked)
+      expect([r.defaults.statusCode, r.check.statusCode], asked).toEqual([200, 200])
+      expect(r.sent, asked).toEqual([sent, sent])
+    }
+  })
+
+  it("asks a package that runs Wave with nodaro-wave, whatever form was asked; Prism and Pulse unchanged", async () => {
+    setPluginSupports({ castSwap: { ...CS, steps: true, engines: [...PRISM_AND_PULSE, "nodaro-wave", "happywan"] } as never })
+    for (const [asked, sent] of [["nodaro-wave", "nodaro-wave"], ["happywan", "nodaro-wave"], ["nodaro-prism", "nodaro-prism"], ["nodaro-pulse", "nodaro-pulse"]] as const) {
+      const r = await ask(asked)
+      expect([r.defaults.statusCode, r.check.statusCode], asked).toEqual([200, 200])
+      expect(r.defaults.json(), asked).toEqual({ data: engine.reply })
+      expect(r.sent, asked).toEqual([sent, sent])
+    }
+  })
+
+  it("a package that takes no steps is never asked, for any engine, exactly as before (defaults null)", async () => {
+    setPluginSupports({ castSwap: { ...CS } })
+    for (const asked of ["nodaro-prism", "nodaro-pulse", "nodaro-wave"]) {
+      const r = await ask(asked)
+      expect(r.defaults.json(), asked).toEqual({ data: null })
+      expect(r.check.statusCode, asked).toBe(200)
+      expect(r.sent, asked).toEqual([])
+    }
   })
 })

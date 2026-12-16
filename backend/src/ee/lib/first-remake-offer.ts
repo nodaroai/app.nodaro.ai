@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify"
-import { castSwapEngineFrom } from "@nodaro/shared/models"
+import { castSwapEngineFrom, type CastSwapEngine } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
 import { castSwapSpelling } from "../../lib/video-remake-paths.js"
 import { loadedEngineDeliversResolution, loadedEngineDeliversTrendResolution } from "../../lib/video-remake-delivered-resolution.js"
@@ -196,40 +196,52 @@ export function resetFirstRemakeSchemaCheck(): void {
 /**
  * Whether a Video Remake run body is one the offer covers, read as the engine
  * reads it: the engine in any vocabulary (`castSwapEngineFrom`; absent =
- * Nodaro Prism), its resolution (absent = the engine's default: 480p on
+ * Nodaro Prism; a choice id names no engine, so a choice's run is never
+ * covered), its resolution (absent = the engine's default: 480p on
  * Prism, 720p on Pulse; a draft is 480p, and the legacy `quality: "draft"`
  * means 480p draft; read by the size delivered, `readsDeliveredResolution`:
  * Prism's 720p, or its 480p where no step is offered), and a preview. On
  * Nodaro Prism read the new way, a run that asks for `quality: "full"` above
  * 480p is not covered (the covered run is the stepped-up one). Everything else
  * in the body is allowed. A trend run is judged the same way: its injected body
- * is the one the engine reads.
+ * is the one the engine reads. Only Nodaro Prism and Nodaro Pulse runs are
+ * covered (`COVERED_RUN_ON`).
  */
 export function firstRemakeRunAllowed(body: unknown): boolean {
   if (!isRecord(body)) return false
   if (body.preview !== true) return false
   const engine = body.engine === undefined ? "seedance-2-5" : castSwapEngineFrom(body.engine)
   if (engine === undefined) return false
-  const resolution = body.resolution
-  // Nodaro Prism's covered run is the 480p take (stepped up to 720p where the size is the one delivered): what
-  // "economy" (and no `quality`) asks for. "full" above 480p has the engine make that size itself, a different and
-  // dearer run: never covered, however the body is read here. (An engine that reads the body the new way although
-  // this rule would not, a body with an `upscale` key the engine now ignores, would make it Full.) At 480p there is
-  // no step, so "full" is the same run. An engine that does not take the choice is never sent it
-  // (middleware/video-remake-quality.ts).
-  if (engine === "seedance-2-5" && body.quality === "full" && resolution !== "480p") return false
-  // Read the new way, Nodaro Prism's covered run is asked by the size it delivers: 720p (its 480p take stepped up),
-  // absent = 720p; 480p where the deployment offers no step (then the engine's own size). Never 1080p or 4K.
-  if (engine === "seedance-2-5" && readsDeliveredResolution(body)) {
-    return resolution === undefined || resolution === "480p" || resolution === "720p"
-  }
-  if (engine === "seedance-2-5") {
-    if (resolution !== undefined && resolution !== "480p") return false
-    return true
-  }
+  return COVERED_RUN_ON[engine](body, body.resolution)
+}
+
+/**
+ * Per engine, whether the offer covers a preview body on it (`resolution`: the
+ * body's). A record over every engine, so a new engine states whether its run
+ * is covered: none is until that is decided for it.
+ */
+const COVERED_RUN_ON: Readonly<Record<CastSwapEngine, (body: Record<string, unknown>, resolution: unknown) => boolean>> = {
+  // Nodaro Prism.
+  "seedance-2-5": (body, resolution) => {
+    // Nodaro Prism's covered run is the 480p take (stepped up to 720p where the size is the one delivered): what
+    // "economy" (and no `quality`) asks for. "full" above 480p has the engine make that size itself, a different and
+    // dearer run: never covered, however the body is read here. (An engine that reads the body the new way although
+    // this rule would not, a body with an `upscale` key the engine now ignores, would make it Full.) At 480p there is
+    // no step, so "full" is the same run. An engine that does not take the choice is never sent it
+    // (middleware/video-remake-quality.ts).
+    if (body.quality === "full" && resolution !== "480p") return false
+    // Read the new way, Nodaro Prism's covered run is asked by the size it delivers: 720p (its 480p take stepped up),
+    // absent = 720p; 480p where the deployment offers no step (then the engine's own size). Never 1080p or 4K.
+    if (readsDeliveredResolution(body)) return resolution === undefined || resolution === "480p" || resolution === "720p"
+    return resolution === undefined || resolution === "480p"
+  },
   // Nodaro Pulse: 720p (its default); it has no draft.
-  if (body.draft === true || body.quality === "draft") return false
-  return resolution === undefined || resolution === "720p"
+  "kling-4": (body, resolution) => {
+    if (body.draft === true || body.quality === "draft") return false
+    return resolution === undefined || resolution === "720p"
+  },
+  // Nodaro Wave: not covered (no free first remake on it yet).
+  happywan: () => false,
 }
 
 /**

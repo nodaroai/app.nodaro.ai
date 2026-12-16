@@ -79,6 +79,7 @@ import {
 import { useEngineEnvironments } from "@/ee/hooks/queries/use-admin-queries"
 import { useNodaroMotionPromptWording, useSaveNodaroMotionPromptWording } from "@/ee/hooks/queries/use-nodaro-motion-prompt-wording"
 import { AssembledPrompt, PromptPartRow, nonEmpty, partsShown } from "../../trends/components/PromptPartRow"
+import { EngineRunsNote } from "./EngineRunsNote"
 import { ENGINE_OUT_OF_DATE } from "../../trends/components/EnginePromptParts"
 import { PromptWordingSelect } from "../../trends/components/PromptWordingSelect"
 import { DIRECT_WORDING_NOTE, environmentsThatCannotUseNewWording } from "../../trends/prompt-wording"
@@ -96,9 +97,19 @@ export function STYLE_ONLY_TAB_UNOFFERED(missing: readonly string[]): string {
   return `Style only is not editable yet: the Cast Swap engine of ${missing.join(", ")} does not run style-only runs, and these prompts are shared by every environment.`
 }
 
-/** The keys an engine's tabs show: Pulse takes no art style and no 3D previz clip, so it has neither tab. */
+/**
+ * Whether an engine takes an art style alone and a 3D previz clip, so has the Style only and 3D previz tabs: Prism
+ * does; Pulse and Wave take neither. Typed over the engine list, so a new engine does not compile until it says.
+ */
+const TAKES_STYLE_ONLY_AND_PREVIZ: Readonly<Record<NodaroMotionEngine, boolean>> = {
+  "nodaro-prism": true,
+  "nodaro-pulse": false,
+  "nodaro-wave": false,
+}
+
+/** The keys an engine's tabs show: an engine that takes no art style alone and no 3D previz clip has neither tab. */
 export function tabsOf(engine: NodaroMotionEngine, styles: readonly NodaroMotionPromptPartsKey[]): NodaroMotionPromptPartsKey[] {
-  return styles.filter((s) => (s !== "styleOnly" && s !== "previz") || engine === "nodaro-prism")
+  return styles.filter((s) => (s !== "styleOnly" && s !== "previz") || TAKES_STYLE_ONLY_AND_PREVIZ[engine] === true)
 }
 
 /** Whether a key is a run style (`precise`, `motion`), whose prompt may carry the shot lock. */
@@ -273,6 +284,7 @@ export function PromptPartsTabs({
               Engine prompt: {engine.name}{" "}
               <span className="font-normal text-muted-foreground">({internalNames[engine.internal] ?? engine.internal})</span>
             </h3>
+            <EngineRunsNote engine={engine.id} name={engine.name} />
             <Tabs defaultValue={tabs[0] ?? "precise"}>
               <TabsList aria-label={`${engine.name} styles`}>
                 {tabs.map((style) => {

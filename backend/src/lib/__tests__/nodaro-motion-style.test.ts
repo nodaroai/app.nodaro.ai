@@ -54,9 +54,9 @@ describe("nodaro_motion_style", () => {
   })
 
   it("answers clients every engine, 'user' where nothing is forced", () => {
-    expect(styleChoices(null)).toEqual({ "nodaro-prism": "user", "nodaro-pulse": "user" })
-    expect(styleChoices({})).toEqual({ "nodaro-prism": "user", "nodaro-pulse": "user" })
-    expect(styleChoices({ "nodaro-pulse": "flex" })).toEqual({ "nodaro-prism": "user", "nodaro-pulse": "flex" })
+    expect(styleChoices(null)).toEqual({ "nodaro-prism": "user", "nodaro-pulse": "user", "nodaro-wave": "user" })
+    expect(styleChoices({})).toEqual({ "nodaro-prism": "user", "nodaro-pulse": "user", "nodaro-wave": "user" })
+    expect(styleChoices({ "nodaro-pulse": "flex" })).toEqual({ "nodaro-prism": "user", "nodaro-pulse": "flex", "nodaro-wave": "user" })
   })
 
   it("answers the plugin null when nothing is forced, else each forced engine under its current and earlier key (fresh copies)", () => {
@@ -75,5 +75,40 @@ describe("nodaro_motion_style", () => {
     expect(engineTakesStyleChoice({})).toBe(false)
     expect(engineTakesStyleChoice({ styleChoice: false })).toBe(false)
     expect(engineTakesStyleChoice({ styleChoice: true })).toBe(true)
+  })
+
+  it("reads a forced style stored for an engine that takes none (Nodaro Wave) as people choosing, with one warning", () => {
+    const warn = vi.fn()
+    const parsed = parseNodaroMotionStyle({ "nodaro-prism": "flex", "nodaro-pulse": "precise", "nodaro-wave": "flex" }, warn)
+    expect(parsed).toEqual({ "nodaro-prism": "flex", "nodaro-pulse": "precise" })
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![0]).toBe(
+      '[nodaro_motion_style] "nodaro-wave": Nodaro Wave runs Precise only for now, so its style cannot be forced. Its stored "flex" is read as "user".',
+    )
+    expect(styleChoices(parsed)).toEqual({ "nodaro-prism": "flex", "nodaro-pulse": "precise", "nodaro-wave": "user" })
+    expect(styleForPlugin(parsed)).toEqual(styleForPlugin({ "nodaro-prism": "flex", "nodaro-pulse": "precise" }))
+    // "precise" as well as "flex"; "user" is people choosing already, read with no warning.
+    const precise = vi.fn()
+    expect(parseNodaroMotionStyle({ "nodaro-wave": "precise" }, precise)).toEqual({})
+    expect(precise).toHaveBeenCalledTimes(1)
+    const user = vi.fn()
+    expect(parseNodaroMotionStyle({ "nodaro-wave": "user" }, user)).toEqual({})
+    expect(user).not.toHaveBeenCalled()
+  })
+
+  it("never answers a forced style for an engine that takes none, wherever the setting comes from", () => {
+    const handWritten = { "nodaro-pulse": "flex", "nodaro-wave": "precise" } as const
+    expect(styleChoices(handWritten)).toEqual({ "nodaro-prism": "user", "nodaro-pulse": "flex", "nodaro-wave": "user" })
+    expect(styleForPlugin({ "nodaro-wave": "flex" })).toBeNull()
+    expect(anyStyleForced({ "nodaro-wave": "flex" })).toBe(false)
+  })
+
+  it("reads Prism and Pulse exactly as before, with no warning", () => {
+    const warn = vi.fn()
+    for (const row of [{ "nodaro-prism": "flex" }, { "nodaro-pulse": "precise" }, { "motion-pro": "flex", "motion-lite": "precise" }, { "nodaro-wave": "user" }]) {
+      expect(parseNodaroMotionStyle(row, warn), JSON.stringify(row)).toEqual(forcedStyles(parseNodaroMotionStyle(row, () => {})))
+    }
+    expect(parseNodaroMotionStyle({ "motion-pro": "flex", "motion-lite": "precise" }, warn)).toEqual({ "nodaro-prism": "flex", "nodaro-pulse": "precise" })
+    expect(warn).not.toHaveBeenCalled()
   })
 })

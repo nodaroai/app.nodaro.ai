@@ -88,6 +88,7 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
  */
 const EXCLUDED: Record<string, string> = {
   "PUT /v1/admin/video-remake/defaults": "Sets starting choices for Video Remake on this instance; estimates still use the published prices, and the setting cannot change prices or move credits.",
+  "PUT /v1/admin/video-remake/offer": "Sets where Video Remake's listed engines and choices are offered, as the Flash offer route does on the same gate; every run is still estimated and charged at the published prices, and the setting cannot change prices or move credits.",
 }
 
 /**

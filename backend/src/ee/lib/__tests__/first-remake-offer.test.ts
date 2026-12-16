@@ -131,6 +131,20 @@ describe("firstRemakeRunAllowed — the runs the offer covers", () => {
     expect(firstRemakeRunAllowed(body)).toBe(false)
   })
 
+  it.each([
+    ["a Wave preview, resolution left out", { preview: true, engine: "nodaro-wave" }],
+    ["a Wave preview at 480p", { preview: true, engine: "nodaro-wave", resolution: "480p" }],
+    ["a Wave preview at 720p", { preview: true, engine: "nodaro-wave", resolution: "720p" }],
+    ["a Wave preview by the internal id", { preview: true, engine: "happywan", resolution: "720p" }],
+    ["a Wave Prime preview", { preview: true, engine: "nodaro-wave-prime" }],
+    ["a Wave Prime preview at 480p", { preview: true, engine: "nodaro-wave-prime", resolution: "480p" }],
+    ["a Wave Prime preview at 720p", { preview: true, engine: "nodaro-wave-prime", resolution: "720p" }],
+    ["a Prism Flash preview", { preview: true, engine: "nodaro-prism-flash", resolution: "480p" }],
+    ["a Pulse Flash preview", { preview: true, engine: "nodaro-pulse-flash", resolution: "720p" }],
+  ])("does not cover %s: only Nodaro Prism and Nodaro Pulse runs are covered", (_label, body) => {
+    expect(firstRemakeRunAllowed(body)).toBe(false)
+  })
+
   it("names exactly the two allowed runs", () => {
     expect(FIRST_REMAKE_ALLOWED_RUNS).toEqual([
       { engine: "nodaro-prism", resolution: "480p", preview: true },
@@ -160,6 +174,9 @@ describe("firstRemakeRunAllowed — a request read the new way (resolution = the
     ["Pulse 1080p", { preview: true, engine: "nodaro-pulse", resolution: "1080p" }],
     ["Pulse 4K", { preview: true, engine: "nodaro-pulse", resolution: "4k" }],
     ["a full-length Prism run at 720p", { resolution: "720p" }],
+    ["a Wave preview at 720p", { preview: true, engine: "nodaro-wave", resolution: "720p" }],
+    ["a Wave preview, resolution left out", { preview: true, engine: "nodaro-wave" }],
+    ["a Wave Prime preview at 720p", { preview: true, engine: "nodaro-wave-prime", resolution: "720p" }],
   ])("refuses %s", (_label, body) => {
     expect(firstRemakeRunAllowed(body)).toBe(false)
   })

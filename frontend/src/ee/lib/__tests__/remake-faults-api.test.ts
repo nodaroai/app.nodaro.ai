@@ -59,6 +59,10 @@ describe("remakeFaultsQueryOf", () => {
     expect(q.get("engine")).toBe("pulse")
     expect(q.get("offset")).toBe("50")
   })
+
+  it("sends the Wave group as it is", () => {
+    expect(new URLSearchParams(remakeFaultsQueryOf({ ...BASE, engine: "wave" })).get("engine")).toBe("wave")
+  })
 })
 
 describe("fetchRemakeFaults", () => {

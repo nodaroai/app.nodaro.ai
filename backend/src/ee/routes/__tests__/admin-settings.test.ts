@@ -341,6 +341,19 @@ describe("PUT /v1/admin/settings — the repeat-infringer policy has its own rou
   })
 })
 
+describe("PUT /v1/admin/settings — where Video Remake offers its engines has its own route", () => {
+  // Its route takes listed ids and recorded environments only, and audits what it replaced.
+  it("refuses video_remake_offer and names its route", async () => {
+    const res = await app.inject({
+      method: "PUT", url: "/v1/admin/settings/video_remake_offer",
+      payload: { value: { "nodaro-wave": { environments: ["production"] } }, userId: "admin-1" },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toBe("video_remake_offer is set through PUT /v1/admin/video-remake/offer")
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})
+
 describe("PUT /v1/admin/settings — the content check's settings have their own route", () => {
   // One row per environment, so the refusal is by the keys' shared prefix. Its route
   // validates against the installed checker, pins the version, and audits before the change.

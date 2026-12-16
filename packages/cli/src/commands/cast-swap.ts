@@ -13,7 +13,7 @@ interface GlobalOpts extends OutputOpts {
  */
 function fullQualityCommand(): Command {
   const cmd = new Command("full-quality").description(
-    "finish a Nodaro Prism draft (a Video Remake or trend run made with draft: true) at Full Quality: its same take at 1080p, as a new job; Nodaro Pulse has none — `estimate` quotes it (free), `run` SPENDS CREDITS",
+    "finish a Nodaro Prism draft (a Video Remake or trend run made with draft: true) at Full Quality: its same take at 1080p, as a new job; no other engine makes drafts — `estimate` quotes it (free), `run` SPENDS CREDITS",
   )
 
   cmd

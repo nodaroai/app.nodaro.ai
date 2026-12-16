@@ -16,7 +16,13 @@ import { getAuthHeaders } from "@/lib/api"
  * all. The dashboard token is sent by `fetchKieReal` alone.
  */
 
-export type MotionEngine = "prism" | "pulse"
+/**
+ * The engine groups a Video Remake run is filed under (the database's
+ * `admin_motion_engine`, the server's `MOTION_ENGINES`): the price check's
+ * engine filter and totals, and the Remake faults' engine filter.
+ */
+export const MOTION_ENGINES = ["prism", "pulse", "wave"] as const
+export type MotionEngine = (typeof MOTION_ENGINES)[number]
 export type MotionStyle = "precise" | "flex"
 export type MotionKind = "trend" | "hand"
 export type MotionSort = "margin_usd" | "margin_pct" | "paid_usd" | "taken" | "created_at"

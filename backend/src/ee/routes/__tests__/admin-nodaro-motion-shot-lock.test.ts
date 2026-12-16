@@ -72,6 +72,7 @@ const LOCK = { shotLock: true }
 const ENGINES = [
   { id: "nodaro-prism", name: "Nodaro Prism", internal: "seedance-2-5" },
   { id: "nodaro-pulse", name: "Nodaro Pulse", internal: "kling-4" },
+  { id: "nodaro-wave", name: "Nodaro Wave", internal: "happywan" },
 ]
 
 let app: FastifyInstance

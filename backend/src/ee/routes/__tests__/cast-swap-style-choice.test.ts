@@ -58,14 +58,33 @@ vi.mock("../../../lib/topaz-video-availability.js", () => ({ topazVideoDisabledH
 const { castSwapStyleChoiceRoutes, STYLE_CHOICE_MAX_AGE_SECONDS } = await import("../cast-swap-style-choice.js")
 const { _resetPluginSupportsForTests, setPluginSupports } = await import("../../../lib/private-plugins/supports-registry.js")
 
-const CS = { roleKinds: [], fixedReferences: true, fullQuality: true, resolutions: ["720p" as const], trendRun: true }
+// A package that runs both engines (one that does not run an engine leaves it out of every map: cast-swap-style-choice-offer.test.ts).
+const CS = { roleKinds: [], fixedReferences: true, fullQuality: true, resolutions: ["720p" as const], trendRun: true, engines: ["nodaro-prism" as const, "nodaro-pulse" as const] }
 const URL = "/v1/cast-swap/style-choice"
 const NO_STYLE_ONLY = { "nodaro-prism": false, "nodaro-pulse": false, "motion-prism": false, "motion-pulse": false }
 const NO_PRECISE_ART_STYLE = { "nodaro-prism": false, "nodaro-pulse": false, "motion-prism": false, "motion-pulse": false }
 const NO_PRECISE_ART_STYLE_ALONE = { "nodaro-prism": false, "nodaro-pulse": false, "motion-prism": false, "motion-pulse": false }
 const NO_CUSTOM_STYLE = { "nodaro-prism": false, "nodaro-pulse": false, "motion-prism": false, "motion-pulse": false }
 const NO_FLASH = { "nodaro-prism": false, "nodaro-pulse": false, "motion-prism": false, "motion-pulse": false }
-const USER = { engines: { "nodaro-prism": "user", "nodaro-pulse": "user", "motion-prism": "user", "motion-pulse": "user" }, styleOnly: NO_STYLE_ONLY, preciseArtStyle: NO_PRECISE_ART_STYLE, preciseArtStyleAlone: NO_PRECISE_ART_STYLE_ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, portion: false, shortClips: false, longClips: null }
+/** Each engine's Flash choice, not offered (the package runs no Flash choice). */
+const NO_CHOICES = {
+  "nodaro-prism": [{ id: "nodaro-prism-flash", kind: "flash", name: "Nodaro Prism Flash", offered: false, resolutions: ["480p", "720p"], maxImages: 10 }],
+  "nodaro-pulse": [{ id: "nodaro-pulse-flash", kind: "flash", name: "Nodaro Pulse Flash", offered: false, resolutions: ["720p"], maxSec: 20 }],
+}
+const USER = { engines: { "nodaro-prism": "user", "nodaro-pulse": "user", "motion-prism": "user", "motion-pulse": "user" }, styleOnly: NO_STYLE_ONLY, preciseArtStyle: NO_PRECISE_ART_STYLE, preciseArtStyleAlone: NO_PRECISE_ART_STYLE_ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, choices: NO_CHOICES, portion: false, shortClips: false, longClips: null }
+/** A map by engine holding Nodaro Prism alone: with no package loaded, the one engine that runs (`loadedEngineRuns`). */
+const prismOnly = <T extends Record<string, unknown>>(byEngine: T) => ({ "nodaro-prism": byEngine["nodaro-prism"], "motion-prism": byEngine["motion-prism"] })
+/** The answer with no package loaded: Nodaro Prism alone, nothing read. */
+const NO_PLUGIN = {
+  ...USER,
+  engines: prismOnly(USER.engines),
+  styleOnly: prismOnly(NO_STYLE_ONLY),
+  preciseArtStyle: prismOnly(NO_PRECISE_ART_STYLE),
+  preciseArtStyleAlone: prismOnly(NO_PRECISE_ART_STYLE_ALONE),
+  customStyle: prismOnly(NO_CUSTOM_STYLE),
+  flash: prismOnly(NO_FLASH),
+  choices: { "nodaro-prism": NO_CHOICES["nodaro-prism"] },
+}
 const DEFAULTS = { "nodaro-prism": { style: "motion" }, "nodaro-pulse": { style: "precise" } }
 const WITH_DEFAULTS = { ...USER, defaults: DEFAULTS }
 const PULSE_FORCED = { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" }
@@ -121,7 +140,7 @@ describe("GET /v1/cast-swap/style-choice", () => {
     }
     _resetPluginSupportsForTests()
     h.reads = 0
-    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual(USER)
+    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual(NO_PLUGIN)
     expect(h.reads).toBe(0)
   })
 
@@ -159,7 +178,7 @@ describe("styleOnly: which engines take a style-only run", () => {
       expect((await app.inject({ method: "GET", url: URL })).json().styleOnly, JSON.stringify(castSwap)).toEqual(NO_STYLE_ONLY)
     }
     _resetPluginSupportsForTests()
-    expect((await app.inject({ method: "GET", url: URL })).json().styleOnly).toEqual(NO_STYLE_ONLY)
+    expect((await app.inject({ method: "GET", url: URL })).json().styleOnly).toEqual(prismOnly(NO_STYLE_ONLY))
   })
 
   it("answers it on an engine that takes no style choice, still without reading the settings", async () => {
@@ -202,7 +221,7 @@ describe("preciseArtStyle: which engines take an art style on a Precise run", ()
       expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyle, JSON.stringify(castSwap)).toEqual(NO_PRECISE_ART_STYLE)
     }
     _resetPluginSupportsForTests()
-    expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyle).toEqual(NO_PRECISE_ART_STYLE)
+    expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyle).toEqual(prismOnly(NO_PRECISE_ART_STYLE))
   })
 
   it("keeps it in the answer of an engine that takes no style choice, and in the uncached one of a failed read", async () => {
@@ -239,7 +258,7 @@ describe("preciseArtStyleAlone: where an art style alone is a Precise run's chan
       expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyleAlone, JSON.stringify(castSwap)).toEqual(NO_PRECISE_ART_STYLE_ALONE)
     }
     _resetPluginSupportsForTests()
-    expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyleAlone).toEqual(NO_PRECISE_ART_STYLE_ALONE)
+    expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyleAlone).toEqual(prismOnly(NO_PRECISE_ART_STYLE_ALONE))
   })
 
   it("is in the answer of an engine that takes no style choice, without reading the settings", async () => {
@@ -336,7 +355,7 @@ describe("customStyle: which engines take the style in the person's own words", 
       expect(await get(), JSON.stringify(castSwap)).toEqual(NO_CUSTOM_STYLE)
     }
     _resetPluginSupportsForTests()
-    expect(await get()).toEqual(NO_CUSTOM_STYLE)
+    expect(await get()).toEqual(prismOnly(NO_CUSTOM_STYLE))
   })
 
   it("reads the settings for an engine that takes a custom style and enforces no style choice, and still answers every engine 'user'", async () => {
@@ -383,7 +402,7 @@ describe("planRoles: whether roles can be planned from the prompt", () => {
     }
     // No engine at all (no plugin loaded): the whole answer is the one from before the field, plus false.
     _resetPluginSupportsForTests()
-    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual(USER)
+    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual(NO_PLUGIN)
     setPluginSupports({ castSwap: CS })
     h.reads = 0
     expect(await read()).toBe(false)
@@ -444,7 +463,7 @@ describe("previz: whether a run may state a 3D previz clip", () => {
     }
     // No engine at all (no plugin loaded): the whole answer is the one from before the field, plus false.
     _resetPluginSupportsForTests()
-    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual(USER)
+    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual(NO_PLUGIN)
     setPluginSupports({ castSwap: CS })
     h.reads = 0
     expect(await read()).toBe(false)
@@ -530,7 +549,7 @@ describe("planRolesPreviz: whether a 3D previz clip's roles can be planned", () 
     expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, planRoles: true, previz: true })
     // No engine at all.
     _resetPluginSupportsForTests()
-    expect((await get()).json()).toEqual(USER)
+    expect((await get()).json()).toEqual(NO_PLUGIN)
   })
 
   it("answers false, uncached, when the settings could not be read or the read threw", async () => {
@@ -584,7 +603,7 @@ describe("flash: whether each engine's Flash choice (Nodaro Prism Flash, Nodaro 
 
   it("an engine without the choices answers false whatever is saved; it still reads nothing else on their account", async () => {
     h.flashOffer = { "nodaro-prism": "on", "nodaro-pulse": "on" }
-    for (const castSwap of [CS, { ...CS, styleChoice: true }, { ...CS, flashModel: true }, { ...CS, flashChoices: true, engines: ["nodaro-prism"] }]) {
+    for (const castSwap of [CS, { ...CS, styleChoice: true }, { ...CS, flashModel: true }, { ...CS, flashChoices: true, engines: ["nodaro-prism", "nodaro-pulse"] }]) {
       setPluginSupports({ castSwap } as never)
       expect((await get()).json().flash, JSON.stringify(castSwap)).toEqual(NO_FLASH)
     }
@@ -768,7 +787,7 @@ describe("portion and shortClips: a part of the clip and 2-second clips, as the 
     setPluginSupports({ castSwap: { ...CS, portion: true, shortClips: true } } as never)
     expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, portion: true, shortClips: true })
     _resetPluginSupportsForTests()
-    expect((await get()).json()).toEqual(USER)
+    expect((await get()).json()).toEqual(NO_PLUGIN)
   })
 
   it("are in the answer of a failed or throwing settings read too, and of one that read the settings", async () => {
@@ -922,7 +941,7 @@ describe("longClips: a source over 30 s run in parts, as the engine declares it"
     setPluginSupports({ castSwap: { ...CS, longClips: { maxSourceSec: 90.5, other: true } } } as never)
     expect((await get()).json().longClips).toEqual({ maxSourceSec: 90.5 })
     _resetPluginSupportsForTests()
-    expect((await get()).json()).toEqual(USER)
+    expect((await get()).json()).toEqual(NO_PLUGIN)
   })
 
   it("is in the answer of a failed or throwing settings read too, and of one that read the settings", async () => {

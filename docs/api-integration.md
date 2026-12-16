@@ -6968,18 +6968,21 @@ engine's own limits apply (Pulse takes fewer images per run than the 30 Prism
 allows), and the route refuses what it cannot run.
 
 **Run defaults.** Admin → Video Remake → Run defaults sets the starting style,
-quality, and resolution for Prism and Pulse. `GET /v1/video-remake/style-choice`
+quality, and resolution for Prism and Pulse (and Nodaro Wave, where it is
+offered). `GET /v1/video-remake/style-choice`
 returns them in `defaults` by engine ID. Direct runs and estimates, including
 SDK and MCP calls, use these defaults for omitted fields. Prism starts in Flex
-(`"motion"`); Pulse starts in Precise. Quality defaults apply only at sizes
+(`"motion"`); Pulse and Nodaro Wave start in Precise. Quality defaults apply only at sizes
 where both Quality modes are offered. Pass a field explicitly to choose a
 different value, subject to the existing forced-style rules.
 
 **The size delivered.** `resolution` is the size you receive. Nodaro Prism
 and Nodaro Pulse deliver `"720p"` (the usual fallback), `"1080p"` or `"4k"`
-(lower-case); their Flash choices `"720p"` (the default) or `"1080p"`. A
-deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
-`resolutions`, per engine choice the sizes it offers there, smallest first:
+(lower-case); their Flash choices `"720p"` (the default) or `"1080p"`; Nodaro
+Wave and Nodaro Wave Prime, where offered, `"480p"`, `"720p"` or `"1080p"`,
+never upscaled. A deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
+`resolutions`, per engine choice the sizes it offers there (Nodaro Wave Prime
+under its own id, `"nodaro-wave-prime"`, only where it is offered), smallest first:
 
 ```json
 {
@@ -7214,6 +7217,42 @@ same way as the engines (see the Video to Video node page). The job
 records the choice in `input_data.engine`, and a completed job's output in its
 `engine`.
 
+**Nodaro Wave.** A third engine, `"nodaro-wave"` (Nodaro Wave), and its choice
+`"nodaro-wave-prime"` (Nodaro Wave Prime) are offered only where the
+deployment has switched them on. Anywhere else a run, an estimate,
+`POST /v1/video-remake/plan-roles` or `POST /v1/video-remake/intent` naming either is refused `503 engine_unavailable` ("Nodaro Wave is not available on
+this deployment yet."), before anything is read or held.
+`GET /v1/video-remake/style-choice` answers Nodaro Wave in `engines` (always
+`"precise"`: it runs Precise only, so no style control is shown for it) and in
+its other per-engine maps only where it is offered, and Nodaro Wave Prime in
+`choices` (below). Nodaro Wave remakes a clip of 2 to 45 seconds in one take,
+Precise only, at `"480p"`, `"720p"` or `"1080p"`, with up to 30 pictures; it
+has no draft, no Full Quality and no art style. Nodaro Wave Prime is a faster
+choice of it at its own price (the estimate, sent with the same body, shows
+it), with the same sizes and limits. Nodaro Wave has no Flash choice.
+
+**Choices.** `GET /v1/video-remake/style-choice` also answers `choices`: per
+engine offered here, the choices beside it, each
+`{ id, kind, name, offered, resolutions, maxImages?, maxSec? }`. `kind` is
+`"flash"` (faster, at a lower price) or `"prime"` (faster, at its own price);
+word a choice only as its kind says. `offered` says whether a run may name it
+here (a Flash choice: as `flash` says); show only those that are. `resolutions`
+are the sizes it renders; which sizes a run of it is delivered at is
+`resolutions`'s to say (The size delivered, above). `maxImages` and `maxSec`
+are its own limits where it takes less than its engine:
+
+```json
+{
+  "choices": {
+    "nodaro-prism": [{ "id": "nodaro-prism-flash", "kind": "flash", "name": "Nodaro Prism Flash", "offered": true, "resolutions": ["480p", "720p"], "maxImages": 10 }],
+    "nodaro-pulse": [{ "id": "nodaro-pulse-flash", "kind": "flash", "name": "Nodaro Pulse Flash", "offered": false, "resolutions": ["720p"], "maxSec": 20 }]
+  }
+}
+```
+
+A server from before it leaves `choices` out: offer the Flash choices `flash`
+answers, and no other.
+
 **Style.** `style` says how the run follows the clip: `"precise"` follows the
 clip exactly; `"motion"` follows
 the clip's movement and takes the looks of the people, pets and products from
@@ -7227,7 +7266,8 @@ run ignores it: the trend decides.
 Motion: every run and estimate on that engine then uses it, whatever `style`
 says. `GET /v1/video-remake/style-choice` (public, no
 sign-in needed) says which, per engine:
-`{ engines: { "nodaro-prism": Choice, "nodaro-pulse": Choice } }` (with the
+`{ engines: { "nodaro-prism": Choice, "nodaro-pulse": Choice } }` (and
+`"nodaro-wave"` where it is offered; with the
 `styleOnly`, `preciseArtStyle`, `preciseArtStyleAlone` and `customStyle` maps
 described below), where
 `Choice` is `"user"` (you choose, as above), `"precise"` or `"flex"` (Motion,
@@ -7298,10 +7338,15 @@ Pulse takes none (`400 art_style_needs_prism`, on a Precise run as on a Motion
 one).
 
 **Video Remake is the recommended way to edit, modify, restyle or transfer
-the motion of a clip.** Its two engines are also named providers of
-`POST /v1/video-to-video`: a request there with `provider: "nodaro-prism"` or
-`"nodaro-pulse"` starts nothing and answers `200` with this section's quote
-and the request to send here:
+the motion of a clip.** Its engines are also named providers of
+`POST /v1/video-to-video`: a request there with `provider: "nodaro-prism"`,
+`"nodaro-pulse"` or (where it is offered) `"nodaro-wave"`, or a choice beside
+one where it is offered (`"nodaro-prism-flash"`, `"nodaro-pulse-flash"`,
+`"nodaro-wave-prime"`), starts nothing and answers `200` with this section's quote
+and the request to send here (both name the choice, when one was named). An
+engine or choice that is not offered here is refused as a run naming it is:
+`409 flash_not_offered` for a Flash choice, `503 engine_unavailable` for
+Nodaro Wave and Nodaro Wave Prime:
 `{ "quoteOnly": true, "message": "…", "videoRemake": { "quote": { engine, engineName, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, resolution?, motionRoute? }, "run": { "method": "POST", "path": "/v1/video-remake", "body": { videoUrl, roles: [], postPrompt, engine, resolution?, draft?, motionRoute? } } } }` (`run.body.motionRoute` is `{ token }`, the quote's motion-route decision, when the quote carries `motionRoute.token`: send the body as it is and the run is made as quoted).
 There is no `jobId` and nothing is held. The run is `POST /v1/video-remake`
 with `videoRemake.run.body`. The request's `prompt` becomes `postPrompt`; the

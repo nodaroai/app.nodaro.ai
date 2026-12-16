@@ -28,6 +28,8 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { CAST_SWAP_PROMPT_PART_IDS } from "@nodaro/render-rules"
+import { nodaroMotionEngineOf, type NodaroMotionEngine } from "@nodaro/shared/models"
+import { loadedPackageKnowsEngine } from "../../lib/cast-swap-engines.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { engineDrawsDepthColormap, engineDrawsFillNone } from "../../lib/cast-swap-face-masking.js"
 import { engineTakesPromptWording } from "../../lib/nodaro-motion-prompt-wording.js"
@@ -35,6 +37,8 @@ import { engineTakesStyleOnly } from "../../lib/nodaro-motion-style-only.js"
 import { engineTakesPreviz } from "../../lib/nodaro-motion-previz.js"
 import { engineTakesShotLock, engineTakesShotLockRunTypes } from "../../lib/nodaro-motion-shot-lock.js"
 import { engineRequest, isRec, parseJson, relay } from "./trends/run-helpers.js"
+import { enginePackageUnavailable } from "./nodaro-motion-engine-package-gate.js"
+import { sendRefusal } from "./nodaro-motion-settings-section.js"
 import { promptPartsAnswerSchema, type PromptPartTexts, type PromptPartsAnswer, type PromptPartsRequest } from "../../lib/cast-swap-prompt-parts-contract.js"
 
 export * from "../../lib/cast-swap-prompt-parts-contract.js"
@@ -82,11 +86,14 @@ export function promptPartsUnsupported(reply: FastifyReply) {
 
 /**
  * Why the engine could not be asked or answered unusably: `unsupported` (an
- * engine without the route; never asked), `refused` (a non-2xx answer, `res`
- * as it came) or `contract` (a 2xx answer outside the contract).
+ * engine without the route; never asked), `unknown-engine` (a package that does
+ * not know the run's engine, `loadedPackageKnowsEngine`; never asked: it would
+ * answer for its default engine under that name), `refused` (a non-2xx answer,
+ * `res` as it came) or `contract` (a 2xx answer outside the contract).
  */
 export type PromptPartsFailure =
   | { kind: "unsupported" }
+  | { kind: "unknown-engine"; engine: NodaroMotionEngine }
   | { kind: "refused"; res: { statusCode: number; body: string } }
   | { kind: "contract" }
 
@@ -97,6 +104,9 @@ export async function requestPromptParts(
   body: PromptPartsRequest,
 ): Promise<{ ok: true; answer: PromptPartsAnswer } | { ok: false; failure: PromptPartsFailure }> {
   if (!loadedEngineHasPromptParts()) return { ok: false, failure: { kind: "unsupported" } }
+  // Never an engine the package does not know, whoever asks.
+  const engine = nodaroMotionEngineOf(body.engine)
+  if (!loadedPackageKnowsEngine(engine)) return { ok: false, failure: { kind: "unknown-engine", engine } }
   const res = await engineRequest(app, req, "/v1/cast-swap/prompt-parts", forLoadedEngine(body))
   if (res.statusCode < 200 || res.statusCode >= 300) return { ok: false, failure: { kind: "refused", res } }
   const raw = parseJson(res.body)
@@ -108,9 +118,10 @@ export async function requestPromptParts(
   return { ok: true, answer: parsed.data }
 }
 
-/** Reply for a failure: 503 for an engine without the route, the engine's own refusal (admin routes relay it), 502 for an answer outside the contract. */
+/** Reply for a failure: 503 for an engine without the route or a package that does not know the engine, the engine's own refusal (admin routes relay it), 502 for an answer outside the contract. */
 export function replyPromptPartsFailure(reply: FastifyReply, failure: PromptPartsFailure) {
   if (failure.kind === "unsupported") return promptPartsUnsupported(reply)
+  if (failure.kind === "unknown-engine") return sendRefusal(reply, enginePackageUnavailable(failure.engine))
   if (failure.kind === "refused") return relay(reply, failure.res)
   return reply.status(502).send({ error: { code: "engine_error", message: "Video Remake answered unexpectedly." } })
 }

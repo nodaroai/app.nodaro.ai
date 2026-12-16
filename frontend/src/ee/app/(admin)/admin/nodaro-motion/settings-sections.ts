@@ -10,11 +10,13 @@
 // fails when the two lists differ, and the page's typed bindings
 // (`MotionSettingsBindings`) fail to compile without every key here.
 
+import { NODARO_MOTION_ENGINES } from "@nodaro/shared/models"
 import type {
   CastSwapPrismReferenceAudioByResolution,
   CastSwapPulseAudioId,
   CastSwapPulseReferenceAudioByResolution,
   NodaroMotionCustomStyle,
+  NodaroMotionEngine,
   NodaroMotionFlashOffer,
   NodaroMotionFaceGrow,
   NodaroMotionMasking,
@@ -168,12 +170,36 @@ export const STYLE_SPEC = spec<NodaroMotionStyle, NodaroMotionStyle, { style: No
   saveArgOf: (body) => body.style,
 })
 
+/**
+ * Each engine's style when its Run defaults name none: Nodaro Prism starts on Flex, Nodaro Pulse and Nodaro Wave on
+ * Precise. Typed over the engine list, so a new engine does not compile until it has one.
+ */
+export const DEFAULT_RUN_STYLE: Readonly<Record<NodaroMotionEngine, "motion" | "precise">> = {
+  "nodaro-prism": "motion",
+  "nodaro-pulse": "precise",
+  "nodaro-wave": "precise",
+}
+
+/**
+ * The Run defaults as the server stores them (`storedVideoRemakeDefaults`): each engine's entry, left out where it is
+ * only the engine's base style, so a save, a set and an export never name an engine nothing was set for (the platform
+ * before a newer engine refuses its key).
+ */
+function storedDefaultsOf(draft: VideoRemakeDefaults): VideoRemakeDefaults {
+  return Object.fromEntries(
+    NODARO_MOTION_ENGINES.flatMap((engine) => {
+      const entry = draft[engine]
+      const set = Object.entries(entry ?? {}).some(([key, value]) => value !== undefined && !(key === "style" && value === DEFAULT_RUN_STYLE[engine]))
+      return entry && set ? [[engine, Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined))]] : []
+    }),
+  )
+}
+
+/** The Run defaults: an entry for every engine of the list the server's view is built from, in its order. */
 export const DEFAULTS_SPEC = spec<VideoRemakeDefaults, VideoRemakeDefaults, { defaults: VideoRemakeDefaults }>({
-  draftOf: (stored) => ({
-    "nodaro-prism": { style: "motion", ...stored?.["nodaro-prism"] },
-    "nodaro-pulse": { style: "precise", ...stored?.["nodaro-pulse"] },
-  }),
-  bodyOf: (draft) => ({ defaults: draft }),
+  draftOf: (stored) =>
+    Object.fromEntries(NODARO_MOTION_ENGINES.map((engine) => [engine, { style: DEFAULT_RUN_STYLE[engine], ...stored?.[engine] }])),
+  bodyOf: (draft) => ({ defaults: storedDefaultsOf(draft) }),
   storedOfBody: (body) => body.defaults,
   saveArgOf: (body) => body.defaults,
 })

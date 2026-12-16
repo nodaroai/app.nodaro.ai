@@ -15,6 +15,7 @@
  * step Off) need no engine: saving them can always take a change back.
  */
 import { engineTakesPreciseArtStyle } from "../../lib/nodaro-motion-precise-art-style.js"
+import type { EngineEntryRefusals } from "../../lib/nodaro-motion-engine-keys.js"
 import { TREND_PUBLISH_ENVIRONMENTS, type EngineEnvironment } from "./engine-environments.js"
 
 /**
@@ -31,6 +32,16 @@ export function noEnvironmentRunsPreciseArtStyle(environments: readonly EngineEn
 
 /** The refusal (400 `precise_art_style_engine`) of a change for Nodaro Pulse: it takes no art style, so the entry would never be read. */
 export const PULSE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE = "Nodaro Pulse takes no art style, so it has no Precise art-style setting."
+
+/** The same refusal for Nodaro Wave: it takes no art style in this stage. */
+export const WAVE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE = "Nodaro Wave takes no art style yet, so it has no Precise art-style setting."
+
+/** Per engine, why it has no Precise art-style setting (400 `precise_art_style_engine`), or null where it has one. */
+export const PRECISE_ART_STYLE_REFUSED_FOR: EngineEntryRefusals = {
+  "nodaro-prism": null,
+  "nodaro-pulse": PULSE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE,
+  "nodaro-wave": WAVE_TAKES_NO_PRECISE_ART_STYLE_MESSAGE,
+}
 
 /** The row's refusal while `noEnvironmentRunsPreciseArtStyle`. */
 export const NO_ENGINE_RUNS_PRECISE_ART_STYLE_MESSAGE =
