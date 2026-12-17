@@ -1,3 +1,4 @@
+// @reads-none Only transient decoded frames in the per-request work directory.
 import { join } from "node:path"
 import { smoothJoin } from "./video-prompt-joins.js"
 import { readFile, stat } from "node:fs/promises"
