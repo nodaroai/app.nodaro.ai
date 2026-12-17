@@ -1,4 +1,4 @@
--- 964: what a deployment's external wallet said when it declined a scan.
+-- 966: what a deployment's external wallet said when it declined a scan.
 --
 -- A tracked brand's (or topic's) row tells why its last scan, or its
 -- scheduled start, fell short in `last_scan_error`, a plain line. When the
@@ -11,7 +11,9 @@
 -- The words belong to the line they were written with: a write that changes
 -- `last_scan_error` without writing this column clears it, so a later line
 -- (a scan that ran, another failure) is never shown beside an older
--- wallet's words.
+-- wallet's words. A trigger cannot tell a column left out of a write from one
+-- written again unchanged: words beside a new line are kept only when they
+-- differ from the old ones, so a writer stores words that name their line.
 
 ALTER TABLE public.tracked_competitors
   ADD COLUMN IF NOT EXISTS last_scan_wallet_refusal JSONB
