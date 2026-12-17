@@ -5060,6 +5060,15 @@ length. `durationSec` and `totalMs` still describe the selection. Output
 clip `endMs` values use the new timeline. Omitting the target preserves
 the original timeline.
 
+**Use references** lets you keep the action and dialogue while substituting
+editable placeholders for selected details. In the prompt writer input,
+set `technique` to `false` and include an optional `references` array of
+distinct values from `character`, `location` and `object`. For example,
+`["character", "object"]` requests a prompt like “[character] walks through
+a train station and opens [object].” The station stays in the description.
+Multiple characters use [character 1], [character 2] and so on. These are
+text placeholders. This option does not upload images.
+
 ### Direct uploads
 
 `POST /v1/upload` (multipart: `file` + `type` of `image` / `video` /
