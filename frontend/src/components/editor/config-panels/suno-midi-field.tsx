@@ -39,7 +39,7 @@ export function SunoMidiField({ value, model, custom, onChange }: {
   return (
     <div className="space-y-1 text-xs">
       <input type="file" aria-label={t("audiocfg.midiLabel")} aria-describedby={id} accept=".mid,.midi" disabled={busy}
-        className="block w-full cursor-pointer text-xs file:mr-2 file:rounded file:bg-muted file:px-2 file:py-1"
+        className="block w-full cursor-pointer text-xs file:me-2 file:rounded file:bg-muted file:px-2 file:py-1"
         onChange={(event) => {
           const file = event.target.files?.[0]
           event.target.value = ""
