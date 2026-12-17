@@ -64,3 +64,13 @@ describe("nodes run --reference-task-type", () => {
     expect(mocks.run).not.toHaveBeenCalled()
   })
 })
+
+it("nodes run forwards PixVerse V7 Fusion arrays and typed output settings", async () => {
+  await runCmd("nodes", "run", "generate-video", "--param", "provider=pixverse-v7",
+    "--param", "prompt=@hero:image1 waves at sunrise", "--param", 'referenceImageUrls=["https://cdn.example.com/hero.png"]',
+    "--param", "duration=4", "--param", "resolution=480p", "--param", "aspectRatio=16:9", "--param", "sound=false", "--json")
+  expect(mocks.run).toHaveBeenCalledWith("generate-video", {
+    provider: "pixverse-v7", prompt: "@hero:image1 waves at sunrise", referenceImageUrls: ["https://cdn.example.com/hero.png"],
+    duration: 4, resolution: "480p", aspectRatio: "16:9", sound: false,
+  })
+})

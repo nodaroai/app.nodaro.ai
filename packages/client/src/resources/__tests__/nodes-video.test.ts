@@ -110,3 +110,16 @@ describe("nodes.quote", () => {
     expectTypeOf(nodes.quote("generate-image", { prompt: "x" })).toEqualTypeOf<Promise<NodeQuote>>()
   })
 })
+
+it("posts typed PixVerse V7 Fusion inputs unchanged to generate-video", async () => {
+  const params: GenerateVideoParams = {
+    provider: "pixverse-v7", prompt: "@hero:image1 follows @video1 to @audio1 .",
+    referenceImageUrls: ["https://cdn.example.com/hero.png"],
+    referenceVideoUrls: ["https://cdn.example.com/move.mp4"],
+    referenceAudioUrls: ["https://cdn.example.com/beat.wav"],
+    duration: 4, resolution: "480p", aspectRatio: "16:9", sound: false,
+  }
+  const fetchMock = fetchAnswering({ jobId: "job-1" })
+  await client(fetchMock).nodes.run("generate-video", params)
+  expect(call(fetchMock, 0)).toMatchObject({ method: "POST", url: "https://api.example.com/v1/generate-video", body: params })
+})

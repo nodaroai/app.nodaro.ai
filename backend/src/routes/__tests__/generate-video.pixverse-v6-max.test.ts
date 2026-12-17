@@ -215,6 +215,30 @@ describe("PixVerse V7 route parity", () => {
       expect(queued()).toMatchObject({ provider, referenceImageUrls, duration: 60, resolution: "2k" })
     })
   }
+  it("preserves named Fusion inputs without requiring a first frame", async () => {
+    const params = {
+      provider, prompt: "@hero:image1 waves at sunrise",
+      referenceImageUrls: ["https://cdn.example.com/hero.png"],
+      duration: 4, resolution: "480p", aspectRatio: "16:9", sound: false,
+    }
+    const result = await i2v({ ...params, imageUrl: undefined })
+    expect(result.statusCode, result.body).toBe(200)
+    expect(queued()).toMatchObject(params)
+    expect(queued().imageUrl).toBeUndefined()
+  })
+
+  it("counts repeated flat Fusion URLs and the appended start image before reservation", async () => {
+    const result = await i2v({ provider, referenceImageUrls: Array(30).fill("https://cdn.example.com/hero.png") })
+    expect(result.statusCode).toBe(400)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+  })
+
+  it.each(["video1", "a".repeat(65)])("refuses invalid Fusion name %s before reservation", async (name) => {
+    const result = await t2v({ provider, prompt: `@${name}:image1 waves`, referenceImageUrls: ["https://cdn.example.com/hero.png"] })
+    expect(result.statusCode).toBe(400)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+  })
+
   it("refuses audio alone before a hold", async () => {
     const result = await t2v({ provider, referenceAudioUrls: ["https://cdn.example/a.wav"] })
     expect(result.statusCode).toBe(400)

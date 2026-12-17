@@ -279,7 +279,7 @@ Choose `pixverse-v7` and a whole duration from 3 to 60 seconds. The default is 1
 - Reference inputs select Fusion. Supply a prompt and at least one image or video. Fusion also accepts `auto` for the aspect ratio. A start frame joins the image list after the references. It no longer fixes the first frame.
 - Use up to 30 JPEG, PNG or WebP images (10 MB and 4,096 pixels per side), five MP4 or MOV videos (50 MB and 1,920 pixels per side), and five MP3, M4A or WAV clips (15 MB). Each clip must last 3–30 seconds. Videos together and audio together each have a separate 30-second limit.
 
-Mention inputs in list order using `@image1`, `@video1` and `@audio1` followed by a space. For a custom name use letters and digits, starting with a letter, unique across all media. For example, `@hero:image1 walks through the market following the camera in @video1 and the beat of @audio1 . Cut to @hero smiling.` Keep prompts within 20,000 characters.
+Mention inputs in list order using `@image1`, `@video1` and `@audio1` followed by a space. Use a unique name across all media, up to 64 ASCII letters and digits starting with a letter. Numbered identifiers such as `image2`, `video1` and `audio3` are reserved. For example, `@hero:image1 walks through the market following the camera in @video1 and the beat of @audio1 . Cut to @hero smiling.` Keep prompts within 20,000 characters.
 
 **Pricing.** The server measures the reference videos, sums their lengths and rounds up once. Add those seconds to the output length and look up that duration at the selected quality, up to 90 seconds. An unreadable clip reserves the full 30 seconds of reference time. Images and audio add no seconds. For example, a 10-second output with 3.2s and 3.3s videos bills 17 seconds.
 

@@ -30,7 +30,7 @@ import {
 import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
 import { MODEL_CATALOG, modelIdsByKindMode, SEEDANCE_DRAFT_FINALIZE_PROVIDER, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
-import { EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
+import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
 import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
@@ -256,6 +256,32 @@ function mcpVideoRefCaps(provider: string): { images?: number; videos?: number; 
   return videoRefWireCaps(provider)
 }
 
+// A field schema cannot see the model selected by a preset or saved preference.
+// Keep the original caller-only cap on every other model, including preset calls.
+const pixversePromptMax = getMaxVideoPromptChars("pixverse-v7")
+const videoPromptHint = `${VIDEO_PROMPT_MAX} characters, ${pixversePromptMax} for pixverse-v7.`
+
+function videoInputError(
+  model: string,
+  args: { prompt?: string; reference_image_urls?: string | string[] },
+  composed = args.prompt,
+) {
+  const v7 = model === "pixverse-v7"
+  const limit = v7 ? pixversePromptMax : VIDEO_PROMPT_MAX
+  const refuse = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true as const })
+  if ((args.prompt?.length ?? 0) > limit || (v7 && (composed?.length ?? 0) > limit)) {
+    return refuse(`${model}: prompt must be at most ${limit} characters.`)
+  }
+  if (v7) {
+    // V7 fills the entire image wire allowance. Catch overflow before resolveRefArray
+    // slices it away. The route counts the start frame and connected images too.
+    const max = videoRefWireCaps(model).images
+    if (coerceStringArray(args.reference_image_urls, max + 1).length > max) {
+      return refuse(`${model}: supply at most ${max} reference images.`)
+    }
+  }
+}
+
 /** A-14 (audit 2026-09-06): the lip_sync model list derives from LIP_SYNC_PROVIDERS and
  *  its prices from `lipSyncPriceSuffix` (`_credit-hint.ts`) — a flat price, a per-second
  *  model's 15 s bucket, "duration-tiered" for the video-model lanes, nothing off-cloud. */
@@ -291,7 +317,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         // Optional in the preset path: when presetId is supplied the preset
         // provides the prompt, so the caller may omit it. The handler enforces
         // "prompt OR presetId required" (the guard moved from Zod to hand-rolled).
-        prompt: z.string().min(1).max(8000).optional(),
+        prompt: z.string().min(1).max(pixversePromptMax).optional().describe(videoPromptHint),
         presetId: z
           .string()
           .min(1)
@@ -352,23 +378,20 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .union([z.array(z.string()), z.string()])
           .optional()
           .describe(
-            "Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own " +
-            "limit (happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
+            "Images (URLs or Nodaro asset IDs), model " +
+            "limit (happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
             "gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3_lite 3, ...). " +
-            "Dropped on models with no reference path, except where the model's image-to-video " +
-            "id takes them: grok then runs as grok-i2v (7). Accepts an array; a lone URL or " +
-            "JSON-stringified array is coerced.",
+            "Dropped if unsupported. grok switches to grok-i2v (7). Array, single URL or JSON array string.",
           ),
         reference_video_urls: z
           .union([z.array(z.string()), z.string()])
           .optional()
           .describe(
-            "Reference videos for style/motion transfer, capped at the model's own limit " +
-            "(seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, " +
+            "Style/motion videos by model " +
+            "(seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, pixverse-v7 / wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1). Wan 3.0 takes each clip at 1-15s and " +
             "≤15s combined, and input video seconds + output duration must stay ≤30s; HappyWan 2-45s each, ≤45s combined, ≤90s with the output. " +
-            "Dropped on models without video-reference support. A reference video carries its light, time of day, framing and " +
-            "camera move into the result: attach one only when that look is wanted, and say what each clip is for in reference_video_captions.",
+            "Dropped if unsupported. Clips influence lighting, framing and camera motion. Explain each in reference_video_captions.",
           ),
         reference_video_captions: z
           .array(z.string().max(500))
@@ -381,7 +404,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .union([z.array(z.string()), z.string()])
           .optional()
           .describe(
-            "Reference audio, capped per model (seedance-2-5 10; seedance-2 family, minimax-h3 3; " +
+            "Audio (pixverse-v7 5 with image/video, seedance-2-5 10; seedance-2 family, minimax-h3 3; " +
             "wan-3 5, 1-15s each, ≤15s total; happywan(-prime) 10, 2-45s each, ≤45s total; magi-2 5, 2-30s each, ≤30s total; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped.",
           ),
         character_references: z
@@ -547,6 +570,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       if (!provider) {
         return { content: [{ type: "text" as const, text: videoModelRefusal("generate_video", model, lane) }], isError: true as const }
       }
+      const inputError = videoInputError(provider, args, compositePrompt)
+      if (inputError) return inputError
       // Flat identity/reference arrays, capped at the limits of the id that is
       // SENT, from the shared table (same source the route enforces), so the
       // route prices and runs what it is sent. Models absent from the table
@@ -649,15 +674,15 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "`end-frame`. `kling-4-keyframes` also takes up to 8 in-between frames, in time order, as " +
         "`reference_image_urls` beside image_url and the end frame. Prefer the newer `gemini-omni-flash-1-2` over `veo3_lite`: it takes any whole-second length from 3 to 15 s, where VEO takes 4, 6 or 8.\n\n" +
         "**First try**: short and at 720p, or `draft: true` on `seedance-2-5`; build a long hold from a clip that works with `extend_video`.\n\n" +
-        "**Reference modes** (auto-selected from the inputs you provide): `frames` — image_url is the " +
+        "**Reference modes** (automatic): `frames` — image_url is the " +
         "first frame, end_frame_url optionally the last; `references` — reference_image_urls / " +
-        "reference_video_urls / reference_audio_urls at each model's own caps (image_url and " +
-        "end_frame_url are ignored; reference video/audio cannot combine with end_frame_url). " +
+        "reference_video_urls / reference_audio_urls at model caps. " +
+        "pixverse-v7 appends image_url after Fusion images. Never mix reference video/audio with end_frame_url. " +
         "Per-model caps, reference ordering, edit-versus-reference phrasing and the perfect-loop recipe " +
         "(the same image as start and end frame, then combine_videos with the sound removed and merge_video_audio) " +
         "are in `get_node_skill(\"image-to-video\")` — read it before a references or loop render.",
       inputSchema: {
-        prompt: z.string().max(8000).optional(),
+        prompt: z.string().max(pixversePromptMax).optional().describe(videoPromptHint),
         image_url: z.string().url().optional(),
         image_asset_id: z.string().optional(),
         model: z
@@ -701,34 +726,34 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .union([z.array(z.string()), z.string()])
           .optional()
           .describe(
-            "Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own " +
-            "limit: happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
+            "Images (URLs or Nodaro asset IDs), model " +
+            "limit: happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
             "gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, " +
             "happyhorse-ref2v 9, veo3_lite 3. Resolved server-side; " +
             "silently dropped on models with no reference path. " +
-            "Accepts an array; a lone URL or JSON-stringified array is coerced.",
+            "Array, single URL or JSON array string.",
           ),
         reference_video_urls: z
           .union([z.array(z.string()), z.string()])
           .optional()
           .describe(
-            "Reference videos for style/motion transfer (URLs or Nodaro asset IDs). " +
-            "seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
+            "Motion/style videos (URLs or Nodaro asset IDs). " +
+            "seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
             "up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s; HappyWan 2-45s, ≤45s, ≤90s), " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1; " +
             "dropped on models without video-reference support. Ignored in 'frames' mode. " +
             "A reference video carries its light, time of day, framing and camera move into the result: attach one only when that look is wanted. " +
-            "Accepts an array; a lone URL or JSON-stringified array is coerced.",
+            "Array, single URL or JSON array string.",
           ),
         reference_audio_urls: z
           .union([z.array(z.string()), z.string()])
           .optional()
           .describe(
-            "Reference audio for soundtrack-driven motion (URLs or Nodaro asset IDs). " +
-            "seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
+            "Audio (URLs or Nodaro asset IDs). " +
+            "seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
             "up to 5 (each clip 1-15s, ≤15s combined; HappyWan 2-45s, ≤45s); dropped on models " +
             "without audio-reference support. Ignored in 'frames' mode. " +
-            "Accepts an array; a lone URL or JSON-stringified array is coerced.",
+            "Array, single URL or JSON array string.",
           ),
         // NO `frame_fit` / `frame_delivery` here on purpose: animate_image is
         // within ~200 B of the per-tool wire budget (tool-surface-snapshot.test),
@@ -808,6 +833,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       if (!model) {
         return { content: [{ type: "text" as const, text: videoModelRefusal("animate_image", named.model, "image-to-video") }], isError: true as const }
       }
+      const inputError = videoInputError(model, args)
+      if (inputError) return inputError
       // Fitted to the id that is sent: a twin has a sheet of its own.
       const { aspectRatio, resolution, duration } = model === named.model
         ? named

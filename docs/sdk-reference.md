@@ -4082,7 +4082,18 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > otherwise its clip is dropped, as is any clip past the last character. `duration` 3–20 (default 5), 720p only
 > (anything else → 720p), no end frame, no seed, no `audioSoundtrack`. See
 > [Kling 4.0 Flash](nodes/ai-video/generate-video.md#kling-40-flash).
-> **PixVerse V7** supports `run("generate-video", { provider: "pixverse-v7", prompt: "@image1 waves at sunrise", referenceImageUrls: [url], duration: 4, resolution: "480p" })`. See [Fusion reference limits](nodes/ai-video/generate-video.md#pixverse-v7).
+> **PixVerse V7** uses `imageUrl` for an exact first frame. For [Fusion](nodes/ai-video/generate-video.md#pixverse-v7), pass reference arrays and mention their entries in the prompt. Replace the example URL with your image.
+>
+> ```ts
+> import type { GenerateVideoParams } from "@nodaro/sdk/nodes"
+>
+> const params: GenerateVideoParams = {
+>   provider: "pixverse-v7", prompt: "@hero:image1 waves at sunrise",
+>   referenceImageUrls: ["https://cdn.example.com/hero.png"],
+>   duration: 4, resolution: "480p", aspectRatio: "16:9", sound: false,
+> }
+> await client.nodes.run("generate-video", params)
+> ```
 
 > **PixVerse V6 Max** (`pixverse-v6-max`) runs `run("generate-video")` with an
 > `imageUrl` as the exact first frame (no `aspectRatio` is sent), and

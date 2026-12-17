@@ -3718,7 +3718,24 @@ so a value the model doesn't support is ignored, never a 400:
   **output + max(output, total reference-video seconds)** at its `-ref` rate.
   Unlike the other Kling models it runs on free credits, as a 3 or 4 second
   clip.
-- **`pixverse-v7`** accepts text on `/v1/text-to-video` or a start frame on `/v1/generate-video`. Add `referenceImageUrls`, `referenceVideoUrls` or `referenceAudioUrls` for [Fusion](nodes/ai-video/generate-video.md#pixverse-v7). Name seats with `@image1`, `@video1` and `@audio1`. The server measures video inputs. Use `resolution` of `480p`, `720p`, `1080p` or `2k`, `duration` of 3–60 and optional `sound`.
+- **`pixverse-v7`** takes a prompt on `POST /v1/text-to-video` or an `imageUrl` on
+  `POST /v1/generate-video` for an exact first frame. Use 3–60 whole seconds and
+  `480p`, `720p`, `1080p` or `2k`. Adding reference arrays selects [Fusion](nodes/ai-video/generate-video.md#pixverse-v7).
+  Include a prompt (up to 20,000 characters) and at least one image or video.
+  An `imageUrl` then follows the reference images and no longer fixes the first frame.
+  The server adds measured reference video time to billed duration.
+  For example, send this JSON to `POST /v1/text-to-video` with your own media URLs.
+
+  ```json
+  {
+    "provider": "pixverse-v7",
+    "prompt": "@hero:image1 follows the camera move in @video1 to the beat of @audio1 .",
+    "referenceImageUrls": ["https://cdn.example.com/hero.png"],
+    "referenceVideoUrls": ["https://cdn.example.com/move.mp4"],
+    "referenceAudioUrls": ["https://cdn.example.com/beat.wav"],
+    "aspectRatio": "16:9", "duration": 4, "resolution": "480p", "sound": true
+  }
+  ```
 - **`pixverse-v6-max`** (PixVerse V6 Max) is one id over two provider
   endpoints: `POST /v1/generate-video` with an `imageUrl` runs image-to-video,
   where the image is the **exact first frame** and the clip takes its shape

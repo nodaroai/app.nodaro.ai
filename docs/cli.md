@@ -912,6 +912,15 @@ nodaro nodes run generate-image --param prompt="a lighthouse at dusk" --count 4 
 nodaro nodes run generate-image --param prompt="a lighthouse at dusk" --models gpt-image-2,flux-2-max --count 2 --watch
 ```
 
+For [PixVerse V7 Fusion](./nodes/ai-video/generate-video.md#pixverse-v7), pass reference arrays as quoted JSON. Replace the example URL with your image. To use it as the exact first frame instead, pass `--param imageUrl=…` without references and omit the `@hero:image1` declaration.
+
+```bash
+nodaro nodes run generate-video --param provider=pixverse-v7 \
+  --param 'prompt=@hero:image1 waves at sunrise' \
+  --param 'referenceImageUrls=["https://cdn.example.com/hero.png"]' \
+  --param duration=4 --param resolution=480p --param aspectRatio=16:9 --param sound=false --watch
+```
+
 What a video request's reference media is for (`generate-video`, `text-to-video`): `--reference-task-type <auto|reference|edit|extend>` sets `referenceTaskType` on the body, checked against those four values before the API is called. The platform decides whether the model and the request declare it (a model that does not take it ignores it); see [API integration — Seedance 2.5 reference task type](./api-integration.md#seedance-25-reference-task-type). The flag wins over `referenceTaskType` in `--param` or `--params-file`, and the generic form `--param referenceTaskType=edit` still works. Any other node type refuses the flag, `video-to-video` included: an edit always runs as an edit there.
 
 ```bash
