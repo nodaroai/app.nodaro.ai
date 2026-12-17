@@ -49,6 +49,7 @@ import {
 import { queryKeys } from "@/lib/query-keys"
 import { bindEntityNodeFromLibrary, type EntityKind } from "@/lib/entity-node-data"
 import type { CommunityCard, CommunitySort } from "@nodaro/shared/apps"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface LibItem {
   id: string
@@ -148,7 +149,7 @@ export function AssetPickerModal({
       await qc.invalidateQueries({ queryKey: queryKeys.assets.all })
       toast.success(tx("entity.deletedFromLibrary", { name }))
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : tx("entity.deleteFailed"))
+      toast.error(e instanceof Error ? e.message : tx("entity.deleteFailed"), ...walletOfferToastArgs(e))
     } finally {
       setConfirmDelete(null)
     }
@@ -167,7 +168,7 @@ export function AssetPickerModal({
         toast.error(tx("entity.clonedNotBound"))
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : tx("entity.addFromGalleryFailed"))
+      toast.error(e instanceof Error ? e.message : tx("entity.addFromGalleryFailed"), ...walletOfferToastArgs(e))
     } finally {
       setBinding(null)
     }

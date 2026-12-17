@@ -6,6 +6,7 @@ import { freeVideoRequestForJob, isVideoModelId } from "../../billing/free-video
 import { deniedModelRejectionMessage, isModelDenied } from "../../../lib/surface-deny.js"
 import { isModelSwitchedOff } from "../../../lib/model-switch.js"
 import { pollForAssetId, pollJobUntilComplete } from "./_poll.js"
+import { failWalletDeclinedHoldJob } from "./pipeline-hold-refusal.js"
 
 /**
  * Args for the generic pipeline service-wrapper. Every wrapper
@@ -143,6 +144,8 @@ export async function runPipelineWorkerJob(
   //    real cost on its own — we don't double-commit here. A computed override
   //    rides the options only when a wrapper passes one (the options are
   //    otherwise exactly what they always were).
+  //    A hold a deployment's wallet declined, saying why, fails this job with
+  //    the wallet's words, which the pipeline then reports.
   const { CreditsService } = await import("../../billing/credits.js")
   const reservation = await CreditsService.reserveCredits(
     userId,
@@ -151,7 +154,10 @@ export async function runPipelineWorkerJob(
     0,
     0,
     { isAppRun: false, billingContext, ...(creditOverride !== undefined ? { creditOverride } : {}) },
-  )
+  ).catch(async (err: unknown) => {
+    await failWalletDeclinedHoldJob(jobId, err)
+    throw err
+  })
 
   // 3. Enqueue with the flat payload shape the worker handler destructures.
   const { videoQueue } = await import("../../../lib/queue.js")

@@ -12,6 +12,7 @@
  * recordings, the Master audio, else the sound-only recording, else the wide
  * camera's own sound (else Camera 1's). Structural only, no I/O.
  */
+import type { ExternalWalletRefusal } from "./external-wallet-refusal.js"
 
 /** A stretch of the recording, `[inMs, outMs)` in ms on the recording's clock. */
 export interface UseCaseSourceSpan {
@@ -58,6 +59,10 @@ export interface ClipPackFailedClip {
   readonly sourceStartMs?: number
   readonly sourceEndMs?: number
   readonly sourceSpans?: readonly UseCaseSourceSpan[]
+  /** The clip was not rendered because a deployment's external wallet
+   *  declined its step, and the wallet said why (`reason`) or offered a next
+   *  step (`offer` with `actionUrl`). Present only then. */
+  readonly walletRefusal?: ExternalWalletRefusal
 }
 
 /** One speaker of a run (`output_data.speakers[]`), in the order they are first heard. */
@@ -87,6 +92,8 @@ export interface ClipPackOutputData extends UseCaseOutputData {
   readonly failedClips?: number
   /** Which planned clips could not be rendered, in plan order (a clip whose key is unknown is counted but not listed). */
   readonly failedClipList?: readonly ClipPackFailedClip[]
+  /** The wallet refusal of the first clip a deployment's external wallet kept from being rendered (in plan order), when it said why or offered a next step; absent otherwise. */
+  readonly failedClipsWalletRefusal?: ExternalWalletRefusal
   /** How many delivered clips came without captions. */
   readonly failedCaptions?: number
 }

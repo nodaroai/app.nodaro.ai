@@ -193,6 +193,20 @@ describe("processVideoDirectorJob", () => {
     expect(completedCall).toBeUndefined()
   })
 
+  it("a step a deployment's wallet declined with its reason and offer: the job's hint carries them; none otherwise", async () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const declined = Object.assign(new Error("/v1/text-to-speech failed (402): {}"), { failureHint: { kind: "credits", code: "external_wallet_denied", ...refusal } })
+    mocks.mockRunVideoDirector.mockRejectedValueOnce(new Error("speech: /v1/text-to-speech failed (402): {}", { cause: declined }))
+    await processVideoDirectorJob(BASE_PAYLOAD, FAKE_APP)
+    const failed = () => (mocks.mockUpdate.mock.calls as Record<string, unknown>[][]).filter(([data]) => data.status === "failed").map(([data]) => data)
+    expect(failed()[0]!.error_hint).toEqual({ kind: "credits", code: "external_wallet_denied", ...refusal })
+
+    mocks.mockUpdate.mockClear()
+    mocks.mockRunVideoDirector.mockRejectedValueOnce(new Error("speech: /v1/text-to-speech failed (402): {}"))
+    await processVideoDirectorJob(BASE_PAYLOAD, FAKE_APP)
+    expect(failed()[0]).not.toHaveProperty("error_hint")
+  })
+
   it("sets status=processing at the start of the job", async () => {
     await processVideoDirectorJob(BASE_PAYLOAD, FAKE_APP)
 

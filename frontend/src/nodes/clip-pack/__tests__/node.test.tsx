@@ -131,6 +131,22 @@ describe("ClipPackNode", () => {
     expect(screen.getByText(t("node.clipPackFailedMany", { count: 3 }))).toBeInTheDocument()
   })
 
+  it("says why when a deployment's wallet kept the clips from being rendered — only beside the take that missed them", () => {
+    const refusal = { reason: "insufficient_funds", offer: "upgrade", actionUrl: "https://wallet.example/plans" }
+    const declined = done.generatedResults.map((r) => (r.jobId === RUN ? { ...r, failedClips: 1, failedClipsWalletRefusal: refusal } : r))
+    renderNode({ ...done, generatedResults: declined, failedClips: 1 })
+    expect(screen.getByText(t("node.clipPackFailedOne"))).toBeInTheDocument()
+    expect(screen.getByTestId("clip-pack-wallet-reason")).toHaveTextContent(t("apiErr.reason.walletInsufficientFunds"))
+    cleanup()
+    // An older take of another run says nothing of it; a run with no refusal reads as before.
+    renderNode({ ...done, generatedResults: declined, failedClips: 1, activeResultIndex: 2 })
+    expect(screen.queryByTestId("clip-pack-wallet-reason")).toBeNull()
+    cleanup()
+    const plain = done.generatedResults.map((r) => (r.jobId === RUN ? { ...r, failedClips: 1 } : r))
+    renderNode({ ...done, generatedResults: plain, failedClips: 1 })
+    expect(screen.queryByTestId("clip-pack-wallet-reason")).toBeNull()
+  })
+
   it("marks each uncaptioned clip, and says captions could not be added to them", () => {
     const rows = [done.generatedResults[0]!, { ...done.generatedResults[1]!, captionsFailed: true }, done.generatedResults[2]!]
     renderNode({ ...done, generatedResults: rows })

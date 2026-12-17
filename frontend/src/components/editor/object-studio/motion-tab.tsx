@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Loader2, Maximize2 } from "lucide-react"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { toast } from "sonner"
 import { OBJECT_MOTION_PROVIDERS, type ObjectMotionProvider } from "@nodaro/shared/models"
 import { resolveEntityAspect, aspectRatioToNumber } from "@nodaro/shared/entities"
@@ -70,8 +71,9 @@ export function MotionTab({ studio }: MotionTabProps) {
   const jobs = useObjectStudioJobs([])
 
   useEffect(() => {
-    jobs.onFailed((jobId) => {
-      toast.error(tx("studio.motionGenFailed", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("studio.motionGenFailed", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onFailed])
 

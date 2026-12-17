@@ -167,6 +167,35 @@ describe("pollJobToCompletion — error_hint propagation", () => {
     expect(replaced.asked).toEqual([JOB_ID])
   })
 
+  it("a credits hint a deployment's wallet decline wrote with its reason and offer reads as that refusal on the node", async () => {
+    const refusal = { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const hint = { kind: "credits", code: "external_wallet_denied", ...refusal }
+    jobRecord = { status: "failed", output_data: null, error_message: "Step: The shared wallet could not authorize this generation.", error_hint: hint, progress: 0 }
+
+    const node = vaNode()
+    const caught = await executeNode(node, {}, [], [node], {}, makeCtx()).then(() => null, (err: unknown) => err) as Error & Record<string, unknown>
+
+    expect(caught.message).toBe("Step: The shared wallet could not authorize this generation.")
+    expect(caught.errorHint).toEqual(hint)
+    expect(caught.errorCode).toBe("external_wallet_denied")
+    expect(caught.walletRefusal).toEqual(refusal)
+  })
+
+  it.each([
+    ["a wallet decline that said nothing", { kind: "credits", code: "external_wallet_denied" }],
+    ["a credits refusal that is not the wallet's", { kind: "credits", code: "insufficient_credits", reason: "daily_cap" }],
+    ["a hint of another kind", { kind: "input-refused", subject: "input_video", reason: "daily_cap", code: "external_wallet_denied" }],
+  ])("%s carries no wallet refusal: the node fails exactly as before", async (_name, hint) => {
+    jobRecord = { status: "failed", output_data: null, error_message: "The balance ran out.", error_hint: hint, progress: 0 }
+
+    const node = vaNode()
+    const caught = await executeNode(node, {}, [], [node], {}, makeCtx()).then(() => null, (err: unknown) => err) as Error & Record<string, unknown>
+
+    expect(caught.errorHint).toEqual(hint)
+    expect(caught).not.toHaveProperty("errorCode")
+    expect(caught).not.toHaveProperty("walletRefusal")
+  })
+
   it("leaves errorHint and errorDetail undefined for a failed job with no classified hint and no provider words", async () => {
     jobRecord = {
       status: "failed",

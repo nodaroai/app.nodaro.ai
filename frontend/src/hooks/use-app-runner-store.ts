@@ -4,7 +4,9 @@
  */
 
 import { create } from "zustand"
-import { executionErrorText } from "@/lib/execution-error-text"
+import { runFailureText } from "@/lib/execution-error-text"
+import { walletRefusalOf, walletRefusalOfStates } from "@/lib/wallet-refusal-copy"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { estimateModelKey } from "@/lib/execution-estimate-key"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import {
@@ -42,6 +44,10 @@ interface NodeState {
   error?: string
   /** Why the RUN skipped the node (`empty_input`); absent on a router-gated one. */
   skipReason?: string
+  /** The failure's stable code, when the server recorded one (`external_wallet_denied`, …). */
+  errorCode?: string
+  /** With `errorCode` `external_wallet_denied`: what a deployment's wallet said (read again by the shared rules). */
+  walletRefusal?: unknown
 }
 
 /**
@@ -65,6 +71,8 @@ export interface RunFinal {
   readonly completedNodes: number
   readonly totalNodes: number
   readonly errorMessage: string | null
+  /** A failed final a deployment's wallet declined: what it said (its offer goes beside the failure). */
+  readonly walletRefusal?: ExternalWalletRefusal
   /** The run's states the final's results show over. */
   readonly base: Record<string, NodeState>
 }
@@ -81,6 +89,8 @@ export interface RunRuntime {
   totalNodes: number
   errorMessage: string | null
   insufficientCredits: boolean
+  /** A start a deployment's wallet declined (no node ran): what it said, beside `errorMessage` (`RunWalletNotice`). */
+  walletRefusal?: ExternalWalletRefusal
   progressSegments: Record<string, ProgressSegment[]>
   combinedProgress: Record<string, number>
 }
@@ -93,6 +103,8 @@ const EMPTY_RUNTIME: RunRuntime = {
   totalNodes: 0,
   errorMessage: null,
   insufficientCredits: false,
+  // Named, so a slot reseeded from it drops an earlier start's refusal.
+  walletRefusal: undefined,
   progressSegments: {},
   combinedProgress: {},
 }
@@ -125,6 +137,7 @@ interface AppRunnerState {
   totalNodes: number
   errorMessage: string | null
   insufficientCredits: boolean
+  walletRefusal?: ExternalWalletRefusal
   progressSegments: Record<string, ProgressSegment[]>
   combinedProgress: Record<string, number>
 
@@ -187,6 +200,15 @@ function clearAllPollers() {
   pollers.clear()
 }
 
+/**
+ * What a deployment's wallet said when it declined the active run as it
+ * started: the run's own runtime's, else, with no run active (a start that
+ * never got a run), the mirror's. A selector, so a slot switch that rewrites
+ * the mirror never shows another run's refusal.
+ */
+export const selectActiveRunWalletRefusal = (s: Pick<AppRunnerState, "activeRunId" | "runtimes" | "walletRefusal">): ExternalWalletRefusal | undefined =>
+  s.activeRunId ? s.runtimes[s.activeRunId]?.walletRefusal : s.walletRefusal
+
 /** Project a runtime onto the flat active-mirror fields. */
 function runtimeToFlat(r: RunRuntime): Partial<AppRunnerState> {
   return {
@@ -197,6 +219,7 @@ function runtimeToFlat(r: RunRuntime): Partial<AppRunnerState> {
     totalNodes: r.totalNodes,
     errorMessage: r.errorMessage,
     insufficientCredits: r.insufficientCredits,
+    walletRefusal: r.walletRefusal,
     progressSegments: r.progressSegments,
     combinedProgress: r.combinedProgress,
   }
@@ -267,7 +290,7 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
     const seeded = seedRuntime(get(), runId)
     clearPoller(get().runtimes[runId]?.executionId)
     set({ activeRunId: runId })
-    patchRuntime(set, get, runId, { ...seeded, status: "running", errorMessage: null, insufficientCredits: false })
+    patchRuntime(set, get, runId, { ...seeded, status: "running", errorMessage: null, insufficientCredits: false, walletRefusal: undefined })
     let executionId: string
     try {
       executionId = (await resumeAppRun(slug, runId, version)).executionId
@@ -276,7 +299,7 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
         executionId = err.executionId
       } else {
         const message = err instanceof Error ? err.message : "Failed to retry the run"
-        patchRuntime(set, get, runId, { status: "failed", errorMessage: message, insufficientCredits: err instanceof InsufficientCreditsError })
+        patchRuntime(set, get, runId, { status: "failed", errorMessage: message, insufficientCredits: err instanceof InsufficientCreditsError, walletRefusal: walletRefusalOf(err) })
         return
       }
     }
@@ -299,7 +322,8 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
         executionId = err.executionId
       } else {
         const message = err instanceof Error ? err.message : "Render final failed"
-        patchRuntime(set, get, runId, { final: { ...starting, status: "failed", errorMessage: message } })
+        const walletRefusal = walletRefusalOf(err)
+        patchRuntime(set, get, runId, { final: { ...starting, status: "failed", errorMessage: message, ...(walletRefusal ? { walletRefusal } : {}) } })
         return
       }
     }
@@ -383,8 +407,8 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
       nodeStates,
       completedNodes: run.execution.completedNodes,
       totalNodes: run.execution.totalNodes,
-      // A refusal recorded as a stable code reads in the runner's language.
-      errorMessage: executionErrorText(run.execution.errorMessage),
+      // A refusal recorded as a stable code, or a deployment wallet's reason, reads in the runner's language.
+      errorMessage: runFailureText(run.execution.errorMessage, nodeStates),
     })
 
     // Resume polling only if this run is live and not already being polled.
@@ -407,6 +431,7 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
       totalNodes: 0,
       errorMessage: null,
       insufficientCredits: false,
+      walletRefusal: undefined,
       progressSegments: {},
       combinedProgress: {},
     })
@@ -430,6 +455,7 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
         executionStatus: "running",
         errorMessage: null,
         insufficientCredits: false,
+        walletRefusal: undefined,
         nodeStates: {},
         completedNodes: 0,
         progressSegments: {},
@@ -471,11 +497,13 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
     } catch (err) {
       const isInsufficientCredits = err instanceof InsufficientCreditsError
       const message = err instanceof Error ? err.message : "Failed to run app"
+      // A start a deployment's wallet declined keeps what it said, so its step can be offered.
+      const walletRefusal = walletRefusalOf(err)
       const runId = existingRunId ?? get().activeRunId
       if (runId) {
-        patchRuntime(set, get, runId, { status: "failed", errorMessage: message, insufficientCredits: isInsufficientCredits })
+        patchRuntime(set, get, runId, { status: "failed", errorMessage: message, insufficientCredits: isInsufficientCredits, walletRefusal })
       } else {
-        set({ executionStatus: "failed", errorMessage: message, insufficientCredits: isInsufficientCredits })
+        set({ executionStatus: "failed", errorMessage: message, insufficientCredits: isInsufficientCredits, walletRefusal })
       }
     }
   },
@@ -562,6 +590,7 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
       totalNodes: 0,
       errorMessage: null,
       insufficientCredits: false,
+      walletRefusal: undefined,
       progressSegments: {},
       combinedProgress: {},
       runEdits: {},
@@ -669,8 +698,9 @@ function startPolling(
       if (status.status === "failed" || status.status === "cancelled") {
         patchRuntime(set, get, runId, {
           status: "failed",
-          // A refusal recorded as a stable code (or a known node refusal) reads in the runner's language.
-          errorMessage: executionErrorText(status.error_message) ?? "Execution failed",
+          // A refusal recorded as a stable code (or a known node refusal, or a deployment wallet's
+          // reason) reads in the runner's language.
+          errorMessage: runFailureText(status.error_message, nodeStates) ?? "Execution failed",
         })
         clearPoller(executionId)
         return
@@ -866,9 +896,16 @@ function startFinalPolling(
         // A final that did not complete is never laid over the run (the
         // server's views agree, review round 2): back to the states it started
         // from, and the runner's edits of them stay.
+        const walletRefusal = walletRefusalOfStates(status.node_states)
         patchRuntime(set, get, runId, {
           nodeStates: current.base,
-          final: { ...current, ...progress, status: "failed", errorMessage: executionErrorText(status.error_message) ?? "Render final failed" },
+          final: {
+            ...current,
+            ...progress,
+            status: "failed",
+            errorMessage: runFailureText(status.error_message, status.node_states) ?? "Render final failed",
+            ...(walletRefusal ? { walletRefusal } : {}),
+          },
         })
         clearPoller(executionId)
         return

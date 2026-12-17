@@ -36,6 +36,7 @@ import { recordedVideoLengthField, runResultIdentity } from "@/lib/run-result-id
 import { outputTaskIdOf, withOutputTaskAsKieTaskId } from "@/lib/job-output-task";
 import { shouldAbandonNode } from "./abandon-guard";
 import { tx } from "@/lib/i18n";
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy";
 import { failedJobError } from "@/lib/failed-job-error";
 import { namingMissingPrompt } from "./routed-prompt-refusal";
 
@@ -640,8 +641,10 @@ export function runScriptGeneration(
           currentJobId: undefined,
         });
         if (!checkStorageError(err, ctx)) {
+          const description = err instanceof Error ? err.message : tx("lib.unknownError");
           guardedToast.error(tx("apiErr.startScriptGeneration"), {
-            description: err instanceof Error ? err.message : tx("lib.unknownError"),
+            description,
+            ...walletOfferToastOptions(err, description),
           });
         }
         reject(err);
@@ -769,8 +772,10 @@ export function runLottiePlanGeneration(
           currentJobId: undefined,
         });
         if (!checkStorageError(err, ctx)) {
+          const description = err instanceof Error ? err.message : tx("lib.unknownError");
           guardedToast.error(tx("nodeRun.failedToStartLottieGeneration"), {
-            description: err instanceof Error ? err.message : tx("lib.unknownError"),
+            description,
+            ...walletOfferToastOptions(err, description),
           });
         }
         reject(err);

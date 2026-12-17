@@ -11,6 +11,7 @@ import { CollectionFormDialog } from "@/components/collections/collection-form-d
 import { useCollectionMutations, useCollections } from "@/hooks/queries/use-collections-queries"
 import { useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Collections: the named sets of records a person's workflows save to and
@@ -39,7 +40,7 @@ export default function CollectionsPage() {
             toast.success(t("collections.updated"))
             setFormOpen(false)
           },
-          onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.updateCollection")),
+          onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.updateCollection"), ...walletOfferToastArgs(err)),
         },
       )
       return
@@ -49,14 +50,14 @@ export default function CollectionsPage() {
         toast.success(t("collections.created"))
         setFormOpen(false)
       },
-      onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.createCollection")),
+      onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.createCollection"), ...walletOfferToastArgs(err)),
     })
   }
 
   const confirmRemove = (collection: Collection) => {
     remove.mutate(collection.id, {
       onSuccess: () => toast.success(t("collections.deleted")),
-      onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.deleteCollection")),
+      onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.deleteCollection"), ...walletOfferToastArgs(err)),
     })
   }
 

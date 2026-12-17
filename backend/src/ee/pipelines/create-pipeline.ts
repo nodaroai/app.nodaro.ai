@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { BillingContext } from "../../lib/billing-context.js"
 import { type PipelineInput, validateDurationForFormat, validateModeActivation } from "@nodaro/shared/pipeline"
 import { resolveEffectiveTier } from "@nodaro/shared/credits"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { coverageOf, payerCoverage } from "../../lib/deployment-payer.js"
 
 /**
@@ -25,6 +26,8 @@ export type CreatePipelineResult =
       message?: string
       detail?: string
       model?: string
+      /** `external_wallet_denied`: what the deployment's wallet said (its reason and offer), when it did. */
+      walletRefusal?: ExternalWalletRefusal
     }
 
 /** What a caller answers when the queue refused a new pipeline's first drive (`500 internal_error`). */
@@ -243,7 +246,7 @@ export async function createPipeline(
   if (!reservation.ok) {
     // Roll back the pipeline row — cheaper than carrying a dead 'queued' row.
     await supabase.from("pipelines").delete().eq("id", pipeline.id)
-    return { ok: false, status: 402, code: reservation.reason }
+    return { ok: false, status: 402, code: reservation.reason, ...(reservation.walletRefusal ? { walletRefusal: reservation.walletRefusal } : {}) }
   }
 
   // 3. Enqueue. A first drive the queue refuses is never left `queued` with

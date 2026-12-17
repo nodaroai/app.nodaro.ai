@@ -11,6 +11,8 @@ import { COPILOT_KEYS as K } from "@/ee/lib/copilot/strings"
 import type { CopilotWiredAsset, CopilotWorkflowUpdate } from "@/ee/lib/copilot/types"
 import { creditUnits } from "@/lib/credit-units"
 import { useT, type TFunction } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { WalletOfferLink } from "@/components/wallet-refusal-note"
 import { formatNumber } from "@/lib/i18n/format"
 import { ugcPriceNoteKey, type UgcPriceState } from "@/components/editor/workflow-editor/ugc-run-estimate"
 
@@ -241,12 +243,15 @@ export function RunFailedCard({
   credits,
   failedStep,
   message,
+  walletRefusal,
   onFix,
   disabled,
 }: {
   credits: number
   failedStep: number | null
   message: string | null
+  /** A deployment wallet's decline of a node of the run: its offered step, as a link beside Fix it. */
+  walletRefusal?: ExternalWalletRefusal
   onFix: () => void
   disabled?: boolean
 }) {
@@ -270,6 +275,7 @@ export function RunFailedCard({
         >
           {t(K.fixIt)}
         </button>
+        <WalletOfferLink refusal={walletRefusal} className="self-center" />
       </div>
     </div>
   )

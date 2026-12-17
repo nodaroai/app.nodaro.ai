@@ -74,3 +74,17 @@ export {
   type UiStringProduct,
   type NodaroRuntimeConfig,
 } from "../runtime-config/contract.js"
+export {
+  APP_WORD_FIELDS,
+  MAX_APP_WORD,
+  MAX_TILE_CLIPS,
+  MAX_TILE_CLIP_KEY,
+  MAX_TILE_CLIP_URL,
+  appWordOf,
+  isTileClipAddress,
+  toolAppClipsOf,
+  toolAppWordsOf,
+  type AppWordField,
+  type SurfaceAppWords,
+  type SurfaceToolAppWords,
+} from "../runtime-config/tool-app-words.js"

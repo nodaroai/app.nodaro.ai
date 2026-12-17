@@ -82,6 +82,7 @@ import {
   refundReservedCreditsForJob,
 } from "../../../lib/credits-job-lifecycle.js"
 import { pipelineFinalMerge } from "../services/pipeline-final-merge.js"
+import { ExternalWalletError } from "../../billing/external-wallet-client.js"
 
 // Path-mapping note: vitest resolves these mocks against the SUT under
 // `services/pipeline-final-merge.ts`. The SUT imports
@@ -715,3 +716,48 @@ describe("pipelineFinalMerge — the completion funnel", () => {
   })
 })
 
+// ---------------------------------------------------------------------------
+// A hold a deployment's external wallet declined: the final merge's hold is a
+// priced reservation, so it reaches the wallet like any other. What the wallet
+// said rides the job the hold was for, which the pipeline then reports.
+// ---------------------------------------------------------------------------
+describe("pipelineFinalMerge — a hold the wallet declined", () => {
+  const run = () =>
+    pipelineFinalMerge({
+      supabase: makeSupabase(),
+      pipelineId: "p1",
+      userId: "u1",
+      scenes: [{ sceneEntityId: "s1", compositeUrl: "https://r2/s1.mp4", shots: [{ shot_id: "shot_01", duration_seconds: 5 }] }],
+      musicAssetUrl: "",
+    })
+  const declineWith = async (err: Error) => {
+    const { CreditsService } = await import("../../billing/credits.js")
+    vi.mocked(CreditsService.reserveCredits).mockRejectedValueOnce(err)
+  }
+
+  it("fails its job with the wallet's reason and offer, and throws the same decline before any work", async () => {
+    const decline = new ExternalWalletError("external_wallet_denied", { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" })
+    await declineWith(decline)
+
+    await expect(run()).rejects.toBe(decline)
+
+    expect(markJobFailedMock).toHaveBeenCalledWith("job-1", {
+      error_message: "The shared wallet could not authorize this generation.",
+      error_hint: { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" },
+      from: ["pending"],
+    })
+    expect(downloadFile).not.toHaveBeenCalled()
+    expect(refundReservedCreditsForJob).not.toHaveBeenCalled()
+  })
+
+  it("a decline that said nothing, or any other hold failure, leaves the job as it always was", async () => {
+    await declineWith(new ExternalWalletError("external_wallet_denied"))
+    await expect(run()).rejects.toThrow()
+    await declineWith(new ExternalWalletError("external_wallet_unavailable"))
+    await expect(run()).rejects.toThrow()
+    await declineWith(new Error("INSUFFICIENT_CREDITS: not enough"))
+    await expect(run()).rejects.toThrow()
+
+    expect(markJobFailedMock).not.toHaveBeenCalled()
+  })
+})

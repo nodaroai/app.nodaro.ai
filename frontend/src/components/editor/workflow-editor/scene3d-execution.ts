@@ -47,6 +47,7 @@ import type { Scene3DRevisionContext, Scene3DRevisionEntry } from "@/types/nodes
 import { tx } from "@/lib/i18n";
 import { failedJobError } from "@/lib/failed-job-error";
 import { localizeJobLabel } from "./job-label";
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy";
 import { SCENE3D_SHOT_WITHOUT_SUBJECT_CODE } from "@nodaro/render-rules";
 
 const POLL_INTERVAL_MS = 2000;
@@ -372,8 +373,10 @@ export function runScene3DJob({ nodeId, start, source, ctx, label, context, extr
           sceneJobBaseRevisionId: undefined,
         });
         if (!checkStorageError(err, ctx)) {
+          const description = err instanceof Error ? err.message : String(err);
           guardedToast.error(tx("nodeRun.failedToStart", { label: shown }), {
-            description: err instanceof Error ? err.message : String(err),
+            description,
+            ...walletOfferToastOptions(err, description),
           });
         }
         reject(err);

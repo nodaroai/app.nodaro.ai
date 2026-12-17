@@ -44,6 +44,7 @@ import { USE_CASE_MAX_DEPTH } from "../../lib/use-case/lanes.js"
 import { usecaseRunViewer } from "../../lib/use-case/inner-availability.js"
 import { syncHttpIdempotencyKey } from "./idempotency-key.js"
 import { retainedOutputOfFailedJob } from "./failed-node-output.js"
+import { walletRefusalFieldsOfJobHint } from "../../lib/reserve-errors.js"
 import { usecaseJobOutput } from "./use-case-output.js"
 import { executionCancelledNow } from "./execution-cancel-check.js"
 import { askRoute, coded, continuingGeneration, failedAttemptOf, freshRunInputs, requestOf, type CodedError, type UseCaseRequest } from "./use-case-request.js"
@@ -65,6 +66,8 @@ interface WrapperRow {
   status: string
   output_data: unknown
   error_message: string | null
+  /** The wrapper's hint: a deployment wallet's decline with its reason and offer (finalize-wrapper.ts). */
+  error_hint?: unknown
   credits_actual: unknown
   idempotency_key: string | null
   input_data: unknown
@@ -82,7 +85,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 async function readWrapper(jobId: string, userId: string): Promise<WrapperRow | null | undefined> {
   const { data, error } = await supabase
     .from("jobs")
-    .select("status, output_data, error_message, credits_actual, idempotency_key, input_data")
+    .select("status, output_data, error_message, error_hint, credits_actual, idempotency_key, input_data")
     .eq("id", jobId)
     .eq("user_id", userId)
     .maybeSingle()
@@ -309,7 +312,9 @@ export async function executeUseCaseNode(
         if (row.status === "failed" || row.status === "cancelled") {
           // What the run made before it stopped (its plan, its transcript) stays on the failed node state.
           const kept = retainedOutputOfFailedJob(row.output_data, node.type)
-          throw coded(row.error_message ?? (row.status === "cancelled" ? usecaseCancelledMessage(label) : `${label} failed`), undefined, kept)
+          const failure = coded(row.error_message ?? (row.status === "cancelled" ? usecaseCancelledMessage(label) : `${label} failed`), undefined, kept)
+          // A step a deployment's wallet declined with its reason and offer reads as that refusal here too.
+          throw Object.assign(failure, row.status === "failed" ? walletRefusalFieldsOfJobHint(row.error_hint) : {})
         }
       }
       // (a read that failed is asked again on the next turn)

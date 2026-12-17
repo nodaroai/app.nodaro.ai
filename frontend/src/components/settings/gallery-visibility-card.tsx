@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils"
 import { useT, type TFunction } from "@/lib/i18n"
 import { formatDate } from "@/lib/i18n/format"
 import { useUpdatePublicOutputsMutation } from "@/hooks/queries/use-user-settings-queries"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface GalleryVisibilityCardProps {
   userId: string
@@ -55,7 +56,7 @@ export function GalleryVisibilityCard({ userId, publicOutputs, canToggle, endedB
       const saved = await mutation.mutateAsync({ userId, publicOutputs: next })
       toast.success(next ? t("settings.outputsPublic") : privateToastMessage(t, saved.hiddenFromGallery))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("settings.failedToUpdate"))
+      toast.error(err instanceof Error ? err.message : t("settings.failedToUpdate"), ...walletOfferToastArgs(err))
     }
   }
 

@@ -761,6 +761,42 @@ describe("failures", () => {
     })
   })
 
+  it("keeps what a deployment's external wallet said with its 402, for the banner", async () => {
+    streamRequest.mockImplementation(async function* () {
+      yield* []
+      throw new SseHttpError(
+        402,
+        JSON.stringify({
+          error: { code: "external_wallet_denied", message: "Declined", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+        }),
+      )
+    })
+
+    await sendCopilotMessage("build it")
+
+    expect(useCopilotStore.getState().insufficient).toEqual({
+      required: 0,
+      balance: 0,
+      code: "external_wallet_denied",
+      walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+  })
+
+  it.each([
+    ["a wallet decline that said nothing", { code: "external_wallet_denied", message: "Declined" }],
+    ["fields on another refusal", { code: "insufficient_credits", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }],
+    ["an unknown reason and an unsafe link", { code: "external_wallet_denied", reason: "toString", offer: "upgrade", actionUrl: "http://wallet.example.test/plans" }],
+  ])("%s: the banner's state exactly as before", async (_label, error) => {
+    streamRequest.mockImplementation(async function* () {
+      yield* []
+      throw new SseHttpError(402, JSON.stringify({ error }))
+    })
+
+    await sendCopilotMessage("build it")
+
+    expect(useCopilotStore.getState().insufficient).toEqual({ required: 0, balance: 0, code: error.code })
+  })
+
   it("reports a dropped connection instead of locking the composer forever", async () => {
     streamRequest.mockImplementation(async function* () {
       yield metadata("ask", 100)

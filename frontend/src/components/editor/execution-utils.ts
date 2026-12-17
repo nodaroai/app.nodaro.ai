@@ -164,6 +164,10 @@ export interface NodeState {
   /** Resolved inputs fed to this node (for debugging). */
   inputs?: Record<string, unknown>
   error?: string
+  /** The failure's stable code, when the server recorded one (`external_wallet_denied`, …). */
+  errorCode?: string
+  /** With `errorCode` `external_wallet_denied`: what a deployment's wallet said (read again by the shared rules). */
+  walletRefusal?: unknown
   /** The provider's own words for the failure (`jobs.error_detail`), shown under `error`; display only. */
   errorDetail?: string | null
   /** Why the RUN skipped this node (`empty_input`); absent on a router-gated one. */

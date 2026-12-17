@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
+  APP_WORD_FIELDS,
+  MAX_APP_WORD,
+  MAX_TILE_CLIPS,
+  MAX_TILE_CLIP_KEY,
+  MAX_TILE_CLIP_URL,
+  isTileClipAddress,
   MAX_APP_EXAMPLES,
   MAX_APP_EXAMPLE_ASK,
   MAX_APP_EXAMPLE_TEXT,
@@ -274,7 +280,7 @@ describe("parseRuntimeSurface — every default applied", () => {
       imports: { links: true },
       header: "default",
       worlds: {},
-      toolApps: { menus: false, pages: false, pictures: {}, examples: {} },
+      toolApps: { menus: false, pages: false, pictures: {}, examples: {}, words: {}, clips: {} },
       samples: { image: [], video: [] },
       strings: {},
     })
@@ -282,9 +288,9 @@ describe("parseRuntimeSurface — every default applied", () => {
   })
 
   it("toolApps: a switch is on only for the literal true; pictures by key, each an address a deployment may name", () => {
-    expect(parseRuntimeSurface({ toolApps: { menus: true, pages: true } }).toolApps).toEqual({ menus: true, pages: true, pictures: {}, examples: {} })
-    expect(parseRuntimeSurface({ toolApps: { menus: "true", pages: 1 } }).toolApps).toEqual({ menus: false, pages: false, pictures: {}, examples: {} })
-    expect(parseRuntimeSurface({ toolApps: true }).toolApps).toEqual({ menus: false, pages: false, pictures: {}, examples: {} })
+    expect(parseRuntimeSurface({ toolApps: { menus: true, pages: true } }).toolApps).toEqual({ menus: true, pages: true, pictures: {}, examples: {}, words: {}, clips: {} })
+    expect(parseRuntimeSurface({ toolApps: { menus: "true", pages: 1 } }).toolApps).toEqual({ menus: false, pages: false, pictures: {}, examples: {}, words: {}, clips: {} })
+    expect(parseRuntimeSurface({ toolApps: true }).toolApps).toEqual({ menus: false, pages: false, pictures: {}, examples: {}, words: {}, clips: {} })
     const pictures = {
       "image-upscale": " /brand/apps/upscale.webp ",
       "tile:image:createImage": "https://media.example.com/create.png",
@@ -391,7 +397,7 @@ describe("parseRuntimeSurface — every default applied", () => {
     expect(parseRuntimeSurface({}).toolApps.examples).toEqual({})
     expect(parseRuntimeSurface({ toolApps: true }).toolApps.examples).toEqual({})
     // The examples say nothing about what is offered: the switches and the list stand as they were.
-    expect(parseRuntimeSurface({ toolApps: { examples } }).toolApps).toEqual({ menus: false, pages: false, pictures: {}, examples: { "image-upscale": one } })
+    expect(parseRuntimeSurface({ toolApps: { examples } }).toolApps).toEqual({ menus: false, pages: false, pictures: {}, examples: { "image-upscale": one }, words: {}, clips: {} })
   })
 
   it("toolApps.examples: at most six an app and 200 apps; an ask, a title or a text over its limit is left out alone", () => {
@@ -408,6 +414,69 @@ describe("parseRuntimeSurface — every default applied", () => {
     const over = { ...example, ask: "a".repeat(MAX_APP_EXAMPLE_ASK + 1), title: "t".repeat(MAX_APP_EXAMPLE_TITLE + 1), text: "x".repeat(MAX_APP_EXAMPLE_TEXT + 1) }
     expect(parseRuntimeSurface({ toolApps: { examples: { "image-upscale": [atLimit, over, { ...over, title: "Kept" }] } } }).toolApps.examples["image-upscale"]).toEqual([atLimit, example, { ...example, title: "Kept" }])
     expect([MAX_APP_EXAMPLES, MAX_APP_EXAMPLE_ASK, MAX_APP_EXAMPLE_TITLE, MAX_APP_EXAMPLE_TEXT]).toEqual([6, 200, 80, 240])
+  })
+
+  it("toolApps.words: by language, then app id; each of the four words kept when it is text, trimmed, not blank and within its limit", () => {
+    const words = {
+      he: {
+        "video-social": { name: "  שינוי צורת סרטון ", tagline: "אותו סרטון: עומד, שוכב או ריבוע" },
+        "video-captions": { use: "כתוביות לכל סרטון", get: "", other: "not read", name: 7 },
+        "Bad Id": { name: "dropped" },
+        "music-video": { name: "   " },
+      },
+      "pt-BR": { "video-social": { get: "Um vídeo em cada formato" } },
+      de: { "image-upscale": "not an object" },
+      "": { "image-upscale": { name: "no language" } },
+    }
+    expect(parseRuntimeSurface({ toolApps: { words } }).toolApps.words).toEqual({
+      he: {
+        "video-social": { name: "שינוי צורת סרטון", tagline: "אותו סרטון: עומד, שוכב או ריבוע" },
+        "video-captions": { use: "כתוביות לכל סרטון" },
+      },
+      "pt-BR": { "video-social": { get: "Um vídeo em cada formato" } },
+    })
+    // At the limit kept, past it left out alone (never cut); counted in characters, not code units.
+    const atLimit = "ש".repeat(MAX_APP_WORD)
+    expect(parseRuntimeSurface({ toolApps: { words: { he: { "image-upscale": { name: atLimit, tagline: "x".repeat(MAX_APP_WORD + 1) } } } } }).toolApps.words).toEqual({ he: { "image-upscale": { name: atLimit } } })
+    expect(parseRuntimeSurface({ toolApps: { words: { en: { "image-upscale": { name: "😀".repeat(MAX_APP_WORD) } } } } }).toolApps.words.en?.["image-upscale"]?.name).toHaveLength(MAX_APP_WORD * 2)
+    // A "__proto__" key is an ordinary key, never the prototype.
+    const proto = JSON.parse('{"__proto__": {"image-upscale": {"name": "x"}}, "en": {"__proto__": {"name": "y"}}}') as unknown
+    expect(Object.getPrototypeOf(parseRuntimeSurface({ toolApps: { words: proto } }).toolApps.words)).toBe(Object.prototype)
+    for (const bad of [undefined, null, "all", 7, true, []]) expect(parseRuntimeSurface({ toolApps: { words: bad } }).toolApps.words).toEqual({})
+    expect([...APP_WORD_FIELDS]).toEqual(["name", "tagline", "use", "get"])
+    expect(MAX_APP_WORD).toBe(400)
+  })
+
+  it("toolApps.clips: by tile key, each an https address of a clip file; anything else left out alone", () => {
+    const clips = {
+      "tile:video:createVideo": "https://media.example.com/clips/create.mp4",
+      "image-upscale": "https://media.example.com/clips/upscale.WEBM?v=2",
+      "video-social": "https://media.example.com/clips/social.mov",
+      "video-captions": "https://media.example.com/clips/captions.m4v#t=1",
+      "http-clip": "http://media.example.com/clips/a.mp4",
+      "site-path": "/brand/clips/a.mp4",
+      picture: "https://media.example.com/clips/a.webp",
+      "mp4-in-query": "https://media.example.com/clips/a.webp?f=a.mp4",
+      credentials: "https://user:secret@media.example.com/clips/a.mp4",
+      "not-text": 7,
+      [`${"k".repeat(MAX_TILE_CLIP_KEY + 1)}`]: "https://media.example.com/clips/long-key.mp4",
+      "long-url": `https://media.example.com/${"a".repeat(MAX_TILE_CLIP_URL)}.mp4`,
+    }
+    expect(parseRuntimeSurface({ toolApps: { clips } }).toolApps.clips).toEqual({
+      "tile:video:createVideo": "https://media.example.com/clips/create.mp4",
+      "image-upscale": "https://media.example.com/clips/upscale.WEBM?v=2",
+      "video-social": "https://media.example.com/clips/social.mov",
+      "video-captions": "https://media.example.com/clips/captions.m4v#t=1",
+    })
+    expect(isTileClipAddress(`https://m.example.com/${"a".repeat(MAX_TILE_CLIP_URL - 27)}.mp4`)).toBe(true)
+    // At most 200; one left out takes no place among them.
+    const many = Object.fromEntries(Array.from({ length: MAX_TILE_CLIPS + 5 }, (_, i) => [`tile:image:t${i}`, i === 0 ? "http://x.example.com/a.mp4" : `https://x.example.com/${i}.mp4`]))
+    const kept = parseRuntimeSurface({ toolApps: { clips: many } }).toolApps.clips
+    expect(Object.keys(kept)).toHaveLength(MAX_TILE_CLIPS)
+    expect(kept).not.toHaveProperty("tile:image:t0")
+    expect(kept).toHaveProperty("tile:image:t200")
+    for (const bad of [undefined, null, "all", 7, true, ["https://x.example.com/a.mp4"]]) expect(parseRuntimeSurface({ toolApps: { clips: bad } }).toolApps.clips).toEqual({})
+    expect([MAX_TILE_CLIPS, MAX_TILE_CLIP_KEY, MAX_TILE_CLIP_URL]).toEqual([200, 80, 2048])
   })
 
   it("worlds.soon keeps known ids once each, and is absent when none is left", () => {

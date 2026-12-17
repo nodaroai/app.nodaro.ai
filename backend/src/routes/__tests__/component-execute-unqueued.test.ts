@@ -316,6 +316,30 @@ describe("POST /v1/component/execute — an owner's cancel while the run is foll
     expect(write.applied).toBe(false)
   })
 
+  it("an inner step a deployment's wallet declined with its reason and offer: the wrapper's failure carries them as its hint", async () => {
+    const refusal = { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const message = "Node execution failed: gen: Credit reservation failed for generate-image: The shared wallet could not authorize this generation."
+    m.pollRead.mockResolvedValue({
+      data: { status: "failed", completed_nodes: 0, total_nodes: 1, node_states: { gen: { status: "failed", errorCode: "external_wallet_denied", walletRefusal: refusal } }, error_message: message },
+      error: null,
+    })
+    await post()
+    await vi.waitFor(() => expect(m.markFailed).toHaveBeenCalledTimes(1))
+    const [, input] = m.markFailed.mock.calls[0] as [string, { error_message: string; error_hint?: unknown }]
+    expect(input.error_message).toBe(message)
+    expect(input.error_hint).toEqual({ kind: "credits", code: "external_wallet_denied", ...refusal })
+  })
+
+  it("an inner step's wallet decline that said nothing fails the wrapper exactly as before: no hint", async () => {
+    m.pollRead.mockResolvedValue({
+      data: { status: "failed", completed_nodes: 0, total_nodes: 1, node_states: { gen: { status: "failed", errorCode: "external_wallet_denied" } }, error_message: "boom" },
+      error: null,
+    })
+    await post()
+    await vi.waitFor(() => expect(m.markFailed).toHaveBeenCalledTimes(1))
+    expect(m.markFailed.mock.calls[0]![1]).not.toHaveProperty("error_hint")
+  })
+
   it("a run that fails does not overwrite it either: the failure goes through the failure writer from processing only", async () => {
     m.wrapperStatus = "cancelled"
     m.pollRead.mockResolvedValue({ data: { status: "failed", completed_nodes: 0, total_nodes: 1, node_states: {}, error_message: "boom" }, error: null })

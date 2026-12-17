@@ -43,6 +43,10 @@ import { RenderReviewBarView } from "./render-review-bar"
 import { runPriceSuffix, runPriceTitle } from "./run-price"
 import { appRenderFinalRun, appUseCaseFinalTarget } from "./app-render-final-run"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { WalletOfferLink } from "@/components/wallet-refusal-note"
+import { walletRefusalCarried } from "@/lib/wallet-refusal-copy"
+import { walletReasonOfRunText } from "@/lib/execution-error-text"
 
 /** The output cards that can carry a review: every render node. */
 export const RENDER_REVIEW_TYPES: ReadonlySet<string> = PREVIEW_RENDER_NODE_TYPES
@@ -54,7 +58,7 @@ export type AppRenderReview =
   | { readonly kind: "gated" }
   | { readonly kind: "preview"; readonly renderId: string }
   | { readonly kind: "rendering"; readonly pct: number | null }
-  | { readonly kind: "failed"; readonly renderId: string; readonly reason: string }
+  | { readonly kind: "failed"; readonly renderId: string; readonly reason: string; readonly walletRefusal?: ExternalWalletRefusal }
   | { readonly kind: "final"; readonly showingPreview: boolean; readonly previewUrl: string | null; readonly togglePreview: () => void }
 
 interface AppRenderReviewValue {
@@ -130,16 +134,21 @@ export function AppRenderReviewProvider({ runId, executionId, finalExecution, ch
 
   const gate = useMemo(() => runPreviewGate(nodes, edges, runId ? nodeStates : {}), [nodes, edges, nodeStates, runId])
   const graph = useMemo(() => runEstimateGraph(nodes, nodeStates), [nodes, nodeStates])
-  const final: Pick<RunFinal, "status" | "completedNodes" | "totalNodes" | "errorMessage" | "renderNodeId"> | null = useMemo(() => {
+  const final: Pick<RunFinal, "status" | "completedNodes" | "totalNodes" | "errorMessage" | "renderNodeId" | "walletRefusal"> | null = useMemo(() => {
     if (liveFinal) return liveFinal
     if (!finalExecution) return null
     const status = finalExecution.status === "completed" ? "completed" : finalExecution.status === "failed" || finalExecution.status === "cancelled" ? "failed" : "running"
+    // A failed final a deployment's wallet declined: the run views carry what
+    // the wallet said, so a reopened run says it (its offer beside the
+    // failure) as the run that was watched did. Without it, as before.
+    const walletRefusal = status === "failed" ? walletRefusalCarried(finalExecution.walletRefusal) : undefined
     return {
       status,
       completedNodes: finalExecution.completedNodes ?? 0,
       totalNodes: finalExecution.totalNodes ?? 0,
-      errorMessage: finalExecution.errorMessage,
+      errorMessage: walletReasonOfRunText(finalExecution.errorMessage, walletRefusal) ?? finalExecution.errorMessage,
       renderNodeId: null,
+      ...(walletRefusal ? { walletRefusal } : {}),
     }
   }, [liveFinal, finalExecution])
 
@@ -186,7 +195,9 @@ export function AppRenderReviewProvider({ runId, executionId, finalExecution, ch
         if (mine && (final.status === "starting" || final.status === "running")) {
           return { kind: "rendering", pct: final.totalNodes > 0 ? Math.round((final.completedNodes / final.totalNodes) * 100) : null }
         }
-        if (mine && final.status === "failed") return { kind: "failed", renderId: nodeId, reason: final.errorMessage ?? "" }
+        if (mine && final.status === "failed") {
+          return { kind: "failed", renderId: nodeId, reason: final.errorMessage ?? "", ...(final.walletRefusal ? { walletRefusal: final.walletRefusal } : {}) }
+        }
         return { kind: "preview", renderId: nodeId }
       }
       // Its take on show is the final, and this run asked for one: offer the preview it replaced.
@@ -256,16 +267,26 @@ export function AppRenderReviewBar({ review }: { readonly review: AppRenderRevie
       </div>
     )
   }
-  return <AppRenderFinalAction renderId={review.renderId} failure={review.kind === "failed" ? review.reason : null} onRender={ctx.renderFinal} />
+  return (
+    <AppRenderFinalAction
+      renderId={review.renderId}
+      failure={review.kind === "failed" ? review.reason : null}
+      failureRefusal={review.kind === "failed" ? review.walletRefusal : undefined}
+      onRender={ctx.renderFinal}
+    />
+  )
 }
 
 function AppRenderFinalAction({
   renderId,
   failure,
+  failureRefusal,
   onRender,
 }: {
   readonly renderId: string
   readonly failure: string | null
+  /** A deployment wallet's decline of the final: its offered step, beside the failure. */
+  readonly failureRefusal?: ExternalWalletRefusal
   readonly onRender: (renderId: string) => void
 }) {
   const t = useT()
@@ -278,6 +299,7 @@ function AppRenderFinalAction({
     return (
       <div className="flex flex-col gap-1 px-1">
         {failure && <p className="text-xs text-destructive">{t("appReview.failed", { reason: failure })}</p>}
+        {failure && <WalletOfferLink refusal={failureRefusal} />}
         <RenderReviewBarView
           onRenderFinal={() => setConfirming(true)}
           finalCredits={credits}

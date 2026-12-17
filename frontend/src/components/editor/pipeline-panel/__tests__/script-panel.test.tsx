@@ -41,6 +41,7 @@ vi.mock("@/hooks/use-model-credit-cost", () => ({
 
 import { ScriptPanel } from "../script-panel"
 import { pipelinesApi } from "@/lib/pipelines-api"
+import { tx } from "@/lib/i18n"
 
 function renderWithClient(ui: React.ReactNode) {
   const client = new QueryClient({
@@ -424,5 +425,47 @@ describe("ScriptPanel", () => {
     expect(
       screen.getByDisplayValue("newly regenerated opener"),
     ).toBeInTheDocument()
+  })
+})
+
+describe("ScriptPanel — a regeneration a deployment's external wallet declined", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  async function regenerateAndFail(err: Error) {
+    ;(pipelinesApi.regenerateScene as ReturnType<typeof vi.fn>).mockRejectedValue(err)
+    renderWithClient(<ScriptPanel pipelineId="p1" plan={basePlan()} />)
+    await userEvent.click(screen.getByRole("button", { name: /Regenerate scene/i }))
+    await userEvent.type(screen.getByTestId("regen-feedback-textarea"), "tighten")
+    await userEvent.click(screen.getByRole("button", { name: /Regenerate · 30 credits/i }))
+    return screen.findByTestId("regen-error")
+  }
+
+  it("keeps its own line, and says the wallet's reason with the step it offers under it", async () => {
+    // As the client throws it (throwApiError): the message of a decline that says nothing, the refusal on the error.
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" } as const
+    const line = await regenerateAndFail(
+      Object.assign(new Error("The shared wallet could not authorize this generation."), { code: "external_wallet_denied", walletRefusal: refusal }),
+    )
+    expect(line).toHaveTextContent(tx("pipe.couldntRegenerate"))
+    expect(screen.getByTestId("wallet-refusal-note")).toHaveTextContent(tx("apiErr.reason.walletDailyCap"))
+    const link = screen.getByTestId("wallet-offer-link")
+    expect(link).toHaveTextContent(tx("apiErr.walletOffer.upgrade"))
+    expect(link).toHaveAttribute("href", "https://wallet.example/upgrade")
+  })
+
+  it("a decline that says neither reads exactly as before (its code), with no link", async () => {
+    const line = await regenerateAndFail(
+      new Error('402: {"error":{"code":"external_wallet_denied","message":"The shared wallet could not authorize this generation."}}'),
+    )
+    expect(line).toHaveTextContent(/^external_wallet_denied$/)
+    expect(screen.queryByTestId("wallet-offer-link")).not.toBeInTheDocument()
+  })
+
+  it("any other failure reads exactly as before, with no link", async () => {
+    const line = await regenerateAndFail(new Error('400: {"error":{"code":"roster_ref_invalid"}}'))
+    expect(line).toHaveTextContent(tx("pipe.regenErrRosterRef"))
+    expect(screen.queryByTestId("wallet-offer-link")).not.toBeInTheDocument()
   })
 })

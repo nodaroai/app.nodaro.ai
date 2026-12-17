@@ -74,6 +74,7 @@ import {
 } from "@/hooks/queries/use-app-marketplace-queries"
 import { AppMarketplaceCard, AppMarketplaceCardSkeleton } from "@/components/apps/app-marketplace-card"
 import { useAppSettings } from "@/hooks/queries/use-app-settings-queries"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 type ViewMode = "browse" | "my-apps" | "favorites"
 
@@ -159,7 +160,7 @@ export default function AppsPage() {
       toast.success(t("apps.monetizationSaved"))
     },
     onError: (err: Error) => {
-      toast.error(err.message || t("apps.failedSaveDefaults"))
+      toast.error(err.message || t("apps.failedSaveDefaults"), ...walletOfferToastArgs(err))
     },
   })
 
@@ -180,7 +181,7 @@ export default function AppsPage() {
       toast.success(t("apps.deletedWithRecovery"))
     },
     onError: (err: Error) => {
-      toast.error(err.message || t("apps.failedDelete"))
+      toast.error(err.message || t("apps.failedDelete"), ...walletOfferToastArgs(err))
     },
   })
 
@@ -217,7 +218,7 @@ export default function AppsPage() {
       toast.success(t("apps.updated"))
     },
     onError: (err: Error) => {
-      toast.error(err.message || t("apps.failedUpdate"))
+      toast.error(err.message || t("apps.failedUpdate"), ...walletOfferToastArgs(err))
     },
   })
 

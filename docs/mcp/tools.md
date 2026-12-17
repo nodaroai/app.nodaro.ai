@@ -3128,6 +3128,14 @@ workflow it reaches, not an app run) also carries `resumeHint`, the
 carries the [`retry_app_run`](#retry_app_run) call instead, as in
 [`get_app_run`](#get_app_run).
 
+A failed node the deployment's [shared wallet](../external-wallet.md#reason-and-offer-in-a-denial)
+declined carries `errorCode: "external_wallet_denied"` and, when the wallet
+said so, `walletRefusal`: its `reason`, and an `offer` with the `actionUrl`
+where the user takes it. A job diagnosed by its own id (a Component, a
+use-case node, a Video Director job) carries both when its credits hint kept
+the wallet's words. Values the wallet's rules do not keep are left out, and a
+decline that said nothing carries no `walletRefusal`.
+
 A completed run also reports its `outcome` (`"succeeded"` or `"nothing_new"` —
 see [`get_app_run`](#get_app_run)), and a node in `nodes[]` that the run skipped
 for want of input carries `skipReason: "empty_input"` (absent on every other
@@ -3900,7 +3908,7 @@ counted against the user's allowance.
 | `chat_pipeline_stage` | `pipelines:approve` | Send a chat message to the Showrunner Refinement Director for a stage awaiting approval (guided mode). Returns the assistant reply and an optional `proposed_change` JSON Patch. |
 | `apply_chat_proposal` | `pipelines:approve` | Accept a proposed edit from a prior `chat_pipeline_stage` reply and advance the stage to approved. |
 | `get_pipeline_stage_chat` | `pipelines:read` | List all chat turns for a pipeline stage ordered by turn number. |
-| `get_pipeline_status` | `pipelines:read` | Get current pipeline state: status, current_stage, credit counters, mode, failure_reason. Poll after `start_pipeline` to track an Auto run. |
+| `get_pipeline_status` | `pipelines:read` | Get current pipeline state: status, current_stage, credit counters, mode, failure_reason. Poll after `start_pipeline` to track an Auto run. When a deployment's shared wallet declined a step, also `walletRefusal` (`reason`, `offer`, `actionUrl`) and `walletNote`, a sentence that says it. |
 | `pipeline_pending_approvals` | `pipelines:read` | List stages currently awaiting approval with their output snapshots. |
 
 ---
@@ -4217,8 +4225,8 @@ turned the platform's pictures off (`catalogs.images` in its surface profile),
 no option or topic carries an `imageUrl` and every `imageCount` is `0`. On a
 deployment that shows its own pictures (`catalogs.images: "own"`), an option's
 `imageUrl` is the deployment's picture, only the options it gave one have one,
-and no topic does; the tool leaves out the enlarged picture (`imageLargeUrl`),
-as it leaves out `imageSrcSet`. That picture is on the deployment's media host
+and no topic does; the tool leaves out the enlarged picture (`imageLargeUrl`)
+and the clip (`imageClipUrl`), as it leaves out `imageSrcSet`. That picture is on the deployment's media host
 or is a file it ships on its own site; the tool gives the latter absolute too,
 on the host you connected through (on the dedicated MCP host, the
 installation's public address). Rules:

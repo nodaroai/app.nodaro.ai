@@ -10,6 +10,7 @@ import type {
 } from "./portrait-candidate-grid"
 import { DEFAULT_IMAGE_MODEL } from "./expressions-tab"
 import { tx } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const POLL_MS = 2000
 
@@ -154,7 +155,7 @@ export function usePortraitCandidates(state: CharacterStudioState): PortraitCand
       characterId = await state.ensureSaved()
     } catch (e) {
       setGenBusy(false)
-      toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+      toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
       return
     }
     try {
@@ -192,7 +193,7 @@ export function usePortraitCandidates(state: CharacterStudioState): PortraitCand
       }
     } catch (e) {
       setGenBusy(false)
-      toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"))
+      toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"), ...walletOfferToastArgs(e))
     }
   }
 
@@ -213,7 +214,7 @@ export function usePortraitCandidates(state: CharacterStudioState): PortraitCand
       }
       setPortraitCandidates([])
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : tx("toastMsg.approvalFailedRetry"))
+      toast.error(e instanceof Error ? e.message : tx("toastMsg.approvalFailedRetry"), ...walletOfferToastArgs(e))
     }
   }
 

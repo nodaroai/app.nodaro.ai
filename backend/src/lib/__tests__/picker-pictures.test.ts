@@ -8,8 +8,9 @@
  * (the overlay loader turns the throw into a refused boot, as it does for a
  * preset pack): a malformed entry, an unknown key, an address that is neither
  * a path on this site (lib/site-picture-path.ts, the one rule) nor an https
- * address on this install's media host, a clip where a picture belongs, and an
- * option registered twice.
+ * address on this install's media host, a clip where a picture belongs, a
+ * clip address (`clipUrl`) that is not an https address of a clip on this
+ * install's media host, and an option registered twice.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -40,6 +41,7 @@ import {
 
 const PICTURE = "https://media.example.com/pictures/style/film-noir.webp"
 const LARGE = "https://media.example.com/pictures/style/film-noir.large.webp"
+const CLIP = "https://media.example.com/clips/style/film-noir.mp4"
 
 function entry(overrides: Partial<Record<keyof PickerPictureEntry, unknown>> & Record<string, unknown> = {}): PickerPictureEntry {
   return { catalogId: "style", optionId: "film-noir", pictureUrl: PICTURE, ...overrides } as PickerPictureEntry
@@ -148,6 +150,78 @@ describe("a path on this site", () => {
   })
 })
 
+describe("a clip (clipUrl)", () => {
+  const refuses = (entries: unknown, message: RegExp) => {
+    expect(() => registerPickerPictures(entries as PickerPictureEntry[])).toThrow(message)
+    expect(getRegisteredPickerPictures()).toEqual([])
+  }
+
+  it("is kept beside the picture, and an entry without one is stored exactly as before", () => {
+    registerPickerPictures([entry({ enlargedPictureUrl: LARGE, clipUrl: CLIP }), entry({ optionId: "anime", pictureUrl: "https://media.example.com/a.webp" })])
+    expect(registeredPickerPicture("style", "film-noir")).toEqual({ catalogId: "style", optionId: "film-noir", pictureUrl: PICTURE, enlargedPictureUrl: LARGE, clipUrl: CLIP })
+    expect(registeredPickerPicture("style", "anime")).toEqual({ catalogId: "style", optionId: "anime", pictureUrl: "https://media.example.com/a.webp" })
+  })
+
+  it("goes with a picture that is a path on this site too", () => {
+    registerPickerPictures([entry({ pictureUrl: "/brand/style/film-noir.webp", clipUrl: CLIP })])
+    expect(registeredPickerPicture("style", "film-noir")?.clipUrl).toBe(CLIP)
+  })
+
+  it("takes the clip formats in any case, on the media host and its fallback domain", () => {
+    env.fallback = "files.example.net"
+    registerPickerPictures([
+      entry({ optionId: "a", clipUrl: "https://media.example.com/c/a.MP4" }),
+      entry({ optionId: "b", clipUrl: "https://media.example.com/c/b.webm?v=2" }),
+      entry({ optionId: "c", clipUrl: "https://media.example.com/c/c.mov" }),
+      entry({ optionId: "d", clipUrl: "https://files.example.net/c/d.m4v" }),
+    ])
+    expect(getRegisteredPickerPictures().map((e) => e.clipUrl)).toEqual([
+      "https://media.example.com/c/a.MP4",
+      "https://media.example.com/c/b.webm?v=2",
+      "https://media.example.com/c/c.mov",
+      "https://files.example.net/c/d.m4v",
+    ])
+  })
+
+  it("is stored as a copy too: what was checked is what is served", () => {
+    const own = { ...entry(), clipUrl: CLIP }
+    registerPickerPictures([own])
+    own.clipUrl = "https://evil.org/a.mp4"
+    expect(registeredPickerPicture("style", "film-noir")?.clipUrl).toBe(CLIP)
+  })
+
+  it("refuses an address that names no clip", () => {
+    refuses([entry({ clipUrl: "https://media.example.com/c/a.webp" })], /clipUrl .*a\.webp.* is not a clip \(a \.mp4, \.webm, \.mov or \.m4v file\)/)
+    refuses([entry({ clipUrl: "https://media.example.com/c/a.mp4.png" })], /clipUrl .* is not a clip/)
+  })
+
+  it("refuses an address that is not https, or not on this install's media host", () => {
+    refuses([entry({ clipUrl: "http://media.example.com/c/a.mp4" })], /clipUrl .* is not an https address on this install's media host \(https:\/\/media\.example\.com\)/)
+    refuses([entry({ clipUrl: "https://elsewhere.example.org/c/a.mp4" })], /clipUrl .* is not an https address on this install's media host/)
+    refuses([entry({ clipUrl: "https://media.example.com.evil.org/c/a.mp4" })], /clipUrl .* is not an https address on this install's media host/)
+    refuses([entry({ clipUrl: "clips/a.mp4" })], /clipUrl .* is not an https address on this install's media host/)
+  })
+
+  it("refuses a path on this site: a clip lives in the media storage", () => {
+    refuses([entry({ clipUrl: "/brand/clips/a.mp4" })], /clipUrl .* is a path on this site: a clip must be an https address on this install's media host/)
+  })
+
+  it("refuses an address on the media host that names a user or a password (a browser would not load it, and the replies would publish it)", () => {
+    refuses([entry({ clipUrl: "https://user:pass@media.example.com/c/a.mp4" })], /clipUrl .*user:pass@media\.example\.com.* carries a user name or a password/)
+    refuses([entry({ clipUrl: "https://user@media.example.com/c/a.mp4" })], /clipUrl .* carries a user name or a password/)
+  })
+
+  it("refuses a value that is not a string", () => {
+    refuses([entry({ clipUrl: 7 })], /clipUrl must be an https address of a clip on this install's media host/)
+    refuses([entry({ clipUrl: null })], /clipUrl must be an https address of a clip on this install's media host/)
+  })
+
+  it("refuses every clip when the install has no media host configured", () => {
+    env.publicUrl = ""
+    refuses([entry({ pictureUrl: "/brand/style/film-noir.webp", clipUrl: CLIP })], /clipUrl: this install has no media host \(R2_PUBLIC_URL\), and a clip must be an https address on it/)
+  })
+})
+
 describe("refused at registration", () => {
   const refuses = (entries: unknown, message: RegExp) => {
     expect(() => registerPickerPictures(entries as PickerPictureEntry[])).toThrow(message)
@@ -170,7 +244,8 @@ describe("refused at registration", () => {
 
   it("a key an entry does not carry (a typo must not pass silently)", () => {
     refuses([entry({ enlargedPicture: LARGE })], /unknown key "enlargedPicture"/)
-    refuses([entry({ clipUrl: "https://media.example.com/a.mp4" })], /unknown key "clipUrl"/)
+    refuses([entry({ clip: CLIP })], /unknown key "clip"/)
+    refuses([entry({ enlargedClipUrl: CLIP })], /unknown key "enlargedClipUrl"/)
   })
 
   it("no picture address", () => refuses([entry({ pictureUrl: undefined })], /pictureUrl must be a path on this site \(\/<folder>\/<name>\) or an https address on this install's media host/))
@@ -187,12 +262,17 @@ describe("refused at registration", () => {
     refuses([entry({ enlargedPictureUrl: "https://elsewhere.example.org/a.webp" })], /enlargedPictureUrl .* is not an https address on this install's media host/)
   })
 
+  it("an address on the media host that names a user or a password", () => {
+    refuses([entry({ pictureUrl: "https://user:pass@media.example.com/a.webp" })], /pictureUrl .* carries a user name or a password/)
+    refuses([entry({ enlargedPictureUrl: "https://:secret@media.example.com/a.webp" })], /enlargedPictureUrl .* carries a user name or a password/)
+  })
+
   it("every absolute address when the install has no media host configured", () => {
     env.publicUrl = ""
     refuses([entry()], /this install has no media host \(R2_PUBLIC_URL\), so only a path on this site/)
   })
 
-  it("a clip where a picture belongs (clips are not part of an entry yet)", () => {
+  it("a clip where a picture belongs (the clip has a key of its own, clipUrl)", () => {
     refuses([entry({ pictureUrl: "https://media.example.com/a.mp4" })], /pictureUrl .* is a clip, not a picture/)
     refuses([entry({ enlargedPictureUrl: "https://media.example.com/a.webm?x=1" })], /enlargedPictureUrl .* is a clip, not a picture/)
   })

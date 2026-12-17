@@ -317,7 +317,16 @@ export function surfaceSoonWorlds(): readonly WorldId[] {
 }
 
 /** The tools app's mini apps on a white-label deployment (`toolApps`); undefined where the deployment set none. */
-export function surfaceToolApps(): { readonly menus: boolean; readonly pages: boolean; readonly pictures?: Readonly<Record<string, string>>; readonly apps?: readonly string[] } | undefined {
+export function surfaceToolApps():
+  | {
+      readonly menus: boolean
+      readonly pages: boolean
+      readonly pictures?: Readonly<Record<string, string>>
+      readonly apps?: readonly string[]
+      readonly words?: unknown
+      readonly clips?: unknown
+    }
+  | undefined {
   return runtimeSurfaceProfile().toolApps
 }
 

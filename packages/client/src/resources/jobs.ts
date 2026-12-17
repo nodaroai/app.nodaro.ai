@@ -1,4 +1,5 @@
 import type { NodaroClientCore } from "../core.js"
+import type { ExternalWalletDenyReason, ExternalWalletOffer } from "@nodaro/shared/credits"
 
 /**
  * A job's lifecycle status. Hand-copied mirror of `JOB_STATUSES` in the
@@ -85,10 +86,19 @@ export type PolicyBlockHint = {
  * example `insufficient_credits`, `free_video_limit`, `instance_cap_reached`,
  * `budget_exceeded`, `member_cap_exceeded` or `user_allowance_exceeded`. Treat
  * an unknown code like `insufficient_credits`.
+ *
+ * With `code` `external_wallet_denied` (a deployment's external wallet
+ * declined the charge), the hint may also say why (`reason`) and the next
+ * step the wallet offers (`offer`, always with `actionUrl`, the `https`
+ * address where the person takes it). Each is present only when the wallet
+ * said it; a hint without them reads exactly as before.
  */
 export type CreditsHint = {
   kind: "credits"
   code: string
+  reason?: ExternalWalletDenyReason
+  offer?: ExternalWalletOffer
+  actionUrl?: string
 }
 
 /**

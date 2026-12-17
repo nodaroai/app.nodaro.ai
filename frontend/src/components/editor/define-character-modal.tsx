@@ -7,6 +7,8 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { uploadImage } from "@/lib/api"
 import { useT, tx } from "@/lib/i18n"
 import type { CharacterDefinition } from "@/types/nodes"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 interface DefineCharacterModalProps {
   readonly isOpen: boolean
@@ -28,7 +30,7 @@ export function DefineCharacterModal({
   const [description, setDescription] = useState("")
   const [referenceImageUrl, setReferenceImageUrl] = useState("")
   const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState("")
   const [initialized, setInitialized] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const t = useT()
@@ -70,7 +72,7 @@ export function DefineCharacterModal({
       const { url } = await uploadImage(file)
       setReferenceImageUrl(url)
     } catch (err) {
-      setError(err instanceof Error ? err.message : tx("pipe.uploadFailed"))
+      setError(withWalletNote(err, err instanceof Error ? err.message : tx("pipe.uploadFailed")))
     } finally {
       setUploading(false)
     }
@@ -242,6 +244,7 @@ export function DefineCharacterModal({
           {error && (
             <p className="text-xs text-destructive">{error}</p>
           )}
+          <WalletRefusalNote refusal={walletRefusalFor(error)} />
         </div>
 
         {/* Footer */}

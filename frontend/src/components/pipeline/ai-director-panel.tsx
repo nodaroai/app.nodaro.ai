@@ -1,6 +1,8 @@
 import { useRef, useState, useEffect } from "react"
 import { pipelinesApi } from "@/lib/pipelines-api"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * Phase 3 cinematic — AI DIRECTOR panel (mockup screens 3/8 — Autopilot rail).
@@ -40,7 +42,7 @@ export function AiDirectorPanel({
   const [sent, setSent] = useState<string[]>([])
   const [draft, setDraft] = useState("")
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
+  const [err, setErr, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const feedRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -58,7 +60,7 @@ export function AiDirectorPanel({
       await pipelinesApi.postChat(pipelineId, "script", msg)
     } catch (e) {
       // Chat only works in guided mode at the script gate; surface softly.
-      setErr(e instanceof Error ? e.message : tx("pipe.cinemaDirectorBusy"))
+      setErr(withWalletNote(e, e instanceof Error ? e.message : tx("pipe.cinemaDirectorBusy")))
     } finally {
       setBusy(false)
     }
@@ -139,6 +141,7 @@ export function AiDirectorPanel({
 
       <div className="border-t border-[#1d1d1d] p-3">
         {err && <p className="mb-1 font-mono text-[11px] text-amber-400">{err}</p>}
+        <WalletRefusalNote refusal={walletRefusalFor(err)} className="mb-1" />
         <div className="flex items-center gap-2">
           <input
             value={draft}

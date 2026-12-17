@@ -6,6 +6,7 @@ import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
 import { resolveDefaultProjectId } from "@/lib/default-project"
 import { tx } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Quick-create from the home screen: resolve the caller's default project
@@ -66,7 +67,7 @@ export function useCreateWorkflow(): {
       navigate(`/projects/${wf.project_id}/workflows/${wf.id}`)
     } catch (error) {
       // A thrown client error must not leave the button spinning forever.
-      toast.error(tx("toastMsg.couldNotCreateWorkflow", { error: error instanceof Error ? error.message : tx("run.unknownError") }))
+      toast.error(tx("toastMsg.couldNotCreateWorkflow", { error: error instanceof Error ? error.message : tx("run.unknownError") }), ...walletOfferToastArgs(error))
       setIsCreating(false)
     }
   }, [isCreating, navigate])

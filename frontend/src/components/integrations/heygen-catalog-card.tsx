@@ -14,6 +14,7 @@ import {
   HEYGEN_PRIVATE_AVATARS_QUERY_KEY,
   HEYGEN_VOICES_QUERY_KEY,
 } from "@/components/heygen/heygen-catalog"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * "HeyGen avatar catalog" on Integrations — the operator's manual refresh.
@@ -71,7 +72,7 @@ export function HeygenCatalogCard() {
     } catch (err) {
       const message = err instanceof Error ? err.message : tx("integ.heygenRefreshFailed")
       setLastResult(null)
-      toast.error(message)
+      toast.error(message, ...walletOfferToastArgs(err))
     } finally {
       setBusy(false)
     }

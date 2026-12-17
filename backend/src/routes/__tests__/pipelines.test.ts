@@ -234,6 +234,43 @@ describe("POST /v1/pipelines", () => {
     expect(res.json().error.code).toBe("edition_required")
   })
 
+  // A deployment's external wallet that declined the reservation: its reason, and its offer
+  // with the offer's link, ride beside the code (createPipeline → this route's envelope).
+  it("a wallet's decline answers 402 with the wallet's reason, offer and link", async () => {
+    const credits = await import("../../ee/pipelines/credits.js")
+    ;(credits.reservePipelineCredits as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      reason: "external_wallet_denied",
+      detail: "The shared wallet could not authorize this generation.",
+      walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/pipelines",
+      payload: { root_node_id: "root_1", story_prompt: "x", target_duration_seconds: 60, format: "short_film" },
+    })
+    expect(res.statusCode).toBe(402)
+    expect(res.json()).toEqual({
+      error: { code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+  })
+
+  it("a wallet's decline without them answers today's body", async () => {
+    const credits = await import("../../ee/pipelines/credits.js")
+    ;(credits.reservePipelineCredits as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      reason: "external_wallet_denied",
+      detail: "The shared wallet could not authorize this generation.",
+    })
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/pipelines",
+      payload: { root_node_id: "root_1", story_prompt: "x", target_duration_seconds: 60, format: "short_film" },
+    })
+    expect(res.statusCode).toBe(402)
+    expect(res.body).toBe(JSON.stringify({ error: { code: "external_wallet_denied" } }))
+  })
+
   it("rejects programmatic + guided combination", async () => {
     // The pipelinesRoutes computes activation='interactive' when req.userId is set, so this
     // case is exercised more directly via the @nodaro/shared validator unit test. Skipping

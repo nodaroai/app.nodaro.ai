@@ -24,6 +24,7 @@ import {
   permanentDeleteLocation,
   type DbLocation,
 } from "@/lib/api"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 type TabKey = "active" | "archived"
 
@@ -89,7 +90,7 @@ export default function LocationGallery() {
             : tx("lib.restoredNamed", { name: result.name }),
         )
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : tx("lib.restoreLocationFailed"))
+        toast.error(err instanceof Error ? err.message : tx("lib.restoreLocationFailed"), ...walletOfferToastArgs(err))
       }
     },
     [invalidateLists],
@@ -130,6 +131,7 @@ export default function LocationGallery() {
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : tx("lib.permanentDeleteFailed"),
+        ...walletOfferToastArgs(err),
       )
     } finally {
       setDeleting(false)

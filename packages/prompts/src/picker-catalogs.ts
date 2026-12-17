@@ -1088,9 +1088,10 @@ function projectOption(o: PickerOption, detail: PickerCatalogDetail, image?: Pic
 }
 
 function projectOptionFields(o: PickerOption, detail: PickerCatalogDetail, image?: PickerOptionImage): ProjectedPickerOption {
-  // `imageUrl` / `imageSrcSet` / `imageLargeUrl` (display data) ride at both
-  // detail levels too, present only when the option has a picture (a srcset
-  // only for a CDN render, a large picture only for a deployment's own).
+  // `imageUrl` / `imageSrcSet` / `imageLargeUrl` / `imageClipUrl` (display
+  // data) ride at both detail levels too, present only when the option has a
+  // picture (a srcset only for a CDN render, a large picture and a clip only
+  // for a deployment's own).
   const extras = {
     ...(o.motion ? { motion: o.motion } : {}),
     // A style's media rides at both detail levels: a thin client filters its image style list by it.
@@ -1100,6 +1101,7 @@ function projectOptionFields(o: PickerOption, detail: PickerCatalogDetail, image
     ...(image ? { imageUrl: image.url } : {}),
     ...(image?.srcSet ? { imageSrcSet: image.srcSet } : {}),
     ...(image?.largeUrl ? { imageLargeUrl: image.largeUrl } : {}),
+    ...(image?.clipUrl ? { imageClipUrl: image.clipUrl } : {}),
   }
   return detail === "full"
     ? {

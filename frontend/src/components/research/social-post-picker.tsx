@@ -16,6 +16,7 @@ import { useSavedPostLookup, useSavedPostMutations } from "@/hooks/queries/use-s
 import { SOCIAL_PLATFORM_META } from "./social-platforms"
 import { SocialPostCard } from "./social-post-card"
 import { SocialPostPreview } from "./social-post-preview"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 type PickerSort = "platform" | "popular" | "newest"
 
@@ -104,7 +105,7 @@ export function SocialPostPicker({
         toast.success(t("social.savedToWall"))
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t(saveId ? "apiErr.deleteSavedPost" : "apiErr.savePost"))
+      toast.error(err instanceof Error ? err.message : t(saveId ? "apiErr.deleteSavedPost" : "apiErr.savePost"), ...walletOfferToastArgs(err))
     } finally {
       setSaving((cur) => {
         const next = new Set(cur)

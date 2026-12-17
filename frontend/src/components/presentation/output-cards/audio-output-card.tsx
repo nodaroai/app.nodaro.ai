@@ -26,9 +26,11 @@ interface AudioOutputCardProps {
   actions?: OutputCardActions
   /** The take is a Preview (a render at proxy quality) — labelled so (F1). */
   preview?: boolean
+  /** What a failed card says in place of "generation failed" (a deployment wallet's reason); absent: as before. */
+  failedText?: string
 }
 
-function AudioOutputCardImpl({ label, status, url, nodeId, elementSize, actions, preview }: AudioOutputCardProps) {
+function AudioOutputCardImpl({ label, status, url, nodeId, elementSize, actions, preview, failedText }: AudioOutputCardProps) {
   const t = useT()
   const heightClass = ELEMENT_SIZES.audioOutput[elementSize ?? "md"]
   const bound = resolveCardActions(actions, nodeId, "audio", url)
@@ -83,7 +85,7 @@ function AudioOutputCardImpl({ label, status, url, nodeId, elementSize, actions,
         <div className={`flex flex-col items-center justify-center ${heightClass} rounded-lg bg-muted/30 text-muted-foreground`}>
           <Music className="w-8 h-8 mb-1 animate-pulse" />
           <span className="text-xs">
-            {status === "failed" ? t("present.generationFailed") : t("present.awaitingGeneration")}
+            {status === "failed" ? (failedText ?? t("present.generationFailed")) : t("present.awaitingGeneration")}
           </span>
         </div>
       )}

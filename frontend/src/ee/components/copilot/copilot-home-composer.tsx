@@ -39,6 +39,8 @@ import { CopilotMentionPicker, MENTION_LIST_ID, MentionThumb, safeThumbUrl } fro
 import { CopilotMentionModal } from "./copilot-mention-modal"
 import { MentionPreview } from "./copilot-mention-preview"
 import type { CopilotMention, CopilotMentionVariant } from "@/ee/lib/copilot/types"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * Remembering the collapsed state is per browser; there is nothing here worth a
@@ -98,7 +100,7 @@ export default function CopilotHomeComposer() {
   const [prompt, setPrompt] = useState("")
   const [mentions, setMentions] = useState<CopilotMention[]>([])
   const [building, setBuilding] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const [query, setQuery] = useState<string | null>(null)
   const [activeMentionId, setActiveMentionId] = useState<string | undefined>(undefined)
   // The full-size browser is owned HERE, not by the picker — see the editor
@@ -263,7 +265,7 @@ export default function CopilotHomeComposer() {
       // copilot conversations" is the case this exists for. The rate limiter's
       // is an internal detail ("Limit: 5 per 60s") and gets our sentence.
       setError(
-        err instanceof CopilotApiError && err.code !== "rate_limit_exceeded" ? err.message : tx(K.homeBuildFailed),
+        withWalletNote(err, err instanceof CopilotApiError && err.code !== "rate_limit_exceeded" ? err.message : tx(K.homeBuildFailed)),
       )
       setBuilding(false)
     }
@@ -471,9 +473,11 @@ export default function CopilotHomeComposer() {
                 </button>
               </form>
 
+              {/* One alert: a screen reader announces the wallet's reason with the failure it explains. */}
               {error && (
-                <div role="alert" className="text-[11.5px] text-[var(--copilot-fail)]">
-                  {error}
+                <div role="alert" className="flex flex-col gap-1.5">
+                  <div className="text-[11.5px] text-[var(--copilot-fail)]">{error}</div>
+                  <WalletRefusalNote refusal={walletRefusalFor(error)} />
                 </div>
               )}
 

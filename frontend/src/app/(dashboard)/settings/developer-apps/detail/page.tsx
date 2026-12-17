@@ -40,6 +40,7 @@ import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
 import { ALL_SCOPES, type Scope, SCOPE_DESCRIPTIONS } from "@/lib/dev-app-scopes"
 import { formatDateTime } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 function StatusBadge({ status }: { status: DeveloperAppStatus }) {
   const t = useT()
@@ -260,7 +261,7 @@ export default function DeveloperAppDetailPage() {
       })
       toast.success(t("devApp.appUpdated"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("devApp.failedUpdate"))
+      toast.error(err instanceof Error ? err.message : t("devApp.failedUpdate"), ...walletOfferToastArgs(err))
     }
   }
 
@@ -272,7 +273,7 @@ export default function DeveloperAppDetailPage() {
       setConfirmRotate(false)
       setAcknowledged(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("devApp.failedRotate"))
+      toast.error(err instanceof Error ? err.message : t("devApp.failedRotate"), ...walletOfferToastArgs(err))
     }
   }
 
@@ -283,7 +284,7 @@ export default function DeveloperAppDetailPage() {
       toast.success(t("devApps.appDeleted"))
       navigate("/settings/developer-apps")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("devApps.failedDelete"))
+      toast.error(err instanceof Error ? err.message : t("devApps.failedDelete"), ...walletOfferToastArgs(err))
     }
   }
 

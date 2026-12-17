@@ -6,7 +6,21 @@
  * carries the identity through wrapper layers where string-matching died.
  */
 import { describe, expect, it } from "vitest"
-import { ReserveRpcError, mapReserveError, reservePrefixOf } from "../reserve-errors.js"
+import {
+  ReserveRpcError,
+  mapReserveError,
+  reservePrefixOf,
+  reserveRefusalEnvelope,
+  reserveRefusalFor,
+  walletRefusalFields,
+  carriedWalletRefusal,
+  walletRefusalOfReply,
+  walletCreditsHint,
+  walletRefusalOfJobHint,
+  walletRefusalFieldsOfJobHint,
+  walletRefusalOfFailedStates,
+  walletDeclineReply,
+} from "../reserve-errors.js"
 
 const TABLE = [
   ["BUDGET_EXCEEDED", 402, "budget_exceeded"],
@@ -108,5 +122,93 @@ describe("ReserveRpcError — identity through the wrappers", () => {
     expect(reservePrefixOf("MEMBER_NOT_FOUND: user x")).toBe("MEMBER_NOT_FOUND")
     expect(reservePrefixOf("RECLAIM_EXCEEDS_AVAILABLE: y")).toBeNull() // allocate-side, not reserve
     expect(reservePrefixOf(null)).toBeNull()
+  })
+})
+
+describe("a wallet's decline keeps what it said, on every refusal reply", () => {
+  const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" } as const
+
+  it("mapReserveError carries the wallet refusal on a copy, never on the shared entry", () => {
+    const mapped = mapReserveError(new ReserveRpcError("EXTERNAL_WALLET_DENIED", "external_wallet_denied", refusal))!
+    expect(mapped).toEqual({ status: 402, code: "external_wallet_denied", message: "The shared wallet could not authorize this generation.", walletRefusal: refusal })
+    expect(mapReserveError(new ReserveRpcError("EXTERNAL_WALLET_DENIED", "external_wallet_denied"))).not.toHaveProperty("walletRefusal")
+    expect(reserveRefusalFor("EXTERNAL_WALLET_DENIED")).not.toHaveProperty("walletRefusal")
+  })
+
+  it("an empty refusal is no refusal", () => {
+    expect(new ReserveRpcError("EXTERNAL_WALLET_DENIED", "x", {}).walletRefusal).toBeUndefined()
+  })
+
+  it("a route's own failure answer gives way only to a decline that says something (walletDeclineReply)", () => {
+    expect(walletDeclineReply(new ReserveRpcError("EXTERNAL_WALLET_DENIED", "external_wallet_denied", refusal))).toEqual({
+      status: 402,
+      body: { error: { code: "external_wallet_denied", message: "The shared wallet could not authorize this generation.", ...refusal } },
+    })
+    // A decline that says neither, any other refusal, a plain failure and a non-error keep the route's own answer.
+    expect(walletDeclineReply(new ReserveRpcError("EXTERNAL_WALLET_DENIED", "external_wallet_denied"))).toBeNull()
+    expect(walletDeclineReply(new ReserveRpcError("BUDGET_EXCEEDED", "BUDGET_EXCEEDED"))).toBeNull()
+    expect(walletDeclineReply(new Error("provider timed out"))).toBeNull()
+    expect(walletDeclineReply(Object.assign(new Error("x"), { walletRefusal: refusal }))).toBeNull()
+    expect(walletDeclineReply(null)).toBeNull()
+  })
+
+  it("the envelope adds only the kept fields, in a fixed order", () => {
+    const mapped = mapReserveError(new ReserveRpcError("EXTERNAL_WALLET_DENIED", "external_wallet_denied", refusal))!
+    expect(JSON.stringify(reserveRefusalEnvelope(mapped))).toBe(
+      '{"error":{"code":"external_wallet_denied","message":"The shared wallet could not authorize this generation.","reason":"daily_cap","offer":"upgrade","actionUrl":"https://wallet.example.test/plans"}}',
+    )
+    expect(walletRefusalFields({ reason: "payg_payment" })).toEqual({ reason: "payg_payment" })
+    expect(walletRefusalFields(undefined)).toEqual({})
+  })
+
+  it.each(["BUDGET_EXCEEDED", "EXTERNAL_WALLET_DENIED", "EXTERNAL_WALLET_UNAVAILABLE", "ACCOUNT_BLOCKED"])(
+    "a refusal without one answers exactly as before (%s)", (prefix) => {
+      const mapped = mapReserveError(new ReserveRpcError(prefix, prefix))!
+      expect(JSON.stringify(reserveRefusalEnvelope(mapped))).toBe(JSON.stringify({ error: { code: mapped.code, message: mapped.message } }))
+    })
+
+  it("reads a refusal back from a thrown value or a route's reply, by the shared rules", () => {
+    expect(carriedWalletRefusal(Object.assign(new Error("x"), { walletRefusal: refusal }))).toEqual(refusal)
+    expect(carriedWalletRefusal(Object.assign(new Error("x"), { walletRefusal: { reason: "nope", offer: "upgrade", actionUrl: "http://a.test/" } }))).toBeUndefined()
+    expect(carriedWalletRefusal(new Error("x"))).toBeUndefined()
+    expect(walletRefusalOfReply({ code: "external_wallet_denied", message: "m", ...refusal })).toEqual(refusal)
+    expect(walletRefusalOfReply({ code: "insufficient_credits", message: "m", ...refusal })).toBeUndefined()
+    expect(walletRefusalOfReply({ code: "external_wallet_denied", message: "m" })).toBeUndefined()
+  })
+})
+
+describe("a wallet's decline as a job's credits hint, and back", () => {
+  const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" } as const
+
+  it("the hint is the code beside the kept fields, and reads back as the same refusal", () => {
+    const hint = walletCreditsHint(refusal)
+    expect(hint).toEqual({ kind: "credits", code: "external_wallet_denied", ...refusal })
+    expect(walletRefusalOfJobHint(hint)).toEqual(refusal)
+    expect(walletRefusalFieldsOfJobHint(hint)).toEqual({ errorCode: "external_wallet_denied", walletRefusal: refusal })
+  })
+
+  it.each([
+    ["a decline that said nothing", { kind: "credits", code: "external_wallet_denied" }],
+    ["another credits refusal", { kind: "credits", code: "insufficient_credits", ...refusal }],
+    ["a hint of another kind", { kind: "input-refused", code: "external_wallet_denied", ...refusal }],
+    ["fields with nothing kept", { kind: "credits", code: "external_wallet_denied", reason: "__proto__", offer: "constructor", actionUrl: "https://wallet.example.test/x" }],
+    ["no hint", null],
+  ])("%s reads as no refusal, and gives a node's error nothing", (_name, hint) => {
+    expect(walletRefusalOfJobHint(hint)).toBeUndefined()
+    expect(walletRefusalFieldsOfJobHint(hint)).toEqual({})
+  })
+
+  it("a failed run's refusal: the named step's first, else the first failed state that carries one", () => {
+    const other = { reason: "payg_cap" } as const
+    const states = {
+      a: { status: "completed", walletRefusal: other },
+      b: { status: "failed", errorCode: "external_wallet_denied", walletRefusal: other },
+      c: { status: "failed", errorCode: "external_wallet_denied", walletRefusal: refusal },
+    }
+    expect(walletRefusalOfFailedStates(states, "c")).toEqual(refusal)
+    expect(walletRefusalOfFailedStates(states)).toEqual(other)
+    expect(walletRefusalOfFailedStates(states, "a")).toEqual(other)
+    expect(walletRefusalOfFailedStates({ a: { status: "failed", error: "boom" } })).toBeUndefined()
+    expect(walletRefusalOfFailedStates(null)).toBeUndefined()
   })
 })

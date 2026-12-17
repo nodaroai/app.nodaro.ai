@@ -10,6 +10,7 @@ import { useModelCredits } from "@/hooks/use-model-credit-cost"
 import { SHEET_PANEL_PROVIDER, type SheetTabAdapter } from "./sheet-tab-adapter"
 import { SheetGallery } from "./sheet-gallery"
 import { pollSheetJob } from "./poll-sheet-job"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Character-only Sheet panel: named, explained, live-costed presets
@@ -122,7 +123,7 @@ export function CharacterSheetPanel({ adapter, studio, jobs, accent }: Props) {
       }
       setStatus("idle"); setProgressLine(""); toast.success(tx("entity.anglesPrepared"))
     } catch (e) {
-      setStatus("error"); setProgressLine(""); toast.error(e instanceof Error ? e.message : tx("entity.prepareFailed"))
+      setStatus("error"); setProgressLine(""); toast.error(e instanceof Error ? e.message : tx("entity.prepareFailed"), ...walletOfferToastArgs(e))
     }
   }
 
@@ -140,7 +141,7 @@ export function CharacterSheetPanel({ adapter, studio, jobs, accent }: Props) {
       studio.patch({ sheets: [...(staged?.sheets ?? []), newSheet] })
       setPrepared({}); setStatus("done"); setProgressLine(""); toast.success(tx("entity.sheetGenerated"))
     } catch (e) {
-      setStatus("error"); setProgressLine(""); toast.error(e instanceof Error ? e.message : tx("entity.composeFailed"))
+      setStatus("error"); setProgressLine(""); toast.error(e instanceof Error ? e.message : tx("entity.composeFailed"), ...walletOfferToastArgs(e))
     }
   }
 

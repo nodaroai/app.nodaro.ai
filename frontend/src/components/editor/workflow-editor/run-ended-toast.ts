@@ -2,7 +2,8 @@ import { countEmptyInputSkips, executionOutcome } from "@nodaro/shared/workflow"
 import { ugcAwaitsPick } from "@nodaro/shared/ugc"
 import { toast } from "sonner"
 import { tx } from "@/lib/i18n"
-import { executionErrorText } from "@/lib/execution-error-text"
+import { runFailureText } from "@/lib/execution-error-text"
+import { runWalletOfferOnce } from "./wallet-offer-claim"
 
 /**
  * The toast for a backend run that ended `failed`, with the one action that
@@ -10,17 +11,28 @@ import { executionErrorText } from "@/lib/execution-error-text"
  * offers it). The places a run's end reaches the editor (the stream's end, its
  * failed event, the poll, the final verification after a lost connection) all
  * call this, so the action is on every one of them.
+ *
+ * With the run's node states: a run a deployment's wallet stopped says the
+ * wallet's reason (`runFailureText`), and its offer's button is the toast's
+ * action — when no node of the run offered it already (`runWalletOfferOnce`),
+ * with Continue beside it. A run no wallet declined giving a reason or an
+ * offer is told exactly as before.
  */
 export function toastBackendRunFailed(
   executionId: string,
   errorMessage: string | null | undefined,
   continueFailedRun: ((executionId: string) => void) | undefined,
+  nodeStates?: unknown,
 ): void {
+  const offer = runWalletOfferOnce(executionId, nodeStates)
+  const continueAction = continueFailedRun ? { label: tx("continueFailed.action"), onClick: () => continueFailedRun(executionId) } : undefined
   toast.error(tx("run.backendFailed"), {
-    description: executionErrorText(errorMessage),
-    ...(continueFailedRun
-      ? { duration: 12_000, action: { label: tx("continueFailed.action"), onClick: () => continueFailedRun(executionId) } }
-      : {}),
+    description: runFailureText(errorMessage, nodeStates),
+    ...(offer
+      ? { duration: 12_000, action: offer, ...(continueAction ? { cancel: continueAction } : {}) }
+      : continueAction
+        ? { duration: 12_000, action: continueAction }
+        : {}),
   })
 }
 

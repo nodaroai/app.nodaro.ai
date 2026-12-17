@@ -41,6 +41,7 @@ import "@xyflow/react/dist/style.css"
 import { useT } from "@/lib/i18n"
 import { useProjectDisplayName } from "@/lib/project-display-name"
 import { ZOOM_MIN, ZOOM_MAX } from "@/lib/zoom"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface TemplatePreviewModalProps {
   template: TemplateBrowseCard | null
@@ -144,7 +145,7 @@ export function TemplatePreviewModal({
       onClose()
       navigate(`/projects/${result.projectId}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("templates.cloneFailed"))
+      toast.error(err instanceof Error ? err.message : t("templates.cloneFailed"), ...walletOfferToastArgs(err))
     } finally {
       setIsCloning(false)
     }

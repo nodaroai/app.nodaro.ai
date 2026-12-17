@@ -1,4 +1,4 @@
-import { surfaceUnitLabel, type WorldId } from "@nodaro/shared/runtime-config"
+import { surfaceUnitLabel, toolAppClipsOf, toolAppWordsOf, type SurfaceToolAppWords, type WorldId } from "@nodaro/shared/runtime-config"
 import type { NodaroClient } from "@nodaro/sdk/client"
 import type { UserBalance } from "@nodaro/sdk/credits"
 import { spendableCredits, spendableDisplayFigure } from "@/lib/spendable-credits"
@@ -100,6 +100,10 @@ export interface WhiteLabelToolApps {
   readonly menus: boolean
   readonly pictures?: Readonly<Record<string, string>>
   readonly apps?: readonly string[]
+  /** `toolApps.words`, read again through the contract (`toolAppWordsOf`) before the header sees it. */
+  readonly words?: unknown
+  /** `toolApps.clips`, read again through the contract (`toolAppClipsOf`) before the header sees it. */
+  readonly clips?: unknown
 }
 
 /** The header's props for the tools app's mini apps. */
@@ -107,6 +111,8 @@ export interface WhiteLabelAppsMenus {
   readonly appsMenus?: true
   readonly offeredApps?: readonly string[]
   readonly appPictures?: Readonly<Record<string, string>>
+  readonly appWords?: SurfaceToolAppWords
+  readonly appClips?: Readonly<Record<string, string>>
 }
 
 /**
@@ -115,15 +121,22 @@ export interface WhiteLabelAppsMenus {
  * lists are the ones the deployment names (`toolApps.apps`): this app does not
  * know which node types a mini app runs, so with no list it draws no app (the
  * header's rule for a white-label host). Its own pictures ride along
- * (`toolApps.pictures`). Nothing where the deployment does not ask.
+ * (`toolApps.pictures`), and so do its own words for an app (`toolApps.words`,
+ * which replace the header's in every place the menus name the app) and its
+ * own clips for a tile (`toolApps.clips`, played over the tile's picture), each
+ * only when it gives some. Nothing where the deployment does not ask.
  */
 export function whiteLabelAppsMenus(toolApps: WhiteLabelToolApps | undefined): WhiteLabelAppsMenus {
   if (toolApps?.menus !== true) return {}
   const pictures = toolApps.pictures ?? {}
+  const words = toolAppWordsOf(toolApps.words)
+  const clips = toolAppClipsOf(toolApps.clips)
   return {
     appsMenus: true,
     offeredApps: toolApps.apps ?? [],
     ...(Object.keys(pictures).length > 0 ? { appPictures: pictures } : {}),
+    ...(Object.keys(words).length > 0 ? { appWords: words } : {}),
+    ...(Object.keys(clips).length > 0 ? { appClips: clips } : {}),
   }
 }
 

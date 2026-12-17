@@ -87,3 +87,58 @@ describe("toastBackendRunFailed", () => {
     expect(mockToastError).toHaveBeenCalledWith("run.backendFailed", { description: "boom" })
   })
 })
+
+/** A run a deployment's wallet stopped: the reason's words, and its offer's button once per run. */
+describe("toastBackendRunFailed — a run a deployment's wallet stopped", () => {
+  beforeEach(() => mockToastError.mockClear())
+  const LINK = "https://wallet.example.test/plans"
+  const message = "Node execution failed: img: Credit reservation failed for generate-image: The shared wallet could not authorize this generation."
+  const states = (walletRefusal?: Record<string, unknown>) => ({
+    img: { status: "failed", error: "x", errorCode: "external_wallet_denied", ...(walletRefusal ? { walletRefusal } : {}) },
+  })
+
+  it("says the wallet's reason and offers its step, with Continue beside it", () => {
+    const continueFailedRun = vi.fn()
+    toastBackendRunFailed("exec-w1", message, continueFailedRun, states({ reason: "daily_cap", offer: "upgrade", actionUrl: LINK }))
+    const [title, opts] = mockToastError.mock.calls[0]!
+    expect(title).toBe("run.backendFailed")
+    expect(opts.description).toBe("apiErr.reason.walletDailyCap")
+    expect(opts.duration).toBe(12_000)
+    expect(opts.action.label).toBe("apiErr.walletOffer.upgrade")
+    expect(opts.cancel.label).toBe("continueFailed.action")
+    opts.cancel.onClick()
+    expect(continueFailedRun).toHaveBeenCalledWith("exec-w1")
+  })
+
+  it("offers the step once per run: told again, the run has only its Continue", () => {
+    const continueFailedRun = vi.fn()
+    toastBackendRunFailed("exec-w2", message, continueFailedRun, states({ offer: "enable_payg", actionUrl: LINK }))
+    toastBackendRunFailed("exec-w2", message, continueFailedRun, states({ offer: "enable_payg", actionUrl: LINK }))
+    expect(mockToastError.mock.calls[0]![1].action.label).toBe("apiErr.walletOffer.enablePayg")
+    const again = mockToastError.mock.calls[1]![1]
+    expect(again.action.label).toBe("continueFailed.action")
+    expect(again).not.toHaveProperty("cancel")
+  })
+
+  it("an offer on a read-only canvas: the button alone", () => {
+    toastBackendRunFailed("exec-w3", message, undefined, states({ offer: "upgrade", actionUrl: LINK }))
+    const opts = mockToastError.mock.calls[0]![1]
+    expect(opts.action.label).toBe("apiErr.walletOffer.upgrade")
+    expect(opts).not.toHaveProperty("cancel")
+  })
+
+  it.each([
+    ["a decline that said nothing", states()],
+    ["a reason and offer named after object members", states({ reason: "constructor", offer: "__proto__", actionUrl: LINK })],
+    ["no node states", undefined],
+  ])("%s: the toast is exactly as before", (_name, nodeStates) => {
+    const continueFailedRun = vi.fn()
+    toastBackendRunFailed("exec-w4", "boom", continueFailedRun, nodeStates)
+    const [title, opts] = mockToastError.mock.calls[0]!
+    expect(title).toBe("run.backendFailed")
+    expect(Object.keys(opts).sort()).toEqual(["action", "description", "duration"])
+    expect(opts).toMatchObject({ description: "boom", duration: 12_000, action: { label: "continueFailed.action" } })
+    toastBackendRunFailed("exec-w4", "boom", undefined, nodeStates)
+    expect(mockToastError).toHaveBeenLastCalledWith("run.backendFailed", { description: "boom" })
+  })
+})

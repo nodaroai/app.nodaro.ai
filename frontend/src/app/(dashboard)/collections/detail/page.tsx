@@ -27,6 +27,7 @@ import { useT } from "@/lib/i18n"
 import { formatDate } from "@/lib/i18n/format"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const SEARCH_DELAY_MS = 300
 type RecordOrder = "newest" | "oldest"
@@ -176,7 +177,7 @@ export default function CollectionDetailPage() {
       saveBlob(blob, filename)
       toast.success(t("collections.exported"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("apiErr.exportCollection"))
+      toast.error(err instanceof Error ? err.message : t("apiErr.exportCollection"), ...walletOfferToastArgs(err))
     } finally {
       setExporting(false)
     }

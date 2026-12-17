@@ -11,6 +11,7 @@ import { SOCIAL_PLATFORM_META } from "@/components/research/social-platforms"
 import { useSavedPostMutations, useSavedPostsWall } from "@/hooks/queries/use-saved-posts-queries"
 import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const SEARCH_DELAY_MS = 300
 
@@ -48,7 +49,7 @@ export default function InspirationPage() {
           toast.success(t("inspiration.updated"))
           setEditing(null)
         },
-        onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.updateSavedPost")),
+        onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.updateSavedPost"), ...walletOfferToastArgs(err)),
       },
     )
   }
@@ -56,7 +57,7 @@ export default function InspirationPage() {
   const confirmRemove = (save: SavedPost) => {
     remove.mutate(save.id, {
       onSuccess: () => toast.success(t("social.removedFromWall")),
-      onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.deleteSavedPost")),
+      onError: (err) => toast.error(err instanceof Error ? err.message : t("apiErr.deleteSavedPost"), ...walletOfferToastArgs(err)),
     })
   }
 

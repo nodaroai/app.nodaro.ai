@@ -5,7 +5,7 @@ import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry"
 import { useDismissableLayerSurface } from "@radix-ui/react-dismissable-layer"
 import { isModalDialogOpen, refuseDeleteUnderModal } from "@/lib/modal-open"
 import { buildRangeLabel as buildRangeLabelShared, isCollectInEdge, type SelectorMode } from "@nodaro/shared/workflow"
-import { isListOutputHandle, withListedReferenceTaskTypes, withWiredSettings } from "@nodaro/shared/nodes"
+import { isListOutputHandle, withWiredSettings } from "@nodaro/shared/nodes"
 import { bypassTeleports } from "@nodaro/render-rules"
 import {
   ReactFlow,
@@ -100,6 +100,7 @@ import { canvasAriaLabelConfig } from "./canvas-aria-labels"
 import { minimapPosition } from "./canvas-corner-layout"
 import { MobileCanvasContext } from "./mobile-canvas-context"
 import { CanvasZoomContext } from "./canvas-zoom-context"
+import { canvasClipboardText, importedWorkflowGraph } from "./canvas-graph-hand-off"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
@@ -2427,7 +2428,8 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
         const selected = state.nodes.filter((n) => selectedIds.has(n.id))
         e.preventDefault()
         const connectedEdges = state.edges.filter((edge) => selectedIds.has(edge.source) && selectedIds.has(edge.target))
-        const payload = JSON.stringify({ __nodaro_clipboard: true, name: state.workflowName, nodes: selected, edges: connectedEdges })
+        // Without what a deployment's wallet said about a run: a clipboard pastes anywhere.
+        const payload = canvasClipboardText(state.workflowName, selected, connectedEdges)
         navigator.clipboard.writeText(payload).then(() => {
           if (matchShortcut(e, SHORTCUTS.cut)) {
             // Cut mutates the canvas — block in read-only (copy still works above).
@@ -2768,11 +2770,9 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
       return
     }
     const supabase = createClient()
-    const { error } = await supabase.from("workflows").update({
-      // A stored reference task type no model the node runs lists is removed (withListedReferenceTaskTypes).
-      nodes: JSON.parse(JSON.stringify(withListedReferenceTaskTypes(newNodes))),
-      edges: JSON.parse(JSON.stringify(newEdges)),
-    }).eq("id", wf.id)
+    // Written straight into the new row, never through a save: the graph drops what a deployment's
+    // wallet said about a run, and a reference task type no model the node runs lists.
+    const { error } = await supabase.from("workflows").update(importedWorkflowGraph(newNodes, newEdges)).eq("id", wf.id)
     if (error) {
       toast.error(tx("canvas.saveImportedFailed"))
       return

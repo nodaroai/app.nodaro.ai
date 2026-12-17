@@ -26,7 +26,7 @@ import {
   withListedReferenceTaskTypes,
   withRunOverrides,
 } from "@nodaro/shared/nodes"
-import { filterCloneNodes, EXECUTION_DATA_KEYS, TRANSIENT_RUNTIME_KEYS, isCollectInEdge, TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, isExecutionDataKey } from "@nodaro/shared/workflow"
+import { filterCloneNodes, EXECUTION_DATA_KEYS, TRANSIENT_RUNTIME_KEYS, isCollectInEdge, TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, isExecutionDataKey, nodeDataWithoutWalletRefusals } from "@nodaro/shared/workflow"
 import { migrateToItems, validateNoNestedGroups, cleanOrphanedItems } from "@nodaro/shared/apps"
 import { overlayVariantIdFromHandle } from "@nodaro/shared/media"
 import { isTelegramAccountTriggerNamedHandle, telegramAccountTriggerOutputs } from "@nodaro/shared/social"
@@ -1017,7 +1017,11 @@ export function buildDuplicatedNodeData<N extends WorkflowNode>(
   handleMap?: Record<string, string>,
   idMap?: Record<string, string>,
 ): N["data"] {
-  const clonedData: N["data"] = { ...source.data }
+  // What a deployment's wallet said about the source's run is never saved
+  // either, so the copy starts without it wherever a run wrote it (a Clip
+  // Pack's take, a row's stamp, the job's credits hint):
+  // `nodeDataWithoutWalletRefusals`, the same reference when the data holds none.
+  const clonedData: N["data"] = { ...nodeDataWithoutWalletRefusals(source.data) }
   const d = clonedData as Record<string, unknown>
   // A copy has run nothing, so no key of a run in flight comes with it: the
   // whole of TRANSIENT_RUNTIME_KEYS, by the set itself rather than a list kept

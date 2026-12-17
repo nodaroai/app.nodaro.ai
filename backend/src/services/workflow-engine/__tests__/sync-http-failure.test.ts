@@ -127,3 +127,36 @@ describe("syncHttpCallError", () => {
     expect(String(log.mock.calls[0]![0])).toContain("body: <empty>")
   })
 })
+
+describe("syncHttpCallError — a deployment wallet's decline", () => {
+  afterEach(() => vi.restoreAllMocks())
+  const MESSAGE = "The shared wallet could not authorize this generation."
+
+  it("carries the wallet's reason and offer as the node state's errorCode and walletRefusal", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const body = json({ error: { code: "external_wallet_denied", message: MESSAGE, reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" } })
+    const err = syncHttpCallError("Sync HTTP call to /v1/llm-chat", 402, body)
+    expect(err.message).toBe(MESSAGE)
+    expect(err.routeCode).toBe("external_wallet_denied")
+    expect(err.errorCode).toBe("external_wallet_denied")
+    expect(err.walletRefusal).toEqual({ reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" })
+  })
+
+  it("keeps only what the shared rules keep (an http link is no offer)", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const body = json({ error: { code: "external_wallet_denied", message: MESSAGE, reason: "payg_cap", offer: "upgrade", actionUrl: "http://wallet.example.test/plans" } })
+    expect(syncHttpCallError("Sync HTTP call to /v1/llm-chat", 402, body).walletRefusal).toEqual({ reason: "payg_cap" })
+  })
+
+  it("a decline without them, or another refusal, is the error it always was", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    for (const body of [
+      json({ error: { code: "external_wallet_denied", message: MESSAGE } }),
+      json({ error: { code: "insufficient_credits", message: "Insufficient credits", reason: "daily_cap" } }),
+    ]) {
+      const err = syncHttpCallError("Sync HTTP call to /v1/llm-chat", 402, body)
+      expect(err).not.toHaveProperty("errorCode")
+      expect(err).not.toHaveProperty("walletRefusal")
+    }
+  })
+})

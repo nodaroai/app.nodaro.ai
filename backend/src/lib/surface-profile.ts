@@ -1,8 +1,8 @@
 // @reads-none reads only the operator's @file from NODARO_SURFACE_PROFILE (no default, no tracked example)
 import { z } from "zod"
-import { readFileSync } from "node:fs"
 import { isSsoOnly, type SurfaceCatalogImages, type SurfaceHeaderMode, type WorldId } from "@nodaro/shared/runtime-config"
 import { isBusiness, isCloud } from "./config.js"
+import { readRawSurfaceProfile } from "./surface-profile-raw.js"
 import {
   brandFaviconSchema,
   brandLogoSchema,
@@ -172,6 +172,23 @@ export interface SurfaceToolApps {
   apps?: string[]
   /** The deployment's own before-and-after examples for a mini app, by app id; the app's page shows them. Absent = none. */
   examples?: Record<string, SurfaceAppExample[]>
+  /**
+   * The deployment's own words for a mini app (any of its name, tagline, use
+   * and get), by interface-language id, then app id: each replaces the
+   * platform's word wherever the app is named. Absent = none. Checked at boot
+   * (lib/surface-tool-app-settings.ts).
+   */
+  words?: Record<string, Record<string, SurfaceAppWords>>
+  /** A short clip for a tile of the apps-first menus, by the keys `pictures` uses; played over the tile's picture. Absent = none. Checked at boot. */
+  clips?: Record<string, string>
+}
+
+/** A deployment's own words for one mini app in one language; a word left out keeps the platform's. */
+export interface SurfaceAppWords {
+  name?: string
+  tagline?: string
+  use?: string
+  get?: string
 }
 
 /**
@@ -770,25 +787,14 @@ function mergeOverDefault(override: Partial<SurfaceProfile>): SurfaceProfile {
  * returns the stock default.
  */
 export function parseSurfaceProfile(raw: string | undefined): SurfaceProfile {
-  const trimmed = raw?.trim()
-  if (!trimmed) return SURFACE_PROFILE_DEFAULT
-  let text = trimmed
-  if (trimmed.startsWith("@")) {
-    try {
-      text = readFileSync(trimmed.slice(1), "utf8")
-    } catch (err) {
-      console.warn(`[surface-profile] could not read ${trimmed} — using stock default:`, (err as Error).message)
-      return SURFACE_PROFILE_DEFAULT
-    }
-  }
-  let obj: unknown
-  try {
-    obj = JSON.parse(text)
-  } catch (err) {
-    console.warn("[surface-profile] NODARO_SURFACE_PROFILE is not valid JSON — using stock default:", (err as Error).message)
+  const read = readRawSurfaceProfile(raw)
+  if (read === undefined) return SURFACE_PROFILE_DEFAULT
+  if (!read.ok) {
+    if (read.unreadableFile !== undefined) console.warn(`[surface-profile] could not read ${read.unreadableFile} — using stock default:`, read.detail)
+    else console.warn("[surface-profile] NODARO_SURFACE_PROFILE is not valid JSON — using stock default:", read.detail)
     return SURFACE_PROFILE_DEFAULT
   }
-  const parsed = SurfaceProfileSchema.safeParse(obj)
+  const parsed = SurfaceProfileSchema.safeParse(read.value)
   if (!parsed.success) {
     console.warn("[surface-profile] NODARO_SURFACE_PROFILE failed validation — using stock default:", parsed.error.message)
     return SURFACE_PROFILE_DEFAULT

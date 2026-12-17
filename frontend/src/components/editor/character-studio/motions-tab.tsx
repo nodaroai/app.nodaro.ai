@@ -16,6 +16,7 @@ import { PerVariantRealLifeRefsDrawer } from "./per-variant-refs-drawer"
 import { MultiImageLightbox } from "@/components/ui/multi-image-lightbox"
 import { injectAssetAsCanvasNode, setCharacterNodeDefaultAsset } from "./inject-helpers"
 import { lowerNameSet } from "../studio-shell/preset-state"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const MOTION_PRESETS = [
   "walking",
@@ -88,7 +89,7 @@ export function MotionsTab({
         characterId = await state.ensureSaved()
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
         return
       }
       // Auto-chain: when the row has no body angles yet, generate a `front`
@@ -109,6 +110,7 @@ export function MotionsTab({
           e instanceof Error
             ? tx("studio.bodyRefFailedWith", { message: e.message })
             : tx("studio.bodyRefGenFailed"),
+          ...walletOfferToastArgs(e),
         )
         return
       }
@@ -136,7 +138,7 @@ export function MotionsTab({
         jobs.settle(tempId, jobId)
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"))
+        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"), ...walletOfferToastArgs(e))
       }
     },
     [state, jobs],
@@ -150,7 +152,7 @@ export function MotionsTab({
       try {
         characterId = await state.ensureSaved()
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
         return
       }
       if (mode === "replace") {
@@ -175,6 +177,7 @@ export function MotionsTab({
           e instanceof Error
             ? tx("studio.bodyRefFailedWith", { message: e.message })
             : tx("studio.bodyRefGenFailed"),
+          ...walletOfferToastArgs(e),
         )
         return
       }
@@ -211,7 +214,7 @@ export function MotionsTab({
         characterId = await state.ensureSaved()
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
         return
       }
       // Auto-chain: see handleGenerate for the rationale.
@@ -230,6 +233,7 @@ export function MotionsTab({
           e instanceof Error
             ? tx("studio.bodyRefFailedWith", { message: e.message })
             : tx("studio.bodyRefGenFailed"),
+          ...walletOfferToastArgs(e),
         )
         return
       }
@@ -252,7 +256,7 @@ export function MotionsTab({
         jobs.settle(tempId, jobId)
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"))
+        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"), ...walletOfferToastArgs(e))
       }
     },
     [state, jobs, currentModel],

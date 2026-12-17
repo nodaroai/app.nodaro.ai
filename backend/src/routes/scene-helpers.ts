@@ -3,6 +3,7 @@ import type { ZodSchema } from "zod"
 import { z } from "zod"
 import { BridgeToNextSceneInputSchema, FixContinuityInputSchema, GenerateMotionInputSchema, ImprovePromptInputSchema, OptimizeForModelInputSchema, ValidateMatchCutInputSchema, type ImprovePromptInput, type SceneHelperName, type SceneNodeData, type ShowrunnerPlan, type ShotSpec } from "@nodaro/shared/pipeline"
 import { hasCredits } from "../lib/config.js"
+import { walletRefusalFields } from "../lib/reserve-errors.js"
 import { paygSurfaceSpendHook } from "../middleware/credit-guard.js"
 import { filmPipelineAvailabilityHook } from "../lib/film-pipeline-availability.js"
 import { requireScope, type Scope } from "../lib/scopes.js"
@@ -335,7 +336,8 @@ function registerHelperRoute(app: FastifyInstance, cfg: HelperConfig<unknown>) {
             : reservation.reason === "allowance_unconfigured"
               ? 500
               : 402
-        return reply.status(status).send({ error: { code: reservation.reason } })
+        // A deployment wallet's reason and offer ride beside the code.
+        return reply.status(status).send({ error: { code: reservation.reason, ...walletRefusalFields(reservation.walletRefusal) } })
       }
 
       try {

@@ -66,6 +66,7 @@ import {
 } from "@/lib/workflow-import"
 import { patchNodeData, withNodeFields } from "@/lib/workflow-node"
 import { useT } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 type EditorTab = "editor" | "present" | "executions" | "cost"
 
@@ -171,7 +172,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
         )
       }
     } catch (err) {
-      toast.error(t("editor.exportFailed", { error: err instanceof Error ? err.message : "Unknown error" }))
+      toast.error(t("editor.exportFailed", { error: err instanceof Error ? err.message : "Unknown error" }), ...walletOfferToastArgs(err))
     } finally {
       setExporting(false)
     }
@@ -186,7 +187,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
         const data = parseWorkflowJson(event.target?.result as string)
         setPendingImportData(data)
       } catch (err) {
-        toast.error(t("editor.invalidFile", { error: err instanceof Error ? err.message : t("editor.couldNotParseJson") }))
+        toast.error(t("editor.invalidFile", { error: err instanceof Error ? err.message : t("editor.couldNotParseJson") }), ...walletOfferToastArgs(err))
       }
     }
     reader.readAsText(file)
@@ -199,7 +200,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
       const data = parseWorkflowJson(text)
       setPendingImportData(data)
     } catch (err) {
-      toast.error(t("editor.clipboardImportFailed", { error: err instanceof Error ? err.message : t("editor.couldNotReadClipboard") }))
+      toast.error(t("editor.clipboardImportFailed", { error: err instanceof Error ? err.message : t("editor.couldNotReadClipboard") }), ...walletOfferToastArgs(err))
     }
   }, [t])
 
@@ -227,7 +228,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
       }
       onNavigate?.(`/projects/${created.projectId}/workflows/${created.id}`)
     } catch (err) {
-      toast.error(t("editor.importFailed", { error: err instanceof Error ? err.message : "Unknown error" }))
+      toast.error(t("editor.importFailed", { error: err instanceof Error ? err.message : "Unknown error" }), ...walletOfferToastArgs(err))
     } finally {
       setImporting(false)
     }
@@ -387,7 +388,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
           })
         : t(n === 1 ? "editor.addedNodesOne" : "editor.addedNodes", { n }))
     } catch (err) {
-      toast.error(t("editor.importFailed", { error: err instanceof Error ? err.message : "Unknown error" }))
+      toast.error(t("editor.importFailed", { error: err instanceof Error ? err.message : "Unknown error" }), ...walletOfferToastArgs(err))
     } finally {
       setImporting(false)
     }

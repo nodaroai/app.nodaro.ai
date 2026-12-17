@@ -11,6 +11,7 @@ import { creditUnits } from "@/lib/credit-units"
 import { useT, tx } from "@/lib/i18n"
 import { NodaroScopeDialog } from "./nodaro-scope-dialog"
 import { formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * A stored post-connect destination is only ever a same-origin path. Reject
@@ -143,7 +144,7 @@ export function NodaroCloudCard() {
       }
       window.location.href = data.authorizeUrl
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("integ.connectStartFailed"))
+      toast.error(err instanceof Error ? err.message : tx("integ.connectStartFailed"), ...walletOfferToastArgs(err))
       setConnecting(false)
     }
   }, [])

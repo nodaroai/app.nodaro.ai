@@ -48,6 +48,8 @@ import {
   getJobStatusBatch,
   executeReduce,
 } from "../api"
+import { tx } from "../i18n"
+import { walletOfferToastOptions } from "../wallet-refusal-copy"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -596,6 +598,42 @@ describe("generateAIWriterStream", () => {
     const err = await generateAIWriterStream({ ...baseParams, onToken: vi.fn() }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(InsufficientCreditsError)
     expect((err as Error).message).toBe("Needs up to 368 credits")
+  })
+
+  // A deployment's external wallet that declined before the stream opened says
+  // why and offers a step through the same helper every other call uses.
+  function streamRefusedWith(error: Record<string, unknown>) {
+    const refusal = Object.assign(new Error("SSE request failed (402): …"), {
+      name: "SseHttpError",
+      status: 402,
+      body: JSON.stringify({ error }),
+    })
+    mockStreamRequest.mockImplementation(async function* () {
+      yield* []
+      throw refusal
+    })
+  }
+
+  it("a wallet's decline before the stream opens keeps a fieldless decline's message and carries its reason and offer beside it", async () => {
+    noSession()
+    const fields = { reason: "insufficient_funds", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" }
+    streamRefusedWith({ code: "external_wallet_denied", message: "The shared wallet could not authorize this generation.", ...fields })
+
+    const err = await generateAIWriterStream({ ...baseParams, onToken: vi.fn() }).catch((e: unknown) => e)
+    expect((err as Error).message).toBe("The shared wallet could not authorize this generation.")
+    expect(err).toMatchObject({ code: "external_wallet_denied", walletRefusal: fields })
+    expect(walletOfferToastOptions(err)).toMatchObject({ description: tx("apiErr.reason.walletInsufficientFunds"), action: { label: tx("apiErr.walletOffer.upgrade") } })
+  })
+
+  it("a wallet's decline that says neither reads exactly as before, with no offer", async () => {
+    noSession()
+    streamRefusedWith({ code: "external_wallet_denied", message: "The shared wallet could not authorize this generation." })
+
+    const err = await generateAIWriterStream({ ...baseParams, onToken: vi.fn() }).catch((e: unknown) => e)
+    expect((err as Error).message).toBe("The shared wallet could not authorize this generation.")
+    expect(err).toMatchObject({ code: "external_wallet_denied" })
+    expect(err).not.toHaveProperty("walletRefusal")
+    expect(walletOfferToastOptions(err)).toEqual({})
   })
 
   it("throws 'Stream ended without completion' when no done event", async () => {

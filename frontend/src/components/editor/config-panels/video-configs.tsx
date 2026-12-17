@@ -136,6 +136,8 @@ import { Ltx25Fields, ltx25LengthSnap, ltx25OfferedDurations, type Ltx25FieldDat
 import { Magi2Fields, type Magi2FieldData } from "./magi-2-fields"
 import { useSnippetPool } from "@/hooks/queries/use-prompt-snippets-queries"
 import { NsfwFilterCheckbox } from "./nsfw-filter-checkbox"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 // ---------------------------------------------------------------------------
 // Character @-mention autocomplete — builds the RefImageItem[] passed as
@@ -6408,7 +6410,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
     onUpdate({ llmModel: trueTier })
   }, [data.llmModel, onUpdate])
   const url = data.youtubeUrl ?? ""
-  const [probeError, setProbeError] = useState<string | undefined>(undefined)
+  const [probeError, setProbeError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | undefined>(undefined)
   const [probing, setProbing] = useState(false)
 
   // A stored probe is trusted only while it still matches the current URL — a
@@ -6442,7 +6444,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
         setProbeError(undefined)
       } catch (err) {
         if (cancelled) return
-        setProbeError(err instanceof Error ? err.message : t("vidcfg.probeReadError"))
+        setProbeError(withWalletNote(err, err instanceof Error ? err.message : t("vidcfg.probeReadError")))
       } finally {
         if (!cancelled) setProbing(false)
       }
@@ -6454,7 +6456,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
     // data.probedYoutube is read (not depended-on) so a successful probe writing
     // it back doesn't retrigger; the URL is the only trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, onUpdate])
+  }, [url, onUpdate, withWalletNote])
 
   return (
     <div className="flex flex-col gap-3">
@@ -6565,7 +6567,10 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
         ) : probing ? (
           <p className="text-[11px] text-muted-foreground">{t("vidcfg.checkingVideo")}</p>
         ) : probeError ? (
-          <p className="text-[11px] text-red-500">{probeError}</p>
+          <>
+            <p className="text-[11px] text-red-500">{probeError}</p>
+            <WalletRefusalNote refusal={walletRefusalFor(probeError)} />
+          </>
         ) : (
           <p className="text-[11px] text-muted-foreground">
             {t("vidcfg.analyzeLeaveBlank")}

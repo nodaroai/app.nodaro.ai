@@ -55,7 +55,7 @@ import {
 import { edlSpanKey } from "@nodaro/shared/nodes"
 import { completedOutput, failedStepOf, isRecord, str, type ClipPackFailedClip, type UseCaseClipRow, type UseCaseWrapperOutput } from "./wrapper-output-parts.js"
 import { usecaseCamerasReport } from "./wrapper-output-cameras.js"
-import { clipPackFailedClipKeys, clipPackFailedClips, clipStepRows } from "./clip-failures.js"
+import { clipPackFailedClipKeys, clipPackFailedClipRefusals, clipPackFailedClips, clipPackWalletRefusal, clipStepRows } from "./clip-failures.js"
 import { clipSourceSpans, type ClipSourcePlace } from "./wrapper-output-spans.js"
 
 export function listOutput(
@@ -199,13 +199,19 @@ function clipsOutput(
     ...(hasSwitch ? { switched: clipStepRows(nodeStates[MULTICAM_NODE_IDS.switch], (o) => (isRecord(o.json) && o.json.edl !== undefined ? "edl" : undefined)) } : {}),
   }
   const { failedClips, reason: renderError } = clipPackFailedClips({ planned: planned.length, ...steps })
-  // The same clips by name (decided 2026-11-17): each with its title, hook and place in the recording.
+  // The same clips by name (decided 2026-11-17): each with its title, hook and place in the recording,
+  // and — a clip a deployment's wallet kept from being rendered — what the wallet said.
+  const plannedKeys = plannedClips.map((c) => edlSpanKey(c))
+  const refusals = failedClips > 0 ? clipPackFailedClipRefusals({ plannedKeys, ...steps }) : new Map()
   const failedClipList = failedClips > 0
-    ? clipPackFailedClipKeys({ plannedKeys: plannedClips.map((c) => edlSpanKey(c)), ...steps }).map((clipKey): ClipPackFailedClip => {
+    ? clipPackFailedClipKeys({ plannedKeys, ...steps }).map((clipKey): ClipPackFailedClip => {
         const m = meta.get(clipKey)
-        return { clipKey, ...(str(m?.title) ? { title: str(m?.title) } : {}), ...(str(m?.hook) ? { hook: str(m?.hook) } : {}), ...(m?.place ?? {}) }
+        const walletRefusal = refusals.get(clipKey)
+        return { clipKey, ...(str(m?.title) ? { title: str(m?.title) } : {}), ...(str(m?.hook) ? { hook: str(m?.hook) } : {}), ...(m?.place ?? {}), ...(walletRefusal ? { walletRefusal } : {}) }
       })
     : []
+  // The pack's own: what the wallet said about the first clip it kept from being rendered.
+  const failedClipsWalletRefusal = failedClips > 0 ? clipPackWalletRefusal({ plannedKeys, ...steps }) : undefined
   const failedCaptions = clips.filter((c) => c.captionsFailed).length
   const first = clips[0]?.url
   const audio = !!render && !str(render.videoUrl) && !!str(render.audioUrl) && !after
@@ -214,6 +220,7 @@ function clipsOutput(
     clips,
     ...(failedClips > 0 ? { failedClips } : {}),
     ...(failedClipList.length > 0 ? { failedClipList } : {}),
+    ...(failedClipsWalletRefusal ? { failedClipsWalletRefusal } : {}),
     ...(failedCaptions > 0 ? { failedCaptions } : {}),
     ...(captionsNotRun ? { captionsNotRun: true as const } : {}),
     ...(renderError ? { renderError } : {}),

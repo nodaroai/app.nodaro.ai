@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useT } from "@/lib/i18n"
 import type { SocialProviderInfo } from "@/lib/api"
 import { BOTFATHER_URL } from "@/lib/telegram-links"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * The two non-OAuth connect forms, lifted out of `platform-card.tsx` so the
@@ -20,6 +22,8 @@ interface TelegramDialogProps {
   readonly onTokenChange: (token: string) => void
   readonly busy: boolean
   readonly error: string | null
+  /** A deployment's wallet that declined the call behind `error`: its reason and step, beside it. */
+  readonly walletRefusal?: ExternalWalletRefusal
   readonly onConnect: () => void
 }
 
@@ -30,6 +34,7 @@ export function TelegramConnectDialog({
   onTokenChange,
   busy,
   error,
+  walletRefusal,
   onConnect,
 }: TelegramDialogProps) {
   const t = useT()
@@ -62,6 +67,7 @@ export function TelegramConnectDialog({
             disabled={busy}
           />
           {error && <p className="text-sm text-destructive">{error}</p>}
+          <WalletRefusalNote refusal={walletRefusal} />
           <Button onClick={onConnect} disabled={busy || !token.trim()} className="w-full">
             {busy && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {t("integ.connect")}
@@ -80,6 +86,8 @@ interface FieldsDialogProps {
   readonly onValuesChange: (next: Record<string, string>) => void
   readonly busy: boolean
   readonly error: string | null
+  /** A deployment's wallet that declined the call behind `error`: its reason and step, beside it. */
+  readonly walletRefusal?: ExternalWalletRefusal
   readonly onConnect: () => void
 }
 
@@ -95,6 +103,7 @@ export function FieldsConnectDialog({
   onValuesChange,
   busy,
   error,
+  walletRefusal,
   onConnect,
 }: FieldsDialogProps) {
   const t = useT()
@@ -132,6 +141,7 @@ export function FieldsConnectDialog({
             </div>
           ))}
           {error && <p className="text-sm text-destructive">{error}</p>}
+          <WalletRefusalNote refusal={walletRefusal} />
           <Button
             onClick={onConnect}
             disabled={busy || validationError !== null}

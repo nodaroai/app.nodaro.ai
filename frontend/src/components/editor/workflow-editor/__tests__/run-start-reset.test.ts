@@ -155,6 +155,7 @@ describe("run-start patches reset the whole run state", () => {
       "currentJobId",
       "currentJobProgress",
       "jobAwaitingReview",
+      "walletRefusal",
     ]) {
       expect(block, `RUN_START_RESET must reset ${key}`).toContain(`${key}:`)
     }

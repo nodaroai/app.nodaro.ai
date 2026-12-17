@@ -19,6 +19,8 @@
  * type-level test pins that); the SDK and the editor extend/import it.
  */
 
+import type { ExternalWalletRefusal } from "./external-wallet-refusal.js"
+
 /**
  * The status a node reports inside an execution.
  *
@@ -89,6 +91,13 @@ export interface NodeExecutionStateWire<TOutput = Record<string, unknown>> {
   error?: string | null
   /** Stable code for a refusal a client may branch on — never on the text. */
   errorCode?: string
+  /**
+   * With `errorCode` `external_wallet_denied`: why the deployment's external
+   * wallet declined the node's run and the next step it offers (the fields of
+   * the 402 envelope, see `externalWalletRefusalOf`). Present only when the
+   * wallet said so; each field only when kept.
+   */
+  walletRefusal?: ExternalWalletRefusal
   /**
    * The provider's own words for a `failed` node's failure (the job's
    * `error_detail`), with links cut to their host and secrets removed; absent

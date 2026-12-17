@@ -25,6 +25,7 @@ import { CollectionFormDialog } from "@/components/collections/collection-form-d
 import { MappableField } from "./mappable-field"
 import type { CollectionReadData, CollectionWriteData } from "@/types/nodes"
 import type { ConfigProps } from "./types"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const LABEL_CLASS = "text-[11px] font-semibold uppercase tracking-widest text-gray-500 dark:text-[#64748B]"
 const HINT_CLASS = "text-[11px] text-muted-foreground mt-1"
@@ -97,7 +98,7 @@ function CollectionPicker({ collectionId, onPick }: { readonly collectionId: str
               onPick(created)
               toast.success(tx("collections.created"))
             },
-            onError: (err) => toast.error(err instanceof Error ? err.message : tx("apiErr.createCollection")),
+            onError: (err) => toast.error(err instanceof Error ? err.message : tx("apiErr.createCollection"), ...walletOfferToastArgs(err)),
           })
         }
       />

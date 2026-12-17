@@ -15,6 +15,7 @@ import { useT } from "@/lib/i18n"
 import { queryKeys } from "@/lib/query-keys"
 import { bindingAddressKey } from "@/lib/credential-address"
 import { lockHttpCredential, type UnboundCredentialUse } from "@/lib/api"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * The publish / share gate's dialog (plan D3). The server answered 409
@@ -115,7 +116,7 @@ export function CredentialLockDialog({ uses, onLocked, onClose }: Props) {
         onLocked()
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("credLock.failed"))
+      toast.error(err instanceof Error ? err.message : t("credLock.failed"), ...walletOfferToastArgs(err))
     } finally {
       setLockingId(null)
     }

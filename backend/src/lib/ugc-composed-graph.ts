@@ -28,7 +28,13 @@
  * A one-off voice clone ships with its recordings emptied, no consent and none of its node's earlier
  * results (lib/clone-recordings.ts): its recordings are the runner's own, given as the app's inputs
  * (decided 2026-11-13).
+ *
+ * What a deployment's external wallet said when it declined a run never ships, whichever client
+ * wrote it into the graph: it belongs to the person who ran it (`nodesWithoutWalletRefusals`,
+ * @nodaro/shared: the places a run writes it, and a wallet decline's credits hint reduced to its
+ * kind and code).
  */
+import { nodesWithoutWalletRefusals } from "@nodaro/shared/workflow"
 import {
   stripUgcPublishState,
   ugcComposedKey,
@@ -317,7 +323,7 @@ export interface UgcKeepRunResults {
  * gone, and those pictures are tainted wherever else they appear.
  */
 export async function ugcPublishedGraph<T extends GraphNode>(
-  nodes: readonly T[],
+  authored: readonly T[],
   edges: ReadonlyArray<GraphEdge> | null | undefined,
   ownerId: unknown,
   opts: {
@@ -327,6 +333,8 @@ export async function ugcPublishedGraph<T extends GraphNode>(
     readonly keepRunResults?: UgcKeepRunResults
   } = {},
 ): Promise<UgcPublishedGraph<T>> {
+  // Before anything else reads the graph: no copy, preview or kept run starts from a refusal.
+  const nodes = nodesWithoutWalletRefusals(authored)
   const read = await loadUgcComposedGraph(nodes, edges, ownerId, { retryErrors: opts.retryErrors })
   if (read.failed && opts.failOnError) throw new UgcGraphReadError()
   const base = ugcStripSet(read.graph, read.opaque, { storage: ourStorageKey })

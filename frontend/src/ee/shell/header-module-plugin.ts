@@ -1,4 +1,4 @@
-// @reads-none checks whether a package is installed under node_modules and reads its version there; reads no repo file
+// @reads-none checks whether a package is installed under node_modules and reads its version and its app keys there; reads no repo file
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import type { Plugin } from "vite"
@@ -84,6 +84,13 @@ import type { Plugin } from "vite"
  * commit, so the built site is the one place that knows it; the admin's Header
  * versions page reads it (`backend/src/ee/lib/header-versions/`), and the
  * cloud image's build checks that the header was built in with it.
+ *
+ * Where the header is built in, a cloud build also leaves
+ * `shell-app-keys.json` beside its output: the package's own list of the apps
+ * and tiles its apps-first menus draw (`@nodaroai/shell/app-keys.json`), as
+ * published. The API's boot checks a deployment's `toolApps.words` and
+ * `toolApps.clips` against it (backend/src/lib/surface-tool-app-settings.ts).
+ * A version that publishes no such list leaves no file.
  */
 
 export const SITE_HEADER_ID = "virtual:site-header"
@@ -100,6 +107,8 @@ const PACKAGE = "@nodaroai/shell"
 const FLAG = "VITE_SHARED_HEADER"
 /** Served at the site's root; the backend's `SITE_FILE` reads it by this name. */
 export const SITE_VERSION_FILE = "shell-version.json"
+/** Beside the build: the header's apps and tiles; the backend's `SHELL_APP_KEYS_FILE` reads it by this name. */
+export const SHELL_APP_KEYS_FILE = "shell-app-keys.json"
 
 export type SiteHeaderDecision = "package" | "stub" | "missing"
 
@@ -163,6 +172,55 @@ export function installedVersion(root: string): string | null {
   }
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+
+/**
+ * The installed package's app keys for `root` (its `./app-keys.json` export,
+ * a path or `{ "default": <path> }`: the apps and tiles its apps-first menus
+ * draw), as published; `null` when the package is not installed, its manifest
+ * cannot be read, or its version publishes none. A package that exports the
+ * list but carries no readable file there is a broken install, and throws.
+ */
+export function installedAppKeys(root: string): string | null {
+  const manifest = installedManifest(root)
+  if (!manifest) return null
+  let exported: unknown
+  try {
+    exported = (JSON.parse(readFileSync(manifest, "utf8")) as { exports?: Record<string, unknown> }).exports?.["./app-keys.json"]
+  } catch {
+    return null
+  }
+  const path = typeof exported === "string" ? exported : isRecord(exported) && typeof exported.default === "string" ? exported.default : undefined
+  if (path === undefined) return null
+  try {
+    return readFileSync(join(dirname(manifest), path), "utf8")
+  } catch {
+    throw new Error(`[site-header] the header package exports ./app-keys.json (${path}) but carries no readable file there: reinstall it (frontend/src/ee/shell/install-package.sh).`)
+  }
+}
+
+/**
+ * `shell-app-keys.json` as the build writes it: the package's two lists and
+ * nothing else, `{ "apps": [...], "tiles": [...] }`, each key a non-empty
+ * string. The file is served beside the build, so whatever else the
+ * package's file holds stays out of it. A file that is not such lists fails
+ * the build: an image carrying it would refuse every deployment's words and
+ * clips at boot.
+ */
+export function shellAppKeysFile(published: string): string {
+  let value: unknown
+  try {
+    value = JSON.parse(published)
+  } catch {
+    throw new Error("[site-header] the header package's app-keys.json is not valid JSON: reinstall it, or pin a version that publishes a valid one.")
+  }
+  const isKeyList = (list: unknown): list is string[] => Array.isArray(list) && list.every((key) => typeof key === "string" && key !== "")
+  if (!isRecord(value) || !isKeyList(value.apps) || !isKeyList(value.tiles)) {
+    throw new Error('[site-header] the header package\'s app-keys.json is not { "apps": [...], "tiles": [...] } (lists of keys): reinstall it, or pin a version that publishes a valid one.')
+  }
+  return `${JSON.stringify({ apps: value.apps, tiles: value.tiles })}\n`
+}
+
 /**
  * What `/shell-version.json` says: the version installed, and whether the site
  * shows the header. Never the package's name: the file is public, the name is
@@ -189,6 +247,8 @@ export interface SiteHeaderModuleOptions {
   readonly isInstalled?: (root: string) => boolean
   /** Test seam; defaults to the installed package's own `package.json`. */
   readonly readVersion?: (root: string) => string | null
+  /** Test seam; defaults to the installed package's own `app-keys.json` ({@link installedAppKeys}). */
+  readonly readAppKeys?: (root: string) => string | null
   /** Test seam; defaults to Vite's own `loadEnv` (the process env plus `.env*` files, `VITE_` only). */
   readonly readEnv?: (mode: string, envDir: string) => Promise<Record<string, string>> | Record<string, string>
 }
@@ -246,6 +306,7 @@ export function siteHeaderModule(options: SiteHeaderModuleOptions): Plugin {
   let decision: SiteHeaderDecision = "stub"
   let editor: "package" | "stub" = "stub"
   let versionFile: string | null = null
+  let appKeysFile: string | null = null
   return {
     name: "nodaro-site-header",
     enforce: "pre",
@@ -258,6 +319,12 @@ export function siteHeaderModule(options: SiteHeaderModuleOptions): Plugin {
       // `/shell-version.json`: a cloud build's only; never on another build or the dev server.
       const publishes = command === "build" && env.VITE_EDITION === "cloud"
       versionFile = publishes ? siteVersionFile(decision, present ? (options.readVersion ?? installedVersion)(options.root) : null) : null
+      // The header's apps and tiles, beside the build, for the boot to check a
+      // deployment's `toolApps.words` and `toolApps.clips` against. Only where
+      // the header is built in, and only from a version that publishes them;
+      // checked here, so a broken list fails the build rather than every boot.
+      const publishedKeys = publishes && decision === "package" ? (options.readAppKeys ?? installedAppKeys)(options.root) : null
+      appKeysFile = publishedKeys === null ? null : shellAppKeysFile(publishedKeys)
       if (decision === "missing" && command === "build") {
         throw new Error(`${FLAG}=${env[FLAG]} on a cloud build, but the header package is not installed. Install it (see frontend/src/ee/shell/install-package.sh) or unset the flag.`)
       }
@@ -290,6 +357,7 @@ export function siteHeaderModule(options: SiteHeaderModuleOptions): Plugin {
     },
     generateBundle() {
       if (versionFile !== null) this.emitFile({ type: "asset", fileName: SITE_VERSION_FILE, source: versionFile })
+      if (appKeysFile !== null) this.emitFile({ type: "asset", fileName: SHELL_APP_KEYS_FILE, source: appKeysFile })
     },
   }
 }

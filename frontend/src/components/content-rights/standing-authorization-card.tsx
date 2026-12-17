@@ -20,6 +20,7 @@ import { DeclarationChangedError, loadDeclaration, reloadDeclaration } from "@/l
 import { formatDate } from "@/lib/i18n/format"
 import { useT } from "@/lib/i18n"
 import { useAuthorizeImportsMutation, useRevokeImportsAuthorizationMutation, useStandingAuthorization } from "@/hooks/queries/use-content-rights-queries"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 function isStale(err: unknown): boolean {
   return err instanceof DeclarationChangedError || (typeof err === "object" && err !== null && (err as { code?: unknown }).code === "rights_confirmation_stale")
@@ -45,7 +46,7 @@ export function StandingAuthorizationCard() {
         toast.error(t("contentRights.declarationChanged"))
         return
       }
-      toast.error(err instanceof Error ? err.message : t("contentRights.authorizeFailed"))
+      toast.error(err instanceof Error ? err.message : t("contentRights.authorizeFailed"), ...walletOfferToastArgs(err))
     }
   }
 
@@ -54,7 +55,7 @@ export function StandingAuthorizationCard() {
       await revoke.mutateAsync()
       toast.success(t("contentRights.revoked"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("contentRights.revokeFailed"))
+      toast.error(err instanceof Error ? err.message : t("contentRights.revokeFailed"), ...walletOfferToastArgs(err))
     }
   }
 

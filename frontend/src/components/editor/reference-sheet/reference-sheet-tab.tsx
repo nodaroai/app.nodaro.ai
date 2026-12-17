@@ -7,6 +7,7 @@ import type { SheetTabAdapter } from "./sheet-tab-adapter"
 import { CharacterSheetPanel } from "./character-sheet-panel"
 import { SheetGallery } from "./sheet-gallery"
 import { pollSheetJob } from "./poll-sheet-job"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Shared "Sheet" tab for the Character / Object / Location studio modals.
@@ -135,7 +136,7 @@ function ClassicSheetPanel({ adapter, studio, jobs, accent = "#22d3ee" }: Refere
     } catch (e) {
       setStatus("error")
       setProgressLine("")
-      toast.error(e instanceof Error ? e.message : tx("entity.sheetGenerationFailed"))
+      toast.error(e instanceof Error ? e.message : tx("entity.sheetGenerationFailed"), ...walletOfferToastArgs(e))
     }
   }
 

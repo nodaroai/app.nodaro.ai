@@ -1,15 +1,18 @@
 "use client"
 
-import { memo, useState, type CSSProperties, type ReactNode } from "react"
+import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Check } from "lucide-react"
 import { cn } from "../lib/cn"
 import {
   CHARACTER_THUMB_POSITION,
+  characterArtClipUrl,
   characterArtUrl,
   type CharacterArtFamily,
   type CharacterArtShape,
 } from "../icons/character-art"
 import { useOwnPickerPicturesVersion } from "../icons/own-pictures"
+import { useBoxWidth, useNearViewport } from "../look-previews/clip-motion"
+import { OwnClip } from "../look-previews/own-clip"
 
 interface CharacterArtProps {
   readonly family: CharacterArtFamily
@@ -30,14 +33,42 @@ const FILL_NOT_GROW: CSSProperties = { width: 0, minWidth: "100%" }
  * The ONE way a character option is pictured: the picker tile, the picked
  * chip, the canvas card and the published-app card all render this, so the
  * picture a user picks is the picture they see everywhere.
+ *
+ * A deployment's own photo that came with a clip (own-pictures.ts `clipUrl`)
+ * plays it over the photo, by the rules of every preview clip
+ * (look-previews/own-clip.tsx) — never in a chip too small to read motion in;
+ * one without a clip is drawn exactly as before.
  */
 export const CharacterArt = memo(function CharacterArt({ family, id, className, position, fallback }: CharacterArtProps) {
   // A deployment's own photos arrive after the first render: re-render then.
   useOwnPickerPicturesVersion()
   const url = characterArtUrl(family, id)
+  const clip = url === undefined ? undefined : characterArtClipUrl(family, id)
   // Keyed by URL, so moving to another option retries instead of sticking to the fallback.
   const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined)
+  const boxRef = useRef<HTMLSpanElement>(null)
+  // Unmeasured, the box is taken as too small for a clip: a chip never streams one.
+  const slot = useBoxWidth(boxRef, [clip, failedUrl], 0)
+  const near = useNearViewport(boxRef, [clip, failedUrl])
   if (!url || url === failedUrl) return <>{fallback}</>
+  const objectPosition = position ?? "50% 0%"
+  if (clip !== undefined) {
+    return (
+      <span ref={boxRef} aria-hidden="true" className={cn("relative block overflow-hidden", className)} style={FILL_NOT_GROW}>
+        <img
+          src={url}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailedUrl(url)}
+          className="absolute inset-0 size-full bg-[#0e1424] object-cover"
+          style={{ objectPosition }}
+        />
+        <OwnClip src={clip} near={near} slot={slot} objectPosition={objectPosition} />
+      </span>
+    )
+  }
   return (
     <img
       src={url}

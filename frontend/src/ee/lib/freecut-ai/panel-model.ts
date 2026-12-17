@@ -4,6 +4,7 @@
  * charged. The panel (`components/freecut-ai`) renders these; nothing here
  * talks to the editor or the server.
  */
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { MessageKey } from "@/lib/i18n"
 import { ABILITY_OF, listensFor } from "./abilities"
 import type { EditPlan, EditStep } from "./edit-plan"
@@ -19,6 +20,8 @@ export interface StepOutcome {
   readonly progress?: number
   /** The provider's or the editor's own words about a step that failed. */
   readonly detail?: string
+  /** What a deployment's external wallet said when it declined the step's job (this session's panel state, never kept). */
+  readonly walletRefusal?: ExternalWalletRefusal
 }
 
 export type StepOutcomes = Partial<Record<EditStep, StepOutcome>>
@@ -51,7 +54,7 @@ export type Phase =
   | { readonly kind: "declined"; readonly plan: EditPlan; readonly reason: DeclinedReason }
   | { readonly kind: "done"; readonly summary: RunSummary }
   | { readonly kind: "stopped" }
-  | { readonly kind: "failed"; readonly reason: string; readonly detail?: string }
+  | { readonly kind: "failed"; readonly reason: string; readonly detail?: string; readonly walletRefusal?: ExternalWalletRefusal }
   | { readonly kind: "undone" }
 
 export type StatusKind = "ready" | "busy" | "ok" | "warn" | "original"

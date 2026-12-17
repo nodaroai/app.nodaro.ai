@@ -11,6 +11,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { changedTopicFields } from "./topic-form"
 import type { TopicActions } from "./topic-row"
 import { scanBlockText, scanBlocks } from "./topic-scan-rights"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /** What the page body shows: the list is on its way, the server has no topics, the list could not be read, or the list. */
 export type TopicsBodyState = "loading" | "unavailable" | "error" | "ready"
@@ -75,7 +76,7 @@ export function useTopicsPage() {
   const cards = useTopicCards(topics.length > 0)
   const { remove, scan } = useTopicMutations()
   const inFlight = useInFlight()
-  const fail = (fallback: MessageKey) => (err: unknown) => toast.error(err instanceof Error ? err.message : t(fallback))
+  const fail = (fallback: MessageKey) => (err: unknown) => toast.error(err instanceof Error ? err.message : t(fallback), ...walletOfferToastArgs(err))
   const form = useTopicEditing(fail, inFlight)
   const [removing, setRemoving] = useState<TrackedTopic | null>(null)
   const [openedId, setOpenedId] = useState<string | null>(null)

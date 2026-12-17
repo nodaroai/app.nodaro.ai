@@ -3,6 +3,7 @@ import { toast } from "sonner"
 import { KEEPER_CATALOG_SORT_MAX } from "@nodaro/shared/entities"
 import { readKeeperShelf, setKeeperCatalog, type KeeperKind } from "@/lib/api"
 import { tx } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /** The shelf dialog's form: what the admin sees and edits, and what it can do. */
 export interface KeeperShelfForm {
@@ -58,7 +59,7 @@ export function useKeeperShelfState(kind: KeeperKind, entityId: string, open: bo
       .catch((err: unknown) => {
         if (cancelled) return
         setLoadFailed(true)
-        toast.error(err instanceof Error ? err.message : tx("apiErr.readKeeperShelf"))
+        toast.error(err instanceof Error ? err.message : tx("apiErr.readKeeperShelf"), ...walletOfferToastArgs(err))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -84,7 +85,7 @@ export function useKeeperShelfState(kind: KeeperKind, entityId: string, open: bo
       toast.success(result.catalog ? tx("keepers.savedOn") : tx("keepers.savedOff"))
       return true
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("apiErr.setKeeperCatalog"))
+      toast.error(err instanceof Error ? err.message : tx("apiErr.setKeeperCatalog"), ...walletOfferToastArgs(err))
       return false
     } finally {
       setSubmitting(false)

@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { useT, tx } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface Props {
   pipelineId: string
@@ -186,7 +187,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
         await onResolved()
       } else {
         const msg = err instanceof Error ? err.message : String(err)
-        toast.error(tx("pipe.approveDescriptionFailed", { msg }))
+        toast.error(tx("pipe.approveDescriptionFailed", { msg }), ...walletOfferToastArgs(err))
       }
     } finally {
       setBusy(null)
@@ -214,7 +215,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
         await onResolved()
       } else {
         const msg = err instanceof Error ? err.message : String(err)
-        toast.error(tx("pipe.uploadFailedMsg", { msg }))
+        toast.error(tx("pipe.uploadFailedMsg", { msg }), ...walletOfferToastArgs(err))
       }
     } finally {
       setBusy(null)
@@ -234,7 +235,7 @@ function StepACard({ pipelineId, entity, plan, onResolved }: StepACardProps) {
         await onResolved()
       } else {
         const msg = err instanceof Error ? err.message : String(err)
-        toast.error(tx("pipe.skipCharacterFailed", { msg }))
+        toast.error(tx("pipe.skipCharacterFailed", { msg }), ...walletOfferToastArgs(err))
       }
     } finally {
       setBusy(null)

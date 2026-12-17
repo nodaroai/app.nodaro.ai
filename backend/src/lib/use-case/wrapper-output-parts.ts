@@ -7,6 +7,7 @@
 import type { StoredInlineGraph } from "@nodaro/render-rules"
 import type { UseCaseCamerasReport } from "@nodaro/render-rules"
 import type { ClipPackClip, ClipPackFailedClip, UseCaseSpeaker } from "@nodaro/shared/edl"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 
 export type { ClipPackFailedClip }
 
@@ -47,6 +48,8 @@ export interface UseCaseWrapperOutput {
   readonly failedClips?: number
   /** Which planned clips could not be rendered, in plan order (decided 2026-11-17). */
   readonly failedClipList?: readonly ClipPackFailedClip[]
+  /** What a deployment's wallet said about the first clip it kept from being rendered (why, or a next step). */
+  readonly failedClipsWalletRefusal?: ExternalWalletRefusal
   /** How many delivered clips came without captions (their captions could not be added). */
   readonly failedCaptions?: number
   /** Clips rendered, but the run stopped before captioning them: nothing is kept; Continue captions them. */

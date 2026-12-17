@@ -2,6 +2,10 @@ import { useEffect, useState } from "react"
 import { STYLE_PRESETS } from "@nodaro/prompts/presets"
 import { pipelinesApi } from "@/lib/pipelines-api"
 import { useT, tx } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
 
 /**
  * Phase 3 — Focus composer.
@@ -50,7 +54,7 @@ interface SceneEntity {
 export function ShotInspector({ pipelineId }: { pipelineId: string }) {
   const t = useT()
   const [scenes, setScenes] = useState<SceneEntity[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -60,14 +64,21 @@ export function ShotInspector({ pipelineId }: { pipelineId: string }) {
         if (!cancelled) setScenes(rows as unknown as SceneEntity[])
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : tx("pipe.cinemaFailedLoadShots"))
+        if (!cancelled) setError(withWalletNote(e, e instanceof Error ? e.message : tx("pipe.cinemaFailedLoadShots")))
       })
     return () => {
       cancelled = true
     }
-  }, [pipelineId])
+  }, [pipelineId, withWalletNote])
 
-  if (error) return <p className="text-sm text-red-400">{error}</p>
+  if (error) {
+    return (
+      <>
+        <p className="text-sm text-red-400">{error}</p>
+        <WalletRefusalNote refusal={walletRefusalFor(error)} className="mt-1" />
+      </>
+    )
+  }
   if (!scenes) return <p className="text-sm text-muted-foreground">{t("pipe.cinemaLoadingShots")}</p>
 
   const withShots = scenes.filter(
@@ -208,6 +219,8 @@ function ShotCard({
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // A deployment's external wallet that declined a call: its reason and step beside the error, which reads as before.
+  const [errRefusal, setErrRefusal] = useState<ExternalWalletRefusal | undefined>(undefined)
   const [kfUrl, setKfUrl] = useState(shot.keyframe_url ?? null)
   const [rerolling, setRerolling] = useState(false)
 
@@ -215,6 +228,7 @@ function ShotCard({
     if (!shot.shot_id || rerolling) return
     setRerolling(true)
     setErr(null)
+    setErrRefusal(undefined)
     try {
       const { keyframe_url } = await pipelinesApi.regenerateKeyframe(
         pipelineId,
@@ -224,6 +238,7 @@ function ShotCard({
       setKfUrl(keyframe_url)
     } catch (e) {
       setErr(e instanceof Error ? e.message : tx("pipe.cinemaRerollFailed"))
+      setErrRefusal(walletRefusalOf(e))
     } finally {
       setRerolling(false)
     }
@@ -242,6 +257,7 @@ function ShotCard({
     if (!shot.shot_id || !dirty || saving) return
     setSaving(true)
     setErr(null)
+    setErrRefusal(undefined)
     try {
       await pipelinesApi.editShot(pipelineId, sceneId, shot.shot_id, {
         motion_prompt: motion,
@@ -258,6 +274,7 @@ function ShotCard({
       window.setTimeout(() => setSaved(false), 1500)
     } catch (e) {
       setErr(e instanceof Error ? e.message : tx("editor.saveFailed"))
+      setErrRefusal(walletRefusalOf(e))
     } finally {
       setSaving(false)
     }
@@ -376,6 +393,8 @@ function ShotCard({
           {saving ? t("common.saving") : t("common.save")}
         </button>
       </div>
+      {/* Below the Save row, never squeezed into it: the wallet's reason and its offer. */}
+      {err && <WalletRefusalNote refusal={errRefusal} className="mt-1" />}
     </div>
   )
 }

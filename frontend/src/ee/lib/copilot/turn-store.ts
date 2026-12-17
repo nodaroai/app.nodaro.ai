@@ -15,6 +15,7 @@ import { create } from "zustand"
 import { EMPTY_TURN, type CopilotMention, type CopilotRunMode, type CopilotRunPhase, type CopilotTurnState, CopilotModelTier } from "./types"
 import type { CopilotNodeEstimate } from "@/components/editor/workflow-editor/copilot-panel-slot"
 import type { UgcPriceState } from "@/components/editor/workflow-editor/ugc-run-estimate"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 
 /**
  * Callbacks the editor owns and the engine borrows. Registered by the panel on
@@ -138,8 +139,10 @@ export interface CopilotStoreState {
    *  (`insufficient_credits`, the operator's problem) from THIS user's
    *  allowance running out (`user_allowance_exceeded`, the billing account's).
    *  Same status, same numbers, opposite remedy. Optional: absent on any body
-   *  that carried no code. */
-  insufficient: { required: number; balance: number; code?: string } | null
+   *  that carried no code. `walletRefusal`: a deployment's external wallet
+   *  declined the turn (`external_wallet_denied`) and said why or offered a
+   *  step; absent when it said nothing, so the banner reads as before. */
+  insufficient: { required: number; balance: number; code?: string; walletRefusal?: ExternalWalletRefusal } | null
 
   bridge: CopilotEditorBridge
 

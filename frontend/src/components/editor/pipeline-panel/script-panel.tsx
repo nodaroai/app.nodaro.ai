@@ -48,6 +48,9 @@ import {
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import { useT, tx } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletOfferToastArgs, walletRefusalOf } from "@/lib/wallet-refusal-copy"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import { formatNumber } from "@/lib/i18n/format"
 import { useModelCredits } from "@/hooks/use-model-credit-cost"
 
@@ -107,6 +110,8 @@ export function ScriptPanel({ pipelineId, plan, userEdits, onApprove }: Props) {
   const [regenError, setRegenError] = useState<{
     sceneIdx: number
     message: string
+    /** A deployment's external wallet declined the regeneration: what it said (its reason and offered step go beside the message). */
+    walletRefusal?: ExternalWalletRefusal
   } | null>(null)
 
   const pulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -137,7 +142,7 @@ export function ScriptPanel({ pipelineId, plan, userEdits, onApprove }: Props) {
       onApprove?.()
     },
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : tx("pipe.failedToApprove")),
+      toast.error(err instanceof Error ? err.message : tx("pipe.failedToApprove"), ...walletOfferToastArgs(err)),
   })
 
   const regenMutation = useMutation({
@@ -169,10 +174,12 @@ export function ScriptPanel({ pipelineId, plan, userEdits, onApprove }: Props) {
     },
     onError: (err, vars) => {
       setRegeneratingSceneIdx(null)
+      // A deployment's external wallet that declined says its reason and step beside the message, which reads as before.
+      const walletRefusal = walletRefusalOf(err)
       const message = err instanceof Error ? err.message : "Regen failed"
       const code = extractBackendErrorCode(message)
       const inline = code ? humanizeRegenError(code) : tx("pipe.couldntRegenerate")
-      setRegenError({ sceneIdx: vars.sceneIndex, message: inline })
+      setRegenError({ sceneIdx: vars.sceneIndex, message: inline, ...(walletRefusal ? { walletRefusal } : {}) })
     },
   })
 
@@ -235,7 +242,7 @@ export function ScriptPanel({ pipelineId, plan, userEdits, onApprove }: Props) {
             [fieldKey]: humanizeErrorCode(code),
           }))
         } else {
-          toast.error(message)
+          toast.error(message, ...walletOfferToastArgs(err))
         }
       }
     },
@@ -293,6 +300,7 @@ export function ScriptPanel({ pipelineId, plan, userEdits, onApprove }: Props) {
           regenError={
             regenError?.sceneIdx === activeSceneIdx ? regenError.message : null
           }
+          regenRefusal={regenError?.sceneIdx === activeSceneIdx ? regenError.walletRefusal : undefined}
           recentlyRegenerated={recentlyRegeneratedIdx === activeSceneIdx}
           onRegenerate={(feedback) => handleRegenerate(activeSceneIdx, feedback)}
         />
@@ -409,6 +417,8 @@ interface SceneEditorProps {
   hasPriorEdits: boolean
   isRegenerating: boolean
   regenError: string | null
+  /** A deployment's wallet that declined the regeneration: its reason and offered step, beside the error. */
+  regenRefusal?: ExternalWalletRefusal
   recentlyRegenerated: boolean
   onRegenerate: (feedback: string) => void
 }
@@ -422,6 +432,7 @@ function SceneEditor({
   hasPriorEdits,
   isRegenerating,
   regenError,
+  regenRefusal,
   recentlyRegenerated,
   onRegenerate,
 }: SceneEditorProps) {
@@ -722,6 +733,7 @@ function SceneEditor({
                 {regenError}
               </p>
             )}
+            {regenError && <WalletRefusalNote refusal={regenRefusal} />}
             <div className="flex items-center justify-end gap-2">
               <Button
                 type="button"

@@ -227,6 +227,41 @@ describe("executeSubWorkflow", () => {
     })
   })
 
+  it("a deployment wallet's reason and offer ride the rewrap beside its code, read again by the shared rules", async () => {
+    const n = node("sw", "sub-workflow", { workflowId: "ref-wf" })
+    mockSingle.mockResolvedValue({
+      data: { nodes: [node("gen", "generate-image", { prompt: "x" }), node("out", "sub-workflow-output")], edges: [edge("gen", "out")] },
+      error: null,
+    })
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    vi.mocked(executeNode).mockRejectedValueOnce(
+      Object.assign(new Error("Credit reservation failed for generate-image: The shared wallet could not authorize this generation."), {
+        errorCode: "external_wallet_denied",
+        walletRefusal: { ...refusal, extra: "dropped" },
+      }),
+    )
+    const err = await executeSubWorkflow(n, {}, ctx()).catch((e: unknown) => e) as Error & { errorCode?: string; walletRefusal?: unknown }
+    expect(err.message).toBe("Sub-workflow node gen failed: Credit reservation failed for generate-image: The shared wallet could not authorize this generation.")
+    expect(err.errorCode).toBe("external_wallet_denied")
+    expect(err.walletRefusal).toEqual(refusal)
+  })
+
+  it.each([
+    ["a decline that said nothing", { errorCode: "external_wallet_denied" }],
+    ["a refusal that is not the wallet's", { errorCode: "insufficient_credits" }],
+    ["fields with nothing the shared rules keep", { errorCode: "external_wallet_denied", walletRefusal: { reason: "toString", offer: "upgrade" } }],
+  ])("%s gives the rewrap no wallet refusal", async (_name, extra) => {
+    const n = node("sw", "sub-workflow", { workflowId: "ref-wf" })
+    mockSingle.mockResolvedValue({
+      data: { nodes: [node("gen", "generate-image", { prompt: "x" }), node("out", "sub-workflow-output")], edges: [edge("gen", "out")] },
+      error: null,
+    })
+    vi.mocked(executeNode).mockRejectedValueOnce(Object.assign(new Error("R"), extra))
+    const err = await executeSubWorkflow(n, {}, ctx()).catch((e: unknown) => e) as Error & { errorCode?: string }
+    expect(err.errorCode).toBe(extra.errorCode)
+    expect(Object.hasOwn(err, "walletRefusal")).toBe(false)
+  })
+
   it("the provider's words and the classified hint ride the rewrap, beside the sentence", async () => {
     const n = node("sw", "sub-workflow", { workflowId: "ref-wf" })
     mockSingle.mockResolvedValue({

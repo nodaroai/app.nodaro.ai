@@ -6,6 +6,7 @@ import { uploadImage } from "@/lib/api"
 import { tx, useT } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const MAX_PHOTOS_PER_VARIANT = 5
 
@@ -47,7 +48,7 @@ export function PerVariantRealLifeRefsDrawer({
       const { url } = await uploadImage(file)
       onChange({ ...refsByVariant, [key]: [...current, url] })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("studio.uploadFailed"))
+      toast.error(err instanceof Error ? err.message : tx("studio.uploadFailed"), ...walletOfferToastArgs(err))
     } finally {
       setUploading(null)
     }

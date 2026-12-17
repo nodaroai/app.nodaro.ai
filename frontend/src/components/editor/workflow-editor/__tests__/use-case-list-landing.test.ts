@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const api = vi.hoisted(() => ({ runUseCase: vi.fn(), continueUseCase: vi.fn(), getJobStatus: vi.fn() }))
 const store = vi.hoisted(() => ({ nodes: [] as any[], updateNodeData: vi.fn() }))
-const poll = vi.hoisted(() => ({ landed: undefined as Record<string, unknown> | undefined, keys: undefined as unknown, outputOf: undefined as ((jobId: string) => Record<string, unknown>) | undefined }))
+const poll = vi.hoisted(() => ({ landed: undefined as Record<string, unknown> | undefined, keys: undefined as unknown, outputOf: undefined as ((jobId: string) => Record<string, unknown>) | undefined, writes: false, stopped: false }))
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() } }))
 vi.mock("@/lib/api", () => api)
@@ -35,12 +35,17 @@ vi.mock("../poll-job", () => ({
   pollJobWithNodeUpdate: async (_nodeId: string, apiCall: () => Promise<{ jobId: string }>, keys: unknown, _label: string, _ctx: unknown, extra: any) => {
     poll.keys = keys
     const { jobId } = await apiCall()
+    // Stopped after the job was created (or abandoned): the poll lane lands nothing and hands on "".
+    if (poll.stopped) return ""
     const output = poll.outputOf ? poll.outputOf(jobId) : OUTPUT
     poll.landed = extra(output)
+    // Written on the node as the poll lane does, where a case reads the node after the run.
+    if (poll.writes) store.updateNodeData(_nodeId, poll.landed!)
     return output.videoUrl as string
   },
 }))
 
+import { toast } from "sonner"
 import { executeUseCase } from "../use-case-executor"
 
 const ctx: any = { userId: "00000000-0000-4000-8000-000000000001", isWorkflowStale: () => false, trackInterval: (i: unknown) => i, untrackInterval: () => {} }
@@ -51,6 +56,9 @@ beforeEach(() => {
   api.continueUseCase.mockReset()
   poll.landed = undefined
   poll.outputOf = undefined
+  poll.writes = false
+  poll.stopped = false
+  vi.mocked(toast.warning).mockClear()
   store.nodes = [{ id: "tr", type: "episode-trailer", position: { x: 0, y: 0 }, data: { label: "Trailer", fieldMappings: {}, formats: ["9:16", "1:1", "4:5"], generatedResults: [EARLIER] } }]
   store.updateNodeData.mockReset().mockImplementation((id: string, patch: Record<string, unknown>) => {
     store.nodes = store.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n))
@@ -146,5 +154,53 @@ describe("a Clip Pack run lands its clips as one run's rows", () => {
       { quality: "final", clipKey: "k1", planBasis: "p1", renderBasis: "r1", thumbnailUrl: "https://r2/c1.png", jobId: "job-w" },
     ])
     expect(landed).toMatchObject({ __listResults: ["https://r2/c0.mp4", "https://r2/c1.mp4"], generatedVideoUrl: "https://r2/c0.mp4", activeResultIndex: 0, failedClips: 1 })
+  })
+
+  it("a clip a deployment's wallet kept from rendering: every take says why, and its step is offered once for the run", async () => {
+    const OFFER = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/plans" }
+    poll.outputOf = () => ({ ...CLIPS, failedClipsWalletRefusal: OFFER })
+    poll.writes = true
+    store.nodes = [{ id: "cp", type: "clip-pack", position: { x: 0, y: 0 }, data: { label: "Clip Pack", fieldMappings: {}, count: 3, generatedResults: [EARLIER] } }]
+    await executeUseCase(store.nodes[0], { useCaseMedia: [{ nodeId: "rec", url: "https://r2/ep.mp4" }] } as never, ctx, { runId: "run-cp-1" })
+    const rows = poll.landed!.generatedResults as Array<Record<string, unknown>>
+    expect(rows.slice(0, 2).map((r) => r.failedClipsWalletRefusal)).toEqual([OFFER, OFFER])
+    expect(rows[2]).not.toHaveProperty("failedClipsWalletRefusal")
+    expect(toast.warning).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(toast.warning).mock.calls[0]![1]).toMatchObject({ id: "wallet-offer-cp", description: "You've reached today's limit. Try again tomorrow." })
+
+    // A second call that is part of the same editor run offers nothing again.
+    await executeUseCase(store.nodes[0], { useCaseMedia: [{ nodeId: "rec", url: "https://r2/ep.mp4" }] } as never, ctx, { runId: "run-cp-1" })
+    expect(toast.warning).toHaveBeenCalledTimes(1)
+  })
+
+  it("a run the wallet did not decline offers nothing", async () => {
+    poll.outputOf = () => CLIPS
+    poll.writes = true
+    store.nodes = [{ id: "cp", type: "clip-pack", position: { x: 0, y: 0 }, data: { label: "Clip Pack", fieldMappings: {}, count: 3 } }]
+    await executeUseCase(store.nodes[0], { useCaseMedia: [{ nodeId: "rec", url: "https://r2/ep.mp4" }] } as never, ctx, { runId: "run-cp-2" })
+    const rows = poll.landed!.generatedResults as Array<Record<string, unknown>>
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(row).not.toHaveProperty("failedClipsWalletRefusal")
+    expect(toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("a run stopped before it landed anything never offers the step an earlier run's take carries", async () => {
+    const OFFER = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/plans" }
+    const DECLINED_EARLIER = { ...EARLIER, failedClips: 1, failedClipsWalletRefusal: OFFER }
+    poll.stopped = true
+    store.nodes = [{ id: "cp", type: "clip-pack", position: { x: 0, y: 0 }, data: { label: "Clip Pack", fieldMappings: {}, count: 3, generatedResults: [DECLINED_EARLIER], activeResultIndex: 0 } }]
+    await executeUseCase(store.nodes[0], { useCaseMedia: [{ nodeId: "rec", url: "https://r2/ep.mp4" }] } as never, ctx, { runId: "run-cp-3" })
+    expect(poll.landed).toBeUndefined()
+    expect(toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("a run whose take is not the one on show offers nothing for the take on show", async () => {
+    const OFFER = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/plans" }
+    const DECLINED_EARLIER = { ...EARLIER, failedClips: 1, failedClipsWalletRefusal: OFFER }
+    // The run delivered, but nothing it landed is on the node (the lane never wrote it).
+    poll.outputOf = () => CLIPS
+    store.nodes = [{ id: "cp", type: "clip-pack", position: { x: 0, y: 0 }, data: { label: "Clip Pack", fieldMappings: {}, count: 3, generatedResults: [DECLINED_EARLIER], activeResultIndex: 0 } }]
+    await executeUseCase(store.nodes[0], { useCaseMedia: [{ nodeId: "rec", url: "https://r2/ep.mp4" }] } as never, ctx, { runId: "run-cp-4" })
+    expect(toast.warning).not.toHaveBeenCalled()
   })
 })

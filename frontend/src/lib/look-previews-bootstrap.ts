@@ -41,7 +41,8 @@ export function bootstrapLookPreviews(): void {
  * The deployment's own pictures, under "own" only: read from the server's
  * catalog projection (`GET /v1/catalogs`, fetched at start by
  * catalog-bootstrap.ts), which carries them as each option's `imageUrl` and
- * `imageLargeUrl`. The server's one picture decider put them there (backend
+ * `imageLargeUrl`, and a clip to play over the picture as `imageClipUrl`.
+ * The server's one picture decider put them there (backend
  * lib/picker-images.ts), so the editor shows exactly what the API serves; the
  * server sends that body whenever the deployment shows pictures of its own.
  * Under any other value this registers nothing, whatever the reply carries:
@@ -59,7 +60,7 @@ export function applyServerPickerPictures(catalogs: unknown): number {
   return sets.reduce((n, set) => n + Object.keys(set.pictures).length, 0)
 }
 
-/** Each catalog's pictured options, from the projection's `imageUrl` / `imageLargeUrl`. */
+/** Each catalog's pictured options, from the projection's `imageUrl` / `imageLargeUrl` / `imageClipUrl`. */
 function ownPictureSets(catalogs: unknown): OwnPickerPictureSet[] {
   if (!Array.isArray(catalogs)) return []
   const sets: OwnPickerPictureSet[] = []
@@ -69,7 +70,11 @@ function ownPictureSets(catalogs: unknown): OwnPickerPictureSet[] {
     const pictures: Record<string, OwnPickerPicture> = {}
     for (const option of options) {
       if (!isRecord(option) || typeof option.id !== "string" || !isPictureAddress(option.imageUrl)) continue
-      pictures[option.id] = isPictureAddress(option.imageLargeUrl) ? { url: option.imageUrl, largeUrl: option.imageLargeUrl } : { url: option.imageUrl }
+      pictures[option.id] = {
+        url: option.imageUrl,
+        ...(isPictureAddress(option.imageLargeUrl) ? { largeUrl: option.imageLargeUrl } : {}),
+        ...(isClipAddress(option.imageClipUrl) ? { clipUrl: option.imageClipUrl } : {}),
+      }
     }
     if (Object.keys(pictures).length > 0) sets.push({ catalogId: raw.catalogId, lookKey: lookKeyOf(raw.catalogId, raw.nodeType), pictures })
   }
@@ -108,6 +113,23 @@ function isPictureAddress(v: unknown): v is string {
   if (v.startsWith("/")) return isSamePagePath(v)
   try {
     return new URL(v).protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+const CLIP_PATH = /\.(mp4|webm|mov|m4v)$/i
+
+/**
+ * A clip the server may register beside a picture: an https address of a
+ * .mp4, .webm, .mov or .m4v file (on the deployment's media host; backend
+ * lib/picker-pictures.ts refuses any other at boot). Never a path on the site.
+ */
+function isClipAddress(v: unknown): v is string {
+  if (typeof v !== "string") return false
+  try {
+    const url = new URL(v)
+    return url.protocol === "https:" && CLIP_PATH.test(url.pathname)
   } catch {
     return false
   }

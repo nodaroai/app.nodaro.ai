@@ -12,6 +12,7 @@ import { useLocationStudioJobs, type LocationStudioJobs } from "./use-location-s
 import { presetState, lowerNameSet } from "../studio-shell/preset-state"
 import type { LocationStudioState } from "./use-location-studio"
 import type { LocationAssetItem, LocationNodeData } from "@/types/nodes"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * MotionTab — the 6th and final Location Studio tab. Produces atmosphere video
@@ -69,8 +70,9 @@ export function MotionTab({ studio }: MotionTabProps) {
   // The worker appends to `atmosphere_motions` via `append_location_asset` —
   // nothing to patch locally. Canvas refresh happens on next save / modal reopen.
   useEffect(() => {
-    jobs.onFailed((jobId) => {
-      toast.error(tx("studio.motionGenFailed", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("studio.motionGenFailed", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onFailed])
 
@@ -158,7 +160,7 @@ function MotionTabBody({
       jobs.abortJob(tempId)
       // `generateLocationMotion` (apiJson) THROWS without toasting — surface the
       // backend message so the optimistic card doesn't vanish unexplained.
-      toast.error(e instanceof Error ? e.message : tx("studio.generateMotionFailed"))
+      toast.error(e instanceof Error ? e.message : tx("studio.generateMotionFailed"), ...walletOfferToastArgs(e))
     }
   }
 

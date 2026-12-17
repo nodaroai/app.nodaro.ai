@@ -18,6 +18,7 @@
  * side. One ability failing never stops the others: its card says why.
  */
 import type { MessageKey } from "@/lib/i18n"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 import { InsufficientCreditsError, getCurrentUserId, llmStructuredApi } from "@/lib/api"
 import { ABILITY_NAME, ABILITY_OF, listensFor, type AgentId } from "./abilities"
 import type { PhoneFraming } from "./crop-path"
@@ -255,13 +256,13 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
         if (error instanceof RunStopped || signal.aborted) throw new RunStopped()
         if (error instanceof JobUnreadable) throw new RunFailed("freecutAi.signedOut")
         // An agent's run the server no longer has going: no step left could start.
-        if (runGone(error)) throw new RunFailed("freecutAi.partRefused.ended", undefined, wordsOf(error))
+        if (runGone(error)) throw new RunFailed("freecutAi.partRefused.ended", undefined, wordsOf(error), walletRefusalOf(error))
         if (error instanceof EditorLinkError) throw error
         // The video gone, or the editor left on another tab: nothing more can land where it should.
         if (error instanceof RunFailed && FATAL_KEYS.has(error.key)) throw error
         console.warn(`[Edit with AI] ${String(step)}`, error)
         for (const s of typeof step === "string" ? [step] : step) {
-          ctx.step(s, "failed", error instanceof InsufficientCreditsError ? "freecutAi.noCreditsStep" : keyOf(error), undefined, 1, wordsOf(error))
+          ctx.step(s, "failed", error instanceof InsufficientCreditsError ? "freecutAi.noCreditsStep" : keyOf(error), undefined, 1, wordsOf(error), walletRefusalOf(error))
         }
       }
     }
@@ -295,7 +296,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
       } catch (error) {
         if (error instanceof RunStopped || signal.aborted) throw new RunStopped()
         const key: MessageKey = error instanceof InsufficientCreditsError ? "freecutAi.noCredits" : error instanceof JobUnreadable ? "freecutAi.signedOut" : "freecutAi.listenFailed"
-        throw new RunFailed(key, undefined, wordsOf(error))
+        throw new RunFailed(key, undefined, wordsOf(error), walletRefusalOf(error))
       }
       onEvent({ type: "heard", heard })
       ctx.feed("lead", heard.words.length > 0 ? "freecutAi.heardWords" : "freecutAi.noSpeech", { n: heard.words.length })
@@ -608,7 +609,7 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
     if (error instanceof RunStopped || signal.aborted) throw new RunStopped()
     if (error instanceof RunDeclined) throw error
     if (!(error instanceof RunFailed)) console.warn("[Edit with AI] the run stopped", error)
-    throw error instanceof RunFailed ? error : new RunFailed(keyOf(error), undefined, wordsOf(error))
+    throw error instanceof RunFailed ? error : new RunFailed(keyOf(error), undefined, wordsOf(error), walletRefusalOf(error))
   } finally {
     for (const id of tickers) clearInterval(id)
     // Paid work nobody will use is cancelled; nothing of the show stays drawn.

@@ -45,6 +45,7 @@ import type { SurroundDirection } from "@nodaro/shared/entities"
 import type { PluginScene3DEngine, PluginStageToolkit } from "./scene3d-contract.js"
 import type { FrameFit, FrameDelivery } from "@nodaro/shared/video"
 import type { SeedanceReferenceTaskType } from "@nodaro/shared/models"
+import type { ExternalWalletDenyReason, ExternalWalletOffer } from "@nodaro/shared/credits"
 import type { Edl, EdlRegion, EdlSegment } from "@nodaro/shared/edl"
 import type { AlternateRouteJobType } from "../alternate-route-request.js"
 import type { CastSwapSteps, TextStepSetting } from "../cast-swap-steps.js"
@@ -130,6 +131,12 @@ export interface PluginHandlerCtx {
  * - `failureHint: { kind: "credits", code }` (on the error or its `cause`
  *   chain) — a child job's credit reservation was refused; written to
  *   `error_hint` as a credits hint (`code` a lowercase snake_case token).
+ *   With `code` `external_wallet_denied` it may also carry what a
+ *   deployment's external wallet said, as the refused 402 body names it
+ *   (`reason`, and `offer` with `actionUrl`): the host keeps them only as
+ *   `@nodaro/shared/credits` `externalWalletRefusalOf` reads them, and the
+ *   app offers the step where the run failed. ADDITIVE-OPTIONAL: an older
+ *   host keeps `kind` and `code` only.
  * - `deterministic: true` (error or `cause` chain) — the refusal is a pure
  *   function of the job's inputs: final now, no queue retry.
  * - `inputVideoRefused: true` (error or `cause` chain) — the provider refused
@@ -1702,6 +1709,14 @@ export type PluginJobErrorHint =
       /** A credit reservation was refused partway (`insufficient_credits`, …). */
       kind: "credits"
       code: string
+      /**
+       * With `code` `external_wallet_denied`: what a deployment's external
+       * wallet said, when it said it (its reason, and an offer with its link).
+       * ADDITIVE-OPTIONAL.
+       */
+      reason?: ExternalWalletDenyReason
+      offer?: ExternalWalletOffer
+      actionUrl?: string
     }
   | {
       /**
@@ -3561,6 +3576,17 @@ export interface PluginLlmSideHoldRefusal {
   /** `insufficient_credits`: the hold. */
   required?: number
   balance?: number
+  /**
+   * `external_wallet_denied`: why the deployment's external wallet declined
+   * (`daily_cap`, `insufficient_funds`, `payg_cap`, `payg_payment`,
+   * `not_in_plan`) and the next step it offers (`enable_payg`, `upgrade`)
+   * at `actionUrl` (an `https` link, present only with `offer`) — each only
+   * when the wallet said so. Answer a 402 with them beside `code` and
+   * `message`, as the host's own refusals do.
+   */
+  reason?: string
+  offer?: string
+  actionUrl?: string
 }
 
 /** A reserved side hold. */
@@ -3687,7 +3713,10 @@ export interface PipelineSnapshot {
 export interface PluginPipelinesToolkit {
   /**
    * Creates a seeded pipeline from the input and immediately reserves credits.
-   * Returns the pipeline id and reserved credit amount.
+   * Returns the pipeline id and reserved credit amount. A refused reservation
+   * throws an error carrying its `code` and, for a deployment wallet's
+   * decline (`external_wallet_denied`), the wallet's `reason`, `offer` and
+   * `actionUrl` when it said so.
    */
   createSeeded(input: SeededPipelineInput): Promise<{ pipelineId: string; reservedCredits: number }>
   /**

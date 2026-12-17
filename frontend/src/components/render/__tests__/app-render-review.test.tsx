@@ -43,6 +43,7 @@ import { OutputCard } from "@/components/presentation/output-card"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
 import { useAppRunnerStore } from "@/hooks/use-app-runner-store"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { AppRunFinalExecution } from "@/lib/api"
 
 const nodes = [
   { id: "plan", type: "edit-plan", data: {}, position: { x: 0, y: 0 } },
@@ -233,6 +234,21 @@ describe("an app run whose Tighten Episode made a Preview", () => {
     showUc(ucPreview)
     expect(screen.getByText(/boom/)).toBeTruthy()
     expect(screen.getByText(/Render final · 530/)).toBeTruthy()
+    // A failure no deployment wallet named offers nothing beside it, as before.
+    expect(screen.queryByTestId("wallet-offer-link")).toBeNull()
+  })
+
+  it("a final a deployment's wallet declined: its reason, and its offered step beside it", () => {
+    const declined = runtime("failed")
+    const refusal = { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" }
+    const reason = translate("en", "apiErr.reason.walletPaygCap")
+    useAppRunnerStore.setState({ runtimes: { "run-1": { final: { ...declined["run-1"].final, errorMessage: reason, walletRefusal: refusal } } } as never })
+    showUc(ucPreview)
+    expect(screen.getByText(new RegExp(reason.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeTruthy()
+    const link = screen.getByTestId("wallet-offer-link")
+    expect(link.textContent).toBe(translate("en", "apiErr.walletOffer.enablePayg"))
+    expect(link.getAttribute("href")).toBe("https://wallet.example.test/payg")
+    expect(screen.getByText(/Render final · 530/)).toBeTruthy()
   })
 
   it("once its final shows: the Final, with its Preview one click away", async () => {
@@ -240,6 +256,63 @@ describe("an app run whose Tighten Episode made a Preview", () => {
     showUc(ucFinal)
     expect(screen.queryByText(/Render final · 530/)).toBeNull()
     expect(screen.getByText("Show preview")).toBeTruthy()
+  })
+
+  // A reopened run: no final is followed live, the run views carry it
+  // (`finalExecution`), and a failed one says what it said when it was watched.
+  describe("a reopened run whose final failed", () => {
+    const refusal = { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" }
+    const reason = () => translate("en", "apiErr.reason.walletPaygCap")
+    const literally = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    const reopened = (over: Partial<AppRunFinalExecution>): AppRunFinalExecution => ({
+      id: "exec-final",
+      status: "failed",
+      completedNodes: 1,
+      totalNodes: 4,
+      errorMessage: "boom",
+      completedAt: null,
+      creditsUsed: 0,
+      ...over,
+    })
+
+    function showReopened(finalExecution: AppRunFinalExecution) {
+      usePresentationStore.setState({ nodes: ucNodes, edges: ucEdges, nodeStates: { t1: ucPreview } as never })
+      return render(
+        <AppRenderReviewProvider runId="run-1" executionId="exec-run" finalExecution={finalExecution}>
+          <OutputCard nodeId="t1" nodeType="tighten-episode" label="Episode" outputType="video" status="completed" url="https://r2/p.mp4" preview />
+        </AppRenderReviewProvider>,
+      )
+    }
+
+    it("a final a deployment's wallet declined: its reason, and its offered step beside it", () => {
+      showReopened(reopened({ errorMessage: "Node execution failed: t1: The shared wallet could not authorize this generation.", walletRefusal: refusal }))
+      expect(screen.getByText(literally(reason()))).toBeTruthy()
+      expect(screen.queryByText(/Node execution failed/)).toBeNull()
+      const link = screen.getByTestId("wallet-offer-link")
+      expect(link.textContent).toBe(translate("en", "apiErr.walletOffer.enablePayg"))
+      expect(link.getAttribute("href")).toBe("https://wallet.example.test/payg")
+      expect(screen.getByText(/Render final · 530/)).toBeTruthy()
+    })
+
+    it("several failed nodes: the run's own text stands, the offered step beside it", () => {
+      const message = "Node execution failed: t1: The shared wallet could not authorize this generation.; fmt: captions failed"
+      showReopened(reopened({ errorMessage: message, walletRefusal: refusal }))
+      expect(screen.getByText(literally(message))).toBeTruthy()
+      expect(screen.getByTestId("wallet-offer-link").getAttribute("href")).toBe("https://wallet.example.test/payg")
+    })
+
+    it("an offer whose link is not a plain https address is not offered; its reason still is", () => {
+      showReopened(reopened({ errorMessage: "Node execution failed: t1: limit", walletRefusal: { ...refusal, actionUrl: "javascript:alert(1)" } }))
+      expect(screen.getByText(literally(reason()))).toBeTruthy()
+      expect(screen.queryByTestId("wallet-offer-link")).toBeNull()
+    })
+
+    it("a failure no wallet named reads exactly as before, with nothing beside it", () => {
+      showReopened(reopened({ errorMessage: "boom" }))
+      expect(screen.getByText(/boom/)).toBeTruthy()
+      expect(screen.queryByTestId("wallet-offer-link")).toBeNull()
+      expect(screen.getByText(/Render final · 530/)).toBeTruthy()
+    })
   })
 })
 

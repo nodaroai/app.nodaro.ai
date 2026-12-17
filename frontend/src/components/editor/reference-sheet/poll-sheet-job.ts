@@ -1,4 +1,5 @@
 import { getJobStatusLean } from "@/lib/api"
+import { failedJobError } from "@/lib/failed-job-error"
 import { tx } from "@/lib/i18n"
 import { QueuedPollClock } from "@/lib/queued-poll-clock"
 
@@ -43,7 +44,9 @@ export async function pollSheetJob(jobId: string): Promise<{ imageUrl: string; p
     // "timed out" (a lie) or an empty panel that never fills.
     if (job.status === "pending_review") throw new Error(tx("sheet.panelAwaitingReview"))
     if (job.status === "failed" || job.status === "cancelled") {
-      throw new Error(job.error_message ?? tx(job.status === "cancelled" ? "entity.sheetCancelledFallback" : "entity.sheetFailedFallback"))
+      // The job's hint rides on the error, so a step a deployment's wallet declined is told by the
+      // sheet's toast (walletOfferToastArgs reads it); the message is the job's own, as before.
+      throw failedJobError(job.error_message ?? tx(job.status === "cancelled" ? "entity.sheetCancelledFallback" : "entity.sheetFailedFallback"), job)
     }
   }
   throw new Error(tx("entity.sheetTimedOut"))

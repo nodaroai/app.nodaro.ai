@@ -195,6 +195,28 @@ describe("finalizeUseCaseWrapper", () => {
     await finalizeUseCaseWrapper("exec-1")
     const message = (m.failed.mock.calls[0]![1] as { error_message: string }).error_message
     expect(message).toBe("Apply Cut: boom")
+    expect(m.failed.mock.calls[0]![1]).not.toHaveProperty("error_hint")
+  })
+  it("a step a deployment's wallet declined with its reason and offer: the wrapper's hint carries them", async () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    m.exec = exec({
+      status: "failed",
+      errorMessage: "Node execution failed: uc-render: Credit reservation failed for apply-edl: The shared wallet could not authorize this generation.",
+      nodeStates: { ...done, "uc-render": { status: "failed", errorCode: "external_wallet_denied", walletRefusal: { ...refusal, note: "dropped" } } },
+    })
+    await finalizeUseCaseWrapper("exec-1")
+    const write = m.failed.mock.calls[0]![1] as { error_message: string; error_hint?: unknown }
+    expect(write.error_message).toBe("Apply Cut: Credit reservation failed for apply-edl: The shared wallet could not authorize this generation.")
+    expect(write.error_hint).toEqual({ kind: "credits", code: "external_wallet_denied", ...refusal })
+  })
+  it("a wallet decline that said nothing writes the wrapper's failure exactly as before: no hint", async () => {
+    m.exec = exec({
+      status: "failed",
+      errorMessage: "Node execution failed: uc-render: Credit reservation failed for apply-edl: The shared wallet could not authorize this generation.",
+      nodeStates: { ...done, "uc-render": { status: "failed", errorCode: "external_wallet_denied" } },
+    })
+    await finalizeUseCaseWrapper("exec-1")
+    expect(m.failed.mock.calls[0]![1]).not.toHaveProperty("error_hint")
   })
   it("a run cancelled with no failed step says it was cancelled", async () => {
     m.exec = exec({ status: "cancelled", errorMessage: null, nodeStates: {} })
