@@ -7,11 +7,11 @@ import type {
 // Keep request bodies assignable to the generic record overload.
 type Session = { [K in keyof GenerationSessionParams]: GenerationSessionParams[K] }
 type Track = { taskId: string; audioId: string }
-type Music = Session & {
-  /** Defaults to V6. */
-  model?: SunoModel
-  /** Higher-priced run on an active model. Off by default. */
-  maxMode?: boolean
+/** Omitting the model selects V6. Only active models support Max Mode. */
+type MusicVersion<M extends SunoModel = SunoModel> =
+  | { model?: M; maxMode?: false }
+  | { model?: Extract<M, SunoActiveModel>; maxMode?: boolean }
+type Music = Session & MusicVersion & {
   style?: string
   title?: string
   negativeStyle?: string
@@ -96,7 +96,7 @@ export type SunoLyricsParams = Session & { prompt: string; userPrompt?: string }
 export type SunoStyleBoostParams = Session & { content: string; userPrompt?: string }
 export type SunoConvertWavParams = Session & Track
 export type SunoMusicVideoParams = Session & Track
-export type SunoSeparateParams = Session & (Track | { audioUrl: string }) & {
+export type SunoSeparateParams = Session & ({ taskId: string; audioId?: string } | { audioUrl: string }) & {
   type?: SunoSeparateType
   stemName?: SunoStemName
   fallbackToDemucs?: boolean
@@ -124,17 +124,13 @@ export type SunoVoiceParams = Session & {
  * suno_add_track_style`. Max Mode costs extra.
  */
 // Types, not interfaces: `nodes.run`'s body is a plain record.
-export type SunoAddTrackParams = Session & {
+export type SunoAddTrackParams = Session & MusicVersion<SunoAddTrackModel> & {
   /** A direct link to the song's audio file (not a page on a social site). */
   uploadUrl?: string
   /** A Suno track made on Nodaro: its task id, with `audioId`. */
   taskId?: string
   /** A Suno track made on Nodaro: its track id, with `taskId`. */
   audioId?: string
-  /** Suno version (`SUNO_ADD_TRACK_MODELS`); V6 when left out. */
-  model?: SunoAddTrackModel
-  /** Higher quality at additional cost on active V6 and V6.1 models. */
-  maxMode?: boolean
   /** Style of the new layer: genre, mood, instruments or voice. Up to 1000 characters. */
   style?: string
   /** Title of the result (up to 80 characters); the original song's when left out. */
@@ -169,13 +165,9 @@ export type SunoAddInstrumentalParams = SunoAddTrackParams
  * or `lyrics` (`"lyrics"`). The price depends on vocals and Max Mode through
  * `sunoMashupCreditId(vocals, maxMode)`.
  */
-export type SunoMashupParams = Session & {
+export type SunoMashupParams = Session & MusicVersion & {
   /** Direct links to the two songs' audio files, in order: song 1, song 2. */
   uploadUrlList: [string, string]
-  /** Suno version (`SUNO_MODELS`); V6 when left out. */
-  model?: SunoModel
-  /** Higher quality at additional cost on active V6 and V6.1 models. */
-  maxMode?: boolean
   /** What the mashup sings (`SUNO_MASHUP_VOCALS`); `"songs"` when left out. */
   vocals?: SunoMashupVocals
   /**
