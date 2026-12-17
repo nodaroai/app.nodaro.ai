@@ -126,3 +126,29 @@ it("gives the writer one continuous take when adjacent frames disprove a reporte
   expect(JSON.stringify(result?.content)).not.toContain("hard cut")
   expect(result?.system).toContain("END of its beat")
 })
+
+it("binds the approach to the held glass even when the ice is also shared", () => {
+  const slots = [...film.slots.map(s => s.slotId === "glass" ? { ...s, label: "Cocktail Glass" } : s),
+    { slotId: "ice", label: "Ice Cube", source: "wired-object" as const }]
+  const link = (transition: string) => shotEvidence({ ...film, slots,
+    scenes: film.scenes.map(s => ({ ...s, transition, slotRefs: ["ice", ...s.slotRefs!] })),
+  } as VideoAnalysisResult, [shot(0, 2), shot(2, 5)])[0]?.enter
+  expect(link("continuous zoom into the cocktail glass, whose ice cube fills the frame")).toMatchObject({
+    target: "glass", owner: { slotId: "host", relation: "held by" }, inside: ["guest"],
+  })
+  expect(link("continuous zoom into the ice cube in the cocktail glass")?.target).toBe("ice")
+  expect(link("continuous zoom into the reflections")?.target).toBeUndefined()
+  expect(link("continuous zoom from {slot:host} into {slot:glass} past {slot:ice}")?.target).toBe("glass")
+  expect(link("continuous zoom into the cocktail glassware")?.target).toBeUndefined()
+  expect(link("cut to the cocktail glass")).toBeUndefined()
+})
+
+it("samples the off-axis target before the landing without exceeding the same grid", () => {
+  const times = [0, 4.5, 8.833, 12.667, 16.833, 21.833, 24.985]
+  const shots = times.slice(1).map((end, i) => shot(times[i]!, end))
+  const frames = sampleBeats(shots, new Set([0, 1, 2, 3, 4]))
+  expect(frames.length).toBeLessThanOrEqual(20)
+  expect(frames.some(f => f.at >= 8.76 && f.at < 8.833)).toBe(true)
+  expect(frames.some(f => f.at > 7.6 && f.at < 8.1)).toBe(true)
+  for (const s of shots) expect(frames.some(f => f.at >= s.startSec && f.at < s.endSec)).toBe(true)
+})
