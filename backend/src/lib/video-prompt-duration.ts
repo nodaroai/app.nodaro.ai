@@ -24,8 +24,11 @@ export function targetTimeline(plan: { totalMs: number; targetSeconds?: number; 
     endMs, maxSeconds, time,
     edit(input: string) {
       const selection = JSON.parse(input)
-      const shots = selection.shots.map((shot: Beat) => ({
-        ...shot, startSec: time(shot.startSec), endSec: time(shot.endSec),
+      // An analysis can stop a fraction of a second before the media ends.
+      // Give the last pose the remaining output time without extending its source trim.
+      const shots = selection.shots.map((shot: Beat, index: number) => ({
+        ...shot, startSec: time(shot.startSec),
+        endSec: index === selection.shots.length - 1 ? targetSeconds : time(shot.endSec),
         ...(shot.exit && { exit: { ...shot.exit, atSec: time(shot.exit.atSec) } }),
       }))
       return JSON.stringify({ ...selection, sourceTotalMs: totalMs, totalMs: endMs, durationSec: targetSeconds, shots })

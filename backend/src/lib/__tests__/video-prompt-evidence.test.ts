@@ -173,10 +173,12 @@ it("retimes exits and frame labels only after reading the selected source frames
 
 it("fits a private technique selection into a single shorter clip without fetching media", async () => {
   const input = JSON.stringify({ technique: true, durationSec: 52.112, totalMs: 52112,
-    targetSeconds: 45, maxSeconds: 45, shots: [shot(0, 52.112)] })
+    targetSeconds: 45, maxSeconds: 45, shots: [shot(0, 52)] })
   const calls = read.mock.calls.length
   const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
   expect(read.mock.calls.length).toBe(calls)
-  expect(JSON.parse(result!.content as string)).toMatchObject({ durationSec: 45, totalMs: 45000 })
+  expect(JSON.parse(result!.content as string)).toMatchObject({
+    durationSec: 45, totalMs: 45000, shots: [{ endSec: 45, source: { keepToSec: 52 } }],
+  })
   expect(result?.system).toContain("Shorten pauses")
 })
