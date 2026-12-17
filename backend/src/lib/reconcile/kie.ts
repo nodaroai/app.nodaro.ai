@@ -395,7 +395,7 @@ async function reconcileKieSunoJob(row: KieJobRow, opts?: ReconcileOpts): Promis
       // attribution three ways ("kie"/"nodaro"/"suno") depending on which
       // machinery completed the job (#753 review).
       // A speech request and a market mashup each have one flat provider charge, matching their workers.
-      result: { url: r2Urls[0]!, cost: sunoRequestCostUsd(row.job_type, row.input_data?.maxMode, row.input_data?.model) ?? sunoRecoveredFlatCostUsd(row.job_type, market, speech), providerUsed: "kie" },
+      result: { url: r2Urls[0]!, cost: sunoRequestCostUsd(row.job_type, row.input_data?.maxMode, row.input_data?.model, row.input_data?.midiUrl) ?? sunoRecoveredFlatCostUsd(row.job_type, market, speech), providerUsed: "kie" },
       mediaUrl: r2Urls[0]!,
       extraOutputData: {
         ...(r2Urls.length > 1 ? { audioUrls: r2Urls } : {}),

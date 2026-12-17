@@ -151,7 +151,7 @@ async function finalizeSunoJob(
   const outputData = runFacts ? { ...tracksOutput, ...runFacts } : tracksOutput
   await setJobProgress(job, ctx.jobId, 100)
   if (!await shouldSaveJobResult(ctx.jobId)) return
-  const cost = providerCostUsd ?? sunoRequestCostUsd(job.name, job.data?.maxMode, job.data?.model)
+  const cost = providerCostUsd ?? sunoRequestCostUsd(job.name, job.data?.maxMode, job.data?.model, job.data?.midiUrl)
   if (!await markJobCompleted(ctx.jobId, {
     output_data: outputData,
     provider,
