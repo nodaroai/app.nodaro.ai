@@ -6211,6 +6211,7 @@ export const ja: ChromeDict = {
   "audiocfg.suno61Wild": "多彩なアレンジと歌唱で曲のアイデアを探れます。",
   "audiocfg.maxMode": "Max モード",
   "audiocfg.midiLabel": "MIDI",
+  "audiocfg.midiPersona": "生成する前に、音声ペルソナまたは参照 MIDI を削除してください。",
   "audiocfg.midiAddress": ".mid または .midi ファイルの HTTPS リンクを使用してください。",
   "audiocfg.midiLink": "MIDI の URL",
   "audiocfg.midiHelp": "シンプルモードで V6.1、V6.1 Wild、V6 Wild を選択してください。",

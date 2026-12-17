@@ -35,7 +35,7 @@ export type SunoGenerateParams = Music & Persona & Weights & {
   /** Seconds, 10–360 in Custom Mode on active models. */
   duration?: number
 } & (
-  | { midiUrl: string; model: typeof SUNO_MIDI_MODELS[number]; prompt?: string; customMode?: false; maxMode?: false }
+  | { midiUrl: string; personaId?: never; personaModel?: never; model: typeof SUNO_MIDI_MODELS[number]; prompt?: string; customMode?: false; maxMode?: false }
   | { prompt: string; midiUrl?: never; customMode: true; model?: SunoActiveModel }
   | { prompt: string; midiUrl?: never; customMode?: boolean; maxMode?: false }
 )

@@ -8,10 +8,11 @@ export function validSunoMidi(bytes: Uint8Array): boolean {
   return bytes.length >= 14 && bytes.length <= SUNO_MIDI_MAX_BYTES && HEADER.every((value, i) => bytes[i] === value)
 }
 
-type MidiSettings = { midiUrl?: unknown; model?: unknown; customMode?: unknown; maxMode?: unknown }
+type MidiSettings = { midiUrl?: unknown; model?: unknown; customMode?: unknown; maxMode?: unknown; personaId?: unknown }
 
-export function sunoMidiIssue(input: MidiSettings): "mode" | "model" | "url" | undefined {
+export function sunoMidiIssue(input: MidiSettings): "mode" | "model" | "url" | "persona" | undefined {
   if (input.midiUrl === undefined || input.midiUrl === "") return undefined
+  if (input.personaId) return "persona"
   if (input.customMode || input.maxMode) return "mode"
   if (!SUNO_MIDI_MODELS.some((model) => model === input.model)) return "model"
   if (typeof input.midiUrl === "string") {
@@ -25,6 +26,7 @@ export function sunoMidiIssue(input: MidiSettings): "mode" | "model" | "url" | u
 
 export function sunoMidiProblem(input: MidiSettings): string | undefined {
   switch (sunoMidiIssue(input)) {
+    case "persona": return "Remove the voice persona or the MIDI reference before generating."
     case "mode": return "MIDI requires Simple Mode with Max Mode off."
     case "model": return "For MIDI choose V6.1, V6.1 Wild or V6 Wild."
     case "url": return "Use an HTTPS link to one .mid or .midi file."

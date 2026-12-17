@@ -6243,6 +6243,7 @@ export const he: ChromeDict = {
   "audiocfg.suno61Wild": "עיבודים וביצועים קוליים מגוונים יותר לפיתוח רעיון לשיר.",
   "audiocfg.maxMode": "מצב Max",
   "audiocfg.midiLabel": "MIDI",
+  "audiocfg.midiPersona": "לפני היצירה, הסירו את פרסונת הקול או את קובץ ה־MIDI.",
   "audiocfg.midiAddress": "השתמשו בקישור HTTPS לקובץ .mid או .midi.",
   "audiocfg.midiLink": "קישור MIDI",
   "audiocfg.midiHelp": "במצב פשוט בלבד. בחרו V6.1,‏ V6.1 Wild או V6 Wild.",

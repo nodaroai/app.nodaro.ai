@@ -278,6 +278,14 @@ describe.each(["V6_1", "V6_1_WILD"])("Suno %s", (version) => {
 
 describe("Suno MIDI", () => {
   const midiUrl = "https://cdn.example.com/good.mid"
+  it("rejects a MIDI reference with a persona before charging or queuing", async () => {
+    const result = await routeCase({ op: "suno-generate", version: "V6_1" }, { midiUrl, personaId: "voice-1" })
+    expect(result.status).toBe(400)
+    expect(JSON.stringify(result.response)).toContain("Remove the voice persona or the MIDI reference")
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+
   it("blocks only MIDI vocals under a forced voice policy before reserving credits", async () => {
     const { registerPromptPolicy, clearPromptPolicies } = await import("../lib/prompt-policy.js")
     registerPromptPolicy({ id: "test-required-voice", apply: (a) => ({ ...a, vocalGender: "female" }) })

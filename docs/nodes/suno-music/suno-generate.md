@@ -108,6 +108,8 @@ Max Mode is off by default. It is available on active V6 and V6.1 models. A Max 
 
 ## MIDI reference
 
+Disconnect the voice persona or remove the MIDI reference before running. Using both stops the run before you are charged.
+
 In Simple Mode choose **V6.1**, **V6.1 Wild** or **V6 Wild**. Attach one
 `.mid` or `.midi` file (up to 256 KB) in the MIDI field. To reuse a reference,
 connect a Text node with its HTTPS file URL to **MIDI URL** under Advanced,

@@ -37,6 +37,7 @@ describe("Suno node requests", () => {
     expectTypeOf<LegacyMax & { uploadUrl: string; continueAt: number }>().not.toMatchTypeOf<SunoUploadExtendParams>()
     expectTypeOf<LegacyMax & { uploadUrl: string }>().not.toMatchTypeOf<SunoAddInstrumentalParams>()
     expectTypeOf<LegacyMax & { uploadUrlList: [string, string] }>().not.toMatchTypeOf<SunoMashupParams>()
+    expectTypeOf<{ model: "V6_1"; midiUrl: string; personaId: string }>().not.toMatchTypeOf<SunoGenerateParams>()
     expectTypeOf<RootGenerate>().toEqualTypeOf<SunoGenerateParams>()
     expectTypeOf<{ model: "V6"; midiUrl: string }>().not.toMatchTypeOf<SunoGenerateParams>()
     expectTypeOf<{ model: "V6_1"; midiUrl: string; maxMode: true }>().not.toMatchTypeOf<SunoGenerateParams>()
