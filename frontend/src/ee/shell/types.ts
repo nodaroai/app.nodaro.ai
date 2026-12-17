@@ -51,6 +51,8 @@ export interface SiteHeaderHandle {
   readonly openBilling: (tab: "plans" | "credits", options?: { readonly needed?: number }) => boolean
   /** The hosted header's own: closes that screen when the header is made inert. The app never calls it. */
   readonly closeBillingForInert: () => void
+  /** The hosted header's own: its pricing links open the plans screen; `false` where Pricing is a plain link (white-label among them). The app never calls it. */
+  readonly openPricing: () => boolean
 }
 
 /**
