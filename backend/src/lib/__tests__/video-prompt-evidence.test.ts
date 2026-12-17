@@ -111,3 +111,18 @@ it("keeps the two blondes and their props separate across the reveal after an ag
   ])
   expect(result?.system).toContain("short unique identifier")
 })
+
+it("gives the writer one continuous take when adjacent frames disprove a reported cut", async () => {
+  const setup = { camera: "static", shotType: "wide", storyJump: "continuous" }
+  const input = JSON.stringify({ technique: false, shots: [
+    { ...shot(0, 2), ...setup, transition: "hard cut" }, { ...shot(2, 5), ...setup },
+  ] })
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "source" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1], continuous: [0] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(frames).toHaveBeenLastCalledWith("source", expect.any(Array), [{ i: 0, at: 2, claimed: true }])
+  expect(result?.content).toMatchObject([{ text: expect.stringContaining("continue same take without a cut") },
+    { type: "text" }, { type: "image_base64" }])
+  expect(JSON.stringify(result?.content)).not.toContain("hard cut")
+  expect(result?.system).toContain("END of its beat")
+})
