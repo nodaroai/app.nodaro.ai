@@ -207,7 +207,7 @@ async function clientCallOf(jobName: string, payload: Json): Promise<Json> {
   return h.client[0]!
 }
 
-async function routeCase(c: (typeof CASES)[number]) {
+async function routeCase(c: { op: string; version: string | undefined }) {
   h.guards.length = 0
   h.inserts.length = 0
   vi.mocked(videoQueue.add).mockClear()
@@ -231,7 +231,7 @@ async function routeCase(c: (typeof CASES)[number]) {
   }
 }
 
-async function workflowCase(c: (typeof CASES)[number]) {
+async function workflowCase(c: { op: string; version: string | undefined }) {
   const spec = SUNO_CASE_INPUTS[c.op]!
   const node = { id: `${c.op}-1`, type: c.op, data: { label: "Suno", ...spec.node, ...(c.version ? { model: c.version } : {}) } } as SimpleNode
   const built = buildPayload(node, "job-1", (spec.inputs ?? {}) as ResolvedInputs, "usage-1", { nodes: [node], edges: [], nodeStates: {} } as never)
@@ -254,12 +254,30 @@ async function record(): Promise<Recorded> {
   return { route, workflow }
 }
 
+describe.each(["V6_1", "V6_1_WILD"])("Suno %s", (version) => {
+  it.each(Object.keys(SUNO_CASE_INPUTS))("%s keeps the selected model and price on both paths", async (op) => {
+    const route = await routeCase({ op, version })
+    const workflow = await workflowCase({ op, version })
+    const key = VERSION_PRICED.includes(op) ? `suno-${version.toLowerCase()}` : op
+    expect(route.status).toBe(200)
+    expect(route.debit).toBe(key)
+    expect(workflow.modelIdentifier).toBe(key)
+    for (const client of [route.client, workflow.client]) {
+      expect(client).toMatchObject({ params: { model: version }, egressId: key })
+    }
+  })
+})
+
 let before: Recorded
 let now: Recorded
 
 describe("Suno's requests are what they were before V4_5PLUS, V4_5ALL and V4_5 had rows of their own", () => {
   beforeAll(async () => {
-    before = JSON.parse(JSON.stringify(SUNO_REQUESTS_BEFORE_VERSION_ROWS)) as Recorded
+    // Only the list of valid versions in the old Add Track refusals grew.
+    // Keep the historical fixture intact and check the exact expanded message.
+    before = JSON.parse(JSON.stringify(SUNO_REQUESTS_BEFORE_VERSION_ROWS, (_key, value) =>
+      typeof value === "string" ? value.replace('Invalid option: expected one of "V6"|', 'Invalid option: expected one of "V6_1"|"V6_1_WILD"|"V6"|') : value,
+    )) as Recorded
     now = await record()
   }, 120_000)
 

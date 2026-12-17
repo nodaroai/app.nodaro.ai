@@ -4,6 +4,7 @@
 // price — the node's flat row, for the run's two takes.
 import type { FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
+import { SUNO_ACTIVE_MODELS } from "@nodaro/shared/models"
 import { SUNO_SPEECH_LIMITS, SUNO_SPEECH_MODES, SUNO_SPEECH_VOCAL_GENDERS, sunoSpeechProblem, sunoSpeechRun } from "@nodaro/render-rules"
 import type { UnitQuote } from "../kit.js"
 import { formatZodError } from "../../lib/zod-error.js"
@@ -20,6 +21,7 @@ import { descriptor } from "./descriptor.generated.js"
 // padding is trimmed, not refused.
 function buildBody() {
   return z.object({
+    model: z.enum(SUNO_ACTIVE_MODELS).optional(),
     mode: z.enum(SUNO_SPEECH_MODES).optional(),
     prompt: z.string().max(SUNO_SPEECH_LIMITS.promptMax * 2).optional(),
     script: z.string().max(SUNO_SPEECH_LIMITS.scriptMax * 2).optional(),

@@ -14,6 +14,11 @@ describe("Suno Speech — the provider input", () => {
     expect(sunoSpeechProviderInput(run)).toStrictEqual({ customMode: false, prompt: "A short morning news intro about sunny weather" })
   })
 
+  it.each(["V6_1", "V6_1_WILD", "V6", "V6_MINI", "V6_WILD"])("keeps %s in both speech modes", (model) => {
+    expect(sunoSpeechProviderInput(sunoSpeechRun({ model, prompt: "Hi" }))).toEqual({ model, customMode: false, prompt: "Hi" })
+    expect(sunoSpeechProviderInput(sunoSpeechRun({ model, mode: "script", script: "Hi" }))).toEqual({ model, customMode: true, script: "Hi" })
+  })
+
   it("no mode is a Brief run", () => {
     expect(sunoSpeechProviderInput(sunoSpeechRun({ prompt: "x" }))).toStrictEqual({ customMode: false, prompt: "x" })
   })

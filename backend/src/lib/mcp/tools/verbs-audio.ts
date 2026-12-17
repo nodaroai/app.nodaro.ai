@@ -29,7 +29,7 @@ import { MODEL_CATALOG, canonicalTtsProvider, getTtsCapabilities, replicaConsent
  * verb with a model arg (the enum itself carries the full list).
  */
 const SUNO_MODEL_HELP =
-  `Default ${DEFAULT_SUNO_MODEL}; V6_WILD bolder, V6_MINI faster; ${SUNO_LEGACY_MODELS[0]} and earlier too.`
+  `Default ${DEFAULT_SUNO_MODEL}; V6_1 clearer vocals, V6_1_WILD bolder, V6_MINI faster; ${SUNO_LEGACY_MODELS[0]} and earlier too.`
 
 /**
  * Suno catalog ids (`suno`, `suno-v5`, `suno-v5_5`, `suno-v6`, …) and the
@@ -146,8 +146,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       title: "Generate Music",
       description:
         "Generate a music track from a text prompt. Returns a job_id.\n\n" +
-        "**Picking a model**: Default `suno-v6` (flagship: richer detail, natural vocals). " +
-        "`suno-v6_wild` is bolder and less predictable; `suno-v6_mini` is faster. " +
+        "**Picking a model**: Default `suno-v6` (natural vocals). " +
+        "`suno-v6_1` for clearer vocals, `suno-v6_1_wild` for more variation; `suno-v6_mini` is faster. " +
         "`suno-v5_5` / `suno-v5` / `suno-v4_5plus` / `suno-v4_5all` / `suno-v4_5` / `suno` are earlier generations. `minimax` follows a reference track. " +
         "For instrumental tracks set `instrumental: true`; for songs with vocals " +
         "provide `lyrics`.\n\n" +
@@ -184,7 +184,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           .enum(MUSIC_MODEL_IDS as [string, ...string[]])
           .optional()
           .describe(
-            `Music model. Default ${DEFAULT_SUNO_CATALOG_ID}; suno-v6_wild bolder, suno-v6_mini faster; ` +
+            `Music model. Default ${DEFAULT_SUNO_CATALOG_ID}; suno-v6_1 clearer, suno-v6_1_wild bolder, suno-v6_mini faster; ` +
             "suno-v5_5 (also as suno-v5-5) / suno-v5 / suno-v4_5plus / suno-v4_5all / suno-v4_5 / suno earlier; minimax needs a reference_audio_url.",
           ),
         duration: z.number().min(1).max(30).optional(),

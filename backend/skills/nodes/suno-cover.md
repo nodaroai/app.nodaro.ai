@@ -1,7 +1,7 @@
 ---
 node_type: suno-cover
-generated_at: 2026-11-30T19:42:24.666Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:47:28.337Z
+generated_from: efaa10fb15
 ---
 
 # Suno Cover
@@ -44,7 +44,7 @@ generated_from: 9dca9b9df6
 {
   "label": "Suno Cover",
   "prompt": "",
-  "model": "V6",
+  "model": "V6_1",
   "uploadUrl": "",
   "lyrics": "",
   "style": "",
@@ -95,7 +95,7 @@ generated_from: 9dca9b9df6
   "data": {
     "label": "Suno Cover",
     "prompt": "",
-    "model": "V6",
+    "model": "V6_1",
     "uploadUrl": "",
     "lyrics": "",
     "style": "",

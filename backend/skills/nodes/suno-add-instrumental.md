@@ -1,7 +1,7 @@
 ---
 node_type: suno-add-instrumental
-generated_at: 2026-11-30T19:42:26.589Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:47:28.338Z
+generated_from: efaa10fb15
 ---
 
 # Suno Add Instrumental
@@ -41,7 +41,7 @@ generated_from: 9dca9b9df6
 ```json
 {
   "label": "Suno Add Instrumental",
-  "model": "V6",
+  "model": "V6_1",
   "fieldMappings": {}
 }
 ```
@@ -84,7 +84,7 @@ generated_from: 9dca9b9df6
   },
   "data": {
     "label": "Suno Add Instrumental",
-    "model": "V6",
+    "model": "V6_1",
     "fieldMappings": {}
   }
 }

@@ -2723,6 +2723,8 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "suno-v4_5plus": 30,            // (V4.5+) — same
   "suno-v5": 30,                  // (V5)
   "suno-v5_5": 30,                // (V5.5)
+  "suno-v6_1": 30,
+  "suno-v6_1_wild": 30,
   "suno-v6": 30,                  // (V6 — the default; 12 KIE credits, same as every prior version)
   "suno-v6_wild": 30,             // (V6 Wild)
   "suno-v6_mini": 30,             // (V6 Mini)

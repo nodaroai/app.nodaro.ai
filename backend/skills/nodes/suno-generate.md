@@ -1,7 +1,7 @@
 ---
 node_type: suno-generate
-generated_at: 2026-11-30T19:42:24.649Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:47:28.336Z
+generated_from: efaa10fb15
 ---
 
 # Suno Create Music
@@ -48,7 +48,7 @@ generated_from: 9dca9b9df6
 {
   "label": "Suno Create Music",
   "prompt": "",
-  "model": "V6",
+  "model": "V6_1",
   "lyrics": "",
   "style": "",
   "title": "",
@@ -101,7 +101,7 @@ generated_from: 9dca9b9df6
   "data": {
     "label": "Suno Create Music",
     "prompt": "",
-    "model": "V6",
+    "model": "V6_1",
     "lyrics": "",
     "style": "",
     "title": "",
