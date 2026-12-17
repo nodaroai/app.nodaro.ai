@@ -11,6 +11,7 @@ import { describe, it, expect } from "vitest"
 import { MODEL_CATALOG } from "../model-catalog.js"
 import {
   VIDEO_ANALYSIS_BUCKET_CREDITS,
+  smartAnalysisBase,
   VIDEO_ANALYSIS_DURATION_BUCKETS,
   VIDEO_ANALYSIS_MAX_DURATION_SEC,
   buildVideoAnalysisCreditId,
@@ -40,14 +41,16 @@ describe("model catalog video-analysis pricing", () => {
     expect(catalogRows.length).toBeGreaterThan(0)
   })
 
-  it("every bucketed catalog row matches VIDEO_ANALYSIS_BUCKET_CREDITS exactly", () => {
+  it("every duration row matches its model pricing function", () => {
     const bucketed = catalogRows.filter((r) => /:\d+s$/.test(r.identifier))
     expect(bucketed.length).toBeGreaterThan(0)
     for (const row of bucketed) {
+      const price = row.identifier.startsWith("video-analysis:smart:")
+        ? smartAnalysisBase(row.identifier) : VIDEO_ANALYSIS_BUCKET_CREDITS[row.identifier]
       expect(
         row.credits,
-        `catalog "${row.identifier}" = ${row.credits} but the table says ${VIDEO_ANALYSIS_BUCKET_CREDITS[row.identifier]}`,
-      ).toBe(VIDEO_ANALYSIS_BUCKET_CREDITS[row.identifier])
+        `catalog "${row.identifier}" = ${row.credits} but the table says ${price}`,
+      ).toBe(price)
     }
   })
 
@@ -72,7 +75,7 @@ describe("model catalog video-analysis pricing", () => {
     }
     for (const [model, buckets] of byModel) {
       expect([...buckets].sort((a, b) => a - b), `${model} bucket coverage`)
-        .toEqual([...VIDEO_ANALYSIS_DURATION_BUCKETS])
+        .toEqual(model === "smart" ? [1, ...VIDEO_ANALYSIS_DURATION_BUCKETS] : [...VIDEO_ANALYSIS_DURATION_BUCKETS])
     }
   })
 })
