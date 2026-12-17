@@ -139,6 +139,8 @@ export const MEDIA_FILE_EXTENSIONS = [
   "avi",
   "mpeg",
   "mpg",
+  "mid",
+  "midi",
   "mp3",
   "wav",
   "wave",

@@ -6212,7 +6212,7 @@ export const ja: ChromeDict = {
   "audiocfg.suno61": "よりクリアな歌声と緻密な曲構成のコントロール。",
   "audiocfg.suno61Wild": "多彩なアレンジと歌唱で曲のアイデアを探れます。",
   "audiocfg.maxMode": "Max モード",
-  "audiocfg.midiLabel": "MIDI",
+  "audiocfg.midiLabel": "MIDIファイル",
   "audiocfg.midiPersona": "生成する前に、音声ペルソナまたは参照 MIDI を削除してください。",
   "audiocfg.midiAddress": ".mid または .midi ファイルの HTTPS リンクを使用してください。",
   "audiocfg.midiLink": "MIDI の URL",

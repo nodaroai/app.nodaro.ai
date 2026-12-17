@@ -185,3 +185,23 @@ export type SunoMashupParams = Session & MusicVersion & {
   /** Preferred voice when it sings. Raises the chance; not guaranteed. */
   vocalGender?: "male" | "female"
 }
+
+/** One operation map for both immediate and waiting SDK requests. */
+type SunoOperations = {
+  "generate": SunoGenerateParams
+  "speech": SunoSpeechParams
+  "cover": SunoCoverParams
+  "extend": SunoExtendParams
+  "upload-extend": SunoUploadExtendParams
+  "replace-section": SunoReplaceSectionParams
+  "lyrics": SunoLyricsParams
+  "style-boost": SunoStyleBoostParams
+  "convert-wav": SunoConvertWavParams
+  "music-video": SunoMusicVideoParams
+  "separate": SunoSeparateParams
+  "voice": SunoVoiceParams
+  "add-vocals": SunoAddVocalsParams
+  "add-instrumental": SunoAddInstrumentalParams
+  "mashup": SunoMashupParams
+}
+export type SunoRequests = { [K in keyof SunoOperations as `suno-${K}`]: SunoOperations[K] }
