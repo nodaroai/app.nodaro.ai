@@ -1,7 +1,8 @@
 import { DEFAULT_SUNO_MODEL, SUNO_MASHUP_LYRICS_MAX, SUNO_TITLE_MAX } from "@nodaro/shared/models"
 import { storedVideoFields, storeVideoResult } from "../../lib/video-result-store.js"
 import { variantJobId } from "@nodaro/shared/workflow"
-import { sunoMashupCreditId } from "@nodaro/shared/credits"
+import { sunoMaxCostUsd } from "../../providers/kie/suno-max.js"
+import { sunoMashupCreditId, sunoMaxCreditId } from "@nodaro/shared/credits"
 import type { Job } from "bullmq"
 import { uploadToR2 } from "../../lib/storage.js"
 import { runPostProcessing } from "../../lib/post-processing-error.js"
@@ -149,10 +150,11 @@ async function finalizeSunoJob(
   const outputData = runFacts ? { ...tracksOutput, ...runFacts } : tracksOutput
   await setJobProgress(job, ctx.jobId, 100)
   if (!await shouldSaveJobResult(ctx.jobId)) return
+  const cost = providerCostUsd ?? sunoMaxCostUsd(job.name, job.data?.maxMode)
   if (!await markJobCompleted(ctx.jobId, {
     output_data: outputData,
     provider,
-    ...(provider === "kie" && providerCostUsd !== undefined ? { provider_cost: providerCostUsd } : {}),
+    ...(provider === "kie" && cost !== undefined ? { provider_cost: cost } : {}),
   })) return
   await commitJobCredits(ctx.usageLogId, ctx.jobId)
   console.log(`[worker] Job ${ctx.jobId} completed: ${outputData.audioUrl as string} (${outputData.trackCount as number} tracks)`)
@@ -231,6 +233,7 @@ async function admitRelayedSource(job: Job, ctx: JobContext, uploadUrl: string):
 }
 
 const handleSunoGenerate: HandlerFn = async function handleSunoGenerate(job, ctx) {
+  const maxMode = (job.data as { maxMode?: boolean }).maxMode === true
   const { prompt, model, lyrics, style, title, negativeStyle, vocalGender, styleWeight, weirdnessConstraint, audioWeight, customMode, instrumental, duration, personaId, personaModel } = job.data as {
     jobId: string; prompt: string; model?: SunoModel; lyrics?: string; style?: string; title?: string
     negativeStyle?: string; vocalGender?: string; styleWeight?: number; weirdnessConstraint?: number; audioWeight?: number
@@ -252,12 +255,13 @@ const handleSunoGenerate: HandlerFn = async function handleSunoGenerate(job, ctx
     job,
     ctx.jobId,
     { start: 5, cap: 45 },
-    () => sunoGenerate({ prompt: _prompt, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, styleWeight, weirdnessConstraint, audioWeight, customMode, instrumental, duration, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-generate") }),
+    () => sunoGenerate({ ...(maxMode ? { maxMode: true } : {}), prompt: _prompt, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, styleWeight, weirdnessConstraint, audioWeight, customMode, instrumental, duration, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-generate", maxMode) }),
   )
   await finalizeSunoJob(job, ctx, result, "Suno returned no tracks", "kie")
 }
 
 const handleSunoCover: HandlerFn = async function handleSunoCover(job, ctx) {
+  const maxMode = (job.data as { maxMode?: boolean }).maxMode === true
   const { prompt, uploadUrl, taskId, audioId, model, lyrics, style, title, negativeStyle, vocalGender, customMode, instrumental, personaId, personaModel } = job.data as {
     jobId: string; prompt: string; uploadUrl?: string; taskId?: string; audioId?: string; model?: SunoModel; lyrics?: string; style?: string; title?: string
     negativeStyle?: string; vocalGender?: string; customMode?: boolean; instrumental?: boolean
@@ -294,14 +298,14 @@ const handleSunoCover: HandlerFn = async function handleSunoCover(job, ctx) {
   // instead, in this same job and on the same hold. With no file to fall back
   // on, either case fails the job, which is refunded.
   if (byIds) {
-    const byIdParams = { ...byIds, prompt: _prompt, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, customMode, instrumental, personaId, personaModel }
+    const byIdParams = { ...(maxMode ? { maxMode: true } : {}), ...byIds, prompt: _prompt, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, customMode, instrumental, personaId, personaModel }
     if (sunoCoverByIdInput(byIdParams)) {
       try {
         const result = await withProgressRamp(
           job,
           ctx.jobId,
           { start: 5, cap: 45 },
-          () => sunoCoverById(byIdParams, { onTaskCreated: makeOnTaskCreated(ctx.jobId, providerKindForSunoMarket()), modelKey: sunoCreditType(model, "suno-cover") }),
+          () => sunoCoverById(byIdParams, { onTaskCreated: makeOnTaskCreated(ctx.jobId, providerKindForSunoMarket()), modelKey: sunoCreditType(model, "suno-cover", maxMode) }),
         )
         console.log(`[worker] suno-cover ${ctx.jobId} ran by id`)
         await finalizeSunoJob(job, ctx, result, "Suno cover returned no tracks", "kie", undefined, { coverLane: "id" })
@@ -329,13 +333,14 @@ const handleSunoCover: HandlerFn = async function handleSunoCover(job, ctx) {
     job,
     ctx.jobId,
     { start: 5, cap: 45 },
-    () => sunoCover({ prompt: _prompt, uploadUrl: resolvedUploadUrl, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, customMode, instrumental, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-cover") }),
+    () => sunoCover({ ...(maxMode ? { maxMode: true } : {}), prompt: _prompt, uploadUrl: resolvedUploadUrl, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, customMode, instrumental, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-cover", maxMode) }),
   )
   // A cover that was handed ids says which lane ran; a plain file cover's output is as it always was.
   await finalizeSunoJob(job, ctx, result, "Suno cover returned no tracks", "kie", undefined, byIds ? { coverLane: "file" } : undefined)
 }
 
 const handleSunoExtend: HandlerFn = async function handleSunoExtend(job, ctx) {
+  const maxMode = (job.data as { maxMode?: boolean }).maxMode === true
   const { audioId, defaultParamFlag, prompt, model, style, title, continueAt, negativeStyle, vocalGender, styleWeight, weirdnessConstraint, audioWeight, personaId, personaModel } = job.data as {
     jobId: string; audioId: string; defaultParamFlag?: boolean; prompt?: string; model?: SunoModel; style?: string; title?: string
     continueAt?: number; negativeStyle?: string; vocalGender?: string; styleWeight?: number; weirdnessConstraint?: number; audioWeight?: number
@@ -356,7 +361,7 @@ const handleSunoExtend: HandlerFn = async function handleSunoExtend(job, ctx) {
     job,
     ctx.jobId,
     { start: 5, cap: 45 },
-    () => sunoExtend({ audioId, defaultParamFlag, prompt: _prompt, model, style, title, continueAt, negativeStyle: _negativeStyle, vocalGender: _vocalGender, styleWeight, weirdnessConstraint, audioWeight, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-extend") }),
+    () => sunoExtend({ ...(maxMode ? { maxMode: true } : {}), audioId, defaultParamFlag, prompt: _prompt, model, style, title, continueAt, negativeStyle: _negativeStyle, vocalGender: _vocalGender, styleWeight, weirdnessConstraint, audioWeight, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-extend", maxMode) }),
   )
   await finalizeSunoJob(job, ctx, result, "Suno extend returned no tracks", "kie")
 }
@@ -440,6 +445,7 @@ const handleSunoMusicVideo: HandlerFn = async function handleSunoMusicVideo(job,
 
 /** What a Song Mashup job carries: the route's fields (an older job's `customMode` / `negativeStyle` are not sent). */
 interface SunoMashupJobData extends MashupRequestTexts {
+  readonly maxMode?: boolean
   jobId: string
   uploadUrlList: [string, string]
   model?: SunoModel
@@ -485,6 +491,7 @@ const handleSunoMashup: HandlerFn = async function handleSunoMashup(job, ctx) {
   const sources = await mashupSourcesFromRecords(data.uploadUrlList, ctx.jobUserId)
   const texts = mashupStyleAndTitle(data, sources)
   const relayed = {
+    ...(data.maxMode ? { maxMode: true } : {}),
     uploadUrlList: data.uploadUrlList,
     ...(data.model ? { model: data.model } : {}),
     ...texts,
@@ -504,8 +511,8 @@ const handleSunoMashup: HandlerFn = async function handleSunoMashup(job, ctx) {
     ctx,
     SUNO_MASHUP_EMPTY,
     // Egressed under the row the run was held under: its Vocals choice's.
-    () => sunoMashup(run, { onTaskCreated, modelKey: sunoMashupCreditId(vocals) }),
-    SUNO_MASHUP_PROVIDER_COST_USD + words.costUsd,
+    () => sunoMashup(run, { onTaskCreated, modelKey: sunoMashupCreditId(vocals, data.maxMode) }),
+    (sunoMaxCostUsd("suno-mashup", data.maxMode) ?? SUNO_MASHUP_PROVIDER_COST_USD) + words.costUsd,
     { mashupVocals: vocals, ...(words.from ? { mashupLyricsFrom: words.from } : {}) },
   )
 }
@@ -525,7 +532,7 @@ function policedMashupRun(
   lyrics: string | undefined,
   assembled: boolean,
 ): SunoMashupRun {
-  const base: SunoMashupRun = { uploadUrlList: data.uploadUrlList, model: data.model, ...texts }
+  const base: SunoMashupRun = { ...(data.maxMode ? { maxMode: true } : {}), uploadUrlList: data.uploadUrlList, model: data.model, ...texts }
   if (!lyrics) return base
   const police = (text: string) => applyPromptPolicies({ prompt: text, negativePrompt: "", kind: "audio", vocalGender: data.vocalGender })
   const first = police(lyrics)
@@ -539,8 +546,9 @@ function policedMashupRun(
 }
 
 const handleSunoReplaceSection: HandlerFn = async function handleSunoReplaceSection(job, ctx) {
-  const { taskId: sunoTaskId, audioId, infillStartS, infillEndS, prompt, tags, title, fullLyrics, negativeTags } = job.data as {
-    jobId: string; taskId: string; audioId: string; infillStartS: number; infillEndS: number; prompt: string; tags: string; title?: string
+  const maxMode = (job.data as { maxMode?: boolean }).maxMode === true
+  const { model, taskId: sunoTaskId, audioId, infillStartS, infillEndS, prompt, tags, title, fullLyrics, negativeTags } = job.data as {
+    model?: string; jobId: string; taskId: string; audioId: string; infillStartS: number; infillEndS: number; prompt: string; tags: string; title?: string
     fullLyrics?: string; negativeTags?: string
   }
   console.log(`[worker] suno-replace-section ${ctx.jobId} (audioId: ${audioId}, ${infillStartS}s-${infillEndS}s)`)
@@ -554,7 +562,7 @@ const handleSunoReplaceSection: HandlerFn = async function handleSunoReplaceSect
     job,
     ctx.jobId,
     { start: 5, cap: 45 },
-    () => sunoReplaceSection({ taskId: sunoTaskId, audioId, infillStartS, infillEndS, prompt, tags, ...texts, negativeTags }, { onTaskCreated, modelKey: "suno-replace-section" }),
+    () => sunoReplaceSection({ ...(model ? { model } : {}), ...(maxMode ? { maxMode: true } : {}), taskId: sunoTaskId, audioId, infillStartS, infillEndS, prompt, tags, ...texts, negativeTags }, { onTaskCreated, modelKey: sunoMaxCreditId("suno-replace-section", maxMode) }),
   )
   await finalizeSunoJob(job, ctx, result, "Suno replace-section returned no tracks", "kie")
 }
@@ -597,7 +605,7 @@ async function runSunoAddTrack(
   const run = policedAddTrackRun(data, source, jobType)
   const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForSunoMarket())
   const send = jobType === "suno-add-vocals" ? sunoAddVocals : sunoAddInstrumental
-  const result = await withProgressRamp(job, ctx.jobId, { start: 5, cap: 45 }, () => send(run, { onTaskCreated, modelKey: jobType }))
+  const result = await withProgressRamp(job, ctx.jobId, { start: 5, cap: 45 }, () => send(run, { onTaskCreated, modelKey: sunoMaxCreditId(jobType, data.maxMode) }))
   await finalizeSunoJob(job, ctx, result, emptyMessage, "kie")
 }
 
@@ -632,6 +640,7 @@ function policedAddTrackRun(
 ): SunoAddTrackRun {
   const policed = applyPromptPolicies({ prompt: data.prompt ?? "", negativePrompt: data.negativeTags ?? "", kind: "audio", vocalGender: data.vocalGender })
   const run: SunoAddTrackRun = {
+    ...(data.maxMode ? { maxMode: true } : {}),
     uploadUrl: source.uploadUrl,
     style: source.style,
     title: source.title ?? "",
@@ -697,6 +706,7 @@ const handleSunoConvertWav: HandlerFn = async function handleSunoConvertWav(job,
 }
 
 const handleSunoUploadExtend: HandlerFn = async function handleSunoUploadExtend(job, ctx) {
+  const maxMode = (job.data as { maxMode?: boolean }).maxMode === true
   const { uploadUrl, continueAt, defaultParamFlag, instrumental, model, style, title, negativeStyle, vocalGender } = job.data as {
     jobId: string; uploadUrl: string; continueAt: number; defaultParamFlag?: boolean; instrumental?: boolean; model?: SunoModel; style?: string; title?: string
     negativeStyle?: string; vocalGender?: string
@@ -722,7 +732,7 @@ const handleSunoUploadExtend: HandlerFn = async function handleSunoUploadExtend(
     job,
     ctx.jobId,
     { start: 5, cap: 45 },
-    () => sunoUploadExtend({ uploadUrl: resolvedUploadUrl, continueAt, defaultParamFlag, instrumental, model, style, title, negativeStyle, vocalGender }, { onTaskCreated, modelKey: "suno-upload-extend" }),
+    () => sunoUploadExtend({ ...(maxMode ? { maxMode: true } : {}), uploadUrl: resolvedUploadUrl, continueAt, defaultParamFlag, instrumental, model, style, title, negativeStyle, vocalGender }, { onTaskCreated, modelKey: sunoMaxCreditId("suno-upload-extend", maxMode) }),
   )
   await finalizeSunoJob(job, ctx, result, "Suno upload-extend returned no tracks", "kie")
 }

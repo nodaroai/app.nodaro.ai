@@ -6239,6 +6239,8 @@ export const he: ChromeDict = {
   "audiocfg.hintBlankRandomSeed": "השאירו ריק לסיד אקראי.",
   "audiocfg.hintLipSyncSpeaker": "סנכרון שפתיים של מי שמדבר בקליפ",
   "audiocfg.hintMoreSteps": "יותר צעדים = איכות גבוהה יותר, איטי יותר",
+  "audiocfg.maxCost": "איכות גבוהה יותר עולה יותר קרדיטים.",
+  "audiocfg.maxRequires": "יש לבחור V6 או V6.1. ביצירת מוזיקה נדרש גם מצב מותאם אישית.",
   "audiocfg.hintReplaceSection": "החלפת מקטע ברצועה קיימת. חברו מקור אודיו.",
   "audiocfg.hintReverseLoopReq": "לולאה הפוכה מחייבת שהלולאה תהיה פעילה",
   "audiocfg.hintSameSeed": "אותו סיד + אותם קלטים ← תוצאה כמעט זהה. ‎-1 = אקראי.",

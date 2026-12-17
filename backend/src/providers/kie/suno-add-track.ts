@@ -47,6 +47,7 @@ export const SUNO_ADD_INSTRUMENTAL_MARKET_MODEL = "ai-music-api/add-instrumental
 
 /** What the person may say about the layer, on either tool. */
 export interface SunoAddTrackDirection {
+  readonly maxMode?: boolean
   /** Add Vocals only: the lyrics, or the direction for the voice. */
   readonly prompt?: string
   readonly style?: string
@@ -131,6 +132,7 @@ function sharedInput(run: SunoAddTrackRun): Record<string, unknown> {
   return {
     upload_url: run.uploadUrl,
     model: run.model ?? DEFAULT_SUNO_MODEL,
+    ...(run.maxMode ? { max_mode: true } : {}),
     title: titleOf(run.title) ?? SUNO_ADD_TRACK_FALLBACK_TITLE,
     // Required by both schemas, and KIE refuses it empty.
     negative_tags: trimmed(run.negativeTags) ?? SUNO_ADD_TRACK_DEFAULT_NEGATIVE_TAGS,

@@ -18,7 +18,7 @@ import {
   SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, SUNO_MASHUP_VOCALS, SUNO_MASHUP_LINES_PER_TURN, sunoMashupVocalsRequested, sunoMashupLinesPerTurnOf,
   SUNO_SEPARATE_TYPES, SUNO_STEM_NAMES, DEFAULT_SUNO_STEM_NAME, sunoSeparateCreditId,
 } from "@nodaro/shared/models"
-import { sunoMashupCreditId } from "@nodaro/shared/credits"
+import { sunoMashupCreditId, sunoMaxProblem, sunoMaxCreditId } from "@nodaro/shared/credits"
 import {
   sunoStyleBoost,
   sunoVoiceValidate,
@@ -87,7 +87,7 @@ const sunoModelEnum = z.enum(SUNO_MODELS).optional().default(DEFAULT_SUNO_MODEL)
  */
 export function guardSunoCreditType(body: unknown, operation: string): string {
   const model = (body as Record<string, unknown> | undefined)?.model
-  return sunoCreditType(typeof model === "string" ? model : DEFAULT_SUNO_MODEL, operation)
+  return sunoCreditType(typeof model === "string" ? model : DEFAULT_SUNO_MODEL, operation, (body as { maxMode?: unknown } | undefined)?.maxMode)
 }
 
 /**
@@ -103,7 +103,7 @@ export function guardSunoMashupCreditId(body: unknown): string {
     vocals: b.vocals,
     instrumental: typeof b.instrumental === "boolean" ? b.instrumental : undefined,
     lyrics: typeof b.lyrics === "string" ? b.lyrics : undefined,
-  }))
+  }), b.maxMode)
 }
 
 const personaModelEnum = z.enum(["voice_persona", "style_persona"])
@@ -114,7 +114,15 @@ const personaModelEnum = z.enum(["voice_persona", "style_persona"])
 // and a programmatically-set prompt (agent / app run / FieldMapping) is trimmed
 // rather than 400'd. Do not put a per-version number in a schema — the schema
 // is built once at module load and cannot see `model`.
+function checkMax(generate = false) {
+  return (settings: { maxMode?: boolean; model?: string; customMode?: boolean }, ctx: z.RefinementCtx) => {
+    const message = sunoMaxProblem(settings, generate)
+    if (message) ctx.addIssue({ code: "custom", path: ["maxMode"], message })
+  }
+}
+
 const sunoGenerateBody = z.object({
+  maxMode: z.boolean().optional(),
   prompt: z.string().min(1).max(SUNO_HARD_CEILING),
   userPrompt: z.string().max(SUNO_HARD_CEILING).optional(),
   model: sunoModelEnum,
@@ -134,9 +142,10 @@ const sunoGenerateBody = z.object({
   personaId: z.string().min(1).max(200).optional(),
   personaModel: personaModelEnum.optional(),
   userId: z.string().uuid().optional(),
-})
+}).superRefine(checkMax(true))
 
 const sunoCoverBody = z.object({
+  maxMode: z.boolean().optional(),
   prompt: z.string().min(1).max(SUNO_HARD_CEILING),
   userPrompt: z.string().max(SUNO_HARD_CEILING).optional(),
   // The source: any audio by URL, or a Suno song of the caller's own by its
@@ -164,7 +173,7 @@ const sunoCoverBody = z.object({
   // worker right before the fetch. Optional until `content_rights_required` is
   // on; a direct file needs none.
   confirmationId: z.string().uuid().optional(),
-}).superRefine((body, ctx) => {
+}).superRefine(checkMax()).superRefine((body, ctx) => {
   if (!body.taskId !== !body.audioId) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: [body.taskId ? "audioId" : "taskId"], message: "Pass a Suno track's taskId and audioId together" })
   } else if (!body.uploadUrl && !body.taskId) {
@@ -173,6 +182,7 @@ const sunoCoverBody = z.object({
 })
 
 const sunoExtendBody = z.object({
+  maxMode: z.boolean().optional(),
   audioId: z.string().min(1),
   defaultParamFlag: z.boolean().optional().default(true),
   prompt: z.string().max(SUNO_HARD_CEILING).optional(),
@@ -189,7 +199,7 @@ const sunoExtendBody = z.object({
   personaId: z.string().min(1).max(200).optional(),
   personaModel: personaModelEnum.optional(),
   userId: z.string().uuid().optional(),
-})
+}).superRefine(checkMax())
 
 const sunoLyricsBody = z.object({
   prompt: z.string().min(1).max(1000),
@@ -241,6 +251,7 @@ const sunoMusicVideoBody = z.object({
  * no custom/simple switch and no field for styles to keep out.
  */
 const sunoMashupBody = z.object({
+  maxMode: z.boolean().optional(),
   uploadUrlList: z.tuple([safeUrlSchema, safeUrlSchema]),
   model: sunoModelEnum,
   customMode: z.boolean().optional(),
@@ -259,7 +270,7 @@ const sunoMashupBody = z.object({
   instrumental: z.boolean().optional(),
   lyrics: z.string().max(SUNO_MASHUP_LYRICS_MAX).optional(),
   userId: z.string().uuid().optional(),
-}).superRefine((b, ctx) => {
+}).superRefine(checkMax()).superRefine((b, ctx) => {
   const vocals = sunoMashupVocalsRequested(b)
   if (b.instrumental === true && vocals !== "music-only") {
     ctx.addIssue({ code: "custom", path: ["instrumental"], message: `instrumental: true is music only; vocals is "${vocals}"` })
@@ -273,6 +284,8 @@ const sunoMashupBody = z.object({
 })
 
 const sunoReplaceSectionBody = z.object({
+  model: z.enum(["V6", "V6_1"]).optional(),
+  maxMode: z.boolean().optional(),
   taskId: z.string().min(1),
   audioId: z.string().min(1),
   infillStartS: z.number().min(0),
@@ -284,7 +297,7 @@ const sunoReplaceSectionBody = z.object({
   fullLyrics: z.string().max(SUNO_HARD_CEILING).optional(),
   negativeTags: z.string().max(500).optional(),
   userId: z.string().uuid().optional(),
-}).refine(
+}).superRefine(checkMax()).refine(
   // KIE constrains the REPLACED INTERVAL (end − start) to 6-60s — not the end
   // timestamp itself (the old `.max(60)` on infillEndS wrongly rejected any
   // replacement past the first minute of a song).
@@ -345,6 +358,7 @@ const sunoVoiceGenerateBody = z.object({
 })
 
 const sunoUploadExtendBody = z.object({
+  maxMode: z.boolean().optional(),
   uploadUrl: safeUrlSchema,
   continueAt: z.number().min(0),
   defaultParamFlag: z.boolean().optional().default(false),
@@ -357,7 +371,7 @@ const sunoUploadExtendBody = z.object({
   userId: z.string().uuid().optional(),
   // As on the cover: the confirmation a SOCIAL link as the source is imported under.
   confirmationId: z.string().uuid().optional(),
-})
+}).superRefine(checkMax())
 
 /**
  * A social link as the source is an import of the link (the worker downloads
@@ -482,12 +496,13 @@ export async function sunoRoutes(app: FastifyInstance) {
         return sendInternalError(reply, req, error, "Failed to create job")
       }
 
-      const creditType = sunoCreditType(model, "suno-generate")
+      const creditType = sunoCreditType(model, "suno-generate", parsed.data.maxMode)
       const reservation = await reserveCreditsForJob(req, reply, job.id, creditType)
       if (reply.sent) return
       const usageLogId = reservation?.usageLogId
 
       await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("suno-generate", {
+        ...(parsed.data.maxMode ? { maxMode: true } : {}),
         jobId: job.id,
         prompt,
         model,
@@ -579,12 +594,13 @@ export async function sunoRoutes(app: FastifyInstance) {
         return sendInternalError(reply, req, error, "Failed to create job")
       }
 
-      const creditType = sunoCreditType(model, "suno-cover")
+      const creditType = sunoCreditType(model, "suno-cover", parsed.data.maxMode)
       const reservation = await reserveCreditsForJob(req, reply, job.id, creditType)
       if (reply.sent) return
       const usageLogId = reservation?.usageLogId
 
       await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("suno-cover", {
+        ...(parsed.data.maxMode ? { maxMode: true } : {}),
         jobId: job.id,
         // A link as the source is an import of the link: the confirmation, the
         // way in (and the connected app), for the worker's gate (`importRightsOf`).
@@ -666,12 +682,13 @@ export async function sunoRoutes(app: FastifyInstance) {
         return sendInternalError(reply, req, error, "Failed to create job")
       }
 
-      const creditType = sunoCreditType(model, "suno-extend")
+      const creditType = sunoCreditType(model, "suno-extend", parsed.data.maxMode)
       const reservation = await reserveCreditsForJob(req, reply, job.id, creditType)
       if (reply.sent) return
       const usageLogId = reservation?.usageLogId
 
       await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("suno-extend", {
+        ...(parsed.data.maxMode ? { maxMode: true } : {}),
         jobId: job.id,
         audioId,
         defaultParamFlag,
@@ -927,11 +944,12 @@ export async function sunoRoutes(app: FastifyInstance) {
         return sendInternalError(reply, req, error, "Failed to create job")
       }
 
-      const reservation = await reserveCreditsForJob(req, reply, job.id, sunoMashupCreditId(vocals))
+      const reservation = await reserveCreditsForJob(req, reply, job.id, sunoMashupCreditId(vocals, parsed.data.maxMode))
       if (reply.sent) return
       const usageLogId = reservation?.usageLogId
 
       await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("suno-mashup", {
+        ...(parsed.data.maxMode ? { maxMode: true } : {}),
         jobId: job.id,
         uploadUrlList,
         model,
@@ -953,7 +971,7 @@ export async function sunoRoutes(app: FastifyInstance) {
   app.post(
     "/v1/suno/replace-section",
     {
-      preHandler: creditGuard(() => "suno-replace-section"),
+      preHandler: creditGuard((req) => guardSunoCreditType(req.body, "suno-replace-section")),
     },
     async (req, reply) => {
       const parsed = sunoReplaceSectionBody.safeParse(req.body)
@@ -994,11 +1012,13 @@ export async function sunoRoutes(app: FastifyInstance) {
         return sendInternalError(reply, req, error, "Failed to create job")
       }
 
-      const reservation = await reserveCreditsForJob(req, reply, job.id, "suno-replace-section")
+      const reservation = await reserveCreditsForJob(req, reply, job.id, sunoMaxCreditId("suno-replace-section", parsed.data.maxMode))
       if (reply.sent) return
       const usageLogId = reservation?.usageLogId
 
       await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("suno-replace-section", {
+        ...(parsed.data.model ? { model: parsed.data.model } : {}),
+        ...(parsed.data.maxMode ? { maxMode: true } : {}),
         jobId: job.id,
         taskId,
         audioId,
@@ -1173,7 +1193,7 @@ export async function sunoRoutes(app: FastifyInstance) {
   app.post(
     "/v1/suno/upload-extend",
     {
-      preHandler: creditGuard(() => "suno-upload-extend", { runModel: jobRunModel("suno-upload-extend") }),
+      preHandler: creditGuard((req) => guardSunoCreditType(req.body, "suno-upload-extend"), { runModel: jobRunModel("suno-upload-extend") }),
     },
     async (req, reply) => {
       const parsed = sunoUploadExtendBody.safeParse(req.body)
@@ -1216,11 +1236,12 @@ export async function sunoRoutes(app: FastifyInstance) {
         return sendInternalError(reply, req, error, "Failed to create job")
       }
 
-      const reservation = await reserveCreditsForJob(req, reply, job.id, "suno-upload-extend")
+      const reservation = await reserveCreditsForJob(req, reply, job.id, sunoMaxCreditId("suno-upload-extend", parsed.data.maxMode))
       if (reply.sent) return
       const usageLogId = reservation?.usageLogId
 
       await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("suno-upload-extend", {
+        ...(parsed.data.maxMode ? { maxMode: true } : {}),
         jobId: job.id,
         uploadUrl,
         continueAt,

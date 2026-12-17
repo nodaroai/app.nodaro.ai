@@ -59,6 +59,7 @@ export { sunoCreditType } from "@nodaro/shared/credits"
 export type SunoPersonaModel = "voice_persona" | "style_persona"
 
 export interface SunoGenerateParams {
+  maxMode?: boolean
   /** Song description (simple mode) or ignored when custom lyrics provided */
   prompt: string
   /** Suno model version */
@@ -96,6 +97,7 @@ export interface SunoGenerateParams {
 }
 
 export interface SunoCoverParams {
+  maxMode?: boolean
   /** Song description / prompt */
   prompt: string
   /** URL of source audio file (max 8 min, V4_5ALL max 1 min) */
@@ -123,6 +125,7 @@ export interface SunoCoverParams {
 }
 
 export interface SunoExtendParams {
+  maxMode?: boolean
   /** Suno audio ID of the track to extend */
   audioId: string
   /** Whether to use default parameters (default true) */
@@ -212,6 +215,8 @@ export interface SunoMusicVideoResult {
 }
 
 export interface SunoReplaceSectionParams {
+  model?: string
+  maxMode?: boolean
   /** Suno task ID of the original track */
   taskId: string
   /** Suno audio ID of the track */
@@ -258,6 +263,7 @@ export interface SunoConvertWavResult {
 }
 
 export interface SunoUploadExtendParams {
+  maxMode?: boolean
   /** URL of uploaded audio to extend from */
   uploadUrl: string
   /** Timestamp (in seconds) to continue from */
@@ -656,6 +662,7 @@ export async function sunoGenerate(
   const body: Record<string, unknown> = {
     prompt: sungLyrics || params.prompt,
     model,
+    ...(params.maxMode ? { maxMode: true } : {}),
     customMode,
     instrumental,
     callBackUrl: "https://callback.placeholder",
@@ -717,6 +724,7 @@ export async function sunoCover(
     // "uploadUrl cannot be null" (spec §11.3).
     uploadUrl: params.uploadUrl,
     model,
+    ...(params.maxMode ? { maxMode: true } : {}),
     customMode: params.customMode ?? false,
     instrumental: params.instrumental ?? false,
     callBackUrl: "https://callback.placeholder",
@@ -779,6 +787,7 @@ export async function sunoExtend(
     audioId: params.audioId,
     defaultParamFlag: hasContinueAt ? (params.defaultParamFlag ?? true) : false,
     model,
+    ...(params.maxMode ? { maxMode: true } : {}),
     callBackUrl: "https://callback.placeholder",
   }
 
@@ -1252,7 +1261,9 @@ export async function sunoReplaceSection(
   reconcileOpts?: ReconcileOpts,
 ): Promise<SunoTaskResult> {
   const body: Record<string, unknown> = {
+    ...(params.maxMode ? { maxMode: true } : {}),
     taskId: params.taskId,
+    ...(params.model ? { model: params.model } : {}),
     audioId: params.audioId,
     // The current KIE spec names these camelCase (infillStartS/infillEndS);
     // the snake_case twins are what this client historically sent and KIE
@@ -1543,6 +1554,7 @@ export async function sunoUploadExtend(
     defaultParamFlag: hasContinueAt ? (params.defaultParamFlag ?? false) : false,
     instrumental: params.instrumental ?? false,
     model,
+    ...(params.maxMode ? { maxMode: true } : {}),
     callBackUrl: "https://callback.placeholder",
   }
 

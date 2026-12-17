@@ -134,7 +134,7 @@ function SunoGenerateNodeComponent({ id, data, selected }: NodeProps) {
   // fallback: a hardcoded rate rots (these two were pre-redenomination 13/7 for
   // a 30-credit call), and useModelCredits' default 0 simply hides the badge
   // until the fetch resolves (RunNodeButton gates on credits > 0).
-  const credits = useModelCredits(sunoCreditType(nodeData.model, "suno-generate"))
+  const credits = useModelCredits(sunoCreditType(nodeData.model, "suno-generate", nodeData.maxMode))
 
   function handleDeleteResult(indexToDelete: number) {
     updateNodeData(id, computeDeleteResultUpdates(results, activeIndex, indexToDelete, "generatedAudioUrl"))

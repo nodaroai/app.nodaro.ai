@@ -101,3 +101,7 @@ Each button is hidden when its field is wired from another node. (Title has no A
 - The Instrumental toggle is useful for creating backing tracks that can later receive vocals via Suno Add Vocals.
 - When using Custom Mode, all advanced parameters (style weight, weirdness, audio weight) become active.
 - Connect a Suno Lyrics node upstream to auto-generate lyrics before song creation.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-generate:max -->. Turn on Custom Mode first.

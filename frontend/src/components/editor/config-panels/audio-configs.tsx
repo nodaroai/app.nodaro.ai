@@ -92,7 +92,7 @@ import type {
 } from "@/types/nodes"
 import { VOICE_CHANGER_MODELS, DEFAULT_VOICE_CHANGER_MODEL, REPLICATE_LIP_SYNC_PROVIDERS, retiredLipSyncProviderName, FAL_LIP_SYNC_PROVIDERS, VIDEO_INPUT_LIP_SYNC_PROVIDERS, SEEDANCE_LIP_SYNC_PROVIDERS, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, lipSyncTakesLever, SUNO_ADD_TRACK_MODELS, DEFAULT_SUNO_MODEL, sunoModelHonoursDuration, SUNO_HARD_CEILING, SUNO_TITLE_MAX, getMaxSunoPromptChars, getMaxSunoStyleChars, getMaxTtsChars, DEFAULT_TEXT_TO_AUDIO_PROVIDER, DEFAULT_TTS_PROVIDER, TTS_OUTPUT_FORMATS, dialogueProviderOf, getDialogueCapabilities, dialogueMaxSpeakers, dialogueVoicesForModel, SUNO_SEPARATE_TYPES, SUNO_STEM_NAMES, DEFAULT_SUNO_STEM_NAME, SUNO_SEPARATE_STEM_FIELDS, SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, sunoMashupVocalsOf, sunoMashupVocalsRefusal, sunoMashupLinesPerTurnOf, type SunoSeparateType, type SunoStemName } from "@nodaro/shared/models"
 import { AUDIO_FX_PRESETS, AUDIO_FX_REVERB_PRESETS, type AudioFxPreset } from "@nodaro/shared/media"
-import { lipSyncFifteenSecondCreditId, sunoCreditType, sunoMashupCreditId } from "@nodaro/shared/credits"
+import { lipSyncFifteenSecondCreditId, sunoCreditType, sunoMashupCreditId, sunoMaxProblem } from "@nodaro/shared/credits"
 import { MashupAdvancedSettings, MashupVocalsChoice } from "./suno-mashup-vocals"
 import { getEffectiveSunoCustomMode } from "@nodaro/prompts/assembly"
 import { dialogueTextBeforeCap } from "@nodaro/prompts/prompt-fields"
@@ -525,6 +525,27 @@ export function SunoVoiceConfig({ data }: ConfigProps<SunoVoiceData>) {
   )
 }
 
+function SunoMaxSwitch({ data, customMode, onChange }: {
+  data: { model?: string; maxMode?: boolean }
+  customMode?: boolean
+  onChange: (active: boolean) => void
+}) {
+  const t = useT()
+  const id = useId()
+  const blocked = !!sunoMaxProblem({ model: data.model, maxMode: true, customMode }, customMode !== undefined)
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium">Max Mode</label>
+        <Switch id={id} checked={data.maxMode === true} disabled={blocked && !data.maxMode} onCheckedChange={onChange} aria-describedby={id + "-hint"} />
+      </div>
+      <p id={id + "-hint"} className="text-xs text-muted-foreground">
+        {blocked ? t("audiocfg.maxRequires") : t("audiocfg.maxCost")}
+      </p>
+    </div>
+  )
+}
+
 export function SunoGenerateConfig({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<SunoGenerateData> & { nodeId?: string }) {
   const t = useT()
   const offeredSunoModels = useOfferedModels(SUNO_MODELS, { nodeType: "suno-generate", field: "model" }, data.model || DEFAULT_SUNO_MODEL)
@@ -594,11 +615,12 @@ export function SunoGenerateConfig({ data, onUpdate, sources, fieldMappings, onM
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-generate")} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-generate", data.maxMode)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
+      <SunoMaxSwitch data={data} customMode={getEffectiveSunoCustomMode(data)} onChange={(maxMode) => onUpdate({ maxMode })} />
       <ModelDescriptionHint modelId={data.model} />
       {/* KIE honours `duration` in custom mode on the V6 family only — the
           shared predicate is the single source of truth for that. */}
@@ -728,11 +750,12 @@ export function SunoCoverConfig({ data, onUpdate, sources, fieldMappings, onMapF
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-cover")} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-cover", data.maxMode)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
+      <SunoMaxSwitch data={data} onChange={(maxMode) => onUpdate({ maxMode })} />
       <ModelDescriptionHint modelId={data.model} />
       <MappableField field="title" label={t("audiocfg.titleOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <Input value={data.title ?? ""} maxLength={SUNO_TITLE_MAX} onChange={(e) => onUpdate({ title: e.target.value })} placeholder={t("audiocfg.phCoverTitle")} />
@@ -863,11 +886,12 @@ export function SunoExtendConfig({ data, onUpdate, sources, fieldMappings, onMap
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-extend")} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-extend", data.maxMode)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
+      <SunoMaxSwitch data={data} onChange={(maxMode) => onUpdate({ maxMode })} />
       <ModelDescriptionHint modelId={data.model} />
       <MappableField field="title" label={t("audiocfg.titleOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <Input value={data.title ?? ""} maxLength={SUNO_TITLE_MAX} onChange={(e) => onUpdate({ title: e.target.value })} placeholder={t("audiocfg.phExtendedTitle")} />
@@ -1384,13 +1408,14 @@ export function SunoMashupConfig({ data, onUpdate, sources, fieldMappings, onMap
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoMashupCreditId(vocals)} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoMashupCreditId(vocals, data.maxMode)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
+      <SunoMaxSwitch data={data} onChange={(maxMode) => onUpdate({ maxMode })} />
       <ModelDescriptionHint modelId={data.model} />
-      <MashupVocalsChoice value={vocals} unknown={vocalsUnknown} onChange={(v) => onUpdate({ vocals: v })} />
+      <MashupVocalsChoice maxMode={data.maxMode} value={vocals} unknown={vocalsUnknown} onChange={(v) => onUpdate({ vocals: v })} />
       {vocals === "lyrics" && (
         <MappableField field="lyrics" label={t("audiocfg.fieldLyrics")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
           <>
@@ -1460,6 +1485,7 @@ export function SunoReplaceSectionConfig({ data, onUpdate, sources, fieldMapping
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">{t("audiocfg.hintReplaceSection")}</p>
+      <SunoMaxSwitch data={data} onChange={(maxMode) => onUpdate({ maxMode })} />
       <SunoIdFields taskId={data.taskId} audioId={data.audioId} inherited={inherited} onUpdate={onUpdate} />
       <MappableField field="infillStartS" label={t("audiocfg.startTime")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <Input type="number" min={0} step={1} value={data.infillStartS ?? ""} onChange={(e) => onUpdate({ infillStartS: e.target.value === "" ? undefined : parseFloat(e.target.value) })} placeholder="0" />
@@ -1579,11 +1605,12 @@ export function SunoAddInstrumentalConfig({ data, onUpdate, sources, fieldMappin
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-add-instrumental")} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-add-instrumental", data.maxMode)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
+      <SunoMaxSwitch data={data} onChange={(maxMode) => onUpdate({ maxMode })} />
       <ModelDescriptionHint modelId={data.model} />
       <SunoAddTrackFields data={data} onUpdate={onUpdate} withPrompt={false} nodeRefs={nodeRefs} refMap={refMap} variableDisplayMode={variableDisplayMode} />
     </div>
@@ -1606,11 +1633,12 @@ export function SunoAddVocalsConfig({ data, onUpdate, sources, fieldMappings, on
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-add-vocals")} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-add-vocals", data.maxMode)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
+      <SunoMaxSwitch data={data} onChange={(maxMode) => onUpdate({ maxMode })} />
       <ModelDescriptionHint modelId={data.model} />
       <SunoAddTrackFields data={data} onUpdate={onUpdate} withPrompt={true} nodeRefs={nodeRefs} refMap={refMap} variableDisplayMode={variableDisplayMode} />
     </div>
@@ -1652,11 +1680,12 @@ export function SunoUploadExtendConfig({ data, onUpdate, sources, fieldMappings,
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-upload-extend")} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-upload-extend", data.maxMode)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
+      <SunoMaxSwitch data={data} onChange={(maxMode) => onUpdate({ maxMode })} />
       <ModelDescriptionHint modelId={data.model} />
       <MappableField field="prompt" label={t("audiocfg.promptOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} labelAction={<span className="inline-flex items-center gap-0.5">
         <PromptFieldModeToggle mode={promptFieldMode.mode} onToggle={promptFieldMode.toggle} />

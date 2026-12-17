@@ -50,3 +50,7 @@ Suno will not extend a recording it recognises as **commercially released**. The
 - The Prompt field is optional but recommended -- without it, the AI relies entirely on the source audio to determine continuation.
 - Style, Negative Style, and Vocal Gender are only used when **Use my settings** is on.
 - Connect any audio-producing node upstream (Upload Audio, Text to Speech, Generate Music, Audio Isolation, etc.).
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-upload-extend:max -->.

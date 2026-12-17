@@ -49,3 +49,7 @@ Suno Extend takes a previously generated Suno track (identified by its Audio ID)
 - To extend audio from non-Suno sources, use the Suno Upload Extend node instead.
 - The Extension Prompt's max length is per-version (5000 for V6.1 / V6 / V4.5+ / V5, 3000 for V4); longer input is truncated rather than rejected.
 - Style Weight, Weirdness, and Audio Weight are only used when **Use my settings** is on; turn it off to let Suno apply its own defaults instead.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-extend:max -->.

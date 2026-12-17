@@ -1,7 +1,7 @@
 ---
 node_type: suno-replace-section
-generated_at: 2026-11-30T19:42:26.225Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Replace Section
@@ -25,6 +25,8 @@ generated_from: 9dca9b9df6
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `maxMode?: boolean`
+- `model?: "V6" | "V6_1"`
 - `taskId?: string`
 - `audioId?: string`
 - `fullLyrics?: string`
@@ -41,6 +43,7 @@ generated_from: 9dca9b9df6
 ```json
 {
   "label": "Suno Replace Section",
+  "model": "V6_1",
   "infillStartS": 0,
   "infillEndS": 30,
   "prompt": "",
@@ -59,6 +62,7 @@ generated_from: 9dca9b9df6
 **MCP tool:** `suno_replace_section`
 
 **Input parameters:**
+- `max_mode`
 - `audio_asset_id`
 - `infill_start_s`
 - `infill_end_s`
@@ -86,6 +90,7 @@ generated_from: 9dca9b9df6
   },
   "data": {
     "label": "Suno Replace Section",
+    "model": "V6_1",
     "infillStartS": 0,
     "infillEndS": 30,
     "prompt": "",

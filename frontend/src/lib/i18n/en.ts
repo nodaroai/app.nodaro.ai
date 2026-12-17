@@ -6270,6 +6270,8 @@ export const en = {
   "audiocfg.hintBlankRandomSeed": "Leave blank for a random seed.",
   "audiocfg.hintLipSyncSpeaker": "Lip-sync whoever is speaking in the clip",
   "audiocfg.hintMoreSteps": "More steps = higher quality, slower",
+  "audiocfg.maxCost": "Higher quality costs more credits.",
+  "audiocfg.maxRequires": "Choose V6 or V6.1. Create Music also requires Custom Mode.",
   "audiocfg.hintReplaceSection": "Replace a section of an existing track. Connect an audio source.",
   "audiocfg.hintReverseLoopReq": "Reverse loop requires looping to be on",
   "audiocfg.hintSameSeed": "Same seed + inputs → near-identical result. -1 = random.",

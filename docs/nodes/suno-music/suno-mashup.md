@@ -55,15 +55,15 @@ Suno will not mash up a recording it recognises as **commercially released**. Th
 
 A run is priced by its Vocals choice, for both takes. Lines per turn does not change the price.
 
-| Vocals | Credits per run |
-|--------|-----------------|
-| Both songs' words | 72 credits<!-- credits: suno-mashup --> |
-| Song 1's words | 66 credits<!-- credits: suno-mashup:song1 --> |
-| Song 2's words | 66 credits<!-- credits: suno-mashup:song2 --> |
-| Music only | 60 credits<!-- credits: suno-mashup:music-only --> |
-| My own lyrics | 60 credits<!-- credits: suno-mashup:lyrics --> |
+| Vocals | Standard | Max Mode |
+|--------|-----------------| ---: |
+| Both songs' words | 72 credits<!-- credits: suno-mashup --> | 105 credits<!-- credits: suno-mashup:max --> |
+| Song 1's words | 66 credits<!-- credits: suno-mashup:song1 --> | 99 credits<!-- credits: suno-mashup:song1:max --> |
+| Song 2's words | 66 credits<!-- credits: suno-mashup:song2 --> | 99 credits<!-- credits: suno-mashup:song2:max --> |
+| Music only | 60 credits<!-- credits: suno-mashup:music-only --> | 93 credits<!-- credits: suno-mashup:music-only:max --> |
+| My own lyrics | 60 credits<!-- credits: suno-mashup:lyrics --> | 93 credits<!-- credits: suno-mashup:lyrics:max --> |
 
-A request that sends no Vocals choice runs as **Both songs' words** and is charged 72 credits<!-- credits: suno-mashup -->. Reading the songs' words is included in the price. A run that stops before it starts (one song missing, or the chosen song has no singing) is not charged.
+A standard request that sends no Vocals choice runs as **Both songs' words** and is charged 72 credits<!-- credits: suno-mashup -->. Reading the songs' words is included in the price. A run that stops before it starts (one song missing, or the chosen song has no singing) is not charged.
 
 ## API and MCP
 
@@ -91,3 +91,7 @@ A request that sends no Vocals choice runs as **Both songs' words** and is charg
 - This is the only Suno node that needs exactly two audio inputs (`audio1` and `audio2`).
 - A song made on Nodaro is read from what was kept with it, so it needs no listening step.
 - To sing words written by another node (Suno Lyrics, Generate Text), choose **My own lyrics** and wire the text into the **Lyrics** input.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. See the table above for the price of each Vocals choice.

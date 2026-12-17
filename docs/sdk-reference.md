@@ -1468,6 +1468,11 @@ it, stored on the job and never sent to the model) and `count` / `models`
 (see [`runBatchAndWait()`](#runbatchandwaittype-params-opts)). A job's
 `session_id` shows on `jobs.get()` / `jobs.list()`.
 
+For Suno Generate, Cover, Extend, Upload Extend, Add Vocals, Add Instrumental,
+Mashup and Replace Section, `maxMode: true` selects a higher-priced run on an
+active V6 or V6.1 model. Generate also requires `customMode: true`. Omit
+`maxMode` for standard pricing.
+
 `client.nodes.run("suno-mashup", params)` takes `SunoMashupParams`: the two
 songs (`uploadUrlList`) and `vocals` — `"songs"` (default, both songs' own
 words), `"song1"` / `"song2"` (one song's words), `"music-only"` or

@@ -6207,6 +6207,8 @@ export const ja: ChromeDict = {
   "audiocfg.hintBlankRandomSeed": "ランダムなシードにするには空欄のままにしてください。",
   "audiocfg.hintLipSyncSpeaker": "クリップ内で話している人物にリップシンクします",
   "audiocfg.hintMoreSteps": "ステップ数が多いほど高品質になりますが、時間がかかります",
+  "audiocfg.maxCost": "高音質には追加のクレジットが必要です。",
+  "audiocfg.maxRequires": "V6 または V6.1 を選択してください。音楽作成にはカスタムモードも必要です。",
   "audiocfg.hintReplaceSection": "既存のトラックの一部を置き換えます。オーディオソースを接続してください。",
   "audiocfg.hintReverseLoopReq": "リバースループを使うには、ループをオンにする必要があります",
   "audiocfg.hintSameSeed": "シードと入力が同じなら、ほぼ同じ結果になります。-1 = ランダム。",

@@ -82,6 +82,7 @@ export interface AssembleSunoResult {
   weirdnessConstraint?: number
   audioWeight?: number
   customMode: boolean
+  maxMode?: boolean
   instrumental: boolean
   model?: string
   /**
@@ -150,6 +151,7 @@ export function assembleSunoInput(input: AssembleSunoInput): AssembleSunoResult 
     audioWeight: data.audioWeight as number | undefined,
     duration: data.duration as number | undefined,
     customMode,
+    ...(data.maxMode === true ? { maxMode: true } : {}),
     instrumental: (data.instrumental as boolean | undefined) ?? false,
     ...(input.persona ?? {}),
   }
