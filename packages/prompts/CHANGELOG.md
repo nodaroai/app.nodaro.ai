@@ -1,5 +1,37 @@
 # @nodaro/prompts
 
+## 1.66.0
+
+### Minor Changes
+
+- d1de349: Add Kling 4.5 Preview video generation and draft finalization to the model catalog, prompt choices and client.
+- a793bdf: A deployment's own picker picture may carry a short clip. On a deployment that shows its own pictures (`catalogs.images: "own"`), a picker option it gave a clip for carries `imageClipUrl` on the REST replies (`GET /v1/catalogs`, `GET /v1/picker-catalogs/{nodeType}`): an absolute https address of the clip (`.mp4`, `.webm`, `.mov` or `.m4v`) on its media host, to play over `imageUrl` (looping, muted, only while on screen, with the picture shown until the clip plays and whenever it cannot). The MCP tool leaves it out, as it leaves out `imageLargeUrl`. Every other option, and every option on any other deployment, is exactly as before.
+
+  - `@nodaro/shared`: `ProjectedCatalogOption.imageClipUrl`.
+  - `@nodaro/prompts`: `PickerOwnPicture.clipUrl` (`@nodaro/prompts/picker-art`), carried as `PickerOptionImage.clipUrl` when a srcset is asked for (`srcSet: true`, like `largeUrl`) and projected as `imageClipUrl`.
+  - `@nodaro/sdk`: `ProjectedCatalogOption.imageClipUrl` (`client.catalogs.list()`) and `PickerOption.imageClipUrl` (`client.pickerCatalogs.get()`).
+
+- eb323bd: Add PixVerse V7 video generation with text, first-frame and multimodal Fusion inputs.
+- 3b1e03c: Support optional Max Mode for Suno music requests and resolve the corresponding credit identifiers.
+- 2e71df6: Support one MIDI reference in compatible Simple Mode music requests and workflow fields.
+
+### Patch Changes
+
+- cb9b3ec: Add Suno V6.1 and V6.1 Wild music models and prompt guidance. Calls without a model still use V6 for music.
+- Updated dependencies [d2e05ee]
+- Updated dependencies [f83785d]
+- Updated dependencies [d1de349]
+- Updated dependencies [ed77e7e]
+- Updated dependencies [a793bdf]
+- Updated dependencies [eb323bd]
+- Updated dependencies [8dfbdaa]
+- Updated dependencies [cb9b3ec]
+- Updated dependencies [3b1e03c]
+- Updated dependencies [2e71df6]
+- Updated dependencies [2a00289]
+- Updated dependencies [f83785d]
+  - @nodaro/shared@3.91.0
+
 ## 1.65.1
 
 ### Patch Changes

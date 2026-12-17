@@ -1,5 +1,28 @@
 # @nodaro/cli
 
+## 1.58.3
+
+### Patch Changes
+
+- Show MIDI, Max Mode and speech examples in the existing nodes run help.
+- Updated dependencies [d2e05ee]
+- Updated dependencies [f83785d]
+- Updated dependencies [f83785d]
+- Updated dependencies [d1de349]
+- Updated dependencies [ed77e7e]
+- Updated dependencies [a793bdf]
+- Updated dependencies [eb323bd]
+- Updated dependencies [8dfbdaa]
+- Updated dependencies [cb9b3ec]
+- Updated dependencies [3b1e03c]
+- Updated dependencies [2e71df6]
+- Updated dependencies
+- Updated dependencies [2a00289]
+- Updated dependencies [f83785d]
+  - @nodaro/shared@3.91.0
+  - @nodaro/sdk@2.95.0
+  - @nodaro/prompts@1.66.0
+
 ## 1.58.2
 
 ### Patch Changes
