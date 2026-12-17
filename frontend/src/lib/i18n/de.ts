@@ -5624,6 +5624,7 @@ export const de: ChromeDict = {
   "vidcfg.generateAudioPricing": "Audio erstellen (beeinflusst den Preis)",
   "vidcfg.generateAudioDefaultOn": "Audio erstellen (standardmäßig an)",
   "vidcfg.seedanceDraft": "Entwurf (480p)",
+  "vidcfg.klingPreviewDraftHelp": "Prompt und festes Format für 4–45 s wählen. Innerhalb von 7 Tagen einmal mit Kling 4.5 Preview HD fertigstellen.",
   "vidcfg.seedanceDraftHelp": "Ein Entwurf kostet so viel wie eine Ausführung in 480p. Wenn dir ein Take gefällt, finalisiere ihn mit „Video hochskalieren“ → Seedance 2.5 HD (aus Entwurf), um denselben Take in 1080p zu erhalten. Erst einen Entwurf zu machen lohnt sich, sobald eine direkte Ausführung in 1080p 2 oder mehr Versuche bräuchte. Entwürfe werden etwa 7 Tage aufbewahrt.",
   "vidcfg.seedanceDraftResolutionLocked": "Entwürfe werden in 480p gerendert. Schalte „Entwurf“ aus, um eine andere Auflösung zu wählen.",
   "vidcfg.seedanceDraftOff": "Volles Rendering",

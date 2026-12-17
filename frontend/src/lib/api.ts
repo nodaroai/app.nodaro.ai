@@ -11978,7 +11978,7 @@ export type SeedancePlannedDraftRequest = Pick<
  * run's own error code.
  */
 export async function estimateSeedanceHdCredits(
-  draft: { readonly taskId?: string; readonly sourceJobId?: string; readonly plannedDraft?: SeedancePlannedDraftRequest } = {},
+  draft: { readonly minimumProvider?: "kling-4-5-preview-hd"; readonly taskId?: string; readonly sourceJobId?: string; readonly plannedDraft?: SeedancePlannedDraftRequest } = {},
 ): Promise<{ credits: number; minimum: boolean }> {
   const result = await apiJson<{ data: { credits: number; minimum: boolean } }>("/v1/credits/seedance-hd-estimate", {
     body: { ...draft },

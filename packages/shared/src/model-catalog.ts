@@ -3069,6 +3069,41 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "kling-4-hdr:5s:4k", credits: 180, note: "HDR add-on, 5s at 4K" },
     ],
   },
+  "kling-4-5-preview": {
+    id: "kling-4-5-preview",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "Kuaishou",
+    maker: "kuaishou",
+    label: "Kling 4.5 Preview",
+    series: "Kling",
+    description: "Generate 3–45 seconds with sound from text or a start frame, optionally with an end frame. A draft can be finalized once at 1080p where available.",
+    useCases: ["narrative", "high-res"],
+    features: ["audio", "end-frame"],
+    aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "auto"],
+    durations: Array.from({ length: 43 }, (_, i) => i + 3),
+    defaultDuration: 5,
+    resolutions: ["480p", "1080p"],
+    defaultResolution: "1080p",
+    noSeed: true,
+    pricing: [
+      { identifier: "kling-4-5-preview", credits: 450, note: "5s 1080p" },
+      { identifier: "kling-4-5-preview:4s:480p", credits: 90, note: "4s 480p" },
+      { identifier: "kling-4-5-preview:45s:1080p", credits: 3990, note: "45s 1080p" },
+    ],
+  },
+  "kling-4-5-preview-hd": {
+    id: "kling-4-5-preview-hd",
+    kind: "video",
+    modes: ["video-upscale"] as const,
+    family: "Kuaishou",
+    maker: "kuaishou",
+    label: "Kling 4.5 Preview HD (from draft)",
+    series: "Kling",
+    description: "Render your Kling 4.5 Preview draft at 1080p once within seven days.",
+    useCases: ["upscale", "high-res"],
+    pricing: [{ identifier: "kling-4-5-preview-hd", credits: 450, note: "5s 1080p" }],
+  },
   // Kling 4.0 Flash — ONE id over KIE's two Flash endpoints, picked by what is
   // wired (backend kie/kling4.ts): a start frame alone runs on
   // docs.kie.ai/market/kling/v4-flash-keyframe-to-video, where it is the exact
@@ -7049,7 +7084,8 @@ export function normalizeVideoRequestParams(
   // to the credit identifier and the provider wire. Handing back the caller's
   // `1080` or `[]` verbatim would break that promise at exactly the sites that
   // must agree on one value.
-  const aspect = readOptionToken(input.aspectRatio)
+  const rawAspect = readOptionToken(input.aspectRatio)
+  const aspect = modelId === "kling-4-5-preview" && /^(auto|adaptive)$/i.test(rawAspect ?? "") ? "auto" : rawAspect
   const requestedRes = readOptionToken(input.resolution)
   // Seedance Draft renders at 480p only (the provider rejects anything else),
   // so a draft is PRICED and SENT at 480p whatever resolution came with it — an
@@ -7062,7 +7098,7 @@ export function normalizeVideoRequestParams(
   if (draft && requestedRes !== undefined && requestedRes.toLowerCase() !== SEEDANCE_DRAFT_RESOLUTION) {
     out.adjustments.push({
       field: "resolution", from: requestedRes, to: SEEDANCE_DRAFT_RESOLUTION,
-      reason: `A Seedance draft renders at ${SEEDANCE_DRAFT_RESOLUTION} only — using "${SEEDANCE_DRAFT_RESOLUTION}" instead of "${requestedRes}". Finalize the draft to get the same take at 1080p.`,
+      reason: `A draft renders at ${SEEDANCE_DRAFT_RESOLUTION} only — using "${SEEDANCE_DRAFT_RESOLUTION}" instead of "${requestedRes}". Finalize the draft to get the same take at 1080p.`,
     })
   }
   if (!m) return out

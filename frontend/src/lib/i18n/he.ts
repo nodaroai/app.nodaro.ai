@@ -5748,6 +5748,7 @@ export const he: ChromeDict = {
   "vidcfg.generateAudioPricing": "יצירת אודיו (משפיע על התמחור)",
   "vidcfg.generateAudioDefaultOn": "יצירת אודיו (פעיל כברירת מחדל)",
   "vidcfg.seedanceDraft": "טיוטה (480p)",
+  "vidcfg.klingPreviewDraftHelp": "יש לבחור יחס קבוע ופרומפט ל־4–45 שניות. ניתן לסיים פעם אחת ב־Kling 4.5 Preview HD תוך 7 ימים.",
   "vidcfg.seedanceDraftHelp": "טיוטה עולה כמו הרצה ב־480p. כשטייק מוצא חן בעיניכם, השלימו אותו ברכיב \"הגדלת וידאו\" ← Seedance 2.5 HD (מטיוטה) כדי לקבל את אותו טייק ב־1080p. כדאי להתחיל בטיוטה כשהרצה ישירה ב־1080p הייתה דורשת 2 ניסיונות או יותר. טיוטות נשמרות כ־7 ימים.",
   "vidcfg.seedanceDraftResolutionLocked": "טיוטות מרונדרות ב־480p. כבו את מצב הטיוטה כדי לבחור רזולוציה אחרת.",
   "vidcfg.seedanceDraftOff": "רינדור מלא",

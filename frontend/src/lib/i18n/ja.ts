@@ -5728,6 +5728,7 @@ export const ja: ChromeDict = {
   "vidcfg.generateAudioPricing": "オーディオを生成（料金に影響）",
   "vidcfg.generateAudioDefaultOn": "オーディオを生成（デフォルトでオン）",
   "vidcfg.seedanceDraft": "ドラフト（480p）",
+  "vidcfg.klingPreviewDraftHelp": "4〜45秒でプロンプトと固定比率を指定します。7日以内にKling 4.5 Preview HDで1回仕上げられます。",
   "vidcfg.seedanceDraftHelp": "ドラフトの料金は 480p の実行と同じです。気に入ったテイクは、動画のアップスケール → Seedance 2.5 HD（ドラフトから）で仕上げると、同じテイクを 1080p で得られます。直接 1080p で 2 回以上試すことになるなら、先にドラフトを作るほうが得です。ドラフトの保持期間は約 7 日です。",
   "vidcfg.seedanceDraftResolutionLocked": "ドラフトは 480p でレンダリングされます。別の解像度を選ぶにはドラフトをオフにしてください。",
   "vidcfg.seedanceDraftOff": "フルレンダリング",

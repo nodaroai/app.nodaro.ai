@@ -5778,6 +5778,7 @@ export const en = {
   "vidcfg.generateAudioPricing": "Generate Audio (affects pricing)",
   "vidcfg.generateAudioDefaultOn": "Generate Audio (default on)",
   "vidcfg.seedanceDraft": "Draft (480p)",
+  "vidcfg.klingPreviewDraftHelp": "Use a prompt and fixed ratio for 4–45s. Finalize once with Kling 4.5 Preview HD within 7 days.",
   "vidcfg.seedanceDraftHelp": "A draft costs the same as a 480p run. When you like a take, finalize it with Upscale Video → Seedance 2.5 HD (from draft) to get the same take at 1080p. Drafting first pays off once a direct 1080p run would take 2 or more tries. Drafts are kept about 7 days.",
   "vidcfg.seedanceDraftResolutionLocked": "Drafts render at 480p. Turn Draft off to pick another resolution.",
   "vidcfg.seedanceDraftOff": "Full render",

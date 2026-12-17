@@ -86,7 +86,8 @@ import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
 import { isSendDefault, takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
-import { happywanSendCostUsd, measuredReferenceSec, sendOutputSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
+import { kling45Request } from "./kling45.js"
+import { kling45CostUsd, happywanSendCostUsd, measuredReferenceSec, sendOutputSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
@@ -663,11 +664,11 @@ const JPEG_PNG_WEBP = new Set(["jpeg", "png", "webp"])
 // Motion-transfer always goes through this check; I2V only for kling-3.0 and wan-i2v.
 // Kling 4.0 Flash takes the same treatment as Kling 4.0: its schemas state no
 // image format, so it is held to its family's rule rather than probed.
-const JPEG_PNG_ONLY_PROVIDERS = new Set(["kling-3.0", "kling-4", "kling-4-keyframes", "kling-4-flash"])
+const JPEG_PNG_ONLY_PROVIDERS = new Set(["kling-3.0", "kling-4", "kling-4-keyframes", "kling-4-flash", "kling-4-5-preview"])
 
 // Of those, the ones that get a WebP as a PNG rather than a JPEG: a WebP is
 // already lossy, so a PNG adds no further loss and keeps its transparency.
-const WEBP_AS_PNG_PROVIDERS = new Set(["kling-4", "kling-4-keyframes", "kling-4-flash"])
+const WEBP_AS_PNG_PROVIDERS = new Set(["kling-4", "kling-4-keyframes", "kling-4-flash", "kling-4-5-preview"])
 
 // Max image file size (10 MB per KIE docs, applies to all models)
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -1962,6 +1963,34 @@ async function runViduQ4(
   return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
+async function runKling45(
+  model: string, prompt: string, durationSec: number | undefined, aspectRatio: string | undefined,
+  start: string | undefined, end: string | undefined, options: ProviderOptions | undefined, reconcileOpts: ReconcileOpts | undefined,
+): Promise<ProviderResult> {
+  const modelKey = "kling-4-5-preview"
+  const frame = (url: string | undefined, inputLabel: string) => url && ensureImageForProvider(url, modelKey, {
+    context: "Video generation", maxDimension: 2048, minDimension: 300, minAspectRatio: 0.4, maxAspectRatio: 2.5, inputLabel,
+  })
+  const [firstFrameUrl, lastFrameUrl] = await Promise.all([frame(start, "first frame"), frame(end, "last frame")])
+  const { body, routed, requiresRoute } = kling45Request({
+    prompt, durationSec, aspectRatio, firstFrameUrl, lastFrameUrl,
+    resolution: options?.resolution, draft: options?.draft, generateAudio: options?.generateAudio ?? options?.sound,
+  })
+  warnIfRouteContextMissing(modelKey, reconcileOpts)
+  const route = await takeRoute({ provider: modelKey, taskModel: model, body, reconcileOpts, routedBody: async () => routed })
+  if ("result" in route) return route.result
+  if (requiresRoute) throw createSanitizedError("Draft or silent generation is unavailable for this request", "Video generation")
+  const sendBody = { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, model, sendBody))
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
+    model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
+  )
+  const url = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
+  if (!url) throw createSanitizedError("Kling 4.5 Preview returned no video", "Video generation")
+  return { url, ...kieRecordedCost(rawRecordInfo, kling45CostUsd(body), "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+}
+
 /**
  * Kling 4.0 — every id (`kling-4` reference-to-video, `kling-4-keyframes`
  * keyframe-to-video, `kling-4-flash` over Flash's two endpoints). The body is
@@ -3027,6 +3056,7 @@ export class KieVideoProvider
     // integer duration, Kling's own material names. Frames are passed RAW: the
     // runner normalizes every image after the build. MUST stay above the
     // generic createTask path.
+    if (provider === "kling-4-5-preview") return runKling45(modelConfig.model, effectivePrompt ?? "", duration, options?.aspectRatio, imageUrl, endFrameUrl, options, reconcileOpts)
     if (isKling4RunnerProvider(provider)) {
       return runKling4(
         modelConfig,
@@ -3542,6 +3572,7 @@ export class KieVideoProvider
     // Kling 4.0 — both endpoints run image-less (reference-to-video with no
     // materials, or with references alone; keyframe-to-video with in-between
     // frames alone or none). Same bespoke runner as the i2v path.
+    if (provider === "kling-4-5-preview") return runKling45(modelConfig.model, effectivePrompt ?? "", duration, aspectRatio ?? options?.aspectRatio, undefined, undefined, options, reconcileOpts)
     if (isKling4RunnerProvider(provider)) {
       return runKling4(
         modelConfig,

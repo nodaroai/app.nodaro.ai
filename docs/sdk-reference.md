@@ -4073,6 +4073,8 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > `resolution`) it is a `400` before anything is reserved. The downloaded clip
 > keeps HDR; editing nodes produce SDR. See
 > [Kling 4.0](nodes/ai-video/generate-video.md#kling-40-references-characters-and-keyframes).
+> **Kling 4.5 Preview** (`kling-4-5-preview`) accepts 3–45 whole seconds, 480p or 1080p and an optional end frame with a start frame. Where offered, set `draft: true` and finalize the result with `provider: "kling-4-5-preview-hd"` and `sourceJobId`. See [draft requirements](nodes/ai-video/generate-video.md#kling-45-preview).
+
 > **Kling 4.0 Flash** (`kling-4-flash`) takes an `imageUrl` alone as the exact
 > opening frame; anything else (a prompt alone, `referenceImageUrls` ≤ 10,
 > `referenceVideoUrls` ≤ 5 at 2–20 s together, `characterReferences` ≤ 7, or a

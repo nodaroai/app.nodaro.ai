@@ -149,6 +149,12 @@ describe("POST /v1/credits/seedance-hd-estimate", () => {
     expect(res.body).not.toContain("connection reset")
   })
 
+  it("prices the minimum for a Kling draft separately from Seedance", async () => {
+    const res = await post({ minimumProvider: "kling-4-5-preview-hd" })
+    const prices = Array.from({ length: 42 }, (_, i) => STATIC_CREDIT_COSTS[`kling-4-5-preview-hd:${i + 4}s`]!)
+    expect(res.json()).toEqual({ data: { credits: Math.min(...prices), minimum: true } })
+  })
+
   it("with no draft named, answers the lowest price any draft can finalize for — without resolving", async () => {
     const res = await post({})
     expect(res.statusCode).toBe(200)

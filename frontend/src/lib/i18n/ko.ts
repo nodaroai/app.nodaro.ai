@@ -5624,6 +5624,7 @@ export const ko: ChromeDict = {
   "vidcfg.generateAudioPricing": "오디오 생성(요금에 영향)",
   "vidcfg.generateAudioDefaultOn": "오디오 생성(기본적으로 켜짐)",
   "vidcfg.seedanceDraft": "초안(480p)",
+  "vidcfg.klingPreviewDraftHelp": "4~45초, 프롬프트와 고정 화면비가 필요합니다. 7일 이내에 Kling 4.5 Preview HD로 한 번 완성할 수 있습니다.",
   "vidcfg.seedanceDraftHelp": "초안 비용은 480p 실행과 같습니다. 마음에 드는 테이크는 동영상 업스케일 → Seedance 2.5 HD(초안에서)로 완성하면 같은 테이크를 1080p로 받을 수 있습니다. 바로 1080p로 2번 이상 시도해야 한다면 초안부터 만드는 편이 이득입니다. 초안은 약 7일간 보관됩니다.",
   "vidcfg.seedanceDraftResolutionLocked": "초안은 480p로 렌더링됩니다. 다른 해상도를 고르려면 초안을 끄세요.",
   "vidcfg.seedanceDraftOff": "전체 렌더링",

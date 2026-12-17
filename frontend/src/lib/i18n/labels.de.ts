@@ -734,6 +734,7 @@ const MODEL_DESCRIPTIONS_DE: Record<string, string> = {
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30 s, 1080p, Ton im selben Durchgang, Start-/End-Frame oder Bild-/Video-/Audio-Referenzen",
   "Kuaishou Kling 4.0, 3–30s, 720p/1080p, native audio, image/video/character/voice refs": "Kuaishou Kling 4.0, 3–30 s, 720p/1080p, natives Audio, Bild-/Video-/Figuren-/Stimm-Referenzen",
   "Kuaishou Kling 4.0, 3–30s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0, 3–30 s, Start-, bis zu 8 Zwischen- und Endframes, natives Audio",
+  "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame": "Kling 4.5 Preview, 3–45s, 480p/1080p, Ton, Text oder Startbild mit optionalem Endbild",
   "Kuaishou Kling 4.0 Flash, 3–20s, 720p, native audio, start frame or image/video/character refs, voice per character": "Kuaishou Kling 4.0 Flash, 3–20 s, 720p, natives Audio, Startframe oder Bild-/Video-/Figuren-Referenzen, Stimme pro Figur",
   "PixVerse, 1–15s, 360p–1080p, optional native audio, text or an exact first frame": "PixVerse, 1–15 s, 360p–1080p, optional natives Audio, Text oder ein exakter erster Frame",
   "PixVerse, 1–15s, 360p–1080p, 8 aspect ratios, optional native audio": "PixVerse, 1–15 s, 360p–1080p, 8 Seitenverhältnisse, optional natives Audio",

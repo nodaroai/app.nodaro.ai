@@ -558,7 +558,9 @@ export interface GenerateVideoParams extends StructuredReferenceParams, Referenc
    *  bound in the prompt as the opening frame. Default `"auto"`, which picks per
    *  model. Ignored by models that take no reference images. */
   frameDelivery?: "auto" | "frame" | "reference"
-  /** Seedance Draft (`seedance-2-5` only; ignored elsewhere): render a 480p
+  /** Kling 4.5 Preview where offered: use a prompt, fixed ratio and 4–45 seconds.
+   *  Finalize once within seven days with `kling-4-5-preview-hd`.
+   *  Seedance Draft (`seedance-2-5`): render a 480p
    *  DRAFT — it costs the same as a 480p run and any `resolution` is replaced
    *  by 480p. Finalize the take you like with `nodes.run("video-upscale",
    *  { provider: "seedance-2-5-hd", sourceJobId })`: the same take, frame for
@@ -641,7 +643,9 @@ export interface TextToVideoParams extends StructuredReferenceParams, ReferenceC
   direction?: DirectionFields
   /** WHO is in the shot as picker-catalog ids ({@link Subject}), folded ahead of the direction clauses. */
   subject?: Subject
-  /** Seedance Draft (`seedance-2-5` only; ignored elsewhere): render a 480p
+  /** Kling 4.5 Preview where offered: use a prompt, fixed ratio and 4–45 seconds.
+   *  Finalize once within seven days with `kling-4-5-preview-hd`.
+   *  Seedance Draft (`seedance-2-5`): render a 480p
    *  DRAFT — it costs the same as a 480p run and any `resolution` is replaced
    *  by 480p. Finalize the take you like with `nodes.run("video-upscale",
    *  { provider: "seedance-2-5-hd", sourceJobId })`: the same take, frame for
@@ -681,6 +685,7 @@ export interface TextToVideoParams extends StructuredReferenceParams, ReferenceC
  *   video_too_long` past the run's size limit, `400 video_unreadable`, and
  *   `503 provider_unavailable` on an install with no fal key.
  * - `veo-1080p` / `veo-4k`: re-render a VEO generation by its `taskId`.
+ * - `kling-4-5-preview-hd`: render your draft at 1080p once within seven days.
  * - `seedance-2-5-hd`: finalize a Seedance 2.5 DRAFT (a `draft: true` run) —
  *   the same take re-rendered at 1080p at the draft's own length. Name the
  *   draft by `sourceJobId` (its job id) or `taskId` (its providerTaskId). The
@@ -716,7 +721,7 @@ export interface TextToVideoParams extends StructuredReferenceParams, ReferenceC
  * Any other route field passes through.
  */
 export interface VideoUpscaleParams extends GenerationSessionParams {
-  provider?: "topaz" | "topaz-rhea" | "veo-1080p" | "veo-4k" | "seedance-2-5-hd" | "nodaro-video-upscale"
+  provider?: "topaz" | "topaz-rhea" | "veo-1080p" | "veo-4k" | "kling-4-5-preview-hd" | "seedance-2-5-hd" | "nodaro-video-upscale"
   videoUrl?: string
   /** topaz, topaz-rhea: the frame's short side (720p / 1080p / 4k; "2k" is a 400);
    *  nodaro-video-upscale: transparent 720p / 1080p / 2k / 4k, sharp 1080p / 2k / 4k. Default "1080p". */
@@ -1152,7 +1157,7 @@ export class NodesResource {
   /** With a Video Remake engine as the `provider`: Video Remake's own quote (`reserve` its hold,
    *  `expected` its expected charge), with a `quote_only_provider` warning. */
   quote(type: "video-to-video", params: VideoToVideoParams | VideoToVideoRemakeParams): Promise<NodeQuote>
-  /** A Seedance 2.5 draft's 1080p finalize (`seedance-2-5-hd`) is priced from
+  /** A Seedance 2.5 or Kling 4.5 Preview draft’s 1080p finalize is priced from
    *  the draft itself, including the clips it was made with. */
   quote(type: "video-upscale", params: VideoUpscaleParams): Promise<NodeQuote>
   /** Every edit model. `nodaro-image-upscale` is priced by its output's size:

@@ -20,7 +20,7 @@ const videos = Object.values(MODEL_CATALOG as Record<string, ModelCatalogEntry>)
 
 describe("free-credit video limits — blocked models", () => {
   it("every Kling model but Kling 4.0 Flash, and Seedance 2.5 (and its HD finalizer and extend, not its Flash tier), is refused, whatever the settings", () => {
-    const blocked = videos.filter((e) => (e.series === "Kling" && e.id !== "kling-4-flash") || e.id === "seedance-2-5" || (e.id.startsWith("seedance-2-5-") && e.id !== "seedance-2-5-flash"))
+    const blocked = videos.filter((e) => (e.series === "Kling" && e.id !== "kling-4-flash" && e.id !== "kling-4-5-preview" && e.id !== "kling-4-5-preview-hd") || e.id === "seedance-2-5" || (e.id.startsWith("seedance-2-5-") && e.id !== "seedance-2-5-flash"))
     // The catalog's own Kling series: generation, motion transfer and lip-sync.
     expect(blocked.map((e) => e.id)).toEqual(expect.arrayContaining(["kling", "kling-3.0", "kling-3-omni", "kling-3.0-motion", "kling-avatar", "seedance-2-5", "seedance-2-5-hd", "seedance-2-5-extend", "seedance-2-5-flash-extend"]))
     for (const e of blocked) {
@@ -34,7 +34,7 @@ describe("free-credit video limits — blocked models", () => {
   })
 
   it("the open list is exactly Kling 4.0 Flash and Seedance 2.5 Flash", () => {
-    expect(FREE_OPEN_VIDEO_MODELS).toEqual(["kling-4-flash", "seedance-2-5-flash"])
+    expect(FREE_OPEN_VIDEO_MODELS).toEqual(["kling-4-flash", "seedance-2-5-flash", "kling-4-5-preview"])
   })
 
   it("Seedance 2.5 Flash is open (decided 2026-11-16) while Seedance 2.5, its HD finalizer and its extend stay locked", () => {
@@ -88,7 +88,7 @@ describe("free-credit video limits — blocked models", () => {
     expect(freeVideoRefusal({ provider: "magi-2", resolution: "1080p" }, ON)).not.toBeNull()
   })
 
-  it("Kling 4.0 Flash is the one open Kling model (decided 2026-11-11), and only it", () => {
+  it("Kling 4.0 Flash remains open by exact id", () => {
     expect(freeVideoModelRefusal("kling-4-flash", ON)).toBeNull()
     for (const id of ["kling-4", "kling-4-keyframes", "kling-3.0", "kling"]) {
       expect(freeVideoModelRefusal(id, ON), id).not.toBeNull()
@@ -327,4 +327,13 @@ describe("free-credit video limits — only video lanes are judged", () => {
     expect(gen?.extend).toBeUndefined()
     expect(freeVideoRefusal(gen!, { enabled: true, maxSeconds: 10 })).toBeNull()
   })
+})
+
+it.each(["text-to-video", "image-to-video"])("opens only short 480p Kling Preview generation on %s", job => {
+  const provider = "kling-4-5-preview"
+  const request = (duration: number, resolution: string) => freeVideoRequestForJob(job, provider, { provider, duration, resolution })!
+  for (const duration of [3, 4]) expect(freeVideoRefusal(request(duration, "480p"), ON)).toBeNull()
+  expect(freeVideoRefusal(request(5, "480p"), ON)).not.toBeNull()
+  expect(freeVideoRefusal(request(4, "1080p"), ON)).not.toBeNull()
+  expect(freeVideoModelRefusal("kling-4-5-preview-hd", ON)).not.toBeNull()
 })

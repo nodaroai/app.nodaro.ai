@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  */
 
 type Row = {
+  created_at?: string
   id: string
   user_id: string | null
   status: string | null
@@ -154,6 +155,14 @@ describe("resolveSeedanceDraftFinalize — refusals", () => {
       // A route that routes per model: the plan names the draft's own route reference.
       setPluginServices({ alternateRoutes: { ...v1, prices: () => [] } })
       expect(await resolveSeedanceDraftFinalize({ userId: USER, taskId: "alt:route-task-1" })).toMatchObject({ ok: true, draftTaskId: "alt:route-task-1" })
+      const preview = draftRow({ created_at: new Date().toISOString(), provider_kind: "alternate-route", provider_task_id: "alt:preview" }, { provider: "kling-4-5-preview", duration: 45 })
+      db.rows = [preview]
+      const request = { userId: USER, sourceJobId: DRAFT_ID, finalizeProvider: "kling-4-5-preview-hd" }
+      expect(await resolveSeedanceDraftFinalize(request)).toMatchObject({ ok: true, outputSec: 45, creditId: "kling-4-5-preview-hd:45s" })
+      expect(await resolveSeedanceDraftFinalize({ ...request, finalizeProvider: "seedance-2-5-hd" })).toMatchObject({ ok: false, code: "draft_model_mismatch" })
+      expect(await resolveSeedanceDraftFinalize({ ...request, userId: "other" })).toMatchObject({ ok: false, status: 403 })
+      db.rows = [{ ...preview, created_at: new Date(Date.now() - 7 * 86400000).toISOString() }]
+      expect(await resolveSeedanceDraftFinalize(request)).toMatchObject({ ok: false, code: "draft_not_finalizable" })
       // A route claim with no reference saved is never a draft to finalize.
       db.rows = [draftRow({ provider_kind: "alternate-route", provider_task_id: "alt:claimed" })]
       expect(await resolveSeedanceDraftFinalize({ userId: USER, sourceJobId: DRAFT_ID })).toMatchObject({ ok: false, code: "draft_not_finalizable" })

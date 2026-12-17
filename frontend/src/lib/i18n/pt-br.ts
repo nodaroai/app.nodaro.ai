@@ -5624,6 +5624,7 @@ export const ptBR: ChromeDict = {
   "vidcfg.generateAudioPricing": "Gerar áudio (afeta o preço)",
   "vidcfg.generateAudioDefaultOn": "Gerar áudio (ativado por padrão)",
   "vidcfg.seedanceDraft": "Rascunho (480p)",
+  "vidcfg.klingPreviewDraftHelp": "Use um prompt e proporção fixa para 4–45 s. Finalize uma vez com Kling 4.5 Preview HD em 7 dias.",
   "vidcfg.seedanceDraftHelp": "Um rascunho custa o mesmo que uma execução em 480p. Quando gostar de uma tomada, finalize-a em Aumentar resolução de vídeo → Seedance 2.5 HD (a partir do rascunho) para ter a mesma tomada em 1080p. Fazer o rascunho antes compensa quando uma execução direta em 1080p levaria 2 tentativas ou mais. Os rascunhos ficam guardados por cerca de 7 dias.",
   "vidcfg.seedanceDraftResolutionLocked": "Rascunhos são renderizados em 480p. Desative o Rascunho para escolher outra resolução.",
   "vidcfg.seedanceDraftOff": "Renderização completa",

@@ -311,7 +311,7 @@ import {
   replicaModels,
   isSeedanceDraftCapable,
   SEEDANCE_DRAFT_RESOLUTION,
-  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  isDraftFinalizeProvider,
   MODEL_CATALOG,
   hasFeature,
   IMAGE_MODEL_ROLE_DEFAULTS,
@@ -6665,10 +6665,10 @@ function executeNodeCore(
     // Seedance 2.5 HD re-renders a Seedance 2.5 DRAFT by its task id; the server
     // checks the draft (owner, model, draft flag, completed) and prices it by
     // the draft's own length.
-    if (provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER) {
+    if (isDraftFinalizeProvider(provider)) {
       const kieTaskId = resolveUpstreamKieTaskId(node.id, vuData as unknown as Record<string, unknown>);
       if (!kieTaskId) {
-        toast.error(nodeRunError(vuData.label, "nodeRun.seedanceDraftFinalizeOnlyWorksOn"));
+        toast.error(nodeRunError(vuData.label, provider === "kling-4-5-preview-hd" ? "vidcfg.klingPreviewDraftHelp" : "nodeRun.seedanceDraftFinalizeOnlyWorksOn"));
         return Promise.reject(new Error("No kieTaskId"));
       }
       setUserPromptTemplate(undefined);

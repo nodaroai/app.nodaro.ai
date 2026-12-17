@@ -5624,6 +5624,7 @@ export const es: ChromeDict = {
   "vidcfg.generateAudioPricing": "Generar audio (afecta al precio)",
   "vidcfg.generateAudioDefaultOn": "Generar audio (activado por defecto)",
   "vidcfg.seedanceDraft": "Borrador (480p)",
+  "vidcfg.klingPreviewDraftHelp": "Usa un prompt y una proporción fija para 4–45 s. Finaliza una vez con Kling 4.5 Preview HD en 7 días.",
   "vidcfg.seedanceDraftHelp": "Un borrador cuesta lo mismo que una ejecución en 480p. Cuando te guste una toma, finalízala con el nodo «Escalar video» → Seedance 2.5 HD (desde borrador) para obtener la misma toma en 1080p. Hacer primero el borrador compensa cuando una ejecución directa en 1080p requeriría 2 intentos o más. Los borradores se conservan unos 7 días.",
   "vidcfg.seedanceDraftResolutionLocked": "Los borradores se renderizan en 480p. Desactiva Borrador para elegir otra resolución.",
   "vidcfg.seedanceDraftOff": "Renderizado completo",

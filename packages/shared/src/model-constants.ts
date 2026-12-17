@@ -388,6 +388,7 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   "kling-4-extend": KLING_4_PROMPT_MAX - KLING_4_EXTEND_PROMPT_OVERHEAD,
   // Kling 4.0 Flash — 8000 chars on both endpoints
   // (docs.kie.ai/market/kling/v4-flash-reference-to-video and /v4-flash-keyframe-to-video).
+  "kling-4-5-preview": 30000,
   "kling-4-flash": 8000,
   // PixVerse V6 Max — 1-5000 chars on both endpoints
   // (docs.kie.ai/market/pixverse/v6-max-text-to-video and /v6-max-image-to-video).
@@ -1267,6 +1268,7 @@ export const IMAGE_TO_VIDEO_PROVIDERS = [
   "kling-4-keyframes",
   // Kling 4.0 Flash — one id over KIE's two Flash endpoints (picked by what is
   // wired); both run with no image, so it is listed in both arrays too.
+  "kling-4-5-preview",
   "kling-4-flash",
   // PixVerse V6 Max — one id over KIE's image-to-video and text-to-video
   // endpoints (picked by whether a start frame is wired), so it is listed in
@@ -1328,6 +1330,7 @@ export const TEXT_TO_VIDEO_PROVIDERS = [
   // no materials, keyframe-to-video with no frame).
   "kling-4",
   "kling-4-keyframes",
+  "kling-4-5-preview",
   "kling-4-flash",
   // PixVerse V6 Max — a real text-to-video endpoint runs an image-less request.
   "pixverse-v6-max",
@@ -1438,6 +1441,8 @@ export const RETIRED_VIDEO_PROVIDERS: Readonly<Record<string, string>> = {
 
 /** A retired video model id becomes the id it runs as; any other value passes through unchanged. Own properties only. */
 export function canonicalVideoProvider<T>(provider: T): T | string {
+  // The image spelling is accepted on input. Both lanes share one picker and price ladder.
+  if (provider === "kling-4-5-preview-i2i") return "kling-4-5-preview"
   return typeof provider === "string" && Object.hasOwn(RETIRED_VIDEO_PROVIDERS, provider)
     ? RETIRED_VIDEO_PROVIDERS[provider]!
     : provider
@@ -1773,6 +1778,7 @@ export const VIDEO_UPSCALE_PROVIDERS = [
   "veo-4k",
   // Seedance 2.5 Draft finalize: re-renders a Seedance 2.5 DRAFT (by its task
   // id) as the same take at 1080p. See seedance-draft.ts.
+  "kling-4-5-preview-hd",
   "seedance-2-5-hd",
   // Nodaro Video Upscale: any clip up to 60 s / 50 MB into a 1080p, 2K or 4K
   // box, priced per second. Offered only where the deployment serves it (see
@@ -2698,6 +2704,7 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   "kling-4-keyframes",
   // Kling 4.0 Flash — per-second billing at 720p, the same rate on both
   // endpoints, plus a reference-video rate (VIDEO_REF_RATE_PROVIDERS).
+  "kling-4-5-preview",
   "kling-4-flash",
   // LTX 2.5 — per-second billing at each resolution, the same rate on both
   // endpoints and at every frame rate.
@@ -4413,6 +4420,7 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   "kling-4-keyframes": ["720p", "1080p", "4k"],
   // Kling 4.0 Flash — 720p only (both schemas), one rate on both endpoints,
   // plus a `-ref` rate for a run with a reference video (VIDEO_REF_RATE_PROVIDERS).
+  "kling-4-5-preview": ["480p", "1080p"],
   "kling-4-flash": ["720p"],
   // Gemini Omni Flash 1.2 — per-second billing at four resolution rates.
   // Ascending; the billed default (720p) is declared in PRICING_DEFAULT_RESOLUTION.
@@ -5030,6 +5038,7 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   "kling-4": { mode: "ambient", alwaysOn: true, defaultOn: true },
   "kling-4-keyframes": { mode: "ambient", alwaysOn: true, defaultOn: true },
   // Kling 4.0 Flash — the same: native audio on both endpoints, no lever.
+  "kling-4-5-preview": { mode: "ambient", field: "generateAudio", defaultOn: true },
   "kling-4-flash": { mode: "ambient", alwaysOn: true, defaultOn: true },
   // PixVerse V6 Max — a boolean `generate_audio_switch` lever on both
   // endpoints. Cost-affecting: the with-audio rows bill at a higher per-second
@@ -5259,6 +5268,7 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   "kling-4": "duration+resolution+ref",
   "kling-4-keyframes": "duration+resolution",
   // Kling 4.0 Flash — per-second at 720p, plus the reference-video rate.
+  "kling-4-5-preview": "duration+resolution",
   "kling-4-flash": "duration+resolution+ref",
   // Gemini Omni Flash 1.2 — per-second at four resolution rates; a video edit
   // bills the same rates over the source clip.
@@ -5643,6 +5653,7 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   "kling-4": "720p",
   "kling-4-keyframes": "720p",
   // Kling 4.0 Flash — 720p is its only tier.
+  "kling-4-5-preview": "1080p",
   "kling-4-flash": "720p",
   // Gemini Omni Flash 1.2 — KIE renders 720p when `resolution` is omitted, and
   // the runner sends 720p for anything off its list.
@@ -5850,6 +5861,7 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "magi-2": MAGI_2_DURATION_TIERS,
   "kling-4": KLING_4_DURATION_TIERS,
   "kling-4-keyframes": KLING_4_DURATION_TIERS,
+  "kling-4-5-preview": Array.from({ length: 43 }, (_, i) => ({ maxSeconds: i + 3, suffix: `${i + 3}s` })),
   "kling-4-flash": KLING_4_FLASH_DURATION_TIERS,
   "pixverse-v6-max": PIXVERSE_V6_MAX_DURATION_TIERS,
   "ltx-2.5-fast": LTX_2_5_FAST_DURATION_TIERS,
