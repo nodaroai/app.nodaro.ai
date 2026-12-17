@@ -141,7 +141,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `prompt` | string |  | 8000 characters, 20000 for pixverse-v7. At most 20000 characters. |
+| `prompt` | string |  | 8000; PixVerse V7 20000; Kling 4.5 30000. At most 30000 characters. |
 | `image_url` | string (URL) |  |  |
 | `image_asset_id` | string |  |  |
 | `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, bytedance-pro-fast, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok-i2v, grok-imagine-video-1.5, hailuo-2.3, hailuo-2.3-pro, hailuo-standard, happyhorse-i2v, happyhorse-ref2v, happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4, kling-4-5-preview, kling-4-flash, kling-4-keyframes, kling-master, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, vidu-q4, wan-2.7-i2v, wan-3, wan-3-prime, wan-i2v, wan-turbo. Unknown values silently fall back. Call list_models { kind: "video", mode: "i2v" } for capabilities + recommendations. |
@@ -1576,7 +1576,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `prompt` | string |  | 8000 characters, 20000 for pixverse-v7. From 1 to 20000 characters. |
+| `prompt` | string |  | 8000; PixVerse V7 20000; Kling 4.5 30000. From 1 to 30000 characters. |
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your prompt. From 1 to 200 characters. |
 | `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok, hailuo-standard, happyhorse, happywan, happywan-prime, kling, kling-3.0, kling-4, kling-4-5-preview, kling-4-flash, kling-4-keyframes, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, wan, wan-2.7-t2v, wan-3, wan-3-prime, wan-turbo. Unknown values silently fall back to the default. Call list_models { kind: "video", mode: "t2v" } for capability details. |
 | `duration` | number |  | Duration (seconds). Snaps to nearest supported value. -1 = Auto (Seedance 2): the model picks the length. |

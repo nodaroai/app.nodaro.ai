@@ -366,6 +366,9 @@ describe.each(["generate_video", "animate_image"] as const)("%s PixVerse V7", (t
     expect(legacy.hits).toHaveLength(0)
     expect(errorText(legacy.result)).toContain("8000")
     expect((await run(tool, { model: "seedance-2-fast", prompt: prompt.slice(1) })).hits).toHaveLength(1)
+    const kling = { model: "kling-4-5-preview", prompt: "x".repeat(30_000) }
+    expect((await run(tool, kling)).hit?.body.prompt).toBe(kling.prompt)
+    expect((await run(tool, { ...kling, prompt: kling.prompt + "x" })).hits).toHaveLength(0)
     const over = await run(tool, { model: "pixverse-v7", prompt: "x".repeat(20_001) })
     expect(over.result.isError).toBe(true)
     expect(over.hits).toHaveLength(0)
