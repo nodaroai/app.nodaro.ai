@@ -27,9 +27,10 @@ const state = vi.hoisted(() => ({
   guardSawLength: [] as unknown[],
 }))
 
-vi.mock("@/lib/image-source-probe.js", () => ({ probeImageSource: async () => ({ size: { width: 1024, height: 1536 }, sizeBytes: 2_000_000 }) }))
+vi.mock("@/lib/image-source-probe.js", () => ({ probeImageSource: async () => ({ head: Buffer.from([255, 216, 255]), size: { width: 1024, height: 1536 }, sizeBytes: 2_000_000 }) }))
 vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/providers/video/ffmpeg-utils.js")>()),
+  probeMediaStreams: async () => ({ hasVideo: false }),
   downloadFile: async (_url: string, path: string) => {
     state.downloads++
     const { writeFile } = await import("node:fs/promises")
@@ -58,7 +59,7 @@ vi.mock("@/lib/lip-sync-floor-check.js", async (importOriginal) => ({
 }))
 vi.mock("@/lib/credit-base-cost.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/credit-base-cost.js")>()),
-  unitRateBaseCredits: async (rateId: string, units: number) => (rateId === "omnihuman-2-0:per-second" ? 35 * units : 0),
+  unitRateBaseCredits: async (rateId: string, units: number) => (rateId === "omnihuman-2-0:per-second" ? 35 * units : rateId === "longcat-avatar-1-6:720p:per-second" ? Math.ceil(30 * units) : 0),
 }))
 vi.mock("@/lib/insert-job.js", () => ({ insertJob: vi.fn(async () => ({ data: { id: "job-1" }, error: null })) }))
 vi.mock("@/lib/queue.js", () => ({ videoQueue: { add: vi.fn().mockResolvedValue({ id: "queue-job-1" }) }, redis: {} }))
@@ -113,6 +114,10 @@ const body = (provider: string, over: Record<string, unknown> = {}) => ({
 /** The row held, the base the guard computes, and the seconds held, for audio that plays `sec` on `provider`. */
 function heldFor(provider: string, sec: number): { identifier: string; base: number | undefined; held: number } {
   const rate = lipSyncAudioRateOf(provider)
+  if (provider === "longcat-avatar-1-6") {
+    const held = Math.ceil(sec * 100) / 100
+    return { identifier: "longcat-avatar-1-6:720p:per-second", base: Math.ceil(30 * held), held }
+  }
   if (rate) return { identifier: rate.rateId, base: 35 * Math.max(rate.minSeconds, Math.ceil(sec)), held: Math.max(rate.minSeconds, Math.ceil(sec)) }
   const identifier = buildLipSyncCreditId(provider, sec)
   return { identifier, base: undefined, held: Number(/:(\d+)s$/.exec(identifier)![1]) }
@@ -140,9 +145,9 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
 
   afterEach(async () => { await app.close() })
 
-  it("covers the per-second-rate model and every bucketed one", () => {
+  it("covers the per-second-rate models and every bucketed one", () => {
     expect(LENGTH_PRICED).toEqual([
-      "kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "omnihuman-2-0", "latentsync",
+      "kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "longcat-avatar-1-6", "omnihuman-2-0", "latentsync",
       "heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync",
     ])
   })
@@ -198,7 +203,7 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
     expect(res.json().error.code).toBe("insufficient_credits")
     expect(state.downloads).toBe(0)
     expect(state.guardCalls).toEqual([])
-    expect(state.floorAsked).toEqual([lipSyncAudioRateOf(provider) ? "omnihuman-2-0:per-second:4u" : `${provider}:15s`])
+    expect(state.floorAsked).toEqual([provider === "longcat-avatar-1-6" ? "longcat-avatar-1-6:720p:per-second:1u" : lipSyncAudioRateOf(provider) ? "omnihuman-2-0:per-second:4u" : `${provider}:15s`])
   })
 
   it.each(LENGTH_PRICED.filter((p) => lipSyncAudioPricingOf(p)?.kind === "bucket"))("%s: a request with no face input is a 400 before any download", async (provider) => {

@@ -372,6 +372,14 @@ runs as turbo). Every lever is the model's capability sheet
 - **Not measured yet** (staging): whether each tag is performed or read aloud, a
   long text near the cap, a slow style.
 
+### LongCat Avatar 1.6 (`longcat-avatar-1-6`)
+
+The avatar-1-6 schema maps to `longcat/avatar-1-6` through generic Lip Sync. Send one
+`image_url`, prepared `audio_url`, 480p or 720p (default), optional prompt and seed,
+and `nsfw_checker: true`. The resolution selects the rate. The 1–180 s audio
+must fit without padding, trim or whole-second grace. Recheck the hundredth-second
+hold against decoded audio before sending the prepared file.
+
 ### OmniHuman 2.0 wire notes (`omnihuman-2-0`, the generic `lipSync`)
 
 A different model from OmniHuman 1.5, offered beside it in the Lip Sync node

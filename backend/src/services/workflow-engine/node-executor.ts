@@ -1804,7 +1804,7 @@ export async function computeLipSyncRateCreditOverride(
   modelIdentifier: string,
 ): Promise<number | undefined> {
   if (jobName !== "lip-sync") return undefined
-  const rate = lipSyncAudioRateOf(payload.provider)
+  const rate = lipSyncAudioRateOf(payload.provider, payload.resolution)
   if (!rate) return undefined
   const billed = stampedLipSyncBilledSeconds(payload)
   if (billed === undefined) throw new Error("lip-sync: a per-second-rate run reached its reservation without its measured audio")

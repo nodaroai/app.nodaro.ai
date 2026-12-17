@@ -2601,6 +2601,8 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "omnihuman-1-5:15s": 1020,
   "omnihuman-1-5:30s": 2030,
   "omnihuman-1-5:60s": 4050,
+  "longcat-avatar-1-6:480p:per-second": 15,
+  "longcat-avatar-1-6:720p:per-second": 30,
   // OmniHuman 2.0 — ONE row: the base per second of audio. A run is charged
   // this × its billed seconds (the audio rounded up to a whole second, at
   // least 4; `lipSyncBilledSeconds`), rounded up once and marked up once
@@ -8239,10 +8241,10 @@ export function graphPricingUnits(
   // and charges it.
   if (node.type === "lip-sync") {
     const wired = withWiredSettings(node, nodes, edges ?? [])
-    const rate = lipSyncAudioRateOf(wired.data?.provider)
+    const rate = lipSyncAudioRateOf(wired.data?.provider, wired.data?.resolution)
     if (rate) {
       const source = lipSyncAudioSourceId(node, nodes, edges, "server")
-      const sec = source === undefined ? undefined : measuredSec(source, "lip-sync", LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)
+      const sec = source === undefined ? undefined : measuredSec(source, "lip-sync", rate.centiseconds ? { ...LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, decodedAudioLength: "aac-frames" } : LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)
       return lipSyncRateQuoteSeconds(rate, sec, source !== undefined, node.data)
     }
   }
@@ -9210,7 +9212,7 @@ export function getNodeModelIdentifier(
   // model's largest bucket — the most a run can hold, so an estimate never
   // quotes below the run. A node naming no model runs the default one.
   if (nodeType === "lip-sync") {
-    const rate = lipSyncAudioRateOf(data.provider)
+    const rate = lipSyncAudioRateOf(data.provider, data.resolution)
     if (rate) return rate.rateId
     const lipSyncModel = typeof data.provider === "string" && data.provider !== "" ? data.provider : LIP_SYNC_DEFAULT_PROVIDER
     if (isPerSecondLipSyncProvider(lipSyncModel)) return buildLipSyncCreditId(lipSyncModel, graph.lipSyncAudioSec)

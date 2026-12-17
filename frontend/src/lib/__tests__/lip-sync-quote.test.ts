@@ -37,6 +37,19 @@ const audioWire = (source: string): WorkflowEdge => ({ id: `${source}-x`, source
 const upload = (sec: number) => node("a", "upload-audio", { url: "https://m.test/a.mp3", metadata: { durationSeconds: sec } })
 
 describe("the seconds a Lip Sync is quoted at", () => {
+  it("includes the last AAC frame when the rate charges centiseconds", () => {
+    const x = node("x", "lip-sync", { provider: "longcat-avatar-1-6" })
+    const audio = node("a", "upload-audio", { url: "https://m.test/a.m4a", metadata: { durationSeconds: 15, sampleRate: 48000 } })
+    expect(lipSyncPricingUnits(x, [x, audio], [audioWire("a")])).toBe(15.02)
+  })
+  it.each(["480p", "720p"])("quotes the LongCat %s rate for the actual fractional length", resolution => {
+    const x = node("x", "lip-sync", { provider: "longcat-avatar-1-6", resolution })
+    const nodes = [x, upload(10.031)]
+    const edges = [audioWire("a")]
+    expect(getModelIdentifier(x, edges, nodes)).toBe(`longcat-avatar-1-6:${resolution}:per-second`)
+    expect(lipSyncPricingUnits(x, nodes, edges)).toBe(10.04)
+    expect(lipSyncQuoteIsEstimate(x, nodes, edges)).toBe(false)
+  })
   it("OmniHuman 2.0 with its audio's length known in the graph: the billed seconds", () => {
     const x = node("x", "lip-sync", { provider: "omnihuman-2-0" })
     expect(lipSyncPricingUnits(x, [x, upload(10.04)], [audioWire("a")])).toBe(11)

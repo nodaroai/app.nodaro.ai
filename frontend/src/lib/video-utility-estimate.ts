@@ -674,14 +674,17 @@ export function aiAvatarQuotedAudioSec(
  * figure is then shown as an estimate only when neither is known.
  */
 function rateModelQuotedAudioSec(
+  centiseconds: boolean | undefined,
   node: Pick<WorkflowNode, "id" | "data">,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string>,
 ): number | undefined {
-  const plays = lipSyncAudioSourceId(node, nodes, edges, "editor") !== undefined
+  const source = lipSyncAudioSourceId(node, nodes, edges, "editor")
+  const plays = source !== undefined
+  const options = centiseconds ? { ...LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, decodedAudioLength: "aac-frames" as const } : LIP_SYNC_AUDIO_WIRE_READ_OPTIONS
   // The server's estimate reads the same rule (`lipSyncRateQuotedAudioSec`), with its own run's audio.
-  return lipSyncRateQuotedAudioSec(plays ? lipSyncQuotedAudioSec(node, nodes, edges, rerunIds) : undefined, plays, node.data)
+  return lipSyncRateQuotedAudioSec(plays ? measuredInputReader("lip-sync", nodes, edges, rerunIds, options)(source) : undefined, plays, node.data)
 }
 
 /**
@@ -700,7 +703,7 @@ export function lipSyncPricingUnits(
 ): number {
   const rate = lipSyncAudioRateOf((withWiredSettings(node, nodes, edges).data as { provider?: unknown } | undefined)?.provider)
   if (!rate) return 1
-  return lipSyncEstimateSeconds(rate, rateModelQuotedAudioSec(node, nodes, edges, rerunIds), LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS)
+  return lipSyncEstimateSeconds(rate, rateModelQuotedAudioSec(rate.centiseconds, node, nodes, edges, rerunIds), LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS)
 }
 
 /**
@@ -719,7 +722,7 @@ export function lipSyncQuoteIsEstimate(
   // An audio-to-video model (LTX 2.5 Fast) quoted before its voice's length is known: the longest clip it can hold.
   if (isDrivingAudioLipSyncProvider(provider)) return lipSyncQuotedAudioSec(node, nodes, edges, rerunIds) === undefined
   const rate = lipSyncAudioRateOf(provider)
-  return rate !== undefined && rateModelQuotedAudioSec(node, nodes, edges, rerunIds) === undefined
+  return rate !== undefined && rateModelQuotedAudioSec(rate.centiseconds, node, nodes, edges, rerunIds) === undefined
 }
 
 /**

@@ -22,7 +22,7 @@ describe("Lip Sync levers a model does not take", () => {
 
   it("every other model keeps every lever exactly as it was (kling, infinitalk, 1.5, the rest)", () => {
     const data = { resolution: "1080p", fastMode: true, seed: 7 }
-    for (const provider of LIP_SYNC_PROVIDERS.filter((p) => p !== "omnihuman-2-0" && p !== "ltx-2.5-fast")) {
+    for (const provider of LIP_SYNC_PROVIDERS.filter((p) => p !== "omnihuman-2-0" && p !== "ltx-2.5-fast" && p !== "longcat-avatar-1-6")) {
       expect(lipSyncLeversNotTaken(provider), provider).toEqual([])
       expect(withoutLipSyncLeversNotTaken(provider, data), provider).toBe(data)
     }

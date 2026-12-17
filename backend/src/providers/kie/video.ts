@@ -498,11 +498,11 @@ export function buildLipSyncInput(
     audio_url: args.audioUrl,
   }
 
-  // KIE requires a prompt for all lip-sync models — default if none provided.
+  // Preserve an omitted performance direction for models that accept it.
   // A schema with a shorter limit gets the prompt cut to it (code points, as a
   // JSON-schema maxLength counts) rather than a refusal after the hold.
   const prompt = args.prompt || "A person speaking naturally"
-  input.prompt = modelConfig.maxPromptChars !== undefined
+  if (args.prompt || !modelConfig.optionalLipSyncPrompt) input.prompt = modelConfig.maxPromptChars !== undefined
     ? Array.from(prompt).slice(0, modelConfig.maxPromptChars).join("")
     : prompt
 
@@ -4224,7 +4224,7 @@ export class KieVideoProvider
     // the worker (`audioPrepared`). Every other model (or a bucketed job
     // queued unpriced): auto-trim to the provider's upstream cap (300s for
     // kling-avatar(-pro), 15s for infinitalk).
-    const rateModel = lipSyncRateModelOf(provider)
+    const rateModel = lipSyncRateModelOf(provider, resolution)
     const prepared = rateModel
       ? await prepareRateLipSyncAudio(audioUrl, rateModel.rate, rateModel.rule, getModel(provider)?.label ?? provider, options?.billedSeconds)
       : undefined
@@ -4236,7 +4236,7 @@ export class KieVideoProvider
     // side — measured from its header, as the price check did — goes through
     // the one input step every KIE image takes, to be enlarged to it (rotated
     // upright, metadata stripped, its own format where the model reads it).
-    const effectiveImageUrl = rateModel ? await omnihumanPortraitUrl(imageUrl, provider, rateModel.rule) : imageUrl
+    const effectiveImageUrl = rateModel && !rateModel.rule.strictPortrait ? await omnihumanPortraitUrl(imageUrl, provider, rateModel.rule) : imageUrl
 
     const input = buildLipSyncInput(modelConfig, {
       imageUrl: effectiveImageUrl,
@@ -4280,8 +4280,9 @@ export class KieVideoProvider
     // provider cost is what the provider bills for the audio it is sent (its own
     // rounding: the hair past a whole second the run forgives is the
     // platform's), never the flat display anchor.
-    const perSecondUsd = prepared && modelConfig.kieCreditsPerAudioSecond !== undefined
-      ? lipSyncKieCostUsd(modelConfig.kieCreditsPerAudioSecond, prepared.providerBilledSeconds)
+    const perSecond = input.resolution === "480p" ? modelConfig.lowResolutionCreditsPerAudioSecond ?? modelConfig.kieCreditsPerAudioSecond : modelConfig.kieCreditsPerAudioSecond
+    const perSecondUsd = prepared && perSecond !== undefined
+      ? lipSyncKieCostUsd(perSecond, prepared.providerBilledSeconds)
       : undefined
     const { cost, costBasis } = perSecondUsd !== undefined
       ? kieRecordedCost(rawRecordInfo, perSecondUsd, "formula")

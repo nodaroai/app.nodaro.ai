@@ -31,6 +31,21 @@ It can also **dub an existing video**: HeyGen Lipsync Precision, Sync Lipsync 2 
 | Fast Mode | Toggle | Off | Trade some quality for faster generation (`pe_fast_mode`) |
 | Seed | Number | -1 | Reproducibility — same seed + inputs → near-identical result. -1 = random |
 
+### LongCat Avatar 1.6
+
+Choose `longcat-avatar-1-6` for a single subject speaking or singing. Use a photo, cartoon or 3D portrait (JPEG, PNG or WebP up to 20 MB, at least 256 pixels on each side) and 1–180 seconds of audio up to 50 MB. The 25 fps video keeps the soundtrack and follows the portrait shape with a center crop. Ratios from 0.4 to 2.5 work best. Silence and images without a visible face can still produce a charged video.
+
+Choose 480p for a draft or 720p (default) for more detail. Leave the prompt empty for natural motion or describe expression, gestures and camera movement in up to 2,000 characters, preferably in English. Set an optional seed from 0 to 2147483647 to repeat a performance.
+
+Nodaro decodes the audio before reserving credits and ignores client duration hints. Round the length **up to the next hundredth of a second**, multiply by the resolution rate and round up to a whole credit before the final service adjustment. The displayed rates include that adjustment. Each run rounds at both steps.
+
+| Resolution | Effective credits per second | 10 seconds |
+|---|---:|---:|
+| 480p | 16.5<!-- credits-rate: longcat-avatar-1-6:480p:per-second --> | 165<!-- credits: longcat-avatar-1-6:480p:per-second@10 --> |
+| 720p | 33<!-- credits-rate: longcat-avatar-1-6:720p:per-second --> | 330<!-- credits: longcat-avatar-1-6:720p:per-second@10 --> |
+
+For example, 10.031 seconds bills as 10.04 seconds. Until the length is known the editor shows a 15-second estimate. An unreadable or out-of-range recording is refused before reservation.
+
 ### OmniHuman 2.0
 
 `omnihuman-2-0` is ByteDance's OmniHuman 2.0, offered beside OmniHuman 1.5 (it is a different model, not a replacement). It animates one still image from an audio track: the voice drives the lips and the motion, and the optional prompt steers the scene, the character's movement and the camera. The output is a **720p** MP4 as long as the audio — up to **5 minutes**.

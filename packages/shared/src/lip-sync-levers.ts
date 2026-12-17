@@ -18,6 +18,7 @@ export const LIP_SYNC_MODEL_LEVERS = ["resolution", "fastMode", "seed"] as const
 export type LipSyncModelLever = typeof LIP_SYNC_MODEL_LEVERS[number]
 
 const LEVERS_NOT_TAKEN: Readonly<Record<string, readonly LipSyncModelLever[]>> = {
+  "longcat-avatar-1-6": ["fastMode"],
   "omnihuman-2-0": ["resolution", "fastMode", "seed"],
   // LTX 2.5 Fast (audio-to-video, decided 2026-11-23): its resolution and seed, no fast mode.
   "ltx-2.5-fast": ["fastMode"],

@@ -816,6 +816,7 @@ const MODEL_DESCRIPTIONS_HE: Record<string, string> = {
   "Previous-gen Opus, long-horizon work": "Opus מהדור הקודם, לעבודה ארוכת טווח",
   "Pro Seedream image-to-image, multi-reference edits": "Seedream Pro, תמונה לתמונה, עריכות עם כמה רפרנסים",
   "Prompt-directed talking avatar, 720p\u20131080p, premium": "אווטאר מדבר בהכוונת פרומפט, 720p–1080p, פרימיום",
+  "Speaking or singing portrait, 480p or 720p, 1–180 seconds": "דיוקן מדבר או שר, 480p או 720p, 1–180 שניות",
   "Voice-driven talking avatar, 720p, up to 5 min, billed per second": "אווטאר מדבר שהקול מניע אותו, 720p, עד 5 דקות, חיוב לפי שנייה",
   "Pushes creative boundaries for bolder, more distinctive musical expression.": "מרחיב את הגבולות היצירתיים להבעה מוזיקלית נועזת ומובחנת יותר.",
   "Remove background, transparent PNG output": "הסרת רקע, פלט PNG שקוף",

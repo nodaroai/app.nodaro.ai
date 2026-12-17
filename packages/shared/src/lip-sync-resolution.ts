@@ -88,6 +88,7 @@ export function lipSyncModelSwitchPatch(provider: string, data: Readonly<Record<
     if (!choices) patch.resolution = undefined
     else if (!(choices.values as readonly string[]).includes(res)) patch.resolution = snappedResolution(provider, res)
   }
+  if (provider === "longcat-avatar-1-6" && data.provider !== provider && data.seed !== undefined) patch.seed = undefined
   if (isDrivingAudioLipSyncProvider(provider) && data.provider !== provider && data.seed !== undefined && !("seed" in patch)) patch.seed = undefined
   return patch
 }
@@ -98,6 +99,9 @@ export function lipSyncModelSwitchPatch(provider: string, data: Readonly<Record<
  * workflow run refuse it before anything is held.
  */
 export function lipSyncResolutionRefusal(provider: string, resolution: unknown): string | undefined {
+  if (provider === "longcat-avatar-1-6" && resolution !== undefined && resolution !== "480p" && resolution !== "720p") {
+    return "LongCat Avatar 1.6 takes 480p or 720p. Nothing was charged."
+  }
   if (resolution !== "1440p" || isDrivingAudioLipSyncProvider(provider)) return undefined
   const label = MODEL_CATALOG[provider]?.label ?? provider
   const choices = lipSyncResolutionChoices(provider)

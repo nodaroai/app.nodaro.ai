@@ -82,10 +82,12 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   // to STATIC_CREDIT_COSTS by
   // backend/src/lib/__tests__/frontend-credit-fallback-parity.test.ts.
   "topaz-video:per-unit": 40,
-  // OmniHuman 2.0 (Lip Sync): the RATE per second of its audio; every estimate
+  // LongCat Avatar and OmniHuman 2.0 (Lip Sync): the RATE per second of its audio; every estimate
   // multiplies it by the billed seconds (PRICING_UNIT_ESTIMATORS). Pinned to
   // STATIC_CREDIT_COSTS by
   // backend/src/lib/__tests__/frontend-credit-fallback-parity.test.ts.
+  "longcat-avatar-1-6:480p:per-second": 15,
+  "longcat-avatar-1-6:720p:per-second": 30,
   "omnihuman-2-0:per-second": 35,
   // Motion Transfer, every model and size: the RATE of four seconds of driving
   // video; every estimate multiplies it by the billed seconds ÷ 4

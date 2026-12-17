@@ -307,6 +307,8 @@ export interface KieModelConfig {
    * output, in KIE credits. The job's provider cost is this × the run's billed
    * seconds × `KIE_CREDIT_USD`, not the flat `cost`.
    */
+  lowResolutionCreditsPerAudioSecond?: number
+  optionalLipSyncPrompt?: boolean
   kieCreditsPerAudioSecond?: number
   /**
    * RENDER-SPEED FACT: how slowly this video model renders, where a run may take
@@ -2760,6 +2762,23 @@ export const KIE_LIP_SYNC_MODELS: Record<string, KieModelConfig> = {
     supportsFastMode: true,
     supportsSeed: true,
     extraParams: {},
+  },
+
+  "longcat-avatar-1-6": {
+    model: "longcat/avatar-1-6",
+    credits: 180,
+    cost: 0.9,
+    kieCreditsPerAudioSecond: 12,
+    lowResolutionCreditsPerAudioSecond: 6,
+    optionalLipSyncPrompt: true,
+    maxPromptChars: MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER["longcat-avatar-1-6"],
+    supportsSeed: true,
+    resolutionParam: "resolution",
+    resolutionMap: { "480p": "480p", "720p": "720p" },
+    defaultResolution: "720p",
+    inputFields: ["image_url", "audio_url", "resolution", "prompt", "seed", "nsfw_checker"],
+    extraParams: { nsfw_checker: true },
+    safetyLevers: [{ ...NSFW_CHECKER_LEVER, shipped: true }],
   },
 
   // OmniHuman 2.0 (ByteDance) — a different model from 1.5, offered beside it.

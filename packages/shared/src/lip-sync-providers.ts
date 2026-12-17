@@ -14,6 +14,7 @@ export const LIP_SYNC_PROVIDERS = [
   // performance, per-second billed, 60s audio cap. Routes the default KIE
   // path (not in any replicate/fal/seedance/video-input set).
   "omnihuman-1-5",
+  "longcat-avatar-1-6",
   // ByteDance OmniHuman 2.0 — a different model from 1.5 (no speaker mask, no
   // resolution choice, no fast mode, no seed; 720p output). KIE image+audio
   // avatar on the default KIE path, charged per second of its audio at a rate

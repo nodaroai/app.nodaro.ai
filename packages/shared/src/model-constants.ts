@@ -425,6 +425,7 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   "happyhorse-ref2v": 5000,
   "happyhorse-edit": 5000,
   "runway-kie": 1800,
+  "longcat-avatar-1-6": 2000,
   // OmniHuman 2.0 (lip-sync) — "Up to 300 characters" (maxLength 300 in KIE's
   // omnihuman-2-0 schema, read 2026-11-11). Cut to it before the request.
   "omnihuman-2-0": 300,

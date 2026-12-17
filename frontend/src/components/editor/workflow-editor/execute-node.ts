@@ -6323,7 +6323,7 @@ function executeNodeCore(
         return lipSyncApi(
           needsVideo ? undefined : (imageUrl || undefined),
           audioUrl!,
-          applyPromptAffixes(lsData.prompt, readPromptAffixes(lsData), refMap) || "A person talking naturally",
+          applyPromptAffixes(lsData.prompt, readPromptAffixes(lsData), refMap) || (lsData.provider === "longcat-avatar-1-6" ? undefined : "A person talking naturally"),
           lsData.provider || undefined,
           lsData.resolution || undefined,
           ctx.userId,

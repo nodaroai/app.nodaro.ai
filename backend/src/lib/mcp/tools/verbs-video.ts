@@ -1555,9 +1555,9 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .describe("Ignored: accepted so older calls still work. A model priced by its audio's length is priced on the length measured from the audio itself."),
         prompt: z
           .string()
-          .max(500)
+          .refine(value => value.length <= 4000 && Array.from(value).length <= 2000, "At most 2000 characters")
           .optional()
-          .describe("Optional performance hint (e.g. 'a confident TED speaker'). Some models use it; others ignore."),
+          .describe("Optional motion and camera direction. Up to 2000 characters for longcat-avatar-1-6, 500 otherwise."),
         model: z
           .string()
           .optional()
@@ -1578,7 +1578,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .min(0)
           .max(2147483647)
           .optional()
-          .describe("Reproducibility seed (omnihuman-1-5). Same seed + inputs → near-identical result."),
+          .describe("Reproducibility seed (omnihuman-1-5, longcat-avatar-1-6). Same seed + inputs → near-identical result."),
         fast_mode: z
           .boolean()
           .optional()

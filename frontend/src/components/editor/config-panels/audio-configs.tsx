@@ -2047,12 +2047,13 @@ export function LipSyncConfig({ data, onUpdate, sources, fieldMappings, onMapFie
       )}
 
       {/* LTX 2.5 Fast — a seed (empty for a random one each run); its resolution is above. */}
-      {isDrivingAudioLipSyncProvider(provider) && (
+      {(isDrivingAudioLipSyncProvider(provider) || provider === "longcat-avatar-1-6") && (
         <div>
           <Label>{t("field.seed")}</Label>
           <Input
             type="number"
             min={0}
+            max={provider === "longcat-avatar-1-6" ? 2147483647 : undefined}
             value={data.seed ?? ""}
             onChange={(e) => {
               const n = parseInt(e.target.value, 10)

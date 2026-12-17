@@ -5640,7 +5640,7 @@ function buildPayloadOf(
           },
         }
       }
-      const audioRate = lipSyncAudioRateOf(provider)
+      const audioRate = lipSyncAudioRateOf(provider, data.resolution)
       if (audioRate) {
         const levers = withoutLipSyncLeversNotTaken(provider, { resolution: data.resolution, seed: data.seed, fastMode: data.fastMode })
         return {
@@ -5652,7 +5652,7 @@ function buildPayloadOf(
             imageUrl: resolvedInputs.imageUrl || data.imageUrl,
             videoUrl: resolvedInputs.videoUrl || data.videoUrl,
             audioUrl: resolvedInputs.audioUrl || data.audioUrl,
-            prompt: applyPromptAffixes((resolvedInputs.prompt || data.prompt) as string | undefined, readPromptAffixes(data), refMap) || "A person talking naturally",
+            prompt: applyPromptAffixes((resolvedInputs.prompt || data.prompt) as string | undefined, readPromptAffixes(data), refMap) || (provider === "longcat-avatar-1-6" ? undefined : "A person talking naturally"),
             provider,
             resolution: levers.resolution,
             seed: levers.seed,

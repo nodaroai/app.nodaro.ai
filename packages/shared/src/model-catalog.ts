@@ -4684,6 +4684,23 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "omnihuman-1-5:60s", credits: 4050 },
     ],
   },
+  "longcat-avatar-1-6": {
+    id: "longcat-avatar-1-6",
+    kind: "video",
+    modes: ["lip-sync"] as const,
+    family: "LongCat",
+    maker: "meituan",
+    label: "LongCat Avatar 1.6",
+    series: "LongCat",
+    description: "Animate a portrait or illustrated character to speech or singing for 1–180 seconds. Optional motion and camera direction, repeatable seed and 25 fps output.",
+    useCases: ["lip-sync", "talking-head", "singing"],
+    resolutions: ["480p", "720p"],
+    defaultResolution: "720p",
+    pricing: [
+      { identifier: "longcat-avatar-1-6:480p:per-second", credits: 15, note: "480p per second of audio, measured to 0.01 s" },
+      { identifier: "longcat-avatar-1-6:720p:per-second", credits: 30, note: "720p per second of audio, measured to 0.01 s" },
+    ],
+  },
   // A different model from 1.5, offered beside it (decided 2026-11-11): one
   // image, 4 to 300 seconds of audio, 720p output, an optional prompt. It has
   // none of 1.5's levers — no speaker mask, no resolution, no fast mode, no
