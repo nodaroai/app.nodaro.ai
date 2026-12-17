@@ -8,4 +8,6 @@
  */
 export interface StudioJobFailure {
   readonly errorHint?: unknown
+  /** The job was awaited (`trackAndWait`): its waiter rejects with the failure, and the caller's catch tells it. */
+  readonly awaited?: boolean
 }

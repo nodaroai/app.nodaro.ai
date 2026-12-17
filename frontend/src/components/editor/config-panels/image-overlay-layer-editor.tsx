@@ -14,8 +14,15 @@ import { TextStyleEditor, QrStyleEditor, ShapeStyleEditor, ImageEffectsEditor } 
 import { suggestOverlayPlacement } from "@/lib/api"
 import { withRunInFlight } from "@/hooks/run-in-flight"
 import { ANCHOR_GRID, PctSlider, Section, pctPx as px } from "./panel-section"
-import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { WalletRefusalNote } from "@/components/wallet-refusal-note"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
+
+/** One layer's placement suggestion: whether it runs, and what a deployment's wallet said when it declined it (this session only). */
+export interface LayerSuggestion {
+  readonly busy: boolean
+  readonly refusal?: ExternalWalletRefusal
+}
 
 /**
  * The selected layer's controls, shared by the config panel and the full
@@ -23,7 +30,7 @@ import { WalletRefusalNote } from "@/components/wallet-refusal-note"
  * sits first because it is the point of that layer.
  */
 export function OverlayLayerEditor({
-  index, layer, connected, base, onChange, nodeId, baseUrl, safeArea, compact = false, wiredQrText,
+  index, layer, connected, base, onChange, nodeId, baseUrl, safeArea, compact = false, wiredQrText, suggestion, onSuggestion,
 }: {
   index: number
   layer: OverlayLayerConfig
@@ -39,19 +46,28 @@ export function OverlayLayerEditor({
   compact?: boolean
   /** Text currently wired into the node's QR link handle (shown for fromInput QR layers). */
   wiredQrText?: string
+  /**
+   * This layer's suggestion, held by an editor that shows one layer at a time (the full editor), by
+   * layer: a run and its note stay with the layer that started them across a switch. Without it,
+   * each editor keeps its own (the config panel stacks one editor per layer).
+   */
+  suggestion?: LayerSuggestion
+  onSuggestion?: (index: number, next: LayerSuggestion) => void
 }) {
   const t = useT()
-  const [suggesting, setSuggesting] = useState(false)
+  const [ownSuggestion, setOwnSuggestion] = useState<LayerSuggestion>({ busy: false })
+  const current = suggestion ?? ownSuggestion
   // A suggestion a deployment's wallet declined says why under its button: this editor also opens
   // inside the overlay editor's modal, where a toast's button cannot be reached.
-  const [suggestError, setSuggestError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
+  const setSuggestion = (at: number, next: LayerSuggestion) => (onSuggestion ? onSuggestion(at, next) : setOwnSuggestion(next))
   async function suggest() {
     if (!baseUrl || !nodeId) return
+    // The layer the run is for, whatever layer is shown when it ends.
+    const at = index
     // The suggestion is written onto the node, so the node shows a run in
     // flight until it is (T100: a read-only freeze waits for it).
     await withRunInFlight(nodeId, async () => {
-      setSuggesting(true)
-      setSuggestError(null)
+      setSuggestion(at, { busy: true })
       try {
         const kindWord = layer.kind === "text" ? `a headline: "${layer.text?.text ?? ""}"` : layer.kind === "qr" ? "a QR code" : layer.kind === "shape" ? "a badge" : "a logo"
         const aspect = layer.kind === "qr" ? 1 : layer.kind === "shape" ? (layer.width || 30) / (layer.height || 8) : 2
@@ -59,13 +75,12 @@ export function OverlayLayerEditor({
         const patch: Partial<OverlayLayerConfig> = { anchor: placement.anchor as OverlayAnchor, x: placement.x, y: placement.y }
         if (layer.kind !== "text") patch.width = placement.width
         onChange(patch)
+        setSuggestion(at, { busy: false })
         toast.success(placement.reason)
       } catch (err) {
         const message = err instanceof Error ? err.message : t("overlayAi.suggestFailed")
-        setSuggestError(withWalletNote(err, message))
+        setSuggestion(at, { busy: false, refusal: walletRefusalOf(err) })
         toast.error(message)
-      } finally {
-        setSuggesting(false)
       }
     })
   }
@@ -140,12 +155,12 @@ export function OverlayLayerEditor({
 
       <Section title={t("overlayEditor.section.placement")} summary={`${layer.anchor} · ${layer.width}%`} defaultOpen={!compact}>
         {baseUrl && nodeId && (
-          <Button type="button" variant="outline" size="sm" className="w-full" disabled={suggesting} onClick={() => void suggest()}>
+          <Button type="button" variant="outline" size="sm" className="w-full" disabled={current.busy} onClick={() => void suggest()}>
             <Wand2 className="w-3.5 h-3.5 me-1.5" />
-            {suggesting ? t("overlayAi.suggesting") : t("overlayAi.suggestPlacement")}
+            {current.busy ? t("overlayAi.suggesting") : t("overlayAi.suggestPlacement")}
           </Button>
         )}
-        <WalletRefusalNote refusal={walletRefusalFor(suggestError)} />
+        <WalletRefusalNote refusal={current.refusal} />
         <div className="flex items-start gap-3">
           <div>
             <Label className="text-xs">{t("proccfg.overlay.anchor")}</Label>

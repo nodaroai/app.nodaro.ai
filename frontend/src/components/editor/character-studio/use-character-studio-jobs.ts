@@ -243,7 +243,7 @@ export function useCharacterStudioJobs(
             // bump the header counter (onFailed) AND surface a persistent,
             // dismissible failed tile in the grid via the `failed` map.
             if (job.status === "failed") {
-              onFailedRef.current(jobId, meta.assetType, { errorHint: job.error_hint })
+              onFailedRef.current(jobId, meta.assetType, { errorHint: job.error_hint, awaited: waitersRef.current.has(jobId) })
               setFailed((prev) => {
                 const n = new Map(prev)
                 n.set(jobId, { assetType: meta.assetType, name: meta.name, meta: meta.meta })

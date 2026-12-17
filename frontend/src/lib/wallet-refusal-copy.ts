@@ -134,13 +134,13 @@ export function walletReasonOf(carrier: unknown): string | undefined {
   return walletReasonText(walletRefusalOf(carrier))
 }
 
-/** The wallet's reason in the reader's language; undefined when it gave none (the refusal's own text stands). */
 /** Whether two refusals say the same: the same reason, the same offer and the same link (two absent ones are the same). */
 export function sameWalletRefusal(a: ExternalWalletRefusal | undefined, b: ExternalWalletRefusal | undefined): boolean {
   if (a === undefined || b === undefined) return a === b
   return a.reason === b.reason && a.offer === b.offer && a.actionUrl === b.actionUrl
 }
 
+/** The wallet's reason in the reader's language; undefined when it gave none (the refusal's own text stands). */
 export function walletReasonText(refusal: ExternalWalletRefusal | undefined): string | undefined {
   // Own keys only, whatever the caller read: a "toString" is no reason.
   return refusal?.reason && Object.hasOwn(WALLET_DENY_REASON_KEYS, refusal.reason) ? tx(WALLET_DENY_REASON_KEYS[refusal.reason]) : undefined

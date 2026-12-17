@@ -470,6 +470,8 @@ describe("the guard reads a fresh file as the rule says", () => {
           setBusy(false); reject(err.message)
         }
       }
+      // onReject is also a dismiss: its first parameter is an error only when named like one.
+      const H = () => <SceneHelper onReject={(item) => toast.error(item.message)} onFailed={(row: unknown) => setRowNote(String(row))} />
     `)
     expect(sites).toEqual([])
   })
@@ -578,8 +580,12 @@ describe("the guard reads a fresh file as the rule says", () => {
        function d(node, r) { updateNodeData(node.id, { link: walletOfferLink(r), offer: walletOfferAction(r) }) }
        function e(node, r) { const url = r.actionUrl; setNodes((ns) => ns.map((n) => ({ ...n, data: { ...n.data, offerUrl: url } }))) }
        function f(node, r) { updateNodeData(node.id, { executionStatus: "failed", walletRefusal: { ...r, actionUrl: r.actionUrl } }) }
-       function g(node, err) { Object.assign(node, { errorMessage: walletReasonOf(err) }) }`,
+       function g(node, err) { Object.assign(node, { errorMessage: walletReasonOf(err) }) }
+       function h(node, err) { updateNodeData(node.id, { lastDecline: walletRefusalOf(err) }) }
+       function i(node, job) { updateNodeData(node.id, { decline: walletRefusalOfJobHint(job.error_hint) }) }
+       function j(node, refusal) { const { actionUrl } = refusal; updateNodeData(node.id, { ctaUrl: actionUrl }) }
+       function k(node, err) { updateNodeData(node.id, { executionStatus: "failed", walletRefusal: walletRefusalOf(err) }) }`,
     )
-    expect(scan.reasonWrites.map((w) => w.line)).toEqual([1, 2, 3, 4, 5])
+    expect(scan.reasonWrites.map((w) => w.line)).toEqual([1, 2, 3, 4, 5, 8, 9, 10])
   })
 })

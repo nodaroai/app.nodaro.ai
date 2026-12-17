@@ -26,44 +26,30 @@
  * `setErrRefusal`).
  */
 import ts from "typescript"
-import { WALLET_REFUSAL_DATA_KEYS } from "@nodaro/shared/workflow"
+import {
+  NOTE_HELPERS,
+  REASON_HELPERS,
+  TOAST_HELPERS,
+  boundNames,
+  calleeName,
+  contains,
+  isAnyFunction,
+  isFunctionLike,
+  isReasonLookup,
+  lineOf,
+  localFunctions,
+  normalized,
+  receiverName,
+  unwrap,
+  type LocalFunctions,
+} from "./caught-error-ast"
+import { nodeWritersOf, reasonWrites, type ReasonWrite } from "./caught-error-node-data"
 
-/** What a toast hands the caught error to: the reason and the offer, as options or as arguments. */
-export const TOAST_HELPERS: ReadonlySet<string> = new Set(["walletOfferToastOptions", "walletOfferToastArgs"])
-/** What an inline error or a store hands it to (or the reply it carried): the refusal, kept beside today's words. */
-export const NOTE_HELPERS: ReadonlySet<string> = new Set(["withWalletNote", "walletRefusalOf", "walletRefusalOfEnvelope"])
-/** What returns the wallet's reason as words: told beside a screen's words, never in them, never in node data. */
-export const REASON_HELPERS: ReadonlySet<string> = new Set([
-  "walletReasonOf",
-  "walletReasonText",
-  "walletReasonOfJob",
-  "walletReasonOfRunText",
-  "runFailureText",
-  "walletOfferToastOptions",
-  "walletOfferToastArgs",
-])
-/** The writes into a canvas node's data (the store's, the merge, a node built whole, a graph edit). */
-export const NODE_DATA_WRITERS: ReadonlySet<string> = new Set([
-  "updateNodeData",
-  "updateNodeWithData",
-  "updateNode",
-  "updateNodeDataByEntityId",
-  "markNodesStatus",
-  "patchNodeData",
-  "withNodeData",
-  "mergeNodeData",
-  "createWorkflowNode",
-  "setNodes",
-  "editGraph",
-  "addNode",
-  "batchAddNodesAndEdges",
-])
+export { NODE_DATA_WRITERS, NOTE_HELPERS, REASON_HELPERS, TOAST_HELPERS } from "./caught-error-ast"
+export type { ReasonWrite } from "./caught-error-node-data"
+
 /** A helper a caught error is handed to for its words (`errorMessageOf(err)`, `describeApiError(err)`, `keyOf(err)`, …). */
 const MESSAGE_HELPER = /message|msg|text|describe|reason|errorOf|errOf|humanize|friendly|format|explain|^keyOf$|^wordsOf$/i
-/** What returns the wallet's offer link (or its button): kept in node data only under a key the save strip takes away. */
-const LINK_HELPERS: ReadonlySet<string> = new Set(["walletOfferLink", "walletOfferAction"])
-/** The table of the reason's words: a lookup in it is the reason, as `walletReasonText` makes it. */
-const REASON_TABLE = "WALLET_DENY_REASON_KEYS"
 /** A failure callback besides `onError`: `onFail`, `onFailure`, `onFailed`, `onReject`, `onRejected`. */
 const FAILURE_CALLBACK = /^on(Error|Fail|Failure|Failed|Reject|Rejected)$/
 /** A helper that turns a caught value into an Error (`toError(err)`): its result is the same error. */
@@ -123,12 +109,6 @@ export interface DroppedDescription {
   readonly how: "spread-over" | "set-after"
 }
 
-/** The wallet's reason reaching a write into node data. */
-export interface ReasonWrite {
-  readonly file: string
-  readonly line: number
-  readonly text: string
-}
 
 /** A noted state whose note never reaches a screen, or a note handed to a write that is not its own. */
 export interface NoteBindingIssue {
@@ -157,31 +137,8 @@ export interface FileScan {
   readonly raisesToasts: boolean
 }
 
-const unwrap = (node: ts.Node | undefined): ts.Node | undefined => {
-  let n = node
-  while (
-    n !== undefined &&
-    (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isTypeAssertionExpression(n) || ts.isSatisfiesExpression(n))
-  ) {
-    n = n.expression
-  }
-  return n
-}
 
-type FnLike = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration
-const isFunctionLike = (n: ts.Node | undefined): n is ts.ArrowFunction | ts.FunctionExpression => n !== undefined && (ts.isArrowFunction(n) || ts.isFunctionExpression(n))
-const isAnyFunction = (n: ts.Node): n is FnLike => ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)
 
-const calleeName = (call: ts.CallExpression | ts.NewExpression): string => {
-  const callee = call.expression
-  if (ts.isIdentifier(callee)) return callee.text
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text
-  return ""
-}
-const receiverName = (call: ts.CallExpression): string => {
-  const callee = call.expression
-  return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) ? callee.expression.text : ""
-}
 
 /** `toast(…)`, `toast.error(…)` and any wrapper named like one (`guardedToast.error(…)`), as the copy guard reads them. */
 export function isToastCall(call: ts.CallExpression): boolean {
@@ -198,18 +155,6 @@ export function isSetterCall(call: ts.CallExpression): boolean {
   return /^set[A-Z]/.test(name)
 }
 
-const contains = (root: ts.Node, test: (n: ts.Node) => boolean): boolean => {
-  let hit = false
-  const visit = (n: ts.Node): void => {
-    if (hit) return
-    if (test(n)) hit = true
-    else ts.forEachChild(n, visit)
-  }
-  visit(root)
-  return hit
-}
-const normalized = (node: ts.Node): string => node.getText().replace(/\s+/g, " ")
-const lineOf = (source: ts.SourceFile, node: ts.Node): number => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
 
 interface Context {
   readonly kind: string
@@ -249,19 +194,7 @@ function isErrorParam(param: ts.ParameterDeclaration): boolean {
   return types.some((t) => ERROR_PARAM_TYPES.has(t.getText()))
 }
 
-type LocalFunctions = ReadonlyMap<string, ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration>
 
-/** The file's own functions by name: a handler named in `.catch(onFail)` is read as written there. */
-function localFunctions(source: ts.SourceFile): Map<string, ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration> {
-  const found = new Map<string, ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration>()
-  const visit = (n: ts.Node): void => {
-    if (ts.isFunctionDeclaration(n) && n.name && n.body) found.set(n.name.text, n)
-    else if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && isFunctionLike(unwrap(n.initializer))) found.set(n.name.text, unwrap(n.initializer) as ts.ArrowFunction | ts.FunctionExpression)
-    ts.forEachChild(n, visit)
-  }
-  visit(source)
-  return found
-}
 
 /** Where a catch's body sits: the function around it, else the file. */
 function enclosingBody(node: ts.Node, source: ts.SourceFile): ts.Node {
@@ -303,11 +236,16 @@ function contextsOf(source: ts.SourceFile, fns: LocalFunctions): Context[] {
     if (body !== undefined && (names.errors.length > 0 || names.texts.length > 0 || (extra.rejected?.length ?? 0) > 0)) found.push({ kind, body, ...names, ...extra })
   }
   /** A handler as written there, or the file's function it names, with its first parameter as the error. */
-  const handler = (kind: string, node: ts.Node | undefined) => {
+  const handler = (kind: string, node: ts.Node | undefined, errorNamed = false) => {
     const h = unwrap(node)
     const fn = h !== undefined && ts.isIdentifier(h) ? fns.get(h.text) : isFunctionLike(h) ? h : undefined
-    if (fn?.body) add(kind, fn.body, namesOf(fn.parameters[0]))
+    const first = fn?.parameters[0]
+    // A failure callback besides onError (onReject is also a dismiss in this repo) reads its first
+    // parameter as an error only when it is named like one.
+    if (errorNamed && !(first !== undefined && ts.isIdentifier(first.name) && ERROR_PARAM.test(first.name.text))) return
+    if (fn?.body) add(kind, fn.body, namesOf(first))
   }
+  const failureCallback = (name: string) => FAILURE_CALLBACK.test(name) && name !== "onError"
   const visit = (node: ts.Node): void => {
     if (ts.isCatchClause(node) && node.variableDeclaration) {
       const names = namesOf(node.variableDeclaration)
@@ -323,11 +261,12 @@ function contextsOf(source: ts.SourceFile, fns: LocalFunctions): Context[] {
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && rejectedTest(node.left) !== undefined) {
       add("settled", node.right, { errors: [], texts: [] }, { rejected: [rejectedTest(node.left)!] })
     } else if (ts.isPropertyAssignment(node) && FAILURE_CALLBACK.test(node.name.getText())) {
-      handler("onError", node.initializer)
+      handler("onError", node.initializer, failureCallback(node.name.getText()))
     } else if (ts.isMethodDeclaration(node) && FAILURE_CALLBACK.test(node.name.getText())) {
-      add("onError", node.body, namesOf(node.parameters[0]))
+      const first = node.parameters[0]
+      if (!failureCallback(node.name.getText()) || (first !== undefined && ts.isIdentifier(first.name) && ERROR_PARAM.test(first.name.text))) add("onError", node.body, namesOf(first))
     } else if (ts.isJsxAttribute(node) && FAILURE_CALLBACK.test(node.name.getText()) && node.initializer && ts.isJsxExpression(node.initializer)) {
-      handler("onError", node.initializer.expression)
+      handler("onError", node.initializer.expression, failureCallback(node.name.getText()))
     }
     if (isAnyFunction(node) && node.body) {
       const errorParams = node.parameters.filter(isErrorParam)
@@ -625,19 +564,6 @@ function droppedDescriptions(source: ts.SourceFile, file: string): DroppedDescri
   return found
 }
 
-/** What a function returns: its expression body, or each `return` of its block (never a nested function's). */
-function returnsOf(fn: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration): ts.Node[] {
-  if (!fn.body) return []
-  if (!ts.isBlock(fn.body)) return [fn.body]
-  const out: ts.Node[] = []
-  const visit = (n: ts.Node): void => {
-    if (n !== fn && isAnyFunction(n)) return
-    if (ts.isReturnStatement(n) && n.expression) out.push(n.expression)
-    ts.forEachChild(n, visit)
-  }
-  visit(fn.body)
-  return out
-}
 
 /** A file's function that shows some of its parameters (`shown`), and hands some to a wallet helper (`tells`), by place. */
 interface DisplayFunction {
@@ -665,81 +591,9 @@ function displayFunctionsOf(fns: LocalFunctions): Map<string, DisplayFunction> {
   return found
 }
 
-/** The names a binding pattern binds (`const { description, action: a } = …`). */
-function boundNames(pattern: ts.BindingPattern): string[] {
-  return pattern.elements.flatMap((el) => (ts.isBindingElement(el) ? (ts.isIdentifier(el.name) ? [el.name.text] : boundNames(el.name)) : []))
-}
 
-/** `WALLET_DENY_REASON_KEYS[…]`: the reason's words, looked up directly. */
-const isReasonLookup = (n: ts.Node): boolean => ts.isElementAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === REASON_TABLE
 
-/** The node-data writers of a file: the store's own, and each local function that hands its arguments to one (`const write = (patch) => updateNodeData(id, patch)`). */
-function nodeWritersOf(fns: LocalFunctions): Set<string> {
-  const writers = new Set(NODE_DATA_WRITERS)
-  for (const [name, fn] of fns) {
-    if (fn.body && contains(fn.body, (n) => ts.isCallExpression(n) && NODE_DATA_WRITERS.has(calleeName(n)))) writers.add(name)
-  }
-  return writers
-}
 
-/** The wallet's reason (a reason helper's output, a function or a local built from it) inside a write into node data. */
-function reasonWrites(source: ts.SourceFile, file: string, nodeWriters: ReadonlySet<string>, fns: LocalFunctions): ReasonWrite[] {
-  const reasons = new Set<string>()
-  const reasonFns = new Set<string>()
-  const links = new Set<string>()
-  const named = (n: ts.Node, names: ReadonlySet<string>) =>
-    ts.isIdentifier(n) && names.has(n.text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !(ts.isPropertyAssignment(n.parent) && n.parent.name === n)
-  const callsReason = (root: ts.Node): boolean =>
-    contains(root, (n) => (ts.isCallExpression(n) && (REASON_HELPERS.has(calleeName(n)) || reasonFns.has(calleeName(n)))) || isReasonLookup(n) || named(n, reasons))
-  /** The offer's link: a link helper's output, a refusal's `.actionUrl`, or a local built from them. */
-  const holdsLink = (root: ts.Node): boolean =>
-    contains(root, (n) => (ts.isCallExpression(n) && LINK_HELPERS.has(calleeName(n))) || (ts.isPropertyAccessExpression(n) && n.name.text === "actionUrl") || named(n, links))
-  /** Written outside a key the save strip takes away (`walletRefusal` and its kin keep the link for the session). */
-  const linkOutsideStrippedKeys = (root: ts.Node): boolean => {
-    const u = unwrap(root)
-    if (u !== undefined && ts.isObjectLiteralExpression(u)) {
-      return u.properties.some((prop) => {
-        if (ts.isPropertyAssignment(prop) && WALLET_REFUSAL_DATA_KEYS.has(prop.name.getText().replace(/^["']|["']$/g, ""))) return false
-        return linkOutsideStrippedKeys(ts.isPropertyAssignment(prop) ? prop.initializer : prop)
-      })
-    }
-    return u !== undefined && holdsLink(u)
-  }
-  for (let round = 0; round < 3; round++) {
-    for (const [name, fn] of fns) if (returnsOf(fn).some(callsReason)) reasonFns.add(name)
-    const visit = (n: ts.Node): void => {
-      if (ts.isVariableDeclaration(n) && n.initializer && !isFunctionLike(unwrap(n.initializer))) {
-        const names = ts.isIdentifier(n.name) ? [n.name.text] : boundNames(n.name)
-        if (callsReason(n.initializer)) for (const name of names) reasons.add(name)
-        if (holdsLink(n.initializer)) for (const name of names) links.add(name)
-      } else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
-        if (callsReason(n.right)) reasons.add(n.left.text)
-        if (holdsLink(n.right)) links.add(n.left.text)
-      }
-      ts.forEachChild(n, visit)
-    }
-    visit(source)
-  }
-  /** A store write's `nodes`: of its object, or of what its updater returns. */
-  const nodesOfStoreWrite = (arg: ts.Expression): ts.Node[] => {
-    const a = unwrap(arg)
-    const objects = a === undefined ? [] : isFunctionLike(a) ? returnsOf(a).map(unwrap) : [a]
-    return objects.flatMap((o) => (o !== undefined && ts.isObjectLiteralExpression(o) ? o.properties.filter((p) => p.name?.getText() === "nodes") : []))
-  }
-  const found: ReasonWrite[] = []
-  const visit = (n: ts.Node): void => {
-    if (ts.isCallExpression(n)) {
-      const name = calleeName(n)
-      // `Object.assign(node.data, …)` writes node data in place.
-      const assignsData = name === "assign" && receiverName(n) === "Object" && n.arguments[0] !== undefined && ts.isPropertyAccessExpression(unwrap(n.arguments[0])!) && (unwrap(n.arguments[0]) as ts.PropertyAccessExpression).name.text === "data"
-      const written = nodeWriters.has(name) ? [...n.arguments] : assignsData ? n.arguments.slice(1) : name === "setState" || name === "set" ? n.arguments.flatMap(nodesOfStoreWrite) : []
-      if (written.some(callsReason) || written.some(linkOutsideStrippedKeys)) found.push({ file, line: lineOf(source, n), text: normalized(n).slice(0, 200) })
-    }
-    ts.forEachChild(n, visit)
-  }
-  visit(source)
-  return found
-}
 
 /** Each noted state's note handed to its own setter, and read where the screen tells it (a JSX attribute, or a hook's returned field). */
 function noteBindings(source: ts.SourceFile, file: string): NoteBindingIssue[] {

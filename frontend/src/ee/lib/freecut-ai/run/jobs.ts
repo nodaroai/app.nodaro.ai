@@ -50,7 +50,6 @@ export function untilStopped<T>(promise: Promise<T>, signal: AbortSignal): Promi
 
 export class JobTimedOut extends Error {}
 
-/** A job that failed for good: its sentence, with the provider's words when it had any. */
 /** What a failed job or run node carries beside its words: a step a deployment's wallet declined says why there (`walletRefusalOf`). */
 export interface JobFailedFacts {
   /** The job's credits hint (`error_hint`). */
@@ -60,6 +59,7 @@ export interface JobFailedFacts {
   readonly walletRefusal?: unknown
 }
 
+/** A job that failed for good: its sentence, with the provider's words when it had any. */
 export class JobFailed extends Error {
   readonly errorHint?: unknown
   readonly errorCode?: string

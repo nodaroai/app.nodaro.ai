@@ -124,7 +124,7 @@ describe("useCharacterStudioJobs.trackAndWait", () => {
 
     expect(outcomeRef.current).toEqual({ ok: false, err: expect.any(Error) })
     expect(outcomeRef.current?.err?.message).toBe("provider blew up")
-    expect(onFailed).toHaveBeenCalledWith("job-2", "bodyAngles", { errorHint: undefined })
+    expect(onFailed).toHaveBeenCalledWith("job-2", "bodyAngles", { errorHint: undefined, awaited: true })
     // Spinner card removed even on failure.
     expect(result.current.pending.has("job-2")).toBe(false)
   })
@@ -213,7 +213,7 @@ describe("useCharacterStudioJobs failed surfacing (failed/dismissFailed)", () =>
       await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
     })
 
-    expect(onFailed).toHaveBeenCalledWith("job-w", "expressions", { errorHint: hint })
+    expect(onFailed).toHaveBeenCalledWith("job-w", "expressions", { errorHint: hint, awaited: true })
     expect((caught as Error).message).toBe("The shared wallet could not authorize this generation.")
     expect(walletRefusalOf(caught)).toEqual({ reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" })
   })
