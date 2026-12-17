@@ -22,6 +22,7 @@ import { applyServiceMarkup } from "../billing/service-margin.js"
 import { payerProfileId } from "../billing/org-entitlements.js"
 import { refundReservedCreditsForJob } from "../../lib/credits-job-lifecycle.js"
 import { ReserveRpcError, mapReserveError, reserveRefusalEnvelope, reserveRefusalFor } from "../../lib/reserve-errors.js"
+import { sendReserveRefusal } from "../../lib/sent-reserve-refusal.js"
 import { holdShortfallMessage } from "../../lib/stated-credit-messages.js"
 import { billingService, type BillingContext } from "../../lib/billing-context.js"
 import { allowanceEnforcementActive, deploymentBillingContext, deploymentPayerActive } from "../../lib/deployment-payer.js"
@@ -1023,8 +1024,9 @@ export async function reserveCreditsForJobImpl(
       console.warn(
         `[credit-guard] ${routeName} reserve refused job=${jobId} code=${mapped.code}: ${err instanceof ReserveRpcError ? err.raw : detail}`,
       )
-      // A deployment wallet's reason and offer ride beside the code (reserveRefusalEnvelope).
-      reply.status(mapped.status).send(reserveRefusalEnvelope(mapped))
+      // A deployment wallet's reason and offer ride beside the code (reserveRefusalEnvelope), and
+      // the code that holds the reply can read what it was answered with (tk.http.sentReserveRefusal).
+      sendReserveRefusal(reply, mapped)
       return undefined
     }
     console.error(`[credit-guard] ${routeName} credit reservation failed:`, detail)

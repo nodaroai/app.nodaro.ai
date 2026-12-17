@@ -47,6 +47,7 @@ const HELP = {
 type SharedArgs = {
   audio_asset_id?: string
   audio_url?: string
+  max_mode?: boolean
   model?: (typeof SUNO_ADD_TRACK_MODELS)[number]
   style?: string
   title?: string
@@ -74,6 +75,7 @@ async function dispatchAddTrack(opts: SunoAddTrackVerbOpts, kind: "vocals" | "in
     ...(ids ? { taskId: ids.sunoTaskId, audioId: ids.sunoTrackId } : {}),
     ...(audioUrl ? { uploadUrl: audioUrl } : {}),
     model,
+    ...(args.max_mode ? { maxMode: true } : {}),
     ...(kind === "vocals" && args.prompt ? { prompt: args.prompt } : {}),
     ...(args.style ? { style: args.style } : {}),
     ...(args.title ? { title: args.title } : {}),
@@ -105,6 +107,7 @@ export function registerSunoAddTrackVerbs(opts: SunoAddTrackVerbOpts): void {
       inputSchema: {
         audio_asset_id: z.string().min(1).optional().describe(HELP.asset),
         audio_url: z.string().url().optional().describe(HELP.url),
+        max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
         model: z.enum(SUNO_ADD_TRACK_MODELS).optional().describe(HELP.model),
         style: z.string().max(SUNO_ADD_TRACK_STYLE_MAX).optional().describe(HELP.style),
         title: z.string().max(SUNO_TITLE_MAX).optional().describe(HELP.title),
@@ -129,6 +132,7 @@ export function registerSunoAddTrackVerbs(opts: SunoAddTrackVerbOpts): void {
       inputSchema: {
         audio_asset_id: z.string().min(1).optional().describe(HELP.asset),
         audio_url: z.string().url().optional().describe(HELP.url),
+        max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
         model: z.enum(SUNO_ADD_TRACK_MODELS).optional().describe(HELP.model),
         style: z.string().max(SUNO_ADD_TRACK_STYLE_MAX).optional().describe(HELP.style),
         title: z.string().max(SUNO_TITLE_MAX).optional().describe(HELP.title),

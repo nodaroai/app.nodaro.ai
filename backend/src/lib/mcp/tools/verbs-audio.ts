@@ -14,7 +14,7 @@ import {
   uiMeta,
 } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
-import { SUNO_MODELS, SUNO_LEGACY_MODELS, DEFAULT_SUNO_MODEL, SUNO_TITLE_MAX, SUNO_MASHUP_VOCALS, SUNO_MASHUP_LINES_PER_TURN, DEFAULT_SUNO_MASHUP_LINES_PER_TURN, SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, SUNO_TEXT_MAX, DEFAULT_TEXT_TO_AUDIO_PROVIDER, TTS_PROVIDERS, TTS_OUTPUT_FORMATS, DEFAULT_TTS_PROVIDER, getMaxTtsChars, DIALOGUE_PROVIDERS, dialogueProviderOf, dialogueStabilityAccepted, getDialogueCapabilities, dialogueProblem, SUNO_SEPARATE_TYPES, SUNO_SEPARATE_RESULT_FIELDS, sunoSeparateHandleIds, TRANSCRIBE_PROVIDERS, TRANSCRIBE_TARGET_LANGUAGES, type TranscribeProvider, GEMINI_3_1_TTS_ACCENTS, GEMINI_3_1_TTS_PACES, GEMINI_3_1_TTS_STYLES, TTS_DIRECTION_MAX_CHARS, REPLICA_CONSENT_SENTENCE, REPLICA_CONSENT_ATTESTATION, AUDIO_SEPARATION_PROVIDERS, SEED_AUDIO_SEPARATION_ID, DUBBING_PROVIDERS, SEED_AUDIO_DUBBING_ID, SEED_AUDIO_DUBBING_LANGUAGE_CODES, SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_LIMITS, SEED_AUDIO_OUTPUT_FORMATS, SEED_AUDIO_V2A_ID, VIDEO_SFX_PROVIDERS, DEFAULT_VIDEO_SFX_PROVIDER } from "@nodaro/shared/models"
+import { SUNO_MODELS, SUNO_ACTIVE_MODELS, DEFAULT_SUNO_MODEL, SUNO_TITLE_MAX, SUNO_MASHUP_VOCALS, SUNO_MASHUP_LINES_PER_TURN, DEFAULT_SUNO_MASHUP_LINES_PER_TURN, SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, SUNO_TEXT_MAX, DEFAULT_TEXT_TO_AUDIO_PROVIDER, TTS_PROVIDERS, TTS_OUTPUT_FORMATS, DEFAULT_TTS_PROVIDER, getMaxTtsChars, DIALOGUE_PROVIDERS, dialogueProviderOf, dialogueStabilityAccepted, getDialogueCapabilities, dialogueProblem, SUNO_SEPARATE_TYPES, SUNO_SEPARATE_RESULT_FIELDS, sunoSeparateHandleIds, TRANSCRIBE_PROVIDERS, TRANSCRIBE_TARGET_LANGUAGES, type TranscribeProvider, GEMINI_3_1_TTS_ACCENTS, GEMINI_3_1_TTS_PACES, GEMINI_3_1_TTS_STYLES, TTS_DIRECTION_MAX_CHARS, REPLICA_CONSENT_SENTENCE, REPLICA_CONSENT_ATTESTATION, AUDIO_SEPARATION_PROVIDERS, SEED_AUDIO_SEPARATION_ID, DUBBING_PROVIDERS, SEED_AUDIO_DUBBING_ID, SEED_AUDIO_DUBBING_LANGUAGE_CODES, SEED_AUDIO_DIALOGUE_ID, SEED_AUDIO_LIMITS, SEED_AUDIO_OUTPUT_FORMATS, SEED_AUDIO_V2A_ID, VIDEO_SFX_PROVIDERS, DEFAULT_VIDEO_SFX_PROVIDER } from "@nodaro/shared/models"
 import { MCP_TRANSCRIBE_PROVIDER } from "./_transcribe-provider.js"
 import { AUDIO_FX_PRESETS } from "@nodaro/shared/media"
 import { PITCH_TEMPO_LIMITS, sunoMashupCreditId } from "@nodaro/shared/credits"
@@ -29,7 +29,7 @@ import { MODEL_CATALOG, canonicalTtsProvider, getTtsCapabilities, replicaConsent
  * verb with a model arg (the enum itself carries the full list).
  */
 const SUNO_MODEL_HELP =
-  `Default ${DEFAULT_SUNO_MODEL}; V6_WILD bolder, V6_MINI faster; ${SUNO_LEGACY_MODELS[0]} and earlier too.`
+  `Default ${DEFAULT_SUNO_MODEL}. V6_1 clear vocals, Wild bolder, Mini faster.`
 
 /**
  * Suno catalog ids (`suno`, `suno-v5`, `suno-v5_5`, `suno-v6`, …) and the
@@ -145,12 +145,11 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     {
       title: "Generate Music",
       description:
-        "Generate a music track from a text prompt. Returns a job_id.\n\n" +
-        "**Picking a model**: Default `suno-v6` (flagship: richer detail, natural vocals). " +
-        "`suno-v6_wild` is bolder and less predictable; `suno-v6_mini` is faster. " +
+        "Generate music from a prompt or midi_url. Returns a job_id.\n\n" +
+        "**Picking a model**: Default `suno-v6` (natural vocals). " +
+        "`suno-v6_1` for clearer vocals, `suno-v6_1_wild` for more variation; `suno-v6_mini` is faster. " +
         "`suno-v5_5` / `suno-v5` / `suno-v4_5plus` / `suno-v4_5all` / `suno-v4_5` / `suno` are earlier generations. `minimax` follows a reference track. " +
-        "For instrumental tracks set `instrumental: true`; for songs with vocals " +
-        "provide `lyrics`.\n\n" +
+        "Custom mode needs lyrics or an instrumental with title or duration.\n\n" +
         "**Presets/templates**: call list_node_presets { nodeType: \"generate-music\" } " +
         "to browse built-ins (e.g. Lo-fi Study, Cinematic Trailer, EDM Drop) + your saved " +
         "presets, get_node_preset to read one's config, or pass presetId here to apply " +
@@ -159,8 +158,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         // Cap at 2000 — the tighter of the two downstream routes (minimax
         // /v1/generate-music = 2000, suno = 5000) so the prompt never trips a
         // route 400. 2000 chars is ample for a music style/description.
-        // Optional in the preset path: a preset supplies the prompt, so the
-        // caller may omit it. The handler enforces "prompt OR presetId required".
+        // A preset can supply the prompt. MIDI can stand alone.
         prompt: z.string().min(1).max(2000).optional(),
         presetId: z
           .string()
@@ -184,9 +182,10 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           .enum(MUSIC_MODEL_IDS as [string, ...string[]])
           .optional()
           .describe(
-            `Music model. Default ${DEFAULT_SUNO_CATALOG_ID}; suno-v6_wild bolder, suno-v6_mini faster; ` +
-            "suno-v5_5 (also as suno-v5-5) / suno-v5 / suno-v4_5plus / suno-v4_5all / suno-v4_5 / suno earlier; minimax needs a reference_audio_url.",
+            `Default ${DEFAULT_SUNO_CATALOG_ID}. suno-v5-5 aliases suno-v5_5. MiniMax needs reference audio.`,
           ),
+        max_mode: z.boolean().optional().describe("Suno Custom only. Costs extra."),
+        midi_url: z.string().url().optional().describe("Simple suno-v6_1, suno-v6_1_wild or suno-v6_wild."),
         duration: z.number().min(1).max(30).optional(),
         instrumental: z.boolean().optional(),
         lyrics: z.string().max(2000).optional().describe(
@@ -276,21 +275,20 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       // `presetId` is a control field — never submit it to the provider.
       delete effective.presetId
 
-      // Prompt is required once a preset hasn't supplied one. (Schema relaxes
-      // prompt to optional for the preset path; guard the no-preset bare call.)
-      if (effective.prompt === undefined || effective.prompt === "") {
+      // Check after preset resolution so either source can supply the prompt.
+      if (!args.midi_url && (effective.prompt === undefined || effective.prompt === "")) {
         return {
           content: [
             {
               type: "text" as const,
-              text: "A prompt is required (or pass a presetId whose preset includes one).",
+              text: "A prompt is required unless supplied by a preset or replaced by midi_url.",
             },
           ],
           isError: true as const,
         }
       }
 
-      const prompt = effective.prompt as string
+      const prompt = (effective.prompt as string | undefined) ?? ""
       const duration = effective.duration as number | undefined
       const instrumental = effective.instrumental as boolean | undefined
       const lyrics = effective.lyrics as string | undefined
@@ -305,6 +303,12 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       // MiniMax goes through /v1/generate-music. Dispatch by catalog id.
       const sunoVersion = SUNO_VERSION_BY_CATALOG_ID.get(modelId)
       const isSuno = sunoVersion !== undefined
+      if (args.midi_url && !isSuno) {
+        return { isError: true, content: [{ type: "text" as const, text: "MIDI requires Suno V6.1, V6.1 Wild or V6 Wild." }] }
+      }
+      if (args.max_mode && !isSuno) {
+        return { isError: true, content: [{ type: "text" as const, text: "Max Mode needs a Suno V6 or V6.1 model." }] }
+      }
       // MiniMax Music is reference-conditioned: without a reference track the
       // provider refuses the run, so ask for one here instead of dispatching a
       // job the route will refuse.
@@ -360,6 +364,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         ? {
             prompt,
             model: sunoVersion,
+            ...(args.midi_url ? { midiUrl: args.midi_url } : {}),
+            ...(args.max_mode ? { maxMode: true } : {}),
             instrumental,
             ...(sunoCustom
               ? {
@@ -1984,7 +1990,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           .min(0)
           .optional()
           .describe("Timestamp (seconds) in the source where the extension picks up. Omit for default."),
-        model: z.enum(SUNO_MODELS).optional().describe(`Suno version. ${SUNO_MODEL_HELP}`),
+        max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
+        model: z.enum(SUNO_MODELS).optional().describe(SUNO_MODEL_HELP),
         vocal_gender: z.enum(["male", "female"]).optional(),
       },
       outputSchema: {
@@ -2031,6 +2038,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         style: args.style,
         title: args.title,
         continueAt: args.continue_at,
+        ...(args.max_mode ? { maxMode: true } : {}),
         model: args.model ?? DEFAULT_SUNO_MODEL,
         vocalGender: args.vocal_gender,
         mcp_client: session.clientName,
@@ -2076,7 +2084,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         instrumental: z.boolean().optional(),
         custom_mode: z.boolean().optional(),
         vocal_gender: z.enum(["male", "female"]).optional(),
-        model: z.enum(SUNO_MODELS).optional().describe(`Suno version. ${SUNO_MODEL_HELP}`),
+        max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
+        model: z.enum(SUNO_MODELS).optional().describe(SUNO_MODEL_HELP),
       },
       outputSchema: {
         jobId: z.string(),
@@ -2129,6 +2138,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         prompt: args.prompt,
         ...(audioUrl ? { uploadUrl: audioUrl } : {}),
         ...ids,
+        ...(args.max_mode ? { maxMode: true } : {}),
         model: args.model ?? DEFAULT_SUNO_MODEL,
         lyrics: args.lyrics,
         style: args.style,
@@ -2865,21 +2875,18 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     {
       title: "Suno Create Music",
       description:
-        "Generate an original song with Suno AI. Returns a job_id. The job " +
-        "output contains sunoTaskId + sunoTrackId needed by follow-up tools " +
-        "(suno_extend, suno_cover, suno_separate_stems, etc.).\n\n" +
-        "**Custom mode** (`custom_mode: true`): supply `lyrics` and `style` " +
-        "explicitly — Suno uses them verbatim instead of generating them from " +
-        "the prompt.\n\n" +
-        `Models — ${SUNO_MODEL_HELP}`,
+        "Create a song. The job returns sunoTaskId and sunoTrackId for follow-ups. " +
+        "Set custom_mode for explicit lyrics and style. Max requires custom_mode.",
       // Caps track SUNO_TEXT_MAX — the largest value getMaxSunoPromptChars can
       // return. The route clamps to the SELECTED version's cap, so a longer
       // value is trimmed there rather than round-tripped as a tool error.
       // (generate_music's 2000 cap above is deliberate and stays: it is the
       // tighter of its two downstream routes.)
       inputSchema: {
-        prompt: z.string().min(1).max(SUNO_TEXT_MAX).describe("Song description or inspiration prompt."),
-        model: z.enum(SUNO_MODELS).optional().describe(`Suno model. ${SUNO_MODEL_HELP}`),
+        prompt: z.string().max(SUNO_TEXT_MAX).optional(),
+        midi_url: z.string().url().optional().describe("Simple V6.1, V6.1 Wild or V6 Wild. HTTPS .mid/.midi ≤256 KB."),
+        max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
+        model: z.enum(SUNO_MODELS).optional().describe(SUNO_MODEL_HELP),
         style: z.string().max(500).optional().describe("Musical style tags (e.g. 'lo-fi hip-hop, melancholy, piano')."),
         title: z.string().max(SUNO_TITLE_MAX).optional(),
         lyrics: z.string().max(SUNO_TEXT_MAX).optional().describe("Full lyrics (only used when custom_mode=true)."),
@@ -2901,7 +2908,9 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     },
     async (args) => {
       const payload: Record<string, unknown> = {
-        prompt: args.prompt,
+        prompt: args.prompt ?? "",
+        ...(args.midi_url ? { midiUrl: args.midi_url } : {}),
+        ...(args.max_mode ? { maxMode: true } : {}),
         model: args.model ?? DEFAULT_SUNO_MODEL,
         ...(args.style ? { style: args.style } : {}),
         ...(args.title ? { title: args.title } : {}),
@@ -2917,7 +2926,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         mcp_client: session.clientName,
         userId: session.userId,
       }
-      return dispatchJob(fastify, session, { url: "/v1/suno/generate", payload, label: "Suno generate", widgetKind: "audio", widgetData: { prompt: args.prompt.slice(0, 80), model: args.model ?? DEFAULT_SUNO_MODEL } })
+      return dispatchJob(fastify, session, { url: "/v1/suno/generate", payload, label: "Suno generate", widgetKind: "audio", widgetData: { prompt: args.prompt?.slice(0, 80) ?? "MIDI", model: args.model ?? DEFAULT_SUNO_MODEL } })
     },
   )
 
@@ -2948,17 +2957,15 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     {
       title: "Suno Mashup",
       description:
-        "Blend two audio tracks into a mashup using Suno AI. Both inputs must be " +
-        "public URLs or Nodaro audio asset ids. vocals decides what the mashup sings: " +
-        "'songs' (default) sings the two songs' own words, read from a Nodaro-made song or " +
-        "by transcribing the file (no singing when neither song sings); 'song1' / 'song2' sing " +
-        "only that song's words (the job fails when that song has no singing); 'music-only' has no " +
-        "singing; 'lyrics' sings the lyrics you pass. lines_per_turn (2, 4 or 8; default 4) is how many lines " +
-        "each song sings before the other where its words have no sections of their own (it matters with 'songs'). " +
-        `Price by vocals: songs ${creditHint(sunoMashupCreditId("songs"))}, song1 ${creditHint(sunoMashupCreditId("song1"))}, ` +
+        "Blend two public audio URLs or audio assets. Songs uses both tracks' words (saved or transcribed). " +
+        "Song1 or song2 requires singing on that track. Music-only skips vocals. Lyrics uses your text. " +
+        "For songs without sections, lines_per_turn sets the exchange length (default 4). " +
+        `Standard price by vocals: songs ${creditHint(sunoMashupCreditId("songs"))}, song1 ${creditHint(sunoMashupCreditId("song1"))}, ` +
         `song2 ${creditHint(sunoMashupCreditId("song2"))}, music-only ${creditHint(sunoMashupCreditId("music-only"))}, ` +
         `lyrics ${creditHint(sunoMashupCreditId("lyrics"))}. Returns a job_id.`,
       inputSchema: {
+        model: z.enum(SUNO_ACTIVE_MODELS).optional(),
+        max_mode: z.boolean().optional().describe("Costs extra."),
         audio_url_1: z.string().url().optional().describe("First track URL."),
         audio_asset_id_1: z.string().optional().describe("First track Nodaro audio job id."),
         audio_url_2: z.string().url().optional().describe("Second track URL."),
@@ -2993,6 +3000,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       if (vocals === "lyrics" && !lyrics) return { content: [{ type: "text" as const, text: "vocals 'lyrics' needs the words to sing in the lyrics argument." }], isError: true }
       if (vocals !== "lyrics" && lyrics) return { content: [{ type: "text" as const, text: `lyrics are sung only with vocals 'lyrics' (you chose '${vocals}').` }], isError: true }
       const payload: Record<string, unknown> = {
+        ...(args.model ? { model: args.model } : {}),
+        ...(args.max_mode ? { maxMode: true } : {}),
         uploadUrlList: [url1, url2],
         ...(args.style ? { style: args.style } : {}),
         ...(args.title ? { title: args.title } : {}),
@@ -3013,9 +3022,10 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     {
       title: "Suno Replace Section",
       description:
-        "Replace a time segment of a Suno-generated track with newly generated content. " +
-        "Pass the Nodaro audio_asset_id of a Suno track. infill_end_s must be ≥ infill_start_s + 6.",
+        "Regenerate 6–60 seconds of a Suno track (at most half the song).",
       inputSchema: {
+        model: z.enum(["V6", "V6_1"]).optional(),
+        max_mode: z.boolean().optional().describe("Costs extra."),
         audio_asset_id: z.string().min(1).describe("Nodaro audio job id of a Suno track."),
         infill_start_s: z.number().min(0).describe("Start time in seconds of the region to replace."),
         infill_end_s: z.number().min(6).describe("End time in seconds. The replaced interval (end − start) must be 6-60s and at most 50% of the song."),
@@ -3036,8 +3046,10 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       const ids = await resolveSunoIds(args.audio_asset_id, session.userId)
       if (!ids) return { content: [{ type: "text" as const, text: `No Suno ids found for asset ${args.audio_asset_id}. Pass a Suno track job id.` }], isError: true }
       const payload: Record<string, unknown> = {
+        ...(args.max_mode ? { maxMode: true } : {}),
         taskId: ids.sunoTaskId,
         audioId: ids.sunoTrackId,
+        ...(args.model ? { model: args.model } : {}),
         infillStartS: args.infill_start_s,
         infillEndS: args.infill_end_s,
         prompt: args.prompt,
@@ -3122,7 +3134,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       inputSchema: {
         audio_url: z.string().url().describe("Public URL of the audio file to extend."),
         continue_at: z.number().min(0).describe("Timestamp (seconds) from which Suno continues generating."),
-        model: z.enum(SUNO_MODELS).optional().describe(`Suno model. ${SUNO_MODEL_HELP}`),
+        max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
+        model: z.enum(SUNO_MODELS).optional().describe(SUNO_MODEL_HELP),
         style: z.string().max(500).optional(),
         title: z.string().max(SUNO_TITLE_MAX).optional(),
         negative_style: z.string().max(500).optional(),
@@ -3140,6 +3153,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       const payload: Record<string, unknown> = {
         uploadUrl: args.audio_url,
         continueAt: args.continue_at,
+        ...(args.max_mode ? { maxMode: true } : {}),
         model: args.model ?? DEFAULT_SUNO_MODEL,
         // The provider's `defaultParamFlag: true` is its CUSTOM mode (your
         // style / title / continueAt) despite the name, so it is the inverse of

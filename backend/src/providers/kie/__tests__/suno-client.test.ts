@@ -1210,6 +1210,18 @@ describe("sunoMusicVideo", () => {
 // ===========================================================================
 
 describe("sunoReplaceSection", () => {
+  it.each([undefined, "V6_1"])("keeps Max independent of the creation default (%s)", async (model) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ code: 0, data: { taskId: "t" } }))
+      .mockResolvedValueOnce(recordInfoSuccess())
+    await withTimers(() => sunoReplaceSection({
+      taskId: "src", audioId: "a", infillStartS: 1, infillEndS: 20,
+      prompt: "p", tags: "rock", maxMode: true, model,
+    }))
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body)
+    expect(body.maxMode).toBe(true)
+    expect(body.model).toBe(model)
+  })
+
   it("posts to /api/v1/generate/replace-section with snake_case infill bounds", async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ code: 0, data: { taskId: "t" } }))

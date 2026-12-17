@@ -491,10 +491,10 @@ describe("suno-generate quick configs", () => {
   // The strip offers every Suno version, in the shared order (V6 first). Static
   // on purpose — no per-node filtering, so the generic fail-safe snap can never
   // rewrite a saved node's version.
-  it("Model: offers all nine Suno versions, V6 first", () => {
+  it("Model: offers the shared Suno versions, V6.1 first", () => {
     const model = controls.find((c) => c.field === "model")!
     const opts = fixedOptions(model)
-    expect(opts).toHaveLength(9)
+    expect(opts[0]?.value).toBe("V6_1")
     expect(opts.map((o) => o.value)).toEqual([...SUNO_MODELS_SHARED])
   })
 })

@@ -37,6 +37,7 @@ import { pollKontextTask } from "../../providers/kie/kontext-client.js"
 import { pollLumaTask } from "../../providers/kie/luma-client.js"
 import { pollRunwayTask, pollAlephTask } from "../../providers/kie/runway-client.js"
 import { pollSunoTask, storedSunoTrack, type SunoTaskResult } from "../../providers/kie/suno-client.js"
+import { sunoRequestCostUsd } from "../../providers/kie/suno-max.js"
 import { SUNO_MASHUP_PROVIDER_COST_USD, SUNO_SPEECH_PROVIDER_COST_USD, pollSunoMarketTracks } from "../../providers/kie/suno-market.js"
 import { SUNO_TRACK_KIND_FIELD, SUNO_TRACK_KIND_SPEECH } from "../suno-id-source.js"
 import {
@@ -393,8 +394,8 @@ async function reconcileKieSunoJob(row: KieJobRow, opts?: ReconcileOpts): Promis
       // instance's own key. "suno" named the model vendor and split Suno
       // attribution three ways ("kie"/"nodaro"/"suno") depending on which
       // machinery completed the job (#753 review).
-      // A speech request and a market mashup each have one flat provider charge, the one their worker records; a song's is not read here.
-      result: { url: r2Urls[0]!, cost: sunoRecoveredFlatCostUsd(row.job_type, market, speech), providerUsed: "kie" },
+      // A speech request and a market mashup each have one flat provider charge, matching their workers.
+      result: { url: r2Urls[0]!, cost: sunoRequestCostUsd(row.job_type, row.input_data?.maxMode, row.input_data?.model) ?? sunoRecoveredFlatCostUsd(row.job_type, market, speech), providerUsed: "kie" },
       mediaUrl: r2Urls[0]!,
       extraOutputData: {
         ...(r2Urls.length > 1 ? { audioUrls: r2Urls } : {}),

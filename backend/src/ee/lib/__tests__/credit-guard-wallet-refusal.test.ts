@@ -52,6 +52,7 @@ vi.mock("@/lib/deployment-payer.js", async (importOriginal) => {
 import { reserveCreditsForJobImpl } from "../credit-guard-impl.js"
 import { CreditsService, invalidateModelPricingCache } from "../../billing/credits.js"
 import { ExternalWalletError } from "../../billing/external-wallet-client.js"
+import { sentReserveRefusalOf } from "../../../lib/sent-reserve-refusal.js"
 
 const USER = "user-wallet-1"
 const MESSAGE = "The shared wallet could not authorize this generation."
@@ -109,6 +110,18 @@ describe("credit guard — a deployment wallet's decline", () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]!.status).toBe(402)
     expect(JSON.stringify(sent[0]!.body)).toBe(JSON.stringify({ error: { code: "external_wallet_denied", message: MESSAGE } }))
+  })
+
+  it("the code that holds the reply reads what it was answered with (tk.http.sentReserveRefusal)", async () => {
+    vi.spyOn(CreditsService, "reserveCredits").mockRejectedValue(
+      new ExternalWalletError("external_wallet_denied", { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/up" }),
+    )
+    const { reply, sent } = makeReply()
+    await reserveCreditsForJobImpl(makeReq() as never, reply as never, "job-1", "flux-flex", { oncePerJob: true })
+    expect(sentReserveRefusalOf(reply as never)).toEqual(sent[0]!.body)
+    expect(sentReserveRefusalOf(reply as never)).toEqual({
+      error: { code: "external_wallet_denied", message: MESSAGE, reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/up" },
+    })
   })
 
   it("a wallet that is down is never given a reason", async () => {

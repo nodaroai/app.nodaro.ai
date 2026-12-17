@@ -541,10 +541,10 @@ export function getModelIdentifier(
   // suno-separate is excluded because its branch below is a different axis,
   // and Song Mashup because it is priced by its Vocals choice, never its version.
   if (nodeType === "suno-mashup") {
-    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals))
+    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals), data.maxMode)
   }
   if (nodeType.startsWith("suno-") && nodeType !== "suno-separate") {
-    return sunoCreditType(data.model as string | undefined, nodeType)
+    return sunoCreditType(data.model as string | undefined, nodeType, data.maxMode)
   }
 
   // Suno separate: each mode has its own price (the shared rule)

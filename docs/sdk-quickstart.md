@@ -770,6 +770,29 @@ console.log(`Cost: ${nanoBanana.creditCost}`) // the credits a run is charged:
 // business installs have no credit system and omit creditCost entirely
 ```
 
+### Guide music with MIDI and perform a script
+
+Replace the example URL with one HTTPS .mid or .midi file up to 256 KB.
+The first call starts a Simple Mode job without a prompt. The second waits
+for the speech takes. Each call starts a separate paid job on Cloud.
+
+```ts
+import type { SunoGenerateParams, SunoSpeechParams } from "@nodaro/sdk/nodes"
+
+const music = await client.nodes.run("suno-generate", {
+  model: "V6_1", midiUrl: "https://cdn.example/theme.mid", instrumental: true,
+} satisfies SunoGenerateParams)
+
+const speech = await client.nodes.runAndWait("suno-speech", {
+  mode: "script", model: "V6_1_WILD", script: "Next stop, Central.",
+  tone: "Quiet and clear", variety: 1, backgroundMusic: false,
+} satisfies SunoSpeechParams)
+console.log(music.jobId, speech.audioUrls)
+```
+
+For higher-priced Max music, omit MIDI and send a prompt with
+`customMode: true` and `maxMode: true`. See the [SDK reference](./sdk-reference.md).
+
 ## 5. Type safety
 
 `@nodaro/sdk` re-exports types for every response shape and input. Common

@@ -1,3 +1,4 @@
+import { midiRefusal } from "../../lib/suno-midi.js"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import { stopRuleSelect, videoRouteSchemaReady } from "../../lib/video-route-schema.js"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "../../lib/alternate-route-request.js"
@@ -2957,6 +2958,10 @@ async function executeWorkerNode(
   // placeholder row behind.
   let sunoIdStamp: Awaited<ReturnType<typeof stampSunoIdSource>>
   try {
+    if (jobName === "suno-generate" && payload.midiUrl !== undefined) {
+      const refusal = await midiRefusal(payload)
+      if (refusal) throw new Error(refusal)
+    }
     sunoIdStamp = await stampSunoIdSource(jobName, payload, ctx.userId)
   } catch (err) {
     await supabase.from("jobs").delete().eq("id", jobId)

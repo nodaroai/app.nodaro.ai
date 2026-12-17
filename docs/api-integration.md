@@ -2141,6 +2141,7 @@ All errors share the same shape:
 
 | HTTP | code | Extra field | When / route family |
 |---|---|---|---|
+| 400 | `suno_midi` | — | The MIDI reference failed a model, mode, link, file or deployment check before credit reservation. Use a compatible Simple Mode model and one readable HTTPS .mid or .midi file up to 256 KB. Where voice settings are enforced, select instrumental or remove the reference. |
 | 400 | `suno_cover_source` | — | `POST /v1/suno/cover` with `taskId` + `audioId` that cannot be covered by id, and no `uploadUrl` to cover instead: a task no run here made, a Suno task that is not a song (a WAV conversion, a separation, lyrics, a music video, a speech run), a song that is not finished, an `audioId` that is not one of the song's tracks, or settings a cover by id cannot carry (a prompt beside a style, a prompt longer than a style, lyrics beside a prompt in Custom mode). Pass the audio as `uploadUrl`. Nothing is charged. See [Suno Cover → Cover by id](./nodes/suno-music/suno-cover.md#cover-by-id). |
 | 400 | `suno_wav_stem` | — | Suno Convert to WAV on a stem that cannot be converted: the separation was made by Demucs (no Suno stems), it kept no stem ids (run it again), or `audioId` is not one of its stems. Nothing is charged. See [Suno Convert WAV → Stems](./nodes/suno-music/suno-convert-wav.md#stems). |
 | 400 | `suno_not_a_track` | — | `POST /v1/suno/convert-wav`, `/v1/suno/extend` or `/v1/suno/separate` named a [Suno Speech](./nodes/suno-music/suno-speech.md) take by its Suno ids. A spoken take is not a song. Nothing is charged; pass its audio by URL where the route takes one. |
@@ -3527,6 +3528,47 @@ and cannot run Edit Plan at all until it connects.
 The editor asks this route again when an Edit Plan node's settings open or the
 browser tab regains focus, at most once a minute, so a change in the answer
 shows up without a page reload.
+
+### Suno music and speech
+
+Send JSON to the routes below. The active `model`
+values are `V6` (music API default), `V6_1`, `V6_1_WILD`, `V6_WILD` and
+`V6_MINI`. Replace Section accepts only `V6` and `V6_1`. Each route in
+this table accepts optional `maxMode: true` for higher quality at an
+additional charge on an active model. Omit it for standard pricing.
+
+| POST route | Request fields |
+|---|---|
+| `/v1/suno/generate` | Send `prompt` or a MIDI reference. For Max, send `prompt` and `customMode: true`. Add `lyrics` for sung words or `instrumental: true` for music alone. |
+| `/v1/suno/cover` | Send `prompt` with `uploadUrl` or a song's `taskId` and `audioId`. See [Cover by id](./nodes/suno-music/suno-cover.md#cover-by-id). |
+| `/v1/suno/extend` | Send `audioId`. Optional `continueAt` is in seconds. `defaultParamFlag` defaults to true. |
+| `/v1/suno/upload-extend` | Send `uploadUrl` and `continueAt` in seconds. `defaultParamFlag` defaults to false. |
+| `/v1/suno/replace-section` | Send `taskId`, `audioId`, `prompt`, `tags`, `infillStartS` and `infillEndS`. Select 6–60 seconds, at most half the length of the song. |
+| `/v1/suno/add-vocals`, `/v1/suno/add-instrumental` | Send `uploadUrl` or both `taskId` and `audioId`. Supply `style` unless it can be read from your own song. |
+| `/v1/suno/mashup` | Send two audio URLs in `uploadUrlList`. Both [vocals](./nodes/suno-music/suno-mashup.md#vocals) and `maxMode` determine the price. |
+
+For example, to generate an instrumental in Max Mode, post this body to
+`/v1/suno/generate`.
+
+```json
+{"model":"V6_1","prompt":"A quiet piano trio","style":"acoustic jazz","title":"Dawn","instrumental":true,"customMode":true,"maxMode":true}
+```
+
+**Suno Speech.** `POST /v1/suno-speech` takes the same five active models
+and defaults to `V6_MINI`. Send a `prompt` in Brief mode (default) or use
+`{"mode":"script","model":"V6_1_WILD","script":"Next stop, Central.","variety":1,"backgroundMusic":false}`.
+Script also accepts `tone` and `vocalGender`. The model choice keeps the
+same price for both takes. Speech has no Max Mode or MIDI input.
+Poll `GET /v1/jobs/:id` using the returned `jobId` for the [speech results](./nodes/suno-music/suno-speech.md).
+
+**Suno MIDI references.** To guide Create Music with a melody, upload a
+`.mid` or `.midi` file of at most 256 KB using `POST /v1/upload`. Pass
+its HTTPS URL as `midiUrl` on `POST /v1/suno/generate` with
+`customMode: false` and `model` set to `V6_1`, `V6_1_WILD` or `V6_WILD`.
+For example, send `{"model":"V6_1","midiUrl":"https://cdn.example/theme.mid","instrumental":true}`
+with your own URL. A prompt is optional with MIDI. The server checks the file header and size
+before reserving credits. Outside links follow the deployment's import
+settings. Max Mode requires Custom Mode and cannot be combined with MIDI.
 
 ### Seedance 2 video capabilities
 
@@ -5052,6 +5094,32 @@ finished analysis stays. A retry is a new job. On an instance that proxies
 its LLM calls to nodaro.ai the route answers `503 provider_unavailable` —
 use the synchronous route there. SDK: `client.llm.structuredJob(body)` and
 `client.jobs.list({ type: "llm-structured", origin })`.
+
+#### Target duration in Video Analysis
+
+In **Recreate a section**, the target starts at the exact selected duration.
+Choose a whole second from two thirds of that duration rounded up through
+one and a half times that duration rounded down. For 15 seconds the range
+is 10–22 seconds. **Original** restores the exact selection, including
+fractional seconds. The target changes the pacing of the generated prompts.
+The selected footage and the price basis stay the same.
+
+The per-video limit applies separately. A 52.112-second selection with
+a 45-second target and a 45-second limit produces one prompt. Prompt
+history restores the source ranges, instructions, target and clip limit.
+In the writer's JSON input, optional `targetSeconds` records the requested
+length. `durationSec` and `totalMs` still describe the selection. Output
+clip `endMs` values use the new timeline. Omitting the target preserves
+the original timeline.
+
+**Use references** lets you keep the action and dialogue while substituting
+editable placeholders for selected details. In the prompt writer input,
+set `technique` to `false` and include an optional `references` array of
+distinct values from `character`, `location` and `object`. For example,
+`["character", "object"]` requests a prompt like “`@character_1` walks through
+a train station and opens `@object_1`.” The station stays in the description.
+Multiple characters use `@character_1`, `@character_2` and so on. These are
+text placeholders. This option does not upload images.
 
 ### Direct uploads
 

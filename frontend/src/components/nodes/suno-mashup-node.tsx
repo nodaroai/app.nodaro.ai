@@ -43,7 +43,7 @@ function SunoMashupNodeComponent({ id, data, selected }: NodeProps) {
   const activeResult = results[activeIndex]
   const activeUrl = activeResult?.url ?? nodeData.generatedAudioUrl
   // Priced by its Vocals choice, the row the run is charged.
-  const credits = useModelCredits(sunoMashupCreditId(sunoMashupVocalsOf(nodeData.vocals)))
+  const credits = useModelCredits(sunoMashupCreditId(sunoMashupVocalsOf(nodeData.vocals), nodeData.maxMode))
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null)
   const [showThumbnails, setShowThumbnails] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)

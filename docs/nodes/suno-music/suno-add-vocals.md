@@ -19,7 +19,7 @@ With none of these, the run stops before it starts and nothing is charged.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Model | enum | `"V6"` | Suno model version: `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`. |
+| Model | enum | `"V6_1"` | New nodes use `V6_1` for clearer vocals. Choose `V6_1_WILD` for more variation. API requests without a model still use `V6`. Other choices include `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`. |
 | Lyrics or vocal direction | string | `""` | The lyrics to sing, or a description of the voice and how it sings (up to 5000 characters; a longer text is refused before the run, never cut). A wired `prompt` input replaces it. `{Label}` references to other nodes are resolved. Empty sends no lyrics or direction: the vocals follow the style alone. |
 | Song file link | string | `""` | A direct link to the song's audio file, used when no audio is wired in. A link to a page on a social or video site is refused: it must point at the audio file itself. |
 | Task ID | string | `""` | Suno task ID — inherited from a connected Suno node (the panel shows the inherited value under the field), or paste one manually to work with a Suno track from an earlier session. A live connection takes precedence over a manual value. Task ID and Audio ID go together. |
@@ -51,7 +51,7 @@ The price is unchanged by the direction fields: style, title, lyrics, voice and 
 
 - Use this after generating an instrumental track (via Suno Create Music with the Instrumental toggle on) to add vocals.
 - Wire Suno Lyrics into the `prompt` input to have the vocals sing generated lyrics.
-- `V6` (the default) produces the most natural and expressive vocal performances; `V6_WILD` takes more creative liberties.
+- `V6` produces the most natural and expressive vocal performances; `V6_WILD` takes more creative liberties.
 - For best results, ensure the source instrumental has a clear melodic structure the AI can follow.
 - Combine with Suno Separate to swap vocals: extract the instrumental from one track, then add new vocals.
 
@@ -64,6 +64,10 @@ The price is unchanged by the direction fields: style, title, lyrics, voice and 
 
 ## Tips
 
-- Not every Suno version supports this operation: the picker offers `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5` and `V4_5PLUS`.
+- Not every Suno version supports this operation: the picker offers `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5` and `V4_5PLUS`.
 - For a song that is not a Suno track made here, always write a style — there is no original style to fall back on.
 - This node is the counterpart to Suno Add Instrumental -- one adds vocals, the other adds instrumentals.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-add-vocals:max -->.

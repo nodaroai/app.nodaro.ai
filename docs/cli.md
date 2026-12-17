@@ -1019,6 +1019,33 @@ esac
 
 ## Examples
 
+### Run Suno music and speech jobs
+
+Use camelCase REST fields. Replace the example URL and IDs with your own.
+Each command starts a separate job. `--watch` waits for the result.
+
+```sh
+# Simple Mode, no prompt required. One HTTPS .mid or .midi up to 256 KB.
+nodaro nodes run suno-generate --param model=V6_1_WILD --param instrumental=true --param 'midiUrl=https://cdn.example/theme.mid' --watch
+
+# Max music requires Custom Mode and costs extra. Omit MIDI.
+cat > music.json <<'JSON'
+{"model":"V6_1","prompt":"A quiet piano trio","style":"acoustic jazz","title":"Dawn","instrumental":true,"customMode":true,"maxMode":true}
+JSON
+nodaro nodes run suno-generate --params-file music.json --watch
+
+# Script mode preserves the words. For a brief, use --param prompt="..." alone.
+nodaro nodes run suno-speech --param model=V6_WILD --param mode=script --param 'script=Next stop, Central.' --param variety=0 --param backgroundMusic=false --watch
+
+# Replace ten seconds of a song. Only V6 and V6_1 support this operation.
+nodaro nodes run suno-replace-section --param taskId=TASK_ID --param audioId=TRACK_ID --param model=V6_1 --param infillStartS=10 --param infillEndS=20 --param 'prompt=Soft piano' --param tags=jazz --param maxMode=true --watch
+```
+
+MIDI also works with `V6_1` and `V6_WILD`. Music defaults to `V6`, speech
+to `V6_MINI`, and Max Mode is off by default. A repeated field on the
+command line overrides the JSON file, so adding `--param maxMode=false`
+to the file example runs it at standard pricing.
+
 ### Run a workflow nightly with cron
 
 ```cron

@@ -503,7 +503,7 @@ export function getMaxTtsChars(provider: string | undefined): number {
  * route Zod bound is {@link SUNO_HARD_CEILING}.)
  *   - prompt / lyrics: 3000 in non-custom mode (all versions); in custom mode
  *     3000 for V4/V3.5 and 5000 for V4.5 / V4.5PLUS / V4.5ALL / V5 / V5.5 and
- *     the whole V6 family (V6 / V6_WILD / V6_MINI).
+ *     the V6 and V6.1 families.
  *   - style: 200 for V4/V3.5, 1000 for V4.5+ and V6.
  *   - title: 80 (all versions; the extend docs quote 100 for V6 — we keep the
  *     stricter generate cap so one value is right everywhere).
@@ -2375,8 +2375,8 @@ export const QA_CHECK_PROVIDERS = [
 export type QaCheckProvider = typeof QA_CHECK_PROVIDERS[number]
 
 /**
- * The current Suno generation (docs.kie.ai/suno-api/generate-music, 2026-09:
- * the V6 family), listed first in every picker; V6 is the default.
+ * The current Suno generation (docs.kie.ai/suno-api/generate-music, 2026-12).
+ * New music nodes select V6_1. Omitted music requests still use V6.
  *
  *   - V6      — flagship: greater musical expression, more natural vocals, richer details.
  *   - V6_WILD — bolder, more distinctive, less predictable output for exploration.
@@ -2384,7 +2384,7 @@ export type QaCheckProvider = typeof QA_CHECK_PROVIDERS[number]
  *
  * This is also the set that honours `duration` ({@link SUNO_DURATION_MODELS}).
  */
-export const SUNO_ACTIVE_MODELS = ["V6", "V6_WILD", "V6_MINI"] as const
+export const SUNO_ACTIVE_MODELS = ["V6_1", "V6_1_WILD", "V6", "V6_WILD", "V6_MINI"] as const
 export type SunoActiveModel = typeof SUNO_ACTIVE_MODELS[number]
 
 /**
@@ -2407,7 +2407,7 @@ export type SunoLegacyModel = typeof SUNO_LEGACY_MODELS[number]
 
 /**
  * Every Suno model version — the picker order, the route / MCP Zod enum and
- * the `data.model` type on Suno nodes. Current generation first (V6 = default),
+ * the `data.model` type on Suno nodes. Current generation first (V6.1 for new music nodes, V6 for omissions),
  * then the earlier generations newest-first.
  */
 export const SUNO_MODELS = [...SUNO_ACTIVE_MODELS, ...SUNO_LEGACY_MODELS] as const

@@ -9,12 +9,12 @@ Suno Cover takes a source audio track and generates a new cover version of it. Y
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Prompt | string | `""` | Description of how the cover should differ from the original. Max length is per-version: **5000** for the V6 family (V6 / V6_WILD / V6_MINI) and V4.5 / V4.5PLUS / V4.5ALL / V5 / V5.5, **3000** for V4; **3000** in non-custom mode on every version. Over-long input is truncated to the model's limit — the editor warns first. |
+| Prompt | string | `""` | Description of how the cover should differ from the original. Max length is per-version: **5000** for the V6 family (V6_1 / V6_1_WILD / V6 / V6_WILD / V6_MINI) and V4.5 / V4.5PLUS / V4.5ALL / V5 / V5.5, **3000** for V4; **3000** in non-custom mode on every version. Over-long input is truncated to the model's limit — the editor warns first. |
 | Source Audio URL | URL | `""` | URL of the source audio to cover. Can be connected from an upstream node. A link to where a video is goes in through a Video URL node, which asks for the content rights declaration and fetches its sound: given here directly, a run in the editor stops and says so. |
-| Model | enum | `"V6"` | Suno model version: `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| Model | enum | `"V6_1"` | New nodes use `V6_1` for clearer vocals. Choose `V6_1_WILD` for more variation. API requests without a model still use `V6`. Other choices include `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | Title | string (max 80) | `""` | Title for the cover version. |
 | Lyrics | string | `""` | Custom lyrics for the cover. Supports Suno metatags. Same per-version max as Prompt. |
-| Style | string (max 1000) | `""` | Genre and style tags for the cover. Max **1000** for V6 / V4.5+ / V5, **200** for V4. |
+| Style | string (max 1000) | `""` | Genre and style tags for the cover. Max **1000** for V6.1 / V6 / V4.5+ / V5, **200** for V4. |
 | Negative Style | string (max 500) | `""` | Styles to avoid in the cover. |
 | Vocal Gender | enum | auto | `"male"`, `"female"`, or unset for automatic selection. |
 | Custom Mode | boolean | `false` | Enables advanced parameter control. |
@@ -67,3 +67,7 @@ Suno will not cover a recording it recognises as **commercially released**. The 
 - The source audio must be accessible via a public URL. Connect an upstream Suno Create Music or upload node to provide it automatically.
 - Custom Mode unlocks fine-grained control over style interpretation.
 - Negative Style is particularly effective for covers -- use it to prevent the AI from retaining unwanted elements of the original.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-cover:max -->.

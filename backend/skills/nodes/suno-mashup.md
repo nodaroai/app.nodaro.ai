@@ -1,7 +1,7 @@
 ---
 node_type: suno-mashup
-generated_at: 2026-12-05T19:37:26.231Z
-generated_from: 1bcb6cdfd2
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Mashup
@@ -22,6 +22,7 @@ generated_from: 1bcb6cdfd2
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `maxMode?: boolean`
 - `vocals?: SunoMashupVocals`
 - `linesPerTurn?: SunoMashupLinesPerTurn`
 - `lyrics?: string`
@@ -37,7 +38,7 @@ generated_from: 1bcb6cdfd2
 ```json
 {
   "label": "Suno Mashup",
-  "model": "V6",
+  "model": "V6_1",
   "vocals": "songs",
   "linesPerTurn": 4,
   "lyrics": "",
@@ -57,6 +58,8 @@ generated_from: 1bcb6cdfd2
 **MCP tool:** `suno_mashup`
 
 **Input parameters:**
+- `model`
+- `max_mode`
 - `audio_url_1`
 - `audio_asset_id_1`
 - `audio_url_2`
@@ -86,7 +89,7 @@ generated_from: 1bcb6cdfd2
   },
   "data": {
     "label": "Suno Mashup",
-    "model": "V6",
+    "model": "V6_1",
     "vocals": "songs",
     "linesPerTurn": 4,
     "lyrics": "",

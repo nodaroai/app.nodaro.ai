@@ -20,7 +20,7 @@ const src = readFileSync(
   "utf8",
 )
 describe("suno-generate handle declarations stay in sync", () => {
-  for (const id of ["field-style", "field-lyrics", "field-title", "field-negativeStyle"]) {
+  for (const id of ["field-style", "field-lyrics", "field-title", "field-negativeStyle", "field-midiUrl"]) {
     it(`${id} appears at least twice (array + JSX)`, () => {
       const count = src.split(`"${id}"`).length - 1
       expect(count).toBeGreaterThanOrEqual(2)
@@ -37,7 +37,7 @@ describe("suno-generate handle declarations stay in sync", () => {
 // both sites gate it on the wired condition — guarding the lockstep itself,
 // not just presence.
 describe("suno-generate collapse-while-wired gate is in lockstep", () => {
-  for (const id of ["field-style", "field-lyrics", "field-title", "field-negativeStyle"]) {
+  for (const id of ["field-style", "field-lyrics", "field-title", "field-negativeStyle", "field-midiUrl"]) {
     it(`${id} handles-array entry is gated on advancedOpen || isFieldWired`, () => {
       expect(src).toContain(`advancedOpen || isFieldWired("${id}")`)
     })

@@ -3413,6 +3413,8 @@ export type SunoVoiceData = {
 }
 
 export type SunoGenerateData = PromptAffixFields & {
+  midiUrl?: string
+  maxMode?: boolean
   currentJobProgress?: number
   [key: string]: unknown
   label: string
@@ -3430,7 +3432,7 @@ export type SunoGenerateData = PromptAffixFields & {
   advancedOpen?: boolean
   instrumental?: boolean
   /** Song length in seconds (10-360). KIE honors it only in custom mode on the
-   *  V6 family (V6 / V6_WILD / V6_MINI) — see sunoModelHonoursDuration(). */
+   *  V6 and V6.1 families — see sunoModelHonoursDuration(). */
   duration?: number
   personaId?: string
   personaModel?: SunoPersonaModel
@@ -3443,6 +3445,7 @@ export type SunoGenerateData = PromptAffixFields & {
 }
 
 export type SunoCoverData = PromptAffixFields & {
+  maxMode?: boolean
   currentJobProgress?: number
   [key: string]: unknown
   label: string
@@ -3467,6 +3470,7 @@ export type SunoCoverData = PromptAffixFields & {
 }
 
 export type SunoExtendData = PromptAffixFields & {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   audioId: string
@@ -3585,6 +3589,7 @@ export type SunoMusicVideoData = {
 }
 
 export type SunoMashupData = {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   model: SunoModel
@@ -3608,6 +3613,9 @@ export type SunoMashupData = {
 }
 
 export type SunoReplaceSectionData = PromptAffixFields & {
+  maxMode?: boolean
+  /** Set at creation only. Preserve the provider default on existing nodes. */
+  model?: "V6" | "V6_1"
   [key: string]: unknown
   label: string
   /** Manual Suno task ID (auto-filled from a connected Suno node when wired) */
@@ -3648,6 +3656,7 @@ export type SunoStyleBoostData = PromptAffixFields & {
 }
 
 export type SunoAddInstrumentalData = {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   model: SunoAddTrackModel
@@ -3682,6 +3691,7 @@ export type SunoAddInstrumentalData = {
 }
 
 export type SunoAddVocalsData = {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   model: SunoAddTrackModel
@@ -3735,6 +3745,7 @@ export type SunoConvertWavData = {
 }
 
 export type SunoUploadExtendData = PromptAffixFields & {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   prompt: string
@@ -9149,9 +9160,9 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     type: "suno-generate",
     label: "Suno Create Music",
     category: "ai",
-    inputs: ["prompt", "audio-style", "voice", "field-style", "field-lyrics", "field-title", "field-negativeStyle"],
+    inputs: ["prompt", "audio-style", "voice", "field-style", "field-lyrics", "field-title", "field-negativeStyle", "field-midiUrl"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Create Music", prompt: "", model: "V6", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} },
+    defaultData: { label: "Suno Create Music", prompt: "", model: "V6_1", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} },
   },
   {
     type: "suno-cover",
@@ -9159,7 +9170,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt", "voice"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Cover", prompt: "", model: "V6", uploadUrl: "", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} },
+    defaultData: { label: "Suno Cover", prompt: "", model: "V6_1", uploadUrl: "", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} },
   },
   {
     type: "suno-extend",
@@ -9167,7 +9178,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt", "voice"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Extend", audioId: "", defaultParamFlag: true, prompt: "", model: "V6", style: "", title: "", continueAt: 0, negativeStyle: "", fieldMappings: {} },
+    defaultData: { label: "Suno Extend", audioId: "", defaultParamFlag: true, prompt: "", model: "V6_1", style: "", title: "", continueAt: 0, negativeStyle: "", fieldMappings: {} },
   },
   {
     type: "suno-lyrics",
@@ -9200,7 +9211,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio1", "audio2", "field-lyrics"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Mashup", model: "V6", vocals: "songs", linesPerTurn: 4, lyrics: "", style: "", title: "", vocalGender: "", fieldMappings: {} },
+    defaultData: { label: "Suno Mashup", model: "V6_1", vocals: "songs", linesPerTurn: 4, lyrics: "", style: "", title: "", vocalGender: "", fieldMappings: {} },
   },
   {
     type: "suno-replace-section",
@@ -9208,7 +9219,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Replace Section", infillStartS: 0, infillEndS: 30, prompt: "", tags: "", title: "", fieldMappings: {} },
+    defaultData: { label: "Suno Replace Section", model: "V6_1", infillStartS: 0, infillEndS: 30, prompt: "", tags: "", title: "", fieldMappings: {} },
     // The section's window is bounded by the wired track's length (unknown here), so it stays in the panel.
     exposableFields: [
       { key: "prompt", label: "Prompt", type: "text" as const },
@@ -9230,7 +9241,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Add Instrumental", model: "V6", fieldMappings: {} },
+    defaultData: { label: "Suno Add Instrumental", model: "V6_1", fieldMappings: {} },
     exposableFields: [
       { key: "style", label: "Style", type: "text" as const },
       { key: "title", label: "Title", type: "text" as const },
@@ -9242,7 +9253,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Add Vocals", model: "V6", fieldMappings: {} },
+    defaultData: { label: "Suno Add Vocals", model: "V6_1", fieldMappings: {} },
     exposableFields: [
       { key: "prompt", label: "Prompt", type: "text" as const },
       { key: "style", label: "Style", type: "text" as const },
@@ -9263,7 +9274,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Upload Extend", prompt: "", model: "V6", style: "", title: "", negativeStyle: "", vocalGender: "", continueAt: 0, defaultParamFlag: true, fieldMappings: {} },
+    defaultData: { label: "Suno Upload Extend", prompt: "", model: "V6_1", style: "", title: "", negativeStyle: "", vocalGender: "", continueAt: 0, defaultParamFlag: true, fieldMappings: {} },
   },
   {
     type: "transcribe",

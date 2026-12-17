@@ -68,7 +68,6 @@ const JOB_JUDGE_EXEMPT: Readonly<Record<string, string>> = {
   "suno-lyrics": OUTSIDE_CATALOG,
   "suno-separate": OUTSIDE_CATALOG,
   "suno-music-video": OUTSIDE_CATALOG,
-  "suno-replace-section": OUTSIDE_CATALOG,
   "suno-convert-wav": OUTSIDE_CATALOG,
   "extract-youtube-audio": NO_AI,
   "llm-structured": ROUTE_ONLY,

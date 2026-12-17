@@ -278,7 +278,7 @@ export const TYPED_HANDLE_IDS: ReadonlySet<string> = new Set([
   //     Frames' Face tracks, never the Parameter pickers).
   "tracks",
   // suno-generate secondary text fields (field-<key> mappable handles).
-  "field-style", "field-lyrics", "field-title", "field-negativeStyle",
+  "field-style", "field-lyrics", "field-title", "field-negativeStyle", "field-midiUrl",
   // generate-script settings inputs (Tone / Style Guide / Scene Count / Duration).
   ...Object.values(GENERATE_SCRIPT_FIELD_HANDLES),
   // The Settings input (Generate Video / Generate Video Pro): Aspect Ratio,

@@ -1086,6 +1086,7 @@
         "backend/src/lib/seedance-request-shape.ts",
         "backend/src/lib/seedance-task-type-stamp.ts",
         "backend/src/lib/selfhost-keys-settings.ts",
+        "backend/src/lib/sent-reserve-refusal.ts",
         "backend/src/lib/server-only-keys.ts",
         "backend/src/lib/server-started-runs.ts",
         "backend/src/lib/settled-or-throw.ts",

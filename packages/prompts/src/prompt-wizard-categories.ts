@@ -387,9 +387,11 @@ export const PROVIDER_CAPABILITIES: Record<string, Record<string, string>> = {
     "minimax": "General music generation, multiple genres",
   },
   "suno-generate": {
-    // Current generation first (V6 = default), then the earlier ones — all
+    // Current generation first (new music nodes use V6.1), then the earlier ones — all
     // offered in the picker; mirrors SUNO_MODELS order in @nodaro/shared.
-    "V6": "Flagship — greater musical expression, more natural vocals, richer details",
+    "V6_1": "Clearer vocals and tighter control over song structure.",
+    "V6_1_WILD": "More varied arrangements and vocal performances for exploring a song idea.",
+    "V6": "Greater musical expression, more natural vocals, richer details",
     "V6_WILD": "Bolder, more distinctive, less predictable results for exploration",
     "V6_MINI": "Lightweight and fast — quality/speed balance",
     "V5_5": "Custom-model tuning with strong vocal quality",

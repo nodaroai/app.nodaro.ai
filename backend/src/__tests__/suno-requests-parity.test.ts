@@ -77,9 +77,10 @@ vi.mock("@/providers/kie/suno-client.js", async (importOriginal) => {
   return {
     ...orig,
     sunoGenerate: call("sunoGenerate"),
+    sunoReplaceSection: call("sunoReplaceSection"),
     sunoCover: call("sunoCover"),
     sunoExtend: call("sunoExtend"),
-    sunoAddInstrumental: call("sunoAddInstrumental"),
+    sunoMidi: call("sunoMidi"), sunoAddInstrumental: call("sunoAddInstrumental"),
     sunoAddVocals: call("sunoAddVocals"),
     sunoUploadExtend: call("sunoUploadExtend"),
   }
@@ -90,7 +91,7 @@ vi.mock("@/providers/kie/suno-market.js", async (importOriginal) => {
     h.client.push({ fn, params: JSON.parse(JSON.stringify(params)), egressId: opts?.modelKey })
     throw new Error("suno-parity: stop after the client call")
   }
-  return { ...orig, sunoAddInstrumental: call("sunoAddInstrumental"), sunoAddVocals: call("sunoAddVocals"), sunoMashup: call("sunoMashup") }
+  return { ...orig, sunoMidi: call("sunoMidi"), sunoAddInstrumental: call("sunoAddInstrumental"), sunoAddVocals: call("sunoAddVocals"), sunoMashup: call("sunoMashup") }
 })
 // A mashup's songs, as our records describe them: neither sings, so nothing is
 // read from the provider or transcribed and the run sings nothing.
@@ -117,6 +118,13 @@ import type { ResolvedInputs, SimpleNode } from "../services/workflow-engine/typ
 import { sunoHandlers } from "../workers/handlers/suno.js"
 import { statedPrices } from "../ee/billing/stated-prices.js"
 import { SUNO_REQUESTS_BEFORE_VERSION_ROWS } from "./fixtures/suno-requests.js"
+
+vi.mock("@/lib/safe-fetch-bytes.js", async (original) => ({
+  ...(await original<typeof import("../lib/safe-fetch-bytes.js")>()),
+  safeFetchBytes: async (url: string) => url.endsWith("good.mid")
+    ? Buffer.from("4d546864000000060000000100604d54726b0000000400ff2f00", "hex")
+    : Buffer.from("not MIDI"),
+}))
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const AUDIO = "https://cdn.example.com/track.mp3"
@@ -207,12 +215,12 @@ async function clientCallOf(jobName: string, payload: Json): Promise<Json> {
   return h.client[0]!
 }
 
-async function routeCase(c: (typeof CASES)[number]) {
+async function routeCase(c: { op: string; version: string | undefined }, overrides: Json = {}) {
   h.guards.length = 0
   h.inserts.length = 0
   vi.mocked(videoQueue.add).mockClear()
   vi.mocked(reserveCreditsForJob).mockClear()
-  const body: Json = { ...SUNO_CASE_INPUTS[c.op]!.route, ...(c.version ? { model: c.version } : {}) }
+  const body: Json = { ...SUNO_CASE_INPUTS[c.op]!.route, ...(c.version ? { model: c.version } : {}), ...overrides }
   const res = await app.inject({ method: "POST", url: `/v1/suno/${c.op.slice("suno-".length)}`, payload: { userId: USER, ...body } })
   const queued = vi.mocked(videoQueue.add).mock.calls.at(-1) as [string, Json] | undefined
   const debit = vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3] as string | undefined
@@ -231,9 +239,9 @@ async function routeCase(c: (typeof CASES)[number]) {
   }
 }
 
-async function workflowCase(c: (typeof CASES)[number]) {
+async function workflowCase(c: { op: string; version: string | undefined }, overrides: Json = {}) {
   const spec = SUNO_CASE_INPUTS[c.op]!
-  const node = { id: `${c.op}-1`, type: c.op, data: { label: "Suno", ...spec.node, ...(c.version ? { model: c.version } : {}) } } as SimpleNode
+  const node = { id: `${c.op}-1`, type: c.op, data: { label: "Suno", ...spec.node, ...(c.version ? { model: c.version } : {}), ...overrides } } as SimpleNode
   const built = buildPayload(node, "job-1", (spec.inputs ?? {}) as ResolvedInputs, "usage-1", { nodes: [node], edges: [], nodeStates: {} } as never)
   return {
     jobName: built.jobName,
@@ -254,12 +262,131 @@ async function record(): Promise<Recorded> {
   return { route, workflow }
 }
 
+describe.each(["V6_1", "V6_1_WILD"])("Suno %s", (version) => {
+  it.each(Object.keys(SUNO_CASE_INPUTS))("%s keeps the selected model and price on both paths", async (op) => {
+    const route = await routeCase({ op, version })
+    const workflow = await workflowCase({ op, version })
+    const key = VERSION_PRICED.includes(op) ? `suno-${version.toLowerCase()}` : op
+    expect(route.status).toBe(200)
+    expect(route.debit).toBe(key)
+    expect(workflow.modelIdentifier).toBe(key)
+    for (const client of [route.client, workflow.client]) {
+      expect(client).toMatchObject({ params: { model: version }, egressId: key })
+    }
+  })
+})
+
+describe("Suno MIDI", () => {
+  const midiUrl = "https://cdn.example.com/good.mid"
+  it("blocks only MIDI vocals under a forced voice policy before reserving credits", async () => {
+    const { registerPromptPolicy, clearPromptPolicies } = await import("../lib/prompt-policy.js")
+    registerPromptPolicy({ id: "test-required-voice", apply: (a) => ({ ...a, vocalGender: "female" }) })
+    const c = { op: "suno-generate", version: "V6_1" }
+    try {
+      const refused = await routeCase(c, { midiUrl, vocalGender: "female" })
+      expect(refused.status).toBe(400)
+      expect(reserveCreditsForJob).not.toHaveBeenCalled()
+      expect(videoQueue.add).not.toHaveBeenCalled()
+      const allowed = await routeCase(c, { midiUrl, instrumental: true })
+      expect(allowed.status).toBe(200)
+      expect(allowed.client?.fn).toBe("sunoMidi")
+      expect((await routeCase(c)).client?.fn).toBe("sunoGenerate")
+    } finally {
+      clearPromptPolicies()
+    }
+  })
+  it.each(["V6_1", "V6_1_WILD", "V6_WILD"])("keeps %s and its standard price on both paths", async (version) => {
+    const c = { op: "suno-generate", version }
+    const route = await routeCase(c, { midiUrl, prompt: "" })
+    const workflow = await workflowCase(c, { midiUrl, prompt: "" })
+    const id = "suno-" + version.toLowerCase()
+    expect(route).toMatchObject({ status: 200, check: id, debit: id, debitCharged: 33 })
+    expect(workflow.modelIdentifier).toBe(id)
+    for (const client of [route.client, workflow.client]) {
+      expect(client).toMatchObject({ fn: "sunoMidi", params: { model: version, midiUrl }, egressId: id })
+    }
+  })
+  it.each([
+    { model: "V6", midiUrl },
+    { model: "V6_1", midiUrl, customMode: true },
+    { model: "V6_1", midiUrl: "https://cdn.example.com/bad.mid" },
+  ])("refuses invalid MIDI before a reservation", async (input) => {
+    const route = await routeCase({ op: "suno-generate", version: input.model }, input)
+    expect(route.status).toBe(400)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
+  })
+})
+
+describe("Suno Max Mode", () => {
+  it.each([undefined, "V6_1"])("Replace Section preserves model %s and reserves its own Max price", async (model) => {
+    const data = {
+      taskId: "src", audioId: "song", infillStartS: 10, infillEndS: 25,
+      prompt: "bridge", title: "Song", tags: "rock", fullLyrics: "lyrics", maxMode: true,
+      ...(model ? { model } : {}),
+    }
+    vi.mocked(reserveCreditsForJob).mockClear()
+    const res = await app.inject({ method: "POST", url: "/v1/suno/replace-section", payload: { userId: USER, ...data } })
+    expect(res.statusCode).toBe(200)
+    const id = "suno-replace-section:max"
+    expect(h.guards.at(-1)?.check).toBe(id)
+    expect(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3]).toBe(id)
+    expect(charged(id)).toBe(37)
+    const node = { id: "section", type: "suno-replace-section", data } as SimpleNode
+    const built = buildPayload(node, "job-1", {} as ResolvedInputs, "usage-1", { nodes: [node], edges: [], nodeStates: {} } as never)
+    expect(built.modelIdentifier).toBe(id)
+    for (const payload of [built.payload, vi.mocked(videoQueue.add).mock.calls.at(-1)?.[1]]) {
+      const client = await clientCallOf("suno-replace-section", payload as Json)
+      expect(client.egressId).toBe(id)
+      expect((client.params as Json).model).toBe(model)
+      expect((client.params as Json).maxMode).toBe(true)
+    }
+  })
+
+  it("records the provider cost for each Max operation only when enabled", async () => {
+    const { sunoMaxCostUsd } = await import("../providers/kie/suno-max.js")
+    for (const op of Object.keys(SUNO_CASE_INPUTS)) {
+      expect(sunoMaxCostUsd(op, true)).toBe(0.12)
+      expect(sunoMaxCostUsd(op, false)).toBeUndefined()
+    }
+    expect(sunoMaxCostUsd("suno-replace-section", true)).toBe(0.05)
+    expect(sunoMaxCostUsd("suno-speech", true)).toBeUndefined()
+  })
+
+  it.each(Object.keys(SUNO_CASE_INPUTS))("%s uses one Max price from guard through provider", async (op) => {
+    const c = { op, version: "V6_1" }
+    const options = op === "suno-generate" ? { customMode: true, maxMode: true, style: "Jazz", title: "Sea" } : { maxMode: true }
+    const route = await routeCase(c, options)
+    const workflow = await workflowCase(c, options)
+    const id = op + ":max"
+    const price = op === "suno-mashup" ? 105 : 66
+    expect(route).toMatchObject({ status: 200, check: id, debit: id, checkCharged: price, debitCharged: price, inputData: { maxMode: true } })
+    expect(workflow).toMatchObject({ modelIdentifier: id, charged: price })
+    for (const client of [route.client, workflow.client]) {
+      expect(client).toMatchObject({ params: { model: c.version, maxMode: true }, egressId: id })
+    }
+  })
+
+  it.each([["V6_1", false], ["V5", true]] as const)("rejects invalid Max requests before reservation (%s, custom %s)", async (version, customMode) => {
+    const c = { op: "suno-generate", version }
+    const options = { customMode, maxMode: true }
+    const route = await routeCase(c, options)
+    expect(route.status).toBe(400)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    await expect(workflowCase(c, options)).rejects.toThrow(/Max Mode/)
+  })
+})
+
 let before: Recorded
 let now: Recorded
 
 describe("Suno's requests are what they were before V4_5PLUS, V4_5ALL and V4_5 had rows of their own", () => {
   beforeAll(async () => {
-    before = JSON.parse(JSON.stringify(SUNO_REQUESTS_BEFORE_VERSION_ROWS)) as Recorded
+    // Only the list of valid versions in the old Add Track refusals grew.
+    // Keep the historical fixture intact and check the exact expanded message.
+    before = JSON.parse(JSON.stringify(SUNO_REQUESTS_BEFORE_VERSION_ROWS, (_key, value) =>
+      typeof value === "string" ? value.replace('Invalid option: expected one of "V6"|', 'Invalid option: expected one of "V6_1"|"V6_1_WILD"|"V6"|') : value,
+    )) as Recorded
     now = await record()
   }, 120_000)
 

@@ -198,6 +198,8 @@ exports[`per-node skill file snapshots > generate-music.md auto-gen blocks match
 - \`prompt\`
 - \`presetId\`
 - \`model\`
+- \`max_mode\`
+- \`midi_url\`
 - \`duration\`
 - \`instrumental\`
 - \`lyrics\`

@@ -2853,6 +2853,8 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "suno-v4_5plus": 30,            // (V4.5+) — same
   "suno-v5": 30,                  // (V5)
   "suno-v5_5": 30,                // (V5.5)
+  "suno-v6_1": 30,
+  "suno-v6_1_wild": 30,
   "suno-v6": 30,                  // (V6 — the default; 12 KIE credits, same as every prior version)
   "suno-v6_wild": 30,             // (V6 Wild)
   "suno-v6_mini": 30,             // (V6 Mini)
@@ -2881,6 +2883,19 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "suno-add-vocals": 30,
   "suno-convert-wav": 10,
   "suno-upload-extend": 30,
+  "suno-generate:max": 60,
+  "suno-cover:max": 60,
+  "suno-extend:max": 60,
+  "suno-mashup:max": 95,
+  "suno-add-vocals:max": 60,
+  "suno-add-instrumental:max": 60,
+  "suno-upload-extend:max": 60,
+  "suno-replace-section:max": 33,
+  "suno-mashup:song1:max": 90,
+  "suno-mashup:song2:max": 90,
+  "suno-mashup:lyrics:max": 84,
+  "suno-mashup:music-only:max": 84,
+
   "suno-voice-create": 200,       // One-time persona creation (validate + generate); KIE does not publish pricing — flat conservative default
   // Replicate disabled
   // "musicgen": 7,                 // Replicate Meta MusicGen
@@ -9114,10 +9129,10 @@ export function getNodeModelIdentifier(
   // excluded because its own branch below is a different axis (stem vs vocal).
   // Song Mashup is priced by its Vocals choice, never its version.
   if (nodeType === "suno-mashup") {
-    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals))
+    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals), data.maxMode)
   }
   if (nodeType.startsWith("suno-") && nodeType !== "suno-separate") {
-    return sunoCreditType(data.model as string | undefined, nodeType)
+    return sunoCreditType(data.model as string | undefined, nodeType, data.maxMode)
   }
 
   // Suno separate: each mode has its own price (the shared rule)

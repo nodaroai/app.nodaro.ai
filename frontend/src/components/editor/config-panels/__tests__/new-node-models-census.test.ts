@@ -52,6 +52,7 @@ const EXEMPT_FIELDS: Readonly<Record<string, string>> = {
   "video-sfx.provider": `${UNFILTERED} (MMAudio and Seed Audio 1.5)`,
   "suno-generate.model": `${RAW_VALUES} (Suno's \`V6\` is the catalog's \`suno-v6\`)`,
   "suno-cover.model": RAW_VALUES,
+  "suno-replace-section.model": "Creation default only. Replace Section has no version picker.",
   "suno-extend.model": RAW_VALUES,
   "suno-mashup.model": RAW_VALUES,
   "suno-add-instrumental.model": RAW_VALUES,

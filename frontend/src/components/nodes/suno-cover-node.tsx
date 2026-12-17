@@ -41,7 +41,7 @@ function SunoCoverNodeComponent({ id, data, selected }: NodeProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
   // Same contract the route reserves with (routes/suno.ts:335-337); no
   // hardcoded fallback rate — see suno-generate-node.tsx.
-  const credits = useModelCredits(sunoCreditType(nodeData.model, "suno-cover"))
+  const credits = useModelCredits(sunoCreditType(nodeData.model, "suno-cover", nodeData.maxMode))
 
   function handleDeleteResult(indexToDelete: number) {
     updateNodeData(id, computeDeleteResultUpdates(results, activeIndex, indexToDelete, "generatedAudioUrl"))
