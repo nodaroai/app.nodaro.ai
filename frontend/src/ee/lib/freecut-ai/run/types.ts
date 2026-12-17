@@ -3,6 +3,7 @@
  * it says goes out as dictionary keys, so the panel renders it in the
  * person's language.
  */
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { MessageKey } from "@/lib/i18n"
 import type { AgentId } from "../abilities"
 import type { PhoneFraming } from "../crop-path"
@@ -58,7 +59,17 @@ export type RunEvent =
   /** The video was listened to (it was not heard before this run). */
   | { readonly type: "heard"; readonly heard: HeardVideo }
   /** One step's state. `detail` is the provider's or the editor's own words about a step that failed. */
-  | { readonly type: "step"; readonly step: EditStep; readonly state: AgentState; readonly key: MessageKey; readonly vars?: Vars; readonly progress?: number; readonly detail?: string }
+  | {
+      readonly type: "step"
+      readonly step: EditStep
+      readonly state: AgentState
+      readonly key: MessageKey
+      readonly vars?: Vars
+      readonly progress?: number
+      readonly detail?: string
+      /** What a deployment's external wallet said when it declined the step's job: told beside its words, for the session. */
+      readonly walletRefusal?: ExternalWalletRefusal
+    }
   /** Which agents are at work now (for the status line). */
   | { readonly type: "agents"; readonly working: readonly AgentId[] }
   | { readonly type: "feed"; readonly agent: AgentId; readonly key: MessageKey; readonly vars?: Vars }
@@ -158,6 +169,8 @@ export class RunFailed extends Error {
     readonly key: MessageKey,
     readonly vars?: Vars,
     readonly detail?: string,
+    /** What a deployment's external wallet said when it declined the job the run failed on: told beside its words. */
+    readonly walletRefusal?: ExternalWalletRefusal,
   ) {
     super(key)
     this.name = "RunFailed"

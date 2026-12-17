@@ -12,6 +12,8 @@ import { deniedCapabilityForUser } from "../../availability-viewer.js"
 import { deniedNodeRejectionMessage } from "../../surface-deny.js"
 import { errorResult } from "./_verb-helpers.js"
 import { amountsNote, balanceRefusal, statedAmountFields, unitFields } from "../amounts.js"
+import { walletRefusalNote } from "../wallet-refusal-note.js"
+import { PIPELINE_STATUSES_WITH_WALLET_REFUSAL, pipelineWalletRefusal } from "../../pipeline-wallet-refusal.js"
 
 /** A pipeline's credit counters: in the deployment's unit when it has one (lib/mcp/amounts.ts). */
 const PIPELINE_AMOUNT_KEYS = ["spent_credits", "reserved_credits", "upfront_credit_estimate"] as const
@@ -141,7 +143,8 @@ export function registerPipelineTools({ server, session }: RegisterPipelineTools
               forbidden: "You do not have permission to branch this pipeline.",
               invalid_stage: `Unknown stage: ${args.from_stage}`,
             }
-            return err(msgMap[e.code] ?? `Branch failed: ${e.message}`)
+            // A deployment wallet's decline adds why, and its offer's link ("" otherwise).
+            return err((msgMap[e.code] ?? `Branch failed: ${e.message}`) + walletRefusalNote(e.walletRefusal))
           }
           throw e
         }
@@ -222,9 +225,11 @@ export function registerPipelineTools({ server, session }: RegisterPipelineTools
             // A refusal for want of balance, on a deployment in its own terms (lib/mcp/amounts.ts).
             const balance = result.status === 402 ? balanceRefusal("this pipeline", result.code) : null
             return err(
-              balance ??
+              (balance ??
                 `Could not start pipeline (${result.code})` +
-                  (result.message ? `: ${result.message}` : ""),
+                  (result.message ? `: ${result.message}` : "")) +
+                // A deployment wallet's decline adds why, and its offer's link ("" otherwise).
+                walletRefusalNote(result.walletRefusal),
             )
           }
           return okJson({
@@ -631,7 +636,16 @@ export function registerPipelineTools({ server, session }: RegisterPipelineTools
           return err(`Pipeline ${args.pipeline_id} not found.`)
         }
         const { user_id: _omit, ...pub } = data
-        return okJson({ ...statedAmountFields(pub, PIPELINE_AMOUNT_KEYS), ...unitFields() })
+        // A step a deployment's external wallet declined, saying why or offering
+        // a next step: what it said, only while the pipeline is under way or failed.
+        const walletRefusal = typeof pub.status === "string" && PIPELINE_STATUSES_WITH_WALLET_REFUSAL.has(pub.status)
+          ? await pipelineWalletRefusal(args.pipeline_id, session.userId)
+          : undefined
+        return okJson({
+          ...statedAmountFields(pub, PIPELINE_AMOUNT_KEYS),
+          ...unitFields(),
+          ...(walletRefusal ? { walletRefusal, walletNote: walletRefusalNote(walletRefusal).trim() } : {}),
+        })
       },
     )
 

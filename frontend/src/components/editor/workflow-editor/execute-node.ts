@@ -318,6 +318,9 @@ import {
   defaultImageModel
 } from "@nodaro/shared/model-catalog";
 import { tx, type MessageKey } from "@/lib/i18n";
+import { offerNodeWalletStep } from "./node-wallet-offer";
+import { forgetNodeWalletRefusal, tellNodeWalletRefusal, type NodeRunStore } from "./node-wallet-refusal";
+import { walletOfferToastArgs, walletOfferToastOptions } from "@/lib/wallet-refusal-copy";
 import { formatNumber } from "@/lib/i18n/format";
 import { confirmNodeLink, hasOwnLinkBox, isNodeLinkRightsTicked } from "@/lib/node-link-rights";
 import { previewSingleRunRefusal } from "./preview-gate";
@@ -1270,6 +1273,14 @@ export interface NodeRunOptions {
  * `auto-execute.ts` likewise), so a sync throw would escape their `.catch` and
  * strand the node in its optimistic "pending" flip. Returning the inner promise
  * directly keeps the call tick-for-tick identical to before.
+ *
+ * Every failure of a single run passes here, whoever started it (a Run click,
+ * auto-execute, the AI writer, a Sub-Workflow's child), so this is the one
+ * place a run says on its node what a deployment's wallet said when it
+ * declined (`walletRefusal`, node-wallet-refusal.ts): forgotten as the run
+ * starts, told on the failed node as it rejects, on a branch of its own so
+ * the promise returned is still the run's. A list batch's iterations leave it
+ * to the batch, which tells its node's as it ends (list-execution.ts).
  */
 export function executeNode(
   node: WorkflowNode,
@@ -1288,12 +1299,23 @@ export function executeNode(
    *  ARGUMENT, like the row: never ctx, which flows into everything the node runs. */
   runOptions?: NodeRunOptions,
 ): Promise<string> {
+  const single = listIterationIndex === undefined;
+  if (single) forgetNodeWalletRefusal(RUN_NODE_STORE, node.id);
+  let run: Promise<string>;
   try {
-    return executeNodeCore(node, ctx, overridePrompt, overrideMediaUrl, listIterationIndex, runId, authoredOverride, listRowIndex, runOptions);
+    run = executeNodeCore(node, ctx, overridePrompt, overrideMediaUrl, listIterationIndex, runId, authoredOverride, listRowIndex, runOptions);
   } catch (err) {
-    return Promise.reject(err);
+    run = Promise.reject(err);
   }
+  if (single) run.catch((err: unknown) => tellNodeWalletRefusal(RUN_NODE_STORE, node.id, err));
+  return run;
 }
+
+/** The workflow store, as the wallet's refusal reads and writes a run's node (node-wallet-refusal.ts takes it handed in). */
+const RUN_NODE_STORE: NodeRunStore = {
+  dataOf: (id) => useWorkflowStore.getState().nodes.find((n) => n.id === id)?.data as Readonly<Record<string, unknown>> | undefined,
+  updateNodeData: (id, patch) => useWorkflowStore.getState().updateNodeData(id, patch),
+};
 
 /** The Social Media Post node types: one run branch publishes every one of them. */
 const SOCIAL_POST_TYPES = [
@@ -2557,8 +2579,10 @@ function executeNodeCore(
               currentJobProgress: undefined,
             });
             if (!checkStorageError(err, ctx)) {
+              const description = err instanceof Error ? err.message : String(err);
               guardedToast.error(tx("nodeRun.failedToStartPlanning"), {
-                description: err instanceof Error ? err.message : String(err),
+                description,
+                ...walletOfferToastOptions(err, description),
               });
             }
             reject(err);
@@ -4296,8 +4320,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("apiErr.startForcedAlignment"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -4436,8 +4462,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("apiErr.startVideoAnalysis"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -4502,7 +4530,7 @@ function executeNodeCore(
           currentJobProgress: undefined,
         });
         if (!checkStorageError(err, ctx)) {
-          guardedToast.error(tx("nodeRun.contentRecipeFailed"), { description: err?.message });
+          guardedToast.error(tx("nodeRun.contentRecipeFailed"), { description: err?.message, ...walletOfferToastOptions(err, err?.message) });
         }
         throw err;
       });
@@ -4565,7 +4593,7 @@ function executeNodeCore(
           currentJobProgress: undefined,
         });
         if (!checkStorageError(err, ctx)) {
-          guardedToast.error(tx("nodeRun.contentIdeasFailed"), { description: err?.message });
+          guardedToast.error(tx("nodeRun.contentIdeasFailed"), { description: err?.message, ...walletOfferToastOptions(err, err?.message) });
         }
         throw err;
       });
@@ -4729,8 +4757,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("apiErr.startAIAudit"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -4984,9 +5014,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("nodeRun.failedToStartLyricsGeneration"), {
-              description:
-                err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -5181,6 +5212,7 @@ function executeNodeCore(
           errorMessage: err instanceof Error ? err.message : "Style boost failed",
         });
         promptCreditsShortfall(err, ctx);
+        offerNodeWalletStep(node, err, runId);
         throw err;
       });
   }
@@ -5535,7 +5567,7 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
-            guardedToast.error(tx("nodeRun.transcriptionFailed"), { description: errMsg });
+            guardedToast.error(tx("nodeRun.transcriptionFailed"), { description: errMsg, ...walletOfferToastOptions(err, errMsg) });
           }
           reject(err);
         });
@@ -5594,7 +5626,7 @@ function executeNodeCore(
           executionStatus: "failed",
           errorMessage: errMsg,
         });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.imageDescriptionFailed"), { description: errMsg });
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.imageDescriptionFailed"), { description: errMsg, ...walletOfferToastOptions(err, errMsg) });
         throw err;
       });
   }
@@ -5630,7 +5662,7 @@ function executeNodeCore(
       .catch((err) => {
         const errMsg = err instanceof Error ? err.message : "Unknown error";
         updateNodeData(node.id, { executionStatus: "failed", errorMessage: errMsg });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.imageAnalysisFailed"), { description: errMsg });
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.imageAnalysisFailed"), { description: errMsg, ...walletOfferToastOptions(err, errMsg) });
         throw err;
       });
   }
@@ -5787,7 +5819,7 @@ function executeNodeCore(
           generatedText: lastGood?.text ?? "",
           ...(lastGood ? { activeResultIndex: 0 } : {}),
         });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.promptFailed", { message: err.message }));
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.promptFailed", { message: err.message }), ...walletOfferToastArgs(err));
         throw err;
       });
   }
@@ -5826,7 +5858,7 @@ function executeNodeCore(
         })
         .catch((err: Error) => {
           updateNodeData(node.id, { executionStatus: "failed", errorMessage: err.message || "Failed to read channel" });
-          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.failedToReadChannel"));
+          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.failedToReadChannel"), ...walletOfferToastArgs(err));
           throw err;
         }),
     );
@@ -5866,7 +5898,7 @@ function executeNodeCore(
         })
         .catch((err: Error) => {
           updateNodeData(node.id, { executionStatus: "failed", errorMessage: err.message || tx("nodeRun.collectionReadFailed") });
-          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.collectionReadFailed"));
+          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.collectionReadFailed"), ...walletOfferToastArgs(err));
           throw err;
         }),
     );
@@ -5915,7 +5947,7 @@ function executeNodeCore(
         })
         .catch((err: Error) => {
           updateNodeData(node.id, { executionStatus: "failed", errorMessage: err.message || tx("nodeRun.readerReadFailed") });
-          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.readerReadFailed"));
+          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.readerReadFailed"), ...walletOfferToastArgs(err));
           throw err;
         }),
     );
@@ -5990,7 +6022,7 @@ function executeNodeCore(
         })
         .catch((err: Error) => {
           updateNodeData(node.id, { executionStatus: "failed", errorMessage: err.message || tx("nodeRun.collectionWriteFailed") });
-          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.collectionWriteFailed"));
+          if (!promptCreditsShortfall(err, ctx)) guardedToast.error(err.message || tx("nodeRun.collectionWriteFailed"), ...walletOfferToastArgs(err));
           throw err;
         }),
     );
@@ -6049,7 +6081,7 @@ function executeNodeCore(
         // the node, so don't overwrite it with a failure (mirrors llm-chat).
         if (err?.name === "AbortError" || ctx.signal?.aborted) return "";
         updateNodeData(node.id, { ...applyInstagramScrapeFailure(err.message || "Scrape failed"), ...caughtErrorWords(err) });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.instagramFailed", { message: err.message }));
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.instagramFailed", { message: err.message }), ...walletOfferToastArgs(err));
         throw err;
       });
   }
@@ -6094,7 +6126,7 @@ function executeNodeCore(
         // the node, so don't overwrite it with a failure (mirrors instagram-scrape).
         if (err?.name === "AbortError" || ctx.signal?.aborted) return "";
         updateNodeData(node.id, { ...applySocialSearchFailure(err.message || tx("node.scrapeFailed")), ...caughtErrorWords(err) });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.socialSearchFailed", { message: err.message }));
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.socialSearchFailed", { message: err.message }), ...walletOfferToastArgs(err));
         throw err;
       });
   }
@@ -6148,7 +6180,7 @@ function executeNodeCore(
         // the node, so don't overwrite it with a failure (mirrors instagram-scrape).
         if (err?.name === "AbortError" || ctx.signal?.aborted) return "";
         updateNodeData(node.id, { ...applyMetaAdsScrapeFailure(err.message || "Scrape failed"), ...caughtErrorWords(err) });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.metaAdsFailed", { message: err.message }));
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.metaAdsFailed", { message: err.message }), ...walletOfferToastArgs(err));
         throw err;
       });
   }
@@ -6198,7 +6230,7 @@ function executeNodeCore(
         if (err?.name === "AbortError" || ctx.signal?.aborted) return "";
         // Failed runs record the outcome but never touch generatedJson.
         updateNodeData(node.id, { ...applyWebScrapeFailure(err.message || "Scrape failed"), ...caughtErrorWords(err) });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.webScrapeFailed", { message: err.message }));
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.webScrapeFailed", { message: err.message }), ...walletOfferToastArgs(err));
         throw err;
       });
   }
@@ -7030,7 +7062,7 @@ function executeNodeCore(
             currentJobId: undefined,
             currentJobProgress: undefined,
           });
-          toast.error(nodeRunText(sheetData.label, msg));
+          toast.error(nodeRunText(sheetData.label, msg), ...walletOfferToastArgs(e));
           throw e;
         }
         // Any other Stage-A error (e.g. one panel failed) — fall through and
@@ -7263,7 +7295,7 @@ function executeNodeCore(
                 currentJobId: undefined,
                 currentJobProgress: undefined,
               });
-              guardedToast.error(tx("nodeRun.videoSFXFailed"), { description: errMsg });
+              guardedToast.error(tx("nodeRun.videoSFXFailed"), { description: errMsg, ...walletOfferToastOptions(err, errMsg) });
               reject(err instanceof Error ? err : new Error(errMsg));
             });
         })
@@ -7274,8 +7306,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("nodeRun.failedToStartVideoSFX"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -7520,8 +7554,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("nodeRun.failedToStartGenerateMask"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -7815,6 +7851,7 @@ function executeNodeCore(
       idempotencyKey,
       listDriven: listIterationIndex !== undefined || usecaseListDriven(node, nodes, edges),
       ...(runOptions?.usecaseContinue ? { usecaseContinue: runOptions.usecaseContinue } : {}),
+      ...(runId ? { runId } : {}),
     });
   }
 
@@ -8034,8 +8071,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("apiErr.startEditPlan"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -8171,8 +8210,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("apiErr.startCameraSwitch"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -8428,8 +8469,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("nodeRun.failedToStartSilenceDetect"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -8538,8 +8581,10 @@ function executeNodeCore(
             currentJobProgress: undefined,
           });
           if (!checkStorageError(err, ctx)) {
+            const description = err instanceof Error ? err.message : tx("lib.unknownError");
             guardedToast.error(tx("nodeRun.failedToStartAudioSync"), {
-              description: err instanceof Error ? err.message : tx("lib.unknownError"),
+              description,
+              ...walletOfferToastOptions(err, description),
             });
           }
           reject(err);
@@ -8630,8 +8675,10 @@ function executeNodeCore(
         }, 2000);
         ctx.trackInterval(poll);
       }).catch((err) => {
-        // A credits refusal opens its dialog; the node then keeps its sentence.
+        // A credits refusal opens its dialog; the node then keeps its sentence. What a deployment's
+        // wallet said when it declined the start is told on the node as the run rejects (executeNode).
         const creditsDialog = promptCreditsShortfall(err, ctx);
+        offerNodeWalletStep(node, err, runId);
         updateNodeData(node.id, { executionStatus: "failed", currentJobId: undefined, ...(creditsDialog && err instanceof Error ? { errorMessage: err.message } : {}) });
         reject(err);
       });
@@ -9377,6 +9424,7 @@ function executeNodeCore(
           errorMessage: err instanceof Error ? err.message : String(err),
         });
         promptCreditsShortfall(err, ctx);
+        offerNodeWalletStep(node, err, runId);
         throw err;
       });
   }
@@ -9432,6 +9480,7 @@ function executeNodeCore(
           errorMessage: err instanceof Error ? err.message : String(err),
         });
         promptCreditsShortfall(err, ctx);
+        offerNodeWalletStep(node, err, runId);
         throw err;
       });
   }
@@ -9508,6 +9557,7 @@ function executeNodeCore(
           errorMessage: err instanceof Error ? err.message : String(err),
         });
         promptCreditsShortfall(err, ctx);
+        offerNodeWalletStep(node, err, runId);
         throw err;
       });
   }
@@ -9572,6 +9622,7 @@ function executeNodeCore(
           errorMessage: err instanceof Error ? err.message : String(err),
         });
         promptCreditsShortfall(err, ctx);
+        offerNodeWalletStep(node, err, runId);
         throw err;
       });
   }
@@ -9905,6 +9956,7 @@ function executeNodeCore(
           errorMessage: err instanceof Error ? err.message : String(err),
         });
         promptCreditsShortfall(err, ctx);
+        offerNodeWalletStep(node, err, runId);
         throw err;
       });
   }
@@ -10703,7 +10755,7 @@ function executeNodeCore(
           executionStatus: "failed",
           errorMessage: err.message || "Reduce failed",
         });
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.reduceFailed", { message: err.message }));
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("nodeRun.reduceFailed", { message: err.message }), ...walletOfferToastArgs(err));
         throw err;
       });
   }
@@ -11084,7 +11136,7 @@ function executeNodeCore(
   // Component — delegates to the component executor (runs published app via backend)
   if (runType === "component") {
     return import("./component-executor").then(({ executeComponent }) =>
-      executeComponent(node, inputs, ctx),
+      executeComponent(node, inputs, ctx, runId),
     )
   }
 

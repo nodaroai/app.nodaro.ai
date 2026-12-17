@@ -77,6 +77,8 @@ vi.mock("@/lib/api", () => ({
       this.executionId = executionId
     }
   },
+  // A single node's failed run asks whether it was this refusal (handleRunSingleNode's catch).
+  NodaroConnectionRequiredError: class NodaroConnectionRequiredError extends Error {},
 }))
 
 vi.mock("@/lib/supabase", () => ({
@@ -213,6 +215,17 @@ function makeNode(id: string, type: SceneNodeType = "generate-image", extras: Pa
 
 function makeEdge(source: string, target: string) {
   return { id: `${source}->${target}`, source, target }
+}
+
+/**
+ * A start a deployment's wallet declined, as the request client throws it: the message of a
+ * decline that says nothing, the refusal on the error (the toast's words and button).
+ */
+function walletDeclined() {
+  return Object.assign(new Error("The shared wallet could not authorize this generation."), {
+    code: "external_wallet_denied",
+    walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/plans" },
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -397,9 +410,24 @@ describe("handleRun", () => {
       "Failed to start workflow",
       expect.objectContaining({ description: "Server error" }),
     )
+    // No wallet offer: no button, as before.
+    expect(mockToastError.mock.calls[0]![1]).not.toHaveProperty("action")
     // Should clear pending states
     expect(mockMarkNodesStatus).toHaveBeenCalledWith(["n1"], undefined)
     expect(setIsRunning).toHaveBeenCalledWith(false)
+  })
+
+  it("a start a deployment's wallet declined with a next step keeps the wallet's button", async () => {
+    mockCollapseExpandedClones.mockReturnValue({ nodes: [makeNode("n1", "generate-image")], edges: [] })
+    mockRunWorkflow.mockRejectedValue(walletDeclined())
+
+    await handleRun(makeCtx(), "p1", "wf-1", vi.fn().mockResolvedValue(undefined), vi.fn())
+
+    // The refusal's sentence stays, and the wallet's reason follows it.
+    expect(mockToastError).toHaveBeenCalledWith(
+      "Failed to start workflow",
+      expect.objectContaining({ description: "The shared wallet could not authorize this generation. You've reached today's limit. Try again tomorrow.", action: expect.objectContaining({ label: "Upgrade your plan" }) }),
+    )
   })
 })
 
@@ -476,6 +504,40 @@ describe("handleRunSingleNode", () => {
     })
     expect(setIsRunning).toHaveBeenCalledWith(true)
     expect(save).toHaveBeenCalledWith("p1")
+  })
+
+  it("a run a deployment's wallet declined: the handler writes nothing of the wallet itself, every single run tells it where it rejects (executeNode)", async () => {
+    const node = makeNode("n1", "generate-image")
+    mockNodes = [node]
+    mockExecuteNode.mockImplementation(() => {
+      // The executor writes the failure before it throws (here, by hand: the store is mocked).
+      node.data = { ...node.data, executionStatus: "failed", errorMessage: "The shared wallet could not authorize this generation." }
+      return Promise.reject(walletDeclined())
+    })
+
+    await handleRunSingleNode("n1", makeCtx(), "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), pollIntervals())
+    await vi.waitFor(() => expect(mockExecuteNode).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(mockUpdateNodeData.mock.calls.filter(([, patch]) => "walletRefusal" in (patch as object))).toEqual([])
+  })
+
+  it("any other failure, or a node the run left unfailed, writes nothing of the wallet", async () => {
+    const node = makeNode("n1", "generate-image")
+    mockNodes = [node]
+    mockExecuteNode.mockImplementationOnce(() => {
+      node.data = { ...node.data, executionStatus: "failed" }
+      return Promise.reject(new Error("Provider timed out"))
+    })
+    await handleRunSingleNode("n1", makeCtx(), "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), pollIntervals())
+    // A node a Stop or a later run already moved on from is no failure to annotate.
+    mockExecuteNode.mockImplementationOnce(() => {
+      node.data = { ...node.data, executionStatus: "idle" }
+      return Promise.reject(walletDeclined())
+    })
+    await handleRunSingleNode("n1", makeCtx(), "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), pollIntervals())
+    await vi.waitFor(() => expect(mockExecuteNode).toHaveBeenCalledTimes(2))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(mockUpdateNodeData.mock.calls.filter(([, patch]) => "walletRefusal" in (patch as object))).toEqual([])
   })
 
   it("calls executeNodeForList when list items exist", async () => {
@@ -620,6 +682,18 @@ describe("handleRunFromHere", () => {
       expect.objectContaining({ description: "2 node(s) to run" }),
     )
     expect(save).toHaveBeenCalledWith("p1")
+  })
+
+  it("a start a deployment's wallet declined with a next step keeps the wallet's button", async () => {
+    mockCollapseExpandedClones.mockReturnValue({ nodes: [makeNode("a", "generate-image"), makeNode("b", "image-to-video")], edges: [makeEdge("a", "b")] })
+    mockRunWorkflow.mockRejectedValue(walletDeclined())
+
+    await handleRunFromHere("a", makeCtx(), "p1", vi.fn().mockResolvedValue(undefined), vi.fn())
+
+    expect(mockToastError).toHaveBeenCalledWith(
+      "Failed to start execution",
+      expect.objectContaining({ description: "The shared wallet could not authorize this generation. You've reached today's limit. Try again tomorrow.", action: expect.objectContaining({ label: "Upgrade your plan" }) }),
+    )
   })
 })
 

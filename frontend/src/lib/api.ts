@@ -66,6 +66,7 @@ import { runtimeApiUrl } from "@/lib/runtime-config"
 import { tx, type MessageKey } from "@/lib/i18n"
 import { usecaseBody, usecaseLabelVars, type UseCaseApiParams } from "@/lib/use-case-request-body"
 import { SAVED_VOICE_REASON_KEY_BY_CODE, TOPIC_REASON_KEY_BY_CODE, apiErrorMessage, refusalMessage, rewordApiError } from "@/lib/api-error-copy"
+import { walletRefusalOfEnvelope } from "@/lib/wallet-refusal-copy"
 import { PURCHASE_LOCKED_ERROR } from "@/lib/purchase-refusal"
 import { continuationRefusalOf } from "@/lib/run-workflow-errors"
 import { dispatchConsentRequired } from "@/lib/consent-required-event"
@@ -325,7 +326,7 @@ export class CredentialUnboundError extends Error {
  * Throws InsufficientCreditsError for credit-related 402 errors.
  * Otherwise throws a plain Error with the message (or the given fallback).
  */
-function throwApiError(errJson: Record<string, unknown> | null, fallback: MessageKey, fallbackVars?: Record<string, string | number>): never {
+export function throwApiError(errJson: Record<string, unknown> | null, fallback: MessageKey, fallbackVars?: Record<string, string | number>): never {
   const errObj = errJson?.error as Record<string, unknown> | undefined
   const code = typeof errObj?.code === "string" ? errObj.code : undefined
   const serverMessage = errObj?.message as string | undefined
@@ -445,11 +446,19 @@ function throwApiError(errJson: Record<string, unknown> | null, fallback: Messag
   // A run refused for a choice its model is not offered right now: those choices changed since
   // this page read them, so it reads them again (its controls stop offering the value).
   if (errObj?.reason === "choice_not_offered") noteRouteChoiceRefused()
+  // A deployment's external wallet that declined the run may say why and offer
+  // a next step (`external_wallet_denied`'s `reason`, `offer`, `actionUrl`):
+  // the refusal rides on the error, for the caller that tells the reason and
+  // offers the step while the session lasts. The message stays the one a
+  // decline that says neither throws, so a node that keeps it keeps nothing
+  // of the wallet's (lib/wallet-refusal-copy.ts).
+  const walletRefusal = walletRefusalOfEnvelope(errObj)
   // Generic error: attach the machine-readable `code` so callers can branch on
   // it (e.g. classify input-fit codes as user-fixable warnings, not red errors),
   // and the server's own words, which a translated message no longer shows.
   throw Object.assign(
     new Error(message),
+    walletRefusal ? { walletRefusal } : {},
     errObj?.code ? { code: errObj.code } : {},
     // A refusal's own reason beside its code (`route_cannot_take_request`'s `reason`), for a caller that names it.
     typeof errObj?.reason === "string" ? { reason: errObj.reason } : {},
@@ -815,6 +824,11 @@ async function ugcApi<T>(
       throw new UgcInsufficientCreditsError(apiErrorMessage({ code, serverMessage, fallbackKey: label }), json.required, json.balance)
     }
     if (code !== undefined && UGC_TYPED_API_CODES.has(code)) throwApiError(json, label)
+    // A deployment's wallet that said why it declined (or offered a next step): the error a
+    // decline that says neither throws, with the refusal beside its code for the toast and the
+    // node to tell while the session lasts.
+    const walletRefusal = walletRefusalOfEnvelope(errObj)
+    if (walletRefusal !== undefined) throw Object.assign(new UgcApiError(res.status, text), { walletRefusal })
     throw new UgcApiError(res.status, text)
   }
   try {
@@ -3235,7 +3249,7 @@ export async function restoreLocation(
 export async function getJobStatusBatch(
   jobIds: readonly string[],
 ): Promise<{
-  jobs: ReadonlyArray<{ id: string; status: string; output_data: unknown }>
+  jobs: ReadonlyArray<{ id: string; status: string; output_data: unknown; error_message?: string | null; error_hint?: unknown }>
 }> {
   if (jobIds.length === 0) return { jobs: [] }
   const ids = encodeURIComponent(jobIds.join(","))
@@ -7783,8 +7797,8 @@ export async function getStats(scope: "user" | "platform" = "user", userId?: str
 
 // Cost summary types.
 //
-// `total_cost_usd` is OPTIONAL: the route emits it for admins only (SAI-7 —
-// USD is admin-only across api/sdk/mcp, key absent for everyone else). `null`
+// `total_cost_usd` is OPTIONAL: the route emits it for admins only (USD is
+// admin-only across api/sdk/mcp, key absent for everyone else). `null`
 // keeps its own meaning, "the authority could not price this". `unit` is the
 // registered provider's display unit and rides WITH the figures (H13): render
 // a credit figure from this object next to THIS unit, never next to a label
@@ -10443,6 +10457,12 @@ export interface AppRunFinalExecution {
   errorMessage: string | null
   completedAt: string | null
   creditsUsed: number | null
+  /**
+   * A failed final a deployment's external wallet declined: what the wallet
+   * said (`reason`, `offer`, `actionUrl`), absent otherwise. Read again by
+   * the shared rules before it is shown (`walletRefusalCarried`).
+   */
+  walletRefusal?: unknown
 }
 
 export interface AppRun {

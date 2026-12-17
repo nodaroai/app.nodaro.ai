@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { assembleFanOutResult, type FanOutIterationValue } from "../fan-out-result.js"
 import { DrainAbortError } from "../../lib/worker-drain.js"
+import { ReserveRpcError } from "../../lib/reserve-errors.js"
 
 // --- builders -------------------------------------------------------------
 
@@ -197,6 +198,36 @@ describe("assembleFanOutResult", () => {
   it("without row keys, a hole is `{}` as before", () => {
     const r = assembleFanOutResult([ok(0, "a"), fail("provider 503")], 2, "generate-image")
     expect(r.output.listResultStamps).toEqual([{}, {}])
+  })
+
+  // A row a deployment's wallet declined says why on its hole; nothing else moves.
+  const refused = (refusal?: { reason?: "daily_cap"; offer?: "upgrade"; actionUrl?: string }): PromiseSettledResult<FanOutIterationValue> => ({
+    status: "rejected",
+    reason: new ReserveRpcError("EXTERNAL_WALLET_DENIED", "external_wallet_denied", refusal),
+  })
+
+  it("a row the wallet declined with a reason or an offer carries it on its stamp, beside what it was sent for", () => {
+    const offer = { reason: "daily_cap" as const, offer: "upgrade" as const, actionUrl: "https://wallet.example/upgrade" }
+    const r = assembleFanOutResult(
+      [ok(0, "https://v/0.mp4", { output: { videoUrl: "https://v/0.mp4", quality: "proxy", clipKey: "0-1000" } }), refused(offer), fail("Execution cancelled")],
+      3,
+      "apply-edl",
+      [{ quality: "proxy", clipKey: "0-1000" }, { quality: "proxy", clipKey: "2000-3000" }, { quality: "proxy", clipKey: "4000-5000" }],
+    )
+    expect(r.output.listResults).toEqual(["https://v/0.mp4", "", ""])
+    expect(r.output.listResultStamps).toEqual([
+      { quality: "proxy", clipKey: "0-1000" },
+      { quality: "proxy", clipKey: "2000-3000", walletRefusal: offer },
+      { quality: "proxy", clipKey: "4000-5000", cancelled: true },
+    ])
+    // A plain list keeps `{}` for every other row.
+    const plain = assembleFanOutResult([ok(0, "a"), refused({ reason: "daily_cap" })], 2, "generate-image")
+    expect(plain.output.listResultStamps).toEqual([{}, { walletRefusal: { reason: "daily_cap" } }])
+  })
+
+  it("a decline that said nothing, and any other failure, stamp nothing (the stamps are what they were)", () => {
+    const r = assembleFanOutResult([ok(0, "a"), refused(), fail("provider 503")], 3, "generate-image")
+    expect(r.output.listResultStamps).toEqual([{}, {}, {}])
   })
 
   it("no iteration carries a key → no listResultCompositionKeys (every other node type)", () => {

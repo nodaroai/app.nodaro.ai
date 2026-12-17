@@ -17,8 +17,12 @@ import { fanOutRowStamps } from "./fan-out-row-stamps";
 import { USE_CASE_LIST_DRIVEN, isUseCaseNodeType, usecaseFanOutRefusalOf } from "@nodaro/render-rules";
 import { usecaseLabelVars, usecaseListDrivenKey } from "@/lib/use-case-request-body";
 import { toast } from "sonner";
+import { walletOfferLink, walletReasonText, walletRefusalOf } from "@/lib/wallet-refusal-copy";
+import { listNodeWalletRefusal, listWalletRefusalsOfSettled, listWalletRefusalsPatch } from "@/lib/list-wallet-refusals";
 import { nodeRunError } from "./node-run-message";
 import { listFanOutWidth } from "./list-fan-out-width";
+import { offerNodeWalletStep } from "./node-wallet-offer";
+import { offerPartWalletStepOnce } from "./wallet-offer-once";
 
 /** An item that never ran: the per-item guard's "Cancelled" (a Stop, or the
  *  batch cancelling the rest after a failure), or settledWithLimit's
@@ -36,6 +40,23 @@ function isCancellation(reason: unknown): boolean {
 function failureReason(reason: unknown): string | undefined {
   const message = reason instanceof Error ? reason.message.trim() : "";
   return message && !isCancellation(reason) ? message : undefined;
+}
+
+/**
+ * The failed item a batch's one wallet toast is told with (its items' own
+ * toasts were held): the first a deployment's wallet declined offering a next
+ * step, else the first it declined saying why; undefined for neither.
+ */
+function walletToastCarrierOf(settled: ReadonlyArray<PromiseSettledResult<unknown>>): unknown {
+  let saysWhy: unknown;
+  for (const entry of settled) {
+    if (entry.status !== "rejected") continue;
+    const refusal = walletRefusalOf(entry.reason);
+    if (refusal === undefined) continue;
+    if (walletOfferLink(refusal) !== undefined) return entry.reason;
+    if (saysWhy === undefined && walletReasonText(refusal) !== undefined) saysWhy = entry.reason;
+  }
+  return saysWhy;
 }
 
 /**
@@ -103,6 +124,8 @@ export async function executeNodeForList(
     __listResultMeta: [],
     // A render's row stamps are written with the batch; none from an earlier one.
     __listResultStamps: undefined,
+    // Nor an earlier batch's wallet refusals (emptied only where the node holds some).
+    ...listWalletRefusalsPatch(undefined, priorData),
     __listInputs: [...items],
     __currentRunId: runId,
     // Signals the abandon-guard that N iterations share this node's single
@@ -164,6 +187,11 @@ export async function executeNodeForList(
     return { index: i, value: result || "" };
   });
 
+  // The batch holds every item's toast: a failed item a deployment's wallet declined, offering a
+  // step or saying why, is told once for the batch, as it ends (offerNodeWalletStep).
+  let walletToastCarrier: unknown;
+  // How the batch ended, as its terminal write says: undefined when it threw before that write.
+  let batchEnd: "failed" | "completed" | undefined;
   setSuppressToasts(true);
   try {
     const settled = await settledWithLimit(
@@ -206,8 +234,8 @@ export async function executeNodeForList(
     // lane wrote no result (an inline node) gets a synthetic id.
     const batchTimestamp = new Date().toISOString();
     const landed = new Map<string, GeneratedResult>();
-    const landedResults = (useWorkflowStore.getState().nodes.find((n) => n.id === node.id)?.data as Record<string, unknown> | undefined)
-      ?.generatedResults as readonly GeneratedResult[] | undefined;
+    const landedData = useWorkflowStore.getState().nodes.find((n) => n.id === node.id)?.data as Record<string, unknown> | undefined;
+    const landedResults = landedData?.generatedResults as readonly GeneratedResult[] | undefined;
     for (const r of landedResults ?? []) if (r.url && !landed.has(r.url)) landed.set(r.url, r);
     const landedRows = results.map((url, i) => proTakes ? proTakes[i] : landed.get(url));
     const batchResults: GeneratedResult[] = results
@@ -223,19 +251,29 @@ export async function executeNodeForList(
       )
       .filter((r): r is GeneratedResult => r !== null);
 
+    // An all-or-nothing type (UGC Clip) fails on ONE failed item (spec R17);
+    // every other type keeps the partial list unless every item failed.
+    const batchFailed =
+      failedCount === items.length ||
+      (failedCount > 0 && FAN_OUT_ALL_OR_NOTHING_TYPES.has(node.type as string));
+    // The items a deployment's wallet declined, row by row; a failed batch says on its node what
+    // the wallet said, as a failed single run does (its strip), and one that completed holds none.
+    const rowRefusals = listWalletRefusalsOfSettled(settled);
+    const nodeRefusal = batchFailed ? listNodeWalletRefusal(rowRefusals) : undefined;
+    walletToastCarrier = walletToastCarrierOf(settled);
+    batchEnd = batchFailed ? "failed" : "completed";
+
     useWorkflowStore.getState().updateNodeData(node.id, {
-      // An all-or-nothing type (UGC Clip) fails on ONE failed item (spec R17);
-      // every other type keeps the partial list unless every item failed.
-      executionStatus:
-        failedCount === items.length ||
-        (failedCount > 0 && FAN_OUT_ALL_OR_NOTHING_TYPES.has(node.type as string))
-          ? "failed"
-          : "completed",
+      executionStatus: batchFailed ? "failed" : "completed",
       __listTotal: items.length,
       __listCompleted: completedCount + failedCount,
       __listResults: results,
       // A render's row stamps, row-aligned with __listResults (`fanOutRowStamps`).
       __listResultStamps: stampsRows ? fanOutRowStamps(node.type, results, landedRows, rowSent, cancelledRows) : undefined,
+      // The items a deployment's wallet declined say why on their holes (written only when one did).
+      ...listWalletRefusalsPatch(rowRefusals, undefined),
+      // Named only when it says something, or to take away one an item's poll wrote on the node.
+      ...(nodeRefusal ? { walletRefusal: nodeRefusal } : landedData?.walletRefusal !== undefined ? { walletRefusal: undefined } : {}),
       __listInputs: [...items],
       generatedResults: [...batchResults, ...preBatchHistory],
       activeResultIndex: 0,
@@ -262,6 +300,13 @@ export async function executeNodeForList(
     });
   } finally {
     setSuppressToasts(false);
+    // Told even when the wallet only said why: the items' own toasts, which would have said it, were held.
+    // A batch that completed says, as a server run does, that some of its items did not run; one that
+    // failed, that the node failed.
+    if (walletToastCarrier !== undefined) {
+      if (batchEnd === "completed") offerPartWalletStepOnce(node, walletRefusalOf(walletToastCarrier), runId, { reasonAlone: true });
+      else offerNodeWalletStep(node, walletToastCarrier, runId, { reasonAlone: true });
+    }
     // Backstop: if the try threw before the terminal write above (e.g. an
     // unexpected error mid-assembly), the fan-out flag could still be `true`.
     // Clear it only in that case so a normal success/fail run doesn't emit a

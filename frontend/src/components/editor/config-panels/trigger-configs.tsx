@@ -28,6 +28,7 @@ import type { ConfigProps } from "./types"
 import { useSocialConnections } from "./social-configs"
 import { useWebhookTriggerUrl } from "@/hooks/use-webhook-trigger-url"
 import { webhookEndpointUrl } from "@/lib/webhook-url"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 // ── Webhook Trigger ────────────────────────────────────────────
 
@@ -341,7 +342,7 @@ export function TelegramChannelFeedConfig({ data, onUpdate, nodeId }: ConfigProp
       if (!res) return
       toast.success(res.count > 0 ? tx("nodeRun.readNewPostS", { count: res.count }) : tx("nodeRun.noNewPosts"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("nodeRun.failedToReadChannel"))
+      toast.error(err instanceof Error ? err.message : tx("nodeRun.failedToReadChannel"), ...walletOfferToastArgs(err))
     } finally {
       setPeeking(false)
     }
@@ -406,7 +407,7 @@ export function TelegramChannelFeedConfig({ data, onUpdate, nodeId }: ConfigProp
                       toast.success(tx("cfgext.feedResetDone"))
                       setConfirmReset(false)
                     },
-                    onError: (err) => toast.error(err instanceof Error ? err.message : tx("apiErr.resetFeedCursor")),
+                    onError: (err) => toast.error(err instanceof Error ? err.message : tx("apiErr.resetFeedCursor"), ...walletOfferToastArgs(err)),
                   })
                 }
               >

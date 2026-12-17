@@ -22,6 +22,8 @@ import { PreviewBadge, isPreviewOutput } from "@/components/render/preview-badge
 import { type NodeState, formatNodeType } from "./execution-utils"
 import { shownJobRecord, shownNodeState } from "./execution-detail-json"
 import { formatDate } from "@/lib/i18n/format"
+import { walletReasonOfJob, walletReasonText, walletRefusalOf, walletRefusalOfJobHint } from "@/lib/wallet-refusal-copy"
+import { WalletOfferLink } from "@/components/wallet-refusal-note"
 
 const STATUS_COLORS: Record<string, string> = {
   completed: "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400",
@@ -359,7 +361,7 @@ function InputField({ name, value }: InputFieldProps) {
 }
 
 export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollars = !isCloud(), nodeInfo }: ExecutionDetailModalProps) {
-  // Same single rule as the Cost tab (SAI-8 / A3, D4): a dollar figure is shown
+  // Same single rule as the Cost tab (A3, D4): a dollar figure is shown
   // to an admin who asked for it, and to nobody else. `showDollars` stays the
   // caller's REQUEST (a self-hoster's own provider cost is the right figure for
   // the operator, so off-cloud it defaults on); `isAdmin` decides whether the
@@ -571,7 +573,9 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                       {state.error ? (
                         <div className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-4">
                           <p className="text-sm font-medium text-red-600 dark:text-red-400 mb-1">{t("common.error")}</p>
-                          <p className="text-sm text-red-500 dark:text-red-300/70">{state.error}</p>
+                          {/* A node a deployment's wallet declined giving a reason says the reason, and offers its step. */}
+                          <p className="text-sm text-red-500 dark:text-red-300/70">{walletReasonText(walletRefusalOf(state)) ?? state.error}</p>
+                          <WalletOfferLink refusal={walletRefusalOf(state)} className="mt-2" />
                           {/* The provider's own words about the failure, under the sentence. */}
                           {!providerDetailsHidden && typeof state.errorDetail === "string" && state.errorDetail !== "" && (
                             <p data-testid="node-state-provider-words" className="mt-2 text-[11px] leading-snug text-red-700 dark:text-red-200 break-words">
@@ -915,8 +919,10 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                       <div className="flex flex-col items-center justify-center h-64 rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-4">
                         <p className="text-sm text-red-600 dark:text-red-400 mb-2 font-medium">{t("run.jobFailed")}</p>
                         {job.error_message && (
-                          <p className="text-xs text-red-500 dark:text-red-300/70 text-center">{job.error_message}</p>
+                          // A step a deployment's wallet declined with a reason says it (the job's credits hint).
+                          <p className="text-xs text-red-500 dark:text-red-300/70 text-center">{walletReasonOfJob(job) ?? job.error_message}</p>
                         )}
+                        <WalletOfferLink refusal={walletRefusalOfJobHint(job.error_hint)} className="mt-2" />
                         {/* The provider's own words about the failure, under the sentence: the owner's own job. */}
                         {job.error_detail && !providerDetailsHidden && (
                           <p data-testid="job-provider-words" className="mt-2 max-w-full text-[11px] leading-snug text-red-700 dark:text-red-200 text-center break-words">

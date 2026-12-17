@@ -83,3 +83,53 @@ describe("Split into Chunks on the canvas", () => {
     expect(m.toastError).toHaveBeenCalledTimes(2)
   })
 })
+
+describe("Split into Chunks whose start a deployment's wallet declined", () => {
+  const declined = (walletRefusal: Record<string, string>) =>
+    Object.assign(new Error("The shared wallet could not authorize this generation."), { code: "external_wallet_denied", walletRefusal })
+
+  const fieldless = () => Object.assign(new Error("The shared wallet could not authorize this generation."), { code: "external_wallet_denied" })
+
+  it("the node keeps what a decline that says nothing leaves it, and holds what the wallet said for its strip while the session lasts", async () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    m.splitMediaApi.mockImplementationOnce(() => Promise.reject(fieldless()))
+    const before = await run({}, { videoUrl: VIDEO })
+    m.splitMediaApi.mockImplementationOnce(() => Promise.reject(declined(refusal)))
+    const data = await run({}, { videoUrl: VIDEO })
+    expect(data.executionStatus).toBe("failed")
+    expect(data.errorMessage).toBe(before.errorMessage)
+    expect(data.walletRefusal).toEqual(refusal)
+    expect(before.walletRefusal).toBeUndefined()
+  })
+
+  it("an offer with no reason: offered once, under the refusal's own sentence", async () => {
+    m.splitMediaApi.mockImplementationOnce(() => Promise.reject(declined({ offer: "upgrade", actionUrl: "https://wallet.example.test/plans" })))
+    const data = await run({}, { videoUrl: VIDEO })
+    expect(data.executionStatus).toBe("failed")
+    expect(m.toastError).toHaveBeenCalledTimes(1)
+    expect((m.toastError.mock.calls[0]![1] as { description?: string }).description).toBe("The shared wallet could not authorize this generation.")
+  })
+
+  it("a list run's items name their run: its step is offered once for it, however many items the wallet declines", async () => {
+    // Two batches at one level share the toast hold, so the first to end releases it while the other
+    // still runs: each item's offer is held to its run by the run id instead (claimRunOffer).
+    const node = { id: "split", type: "split-media", position: { x: 0, y: 0 }, data: { label: "Split", fieldMappings: {}, chunkDuration: 10 } } as unknown as WorkflowNode
+    act(() => useWorkflowStore.setState({ nodes: [node], edges: [] } as never))
+    wired.inputs = { videoUrl: VIDEO }
+    const offer = { offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    m.splitMediaApi.mockImplementation(() => Promise.reject(declined(offer)))
+    for (const item of [0, 1, 2]) await executeNode(node, ctx(), undefined, VIDEO, item, "list-run-a").catch(() => undefined)
+    expect(m.toastError).toHaveBeenCalledTimes(1)
+    // Another run offers again, once.
+    for (const item of [0, 1]) await executeNode(node, ctx(), undefined, VIDEO, item, "list-run-b").catch(() => undefined)
+    expect(m.toastError).toHaveBeenCalledTimes(2)
+    m.splitMediaApi.mockImplementation(() => Promise.resolve({ jobId: "c0ffee00-0000-4000-8000-0000000000aa" }))
+  })
+
+  it("any other failure writes no sentence on the node, as before", async () => {
+    m.splitMediaApi.mockImplementationOnce(() => Promise.reject(new Error("Provider timed out")))
+    const data = await run({}, { videoUrl: VIDEO })
+    expect(data.executionStatus).toBe("failed")
+    expect(data.errorMessage).toBeUndefined()
+  })
+})

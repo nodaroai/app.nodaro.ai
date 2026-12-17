@@ -13,6 +13,7 @@ import {
 } from "@/lib/api"
 import { useHttpCredentials } from "@/hooks/use-http-credentials"
 import { CredentialFormDialog, type CredentialFormValues } from "./credential-form-dialog"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Integrations → HTTP credentials: the keys a Webhook Output can send with.
@@ -77,7 +78,7 @@ export function CredentialsCard({ addOpen, onAddOpenChange }: CredentialsCardPro
       await refresh()
     } catch (err) {
       setEncryptionMissing(isEncryptionKeyMissingError(err))
-      toast.error(err instanceof Error ? err.message : t("creds.saveFailed"))
+      toast.error(err instanceof Error ? err.message : t("creds.saveFailed"), ...walletOfferToastArgs(err))
     } finally {
       setSaving(false)
     }
@@ -91,7 +92,7 @@ export function CredentialsCard({ addOpen, onAddOpenChange }: CredentialsCardPro
       await deleteHttpCredential(target.id)
       toast.success(t("creds.deleted"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("creds.saveFailed"))
+      toast.error(err instanceof Error ? err.message : t("creds.saveFailed"), ...walletOfferToastArgs(err))
     }
     await refresh()
   }

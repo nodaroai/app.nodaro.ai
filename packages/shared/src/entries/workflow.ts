@@ -165,6 +165,7 @@ export * from "../reduce-strategy-registry.js"
 export { isPrivateOrReservedIP, isLocalOrPrivateHostname } from "../private-host.js"
 // --- Node presets ---
 export { EXECUTION_DATA_KEYS, NODE_TYPE_EXECUTION_DATA_KEYS, TRANSIENT_RUNTIME_KEYS, executionDataKeysOf, isExecutionDataKey, stripTransientRuntimeData } from "../node-runtime-keys.js"
+export { WALLET_REFUSAL_DATA_KEYS, nodeDataWithoutWalletRefusals, nodeWithoutWalletRefusals, nodesWithoutWalletRefusals } from "../wallet-refusal-data.js"
 // --- Execution node state (wire contract) ---
 export {
   OUTPUT_BEARING_NODE_STATUSES,

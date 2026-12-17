@@ -39,6 +39,7 @@ import {
   warnUnderMinRows,
   type BalanceCheckRun,
 } from "./run-handlers"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 
 /** A save that came back refused (`SaveResult`), as opposed to one that did not say. */
 const saveFailed = (result: unknown): boolean =>
@@ -151,8 +152,10 @@ export async function runUseCaseRenderFinal(
       return
     }
     giveUp()
+    const failureText = err instanceof Error ? err.message : tx("run.unknownError")
     toast.error(tx("run.failedToStartExecution"), {
-      description: err instanceof Error ? err.message : tx("run.unknownError"),
+      description: failureText,
+      ...walletOfferToastOptions(err, failureText),
     })
   }
 }

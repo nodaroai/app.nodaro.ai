@@ -60,6 +60,7 @@ import { passesGate, type ToolGate } from "../tool-schemas.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
 import { statedCreditsOf } from "./_credit-hint.js"
 import { amountWord, balanceRefusal } from "../amounts.js"
+import { walletRefusalNoteOf } from "../wallet-refusal-note.js"
 import type { RegisterOpts } from "./verbs-image.js"
 import { clientRequestIdSchema, dispatchJob, errorResult, JOB_OUTPUT_SCHEMA, uiMeta } from "./_verb-helpers.js"
 import { framingSourceInputShape, framingSourcePayload } from "./verbs-use-case-framing.js"
@@ -163,7 +164,8 @@ function refusalText(statusCode: number, body: string): string | null {
   if (statusCode === 503) return `Nodaro cannot run this here (503 ${code}): ${message}`
   // The route's message states its figures in raw credits: a deployment in its
   // own terms is told the refusal without them (lib/mcp/amounts.ts).
-  if (statusCode === 402) return balanceRefusal("this run", code) ?? `Nodaro: insufficient credits (${code}): ${message}`
+  // …with a deployment wallet's reason and offer, when it gave them.
+  if (statusCode === 402) return (balanceRefusal("this run", code) ?? `Nodaro: insufficient credits (${code}): ${message}`) + walletRefusalNoteOf(body)
   if (statusCode !== 409) return null
   const next = NEXT_STEP[code]?.(jobId) ?? (jobId ? ` (job ${jobId})` : "")
   return `Nodaro rejected the request (409 ${code}): ${message}${next}`

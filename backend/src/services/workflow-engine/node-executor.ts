@@ -62,7 +62,7 @@ import { videoQueue } from "../../lib/queue.js"
 import { renderQueue } from "../../lib/render-queue.js"
 import { hasCredits, config, llmMeteredPricing } from "../../lib/config.js"
 import { speechChargeOverride } from "../../lib/speech-estimate.js"
-import { mapReserveError } from "../../lib/reserve-errors.js"
+import { mapReserveError, walletRefusalFieldsOfJobHint } from "../../lib/reserve-errors.js"
 import { holdShortfallMessage } from "../../lib/stated-credit-messages.js"
 import { CreditsService } from "../../ee/billing/credits.js"
 import { videoHdrAddonBaseCredits } from "../../lib/video-hdr-addon.js"
@@ -85,7 +85,7 @@ import {
 import { computeFingerprint } from "../../lib/dedup-fingerprint.js"
 import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../lib/provider-words.js"
 import { loopbackFetch } from "./loopback-fetch.js"
-import { syncHttpCallError } from "./sync-http-failure.js"
+import { routeWalletRefusalFields, syncHttpCallError } from "./sync-http-failure.js"
 import { buildNodeRefMap, type WorkflowSettings } from "./payload-builder.js"
 import { pluginVoicesTheBuildDispatches, voicesTheBuildDispatches } from "./dispatched-voices.js"
 import { buildPayloadWithSourceSize, type BuiltPayload } from "./source-size-build.js"
@@ -1022,8 +1022,13 @@ async function executeSyncHttpNode(
     // router's 404 (the Cloud sentence); a refusal reads as its own message.
     // Any other route's failure reads as a short sentence — its raw reply is
     // kept in the error's internalDetails and the server log, never shown.
-    if (PLUGIN_SERVED_SYNC_TYPES.has(node.type)) throw new Error(ugcFailure(response.status, errorBody))
-    if (REPLACE_AUDIO_SYNC_TYPES.has(node.type)) throw new Error(replaceAudioFailure(response.status, errorBody))
+    // Either keeps a deployment wallet's reason and offer for the node state, as every lane does.
+    if (PLUGIN_SERVED_SYNC_TYPES.has(node.type)) {
+      throw Object.assign(new Error(ugcFailure(response.status, errorBody)), routeWalletRefusalFields(response.status, errorBody))
+    }
+    if (REPLACE_AUDIO_SYNC_TYPES.has(node.type)) {
+      throw Object.assign(new Error(replaceAudioFailure(response.status, errorBody)), routeWalletRefusalFields(response.status, errorBody))
+    }
     throw syncHttpCallError(`Sync HTTP call to ${route}`, response.status, errorBody, {
       nodeId: node.id, nodeType: node.type, executionId: ctx.executionId,
     })
@@ -3476,6 +3481,8 @@ async function executeWorkerNode(
         `Credit reservation failed for ${node.type}: ${mapped ? mapped.message : err instanceof Error ? err.message : String(err)}`,
       )
       if (mapped) (wrapped as Error & { errorCode?: string }).errorCode = mapped.code
+      // …and a deployment wallet's reason and offer, which the worker copies beside it.
+      if (mapped?.walletRefusal) Object.assign(wrapped, { walletRefusal: mapped.walletRefusal })
       // A metered refusal (B15 "Needs up to N credits", an unpriced model) keeps its stable code.
       const metered = err as { meteredRefusal?: true; errorCode?: string } | null
       if (!mapped && metered?.meteredRefusal && metered.errorCode) (wrapped as Error & { errorCode?: string }).errorCode = metered.errorCode
@@ -3798,7 +3805,7 @@ export async function cancelJobAndThrow(
   // 0 rows flipped → the job reached a terminal state in the poll gap.
   const { data: jobRecord } = await supabase
     .from("jobs")
-    .select("status, output_data, error_message, credits_actual, credits")
+    .select("status, output_data, error_message, credits_actual, credits, error_hint")
     .eq("id", jobId)
     .single()
   if (jobRecord?.status === "completed") {
@@ -3815,6 +3822,8 @@ export async function cancelJobAndThrow(
   const gapErr = new Error(gapWithheld ? ANSWERED_REQUEST_FAILURE_MESSAGE : (jobRecord?.error_message as string) || reason) as Error & { errorCode?: string }
   const gapCode = jobRecord?.status === "failed" ? failedJobErrorCode(jobRecord.output_data, nodeType) : undefined
   if (gapCode) gapErr.errorCode = gapCode
+  // …and a deployment wallet's reason and offer, as the poll carries them.
+  if (jobRecord?.status === "failed") Object.assign(gapErr, walletRefusalFieldsOfJobHint(jobRecord.error_hint))
   throw gapErr
 }
 
@@ -4067,6 +4076,9 @@ async function pollJobToCompletion(
       // re-parsing the error_message prose.
       const hint = jobRecord.error_hint as ErrorHint | null | undefined
       if (hint) err.errorHint = hint
+      // …and a credits hint a deployment's wallet decline wrote with its reason and offer reads as
+      // that refusal (the code and the fields), as a node's own refused hold does.
+      Object.assign(err, walletRefusalFieldsOfJobHint(hint))
       // …and the provider's own words (`jobs.error_detail`, redacted at the
       // write): the owner reads them beside the sentence, in the editor's run
       // history and over the API. Display only; never classified from. Not
@@ -4300,7 +4312,7 @@ async function executeComponentNode(
 
     const { data: job } = await supabase
       .from("jobs")
-      .select("status, output_data, error_message, credits_actual, progress")
+      .select("status, output_data, error_message, credits_actual, progress, error_hint")
       .eq("id", jobId)
       .single()
 
@@ -4347,7 +4359,9 @@ async function executeComponentNode(
         err.errorCode = job.error_message!
         throw err
       }
-      throw new Error(job.error_message ?? "Component execution failed")
+      // An inner step a deployment's wallet declined with its reason and offer: the wrapper's
+      // hint (routes/component-execute.ts) reads as that refusal on this node, as on the step's own.
+      throw Object.assign(new Error(job.error_message ?? "Component execution failed"), walletRefusalFieldsOfJobHint(job.error_hint))
     }
 
     // Same drain contract as the job poll above: THROW, never cancel. The inner

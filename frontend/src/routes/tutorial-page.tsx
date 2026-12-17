@@ -19,6 +19,7 @@ import { getTutorial } from "@/components/tutorials/tutorial-registry"
 import { useTutorialFocus } from "@/components/tutorials/use-tutorial-focus"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import "@/components/tutorials/tutorial-theme.css"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 function Centered({ children }: { children: React.ReactNode }) {
   return (
@@ -95,7 +96,7 @@ export default function TutorialPage() {
       const result = await cloneTemplate(templateSlug, projectId as string, template?.name)
       navigate(`/projects/${result.projectId}/workflows/${result.workflowId}`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("misc.tutorialOpenFailed"))
+      toast.error(err instanceof Error ? err.message : tx("misc.tutorialOpenFailed"), ...walletOfferToastArgs(err))
       setStarting(false)
     }
   }, [slug, templateSlug, searchParams, starting, user, navigate, template?.name])

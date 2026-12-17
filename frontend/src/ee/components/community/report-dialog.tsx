@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select"
 import { reportCommunityListing } from "@/lib/api"
 import { tx, useT } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const REPORT_REASONS = [
   { value: "real_person_no_consent", labelKey: "community.reasonRealPerson" },
@@ -46,7 +47,7 @@ export function ReportDialog({ listingId, open, onOpenChange }: ReportDialogProp
       setReason("")
       onOpenChange(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("community.reportFailed"))
+      toast.error(err instanceof Error ? err.message : tx("community.reportFailed"), ...walletOfferToastArgs(err))
     } finally {
       setSubmitting(false)
     }

@@ -19,6 +19,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 import { mergeRunEdits, useAppRunnerStore } from "../use-app-runner-store"
 import { getAppExecutionStatus, renderAppRunFinal, updateAppRunInputs, WorkflowAlreadyRunningError } from "@/lib/api"
+import { translate } from "@/lib/i18n"
+import { executionErrorText } from "@/lib/execution-error-text"
 
 const preview = { status: "completed" as const, output: { videoUrl: "https://r2/preview.mp4", quality: "proxy" } }
 
@@ -135,7 +137,15 @@ describe("renderFinal — the app run's final", () => {
     vi.mocked(renderAppRunFinal).mockRejectedValue(new Error("You need app credits"))
     await useAppRunnerStore.getState().renderFinal("run-1", "cut")
     expect(useAppRunnerStore.getState().runtimes["run-1"]!.final).toMatchObject({ status: "failed", errorMessage: "You need app credits" })
+    expect("walletRefusal" in useAppRunnerStore.getState().runtimes["run-1"]!.final!).toBe(false)
     expect(useAppRunnerStore.getState().nodeStates.cut).toEqual(preview)
+  })
+
+  it("a start a deployment's wallet declined keeps what it said, for its offer", async () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    vi.mocked(renderAppRunFinal).mockRejectedValue(Object.assign(new Error("You've reached today's limit."), { code: "external_wallet_denied", walletRefusal: refusal }))
+    await useAppRunnerStore.getState().renderFinal("run-1", "cut")
+    expect(useAppRunnerStore.getState().runtimes["run-1"]!.final).toMatchObject({ status: "failed", errorMessage: "You've reached today's limit.", walletRefusal: refusal })
   })
 
   // The runner's edits of what the final replaces go when it COMPLETES, not
@@ -241,5 +251,44 @@ describe("the runner's edits — the PATCH replaces the column, so the store wri
     const merged = mergeRunEdits(known, { a: { output: { text: "y" } } })
     expect(known).toEqual({ a: { output: { url: "x" } } })
     expect(merged).toEqual({ a: { output: { url: "x", text: "y" } } })
+  })
+})
+
+// A final a deployment's wallet declined: its failure says the wallet's reason,
+// and it keeps what the wallet said, for its offer beside the failure. Any other
+// failure reads as before and carries none.
+describe("renderFinal — a final a deployment's wallet declined", () => {
+  const failedWith = (cut: Record<string, unknown>) => ({
+    status: "failed",
+    node_states: { cut: { status: "failed", error: "declined", ...cut } },
+    completed_nodes: 0,
+    total_nodes: 2,
+    failed_nodes: 1,
+    error_message: "Node execution failed: cut: declined",
+  })
+
+  async function finalEndedWith(cut: Record<string, unknown>) {
+    vi.mocked(renderAppRunFinal).mockResolvedValue({ executionId: "exec-final", runId: "run-1", status: "pending" })
+    await useAppRunnerStore.getState().renderFinal("run-1", "cut")
+    vi.mocked(getAppExecutionStatus).mockResolvedValueOnce(failedWith(cut) as never)
+    await vi.advanceTimersByTimeAsync(1000)
+    return useAppRunnerStore.getState().runtimes["run-1"]!.final!
+  }
+
+  it("the wallet's reason, and the refusal kept for its offer", async () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const final = await finalEndedWith({ errorCode: "external_wallet_denied", walletRefusal: refusal })
+    expect(final.status).toBe("failed")
+    expect(final.errorMessage).toBe(translate("en", "apiErr.reason.walletDailyCap"))
+    expect(final.walletRefusal).toEqual(refusal)
+  })
+
+  it.each([
+    ["a decline that said nothing", { errorCode: "external_wallet_denied" }],
+    ["another failure", { errorCode: "insufficient_credits", walletRefusal: { reason: "daily_cap" } }],
+  ])("%s: the words as before, and no refusal", async (_label, cut) => {
+    const final = await finalEndedWith(cut)
+    expect(final.errorMessage).toBe(executionErrorText("Node execution failed: cut: declined"))
+    expect("walletRefusal" in final).toBe(false)
   })
 })

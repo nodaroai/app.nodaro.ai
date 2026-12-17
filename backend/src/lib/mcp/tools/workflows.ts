@@ -7,6 +7,7 @@ import { findDeniedNodeTypesForUser } from "../../availability-viewer.js"
 import { z } from "zod"
 import { clientRequestIdSchema, idempotencyHeaders } from "./_verb-helpers.js"
 import { balanceRefusal } from "../amounts.js"
+import { walletRefusalNoteOf } from "../wallet-refusal-note.js"
 import type { FastifyInstance } from "fastify"
 import { stripExportContent, stripUnownedRefs, stripTransientRuntimeData, type WorkflowExport } from "@nodaro/shared/workflow"
 import { stripStudioDraftWorkflow } from "@nodaro/shared/pipeline"
@@ -1134,7 +1135,9 @@ export function registerWorkflows({
         if (res.statusCode >= 400) {
           // The route's 402 states its figures in raw credits: a deployment in its
           // own terms is told the refusal without them (lib/mcp/amounts.ts).
-          const balance = res.statusCode === 402 ? balanceRefusal("this run") : null
+          const refusedFor = res.statusCode === 402 ? balanceRefusal("this run") : null
+          // …with a deployment wallet's reason and offer, when it gave them.
+          const balance = refusedFor === null ? null : refusedFor + walletRefusalNoteOf(res.body)
           return err(balance ?? `Error from Nodaro: ${res.statusCode} ${res.body}${supersededHint(res.body, args.workflow_id)}`)
         }
         let executionId: string | undefined

@@ -6,6 +6,7 @@ import { creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-dat
 import { creditUnits } from "@/lib/credit-units"
 import { tx, useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Auto-recharge settings — "when my balance drops below X credits, load $Y".
@@ -65,7 +66,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
       lastSavedRef.current = key
       setConfig((c) => (c ? { ...c, enabled: nextEnabled, failureCount: 0 } : c))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("credits.autoRechargeSaveFailed"))
+      toast.error(err instanceof Error ? err.message : tx("credits.autoRechargeSaveFailed"), ...walletOfferToastArgs(err))
     } finally {
       setSaving(false)
     }

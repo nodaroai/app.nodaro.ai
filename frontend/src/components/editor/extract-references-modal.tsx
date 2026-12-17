@@ -11,6 +11,8 @@ import { createClient } from "@/lib/supabase"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import type { ExtractedReference } from "@/types/nodes"
 import { useT, tx } from "@/lib/i18n"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 type SelectionMode = "rectangle" | "lasso"
 
@@ -78,7 +80,7 @@ export function ExtractReferencesModal({
   const [pending, setPending] = useState<PendingExtraction | null>(null)
   const [references, setReferences] = useState<readonly ExtractedReference[]>(existingReferences)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const [nameInput, setNameInput] = useState("")
   const [typeInput, setTypeInput] = useState<"character" | "location" | "object">("character")
 
@@ -490,7 +492,7 @@ export function ExtractReferencesModal({
       setLassoPoints([])
       lassoPointsRef.current = []
     } catch (err) {
-      setError(err instanceof Error ? err.message : tx("editor.extractFailed"))
+      setError(withWalletNote(err, err instanceof Error ? err.message : tx("editor.extractFailed")))
     } finally {
       setSaving(false)
     }
@@ -676,6 +678,7 @@ export function ExtractReferencesModal({
                   <AlertTriangle className="w-3 h-3" /> {error}
                 </div>
               )}
+              <WalletRefusalNote refusal={walletRefusalFor(error)} className="mt-2" />
             </div>
           )}
 

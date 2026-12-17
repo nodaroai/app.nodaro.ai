@@ -321,6 +321,28 @@ describe("POST /v1/pipelines/:id/branch", () => {
     expect(fault.json().error.code).toBe("reservation_failed")
   })
 
+  // A deployment's external wallet that declined the reservation: its reason, and its offer with
+  // the offer's link, ride beside the code; a decline without them answers today's body.
+  it("returns 402 external_wallet_denied with the wallet's reason, offer and link", async () => {
+    branchPipelineMock.mockRejectedValueOnce(
+      Object.assign(new _BranchPipelineError("external_wallet_denied", "Credit reservation failed: external_wallet_denied"), {
+        walletRefusal: { reason: "insufficient_funds", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" },
+      }),
+    )
+    const res = await app.inject({ method: "POST", url: `/v1/pipelines/${PIPELINE_ID}/branch`, payload: { fromStage: "scene_images" } })
+    expect(res.statusCode).toBe(402)
+    expect(res.json()).toEqual({
+      error: { code: "external_wallet_denied", reason: "insufficient_funds", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" },
+    })
+
+    branchPipelineMock.mockRejectedValueOnce(
+      new _BranchPipelineError("external_wallet_denied", "Credit reservation failed: external_wallet_denied"),
+    )
+    const plain = await app.inject({ method: "POST", url: `/v1/pipelines/${PIPELINE_ID}/branch`, payload: { fromStage: "scene_images" } })
+    expect(plain.statusCode).toBe(402)
+    expect(plain.body).toBe(JSON.stringify({ error: { code: "external_wallet_denied" } }))
+  })
+
   it("returns 400 for invalid fromStage (Zod rejection — service never called)", async () => {
     const res = await app.inject({
       method: "POST",

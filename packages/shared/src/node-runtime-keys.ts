@@ -1,4 +1,5 @@
 import { SUNO_SEPARATE_ID_FIELDS, SUNO_SEPARATE_META_FIELDS, SUNO_SEPARATE_RESULT_FIELDS } from "./suno-separate.js"
+import { nodeWithoutWalletRefusals } from "./wallet-refusal-data.js"
 
 /**
  * Field names on a node's `data` that hold runtime / result / transient execution
@@ -169,6 +170,16 @@ export const EXECUTION_DATA_KEYS: ReadonlySet<string> = new Set([
   // A fan-out's notes rows, every fan-out's (row-aligned with __listResults):
   // a row's warnings and length. A RESULT: persisted.
   "__listResultMeta",
+  // The rows of a list run a deployment's external wallet declined, with
+  // what it said (row-aligned with __listResults, null for every other row;
+  // present only when some row carries one). Never saved (also in
+  // TRANSIENT_RUNTIME_KEYS): what a wallet said is the run's person's alone.
+  "__listWalletRefusals",
+  // What a deployment's external wallet said when it declined this node's
+  // run (its reason, its offer and the offer's link), for the node to say
+  // while the session lasts. Never saved (also in TRANSIENT_RUNTIME_KEYS):
+  // the saved errorMessage is the sentence of a decline that said nothing.
+  "walletRefusal",
   // A use-case node's continuation of one of its runs (Tighten Episode): set
   // for ONE run only, as that run's input override (an app's or the editor's
   // Render final, the canvas Continue's run option). Never saved — also in
@@ -276,31 +287,42 @@ export const TRANSIENT_RUNTIME_KEYS: ReadonlySet<string> = new Set([
   // The content rights confirmation a run fetches a Video URL node's link
   // under: one run's override (RUN_ONLY_NODE_FIELDS), never config.
   "rightsConfirmationId",
+  // The rows a deployment's external wallet declined in a list run, with
+  // what it said: the person who ran it reads it from the run, and a saved
+  // graph is what an app or a template hands to others (wallet-refusal-data.ts).
+  "__listWalletRefusals",
+  // What a deployment's external wallet said when it declined this node's
+  // run, which the node says while the session lasts (wallet-refusal-data.ts).
+  "walletRefusal",
 ])
 
 /**
  * Pure save-payload sanitizer: returns new node objects with the transient
- * run-state keys removed from `data`. Nodes without transient keys (or
- * without `data`) are returned by reference — cheap for the common case.
+ * run-state keys removed from `data`, and without what a deployment's
+ * external wallet said when it declined a run, in the places a run writes it
+ * (`nodeWithoutWalletRefusals`). Nodes with neither (or without `data`)
+ * are returned by reference — cheap for the common case.
  */
 export function stripTransientRuntimeData<
   T extends { data?: Record<string, unknown> | undefined },
 >(nodes: readonly T[]): T[] {
-  return nodes.map((node) => {
-    const data = node.data
-    if (!data) return node
-    let hasTransient = false
-    for (const key of TRANSIENT_RUNTIME_KEYS) {
-      if (key in data) {
-        hasTransient = true
-        break
-      }
+  return nodes.map((node) => nodeWithoutWalletRefusals(withoutTransientKeys(node)))
+}
+
+function withoutTransientKeys<T extends { data?: Record<string, unknown> | undefined }>(node: T): T {
+  const data = node.data
+  if (!data) return node
+  let hasTransient = false
+  for (const key of TRANSIENT_RUNTIME_KEYS) {
+    if (key in data) {
+      hasTransient = true
+      break
     }
-    if (!hasTransient) return node
-    const cleaned: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(data)) {
-      if (!TRANSIENT_RUNTIME_KEYS.has(key)) cleaned[key] = value
-    }
-    return { ...node, data: cleaned }
-  })
+  }
+  if (!hasTransient) return node
+  const cleaned: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(data)) {
+    if (!TRANSIENT_RUNTIME_KEYS.has(key)) cleaned[key] = value
+  }
+  return { ...node, data: cleaned }
 }

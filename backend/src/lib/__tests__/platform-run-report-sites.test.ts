@@ -60,7 +60,10 @@ function reasons(files: readonly string[], why: string): Array<[string, string]>
 
 /** Failure writers that never fail a run of the default provider in a routable lane. */
 const NEVER_A_DEFAULT_RUN: ReadonlyMap<string, string> = new Map([
-  ...reasons(["ee/billing/video-route-platform.ts", "ee/billing/image-route-admission.ts"], "a refusal at admission: nothing was sent to any provider"),
+  ...reasons(
+    ["ee/billing/video-route-platform.ts", "ee/billing/image-route-admission.ts", "ee/pipelines/services/pipeline-hold-refusal.ts"],
+    "a refusal at admission: nothing was sent to any provider",
+  ),
   ...reasons(["lib/reconcile/alternate-route.ts", "lib/reconcile/image-route.ts"], "a run on the route; a watched run carries no route decision and never reaches these"),
   ...reasons(
     ["lib/reconcile/fal.ts", "lib/reconcile/replicate.ts", "lib/reconcile/nodaro-cloud.ts", "lib/reconcile/house-model.ts", "lib/reconcile/elevenlabs.ts"],

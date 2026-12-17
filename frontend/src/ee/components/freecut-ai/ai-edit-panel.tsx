@@ -16,6 +16,7 @@
  * products at `/embed/edit-with-ai`. Loaded only on a build with credits.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import { Sparkles, X } from "lucide-react"
 import type { AiPanelVideo } from "@nodaro/shared/media"
 import { formatNumber, useT, type MessageKey } from "@/lib/i18n"
@@ -87,6 +88,9 @@ const clock = (ms: number) => {
 }
 
 /** The time now, once a second while `on`: the status line's running clock. */
+
+/** The wallet's reason in the panel's own ink, as its other lines under a status. */
+const PANEL_NOTE = "[&_p]:text-[11px] [&_p]:text-white/60"
 function useTicking(on: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -349,7 +353,13 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos: hostVi
                 </>
               ) : null}
               {phase.kind === "failed" && phase.detail ? <p className="text-[11px] text-white/60" dir="auto">{phase.detail}</p> : null}
-              {session.note ? <p className="text-xs text-white/75" role="status">{t(session.note.key, session.note.vars)}</p> : null}
+              {phase.kind === "failed" ? <WalletRefusalNote refusal={phase.walletRefusal} className={PANEL_NOTE} /> : null}
+              {session.note ? (
+                <div role="status" className="flex flex-col gap-1.5">
+                  <p className="text-xs text-white/75">{t(session.note.key, session.note.vars)}</p>
+                  <WalletRefusalNote refusal={session.note.walletRefusal} className={PANEL_NOTE} />
+                </div>
+              ) : null}
               <Results made={session.current.made} onOpen={(id) => linkRef.current?.openSequence(id)} />
               {view === "edited" ? <LayoutShots link={linkOf} refreshKey={`${session.videoUrl}|${project}|${phase.kind}|${session.busy}`} faces={session.current.faces?.set} busy={session.busy} onChange={(rows, choice) => void session.changeShots(rows, choice)} /> : null}
               {view === "edited" ? <Pictures link={linkOf} refreshKey={`${session.videoUrl}|${project}|${phase.kind}|${session.busy}`} records={session.current.pictures ?? []} busy={session.busy} price={listed.brollPicture === undefined ? undefined : t("freecutAi.price", credits(listed.brollPicture))} onChange={(row, choice) => void session.changePicture(row, choice)} onAdd={(choice) => void session.addPicture(choice)} /> : null}

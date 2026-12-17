@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { Loader2, AlertCircle } from "lucide-react"
 import { getJobStatus } from "@/lib/api"
 import { useT, tx } from "@/lib/i18n"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 interface JobConfigDisplayProps {
   readonly jobId: string
@@ -37,7 +39,7 @@ export function JobConfigDisplay({ jobId }: JobConfigDisplayProps) {
   const t = useT()
   const [data, setData] = useState<Record<string, unknown> | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -53,7 +55,7 @@ export function JobConfigDisplay({ jobId }: JobConfigDisplayProps) {
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        setError(err instanceof Error ? err.message : tx("cfgext.jobCfgLoadFailed"))
+        setError(withWalletNote(err, err instanceof Error ? err.message : tx("cfgext.jobCfgLoadFailed")))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -62,7 +64,7 @@ export function JobConfigDisplay({ jobId }: JobConfigDisplayProps) {
     return () => {
       cancelled = true
     }
-  }, [jobId])
+  }, [jobId, withWalletNote])
 
   if (loading) {
     return (
@@ -75,10 +77,13 @@ export function JobConfigDisplay({ jobId }: JobConfigDisplayProps) {
 
   if (error) {
     return (
-      <div className="flex items-center gap-2 px-3 py-2 text-xs text-red-600 dark:text-red-400">
-        <AlertCircle className="w-3 h-3" />
-        {error}
-      </div>
+      <>
+        <div className="flex items-center gap-2 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+          <AlertCircle className="w-3 h-3" />
+          {error}
+        </div>
+        <WalletRefusalNote refusal={walletRefusalFor(error)} className="px-3 pb-2" />
+      </>
     )
   }
 

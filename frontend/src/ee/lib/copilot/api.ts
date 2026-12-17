@@ -5,22 +5,32 @@
  * rest of the app — only the SSE turn bypasses the proxy, because the proxy
  * buffers streamed responses.
  */
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { getAuthHeaders } from "@/lib/api"
 import { tx } from "@/lib/i18n"
+import { walletRefusalOfEnvelope } from "@/lib/wallet-refusal-copy"
 import { COPILOT_KEYS as K } from "./strings"
 import type { CopilotRunMode, CopilotThread, DisplayMessage, CopilotModelTier } from "./types"
 
-/** A non-2xx REST reply, carrying the backend's error code so callers can branch. */
+/**
+ * A non-2xx REST reply, carrying the backend's error code so callers can branch,
+ * and, when a deployment's external wallet declined the call and said why or
+ * offered a step, that refusal beside the code (as every API error carries it,
+ * `throwApiError`), for the screen to tell while the session lasts.
+ */
 export class CopilotApiError extends Error {
   readonly status: number
   readonly code: string
   readonly details: Record<string, unknown>
+  readonly walletRefusal?: ExternalWalletRefusal
   constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
     super(message)
     this.name = "CopilotApiError"
     this.status = status
     this.code = code
     this.details = details
+    const walletRefusal = walletRefusalOfEnvelope({ ...details, code })
+    if (walletRefusal !== undefined) this.walletRefusal = walletRefusal
   }
 }
 

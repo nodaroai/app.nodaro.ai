@@ -29,6 +29,7 @@ import { VIEW_MODES, ALL_VIEW_MODES } from "./view-mode-selector"
 import { getNodeLabel } from "@/lib/presentation-utils"
 import { presentationShareUrl } from "@/lib/public-links"
 import type { WorkflowNode } from "@/types/nodes"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface ShareDialogProps {
   workflowId: string
@@ -75,13 +76,13 @@ export function ShareDialog({ workflowId, presentationSettings, updatePresentati
       if (err instanceof CredentialUnboundError) {
         if (err.details.length === 0) {
           // Refused, but nothing named to lock: say so rather than do nothing.
-          toast.error(err.message)
+          toast.error(err.message, ...walletOfferToastArgs(err))
           return
         }
         setUnboundUses(err.details)
         return
       }
-      toast.error(err instanceof Error ? err.message : tx("present.failedToShare"))
+      toast.error(err instanceof Error ? err.message : tx("present.failedToShare"), ...walletOfferToastArgs(err))
     } finally {
       setLoading(false)
     }
@@ -100,7 +101,7 @@ export function ShareDialog({ workflowId, presentationSettings, updatePresentati
         toast.success(tx("present.sharingDisabled"))
         return
       }
-      toast.error(err instanceof Error ? err.message : tx("present.failedToRevoke"))
+      toast.error(err instanceof Error ? err.message : tx("present.failedToRevoke"), ...walletOfferToastArgs(err))
     } finally {
       setLoading(false)
     }

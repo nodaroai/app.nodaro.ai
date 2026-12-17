@@ -17,6 +17,7 @@ import { nodeDocsLinksShown, useNodeDocsUrl } from "@/lib/node-docs/node-docs"
 import { nodeThumbnailUrl } from "./node-thumbnail"
 import { RenderMenuItems } from "./node-context-menu-render"
 import { runUpToHereSet } from "./workflow-editor/run-up-to-here-set"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface NodeContextMenuProps {
   readonly nodeId: string
@@ -217,7 +218,7 @@ export function NodeContextMenu({ nodeId, x, y, onClose }: NodeContextMenuProps)
       queryClient.invalidateQueries({ queryKey: queryKeys.assets.characters(projectId ?? undefined, user?.id) })
       toast.success(tx("canvas.forkedTo", { name }))
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : tx("canvas.forkFailed"))
+      toast.error(e instanceof Error ? e.message : tx("canvas.forkFailed"), ...walletOfferToastArgs(e))
     } finally {
       setForking(false)
       onClose()

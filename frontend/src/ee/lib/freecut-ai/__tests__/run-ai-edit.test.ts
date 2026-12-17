@@ -433,6 +433,12 @@ describe("runAiEdit: the Cutter and Captions", () => {
     expect(transcribeApi).not.toHaveBeenCalled()
   })
 
+  it("a listen a deployment's wallet declined stops the run with the refusal beside its words", async () => {
+    const refusal = { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" }
+    vi.mocked(transcribeApi).mockRejectedValueOnce(Object.assign(new Error("The shared wallet could not authorize this generation."), { code: "external_wallet_denied", walletRefusal: refusal }))
+    await expect(run(fakeLink(), [], undefined, { request: "add captions, add upbeat music" })).rejects.toMatchObject({ key: "freecutAi.listenFailed", walletRefusal: refusal })
+  })
+
   it("stops on a failed transcription with the provider's words, and pays for nothing else", async () => {
     api.transcribeJobFails = true
     await expect(run(fakeLink(), [], undefined, { request: "add captions, add upbeat music" })).rejects.toMatchObject({ key: "freecutAi.listenFailed", detail: "Audio file contains no audible speech" })
@@ -458,6 +464,23 @@ describe("runAiEdit: the other agents", () => {
     link.state.items = [...link.state.items, { id: "old-music", type: "audio", trackId: "tm", from: 0, durationInFrames: 180, mediaId: "m-old" }]
     await run(link, [], undefined, { request: "cut the pauses" })
     expect(opsOf(link, "fitItem")[0]).toMatchObject({ id: "old-music" })
+  })
+
+  it("a music start a deployment's wallet declined keeps its card's words and carries what the wallet said, for the session", async () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    vi.mocked(sunoGenerateApi).mockRejectedValueOnce(Object.assign(new Error("The shared wallet could not authorize this generation."), { code: "external_wallet_denied", walletRefusal: refusal }))
+    const events: RunEvent[] = []
+    await run(fakeLink(), events, undefined, { request: "cut the pauses, add upbeat music" })
+    expect(stepEvents(events, "music").at(-1)).toMatchObject({ state: "failed", key: "freecutAi.unexpected", walletRefusal: refusal })
+    expect(stepEvents(events, "pauses").at(-1)).toMatchObject({ state: "done" })
+  })
+
+  it("any other failed music start carries no refusal", async () => {
+    vi.mocked(sunoGenerateApi).mockRejectedValueOnce(new Error("Provider timed out"))
+    const events: RunEvent[] = []
+    await run(fakeLink(), events, undefined, { request: "cut the pauses, add upbeat music" })
+    expect(stepEvents(events, "music").at(-1)).toMatchObject({ state: "failed", key: "freecutAi.unexpected" })
+    expect(stepEvents(events, "music").at(-1)).not.toHaveProperty("walletRefusal")
   })
 
   it("finishes the rest of the edit when the music cannot be made, and says why on its card", async () => {

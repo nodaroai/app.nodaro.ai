@@ -31,6 +31,7 @@ import { GallerySelectButton, GallerySelectionBar } from "@/components/gallery/g
 import { GalleryBlockCreatorButton } from "@/components/gallery/gallery-block-creator-button"
 import { SkipToContent } from "@/components/layout/skip-to-content"
 import { useDocumentTitle } from "@/components/layout/page-title"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 type FilterType = "all" | "image" | "video" | "audio"
 
@@ -201,7 +202,7 @@ export default function GalleryPage() {
       setReportDetails("")
       setReportReason("inappropriate")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("gallery.reportFailed"))
+      toast.error(err instanceof Error ? err.message : tx("gallery.reportFailed"), ...walletOfferToastArgs(err))
     }
   }
 

@@ -21,6 +21,7 @@ import {
   permanentlyDeleteAppRun,
   type ArchivedAppRun,
 } from "@/lib/api"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 export default function ArchivedRunsPage() {
   const t = useT()
@@ -53,7 +54,7 @@ export default function ArchivedRunsPage() {
     // The server's reason, translated (a run still in progress cannot be
     // deleted yet — lib/api-error-copy.ts), else the generic headline.
     onError: (err) => {
-      toast.error(err instanceof Error && err.message ? err.message : t("archive.failedDelete"))
+      toast.error(err instanceof Error && err.message ? err.message : t("archive.failedDelete"), ...walletOfferToastArgs(err))
       setConfirmDelete(null)
     },
   })

@@ -12,6 +12,7 @@ import { creditUnitLabel } from "@/lib/credit-units"
 import { tx, type MessageKey } from "@/lib/i18n"
 import type { DisplayUnit } from "@/ee/app/billing-admin/units"
 import { formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * The BILLING ACCOUNT's data layer (Track A, WS6) — `/v1/deployment-billing/*`.
@@ -603,7 +604,7 @@ export function useSetDefaultAllowanceMutation() {
       // a page that would otherwise keep rendering the old one.
       void qc.invalidateQueries({ queryKey: deploymentBillingKeys.all })
     },
-    onError: (e) => toast.error(tx(errorMessageKey(e))),
+    onError: (e) => toast.error(tx(errorMessageKey(e)), ...walletOfferToastArgs(e)),
   })
 }
 
@@ -636,7 +637,7 @@ export function useGrantAllowanceMutation() {
       void qc.invalidateQueries({ queryKey: deploymentBillingKeys.all })
       void qc.invalidateQueries({ queryKey: deploymentBillingKeys.grants(vars.userId) })
     },
-    onError: (e) => toast.error(tx(errorMessageKey(e))),
+    onError: (e) => toast.error(tx(errorMessageKey(e)), ...walletOfferToastArgs(e)),
   })
 }
 
@@ -650,7 +651,7 @@ export function useDeploymentCheckoutMutation() {
     onSuccess: (data) => {
       if (data.url) window.location.href = data.url
     },
-    onError: (e) => toast.error(tx(errorMessageKey(e))),
+    onError: (e) => toast.error(tx(errorMessageKey(e)), ...walletOfferToastArgs(e)),
   })
 }
 
@@ -711,7 +712,7 @@ export function useRevokeIntegrationKeyMutation() {
       toast.success(tx("billingAdmin.integrationsRevokedDone"))
       void qc.invalidateQueries({ queryKey: deploymentBillingKeys.integrationKeys })
     },
-    onError: (e) => toast.error(tx(errorMessageKey(e))),
+    onError: (e) => toast.error(tx(errorMessageKey(e)), ...walletOfferToastArgs(e)),
   })
 }
 
@@ -742,6 +743,6 @@ export function useSetBalanceThresholdMutation() {
       // the cache would leave `lowBalance` stale against its own threshold.
       void qc.invalidateQueries({ queryKey: deploymentBillingKeys.balance })
     },
-    onError: (e) => toast.error(tx(errorMessageKey(e))),
+    onError: (e) => toast.error(tx(errorMessageKey(e)), ...walletOfferToastArgs(e)),
   })
 }

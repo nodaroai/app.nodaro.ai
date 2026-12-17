@@ -15,6 +15,7 @@ import { creditUnits } from "@/lib/credit-units"
 import { hasCredits } from "@/lib/edition"
 import { useT, type MessageKey, type TFunction } from "@/lib/i18n"
 import type { ResumeDialogState } from "./use-run-slots"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /** Why a run cannot be continued, in the runner's words, by the server's code. */
 const REFUSAL_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -87,6 +88,7 @@ export function ResumeRunDialog({
           <AlertDialogTitle>{text.title}</AlertDialogTitle>
           <AlertDialogDescription>{text.body}</AlertDialogDescription>
         </AlertDialogHeader>
+        <WalletRefusalNote refusal={state?.error?.walletRefusal} />
         {text.steps.length > 0 && (
           <ul className="list-disc ps-5 text-sm text-foreground space-y-0.5" data-testid="resume-run-steps">
             {text.steps.map((step, i) => <li key={`${i}-${step}`}>{step}</li>)}

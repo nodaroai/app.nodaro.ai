@@ -62,6 +62,8 @@ import { shouldAbandonNode } from "./abandon-guard"
 import { localizeJobLabel } from "./job-label"
 import { WorkflowStaleError, type ExecutionContext } from "./types"
 import { promptCreditsShortfall } from "./credits-shortfall"
+import { walletOfferToastArgs, walletOfferToastOptions, walletRefusalCarried } from "@/lib/wallet-refusal-copy"
+import { offerPartWalletStepOnce } from "./wallet-offer-once"
 
 /** How long a continue answered "still settling" waits before it asks again. */
 export const USE_CASE_SETTLING_RETRY_MS = 5_000
@@ -250,10 +252,32 @@ const landText: Landing = async (nodeId, nodeType, start, ctx) => {
       jobAwaitingReview: undefined,
     })
     if (blocked) guardedToast.warning(tx("run.jobBlocked", { label }))
-    else if (warning) guardedToast.warning(message)
+    else if (warning) guardedToast.warning(message, ...walletOfferToastArgs(err))
     // A start refused for a credits shortfall that names its figures: the editor's dialog, instead of the toast.
-    else if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx(jobId === undefined ? "nodeRun.failedToStart" : "nodeRun.failed", { label }), { description: message })
+    else if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx(jobId === undefined ? "nodeRun.failedToStart" : "nodeRun.failed", { label }), { description: message, ...walletOfferToastOptions(err, message) })
     throw err
+  }
+}
+
+/**
+ * A run that delivered with clips a deployment's wallet kept from being
+ * rendered: the wallet's step, offered once per run (`claimKey`: the editor's
+ * run, else the wrapper job). Only when the take on show is this run's own
+ * (`jobId`, its wrapper): every take of a run carries what it could not
+ * deliver (`usecaseRunShortfall`), and an earlier run's take says nothing of
+ * this one. Never throws.
+ */
+function offerShownTakeWalletStep(nodeId: string, jobId: string, claimKey: string): void {
+  try {
+    const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)
+    if (!node) return
+    const data = node.data as Readonly<Record<string, unknown>>
+    const results = Array.isArray(data.generatedResults) ? (data.generatedResults as ReadonlyArray<{ readonly jobId?: unknown; readonly failedClipsWalletRefusal?: unknown } | null>) : []
+    const shown = results[typeof data.activeResultIndex === "number" ? data.activeResultIndex : 0]
+    if (shown?.jobId !== jobId) return
+    offerPartWalletStepOnce(node, walletRefusalCarried(shown.failedClipsWalletRefusal), claimKey)
+  } catch {
+    // The offer is beside the run's result, which stands whatever happens here.
   }
 }
 
@@ -263,8 +287,10 @@ const LANDINGS: Readonly<Partial<Record<UseCaseResultKind, Landing>>> = { chapte
 /**
  * Start the wrapper (kept on the node from the moment it exists), land its
  * result by the type's result kind, and keep a failed run's finished outputs.
+ * A run that delivered offers the wallet's step for what it could not deliver,
+ * once per run (`runId`: the editor's run this is part of).
  */
-function runWrapper(nodeId: string, nodeType: UseCaseNodeType, start: () => Promise<{ jobId: string }>, ctx: ExecutionContext): Promise<string> {
+function runWrapper(nodeId: string, nodeType: UseCaseNodeType, start: () => Promise<{ jobId: string }>, ctx: ExecutionContext, runId?: string): Promise<string> {
   let jobId: string | undefined
   const tracked = async () => {
     const started = await start()
@@ -273,16 +299,23 @@ function runWrapper(nodeId: string, nodeType: UseCaseNodeType, start: () => Prom
     return started
   }
   const land = LANDINGS[usecaseDescriptor(nodeType).resultKind] ?? (usecaseListsItsResult(nodeType) ? landList : landEpisode)
-  return land(nodeId, nodeType, tracked, ctx).catch(async (err: unknown) => {
-    await keepFailedRunOutputs(nodeId, nodeType, jobId, err, ctx)
-    throw err
-  })
+  return land(nodeId, nodeType, tracked, ctx).then(
+    (handedOn) => {
+      // A run that hands nothing on (stopped, abandoned, cancelled) landed no take to offer beside.
+      if (handedOn !== "" && jobId !== undefined) offerShownTakeWalletStep(nodeId, jobId, runId ?? jobId)
+      return handedOn
+    },
+    async (err: unknown) => {
+      await keepFailedRunOutputs(nodeId, nodeType, jobId, err, ctx)
+      throw err
+    },
+  )
 }
 
 /** A fresh run of a use-case node on the recording and settings in `params`. */
-export function runUseCaseFresh(node: WorkflowNode, params: UseCaseApiParams, ctx: ExecutionContext, idempotencyKey?: string): Promise<string> {
+export function runUseCaseFresh(node: WorkflowNode, params: UseCaseApiParams, ctx: ExecutionContext, idempotencyKey?: string, runId?: string): Promise<string> {
   const type = node.type as UseCaseNodeType
-  return runWrapper(node.id, type, () => runUseCase(type, { ...params, userId: ctx.userId }, idempotencyKey), ctx)
+  return runWrapper(node.id, type, () => runUseCase(type, { ...params, userId: ctx.userId }, idempotencyKey), ctx, runId)
 }
 
 /** A refusal whose code has words of its own, in the reader's language; any other error as it was. */
@@ -355,8 +388,8 @@ async function startContinuation(
   }
 }
 
-export function runUseCaseContinue(nodeId: string, nodeType: UseCaseNodeType, params: UseCaseContinueParams, ctx: ExecutionContext, idempotencyKey?: string): Promise<string> {
-  return runWrapper(nodeId, nodeType, () => startContinuation(nodeId, nodeType, params, ctx, idempotencyKey), ctx)
+export function runUseCaseContinue(nodeId: string, nodeType: UseCaseNodeType, params: UseCaseContinueParams, ctx: ExecutionContext, idempotencyKey?: string, runId?: string): Promise<string> {
+  return runWrapper(nodeId, nodeType, () => startContinuation(nodeId, nodeType, params, ctx, idempotencyKey), ctx, runId)
 }
 
 /** How the canvas runs this node now: its call's Idempotency-Key, whether a list drives it, and a Continue. */
@@ -367,6 +400,8 @@ export interface UseCaseRunOptions {
   readonly listDriven?: boolean
   /** This run continues the node's earlier run (its Continue): this run's only, never saved. */
   readonly usecaseContinue?: UseCaseContinueParams
+  /** The editor's run this call is part of: the wallet's step is offered once for it. */
+  readonly runId?: string
 }
 
 /** Runs any use-case node on the canvas: this run's Continue, else a fresh run. */
@@ -389,7 +424,7 @@ export function executeUseCase(node: WorkflowNode, inputs: UseCaseInputs, ctx: E
     }
     // A kind with no plan (a layout) has no edit to send: the server refuses one (`use_case_no_plan`), so a stray edit on the node is never sent.
     const edit = cont.mode === "render-final" && usecaseKindHasPlan(d.resultKind) ? (cont.editedEdl ?? data.editedEdl) : undefined
-    return runUseCaseContinue(node.id, type, { jobId: cont.jobId, mode: cont.mode, ...(edit ? { editedEdl: edit } : {}) }, ctx, opts.idempotencyKey)
+    return runUseCaseContinue(node.id, type, { jobId: cont.jobId, mode: cont.mode, ...(edit ? { editedEdl: edit } : {}) }, ctx, opts.idempotencyKey, opts.runId)
   }
   // A fresh run: the previous run is no longer this node's to continue. Its
   // job is forgotten now, so a run refused before its wrapper exists (an
@@ -431,5 +466,6 @@ export function executeUseCase(node: WorkflowNode, inputs: UseCaseInputs, ctx: E
     },
     ctx,
     opts.idempotencyKey,
+    opts.runId,
   )
 }

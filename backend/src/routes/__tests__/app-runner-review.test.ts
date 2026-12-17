@@ -324,5 +324,62 @@ describe("a run's Render final shows over its preview", () => {
     expect(body.execution.nodeStates.cap.status).toBe("skipped")
     expect(body.thumbnailUrl).toBe("https://r2/preview.mp4")
     expect(body.finalExecution).toMatchObject({ id: "exec-final", status: "failed", errorMessage: "captions failed" })
+    // No wallet declined it: the final reads exactly as before.
+    expect(body.finalExecution).not.toHaveProperty("walletRefusal")
+  })
+
+  // A reopened run says what a deployment's external wallet said about the
+  // final it declined, as the run that was watched did: read from the
+  // final's own node states, which the server already keeps.
+  describe("a final a deployment's wallet declined", () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/plans" }
+    const declinedRow = (capState: Record<string, unknown>, status = "failed") => ({
+      ...finalRow,
+      status,
+      error_message: "Node execution failed: cap: You've reached today's limit.",
+      node_states: { ...finalRow.node_states, cap: capState },
+    })
+    const serve = (row: Record<string, unknown>) => {
+      vi.mocked(supabase.from).mockImplementation((table: string) => {
+        if (table === "app_runs") return chain({ data: runRow, error: null }) as never
+        if (table === "workflow_executions") return chain({ data: [row], error: null }) as never
+        throw new Error(`unexpected table ${table}`)
+      })
+    }
+    const declinedState = { status: "failed", error: "You've reached today's limit.", errorCode: "external_wallet_denied", walletRefusal: refusal }
+
+    it("carries what the wallet said beside the final's failure", async () => {
+      serve(declinedRow(declinedState))
+      const res = await app.inject({ method: "GET", url: `/v1/app/my-app/runs/${DRAFT}` })
+      expect(res.statusCode).toBe(200)
+      const body = res.json()
+      expect(body.finalExecution).toMatchObject({ id: "exec-final", status: "failed" })
+      expect(body.finalExecution.walletRefusal).toEqual(refusal)
+      // The final failed, so the preview stays on show.
+      expect(body.execution.nodeStates.cut.output).toMatchObject({ videoUrl: "https://r2/preview.mp4", quality: "proxy" })
+    })
+
+    it("keeps an offer only beside a safe link, as every reader of a refusal does", async () => {
+      serve(declinedRow({ ...declinedState, walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "javascript:alert(1)" } }))
+      const res = await app.inject({ method: "GET", url: `/v1/app/my-app/runs/${DRAFT}` })
+      expect(res.json().finalExecution.walletRefusal).toEqual({ reason: "daily_cap" })
+    })
+
+    it("carries none for a decline that said nothing, nor for a state that did not fail", async () => {
+      serve(declinedRow({ ...declinedState, walletRefusal: {} }))
+      const said = await app.inject({ method: "GET", url: `/v1/app/my-app/runs/${DRAFT}` })
+      expect(said.json().finalExecution).not.toHaveProperty("walletRefusal")
+
+      serve(declinedRow({ ...declinedState, status: "completed" }))
+      const done = await app.inject({ method: "GET", url: `/v1/app/my-app/runs/${DRAFT}` })
+      expect(done.json().finalExecution).not.toHaveProperty("walletRefusal")
+    })
+
+    it("carries none for a final that did not fail", async () => {
+      serve(declinedRow(declinedState, "running"))
+      const res = await app.inject({ method: "GET", url: `/v1/app/my-app/runs/${DRAFT}` })
+      expect(res.json().finalExecution).toMatchObject({ id: "exec-final", status: "running" })
+      expect(res.json().finalExecution).not.toHaveProperty("walletRefusal")
+    })
   })
 })

@@ -29,6 +29,7 @@ import { queryKeys } from "@/lib/query-keys"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useT } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface PublishTemplateDialogProps {
   workflowId: string
@@ -186,7 +187,7 @@ export function PublishTemplateDialog({
       onOpenChange(false)
     },
     onError: (err: Error) => {
-      toast.error(err.message || t("pubTemplate.publishFailed"))
+      toast.error(err.message || t("pubTemplate.publishFailed"), ...walletOfferToastArgs(err))
     },
   })
 

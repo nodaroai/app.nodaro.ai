@@ -66,6 +66,7 @@ import {
   resetNodeAccumulation,
   streamBackendExecution,
 } from "./run-handlers"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 
 /** What the editor hands a continuation: its run plumbing, and its Render final. */
 export interface ContinueRunDeps {
@@ -183,7 +184,8 @@ export function handleContinueFailedRun(executionId: string, d: ContinueRunDeps)
       request = { scope: exec.nodeScope ?? null, states: (exec.nodeStates ?? {}) as StatesOf }
     } catch (err) {
       if (!alive()) return
-      toast.error(tx("run.failedToStartExecution"), { description: err instanceof Error ? err.message : tx("run.unknownError") })
+      const description = err instanceof Error ? err.message : tx("run.unknownError")
+      toast.error(tx("run.failedToStartExecution"), { description, ...walletOfferToastOptions(err, description) })
       return
     }
     await runContinuation(d, workflowId, alive, {
@@ -349,8 +351,10 @@ function answerRefusal(err: unknown, d: ContinueRunDeps): void {
     toast.success(tx("continueFailed.nothingLeft"))
     return
   }
+  const description = err instanceof ContinuationRefusedError || err instanceof Error ? err.message : tx("run.unknownError")
   toast.error(tx("run.failedToStartExecution"), {
-    description: err instanceof ContinuationRefusedError || err instanceof Error ? err.message : tx("run.unknownError"),
+    description,
+    ...walletOfferToastOptions(err, description),
   })
 }
 function answerPreviewPending(err: ContinuationPreviewPendingError, d: ContinueRunDeps): void {

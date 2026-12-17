@@ -21,6 +21,7 @@ import {
   buildBoardImageGroups,
   uniqueBoardName,
 } from "../board-constants"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Board page — the character's named composite reference boards, now MANAGED:
@@ -97,7 +98,7 @@ export function BoardPage({ state, jobs }: StudioPageProps<CharacterStudioState,
       jobs.settle(tempId, jobId)
     } catch (e) {
       jobs.abort(tempId)
-      toast.error(e instanceof Error ? e.message : tx("studio.boardGenStartFailed"))
+      toast.error(e instanceof Error ? e.message : tx("studio.boardGenStartFailed"), ...walletOfferToastArgs(e))
     }
   }
 

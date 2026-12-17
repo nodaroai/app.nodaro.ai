@@ -11,7 +11,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 })
 
 import { usePresentationStore } from "../use-presentation-store"
-import { getSharedWorkflow } from "@/lib/api"
+import { getSharedWorkflow, runSharedWorkflow } from "@/lib/api"
 
 afterEach(() => {
   usePresentationStore.setState({
@@ -23,6 +23,7 @@ afterEach(() => {
     isOwner: false,
     executionStatus: "idle",
     errorMessage: null,
+    walletRefusal: undefined,
   })
   vi.clearAllMocks()
 })
@@ -142,5 +143,60 @@ describe("usePresentationStore.loadSharedWorkflow — the seeded figure's estima
       executionStatus: "idle",
       errorMessage: null,
     })
+  })
+})
+
+describe("usePresentationStore.run — a start a deployment's wallet declined", () => {
+  const REFUSAL = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+  const DENIED = "The shared wallet could not authorize this generation."
+
+  it("keeps the start's message, and what the wallet said beside it for the page's notice", async () => {
+    vi.mocked(runSharedWorkflow).mockRejectedValueOnce(Object.assign(new Error(DENIED), { code: "external_wallet_denied", walletRefusal: REFUSAL }))
+    usePresentationStore.setState({ shareToken: "tok" })
+    await usePresentationStore.getState().run()
+    const state = usePresentationStore.getState()
+    expect(state.executionStatus).toBe("failed")
+    expect(state.errorMessage).toBe(DENIED)
+    expect(state.walletRefusal).toEqual(REFUSAL)
+  })
+
+  it("any other failed start keeps no refusal, and a new run or load forgets an earlier one", async () => {
+    vi.mocked(runSharedWorkflow).mockRejectedValueOnce(new Error("Server error"))
+    usePresentationStore.setState({ shareToken: "tok", walletRefusal: REFUSAL } as never)
+    await usePresentationStore.getState().run()
+    expect(usePresentationStore.getState().walletRefusal).toBeUndefined()
+
+    usePresentationStore.setState({ walletRefusal: REFUSAL } as never)
+    vi.mocked(getSharedWorkflow).mockRejectedValueOnce(new Error("Not found"))
+    await usePresentationStore.getState().loadSharedWorkflow("tok")
+    expect(usePresentationStore.getState().executionStatus).toBe("failed")
+    expect(usePresentationStore.getState().walletRefusal).toBeUndefined()
+  })
+
+  const declineStart = async () => {
+    vi.mocked(runSharedWorkflow).mockRejectedValueOnce(Object.assign(new Error(DENIED), { code: "external_wallet_denied", walletRefusal: REFUSAL }))
+    usePresentationStore.setState({ shareToken: "tok" })
+    await usePresentationStore.getState().run()
+    expect(usePresentationStore.getState().walletRefusal).toEqual(REFUSAL)
+  }
+
+  it("an app runner opened after a shared run's declined start shows no refusal under its own failure", async () => {
+    await declineStart()
+    // The app runner's slot reset (use-run-slots), which names no refusal.
+    usePresentationStore.setState({ inputValues: {}, nodeStates: {}, executionStatus: "idle", completedNodes: 0, totalNodes: 0, errorMessage: null })
+    expect(usePresentationStore.getState().walletRefusal).toBeUndefined()
+    // Its run then fails on a provider error.
+    usePresentationStore.setState({ executionStatus: "failed", errorMessage: "Provider timed out" })
+    expect(usePresentationStore.getState().walletRefusal).toBeUndefined()
+  })
+
+  it("a write that leaves the run as it is keeps the refusal; one that spreads the state over a new status drops it", async () => {
+    await declineStart()
+    usePresentationStore.setState((prev) => ({ presentationSettings: { ...prev.presentationSettings, hiddenNodes: [] } }))
+    expect(usePresentationStore.getState().walletRefusal).toEqual(REFUSAL)
+    usePresentationStore.setState({ executionStatus: "failed", errorMessage: DENIED })
+    expect(usePresentationStore.getState().walletRefusal).toEqual(REFUSAL)
+    usePresentationStore.setState((prev) => ({ ...prev, executionStatus: "running" }))
+    expect(usePresentationStore.getState().walletRefusal).toBeUndefined()
   })
 })

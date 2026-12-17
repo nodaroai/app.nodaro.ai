@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { ConcurrentModificationError, generateLocation } from "@/lib/api"
 import { optimizedImageUrl } from "@/lib/image"
 import { tx, useT } from "@/lib/i18n"
@@ -53,8 +54,9 @@ export function AppearancePage({ state }: StudioPageProps<LocationStudioState, L
       if (j.assetType !== "main") return
       setCandidates((prev) => (prev.some((c) => c.jobId === j.jobId) ? prev : [...prev, { jobId: j.jobId, url: j.url }]))
     })
-    jobs.onFailed((jobId) => {
-      toast.error(tx("studio.candidateFailedId", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("studio.candidateFailedId", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onResolved, jobs.onFailed])
 

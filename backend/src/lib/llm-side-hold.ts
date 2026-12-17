@@ -47,6 +47,7 @@ import { JobCancelledError } from "./job-cancellation.js"
 import { llmMeteredSchemaReady } from "./llm-metered-schema-gate.js"
 import { LlmSpend, type LlmPlannedCall, type LlmSettleOutcome, type MeteredLlmFeature } from "./llm-billing.js"
 import type { BillingContext } from "./billing-context.js"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 
 let implPromise: Promise<typeof import("../ee/billing/llm-side-hold-impl.js")> | null = null
 function loadImpl(): Promise<typeof import("../ee/billing/llm-side-hold-impl.js")> {
@@ -146,7 +147,14 @@ export type LlmSideHoldRefusalCode =
   /** Anything else (a transport error): nothing is known to be reserved; the sweep releases a hold that was. */
   | "reservation_failed"
 
-export type LlmSideHoldRefusal = { ok: false; code: LlmSideHoldRefusalCode; message: string; required?: number; balance?: number }
+/** A refusal; `external_wallet_denied` adds the deployment wallet's `reason`, `offer` and `actionUrl` when it said so. */
+export type LlmSideHoldRefusal = {
+  ok: false
+  code: LlmSideHoldRefusalCode
+  message: string
+  required?: number
+  balance?: number
+} & ExternalWalletRefusal
 
 export type LlmSideReserveResult = { ok: true; hold: LlmSideHold } | LlmSideHoldRefusal
 

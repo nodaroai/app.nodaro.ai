@@ -16,6 +16,7 @@ import {
   sectionCardSpaced,
   sectionTitle,
 } from "./billing-styles"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /** The four fixed pack amounts — all routed through startLoadCheckout(usd). */
 const PACK_USD_AMOUNTS = [10, 25, 50, 100] as const
@@ -50,7 +51,7 @@ export function BuyPacksSection() {
     try {
       await startLoadCheckout(usd)
     } catch (err) {
-      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")))
+      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")), ...walletOfferToastArgs(err))
     } finally {
       setLoadingId(null)
     }

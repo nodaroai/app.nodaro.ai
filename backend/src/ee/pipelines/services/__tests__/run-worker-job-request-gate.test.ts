@@ -34,8 +34,13 @@ const queueAddMock = vi.fn(async () => undefined)
 vi.mock("../../../../lib/queue.js", () => ({
   videoQueue: { add: (...a: unknown[]) => queueAddMock(...(a as [])) },
 }))
+const markJobFailedMock = vi.fn(async () => true)
+vi.mock("../../../../lib/job-failure.js", () => ({
+  markJobFailed: (...a: unknown[]) => markJobFailedMock(...(a as [])),
+}))
 
 import { runPipelineWorkerJob } from "../_run-worker-job.js"
+import { ExternalWalletError } from "../../../billing/external-wallet-client.js"
 
 const args = () => ({
   supabase: { from: () => { throw new Error("no table access expected before the insert") } } as never,
@@ -82,5 +87,39 @@ describe("runPipelineWorkerJob — the request gate", () => {
 
     expect((err as { code?: string }).code).toBeUndefined()
     expect((err as Error).message).toMatch(/Failed to create generate-image job/)
+  })
+})
+
+describe("runPipelineWorkerJob — a hold a deployment's wallet declined", () => {
+  it("fails the step's job with what the wallet said, rethrows the same decline, and queues nothing", async () => {
+    const decline = new ExternalWalletError("external_wallet_denied", { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example/payg" })
+    reserveCreditsMock.mockRejectedValueOnce(decline)
+
+    const err = await runPipelineWorkerJob(args()).catch((e: unknown) => e)
+
+    expect(err).toBe(decline)
+    expect(markJobFailedMock).toHaveBeenCalledWith("job-1", {
+      error_message: "The shared wallet could not authorize this generation.",
+      error_hint: { kind: "credits", code: "external_wallet_denied", reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example/payg" },
+      from: ["pending"],
+    })
+    expect(queueAddMock).not.toHaveBeenCalled()
+  })
+
+  it("any other hold failure leaves the job exactly as before", async () => {
+    reserveCreditsMock.mockRejectedValueOnce(new ExternalWalletError("external_wallet_denied"))
+    await expect(runPipelineWorkerJob(args())).rejects.toThrow()
+    reserveCreditsMock.mockRejectedValueOnce(new Error("INSUFFICIENT_CREDITS: not enough"))
+    await expect(runPipelineWorkerJob(args())).rejects.toThrow()
+
+    expect(markJobFailedMock).not.toHaveBeenCalled()
+  })
+
+  it("a failure write that itself fails never hides the decline", async () => {
+    const decline = new ExternalWalletError("external_wallet_denied", { reason: "daily_cap" })
+    reserveCreditsMock.mockRejectedValueOnce(decline)
+    markJobFailedMock.mockRejectedValueOnce(new Error("connection reset"))
+
+    await expect(runPipelineWorkerJob(args())).rejects.toBe(decline)
   })
 })

@@ -21,6 +21,7 @@ import { interpolateNodes, useT } from "@/lib/i18n"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { surfaceBillingSelfServe } from "@/lib/surface-selectors"
 import { formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface GetCreditsModalProps {
   open: boolean
@@ -66,7 +67,7 @@ export function GetCreditsModal({
     try {
       await startCheckout({ priceId, mode })
     } catch (err) {
-      toast.error(purchaseFailureMessage(err, t("pricing.failedOpenCheckout")))
+      toast.error(purchaseFailureMessage(err, t("pricing.failedOpenCheckout")), ...walletOfferToastArgs(err))
     } finally {
       setLoadingId(null)
     }

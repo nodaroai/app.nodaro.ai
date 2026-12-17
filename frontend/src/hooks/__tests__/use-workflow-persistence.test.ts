@@ -717,6 +717,29 @@ describe("useWorkflowPersistence — syncNodeResultsFromDB (via load)", () => {
     expect(data.errorMessage).toBe("Job failed")
   })
 
+  it.each<[string, Record<string, unknown>]>([
+    ["a reason and a step: the node says the job's sentence, its hint kept for the offer", { kind: "credits", code: "external_wallet_denied", reason: "payg_payment", offer: "enable_payg", actionUrl: "https://wallet.example/payg" }],
+    ["nothing: the node says the job's sentence, as before", { kind: "credits", code: "external_wallet_denied" }],
+  ])("a job a deployment's wallet declined a step of, saying %s", async (_what, hint) => {
+    const sentence = "The shared wallet could not authorize this generation."
+    const nodes = [makeNode({ id: "n1", data: { label: "Img", executionStatus: "running", currentJobId: VALID_UUID, generatedResults: [] } })]
+    mockGetBatchJobStatus.mockResolvedValue([{ id: VALID_UUID, status: "failed", output_data: null, error_message: sentence, error_hint: hint }])
+    setupSupabaseLoad({ id: "w1", name: "Test", nodes, edges: [], settings: {} })
+
+    const { result } = renderHook(() => useWorkflowPersistence("p1"))
+    await act(async () => {
+      await result.current.load("w1")
+    })
+
+    const data = getSyncedNodes()[0].data as Record<string, unknown>
+    expect(data.executionStatus).toBe("failed")
+    // What a reload shows, and what the next save keeps: the decline's own sentence, never the wallet's words.
+    expect(data.errorMessage).toBe(sentence)
+    expect(data.errorHint).toEqual(hint)
+    // The wallet's reason is told only by the run that met it (transient), never by a reload.
+    expect(data.walletRefusal).toBeUndefined()
+  })
+
   // -----------------------------------------------------------------------
   // Cancelled jobs
   // -----------------------------------------------------------------------
@@ -859,7 +882,7 @@ describe("useWorkflowPersistence — syncNodeResultsFromDB (via load)", () => {
         status: "failed",
         output_data: null,
         error_message: "Blocked by content policy",
-        error_hint: { kind: "policy-block", policyId: "sai", reason: "Blocked by content policy", hookPoint: "result" },
+        error_hint: { kind: "policy-block", policyId: "example-policy", reason: "Blocked by content policy", hookPoint: "result" },
       },
     ])
     setupSupabaseLoad({ id: "w1", name: "Test", nodes, edges: [], settings: {} })
@@ -874,7 +897,7 @@ describe("useWorkflowPersistence — syncNodeResultsFromDB (via load)", () => {
     expect(data.jobAwaitingReview).toBeUndefined()
     expect(data.errorHint).toEqual({
       kind: "policy-block",
-      policyId: "sai",
+      policyId: "example-policy",
       reason: "Blocked by content policy",
       hookPoint: "result",
     })

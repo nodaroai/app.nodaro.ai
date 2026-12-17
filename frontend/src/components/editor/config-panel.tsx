@@ -1354,6 +1354,7 @@ export function ConfigPanel() {
                       nodeType={nodeType}
                       listResults={listResults}
                       listInputs={listInputs ?? []}
+                      walletRefusals={d.__listWalletRefusals}
                     />
                   )
                 })()}

@@ -27,6 +27,7 @@ import {
 import type { CharacterNodeData } from "@/types/nodes"
 import { isNodeOf } from "@/lib/workflow-node"
 import { formatDate, formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface TrainingSectionProps {
   readonly characterNodeId: string
@@ -121,7 +122,7 @@ export function TrainingSection({ characterNodeId, data }: TrainingSectionProps)
         imageCount: trainingImageCount,
       })
     } catch (err) {
-      toast.error((err as Error).message)
+      toast.error((err as Error).message, ...walletOfferToastArgs(err))
     } finally {
       setBusy(false)
     }
@@ -157,7 +158,7 @@ export function TrainingSection({ characterNodeId, data }: TrainingSectionProps)
         loraTriggerWord: null,
       })
     } catch (err) {
-      toast.error((err as Error).message)
+      toast.error((err as Error).message, ...walletOfferToastArgs(err))
     } finally {
       setBusy(false)
     }

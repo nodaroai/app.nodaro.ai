@@ -7,6 +7,7 @@ import { resolveDefaultProjectId } from "@/lib/default-project"
 import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
 import { useT } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * "Clone & customize": copy the template into the caller's default project
@@ -49,7 +50,7 @@ export function useCloneTemplate(): {
         toast.success(t("templates.cloneSuccess"))
         navigate(`/projects/${result.projectId}/workflows/${result.workflowId}`)
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : t("templates.cloneFailed"))
+        toast.error(error instanceof Error ? error.message : t("templates.cloneFailed"), ...walletOfferToastArgs(error))
         setIsCloning(false)
       }
     },

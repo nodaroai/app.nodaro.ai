@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { getJobStatusBatch } from "@/lib/api"
+import type { StudioJobFailure } from "@/lib/studio-job-failure"
 import { getCachedUserId } from "@/hooks/use-auth"
 import { useJobsRealtimeSync, type JobStatusUpdate } from "./use-jobs-realtime-sync"
 
@@ -69,13 +70,13 @@ export interface LocationStudioJobs {
   /** Drop an optimistic placeholder (the generate request failed). */
   abortJob: (tempId: string) => void
   onResolved: (cb: (j: CompletedJob) => void) => void
-  onFailed: (cb: (jobId: string) => void) => void
+  onFailed: (cb: (jobId: string, failed: StudioJobFailure) => void) => void
 }
 
 export function useLocationStudioJobs(initial: ReadonlyArray<TrackedJob> = []): LocationStudioJobs {
   const [tracked, setTracked] = useState<TrackedJob[]>(() => [...initial])
   const onResolvedRef = useRef<(j: CompletedJob) => void>(() => {})
-  const onFailedRef = useRef<(jobId: string) => void>(() => {})
+  const onFailedRef = useRef<(jobId: string, failed: StudioJobFailure) => void>(() => {})
   const trackedRef = useRef<TrackedJob[]>(tracked)
   trackedRef.current = tracked
 
@@ -113,7 +114,7 @@ export function useLocationStudioJobs(initial: ReadonlyArray<TrackedJob> = []): 
     onResolvedRef.current = cb
   }, [])
 
-  const onFailed = useCallback((cb: (jobId: string) => void) => {
+  const onFailed = useCallback((cb: (jobId: string, failed: StudioJobFailure) => void) => {
     onFailedRef.current = cb
   }, [])
 
@@ -126,7 +127,7 @@ export function useLocationStudioJobs(initial: ReadonlyArray<TrackedJob> = []): 
    * for the same job in the same tick.
    */
   const handleJobStatus = useCallback(
-    (id: string, status: string, outputData: unknown): boolean => {
+    (id: string, status: string, outputData: unknown, errorHint?: unknown): boolean => {
       const meta = trackedRef.current.find((t) => t.jobId === id)
       if (!meta) return false
       if (status === "completed") {
@@ -140,7 +141,7 @@ export function useLocationStudioJobs(initial: ReadonlyArray<TrackedJob> = []): 
         return false
       }
       if (status === "failed") {
-        onFailedRef.current(id)
+        onFailedRef.current(id, { errorHint })
         setTracked((prev) => prev.filter((t) => t.jobId !== id))
         return true
       }
@@ -166,7 +167,7 @@ export function useLocationStudioJobs(initial: ReadonlyArray<TrackedJob> = []): 
   // read the moment Realtime says it finished: the same row the poll reads.
   const handleRealtimeUpdate = useCallback(
     (job: JobStatusUpdate) => {
-      handleJobStatus(job.id, job.status, job.output_data)
+      handleJobStatus(job.id, job.status, job.output_data, job.error_hint)
     },
     [handleJobStatus],
   )
@@ -193,7 +194,7 @@ export function useLocationStudioJobs(initial: ReadonlyArray<TrackedJob> = []): 
         if (ids.length === 0) return
         const { jobs } = await getJobStatusBatch(ids)
         for (const j of jobs) {
-          handleJobStatus(j.id, j.status, j.output_data)
+          handleJobStatus(j.id, j.status, j.output_data, j.error_hint)
         }
       } catch {
         // Transient — retry on next tick.

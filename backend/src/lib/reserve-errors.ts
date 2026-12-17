@@ -19,7 +19,17 @@
  *    message here. `SUBSCRIPTION_REQUIRED:` is deliberately absent — it has
  *    its own dedicated handling (the subscription modal), which every catch
  *    checks BEFORE this map.
+ *
+ * One refusal carries more than its code: a deployment's external wallet may
+ * say why it declined and offer a next step (`walletRefusal`, kept by
+ * `ee/billing/external-wallet-client.ts` under its own rules). Every reply
+ * that answers a mapped refusal builds its body with
+ * {@link reserveRefusalEnvelope} or spreads {@link walletRefusalFields}, so
+ * those fields reach the caller on every lane
+ * (`__tests__/reserve-refusal-sites.test.ts` holds the sites).
  */
+
+import { externalWalletRefusalOf, hasExternalWalletRefusal, type ExternalWalletRefusal } from "@nodaro/shared/credits"
 
 export interface MappedReserveError {
   // 500 is here for exactly one member (ALLOWANCE_UNCONFIGURED) and it is not
@@ -50,6 +60,12 @@ export interface MappedReserveError {
     | "spending_paused"
     | "first_remake_in_progress"
   message: string
+  /**
+   * `external_wallet_denied` only: why the deployment's wallet declined and
+   * the next step it offers, when it said so (each field only when kept).
+   * Absent otherwise — a refusal without it answers exactly as before.
+   */
+  walletRefusal?: ExternalWalletRefusal
 }
 
 const RESERVE_PREFIX_MAP: Readonly<Record<string, MappedReserveError>> = {
@@ -185,11 +201,14 @@ export function reservePrefixOf(message: string | null | undefined): string | nu
 export class ReserveRpcError extends Error {
   readonly prefix: string
   readonly raw: string
-  constructor(prefix: string, raw: string) {
+  /** What a deployment's wallet said when it declined (never in `raw` or the message); an own property only then. */
+  declare readonly walletRefusal?: ExternalWalletRefusal
+  constructor(prefix: string, raw: string, walletRefusal?: ExternalWalletRefusal) {
     super(RESERVE_PREFIX_MAP[prefix]?.message ?? "Credit reservation refused")
     this.name = "ReserveRpcError"
     this.prefix = prefix
     this.raw = raw
+    if (hasExternalWalletRefusal(walletRefusal)) this.walletRefusal = walletRefusal
   }
 }
 
@@ -200,10 +219,122 @@ export class ReserveRpcError extends Error {
  * a real fault, not a business rejection, and must surface as a 500.
  */
 export function mapReserveError(err: unknown): MappedReserveError | null {
-  if (err instanceof ReserveRpcError) return RESERVE_PREFIX_MAP[err.prefix] ?? null
+  if (err instanceof ReserveRpcError) {
+    const mapped = RESERVE_PREFIX_MAP[err.prefix]
+    if (!mapped) return null
+    // A copy: the map's entries are shared by every caller and never changed.
+    return err.walletRefusal ? { ...mapped, walletRefusal: err.walletRefusal } : mapped
+  }
   if (err instanceof Error) {
     const prefix = reservePrefixOf(err.message)
     return prefix ? RESERVE_PREFIX_MAP[prefix] : null
   }
   return null
+}
+
+/**
+ * A wallet refusal's fields as the 402 envelope's `error` carries them
+ * (`reason`, `offer`, `actionUrl`), each only when kept; `{}` when there
+ * is none, so a body without them is byte for byte what it was.
+ */
+export function walletRefusalFields(refusal: ExternalWalletRefusal | null | undefined): ExternalWalletRefusal {
+  if (!refusal) return {}
+  return {
+    ...(refusal.reason !== undefined ? { reason: refusal.reason } : {}),
+    ...(refusal.offer !== undefined && refusal.actionUrl !== undefined ? { offer: refusal.offer, actionUrl: refusal.actionUrl } : {}),
+  }
+}
+
+/** The reply body for a mapped refusal: `{ error: { code, message, reason?, offer?, actionUrl? } }`. */
+export function reserveRefusalEnvelope(mapped: MappedReserveError): {
+  error: { code: MappedReserveError["code"]; message: string } & ExternalWalletRefusal
+} {
+  return { error: { code: mapped.code, message: mapped.message, ...walletRefusalFields(mapped.walletRefusal) } }
+}
+
+/**
+ * The wallet refusal a value carries as `walletRefusal` (a thrown error a
+ * reservation lane attached it to, or a node state), read again by the shared
+ * rules (known values, an offer only beside a safe link); undefined when none.
+ */
+export function carriedWalletRefusal(err: unknown): ExternalWalletRefusal | undefined {
+  if (typeof err !== "object" || err === null) return undefined
+  const refusal = externalWalletRefusalOf((err as { walletRefusal?: unknown }).walletRefusal)
+  return hasExternalWalletRefusal(refusal) ? refusal : undefined
+}
+
+/**
+ * The refusal reply for a reservation throw that a route otherwise answers as
+ * a failure of its own (a 5xx naming its message): a deployment wallet's
+ * decline that says why or offers a next step answers as every reservation
+ * refusal does (its status, `reserveRefusalEnvelope`). Null for any other
+ * throw, a decline that says neither included, so the route's answer to it is
+ * what it was.
+ */
+export function walletDeclineReply(err: unknown): { status: MappedReserveError["status"]; body: ReturnType<typeof reserveRefusalEnvelope> } | null {
+  if (!carriedWalletRefusal(err)) return null
+  const mapped = mapReserveError(err)
+  return mapped ? { status: mapped.status, body: reserveRefusalEnvelope(mapped) } : null
+}
+
+/**
+ * The wallet refusal a route's refused reply names (its `error` object), for a
+ * caller that turns that reply into an error of its own: only for
+ * `external_wallet_denied`, undefined otherwise or when it names none.
+ */
+export function walletRefusalOfReply(error: unknown): ExternalWalletRefusal | undefined {
+  if (typeof error !== "object" || error === null || (error as { code?: unknown }).code !== "external_wallet_denied") return undefined
+  const refusal = externalWalletRefusalOf(error)
+  return hasExternalWalletRefusal(refusal) ? refusal : undefined
+}
+
+/** A job's credits hint (`jobs.error_hint`) for a deployment wallet's decline that said why. */
+export type WalletCreditsHint = { kind: "credits"; code: "external_wallet_denied" } & ExternalWalletRefusal
+
+/**
+ * The credits hint a job records when one of its steps was declined by a
+ * deployment's external wallet that said why: the code beside the wallet's
+ * reason and offer, so every reader of the job (the editor, an app, MCP)
+ * says them as a node's own refusal does.
+ */
+export function walletCreditsHint(refusal: ExternalWalletRefusal): WalletCreditsHint {
+  return { kind: "credits", code: "external_wallet_denied", ...walletRefusalFields(refusal) }
+}
+
+/**
+ * The wallet refusal a job's credits hint names ({@link walletCreditsHint}),
+ * read again by the shared rules; undefined for any other hint, and for a
+ * decline that said nothing.
+ */
+export function walletRefusalOfJobHint(hint: unknown): ExternalWalletRefusal | undefined {
+  if (typeof hint !== "object" || hint === null || (hint as { kind?: unknown }).kind !== "credits") return undefined
+  return walletRefusalOfReply(hint)
+}
+
+/**
+ * What a node's error carries for its failed job's hint: the code and the
+ * wallet's refusal, which the orchestrator copies onto the node state; `{}`
+ * unless the hint is a wallet decline that said why.
+ */
+export function walletRefusalFieldsOfJobHint(hint: unknown): { errorCode?: "external_wallet_denied"; walletRefusal?: ExternalWalletRefusal } {
+  const walletRefusal = walletRefusalOfJobHint(hint)
+  return walletRefusal ? { errorCode: "external_wallet_denied", walletRefusal } : {}
+}
+
+/**
+ * The wallet refusal a failed run's node states carry: the named node's
+ * first (the step a wrapper reports), else the first failed state that
+ * carries one; undefined when none does.
+ */
+export function walletRefusalOfFailedStates(nodeStates: unknown, firstId?: string): ExternalWalletRefusal | undefined {
+  if (typeof nodeStates !== "object" || nodeStates === null) return undefined
+  const states = nodeStates as Record<string, unknown>
+  const failed = (state: unknown) => typeof state === "object" && state !== null && (state as { status?: unknown }).status === "failed"
+  const named = firstId !== undefined && Object.hasOwn(states, firstId) && failed(states[firstId]) ? carriedWalletRefusal(states[firstId]) : undefined
+  if (named) return named
+  for (const state of Object.values(states)) {
+    const refusal = failed(state) ? carriedWalletRefusal(state) : undefined
+    if (refusal) return refusal
+  }
+  return undefined
 }

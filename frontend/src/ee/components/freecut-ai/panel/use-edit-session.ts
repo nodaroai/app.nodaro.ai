@@ -18,6 +18,8 @@
  * person's is (whoever answers first decides), stopped by the same Stop.
  */
 import { applyTitleChange, type TitleChoiceChange } from "@/ee/lib/freecut-ai/run/titles"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 import type { TitleRow } from "@/ee/lib/freecut-ai/title-rows"
 import { DEFAULT_TITLE_LOOK, type TitleLook, type TitleRecord } from "@/ee/lib/freecut-ai/title-style"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -151,7 +153,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
   const [waiting, setWaiting] = useState(false)
   const [working, setWorking] = useState<readonly AgentId[]>([])
   const [feed, setFeed] = useState<readonly FeedLine[]>([])
-  const [note, setNote] = useState<{ readonly key: MessageKey; readonly vars?: Record<string, string | number> } | null>(null)
+  const [note, setNote] = useState<{ readonly key: MessageKey; readonly vars?: Record<string, string | number>; readonly walletRefusal?: ExternalWalletRefusal } | null>(null)
   const [busy, setBusy] = useState(false)
   const [entries, setEntries] = useState(0)
   const [speed, setSpeedState] = useState<Speed>(1)
@@ -314,7 +316,13 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
       } else if (event.type === "agents") {
         setWorking(event.working)
       } else if (event.type === "step") {
-        remember(url, (m) => ({ ...m, outcomes: { ...m.outcomes, [event.step]: { state: event.state, key: event.key, vars: event.vars, progress: event.progress, ...(event.detail ? { detail: event.detail } : {}) } } }))
+        remember(url, (m) => ({
+          ...m,
+          outcomes: {
+            ...m.outcomes,
+            [event.step]: { state: event.state, key: event.key, vars: event.vars, progress: event.progress, ...(event.detail ? { detail: event.detail } : {}), ...(event.walletRefusal ? { walletRefusal: event.walletRefusal } : {}) },
+          },
+        }))
       } else if (event.type === "feed") {
         lineId.current += 1
         const line: FeedLine = { id: lineId.current, agent: event.agent, key: event.key, vars: event.vars, at: (Date.now() - startedAt) / 1000 }
@@ -379,7 +387,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
       } else {
         remember(url, (m) => ({ ...m, outcomes: outcomesAfterStop(m.outcomes) }))
         const reason = error instanceof RunFailed ? t(error.key, error.vars) : t("freecutAi.unexpected")
-        setPhase({ kind: "failed", reason, detail: error instanceof RunFailed ? error.detail : undefined })
+        setPhase({ kind: "failed", reason, detail: error instanceof RunFailed ? error.detail : undefined, walletRefusal: error instanceof RunFailed ? error.walletRefusal : walletRefusalOf(error) })
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null
@@ -570,7 +578,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         setNote({ key: "freecutAi.editorRefusedNote", vars: { reason: result.refused ?? "" } })
       }
     } catch (error) {
-      setNote({ key: keyOf(error) })
+      setNote({ key: keyOf(error), walletRefusal: walletRefusalOf(error) })
     } finally {
       setBusy(false)
     }
@@ -604,7 +612,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         setNote(result.refused ? { key: "freecutAi.editorRefusedNote", vars: { reason: result.refused } } : { key: "freecutAi.pictures.nowhere" })
       }
     } catch (error) {
-      setNote({ key: keyOf(error) })
+      setNote({ key: keyOf(error), walletRefusal: walletRefusalOf(error) })
     } finally {
       setBusy(false)
     }
@@ -629,7 +637,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         setNote({ key: "freecutAi.editorRefusedNote", vars: { reason: result.refused ?? "" } })
       }
     } catch (error) {
-      setNote({ key: keyOf(error) })
+      setNote({ key: keyOf(error), walletRefusal: walletRefusalOf(error) })
     } finally {
       setBusy(false)
     }

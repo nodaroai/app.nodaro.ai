@@ -18,11 +18,13 @@ interface ImageOutputCardProps {
   onOpenMedia?: (nodeId: string) => void
   elementSize?: "sm" | "md" | "lg"
   actions?: OutputCardActions
+  /** What a failed card says in place of "generation failed" (a deployment wallet's reason); absent: as before. */
+  failedText?: string
 }
 
 const THUMBNAIL_WIDTHS: Record<string, number> = { sm: 480, md: 800, lg: 1200 }
 
-function ImageOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementSize, actions }: ImageOutputCardProps) {
+function ImageOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementSize, actions, failedText }: ImageOutputCardProps) {
   const t = useT()
   const size = elementSize ?? "md"
   const maxHClass = ELEMENT_SIZES.imageOutput[size]
@@ -84,7 +86,7 @@ function ImageOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementS
         <div className="flex flex-col items-center justify-center h-32 sm:h-48 rounded-lg bg-muted/30 text-muted-foreground">
           <ImageIcon className="w-10 h-10 mb-2 animate-pulse" />
           <span className="text-xs">
-            {status === "failed" ? t("present.generationFailed") : t("present.awaitingGeneration")}
+            {status === "failed" ? (failedText ?? t("present.generationFailed")) : t("present.awaitingGeneration")}
           </span>
         </div>
       )}

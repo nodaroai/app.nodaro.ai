@@ -258,3 +258,15 @@ export {
 } from "../driving-audio.js"
 export type { DrivingAudioRun, DrivingAudioRefusalCode } from "../driving-audio.js"
 export { isDrivingAudioLipSyncProvider, drivingAudioLipSyncResolution } from "../driving-audio-lip-sync.js"
+// --- A deployment's external wallet declining a run: its reasons, its offers and the 402 envelope's fields ---
+export {
+  EXTERNAL_WALLET_DENY_REASONS,
+  EXTERNAL_WALLET_OFFERS,
+  EXTERNAL_WALLET_ACTION_URL_MAX_LENGTH,
+  isExternalWalletDenyReason,
+  isExternalWalletOffer,
+  externalWalletActionUrl,
+  externalWalletRefusalOf,
+  hasExternalWalletRefusal,
+} from "../external-wallet-refusal.js"
+export type { ExternalWalletDenyReason, ExternalWalletOffer, ExternalWalletRefusal } from "../external-wallet-refusal.js"

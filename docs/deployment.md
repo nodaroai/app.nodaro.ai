@@ -4436,3 +4436,9 @@ maintains, without saving a second copy. Cache misses still use a clean `npm ci`
 ## External customer wallets
 
 Cloud deployments with a designated billing payer can use an [external shared wallet](external-wallet.md) for customer authorization, settlement and balance display.
+
+Set the wallet's variables on the API and on every worker:
+
+- `DEPLOYMENT_WALLET_URL`, `DEPLOYMENT_WALLET_TOKEN` and `DEPLOYMENT_WALLET_SSO_PROVIDER`: all three or none. The URL must use HTTPS.
+- `DEPLOYMENT_WALLET_TIMEOUT_MS`: optional, 1000–30000, default 10000.
+- `DEPLOYMENT_WALLET_ACTION_HOSTS`: optional. The hosts besides the wallet's own that a declined request's offer may link to (the wallet's `action_url`): a comma-separated list of `host` or `host:port`, matched exactly, with no scheme, path or wildcard; each host is an ASCII host name, an internationalized name in its punycode form (`xn--…`), or an IPv4 address. A link is compared by its host, including port: it must equal the wallet's own (`DEPLOYMENT_WALLET_URL`'s host, including port) or one entry, where `host` alone stands for the default port (`:443`) and a link on any other port needs its `host:port` entry. Unset or empty, only the wallet's own host, including port, is allowed. An entry that is not a host refuses activation. See [Reason and offer in a denial](external-wallet.md#reason-and-offer-in-a-denial).

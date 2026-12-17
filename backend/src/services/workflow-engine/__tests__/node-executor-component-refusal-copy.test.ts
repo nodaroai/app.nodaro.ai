@@ -155,5 +155,16 @@ describe("node-executor — a component's refused inner run reads as its copy", 
     }
     expect(err.message).toBe("Provider exploded")
     expect(err.errorCode).toBeUndefined()
+    expect(err).not.toHaveProperty("walletRefusal")
+  })
+
+  it("an inner step a deployment's wallet declined with its reason and offer reads as that refusal on the component", async () => {
+    const refusal = { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" }
+    const message = "Node execution failed: gen: Credit reservation failed for generate-image: The shared wallet could not authorize this generation."
+    mockJobRow = { status: "failed", error_message: message, error_hint: { kind: "credits", code: "external_wallet_denied", ...refusal }, progress: 0 }
+    const err = (await executeNode(component, noInputs, [], [component], {}, ctx()).catch((e) => e)) as Error & Record<string, unknown>
+    expect(err.message).toBe(message)
+    expect(err.errorCode).toBe("external_wallet_denied")
+    expect(err.walletRefusal).toEqual(refusal)
   })
 })

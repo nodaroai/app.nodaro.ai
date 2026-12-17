@@ -18,6 +18,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { OWNER_ID, VICTIM_JOB_ID, ownerUrl, useStorageHost, victimUrl, withStorageOwnerTables } from "../../../test/storage-owner-tables.js"
+import type { ReservePipelineResult } from "../credits.js"
 
 // ---------------------------------------------------------------------------
 // Hoisted mocks (credits + queue)
@@ -26,7 +27,7 @@ import { OWNER_ID, VICTIM_JOB_ID, ownerUrl, useStorageHost, victimUrl, withStora
 const mocks = vi.hoisted(() => ({
   estimateUpfrontCredits: vi.fn<(args: unknown) => number>(),
   reservePipelineCredits:
-    vi.fn<(args: unknown) => Promise<{ ok: true; usageLogId: string } | { ok: false; reason: string }>>(),
+    vi.fn<(args: unknown) => Promise<ReservePipelineResult>>(),
   enqueuePipelineRun: vi.fn<(data: unknown) => Promise<void>>(),
   refundPipelineCredits: vi.fn<(args: unknown) => Promise<void>>(),
 }))
@@ -576,6 +577,28 @@ describe("createSeededPipeline", () => {
     await expect(createSeededPipeline(client, makeInput())).rejects.toThrow(/redis down/)
     expect(mocks.refundPipelineCredits).toHaveBeenCalledTimes(1)
     expect(fixture.pipelinesDeleted).toEqual([{ column: "id", value: "seeded-pipeline-id" }])
+  })
+
+  it("a deployment wallet's decline throws with the wallet's reason, offer and link, flat beside the code", async () => {
+    const { client } = makeSupabaseMock()
+    mocks.reservePipelineCredits.mockResolvedValueOnce({
+      ok: false,
+      reason: "external_wallet_denied",
+      detail: "The shared wallet could not authorize this generation.",
+      walletRefusal: { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+    await expect(createSeededPipeline(client, makeInput())).rejects.toMatchObject({
+      code: "external_wallet_denied",
+      reason: "not_in_plan",
+      offer: "upgrade",
+      actionUrl: "https://wallet.example.test/plans",
+    })
+    mocks.reservePipelineCredits.mockResolvedValueOnce({ ok: false, reason: "external_wallet_denied" })
+    const plain = await createSeededPipeline(makeSupabaseMock().client, makeInput()).then(() => null, (e: unknown) => e)
+    expect(plain).toMatchObject({ code: "external_wallet_denied" })
+    expect(plain).not.toHaveProperty("reason")
+    expect(plain).not.toHaveProperty("offer")
+    expect(plain).not.toHaveProperty("actionUrl")
   })
 
   it("does not refund when the reservation itself failed (nothing was held)", async () => {

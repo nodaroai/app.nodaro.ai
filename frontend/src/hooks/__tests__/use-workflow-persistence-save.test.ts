@@ -2114,4 +2114,103 @@ describe("useWorkflowPersistence — save", () => {
       }
     })
   })
+
+  // ── what a deployment's wallet said (never saved) ──
+  // A run a deployment's external wallet declined leaves what the wallet said
+  // on the node, for the person who ran it: a row stamp's, the list run's
+  // row-aligned copy, a Clip Pack result's and its declined clips', the live
+  // failure's own, and the failed job's credits hint. No save stores it, since
+  // a saved graph is what a published app or a template hands to others: the
+  // hint keeps what a decline that said nothing has (its kind and code), and the
+  // node's sentence is that decline's. A value of the same name inside a result
+  // is the person's own and is saved. The editor's own state keeps it all.
+  describe("what a deployment's wallet said, on the editor's saves", () => {
+    const at = { x: 0, y: 0 }
+    const REFUSAL = { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const DECLINED = "The shared wallet could not authorize this generation."
+    const LIST = {
+      id: "img",
+      type: "generate-image",
+      position: at,
+      data: {
+        label: "Image",
+        prompt: "a cat",
+        executionStatus: "failed",
+        errorMessage: DECLINED,
+        errorHint: { kind: "credits", code: "external_wallet_denied", ...REFUSAL },
+        walletRefusal: REFUSAL,
+        __listResults: ["https://r2/a.png", ""],
+        __listResultStamps: [{ jobId: "j1" }, { jobId: "j2", walletRefusal: REFUSAL }],
+        __listWalletRefusals: [null, REFUSAL],
+      },
+    }
+    const CLIPS = {
+      id: "clips",
+      type: "clip-pack",
+      position: at,
+      data: { label: "Clip Pack", generatedResults: [{ url: "https://r2/c.mp4", failedClips: 1, failedClipsWalletRefusal: REFUSAL, failedClipList: [{ index: 2, error: "declined", walletRefusal: REFUSAL }] }] },
+    }
+    // A person's own JSON that happens to use the name: kept as it stands.
+    const OWN = { walletRefusal: { reason: "a field of my own", actionUrl: "https://example.test/mine" } }
+    const CHAT = { id: "chat", type: "llm-chat", position: at, data: { label: "Chat", generatedJson: OWN, generatedResults: [{ json: OWN, timestamp: "t" }] } }
+    const LIST_STORED = {
+      ...LIST,
+      data: {
+        label: "Image",
+        prompt: "a cat",
+        errorMessage: DECLINED,
+        errorHint: { kind: "credits", code: "external_wallet_denied" },
+        __listResults: ["https://r2/a.png", ""],
+        __listResultStamps: [{ jobId: "j1" }, { jobId: "j2" }],
+      },
+    }
+    const CLIPS_STORED = { ...CLIPS, data: { label: "Clip Pack", generatedResults: [{ url: "https://r2/c.mp4", failedClips: 1, failedClipList: [{ index: 2, error: "declined" }] }] } }
+    const PLAIN = { id: "txt", type: "text-prompt", position: at, data: { label: "Prompt", text: "hi" } }
+
+    it("a full save stores none of it, and the editor keeps what it shows", async () => {
+      const { update } = setupSupabaseUpdate()
+      resetStoreState({ workflowId: "w1", nodes: [LIST, CLIPS, CHAT, PLAIN] })
+      const { result } = renderHook(() => useWorkflowPersistence("proj-1"))
+      await act(async () => {
+        expect((await result.current.save()).success).toBe(true)
+      })
+      expect(update.mock.calls[0]![0].nodes).toStrictEqual([LIST_STORED, CLIPS_STORED, CHAT, PLAIN])
+      expect(JSON.stringify(update.mock.calls[0]![0].nodes)).not.toMatch(/wallet\.example|not_in_plan|upgrade/)
+      const kept = (storeState.nodes as Array<{ data: Record<string, unknown> }>)[0]!.data
+      expect(kept.__listWalletRefusals).toEqual([null, REFUSAL])
+      expect(kept.walletRefusal).toEqual(REFUSAL)
+      expect(kept.errorHint).toEqual({ kind: "credits", code: "external_wallet_denied", ...REFUSAL })
+    })
+
+    it("a delta save sends the changed nodes without it", async () => {
+      vi.stubEnv("VITE_DELTA_SAVES", "1")
+      try {
+        // Two of five nodes changed: under the delta's half-the-graph fallback.
+        const prompts = [1, 2].map((i) => ({ id: `p${i}`, type: "text-prompt", position: at, data: { label: "Prompt", text: "hi" } }))
+        const before = [{ ...LIST, data: { label: "Image", prompt: "a cat" } }, { ...CLIPS, data: { label: "Clip Pack" } }, PLAIN, ...prompts]
+        // The wallet's words are run state: the two changed nodes changed for their results.
+        resetStoreState({
+          workflowId: "w1",
+          nodes: [LIST, CLIPS, PLAIN, ...prompts],
+          edges: [],
+          loadedUpdatedAt: "2026-01-01T00:00:00Z",
+          loadedVersion: 41,
+          lastSavedSnapshot: {
+            nodes: before, edges: [], name: "Test Workflow", characterDefinitions: [], flowPromptTemplates: {},
+            presentationSettings: { runTarget: "workflow" }, savedViewport: null, storedSettings: {},
+          },
+        })
+        rpcResolves([{ ok: true, version: 42, updated_at: "2026-06-12T02:00:00Z" }])
+        const { result } = renderHook(() => useWorkflowPersistence("proj-1"))
+        await act(async () => {
+          expect((await result.current.save()).success).toBe(true)
+        })
+        const [fn, args] = mockSupabaseRpc.mock.calls[0]! as [string, Record<string, unknown>]
+        expect(fn).toBe("apply_workflow_delta")
+        expect(args.p_upsert_nodes).toStrictEqual([LIST_STORED, CLIPS_STORED])
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+  })
 })

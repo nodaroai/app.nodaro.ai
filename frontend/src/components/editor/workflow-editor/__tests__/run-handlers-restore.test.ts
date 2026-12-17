@@ -124,6 +124,7 @@ import { videoOverlayCompositionKey, videoOverlaySlotSources } from "@nodaro/sha
 import { videoOverlayResultFresh } from "@/lib/video-overlay-composition"
 import type { WorkflowNode } from "@/types/nodes"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
+import { tx } from "@/lib/i18n"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1122,5 +1123,66 @@ describe("restorePollingForRunningJobs", () => {
     const completion = await restoreApplyEdl({ videoUrl: "https://cdn.example.com/take-1.mp4" })
     expect(completion).toHaveProperty("generatedJson", undefined)
     expect((completion.generatedResults as Array<Record<string, unknown>>)[0]).toHaveProperty("generatedJson", undefined)
+  })
+})
+describe("restorePollingForRunningJobs — a restored job a deployment's wallet declined a step of (its credits hint)", () => {
+  const DENIED = "The shared wallet could not authorize this generation."
+  const OFFERING = { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    mockNodes = []
+    mockEdges = []
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const failedPatch = () => mockUpdateNodeData.mock.calls.find((c) => c[0] === "n1" && (c[1] as Record<string, unknown>).executionStatus === "failed")?.[1]
+
+  it("the node keeps the job's sentence and holds what the wallet said for its strip; the toast says the reason after that sentence and offers its step", async () => {
+    mockNodes = [makeNode("n1")]
+    mockGetJobStatus.mockResolvedValue({ status: "failed", error_message: DENIED, error_hint: OFFERING })
+    restorePollingForRunningJobs([{ nodeId: "n1", jobId: "j1", nodeType: "generate-image" }], makeCtx(), vi.fn())
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(failedPatch()).toMatchObject({ errorMessage: DENIED, walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" } })
+    expect(mockToastError).toHaveBeenCalledTimes(1)
+    const [title, options] = mockToastError.mock.calls[0] as [string, { description?: string; action?: { label: string } }]
+    expect(title).toBe("Job failed")
+    expect(options.description).toBe(`${DENIED} ${tx("apiErr.reason.walletDailyCap")}`)
+    expect(options.action?.label).toBe(tx("apiErr.walletOffer.upgrade"))
+  })
+
+  it("a decline that says nothing reads and toasts exactly as before", async () => {
+    mockNodes = [makeNode("n1")]
+    mockGetJobStatus.mockResolvedValue({ status: "failed", error_message: DENIED, error_hint: { kind: "credits", code: "external_wallet_denied" } })
+    restorePollingForRunningJobs([{ nodeId: "n1", jobId: "j1", nodeType: "generate-image" }], makeCtx(), vi.fn())
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(failedPatch()).toMatchObject({ errorMessage: DENIED })
+    expect(failedPatch()).not.toHaveProperty("walletRefusal")
+    expect(mockToastError).toHaveBeenCalledWith("Job failed", { description: DENIED })
+  })
+
+  it.each([
+    ["a reason", OFFERING, { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" }],
+    ["nothing", { kind: "credits", code: "external_wallet_denied" }, undefined],
+  ])("the last check after the job went quiet: a decline that says %s keeps the job's sentence on the node", async (_what, hint, walletRefusal) => {
+    mockNodes = [makeNode("n1")]
+    const gone = Object.assign(new Error("Job not found"), { status: 404 })
+    mockGetJobStatus
+      .mockRejectedValueOnce(gone)
+      .mockRejectedValueOnce(gone)
+      .mockRejectedValueOnce(gone)
+      .mockRejectedValueOnce(gone)
+      .mockRejectedValueOnce(gone)
+      .mockResolvedValueOnce({ status: "failed", error_message: DENIED, error_hint: hint })
+    restorePollingForRunningJobs([{ nodeId: "n1", jobId: "j1", nodeType: "generate-image" }], makeCtx(), vi.fn())
+    for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(3000)
+
+    expect(failedPatch()).toMatchObject({ errorMessage: DENIED })
+    expect((failedPatch() as Record<string, unknown>).walletRefusal).toEqual(walletRefusal)
   })
 })

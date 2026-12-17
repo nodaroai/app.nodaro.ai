@@ -23,6 +23,7 @@ vi.mock("../run-handlers", async (importOriginal) => ({
   }),
 }))
 
+import { toast } from "sonner"
 import type { WorkflowNode } from "@/types/nodes"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import type { ExecutionContext } from "../types"
@@ -103,6 +104,53 @@ describe("paintEndedTriggeredRun", () => {
     act(() => paintEndedTriggeredRun(ENDED, [ENDED, laterSingle]))
     expect(dataOf("llm").generatedText).toBe("an older answer")
     expect(dataOf("llm").resultsRunId).toBeUndefined()
+  })
+})
+
+describe("paintEndedTriggeredRun — a node a deployment's wallet declined", () => {
+  const LINK = "https://wallet.example.test/plans"
+  const declined = (runId: string, walletRefusal?: Record<string, unknown>) => ({
+    id: runId,
+    status: "failed",
+    triggerType: "schedule",
+    completedAt: "2026-10-03T10:00:16Z",
+    nodeStates: {
+      ...STATES,
+      llm: {
+        status: "failed",
+        startedAt: "2026-10-03T10:00:01Z",
+        completedAt: "2026-10-03T10:00:15Z",
+        error: "Credit reservation failed for llm-chat: The shared wallet could not authorize this generation.",
+        errorCode: "external_wallet_denied",
+        ...(walletRefusal ? { walletRefusal } : {}),
+      },
+    },
+  })
+  const offers = () => vi.mocked(toast.error).mock.calls.filter(([, o]) => (o as { action?: unknown } | undefined)?.action !== undefined)
+
+  it("offers the wallet's step once for the run, however often the run is painted", () => {
+    vi.mocked(toast.error).mockClear()
+    const run = declined("run-wallet-1", { reason: "daily_cap", offer: "upgrade", actionUrl: LINK })
+    act(() => paintEndedTriggeredRun(run))
+    // The node keeps the decline's own sentence; what the wallet said sits beside it for its strip.
+    expect(dataOf("llm")).toMatchObject({
+      executionStatus: "failed",
+      errorMessage: "Credit reservation failed for llm-chat: The shared wallet could not authorize this generation.",
+      walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: LINK },
+    })
+    expect(offers()).toHaveLength(1)
+    // A canvas that could not keep the run's mark (read-only) paints it again on the next look: no second offer.
+    act(() => useWorkflowStore.getState().updateNodeData("llm", { executionStatus: "completed", resultsRunId: undefined, resultsRunEndedAt: undefined }))
+    act(() => paintEndedTriggeredRun(run))
+    expect(dataOf("llm").executionStatus).toBe("failed")
+    expect(offers()).toHaveLength(1)
+  })
+
+  it("a decline that offered nothing paints as before, with no toast", () => {
+    vi.mocked(toast.error).mockClear()
+    act(() => paintEndedTriggeredRun(declined("run-wallet-2")))
+    expect(dataOf("llm").executionStatus).toBe("failed")
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })
 

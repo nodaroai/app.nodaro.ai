@@ -11,6 +11,8 @@ import { queryKeys } from "@/lib/query-keys"
 import { hydrateWorkspaces } from "@/lib/workspace-context"
 import { tx, useT, type MessageKey } from "@/lib/i18n"
 import { OrgApiError, createOrganization, type OrganizationView } from "@/ee/lib/orgs-api"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * `/org/new` — creating an organization.
@@ -71,7 +73,7 @@ export default function NewOrgPage() {
   const [slugTouched, setSlugTouched] = useState(false)
   const [acceptTerms, setAcceptTerms] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const [created, setCreated] = useState<OrganizationView | null>(null)
 
   const derivedSlug = useMemo(() => slugify(name), [name])
@@ -99,12 +101,12 @@ export default function NewOrgPage() {
         if (org.status === "pending") setCreated(org)
         else navigate(`/org/${org.slug}`, { replace: true })
       } catch (err: unknown) {
-        setProblem(failureMessage(err instanceof OrgApiError ? err.code : "internal_error", err))
+        setProblem(withWalletNote(err, failureMessage(err instanceof OrgApiError ? err.code : "internal_error", err)))
       } finally {
         setBusy(false)
       }
     },
-    [busy, name, kind, slug, slugTouched, acceptTerms, navigate, queryClient],
+    [busy, name, kind, slug, slugTouched, acceptTerms, navigate, queryClient, withWalletNote],
   )
 
   if (created) {
@@ -213,6 +215,7 @@ export default function NewOrgPage() {
           )}
 
           {problem && <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{problem}</p>}
+          <WalletRefusalNote refusal={walletRefusalFor(problem)} />
 
           <Button
             type="submit"

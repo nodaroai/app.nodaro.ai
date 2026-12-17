@@ -6,6 +6,7 @@ import { CharacterNameTakenError, getCharacter, getCharacters, saveCharacter } f
 import { mergeCharacterDetailIntoNodeData } from "@/lib/character-node-data"
 import type { CharacterNodeData } from "@/types/nodes"
 import { tx } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Character Studio state — no Save button, no dirty machinery.
@@ -303,7 +304,7 @@ export function useCharacterStudio(nodeId: string): CharacterStudioState | null 
           // Surface the conflict; keep the user's typing in local state so they
           // can edit. Don't re-add `characterName` to dirty — let the next
           // character-name patch trigger a save attempt instead of looping.
-          toast.error(e.message)
+          toast.error(e.message, ...walletOfferToastArgs(e))
           // Drop only the FAILED field (the name that collided) from the retry
           // set so we don't loop on it — the next character-name edit re-flags
           // it. Previously this deleted "sourceImageUrl" (a copy-paste slip),
@@ -468,7 +469,7 @@ export function useCharacterStudio(nodeId: string): CharacterStudioState | null 
           toast.success(adoptedName ? tx("toastMsg.loadedYourExisting", { name: adoptedName }) : tx("toastMsg.loadedYourExistingCharacter"))
           return dbId
         }
-        toast.error(e.message)
+        toast.error(e.message, ...walletOfferToastArgs(e))
         setSaveStatus("error")
       }
       throw e

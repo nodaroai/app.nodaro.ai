@@ -11,6 +11,7 @@ import { useLocationStudioJobs, type LocationStudioJobs } from "./use-location-s
 import { presetState, lowerNameSet } from "../studio-shell/preset-state"
 import type { LocationStudioState } from "./use-location-studio"
 import type { LocationAssetItem, LocationNodeData } from "@/types/nodes"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Shared workhorse for the 5 environmental asset tabs — Time of Day, Weather,
@@ -104,8 +105,9 @@ export function EnvironmentalAssetTab({
   // drops on resolve; on next modal save/reopen the canonical row refreshes.
   // Only the failure toast is wired so users see if a chip click no-ops.
   useEffect(() => {
-    jobs.onFailed((jobId) => {
-      toast.error(tx("studio.genFailedId", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("studio.genFailedId", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onFailed])
 
@@ -195,7 +197,7 @@ function EnvironmentalAssetBody({
       // `generateLocationAsset` (apiJson) THROWS without toasting — surface the
       // backend message so the optimistic card doesn't vanish unexplained. This
       // silent swallow is exactly what hid the "Sunset Boat" style-enum 400.
-      toast.error(e instanceof Error ? e.message : tx("studio.generateVariantFailed"))
+      toast.error(e instanceof Error ? e.message : tx("studio.generateVariantFailed"), ...walletOfferToastArgs(e))
     }
   }
 

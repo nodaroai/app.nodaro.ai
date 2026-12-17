@@ -16,6 +16,7 @@ import { config } from "../lib/config.js"
 import { supabase } from "../lib/supabase.js"
 import { markJobCompleted } from "./shared.js"
 import { markJobFailed } from "../lib/job-failure.js"
+import { creditsHintOf } from "../lib/safety-block.js"
 import {
   commitReservedCreditsForJob,
   refundReservedCreditsForJob,
@@ -220,7 +221,10 @@ export async function processVideoDirectorJob(
       // `cancelled` row, and — with the widened vocabulary — a `pending_review`
       // one. The returned boolean is not read: this worker refunds FIRST, on
       // purpose, so there is no post-write decision left to gate.
-      await markJobFailed(jobId, { error_message: errMsg })
+      // A step a deployment's external wallet declined, saying why (orchestrate.ts): its reason
+      // and offer as the job's credits hint, for the page and every client that reads the job.
+      const hint = creditsHintOf(err)
+      await markJobFailed(jobId, { error_message: errMsg, ...(hint ? { error_hint: hint } : {}) })
     } catch (settleErr) {
       // Do NOT rethrow — leave the row 'processing' for the reconcile sweep.
       // Rethrowing would surface as the bullJob result and (if attempts were

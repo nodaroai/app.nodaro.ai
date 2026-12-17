@@ -20,7 +20,7 @@ import { videoRemakeStepOf } from "./video-remake-child.js"
 import { applyServiceMarkup } from "../billing/service-margin.js"
 import { payerProfileId } from "../billing/org-entitlements.js"
 import { refundReservedCreditsForJob } from "../../lib/credits-job-lifecycle.js"
-import { ReserveRpcError, mapReserveError, reserveRefusalFor } from "../../lib/reserve-errors.js"
+import { ReserveRpcError, mapReserveError, reserveRefusalEnvelope, reserveRefusalFor } from "../../lib/reserve-errors.js"
 import { holdShortfallMessage } from "../../lib/stated-credit-messages.js"
 import { billingService, type BillingContext } from "../../lib/billing-context.js"
 import { allowanceEnforcementActive, deploymentBillingContext, deploymentPayerActive } from "../../lib/deployment-payer.js"
@@ -703,7 +703,7 @@ async function workspaceAffords(
   if (!preview || credits <= preview.headroomCredits) return { ok: true }
   const refusal = reserveRefusalFor("BUDGET_EXCEEDED")
   if (!refusal) throw new Error("checkPayerCanAfford: the BUDGET_EXCEEDED refusal is not mapped")
-  return { ok: false, statusCode: refusal.status, body: { error: { code: refusal.code, message: refusal.message } } }
+  return { ok: false, statusCode: refusal.status, body: reserveRefusalEnvelope(refusal) }
 }
 
 /** The key on a usage log's `metadata` that marks a routed video reservation (read by ee/billing/managed-job-settlement.ts). */
@@ -1016,7 +1016,8 @@ export async function reserveCreditsForJobImpl(
       console.warn(
         `[credit-guard] ${routeName} reserve refused job=${jobId} code=${mapped.code}: ${err instanceof ReserveRpcError ? err.raw : detail}`,
       )
-      reply.status(mapped.status).send({ error: { code: mapped.code, message: mapped.message } })
+      // A deployment wallet's reason and offer ride beside the code (reserveRefusalEnvelope).
+      reply.status(mapped.status).send(reserveRefusalEnvelope(mapped))
       return undefined
     }
     console.error(`[credit-guard] ${routeName} credit reservation failed:`, detail)

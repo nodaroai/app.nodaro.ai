@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { ConcurrentModificationError, generateObject } from "@/lib/api"
 import { useObjectStudioJobs, type TrackedJob } from "./use-object-studio-jobs"
 import type { ObjectStudioState } from "./use-object-studio"
@@ -58,8 +59,9 @@ export function useObjectCandidates(studio: ObjectStudioState): ObjectCandidates
         prev.some((c) => c.jobId === j.jobId) ? prev : [...prev, { jobId: j.jobId, url: j.url }],
       )
     })
-    jobs.onFailed((jobId) => {
-      toast.error(tx("studio.candidateFailedId", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("studio.candidateFailedId", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onResolved, jobs.onFailed])
 

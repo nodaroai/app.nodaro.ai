@@ -36,11 +36,13 @@ import {
   type DialogueRecheckResult,
 } from "./dialogue-recheck-banner"
 import { StageProgressBanner } from "./stage-progress-banner"
+import { PipelineWalletNotice } from "./pipeline-wallet-notice"
 import { ChatPanel } from "./chat/chat-panel"
 import { creditUnits } from "@/lib/credit-units"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useT, tx } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
 import { STAGE_LABEL_KEYS, stageLabel } from "./stage-labels"
@@ -387,7 +389,9 @@ export function PipelinePanel({ pipelineId, onClose, onNavigateToPipeline }: Pro
       onNavigateToPipeline?.(result.pipelineId)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      toast.error(tx("pipe.branchFailed", { message }))
+      // A deployment's external wallet that declined: its reason is the toast's words and its
+      // offered step the toast's button; any other failure reads as before.
+      toast.error(tx("pipe.branchFailed", { message }), ...walletOfferToastArgs(err))
     } finally {
       setBranchingStage(null)
     }
@@ -810,6 +814,7 @@ export function PipelinePanel({ pipelineId, onClose, onNavigateToPipeline }: Pro
           without producing a viable plan. The user can branch from the
           previous approved stage via the "Re-run from stage" list below —
           no separate branch button is needed here. */}
+      <PipelineWalletNotice refusal={pipeline?.walletRefusal} className="mt-3" />
       {pipeline?.status === "failed" &&
         pipeline.failure_reason &&
         pipeline.failure_reason.endsWith("_unresolvable") && (

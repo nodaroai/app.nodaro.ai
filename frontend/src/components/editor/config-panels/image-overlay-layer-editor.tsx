@@ -14,6 +14,8 @@ import { TextStyleEditor, QrStyleEditor, ShapeStyleEditor, ImageEffectsEditor } 
 import { suggestOverlayPlacement } from "@/lib/api"
 import { withRunInFlight } from "@/hooks/run-in-flight"
 import { ANCHOR_GRID, PctSlider, Section, pctPx as px } from "./panel-section"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * The selected layer's controls, shared by the config panel and the full
@@ -40,12 +42,16 @@ export function OverlayLayerEditor({
 }) {
   const t = useT()
   const [suggesting, setSuggesting] = useState(false)
+  // A suggestion a deployment's wallet declined says why under its button: this editor also opens
+  // inside the overlay editor's modal, where a toast's button cannot be reached.
+  const [suggestError, setSuggestError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   async function suggest() {
     if (!baseUrl || !nodeId) return
     // The suggestion is written onto the node, so the node shows a run in
     // flight until it is (T100: a read-only freeze waits for it).
     await withRunInFlight(nodeId, async () => {
       setSuggesting(true)
+      setSuggestError(null)
       try {
         const kindWord = layer.kind === "text" ? `a headline: "${layer.text?.text ?? ""}"` : layer.kind === "qr" ? "a QR code" : layer.kind === "shape" ? "a badge" : "a logo"
         const aspect = layer.kind === "qr" ? 1 : layer.kind === "shape" ? (layer.width || 30) / (layer.height || 8) : 2
@@ -55,7 +61,9 @@ export function OverlayLayerEditor({
         onChange(patch)
         toast.success(placement.reason)
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : t("overlayAi.suggestFailed"))
+        const message = err instanceof Error ? err.message : t("overlayAi.suggestFailed")
+        setSuggestError(withWalletNote(err, message))
+        toast.error(message)
       } finally {
         setSuggesting(false)
       }
@@ -137,6 +145,7 @@ export function OverlayLayerEditor({
             {suggesting ? t("overlayAi.suggesting") : t("overlayAi.suggestPlacement")}
           </Button>
         )}
+        <WalletRefusalNote refusal={walletRefusalFor(suggestError)} />
         <div className="flex items-start gap-3">
           <div>
             <Label className="text-xs">{t("proccfg.overlay.anchor")}</Label>

@@ -38,3 +38,16 @@ describe("app output cards label a Preview", () => {
     })
   }
 })
+
+// A run a deployment's wallet stopped: every card of the run says its node's
+// reason (`walletRefusal`), and every runner surface tells the run once, with
+// the wallet's offered step (`RunWalletNotice`). A new card fails here until it says.
+describe("app output cards say a deployment wallet's reason", () => {
+  for (const where of Object.keys(SITES)) {
+    it(where, () => {
+      const text = readFileSync(join(SRC, where), "utf8")
+      expect(cards(text).filter((c) => !/\bwalletRefusal=\{/.test(c))).toEqual([])
+      expect(text).toMatch(/<RunWalletNotice\b/)
+    })
+  }
+})

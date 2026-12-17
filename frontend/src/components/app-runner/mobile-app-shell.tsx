@@ -10,7 +10,7 @@ import { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import { useSearchParams, useNavigate } from "react-router-dom"
 import { Play, PenLine, Loader2, Square } from "lucide-react"
 import { useAuth, refreshAuth, setAuthFromTokens } from "@/hooks/use-auth"
-import { useAppRunnerStore } from "@/hooks/use-app-runner-store"
+import { selectActiveRunWalletRefusal, useAppRunnerStore } from "@/hooks/use-app-runner-store"
 import { useRepairedVideoStates } from "@/hooks/use-repaired-video"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
 import { appFieldValueOf, appOfferedValues } from "@/lib/app-left-out-choices"
@@ -50,6 +50,8 @@ import { InputCard } from "@/components/presentation/input-card"
 import { useAppCloneInputs } from "@/components/presentation/use-app-clone-inputs"
 import { appCloneTargetId } from "@/lib/app-clone-inputs"
 import { OutputCard, type FieldBadgeEntry } from "@/components/presentation/output-card"
+import { RunWalletNotice } from "@/components/wallet-refusal-note"
+import { walletOfferToastArgs, walletRefusalOf } from "@/lib/wallet-refusal-copy"
 import { useAppRunGatedIds } from "@/components/render/app-render-review"
 import { anyOutputIsPreview, outputIsPreview } from "@/components/presentation/render-preview"
 import { ConfigFieldRenderer } from "@/components/presentation/config-field-renderer"
@@ -125,6 +127,7 @@ export function MobileAppShell({
   const presTotalNodes = usePresentationStore((s) => s.totalNodes)
 
   const appRunnerInsufficientCredits = useAppRunnerStore((s) => s.insufficientCredits)
+  const runStartWalletRefusal = useAppRunnerStore(selectActiveRunWalletRefusal)
   const appSupportsRemix = useAppRunnerStore((s) => s.app?.supportsRemix ?? false)
   const monetizationEnabled = useAppRunnerStore((s) => s.app?.monetizationEnabled ?? false)
   const monetizationFlatFee = useAppRunnerStore((s) => s.app?.monetizationFlatFee ?? 0)
@@ -657,7 +660,7 @@ export function MobileAppShell({
       if (wfErr || !wf) throw new Error(tx("runner.failedCreateWorkflow"))
       window.open(`/projects/${projectId}/workflows/${wf.id}`, "_blank")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("runner.failedRemixApp"))
+      toast.error(err instanceof Error ? err.message : tx("runner.failedRemixApp"), ...walletOfferToastArgs(err))
     } finally {
       setIsRemixing(false)
     }
@@ -834,6 +837,7 @@ export function MobileAppShell({
           fieldBadges={fieldBadges}
           clipOutput={runOutput}
           preview={anyOutputIsPreview(node.type, nodeData, runOutput, listResults)}
+          walletRefusal={walletRefusalOf(presNodeStates[node.id])}
         />
       )
     }
@@ -856,6 +860,7 @@ export function MobileAppShell({
               fieldBadges={i === 0 ? fieldBadges : undefined}
               clipOutput={(runOutput?.listResultStamps as unknown[] | undefined)?.[i] ?? (resultUrl === runOutput?.videoUrl ? runOutput : undefined)}
               preview={outputIsPreview(node.type, nodeData, runOutput, resultUrl)}
+              walletRefusal={walletRefusalOf(presNodeStates[node.id])}
             />
           ))}
         </div>
@@ -877,6 +882,7 @@ export function MobileAppShell({
         fieldBadges={fieldBadges}
         clipOutput={runOutput}
         preview={outputIsPreview(node.type, nodeData, runOutput)}
+        walletRefusal={walletRefusalOf(presNodeStates[node.id])}
       />
     )
   }, [getNodeStatus, getFullscreenResult, getCardTitle, handleOpenMedia, combinedProgress, settings.cardMeta, fieldBadgesByNode, settings.outputDisplayModes, getListResults, presNodeStates, t])
@@ -1096,6 +1102,8 @@ export function MobileAppShell({
                 {t("common.stop")}
               </button>
             )}
+            {/* A run a deployment's wallet stopped: its reason and its offered step, once for the run */}
+            <RunWalletNotice nodeStates={presNodeStates} failed={presExecutionStatus === "failed"} refusal={runStartWalletRefusal} />
             {presExecutionStatus === "idle" && !isRunning ? (
               <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
                 {allInputsFilled ? (

@@ -18,6 +18,7 @@ import { useT, tx, type MessageKey } from "@/lib/i18n"
 import { entityStyleLabel } from "@/lib/entity-profile-labels"
 import type { ObjectNodeData, ObjectAssetItem } from "@/types/nodes"
 import { CachedImage } from "@/components/ui/cached-image"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 
 type TabType = "main" | "angles" | "materials" | "variations" | "custom"
 
@@ -376,6 +377,7 @@ no shadows, professional product photography`
       } else {
         toast.error(tx("entity.refineObjectFailed"), {
           description: errorMessage,
+          ...walletOfferToastOptions(err, errorMessage),
         })
       }
     } finally {
@@ -513,8 +515,10 @@ no shadows, professional product photography`
 
       toast.success(tx("entity.allObjectAssetsGenerated"))
     } catch (err) {
+      const failureText = err instanceof Error ? err.message : tx("lib.unknownError")
       toast.error(tx("entity.someAssetsFailed"), {
-        description: err instanceof Error ? err.message : tx("lib.unknownError"),
+        description: failureText,
+        ...walletOfferToastOptions(err, failureText),
       })
     } finally {
       setGeneratingAllAssets(false)
@@ -559,8 +563,10 @@ no shadows, professional product photography`
       toast.success(tx("entity.objectPermanentlyDeleted", { name: data.objectName || tx("cfgext.entUnnamed") }))
       onClose()
     } catch (err) {
+      const description = err instanceof Error ? err.message : tx("lib.unknownError")
       toast.error(tx("entity.deleteObjectFailed"), {
-        description: err instanceof Error ? err.message : tx("lib.unknownError"),
+        description,
+        ...walletOfferToastOptions(err, description),
       })
     } finally {
       setDeletingObject(false)
@@ -618,8 +624,10 @@ no shadows, professional product photography`
       toast.success(tx("entity.customVariationGenerated"))
       setCustomPrompt("")
     } catch (err) {
+      const failureText = err instanceof Error ? err.message : tx("lib.unknownError")
       toast.error(tx("entity.customVariationFailed"), {
-        description: err instanceof Error ? err.message : tx("lib.unknownError"),
+        description: failureText,
+        ...walletOfferToastOptions(err, failureText),
       })
     } finally {
       setGenerating(false)

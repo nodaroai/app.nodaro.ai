@@ -6,6 +6,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     getPublishedApp: vi.fn(),
     runPublishedApp: vi.fn(),
+    resumeAppRun: vi.fn(),
     getAppRuns: vi.fn(),
     getAppExecutionStatus: vi.fn(),
     deleteAppRun: vi.fn(),
@@ -13,7 +14,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
   }
 })
 
-import { useAppRunnerStore, type RunRuntime } from "../use-app-runner-store"
+import { selectActiveRunWalletRefusal, useAppRunnerStore, type RunRuntime } from "../use-app-runner-store"
+import { translate } from "@/lib/i18n"
+import { executionErrorText } from "@/lib/execution-error-text"
 import {
   getPublishedApp,
   runPublishedApp,
@@ -21,6 +24,7 @@ import {
   getAppExecutionStatus,
   deleteAppRun,
   cancelWorkflowExecution,
+  resumeAppRun,
 } from "@/lib/api"
 
 const runtimeFixture = (over: Partial<RunRuntime> = {}): RunRuntime => ({
@@ -230,6 +234,46 @@ describe("useAppRunnerStore", () => {
       await useAppRunnerStore.getState().run()
       expect(runPublishedApp).not.toHaveBeenCalled()
     })
+
+    it("a start a deployment's wallet declined keeps what it said beside the message, for the active run only", async () => {
+      const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+      vi.mocked(runPublishedApp).mockRejectedValueOnce(Object.assign(new Error("You've reached today's limit."), { code: "external_wallet_denied", walletRefusal: refusal }))
+      useAppRunnerStore.setState({ slug: "my-app" })
+      await useAppRunnerStore.getState().run("r-declined")
+
+      expect(useAppRunnerStore.getState().getRunState("r-declined")).toMatchObject({ status: "failed", errorMessage: "You've reached today's limit.", walletRefusal: refusal })
+      expect(selectActiveRunWalletRefusal(useAppRunnerStore.getState())).toEqual(refusal)
+
+      // Another run on show never shows it, and a fresh start of the same slot drops it.
+      useAppRunnerStore.setState({ activeRunId: "r-other" })
+      expect(selectActiveRunWalletRefusal(useAppRunnerStore.getState())).toBeUndefined()
+      vi.mocked(runPublishedApp).mockResolvedValueOnce({ executionId: "ex-2", runId: "r-declined" } as never)
+      vi.mocked(getAppExecutionStatus).mockReturnValue(new Promise(() => {}) as never)
+      await useAppRunnerStore.getState().run("r-declined")
+      expect(useAppRunnerStore.getState().getRunState("r-declined").walletRefusal).toBeUndefined()
+    })
+
+    it("a retry the wallet declined as it started keeps what it said; the next retry drops it", async () => {
+      const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+      vi.mocked(resumeAppRun).mockRejectedValueOnce(Object.assign(new Error("You've reached today's limit."), { code: "external_wallet_denied", walletRefusal: refusal }))
+      useAppRunnerStore.setState({ slug: "my-app" })
+      await useAppRunnerStore.getState().resumeRun("r-retry")
+      expect(useAppRunnerStore.getState().getRunState("r-retry")).toMatchObject({ status: "failed", walletRefusal: refusal })
+      expect(useAppRunnerStore.getState().walletRefusal).toEqual(refusal)
+
+      vi.mocked(resumeAppRun).mockRejectedValueOnce(new Error("Server error"))
+      await useAppRunnerStore.getState().resumeRun("r-retry")
+      expect(useAppRunnerStore.getState().getRunState("r-retry")).toMatchObject({ status: "failed", errorMessage: "Server error" })
+      expect(useAppRunnerStore.getState().getRunState("r-retry").walletRefusal).toBeUndefined()
+    })
+
+    it("any other start failure keeps no refusal", async () => {
+      vi.mocked(runPublishedApp).mockRejectedValueOnce(new Error("Server error"))
+      useAppRunnerStore.setState({ slug: "my-app" })
+      await useAppRunnerStore.getState().run()
+      expect(useAppRunnerStore.getState().walletRefusal).toBeUndefined()
+      expect(selectActiveRunWalletRefusal(useAppRunnerStore.getState())).toBeUndefined()
+    })
   })
 
   describe("selectRun", () => {
@@ -303,6 +347,25 @@ describe("useAppRunnerStore", () => {
       const state = useAppRunnerStore.getState()
       expect(state.executionStatus).toBe("failed")
       expect(state.errorMessage).toBe("Node failed")
+    })
+
+    it("a failed run a deployment's wallet stopped reads the wallet's reason", () => {
+      const runs = [
+        {
+          id: "run_1",
+          executionId: "exec_1",
+          execution: {
+            status: "failed",
+            nodeStates: { n1: { status: "failed", error: "declined", errorCode: "external_wallet_denied", walletRefusal: { reason: "payg_payment" } } },
+            completedNodes: 0,
+            totalNodes: 1,
+            errorMessage: "Node execution failed: n1: declined",
+          },
+        },
+      ]
+      useAppRunnerStore.setState({ runs: runs as never })
+      useAppRunnerStore.getState().selectRun("run_1")
+      expect(useAppRunnerStore.getState().errorMessage).toBe(translate("en", "apiErr.reason.walletPaygPayment"))
     })
 
     it("sets executionStatus to failed for cancelled runs", () => {
@@ -556,6 +619,31 @@ describe("useAppRunnerStore", () => {
       const callsAfterComplete = vi.mocked(getAppExecutionStatus).mock.calls.length
       await vi.advanceTimersByTimeAsync(5000) // no further polls should fire
       expect(vi.mocked(getAppExecutionStatus).mock.calls.length).toBe(callsAfterComplete)
+    })
+
+    // A run a deployment's wallet stopped: the run's failure says the wallet's
+    // reason; any other failure reads exactly as before.
+    it.each([
+      ["a wallet's reason", { errorCode: "external_wallet_denied", walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" } }, () => translate("en", "apiErr.reason.walletDailyCap")],
+      ["a decline that said nothing", { errorCode: "external_wallet_denied" }, () => executionErrorText("Node execution failed: n1: declined")],
+      ["another failure", { errorCode: "insufficient_credits" }, () => executionErrorText("Node execution failed: n1: declined")],
+    ] as const)("a failed run's words: %s", async (_label, state, words) => {
+      vi.useFakeTimers()
+      vi.mocked(runPublishedApp).mockResolvedValue({ executionId: "ex1", runId: "r1" } as never)
+      vi.mocked(getAppRuns).mockResolvedValue({ data: [] } as never)
+      vi.mocked(getAppExecutionStatus).mockResolvedValue({
+        status: "failed",
+        error_message: "Node execution failed: n1: declined",
+        node_states: { n1: { status: "failed", error: "declined", ...state } },
+        completed_nodes: 0,
+        total_nodes: 1,
+      } as never)
+      useAppRunnerStore.setState({ slug: "my-app" })
+
+      await useAppRunnerStore.getState().run("r1")
+      await vi.advanceTimersByTimeAsync(1100)
+      expect(useAppRunnerStore.getState().getRunState("r1").status).toBe("failed")
+      expect(useAppRunnerStore.getState().getRunState("r1").errorMessage).toBe(words())
     })
 
     it("discards a stale poll after the run is re-fired with a new execution", async () => {

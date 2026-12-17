@@ -564,7 +564,9 @@ export class EditResource {
    * in the recording, on its clock), the first also
    * `output_data.videoUrl` (`audioUrl` for audio clips). Every clip is tried:
    * one that cannot be rendered is skipped, not charged, counted on
-   * `failedClips` and named on `failedClipList` (the pack keeps the others and its fee); a clip whose
+   * `failedClips` and named on `failedClipList` (the pack keeps the others and its fee); one a
+   * deployment's external wallet declined carries what it said (`walletRefusal`), the first
+   * of them repeated as `failedClipsWalletRefusal`; a clip whose
    * captions failed comes uncaptioned (`captionsFailed`, counted on
    * `failedCaptions`). When no clip renders the run fails and its fee is
    * refunded. With `reviewBeforeRender` the run stops at previews; Render

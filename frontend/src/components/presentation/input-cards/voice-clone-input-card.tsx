@@ -27,6 +27,9 @@ import {
 import type { WorkflowNode } from "@/types/nodes"
 import { GlassCard } from "../output-cards/shared"
 import { FileDropZone } from "./shared"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * "Your voice": a published app's (or a share link's) one-off voice clone, as
@@ -79,7 +82,7 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
   latest.current = data
   // One request at a time across the whole card, so each write builds on the others' finished results.
   const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   const signedIn = !!user
   const locked = readOnly || !signedIn || busy !== null
@@ -113,7 +116,7 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
       const { url } = await upload(file)
       write(label, withRecording(currentLinks(label), which, url))
     } catch (err) {
-      setError(err instanceof StorageExceededError ? err.message : t("audiocfg.cloneUploadFailed"))
+      setError(withWalletNote(err, err instanceof StorageExceededError ? err.message : t("audiocfg.cloneUploadFailed")))
     } finally {
       setBusy(null)
     }
@@ -131,7 +134,7 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
       write(label, { replicaConsent: record })
     } catch (err) {
       // Nothing is stored: the box stays unticked.
-      toast.error(err instanceof Error && err.message ? err.message : t("apiErr.voiceCloneConsent"))
+      toast.error(err instanceof Error && err.message ? err.message : t("apiErr.voiceCloneConsent"), ...walletOfferToastArgs(err))
     } finally {
       setBusy(null)
     }
@@ -160,7 +163,13 @@ export function VoiceCloneInputCard({ node, inputValues, onUpdateInput, readOnly
           onTick={(on) => void tick(clone.label, on)}
         />
       ))}
-      {error && <p className="text-xs text-red-500" role="alert">{error}</p>}
+      {/* One alert: a screen reader announces the wallet's reason with the failure it explains. */}
+      {error && (
+        <div role="alert" className="flex flex-col gap-1.5">
+          <p className="text-xs text-red-500">{error}</p>
+          <WalletRefusalNote refusal={walletRefusalFor(error)} />
+        </div>
+      )}
       <p className="flex items-center gap-1.5 text-xs" aria-live="polite" data-testid="app-clone-status">
         {ready ? (
           <><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-green-600" aria-hidden /><span className="text-foreground">{t("appClone.ready")}</span></>

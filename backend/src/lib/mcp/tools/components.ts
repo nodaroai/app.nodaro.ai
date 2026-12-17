@@ -19,6 +19,7 @@ import {
 import { cardResultText, uiMeta, clientRequestIdSchema, idempotencyHeaders, GET_JOB_POLL_HINT } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
 import { amountsNote, balanceRefusal, statedAmountFields, unitFields } from "../amounts.js"
+import { walletRefusalNoteOf } from "../wallet-refusal-note.js"
 import { LISTED_APP_AMOUNT_KEYS } from "./apps.js"
 
 const readGate: ToolGate = { required: ["workflows:read"] }
@@ -288,7 +289,9 @@ export function registerComponents({
         if (res.statusCode >= 400) {
           // The route's 402 states its figures in raw credits: a deployment in its
           // own terms is told the refusal without them (lib/mcp/amounts.ts).
-          const balance = res.statusCode === 402 ? balanceRefusal("this component run") : null
+          const refusedFor = res.statusCode === 402 ? balanceRefusal("this component run") : null
+          // …with a deployment wallet's reason and offer, when it gave them.
+          const balance = refusedFor === null ? null : refusedFor + walletRefusalNoteOf(res.body)
           return {
             content: [
               { type: "text", text: balance ?? `Error from Nodaro: ${res.statusCode} ${res.body}` },

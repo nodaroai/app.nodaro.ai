@@ -10,6 +10,8 @@ import { ORIGINAL_SLOT_ID, makeEmptyInputs, makeSnapshotInputs, makeSnapshotNode
 import { isMediaUrl } from "./types"
 import { executionOutcome } from "@nodaro/shared/workflow"
 import { WIDE_QUERY } from "@/lib/phone-layout"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 
 /** Reset presentation store to idle state with given inputs */
 function resetPresentationToIdle(inputValues: Record<string, Record<string, unknown>>) {
@@ -73,7 +75,8 @@ export interface ResumeDialogState {
   /** The app version the runner is on, which the run must have run to be continued. */
   readonly version?: number
   readonly plan: AppRunResumePlan | null
-  readonly error: { readonly code: string | null; readonly message: string } | null
+  /** Why the run cannot be continued; `walletRefusal`: a deployment's wallet that declined the check, told beside it. */
+  readonly error: { readonly code: string | null; readonly message: string; readonly walletRefusal?: ExternalWalletRefusal } | null
 }
 
 interface UseRunSlotsOptions {
@@ -501,7 +504,8 @@ export function useRunSlots({ slug, user, persistRuns, initialRunId, initialSide
       (err: unknown) => {
         if (resumeAsk.current !== ask) return
         const code = (err as { code?: unknown })?.code
-        setResumeDialog({ slotId, version, plan: null, error: { code: typeof code === "string" ? code : null, message: err instanceof Error ? err.message : String(err) } })
+        const walletRefusal = walletRefusalOf(err)
+        setResumeDialog({ slotId, version, plan: null, error: { code: typeof code === "string" ? code : null, message: err instanceof Error ? err.message : String(err), ...(walletRefusal ? { walletRefusal } : {}) } })
       },
     )
   }, [activeSlotId, slug, persistRuns, user, handleStartOver, app, selectedVersion, latestVersion])

@@ -14,6 +14,8 @@ import { useT } from "@/lib/i18n"
 import { PreviewBadge } from "@/components/render/preview-badge"
 import { AppGatedOutputCard, AppRenderReviewBar, useAppRenderReview } from "@/components/render/app-render-review"
 import type { ExposableField } from "@nodaro/shared/types"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletReasonText } from "@/lib/wallet-refusal-copy"
 
 export interface FieldBadgeEntry {
   id: string
@@ -57,6 +59,10 @@ export interface OutputCardProps {
   /** The app run this card shows, where a surface lists several (the chat
    *  thread). Absent: the run on show. Only that run's cards carry Render final. */
   runId?: string
+  /** A deployment wallet's decline of this card's node (`walletRefusalOf` of its run
+   *  state): a failed card says the wallet's reason in place of "generation failed".
+   *  Its offer is the run's (`RunWalletNotice`), made once for the run. */
+  walletRefusal?: ExternalWalletRefusal
 }
 
 /** Renders the appropriate output card based on output type */
@@ -81,6 +87,7 @@ function OutputCardImpl({
   preview: runPreview,
   clipOutput,
   runId,
+  walletRefusal,
 }: OutputCardProps) {
   const t = useT()
   // The app runner's review of this card (Render final in the app runner):
@@ -161,19 +168,20 @@ function OutputCardImpl({
     )
   }
 
-  // Single-result mode (default)
+  // Single-result mode (default). A failed node a deployment's wallet declined says why.
+  const failedText = status === "failed" ? walletReasonText(walletRefusal) : undefined
   const card = (() => {
     switch (outputType) {
       case "image":
-        return <ImageOutputCard label={label} status={status} url={url} nodeId={nodeId} onOpenMedia={onOpenMedia} elementSize={elementSize} actions={actions} />
+        return <ImageOutputCard label={label} status={status} url={url} nodeId={nodeId} onOpenMedia={onOpenMedia} elementSize={elementSize} actions={actions} failedText={failedText} />
       case "video":
-        return <VideoOutputCard label={label} status={status} url={url} nodeId={nodeId} nodeType={nodeType} onOpenMedia={onOpenMedia} elementSize={elementSize} actions={actions} preview={preview} />
+        return <VideoOutputCard label={label} status={status} url={url} nodeId={nodeId} nodeType={nodeType} onOpenMedia={onOpenMedia} elementSize={elementSize} actions={actions} preview={preview} failedText={failedText} />
       case "audio":
-        return <AudioOutputCard label={label} status={status} url={url} elementSize={elementSize} nodeId={nodeId} actions={actions} preview={preview} />
+        return <AudioOutputCard label={label} status={status} url={url} elementSize={elementSize} nodeId={nodeId} actions={actions} preview={preview} failedText={failedText} />
       case "text":
-        return <TextOutputCard label={label} status={status} text={text} nodeId={nodeId} actions={actions} />
+        return <TextOutputCard label={label} status={status} text={text} nodeId={nodeId} actions={actions} failedText={failedText} />
       default:
-        return <TextOutputCard label={label} status={status} text={text ?? url} nodeId={nodeId} actions={actions} />
+        return <TextOutputCard label={label} status={status} text={text ?? url} nodeId={nodeId} actions={actions} failedText={failedText} />
     }
   })()
 

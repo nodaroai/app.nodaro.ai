@@ -39,6 +39,7 @@
 import { editPlanSavedOutput } from "@nodaro/shared/edl"
 import { isUseCaseNodeType, usecaseCamerasReportOf, usecaseDescriptor, usecaseKindHasPlan, usecaseListsItsResult } from "@nodaro/render-rules"
 import type { NodeOutput } from "./types.js"
+import { carriedWalletRefusal } from "../../lib/reserve-errors.js"
 
 const url = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined)
 
@@ -80,6 +81,8 @@ export function usecaseJobOutput(
   const failedCaptions = typeof outputData.failedCaptions === "number" && Number.isInteger(outputData.failedCaptions) && outputData.failedCaptions > 0
     ? outputData.failedCaptions
     : undefined
+  // What a deployment's wallet said about the clips it kept from being rendered, read again by the shared rules.
+  const failedClipsWalletRefusal = failedClips !== undefined ? carriedWalletRefusal({ walletRefusal: outputData.failedClipsWalletRefusal }) : undefined
   const useCaseCameras = usecaseCamerasReportOf(outputData.cameras)
   const failedFormats = Array.isArray(outputData.failedFormats)
     ? (outputData.failedFormats as unknown[]).filter((f): f is string => typeof f === "string" && f.length > 0)
@@ -117,6 +120,7 @@ export function usecaseJobOutput(
         }
       : {}),
     ...(failedClips !== undefined ? { failedClips } : {}),
+    ...(failedClipsWalletRefusal ? { failedClipsWalletRefusal } : {}),
     ...(failedCaptions !== undefined ? { failedCaptions } : {}),
   }
 }

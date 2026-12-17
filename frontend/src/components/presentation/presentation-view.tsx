@@ -34,7 +34,7 @@ import { CreditBalance } from "@/ee/components/credits/CreditBalance"
 import { GetCreditsModal } from "@/ee/components/credits/GetCreditsModal"
 import { getCreditsCtaKey } from "./get-credits-cta"
 import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
-import { useAppRunnerStore } from "@/hooks/use-app-runner-store"
+import { selectActiveRunWalletRefusal, useAppRunnerStore } from "@/hooks/use-app-runner-store"
 import { isResetAction, newRunActionLabel, type NewRunAction } from "@/components/app-runner/types"
 import { hasCredits } from "@/lib/edition"
 import { spendableCredits } from "@/lib/spendable-credits"
@@ -91,6 +91,8 @@ import { InputCard } from "./input-card"
 import { useAppCloneInputs } from "./use-app-clone-inputs"
 import { appCloneTargetId } from "@/lib/app-clone-inputs"
 import { OutputCard, type FieldBadgeEntry } from "./output-card"
+import { RunWalletNotice } from "@/components/wallet-refusal-note"
+import { walletOfferToastArgs, walletRefusalOf } from "@/lib/wallet-refusal-copy"
 import { anyOutputIsPreview, outputIsPreview } from "./render-preview"
 import { useAppRunGatedIds } from "@/components/render/app-render-review"
 import { ConfigFieldRenderer } from "./config-field-renderer"
@@ -314,6 +316,9 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
 
   // Credit check for app runner "Get Credits" button (hooks must be unconditional)
   const appRunnerInsufficientCredits = useAppRunnerStore((s) => s.insufficientCredits)
+  const runStartWalletRefusal = useAppRunnerStore(selectActiveRunWalletRefusal)
+  // A shared presentation's own run: the start its store's `run` asked for.
+  const presStartWalletRefusal = usePresentationStore((s) => s.walletRefusal)
   const appSupportsRemix = useAppRunnerStore((s) => s.app?.supportsRemix ?? false)
   const combinedProgress = useAppRunnerStore((s) => s.combinedProgress)
   const monetizationEnabled = useAppRunnerStore((s) => s.app?.monetizationEnabled ?? false)
@@ -745,7 +750,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
 
       window.open(`/projects/${projectId}/workflows/${wf.id}`, "_blank")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("runner.failedRemixApp"))
+      toast.error(err instanceof Error ? err.message : tx("runner.failedRemixApp"), ...walletOfferToastArgs(err))
     } finally {
       setIsRemixing(false)
     }
@@ -778,6 +783,13 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
       return "idle"
     },
     [isFullscreen, presNodeStates, nodeMap],
+  )
+
+  // A deployment wallet's decline of a node of the run on show: its card says the
+  // wallet's reason. The runner's only: the editor's tab follows the editor's run.
+  const nodeWalletRefusal = useCallback(
+    (nodeId: string) => (isFullscreen ? walletRefusalOf(presNodeStates[nodeId]) : undefined),
+    [isFullscreen, presNodeStates],
   )
 
   // The app runner's run on show: nodes that waited for Render final. Their
@@ -1192,7 +1204,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
       const visibleItems = previewItems.filter((item) => item.visible !== false)
       const status = getNodeStatus(node.id)
       if (visibleItems.length === 0) {
-        return <OutputCard nodeId={node.id} nodeType={node.type} label={getCardTitle(node)} outputType="text" status={status} elementSize={elementSize} actions={nodeActions} />
+        return <OutputCard nodeId={node.id} nodeType={node.type} label={getCardTitle(node)} outputType="text" status={status} elementSize={elementSize} actions={nodeActions} walletRefusal={nodeWalletRefusal(node.id)} />
       }
       return (
         <div className="flex flex-col gap-2">
@@ -1208,6 +1220,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
               onOpenMedia={handleOpenMedia}
               elementSize={elementSize}
               actions={nodeActions}
+              walletRefusal={nodeWalletRefusal(node.id)}
             />
           ))}
         </div>
@@ -1302,6 +1315,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
           actions={nodeActions}
           clipOutput={runOutput}
           preview={anyOutputIsPreview(node.type, nodeData, runOutput, listResults)}
+          walletRefusal={nodeWalletRefusal(node.id)}
         />
       )
     }
@@ -1337,6 +1351,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
                 actions={resultActions}
                 clipOutput={(runOutput?.listResultStamps as unknown[] | undefined)?.[i] ?? (resultUrl === runOutput?.videoUrl ? runOutput : undefined)}
                 preview={outputIsPreview(node.type, nodeData, runOutput, resultUrl)}
+                walletRefusal={nodeWalletRefusal(node.id)}
               />
             )
           })}
@@ -1360,9 +1375,10 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
         actions={nodeActions}
         clipOutput={runOutput}
         preview={outputIsPreview(node.type, nodeData, runOutput)}
+        walletRefusal={nodeWalletRefusal(node.id)}
       />
     )
-  }, [getNodeStatus, getResult, getCardTitle, handleOpenMedia, combinedProgress, settings.outputDisplayModes, getListResults, isFullscreen, presNodeStates, settings.cardMeta, fieldBadgesByNode, hiddenResultKeys, isRevealingHidden, getNodeActions, getResultActions, t])
+  }, [getNodeStatus, getResult, getCardTitle, handleOpenMedia, combinedProgress, settings.outputDisplayModes, getListResults, isFullscreen, presNodeStates, settings.cardMeta, fieldBadgesByNode, hiddenResultKeys, isRevealingHidden, getNodeActions, getResultActions, nodeWalletRefusal, t])
 
   // Render a single PresentationItem — dispatches by type for input side
   const renderInputItem = useCallback(
@@ -2013,6 +2029,11 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
             onToggleReveal={handleToggleReveal}
           />
         </div>
+      )}
+
+      {/* A run a deployment's wallet stopped: its reason and its offered step, once for the run */}
+      {isFullscreen && viewMode !== "chat" && (
+        <RunWalletNotice nodeStates={presNodeStates} failed={presStatus === "failed"} refusal={runStartWalletRefusal ?? presStartWalletRefusal} className="mx-3 md:mx-6 mb-3" />
       )}
 
       {/* Content: view-specific layout */}

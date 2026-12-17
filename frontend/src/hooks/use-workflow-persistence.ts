@@ -43,6 +43,7 @@ import { holdsJsonRunResult, isJsonRunResultType, jobRunOutput, jsonRunResultPat
 import { UGC_JOB_RESULT_TYPES, UGC_NEWER_RUN_WINS_TYPES, UGC_NEWER_TAKE_WINS_TYPE, UGC_PATCH_REPLACES_GENERIC, holdsUgcRunResult, ugcCreatorShowsRun, ugcEndedRunMayLand, ugcFinishEndedRunMayLand, ugcFinishShowsThisOrNewer, ugcRunIsNewer, ugcRunPatch, ugcRunShowsThisOrNewer, ugcStopPatch } from "@/lib/ugc-run-patch"
 import { collectionReadOutputText, ugcFinishNodeIds } from "@nodaro/render-rules"
 import { isSeededState } from "@/lib/seeded-node-state"
+import { listWalletRefusalsOfStamps, listWalletRefusalsPatch } from "@/lib/list-wallet-refusals"
 import { reviewStatesToLoad, type ListedRun } from "@/components/editor/workflow-editor/newer-run-review"
 import { resultsRunMark } from "@/components/editor/workflow-editor/triggered-run-follow"
 import { recoverAuditReportsOnCanvas } from "@/components/editor/workflow-editor/audit-report-canvas"
@@ -626,6 +627,8 @@ export function applyBackendExecutionState(
           data.__alignedListResults = state.output.alignedListResults
           // A render's row stamps: the clip each row was sent for, a failed one too.
           data.__listResultStamps = carriesRowStamps(nodeType) ? state.output.listResultStamps : undefined
+          // …and the rows a deployment's wallet declined, with what it said (only when one did).
+          Object.assign(data, listWalletRefusalsPatch(listWalletRefusalsOfStamps(state.output.listResultStamps), data))
           data.__listTotal = state.output.listResults!.length
           data.__listCompleted = state.output.listResults!.length
         } else {
@@ -892,6 +895,8 @@ export function applyCompletedExecutionResults(
       newData.__alignedListResults = state.output.alignedListResults
       // …and a render's row stamps (see the first sync site above).
       newData.__listResultStamps = carriesRowStamps(nodeType) ? state.output.listResultStamps : undefined
+      // …and the rows a deployment's wallet declined (see the first sync site above).
+      Object.assign(newData, listWalletRefusalsPatch(listWalletRefusalsOfStamps(state.output.listResultStamps), data))
       newData.__listTotal = state.output.listResults!.length
       newData.__listCompleted = state.output.listResults!.length
     } else if (outputUrl) {

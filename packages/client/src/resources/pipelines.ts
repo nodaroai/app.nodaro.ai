@@ -1,5 +1,6 @@
 import type { NodaroClientCore } from "../core.js"
 import type { PipelineInput, PipelineStageName, PipelineStatus, PipelineMode, SubGateName, AnimateSubGate, ChatEnabledStage, ProposedChange } from "@nodaro/shared/pipeline"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { JobQueueInfo } from "./jobs.js"
 
 export type {
@@ -35,6 +36,15 @@ export interface PipelineRecord {
    * it waits, never on `list()`. See {@link JobQueueInfo}.
    */
   queue?: JobQueueInfo
+  /**
+   * A step of this pipeline was declined by a deployment's external wallet,
+   * which said why (`reason`) or offered a next step (`offer`, always with
+   * `actionUrl`, the `https` address where the person takes it). Each is
+   * present only when the wallet said it. Present on `get()` only, while the
+   * pipeline is under way or failed and its newest finished step is the
+   * declined one; never on `list()`.
+   */
+  walletRefusal?: ExternalWalletRefusal
 }
 
 /** One stage currently awaiting approval (from `pendingApprovals`). */

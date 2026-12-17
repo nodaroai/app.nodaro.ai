@@ -91,6 +91,7 @@ import type { FrontendResolvedInputs } from "./node-input-resolver"
 import { RUN_START_RESET, guardedToast, pollJobOutputWithEnd, pollScrapeJobOutput } from "./poll-job"
 import { runGraph } from "./run-graph"
 import { checkStorageError, type ExecutionContext } from "./types"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 
 /** What a canvas UGC run is handed beyond the node: the fan-out iteration it is, and the item it runs on. */
 export interface UgcRunOptions {
@@ -151,7 +152,7 @@ async function guardedRun(node: WorkflowNode, ctx: ExecutionContext, run: () => 
       currentJobProgress: undefined,
       jobAwaitingReview: undefined,
     })
-    if (!checkStorageError(err, ctx)) guardedToast.error(tx("nodeRun.failed", { label: labelOf(node) }), { description: ugcNodeMessageText(message) })
+    if (!checkStorageError(err, ctx)) guardedToast.error(tx("nodeRun.failed", { label: labelOf(node) }), { description: ugcNodeMessageText(message), ...walletOfferToastOptions(err, ugcNodeMessageText(message)) })
     throw err
   }
 }

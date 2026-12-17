@@ -100,7 +100,8 @@ describe("useLocationStudioJobs", () => {
     })
 
     vi.mocked(getJobStatusBatch).mockResolvedValueOnce({
-      jobs: [{ id: "j3", status: "failed", output_data: null }],
+      // A step a deployment's wallet declined: its hint rides along, for the studio's toast.
+      jobs: [{ id: "j3", status: "failed", output_data: null, error_hint: { kind: "credits", code: "external_wallet_denied", reason: "daily_cap" } }],
     })
 
     await act(async () => {
@@ -110,7 +111,7 @@ describe("useLocationStudioJobs", () => {
       await Promise.resolve()
     })
 
-    expect(onFailed).toHaveBeenCalledWith("j3")
+    expect(onFailed).toHaveBeenCalledWith("j3", { errorHint: { kind: "credits", code: "external_wallet_denied", reason: "daily_cap" } })
     expect(result.current.tracked).toHaveLength(0)
   })
 

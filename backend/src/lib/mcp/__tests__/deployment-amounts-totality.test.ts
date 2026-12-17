@@ -176,6 +176,10 @@ const QUEUE_COPY = resolve(MCP_DIR, "../concurrency-lanes/queue-copy.ts")
  */
 const PURCHASE_FILES: Readonly<Record<string, { count: number; why: string }>> = {
   "amounts.ts": { count: 4, why: "the self-serve branch of balanceNextStep, and the managed note that says nothing can be topped up, bought or upgraded" },
+  "wallet-refusal-note.ts": {
+    count: 2,
+    why: "the deployment wallet's own offer (its `upgrade` value and its words), relayed with the wallet's own link only when that wallet declined a run and named it: never the platform's self-serve purchase",
+  },
   "tools/_job-error.ts": { count: 1, why: "failureGuidance's credits branch: only where balanceManagedByDeployment() is false" },
   "tools/apps.ts": { count: 3, why: "retry_app_run's next step: each only where balanceManagedByDeployment() is false" },
   "tools/render-final.ts": { count: 1, why: "render_final's next step: only where balanceManagedByDeployment() is false" },

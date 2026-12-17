@@ -34,7 +34,9 @@ export function paintEndedTriggeredRun(run: FollowRun, rows: readonly FollowRun[
   // The mark and the result land in the same tick: one save carries both.
   stampEnded(run.id, states)
   markPending(Object.keys(states))
-  paintRunStates(states)
+  // A wallet's offer for a node it declined is made once for this run, never at each paint
+  // (its nodes are stamped above, so the paint itself names no run).
+  paintRunStates(states, { offerRunId: run.id })
 }
 
 /**

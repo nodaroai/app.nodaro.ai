@@ -14,6 +14,7 @@ import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
 import { runtimeApiUrl } from "@/lib/runtime-config"
 import { SseHttpError, streamRequest } from "@/lib/sse-client"
+import { walletRefusalOfEnvelope } from "@/lib/wallet-refusal-copy"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useCopilotUiStore } from "@/hooks/use-copilot-ui-store"
 import { CopilotApiError, cancelCopilotTurn, createCopilotThread, updateCopilotThread } from "./api"
@@ -585,6 +586,9 @@ function handleStreamError(err: unknown, bornIn: number): void {
   if (err instanceof SseHttpError) {
     const body = parseErrorBody(err.message)
     if (err.status === 402) {
+      // A deployment's external wallet that said why, or offered a step: the
+      // banner says so (the same reader as every other request's 402).
+      const walletRefusal = walletRefusalOfEnvelope(body)
       setCopilotState({
         insufficient: {
           required: numberOr(body.required, 0),
@@ -592,6 +596,7 @@ function handleStreamError(err: unknown, bornIn: number): void {
           // same figure `balance`. One banner, either word.
           balance: numberOr(body.balance ?? body.remaining, 0),
           code: String(body.code ?? ""),
+          ...(walletRefusal ? { walletRefusal } : {}),
         },
       })
       apply((turn) => ({ ...turn, status: "failed", error: null }), bornIn)

@@ -18,6 +18,8 @@ import { getParameterPromptHint, findForeignCatalogIds, foreignCatalogIdMessage 
 import { config } from "../../lib/config.js"
 import { settledWithLimit } from "../../lib/settled-with-limit.js"
 import { DrainAbortError } from "../../lib/worker-drain.js"
+import { carriedWalletRefusal } from "../../lib/reserve-errors.js"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { supabase } from "../../lib/supabase.js"
 import {
   buildExecutionLevels,
@@ -604,6 +606,11 @@ export async function executeSubWorkflow(
         const wrapped = new Error(`Sub-workflow node ${executableNodes[i].id} failed: ${error}`)
         const code = (result.reason as { errorCode?: string } | null)?.errorCode
         if (code) (wrapped as Error & { errorCode?: string }).errorCode = code
+        // …and, beside that code, what a deployment's external wallet said
+        // when it declined (its reason, its offer): the nested node's words
+        // reach the run's state as a top-level node's do.
+        const walletRefusal = carriedWalletRefusal(result.reason)
+        if (walletRefusal) (wrapped as Error & { walletRefusal?: ExternalWalletRefusal }).walletRefusal = walletRefusal
         // PR9: same carry for a worker safety-block verdict — otherwise a
         // sub-workflow-nested node's error_hint is dropped at exactly this
         // rewrap while errorCode survives it.

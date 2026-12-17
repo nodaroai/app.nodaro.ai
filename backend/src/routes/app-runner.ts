@@ -55,6 +55,7 @@ import { findUnitFieldOverrideRefusals, unitFieldOverrideErrorBody } from "../li
 import { appReviewerPresent } from "../lib/app-reviewer.js"
 import { appRunViewStates } from "../lib/app-run-states.js"
 import { withoutProviderNames } from "../lib/provider-names.js"
+import { walletRefusalFields, walletRefusalOfFailedStates } from "../lib/reserve-errors.js"
 import { appRunFinalChain, finalExecutionIdOf, loadAppRunFinals, selectWithFinalExecution, type AppRunFinal } from "../lib/app-run-final-column.js"
 import { PREVIEW_RENDER_NESTED } from "@nodaro/shared/nodes"
 import { clientRunUpdates, executionBelongsToRun } from "../lib/app-run-ownership.js"
@@ -125,9 +126,16 @@ const appQuery = z.object({
 // No is_active filter: runs and app data remain visible even when deactivated.
 // ---------------------------------------------------------------------------
 
-/** A run's final as the run views carry it (its states are merged into `nodeStates`). */
+/**
+ * A run's final as the run views carry it (its states are merged into
+ * `nodeStates`). A failed final that a deployment's external wallet declined
+ * also carries what the wallet said (`walletRefusal`, read from the final's
+ * own node states), so a reopened run says it as the run that was watched
+ * did; any other final has no such key.
+ */
 function finalView(final: AppRunFinal | undefined): Record<string, unknown> | null {
   if (!final) return null
+  const walletRefusal = final.status === "failed" ? walletRefusalOfFailedStates(final.nodeStates) : undefined
   return {
     id: final.id,
     status: final.status,
@@ -137,6 +145,7 @@ function finalView(final: AppRunFinal | undefined): Record<string, unknown> | nu
     errorMessage: withoutProviderNames(final.errorMessage),
     completedAt: final.completedAt,
     creditsUsed: final.creditsUsed,
+    ...(walletRefusal ? { walletRefusal: walletRefusalFields(walletRefusal) } : {}),
   }
 }
 

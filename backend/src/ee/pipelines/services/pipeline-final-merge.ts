@@ -17,6 +17,7 @@ import { insertInternalJob } from "../../../lib/insert-job.js"
 import { markJobCompletedDetailed, type MarkJobCompletedOutcome } from "../../../workers/shared.js"
 import { markJobFailed } from "../../../lib/job-failure.js"
 import { JobHeldError } from "./_poll.js"
+import { failWalletDeclinedHoldJob } from "./pipeline-hold-refusal.js"
 import { JobBlockedError, PLATFORM_POLICY_ID } from "../../../lib/job-policy.js"
 import { settledOrThrow } from "../../../lib/settled-or-throw.js"
 import {
@@ -210,11 +211,15 @@ export async function pipelineFinalMerge(
   }
   const jobId = job.id as string
 
-  // 2. Reserve credits.
+  // 2. Reserve credits. A hold a deployment's wallet declined, saying why,
+  //    fails this job with the wallet's words, which the pipeline then reports.
   const { CreditsService } = await import("../../billing/credits.js")
   await CreditsService.reserveCredits(userId, jobId, "pipeline-final-merge", 0, 0, {
     isAppRun: false,
     billingContext,
+  }).catch(async (err: unknown) => {
+    await failWalletDeclinedHoldJob(jobId, err)
+    throw err
   })
 
   let workDir: string | null = null

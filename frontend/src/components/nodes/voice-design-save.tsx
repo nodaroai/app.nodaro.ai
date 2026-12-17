@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { RESULT_ACTION_IDLE, RESULT_ACTION_SHAPE } from "@/components/editor/result-action-look"
 import { cn } from "@/lib/utils"
 import type { VoiceDesignData } from "@/types/nodes"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /** The longest name a voice is kept under (the server's own limit). */
 const NAME_MAX = 100
@@ -130,7 +131,7 @@ export function VoiceDesignSave({
       setOpen(false)
       setName("")
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : tx("apiErr.saveDesignedVoice"))
+      toast.error(err instanceof Error && err.message ? err.message : tx("apiErr.saveDesignedVoice"), ...walletOfferToastArgs(err))
     }
   }
 

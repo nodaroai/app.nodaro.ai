@@ -21,6 +21,7 @@ import {
 import { formatCount } from "@/lib/template-utils"
 import { tx, useT, type MessageKey } from "@/lib/i18n"
 import { ReportDialog } from "./report-dialog"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const ENTITY_TYPE_LABEL_KEYS: Record<CommunityCard["entity_type"], MessageKey> = {
   character: "assetlib.typeCharacter",
@@ -66,7 +67,7 @@ export function CommunityPreviewModal({ item, open, onOpenChange }: CommunityPre
       onOpenChange(false)
     } catch (err) {
       // StorageExceededError and other API errors carry a human message via throwApiError.
-      toast.error(err instanceof Error ? err.message : tx("community.cloneFailed"))
+      toast.error(err instanceof Error ? err.message : tx("community.cloneFailed"), ...walletOfferToastArgs(err))
     } finally {
       setIsCloning(false)
     }
@@ -80,7 +81,7 @@ export function CommunityPreviewModal({ item, open, onOpenChange }: CommunityPre
       toast.success(favorited ? tx("community.addedToFavorites") : tx("community.removedFromFavorites"))
       qc.invalidateQueries({ queryKey: ["community"] })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("community.favoriteFailed"))
+      toast.error(err instanceof Error ? err.message : tx("community.favoriteFailed"), ...walletOfferToastArgs(err))
     } finally {
       setIsFavoriting(false)
     }

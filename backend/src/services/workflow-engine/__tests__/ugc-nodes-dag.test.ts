@@ -264,6 +264,37 @@ describe("the UGC nodes on the sync-HTTP lane: the remaining rules", () => {
     await expect(run({ id: "script", type: "ugc-script", data: { label: "s" } }, { ugc: { site: "Acme" } })).rejects.toThrow("UGC step failed (500)")
   })
 
+  describe("a deployment wallet's decline on the lanes that word their own message", () => {
+    const WALLET_SENTENCE = "The shared wallet could not authorize this generation."
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const lanes: Array<[string, SimpleNode, Record<string, unknown>]> = [
+      ["UGC Script", { id: "script", type: "ugc-script", data: { label: "s" } }, { ugc: { site: "Acme" } }],
+      ["Replace Audio", { id: "ra", type: "replace-audio", data: { label: "r" } }, { replaceAudio: { video: "https://cdn.example.com/v.mp4", music: ["https://cdn.example.com/m.mp3"] } }],
+    ]
+    type Carried = Error & { errorCode?: string; walletRefusal?: unknown }
+
+    it.each(lanes)("%s keeps the wallet's reason and offer for the node state, beside its own sentence", async (_lane, node, inputs) => {
+      fetchMock.mockResolvedValueOnce(reply(402, { error: { code: "external_wallet_denied", message: WALLET_SENTENCE, ...refusal } }))
+      const err = await run(node, inputs).catch((e: unknown) => e) as Carried
+      expect(err.message).toBe(WALLET_SENTENCE)
+      expect(err.errorCode).toBe("external_wallet_denied")
+      expect(err.walletRefusal).toEqual(refusal)
+    })
+
+    it.each(lanes)("%s: a decline that said nothing, or another refusal, fails exactly as before", async (_lane, node, inputs) => {
+      fetchMock.mockResolvedValueOnce(reply(402, { error: { code: "external_wallet_denied", message: WALLET_SENTENCE } }))
+      const bare = await run(node, inputs).catch((e: unknown) => e) as Carried
+      expect(bare.message).toBe(WALLET_SENTENCE)
+      expect(Object.hasOwn(bare, "errorCode")).toBe(false)
+      expect(Object.hasOwn(bare, "walletRefusal")).toBe(false)
+      fetchMock.mockResolvedValueOnce(reply(402, { error: { code: "insufficient_credits", message: "Not enough credits.", reason: "daily_cap" } }))
+      const other = await run(node, inputs).catch((e: unknown) => e) as Carried
+      expect(other.message).toBe("Not enough credits.")
+      expect(Object.hasOwn(other, "errorCode")).toBe(false)
+      expect(Object.hasOwn(other, "walletRefusal")).toBe(false)
+    })
+  })
+
   it("another sync-HTTP node's router 404 reads as the generic not-available sentence", async () => {
     fetchMock.mockResolvedValueOnce(reply(404, { message: "Route POST:/v1/qa-check not found", error: "Not Found", statusCode: 404 }))
     await expect(run({ id: "q", type: "qa-check", data: { label: "q", content: "x" } }, {})).rejects.toThrow(

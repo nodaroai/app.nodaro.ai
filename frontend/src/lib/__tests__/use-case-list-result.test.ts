@@ -139,6 +139,19 @@ describe("a Clip Pack's clips land as rows of one run", () => {
     expect(usecaseListRowFields("clip-pack", clips, "https://r2/c1.mp4")).toEqual({ quality: "final", clipKey: "k1", title: "The money", planBasis: "p1", renderBasis: "r1", captionsFailed: true })
   })
 
+  it("every take of a run whose clips a deployment's wallet kept from rendering carries what it said, read again by the shared rules", () => {
+    const OFFER = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" }
+    const declined = { ...clips, failedClipsWalletRefusal: OFFER }
+    expect(usecaseTakeFields("clip-pack", declined, "https://r2/c0.mp4")).toMatchObject({ failedClips: 1, failedClipsWalletRefusal: OFFER })
+    expect(usecaseTakeFields("clip-pack", declined, "https://r2/c1.mp4")).toMatchObject({ failedClipsWalletRefusal: OFFER })
+    const unsafe = { ...clips, failedClipsWalletRefusal: { ...OFFER, actionUrl: "javascript:alert(1)" } }
+    expect(usecaseTakeFields("clip-pack", unsafe, "https://r2/c0.mp4")!.failedClipsWalletRefusal).toEqual({ reason: "daily_cap" })
+    // Only beside clips it could not render; a run without it is exactly as before; never on the node.
+    expect(usecaseTakeFields("clip-pack", { ...declined, failedClips: undefined }, "https://r2/c0.mp4")).not.toHaveProperty("failedClipsWalletRefusal")
+    expect(usecaseTakeFields("clip-pack", clips, "https://r2/c0.mp4")).not.toHaveProperty("failedClipsWalletRefusal")
+    expect("failedClipsWalletRefusal" in usecaseFailedDeliveriesField("clip-pack", declined)).toBe(false)
+  })
+
   it("on the node: how many clips the run could not render, only on a run that delivered — and never a format field", () => {
     expect(usecaseFailedDeliveriesField("clip-pack", clips)).toEqual({ failedClips: 1 })
     expect(usecaseFailedDeliveriesField("clip-pack", { ...clips, failedClips: undefined })).toEqual({ failedClips: undefined })

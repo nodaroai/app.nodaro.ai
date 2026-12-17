@@ -5,6 +5,7 @@
  * them, the last few things the agents said, in the open.
  */
 import { AlertTriangle, Check, Loader2 } from "lucide-react"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import { useT, type MessageKey } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { ABILITY_NAME, ABILITY_OF } from "@/ee/lib/freecut-ai/abilities"
@@ -92,6 +93,8 @@ export function RunList({ plan, outcomes }: { readonly plan: EditPlan; readonly 
             <p className={cn("truncate ps-6 text-[11px]", o?.state === "failed" ? "text-amber-200" : "text-white/60")} dir="auto" title={o?.detail}>
               {o ? t(o.key, o.vars) : t("freecutAi.waiting")}
             </p>
+            {/* A step a deployment's wallet declined: why, and its offer, under the step's own line. */}
+            {o?.state === "failed" ? <WalletRefusalNote refusal={o.walletRefusal} className="ps-6 [&_p]:text-[11px] [&_p]:text-white/60" /> : null}
             {working ? (
               <span className="h-0.5 overflow-hidden rounded bg-white/10">
                 <span className="block h-full transition-[width] duration-300" style={{ width: `${Math.round((o?.progress ?? 0) * 100)}%`, background: look.color }} />

@@ -37,6 +37,7 @@ import { useAppDir } from "@/lib/locale-store"
 import { formatDate } from "@/lib/i18n/format"
 import { useDocsPageUrl } from "@/lib/node-docs/node-docs"
 import { publicLinkOrigin } from "@/lib/public-links"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 export default function ApiSettingsPage() {
   const t = useT()
@@ -82,7 +83,7 @@ export default function ApiSettingsPage() {
       setNewTokenName("")
       setNewTokenRateLimit(30)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("apiTok.failedCreate"))
+      toast.error(err instanceof Error ? err.message : t("apiTok.failedCreate"), ...walletOfferToastArgs(err))
     }
   }
 
@@ -90,7 +91,7 @@ export default function ApiSettingsPage() {
     try {
       await updateMutation.mutateAsync({ id, isActive: !isActive })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("apiTok.failedUpdate"))
+      toast.error(err instanceof Error ? err.message : t("apiTok.failedUpdate"), ...walletOfferToastArgs(err))
     }
   }
 
@@ -100,7 +101,7 @@ export default function ApiSettingsPage() {
       setDeletingId(null)
       toast.success(t("apiTok.tokenDeleted"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("apiTok.failedDelete"))
+      toast.error(err instanceof Error ? err.message : t("apiTok.failedDelete"), ...walletOfferToastArgs(err))
     }
   }
 

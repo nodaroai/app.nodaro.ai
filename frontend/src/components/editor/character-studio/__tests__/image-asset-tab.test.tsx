@@ -15,8 +15,11 @@ vi.mock("../inject-helpers", () => ({
   setCharacterNodeDefaultAsset: vi.fn(),
 }))
 vi.mock("@/ee/hooks/use-model-credits", () => ({ useModelCredits: () => 0 }))
+const toastError = vi.hoisted(() => vi.fn())
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn(), info: vi.fn(), warning: vi.fn() } }))
 
 import { ImageAssetTab } from "../expressions-tab"
+import { generateCharacterAsset } from "@/lib/api"
 import { useCharacterStudioJobs } from "../use-character-studio-jobs"
 import type { CharacterStudioState } from "../use-character-studio"
 
@@ -79,6 +82,28 @@ describe("ImageAssetTab quick-preset feedback", () => {
     expect(smileAfter).toHaveAttribute("data-state", "creating")
     // The other preset stays clickable.
     expect(screen.getByRole("button", { name: "angry" })).toBeEnabled()
+  })
+
+  it("a generation a deployment's wallet declined: the toast keeps its message, and tells the wallet's reason and offer", async () => {
+    const message = "The shared wallet could not authorize this generation."
+    vi.mocked(generateCharacterAsset).mockRejectedValueOnce(
+      Object.assign(new Error(message), { code: "external_wallet_denied", walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" } }),
+    )
+    render(<Harness state={makeState()} />)
+    await userEvent.click(screen.getByRole("button", { name: "smile" }))
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    const [title, options] = toastError.mock.calls[0] as [string, { description?: string; action?: { label: string } }]
+    expect(title).toBe(message)
+    expect(options.description).toBe("You've reached today's limit. Try again tomorrow.")
+    expect(options.action?.label).toBe("Upgrade your plan")
+  })
+
+  it("any other failed generation toasts its message alone, as before", async () => {
+    vi.mocked(generateCharacterAsset).mockRejectedValueOnce(new Error("Provider timed out"))
+    render(<Harness state={makeState()} />)
+    await userEvent.click(screen.getByRole("button", { name: "smile" }))
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError.mock.calls[0]).toEqual(["Provider timed out"])
   })
 
   it("renders a preset whose asset already exists as created + disabled", () => {

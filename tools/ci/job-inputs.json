@@ -876,6 +876,7 @@
         "backend/src/lib/mcp/tools/verbs-image.ts",
         "backend/src/lib/mcp/tools/verbs-split-into-layers.ts",
         "backend/src/lib/mcp/user-preferences.ts",
+        "backend/src/lib/mcp/wallet-refusal-note.ts",
         "backend/src/lib/mcp/widget-models.ts",
         "backend/src/lib/mcp/widgets/_common.ts",
         "backend/src/lib/mcp/widgets/app-run.ts",

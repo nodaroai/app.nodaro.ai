@@ -9,6 +9,7 @@
  * answers, ends the run.
  */
 import type { MessageKey } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { ABILITY_OF, type AgentId } from "../abilities"
 import type { EditorLink, OpsResult } from "../editor-link"
 import { readTimelineView, type EditStep, type TimelineItemView, type TimelineView } from "../edit-plan"
@@ -90,8 +91,8 @@ export class RunContext {
     this.opts.onEvent(event)
   }
 
-  step(step: EditStep, state: AgentState, key: MessageKey, vars?: Vars, progress?: number, detail?: string) {
-    this.emit({ type: "step", step, state, key, vars, progress, ...(detail ? { detail } : {}) })
+  step(step: EditStep, state: AgentState, key: MessageKey, vars?: Vars, progress?: number, detail?: string, walletRefusal?: ExternalWalletRefusal) {
+    this.emit({ type: "step", step, state, key, vars, progress, ...(detail ? { detail } : {}), ...(walletRefusal ? { walletRefusal } : {}) })
     // The crew: every agent that still has a step to do keeps busy in the editor.
     this.stepStates.set(step, state)
     const crew = [...this.stepStates].filter(([, s]) => s === "waiting" || s === "working").map(([s]) => ABILITY_OF[s].agent)

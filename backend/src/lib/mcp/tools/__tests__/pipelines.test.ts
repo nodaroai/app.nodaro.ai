@@ -37,6 +37,13 @@ vi.mock("../../../../ee/pipelines/create-pipeline.js", () => ({
   createPipeline: (...args: unknown[]) => mockCreatePipeline(...args),
 }))
 
+// What a deployment's wallet said about a declined step (lib/pipeline-wallet-refusal.ts, tested there).
+const mockPipelineWalletRefusal = vi.fn(async (_pipelineId: string, _userId: string): Promise<unknown> => undefined)
+vi.mock("../../../pipeline-wallet-refusal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../pipeline-wallet-refusal.js")>()),
+  pipelineWalletRefusal: (pipelineId: string, userId: string) => mockPipelineWalletRefusal(pipelineId, userId),
+}))
+
 const { registerPipelineTools } = await import("../pipelines.js")
 
 const PIPELINE_ID = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -315,6 +322,42 @@ describe("get_pipeline_status (pipelines:read)", () => {
     })
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toContain("not found")
+  })
+
+  const statusOf = async (status: string) => {
+    mockFrom.mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: { id: PIPELINE_ID, status, current_stage: "animate_audio_edit", user_id: "u1" }, error: null }),
+        }),
+      }),
+    })
+    const server = buildServer()
+    registerPipelineTools({ server, session: pipelineSession(["pipelines:read"] as Scope[]) })
+    const result = await callTool(server, "get_pipeline_status", { pipeline_id: PIPELINE_ID })
+    return JSON.parse(result.content[0].text as string) as Record<string, unknown>
+  }
+
+  it("names a step a deployment's wallet declined: what it said, and the link to give the user", async () => {
+    mockPipelineWalletRefusal.mockResolvedValueOnce({ reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" })
+
+    const payload = await statusOf("running")
+
+    expect(mockPipelineWalletRefusal).toHaveBeenCalledWith(PIPELINE_ID, "u1")
+    expect(payload.walletRefusal).toEqual({ reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" })
+    expect(payload.walletNote).toContain("https://wallet.example/upgrade")
+    expect(payload.walletNote).toContain("[reason: daily_cap]")
+  })
+
+  it("with nothing declined, or a pipeline that finished, the record is exactly as before", async () => {
+    const plain = await statusOf("running")
+    expect(plain).not.toHaveProperty("walletRefusal")
+    expect(plain).not.toHaveProperty("walletNote")
+
+    mockPipelineWalletRefusal.mockClear()
+    const finished = await statusOf("completed")
+    expect(finished).not.toHaveProperty("walletRefusal")
+    expect(mockPipelineWalletRefusal).not.toHaveBeenCalled()
   })
 })
 

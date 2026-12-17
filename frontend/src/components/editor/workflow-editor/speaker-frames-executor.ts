@@ -31,6 +31,7 @@ import {
 import type { Edl } from "@nodaro/shared/edl"
 import { speakerFrames } from "@/lib/api"
 import { tx } from "@/lib/i18n"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 import { failedJobError } from "@/lib/failed-job-error"
 import type { WorkflowNode } from "@/types/nodes"
 import { isNodeOf } from "@/lib/workflow-node"
@@ -153,7 +154,7 @@ export function executeSpeakerFrames(node: WorkflowNode, inputs: SpeakerFramesIn
       })
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : tx("lib.unknownError")
-        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("apiErr.startSpeakerFrames"), { description: message })
+        if (!promptCreditsShortfall(err, ctx)) guardedToast.error(tx("apiErr.startSpeakerFrames"), { description: message, ...walletOfferToastOptions(err, message) })
         failRun(message, err)
       })
   })

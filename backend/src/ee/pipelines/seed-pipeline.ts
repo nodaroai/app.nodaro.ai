@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { BillingContext } from "../../lib/billing-context.js"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalFields } from "../../lib/reserve-errors.js"
 import { foreignSceneUrls, ownedAssetUrlsById, sceneNodeDataAssetIds, sceneNodeDataUrls } from "../../lib/pipeline-asset-ownership.js"
 import {
   ShowrunnerPlanSchema,
@@ -76,9 +78,17 @@ export class SeedConsistencyError extends Error {
  * that only reads `.message` is unaffected.
  */
 export class SeedReservationError extends Error {
-  constructor(public readonly code: string, message: string) {
+  // Own properties only when the wallet said so (`declare`: no field is defined otherwise).
+  /** `external_wallet_denied`: why the deployment's wallet declined, when it said so. */
+  declare readonly reason?: ExternalWalletRefusal["reason"]
+  /** …the next step it offers, and where (`actionUrl`, present only with `offer`). */
+  declare readonly offer?: ExternalWalletRefusal["offer"]
+  declare readonly actionUrl?: string
+  constructor(public readonly code: string, message: string, walletRefusal?: ExternalWalletRefusal) {
     super(message)
     this.name = "SeedReservationError"
+    // Flat, as the 402 envelope names them, for a caller answering with this refusal.
+    Object.assign(this, walletRefusalFields(walletRefusal))
   }
 }
 
@@ -185,7 +195,7 @@ export async function createSeededPipeline(
   })
   if (!reservation.ok) {
     await supabase.from("pipelines").delete().eq("id", pipelineId)
-    throw new SeedReservationError(reservation.reason, `Credit reservation failed: ${reservation.reason}`)
+    throw new SeedReservationError(reservation.reason, `Credit reservation failed: ${reservation.reason}`, reservation.walletRefusal)
   }
 
   // Steps 3-5 run AFTER the reservation. On ANY failure (a stage or entity

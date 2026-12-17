@@ -614,6 +614,8 @@ export const UNIT_BATCH_FIELDS: readonly string[] = [
   "__alignedListResults",
   "__listResultStamps",
   "__listResultMeta",
+  // The rows a deployment's wallet declined, with what it said (lib/list-wallet-refusals.ts).
+  "__listWalletRefusals",
   "__listInputs",
   "__listTotal",
   "__listCompleted",

@@ -38,6 +38,7 @@ import { pollJobToCompletion, guardedToast, getJobStatusLeanForNode, RUN_START_R
 import { shouldAbandonNode } from "./abandon-guard";
 import { resolveCharacterAssets } from "./node-input-resolver";
 import { tx, type MessageKey } from "@/lib/i18n";
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy";
 import { failedJobError } from "@/lib/failed-job-error";
 import { isNodeOf } from "@/lib/workflow-node";
 
@@ -227,6 +228,7 @@ export function runCharacterGeneration(
         if (!checkStorageError(err, ctx)) {
           guardedToast.error(tx("apiErr.startCharacterGeneration"), {
             description: errMsg,
+            ...walletOfferToastOptions(err, errMsg),
           });
         }
         reject(err);
@@ -394,6 +396,7 @@ export function runFaceGeneration(
         if (!checkStorageError(err, ctx)) {
           guardedToast.error(tx("apiErr.startFaceHeadshotGeneration"), {
             description: errMsg,
+            ...walletOfferToastOptions(err, errMsg),
           });
         }
         reject(err);
@@ -585,6 +588,7 @@ export function runObjectGeneration(
         if (!checkStorageError(err, ctx)) {
           guardedToast.error(tx("apiErr.startObjectGeneration"), {
             description: errMsg,
+            ...walletOfferToastOptions(err, errMsg),
           });
         }
         reject(err);
@@ -777,6 +781,7 @@ export function runCreatureGeneration(
         if (!checkStorageError(err, ctx)) {
           guardedToast.error(tx("apiErr.startCreatureGeneration"), {
             description: errMsg,
+            ...walletOfferToastOptions(err, errMsg),
           });
         }
         reject(err);
@@ -938,8 +943,10 @@ export function runLocationGeneration(
           currentJobId: undefined,
         });
         if (!checkStorageError(err, ctx)) {
+          const description = err instanceof Error ? err.message : tx("lib.unknownError");
           guardedToast.error(tx("apiErr.startLocationGeneration"), {
-            description: err instanceof Error ? err.message : tx("lib.unknownError"),
+            description,
+            ...walletOfferToastOptions(err, description),
           });
         }
         reject(err);
@@ -1120,12 +1127,14 @@ export async function handleGenerateCharacterAsset(
     // not the refusal's notice — but the refusal's sentence is the dialog's,
     // so it is not repeated under the count.
     const creditsDialog = promptCreditsShortfall(err, ctx);
+    const failureText = err instanceof Error ? err.message : tx("lib.unknownError");
     guardedToast.error(
       tx("nodeRun.failedToGenerateCompleted", { assetType: assetTypeLabel(assetType), count: results.length, total: config.variants.length }),
       creditsDialog
         ? undefined
         : {
-            description: err instanceof Error ? err.message : tx("lib.unknownError"),
+            description: failureText,
+            ...walletOfferToastOptions(err, failureText),
           },
     );
   }
@@ -1238,12 +1247,14 @@ export async function handleGenerateObjectAsset(
     // not the refusal's notice — but the refusal's sentence is the dialog's,
     // so it is not repeated under the count.
     const creditsDialog = promptCreditsShortfall(err, ctx);
+    const failureText = err instanceof Error ? err.message : tx("lib.unknownError");
     guardedToast.error(
       tx("nodeRun.failedToGenerateCompleted", { assetType: assetTypeLabel(assetType), count: results.length, total: config.variants.length }),
       creditsDialog
         ? undefined
         : {
-            description: err instanceof Error ? err.message : tx("lib.unknownError"),
+            description: failureText,
+            ...walletOfferToastOptions(err, failureText),
           },
     );
   }
@@ -1356,12 +1367,14 @@ export async function handleGenerateLocationAsset(
     // not the refusal's notice — but the refusal's sentence is the dialog's,
     // so it is not repeated under the count.
     const creditsDialog = promptCreditsShortfall(err, ctx);
+    const failureText = err instanceof Error ? err.message : tx("lib.unknownError");
     guardedToast.error(
       tx("nodeRun.failedToGenerateCompleted", { assetType: assetTypeLabel(assetType), count: results.length, total: config.variants.length }),
       creditsDialog
         ? undefined
         : {
-            description: err instanceof Error ? err.message : tx("lib.unknownError"),
+            description: failureText,
+            ...walletOfferToastOptions(err, failureText),
           },
     );
   }

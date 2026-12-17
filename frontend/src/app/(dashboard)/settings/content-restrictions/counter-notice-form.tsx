@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { useT } from "@/lib/i18n"
 import type { MyRestriction } from "@/lib/api"
 import { useCounterNoticeDeclaration, useSendCounterNotice } from "@/hooks/queries/use-my-restrictions"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /** The longest each detail may be, as the server takes it (routes/counter-notices.ts). */
 const MAX_LENGTH = { name: 200, email: 320, address: 1000, phone: 60, signature: 200, content: 4000, location: 4000 } as const
@@ -130,7 +132,7 @@ function useCounterNoticeDraft(restriction: MyRestriction, defaultEmail: string,
   })
   const [perjuryFor, setPerjuryFor] = useState<string | null>(null)
   const [jurisdictionFor, setJurisdictionFor] = useState<string | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const hash = declaration.data?.hash ?? null
   const perjury = hash !== null && perjuryFor === hash
   const jurisdiction = hash !== null && jurisdictionFor === hash
@@ -152,13 +154,13 @@ function useCounterNoticeDraft(restriction: MyRestriction, defaultEmail: string,
         void declaration.refetch()
         return
       }
-      setProblem(err instanceof Error ? err.message : t("apiErr.sendCounterNotice"))
+      setProblem(withWalletNote(err, err instanceof Error ? err.message : t("apiErr.sendCounterNotice")))
     }
   }
 
   const setDetail = (key: DetailKey) => (value: string) => setDetails((current) => ({ ...current, [key]: value }))
   const tick = (set: (hash: string | null) => void) => (ticked: boolean) => set(ticked ? hash : null)
-  return { declaration, details, setDetail, perjury, jurisdiction, tickPerjury: tick(setPerjuryFor), tickJurisdiction: tick(setJurisdictionFor), problem, ready, pending: send.isPending, submit }
+  return { declaration, details, setDetail, perjury, jurisdiction, tickPerjury: tick(setPerjuryFor), tickJurisdiction: tick(setJurisdictionFor), problem, problemRefusal: walletRefusalFor(problem), ready, pending: send.isPending, submit }
 }
 
 /**
@@ -202,7 +204,13 @@ export function CounterNoticeForm({ restriction, defaultEmail, onDone }: { reado
       {detail("signature", t("restrictions.form.signature"), { autoComplete: "name" })}
 
       <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">{t("restrictions.form.forwardWarning")}</p>
-      {draft.problem && <p role="alert" className="text-sm text-red-600">{draft.problem}</p>}
+      {/* One alert: a screen reader announces the wallet's reason with the failure it explains. */}
+      {draft.problem && (
+        <div role="alert" className="flex flex-col gap-1.5">
+          <p className="text-sm text-red-600">{draft.problem}</p>
+          <WalletRefusalNote refusal={draft.problemRefusal} />
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={!draft.ready}>
           {draft.pending && <Loader2 className="me-2 h-4 w-4 animate-spin" aria-hidden="true" />}

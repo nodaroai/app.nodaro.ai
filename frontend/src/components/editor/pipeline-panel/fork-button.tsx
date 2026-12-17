@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog"
 import { pipelinesApi } from "@/lib/pipelines-api"
 import { useT } from "@/lib/i18n"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 interface Props {
   readonly pipelineId: string
@@ -37,7 +39,7 @@ export function ForkButton({ pipelineId, pipelineStatus, onForked }: Props) {
   const t = useT()
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
-  const [errMsg, setErrMsg] = useState<string | null>(null)
+  const [errMsg, setErrMsg, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   if (TERMINAL_STATUSES.has(pipelineStatus)) return null
 
@@ -51,7 +53,7 @@ export function ForkButton({ pipelineId, pipelineStatus, onForked }: Props) {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error("[fork-button] fork failed:", err)
-      setErrMsg(message)
+      setErrMsg(withWalletNote(err, message))
     } finally {
       setWorking(false)
     }
@@ -81,6 +83,7 @@ export function ForkButton({ pipelineId, pipelineStatus, onForked }: Props) {
               {errMsg}
             </div>
           )}
+          <WalletRefusalNote refusal={walletRefusalFor(errMsg)} />
           <DialogFooter>
             <Button
               variant="ghost"

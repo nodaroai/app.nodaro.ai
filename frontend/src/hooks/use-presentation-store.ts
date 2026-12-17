@@ -3,7 +3,7 @@
  * Separate from useWorkflowStore to avoid polluting the editor state.
  */
 
-import { create } from "zustand"
+import { create, type StateCreator } from "zustand"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { DEFAULT_PRESENTATION_SETTINGS, type PresentationSettings } from "./use-workflow-store"
 import { migrateListLoopNodes } from "@/lib/list-loop-migration"
@@ -20,6 +20,8 @@ import {
 import { composeLottieSlotOverrides, collectSlotExposedNodeIds } from "@/lib/lottie-slot-overrides"
 import { withVideoLinkRightsConfirmations } from "@/lib/video-link-rights"
 import { resolveInputItems } from "@/components/presentation/helpers"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 
 export type PresentationStatus = "idle" | "loading" | "running" | "completed" | "failed"
 
@@ -29,6 +31,10 @@ interface NodeState {
   error?: string
   /** Why the RUN skipped the node (`empty_input`); absent on a router-gated one. */
   skipReason?: string
+  /** The failure's stable code, when the server recorded one (`external_wallet_denied`, …). */
+  errorCode?: string
+  /** With `errorCode` `external_wallet_denied`: what a deployment's wallet said (read again by the shared rules). */
+  walletRefusal?: unknown
 }
 
 interface PresentationState {
@@ -74,6 +80,8 @@ interface PresentationState {
   completedNodes: number
   totalNodes: number
   errorMessage: string | null
+  /** A deployment's external wallet that declined the run's start: its reason and step, told beside the failure. */
+  walletRefusal?: ExternalWalletRefusal
 
   // Actions
   loadSharedWorkflow: (token: string) => Promise<void>
@@ -90,6 +98,33 @@ function unpricedOf(u: SharedWorkflowUnpriced): NonNullable<PresentationState["e
     : { reason: u.reason, message: u.message }
 }
 
+/** What says the run moved on: its status, its execution, its error, or which shared workflow it runs. */
+const RUN_KEYS = ["executionStatus", "executionId", "errorMessage", "shareToken", "workflowId"] as const satisfies readonly (keyof PresentationState)[]
+
+/**
+ * A deployment wallet's refusal belongs to the write that failed the run's
+ * start. Any other write that moves the run on drops it, whoever makes it —
+ * this store, the app runner's slots, a page's reset — so a later failure of
+ * another kind never shows it. A write moves the run on when it changes one of
+ * `RUN_KEYS`; one that sets a refusal of its own keeps that one.
+ */
+function refusalFollowsTheRun(creator: StateCreator<PresentationState>): StateCreator<PresentationState> {
+  return (set, get, api) => {
+    const write = ((partial: unknown, replace?: boolean) => {
+      const next = (state: PresentationState): Partial<PresentationState> => {
+        const value = (typeof partial === "function" ? partial(state) : partial) as Partial<PresentationState>
+        if (state.walletRefusal === undefined) return value
+        const setsRefusal = Object.hasOwn(value, "walletRefusal") && value.walletRefusal !== state.walletRefusal
+        const movesRun = RUN_KEYS.some((key) => Object.hasOwn(value, key) && value[key] !== state[key])
+        return movesRun && !setsRefusal ? { ...value, walletRefusal: undefined } : value
+      }
+      ;(set as (write: (state: PresentationState) => Partial<PresentationState>, replace?: boolean) => void)(next, replace)
+    }) as typeof set
+    api.setState = write
+    return creator(write, get, api)
+  }
+}
+
 // Track poll timeout outside Zustand state to avoid triggering re-renders
 let pollTimeoutId: ReturnType<typeof setTimeout> | null = null
 
@@ -100,7 +135,7 @@ function clearPollTimeout() {
   }
 }
 
-export const usePresentationStore = create<PresentationState>((set, get) => ({
+export const usePresentationStore = create<PresentationState>()(refusalFollowsTheRun((set, get) => ({
   workflowId: null,
   workflowName: "",
   nodes: [],
@@ -124,7 +159,8 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
   loadSharedWorkflow: async (token: string) => {
     // Guard against duplicate concurrent loads
     if (get().executionStatus === "loading") return
-    set({ executionStatus: "loading", shareToken: token })
+    // An earlier run's wallet refusal never stands over this load's own failure.
+    set({ executionStatus: "loading", shareToken: token, walletRefusal: undefined })
     try {
       const data = await getSharedWorkflow(token)
       // Migrate legacy `loop` ("Table") nodes to canonical `list` on load —
@@ -195,6 +231,7 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
     set({
       executionStatus: "running",
       errorMessage: null,
+      walletRefusal: undefined,
       nodeStates: {},
       completedNodes: 0,
     })
@@ -262,6 +299,7 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
       set({
         executionStatus: "failed",
         errorMessage: err instanceof Error ? err.message : "Failed to run workflow",
+        walletRefusal: walletRefusalOf(err),
       })
     }
   },
@@ -275,6 +313,7 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
       completedNodes: 0,
       totalNodes: 0,
       errorMessage: null,
+      walletRefusal: undefined,
     })
   },
-}))
+})))

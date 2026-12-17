@@ -21,6 +21,7 @@
  * copied onto the result by every lane that lands a take.
  */
 import { normalizeEdl } from "./edl.js"
+import type { ExternalWalletRefusal } from "./external-wallet-refusal.js"
 import { editPlanBasis } from "./edit-plan-review.js"
 import { defaultEdgeOutputMode } from "./producer-types.js"
 import { isDefaultSelectorConfig, resolveIndex, selectListItems, type SelectorFields } from "./selector.js"
@@ -57,6 +58,10 @@ export interface RunResultRowStamp extends RenderResultStamp {
   /** The row never ran: a Stop, or the fail-fast after another row failed,
    *  skipped it. It is a hole, never a failure. */
   readonly cancelled?: true
+  /** The row failed because a deployment's external wallet declined its
+   *  step, and the wallet said why (`reason`) or offered a next step
+   *  (`offer` with `actionUrl`). Present only then. */
+  readonly walletRefusal?: ExternalWalletRefusal
 }
 
 /** One saved render result. */

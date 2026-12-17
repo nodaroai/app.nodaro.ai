@@ -11,6 +11,7 @@
  * `pagehide` flush runs after these handlers have already read the store, so
  * without this the last edit before a reload is neither saved nor prompted for.
  */
+import { nodesWithoutWalletRefusals } from "@nodaro/shared/workflow"
 import { flushPendingReviews } from "@/lib/edl-review/write-review"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { isSaveRefused } from "@/hooks/workflow-save-refusal"
@@ -48,7 +49,9 @@ export function unloadSaveRequest(auth: UnloadSaveAuth): UnloadSaveRequest | nul
   if (!supabaseUrl || !supabaseKey || !wfId || !token) return null
 
   const payload = {
-    nodes: structuredClone(orderNodesParentFirst(state.nodes)),
+    // What a deployment's wallet said when it declined a run is never saved
+    // with the workflow, as on every other save (wallet-refusal-data.ts).
+    nodes: structuredClone(nodesWithoutWalletRefusals(orderNodesParentFirst(state.nodes))),
     edges: structuredClone(state.edges),
     // PostgREST PATCH REPLACES the whole `settings` JSONB column, so this is
     // the same column the normal save writes (workflow-settings-payload.ts):

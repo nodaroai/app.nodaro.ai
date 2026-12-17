@@ -34,6 +34,16 @@ const mocks = vi.hoisted(() => {
       return { output: { videoUrl: result.videoUrl!.href }, creditsUsed: 0 }
     }
     if (node.id === "net") throw new TypeError("fetch failed")
+    // A deployment wallet's decline at the reservation: its code, and beside it what the wallet said
+    // (as node-executor.ts attaches it), once as the shared rules keep it and once as they do not.
+    if (node.id === "wallet" || node.id === "walletjunk") {
+      throw Object.assign(new Error("Credit reservation failed for trim-video: The shared wallet could not authorize this generation."), {
+        errorCode: "external_wallet_denied",
+        walletRefusal: node.id === "wallet"
+          ? { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+          : { reason: "mystery", offer: "upgrade", actionUrl: "http://wallet.example.test/plans" },
+      })
+    }
     return { output: { videoUrl: `https://media.example/${node.id}.mp4` }, creditsUsed: 5 }
   })
   const updateExecutionWithRetry = vi.fn().mockResolvedValue({ ok: true, cancelledRace: false, attempts: 1 })
@@ -138,7 +148,7 @@ function makeJob(order: readonly string[]): Job<WorkflowExecutionJob> {
   return { data: { executionId: "exec-1", workflowId: "wf-1", userId: "owner-1", triggerType: "manual" } } as unknown as Job<WorkflowExecutionJob>
 }
 
-type NodeState = { status: string; error?: string; errorCode?: string; creditsUsed?: number }
+type NodeState = { status: string; error?: string; errorCode?: string; walletRefusal?: unknown; creditsUsed?: number }
 type Terminal = { status?: string; node_states?: Record<string, NodeState>; error_message?: string; total_credits_used?: number }
 
 function terminalWrite(): Terminal | undefined {
@@ -187,6 +197,24 @@ describe("recording: one node of a level refused before its reservation", () => 
     expect(states.bad).toMatchObject({ status: "failed", errorCode: "input_refused" })
     expect(states.b).toMatchObject({ status: "failed", error: "Execution cancelled" })
     expect(terminalWrite()?.status).toBe("failed")
+  })
+})
+
+describe("a node a deployment's external wallet declined", () => {
+  it("its state carries the wallet's reason and offer beside the code, read again by the shared rules", async () => {
+    const processWorkflowExecution = await loadOrchestrator(12)
+    await processWorkflowExecution(makeJob(["a", "wallet", "walletjunk"]))
+    const states = lastStates()
+    expect(states.wallet).toMatchObject({
+      status: "failed",
+      errorCode: "external_wallet_denied",
+      walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+    // Nothing the rules drop is kept: an unknown reason, an offer whose link is not https.
+    expect(states.walletjunk).toMatchObject({ status: "failed", errorCode: "external_wallet_denied" })
+    expect(states.walletjunk && "walletRefusal" in states.walletjunk).toBe(false)
+    // A failure without them carries no key.
+    expect(states.a && "walletRefusal" in states.a).toBe(false)
   })
 })
 

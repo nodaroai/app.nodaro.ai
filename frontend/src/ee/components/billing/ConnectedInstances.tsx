@@ -4,6 +4,7 @@ import { getAuthHeaders } from "@/lib/api"
 import { tx, useT } from "@/lib/i18n"
 import { sectionCardSpaced, MONO_FONT, PINK } from "./billing-styles"
 import { formatDate, formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Community cloud-connect containment surface (Phase 4a): the user's
@@ -84,7 +85,7 @@ function InstanceRow({ inst, onChanged }: { inst: ConnectedInstance; onChanged: 
         if (!res.ok) throw new Error(tx("billing.saveCapFailed"))
         lastSavedRef.current = cap
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : tx("billing.saveCapFailed"))
+        toast.error(err instanceof Error ? err.message : tx("billing.saveCapFailed"), ...walletOfferToastArgs(err))
       }
     }, 900)
     return () => {
@@ -104,7 +105,7 @@ function InstanceRow({ inst, onChanged }: { inst: ConnectedInstance; onChanged: 
       toast.success(tx("billing.instanceDisconnected"))
       onChanged()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("integ.toastDisconnectFailed"))
+      toast.error(err instanceof Error ? err.message : tx("integ.toastDisconnectFailed"), ...walletOfferToastArgs(err))
     } finally {
       setRevoking(false)
     }

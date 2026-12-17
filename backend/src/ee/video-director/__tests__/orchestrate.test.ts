@@ -25,6 +25,7 @@ vi.mock("@/services/shot-sequence/baker.js", () => ({
 }))
 
 import { runVideoDirector } from "../orchestrate.js"
+import { creditsHintOf } from "../../../lib/safety-block.js"
 import {
   AUDIO_URL,
   VIDEO_URL,
@@ -108,6 +109,16 @@ describe("runVideoDirector", () => {
 
     await expect(runVideoDirector(BASE_OPTS, deps)).rejects.toThrow(/render/)
   })
+
+  it.each(["createSpeechJob", "createRenderJob"] as const)(
+    "(d2) a %s refusal's credits hint survives the step's wrap (its cause), so the worker still reads it",
+    async (step) => {
+      const hint = { kind: "credits", code: "external_wallet_denied", reason: "daily_cap" }
+      const deps = buildDeps({ [step]: vi.fn().mockRejectedValue(Object.assign(new Error("refused (402)"), { failureHint: hint })) })
+      const err = await runVideoDirector(BASE_OPTS, deps).catch((e: unknown) => e)
+      expect(creditsHintOf(err)).toEqual(hint)
+    },
+  )
 
   it("(e) surfaces a 'resolve'-prefixed error when the bake throws (SceneOverlapError) — the credit-leak-backstop seam", async () => {
     // A genuine cross-scene cue interleave makes bakeShotSequence throw SceneOverlapError.

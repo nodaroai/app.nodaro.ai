@@ -2,7 +2,11 @@ import { useEffect, useMemo, useState } from "react"
 import { STYLE_PRESETS } from "@nodaro/prompts/presets"
 import { pipelinesApi } from "@/lib/pipelines-api"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
 
 /**
  * Phase 3 — "Nodaro Cinema" Composer Spec (design anchor).
@@ -64,7 +68,7 @@ const LABEL =
 export function ComposerSpec({ pipelineId }: { pipelineId: string }) {
   const t = useT()
   const [scenes, setScenes] = useState<SceneEntity[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const [activeShot, setActiveShot] = useState(0)
 
   useEffect(() => {
@@ -75,12 +79,12 @@ export function ComposerSpec({ pipelineId }: { pipelineId: string }) {
         if (!cancelled) setScenes(rows as unknown as SceneEntity[])
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : tx("pipe.cinemaFailedLoadShots"))
+        if (!cancelled) setError(withWalletNote(e, e instanceof Error ? e.message : tx("pipe.cinemaFailedLoadShots")))
       })
     return () => {
       cancelled = true
     }
-  }, [pipelineId])
+  }, [pipelineId, withWalletNote])
 
   // Flatten every scene's shots into one ordered shot list (the filmstrip).
   const shots = useMemo(() => {
@@ -95,7 +99,14 @@ export function ComposerSpec({ pipelineId }: { pipelineId: string }) {
     return out
   }, [scenes])
 
-  if (error) return <p className="p-4 text-sm text-red-400">{error}</p>
+  if (error) {
+    return (
+      <>
+        <p className="p-4 text-sm text-red-400">{error}</p>
+        <WalletRefusalNote refusal={walletRefusalFor(error)} className="px-4 pb-4" />
+      </>
+    )
+  }
   if (!scenes) return <p className="p-4 text-sm text-muted-foreground">{t("pipe.cinemaLoadingComposer")}</p>
   if (shots.length === 0) {
     return (
@@ -156,6 +167,8 @@ function ComposerPanel({
   const [motionLevel, setMotionLevel] = useState<MotionLevel>("Medium Velocity")
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  // A deployment's external wallet that declined a call: its reason and step under the note, which reads as before.
+  const [noteRefusal, setNoteRefusal] = useState<ExternalWalletRefusal | undefined>(undefined)
 
   const stems = [
     ...(scene.cast_keys ?? []).map((k) => ({ k, kind: "cast" as const })),
@@ -171,6 +184,7 @@ function ComposerPanel({
     if (!shot.shot_id || busy) return
     setBusy(true)
     setNote(null)
+    setNoteRefusal(undefined)
     try {
       await pipelinesApi.editShot(pipelineId, sceneId, shot.shot_id, {
         visual_keyframe_prompt: framing.trim() ? framing : undefined,
@@ -181,6 +195,7 @@ function ComposerPanel({
       window.setTimeout(() => setNote(null), 1500)
     } catch (e) {
       setNote(e instanceof Error ? e.message : tx("editor.saveFailed"))
+      setNoteRefusal(walletRefusalOf(e))
     } finally {
       setBusy(false)
     }
@@ -189,6 +204,7 @@ function ComposerPanel({
   const generate = async () => {
     if (!shot.shot_id || busy) return
     setBusy(true)
+    setNoteRefusal(undefined)
     setNote(tx("pipe.cinemaRerollingKeyframe"))
     try {
       await pipelinesApi.regenerateKeyframe(pipelineId, sceneId, shot.shot_id)
@@ -196,6 +212,7 @@ function ComposerPanel({
       window.setTimeout(() => setNote(null), 1500)
     } catch (e) {
       setNote(e instanceof Error ? e.message : tx("pipe.cinemaGenerateFailed"))
+      setNoteRefusal(walletRefusalOf(e))
     } finally {
       setBusy(false)
     }
@@ -365,6 +382,7 @@ function ComposerPanel({
           <div className="font-mono text-[11px] text-foreground">
             {note ?? t("pipe.cinemaReady4k")}
           </div>
+          {note && <WalletRefusalNote refusal={noteRefusal} className="mt-1" />}
         </div>
         <button
           type="button"

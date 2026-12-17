@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { authorizeExternalReservation, externalWalletActive } from "../billing/external-wallet.js"
 import { mapReserveError, type MappedReserveError } from "../../lib/reserve-errors.js"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { blockedReservationRefusal } from "../../lib/access-blocks.js"
 // Track A: the step-8 enforcement flip. False on any deployment with no
 // `billing.payerAccount`, and false until the overlay sets
@@ -219,6 +220,8 @@ export type ReservePipelineResult =
       ok: false
       reason: "insufficient_credits" | "rpc_error" | MappedReserveError["code"]
       detail?: string
+      /** `external_wallet_denied`: what the deployment's wallet said (its reason and offer), when it did. */
+      walletRefusal?: ExternalWalletRefusal
     }
 
 /**
@@ -299,7 +302,12 @@ export async function reservePipelineCredits(
     try { await authorizeExternalReservation(usageLogId, args.userId) }
     catch (error) {
       const mapped = mapReserveError(error)
-      return { ok: false, reason: mapped?.code ?? "rpc_error", detail: mapped?.message ?? "Shared wallet authorization failed" }
+      return {
+        ok: false,
+        reason: mapped?.code ?? "rpc_error",
+        detail: mapped?.message ?? "Shared wallet authorization failed",
+        ...(mapped?.walletRefusal ? { walletRefusal: mapped.walletRefusal } : {}),
+      }
     }
   }
   // Reserve succeeded — balance dropped; auto-recharge check (fire-and-

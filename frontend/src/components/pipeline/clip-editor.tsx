@@ -2,6 +2,9 @@ import { useEffect, useState } from "react"
 import { PIPELINE_PINNABLE_IMAGE_MODELS, PIPELINE_PINNABLE_VIDEO_MODELS } from "@nodaro/shared/pipeline"
 import { pipelinesApi } from "@/lib/pipelines-api"
 import { useT, tx } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * Phase 3 — selected-clip editor. When a clip is opened in the main screen,
@@ -50,6 +53,8 @@ export function ClipEditor({
   const [videoModel, setVideoModel] = useState("")
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  // A deployment's external wallet that declined the re-animate: its reason and step under the note, which reads as before.
+  const [noteRefusal, setNoteRefusal] = useState<ExternalWalletRefusal | undefined>(undefined)
 
   useEffect(() => {
     let cancelled = false
@@ -82,6 +87,7 @@ export function ClipEditor({
   const regenerate = async () => {
     if (!shotId || busy) return
     setBusy(true)
+    setNoteRefusal(undefined)
     setNote(tx("pipe.cinemaSavingReanimating"))
     try {
       await pipelinesApi.editShot(pipelineId, sceneId, shotId, {
@@ -96,6 +102,7 @@ export function ClipEditor({
       window.setTimeout(() => setNote(null), 2000)
     } catch (e) {
       setNote(e instanceof Error ? e.message : tx("pipe.cinemaRegenerateFailed"))
+      setNoteRefusal(walletRefusalOf(e))
     } finally {
       setBusy(false)
     }
@@ -115,6 +122,7 @@ export function ClipEditor({
         </span>
         {note && <span className="font-mono text-[11px] text-[#ff0073]">{note}</span>}
       </div>
+      {note && <WalletRefusalNote refusal={noteRefusal} className="mb-2" />}
 
       <label className="block">
         <span className={LABEL}>{t("pipe.cinemaKeyframePrompt")}</span>

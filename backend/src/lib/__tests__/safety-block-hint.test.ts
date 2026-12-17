@@ -44,9 +44,9 @@ import {
 
 describe("policyBlockHint", () => {
   it("builds the wire shape the frontend, MCP and SDK mirrors expect", () => {
-    expect(policyBlockHint("sai-moderation", "This request was blocked.", "request")).toEqual({
+    expect(policyBlockHint("example-moderation", "This request was blocked.", "request")).toEqual({
       kind: "policy-block",
-      policyId: "sai-moderation",
+      policyId: "example-moderation",
       reason: "This request was blocked.",
       hookPoint: "request",
     })
@@ -61,7 +61,7 @@ describe("policyBlockHint", () => {
 
 describe("ErrorHint is a discriminated union on `kind`", () => {
   const safety: ErrorHint = errorHintFor({ class: "safety", maxAttempts: 2, fallback: "m" }, true)
-  const policy: ErrorHint = policyBlockHint("sai-moderation", "blocked", "result")
+  const policy: ErrorHint = policyBlockHint("example-moderation", "blocked", "result")
 
   it("narrows to the safety arm — suggestedProvider stays reachable", () => {
     if (safety.kind !== "safety-block") throw new Error("expected the safety arm")
@@ -76,7 +76,7 @@ describe("ErrorHint is a discriminated union on `kind`", () => {
     if (policy.kind !== "policy-block") throw new Error("expected the policy arm")
     const policyId: string = policy.policyId
     const hookPoint: "request" | "result" = policy.hookPoint
-    expect([policyId, hookPoint]).toEqual(["sai-moderation", "result"])
+    expect([policyId, hookPoint]).toEqual(["example-moderation", "result"])
   })
 
   it("is closed — a new arm cannot be added without every reader learning it", () => {
@@ -103,7 +103,7 @@ describe("ErrorHint is a discriminated union on `kind`", () => {
       }
     }
     expect(describeHint(safety)).toBe("provider:safety")
-    expect(describeHint(policy)).toBe("nodaro:sai-moderation")
+    expect(describeHint(policy)).toBe("nodaro:example-moderation")
     expect(describeHint({ kind: "credits", code: "insufficient_credits" })).toBe("credits:insufficient_credits")
     expect(describeHint(inputRefusedHint())).toBe("input:input_video")
     expect(describeHint({ kind: "queue-timeout", reason: "timeout", waitedMinutes: 120 })).toBe("queue:timeout:120")
@@ -164,6 +164,26 @@ describe("creditsHintOf — a handler's credits refusal, read off the thrown err
     ["a null hint", null],
   ])("ignores a malformed hint: %s", (_label, failureHint) => {
     expect(creditsHintOf(refused(failureHint))).toBeNull()
+  })
+
+  it("a deployment wallet's decline keeps its reason and offer, read again by the shared rules", () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    expect(creditsHintOf(refused({ kind: "credits", code: "external_wallet_denied", ...refusal, detail: "internal" })))
+      .toEqual({ kind: "credits", code: "external_wallet_denied", ...refusal })
+    // An offer only beside a safe link; a reason on its own.
+    expect(creditsHintOf(refused({ kind: "credits", code: "external_wallet_denied", reason: "payg_cap", offer: "upgrade", actionUrl: "http://wallet.example.test/plans" })))
+      .toEqual({ kind: "credits", code: "external_wallet_denied", reason: "payg_cap" })
+  })
+
+  it.each(["constructor", "__proto__", "toString"])("a wallet reason or offer named %s is no value: the hint is exactly kind and code", (name) => {
+    const hint = creditsHintOf(refused({ kind: "credits", code: "external_wallet_denied", reason: name, offer: name, actionUrl: "https://wallet.example.test/x" }))
+    expect(hint).toEqual({ kind: "credits", code: "external_wallet_denied" })
+    expect(Object.keys(hint ?? {})).toEqual(["kind", "code"])
+  })
+
+  it("the wallet's fields ride only with its own code: any other credits refusal stays exactly kind and code", () => {
+    const hint = creditsHintOf(refused({ kind: "credits", code: "insufficient_credits", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/x" }))
+    expect(Object.keys(hint ?? {})).toEqual(["kind", "code"])
   })
 
   it("is null for errors without a hint, and for non-errors", () => {

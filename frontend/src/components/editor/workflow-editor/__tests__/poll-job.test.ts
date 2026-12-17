@@ -71,6 +71,8 @@ import { pollJobToCompletion, pollJobWithNodeUpdate, pollImageRefineToNode } fro
 import type { ExecutionContext } from "../types"
 import { sunoSeparateHandleUrl } from "@nodaro/shared/models"
 import { sunoSeparateRunOutputFields } from "@/lib/named-run-outputs"
+import { tx } from "@/lib/i18n"
+import { localizeJobLabel } from "../job-label"
 
 function makeCtx(overrides: Partial<ExecutionContext> = {}): ExecutionContext {
   return {
@@ -782,7 +784,7 @@ describe("pollJobWithNodeUpdate — the job-policy hold and block", () => {
     mockGetJobStatusLean.mockResolvedValue({
       status: "failed",
       error_message: "Blocked by content policy",
-      error_hint: { kind: "policy-block", policyId: "sai", reason: "Blocked by content policy", hookPoint: "result" },
+      error_hint: { kind: "policy-block", policyId: "example-policy", reason: "Blocked by content policy", hookPoint: "result" },
     })
     mockNodes.push({ id: "n1", data: {} })
 
@@ -797,7 +799,7 @@ describe("pollJobWithNodeUpdate — the job-policy hold and block", () => {
       .map((c) => c[1])
       .find((patch) => patch.executionStatus === "failed")
     expect(failed).toBeDefined()
-    expect(failed!.errorHint).toEqual({ kind: "policy-block", policyId: "sai", reason: "Blocked by content policy", hookPoint: "result" })
+    expect(failed!.errorHint).toEqual({ kind: "policy-block", policyId: "example-policy", reason: "Blocked by content policy", hookPoint: "result" })
     expect("jobAwaitingReview" in failed!).toBe(true)
     expect(failed!.jobAwaitingReview).toBeUndefined()
   })
@@ -1071,7 +1073,7 @@ describe("pollImageRefineToNode — the job-policy hold and block", () => {
     mockGetJobStatusLean.mockResolvedValue({
       status: "failed",
       error_message: "Blocked by content policy",
-      error_hint: { kind: "policy-block", policyId: "sai", reason: "Blocked by content policy", hookPoint: "result" },
+      error_hint: { kind: "policy-block", policyId: "example-policy", reason: "Blocked by content policy", hookPoint: "result" },
     })
     mockNodes.push({ id: "n1", data: { jobAwaitingReview: true } })
 
@@ -1082,7 +1084,7 @@ describe("pollImageRefineToNode — the job-policy hold and block", () => {
     await expect(promise).rejects.toThrow("Blocked by content policy")
 
     const data = mockNodes.find((n) => n.id === "n1")!.data
-    expect(data.errorHint).toEqual({ kind: "policy-block", policyId: "sai", reason: "Blocked by content policy", hookPoint: "result" })
+    expect(data.errorHint).toEqual({ kind: "policy-block", policyId: "example-policy", reason: "Blocked by content policy", hookPoint: "result" })
     expect(data.jobAwaitingReview).toBeUndefined()
   })
 
@@ -1150,7 +1152,7 @@ describe("pollImageRefineToNode — the job-policy hold and block", () => {
 describe("a failed job's sentence travels with the provider's words", () => {
   const SENTENCE = "The model declined one of your pictures."
   const WORDS = "Request blocked: The uploaded image may contain protected or restricted IP content."
-  const HINT = { kind: "policy-block", policyId: "sai", reason: "Blocked by content policy", hookPoint: "result" }
+  const HINT = { kind: "policy-block", policyId: "example-policy", reason: "Blocked by content policy", hookPoint: "result" }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -1256,5 +1258,83 @@ describe("a failed job's sentence travels with the provider's words", () => {
     await vi.advanceTimersByTimeAsync(2000)
 
     await expect(promise).rejects.toMatchObject({ message: SENTENCE, errorDetail: WORDS, errorHint: HINT })
+  })
+})
+
+describe("a job a deployment's wallet declined a step of (its credits hint)", () => {
+  const SENTENCE = "The shared wallet could not authorize this generation."
+  const OFFERING = { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    mockNodes.length = 0
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const failedPatch = () => mockUpdateNodeData.mock.calls.map((c) => c[1]).find((patch) => patch.executionStatus === "failed")
+  const failureToast = () => mockToastError.mock.calls.find((c) => c[0] === tx("nodeRun.failed", { label: localizeJobLabel("Video") }))
+
+  const polls = [
+    ["pollJobWithNodeUpdate", () => pollJobWithNodeUpdate("n1", vi.fn().mockResolvedValue({ jobId: "j1" }), "generatedVideoUrl", "Video", makeCtx())],
+    ["pollImageRefineToNode", () => pollImageRefineToNode("n1", vi.fn().mockResolvedValue({ jobId: "j1" }), "Video")],
+  ] as const
+
+  async function failWith(start: () => Promise<string>, job: Record<string, unknown>): Promise<unknown> {
+    mockGetJobStatusLean.mockResolvedValue({ status: "failed", error_message: SENTENCE, ...job })
+    mockNodes.push({ id: "n1", data: {} })
+    const settled = start().then(() => undefined, (e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(2000)
+    return settled
+  }
+
+  it.each(polls)("%s: the node keeps the job's sentence and holds what the wallet said for its strip, the toast says the reason after that sentence and offers its step, the error keeps the hint", async (_name, start) => {
+    const err = await failWith(start, { error_hint: OFFERING })
+    const reason = tx("apiErr.reason.walletDailyCap")
+    expect(err).toMatchObject({ message: SENTENCE, errorHint: OFFERING })
+    expect(failedPatch()).toMatchObject({ errorMessage: SENTENCE, errorHint: OFFERING, walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" } })
+    const [, options] = failureToast() as [string, { description?: string; action?: { label: string } }]
+    expect(options.description).toBe(`${SENTENCE} ${reason}`)
+    expect(options.action?.label).toBe(tx("apiErr.walletOffer.upgrade"))
+  })
+
+  it.each(polls)("%s: a decline that says nothing reads and toasts exactly as before", async (_name, start) => {
+    const bare = { kind: "credits", code: "external_wallet_denied" }
+    const err = await failWith(start, { error_hint: bare })
+    expect(err).toMatchObject({ message: SENTENCE, errorHint: bare })
+    expect(failedPatch()).toMatchObject({ errorMessage: SENTENCE })
+    expect(failedPatch()).not.toHaveProperty("walletRefusal")
+    expect(failureToast()).toEqual([tx("nodeRun.failed", { label: localizeJobLabel("Video") }), { description: SENTENCE }])
+  })
+
+  // A start the API refused (throwApiError: the message of a decline that says nothing, the refusal beside it).
+  const refusedStart = (walletRefusal?: Record<string, string>) =>
+    Object.assign(new Error(SENTENCE), { code: "external_wallet_denied" }, walletRefusal ? { walletRefusal } : {})
+
+  async function startRefusedWith(err: Error): Promise<void> {
+    mockNodes.push({ id: "n1", data: {} })
+    const settled = pollJobWithNodeUpdate("n1", vi.fn().mockRejectedValue(err), "generatedVideoUrl", "Video", makeCtx()).then(() => undefined, () => undefined)
+    await vi.advanceTimersByTimeAsync(100)
+    await settled
+  }
+
+  it("a start it declined saying why: the node is written as for a decline that says nothing, plus what the wallet said, and the toast says the reason after its sentence", async () => {
+    await startRefusedWith(refusedStart())
+    const bare = failedPatch()
+    const bareToast = mockToastError.mock.calls[0]
+    vi.clearAllMocks()
+    await startRefusedWith(refusedStart({ reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" }))
+    const { walletRefusal, ...rest } = failedPatch() as Record<string, unknown>
+    expect(rest).toEqual(bare)
+    expect(walletRefusal).toEqual({ reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" })
+    expect(bare).not.toHaveProperty("errorMessage")
+    const [title, options] = mockToastError.mock.calls[0] as [string, { description?: string; action?: { label: string } }]
+    expect(title).toBe(bareToast![0])
+    expect(bareToast![1]).toEqual({ description: SENTENCE })
+    expect(options.description).toBe(`${SENTENCE} ${tx("apiErr.reason.walletNotInPlan")}`)
+    expect(options.action?.label).toBe(tx("apiErr.walletOffer.upgrade"))
   })
 })
