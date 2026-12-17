@@ -1,3 +1,4 @@
+import { midiRefusal } from "../lib/suno-midi.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { isAllowedSocialVideoUrl, safeUrlSchema } from "../lib/url-validator.js"
@@ -122,8 +123,9 @@ function checkMax(generate = false) {
 }
 
 const sunoGenerateBody = z.object({
+  midiUrl: z.string().url().optional(),
   maxMode: z.boolean().optional(),
-  prompt: z.string().min(1).max(SUNO_HARD_CEILING),
+  prompt: z.string().max(SUNO_HARD_CEILING).default(""),
   userPrompt: z.string().max(SUNO_HARD_CEILING).optional(),
   model: sunoModelEnum,
   lyrics: z.string().max(SUNO_HARD_CEILING).optional(),
@@ -142,7 +144,7 @@ const sunoGenerateBody = z.object({
   personaId: z.string().min(1).max(200).optional(),
   personaModel: personaModelEnum.optional(),
   userId: z.string().uuid().optional(),
-}).superRefine(checkMax(true))
+}).superRefine(checkMax(true)).refine((b) => !!b.prompt || !!b.midiUrl, { path: ["prompt"], message: "Provide a prompt or a MIDI reference." })
 
 const sunoCoverBody = z.object({
   maxMode: z.boolean().optional(),
@@ -480,6 +482,8 @@ export async function sunoRoutes(app: FastifyInstance) {
         })
       }
 
+      const refusal = await midiRefusal(parsed.data)
+      if (refusal) return reply.status(400).send({ error: { code: "suno_midi", message: refusal } })
       const mcpClient = extractMcpClient(req.body)
 
       const { data: job, error } = await insertJob(req, {
@@ -502,6 +506,7 @@ export async function sunoRoutes(app: FastifyInstance) {
       const usageLogId = reservation?.usageLogId
 
       await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("suno-generate", {
+        ...(parsed.data.midiUrl ? { midiUrl: parsed.data.midiUrl } : {}),
         ...(parsed.data.maxMode ? { maxMode: true } : {}),
         jobId: job.id,
         prompt,

@@ -1,7 +1,7 @@
 ---
 node_type: generate-music
-generated_at: 2026-12-17T14:01:16.989Z
-generated_from: cb9b3ec0db
+generated_at: 2026-12-17T14:07:15.251Z
+generated_from: 3b1e03cdf7
 ---
 
 # generate-music
@@ -66,6 +66,7 @@ generated_from: cb9b3ec0db
 - `presetId`
 - `model`
 - `max_mode`
+- `midi_url`
 - `duration`
 - `instrumental`
 - `lyrics`

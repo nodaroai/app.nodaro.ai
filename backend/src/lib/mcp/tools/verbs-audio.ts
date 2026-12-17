@@ -187,6 +187,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
             `Default ${DEFAULT_SUNO_CATALOG_ID}. suno-v5-5 aliases suno-v5_5. MiniMax needs reference audio.`,
           ),
         max_mode: z.boolean().optional().describe("Suno Custom only. Costs extra."),
+        midi_url: z.string().url().optional().describe("Suno Simple MIDI reference."),
         duration: z.number().min(1).max(30).optional(),
         instrumental: z.boolean().optional(),
         lyrics: z.string().max(2000).optional().describe(
@@ -305,6 +306,9 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       // MiniMax goes through /v1/generate-music. Dispatch by catalog id.
       const sunoVersion = SUNO_VERSION_BY_CATALOG_ID.get(modelId)
       const isSuno = sunoVersion !== undefined
+      if (args.midi_url && !isSuno) {
+        return { isError: true, content: [{ type: "text" as const, text: "MIDI requires Suno V6.1, V6.1 Wild or V6 Wild." }] }
+      }
       if (args.max_mode && !isSuno) {
         return { isError: true, content: [{ type: "text" as const, text: "Max Mode needs a Suno V6 or V6.1 model." }] }
       }
@@ -363,6 +367,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         ? {
             prompt,
             model: sunoVersion,
+            ...(args.midi_url ? { midiUrl: args.midi_url } : {}),
             ...(args.max_mode ? { maxMode: true } : {}),
             instrumental,
             ...(sunoCustom
@@ -2881,7 +2886,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       // (generate_music's 2000 cap above is deliberate and stays: it is the
       // tighter of its two downstream routes.)
       inputSchema: {
-        prompt: z.string().min(1).max(SUNO_TEXT_MAX).describe("Song description or inspiration prompt."),
+        prompt: z.string().max(SUNO_TEXT_MAX).optional(),
+        midi_url: z.string().url().optional().describe("Simple mode, V6.1 or V6 Wild. One .mid/.midi up to 256 KB."),
         max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
         model: z.enum(SUNO_MODELS).optional().describe(SUNO_MODEL_HELP),
         style: z.string().max(500).optional().describe("Musical style tags (e.g. 'lo-fi hip-hop, melancholy, piano')."),
@@ -2905,7 +2911,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     },
     async (args) => {
       const payload: Record<string, unknown> = {
-        prompt: args.prompt,
+        prompt: args.prompt ?? "",
+        ...(args.midi_url ? { midiUrl: args.midi_url } : {}),
         ...(args.max_mode ? { maxMode: true } : {}),
         model: args.model ?? DEFAULT_SUNO_MODEL,
         ...(args.style ? { style: args.style } : {}),
@@ -2922,7 +2929,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         mcp_client: session.clientName,
         userId: session.userId,
       }
-      return dispatchJob(fastify, session, { url: "/v1/suno/generate", payload, label: "Suno generate", widgetKind: "audio", widgetData: { prompt: args.prompt.slice(0, 80), model: args.model ?? DEFAULT_SUNO_MODEL } })
+      return dispatchJob(fastify, session, { url: "/v1/suno/generate", payload, label: "Suno generate", widgetKind: "audio", widgetData: { prompt: args.prompt?.slice(0, 80) ?? "MIDI", model: args.model ?? DEFAULT_SUNO_MODEL } })
     },
   )
 

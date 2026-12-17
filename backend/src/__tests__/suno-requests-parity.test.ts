@@ -80,7 +80,7 @@ vi.mock("@/providers/kie/suno-client.js", async (importOriginal) => {
     sunoReplaceSection: call("sunoReplaceSection"),
     sunoCover: call("sunoCover"),
     sunoExtend: call("sunoExtend"),
-    sunoAddInstrumental: call("sunoAddInstrumental"),
+    sunoMidi: call("sunoMidi"), sunoAddInstrumental: call("sunoAddInstrumental"),
     sunoAddVocals: call("sunoAddVocals"),
     sunoUploadExtend: call("sunoUploadExtend"),
   }
@@ -91,7 +91,7 @@ vi.mock("@/providers/kie/suno-market.js", async (importOriginal) => {
     h.client.push({ fn, params: JSON.parse(JSON.stringify(params)), egressId: opts?.modelKey })
     throw new Error("suno-parity: stop after the client call")
   }
-  return { ...orig, sunoAddInstrumental: call("sunoAddInstrumental"), sunoAddVocals: call("sunoAddVocals"), sunoMashup: call("sunoMashup") }
+  return { ...orig, sunoMidi: call("sunoMidi"), sunoAddInstrumental: call("sunoAddInstrumental"), sunoAddVocals: call("sunoAddVocals"), sunoMashup: call("sunoMashup") }
 })
 // A mashup's songs, as our records describe them: neither sings, so nothing is
 // read from the provider or transcribed and the run sings nothing.
@@ -118,6 +118,13 @@ import type { ResolvedInputs, SimpleNode } from "../services/workflow-engine/typ
 import { sunoHandlers } from "../workers/handlers/suno.js"
 import { statedPrices } from "../ee/billing/stated-prices.js"
 import { SUNO_REQUESTS_BEFORE_VERSION_ROWS } from "./fixtures/suno-requests.js"
+
+vi.mock("@/lib/safe-fetch-bytes.js", async (original) => ({
+  ...(await original<typeof import("../lib/safe-fetch-bytes.js")>()),
+  safeFetchBytes: async (url: string) => url.endsWith("good.mid")
+    ? Buffer.from("4d546864000000060000000100604d54726b0000000400ff2f00", "hex")
+    : Buffer.from("not MIDI"),
+}))
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const AUDIO = "https://cdn.example.com/track.mp3"
@@ -266,6 +273,31 @@ describe.each(["V6_1", "V6_1_WILD"])("Suno %s", (version) => {
     for (const client of [route.client, workflow.client]) {
       expect(client).toMatchObject({ params: { model: version }, egressId: key })
     }
+  })
+})
+
+describe("Suno MIDI", () => {
+  const midiUrl = "https://cdn.example.com/good.mid"
+  it.each(["V6_1", "V6_1_WILD", "V6_WILD"])("keeps %s and its standard price on both paths", async (version) => {
+    const c = { op: "suno-generate", version }
+    const route = await routeCase(c, { midiUrl, prompt: "" })
+    const workflow = await workflowCase(c, { midiUrl, prompt: "" })
+    const id = "suno-" + version.toLowerCase()
+    expect(route).toMatchObject({ status: 200, check: id, debit: id, debitCharged: 33 })
+    expect(workflow.modelIdentifier).toBe(id)
+    for (const client of [route.client, workflow.client]) {
+      expect(client).toMatchObject({ fn: "sunoMidi", params: { model: version, midiUrl }, egressId: id })
+    }
+  })
+  it.each([
+    { model: "V6", midiUrl },
+    { model: "V6_1", midiUrl, customMode: true },
+    { model: "V6_1", midiUrl: "https://cdn.example.com/bad.mid" },
+  ])("refuses invalid MIDI before a reservation", async (input) => {
+    const route = await routeCase({ op: "suno-generate", version: input.model }, input)
+    expect(route.status).toBe(400)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
   })
 })
 

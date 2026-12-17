@@ -34,7 +34,7 @@ import { providerKindForSuno, providerKindForSunoMarket } from "../../lib/reconc
 import { cloudTaskId, maybeSunoCloudOutput, shouldRunSunoOnCloud, type SunoProviderUsed } from "./suno-cloud.js"
 import { handleSunoSeparate } from "./suno-separate.js"
 import {
-  SUNO_MASHUP_PROVIDER_COST_USD, SunoCoverByIdRefusedError, sunoAddInstrumental, sunoAddVocals, sunoConvertWavStem, sunoCoverById, sunoMashup,
+  SUNO_MASHUP_PROVIDER_COST_USD, SunoCoverByIdRefusedError, sunoMidi, sunoAddInstrumental, sunoAddVocals, sunoConvertWavStem, sunoCoverById, sunoMashup,
 } from "../../providers/kie/suno-market.js"
 import { sunoMashupTextProblem, type SunoMashupRun } from "../../providers/kie/suno-mashup.js"
 import { mashupSourcesFromRecords } from "../../lib/suno-mashup-sources.js"
@@ -233,6 +233,7 @@ async function admitRelayedSource(job: Job, ctx: JobContext, uploadUrl: string):
 }
 
 const handleSunoGenerate: HandlerFn = async function handleSunoGenerate(job, ctx) {
+  const { midiUrl } = job.data as { midiUrl?: string }
   const maxMode = (job.data as { maxMode?: boolean }).maxMode === true
   const { prompt, model, lyrics, style, title, negativeStyle, vocalGender, styleWeight, weirdnessConstraint, audioWeight, customMode, instrumental, duration, personaId, personaModel } = job.data as {
     jobId: string; prompt: string; model?: SunoModel; lyrics?: string; style?: string; title?: string
@@ -250,12 +251,15 @@ const handleSunoGenerate: HandlerFn = async function handleSunoGenerate(job, ctx
   const _prompt = _ap.prompt
   const _negativeStyle = _ap.negativePrompt || undefined
   const _vocalGender = _ap.vocalGender
-  const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForSuno())
+  const onTaskCreated = makeOnTaskCreated(ctx.jobId, midiUrl ? providerKindForSunoMarket() : providerKindForSuno())
   const result = await withProgressRamp(
     job,
     ctx.jobId,
     { start: 5, cap: 45 },
-    () => sunoGenerate({ ...(maxMode ? { maxMode: true } : {}), prompt: _prompt, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, styleWeight, weirdnessConstraint, audioWeight, customMode, instrumental, duration, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-generate", maxMode) }),
+    () => midiUrl
+      ? sunoMidi({ midiUrl, model, prompt: _prompt, style, lyrics, negativeStyle: _negativeStyle, instrumental, customMode, maxMode },
+          { onTaskCreated, modelKey: sunoCreditType(model, "suno-generate") })
+      : sunoGenerate({ ...(maxMode ? { maxMode: true } : {}), prompt: _prompt, model, lyrics, style, title, negativeStyle: _negativeStyle, vocalGender: _vocalGender, styleWeight, weirdnessConstraint, audioWeight, customMode, instrumental, duration, personaId, personaModel }, { onTaskCreated, modelKey: sunoCreditType(model, "suno-generate", maxMode) }),
   )
   await finalizeSunoJob(job, ctx, result, "Suno returned no tracks", "kie")
 }

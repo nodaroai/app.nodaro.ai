@@ -55,7 +55,7 @@ const isVisualPicker = (s: string) => VISUAL_PARAMETER_PICKER_NODE_TYPES.has(s)
 const ACCEPTS_PROMPT      = (t: string) => isValidSunoGenerateConnection("prompt",      t, isVisualPicker)
 const ACCEPTS_AUDIO_STYLE = (t: string) => isValidSunoGenerateConnection("audio-style", t, isVisualPicker)
 const ACCEPTS_VOICE       = (t: string) => isValidSunoGenerateConnection("voice",       t, isVisualPicker)
-// All four field-* pips are text-only, so they share one predicate.
+// All five field-* pips are text-only, so they share one predicate.
 const ACCEPTS_FIELD       = (t: string) => isValidSunoGenerateConnection("field-style", t, isVisualPicker)
 
 function SunoGenerateNodeComponent({ id, data, selected }: NodeProps) {
@@ -67,7 +67,7 @@ function SunoGenerateNodeComponent({ id, data, selected }: NodeProps) {
   const edges = useWorkflowStore((s) => s.edges)
   const updateNodeInternals = useUpdateNodeInternals()
 
-  // The 4 secondary field pips (style/lyrics/title/negativeStyle) stay hidden
+  // The secondary field pips stay hidden
   // behind the `Advanced ▾` toggle so the default node is prompt-only. We
   // auto-reveal them when there's already a reason to: a secondary field has
   // content, OR a field-* pip is wired. `data.advancedOpen` is the explicit
@@ -113,8 +113,9 @@ function SunoGenerateNodeComponent({ id, data, selected }: NodeProps) {
       { id: "field-lyrics",        label: "Lyrics",   accept: ACCEPTS_FIELD },
       { id: "field-title",         label: "Title",    accept: ACCEPTS_FIELD },
       { id: "field-negativeStyle", label: "Negative style", accept: ACCEPTS_FIELD },
+      { id: "field-midiUrl", label: t("audiocfg.midiLink"), accept: ACCEPTS_FIELD },
     ],
-    [],
+    [t],
   )
 
   const status = nodeData.executionStatus ?? "idle"
@@ -155,7 +156,7 @@ function SunoGenerateNodeComponent({ id, data, selected }: NodeProps) {
       credits={credits}
       selected={selected}
       isRunning={status === "running"}
-      minHeight={advancedOpen ? 248 : 140}
+      minHeight={advancedOpen ? 280 : 140}
       hideHeader
       topToolbarContent={
         <NodeQuickStrip nodeId={id} credits={credits} isRunning={status === "running"}>
@@ -200,10 +201,11 @@ function SunoGenerateNodeComponent({ id, data, selected }: NodeProps) {
         ...(advancedOpen || isFieldWired("field-lyrics")        ? [{ id: "field-lyrics",        type: "target" as const, position: Position.Left, customStyle: { top: 'calc(100% - 152px)', left: '-29px' }, external: true }] : []),
         ...(advancedOpen || isFieldWired("field-title")         ? [{ id: "field-title",         type: "target" as const, position: Position.Left, customStyle: { top: 'calc(100% - 184px)', left: '-29px' }, external: true }] : []),
         ...(advancedOpen || isFieldWired("field-negativeStyle") ? [{ id: "field-negativeStyle", type: "target" as const, position: Position.Left, customStyle: { top: 'calc(100% - 216px)', left: '-29px' }, external: true }] : []),
+        ...(advancedOpen || isFieldWired("field-midiUrl") ? [{ id: "field-midiUrl", type: "target" as const, position: Position.Left, customStyle: { top: 'calc(100% - 248px)', left: '-29px' }, external: true }] : []),
         { id: "audio",       type: "source", position: Position.Right, customStyle: { top: '24px',              right: '-29px' }, external: true },
       ]}
     >
-      <div className="flex flex-col gap-2 p-3" style={{ minHeight: advancedOpen ? 248 : 140 }}>
+      <div className="flex flex-col gap-2 p-3" style={{ minHeight: advancedOpen ? 280 : 140 }}>
         {status === "running" && !activeUrl && (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 min-h-[96px] rounded-md bg-muted/30">
             <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />

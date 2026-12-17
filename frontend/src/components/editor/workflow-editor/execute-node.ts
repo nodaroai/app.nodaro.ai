@@ -89,6 +89,7 @@ import {
   getDialogueCapabilities,
   TASK_CHAINED_EDIT_PROVIDERS,
   SUNO_MASHUP_LYRICS_MAX,
+  sunoMidiProblem,
   sunoMashupVocalsOf,
   sunoMashupVocalsRefusal,
   sunoMashupLinesPerTurnOf,
@@ -4791,6 +4792,11 @@ function executeNodeCore(
     } catch {
       toast.error(nodeRunError(d.label, "nodeRun.noPromptFound"));
       return Promise.reject(new Error("No prompt"));
+    }
+    const midiProblem = sunoMidiProblem(result);
+    if (midiProblem) {
+      toast.error(midiProblem);
+      return Promise.reject(new Error(midiProblem));
     }
     setUserPromptTemplate(d.prompt?.trim() || undefined);
     return runProcessingNode(

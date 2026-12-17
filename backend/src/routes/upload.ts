@@ -1,3 +1,4 @@
+import { validSunoMidi } from "@nodaro/shared/models"
 import type { FastifyInstance } from "fastify"
 import multipart from "@fastify/multipart"
 import { randomUUID } from "node:crypto"
@@ -157,6 +158,10 @@ export async function uploadRoutes(app: FastifyInstance) {
       return reply.status(400).send({
         error: { code: "validation_error", message: validation.error },
       })
+    }
+
+    if (resolvedMime === "audio/midi" && (!/\.midi?$/i.test(originalFilename) || !validSunoMidi(buffer))) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "Upload a valid .mid or .midi file up to 256 KB." } })
     }
 
     const category = validation.category as FileCategory

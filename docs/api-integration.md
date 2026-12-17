@@ -8478,6 +8478,14 @@ import from no way in at all (a schedule's or a webhook's run, a server's own
 relay) is covered by no authorization and, with the setting on, refused like a
 person who did not tick.
 
+**Suno MIDI references.** To guide Create Music with a melody, upload a
+`.mid` or `.midi` file of at most 256 KB using `POST /v1/upload`. Pass
+its HTTPS URL as `midiUrl` on `POST /v1/suno/generate` with
+`customMode: false` and `model` set to `V6_1`, `V6_1_WILD` or `V6_WILD`.
+A prompt is optional with MIDI. The server checks the file header and size
+before reserving credits. Outside links follow the deployment's import
+settings. Max Mode requires Custom Mode and cannot be combined with MIDI.
+
 **Transcription and Suno given a link.** `POST /v1/transcribe` (its
 `audioUrl`) and the Suno cover and upload-extend routes (`POST /v1/suno/cover`,
 `POST /v1/suno/upload-extend`, their `uploadUrl`) given a link to a video's
