@@ -783,6 +783,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('stripe_subscription_states', '{cancel_feedback,cancel_reason,interval}', 'the payment provider''s words'),
   ('tier_config', '{features}', 'plan features'),
   ('tracked_competitors', '{about_platforms,accounts,search_terms}', 'other accounts on other sites'),
+  ('tracked_competitors', '{last_scan_wallet_refusal}', 'what a deployment''s wallet said when it declined a scan: its reason, and its offer''s link on the wallet''s own site; nothing shows a file from it'),
   ('transactions', '{receipt_url}', 'a payment receipt on the payment provider''s site'),
   ('trend_radar_candidates', '{first_seen_url,history,panel,platforms,posts,search,templates_elsewhere,top_post}', 'public posts on other sites'),
   ('trend_radar_settings', '{alerts,last_run,thresholds}', 'settings and counters'),
