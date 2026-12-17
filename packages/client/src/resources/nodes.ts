@@ -490,11 +490,21 @@ export interface GenerateImageBatchOutput {
   readonly results: readonly BatchJobOutcome[]
 }
 
+interface VideoGenerationOptions {
+  duration?: number
+  resolution?: string
+  aspectRatio?: string
+  /** Native audio toggle, on the models that render sound. */
+  sound?: boolean
+  /** Kling 4.5 Preview supports false on eligible drafts and 1080p runs. */
+  generateAudio?: boolean
+}
+
 /**
  * Typed request body for `nodes.run("generate-video", …)` / `runAndWait`.
  * Common fields are typed; any other route field passes through.
  */
-export interface GenerateVideoParams extends StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
+export interface GenerateVideoParams extends VideoGenerationOptions, StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
   prompt?: string
   provider?: string
   /** Start-frame image (image-to-video). */
@@ -616,15 +626,10 @@ export interface GenerateVideoParams extends StructuredReferenceParams, Referenc
  *
  * Common fields are typed; any other route field passes through.
  */
-export interface TextToVideoParams extends StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
+export interface TextToVideoParams extends VideoGenerationOptions, StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
   prompt: string
   provider?: string
-  duration?: number
-  /** Native audio toggle, on the models that render sound. */
-  sound?: boolean
   negativePrompt?: string
-  aspectRatio?: string
-  resolution?: string
   /** Frame rate on a model with a frame-rate setting (LTX 2.5) — see {@link GenerateVideoParams.fps}. */
   fps?: number
   seed?: number

@@ -4074,6 +4074,28 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > keeps HDR; editing nodes produce SDR. See
 > [Kling 4.0](nodes/ai-video/generate-video.md#kling-40-references-characters-and-keyframes).
 > **Kling 4.5 Preview** (`kling-4-5-preview`) accepts 3–45 whole seconds, 480p or 1080p and an optional end frame with a start frame. Where offered, set `draft: true` and finalize the result with `provider: "kling-4-5-preview-hd"` and `sourceJobId`. See [draft requirements](nodes/ai-video/generate-video.md#kling-45-preview).
+>
+> Use `text-to-video` for a prompt alone. For a first and last frame, supply your own image URLs. A standard frame run follows the first frame’s shape.
+>
+> ```ts
+> import type { GenerateVideoParams, TextToVideoParams } from "@nodaro/sdk/nodes"
+>
+> const frames: GenerateVideoParams = {
+>   provider: "kling-4-5-preview", duration: 3, resolution: "1080p", sound: true,
+>   imageUrl: "https://cdn.example.com/start.jpg", endFrameUrl: "https://cdn.example.com/end.jpg",
+> }
+> await client.nodes.run("generate-video", frames)
+>
+> // Where supported, a silent draft requires a prompt, a fixed ratio and 4–45 seconds.
+> const draft: TextToVideoParams = {
+>   provider: "kling-4-5-preview", prompt: "A lighthouse beam sweeps the bay",
+>   duration: 5, resolution: "480p", aspectRatio: "16:9", draft: true, generateAudio: false,
+> }
+> const result = await client.nodes.run("text-to-video", draft)
+> ```
+>
+> Once the draft completes, use its `result.jobId` as `sourceJobId` in `client.nodes.run("video-upscale", …)` to finalize once within seven days.
+>
 
 > **Kling 4.0 Flash** (`kling-4-flash`) takes an `imageUrl` alone as the exact
 > opening frame; anything else (a prompt alone, `referenceImageUrls` ≤ 10,

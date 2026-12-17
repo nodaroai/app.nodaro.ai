@@ -912,6 +912,17 @@ nodaro nodes run generate-image --param prompt="a lighthouse at dusk" --count 4 
 nodaro nodes run generate-image --param prompt="a lighthouse at dusk" --models gpt-image-2,flux-2-max --count 2 --watch
 ```
 
+**Kling 4.5 Preview** supports a silent 480p draft where available. Use a prompt, a fixed ratio and 4–45 whole seconds. After the draft completes, replace `DRAFT_JOB_ID` with its job id to finalize once at 1080p within seven days.
+
+```bash
+nodaro nodes run text-to-video --param provider=kling-4-5-preview \
+  --param 'prompt=A lighthouse beam sweeps the bay' --param duration=5 \
+  --param resolution=480p --param aspectRatio=16:9 --param draft=true --param generateAudio=false --json
+nodaro nodes run video-upscale --param provider=kling-4-5-preview-hd --param sourceJobId=DRAFT_JOB_ID --watch
+```
+
+For a first frame, use `nodes run generate-video` with `--param imageUrl=...` and optionally `--param endFrameUrl=...`. See [Kling 4.5 Preview](nodes/ai-video/generate-video.md#kling-45-preview).
+
 What a video request's reference media is for (`generate-video`, `text-to-video`): `--reference-task-type <auto|reference|edit|extend>` sets `referenceTaskType` on the body, checked against those four values before the API is called. The platform decides whether the model and the request declare it (a model that does not take it ignores it); see [API integration — Seedance 2.5 reference task type](./api-integration.md#seedance-25-reference-task-type). The flag wins over `referenceTaskType` in `--param` or `--params-file`, and the generic form `--param referenceTaskType=edit` still works. Any other node type refuses the flag, `video-to-video` included: an edit always runs as an edit there.
 
 ```bash

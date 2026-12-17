@@ -4079,7 +4079,7 @@ Needs `workflows:execute`.
 | `mode` | string |  | nodaro-video-upscale only: transparent (default) or sharp. One of `transparent`, `sharp`. |
 | `target_fps` | integer |  | topaz: output fps. Default: the source's. From 15 to 60. |
 | `upscale_factor` | string |  | Legacy; use target_resolution. One of `1`, `2`, `4`. |
-| `task_id` | string |  | Task id of the original VEO generation, its output providerTaskId (veo-1080p / veo-4k), or of the Seedance 2.5 draft (seedance-2-5-hd). |
+| `task_id` | string |  | Pass providerTaskId from the original VEO generation or matching draft. |
 | `source_job_id` | string |  | Draft HD models: the job id of the matching draft to finalize (alternative to task_id). |
 | `kie_task_id` | string |  | Use task_id. |
 | `user_request` | string |  | The user's latest message to you, word for word. At most 4000 characters. |

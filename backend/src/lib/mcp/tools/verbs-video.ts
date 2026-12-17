@@ -3063,7 +3063,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Video Upscale",
       description:
-        "Upscale a video with Topaz AI, Nodaro Video Upscale or VEO upscale, or finalize a Seedance 2.5 draft at 1080p. " +
+        "Upscale with Topaz AI, Nodaro Video Upscale or VEO, or finalize a Kling or Seedance draft at 1080p. " +
         "Returns a job_id with the enhanced video.\n\n" +
         "**Models**:\n" +
         "  • `topaz` (default) — Topaz upscale to target_resolution at target_fps. Metered: charged the actual cost, at most the quote.\n" +
@@ -3082,7 +3082,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         mode: z.enum(NODARO_VIDEO_UPSCALE_MODES).optional().describe("nodaro-video-upscale only: transparent (default) or sharp."),
         target_fps: z.number().int().min(TOPAZ_VIDEO_FPS_MIN).max(TOPAZ_VIDEO_FPS_MAX).optional().describe("topaz: output fps. Default: the source's."),
         upscale_factor: z.enum(["1", "2", "4"]).optional().describe("Legacy; use target_resolution."),
-        task_id: z.string().optional().describe("Task id of the original VEO generation, its output providerTaskId (veo-1080p / veo-4k), or of the Seedance 2.5 draft (seedance-2-5-hd)."),
+        task_id: z.string().optional().describe("Pass providerTaskId from the original VEO generation or matching draft."),
         source_job_id: z.string().optional().describe("Draft HD models: the job id of the matching draft to finalize (alternative to task_id)."),
         kie_task_id: z.string().optional().describe("Use task_id."),
       },
@@ -3113,7 +3113,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           mcp_client: session.clientName,
           userId: session.userId,
         }
-        return dispatchJob(fastify, session, { url: "/v1/video-upscale", payload: draftPayload, label: "Seedance draft finalize", widgetKind: "video", widgetData: { prompt: "(1080p from draft)", model: provider } })
+        return dispatchJob(fastify, session, { url: "/v1/video-upscale", payload: draftPayload, label: provider === "kling-4-5-preview-hd" ? "Kling 4.5 Preview draft finalize" : "Seedance draft finalize", widgetKind: "video", widgetData: { prompt: "(1080p from draft)", model: provider } })
       }
 
       const videoUrl =
