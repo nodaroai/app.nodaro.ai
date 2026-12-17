@@ -1,5 +1,46 @@
 # @nodaro/sdk
 
+## 2.95.0
+
+### Minor Changes
+
+- f83785d: A job's credits hint now says why a deployment's external wallet declined it. `CreditsHint` (a failed job's `errorHint` with `kind: "credits"`) may carry three optional fields when its `code` is `external_wallet_denied`: `reason`, and `offer` with `actionUrl`, the same values the `402 external_wallet_denied` refusal carries. Each is present only when the wallet said it; a hint without them is exactly as before.
+- d1de349: Add Kling 4.5 Preview video generation and draft finalization to the model catalog, prompt choices and client.
+- ed77e7e: Add LongCat Avatar 1.6 to Lip Sync with resolution-specific audio pricing and hundredth-second measurements. Use LipSyncParams to quote or run a LongCat portrait from the SDK.
+- a793bdf: A deployment's own picker picture may carry a short clip. On a deployment that shows its own pictures (`catalogs.images: "own"`), a picker option it gave a clip for carries `imageClipUrl` on the REST replies (`GET /v1/catalogs`, `GET /v1/picker-catalogs/{nodeType}`): an absolute https address of the clip (`.mp4`, `.webm`, `.mov` or `.m4v`) on its media host, to play over `imageUrl` (looping, muted, only while on screen, with the picture shown until the clip plays and whenever it cannot). The MCP tool leaves it out, as it leaves out `imageLargeUrl`. Every other option, and every option on any other deployment, is exactly as before.
+
+  - `@nodaro/shared`: `ProjectedCatalogOption.imageClipUrl`.
+  - `@nodaro/prompts`: `PickerOwnPicture.clipUrl` (`@nodaro/prompts/picker-art`), carried as `PickerOptionImage.clipUrl` when a srcset is asked for (`srcSet: true`, like `largeUrl`) and projected as `imageClipUrl`.
+  - `@nodaro/sdk`: `ProjectedCatalogOption.imageClipUrl` (`client.catalogs.list()`) and `PickerOption.imageClipUrl` (`client.pickerCatalogs.get()`).
+
+- 3b1e03c: Support optional Max Mode for Suno music requests and resolve the corresponding credit identifiers.
+- Type Suno node requests for MIDI-guided music, speech, Max Mode and track editing. Export request types from the SDK and its nodes entry.
+- f83785d: What a deployment's external wallet said is now kept for a run's parts it declined, not only for a whole run. Each field below is optional and present only when the wallet said why (`reason`) or offered a next step (`offer` with `actionUrl`); a run the wallet did not decline reads exactly as before.
+
+  - `@nodaro/shared` (`@nodaro/shared/nodes`): `RunResultRowStamp.walletRefusal`, on the row of a list run's item the wallet declined.
+  - `@nodaro/shared` (`@nodaro/shared/workflow`): `__listWalletRefusals` joins `EXECUTION_DATA_KEYS` and `TRANSIENT_RUNTIME_KEYS` (the editor's row-aligned copy of those refusals, never saved).
+  - `@nodaro/shared` (`@nodaro/shared/workflow`): `walletRefusal` joins `EXECUTION_DATA_KEYS` and `TRANSIENT_RUNTIME_KEYS` (what the wallet said about a node's failed run, for the editor to say while the session lasts, never saved).
+  - `@nodaro/shared` (`@nodaro/shared/workflow`): `WALLET_REFUSAL_DATA_KEYS`, `nodeDataWithoutWalletRefusals`, `nodeWithoutWalletRefusals` and `nodesWithoutWalletRefusals`, which take what a wallet said out of the places a run writes it into node data: the node's own `walletRefusal`, `failedClipsWalletRefusal` and `__listWalletRefusals`, a list row's stamp, a Clip Pack result and its declined clips, and a failed job's credits hint (`errorHint`), which keeps only its `kind` and `code`. A value of the same name anywhere else in node data (a field of a JSON result, a List item) is the workflow's own and is kept. `stripTransientRuntimeData` now applies it, so no save stores what a wallet said: it belongs to the person who ran the run, and a saved graph is what a published app or a template hands to others. A graph without those fields is saved exactly as before, every node the same object.
+  - `@nodaro/shared` (`@nodaro/shared/edl`): `ClipPackFailedClip.walletRefusal` on each clip the wallet kept from being rendered, and `ClipPackOutputData.failedClipsWalletRefusal`, the first of them in the plan's order.
+  - `@nodaro/sdk` (`pipelines`): `PipelineRecord.walletRefusal`, on `get()` while the pipeline is under way or failed and its newest finished step is one the wallet declined.
+
+### Patch Changes
+
+- Updated dependencies [d2e05ee]
+- Updated dependencies [f83785d]
+- Updated dependencies [d1de349]
+- Updated dependencies [ed77e7e]
+- Updated dependencies [a793bdf]
+- Updated dependencies [eb323bd]
+- Updated dependencies [8dfbdaa]
+- Updated dependencies [cb9b3ec]
+- Updated dependencies [3b1e03c]
+- Updated dependencies [2e71df6]
+- Updated dependencies [2a00289]
+- Updated dependencies [f83785d]
+  - @nodaro/shared@3.91.0
+  - @nodaro/prompts@1.66.0
+
 ## 2.94.0
 
 ### Minor Changes
