@@ -1,12 +1,14 @@
+// @reads-none Only transient decoded frames in the per-request work directory.
 import { join } from "node:path"
-import { stat } from "node:fs/promises"
+import { smoothJoin } from "./video-prompt-joins.js"
+import { readFile, stat } from "node:fs/promises"
 import { downloadVideoSource } from "../providers/video/editing-source.js"
 import sharp from "sharp"
 import { cleanupWorkDir, createWorkDir, runFfmpeg, BIG_MEDIA_DOWNLOAD_LIMITS } from "../providers/video/ffmpeg-utils.js"
 
 // One bounded contact sheet. Sequential seeks use the shared ffmpeg slot
 // limiter. No uploads, job fields, cache entries or original audio.
-export async function frameGrid(url: string, samples: { at: number; until: number; edit: number }[]) {
+export async function frameGrid(url: string, samples: { at: number; until: number; edit: number }[], joins: { i: number; at: number }[] = []) {
   const dir = await createWorkDir("prompt-frames")
   try {
     const file = join(dir, "source.mp4")
@@ -25,7 +27,19 @@ export async function frameGrid(url: string, samples: { at: number; until: numbe
     const image = await sharp({ create: { width: columns * w, height: Math.ceil(frames.length / columns) * h, channels: 3, background: "black" } })
       .composite(frames.map(({ input }, i) => ({ input, left: (i % columns) * w, top: Math.floor(i / columns) * h })))
       .jpeg({ quality: 88 }).toBuffer()
-    return { jpeg: image.toString("base64"), times: frames.map(f => f.edit) }
+    const continuous: number[] = []
+    for (const { i, at } of joins) {
+      const raw = join(dir, "join-" + i + ".gray")
+      try {
+        await runFfmpeg(["-y", "-protocol_whitelist", "file,pipe", "-ss", String(at - .25), "-i", file,
+          "-t", "0.50", "-frames:v", "12", "-an", "-vf", "fps=25,scale=32:32,format=gray", "-f", "rawvideo", raw], 10000)
+        if (smoothJoin(await readFile(raw))) continuous.push(i)
+      } catch {
+        // A failed optional probe must not block a usable grid or repeat a timeout.
+        break
+      }
+    }
+    return { jpeg: image.toString("base64"), continuous, times: frames.map(f => f.edit) }
   } finally {
     await cleanupWorkDir(dir)
   }
