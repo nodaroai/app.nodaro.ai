@@ -4795,7 +4795,7 @@ function executeNodeCore(
     }
     const midiProblem = sunoMidiIssue(result);
     if (midiProblem) {
-      const message = tx(midiProblem === "url" ? "audiocfg.midiAddress" : "audiocfg.midiHelp");
+      const message = tx(midiProblem === "persona" ? "audiocfg.midiPersona" : midiProblem === "url" ? "audiocfg.midiAddress" : "audiocfg.midiHelp");
       toast.error(message);
       return Promise.reject(new Error(message));
     }

@@ -1490,7 +1490,7 @@ Voice setup uses `nodes.run("suno-voice", params)` with `SunoVoiceParams`
 (`taskId` from validation and `verifyUrl`). Poll `GET /v1/suno/voice/record-info`
 with the returned `providerTaskId` as `taskId` to finish verification.
 
-For MIDI, set `midiUrl` to one HTTPS .mid or .midi file up to 256 KB.
+For MIDI, omit `personaId` and set `midiUrl` to one HTTPS .mid or .midi file up to 256 KB.
 Choose `V6_1`, `V6_1_WILD` or `V6_WILD` in Simple Mode with Max off.
 The prompt is optional. Music defaults to `V6` without an explicit model.
 Speech defaults to `V6_MINI` and accepts all five active models at the same

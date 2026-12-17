@@ -31,6 +31,13 @@ function setup() {
 
 describe("Suno node requests", () => {
   it("exports the same MIDI contract from both entries", () => {
+    type LegacyMax = { model: "V5"; maxMode: true }
+    expectTypeOf<LegacyMax & { prompt: string; uploadUrl: string }>().not.toMatchTypeOf<SunoCoverParams>()
+    expectTypeOf<LegacyMax & { audioId: string }>().not.toMatchTypeOf<SunoExtendParams>()
+    expectTypeOf<LegacyMax & { uploadUrl: string; continueAt: number }>().not.toMatchTypeOf<SunoUploadExtendParams>()
+    expectTypeOf<LegacyMax & { uploadUrl: string }>().not.toMatchTypeOf<SunoAddInstrumentalParams>()
+    expectTypeOf<LegacyMax & { uploadUrlList: [string, string] }>().not.toMatchTypeOf<SunoMashupParams>()
+    expectTypeOf<{ model: "V6_1"; midiUrl: string; personaId: string }>().not.toMatchTypeOf<SunoGenerateParams>()
     expectTypeOf<RootGenerate>().toEqualTypeOf<SunoGenerateParams>()
     expectTypeOf<{ model: "V6"; midiUrl: string }>().not.toMatchTypeOf<SunoGenerateParams>()
     expectTypeOf<{ model: "V6_1"; midiUrl: string; maxMode: true }>().not.toMatchTypeOf<SunoGenerateParams>()
@@ -55,6 +62,7 @@ describe("Suno node requests", () => {
     ["lyrics", { prompt: "a rainy day" } satisfies SunoLyricsParams],
     ["music-video", track satisfies SunoMusicVideoParams],
     ["convert-wav", track satisfies SunoConvertWavParams],
+    ["separate", { taskId: "task" } satisfies SunoSeparateParams],
     ["separate", { audioUrl: uploadUrl } satisfies SunoSeparateParams],
     ["style-boost", { content: "folk" } satisfies SunoStyleBoostParams],
   ] as const)("%s keeps the same path and body with or without polling", async (operation, params) => {

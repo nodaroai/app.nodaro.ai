@@ -3566,7 +3566,7 @@ Poll `GET /v1/jobs/:id` using the returned `jobId` for the [speech results](./no
 its HTTPS URL as `midiUrl` on `POST /v1/suno/generate` with
 `customMode: false` and `model` set to `V6_1`, `V6_1_WILD` or `V6_WILD`.
 For example, send `{"model":"V6_1","midiUrl":"https://cdn.example/theme.mid","instrumental":true}`
-with your own URL. A prompt is optional with MIDI. The server checks the file header and size
+with your own URL. A prompt is optional with MIDI. Combining `midiUrl` and `personaId` returns 400 before charging. Remove one of the two inputs. The server checks the file header and size
 before reserving credits. Outside links follow the deployment's import
 settings. Max Mode requires Custom Mode and cannot be combined with MIDI.
 

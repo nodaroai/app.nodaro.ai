@@ -6276,6 +6276,7 @@ export const en = {
   "audiocfg.suno61Wild": "More varied arrangements and vocal performances for exploring a song idea.",
   "audiocfg.maxMode": "Max Mode",
   "audiocfg.midiLabel": "MIDI",
+  "audiocfg.midiPersona": "Remove the voice persona or the MIDI reference before generating.",
   "audiocfg.midiAddress": "Use an HTTPS link to a .mid or .midi file.",
   "audiocfg.midiLink": "MIDI URL",
   "audiocfg.midiHelp": "Simple Mode only. Choose V6.1, V6.1 Wild or V6 Wild.",
