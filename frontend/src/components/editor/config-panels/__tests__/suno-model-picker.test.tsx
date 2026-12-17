@@ -165,7 +165,7 @@ describe("Suno NODE_DEFINITIONS defaults", () => {
     )
     expect(withModel.map((d) => d.type).sort()).toEqual([
       "suno-add-instrumental", "suno-add-vocals", "suno-cover", "suno-extend",
-      "suno-generate", "suno-mashup", "suno-upload-extend",
+      "suno-generate", "suno-mashup", "suno-replace-section", "suno-upload-extend",
     ])
     for (const d of withModel) {
       expect((d.defaultData as Record<string, unknown>).model, d.type).toBe("V6_1")

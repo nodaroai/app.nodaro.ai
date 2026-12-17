@@ -28,6 +28,7 @@
 import { DEFAULT_SUNO_MODEL, getMaxSunoStyleChars, type SunoModel } from "@nodaro/shared/models"
 
 export interface SunoCoverByIdParams {
+  readonly maxMode?: boolean
   /** The generation task of the track to cover (a task made here). */
   readonly taskId: string
   /** The track's own id in that task's result. */
@@ -73,6 +74,7 @@ export function sunoCoverByIdInput(p: SunoCoverByIdParams): Record<string, unkno
     task_id: p.taskId,
     audio_id: p.audioId,
     model,
+    ...(p.maxMode ? { max_mode: true } : {}),
     instrumental,
     ...(lyrics ? { lyrics } : {}),
     ...(style ? { style } : {}),

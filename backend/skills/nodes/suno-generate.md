@@ -1,7 +1,7 @@
 ---
 node_type: suno-generate
-generated_at: 2026-12-17T13:47:28.336Z
-generated_from: efaa10fb15
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Create Music
@@ -22,6 +22,7 @@ generated_from: efaa10fb15
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `maxMode?: boolean`
 - `currentJobProgress?: number`
 - `lyrics?: string`
 - `style?: string`
@@ -67,6 +68,7 @@ generated_from: efaa10fb15
 
 **Input parameters:**
 - `prompt`
+- `max_mode`
 - `model`
 - `style`
 - `title`

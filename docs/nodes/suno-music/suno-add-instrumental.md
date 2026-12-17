@@ -63,3 +63,7 @@ The price is unchanged by the direction fields: style, title, lyrics, voice and 
 - Not every Suno version supports this operation: the picker offers `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5` and `V4_5PLUS`.
 - For a song that is not a Suno track made here, always write a style — there is no original style to fall back on.
 - This node is the counterpart to Suno Add Vocals -- one adds instrumentals, the other adds vocals.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-add-instrumental:max -->.

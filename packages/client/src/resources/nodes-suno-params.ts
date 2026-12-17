@@ -21,6 +21,8 @@ export type SunoAddTrackParams = {
   audioId?: string
   /** Suno version (`SUNO_ADD_TRACK_MODELS`); V6 when left out. */
   model?: SunoAddTrackModel
+  /** Higher quality at additional cost on active V6 and V6.1 models. */
+  maxMode?: boolean
   /** Style of the new layer: genre, mood, instruments or voice. Up to 1000 characters. */
   style?: string
   /** Title of the result (up to 80 characters); the original song's when left out. */
@@ -60,6 +62,8 @@ export type SunoMashupParams = {
   uploadUrlList: [string, string]
   /** Suno version (`SUNO_MODELS`); V6 when left out. */
   model?: SunoModel
+  /** Higher quality at additional cost on active V6 and V6.1 models. */
+  maxMode?: boolean
   /** What the mashup sings (`SUNO_MASHUP_VOCALS`); `"songs"` when left out. */
   vocals?: SunoMashupVocals
   /**

@@ -3413,6 +3413,7 @@ export type SunoVoiceData = {
 }
 
 export type SunoGenerateData = PromptAffixFields & {
+  maxMode?: boolean
   currentJobProgress?: number
   [key: string]: unknown
   label: string
@@ -3443,6 +3444,7 @@ export type SunoGenerateData = PromptAffixFields & {
 }
 
 export type SunoCoverData = PromptAffixFields & {
+  maxMode?: boolean
   currentJobProgress?: number
   [key: string]: unknown
   label: string
@@ -3467,6 +3469,7 @@ export type SunoCoverData = PromptAffixFields & {
 }
 
 export type SunoExtendData = PromptAffixFields & {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   audioId: string
@@ -3585,6 +3588,7 @@ export type SunoMusicVideoData = {
 }
 
 export type SunoMashupData = {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   model: SunoModel
@@ -3608,6 +3612,9 @@ export type SunoMashupData = {
 }
 
 export type SunoReplaceSectionData = PromptAffixFields & {
+  maxMode?: boolean
+  /** Set at creation only. Preserve the provider default on existing nodes. */
+  model?: "V6" | "V6_1"
   [key: string]: unknown
   label: string
   /** Manual Suno task ID (auto-filled from a connected Suno node when wired) */
@@ -3648,6 +3655,7 @@ export type SunoStyleBoostData = PromptAffixFields & {
 }
 
 export type SunoAddInstrumentalData = {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   model: SunoAddTrackModel
@@ -3682,6 +3690,7 @@ export type SunoAddInstrumentalData = {
 }
 
 export type SunoAddVocalsData = {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   model: SunoAddTrackModel
@@ -3735,6 +3744,7 @@ export type SunoConvertWavData = {
 }
 
 export type SunoUploadExtendData = PromptAffixFields & {
+  maxMode?: boolean
   [key: string]: unknown
   label: string
   prompt: string
@@ -9208,7 +9218,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Replace Section", infillStartS: 0, infillEndS: 30, prompt: "", tags: "", title: "", fieldMappings: {} },
+    defaultData: { label: "Suno Replace Section", model: "V6_1", infillStartS: 0, infillEndS: 30, prompt: "", tags: "", title: "", fieldMappings: {} },
     // The section's window is bounded by the wired track's length (unknown here), so it stays in the panel.
     exposableFields: [
       { key: "prompt", label: "Prompt", type: "text" as const },

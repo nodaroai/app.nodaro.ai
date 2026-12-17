@@ -1,7 +1,7 @@
 ---
 node_type: suno-add-instrumental
-generated_at: 2026-12-17T13:47:28.338Z
-generated_from: efaa10fb15
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Add Instrumental
@@ -19,6 +19,7 @@ generated_from: efaa10fb15
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `maxMode?: boolean`
 - `uploadUrl?: string`
 - `style?: string`
 - `title?: string`
@@ -57,6 +58,7 @@ generated_from: efaa10fb15
 **Input parameters:**
 - `audio_asset_id`
 - `audio_url`
+- `max_mode`
 - `model`
 - `style`
 - `title`

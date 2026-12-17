@@ -67,3 +67,7 @@ Suno will not cover a recording it recognises as **commercially released**. The 
 - The source audio must be accessible via a public URL. Connect an upstream Suno Create Music or upload node to provide it automatically.
 - Custom Mode unlocks fine-grained control over style interpretation.
 - Negative Style is particularly effective for covers -- use it to prevent the AI from retaining unwanted elements of the original.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-cover:max -->.

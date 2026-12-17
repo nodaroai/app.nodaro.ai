@@ -2144,7 +2144,7 @@ All Suno tools require `workflows:execute`.
 
 | Tool | Description |
 |------|-------------|
-| `suno_generate` | Generate a new song from a prompt or lyrics using Suno (`model`: `V6` default, `V6_1`, `V6_1_WILD`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`). With `custom_mode` the `prompt` is the style and `lyrics` are sung verbatim; also `style`, `title`, `negative_style`, `vocal_gender`, `instrumental`, `style_weight`, `weirdness`, `audio_weight`, and `duration` (custom mode on a V6-family model). |
+| `suno_generate` | For higher quality at an additional charge, set `max_mode: true` with Custom Mode and a V6 or V6.1 model. The same option is available on Cover, Extend, Upload Extend, Add Vocals, Add Instrumental, Mashup and Replace Section without the Custom Mode requirement. Generate a new song from a prompt or lyrics using Suno (`model`: `V6` default, `V6_1`, `V6_1_WILD`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`). With `custom_mode` the `prompt` is the style and `lyrics` are sung verbatim; also `style`, `title`, `negative_style`, `vocal_gender`, `instrumental`, `style_weight`, `weirdness`, `audio_weight`, and `duration` (custom mode on a V6-family model). |
 | `suno_lyrics` | Generate song lyrics from a prompt. |
 | `suno_extend` | Extend an existing Suno song clip. |
 | `suno_cover` | Generate a cover version of a song from its audio (`audio_url` or `audio_asset_id`). One of your own Suno songs can instead be named by `task_id` + `audio_id` alone and is then covered by its ids with no re-upload, when its settings fit. See [Suno Cover → Cover by id](../nodes/suno-music/suno-cover.md#cover-by-id). |

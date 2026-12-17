@@ -50,9 +50,9 @@ const VOCALS_HINT: Record<SunoMashupVocals, MessageKey> = {
   lyrics: "audiocfg.mashupVocalsLyricsHint",
 }
 
-function VocalsRow({ vocals, id }: { readonly vocals: SunoMashupVocals; readonly id: string }) {
+function VocalsRow({ vocals, id, maxMode }: { readonly maxMode?: boolean; readonly vocals: SunoMashupVocals; readonly id: string }) {
   const t = useT()
-  const credits = useModelCredits(sunoMashupCreditId(vocals))
+  const credits = useModelCredits(sunoMashupCreditId(vocals, maxMode))
   const price = hasCredits() && credits > 0 ? formatCreditUnits(credits) : undefined
   return (
     <div className="flex items-start gap-2">
@@ -73,10 +73,12 @@ function VocalsRow({ vocals, id }: { readonly vocals: SunoMashupVocals; readonly
  * so no row is checked (the run refuses it) and picking any row replaces it.
  */
 export function MashupVocalsChoice({
+  maxMode,
   value,
   unknown,
   onChange,
 }: {
+  readonly maxMode?: boolean
   readonly value: SunoMashupVocals
   readonly unknown: boolean
   readonly onChange: (vocals: SunoMashupVocals) => void
@@ -94,7 +96,7 @@ export function MashupVocalsChoice({
         className="gap-2"
       >
         {SUNO_MASHUP_VOCALS.map((v) => (
-          <VocalsRow key={v} vocals={v} id={`${baseId}-${v}`} />
+          <VocalsRow maxMode={maxMode} key={v} vocals={v} id={`${baseId}-${v}`} />
         ))}
       </RadioGroup>
       {!unknown && <p className="text-xs text-muted-foreground">{t(VOCALS_HINT[value])}</p>}

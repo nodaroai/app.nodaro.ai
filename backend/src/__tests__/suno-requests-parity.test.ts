@@ -77,6 +77,7 @@ vi.mock("@/providers/kie/suno-client.js", async (importOriginal) => {
   return {
     ...orig,
     sunoGenerate: call("sunoGenerate"),
+    sunoReplaceSection: call("sunoReplaceSection"),
     sunoCover: call("sunoCover"),
     sunoExtend: call("sunoExtend"),
     sunoAddInstrumental: call("sunoAddInstrumental"),
@@ -207,12 +208,12 @@ async function clientCallOf(jobName: string, payload: Json): Promise<Json> {
   return h.client[0]!
 }
 
-async function routeCase(c: { op: string; version: string | undefined }) {
+async function routeCase(c: { op: string; version: string | undefined }, overrides: Json = {}) {
   h.guards.length = 0
   h.inserts.length = 0
   vi.mocked(videoQueue.add).mockClear()
   vi.mocked(reserveCreditsForJob).mockClear()
-  const body: Json = { ...SUNO_CASE_INPUTS[c.op]!.route, ...(c.version ? { model: c.version } : {}) }
+  const body: Json = { ...SUNO_CASE_INPUTS[c.op]!.route, ...(c.version ? { model: c.version } : {}), ...overrides }
   const res = await app.inject({ method: "POST", url: `/v1/suno/${c.op.slice("suno-".length)}`, payload: { userId: USER, ...body } })
   const queued = vi.mocked(videoQueue.add).mock.calls.at(-1) as [string, Json] | undefined
   const debit = vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3] as string | undefined
@@ -231,9 +232,9 @@ async function routeCase(c: { op: string; version: string | undefined }) {
   }
 }
 
-async function workflowCase(c: { op: string; version: string | undefined }) {
+async function workflowCase(c: { op: string; version: string | undefined }, overrides: Json = {}) {
   const spec = SUNO_CASE_INPUTS[c.op]!
-  const node = { id: `${c.op}-1`, type: c.op, data: { label: "Suno", ...spec.node, ...(c.version ? { model: c.version } : {}) } } as SimpleNode
+  const node = { id: `${c.op}-1`, type: c.op, data: { label: "Suno", ...spec.node, ...(c.version ? { model: c.version } : {}), ...overrides } } as SimpleNode
   const built = buildPayload(node, "job-1", (spec.inputs ?? {}) as ResolvedInputs, "usage-1", { nodes: [node], edges: [], nodeStates: {} } as never)
   return {
     jobName: built.jobName,
@@ -265,6 +266,65 @@ describe.each(["V6_1", "V6_1_WILD"])("Suno %s", (version) => {
     for (const client of [route.client, workflow.client]) {
       expect(client).toMatchObject({ params: { model: version }, egressId: key })
     }
+  })
+})
+
+describe("Suno Max Mode", () => {
+  it.each([undefined, "V6_1"])("Replace Section preserves model %s and reserves its own Max price", async (model) => {
+    const data = {
+      taskId: "src", audioId: "song", infillStartS: 10, infillEndS: 25,
+      prompt: "bridge", title: "Song", tags: "rock", fullLyrics: "lyrics", maxMode: true,
+      ...(model ? { model } : {}),
+    }
+    vi.mocked(reserveCreditsForJob).mockClear()
+    const res = await app.inject({ method: "POST", url: "/v1/suno/replace-section", payload: { userId: USER, ...data } })
+    expect(res.statusCode).toBe(200)
+    const id = "suno-replace-section:max"
+    expect(h.guards.at(-1)?.check).toBe(id)
+    expect(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3]).toBe(id)
+    expect(charged(id)).toBe(37)
+    const node = { id: "section", type: "suno-replace-section", data } as SimpleNode
+    const built = buildPayload(node, "job-1", {} as ResolvedInputs, "usage-1", { nodes: [node], edges: [], nodeStates: {} } as never)
+    expect(built.modelIdentifier).toBe(id)
+    for (const payload of [built.payload, vi.mocked(videoQueue.add).mock.calls.at(-1)?.[1]]) {
+      const client = await clientCallOf("suno-replace-section", payload as Json)
+      expect(client.egressId).toBe(id)
+      expect((client.params as Json).model).toBe(model)
+      expect((client.params as Json).maxMode).toBe(true)
+    }
+  })
+
+  it("records the provider cost for each Max operation only when enabled", async () => {
+    const { sunoMaxCostUsd } = await import("../providers/kie/suno-max.js")
+    for (const op of Object.keys(SUNO_CASE_INPUTS)) {
+      expect(sunoMaxCostUsd(op, true)).toBe(0.12)
+      expect(sunoMaxCostUsd(op, false)).toBeUndefined()
+    }
+    expect(sunoMaxCostUsd("suno-replace-section", true)).toBe(0.05)
+    expect(sunoMaxCostUsd("suno-speech", true)).toBeUndefined()
+  })
+
+  it.each(Object.keys(SUNO_CASE_INPUTS))("%s uses one Max price from guard through provider", async (op) => {
+    const c = { op, version: "V6_1" }
+    const options = op === "suno-generate" ? { customMode: true, maxMode: true, style: "Jazz", title: "Sea" } : { maxMode: true }
+    const route = await routeCase(c, options)
+    const workflow = await workflowCase(c, options)
+    const id = op + ":max"
+    const price = op === "suno-mashup" ? 105 : 66
+    expect(route).toMatchObject({ status: 200, check: id, debit: id, checkCharged: price, debitCharged: price, inputData: { maxMode: true } })
+    expect(workflow).toMatchObject({ modelIdentifier: id, charged: price })
+    for (const client of [route.client, workflow.client]) {
+      expect(client).toMatchObject({ params: { model: c.version, maxMode: true }, egressId: id })
+    }
+  })
+
+  it.each([["V6_1", false], ["V5", true]] as const)("rejects invalid Max requests before reservation (%s, custom %s)", async (version, customMode) => {
+    const c = { op: "suno-generate", version }
+    const options = { customMode, maxMode: true }
+    const route = await routeCase(c, options)
+    expect(route.status).toBe(400)
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    await expect(workflowCase(c, options)).rejects.toThrow(/Max Mode/)
   })
 })
 

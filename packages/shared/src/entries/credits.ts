@@ -54,6 +54,8 @@ export {
   type SpeakerViewPriceTier,
   type SpeakerViewCreditId,
   sunoCreditType,
+  sunoMaxCreditId,
+  sunoMaxProblem,
   SUNO_VERSION_CREDIT_KEYS,
   SUNO_VERSION_PRICED_OPERATIONS,
   SUNO_SELECT_OPERATIONS,

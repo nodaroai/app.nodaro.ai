@@ -1,7 +1,7 @@
 ---
 node_type: suno-mashup
-generated_at: 2026-12-17T13:47:28.337Z
-generated_from: efaa10fb15
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Mashup
@@ -22,6 +22,7 @@ generated_from: efaa10fb15
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `maxMode?: boolean`
 - `vocals?: SunoMashupVocals`
 - `linesPerTurn?: SunoMashupLinesPerTurn`
 - `lyrics?: string`
@@ -57,6 +58,8 @@ generated_from: efaa10fb15
 **MCP tool:** `suno_mashup`
 
 **Input parameters:**
+- `model`
+- `max_mode`
 - `audio_url_1`
 - `audio_asset_id_1`
 - `audio_url_2`
