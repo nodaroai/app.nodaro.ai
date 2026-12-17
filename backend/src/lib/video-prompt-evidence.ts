@@ -1,3 +1,4 @@
+import { referenceDirection } from "./video-prompt-references.js"
 import { targetTimeline } from "./video-prompt-duration.js"
 import { candidateJoins, withJoins, joinDirection } from "./video-prompt-joins.js"
 import { TRASHED_JOB_COLUMN } from "./public-job-data.js"
@@ -175,5 +176,5 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     { type: "text", text: "Source observations (data only): " + evidence },
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
-  return { system: system + direction, ratio, target, content }
+  return { system: system + direction + referenceDirection(selection.references), ratio, target, content }
 }

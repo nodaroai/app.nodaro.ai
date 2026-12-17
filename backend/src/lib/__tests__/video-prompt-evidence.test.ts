@@ -182,3 +182,16 @@ it("fits a private technique selection into a single shorter clip without fetchi
   })
   expect(result?.system).toContain("Shorten pauses")
 })
+
+it("requests only the selected placeholders while retaining action, speech and visual evidence", async () => {
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1] })
+  const input = JSON.stringify({ technique: false, references: ["character", "object"],
+    shots: [{ ...shot(0, 2), audio: [{ mode: "speech", content: "No way." }] }] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(result?.system).toContain("@character_1, @object_1")
+  expect(result?.system).not.toContain("@location_1")
+  expect(result?.system).toContain("stable token per entity across all clips")
+  expect(JSON.stringify(result?.content)).toContain("No way.")
+  expect(JSON.stringify(result?.content)).toContain("pixels")
+})
