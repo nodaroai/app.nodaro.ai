@@ -9,8 +9,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useScanPagesPrice } from "@/components/competitors/scan-price"
 import { SCHEDULE_LABEL } from "@/components/competitors/schedule-label"
 import { SOCIAL_PLATFORM_META } from "@/components/research/social-platforms"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import { useT } from "@/lib/i18n"
 import { formatDate } from "@/lib/i18n/format"
+import { walletRefusalCarried } from "@/lib/wallet-refusal-copy"
 
 export interface TopicActions {
   /** A scan or an edit of this topic is on its way. */
@@ -99,6 +101,7 @@ function LastScanProblem({ topic, nameId }: { readonly topic: TrackedTopic; read
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 text-[12.5px]">
         <p dir="auto">{topic.lastScanError}</p>
+        <WalletRefusalNote refusal={walletRefusalCarried(topic.lastScanWalletRefusal)} className="mt-1.5" />
       </PopoverContent>
     </Popover>
   )

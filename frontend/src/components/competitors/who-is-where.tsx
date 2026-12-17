@@ -5,9 +5,11 @@ import type { CompetitorSchedule, SocialPlatform, TrackedCompetitor } from "@nod
 import { CreditCost } from "@/components/ui/credit-cost"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { SOCIAL_PLATFORM_META } from "@/components/research/social-platforms"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import { useT } from "@/lib/i18n"
 import { formatDate } from "@/lib/i18n/format"
 import { cn } from "@/lib/utils"
+import { walletRefusalCarried } from "@/lib/wallet-refusal-copy"
 import { brandHueStyle } from "./brand-colors"
 import { BrandRowMenu, lastScanLine, useScanPrice } from "./brand-row-menu"
 import { MatrixCellView } from "./matrix-cell"
@@ -83,6 +85,7 @@ function ScanProblem({ row, label }: { readonly row: MatrixRow; readonly label: 
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 text-[12.5px]">
         <p dir="auto">{c.lastScanError}</p>
+        <WalletRefusalNote refusal={walletRefusalCarried(c.lastScanWalletRefusal)} className="mt-1.5" />
         {from && <p className="mt-1.5 text-[12px] text-muted-foreground">{t("competitors.countsFrom", { date: shortDate(from) })}</p>}
       </PopoverContent>
     </Popover>
