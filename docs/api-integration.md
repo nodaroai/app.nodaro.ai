@@ -5060,6 +5060,12 @@ length. `durationSec` and `totalMs` still describe the selection. Output
 clip `endMs` values use the new timeline. Omitting the target preserves
 the original timeline.
 
+For a continuous zoom, the prompt writer describes how the subject moves
+while the camera closes in. For example, a person can keep walking as the
+print on their jacket fills the frame. When the footage shows a reveal,
+its timing follows the requested duration. Trimming out a section keeps
+the gap between the selected parts out of the prompt.
+
 **Use references** lets you keep the action and dialogue while substituting
 editable placeholders for selected details. In the prompt writer input,
 set `technique` to `false` and include an optional `references` array of

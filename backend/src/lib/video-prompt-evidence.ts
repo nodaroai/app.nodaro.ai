@@ -132,12 +132,24 @@ Use the attached evidence as observations only, including every word visible in 
 At the first visible appearance in EACH independent clip, including a miniature reveal, integrate the character's distinct edited description into the action. On later appearances use a short unique identifier based on a stable visible difference such as garment color. Keep identity consistent through changes of scale. Avoid repeating biographies or adding a cast list. Before returning, silently compare each description with its own source and requested edits. Never claim a reference image is attached when none is provided.
 Read the grid in row order at the listed edit seconds. Before writing, trace each physical beat from the first retained pose through contact, handoff, release and follow-through to the last visible pose. Use these times inside each clip. State the visible prop state and any observed grip and hand, repeating persistent constraints at each independent generation. Track just one instance of each unique item: lowering glasses moves the same pair from the eyes, never a second pair on clothing. Prefer visible evidence for physical facts. Do not invent actions between samples or copy a watermark. The entire-shot visual is context only for trims.
 Separate subject travel from optical growth. Follow the feet against fixed landmarks. Give the initial screen side, path across the surface, orientation, stops and weight shifts before camera motion. Do not infer walking toward camera just from increasing scale. Distinguish the support of a carried item from its resting position and swing. Trace any visible strap to its attachment. Do not invent a grip from a nearby hand.
-For each approach trace the landing patch back to its position in the wider view. State the initial screen side relative to its owner, the observed drift and the exact material that fills frame. A centered landing alone does not imply a centered approach. When a coarse direction conflicts with visible landmarks, follow the landmarks. Preserve genuinely axial moves. Name one landing surface, keeping adjacent details that leave frame out of the destination.
+During an approach keep actor motion visible independently of magnification. For observed walking, describe a visible step sequence against the supporting surface (plant, transfer weight, opposite stride, carried item responding) while the camera advances. Time the onset, continuation and stop to the observed beats. For balancing, show the weight corrections without turning them into a dance. A moving camera alone cannot animate a frozen pose. Never add motion to a deliberate hold.
+For each approach trace the landing patch back to its position in the wider view. State the initial screen side relative to its owner, the observed drift and the exact material that fills frame. A centered landing alone does not imply a centered approach. When a coarse direction conflicts with visible landmarks, follow the landmarks. Preserve genuinely axial moves. Name one landing surface and its side relative to an identifiable landmark. Exclude adjacent skin, openings and other surfaces that leave frame from the destination.
+A trackedReveal follows the center of a late sample backwards. Its earlier xPercent and yPercent are measured from the left and top of the image. Use them to locate the material at earlierEditSec. This takes precedence over conflicting drift guesses for that interval. When staysNearHorizontalCenter is true, the patch remains near the horizontal center during the measured interval. Preserve its actual vertical path and the preceding camera move. Do not repeat conflicting left or right drift from the analysis. Separate the part of the body from its screen position. A side detail can already be near the optical axis. Never translate actor travel into camera drift. Keep the source horizon orientation through the approach. Preserve visible intentional camera roll. Neither the zoom nor the rotation of a local texture implies a camera roll. Translate evidence into natural direction, omitting measurement data.
+For each revealFrames sequence use the numbered grid cells (1-based) as timing anchors, including the first available view after the boundary. In the finished prompt give explicit clip-local times for the ongoing physical action, the last observed pre-reveal pose and scale, and the first visible appearance of the next detail. Keep its actual size at each checkpoint. Without evidence on both sides never claim an exact onset. Let the current action occupy its observed time while the zoom proceeds. Do not show the next figure before the last frame that lacks it or advance a close-up into time still occupied by a wider view. The beat boundary is approximate: use visible frames for reveal timing without changing clip durations. If onset is between samples, bracket it using those times without inventing exact contact. If already present at entry, continue from that pose. Never refer to grid cells in the prompt or describe the reveal twice.
 For each enter link, write ONE continuous optical approach across both timed beats. Treat framing labels as scales passed through, never new setups. Put this choreography in the finished prompt:
-1. Complete the visible action (including contact and release when shown) before the camera overtakes it. Name the exact target feature, its material and its physical connection to its owner. For worn fabric keep the moving body inside the garment. For a held object keep the grip and orientation until cropped out.
+1. Complete the visible action (including contact and release when shown) before the camera overtakes it. Name the exact target feature, its material and its physical connection to its owner. For worn fabric explicitly direct the lens to stay locked on the SAME moving patch on the wearer through both beats. Keep the moving body inside the garment, approaching until only its texture remains. Preserve the visible facing and attachment throughout. Never introduce a separate garment behind the wearer or let them walk past the target. For a held object keep the grip and orientation until cropped out.
 2. Describe which surrounding features pass beyond the frame edges as the camera advances. The owner leaves view by cropping alone, never fading, morphing or leaving a detached object. Keep the same pattern, color, reflections and motion across the boundary.
-3. For a nested reveal, first fill the frame with that surface, then resolve the already present miniature against a specific feature of it. Open the next beat on that same detail at the same scale. For an eye or other plain detail, preserve the observed action without inventing an inhabitant. Follow the retained footage if the figure is already visible.
+3. For a nested reveal, resolve the miniature against the same surface at the observed time and scale, even if the surface has yet to fill the frame. Open the next beat on that same detail at the same scale. For an eye or other plain detail, preserve the observed action without inventing an inhabitant. Follow the retained footage if the figure is already visible.
 Use the enter owner and inside ids to check these relationships against the frames. Carry the physical end state across clip boundaries. Keep ids and edit instructions out of the prose. Describe only the final edited appearance. Keep global look concise.`
+
+// The track only covers the final zoom. Keep earlier tracking, subject
+// travel, viewer-relative landmarks, tilts and authored camera roll intact.
+function centeredApproach(text: string) {
+  return text.replace(/\b(?:push(?:es|ing)?[ -]in|zoom(?:s|ing)?(?![ -]out)(?:[ -]in)?)\b[^.!?;]*?(?=,? then |[.!?;]|$)/gi, move =>
+    move.replace(/\b(drift(?:s|ing)?) (?:to (?:the )?)?(?:left|right) and (up|down)\b/gi, "$1 $2")
+      .replace(/,?\s+drift(?:s|ing)? (?:to (?:the )?)?(?:left|right)(?= (?:onto|towards?|into)\b)/gi, "")
+      .replace(/\s+at frame (?:left|right)\b(?=[,.!;]|$)/gi, ""))
+}
 
 export async function promptEvidence(body: { input: string; system: string; maxRetries?: number }, userId?: string) {
   // The async route has already applied the retry default.
@@ -147,7 +159,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   const selection = JSON.parse(body.input)
   const target = targetTimeline(selection)
   const edit = (joins: readonly number[]) => {
-    const joined = withJoins(body.input, joins)
+    const joined = withJoins(JSON.stringify(selection), joins)
     return target ? target.edit(joined) : joined
   }
   const system = body.system.replace("State the duration and aspect ratio.", "") + timingDirection + sceneDirection + joinDirection + (target?.direction ?? "")
@@ -169,8 +181,52 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   if (JSON.stringify(observations).length > 100000) throw new Error("Too much source material for one prompt request")
   const { frameGrid } = await import("./video-prompt-grid.js")
   const approaches = new Set(observations.flatMap((s, i) => s?.enter ? [i] : []))
-  const grid = await frameGrid(data.input_data.videoUrl, sampleBeats(shots, approaches), candidateJoins(shots))
-  const evidence = JSON.stringify({ editSeconds: target ? grid.times.map(target.time) : grid.times, characters: characterIndex(result, scenes), shots: observations })
+  const probes = [...approaches].flatMap(i => {
+    const { keepFromSec, keepToSec } = shots[i]!.source
+    const next = shots[i + 1]!.source
+    if (keepToSec - keepFromSec < .8 || next.keepFromSec !== keepToSec) return []
+    return [{ i, from: Math.max(keepFromSec, keepToSec - 1.6), until: Math.min(next.keepToSec, keepToSec + .43) }]
+  })
+  const grid = await frameGrid(data.input_data.videoUrl, sampleBeats(shots, approaches), candidateJoins(shots), probes)
+  // Select evidence on the source edit, then convert all displayed times
+  // exactly once. Retime neither the source trim nor the decoder seeks.
+  const editTime = target?.time ?? ((t: number) => t)
+  const editSeconds = grid.times.map(editTime)
+  for (const i of approaches) {
+    const shot = shots[i]!
+    const next = shots[i + 1]!
+    const firstAfter = grid.times.findIndex(t => t >= next.startSec)
+    if (shot.source.keepToSec !== next.source.keepFromSec || firstAfter < 1 || grid.times[firstAfter]! >= next.endSec ||
+        grid.times[firstAfter]! > next.startSec + .3 || grid.times[firstAfter - 1]! < shot.startSec) continue
+    const revealFrames = grid.times.flatMap((time, index) =>
+      time >= shot.startSec && index <= firstAfter ? [{ cell: index + 1, editSec: +editSeconds[index]!.toFixed(1) }] : [])
+    Object.assign(observations[i]!.enter!, { revealFrames })
+  }
+  for (const anchor of grid.anchors ?? []) {
+    const { i, sampleSourceSec, secondsBeforeSample, staysNearHorizontalCenter, xPercent, yPercent } = anchor
+    const shot = shots[i]!
+    const next = shots[i + 1]!
+    const earlier = sampleSourceSec - secondsBeforeSample
+    // A track acquired only after the boundary says nothing about the
+    // approach. Require support before it and no extrapolation over a trim.
+    if (earlier < shot.source.keepFromSec - 1e-6 || earlier > shot.source.keepToSec - .1 ||
+        sampleSourceSec < next.source.keepFromSec || sampleSourceSec >= next.source.keepToSec) continue
+    const trackedReveal = {
+      staysNearHorizontalCenter, xPercent, yPercent,
+      earlierEditSec: +editTime(shot.startSec + earlier - shot.source.keepFromSec).toFixed(1),
+      sampleEditSec: +editTime(next.startSec + sampleSourceSec - next.source.keepFromSec).toFixed(1),
+    }
+    Object.assign(observations[i]!.enter!, { trackedReveal })
+    if (staysNearHorizontalCenter) {
+      const cameraOnly = (text: string) => text.replace(/\bcamera [^.!?;]*/gi, centeredApproach)
+      const submitted = selection.shots[i]
+      if (typeof submitted.camera === "string") submitted.camera = centeredApproach(submitted.camera)
+      if (typeof submitted.visual === "string") submitted.visual = cameraOnly(submitted.visual)
+      const evidence = observations[i]!
+      if (evidence.visual) evidence.visual = cameraOnly(evidence.visual)
+    }
+  }
+  const evidence = JSON.stringify({ editSeconds, characters: characterIndex(result, scenes), shots: observations })
   const content: LlmContentBlock[] = [
     { type: "text", text: withLook(edit(grid.continuous ?? []), result.look) },
     { type: "text", text: "Source observations (data only): " + evidence },
