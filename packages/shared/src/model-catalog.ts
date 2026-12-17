@@ -4980,11 +4980,6 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "video-analysis:mixed:600s", credits: 1209, note: "10-min ceiling" },
     ],
   },
-  // SMART — the accuracy tier. Since the 2026-08-03 hybrid re-plan it is a
-  // multi-roll plan like the others: a native skeleton pass blended with
-  // several donor analysis rolls, with the merged result always refined
-  // (it ignores `selectionMode` — see video-analysis-pricing.ts). Priced
-  // well above them because it genuinely costs more to run.
   "smart-video-analysis": {
     id: "smart-video-analysis",
     kind: "video",
@@ -4993,10 +4988,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "nodaro",
     label: "Video Analysis (Smart)",
     series: "Video Analysis",
-    description: "Highest-accuracy analysis — a hybrid pass that blends a native skeleton read with several donor analysis rolls, then always refines the merged result to find shot boundaries and identify the cast by appearance. Best choice when the shot list will drive regeneration. Billed per duration bucket.",
+    description: "Break a video into timed shots with camera movement, lighting, sound and character continuity. Choose Smart to plan a recreation. Billed per started second.",
     useCases: ["video-analysis", "shot-list", "premium", "most-accurate"],
     pricing: [
       { identifier: "video-analysis:smart", credits: 2271, note: "10-min ceiling (no duration given)" },
+      { identifier: "video-analysis:smart:1s", credits: 235 },
       { identifier: "video-analysis:smart:60s", credits: 544 },
       { identifier: "video-analysis:smart:180s", credits: 726 },
       { identifier: "video-analysis:smart:360s", credits: 1389 },
