@@ -48,3 +48,7 @@ it("rejects oversized aliases and expanded prompts before dispatch", () => {
   expect(() => build("@" + "a".repeat(65) + ":image1", 5, "16:9", undefined, refs)).toThrow(/64 characters/)
   expect(() => build("@" + "a".repeat(64) + ":image1 " + "@image1 ".repeat(350), 5, "16:9", undefined, refs)).toThrow(/Shorten/)
 })
+
+it("keeps a promptless first frame eligible only for a supplier that accepts it", () => {
+  expect(build("", 5, undefined, "start").input).not.toHaveProperty("prompt")
+})

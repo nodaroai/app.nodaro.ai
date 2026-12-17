@@ -23,7 +23,7 @@ export function buildPixverseV7Request(prompt: string, duration: number | undefi
   if (!fusion && start) input.image_urls = [start]
   else input.aspect_ratio = aspect && model.aspectRatios!.includes(aspect) && (fusion || aspect !== "auto") ? aspect : "16:9"
 
-  let text = prompt.trim() || "smooth cinematic motion"
+  let text = prompt.trim()
   if (fusion) {
     const resolved = pixverseFusionNames(prompt, { images: images.length, frames: start ? 1 : 0, videos: videos.length, audio: audio.length })
     if (resolved.error || !resolved.names || !resolved.text?.trim()) throw new Error(resolved.error ?? "A Fusion prompt is required.")
@@ -36,6 +36,7 @@ export function buildPixverseV7Request(prompt: string, duration: number | undefi
       }))
     }
   }
-  input.prompt = text.slice(0, getMaxVideoPromptChars(id))
+  if (text) input.prompt = text.slice(0, getMaxVideoPromptChars(id))
+  else if (!start) throw new Error("A text-to-video prompt is required.")
   return { model: `${id}/${fusion ? "reference" : start ? "image" : "text"}-to-video`, input, quality }
 }
