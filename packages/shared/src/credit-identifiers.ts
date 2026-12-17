@@ -1563,6 +1563,8 @@ export function sunoCreditType(model: string | undefined, operation: string): st
  * would silently bill at the operation key).
  */
 export const SUNO_VERSION_CREDIT_KEYS: Readonly<Record<string, string>> = {
+  V6_1: "suno-v6_1",
+  V6_1_WILD: "suno-v6_1_wild",
   V6: "suno-v6",
   V6_WILD: "suno-v6_wild",
   V6_MINI: "suno-v6_mini",

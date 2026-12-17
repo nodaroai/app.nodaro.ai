@@ -70,12 +70,13 @@ describe("POST /v1/suno-speech", () => {
 
   it("a Script run queues the script and the options set", async () => {
     const app = await makeApp()
-    const res = await app.inject({ method: "POST", url: URL, payload: { mode: "script", script: "Hello.\nWorld.", tone: "warm", variety: 2, vocalGender: "female", backgroundMusic: true } })
+    const res = await app.inject({ method: "POST", url: URL, payload: { model: "V6_1", mode: "script", script: "Hello.\nWorld.", tone: "warm", variety: 2, vocalGender: "female", backgroundMusic: true } })
     expect(res.statusCode).toBe(200)
-    expect(m.queueAdd.mock.calls[0]![1]).toStrictEqual({ jobId: "job-1", mode: "script", script: "Hello.\nWorld.", tone: "warm", variety: 2, vocalGender: "female", backgroundMusic: true, usageLogId: "ul-1" })
+    expect(m.queueAdd.mock.calls[0]![1]).toStrictEqual({ jobId: "job-1", model: "V6_1", mode: "script", script: "Hello.\nWorld.", tone: "warm", variety: 2, vocalGender: "female", backgroundMusic: true, usageLogId: "ul-1" })
   })
 
   it.each([
+    ["an unsupported speech model", { model: "V5", prompt: "Hello" }],
     ["an empty brief", { prompt: "   " }],
     ["a brief over 3,000", { prompt: "a".repeat(3001) }],
     ["an empty script", { mode: "script", script: "" }],
@@ -120,8 +121,8 @@ describe("the price and the workflow payload", () => {
   }
 
   it("holds the same row the route holds and sends the same run; wired text is the mode's text", () => {
-    const brief = kit({ mode: "brief", prompt: "node brief" }, { prompt: "wired brief" })
-    expect(brief.calls[0]).toEqual(["suno-speech", { jobId: "job-9", mode: "brief", prompt: "wired brief", usageLogId: "ul-9" }])
+    const brief = kit({ model: "V6_1_WILD", mode: "brief", prompt: "node brief" }, { prompt: "wired brief" })
+    expect(brief.calls[0]).toEqual(["suno-speech", { jobId: "job-9", model: "V6_1_WILD", mode: "brief", prompt: "wired brief", usageLogId: "ul-9" }])
     const script = kit({ mode: "script", script: "node script", tone: "calm" }, { prompt: "wired script" })
     expect(script.calls[0]![1]).toEqual({ jobId: "job-9", mode: "script", script: "wired script", tone: "calm", usageLogId: "ul-9" })
     expect(kit({ mode: "script", script: "own words" }).calls[0]![1]).toMatchObject({ script: "own words" })

@@ -128,30 +128,30 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
     "resolution": { valueType: "string", fixed: true, values: ["480p","580p","720p"] },
   },
   "suno-add-instrumental": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-add-vocals": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-cover": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-extend": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-generate": {
     "instrumental": { valueType: "boolean", fixed: true, values: [false,true] },
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
     "vocalGender": { valueType: "string", fixed: false, values: ["female","male"] },
   },
   "suno-mashup": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-separate": {
     "type": { valueType: "string", fixed: true, values: ["separate_vocal","split_stem","split_stem_advanced"] },
   },
   "suno-upload-extend": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "switchx": {
     "alphaKeyframeIndex": { valueType: "number", fixed: false, values: [0,1,2,3,4,5,6,7,8,9] },

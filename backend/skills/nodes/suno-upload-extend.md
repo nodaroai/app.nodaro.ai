@@ -1,7 +1,7 @@
 ---
 node_type: suno-upload-extend
-generated_at: 2026-11-30T19:42:27.396Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:47:28.338Z
+generated_from: efaa10fb15
 ---
 
 # Suno Upload Extend
@@ -41,7 +41,7 @@ generated_from: 9dca9b9df6
 {
   "label": "Suno Upload Extend",
   "prompt": "",
-  "model": "V6",
+  "model": "V6_1",
   "style": "",
   "title": "",
   "negativeStyle": "",
@@ -89,7 +89,7 @@ generated_from: 9dca9b9df6
   "data": {
     "label": "Suno Upload Extend",
     "prompt": "",
-    "model": "V6",
+    "model": "V6_1",
     "style": "",
     "title": "",
     "negativeStyle": "",

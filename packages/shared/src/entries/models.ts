@@ -457,6 +457,7 @@ export type {
   ScriptProvider,
   AiWriterProvider,
   QaCheckProvider,
+  SunoActiveModel,
   SunoModel,
   SunoAddTrackModel,
   SunoMashupVocals,

@@ -152,3 +152,46 @@ it("samples the off-axis target before the landing without exceeding the same gr
   expect(frames.some(f => f.at > 7.6 && f.at < 8.1)).toBe(true)
   for (const s of shots) expect(frames.some(f => f.at >= s.startSec && f.at < s.endSec)).toBe(true)
 })
+
+it("retimes exits and frame labels only after reading the selected source frames", async () => {
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1, 2, 3.8] })
+  const input = JSON.stringify({ technique: false, durationSec: 4, totalMs: 4000, targetSeconds: 6,
+    maxSeconds: 6, shots: [shot(0, 2), shot(3, 5, 2)] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const [plan, grid] = result!.content as { text: string }[]
+  expect(JSON.parse(plan!.text)).toMatchObject({
+    durationSec: 6, totalMs: 6000, sourceTotalMs: 4000,
+    shots: [{ endSec: 3, exit: { atSec: 3, edit: "selection splice" } },
+      { startSec: 3, endSec: 6, source: { keepFromSec: 3, keepToSec: 5 } }],
+  })
+  expect(grid!.text).toContain('"editSeconds":[0.15,3,5.7]')
+  expect(result?.system).toContain("exactly 6000 ms")
+  expect(result?.target?.endMs).toBe(6000)
+  expect(frames.mock.calls.at(-1)?.[1].at(-1).at).toBeLessThan(5)
+})
+
+it("fits a private technique selection into a single shorter clip without fetching media", async () => {
+  const input = JSON.stringify({ technique: true, durationSec: 52.112, totalMs: 52112,
+    targetSeconds: 45, maxSeconds: 45, shots: [shot(0, 52)] })
+  const calls = read.mock.calls.length
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(read.mock.calls.length).toBe(calls)
+  expect(JSON.parse(result!.content as string)).toMatchObject({
+    durationSec: 45, totalMs: 45000, shots: [{ endSec: 45, source: { keepToSec: 52 } }],
+  })
+  expect(result?.system).toContain("Shorten pauses")
+})
+
+it("requests only the selected placeholders while retaining action, speech and visual evidence", async () => {
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1] })
+  const input = JSON.stringify({ technique: false, references: ["character", "object"],
+    shots: [{ ...shot(0, 2), audio: [{ mode: "speech", content: "No way." }] }] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(result?.system).toContain("@character_1, @object_1")
+  expect(result?.system).not.toContain("@location_1")
+  expect(result?.system).toContain("stable token per entity across all clips")
+  expect(JSON.stringify(result?.content)).toContain("No way.")
+  expect(JSON.stringify(result?.content)).toContain("pixels")
+})

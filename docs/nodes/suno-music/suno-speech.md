@@ -12,6 +12,7 @@ Suno Speech performs spoken audio — tone, rhythm, emotion and, if you like, ba
 
 | Field | Mode | Type | Default | Description |
 |-------|------|------|---------|-------------|
+| Model | both | enum | `V6_MINI` | Choose `V6_MINI`, `V6`, `V6_WILD`, `V6_1` or `V6_1_WILD`. Each choice includes both takes at the same price. |
 | Mode | both | `brief` \| `script` | `brief` | Brief: Suno writes the script from your brief. Script: it speaks your script. |
 | Brief (`prompt`) | Brief | text, 1–3,000 characters | `""` | A one-line scene description. |
 | Script (`script`) | Script | text, 1–5,000 characters | `""` | The words to speak. Line breaks are kept. |

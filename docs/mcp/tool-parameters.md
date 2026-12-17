@@ -1398,7 +1398,7 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `prompt` | string |  | From 1 to 2000 characters. |
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your prompt. From 1 to 200 characters. |
-| `model` | string |  | Music model. Default suno-v6; suno-v6_wild bolder, suno-v6_mini faster; suno-v5_5 (also as suno-v5-5) / suno-v5 / suno-v4_5plus / suno-v4_5all / suno-v4_5 / suno earlier; minimax needs a reference_audio_url. One of `suno`, `suno-v4_5`, `suno-v4_5all`, `suno-v4_5plus`, `suno-v5`, `suno-v5_5`, `suno-v6`, `suno-v6_wild`, `suno-v6_mini`, `suno-v5-5`, `minimax`. |
+| `model` | string |  | Music model. Default suno-v6; suno-v6_1 clearer, suno-v6_1_wild bolder, suno-v6_mini faster; suno-v5_5 (also as suno-v5-5) / suno-v5 / suno-v4_5plus / suno-v4_5all / suno-v4_5 / suno earlier; minimax needs a reference_audio_url. One of `suno`, `suno-v4_5`, `suno-v4_5all`, `suno-v4_5plus`, `suno-v5`, `suno-v5_5`, `suno-v6_1`, `suno-v6_1_wild`, `suno-v6`, `suno-v6_wild`, `suno-v6_mini`, `suno-v5-5`, `minimax`. |
 | `duration` | number |  | From 1 to 30. |
 | `instrumental` | boolean |  |  |
 | `lyrics` | string |  | The exact words to sing, with [Intro]/[Verse]/[Chorus] structure tags on their own lines. Supplying them switches Suno to custom mode, where they are sung as written (and `duration` starts working); without them the model invents its own words from the prompt. At most 2000 characters. |
@@ -3481,7 +3481,7 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `audio_asset_id` | string |  | Audio job id of the song: a Suno track made here, or any audio. At least 1 character. |
 | `audio_url` | string (URL) |  | Direct link to the song's audio file, instead of audio_asset_id. |
-| `model` | string |  | Suno model. Default V6. One of `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
+| `model` | string |  | Suno model. Default V6. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
 | `style` | string |  | Style of the new layer. Unset: your original Suno song's style; required for any other audio. At most 1000 characters. |
 | `title` | string |  | Result title. Unset: the original's. At most 80 characters. |
 | `negative_tags` | string |  | Styles to avoid, comma separated. At most 200 characters. |
@@ -3498,7 +3498,7 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `audio_asset_id` | string |  | Audio job id of the song: a Suno track made here, or any audio. At least 1 character. |
 | `audio_url` | string (URL) |  | Direct link to the song's audio file, instead of audio_asset_id. |
-| `model` | string |  | Suno model. Default V6. One of `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
+| `model` | string |  | Suno model. Default V6. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
 | `style` | string |  | Style of the new layer. Unset: your original Suno song's style; required for any other audio. At most 1000 characters. |
 | `title` | string |  | Result title. Unset: the original's. At most 80 characters. |
 | `negative_tags` | string |  | Styles to avoid, comma separated. At most 200 characters. |
@@ -3534,7 +3534,7 @@ Needs `workflows:execute`.
 | `instrumental` | boolean |  |  |
 | `custom_mode` | boolean |  |  |
 | `vocal_gender` | string |  | One of `male`, `female`. |
-| `model` | string |  | Suno version. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `model` | string |  | Suno version. Default V6; V6_1 clearer vocals, V6_1_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 
 ## `suno_extend`
 
@@ -3547,7 +3547,7 @@ Needs `workflows:execute`.
 | `style` | string |  | At most 1000 characters. |
 | `title` | string |  | At most 80 characters. |
 | `continue_at` | number |  | Timestamp (seconds) in the source where the extension picks up. Omit for default. At least 0. |
-| `model` | string |  | Suno version. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `model` | string |  | Suno version. Default V6; V6_1 clearer vocals, V6_1_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | `vocal_gender` | string |  | One of `male`, `female`. |
 
 ## `suno_generate`
@@ -3557,7 +3557,7 @@ Needs `workflows:execute`.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `prompt` | string | yes | Song description or inspiration prompt. From 1 to 5000 characters. |
-| `model` | string |  | Suno model. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `model` | string |  | Suno model. Default V6; V6_1 clearer vocals, V6_1_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | `style` | string |  | Musical style tags (e.g. 'lo-fi hip-hop, melancholy, piano'). At most 500 characters. |
 | `title` | string |  | At most 80 characters. |
 | `lyrics` | string |  | Full lyrics (only used when custom_mode=true). At most 5000 characters. |
@@ -3638,6 +3638,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
+| `model` | string |  | One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`. |
 | `mode` | string |  | "brief" (default): Suno writes the script from `prompt`. "script": it speaks `script`. One of `brief`, `script`. |
 | `prompt` | string |  | Brief mode: a one-line scene description. At most 6000 characters. |
 | `script` | string |  | Script mode: the words to speak (multiline). At most 10000 characters. |
@@ -3662,7 +3663,7 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `audio_url` | string (URL) | yes | Public URL of the audio file to extend. |
 | `continue_at` | number | yes | Timestamp (seconds) from which Suno continues generating. At least 0. |
-| `model` | string |  | Suno model. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `model` | string |  | Suno model. Default V6; V6_1 clearer vocals, V6_1_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | `style` | string |  | At most 500 characters. |
 | `title` | string |  | At most 80 characters. |
 | `negative_style` | string |  | At most 500 characters. |

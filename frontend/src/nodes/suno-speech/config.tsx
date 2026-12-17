@@ -1,3 +1,4 @@
+import { SUNO_ACTIVE_MODELS } from "@nodaro/shared/models"
 import { SUNO_SPEECH_LIMITS, sunoSpeechMode, sunoSpeechVariety, sunoSpeechVocalGender, type SunoSpeechMode } from "@nodaro/render-rules"
 import { useT } from "@/lib/i18n"
 import { hasCredits } from "@/lib/edition"
@@ -50,6 +51,20 @@ export function ConfigPanel({ data, onUpdate }: ConfigProps<SunoSpeechData> & { 
   const credits = useRunCredits()
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Label>{t("sunoSpeech.model")}</Label>
+        <Select value={data.model ?? "V6_MINI"} onValueChange={(v) => {
+          const model = SUNO_ACTIVE_MODELS.find((item) => item === v)
+          if (model) onUpdate({ model })
+        }}>
+          <SelectTrigger aria-label={t("sunoSpeech.model")}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {SUNO_ACTIVE_MODELS.map((model) => (
+              <SelectItem key={model} value={model}>{model.replace("_1", ".1").replace("_WILD", " Wild").replace("_MINI", " Mini")}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       <div className="flex flex-col gap-1.5">
         <Label>{t("sunoSpeech.mode")}</Label>
         <Select value={mode} onValueChange={(v) => onUpdate({ mode: sunoSpeechMode(v) as SunoSpeechMode })}>
