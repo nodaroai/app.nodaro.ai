@@ -6103,6 +6103,8 @@ export const ko: ChromeDict = {
   "audiocfg.hintBlankRandomSeed": "무작위 시드를 사용하려면 비워 두세요.",
   "audiocfg.hintLipSyncSpeaker": "클립에서 말하고 있는 사람에게 립싱크를 적용합니다",
   "audiocfg.hintMoreSteps": "스텝이 많을수록 품질은 높아지지만 느려집니다",
+  "audiocfg.suno61": "더 또렷한 보컬과 정밀한 곡 구성 제어.",
+  "audiocfg.suno61Wild": "다양한 편곡과 보컬로 곡의 아이디어를 탐색하세요.",
   "audiocfg.hintReplaceSection": "기존 트랙의 일부 구간을 교체합니다. 오디오 소스를 연결하세요.",
   "audiocfg.hintReverseLoopReq": "역방향 루프를 사용하려면 루프를 켜야 합니다",
   "audiocfg.hintSameSeed": "같은 시드 + 같은 입력 → 거의 같은 결과. -1 = 무작위.",

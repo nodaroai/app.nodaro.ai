@@ -6103,6 +6103,8 @@ export const es: ChromeDict = {
   "audiocfg.hintBlankRandomSeed": "Deja en blanco para usar una semilla aleatoria.",
   "audiocfg.hintLipSyncSpeaker": "Sincroniza los labios de quien hable en el clip",
   "audiocfg.hintMoreSteps": "Más pasos = más calidad, más lento",
+  "audiocfg.suno61": "Voces más claras y más control de la estructura de la canción.",
+  "audiocfg.suno61Wild": "Arreglos e interpretaciones vocales más variados para explorar ideas.",
   "audiocfg.hintReplaceSection": "Reemplaza un fragmento de una pista existente. Conecta una fuente de audio.",
   "audiocfg.hintReverseLoopReq": "El bucle inverso requiere que el bucle esté activado",
   "audiocfg.hintSameSeed": "Misma semilla + mismas entradas → resultado casi idéntico. -1 = aleatoria.",

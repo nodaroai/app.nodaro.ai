@@ -6103,6 +6103,8 @@ export const de: ChromeDict = {
   "audiocfg.hintBlankRandomSeed": "Leer lassen für einen zufälligen Seed.",
   "audiocfg.hintLipSyncSpeaker": "Lippen der Person synchronisieren, die im Clip spricht",
   "audiocfg.hintMoreSteps": "Mehr Schritte = höhere Qualität, langsamer",
+  "audiocfg.suno61": "Klarerer Gesang und mehr Kontrolle über den Songaufbau.",
+  "audiocfg.suno61Wild": "Vielfältigere Arrangements und Gesangsstile für neue Songideen.",
   "audiocfg.hintReplaceSection": "Ersetzt einen Abschnitt eines vorhandenen Songs. Verbinde eine Audioquelle.",
   "audiocfg.hintReverseLoopReq": "Für den Rückwärts-Loop muss der Loop aktiviert sein",
   "audiocfg.hintSameSeed": "Gleicher Seed + gleiche Eingaben → nahezu identisches Ergebnis. -1 = zufällig.",

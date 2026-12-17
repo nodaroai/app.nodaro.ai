@@ -6103,6 +6103,8 @@ export const ptBR: ChromeDict = {
   "audiocfg.hintBlankRandomSeed": "Deixe em branco para usar uma seed aleatória.",
   "audiocfg.hintLipSyncSpeaker": "Sincroniza os lábios de quem estiver falando no clipe",
   "audiocfg.hintMoreSteps": "Mais passos = mais qualidade, mais lento",
+  "audiocfg.suno61": "Vozes mais claras e mais controle da estrutura da música.",
+  "audiocfg.suno61Wild": "Arranjos e interpretações vocais mais variados para explorar ideias.",
   "audiocfg.hintReplaceSection": "Substitui um trecho de uma faixa existente. Conecte uma fonte de áudio.",
   "audiocfg.hintReverseLoopReq": "O loop reverso exige que o loop esteja ativado",
   "audiocfg.hintSameSeed": "Mesma seed + mesmas entradas → resultado quase idêntico. -1 = aleatória.",
