@@ -10723,7 +10723,7 @@ as one only before Latin, Cyrillic or Greek letters, so the punctuation of
 Japanese or Korean text is not read as an address.
 
 A text may name a media file: a word whose last extension is one of `mp4`,
-`m4v`, `mov`, `qt`, `webm`, `mkv`, `avi`, `mpeg`, `mpg`, `mp3`, `wav`, `wave`,
+`m4v`, `mov`, `qt`, `webm`, `mkv`, `avi`, `mpeg`, `mpg`, `mid`, `midi`, `mp3`, `wav`, `wave`,
 `m4a`, `aac`, `adts`, `ogg`, `oga`, `opus`, `weba`, `flac`, `aiff`, `aif`,
 `png`, `jpg`, `jpeg`, `jpe`, `gif`, `webp`, `avif`, `heic`, `heif`, `tiff`,
 `tif`, `svg`, `srt` or `vtt` (any case) is not read as an address when it is
