@@ -6106,6 +6106,8 @@ export const de: ChromeDict = {
   "audiocfg.suno61": "Klarerer Gesang und mehr Kontrolle über den Songaufbau.",
   "audiocfg.suno61Wild": "Vielfältigere Arrangements und Gesangsstile für neue Songideen.",
   "audiocfg.maxMode": "Max-Modus",
+  "audiocfg.midiLabel": "MIDI",
+  "audiocfg.midiAddress": "Verwende einen HTTPS-Link zu einer .mid- oder .midi-Datei.",
   "audiocfg.midiLink": "MIDI-URL",
   "audiocfg.midiHelp": "Nur im einfachen Modus mit V6.1, V6.1 Wild oder V6 Wild.",
   "audiocfg.midiInvalid": "Wähle eine gültige .mid- oder .midi-Datei bis 256 KB.",

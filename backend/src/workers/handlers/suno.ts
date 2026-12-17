@@ -1,6 +1,7 @@
 import { DEFAULT_SUNO_MODEL, SUNO_MASHUP_LYRICS_MAX, SUNO_TITLE_MAX } from "@nodaro/shared/models"
 import { storedVideoFields, storeVideoResult } from "../../lib/video-result-store.js"
 import { variantJobId } from "@nodaro/shared/workflow"
+import { midiVocalRefusal } from "../../lib/suno-midi.js"
 import { sunoMaxCostUsd } from "../../providers/kie/suno-max.js"
 import { sunoMashupCreditId, sunoMaxCreditId } from "@nodaro/shared/credits"
 import type { Job } from "bullmq"
@@ -242,6 +243,11 @@ const handleSunoGenerate: HandlerFn = async function handleSunoGenerate(job, ctx
     personaId?: string; personaModel?: "voice_persona" | "style_persona"
   }
   console.log(`[worker] suno-generate ${ctx.jobId} (model: ${model ?? DEFAULT_SUNO_MODEL}, customMode: ${customMode}, instrumental: ${instrumental}${duration != null ? `, duration: ${duration}s` : ""}${personaId ? `, persona: ${personaModel ?? "voice_persona"}` : ""})`)
+  // A policy may have changed while the job was queued, including before a relay.
+  if (midiUrl) {
+    const refusal = midiVocalRefusal({ midiUrl, instrumental, prompt, negativeStyle })
+    if (refusal) throw new DeterministicJobError(refusal)
+  }
   if (await maybeRunSunoOnCloud(job, ctx, "suno-generate", "Suno returned no tracks")) return
 
   // B4b: audio PromptPolicy — modesty clause on prompt/negativeStyle and any

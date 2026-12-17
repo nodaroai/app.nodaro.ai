@@ -8,15 +8,26 @@ export function validSunoMidi(bytes: Uint8Array): boolean {
   return bytes.length >= 14 && bytes.length <= SUNO_MIDI_MAX_BYTES && HEADER.every((value, i) => bytes[i] === value)
 }
 
-export function sunoMidiProblem(input: { midiUrl?: unknown; model?: unknown; customMode?: unknown; maxMode?: unknown }): string | undefined {
+type MidiSettings = { midiUrl?: unknown; model?: unknown; customMode?: unknown; maxMode?: unknown }
+
+export function sunoMidiIssue(input: MidiSettings): "mode" | "model" | "url" | undefined {
   if (input.midiUrl === undefined || input.midiUrl === "") return undefined
-  if (input.customMode || input.maxMode) return "MIDI requires Simple Mode with Max Mode off."
-  if (!SUNO_MIDI_MODELS.some((model) => model === input.model)) return "For MIDI choose V6.1, V6.1 Wild or V6 Wild."
+  if (input.customMode || input.maxMode) return "mode"
+  if (!SUNO_MIDI_MODELS.some((model) => model === input.model)) return "model"
   if (typeof input.midiUrl === "string") {
     try {
       const url = new URL(input.midiUrl)
       if (url.protocol === "https:" && !url.username && !url.password && /\.midi?$/i.test(url.pathname)) return undefined
     } catch { /* show the same guidance for a malformed address */ }
   }
-  return "Use an HTTPS link to one .mid or .midi file."
+  return "url"
+}
+
+export function sunoMidiProblem(input: MidiSettings): string | undefined {
+  switch (sunoMidiIssue(input)) {
+    case "mode": return "MIDI requires Simple Mode with Max Mode off."
+    case "model": return "For MIDI choose V6.1, V6.1 Wild or V6 Wild."
+    case "url": return "Use an HTTPS link to one .mid or .midi file."
+    default: return undefined
+  }
 }

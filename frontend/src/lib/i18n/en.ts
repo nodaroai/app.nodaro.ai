@@ -6273,6 +6273,8 @@ export const en = {
   "audiocfg.suno61": "Clearer vocals and tighter control over song structure.",
   "audiocfg.suno61Wild": "More varied arrangements and vocal performances for exploring a song idea.",
   "audiocfg.maxMode": "Max Mode",
+  "audiocfg.midiLabel": "MIDI",
+  "audiocfg.midiAddress": "Use an HTTPS link to a .mid or .midi file.",
   "audiocfg.midiLink": "MIDI URL",
   "audiocfg.midiHelp": "Simple Mode only. Choose V6.1, V6.1 Wild or V6 Wild.",
   "audiocfg.midiInvalid": "Select one valid .mid or .midi file up to 256 KB.",

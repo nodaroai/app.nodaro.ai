@@ -622,7 +622,7 @@ export function SunoGenerateConfig({ data, onUpdate, sources, fieldMappings, onM
         </Select>
       </MappableField>
       <SunoMaxSwitch data={data} customMode={getEffectiveSunoCustomMode(data)} onChange={(maxMode) => onUpdate({ maxMode })} />
-      <MappableField field="midiUrl" label="MIDI" sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+      <MappableField field="midiUrl" label={t("audiocfg.midiLabel")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <SunoMidiField value={data.midiUrl} custom={getEffectiveSunoCustomMode(data)} model={data.model}
           onChange={(midiUrl) => onUpdate({ midiUrl })} />
       </MappableField>

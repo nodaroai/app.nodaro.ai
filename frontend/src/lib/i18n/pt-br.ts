@@ -6106,6 +6106,8 @@ export const ptBR: ChromeDict = {
   "audiocfg.suno61": "Vozes mais claras e mais controle da estrutura da música.",
   "audiocfg.suno61Wild": "Arranjos e interpretações vocais mais variados para explorar ideias.",
   "audiocfg.maxMode": "Modo Max",
+  "audiocfg.midiLabel": "MIDI",
+  "audiocfg.midiAddress": "Use um link HTTPS para um arquivo .mid ou .midi.",
   "audiocfg.midiLink": "URL MIDI",
   "audiocfg.midiHelp": "Apenas no modo simples com V6.1, V6.1 Wild ou V6 Wild.",
   "audiocfg.midiInvalid": "Escolha um arquivo .mid ou .midi válido de até 256 KB.",

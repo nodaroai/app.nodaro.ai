@@ -279,7 +279,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
 
       // Prompt is required once a preset hasn't supplied one. (Schema relaxes
       // prompt to optional for the preset path; guard the no-preset bare call.)
-      if (effective.prompt === undefined || effective.prompt === "") {
+      if (!args.midi_url && (effective.prompt === undefined || effective.prompt === "")) {
         return {
           content: [
             {
@@ -291,7 +291,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         }
       }
 
-      const prompt = effective.prompt as string
+      const prompt = (effective.prompt as string | undefined) ?? ""
       const duration = effective.duration as number | undefined
       const instrumental = effective.instrumental as boolean | undefined
       const lyrics = effective.lyrics as string | undefined

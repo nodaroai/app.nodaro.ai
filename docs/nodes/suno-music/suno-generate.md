@@ -112,7 +112,7 @@ In Simple Mode choose **V6.1**, **V6.1 Wild** or **V6 Wild**. Attach one
 `.mid` or `.midi` file (up to 256 KB) in the MIDI field. To reuse a reference,
 connect a Text node with its HTTPS file URL to **MIDI URL** under Advanced,
 or map the field to a workflow input. The reference can be used on its own
-or with a prompt. A different model or Custom Mode keeps the attachment
+or with a prompt. On deployments that require a particular vocal gender, choose Instrumental or remove the MIDI file. Simple Mode cannot enforce a vocal gender. A different model or Custom Mode keeps the attachment
 but prevents the run until you change the setting or remove the file.
 
 For the API use `midiUrl` on `POST /v1/suno/generate`. For MCP pass

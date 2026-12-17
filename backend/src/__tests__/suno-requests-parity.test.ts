@@ -278,6 +278,23 @@ describe.each(["V6_1", "V6_1_WILD"])("Suno %s", (version) => {
 
 describe("Suno MIDI", () => {
   const midiUrl = "https://cdn.example.com/good.mid"
+  it("blocks only MIDI vocals under a forced voice policy before reserving credits", async () => {
+    const { registerPromptPolicy, clearPromptPolicies } = await import("../lib/prompt-policy.js")
+    registerPromptPolicy({ id: "test-required-voice", apply: (a) => ({ ...a, vocalGender: "female" }) })
+    const c = { op: "suno-generate", version: "V6_1" }
+    try {
+      const refused = await routeCase(c, { midiUrl, vocalGender: "female" })
+      expect(refused.status).toBe(400)
+      expect(reserveCreditsForJob).not.toHaveBeenCalled()
+      expect(videoQueue.add).not.toHaveBeenCalled()
+      const allowed = await routeCase(c, { midiUrl, instrumental: true })
+      expect(allowed.status).toBe(200)
+      expect(allowed.client?.fn).toBe("sunoMidi")
+      expect((await routeCase(c)).client?.fn).toBe("sunoGenerate")
+    } finally {
+      clearPromptPolicies()
+    }
+  })
   it.each(["V6_1", "V6_1_WILD", "V6_WILD"])("keeps %s and its standard price on both paths", async (version) => {
     const c = { op: "suno-generate", version }
     const route = await routeCase(c, { midiUrl, prompt: "" })

@@ -35,6 +35,7 @@ import type {
 } from "@/types/nodes"
 import { configProps, dataFactory } from "@/test-utils/typed-mocks"
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null }) }))
 vi.mock("@/components/ui/select", () => ({
   // suno-field.tsx renders through this context; the mocked Select ignores it.
   MappableFieldCtx: createContext<ContextType<typeof SelectUi.MappableFieldCtx>>(null),

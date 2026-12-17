@@ -1,9 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { uploadFile } from "@/lib/api"
+import { StorageExceededError, uploadFile } from "@/lib/api"
 import { SunoMidiField } from "../suno-midi-field"
 
-vi.mock("@/lib/api", () => ({ uploadFile: vi.fn(async () => ({ url: "https://example.com/new.mid" })) }))
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null }) }))
+vi.mock("@/ee/components/credits/StorageExceededModal", () => ({
+  StorageExceededModal: () => <div role="dialog" />,
+}))
+vi.mock("@/lib/api", () => ({ StorageExceededError: class extends Error {}, uploadFile: vi.fn(async () => ({ url: "https://example.com/new.mid" })) }))
 
 function midi(name: string, bytes: Uint8Array) {
   const file = new File([new Uint8Array(bytes)], name)
@@ -24,6 +28,15 @@ describe("Suno MIDI input", () => {
     expect(onChange).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole("button"))
     expect(onChange).toHaveBeenLastCalledWith("")
+  })
+  it("shows storage recovery on quota failure and keeps the previous reference", async () => {
+    vi.mocked(uploadFile).mockRejectedValueOnce(new StorageExceededError("Full", 100, 100, 0, "free"))
+    const onChange = vi.fn()
+    render(<SunoMidiField model="V6_1" custom={false} value="https://example.com/old.mid" onChange={onChange} />)
+    fireEvent.change(screen.getByLabelText("MIDI"), { target: { files: [midi("song.mid", good)] } })
+    expect(await screen.findByRole("dialog")).toBeTruthy()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByText("old.mid")).toBeTruthy()
   })
   it.each([midi("big.mid", new Uint8Array(262145)), midi("bad.mid", new Uint8Array(14)), midi("wrong.mp3", good)])("refuses $name before upload", async (file) => {
     vi.mocked(uploadFile).mockClear()
