@@ -31,6 +31,7 @@ const DELIBERATELY_GENERIC: ReadonlyMap<string, string> = new Map([
   ["sora2-pro", "roster utility — no first-party guide via KIE"],
   // A new maker on the platform (decided 2026-11-12): no sourced prompting
   // guide yet, so it runs on the platform default until one is written.
+  ["pixverse-v7", "Fusion naming is documented, no dedicated creative guide sourced"],
   ["pixverse-v6-max", "no vendor prompt guide sourced yet"],
 ])
 

@@ -1375,7 +1375,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       {/* PixVerse V6 Max — quality (720p default, never the 360p first entry),
           the audio switch (the price depends on it) and the seed. No aspect
           ratio: an image-to-video run takes its frame's shape. */}
-      {isPixverseV6MaxProvider(currentI2VProvider) && (
+      {(currentI2VProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentI2VProvider)) && (
         <PixverseV6MaxFields
           provider={currentI2VProvider}
           data={data as unknown as PixverseV6MaxFieldData}
@@ -3039,7 +3039,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
 
       {/* PixVerse V6 Max — quality, the audio switch and the seed; its eight
           aspect ratios render in the panel's own selector below. */}
-      {isPixverseV6MaxProvider(currentProvider) && (
+      {(currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) && (
         <PixverseV6MaxFields
           provider={currentProvider}
           data={data as unknown as PixverseV6MaxFieldData}
@@ -3168,8 +3168,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <AspectRatioSelector
           routeNode={{ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }}
-          options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || isPixverseV6MaxProvider(currentProvider) || isLtx25T2v || isMagi2Provider(currentProvider) ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
-          value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || isPixverseV6MaxProvider(currentProvider) || isLtx25T2v || isMagi2Provider(currentProvider) ? defaultVideoAspectRatio(currentProvider) : undefined)}
+          options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
+          value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) ? defaultVideoAspectRatio(currentProvider) : undefined)}
           onValueChange={(v) => onUpdate({ aspectRatio: v as TextToVideoData["aspectRatio"] })}
         />
       </MappableField>
@@ -4436,7 +4436,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       {/* PixVerse V6 Max — quality, the aspect ratio (text-only runs; a start
           frame keeps its shape, the note says so), the audio switch (the
           price depends on it) and the seed. */}
-      {isPixverseV6MaxProvider(currentProvider) && (
+      {(currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) && (
         <PixverseV6MaxFields
           provider={currentProvider}
           data={data as unknown as PixverseV6MaxFieldData}

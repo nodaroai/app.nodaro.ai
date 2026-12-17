@@ -1994,6 +1994,16 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
   },
 
+  "pixverse-v7": {
+    model: "pixverse-v7/image-to-video",
+    credits: 284,
+    cost: 1.42,
+    acceptsResolution: true,
+    imageParam: "image_urls", supportsEndFrame: false,
+    extraParams: { generate_audio_switch: true },
+    allowedDurations: Array.from({ length: 58 }, (_, i) => i + 3),
+  },
+
   // PixVerse V6 Max — ONE Nodaro id over two KIE endpoints, registered in BOTH
   // maps under that id: this image-to-video config serves a run with a start
   // frame, the KIE_TEXT_TO_VIDEO_MODELS one a run without. Dispatched through
@@ -2444,6 +2454,15 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     omitSeed: true,
     acceptsResolution: true,  // `resolution` 720p (both Flash schemas; the only value)
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  },
+
+  "pixverse-v7": {
+    model: "pixverse-v7/text-to-video",
+    credits: 284,
+    cost: 1.42,
+    acceptsResolution: true,
+    extraParams: { generate_audio_switch: true },
+    allowedDurations: Array.from({ length: 58 }, (_, i) => i + 3),
   },
 
   // PixVerse V6 Max — the t2v twin of the i2v entry (same id, same bespoke

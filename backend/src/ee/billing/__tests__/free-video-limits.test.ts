@@ -328,3 +328,11 @@ describe("free-credit video limits — only video lanes are judged", () => {
     expect(freeVideoRefusal(gen!, { enabled: true, maxSeconds: 10 })).toBeNull()
   })
 })
+
+it("allows PixVerse V7 on free credits only at 480p within four seconds", () => {
+  const provider = "pixverse-v7"
+  const limits = { enabled: true, maxSeconds: 4 }
+  for (const duration of [3, 4]) expect(freeVideoRefusal({ provider, duration, resolution: "480p" }, limits)).toBeNull()
+  for (const resolution of ["720p", "1080p", "2k"]) expect(freeVideoRefusal({ provider, duration: 3, resolution }, limits)).not.toBeNull()
+  expect(freeVideoRefusal({ provider, duration: 5, resolution: "480p" }, limits)).not.toBeNull()
+})

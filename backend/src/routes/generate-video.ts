@@ -1,3 +1,4 @@
+import { pixverseFusionProblem } from "../lib/pixverse-fusion.js"
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify"
 import { z } from "zod"
 import { clientOriginSchema } from "../lib/client-origin-schema.js"
@@ -761,9 +762,14 @@ export async function refuseVideoReferencesOverLimitPreHandler(
 ): Promise<void> {
   const body = (req.body ?? {}) as Record<string, unknown>
   const provider = typeof body.provider === "string" ? body.provider : undefined
-  const problem = videoReferencesOverLimitProblem(provider, sentVideoReferenceCounts(body))
+  const counts = sentVideoReferenceCounts(body)
+  const problem = videoReferencesOverLimitProblem(provider, counts)
   if (problem) {
     return reply.status(400).send({ error: { code: "too_many_references", message: problem } })
+  }
+  if (provider === "pixverse-v7") {
+    const message = pixverseFusionProblem(body.prompt, counts)
+    if (message) return reply.status(400).send({ error: { code: "validation_error", message } })
   }
 }
 
@@ -820,7 +826,7 @@ export function sentVideoReferenceCounts(body: Record<string, unknown>): VideoRe
       }).referenceImageUrls ?? []).length
     : new Set(baseImages).size
   const frame = (v: unknown) => (typeof v === "string" && v.trim().length > 0 ? 1 : 0)
-  return { images, videos: videos.length, audio: audio.length, frames: frame(body.imageUrl) + frame(body.endFrameUrl) }
+  return { images, videos: videos.length, audio: audio.length, frames: frame(body.imageUrl) + (provider === "pixverse-v7" ? 0 : frame(body.endFrameUrl)) }
 }
 
 export async function validateSeedance2AudioPreHandler(

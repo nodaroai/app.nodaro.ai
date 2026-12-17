@@ -3718,6 +3718,7 @@ so a value the model doesn't support is ignored, never a 400:
   **output + max(output, total reference-video seconds)** at its `-ref` rate.
   Unlike the other Kling models it runs on free credits, as a 3 or 4 second
   clip.
+- **`pixverse-v7`** accepts text on `/v1/text-to-video` or a start frame on `/v1/generate-video`. Add `referenceImageUrls`, `referenceVideoUrls` or `referenceAudioUrls` for [Fusion](nodes/ai-video/generate-video.md#pixverse-v7). Name seats with `@image1`, `@video1` and `@audio1`. The server measures video inputs. Use `resolution` of `480p`, `720p`, `1080p` or `2k`, `duration` of 3–60 and optional `sound`.
 - **`pixverse-v6-max`** (PixVerse V6 Max) is one id over two provider
   endpoints: `POST /v1/generate-video` with an `imageUrl` runs image-to-video,
   where the image is the **exact first frame** and the clip takes its shape

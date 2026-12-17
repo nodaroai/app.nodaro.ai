@@ -134,6 +134,7 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   // keyframe-model heads), so every other run of these two stays on the default
   // route. Only an admin's setting (or a route service's own platform-priced
   // choice) ever routes them.
+  "pixverse-v7": { priceHeads: { "pixverse-v7": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: { resolution: "1080p", durationSec: 10, aspectRatio: "16:9", sound: true } },
   "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
   "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: WAN_3_ASKS },
   // HappyWan (and Prime): the same request shape and defaults as Wan 3.0, its

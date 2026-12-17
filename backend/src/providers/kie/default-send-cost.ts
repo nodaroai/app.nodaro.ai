@@ -105,7 +105,7 @@ const num = (v: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined
 }
 const refCount = (body: Readonly<Record<string, unknown>>): number =>
-  Array.isArray(body.reference_video_urls) ? body.reference_video_urls.length : 0
+  Array.isArray(body.reference_video_urls) ? body.reference_video_urls.length : Array.isArray(body.video_references) ? body.video_references.length : 0
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined)
 
 /** The longest length the model's catalog offers: what an Auto run is priced and costed at. */
@@ -213,6 +213,14 @@ const seedance25Flash: DefaultSendCost = (body) => {
 
 /** The models whose default send's cost is told here. */
 export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
+  "pixverse-v7": (body, facts) => {
+    const seconds = sendOutputSec("pixverse-v7", body)
+    const resolution = str(body.resolution) ?? str(body.quality)
+    const rates: Record<string, number> = { "480p": 0.036, "720p": 0.071, "1080p": 0.142, "2k": 0.267 }
+    const rate = resolution && rates[resolution]
+    if (!rate || !seconds) return null
+    return rate * (seconds + Math.ceil(heldReferenceSec("pixverse-v7", body, facts) - 1e-9))
+  },
   "wan-3": wan3("wan-3"),
   "wan-3-prime": wan3("wan-3-prime"),
   "happywan": happywan("happywan"),

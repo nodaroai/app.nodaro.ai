@@ -45,6 +45,8 @@ import { resolveOmniCharacterIds, forgetOmniCharacters, isInvalidOmniCharacterEr
 import { kling3Generate } from "./kling3-client.js"
 import { buildKling4Request } from "./kling4.js"
 import { buildGrokVideo15Request } from "./grok-video-15.js"
+import { buildPixverseV7Request } from "./pixverse-v7.js"
+import { heldReferenceSec } from "./default-send-cost.js"
 import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
 import { buildMagi2Request, magi2CostUsd } from "./magi-2.js"
@@ -1228,7 +1230,7 @@ async function normalizeReferenceImages(
   }
   const constraints: ImageConstraints = {
     context: "Video generation",
-    maxDimension: SEEDANCE_2_REF_MAX_DIMENSION,
+    maxDimension: provider === "pixverse-v7" ? 4096 : SEEDANCE_2_REF_MAX_DIMENSION,
   }
   // Seedance 2's models are `bytedance/*`, so forceJpeg is never set here today;
   // mirror the i2v frame rule anyway so a future Hailuo-backed Seedance variant
@@ -2265,6 +2267,36 @@ const PIXVERSE_V6_MAX_RATE_USD_PER_SEC: Record<"360p" | "540p" | "720p" | "1080p
   "1080p": { silent: 0.088, audio: 0.112 },
 }
 
+async function runPixverseV7(
+  prompt: string, duration: number | undefined, aspect: string | undefined, start: string | undefined,
+  options: ProviderOptions | undefined, reconcileOpts: ReconcileOpts | undefined,
+): Promise<ProviderResult> {
+  const modelKey = "pixverse-v7"
+  const normalized = await normalizeReferenceImages(modelKey, options, "all")
+  const { model, input, quality } = buildPixverseV7Request(prompt, duration, aspect, start, normalized)
+  const referenceSec = heldReferenceSec(modelKey, input, { referenceVideoSec: options?.referenceVideoDurationsSec })
+  const seconds = Number(input.duration) + Math.ceil(referenceSec - 1e-9)
+  const rate = ({ "480p": 7.2, "720p": 14.2, "1080p": 28.4, "2k": 53.4 } as Record<string, number>)[quality]!
+  warnIfRouteContextMissing(modelKey, reconcileOpts)
+  const route = await takeRoute({
+    provider: modelKey, taskModel: model, body: input, reconcileOpts,
+    routedBody: async () => defaultSendGateBody(modelKey, model, input),
+  })
+  if ("result" in route) return route.result
+  const sendBody = { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, model, sendBody), {
+    referenceVideoSec: options?.referenceVideoDurationsSec,
+  })
+  const dimensions = { ...deriveKieEgressDimensions(sendBody), resolution: quality }
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
+    model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...dimensions } },
+  )
+  const url = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
+  if (!url) throw createSanitizedError("PixVerse V7 returned no video", "Video generation")
+  return { url, ...kieRecordedCost(rawRecordInfo, seconds * rate * KIE_CREDIT_USD, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+}
+
 /**
  * PixVerse V6 Max (`pixverse-v6-max`) on both lanes. The body is built by the
  * pure `buildPixverseV6MaxRequest` (pixverse-v6-max.ts), which picks the
@@ -2746,6 +2778,11 @@ export class KieVideoProvider
     // a raw, oversize/RGBA reference image otherwise bypasses normalization and
     // triggers an upstream 400/500 on multi-reference i2v (grok-i2v, happyhorse-ref2v).
     const i2vConstraints: ImageConstraints = { context: "Video generation", maxDimension: 2048 }
+    if (provider === "pixverse-v7") {
+      const fusion = options?.referenceImageUrls?.length || options?.referenceVideoUrls?.length || options?.referenceAudioUrls?.length
+      i2vConstraints.maxDimension = fusion ? 4096 : 10000
+      i2vConstraints.maxBytes = (fusion ? 10 : 20) * 1024 * 1024
+    }
     if (provider === "wan-i2v") i2vConstraints.minDimension = 256
     // HappyHorse 1.1 documented input floors — reject early with a clear message
     // instead of an opaque KIE 422: i2v needs both dims ≥300px AND aspect within
@@ -3064,6 +3101,10 @@ export class KieVideoProvider
         reconcileOpts,
         `Vidu Q4 (${provider})`,
       )
+    }
+
+    if (provider === "pixverse-v7") {
+      return runPixverseV7(effectivePrompt ?? "", duration, options?.aspectRatio, effectiveImageUrl, options, reconcileOpts)
     }
 
     // PixVerse V6 Max — bespoke builder (pixverse-v6-max.ts): an allow-listed
@@ -3611,6 +3652,10 @@ export class KieVideoProvider
         reconcileOpts,
         `MAGI-2 t2v (${provider})`,
       )
+    }
+
+    if (provider === "pixverse-v7") {
+      return runPixverseV7(effectivePrompt, duration, aspectRatio ?? options?.aspectRatio, undefined, options, reconcileOpts)
     }
 
     // PixVerse V6 Max — the same bespoke builder as its image lane, on the

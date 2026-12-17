@@ -102,6 +102,7 @@ Generate Video Pro offers every video model that can drive the engine's **keyfra
 | `vidu-q4` | Vidu Q4 | 3–16s | 720p / 1080p / 4K | Keyframes |
 | `kling-4` | Kling 4.0 | 3–30s | 720p / 1080p / 4K | Keyframes |
 | `kling-4-flash` | Kling 4.0 Flash | 3–20s | 720p | Keyframes |
+| `pixverse-v7` | PixVerse V7 | 3–60s | 480p / 720p / 1080p / 2K | Keyframes |
 | `pixverse-v6-max` | PixVerse V6 Max | 1–15s | 720p / 1080p | Keyframes |
 
 Kling 4.0's **HDR** setting is not offered here: every segment renders SDR (a plugin's own segment request has the field removed).

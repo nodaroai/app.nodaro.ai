@@ -1,6 +1,6 @@
 // @registry-enumerates prices the one credit id it builds from a send via getModelCreditCostFromDB — a credit id, not a node type, so not a @registry-lookup
 import { referenceVideoInputPartCreditId, videoGenerationCreditId } from "@nodaro/shared/credits"
-import { billsReferenceVideoInputPart, isMinimaxH3Provider, isWan3Provider } from "@nodaro/shared/models"
+import { billsReferenceVideoInputPart, isMinimaxH3Provider, billsReferenceVideoOnOutputLadder } from "@nodaro/shared/models"
 import { getModelCreditBaseCost, getModelCreditCostFromDB } from "./credits.js"
 import { minimaxH3BaseCreditsFromDurations } from "./minimax-h3-credits.js"
 import { applyServiceMarkup } from "./service-margin.js"
@@ -78,7 +78,7 @@ export async function defaultSendChargedCredits(
 export function defaultSendChargeRowId(provider: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts = {}): string | null {
   const priceId = defaultSendPriceId(provider, body)
   if (priceId === null) return null
-  const rowId = wan3ReferenceRowId(provider, body, facts)
+  const rowId = ladderReferenceRowId(provider, body, facts)
   return rowId === undefined ? priceId : rowId
 }
 
@@ -89,13 +89,14 @@ export function defaultSendChargeRowId(provider: string, body: Readonly<Record<s
  * at most 30); undefined for every other send (its own price id is its price);
  * null when the output's length is not known.
  */
-function wan3ReferenceRowId(provider: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts): string | null | undefined {
-  if (!isWan3Provider(provider)) return undefined
+function ladderReferenceRowId(provider: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts): string | null | undefined {
+  if (!billsReferenceVideoOnOutputLadder(provider)) return undefined
   const refSec = wan3ReferenceSec(provider, body, facts)
   if (refSec === 0) return undefined
   const outputSec = sendOutputSec(provider, body)
   if (outputSec === undefined) return null
-  const resolution = typeof body.resolution === "string" && body.resolution !== "" ? body.resolution : undefined
+  const size = provider === "pixverse-v7" ? body.quality ?? body.resolution : body.resolution
+  const resolution = typeof size === "string" && size !== "" ? size : undefined
   return videoGenerationCreditId({ provider, duration: refVideoLadderBilledSec(provider, outputSec, refSec), resolution, hasVideoRef: true })
 }
 
@@ -141,10 +142,11 @@ export function minimaxH3ReferenceBase(provider: string, body: Readonly<Record<s
 export function defaultSendPriceId(provider: string, body: Readonly<Record<string, unknown>>): string | null {
   const hasVideoRef = Array.isArray(body.reference_video_urls) && body.reference_video_urls.length > 0
   // Wan 3.0, MiniMax H3 and HappyWan price a reference run on the send's own id (their charge adds the clips' seconds).
-  if (hasVideoRef && !isWan3Provider(provider) && !isMinimaxH3Provider(provider) && !billsReferenceVideoInputPart(provider)) return null
+  if (hasVideoRef && !billsReferenceVideoOnOutputLadder(provider) && !isMinimaxH3Provider(provider) && !billsReferenceVideoInputPart(provider)) return null
   const duration = sendOutputSec(provider, body)
   if (duration === undefined) return null
-  const resolution = typeof body.resolution === "string" && body.resolution !== "" ? body.resolution : undefined
+  const size = provider === "pixverse-v7" ? body.quality ?? body.resolution : body.resolution
+  const resolution = typeof size === "string" && size !== "" ? size : undefined
   const sound = typeof body.generate_audio === "boolean" ? body.generate_audio : typeof body.audio === "boolean" ? body.audio : undefined
   return videoGenerationCreditId({
     provider,

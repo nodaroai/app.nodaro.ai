@@ -133,10 +133,12 @@ export const KIE_VIDEO_SEND: KieSendCheck = {
       "image", "image_url", "image_urls", "input_urls", "image_input",
       "first_frame_url", "last_frame_url", "end_frame", "end_image_url", "tail_image_url", "loop_url",
       "reference_image", "reference_image_url", "reference_image_urls",
+      "image_references[].image_url",
       "keyframe_urls", "keyframes[].url",
       "elements[].image_urls", "kling_elements[].element_input_urls",
     ],
     videos: [
+      "video_references[].video_url",
       "video_url", "video_urls", "reference_video_urls", "video_list", "video_list[].url",
       "elements[].video_url", "kling_elements[].element_input_video_urls",
     ],

@@ -40,7 +40,7 @@ const ONE_K_FIRST = [...FLUX_3_KLEIN, ...NANO_BANANA_2, ...GPT_IMAGE_2]
 describe("the declared default size", () => {
   it("is declared by MiniMax H3 Image's, Seedream 5.5's and Kling Image 4.0's two ids each, at 1K by FLUX 3 Klein, Nano Banana 2, 2.1 and 3 and GPT Image 2 and 2.5, and by video models only", () => {
     const declaring = Object.values(MODEL_CATALOG).filter((m) => m.defaultResolution).map((m) => m.id).sort()
-    expect(declaring).toEqual([...ONE_K_FIRST, ...DECLARING, "gemini-omni-flash-1-2", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "nodaro-video-upscale", "pixverse-v6-max", "topaz-rhea", "wan-animate-move", "wan-animate-replace"].sort())
+    expect(declaring).toEqual([...ONE_K_FIRST, ...DECLARING, "gemini-omni-flash-1-2", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "nodaro-video-upscale", "pixverse-v6-max", "pixverse-v7", "topaz-rhea", "wan-animate-move", "wan-animate-replace"].sort())
     for (const id of ONE_K_FIRST) {
       expect(MODEL_CATALOG[id]!.defaultResolution, id).toBe("1K")
       expect(MODEL_CATALOG[id]!.resolutions?.[0], id).toBe("1K")

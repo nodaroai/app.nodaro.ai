@@ -132,6 +132,7 @@
  "omnihuman-2-0": "lip-sync",
  "pixverse-v6-extend": "extend-video",
  "pixverse-v6-max": "character creature generate-video generate-video-pro image-to-video location object text-to-video video-to-video",
+ "pixverse-v7": "character creature generate-video generate-video-pro image-to-video location object text-to-video video-to-video",
  "qwen": "character creature face generate-image location object reference-board",
  "qwen-edit": "modify-image",
  "qwen-i2i": "character creature face generate-image location modify-image object reference-board",

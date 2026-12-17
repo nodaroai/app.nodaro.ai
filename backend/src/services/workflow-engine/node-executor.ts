@@ -1,3 +1,5 @@
+import { pixverseFusionProblem } from "../../lib/pixverse-fusion.js"
+import { videoReferencesOverLimitProblem } from "@nodaro/shared/models"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import { stopRuleSelect, videoRouteSchemaReady } from "../../lib/video-route-schema.js"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "../../lib/alternate-route-request.js"
@@ -2684,6 +2686,20 @@ async function executeWorkerNode(
   // error rides `errorCode` into the node state the way a mapped billing
   // refusal does, while `message` (a finished user-facing sentence) is what the
   // orchestrator stores in `nodeStates[node.id].error`.
+  if (payload.provider === "pixverse-v7") {
+    const count = (value: unknown) => Array.isArray(value) ? value.length : 0
+    const counts = {
+      images: count(payload.referenceImageUrls),
+      videos: count(payload.referenceVideoUrls),
+      audio: count(payload.referenceAudioUrls),
+      frames: payload.imageUrl ? 1 : 0,
+    }
+    const problem = videoReferencesOverLimitProblem(payload.provider, counts) ?? pixverseFusionProblem(payload.prompt, counts)
+    if (problem) {
+      await supabase.from("jobs").delete().eq("id", jobId)
+      throw Object.assign(new Error(problem), { errorCode: "validation_error" })
+    }
+  }
   const refVideoCheck = await probeAndCheckRefVideoDurations({
     provider: payload.provider as string | undefined,
     referenceVideoUrls: payload.referenceVideoUrls,

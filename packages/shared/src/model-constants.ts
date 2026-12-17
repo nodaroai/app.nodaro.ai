@@ -392,6 +392,7 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   // PixVerse V6 Max — 1-5000 chars on both endpoints
   // (docs.kie.ai/market/pixverse/v6-max-text-to-video and /v6-max-image-to-video).
   "pixverse-v6-max": 5000,
+  "pixverse-v7": 20000,
   // LTX 2.5 — 1-5000 chars on every endpoint (docs.kie.ai/market/ltx/2-5-*).
   "ltx-2.5-fast": 5000,
   "ltx-2.5-pro": 5000,
@@ -1272,6 +1273,7 @@ export const IMAGE_TO_VIDEO_PROVIDERS = [
   // endpoints (picked by whether a start frame is wired), so it is listed in
   // this array AND in TEXT_TO_VIDEO_PROVIDERS's main section.
   "pixverse-v6-max",
+  "pixverse-v7",
   // LTX 2.5 — one id per tier over KIE's image-to-video and text-to-video
   // endpoints (picked by whether a start frame is wired), so each is listed in
   // this array AND in TEXT_TO_VIDEO_PROVIDERS's main section. A different
@@ -1331,6 +1333,7 @@ export const TEXT_TO_VIDEO_PROVIDERS = [
   "kling-4-flash",
   // PixVerse V6 Max — a real text-to-video endpoint runs an image-less request.
   "pixverse-v6-max",
+  "pixverse-v7",
   // MAGI-2 — a real text-to-video task model runs an image-less request.
   "magi-2",
   // LTX 2.5 — a real text-to-video endpoint per tier.
@@ -2710,6 +2713,7 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   // PixVerse V6 Max — per-second billing at four quality rates, each with and
   // without native audio (the `:audio` rows, AUDIO_ADDON_PROVIDERS).
   "pixverse-v6-max",
+  "pixverse-v7",
 ])
 
 /**
@@ -3650,6 +3654,7 @@ export const SEEDANCE_2_R2V_MAX_AUDIO_SEC_BY_PROVIDER: Record<string, number> = 
   // (docs.kie.ai/market/happywan/video and /video-prime).
   "happywan": 45,
   "happywan-prime": 45,
+  "pixverse-v7": 30,
 }
 
 /** The verified r2v reference-audio cap (seconds) for a provider, or null when
@@ -3728,6 +3733,7 @@ export const VIDEO_REF_AUDIO_RULES: Record<string, RefAudioRule | undefined> = {
   // Another format is converted to MP3 before it is sent, as on MAGI-2.
   "happywan": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 45, maxTotalSec: 45 },
   "happywan-prime": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 45, maxTotalSec: 45 },
+  "pixverse-v7": { formats: ["mp3", "m4a", "wav"], minSec: 3, maxSec: 30, maxTotalSec: 30 },
   // Seed Audio 1.5 dialogue and video to audio: "up to 6 reference voice URLs
   // (MP3 / WAV, 2-30 s and up to 15 MB each, 180 s in total)"
   // (docs.kie.ai/market/bytedance/seed-audio-1-5-text-to-audio and
@@ -3907,6 +3913,7 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   // (docs.kie.ai/market/happywan/video and /video-prime).
   "happywan": { images: 50, videos: 10, audio: 10 },
   "happywan-prime": { images: 50, videos: 10, audio: 10 },
+  "pixverse-v7": { images: 30, videos: 5, audio: 5, requestRefusesOverLimit: true, videoCharactersBillAsReferenceVideo: true },
   // Vidu Q4 — reference-to-video takes 1-15 reference images and up to 3
   // reference audio clips (MP3 only, each 3-12s — VIDEO_REF_AUDIO_RULES), and
   // no reference videos (docs.kie.ai/market/vidu-q4/reference-to-video).
@@ -4058,6 +4065,7 @@ export interface VideoReferenceCounts {
 export function videoReferencesOverLimitProblem(provider: string | undefined, counts: VideoReferenceCounts): string | undefined {
   const row = provider ? VIDEO_REF_LIMITS_BY_PROVIDER[provider] : undefined
   if (!row?.requestRefusesOverLimit) return undefined
+  if (provider === "pixverse-v7" && counts.audio && !counts.images && !counts.videos && !counts.frames) return "PixVerse V7 Fusion needs an image or video with reference audio."
   const anyReference = counts.images + counts.videos + counts.audio > 0
   const images = counts.images + (anyReference ? (counts.frames ?? 0) : 0)
   const checks: Array<[number, number | undefined, string]> = [
@@ -4161,6 +4169,7 @@ export const VIDEO_REF_VIDEO_DURATION_LIMITS: Record<string, RefVideoDurationLim
   // (docs.kie.ai/market/happywan/video and /video-prime). Read 2026-12-09.
   "happywan": { minSec: 2, maxSec: 45, maxTotalSec: 45, maxWithOutputSec: 90 },
   "happywan-prime": { minSec: 2, maxSec: 45, maxTotalSec: 45, maxWithOutputSec: 90 },
+  "pixverse-v7": { minSec: 3, maxSec: 30, maxTotalSec: 30, maxWithOutputSec: 90 },
 }
 
 /**
@@ -4204,6 +4213,7 @@ export const VIDEO_REF_VIDEO_FORMATS: Record<string, readonly string[] | undefin
   // (docs.kie.ai/market/happywan/video and /video-prime).
   "happywan": ["mp4", "mov"],
   "happywan-prime": ["mp4", "mov"],
+  "pixverse-v7": ["mp4", "mov"],
 }
 
 /**
@@ -4423,6 +4433,7 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   // 720p at the wire. The audio state is its own `:audio` suffix
   // (AUDIO_ADDON_PROVIDERS), after the resolution.
   "pixverse-v6-max": ["360p", "540p", "720p", "1080p"],
+  "pixverse-v7": ["480p", "720p", "1080p", "2k"],
   // Kling 3.0 — per-second billing at three mode rates (std = 720p, pro =
   // 1080p, 4K), read through kling3PricedResolution (the run's `mode`, else its
   // resolution), which always names one of the three, so no default tier is
@@ -4508,7 +4519,7 @@ export function billsReferenceVideoInputPart(provider: string | undefined): bool
  * refuses the run. Their output is the requested length, whatever the clips.
  */
 export function billsReferenceVideoOnOutputLadder(provider: string | undefined): boolean {
-  return isWan3Provider(provider)
+  return isWan3Provider(provider) || provider === "pixverse-v7"
 }
 
 /**
@@ -5043,6 +5054,7 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   // the `generateAudio` field turns it too (after `sound`), and the price
   // follows the same resolved intent (videoAudioIntent).
   "pixverse-v6-max": { mode: "ambient", field: "generateAudioSwitch", affectsCost: true, defaultOn: true, readsGenerateAudio: true },
+  "pixverse-v7": { mode: "ambient", field: "generateAudioSwitch", defaultOn: true },
   // LTX 2.5 — picture and sound in one pass on every endpoint, with no audio
   // input in the schemas: always on, nothing to send or price. "ambient" on the
   // Wan 3.0 / PixVerse rule: the schemas speak quoted text, but no live probe
@@ -5266,6 +5278,7 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   // PixVerse V6 Max — per-second at four quality rates, each with and without
   // native audio.
   "pixverse-v6-max": "duration+resolution+audio",
+  "pixverse-v7": "duration+resolution",
   // LTX 2.5 — per-second at each resolution (frame rate does not change it).
   "ltx-2.5-fast": "duration+resolution",
   "ltx-2.5-pro": "duration+resolution",
@@ -5657,6 +5670,7 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   // sends 720p for an omitted or unknown one (normalizePixverseV6MaxQuality),
   // never the 360p preview tier.
   "pixverse-v6-max": "720p",
+  "pixverse-v7": "1080p",
   // LTX 2.5 — the schemas' own default (1080p); the runner sends it for an
   // omitted or unknown one (normalizeLtx25Resolution), never the cheaper 720p.
   "ltx-2.5-fast": LTX_2_5_DEFAULT_RESOLUTION,
@@ -5852,6 +5866,7 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "kling-4-keyframes": KLING_4_DURATION_TIERS,
   "kling-4-flash": KLING_4_FLASH_DURATION_TIERS,
   "pixverse-v6-max": PIXVERSE_V6_MAX_DURATION_TIERS,
+  "pixverse-v7": Array.from({ length: 88 }, (_, i) => ({ maxSeconds: i + 3, suffix: `${i + 3}s` })),
   "ltx-2.5-fast": LTX_2_5_FAST_DURATION_TIERS,
   "ltx-2.5-pro": LTX_2_5_PRO_DURATION_TIERS,
   "gemini-omni-flash-1-2": GEMINI_OMNI_12_DURATION_TIERS,

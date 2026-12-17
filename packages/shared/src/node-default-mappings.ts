@@ -252,6 +252,7 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   "grok-imagine-video-1.5": { field: "resolution", values: { low: "480p", mid: "720p", high: "1080p" } },
   // PixVerse V6 Max — four tiers; "low" stops at 540p (360p is a preview tier,
   // as on Gemini Omni Flash 1.2) and "mid" is its declared 720p default.
+  "pixverse-v7": { field: "resolution", values: { low: "480p", mid: "1080p", high: "2k" } },
   "pixverse-v6-max":     { field: "resolution", values: { low: "540p", mid: "720p", high: "1080p" } },
   // LTX 2.5 — Fast's three tiers one per rung; Pro has two, so "high" stays
   // at its top 1080p. "mid" is the declared 1080p default on both.

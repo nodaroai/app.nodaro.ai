@@ -62,6 +62,9 @@ export async function probeAndCheckRefAudio(args: {
     .slice(0, cap)
     .filter((u): u is string => typeof u === "string" && u.length > 0)
   const settled = await Promise.allSettled(candidates.map((u) => probeMediaFormatAndDuration(u)))
+  if (provider === "pixverse-v7" && settled.some((r) => r.status === "fulfilled" && (r.value.sizeBytes ?? 0) > 15 * 1024 * 1024)) {
+    return { ok: false, code: "audio_format_unsupported", message: "Fusion reference audio must be at most 15 MB per clip." }
+  }
   const probes: RefAudioProbe[] = settled.map((r, i) => {
     if (r.status === "fulfilled") return r.value
     const fromUrl = formatFromUrl(candidates[i]!)

@@ -1,3 +1,5 @@
+import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
+import { pixverseV7RoutedBody } from "../../providers/kie/routed-bodies.js"
 import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
@@ -266,7 +268,7 @@ export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
  * already in the route request's words.
  */
 export function hasBespokeRoutedBody(model: string): boolean {
-  return speaksWan3Request(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
+  return model === "pixverse-v7" || speaksWan3Request(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
 }
 
 /** What the default request carries that the route's request has no field for, read from the job's input when it is known. */
@@ -307,6 +309,13 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
     referenceAudioUrls: req.referenceAudioUrls,
   }
   try {
+    if (req.model === "pixverse-v7") {
+      const { input } = buildPixverseV7Request(req.prompt, req.durationSec, req.aspectRatio, req.firstFrameUrl, {
+        referenceImageUrls: [...refs.referenceImageUrls], referenceVideoUrls: [...refs.referenceVideoUrls],
+        referenceAudioUrls: [...refs.referenceAudioUrls], resolution: req.resolution, sound: req.generateAudio,
+      })
+      return pixverseV7RoutedBody(input)
+    }
     if (speaksWan3Request(req.model)) {
       // HappyWan's automatic length is sent as asked (`runWan3` keeps it too).
       const auto = req.durationSec === WAN_3_AUTO_DURATION && supportsAutoVideoDuration(req.model)

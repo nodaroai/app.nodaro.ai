@@ -4082,6 +4082,8 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > otherwise its clip is dropped, as is any clip past the last character. `duration` 3–20 (default 5), 720p only
 > (anything else → 720p), no end frame, no seed, no `audioSoundtrack`. See
 > [Kling 4.0 Flash](nodes/ai-video/generate-video.md#kling-40-flash).
+> **PixVerse V7** supports `run("generate-video", { provider: "pixverse-v7", prompt: "@image1 waves at sunrise", referenceImageUrls: [url], duration: 4, resolution: "480p" })`. See [Fusion reference limits](nodes/ai-video/generate-video.md#pixverse-v7).
+
 > **PixVerse V6 Max** (`pixverse-v6-max`) runs `run("generate-video")` with an
 > `imageUrl` as the exact first frame (no `aspectRatio` is sent), and
 > `run("text-to-video")` with `aspectRatio` `16:9` / `4:3` / `1:1` / `3:4` /

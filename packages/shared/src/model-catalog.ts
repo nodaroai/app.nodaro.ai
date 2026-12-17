@@ -3979,6 +3979,32 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     ],
   },
   // ── PixVerse ──
+  "pixverse-v7": {
+    id: "pixverse-v7",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "PixVerse",
+    maker: "pixverse",
+    label: "PixVerse V7",
+    series: "PixVerse",
+    description: "Generate 3–60s from text, an exact first frame or Fusion references. Mention @image1, @video1 and @audio1 followed by a space. Reference video adds its combined duration to the price. Native audio is optional.",
+    useCases: ["motion", "narrative", "long-form"],
+    features: ["audio", "reference-image", "reference-to-video"],
+    aspectRatios: [...VIDEO_RATIOS_PIXVERSE_V6_MAX, "auto"],
+    durations: Array.from({ length: 58 }, (_, i) => i + 3),
+    defaultDuration: 10,
+    resolutions: ["480p", "720p", "1080p", "2k"],
+    defaultResolution: "1080p",
+    unlistedResolutionRendersAs: "1080p",
+    pricing: [
+      { identifier: "pixverse-v7", credits: 710, note: "10s 1080p" },
+      { identifier: "pixverse-v7:3s:480p", credits: 60, note: "3s 480p" },
+      { identifier: "pixverse-v7:10s:720p", credits: 360, note: "10s 720p" },
+      { identifier: "pixverse-v7:10s:1080p", credits: 710, note: "10s 1080p" },
+      { identifier: "pixverse-v7:90s:2k", credits: 12020, note: "60s 2K with 30s of reference video" },
+    ],
+  },
+
   // PixVerse V6 Max — ONE id over two KIE endpoints, picked by what is wired
   // (backend kie/pixverse-v6-max.ts): a start frame runs on
   // docs.kie.ai/market/pixverse/v6-max-image-to-video, where it is the exact
