@@ -6022,6 +6022,7 @@ export async function scanTopic(id: string): Promise<{ jobId: string }> {
 
 
 export async function sunoGenerateApi(params: {
+  midiUrl?: string
   maxMode?: boolean
   prompt: string
   model?: string
@@ -6041,6 +6042,7 @@ export async function sunoGenerateApi(params: {
   userId?: string
 }): Promise<{ jobId: string }> {
   const body: Record<string, unknown> = { prompt: params.prompt }
+  if (params.midiUrl) body.midiUrl = params.midiUrl
   if (params.model) body.model = params.model
   if (params.lyrics) body.lyrics = params.lyrics
   if (params.style) body.style = params.style

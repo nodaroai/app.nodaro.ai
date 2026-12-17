@@ -1,7 +1,7 @@
 ---
 node_type: suno-generate
-generated_at: 2026-12-17T13:57:43.918Z
-generated_from: cb9b3ec0db
+generated_at: 2026-12-17T14:07:15.252Z
+generated_from: 3b1e03cdf7
 ---
 
 # Suno Create Music
@@ -10,7 +10,7 @@ generated_from: cb9b3ec0db
 **Type:** `suno-generate`
 **Category:** ai
 **Credit cost:** `33` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
-**Inputs (target handles):** `prompt`, `audio-style`, `voice`, `field-style`, `field-lyrics`, `field-title`, `field-negativeStyle`
+**Inputs (target handles):** `prompt`, `audio-style`, `voice`, `field-style`, `field-lyrics`, `field-title`, `field-negativeStyle`, `field-midiUrl`
 **Outputs (source handles):** `audio`
 
 **Required data fields:**
@@ -22,6 +22,7 @@ generated_from: cb9b3ec0db
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `midiUrl?: string`
 - `maxMode?: boolean`
 - `currentJobProgress?: number`
 - `lyrics?: string`
@@ -68,6 +69,7 @@ generated_from: cb9b3ec0db
 
 **Input parameters:**
 - `prompt`
+- `midi_url`
 - `max_mode`
 - `model`
 - `style`

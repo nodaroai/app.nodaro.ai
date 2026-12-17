@@ -94,6 +94,7 @@ import { VOICE_CHANGER_MODELS, DEFAULT_VOICE_CHANGER_MODEL, REPLICATE_LIP_SYNC_P
 import { AUDIO_FX_PRESETS, AUDIO_FX_REVERB_PRESETS, type AudioFxPreset } from "@nodaro/shared/media"
 import { lipSyncFifteenSecondCreditId, sunoCreditType, sunoMashupCreditId, sunoMaxProblem } from "@nodaro/shared/credits"
 import { MashupAdvancedSettings, MashupVocalsChoice } from "./suno-mashup-vocals"
+import { SunoMidiField } from "./suno-midi-field"
 import { getEffectiveSunoCustomMode } from "@nodaro/prompts/assembly"
 import { dialogueTextBeforeCap } from "@nodaro/prompts/prompt-fields"
 import { MappableField } from "./mappable-field"
@@ -621,6 +622,10 @@ export function SunoGenerateConfig({ data, onUpdate, sources, fieldMappings, onM
         </Select>
       </MappableField>
       <SunoMaxSwitch data={data} customMode={getEffectiveSunoCustomMode(data)} onChange={(maxMode) => onUpdate({ maxMode })} />
+      <MappableField field="midiUrl" label={t("audiocfg.midiLabel")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+        <SunoMidiField value={data.midiUrl} custom={getEffectiveSunoCustomMode(data)} model={data.model}
+          onChange={(midiUrl) => onUpdate({ midiUrl })} />
+      </MappableField>
       <ModelDescriptionHint modelId={data.model} />
       {/* KIE honours `duration` in custom mode on the V6 family only — the
           shared predicate is the single source of truth for that. */}

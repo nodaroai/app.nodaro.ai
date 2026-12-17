@@ -3413,6 +3413,7 @@ export type SunoVoiceData = {
 }
 
 export type SunoGenerateData = PromptAffixFields & {
+  midiUrl?: string
   maxMode?: boolean
   currentJobProgress?: number
   [key: string]: unknown
@@ -9159,7 +9160,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     type: "suno-generate",
     label: "Suno Create Music",
     category: "ai",
-    inputs: ["prompt", "audio-style", "voice", "field-style", "field-lyrics", "field-title", "field-negativeStyle"],
+    inputs: ["prompt", "audio-style", "voice", "field-style", "field-lyrics", "field-title", "field-negativeStyle", "field-midiUrl"],
     outputs: ["audio"],
     defaultData: { label: "Suno Create Music", prompt: "", model: "V6_1", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} },
   },

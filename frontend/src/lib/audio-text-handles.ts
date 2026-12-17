@@ -291,6 +291,7 @@ export function isValidSunoGenerateConnection(
     case "field-style":
     case "field-lyrics":
     case "field-title":
+    case "field-midiUrl":
     case "field-negativeStyle":
       return ACCEPTS_TEXT_OR_DYN(sourceType)
     default:
@@ -673,7 +674,7 @@ export const AUDIO_TEXT_HANDLE_LABELS: Record<string, Record<string, string>> = 
   "voice-design":       { prompt: "Prompt", "audio-style": "Audio style" },
   "forced-alignment":   { audio: "Audio", transcript: "Transcript" },
   // Batch 2: Suno Music
-  "suno-generate":          { prompt: "Prompt", "audio-style": "Audio style", voice: "Voice", "field-style": "Style", "field-lyrics": "Lyrics", "field-title": "Title", "field-negativeStyle": "Negative style" },
+  "suno-generate":          { prompt: "Prompt", "audio-style": "Audio style", voice: "Voice", "field-style": "Style", "field-lyrics": "Lyrics", "field-title": "Title", "field-negativeStyle": "Negative style", "field-midiUrl": "MIDI URL" },
   "suno-cover":             { audio: "Audio", prompt: "Prompt", voice: "Voice" },
   "suno-extend":            { audio: "Audio", prompt: "Prompt", voice: "Voice" },
   "suno-lyrics":            { prompt: "Prompt" },

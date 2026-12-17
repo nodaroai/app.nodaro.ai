@@ -105,3 +105,18 @@ Each button is hidden when its field is wired from another node. (Title has no A
 ## Max Mode
 
 Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-generate:max -->. Turn on Custom Mode first.
+
+## MIDI reference
+
+Disconnect the voice persona or remove the MIDI reference before running. Using both stops the run before you are charged.
+
+In Simple Mode choose **V6.1**, **V6.1 Wild** or **V6 Wild**. Attach one
+`.mid` or `.midi` file (up to 256 KB) in the MIDI field. To reuse a reference,
+connect a Text node with its HTTPS file URL to **MIDI URL** under Advanced,
+or map the field to a workflow input. The reference can be used on its own
+or with a prompt. On deployments that require a particular vocal gender, choose Instrumental or remove the MIDI file. Simple Mode cannot enforce a vocal gender. A different model or Custom Mode keeps the attachment
+but prevents the run until you change the setting or remove the file.
+
+For the API use `midiUrl` on `POST /v1/suno/generate`. For MCP pass
+`midi_url` to `suno_generate` or `generate_music`. The address must be
+readable by the server and the music service. Standard generation pricing applies.

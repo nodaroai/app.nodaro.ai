@@ -89,6 +89,7 @@ import {
   getDialogueCapabilities,
   TASK_CHAINED_EDIT_PROVIDERS,
   SUNO_MASHUP_LYRICS_MAX,
+  sunoMidiIssue,
   sunoMashupVocalsOf,
   sunoMashupVocalsRefusal,
   sunoMashupLinesPerTurnOf,
@@ -4791,6 +4792,12 @@ function executeNodeCore(
     } catch {
       toast.error(nodeRunError(d.label, "nodeRun.noPromptFound"));
       return Promise.reject(new Error("No prompt"));
+    }
+    const midiProblem = sunoMidiIssue(result);
+    if (midiProblem) {
+      const message = tx(midiProblem === "persona" ? "audiocfg.midiPersona" : midiProblem === "url" ? "audiocfg.midiAddress" : "audiocfg.midiHelp");
+      toast.error(message);
+      return Promise.reject(new Error(message));
     }
     setUserPromptTemplate(d.prompt?.trim() || undefined);
     return runProcessingNode(
