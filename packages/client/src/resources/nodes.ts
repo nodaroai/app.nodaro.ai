@@ -3,7 +3,23 @@ import type { ImageToImageParams, EditImageParams, SplitImageParams, SplitImageR
 import type { VideoSfxParams, VideoToVideoParams, VideoToVideoRemakeParams, VideoToVideoRemakeQuote, NodeQuote } from "./nodes-video-params.js"
 import type { EditVideoProParams, RelightSwitchParams } from "./nodes-relight-edit-params.js"
 import type { LlmChatParams } from "./nodes-llm-params.js"
-import type { SunoAddVocalsParams, SunoAddInstrumentalParams, SunoMashupParams } from "./nodes-suno-params.js"
+import type {
+  SunoGenerateParams,
+  SunoSpeechParams,
+  SunoCoverParams,
+  SunoExtendParams,
+  SunoUploadExtendParams,
+  SunoReplaceSectionParams,
+  SunoLyricsParams,
+  SunoStyleBoostParams,
+  SunoConvertWavParams,
+  SunoMusicVideoParams,
+  SunoSeparateParams,
+  SunoVoiceParams,
+  SunoAddVocalsParams,
+  SunoAddInstrumentalParams,
+  SunoMashupParams,
+} from "./nodes-suno-params.js"
 import type { NodaroClientCore } from "../core.js"
 import type { JobStatusResult, JobsResource } from "./jobs.js"
 import { JobAbortedError, JobFailedError, JobHeldError, JobTimeoutError, NodaroError, NotFoundError } from "../errors.js"
@@ -811,6 +827,8 @@ export interface NodeJobOutput {
   /** `text-to-speech` / `generate-music` / audio nodes write here. For
    *  `audio-separation` this is the primary stem (vocals). */
   readonly audioUrl?: string
+  /** All audio takes returned by a Suno music or speech job. */
+  readonly audioUrls?: readonly string[]
   /** `audio-separation` (Demucs) per-stem URLs. `vocalUrl`/`instrumentalUrl`
    *  in vocal/instrumental mode; the rest in full-stems mode. */
   readonly vocalUrl?: string
@@ -1032,7 +1050,8 @@ export class NodesResource {
    * `params` as the request body to the node's API route. Most use
    * `POST /v1/<type>`; the rest are listed in `NODE_RUN_ROUTES` (exported by
    * `@nodaro/shared`): scene authoring uses `/v1/3d-scene/generate|edit`,
-   * `llm-chat` uses `/v1/llm-chat/generate`, the Suno nodes `/v1/suno/…`, the
+   * `llm-chat` uses `/v1/llm-chat/generate`, Suno Speech uses `/v1/suno-speech`,
+   * other Suno nodes use `/v1/suno/…`, the
    * social post nodes `/v1/social/publish` (a per-platform node fills in its
    * `platform` when you leave it out), and render-video with a planType uses
    * `/v1/render-video/plan`.
@@ -1082,6 +1101,18 @@ export class NodesResource {
   /** Synchronous: answers `{ jobId, generatedText }`. */
   run(type: "llm-chat", params: LlmChatParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "video-upscale", params: VideoUpscaleParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-generate", params: SunoGenerateParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-speech", params: SunoSpeechParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-cover", params: SunoCoverParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-extend", params: SunoExtendParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-upload-extend", params: SunoUploadExtendParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-replace-section", params: SunoReplaceSectionParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-lyrics", params: SunoLyricsParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-style-boost", params: SunoStyleBoostParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-convert-wav", params: SunoConvertWavParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-music-video", params: SunoMusicVideoParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-separate", params: SunoSeparateParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-voice", params: SunoVoiceParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "suno-add-vocals", params: SunoAddVocalsParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "suno-add-instrumental", params: SunoAddInstrumentalParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "suno-mashup", params: SunoMashupParams, options?: RunNodeOptions): Promise<RunNodeResult>
@@ -1214,6 +1245,20 @@ export class NodesResource {
   runAndWait(type: "video-to-video", params: VideoToVideoParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "video-sfx", params: VideoSfxParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "video-upscale", params: VideoUpscaleParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-generate", params: SunoGenerateParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-speech", params: SunoSpeechParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-cover", params: SunoCoverParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-extend", params: SunoExtendParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-upload-extend", params: SunoUploadExtendParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-replace-section", params: SunoReplaceSectionParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-lyrics", params: SunoLyricsParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-style-boost", params: SunoStyleBoostParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-convert-wav", params: SunoConvertWavParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-music-video", params: SunoMusicVideoParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-separate", params: SunoSeparateParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-add-vocals", params: SunoAddVocalsParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-add-instrumental", params: SunoAddInstrumentalParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "suno-mashup", params: SunoMashupParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "assemble-narrated-video", params?: AssembleNarratedVideoParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "social-search", params: SocialSearchParams, opts?: RunAndWaitOptions): Promise<SocialSearchJobOutput>
   runAndWait(type: "video-depth", params: VideoDepthParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>

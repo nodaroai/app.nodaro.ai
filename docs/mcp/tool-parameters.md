@@ -1400,7 +1400,7 @@ Needs `workflows:execute`.
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your prompt. From 1 to 200 characters. |
 | `model` | string |  | Default suno-v6. suno-v5-5 aliases suno-v5_5. MiniMax needs reference audio. One of `suno`, `suno-v4_5`, `suno-v4_5all`, `suno-v4_5plus`, `suno-v5`, `suno-v5_5`, `suno-v6_1`, `suno-v6_1_wild`, `suno-v6`, `suno-v6_wild`, `suno-v6_mini`, `suno-v5-5`, `minimax`. |
 | `max_mode` | boolean |  | Suno Custom only. Costs extra. |
-| `midi_url` | string (URL) |  | Suno Simple MIDI reference. |
+| `midi_url` | string (URL) |  | Simple suno-v6_1, suno-v6_1_wild or suno-v6_wild. |
 | `duration` | number |  | From 1 to 30. |
 | `instrumental` | boolean |  |  |
 | `lyrics` | string |  | The exact words to sing, with [Intro]/[Verse]/[Chorus] structure tags on their own lines. Supplying them switches Suno to custom mode, where they are sung as written (and `duration` starts working); without them the model invents its own words from the prompt. At most 2000 characters. |
@@ -3563,7 +3563,7 @@ Needs `workflows:execute`.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `prompt` | string |  | At most 5000 characters. |
-| `midi_url` | string (URL) |  | Simple mode, V6.1 or V6 Wild. One .mid/.midi up to 256 KB. |
+| `midi_url` | string (URL) |  | Simple V6.1, V6.1 Wild or V6 Wild. HTTPS .mid/.midi ≤256 KB. |
 | `max_mode` | boolean |  | V6/V6.1. Costs extra. |
 | `model` | string |  | Default V6. V6_1 clear vocals, Wild bolder, Mini faster. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | `style` | string |  | Musical style tags (e.g. 'lo-fi hip-hop, melancholy, piano'). At most 500 characters. |
@@ -3621,6 +3621,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
+| `model` | string |  | One of `V6`, `V6_1`. |
 | `max_mode` | boolean |  | Costs extra. |
 | `audio_asset_id` | string | yes | Nodaro audio job id of a Suno track. At least 1 character. |
 | `infill_start_s` | number | yes | Start time in seconds of the region to replace. At least 0. |

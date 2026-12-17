@@ -1468,6 +1468,34 @@ it, stored on the job and never sent to the model) and `count` / `models`
 (see [`runBatchAndWait()`](#runbatchandwaittype-params-opts)). A job's
 `session_id` shows on `jobs.get()` / `jobs.list()`.
 
+**Suno requests.** Import request types from `@nodaro/sdk/nodes` or
+`@nodaro/sdk`. Both `nodes.run` and `nodes.runAndWait` accept the same
+parameters for the jobs below. Use `satisfies` to check a literal against a
+specific type because the generic overload also accepts arbitrary records.
+
+| Node | Type | Key inputs |
+|---|---|---|
+| `suno-generate` | `SunoGenerateParams` | `prompt` or `midiUrl` |
+| `suno-speech` | `SunoSpeechParams` | `prompt` for a brief, or `mode: "script"` and `script` |
+| `suno-cover` | `SunoCoverParams` | `prompt` with `uploadUrl` or both track IDs |
+| `suno-extend` | `SunoExtendParams` | `audioId`, optionally `continueAt` in seconds |
+| `suno-upload-extend` | `SunoUploadExtendParams` | `uploadUrl` and `continueAt` in seconds |
+| `suno-replace-section` | `SunoReplaceSectionParams` | `taskId`, `audioId`, `infillStartS`, `infillEndS`, `prompt`, `tags`. Only `V6` and `V6_1` |
+| `suno-add-vocals`, `suno-add-instrumental` | `SunoAddVocalsParams`, `SunoAddInstrumentalParams` | `uploadUrl` or both track IDs, plus `style` when unavailable from the song |
+| `suno-mashup` | `SunoMashupParams` | Two URLs in `uploadUrlList` |
+| `suno-lyrics`, `suno-style-boost` | `SunoLyricsParams`, `SunoStyleBoostParams` | `prompt` for lyrics, `content` for style |
+| `suno-music-video`, `suno-convert-wav`, `suno-separate` | `SunoMusicVideoParams`, `SunoConvertWavParams`, `SunoSeparateParams` | `taskId` and `audioId`. Separate also accepts `audioUrl` alone |
+
+Voice setup uses `nodes.run("suno-voice", params)` with `SunoVoiceParams`
+(`taskId` from validation and `verifyUrl`). Poll `GET /v1/suno/voice/record-info`
+with the returned `providerTaskId` as `taskId` to finish verification.
+
+For MIDI, set `midiUrl` to one HTTPS .mid or .midi file up to 256 KB.
+Choose `V6_1`, `V6_1_WILD` or `V6_WILD` in Simple Mode with Max off.
+The prompt is optional. Music defaults to `V6` without an explicit model.
+Speech defaults to `V6_MINI` and accepts all five active models at the same
+price. Read the takes from `audioUrls` after `runAndWait`.
+
 For Suno Generate, Cover, Extend, Upload Extend, Add Vocals, Add Instrumental,
 Mashup and Replace Section, `maxMode: true` selects a higher-priced run on an
 active V6 or V6.1 model. Generate also requires `customMode: true`. Omit
@@ -1478,9 +1506,9 @@ songs (`uploadUrlList`) and `vocals` — `"songs"` (default, both songs' own
 words), `"song1"` / `"song2"` (one song's words), `"music-only"` or
 `"lyrics"` (sing `lyrics`) — plus `linesPerTurn` (`2`, `4` or `8`, default
 `4`: how many lines each song sings before the other with `"songs"`),
-`model`, `style`, `title` and `vocalGender`. The price follows `vocals`:
-each choice has its own price id (`sunoMashupCreditId(vocals)` from
-`@nodaro/shared/credits`; `"songs"` is the bare `suno-mashup`).
+`model`, `style`, `title` and `vocalGender`. Resolve the price ID with
+`sunoMashupCreditId(vocals, maxMode)` from `@nodaro/shared/credits`.
+The bare `suno-mashup` ID applies to `"songs"` in standard mode only.
 See [Suno Mashup](./nodes/suno-music/suno-mashup.md#vocals).
 
 ---

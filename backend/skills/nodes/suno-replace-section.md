@@ -1,7 +1,7 @@
 ---
 node_type: suno-replace-section
-generated_at: 2026-12-17T13:57:43.918Z
-generated_from: cb9b3ec0db
+generated_at: 2026-12-17T18:21:20.290Z
+generated_from: 36a382a73d
 ---
 
 # Suno Replace Section
@@ -62,6 +62,7 @@ generated_from: cb9b3ec0db
 **MCP tool:** `suno_replace_section`
 
 **Input parameters:**
+- `model`
 - `max_mode`
 - `audio_asset_id`
 - `infill_start_s`

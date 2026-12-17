@@ -197,6 +197,10 @@ Examples:
   $ echo '{"prompt":"hi","provider":"flux"}' > body.json
   $ nodaro nodes run generate-image --params-file body.json --watch
   $ nodaro nodes run generate-image --param presetId=generate-image/logo-wordmark --param presetVariables='{"BRAND":"Acme"}' --watch
+  $ nodaro nodes run suno-generate --param model=V6_1 --param midiUrl=https://cdn.example/theme.mid --watch
+  $ nodaro nodes run suno-speech --param model=V6_1_WILD --param prompt="A quiet station announcement" --watch
+  $ echo '{"model":"V6_1","customMode":true,"maxMode":true,"instrumental":true,"prompt":"Solo piano","style":"jazz","title":"Dawn"}' > music.json
+  $ nodaro nodes run suno-generate --params-file music.json --watch
   $ nodaro nodes run text-to-speech --param text="And so it begins." --param previousText="The night before, nobody slept." --param nextText="By noon the harbour was empty." --watch
   $ nodaro nodes run video-depth --param videoUrl=https://cdn.example/clip.mp4 --param colormap=turbo --watch
   $ nodaro nodes run generate-video --params-file body.json --reference-task-type extend --watch

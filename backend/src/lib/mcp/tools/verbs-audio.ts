@@ -145,12 +145,11 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     {
       title: "Generate Music",
       description:
-        "Generate a music track from a text prompt. Returns a job_id.\n\n" +
+        "Generate music from a prompt or midi_url. Returns a job_id.\n\n" +
         "**Picking a model**: Default `suno-v6` (natural vocals). " +
         "`suno-v6_1` for clearer vocals, `suno-v6_1_wild` for more variation; `suno-v6_mini` is faster. " +
         "`suno-v5_5` / `suno-v5` / `suno-v4_5plus` / `suno-v4_5all` / `suno-v4_5` / `suno` are earlier generations. `minimax` follows a reference track. " +
-        "For instrumental tracks set `instrumental: true`; for songs with vocals " +
-        "provide `lyrics`.\n\n" +
+        "Custom mode needs lyrics or an instrumental with title or duration.\n\n" +
         "**Presets/templates**: call list_node_presets { nodeType: \"generate-music\" } " +
         "to browse built-ins (e.g. Lo-fi Study, Cinematic Trailer, EDM Drop) + your saved " +
         "presets, get_node_preset to read one's config, or pass presetId here to apply " +
@@ -159,8 +158,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         // Cap at 2000 — the tighter of the two downstream routes (minimax
         // /v1/generate-music = 2000, suno = 5000) so the prompt never trips a
         // route 400. 2000 chars is ample for a music style/description.
-        // Optional in the preset path: a preset supplies the prompt, so the
-        // caller may omit it. The handler enforces "prompt OR presetId required".
+        // A preset can supply the prompt. MIDI can stand alone.
         prompt: z.string().min(1).max(2000).optional(),
         presetId: z
           .string()
@@ -187,7 +185,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
             `Default ${DEFAULT_SUNO_CATALOG_ID}. suno-v5-5 aliases suno-v5_5. MiniMax needs reference audio.`,
           ),
         max_mode: z.boolean().optional().describe("Suno Custom only. Costs extra."),
-        midi_url: z.string().url().optional().describe("Suno Simple MIDI reference."),
+        midi_url: z.string().url().optional().describe("Simple suno-v6_1, suno-v6_1_wild or suno-v6_wild."),
         duration: z.number().min(1).max(30).optional(),
         instrumental: z.boolean().optional(),
         lyrics: z.string().max(2000).optional().describe(
@@ -277,14 +275,13 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       // `presetId` is a control field — never submit it to the provider.
       delete effective.presetId
 
-      // Prompt is required once a preset hasn't supplied one. (Schema relaxes
-      // prompt to optional for the preset path; guard the no-preset bare call.)
+      // Check after preset resolution so either source can supply the prompt.
       if (!args.midi_url && (effective.prompt === undefined || effective.prompt === "")) {
         return {
           content: [
             {
               type: "text" as const,
-              text: "A prompt is required (or pass a presetId whose preset includes one).",
+              text: "A prompt is required unless supplied by a preset or replaced by midi_url.",
             },
           ],
           isError: true as const,
@@ -2887,7 +2884,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       // tighter of its two downstream routes.)
       inputSchema: {
         prompt: z.string().max(SUNO_TEXT_MAX).optional(),
-        midi_url: z.string().url().optional().describe("Simple mode, V6.1 or V6 Wild. One .mid/.midi up to 256 KB."),
+        midi_url: z.string().url().optional().describe("Simple V6.1, V6.1 Wild or V6 Wild. HTTPS .mid/.midi ≤256 KB."),
         max_mode: z.boolean().optional().describe("V6/V6.1. Costs extra."),
         model: z.enum(SUNO_MODELS).optional().describe(SUNO_MODEL_HELP),
         style: z.string().max(500).optional().describe("Musical style tags (e.g. 'lo-fi hip-hop, melancholy, piano')."),
@@ -3025,9 +3022,9 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
     {
       title: "Suno Replace Section",
       description:
-        "Replace a time segment of a Suno-generated track with newly generated content. " +
-        "Pass the Nodaro audio_asset_id of a Suno track. infill_end_s must be ≥ infill_start_s + 6.",
+        "Regenerate 6–60 seconds of a Suno track (at most half the song).",
       inputSchema: {
+        model: z.enum(["V6", "V6_1"]).optional(),
         max_mode: z.boolean().optional().describe("Costs extra."),
         audio_asset_id: z.string().min(1).describe("Nodaro audio job id of a Suno track."),
         infill_start_s: z.number().min(0).describe("Start time in seconds of the region to replace."),
@@ -3052,6 +3049,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         ...(args.max_mode ? { maxMode: true } : {}),
         taskId: ids.sunoTaskId,
         audioId: ids.sunoTrackId,
+        ...(args.model ? { model: args.model } : {}),
         infillStartS: args.infill_start_s,
         infillEndS: args.infill_end_s,
         prompt: args.prompt,
