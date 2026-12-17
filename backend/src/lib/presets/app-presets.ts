@@ -11,7 +11,7 @@ import type { CatalogEntry } from "./preset-view.js"
 const recastRender = z.strictObject({
   schemaVersion: z.literal(1),
   provider: z.string().trim().min(1).max(120),
-  resolution: z.enum(["480p", "720p", "1080p", "4k"]),
+  resolution: z.enum(["480p", "720p", "1080p", "2k", "4k"]),
   segmentSec: z.enum(RECAST_SEGMENT_PACKS),
   renderMethod: z.enum(["extend", "keyframes"]),
   anchorMode: z.enum(["upfront", "progressive", "none"]),

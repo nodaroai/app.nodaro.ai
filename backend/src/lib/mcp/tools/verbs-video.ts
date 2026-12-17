@@ -259,7 +259,9 @@ function mcpVideoRefCaps(provider: string): { images?: number; videos?: number; 
 // A field schema cannot see the model selected by a preset or saved preference.
 // Keep the original caller-only cap on every other model, including preset calls.
 const pixversePromptMax = getMaxVideoPromptChars("pixverse-v7")
-const videoPromptHint = `${VIDEO_PROMPT_MAX} characters, ${pixversePromptMax} for pixverse-v7.`
+const klingPreviewMax = getMaxVideoPromptChars("kling-4-5-preview")
+const videoPromptMax = Math.max(VIDEO_PROMPT_MAX, pixversePromptMax, klingPreviewMax)
+const videoPromptHint = `${VIDEO_PROMPT_MAX}; PixVerse V7 ${pixversePromptMax}; Kling 4.5 ${klingPreviewMax}.`
 
 function videoInputError(
   model: string,
@@ -267,9 +269,9 @@ function videoInputError(
   composed = args.prompt,
 ) {
   const v7 = model === "pixverse-v7"
-  const limit = v7 ? pixversePromptMax : VIDEO_PROMPT_MAX
+  const limit = v7 ? pixversePromptMax : model === "kling-4-5-preview" ? klingPreviewMax : VIDEO_PROMPT_MAX
   const refuse = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true as const })
-  if ((args.prompt?.length ?? 0) > limit || (v7 && (composed?.length ?? 0) > limit)) {
+  if ((args.prompt?.length ?? 0) > limit || (limit !== VIDEO_PROMPT_MAX && (composed?.length ?? 0) > limit)) {
     return refuse(`${model}: prompt must be at most ${limit} characters.`)
   }
   if (v7) {
@@ -317,7 +319,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         // Optional in the preset path: when presetId is supplied the preset
         // provides the prompt, so the caller may omit it. The handler enforces
         // "prompt OR presetId required" (the guard moved from Zod to hand-rolled).
-        prompt: z.string().min(1).max(pixversePromptMax).optional().describe(videoPromptHint),
+        prompt: z.string().min(1).max(videoPromptMax).optional().describe(videoPromptHint),
         presetId: z
           .string()
           .min(1)
@@ -682,7 +684,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "(the same image as start and end frame, then combine_videos with the sound removed and merge_video_audio) " +
         "are in `get_node_skill(\"image-to-video\")` — read it before a references or loop render.",
       inputSchema: {
-        prompt: z.string().max(pixversePromptMax).optional().describe(videoPromptHint),
+        prompt: z.string().max(videoPromptMax).optional().describe(videoPromptHint),
         image_url: z.string().url().optional(),
         image_asset_id: z.string().optional(),
         model: z

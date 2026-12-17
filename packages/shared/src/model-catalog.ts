@@ -4021,6 +4021,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "PixVerse",
     maker: "pixverse",
     label: "PixVerse V7",
+    noSeed: true,
     series: "PixVerse",
     description: "Generate 3–60s from text, an exact first frame or Fusion references. Mention @image1, @video1 and @audio1 followed by a space. Reference video adds its combined duration to the price. Native audio is optional.",
     useCases: ["motion", "narrative", "long-form"],
