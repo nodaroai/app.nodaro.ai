@@ -84,6 +84,12 @@ afterEach(() => {
 })
 
 describe("which nodes run each catalog model (derived)", () => {
+  it("offers Replace Section only for the versions the route accepts", async () => {
+    const table = await modelRunNodes()
+    expect([...table].filter(([, nodes]) => nodes.has("suno-replace-section")).map(([id]) => id).sort())
+      .toEqual(["suno-v6", "suno-v6_1"])
+  })
+
   it("is recorded in fixtures/model-run-nodes.json", async () => {
     const table = await modelRunNodes()
     const actual = Object.fromEntries(Object.keys(MODEL_CATALOG).sort().map((id) => [id, [...(table.get(id) ?? [])].sort().join(" ") || "-"]))

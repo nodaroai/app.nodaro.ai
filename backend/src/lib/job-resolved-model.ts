@@ -133,7 +133,9 @@ export const RESOLVED_MODEL_OF_JOB: Readonly<Record<string, (d: Data) => string 
   "suno-cover": sunoModel,
   "suno-extend": sunoModel,
   "suno-mashup": sunoModel,
-  "suno-replace-section": sunoModel,
+  // Discovery probes each version. Replace Section accepts only the two standard versions.
+  "suno-replace-section": (d) =>
+    d.model === undefined || d.model === "V6" || d.model === "V6_1" ? sunoModel(d) : undefined,
   "suno-add-instrumental": sunoModel,
   "suno-add-vocals": sunoModel,
   "suno-upload-extend": sunoModel,
