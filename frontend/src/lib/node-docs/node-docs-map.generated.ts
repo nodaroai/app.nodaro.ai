@@ -2,12 +2,13 @@
 import type { NodeDocsSection } from "./node-docs"
 
 /** The date the docs site produced the snapshot. */
-export const NODE_DOCS_SNAPSHOT_DATE = "2026-11-29"
+export const NODE_DOCS_SNAPSHOT_DATE = "2026-12-17"
 
 /** The sections each node's page has, in page order. */
 export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSection[]>> = {
   "upload-image": ["when-to-use", "quick-start", "outputs", "settings", "tips", "faq"],
   "generate-image": ["when-to-use", "quick-start", "inputs", "settings", "models", "tips", "troubleshooting", "api", "faq"],
+  "long-image": ["when-to-use", "quick-start", "inputs", "outputs", "settings", "credits", "tips", "troubleshooting", "api", "faq"],
   "modify-image": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "faq"],
   "upscale-image": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "troubleshooting", "tips", "api", "faq"],
   "remove-background": ["when-to-use", "quick-start", "inputs", "models", "tips", "faq"],
@@ -70,6 +71,7 @@ export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSectio
   "speaker-layout": ["when-to-use", "quick-start", "inputs", "outputs", "settings", "credits", "tips", "troubleshooting", "api", "faq"],
   "video-sfx": ["when-to-use", "quick-start", "inputs", "settings", "credits", "limits", "tips", "faq"],
   "merge-video-audio": ["when-to-use", "quick-start", "inputs", "settings", "troubleshooting", "tips", "faq"],
+  "replace-audio": ["when-to-use", "quick-start", "inputs", "outputs", "settings", "limits", "credits", "tips", "api", "faq"],
   "extract-audio": ["when-to-use", "quick-start", "inputs", "settings", "troubleshooting", "tips", "faq"],
   "remove-audio": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
   "3d-title": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
@@ -108,15 +110,16 @@ export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSectio
   "suno-generate": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "api", "faq"],
   "generate-music": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
   "suno-lyrics": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
-  "suno-cover": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
+  "suno-cover": ["when-to-use", "quick-start", "inputs", "settings", "tips", "troubleshooting", "faq"],
   "suno-extend": ["when-to-use", "quick-start", "inputs", "settings", "tips", "troubleshooting", "faq"],
-  "suno-mashup": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
+  "suno-mashup": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "troubleshooting", "api", "faq"],
   "suno-replace-section": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
-  "suno-add-vocals": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
-  "suno-add-instrumental": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
-  "suno-upload-extend": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
+  "suno-add-vocals": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "troubleshooting", "faq"],
+  "suno-add-instrumental": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "troubleshooting", "faq"],
+  "suno-upload-extend": ["when-to-use", "quick-start", "inputs", "settings", "tips", "troubleshooting", "faq"],
   "suno-style-boost": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
   "suno-convert-wav": ["when-to-use", "quick-start", "inputs", "settings", "tips", "api", "faq"],
+  "suno-speech": ["when-to-use", "quick-start", "inputs", "outputs", "settings", "credits", "tips", "troubleshooting", "api", "faq"],
   "text-to-audio": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "api", "faq"],
   "audio-isolation": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "limits", "tips", "api", "faq"],
   "audio-separation": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "api", "faq"],

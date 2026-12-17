@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-29",
+  "generatedAt": "2026-12-17",
   "howToLink": {
     "link": "https://nodaro.ai/docs/node/{type}",
     "withLanguage": "https://nodaro.ai/docs/node/{type}?lang={lang}",
@@ -89,6 +89,36 @@
         "inputs",
         "settings",
         "models",
+        "tips",
+        "troubleshooting",
+        "api",
+        "faq"
+      ]
+    },
+    {
+      "type": "long-image",
+      "label": "Long Image",
+      "pickerTab": "Image",
+      "family": "Create",
+      "link": "https://nodaro.ai/docs/node/long-image",
+      "page": "https://nodaro.ai/docs/nodes/image/long-image",
+      "summary": "Design a whole webpage or a product detail page as one very tall picture from a prompt, with an optional style picture or one to three product photos.",
+      "summaries": {
+        "en": "Design a whole webpage or a product detail page as one very tall picture from a prompt, with an optional style picture or one to three product photos.",
+        "ja": "プロンプトから、Web ページ全体や商品詳細ページを縦に長い 1 枚の画像としてデザインします。スタイル画像や、1〜3 枚の商品写真も使えます。",
+        "ko": "프롬프트로 웹페이지 전체나 상품 상세 페이지를 세로로 아주 긴 이미지 한 장으로 디자인하세요. 스타일 이미지나 상품 사진 1~3장을 함께 쓸 수 있습니다.",
+        "pt-BR": "Crie uma página web inteira ou uma página de produto em uma única imagem bem alta, a partir de um prompt, com uma imagem de estilo ou até três fotos do produto.",
+        "he": "רכיב תמונה ארוכה מעצב דף אינטרנט שלם או דף מוצר כתמונה גבוהה מאוד אחת מפרומפט, עם תמונת סגנון אופציונלית או עם 1–3 תמונות מוצר.",
+        "es": "Diseña una página web o de producto completa como una sola imagen muy alta, desde un prompt y con una imagen de estilo o de una a tres fotos de producto.",
+        "de": "Gestalte aus einem Prompt eine ganze Webseite oder eine Produktdetailseite als ein sehr hohes Bild, mit optionalem Stilbild oder ein bis drei Produktfotos."
+      },
+      "sections": [
+        "when-to-use",
+        "quick-start",
+        "inputs",
+        "outputs",
+        "settings",
+        "credits",
         "tips",
         "troubleshooting",
         "api",
@@ -932,15 +962,15 @@
       "family": "Continue & Restyle",
       "link": "https://nodaro.ai/docs/node/extend-video",
       "page": "https://nodaro.ai/docs/nodes/video/extend-video",
-      "summary": "Continue a video with new footage from a prompt with Seedance, Kling 4, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro, VEO or Runway. Chain runs for long shots.",
+      "summary": "Continue a video with new footage from a prompt with Seedance, Kling 4, HappyWan, Gemini Omni, PixVerse V6, Grok or LTX 2.3 Pro. Chain runs for long shots.",
       "summaries": {
-        "en": "Continue a video with new footage from a prompt with Seedance, Kling 4, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro, VEO or Runway. Chain runs for long shots.",
-        "ja": "新しい映像で動画の続きを作ります。Seedance、Kling 4、Gemini Omni、PixVerse V6、Grok、LTX 2.3 Pro、VEO、Runway を使えます。実行をつなげれば長いショットも作れます。",
-        "ko": "Seedance, Kling 4, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro, VEO, Runway로 프롬프트에 맞춰 동영상을 연장하세요. 실행을 연결하면 긴 샷이 됩니다.",
-        "pt-BR": "Continue um vídeo com imagens novas pelo prompt: Seedance, Kling 4, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro, VEO ou Runway. Encadeie para tomadas longas.",
-        "he": "האריכו סרטון בקטע חדש לפי הפרומפט שלכם, עם Seedance, Kling 4, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro, VEO או Runway. שרשרו הרצות לשוטים ארוכים.",
-        "es": "Continúa un video con un prompt: Seedance, Kling 4, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro, VEO o Runway. Encadena ejecuciones para tomas largas.",
-        "de": "Setze ein Video per Prompt fort, mit Seedance, Kling 4, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro, VEO oder Runway. Verkette Nodes für lange Einstellungen."
+        "en": "Continue a video with new footage from a prompt with Seedance, Kling 4, HappyWan, Gemini Omni, PixVerse V6, Grok or LTX 2.3 Pro. Chain runs for long shots.",
+        "ja": "新しい映像で動画の続きを作ります。Seedance、Kling 4、HappyWan、Gemini Omni、PixVerse V6、Grok、LTX 2.3 Pro を使えます。実行をつなげれば長いショットも作れます。",
+        "ko": "Seedance, Kling 4, HappyWan, Gemini Omni, PixVerse V6, Grok, LTX 2.3 Pro로 프롬프트에 맞춰 동영상을 연장하세요. 실행을 연결하면 긴 샷이 됩니다.",
+        "pt-BR": "Continue um vídeo com imagens novas pelo prompt: Seedance, Kling 4, HappyWan, Gemini Omni, PixVerse V6, Grok ou LTX 2.3 Pro. Encadeie para tomadas longas.",
+        "he": "האריכו סרטון בקטע חדש לפי הפרומפט שלכם, עם Seedance, Kling 4, HappyWan, Gemini Omni, PixVerse V6, Grok או LTX 2.3 Pro. שרשרו הרצות לשוטים ארוכים.",
+        "es": "Continúa un video con un prompt: Seedance, Kling 4, HappyWan, Gemini Omni, PixVerse V6, Grok o LTX 2.3 Pro. Encadena ejecuciones para tomas largas.",
+        "de": "Setze ein Video per Prompt fort, mit Seedance, Kling 4, HappyWan, Gemini Omni, PixVerse V6, Grok oder LTX 2.3 Pro. Verkette Nodes für lange Einstellungen."
       },
       "sections": [
         "when-to-use",
@@ -1356,15 +1386,15 @@
       "family": "Cut & Assemble",
       "link": "https://nodaro.ai/docs/node/mask-composite",
       "page": "https://nodaro.ai/docs/nodes/video/mask-composite",
-      "summary": "Place a foreground video over a background through a mask video, or pixelate or blur the masked area to hide faces. It runs on every edition without a key.",
+      "summary": "Place a foreground video over a background through a mask video, or pixelate, blur or grey out the masked area. It runs on every edition without a key.",
       "summaries": {
-        "en": "Place a foreground video over a background through a mask video, or pixelate or blur the masked area to hide faces. It runs on every edition without a key.",
-        "ja": "マスク動画を通して前景の動画を背景の上に重ねるか、マスクした部分にモザイクやぼかしをかけて顔を隠します。キーなしで、すべてのエディションで動作します。",
-        "ko": "마스크 동영상을 통해 전경 동영상을 배경 위에 겹치거나, 마스크 영역을 모자이크 또는 흐림 처리해 얼굴을 가립니다. 키 없이 모든 에디션에서 실행됩니다.",
-        "pt-BR": "Coloque um vídeo de primeiro plano sobre um fundo através de um vídeo de máscara, ou pixelize ou desfoque a área mascarada para esconder rostos. Sem chave.",
-        "he": "רכיב שילוב לפי מסכה מציב סרטון חזית מעל רקע דרך סרטון מסכה, או מפקסל ומטשטש את האזור שבמסכה כדי להסתיר פנים. רץ בכל מהדורה, בלי מפתח.",
-        "es": "Coloca un video sobre un fondo con un video de máscara, o pixela o desenfoca la zona enmascarada para ocultar rostros. En todas las ediciones, sin clave.",
-        "de": "Lege ein Vordergrundvideo über eine Maske auf einen Hintergrund oder verpixle den maskierten Bereich, um Gesichter zu verbergen. Läuft ohne Schlüssel."
+        "en": "Place a foreground video over a background through a mask video, or pixelate, blur or grey out the masked area. It runs on every edition without a key.",
+        "ja": "マスク動画を通して前景の動画を背景の上に重ねるか、マスクした部分にモザイクやぼかしをかけるか、グレーで覆います。キーなしで、すべてのエディションで動作します。",
+        "ko": "마스크 동영상을 통해 전경 동영상을 배경 위에 겹치거나, 마스크 영역을 모자이크, 흐림 또는 회색 처리합니다. 키 없이 모든 에디션에서 실행됩니다.",
+        "pt-BR": "Coloque um vídeo de primeiro plano sobre um fundo através de um vídeo de máscara, ou pixelize, desfoque ou cubra de cinza a área mascarada. Sem chave.",
+        "he": "רכיב שילוב לפי מסכה מציב סרטון חזית מעל רקע דרך סרטון מסכה, או מפקסל, מטשטש או מכסה באפור את האזור שבמסכה. רץ בכל מהדורה, בלי מפתח.",
+        "es": "Coloca un video sobre un fondo con un video de máscara, o pixela, desenfoca o cubre de gris la zona enmascarada. En todas las ediciones, sin clave.",
+        "de": "Lege ein Vordergrundvideo per Maske auf einen Hintergrund oder verpixle den maskierten Bereich, zeichne ihn weich oder graue ihn aus. Läuft ohne Schlüssel."
       },
       "sections": [
         "when-to-use",
@@ -1842,6 +1872,36 @@
         "settings",
         "troubleshooting",
         "tips",
+        "faq"
+      ]
+    },
+    {
+      "type": "replace-audio",
+      "label": "Replace Audio",
+      "pickerTab": "Video",
+      "family": "Sound for Video",
+      "link": "https://nodaro.ai/docs/node/replace-audio",
+      "page": "https://nodaro.ai/docs/nodes/video/replace-audio",
+      "summary": "Give a video new music and keep what people say in it, or replace all its sound. The music comes from a file or is made from a prompt, in one run.",
+      "summaries": {
+        "en": "Give a video new music and keep what people say in it, or replace all its sound. The music comes from a file or is made from a prompt, in one run.",
+        "ja": "動画の話し声はそのままに新しい音楽を付けるか、すべての音を差し替えます。音楽はファイルから使うか、プロンプトから作り、1 回の実行で完了します。",
+        "ko": "동영상 속 말소리는 그대로 두고 새 음악을 입히거나, 모든 소리를 교체하세요. 음악은 파일에서 가져오거나 프롬프트로 만들며, 실행 한 번이면 됩니다.",
+        "pt-BR": "Dê uma nova música a um vídeo e mantenha o que as pessoas dizem nele, ou substitua todo o som. A música vem de um arquivo ou é criada a partir de um prompt.",
+        "he": "תנו לסרטון מוזיקה חדשה ושמרו על מה שאומרים בו, או החליפו את כל הסאונד שלו. המוזיקה מגיעה מקובץ או נוצרת מפרומפט, בהרצה אחת.",
+        "es": "Pon música nueva a un video y conserva lo que dicen las personas, o reemplaza todo su sonido. La música sale de un archivo o de un prompt en una ejecución.",
+        "de": "Gib einem Video neue Musik und behalte, was gesagt wird, oder ersetze den ganzen Ton. Die Musik kommt aus einer Datei oder einem Prompt, in einer Ausführung."
+      },
+      "sections": [
+        "when-to-use",
+        "quick-start",
+        "inputs",
+        "outputs",
+        "settings",
+        "limits",
+        "credits",
+        "tips",
+        "api",
         "faq"
       ]
     },
@@ -2763,15 +2823,15 @@
       "family": "Voices",
       "link": "https://nodaro.ai/docs/node/voice-design",
       "page": "https://nodaro.ai/docs/nodes/audio/voice-design",
-      "summary": "Create a new voice from a written description, with control over model, loudness, guidance and seed. Get an audio preview and a voice ID you can keep and reuse.",
+      "summary": "Design a new voice from a written description, with control over model, loudness, guidance and seed. Hear a preview, and save the voice you want to keep.",
       "summaries": {
-        "en": "Create a new voice from a written description, with control over model, loudness, guidance and seed. Get an audio preview and a voice ID you can keep and reuse.",
-        "ja": "文章による説明から新しいボイスを作成します。モデル、ラウドネス、ガイダンス、シードを調整でき、オーディオのプレビューと、保存して再利用できるボイス ID を受け取れます。",
-        "ko": "글로 쓴 설명으로 새 보이스를 만들고 모델, 음량, 가이던스, 시드를 조정하세요. 미리 듣기 오디오와 함께, 보관해서 다시 쓸 수 있는 보이스 ID를 받습니다.",
-        "pt-BR": "Crie uma nova voz a partir de uma descrição, com controle de modelo, volume, orientação e seed. Receba uma prévia em áudio e um ID de voz reutilizável.",
-        "he": "רכיב עיצוב קול יוצר קול חדש מתיאור כתוב, עם שליטה במודל, בעוצמה, במידת ההיצמדות ובסיד. מקבלים האזנה מקדימה ומזהה קול לשימוש חוזר.",
-        "es": "Crea una voz nueva a partir de una descripción escrita, con control de modelo, volumen, guía y semilla. Obtén una vista previa y un ID de voz reutilizable.",
-        "de": "Erstelle eine Stimme aus einer Beschreibung und steuere Modell, Lautheit, Guidance und Seed. Du erhältst eine Hörprobe und eine wiederverwendbare Stimm-ID."
+        "en": "Design a new voice from a written description, with control over model, loudness, guidance and seed. Hear a preview, and save the voice you want to keep.",
+        "ja": "文章による説明から新しいボイスをデザインします。モデル、ラウドネス、ガイダンス、シードを調整でき、プレビューを聞いて、残したいボイスを保存できます。",
+        "ko": "글로 쓴 설명으로 새 보이스를 디자인하고 모델, 음량, 가이던스, 시드를 조정하세요. 미리 듣기를 듣고, 보관하고 싶은 보이스를 저장합니다.",
+        "pt-BR": "Crie uma nova voz a partir de uma descrição, com controle de modelo, volume, orientação e seed. Ouça uma prévia e salve a voz que quiser guardar.",
+        "he": "רכיב עיצוב קול מעצב קול חדש מתיאור כתוב, עם שליטה במודל, בעוצמה, במידת ההיצמדות ובסיד. שומעים האזנה מקדימה ושומרים את הקול שרוצים.",
+        "es": "Diseña una voz nueva a partir de una descripción, con control de modelo, volumen, guía y semilla. Escucha una vista previa y guarda la voz que prefieras.",
+        "de": "Entwirf eine neue Stimme aus einer Beschreibung, mit Modell, Lautheit, Guidance und Seed. Hör dir die Hörprobe an und speichere die Stimme, die du behältst."
       },
       "sections": [
         "when-to-use",
@@ -2945,6 +3005,7 @@
         "inputs",
         "settings",
         "tips",
+        "troubleshooting",
         "faq"
       ]
     },
@@ -2982,22 +3043,25 @@
       "family": "Music",
       "link": "https://nodaro.ai/docs/node/suno-mashup",
       "page": "https://nodaro.ai/docs/nodes/audio/suno-mashup",
-      "summary": "Make a Suno mashup: blend two songs or audio tracks into one new track. Custom mode sets the title, the style tags, the styles to avoid and the vocal gender.",
+      "summary": "Combine two songs with the Suno Mashup node in Flow or the Song Mashup app, keeping the words of both songs, one song or none, for 60 to 72 credits.",
       "summaries": {
-        "en": "Make a Suno mashup: blend two songs or audio tracks into one new track. Custom mode sets the title, the style tags, the styles to avoid and the vocal gender.",
-        "ja": "Suno マッシュアップで、2 つの曲やオーディオトラックを 1 つの新しいトラックにまとめます。カスタムモードでは、タイトル、スタイルタグ、避けたいスタイル、ボーカルの性別を設定できます。",
-        "ko": "Suno 매시업으로 노래나 오디오 트랙 두 개를 새 트랙 하나로 섞으세요. 사용자 지정 모드에서는 제목, 스타일 태그, 피할 스타일, 보컬 성별을 정할 수 있습니다.",
-        "pt-BR": "Faça um mashup com o Suno: misture duas músicas ou faixas de áudio em uma faixa nova. O modo personalizado define título, tags de estilo e gênero vocal.",
-        "he": "רכיב מאשאפ Suno ממזג שני שירים או שתי רצועות אודיו לרצועה חדשה. במצב המותאם אישית קובעים כותרת, תגיות סגנון, סגנונות להימנע מהם ומגדר קולי.",
-        "es": "Haz un mashup con Suno: mezcla dos canciones o pistas de audio en una nueva. El modo personalizado define el título, las etiquetas de estilo y el género vocal.",
-        "de": "Erstelle ein Suno-Mashup aus zwei Songs oder Audiospuren. Im eigenen Modus legst du Titel, Stil-Tags, zu vermeidende Stile und das Stimmgeschlecht fest."
+        "en": "Combine two songs with the Suno Mashup node in Flow or the Song Mashup app, keeping the words of both songs, one song or none, for 60 to 72 credits.",
+        "ja": "Flow の Suno マッシュアップノードまたは Song Mashup アプリで、両方の曲の歌詞、1 曲の歌詞、歌詞なしのいずれかを選んで 2 曲をまとめられ、料金は 60 〜 72 クレジットです。",
+        "ko": "Flow의 Suno 매시업 노드나 Song Mashup 앱에서 두 노래의 가사, 한 노래의 가사만 남기거나 가사 없이 두 노래를 합칠 수 있으며, 비용은 60크레딧부터 72크레딧까지입니다.",
+        "pt-BR": "Junte duas músicas com o nó Mashup com Suno no Flow ou o app Song Mashup e mantenha a letra das duas, de uma ou de nenhuma, por um preço de 60 a 72 créditos.",
+        "he": "מחברים שני שירים עם רכיב מאשאפ Suno ב־Flow או עם האפליקציה מאשאפ שירים, עם המילים של שני השירים, של שיר אחד או בלי מילים, מ־60 עד 72 קרדיטים.",
+        "es": "Combina dos canciones con el nodo Mashup con Suno en Flow o la app Song Mashup y conserva la letra de ambas, de una o de ninguna; cuesta de 60 a 72 créditos.",
+        "de": "Kombiniere zwei Songs mit dem Node „Suno: Mashup“ in Flow oder der App Song Mashup und behalte den Text beider Songs, eines oder keinen, für 60 bis 72 Credits."
       },
       "sections": [
         "when-to-use",
         "quick-start",
         "inputs",
         "settings",
+        "credits",
         "tips",
+        "troubleshooting",
+        "api",
         "faq"
       ]
     },
@@ -3051,6 +3115,7 @@
         "settings",
         "credits",
         "tips",
+        "troubleshooting",
         "faq"
       ]
     },
@@ -3078,6 +3143,7 @@
         "settings",
         "credits",
         "tips",
+        "troubleshooting",
         "faq"
       ]
     },
@@ -3104,6 +3170,7 @@
         "inputs",
         "settings",
         "tips",
+        "troubleshooting",
         "faq"
       ]
     },
@@ -3156,6 +3223,36 @@
         "inputs",
         "settings",
         "tips",
+        "api",
+        "faq"
+      ]
+    },
+    {
+      "type": "suno-speech",
+      "label": "Suno Speech",
+      "pickerTab": "Audio",
+      "family": "Music",
+      "link": "https://nodaro.ai/docs/node/suno-speech",
+      "page": "https://nodaro.ai/docs/nodes/audio/suno-speech",
+      "summary": "Generate performed spoken audio with Suno Speech, from a one-line brief that Suno scripts itself or from your own script, with tone, voice and background music.",
+      "summaries": {
+        "en": "Generate performed spoken audio with Suno Speech, from a one-line brief that Suno scripts itself or from your own script, with tone, voice and background music.",
+        "ja": "Suno スピーチで、演技のこもった話し声を生成します。Suno が台本を書く 1 行の概要からでも、自分の台本からでも作れ、トーン、声、背景音楽も指定できます。",
+        "ko": "Suno 스피치로 연기하듯 말하는 음성을 만드세요. Suno가 대본을 쓰는 한 줄 개요나 내 대본으로 만들고, 톤, 목소리, 배경 음악도 정할 수 있습니다.",
+        "pt-BR": "Gere fala interpretada com o Fala com Suno, a partir de um resumo de uma linha que o Suno transforma em roteiro, ou do seu roteiro, com tom, voz e trilha.",
+        "he": "צרו דיבור מבוצע עם רכיב דיבור Suno, מתיאור קצר של שורה אחת ש־Suno הופך לתסריט או מהתסריט שלכם, עם טון, קול ומוזיקת רקע.",
+        "es": "Genera audio hablado con Voz con Suno desde un resumen de una línea que Suno convierte en guion, o desde tu guion, con tono, voz y música de fondo.",
+        "de": "Erstelle mit Suno Speech ausdrucksstarkes gesprochenes Audio aus einem kurzen Briefing oder deinem eigenen Skript, mit Tonfall, Stimme und Musik."
+      },
+      "sections": [
+        "when-to-use",
+        "quick-start",
+        "inputs",
+        "outputs",
+        "settings",
+        "credits",
+        "tips",
+        "troubleshooting",
         "api",
         "faq"
       ]
@@ -4748,7 +4845,7 @@
         "ja": "テレポート送信が同じチャンネルで送る値を、キャンバスのどこでも、接続線なしで受け取ります。チャンネルはいつでも切り替えられます。",
         "ko": "텔레포트 송신이 같은 채널로 보내는 값을 연결선 없이 캔버스 어디에서나 받으세요. 받을 채널은 언제든지 다른 채널로 전환할 수 있습니다.",
         "pt-BR": "Receba o valor que um Enviar por teleporte transmite no mesmo canal, em qualquer lugar do canvas e sem linha de conexão. Troque de canal quando quiser.",
-        "he": "קבלו את הערך שרכיב שיגור טלפורט משדר באותו ערוץ, בכל מקום על הקנבס ובלי קו חיבור. אפשר להחליף ערוץ בכל רגע.",
+        "he": "קבלו את הערך שרכיב שיגור טלפורט משדר באותו ערוץ, בכל מקום על הקנבס ובלי קו חיבור. אפשר להחליף ערוץ בכל רגע, והרכיב עצמו לא עולה קרדיטים.",
         "es": "Recibe el valor que un nodo Enviar por teletransporte emite en el mismo canal, en cualquier parte del lienzo y sin línea de conexión.",
         "de": "Empfange den Wert, den ein Node „Teleport senden“ auf demselben Kanal sendet, überall auf der Arbeitsfläche, ohne Verbindungslinie. Wechsle den Kanal jederzeit."
       },
@@ -4934,7 +5031,7 @@
         "ja": "ワークフローから、接続済みの Facebook アカウントに、テキスト、画像、動画、ストーリーズを公開します。キャプションは最大 63,206 文字です。",
         "ko": "워크플로에서 연결된 Facebook 계정으로 텍스트, 이미지, 동영상, 스토리를 게시하세요. 캡션은 최대 63,206자까지 쓸 수 있습니다.",
         "pt-BR": "Publique um texto, uma imagem, um vídeo ou um Story na sua conta conectada do Facebook a partir de um workflow, com legenda de até 63.206 caracteres.",
-        "he": "פרסמו טקסט, תמונה, סרטון או סטורי בחשבון הפייסבוק המחובר שלכם מתוך תהליך עבודה, עם כיתוב של עד 63,206 תווים.",
+        "he": "פרסמו טקסט, תמונה, סרטון או סטורי בחשבון הפייסבוק המחובר שלכם מתוך תהליך עבודה, עם כיתוב של עד 63,206 תווים, וגם מה עושים כשפייסבוק דוחה פוסט.",
         "es": "Publica un texto, una imagen, un video o una story en tu cuenta de Facebook conectada desde un flujo de trabajo, con un pie de foto de hasta 63.206 caracteres.",
         "de": "Veröffentliche aus einem Workflow Text, ein Bild, ein Video oder eine Story auf deinem verbundenen Facebook-Konto, mit bis zu 63.206 Zeichen Text."
       },
@@ -6096,14 +6193,6 @@
     {
       "type": "text-to-video",
       "lands": "https://nodaro.ai/docs/node/generate-video"
-    },
-    {
-      "type": "suno-speech",
-      "lands": "https://nodaro.ai/docs/nodes"
-    },
-    {
-      "type": "replace-audio",
-      "lands": "https://nodaro.ai/docs/nodes"
     },
     {
       "type": "telegram-account-trigger",
