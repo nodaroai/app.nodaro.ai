@@ -7741,6 +7741,7 @@ export const en = {
   "node.extendWithProvider": "{provider} Extend",
   "node.veo1080pUpscale": "VEO 1080p Upscale",
   "node.veo4kUpscale": "VEO 4K Upscale",
+  "node.klingPreviewHdUpscale": "Kling 4.5 Preview HD from draft",
   "node.seedanceHdUpscale": "Seedance 2.5 HD from draft",
   "node.draftBadge": "Draft",
   "node.draftAudioNotReapplied": "Delivered without the draft's audio — it could not be re-applied. Add it back with a Merge Video & Audio node.",

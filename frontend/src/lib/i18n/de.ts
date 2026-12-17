@@ -7483,6 +7483,7 @@ export const de: ChromeDict = {
   "node.extendWithProvider": "{provider}: Verlängern",
   "node.veo1080pUpscale": "VEO-Hochskalierung 1080p",
   "node.veo4kUpscale": "VEO-Hochskalierung 4K",
+  "node.klingPreviewHdUpscale": "Kling 4.5 Preview HD aus Entwurf",
   "node.seedanceHdUpscale": "Seedance 2.5 HD aus Entwurf",
   "node.draftBadge": "Entwurf",
   "node.draftAudioNotReapplied": "Ohne den Ton des Entwurfs geliefert – er konnte nicht erneut angewendet werden. Füge ihn mit dem Node „Video & Audio zusammenführen“ wieder hinzu.",

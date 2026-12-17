@@ -31,7 +31,7 @@ function stubFetch(body: unknown): void {
 const auth = async () => ({ Authorization: "Bearer t" })
 
 const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
-/** The deployment's ceiling the server serves here: 30 s, the longest clip of a catalog video model, beside the catalog's 45 s (HappyWan's). */
+/** The deployment's ceiling the server serves here: 30 s, the longest clip of a catalog video model, beside the catalog's 60 s (PixVerse V7's). */
 const SHORT = 30
 
 describe("servedUgcClipCeilingSec", () => {
@@ -71,9 +71,9 @@ describe("a length-priced step after a UGC Clip is quoted at the served ceiling"
   // The step's slack, or the quarter second a UGC clip declares past its length (no model declares its own overshoot).
   const SLACK = Math.max(MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC["video-depth"], LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)
 
-  it("the case: a 30 s model's ceiling served, a 45 s model in the catalog", () => {
+  it("the case: a 30 s model's ceiling served, a 60 s model in the catalog", () => {
     expect(Object.keys(MODEL_CATALOG).some((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === SHORT)).toBe(true)
-    expect(longestCatalogVideoSec()).toBe(45)
+    expect(longestCatalogVideoSec()).toBe(60)
     expect(SLACK).toBe(LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)
   })
 
@@ -82,9 +82,9 @@ describe("a length-priced step after a UGC Clip is quoted at the served ceiling"
     expect(quote()).toBeCloseTo(30 + SLACK, 9)
   })
 
-  it("none served (or no answer yet): the catalog's longest clip (45 s) a quarter second past it", () => {
-    expect(quote()).toBeCloseTo(45 + SLACK, 9)
+  it("none served (or no answer yet): the catalog's longest clip (60 s) a quarter second past it", () => {
+    expect(quote()).toBeCloseTo(60 + SLACK, 9)
     __resetSurfaceAvailabilityForTests({ nodes: [], models: [] })
-    expect(quote()).toBeCloseTo(45 + SLACK, 9)
+    expect(quote()).toBeCloseTo(60 + SLACK, 9)
   })
 })

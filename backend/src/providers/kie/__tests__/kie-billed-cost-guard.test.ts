@@ -42,7 +42,7 @@ const STATED_ESTIMATE_SITES: Readonly<Record<string, Readonly<Record<string, { c
 const RECORDED_COST_SITES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   // The generic createTask branch of Image and Text to Video, through one helper.
   // VEO (Image/Text to Video). Kling 3.0, Gemini Omni (1.1 and Flash 1.2), Wan 3.0,
-  // Vidu Q4, Kling 4.0, Grok 1.5, Pixverse V6 Max, LTX 2.5, Magi 2: their formula as the estimate.
+  // Vidu Q4, Kling 4.0 and 4.5 Preview, Grok 1.5, PixVerse V6 Max and V7, LTX 2.5, Magi 2: their formula as the estimate.
   // Video to Video: Luma Modify, HappyHorse Edit, Wan VideoEdit, and the shared branch.
   // Motion Transfer: Kling 3.0, Wan Animate, Kling 2.6. Lip Sync (two estimates), Video Lip Sync, Speech to Video.
   "video.ts": {
@@ -55,8 +55,10 @@ const RECORDED_COST_SITES: Readonly<Record<string, Readonly<Record<string, numbe
     runWan3: 1,
     runViduQ4: 1,
     runKling4: 1,
+    runKling45: 1,
     runGrokVideo15: 1,
     runPixverseV6Max: 1,
+    runPixverseV7: 1,
     runLtx25: 1,
     runMagi2: 1,
     videoToVideo: 4,

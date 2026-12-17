@@ -7483,6 +7483,7 @@ export const ko: ChromeDict = {
   "node.extendWithProvider": "{provider} 연장",
   "node.veo1080pUpscale": "VEO 1080p 업스케일",
   "node.veo4kUpscale": "VEO 4K 업스케일",
+  "node.klingPreviewHdUpscale": "초안에서 Kling 4.5 Preview HD",
   "node.seedanceHdUpscale": "초안에서 Seedance 2.5 HD",
   "node.draftBadge": "초안",
   "node.draftAudioNotReapplied": "초안의 오디오를 다시 적용하지 못해 오디오 없이 전달되었습니다. Merge Video & Audio 노드로 다시 추가할 수 있습니다.",

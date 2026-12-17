@@ -40,7 +40,10 @@ it("rejects undeclared seats, respects the prompt cap and keeps generated names 
   expect(build("s".repeat(21000), 3, "", undefined).input.prompt).toHaveLength(20000)
   const refs = build("@image_2 follows @image_1", 3, "", "frame", { referenceImageUrls: ["ref"] })
   expect(refs.input.image_references).toEqual([{ image_url: "ref", ref_name: "image1" }, { image_url: "frame", ref_name: "image2" }])
-  expect(refs.input.prompt).toBe("@image2 follows @image1 ")
+  expect(refs.input.prompt).toBe("@image2 follows @image1 Use @image2 as the opening (first) frame of the video.")
+  const named = build("@hero:image2 walks", 3, "", "frame", { referenceImageUrls: ["ref"] })
+  expect(named.input.prompt).toContain("Use @hero as the opening")
+  expect(() => build("s".repeat(20000), 3, "", "frame", { referenceImageUrls: ["ref"] })).toThrow(/Shorten/)
 })
 
 it("rejects oversized aliases and expanded prompts before dispatch", () => {

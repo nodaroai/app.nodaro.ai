@@ -7483,6 +7483,7 @@ export const ja: ChromeDict = {
   "node.extendWithProvider": "{provider} で延長",
   "node.veo1080pUpscale": "VEO 1080p アップスケール",
   "node.veo4kUpscale": "VEO 4K アップスケール",
+  "node.klingPreviewHdUpscale": "ドラフトから Kling 4.5 Preview HD",
   "node.seedanceHdUpscale": "ドラフトから Seedance 2.5 HD",
   "node.draftBadge": "ドラフト",
   "node.draftAudioNotReapplied": "ドラフトの音声を再適用できなかったため、音声なしで納品しました。Merge Video & Audio ノードで音声を追加し直せます。",

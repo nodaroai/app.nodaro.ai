@@ -285,7 +285,7 @@ Choose `pixverse-v7` and a whole duration from 3 to 60 seconds. The default is 1
 
 - Text alone uses 16:9 by default. Other shapes are 4:3, 3:2, 21:9, 1:1, 9:16, 3:4 and 2:3.
 - A single start frame sets the shape. Use JPEG, PNG or WebP up to 20 MB and 10,000 pixels per side. Motion text is optional here.
-- Reference inputs select Fusion. Supply a prompt and at least one image or video. Fusion also accepts `auto` for the aspect ratio. A start frame joins the image list after the references. It no longer fixes the first frame.
+- Reference inputs select Fusion. Supply a prompt and at least one image or video. Fusion also accepts `auto` for the aspect ratio. A start frame joins the image list after the references. The prompt asks for that image as the opening frame, but Fusion cannot guarantee an exact match.
 - Use up to 30 JPEG, PNG or WebP images (10 MB and 4,096 pixels per side), five MP4 or MOV videos (50 MB and 1,920 pixels per side), and five MP3, M4A or WAV clips (15 MB). Each clip must last 3–30 seconds. Videos together and audio together each have a separate 30-second limit.
 
 Mention inputs in list order using `@image1`, `@video1` and `@audio1` followed by a space. Use a unique name across all media, up to 64 ASCII letters and digits starting with a letter. Numbered identifiers such as `image2`, `video1` and `audio3` are reserved. For example, `@hero:image1 walks through the market following the camera in @video1 and the beat of @audio1 . Cut to @hero smiling.` Keep prompts within 20,000 characters.

@@ -215,7 +215,7 @@ function VideoUpscaleNodeComponent({ id, data, selected }: NodeProps) {
                   : upscaleProvider === "veo-4k"
                     ? t("node.veo4kUpscale")
                     : isDraftFinalizeProvider(upscaleProvider)
-                      ? upscaleProvider === "kling-4-5-preview-hd" ? "Kling 4.5 Preview HD" : t("node.seedanceHdUpscale")
+                      ? upscaleProvider === "kling-4-5-preview-hd" ? t("node.klingPreviewHdUpscale") : t("node.seedanceHdUpscale")
                       : isNodaro
                         ? t("node.nodaroUpscaleTo", { resolution: topazVideoResolutionLabel(nodaroTier) })
                         : !isTopazVideoResolution(nodeData.targetResolution) && nodeData.upscaleFactor

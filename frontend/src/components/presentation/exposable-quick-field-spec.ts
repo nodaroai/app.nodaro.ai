@@ -88,25 +88,35 @@ function valuesByField(type: string): Map<string, Set<string>> {
   const dynamic = all.filter((c) => typeof c.options === "function")
   for (const c of all) if (typeof c.options !== "function") addOptions(c, c.options)
 
-  const drivers = new Set<string>()
-  for (const c of dynamic) optionsReading(c, {}, drivers)
-
+  // Explore the reads on each branch separately. For example, only one
+  // provider's draft switch reads both duration and aspect ratio. A global
+  // cross product would try those choices on every other provider as well.
+  const state = () => JSON.stringify([...values].map(([key, set]) => [key, set.size]))
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const before = JSON.stringify([[...drivers].sort(), [...values].map(([k, s]) => [k, s.size])])
-    const keys = [...drivers].sort()
-    let candidates: Record<string, unknown>[] = [{}]
-    for (const k of keys) {
-      const choices = [UNSET, ...(values.get(k) ?? [])]
-      const next: Record<string, unknown>[] = []
-      for (const c of candidates) for (const choice of choices) next.push(choice === UNSET ? c : { ...c, [k]: valueOfKey(choice) })
-      candidates = next
-      if (candidates.length > MAX_CANDIDATES) {
-        throw new Error(`${type}: more than ${MAX_CANDIDATES} lever combinations to explore — bound the strip's option functions`)
+    const before = state()
+    let count = 0
+    for (const control of dynamic) {
+      const assigned = new Set<string>()
+      const visit = (data: Record<string, unknown>) => {
+        if (++count > MAX_CANDIDATES) {
+          throw new Error(`${type}.${control.field}: more than ${MAX_CANDIDATES} lever combinations to explore — bound the strip's option functions`)
+        }
+        const reads = new Set<string>()
+        const options = optionsReading(control, data, reads)
+        const field = [...reads].find(key => !assigned.has(key) && values.has(key))
+        if (field === undefined) {
+          addOptions(control, options)
+          return
+        }
+        assigned.add(field)
+        const choices = [...(values.get(field) ?? [])]
+        visit(data)
+        for (const choice of choices) visit({ ...data, [field]: valueOfKey(choice) })
+        assigned.delete(field)
       }
+      visit({})
     }
-    for (const c of dynamic) for (const data of candidates) addOptions(c, optionsReading(c, data, drivers))
-    const after = JSON.stringify([[...drivers].sort(), [...values].map(([k, s]) => [k, s.size])])
-    if (after === before) return values
+    if (state() === before) return values
   }
   throw new Error(`${type}: the strip's option lists did not settle in ${MAX_ROUNDS} rounds`)
 }

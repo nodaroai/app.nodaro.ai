@@ -1982,7 +1982,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 177,
     cost: 0.885,
     // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
-    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "auto", generate_audio: true },
+    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
     omitSeed: true,
     acceptsResolution: true,
     allowedDurations: Array.from({ length: 43 }, (_, i) => i + 3),
@@ -2007,6 +2007,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
 
   "pixverse-v7": {
+    omitSeed: true,
     model: "pixverse-v7/image-to-video",
     credits: 284,
     cost: 1.42,
@@ -2461,7 +2462,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 177,
     cost: 0.885,
     // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
-    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "auto", generate_audio: true },
+    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
     omitSeed: true,
     acceptsResolution: true,
     allowedDurations: Array.from({ length: 43 }, (_, i) => i + 3),
@@ -2479,6 +2480,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
 
   "pixverse-v7": {
+    omitSeed: true,
     model: "pixverse-v7/text-to-video",
     credits: 284,
     cost: 1.42,

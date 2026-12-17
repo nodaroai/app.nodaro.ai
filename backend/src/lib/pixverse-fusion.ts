@@ -1,4 +1,5 @@
-import { getMaxVideoPromptChars, type VideoReferenceCounts } from "@nodaro/shared/models"
+import { imageBindingFor } from "@nodaro/prompts/assembly"
+import { getMaxVideoPromptChars, videoProviderReferenceSyntax, type VideoReferenceCounts } from "@nodaro/shared/models"
 
 /** Keep the editor's numbered seats stable when giving a clip a custom name. */
 export function pixverseFusionNames(prompt: string, counts: VideoReferenceCounts) {
@@ -19,7 +20,14 @@ export function pixverseFusionNames(prompt: string, counts: VideoReferenceCounts
     aliases.add(name)
     names.set(seat, name)
   }
-  const canonical = prompt.replace(declarations, "@$2").replace(/@(image|video|audio)_(\d+)\b/g, "@$1$2")
+  if (!prompt.trim()) return { error: "A PixVerse V7 Fusion prompt is required." }
+  // Include the frame instruction in the same alias expansion and budget
+  // during preflight and submission. Fusion cannot lock the first frame.
+  const opening = counts.frames
+    ? imageBindingFor(videoProviderReferenceSyntax("pixverse-v7")).frame(sizes.image, "opening")
+    : ""
+  const source = opening ? prompt.trimEnd() + " " + opening : prompt
+  const canonical = source.replace(declarations, "@$2").replace(/@(image|video|audio)_(\d+)\b/g, "@$1$2")
   const budget = getMaxVideoPromptChars("pixverse-v7")
   let length = canonical.length
   const tooLong = "Shorten the Fusion prompt or its reference names."

@@ -737,6 +737,7 @@ const MODEL_DESCRIPTIONS_KO: Record<string, string> = {
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30초, 1080p, 영상과 소리를 한 번에, 시작/종료 프레임 또는 이미지/동영상/오디오 레퍼런스",
   "Kuaishou Kling 4.0, 3\u201330s, 720p/1080p, native audio, image/video/character/voice refs": "Kuaishou Kling 4.0, 3–30초, 720p/1080p, 네이티브 오디오, 이미지/동영상/캐릭터/보이스 레퍼런스",
   "Kuaishou Kling 4.0, 3\u201330s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0, 3–30초, 시작 프레임 + 중간 프레임 최대 8장 + 끝 프레임, 네이티브 오디오",
+  "3–60s, 480p–2K, text, first frame or Fusion image, video and audio references": "3~60초, 480p~2K, 텍스트, 첫 프레임 또는 Fusion 참조 이미지, 동영상 및 오디오",
   "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame": "Kling 4.5 Preview, 3–45s, 480p/1080p, 사운드, 텍스트 또는 첫 프레임과 선택적 마지막 프레임",
   "Kuaishou Kling 4.0 Flash, 3\u201320s, 720p, native audio, start frame or image/video/character refs, voice per character": "Kuaishou Kling 4.0 Flash, 3–20초, 720p, 네이티브 오디오, 시작 프레임 또는 이미지/동영상/캐릭터 레퍼런스, 캐릭터별 보이스",
   "PixVerse, 1\u201315s, 360p\u20131080p, optional native audio, text or an exact first frame": "PixVerse, 1–15초, 360p–1080p, 켜고 끌 수 있는 네이티브 오디오, 텍스트 또는 정확한 첫 프레임",

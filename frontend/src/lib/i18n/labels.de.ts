@@ -736,6 +736,7 @@ const MODEL_DESCRIPTIONS_DE: Record<string, string> = {
   "Kuaishou Kling 4.0, 3–30s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0, 3–30 s, Start-, bis zu 8 Zwischen- und Endframes, natives Audio",
   "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame": "Kling 4.5 Preview, 3–45s, 480p/1080p, Ton, Text oder Startbild mit optionalem Endbild",
   "Kuaishou Kling 4.0 Flash, 3–20s, 720p, native audio, start frame or image/video/character refs, voice per character": "Kuaishou Kling 4.0 Flash, 3–20 s, 720p, natives Audio, Startframe oder Bild-/Video-/Figuren-Referenzen, Stimme pro Figur",
+  "3–60s, 480p–2K, text, first frame or Fusion image, video and audio references": "3–60 s, 480p–2K, Text, Startbild oder Bild-, Video- und Audioreferenzen für Fusion",
   "PixVerse, 1–15s, 360p–1080p, optional native audio, text or an exact first frame": "PixVerse, 1–15 s, 360p–1080p, optional natives Audio, Text oder ein exakter erster Frame",
   "PixVerse, 1–15s, 360p–1080p, 8 aspect ratios, optional native audio": "PixVerse, 1–15 s, 360p–1080p, 8 Seitenverhältnisse, optional natives Audio",
   "Higher detail, production images": "Mehr Details, Bilder für die Produktion",

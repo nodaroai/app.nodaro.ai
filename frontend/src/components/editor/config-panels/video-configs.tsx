@@ -2483,7 +2483,7 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
             <LockableSelectItem value="topaz" locked={lockedVideoModel(freeVideoLimits, "topaz")}>{t("vidcfg.topazTarget")}</LockableSelectItem>
             <LockableSelectItem value="veo-1080p" locked={lockedVideoModel(freeVideoLimits, "veo-1080p")}>{`VEO 1080p${hasCredits() ? ` (${creditUnits(getCachedCredits("veo-1080p") ?? 2)} ${creditUnitLabel(t("credits.unitShort"))})` : ""}`}</LockableSelectItem>
             <LockableSelectItem value="veo-4k" locked={lockedVideoModel(freeVideoLimits, "veo-4k")}>{`VEO 4K${hasCredits() ? ` (${creditUnits(getCachedCredits("veo-4k") ?? 38)} ${creditUnitLabel(t("credits.unitShort"))})` : ""}`}</LockableSelectItem>
-            <LockableSelectItem value="kling-4-5-preview-hd" locked={lockedVideoModel(freeVideoLimits, "kling-4-5-preview-hd")}>Kling 4.5 Preview HD</LockableSelectItem>
+            <LockableSelectItem value="kling-4-5-preview-hd" locked={lockedVideoModel(freeVideoLimits, "kling-4-5-preview-hd")}>{t("node.klingPreviewHdUpscale")}</LockableSelectItem>
             <LockableSelectItem value={SEEDANCE_DRAFT_FINALIZE_PROVIDER} locked={lockedVideoModel(freeVideoLimits, SEEDANCE_DRAFT_FINALIZE_PROVIDER)}>{`${t("vidcfg.seedanceHdFromDraft")}${hasCredits() && seedanceHdMinimum != null ? ` (${t("vidcfg.seedanceHdFromPrice", { credits: `${creditUnits(seedanceHdMinimum)} ${creditUnitLabel(t("credits.unitShort"))}` })})` : ""}`}</LockableSelectItem>
             {/* Priced per second of the clip, so the row quotes nothing; the node's pill and Run button show the clip's estimate. */}
             {offerNodaro && (

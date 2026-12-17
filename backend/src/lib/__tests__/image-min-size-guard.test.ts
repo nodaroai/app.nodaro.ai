@@ -84,7 +84,7 @@ describe("a minimum side is planned, never refused outright", () => {
     const video = readFileSync(join(BACKEND_SRC, "providers/kie/video.ts"), "utf8")
     // Planned from its header; only an enlarge goes through the input step.
     expect(video).toMatch(/async function omnihumanPortraitUrl[\s\S]*?planImageSize\([\s\S]*?if \(plan\.kind !== "enlarge"\) return imageUrl[\s\S]*?ensureImageForProvider\(imageUrl, provider, \{[\s\S]*?minDimension: image\.minSide/)
-    expect(video).toMatch(/rateModel \? await omnihumanPortraitUrl\(imageUrl, provider, rateModel\.rule\)/)
+    expect(video).toMatch(/rateModel && !rateModel\.rule\.strictPortrait \? await omnihumanPortraitUrl\(imageUrl, provider, rateModel\.rule\)/)
     expect(video).toMatch(/imageUrl: effectiveImageUrl,\s*\n\s*audioUrl: effectiveAudioUrl/)
   })
 

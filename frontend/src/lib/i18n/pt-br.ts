@@ -7483,6 +7483,7 @@ export const ptBR: ChromeDict = {
   "node.extendWithProvider": "Estender com {provider}",
   "node.veo1080pUpscale": "Upscale VEO 1080p",
   "node.veo4kUpscale": "Upscale VEO 4K",
+  "node.klingPreviewHdUpscale": "Kling 4.5 Preview HD do rascunho",
   "node.seedanceHdUpscale": "Seedance 2.5 HD do rascunho",
   "node.draftBadge": "Rascunho",
   "node.draftAudioNotReapplied": "Entregue sem o áudio do rascunho — não foi possível reaplicá-lo. Adicione-o de volta com um nó Merge Video & Audio.",

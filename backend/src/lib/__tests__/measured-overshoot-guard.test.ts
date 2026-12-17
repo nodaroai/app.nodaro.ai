@@ -308,19 +308,19 @@ describe("after a UGC Clip or a UGC Finish, a measuring step reads the ceiling a
     expect(wrong).toEqual([])
   })
 
-  it("the case: a 30 s model registered reads 30.25 s on every step; nothing registered, the catalog's longest (45 s, HappyWan's), 45.25 s", () => {
-    expect(longestCatalogVideoSec()).toBe(45)
+  it("the case: a 30 s model registered reads 30.25 s on every step; nothing registered, the catalog's longest (60 s, PixVerse V7's), 60.25 s", () => {
+    expect(longestCatalogVideoSec()).toBe(60)
     for (const [step, slack, reading] of STEP_READS) {
       expect(ugcWalk("ugc-clip", 30, slack, reading), `${step} (${reading}), registered`).toBeCloseTo(30.25, 9)
-      expect(measuredWireLengthSec("p", [{ id: "p", type: "ugc-clip", data: {} }], [], new Set(["p"]), { plannedClipSlackSec: slack, reading, ugcClipCeilingSec: undefined }), `${step} (${reading}), nothing registered`).toBeCloseTo(45.25, 9)
+      expect(measuredWireLengthSec("p", [{ id: "p", type: "ugc-clip", data: {} }], [], new Set(["p"]), { plannedClipSlackSec: slack, reading, ugcClipCeilingSec: undefined }), `${step} (${reading}), nothing registered`).toBeCloseTo(60.25, 9)
     }
   })
 
-  it("every swept step after a UGC Clip, at 30 s and 45 s: quote(ceiling) ≥ charge(ceiling + 0.25 s)", () => {
+  it("every swept step after a UGC Clip, at 30 s, 45 s and 60 s: quote(ceiling) ≥ charge(ceiling + 0.25 s)", () => {
     const short: string[] = []
     for (const { name, step, reading, maxSec, quote, charge } of SWEPT) {
       const { plannedClipSlackSec } = MEASURING_STEP_ALLOWANCES[step]
-      for (const sec of [30, 45].filter((c) => c + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC <= maxSec)) {
+      for (const sec of [30, 45, 60].filter((c) => c + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC <= maxSec)) {
         const read = ugcWalk("ugc-clip", sec, plannedClipSlackSec, reading)!
         if (quote(read) < charge(sec + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)) short.push(`${name} @ ${sec}`)
       }
@@ -330,7 +330,7 @@ describe("after a UGC Clip or a UGC Finish, a measuring step reads the ceiling a
 
   it("Trim, Loop and Combine Videos after a UGC Clip: quote(ceiling) ≥ charge(ceiling + 0.25 s) at every ceiling", () => {
     const short: string[] = []
-    for (const sec of [...PLANNED_SECS, 45]) {
+    for (const sec of [...PLANNED_SECS, 45, 60]) {
       for (const step of Object.keys(STEPS) as Array<keyof typeof STEPS>) {
         const read = ugcWalk("ugc-clip", sec, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_READING[step])!
         const secs = step === "combine-videos" ? [read, read] : [read]
