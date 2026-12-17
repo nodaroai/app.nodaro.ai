@@ -1,3 +1,4 @@
+// @test-units-by-name Only the named Kling preview and HD pricing rows are read.
 import { expect, it, vi } from "vitest"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
 import { resolveVideoRequestNorm } from "../../../lib/video-request-norm.js"
