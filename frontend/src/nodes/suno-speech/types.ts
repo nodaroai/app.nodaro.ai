@@ -1,3 +1,4 @@
+import type { SunoActiveModel } from "@nodaro/shared/models"
 import type { SunoSpeechMode, SunoSpeechVocalGender } from "@nodaro/render-rules"
 import type { FieldMappings, GeneratedResult } from "@/types/nodes"
 
@@ -7,6 +8,8 @@ export type SunoSpeechData = {
   label: string
   /** "brief" (default): Suno writes and performs the script from `prompt`. "script": it speaks `script`. */
   mode?: SunoSpeechMode
+  /** Speech model. Defaults to V6_MINI when omitted. */
+  model?: SunoActiveModel
   /** Brief mode: a one-line scene description, 1-3,000 characters. Wired text (the "prompt" input) wins. */
   prompt?: string
   /** Script mode: the words to speak, 1-5,000 characters, multiline. Wired text (the "prompt" input) wins. */

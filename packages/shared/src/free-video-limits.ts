@@ -76,7 +76,7 @@ export const FREE_BLOCKED_VIDEO_MODELS: readonly string[] = ["seedance-2-5"]
  * most `maxSeconds`), and an id LISTED in `FREE_BLOCKED_VIDEO_MODELS` itself is
  * never opened by it.
  */
-export const FREE_OPEN_VIDEO_MODELS: readonly string[] = ["kling-4-flash", "seedance-2-5-flash"]
+export const FREE_OPEN_VIDEO_MODELS: readonly string[] = ["kling-4-flash", "seedance-2-5-flash", "kling-4-5-preview"]
 
 /** Why an option is locked. `label` is the catalog's model name (an extension on a provider the catalog does not know: its id). */
 export type FreeVideoLock =
@@ -103,7 +103,7 @@ function catalogVideo(id: string): ModelCatalogEntry | null {
  * its alias group (`VIDEO_MODE_ALIASES`) — the same model, the same limits.
  */
 export function freeVideoEntry(provider: string): ModelCatalogEntry | null {
-  const direct = catalogVideo(provider)
+  const direct = catalogVideo(provider === "kling-4-5-preview-i2i" ? "kling-4-5-preview" : provider)
   if (direct) return direct
   const group = VIDEO_MODE_ALIASES.find((g) => provider === g.base || provider === g.i2v || provider === g.t2v)
   return group ? (catalogVideo(group.i2v) ?? catalogVideo(group.base) ?? catalogVideo(group.t2v)) : null
@@ -196,7 +196,7 @@ export function freeVideoDurationLock(provider: string, duration: FreeVideoReque
   if (!limits.enabled) return null
   const entry = freeVideoEntry(provider)
   if (!entry || !isGeneration(entry) || !(entry.durations ?? []).length) return null
-  const max = limits.maxSeconds
+  const max = entry.id === "kling-4-5-preview" ? Math.min(4, limits.maxSeconds) : limits.maxSeconds
   if (duration !== null && duration !== undefined && isAutoVideoDuration(duration)) return { kind: "auto", label: entry.label, max }
   const named = toSeconds(duration)
   const asked = named !== null && named > 0 ? named : videoDefaultDurationSec(entry.id)
@@ -222,6 +222,7 @@ export function freeVideoResolutionLock(provider: string, resolution: string | n
   const effective = resolution ?? PRICING_DEFAULT_RESOLUTION[entry.id] ?? (ladder.length === 1 ? lowest : null)
   if (effective === null) return { kind: "resolution", label: entry.label, lowest }
   const h = resolutionHeight(effective)
+  if (entry.id === "kling-4-5-preview" && effective !== lowest) return { kind: "resolution", label: entry.label, lowest }
   const above = Number.isNaN(h) ? effective.toLowerCase() !== lowest.toLowerCase() : h > resolutionHeight(lowest)
   return above ? { kind: "resolution", label: entry.label, lowest } : null
 }

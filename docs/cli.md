@@ -912,6 +912,26 @@ nodaro nodes run generate-image --param prompt="a lighthouse at dusk" --count 4 
 nodaro nodes run generate-image --param prompt="a lighthouse at dusk" --models gpt-image-2,flux-2-max --count 2 --watch
 ```
 
+**Kling 4.5 Preview** supports a silent 480p draft where available. Use a prompt, a fixed ratio and 4–45 whole seconds. After the draft completes, replace `DRAFT_JOB_ID` with its job id to finalize once at 1080p within seven days.
+
+```bash
+nodaro nodes run text-to-video --param provider=kling-4-5-preview \
+  --param 'prompt=A lighthouse beam sweeps the bay' --param duration=5 \
+  --param resolution=480p --param aspectRatio=16:9 --param draft=true --param generateAudio=false --json
+nodaro nodes run video-upscale --param provider=kling-4-5-preview-hd --param sourceJobId=DRAFT_JOB_ID --watch
+```
+
+For a first frame, use `nodes run generate-video` with `--param imageUrl=...` and optionally `--param endFrameUrl=...`. See [Kling 4.5 Preview](nodes/ai-video/generate-video.md#kling-45-preview).
+
+For [PixVerse V7 Fusion](./nodes/ai-video/generate-video.md#pixverse-v7), pass reference arrays as quoted JSON. Replace the example URL with your image. To use it as the exact first frame instead, pass `--param imageUrl=…` without references and omit the `@hero:image1` declaration.
+
+```bash
+nodaro nodes run generate-video --param provider=pixverse-v7 \
+  --param 'prompt=@hero:image1 waves at sunrise' \
+  --param 'referenceImageUrls=["https://cdn.example.com/hero.png"]' \
+  --param duration=4 --param resolution=480p --param aspectRatio=16:9 --param sound=false --watch
+```
+
 What a video request's reference media is for (`generate-video`, `text-to-video`): `--reference-task-type <auto|reference|edit|extend>` sets `referenceTaskType` on the body, checked against those four values before the API is called. The platform decides whether the model and the request declare it (a model that does not take it ignores it); see [API integration — Seedance 2.5 reference task type](./api-integration.md#seedance-25-reference-task-type). The flag wins over `referenceTaskType` in `--param` or `--params-file`, and the generic form `--param referenceTaskType=edit` still works. Any other node type refuses the flag, `video-to-video` included: an edit always runs as an edit there.
 
 ```bash
@@ -1016,6 +1036,33 @@ esac
 ```
 
 ## Examples
+
+### Run Suno music and speech jobs
+
+Use camelCase REST fields. Replace the example URL and IDs with your own.
+Each command starts a separate job. `--watch` waits for the result.
+
+```sh
+# Simple Mode, no prompt required. One HTTPS .mid or .midi up to 256 KB.
+nodaro nodes run suno-generate --param model=V6_1_WILD --param instrumental=true --param 'midiUrl=https://cdn.example/theme.mid' --watch
+
+# Max music requires Custom Mode and costs extra. Omit MIDI.
+cat > music.json <<'JSON'
+{"model":"V6_1","prompt":"A quiet piano trio","style":"acoustic jazz","title":"Dawn","instrumental":true,"customMode":true,"maxMode":true}
+JSON
+nodaro nodes run suno-generate --params-file music.json --watch
+
+# Script mode preserves the words. For a brief, use --param prompt="..." alone.
+nodaro nodes run suno-speech --param model=V6_WILD --param mode=script --param 'script=Next stop, Central.' --param variety=0 --param backgroundMusic=false --watch
+
+# Replace ten seconds of a song. Only V6 and V6_1 support this operation.
+nodaro nodes run suno-replace-section --param taskId=TASK_ID --param audioId=TRACK_ID --param model=V6_1 --param infillStartS=10 --param infillEndS=20 --param 'prompt=Soft piano' --param tags=jazz --param maxMode=true --watch
+```
+
+MIDI also works with `V6_1` and `V6_WILD`. Music defaults to `V6`, speech
+to `V6_MINI`, and Max Mode is off by default. A repeated field on the
+command line overrides the JSON file, so adding `--param maxMode=false`
+to the file example runs it at standard pricing.
 
 ### Run a workflow nightly with cron
 

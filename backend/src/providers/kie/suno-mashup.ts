@@ -44,6 +44,7 @@ export const SUNO_MASHUP_FALLBACK_TITLE = "Mashup"
 
 /** A mashup as the provider receives it: the two songs, the style and the title resolved. */
 export interface SunoMashupRun {
+  readonly maxMode?: boolean
   readonly uploadUrlList: readonly [string, string]
   readonly model?: SunoModel
   readonly style: string
@@ -94,6 +95,7 @@ export function sunoMashupInput(run: SunoMashupRun): Record<string, unknown> {
   return {
     upload_url_list: [run.uploadUrlList[0], run.uploadUrlList[1]],
     model: run.model ?? DEFAULT_SUNO_MODEL,
+    ...(run.maxMode ? { max_mode: true } : {}),
     style: cutToUnits(run.style, SUNO_MASHUP_STYLE_MAX) ?? SUNO_MASHUP_FALLBACK_STYLE,
     title: cutToUnits(run.title, SUNO_TITLE_MAX) ?? SUNO_MASHUP_FALLBACK_TITLE,
     ...(lyrics ? { lyrics } : {}),

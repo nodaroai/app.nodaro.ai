@@ -251,6 +251,35 @@ describe("who is where", () => {
     await waitFor(() => expect(api.scanCompetitor).toHaveBeenCalledWith(ACME.id))
   })
 
+  it("tells beside a declined scan's line what the deployment's wallet said: its reason and its offer's link", async () => {
+    api.listCompetitors.mockResolvedValue([
+      {
+        ...ACME,
+        lastScanError: "The scheduled scan was skipped: the shared wallet did not authorize it.",
+        lastScanWalletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/upgrade" },
+      },
+    ])
+    api.competitorCards.mockResolvedValue(CLEAN_CARDS)
+    renderPage()
+    const row = await rowOf("Acme Paint")
+    fireEvent.click(within(row).getByRole("button", { name: en["competitors.lastScanFailed"] }))
+    expect(await screen.findByText("The scheduled scan was skipped: the shared wallet did not authorize it.")).toBeInTheDocument()
+    expect(screen.getByText(en["apiErr.reason.walletDailyCap"])).toBeInTheDocument()
+    const offer = screen.getByRole("link", { name: en["apiErr.walletOffer.upgrade"] })
+    expect(offer).toHaveAttribute("href", "https://wallet.example/upgrade")
+    expect(offer).toHaveAttribute("rel", "noopener noreferrer")
+  })
+
+  it("tells nothing more beside a scan line the wallet did not decline", async () => {
+    api.listCompetitors.mockResolvedValue([{ ...ACME, lastScanError: "Not enough credits." }])
+    api.competitorCards.mockResolvedValue(CLEAN_CARDS)
+    renderPage()
+    const row = await rowOf("Acme Paint")
+    fireEvent.click(within(row).getByRole("button", { name: en["competitors.lastScanFailed"] }))
+    expect(await screen.findByText("Not enough credits.")).toBeInTheDocument()
+    expect(screen.queryByTestId("wallet-refusal-note")).toBeNull()
+  })
+
   it("keeps a failed scan stored before failures were kept by name as partial: its numbers stand", async () => {
     api.competitorCards.mockResolvedValue({
       ...CLEAN_CARDS,

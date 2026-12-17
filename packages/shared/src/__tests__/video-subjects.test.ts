@@ -49,16 +49,17 @@ describe("which models take video subjects (data)", () => {
 })
 
 // Decided 2026-11-14, from measured runs: Kling 4.0 and Kling 4.0 Flash both
-// bill a video subject like an image subject. The flag stays, unset, for a
-// model whose provider bills the clip as reference video.
+// bill a video subject like an image subject. Fusion bills every clip even if
+// a client also supplies a matching character URL.
 describe("how a video subject is priced, per model (data)", () => {
-  it("no model bills it as reference video today: Kling 4.0 and Kling 4.0 Flash price it like an image subject", () => {
+  it("Fusion bills every reference video, while Kling treats a subject like an image", () => {
     expect(videoCharacterClipsBilledAsReferenceVideo("kling-4")).toBe(false)
     expect(videoCharacterClipsBilledAsReferenceVideo("kling-4-flash")).toBe(false)
     expect(videoCharacterClipsBilledAsReferenceVideo(undefined)).toBe(false)
     for (const [id, limits] of Object.entries(VIDEO_REF_LIMITS_BY_PROVIDER)) {
-      expect(limits?.videoCharactersBillAsReferenceVideo, id).toBeUndefined()
+      expect(limits?.videoCharactersBillAsReferenceVideo, id).toBe(id === "pixverse-v7" ? true : undefined)
     }
+    expect(pricedReferenceVideoUrls({ provider: "pixverse-v7", referenceVideoUrls: [clip(1)], characterReferences: [character(clip(1))] })).toEqual([clip(1)])
   })
 
   it("pricedReferenceVideoUrls: a character's clip leaves the priced list on both Kling 4.0 ids; plain reference videos stay", () => {

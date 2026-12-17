@@ -89,6 +89,37 @@ function routeRuns(url: string, body: Record<string, unknown>): boolean {
 const errorText = (result: Awaited<ReturnType<typeof run>>["result"]) =>
   (result.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n")
 
+describe("Kling 4.5 Preview", () => {
+  it.each(["generate_video", "animate_image"] as const)("%s forwards silent draft settings", async (tool) => {
+    const { hit } = await run(tool, {
+      model: "kling-4-5-preview", duration: 5, resolution: "480p", aspect_ratio: "16:9", draft: true, sound: false,
+      ...(tool === "animate_image" ? { end_frame_url: REF } : {}),
+    })
+    expect(hit!.body).toMatchObject({
+      provider: "kling-4-5-preview", duration: 5, resolution: "480p", aspectRatio: "16:9", draft: true, sound: false, generateAudio: false,
+      ...(tool === "animate_image" ? { imageUrl: START, endFrameUrl: REF } : {}),
+    })
+    expect(routeRuns(hit!.url, hit!.body)).toBe(true)
+  })
+
+  it.each([
+    ["task_id", "taskId"],
+    ["source_job_id", "sourceJobId"],
+  ])("video_upscale forwards %s without a video URL", async (field, key) => {
+    const fastify = Fastify()
+    const hits: unknown[] = []
+    fastify.post("/v1/video-upscale", async (req) => {
+      hits.push(req.body)
+      return { jobId: "j-final" }
+    })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const model = "kling-4-5-preview-hd"
+    await callTool(server, "video_upscale", { model, [field]: "draft-1" })
+    expect(hits).toEqual([expect.objectContaining({ provider: model, [key]: "draft-1" })])
+  })
+})
+
 describe("a named model is sent as its sibling for the lane taken", () => {
   it("covers the mode twins", () => {
     expect(VIDEO_MODE_ALIASES.map((g) => g.i2v)).toEqual(expect.arrayContaining(["grok-i2v", "wan-i2v", "wan-2.7-i2v", "happyhorse-i2v"]))
@@ -300,4 +331,51 @@ describe("what worked before is unchanged", () => {
     expect(hit!.url).toBe("/v1/text-to-video")
     expect(hit!.body.provider).toBe("vidu-q4")
   })
+})
+
+describe.each(["generate_video", "animate_image"] as const)("%s PixVerse V7", (tool) => {
+  it("forwards the full prompt, Fusion inputs and explicit output settings", async () => {
+    const prompt = "@hero:image1 follows @video1 to @audio1 ".padEnd(20_000, "x")
+    const video = "https://cdn.nodaro.ai/uploads/move.mp4"
+    const audio = "https://cdn.nodaro.ai/uploads/beat.wav"
+    const { hit } = await run(tool, {
+      model: "pixverse-v7", prompt, duration: 60, resolution: "2k", aspect_ratio: "16:9", sound: false,
+      reference_image_urls: [REF], reference_video_urls: [video], reference_audio_urls: [audio],
+    })
+    expect(hit!.url).toBe(tool === "generate_video" ? "/v1/text-to-video" : "/v1/generate-video")
+    expect(routeRuns(hit!.url, hit!.body)).toBe(true)
+    expect(hit!.body).toMatchObject({
+      provider: "pixverse-v7", prompt, duration: 60, resolution: "2k", aspectRatio: "16:9", sound: false,
+      referenceImageUrls: [REF], referenceVideoUrls: [video], referenceAudioUrls: [audio],
+      ...(tool === "animate_image" ? { imageUrl: START } : {}),
+    })
+  })
+
+  it("refuses an extra Fusion image before the list can be truncated", async () => {
+    const images = Array.from({ length: 31 }, (_, i) => `https://cdn.nodaro.ai/uploads/${i}.png`)
+    const { result, hits } = await run(tool, { model: "pixverse-v7", reference_image_urls: JSON.stringify(images) })
+    expect(hits).toHaveLength(0)
+    expect(errorText(result)).toContain("30 reference images")
+  })
+
+  it("uses the resolved model's prompt limit before submitting a job", async () => {
+    savedVideo = { model: "pixverse-v7" }
+    const prompt = "x".repeat(8001)
+    expect((await run(tool, { prompt })).hit!.body.prompt).toBe(prompt)
+    const legacy = await run(tool, { model: "seedance-2-fast", prompt })
+    expect(legacy.hits).toHaveLength(0)
+    expect(errorText(legacy.result)).toContain("8000")
+    expect((await run(tool, { model: "seedance-2-fast", prompt: prompt.slice(1) })).hits).toHaveLength(1)
+    const over = await run(tool, { model: "pixverse-v7", prompt: "x".repeat(20_001) })
+    expect(over.result.isError).toBe(true)
+    expect(over.hits).toHaveLength(0)
+  })
+})
+
+it("counts structured text toward the PixVerse V7 prompt limit", async () => {
+  const { result, hits } = await run("generate_video", {
+    model: "pixverse-v7", prompt: "x".repeat(20_000), structured: { mood: "epic" },
+  })
+  expect(hits).toHaveLength(0)
+  expect(errorText(result)).toContain("20000")
 })

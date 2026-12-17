@@ -151,3 +151,12 @@ describe("a quick strip's lever (and a published app's field, which reads the sa
     expect(all.every((o) => o.disabled !== true || o.reason !== undefined)).toBe(true)
   })
 })
+
+it("keeps preview draft and silent controls compatible with the requested duration, shape and resolution", () => {
+  const provider = "kling-4-5-preview"
+  for (const data of [{ provider, draft: true }, { provider, generateAudio: false }]) {
+    expect(offeredRouteOptions("generate-video", data, "duration", [{ value: 3 }, { value: 4 }])).toEqual([{ value: 4 }])
+    expect(routeChoiceRowLock({ data, nodeType: "text-to-video" }, "aspectRatio", "auto", "16:9", "unavailable")).toBe(HIDDEN_ROUTE_ROW)
+  }
+  expect(offeredRouteOptions("generate-video", { provider, generateAudio: false }, "resolution", [{ value: "480p" }, { value: "1080p" }])).toEqual([{ value: "1080p" }])
+})

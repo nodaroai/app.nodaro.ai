@@ -89,6 +89,7 @@ import {
   getDialogueCapabilities,
   TASK_CHAINED_EDIT_PROVIDERS,
   SUNO_MASHUP_LYRICS_MAX,
+  sunoMidiIssue,
   sunoMashupVocalsOf,
   sunoMashupVocalsRefusal,
   sunoMashupLinesPerTurnOf,
@@ -311,7 +312,7 @@ import {
   replicaModels,
   isSeedanceDraftCapable,
   SEEDANCE_DRAFT_RESOLUTION,
-  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  isDraftFinalizeProvider,
   MODEL_CATALOG,
   hasFeature,
   IMAGE_MODEL_ROLE_DEFAULTS,
@@ -4792,6 +4793,12 @@ function executeNodeCore(
       toast.error(nodeRunError(d.label, "nodeRun.noPromptFound"));
       return Promise.reject(new Error("No prompt"));
     }
+    const midiProblem = sunoMidiIssue(result);
+    if (midiProblem) {
+      const message = tx(midiProblem === "url" ? "audiocfg.midiAddress" : "audiocfg.midiHelp");
+      toast.error(message);
+      return Promise.reject(new Error(message));
+    }
     setUserPromptTemplate(d.prompt?.trim() || undefined);
     return runProcessingNode(
       node.id,
@@ -4841,6 +4848,7 @@ function executeNodeCore(
       node.id,
       () =>
         sunoCoverApi({
+          ...(d.maxMode === true ? { maxMode: true } : {}),
           prompt,
           uploadUrl,
           ...coverIds,
@@ -4876,6 +4884,7 @@ function executeNodeCore(
       node.id,
       () =>
         sunoExtendApi({
+          ...(d.maxMode === true ? { maxMode: true } : {}),
           audioId,
           defaultParamFlag: d.defaultParamFlag ?? true,
           prompt: applyPromptAffixes(d.prompt?.trim(), readPromptAffixes(d), refMap) || undefined,
@@ -5126,6 +5135,7 @@ function executeNodeCore(
       node.id,
       () =>
         sunoMashupApi({
+          ...(d.maxMode === true ? { maxMode: true } : {}),
           uploadUrlList: [audioUrl1, audioUrl2],
           model: d.model || undefined,
           style: d.style || undefined,
@@ -5163,6 +5173,8 @@ function executeNodeCore(
       node.id,
       () =>
         sunoReplaceSectionApi({
+          ...(d.maxMode === true ? { maxMode: true } : {}),
+          ...(d.model ? { model: d.model } : {}),
           taskId: ids.taskId,
           audioId: ids.audioId,
           infillStartS: d.infillStartS ?? 0,
@@ -5238,7 +5250,10 @@ function executeNodeCore(
       setUserPromptTemplate(undefined);
       return runProcessingNode(
         node.id,
-        () => sunoAddInstrumentalApi({ ...song, ...direction, model: d.model || undefined, userId: ctx.userId }),
+        () => sunoAddInstrumentalApi({
+          ...song, ...direction, model: d.model || undefined, userId: ctx.userId,
+          ...(d.maxMode === true ? { maxMode: true } : {}),
+        }),
         "generatedAudioUrl",
         nodeName,
         ctx,
@@ -5258,6 +5273,7 @@ function executeNodeCore(
       node.id,
       () =>
         sunoAddVocalsApi({
+          ...(d.maxMode === true ? { maxMode: true } : {}),
           ...song,
           ...direction,
           model: d.model || undefined,
@@ -5315,6 +5331,7 @@ function executeNodeCore(
       node.id,
       () =>
         sunoUploadExtendApi({
+          ...(d.maxMode === true ? { maxMode: true } : {}),
           // Route expects `uploadUrl`, not `audioUrl`.
           uploadUrl: audioUrl,
           // Route requires a numeric continueAt; default to 0 (extend from start).
@@ -6665,10 +6682,10 @@ function executeNodeCore(
     // Seedance 2.5 HD re-renders a Seedance 2.5 DRAFT by its task id; the server
     // checks the draft (owner, model, draft flag, completed) and prices it by
     // the draft's own length.
-    if (provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER) {
+    if (isDraftFinalizeProvider(provider)) {
       const kieTaskId = resolveUpstreamKieTaskId(node.id, vuData as unknown as Record<string, unknown>);
       if (!kieTaskId) {
-        toast.error(nodeRunError(vuData.label, "nodeRun.seedanceDraftFinalizeOnlyWorksOn"));
+        toast.error(nodeRunError(vuData.label, provider === "kling-4-5-preview-hd" ? "vidcfg.klingPreviewDraftHelp" : "nodeRun.seedanceDraftFinalizeOnlyWorksOn"));
         return Promise.reject(new Error("No kieTaskId"));
       }
       setUserPromptTemplate(undefined);

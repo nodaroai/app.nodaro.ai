@@ -987,6 +987,45 @@ describe("lip_sync verb", () => {
   })
 })
 
+describe("Suno models and generation modes", () => {
+  it("forwards a selected speech model with script controls", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/suno-speech", { jobId: "j-speech" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "suno_speech", {
+      model: "V6_1_WILD", mode: "script", script: "Hello", variety: 0, background_music: false,
+    })
+    expect(result.isError).toBeFalsy()
+    expect(received.body).toMatchObject({
+      model: "V6_1_WILD", mode: "script", script: "Hello", variety: 0, backgroundMusic: false,
+    })
+  })
+
+  it("infers Custom Mode for Max music with lyrics", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/suno/generate", { jobId: "j-max" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "generate_music", {
+      model: "suno-v6_1", max_mode: true, prompt: "jazz", lyrics: "Good morning",
+    })
+    expect(result.isError).toBeFalsy()
+    expect(received.body).toMatchObject({ model: "V6_1", maxMode: true, customMode: true, lyrics: "Good morning" })
+  })
+
+  it.each([
+    ["generate_music", "suno-v6_1_wild"],
+    ["suno_generate", "V6_1_WILD"],
+  ])("%s forwards a MIDI reference without requiring a prompt", async (tool, model) => {
+    const { fastify, received } = stubRoute("POST", "/v1/suno/generate", { jobId: "j-midi" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const midiUrl = "https://cdn.example.com/melody.mid"
+    const result = await callTool(server, tool, { model, midi_url: midiUrl })
+    expect(result.isError).toBeFalsy()
+    expect(received.body).toMatchObject({ model: "V6_1_WILD", midiUrl, prompt: "" })
+  })
+})
+
 describe("generate_music verb", () => {
   it("dispatches model=minimax to /v1/generate-music", async () => {
     const { fastify, received } = stubRoute("POST", "/v1/generate-music", { jobId: "j-gm" })

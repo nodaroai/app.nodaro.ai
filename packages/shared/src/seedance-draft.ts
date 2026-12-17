@@ -16,7 +16,7 @@
 import { CONTAINER_OVERHANG_SEC } from "./video-duration.js"
 
 /** Models that accept the draft flag. */
-export const SEEDANCE_DRAFT_MODELS = ["seedance-2-5"] as const
+export const SEEDANCE_DRAFT_MODELS = ["seedance-2-5", "kling-4-5-preview"] as const
 export type SeedanceDraftModel = typeof SEEDANCE_DRAFT_MODELS[number]
 
 export function isSeedanceDraftCapable(provider: string | undefined): provider is SeedanceDraftModel {
@@ -28,6 +28,12 @@ export const SEEDANCE_DRAFT_RESOLUTION = "480p"
 
 /** The Video Upscale provider that finalizes a draft. */
 export const SEEDANCE_DRAFT_FINALIZE_PROVIDER = "seedance-2-5-hd"
+
+export const KLING_DRAFT_FINALIZE_PROVIDER = "kling-4-5-preview-hd"
+
+export function isDraftFinalizeProvider(id: unknown): id is typeof SEEDANCE_DRAFT_FINALIZE_PROVIDER | typeof KLING_DRAFT_FINALIZE_PROVIDER {
+  return id === SEEDANCE_DRAFT_FINALIZE_PROVIDER || id === KLING_DRAFT_FINALIZE_PROVIDER
+}
 
 /** The only resolution a finalize renders at. */
 export const SEEDANCE_DRAFT_FINALIZE_RESOLUTION = "1080p"
@@ -59,7 +65,8 @@ export function seedanceDraftFinalizeBillableSec(measuredSec: number): number {
  * `seedanceDraftFinalizeRefBaseCredits`). Reference IMAGES do not change the
  * rate — only a reference video does.
  */
-export function seedanceDraftFinalizeCreditId(durationSec: number, hasRefVideo: boolean): string {
+export function seedanceDraftFinalizeCreditId(durationSec: number, hasRefVideo: boolean, model?: string): string {
+  if (model === "kling-4-5-preview") return `${KLING_DRAFT_FINALIZE_PROVIDER}:${Math.min(45, Math.max(4, Math.ceil(durationSec - CONTAINER_OVERHANG_SEC)))}s`
   const n = seedanceDraftFinalizeBillableSec(durationSec)
   return `${SEEDANCE_DRAFT_FINALIZE_PROVIDER}:${n}s${hasRefVideo ? "-ref" : ""}`
 }

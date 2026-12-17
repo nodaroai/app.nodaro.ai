@@ -194,7 +194,9 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `magi-2` | `magi-2/image-to-video` (bespoke `runMagi2`, body from `magi-2.ts`; a run with no frame takes the t2v config's `magi-2/text-to-video`, and any reference swaps to `magi-2/reference-to-video` — `MAGI_2_REFERENCE_TO_VIDEO_MODEL`) | MAGI-2 image-to-video / reference-to-video (docs.kie.ai, read 2026-11-26) |
 | `kling-4` | `kling-4.0/reference-to-video` (bespoke `runKling4`, body from `kling4.ts`) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
 | `kling-4-keyframes` | `kling-4.0/keyframe-to-video` (bespoke `runKling4`) | [kling 4.0 keyframe](https://docs.kie.ai/market/kling/v4-keyframe-to-video.md) |
+| `kling-4-5-preview` | `kling-4.5-preview/image-to-video` (bespoke `runKling45`) |
 | `kling-4-flash` | `kling-4.0/flash-reference-to-video` (bespoke `runKling4`; swaps to `kling-4.0/flash-keyframe-to-video` — `KLING_4_FLASH_KEYFRAME_MODEL` — for a start frame alone, see `kling4FlashEndpoint`) | [flash reference](https://docs.kie.ai/market/kling/v4-flash-reference-to-video.md) / [flash keyframe](https://docs.kie.ai/market/kling/v4-flash-keyframe-to-video.md) |
+| `pixverse-v7` | `pixverse-v7/image-to-video` or `pixverse-v7/reference-to-video` when references are present. `runPixverseV7` uses named Fusion seats and integer seconds. | [V7](https://docs.kie.ai/market/pixverse/v7-image-to-video.md), [Fusion](https://docs.kie.ai/market/pixverse/v7-reference-to-video.md) |
 | `pixverse-v6-max` | `pixverse-v6-max/image-to-video` (bespoke `runPixverseV6Max`, body from `pixverse-v6-max.ts`; a run with no start frame takes the t2v config's `pixverse-v6-max/text-to-video`) | [pixverse v6 max i2v](https://docs.kie.ai/market/pixverse/v6-max-image-to-video.md) |
 | `ltx-2.5-fast` | `ltx/2-5-fast-image-to-video` (bespoke `runLtx25`, body from `ltx-2-5.ts`; a run with no start frame takes the t2v config's `ltx/2-5-fast-text-to-video`) | [ltx 2.5 fast i2v](https://docs.kie.ai/market/ltx/2-5-fast-image-to-video.md) |
 | `ltx-2.5-pro` | `ltx/2-5-pro-image-to-video` (bespoke `runLtx25`; no start frame → `ltx/2-5-pro-text-to-video`) | [ltx 2.5 pro i2v](https://docs.kie.ai/market/ltx/2-5-pro-image-to-video.md) |
@@ -232,7 +234,9 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `magi-2` | `magi-2/text-to-video` (bespoke `runMagi2`; references swap to `magi-2/reference-to-video`, the i2v config carries the frame task model) | MAGI-2 text-to-video (docs.kie.ai, read 2026-11-26) |
 | `kling-4` | `kling-4.0/reference-to-video` (ONE KIE id serves both modes) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
 | `kling-4-keyframes` | `kling-4.0/keyframe-to-video` (ONE KIE id serves both modes) | [kling 4.0 keyframe](https://docs.kie.ai/market/kling/v4-keyframe-to-video.md) |
+| `kling-4-5-preview` | `kling-4.5-preview/text-to-video` (bespoke `runKling45`) |
 | `kling-4-flash` | `kling-4.0/flash-reference-to-video` (text-only runs; the keyframe endpoint needs a start frame) | [flash reference](https://docs.kie.ai/market/kling/v4-flash-reference-to-video.md) |
+| `pixverse-v7` | `pixverse-v7/text-to-video` or `pixverse-v7/reference-to-video` when references are present. `runPixverseV7` uses named Fusion seats and integer seconds. | [V7](https://docs.kie.ai/market/pixverse/v7-text-to-video.md), [Fusion](https://docs.kie.ai/market/pixverse/v7-reference-to-video.md) |
 | `pixverse-v6-max` | `pixverse-v6-max/text-to-video` (bespoke `runPixverseV6Max`; the i2v config carries the image endpoint) | [pixverse v6 max t2v](https://docs.kie.ai/market/pixverse/v6-max-text-to-video.md) |
 | `ltx-2.5-fast` | `ltx/2-5-fast-text-to-video` (bespoke `runLtx25`; the i2v config carries the image endpoint) | [ltx 2.5 fast t2v](https://docs.kie.ai/market/ltx/2-5-fast-text-to-video.md) |
 | `ltx-2.5-pro` | `ltx/2-5-pro-text-to-video` (bespoke `runLtx25`; the i2v config carries the image endpoint) | [ltx 2.5 pro t2v](https://docs.kie.ai/market/ltx/2-5-pro-text-to-video.md) |
@@ -264,7 +268,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `suno` (music) | `suno/v4` | [suno generate](https://docs.kie.ai/suno-api/generate-music.md) |
 | `suno-v5` (music) | `suno/v5` | [suno generate](https://docs.kie.ai/suno-api/generate-music.md) |
 | `suno-v5_5` (music) | `suno/v5_5` | [suno generate](https://docs.kie.ai/suno-api/generate-music.md) |
-| `suno-v6` / `suno-v6_wild` / `suno-v6_mini` (music — current family, V6 = default; the earlier versions stay offered and KIE still serves them even though its docs tag them "Discontinued") | `suno/v6` / `suno/v6_wild` / `suno/v6_mini` | [suno generate](https://docs.kie.ai/suno-api/generate-music.md) |
+| `suno-v6_1` / `suno-v6_1_wild` / `suno-v6` / `suno-v6_wild` / `suno-v6_mini` (music — new music nodes V6_1, omitted music requests V6, Speech V6_MINI; the earlier versions stay offered and KIE still serves them even though its docs tag them "Discontinued") | `suno/v6_1` / `suno/v6_1_wild` / `suno/v6` / `suno/v6_wild` / `suno/v6_mini` | [suno generate](https://docs.kie.ai/suno-api/generate-music.md) |
 | `elevenlabs-turbo` | `elevenlabs/text-to-speech-turbo-2-5` | [11labs turbo](https://docs.kie.ai/market/elevenlabs/text-to-speech-turbo-2-5.md) |
 | `elevenlabs-multilingual` | `elevenlabs/text-to-speech-multilingual-v2` | [11labs multilingual](https://docs.kie.ai/market/elevenlabs/text-to-speech-multilingual-v2.md) |
 | `elevenlabs-stt` | `elevenlabs/speech-to-text` | [11labs stt](https://docs.kie.ai/market/elevenlabs/speech-to-text.md) |
@@ -911,6 +915,10 @@ afterwards (300-65536 px per side, aspect 0.4-2.5, our 2048 px cap).
   rates (on Lip Sync too: an 8-second run with no reference video).
 - Lip Sync (the whole Seedance family): priced on the plain 8-second row at
   the resolution sent (`seedanceLipSyncCreditId`), and sent that resolution.
+
+### Kling 4.5 Preview wire notes
+
+`runKling45` uses an explicit integer duration (3–45) and 480p or 1080p. Only text takes `aspect_ratio`. Frames use `first_frame_url` and optional `last_frame_url`. Sound is included. The optional draft and sound-off settings require the alternate route and must never reach this wire.
 
 ### Kling 4.0 Flash wire notes (`kling-4-flash`, bespoke `runKling4`)
 

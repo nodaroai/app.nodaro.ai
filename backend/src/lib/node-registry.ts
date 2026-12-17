@@ -709,7 +709,7 @@ const GVP_PROVIDERS = [...GVP_SUPPORTED_PROVIDERS]
 const GVP_SPARSE_PROVIDERS = GVP_PROVIDERS.filter((p) => !hasContiguousSegmentDurations(p))
 
 /** The resolution vocabulary clients speak, low → high. */
-const GVP_RESOLUTION_VOCABULARY = ["480p", "720p", "1080p", "4k"] as const
+const GVP_RESOLUTION_VOCABULARY = ["480p", "720p", "1080p", "2k", "4k"] as const
 
 /**
  * MODELS WHOSE OWN RESOLUTION NAMES ARE NOT THIS VOCABULARY.

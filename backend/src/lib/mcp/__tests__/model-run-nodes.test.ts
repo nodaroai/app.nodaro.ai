@@ -84,6 +84,12 @@ afterEach(() => {
 })
 
 describe("which nodes run each catalog model (derived)", () => {
+  it("offers Replace Section only for the versions the route accepts", async () => {
+    const table = await modelRunNodes()
+    expect([...table].filter(([, nodes]) => nodes.has("suno-replace-section")).map(([id]) => id).sort())
+      .toEqual(["suno-v6", "suno-v6_1"])
+  })
+
   it("is recorded in fixtures/model-run-nodes.json", async () => {
     const table = await modelRunNodes()
     const actual = Object.fromEntries(Object.keys(MODEL_CATALOG).sort().map((id) => [id, [...(table.get(id) ?? [])].sort().join(" ") || "-"]))
@@ -204,6 +210,6 @@ describe("totality: every surface of the lane that lists models applies the node
 })
 
 /** How many models each kind lists, before (nothing restricted) and on the small offer. */
-const UNRESTRICTED_BY_KIND = { image: 64, video: 93, audio: 37 }
-const SMALL_OFFER_BY_KIND = { image: 53, video: 49, audio: 9 }
-const IMAGE_AND_VIDEO_BY_KIND = { image: 53, video: 49 }
+const UNRESTRICTED_BY_KIND = { image: 64, video: 96, audio: 39 }
+const SMALL_OFFER_BY_KIND = { image: 53, video: 51, audio: 9 }
+const IMAGE_AND_VIDEO_BY_KIND = { image: 53, video: 51 }

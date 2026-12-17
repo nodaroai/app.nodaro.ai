@@ -30,18 +30,22 @@ const GVP_RESOLUTION_LADDER = ["480p", "720p", "1080p", "4k"] as const
  * own collapse rule (`normalizeMinimaxH3Resolution`).
  */
 export function gvpRenderResolution(provider: string, resolution: string): string {
+  // Preserve existing models’ legacy handling of 2k (including Vidu Q4).
+  const ladder: readonly string[] = provider === "pixverse-v7" ? ["480p", "720p", "1080p", "2k", "4k"] : GVP_RESOLUTION_LADDER
+  if (provider === "pixverse-v7") resolution = resolution.toLowerCase()
+  if (provider === "pixverse-v7" && resolution === "2k") return resolution
   if (isMinimaxH3Provider(provider)) return normalizeMinimaxH3Resolution(resolution)
   const supported: readonly string[] = MODEL_CATALOG[provider]?.resolutions ?? ["480p", "720p", "1080p"]
   // Seedance 2.5: a 4K spelling (`2160p`, `UHD`, any case) is 4K (decided 2026-11-27).
   const want = explicitFourKOf(provider, resolution) ?? (resolution === "4k" ? "4k" : resolution === "1080p" ? "1080p" : resolution === "720p" ? "720p" : "480p")
   if (supported.includes(want)) return want
-  const wantAt = GVP_RESOLUTION_LADDER.indexOf(want)
+  const wantAt = ladder.indexOf(want)
   let best: string | undefined
   let bestDistance = Number.POSITIVE_INFINITY
   // Walked low → high, so an equidistant pair settles on the cheaper tier.
-  for (const tier of GVP_RESOLUTION_LADDER) {
+  for (const tier of ladder) {
     if (!supported.includes(tier)) continue
-    const distance = Math.abs(GVP_RESOLUTION_LADDER.indexOf(tier) - wantAt)
+    const distance = Math.abs(ladder.indexOf(tier) - wantAt)
     if (distance < bestDistance) {
       best = tier
       bestDistance = distance

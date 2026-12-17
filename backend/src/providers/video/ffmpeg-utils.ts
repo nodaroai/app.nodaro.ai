@@ -1817,18 +1817,22 @@ export async function probeMediaDurationAndSize(
  */
 export async function probeMediaFormatAndDuration(
   srcUrlOrPath: string,
-): Promise<{ formatNames?: string[]; durationSec?: number }> {
+): Promise<{ formatNames?: string[]; durationSec?: number; sizeBytes?: number; width?: number; height?: number }> {
   const output = await readProbeSource(srcUrlOrPath, (input, probe) => probe.run([
     "-v", "error",
     ...probe.inputArgs,
-    "-show_entries", "format=format_name,duration",
+    "-show_entries", "format=format_name,duration,size:stream=width,height",
     "-of", "json",
     input,
   ]))
-  const parsed = JSON.parse(output) as { format?: { format_name?: string; duration?: string } }
+  const parsed = JSON.parse(output) as { format?: { format_name?: string; duration?: string; size?: string }; streams?: Array<{ width?: number; height?: number }> }
+  const sizeBytes = Number(parsed.format?.size)
+  const picture = parsed.streams?.find((stream) => stream.width && stream.height)
   const formatNames = (parsed.format?.format_name ?? "").split(",").map((n) => n.trim()).filter((n) => n.length > 0)
   const durationSec = parseFloat(parsed.format?.duration ?? "")
   return {
+    ...(Number.isFinite(sizeBytes) ? { sizeBytes } : {}),
+    ...(picture ? { width: picture.width, height: picture.height } : {}),
     ...(formatNames.length > 0 ? { formatNames } : {}),
     ...(Number.isFinite(durationSec) && durationSec > 0 ? { durationSec } : {}),
   }

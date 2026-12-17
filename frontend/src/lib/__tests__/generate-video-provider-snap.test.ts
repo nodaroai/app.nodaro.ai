@@ -149,3 +149,13 @@ describe("generateVideoProviderSnap — a value the model is not offered right n
     expect(generateVideoProviderSnap({ provider: "seedance-2", duration: -1, referenceTaskType: "edit" }, "seedance-2-5", null, { switched: true }).duration).toBeUndefined()
   })
 })
+
+it("PixVerse V7 offers the four qualities and all whole seconds, respecting free limits", () => {
+  const provider = "pixverse-v7"
+  expect(getVideoResolutionOptions(provider)?.map(o => o.value)).toEqual(["480p", "720p", "1080p", "2k"])
+  expect(VIDEO_DURATION_OPTIONS[provider]?.map(o => Number(o.value))).toEqual(Array.from({ length: 58 }, (_, i) => i + 3))
+  expect(generateVideoProviderSnap({}, provider)).toMatchObject({ resolution: "1080p", duration: 10 })
+  const free = generateVideoProviderSnap({}, provider, { enabled: true, maxSeconds: 4 })
+  expect(free.resolution).toBe("480p")
+  expect([3, 4]).toContain(free.duration)
+})

@@ -1,3 +1,6 @@
+import { hasCredits } from "../lib/config.js"
+import { getPluginServices } from "../lib/private-plugins/services-registry.js"
+import { videoRouteChoiceFor } from "../lib/video-route-policy.js"
 import type { FastifyInstance } from "fastify"
 import {
   effectiveDeniedNodeTypes,
@@ -12,6 +15,29 @@ import {
 import { viewerForUser } from "../lib/availability-viewer.js"
 import { routeChoicesNow } from "../lib/route-choices.js"
 import { registeredUgcClipCeilingSec } from "../lib/private-plugins/ugc-clip-ceiling-registry.js"
+
+/** Only expose optional controls when both generation lanes accept them.
+ * accepts is a local capability check. No task is submitted. */
+async function klingPreviewControls() {
+  if (!hasCredits()) return {}
+  try {
+    const route = getPluginServices().alternateRoutes
+    if (!route?.prices) return {}
+    const model = "kling-4-5-preview"
+    const { getVideoRouteSettings } = await import("../ee/billing/video-route-settings.js")
+    const { video_route_policy: policy } = await getVideoRouteSettings(model)
+    const fixed = route.platformRouteDrafts === true && route.platformRouteWanted?.(model) === true
+    const offered = (draft: boolean) => (["text-to-video", "image-to-video"] as const).every(jobType =>
+      (fixed || videoRouteChoiceFor(policy, model, jobType, undefined) === "alternate") && !!route.accepts({
+        model, jobType, jobId: "availability", parent: null, kind: "generate", service: jobType,
+        resolution: draft ? "480p" : "1080p", draft, generateAudio: draft, aspectRatio: "16:9",
+        durationSec: 5, outputSec: 5, prompt: "A wave breaks.",
+        ...(jobType === "image-to-video" ? { firstFrameUrl: "https://frame.invalid/start.png" } : {}),
+        referenceImageUrls: [], referenceAudioUrls: [], referenceVideoUrls: [],
+      }))
+    return { klingPreview: { draft: offered(true), silent: offered(false) } }
+  } catch { return {} }
+}
 
 /** The switched-on task types (loaded on first use, as route-choices.ts loads the settings): a read that fails names none. */
 const switchedOnHere = (): Promise<Record<string, string[]>> =>
@@ -91,7 +117,7 @@ export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
         denied: effectiveDeniedNodeTypes(viewer),
         hiddenFromUsers: viewer.admin ? nodesHiddenFromUsers() : [],
       },
-      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices, ...routeTaskTypes, ...ugcCeiling },
+      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices, ...await klingPreviewControls(), ...routeTaskTypes, ...ugcCeiling },
       webScrapeSources: {
         denied: effectiveDeniedWebScrapeSources(viewer),
         hiddenFromUsers: viewer.admin ? webScrapeSourcesHiddenFromUsers() : [],

@@ -1,3 +1,4 @@
+import { fitsTimeline } from "../../lib/video-prompt-duration.js"
 /**
  * `llm-structured` — the async twin of POST /v1/llm/structured. The route
  * (`routes/llm-structured-jobs.ts`) inserted the row, reserved the LLM
@@ -214,7 +215,14 @@ export const handleLlmStructured: HandlerFn = async function handleLlmStructured
     await billing.callStarting()
     let completion: Awaited<ReturnType<typeof runStructuredCompletion>>
     try {
-      completion = await runStructuredCompletion(draft, prepared, content)
+      // Use the structured writer's existing correction loop before accepting a retimed draft.
+      const target = evidence?.target
+      const checked = target ? {
+        ...prepared,
+        schema: prepared.schema.refine(value => fitsTimeline(value, target),
+          `Return nonempty prompts in order, each at most ${target.maxSeconds}s, ending exactly at ${target.endMs}ms. Use one clip if it fits.`),
+      } : prepared
+      completion = await runStructuredCompletion(draft, checked, content)
     } catch (err) {
       // Every attempt the failure billed (each validation re-ask, a billed
       // refusal, a cap stop) — the failure net charges them on a metered hold.

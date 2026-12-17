@@ -1,5 +1,6 @@
 "use client"
 
+import { sunoMaxCreditId } from "@nodaro/shared/credits"
 import { useT } from "@/lib/i18n"
 import { memo, useState } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
@@ -30,7 +31,7 @@ function SunoAddInstrumentalNodeComponent({ id, data, selected }: NodeProps) {
   const activeIndex = nodeData.activeResultIndex ?? 0
   const activeResult = results[activeIndex]
   const activeUrl = activeResult?.url ?? nodeData.generatedAudioUrl
-  const credits = useModelCredits("suno-add-instrumental", 4)
+  const credits = useModelCredits(sunoMaxCreditId("suno-add-instrumental", nodeData.maxMode))
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null)
   const [showThumbnails, setShowThumbnails] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)

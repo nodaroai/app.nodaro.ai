@@ -54,6 +54,7 @@ describe("generate-video-pro node registry", () => {
       "vidu-q4",
       // `magi-2` is left out by its catalog `gvpExcluded` (decided 2026-11-30).
       // Admitted by its catalog opt-in without reference images (decided 2026-11-12).
+      "pixverse-v7",
       "pixverse-v6-max",
     ])
     // kling-3-omni is deliberately absent: it passes every capability check
@@ -104,7 +105,7 @@ describe("generate-video-pro node registry", () => {
       const list = res![id]
       expect(list, id).toBeDefined()
       expect(list!.length, id).toBeGreaterThan(0)
-      expect(list, id).toEqual(["480p", "720p", "1080p", "4k"].filter((r) => list!.includes(r)))
+      expect(list, id).toEqual(["480p", "720p", "1080p", "2k", "4k"].filter((r) => list!.includes(r)))
     }
     expect(res!["seedance-2"]).toEqual(["480p", "720p", "1080p", "4k"])
     expect(res!["seedance-2-fast"]).toEqual(["480p", "720p"])
@@ -113,6 +114,7 @@ describe("generate-video-pro node registry", () => {
     expect(res!["happyhorse-ref2v"]).toEqual(["720p", "1080p"])
     // PixVerse V6 Max: its 360p / 540p tiers are off this vocabulary (the pro
     // engine renders them at 720p), so it offers the two it renders as named.
+    expect(res!["pixverse-v7"]).toEqual(["480p", "720p", "1080p", "2k"])
     expect(res!["pixverse-v6-max"]).toEqual(["720p", "1080p"])
     // The same for Vidu Q4's 540p / 2K and Gemini Omni Flash 1.2's 360p.
     expect(res!["vidu-q4"]).toEqual(["720p", "1080p", "4k"])

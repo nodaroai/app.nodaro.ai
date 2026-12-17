@@ -21,6 +21,7 @@ const ROUTE = "/v1/credits/seedance-hd-estimate"
 
 /** A named draft — the body this route has always taken, parsed exactly as before. */
 const namedDraftBody = z.object({
+  minimumProvider: z.literal("kling-4-5-preview-hd").optional(),
   /** The draft's job id. */
   sourceJobId: z.string().min(1).max(64).optional(),
   /** The draft's provider task id — what a workflow edge carries. */
@@ -81,6 +82,12 @@ async function plannedDraftQuote(planned: PlannedDraftBody): Promise<{ ok: true;
   const { provider } = planned
   if (!isSeedanceDraftCapable(provider)) {
     return { ok: false, status: 400, code: "validation_error", message: `Seedance 2.5 HD finalizes a draft made by ${SEEDANCE_DRAFT_MODELS.join(", ")}; plannedDraft.provider "${provider}" makes none.` }
+  }
+  if (provider === "kling-4-5-preview") {
+    const seconds = Number(planned.duration ?? 5)
+    if (!Number.isInteger(seconds) || seconds < 4 || seconds > 45 || planned.referenceVideoUrls?.length || planned.unknownReferenceVideos) {
+      return { ok: false, status: 400, code: "validation_error", message: "Use 4–45 whole seconds and no reference video for a Kling 4.5 Preview draft." }
+    }
   }
   const referenceVideoUrls = planned.referenceVideoUrls ?? []
   let durationsSec: readonly number[] = []
@@ -156,7 +163,7 @@ export function registerSeedanceHdEstimate(app: FastifyInstance): void {
           if (!quote.ok) return reply.status(quote.status).send({ error: { code: quote.code, message: quote.message } })
           return { data: { credits: quote.credits, minimum: false } }
         }
-        return { data: { credits: await seedanceDraftFinalizeMinimumCredits(), minimum: true } }
+        return { data: { credits: await seedanceDraftFinalizeMinimumCredits(parsed.data.minimumProvider), minimum: true } }
       }
       const resolved = await resolveSeedanceDraftFinalize({ userId: req.userId, taskId, sourceJobId, allowChildSource: mayUseChildJobAsSource(req) })
       if (!resolved.ok) {

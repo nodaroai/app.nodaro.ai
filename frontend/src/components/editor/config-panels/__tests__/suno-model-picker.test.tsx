@@ -35,6 +35,7 @@ import type {
 } from "@/types/nodes"
 import { configProps, dataFactory } from "@/test-utils/typed-mocks"
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null }) }))
 vi.mock("@/components/ui/select", () => ({
   // suno-field.tsx renders through this context; the mocked Select ignores it.
   MappableFieldCtx: createContext<ContextType<typeof SelectUi.MappableFieldCtx>>(null),
@@ -120,10 +121,10 @@ describe("Suno model select — every version, current generation first", () => 
     expect(optionValues(container)).toEqual([...SUNO_MODELS_SHARED])
   })
 
-  it("the offered list is nine versions with the V6 family first", () => {
-    expect(SUNO_MODELS_SHARED).toHaveLength(9)
-    expect(SUNO_MODELS_SHARED.slice(0, 3)).toEqual(["V6", "V6_WILD", "V6_MINI"])
-    expect(SUNO_MODELS_SHARED[0]).toBe(DEFAULT_SUNO_MODEL)
+  it("the offered list is eleven versions with V6.1 first", () => {
+    expect(SUNO_MODELS_SHARED).toHaveLength(11)
+    expect(SUNO_MODELS_SHARED.slice(0, 5)).toEqual(["V6_1", "V6_1_WILD", "V6", "V6_WILD", "V6_MINI"])
+    expect(DEFAULT_SUNO_MODEL).toBe("V6")
   })
 
   it("a node carrying an earlier version renders it as an ordinary choice", () => {
@@ -156,20 +157,19 @@ describe("Suno add-track selects — narrowed to the versions their route accept
 })
 
 // gen-skills parses NODE_DEFINITIONS textually, so the seven Suno defaults are
-// the literal "V6" rather than DEFAULT_SUNO_MODEL. This is the guard that keeps
-// the literal and the constant equal.
+// the literal "V6_1". The API fallback stays V6.
 describe("Suno NODE_DEFINITIONS defaults", () => {
-  it("every Suno node with a model field defaults to DEFAULT_SUNO_MODEL", async () => {
+  it("new music nodes use V6.1 independently of the API fallback", async () => {
     const { NODE_DEFINITIONS } = await import("@/types/nodes")
     const withModel = NODE_DEFINITIONS.filter(
       (d) => d.type.startsWith("suno-") && "model" in ((d.defaultData as Record<string, unknown> | undefined) ?? {}),
     )
     expect(withModel.map((d) => d.type).sort()).toEqual([
       "suno-add-instrumental", "suno-add-vocals", "suno-cover", "suno-extend",
-      "suno-generate", "suno-mashup", "suno-upload-extend",
+      "suno-generate", "suno-mashup", "suno-replace-section", "suno-upload-extend",
     ])
     for (const d of withModel) {
-      expect((d.defaultData as Record<string, unknown>).model, d.type).toBe(DEFAULT_SUNO_MODEL)
+      expect((d.defaultData as Record<string, unknown>).model, d.type).toBe("V6_1")
     }
   })
 })

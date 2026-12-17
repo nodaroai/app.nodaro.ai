@@ -1,8 +1,7 @@
 import { describe, it, expect, expectTypeOf, vi } from "vitest"
 import type { SeedanceReferenceTaskType } from "@nodaro/shared/models"
 import { createClient, StaticTokenAuth } from "../../index.js"
-import type { LipSyncParams, NodeJobOutput } from "../../entries/nodes.js"
-import type { GenerateVideoParams, NodeQuote, RunNodeResult, TextToVideoParams, VideoToVideoParams } from "../../index.js"
+import type { GenerateVideoParams, LipSyncParams, NodeJobOutput, NodeQuote, RunNodeResult, TextToVideoParams, VideoToVideoParams, VideoUpscaleParams } from "../../entries/nodes.js"
 
 type FetchMock = ReturnType<typeof vi.fn> & typeof fetch
 
@@ -104,6 +103,35 @@ describe("nodes.run — the typed video lanes take an Idempotency-Key", () => {
   })
 })
 
+describe("nodes.run — Kling 4.5 Preview", () => {
+  it("types the shared video options on both lanes", () => {
+    type Options = { duration?: number; resolution?: string; aspectRatio?: string; sound?: boolean; generateAudio?: boolean }
+    expectTypeOf<Pick<GenerateVideoParams, keyof Options>>().toEqualTypeOf<Options>()
+    expectTypeOf<Pick<TextToVideoParams, keyof Options>>().toEqualTypeOf<Options>()
+  })
+
+  it("forwards a silent text draft, a frame pair and the draft job id", async () => {
+    const fetchMock = fetchAnswering({ jobId: "draft-1" })
+    const { nodes } = client(fetchMock)
+    const text: TextToVideoParams = {
+      provider: "kling-4-5-preview", prompt: "A lighthouse beam sweeps the bay",
+      duration: 5, resolution: "480p", aspectRatio: "16:9", draft: true, generateAudio: false,
+    }
+    const frames: GenerateVideoParams = {
+      provider: text.provider, imageUrl: "https://cdn.example.com/start.jpg", endFrameUrl: "https://cdn.example.com/end.jpg",
+      duration: 3, resolution: "1080p", sound: true,
+    }
+    const draft = await nodes.run("text-to-video", text)
+    await nodes.run("generate-video", frames)
+    if (typeof draft.jobId !== "string") throw new Error("Missing draft job id")
+    const finalize: VideoUpscaleParams = { provider: "kling-4-5-preview-hd", sourceJobId: draft.jobId }
+    await nodes.run("video-upscale", finalize)
+    expect(call(fetchMock, 0)).toMatchObject({ url: "https://api.example.com/v1/text-to-video", body: text })
+    expect(call(fetchMock, 1)).toMatchObject({ url: "https://api.example.com/v1/generate-video", body: frames })
+    expect(call(fetchMock, 2)).toMatchObject({ url: "https://api.example.com/v1/video-upscale", body: { ...finalize, sourceJobId: "draft-1" } })
+  })
+})
+
 describe("nodes.run — Seedance 2.5 referenceTaskType", () => {
   const REFS = { provider: "seedance-2-5", referenceVideoUrls: ["https://cdn.example.com/a.mp4"] }
 
@@ -151,4 +179,17 @@ describe("nodes.quote", () => {
     expectTypeOf(nodes.quote("video-upscale", { provider: "seedance-2-5-hd", sourceJobId: "j" })).toEqualTypeOf<Promise<NodeQuote>>()
     expectTypeOf(nodes.quote("generate-image", { prompt: "x" })).toEqualTypeOf<Promise<NodeQuote>>()
   })
+})
+
+it("posts typed PixVerse V7 Fusion inputs unchanged to generate-video", async () => {
+  const params: GenerateVideoParams = {
+    provider: "pixverse-v7", prompt: "@hero:image1 follows @video1 to @audio1 .",
+    referenceImageUrls: ["https://cdn.example.com/hero.png"],
+    referenceVideoUrls: ["https://cdn.example.com/move.mp4"],
+    referenceAudioUrls: ["https://cdn.example.com/beat.wav"],
+    duration: 4, resolution: "480p", aspectRatio: "16:9", sound: false,
+  }
+  const fetchMock = fetchAnswering({ jobId: "job-1" })
+  await client(fetchMock).nodes.run("generate-video", params)
+  expect(call(fetchMock, 0)).toMatchObject({ method: "POST", url: "https://api.example.com/v1/generate-video", body: params })
 })

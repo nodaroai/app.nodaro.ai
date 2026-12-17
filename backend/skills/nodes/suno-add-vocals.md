@@ -1,7 +1,7 @@
 ---
 node_type: suno-add-vocals
-generated_at: 2026-11-30T19:42:26.811Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Add Vocals
@@ -19,6 +19,7 @@ generated_from: 9dca9b9df6
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `maxMode?: boolean`
 - `prompt?: string`
 - `uploadUrl?: string`
 - `style?: string`
@@ -42,7 +43,7 @@ generated_from: 9dca9b9df6
 ```json
 {
   "label": "Suno Add Vocals",
-  "model": "V6",
+  "model": "V6_1",
   "fieldMappings": {}
 }
 ```
@@ -58,6 +59,7 @@ generated_from: 9dca9b9df6
 **Input parameters:**
 - `audio_asset_id`
 - `audio_url`
+- `max_mode`
 - `model`
 - `style`
 - `title`
@@ -86,7 +88,7 @@ generated_from: 9dca9b9df6
   },
   "data": {
     "label": "Suno Add Vocals",
-    "model": "V6",
+    "model": "V6_1",
     "fieldMappings": {}
   }
 }

@@ -753,6 +753,7 @@ const MODEL_DESCRIPTIONS_HE: Record<string, string> = {
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30 שניות, 1080p, סאונד באותו מעבר, פריים פתיחה/סיום או רפרנסים (תמונה/וידאו/אודיו)",
   "Kuaishou Kling 4.0, 3–30s, 720p/1080p, native audio, image/video/character/voice refs": "Kuaishou Kling 4.0, 3–30 שניות, 720p/1080p, אודיו מובנה, רפרנסים (תמונה/וידאו/דמות/קול)",
   "Kuaishou Kling 4.0, 3\u201330s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0, 3–30 שניות, פריים פתיחה + עד 8 פריימים באמצע + פריים סיום, אודיו מובנה",
+  "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame": "Kling 4.5 Preview, 3–45s, 480p/1080p, צליל, טקסט או פריים ראשון ופריים אחרון אופציונלי",
   "Kuaishou Kling 4.0 Flash, 3–20s, 720p, native audio, start frame or image/video/character refs, voice per character": "Kuaishou Kling 4.0 Flash, 3–20 שניות, 720p, אודיו מובנה, פריים פתיחה או רפרנסים (תמונה/וידאו/דמות), קול לכל דמות",
   "PixVerse, 1\u201315s, 360p\u20131080p, optional native audio, text or an exact first frame": "PixVerse, 1–15 שניות, 360p–1080p, אודיו מובנה לבחירה, טקסט או פריים פתיחה מדויק",
   "PixVerse, 1–15s, 360p–1080p, 8 aspect ratios, optional native audio": "PixVerse, 1–15 שניות, 360p–1080p, 8 יחסי גובה־רוחב, אודיו מובנה לבחירה",

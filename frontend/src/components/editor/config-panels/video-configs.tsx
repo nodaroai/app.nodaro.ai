@@ -128,6 +128,7 @@ import { SpanRangeSlider } from "./span-range-slider"
 import { SnippetMenuButton } from "./snippet-menu-button"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
 import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, openVideoDuration, openVideoResolution } from "@/lib/free-video-locks"
+import { klingPreviewOffered } from "@/lib/surface-availability"
 import { routeChoiceRowLock, routeSoundSwitch } from "@/lib/route-choice-options"
 import { RouteChoiceNotice } from "./route-choice-notice"
 import { LockableSelectItem } from "./lockable-select-item"
@@ -468,6 +469,43 @@ const MAGI_2_I2V_REFERENCE_HANDLES: ReadonlySet<string> = new Set([
   "references", "reference-videos", "reference-audio",
   "imageReferences", "videoReferences", "audioReferences",
 ])
+
+function KlingPreviewFields({
+  data, onUpdate, sources, fieldMappings, onMapField, nodeType, freeResLock, soundSwitch,
+}: Pick<ConfigProps<ImageToVideoData | TextToVideoData | GenerateVideoNodeData>, "data" | "onUpdate" | "sources" | "fieldMappings" | "onMapField"> & {
+  nodeType: "image-to-video" | "text-to-video" | "generate-video"
+  freeResLock: (resolution: string) => string | null | undefined
+  soundSwitch: ReturnType<typeof routeSoundSwitch>
+}) {
+  const t = useT()
+  const provider = "kling-4-5-preview"
+  return (
+    <>
+      {(data.draft || (data.duration !== 3 && data.aspectRatio !== "auto")) && (
+        <SeedanceDraftToggle provider={provider} draft={data.draft} resolutionField="resolution" onUpdate={onUpdate} />
+      )}
+      <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+        <Select value={data.draft ? "480p" : data.resolution || "1080p"} disabled={data.draft === true} onValueChange={(resolution) => onUpdate({ resolution })}>
+          <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {getVideoResolutionOptions(provider)?.map(o => <LockableSelectItem key={o.value} value={o.value} locked={freeResLock(o.value)}>{o.label}</LockableSelectItem>)}
+          </SelectContent>
+        </Select>
+      </MappableField>
+      {nodeType !== "text-to-video" && <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+        <AspectRatioSelector routeNode={{ nodeType, data: { ...data, provider } }}
+          options={getAspectRatiosForVideoModel(provider)} value={data.aspectRatio || defaultVideoAspectRatio(provider)}
+          onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })} />
+      </MappableField>}
+      {(data.generateAudio === false || (klingPreviewOffered("silent") && (data.draft || data.resolution !== "480p") && data.duration !== 3 && data.aspectRatio !== "auto")) && (
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={data.generateAudio !== false} {...soundSwitch} onChange={e => onUpdate({ generateAudio: e.target.checked })} />
+          {t("vidcfg.generateAudioDefaultOn")}
+        </label>
+      )}
+    </>
+  )
+}
 
 function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeRefs, refMap, nodeId }: ConfigProps<ImageToVideoData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
@@ -1186,6 +1224,9 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
         </>
       )}
 
+      {currentI2VProvider === "kling-4-5-preview" && (
+        <KlingPreviewFields nodeType="image-to-video" {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
+      )}
       {isSeedance2Provider(data.provider) && (
         <>
           <SeedanceDraftToggle provider={currentI2VProvider} draft={data.draft} resolutionField="resolution" onUpdate={onUpdate} />
@@ -1375,7 +1416,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       {/* PixVerse V6 Max — quality (720p default, never the 360p first entry),
           the audio switch (the price depends on it) and the seed. No aspect
           ratio: an image-to-video run takes its frame's shape. */}
-      {isPixverseV6MaxProvider(currentI2VProvider) && (
+      {(currentI2VProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentI2VProvider)) && (
         <PixverseV6MaxFields
           provider={currentI2VProvider}
           data={data as unknown as PixverseV6MaxFieldData}
@@ -2442,6 +2483,7 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
             <LockableSelectItem value="topaz" locked={lockedVideoModel(freeVideoLimits, "topaz")}>{t("vidcfg.topazTarget")}</LockableSelectItem>
             <LockableSelectItem value="veo-1080p" locked={lockedVideoModel(freeVideoLimits, "veo-1080p")}>{`VEO 1080p${hasCredits() ? ` (${creditUnits(getCachedCredits("veo-1080p") ?? 2)} ${creditUnitLabel(t("credits.unitShort"))})` : ""}`}</LockableSelectItem>
             <LockableSelectItem value="veo-4k" locked={lockedVideoModel(freeVideoLimits, "veo-4k")}>{`VEO 4K${hasCredits() ? ` (${creditUnits(getCachedCredits("veo-4k") ?? 38)} ${creditUnitLabel(t("credits.unitShort"))})` : ""}`}</LockableSelectItem>
+            <LockableSelectItem value="kling-4-5-preview-hd" locked={lockedVideoModel(freeVideoLimits, "kling-4-5-preview-hd")}>Kling 4.5 Preview HD</LockableSelectItem>
             <LockableSelectItem value={SEEDANCE_DRAFT_FINALIZE_PROVIDER} locked={lockedVideoModel(freeVideoLimits, SEEDANCE_DRAFT_FINALIZE_PROVIDER)}>{`${t("vidcfg.seedanceHdFromDraft")}${hasCredits() && seedanceHdMinimum != null ? ` (${t("vidcfg.seedanceHdFromPrice", { credits: `${creditUnits(seedanceHdMinimum)} ${creditUnitLabel(t("credits.unitShort"))}` })})` : ""}`}</LockableSelectItem>
             {/* Priced per second of the clip, so the row quotes nothing; the node's pill and Run button show the clip's estimate. */}
             {offerNodaro && (
@@ -2524,6 +2566,7 @@ export function VideoUpscaleConfig({ data, onUpdate, sources, fieldMappings, onM
       <p className="text-xs text-muted-foreground px-1">
         {isTopaz
           ? t("vidcfg.descTopazUpscale")
+          : provider === "kling-4-5-preview-hd" ? t("vidcfg.klingPreviewDraftHelp")
           : provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
             ? t("vidcfg.descSeedanceHdUpscale")
             : isNodaro
@@ -3039,7 +3082,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
 
       {/* PixVerse V6 Max — quality, the audio switch and the seed; its eight
           aspect ratios render in the panel's own selector below. */}
-      {isPixverseV6MaxProvider(currentProvider) && (
+      {(currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) && (
         <PixverseV6MaxFields
           provider={currentProvider}
           data={data as unknown as PixverseV6MaxFieldData}
@@ -3115,6 +3158,9 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
         </>
       )}
 
+      {currentProvider === "kling-4-5-preview" && (
+        <KlingPreviewFields nodeType="text-to-video" {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
+      )}
       {isSeedance2 && (
         <>
           <SeedanceDraftToggle provider={currentProvider} draft={data.draft} resolutionField="resolution" onUpdate={onUpdate} />
@@ -3168,8 +3214,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <AspectRatioSelector
           routeNode={{ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }}
-          options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || isPixverseV6MaxProvider(currentProvider) || isLtx25T2v || isMagi2Provider(currentProvider) ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
-          value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || isPixverseV6MaxProvider(currentProvider) || isLtx25T2v || isMagi2Provider(currentProvider) ? defaultVideoAspectRatio(currentProvider) : undefined)}
+          options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
+          value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || (currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) || isLtx25T2v || isMagi2Provider(currentProvider) || currentProvider === "kling-4-5-preview" ? defaultVideoAspectRatio(currentProvider) : undefined)}
           onValueChange={(v) => onUpdate({ aspectRatio: v as TextToVideoData["aspectRatio"] })}
         />
       </MappableField>
@@ -4151,6 +4197,9 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
         </>
       )}
 
+      {currentProvider === "kling-4-5-preview" && (
+        <KlingPreviewFields nodeType="generate-video" {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
+      )}
       {isSeedance2 && (
         <>
           <SeedanceDraftToggle provider={currentProvider} draft={data.draft} resolutionField="resolution" onUpdate={onUpdate} />
@@ -4436,7 +4485,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       {/* PixVerse V6 Max — quality, the aspect ratio (text-only runs; a start
           frame keeps its shape, the note says so), the audio switch (the
           price depends on it) and the seed. */}
-      {isPixverseV6MaxProvider(currentProvider) && (
+      {(currentProvider === "pixverse-v7" || isPixverseV6MaxProvider(currentProvider)) && (
         <PixverseV6MaxFields
           provider={currentProvider}
           data={data as unknown as PixverseV6MaxFieldData}
