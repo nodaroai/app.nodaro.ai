@@ -2,6 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { Upload } from "lucide-react"
 import { useCharacterStudio, type CharacterStudioState, type SaveStatus } from "./use-character-studio"
 import { useCharacterStudioJobs, type CharacterStudioJobs, type StudioAssetType } from "./use-character-studio-jobs"
+import { tellWalletDeclinedJob } from "./failed-job-wallet-toast"
+import type { StudioJobFailure } from "@/lib/studio-job-failure"
 import { StudioShell } from "../studio-shell/studio-shell"
 import { KeepersShelfButton } from "../studio-shell/keepers-shelf-button"
 import { CHARACTER_STUDIO_NAV } from "./character-nav-config"
@@ -146,8 +148,9 @@ export function CharacterStudioModal({ nodeId, onClose }: { nodeId: string; onCl
     [studio],
   )
 
-  const onFailed = useCallback((jobId: string) => {
+  const onFailed = useCallback((jobId: string, _assetType: StudioAssetType, failed: StudioJobFailure) => {
     setErrored((prev) => new Set(prev).add(jobId))
+    tellWalletDeclinedJob(jobId, failed)
   }, [])
 
   const jobs = useCharacterStudioJobs(onResolved, onFailed)

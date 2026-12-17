@@ -9,6 +9,7 @@ vi.mock("@/lib/api", () => ({
 
 import { useCharacterStudioJobs } from "../use-character-studio-jobs"
 import { getJobStatusLean, cancelJob } from "@/lib/api"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 
 describe("useCharacterStudioJobs.trackAndWait", () => {
   beforeEach(() => {
@@ -123,7 +124,7 @@ describe("useCharacterStudioJobs.trackAndWait", () => {
 
     expect(outcomeRef.current).toEqual({ ok: false, err: expect.any(Error) })
     expect(outcomeRef.current?.err?.message).toBe("provider blew up")
-    expect(onFailed).toHaveBeenCalledWith("job-2", "bodyAngles")
+    expect(onFailed).toHaveBeenCalledWith("job-2", "bodyAngles", { errorHint: undefined })
     // Spinner card removed even on failure.
     expect(result.current.pending.has("job-2")).toBe(false)
   })
@@ -188,6 +189,33 @@ describe("useCharacterStudioJobs failed surfacing (failed/dismissFailed)", () =>
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it("a job a deployment's wallet declined hands its hint to onFailed, and its waiter's error carries the refusal", async () => {
+    const hint = { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const onFailed = vi.fn()
+    const { result } = renderHook(() => useCharacterStudioJobs(vi.fn(), onFailed))
+    let caught: unknown
+    act(() => {
+      void result.current.trackAndWait("job-w", "expressions", "smile").catch((e: unknown) => { caught = e })
+    })
+    vi.mocked(getJobStatusLean).mockResolvedValueOnce({
+      id: "job-w",
+      status: "failed",
+      error_message: "The shared wallet could not authorize this generation.",
+      error_hint: hint,
+      input_data: {},
+      created_at: new Date().toISOString(),
+    } as never)
+
+    await act(async () => {
+      vi.advanceTimersByTime(2000)
+      await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    })
+
+    expect(onFailed).toHaveBeenCalledWith("job-w", "expressions", { errorHint: hint })
+    expect((caught as Error).message).toBe("The shared wallet could not authorize this generation.")
+    expect(walletRefusalOf(caught)).toEqual({ reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" })
   })
 
   it("surfaces a failed job in `failed` (name + assetType) and removes the spinner", async () => {

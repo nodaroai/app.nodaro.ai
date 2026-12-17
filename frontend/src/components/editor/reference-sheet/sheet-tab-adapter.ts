@@ -1,5 +1,6 @@
 import type { EntityKind } from "@nodaro/shared/entities"
 import { tx } from "@/lib/i18n"
+import { failedJobError } from "@/lib/failed-job-error"
 import { QueuedPollClock } from "@/lib/queued-poll-clock"
 import {
   generateCharacterAsset,
@@ -172,7 +173,8 @@ function awaitViaPoll(jobs: any, jobId: string, name: string): Promise<string> {
           return
         }
         if (job.status === "failed" || job.status === "cancelled") {
-          reject(new Error(job.error_message ?? `panel ${job.status}`))
+          // The job's hint and words ride on the error (a step a deployment's wallet declined tells why).
+          reject(failedJobError(job.error_message ?? `panel ${job.status}`, job))
           return
         }
       } catch {

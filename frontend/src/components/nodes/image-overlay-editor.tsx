@@ -282,7 +282,9 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
           {/* Selected layer */}
           <aside className="w-80 shrink-0 border-s border-border/60 overflow-y-auto p-3">
             {selected !== null ? (
+              // Keyed by the layer: a placement suggestion's note (and any other local state) stays with its layer.
               <OverlayLayerEditor
+                key={selected}
                 index={selected}
                 layer={filled[selected] ?? DEFAULT_OVERLAY_LAYER}
                 connected={(filled[selected]?.kind ?? "image") !== "image" || !!upstream.layers[selected]}

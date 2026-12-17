@@ -106,13 +106,16 @@ export function MetaAdsAdvertiserPicker({
         </button>
       </div>
 
-      <p role="status" aria-live="polite" className={cn("text-[11.5px] font-semibold", status === "error" ? "text-primary-ink" : "text-[var(--meta-ads-muted)]", status === "idle" && "hidden")}>
-        {status === "searching" && t("cfgext.metaAdsAdvertiserSearching")}
-        {status === "error" && (errorText ?? t("cfgext.metaAdsAdvertiserFailed"))}
-        {status === "done" && results.length === 0 && t("cfgext.metaAdsAdvertiserNone")}
-        {status === "done" && results.length > 0 && t("cfgext.metaAdsAdvertiserCount", { count: results.length })}
-      </p>
-      {status === "error" && <WalletRefusalNote refusal={walletRefusalFor(errorText)} />}
+      {/* One status region: a screen reader announces the wallet's reason with the failure it explains. */}
+      <div role="status" aria-live="polite" className={cn("flex flex-col gap-1.5", status === "idle" && "hidden")}>
+        <p className={cn("text-[11.5px] font-semibold", status === "error" ? "text-primary-ink" : "text-[var(--meta-ads-muted)]")}>
+          {status === "searching" && t("cfgext.metaAdsAdvertiserSearching")}
+          {status === "error" && (errorText ?? t("cfgext.metaAdsAdvertiserFailed"))}
+          {status === "done" && results.length === 0 && t("cfgext.metaAdsAdvertiserNone")}
+          {status === "done" && results.length > 0 && t("cfgext.metaAdsAdvertiserCount", { count: results.length })}
+        </p>
+        {status === "error" && <WalletRefusalNote refusal={walletRefusalFor(errorText)} />}
+      </div>
 
       {status === "done" && results.length > 0 && (
         <ul className="flex flex-col overflow-hidden rounded-xl border border-[var(--meta-ads-border)]" aria-label={t("cfgext.metaAdsAdvertisers")}>

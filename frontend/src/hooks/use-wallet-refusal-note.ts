@@ -57,7 +57,10 @@ export function useWalletNotedState<T>(initial: T | (() => T)): readonly [T, Dis
     pending.current = undefined
     setNoted((prev) => {
       const value = typeof next === "function" ? (next as (prev: T) => T)(prev.value) : next
-      return note?.refusal !== undefined && Object.is(note.shown, value) ? { value, refusal: note.refusal } : { value }
+      const refusal = note?.refusal !== undefined && Object.is(note.shown, value) ? note.refusal : undefined
+      // The same words and no refusal on either side: the state as it was, so React skips the render as useState does.
+      if (refusal === undefined && prev.refusal === undefined && Object.is(prev.value, value)) return prev
+      return refusal !== undefined ? { value, refusal } : { value }
     })
   }, [])
 

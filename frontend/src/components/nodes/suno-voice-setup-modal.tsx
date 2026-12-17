@@ -24,7 +24,6 @@ import { outputTaskIdOf } from "@/lib/job-output-task"
 import type {
   SunoVoiceData, SunoVoiceLanguage, SunoVoiceSkillLevel,
 } from "@/types/nodes"
-import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
 import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
@@ -207,7 +206,8 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
       setVerifyUrl(url)
       persist({ verifyAudioUrl: url })
     } catch (err) {
-      toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }), ...walletOfferToastArgs(err))
+      // Inside the dialog a toast carries no offer (its button cannot be reached); an upload reserves no credits.
+      toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }))
     } finally {
       setUploadingVerify(false)
     }
@@ -220,7 +220,8 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
       setSourceUrl(url)
       persist({ sourceAudioUrl: url })
     } catch (err) {
-      toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }), ...walletOfferToastArgs(err))
+      // Inside the dialog a toast carries no offer (its button cannot be reached); an upload reserves no credits.
+      toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }))
     } finally {
       setUploadingSource(false)
     }

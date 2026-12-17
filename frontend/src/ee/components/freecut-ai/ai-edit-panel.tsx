@@ -17,6 +17,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { WalletRefusalNote } from "@/components/wallet-refusal-note"
+import { sameWalletRefusal } from "@/lib/wallet-refusal-copy"
+import { PANEL_WALLET_NOTE } from "./panel/wallet-notes"
 import { Sparkles, X } from "lucide-react"
 import type { AiPanelVideo } from "@nodaro/shared/media"
 import { formatNumber, useT, type MessageKey } from "@/lib/i18n"
@@ -88,9 +90,6 @@ const clock = (ms: number) => {
 }
 
 /** The time now, once a second while `on`: the status line's running clock. */
-
-/** The wallet's reason in the panel's own ink, as its other lines under a status. */
-const PANEL_NOTE = "[&_p]:text-[11px] [&_p]:text-white/60"
 function useTicking(on: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -353,11 +352,12 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos: hostVi
                 </>
               ) : null}
               {phase.kind === "failed" && phase.detail ? <p className="text-[11px] text-white/60" dir="auto">{phase.detail}</p> : null}
-              {phase.kind === "failed" ? <WalletRefusalNote refusal={phase.walletRefusal} className={PANEL_NOTE} /> : null}
+              {/* One note per refusal: a later note that says the same (a declined picture change after a declined run) is told once, under the newer words. */}
+              {phase.kind === "failed" && !sameWalletRefusal(phase.walletRefusal, session.note?.walletRefusal) ? <WalletRefusalNote refusal={phase.walletRefusal} className={PANEL_WALLET_NOTE} /> : null}
               {session.note ? (
                 <div role="status" className="flex flex-col gap-1.5">
                   <p className="text-xs text-white/75">{t(session.note.key, session.note.vars)}</p>
-                  <WalletRefusalNote refusal={session.note.walletRefusal} className={PANEL_NOTE} />
+                  <WalletRefusalNote refusal={session.note.walletRefusal} className={PANEL_WALLET_NOTE} />
                 </div>
               ) : null}
               <Results made={session.current.made} onOpen={(id) => linkRef.current?.openSequence(id)} />
@@ -385,6 +385,7 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos: hostVi
                 groups={shownTab === "edit" ? ["tidy", "add", "look", "format"] : ["make"]}
                 asked={asked}
                 outcomes={session.current.outcomes}
+                walletToldAbove={[phase.kind === "failed" ? phase.walletRefusal : undefined, session.note?.walletRefusal]}
                 locked={lockedUi}
                 hidden={hidden}
                 onToggle={session.toggleStep}

@@ -4,6 +4,7 @@
  * bound to the one write that showed them — never to the words themselves.
  */
 import { describe, expect, it } from "vitest"
+import { useState } from "react"
 import { act, renderHook } from "@testing-library/react"
 import { useWalletNotedState } from "../use-wallet-refusal-note"
 
@@ -95,6 +96,27 @@ describe("useWalletNotedState", () => {
       result.current[1](DENIED)
     })
     expect(refusalShown(result)).toBeUndefined()
+  })
+
+  it("renders on a write that changes nothing exactly as useState does", () => {
+    // Writes in turn: none changes the state but the second, so each hook renders as often as the other.
+    const writes: readonly (string | null)[] = [null, "Failed", "Failed", null, null]
+    const count = (useHook: () => readonly [unknown, (v: string | null) => void, ...unknown[]]) => {
+      let renders = 0
+      const { result } = renderHook(() => {
+        renders++
+        return useHook()
+      })
+      return writes.map((value) => {
+        act(() => {
+          result.current[1](value)
+        })
+        return renders
+      })
+    }
+    const noted = count(() => useWalletNotedState<string | null>(null))
+    const plain = count(() => useState<string | null>(null))
+    expect(noted).toEqual(plain)
   })
 
   it("binds the note to an updater's result when it is the noted words", () => {

@@ -6,6 +6,7 @@
  */
 import { AlertTriangle, Check, Loader2 } from "lucide-react"
 import { WalletRefusalNote } from "@/components/wallet-refusal-note"
+import { PANEL_WALLET_NOTE, walletNoteSteps } from "./wallet-notes"
 import { useT, type MessageKey } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { ABILITY_NAME, ABILITY_OF } from "@/ee/lib/freecut-ai/abilities"
@@ -67,6 +68,8 @@ const STATE_INK: Record<RowState, string> = {
 
 export function RunList({ plan, outcomes }: { readonly plan: EditPlan; readonly outcomes: StepOutcomes }) {
   const t = useT()
+  // One note per refusal: two steps the wallet declined for the same reason say it once, under the first.
+  const walletNotes = walletNoteSteps(plan.steps, outcomes)
   return (
     <section aria-label={t("freecutAi.thisRun")} className="flex flex-col gap-1.5">
       {plan.reply ? <p className="text-xs leading-relaxed text-white/80" dir="auto">{plan.reply}</p> : null}
@@ -94,7 +97,7 @@ export function RunList({ plan, outcomes }: { readonly plan: EditPlan; readonly 
               {o ? t(o.key, o.vars) : t("freecutAi.waiting")}
             </p>
             {/* A step a deployment's wallet declined: why, and its offer, under the step's own line. */}
-            {o?.state === "failed" ? <WalletRefusalNote refusal={o.walletRefusal} className="ps-6 [&_p]:text-[11px] [&_p]:text-white/60" /> : null}
+            {walletNotes.has(step) ? <WalletRefusalNote refusal={o?.walletRefusal} className={cn("ps-6", PANEL_WALLET_NOTE)} /> : null}
             {working ? (
               <span className="h-0.5 overflow-hidden rounded bg-white/10">
                 <span className="block h-full transition-[width] duration-300" style={{ width: `${Math.round((o?.progress ?? 0) * 100)}%`, background: look.color }} />

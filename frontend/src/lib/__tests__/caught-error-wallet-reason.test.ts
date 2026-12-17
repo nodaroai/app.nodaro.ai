@@ -155,6 +155,12 @@ const EXEMPT: readonly Exemption[] = [
     reason: "an upload stores a file (no credits are reserved, no wallet is asked), and the hook rethrows the error to its caller, whose own catch tells it",
   },
   {
+    file: "components/nodes/suno-voice-setup-modal.tsx",
+    call: 'toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }))',
+    count: 2,
+    reason: "uploading a recording stores a file: no credits are reserved, so no wallet declines it; inside the dialog a toast carries no offer anyway",
+  },
+  {
     file: "ee/lib/copilot/turn-engine.ts",
     call: "setCopilotState({ notice: describeApiError(err) })",
     count: 1,
@@ -180,13 +186,14 @@ const NO_CREDITS = "its calls reserve no credits, so no wallet declines them and
  * instead (`useWalletNotedState` + `WalletRefusalNote`) or closes it first.
  * The rule sees a modal and its toasts in one file, and a component drawn
  * inside another file's modal content (one level); not a component nested
- * deeper.
+ * deeper. A modal that tells the wallet inline (a noted state, a note it
+ * draws) has a call a wallet can decline: it is never listed, and none of its
+ * toasts carries the offer, whatever its other calls are.
  */
 const OFFER_TOAST_BESIDE_MODAL: Readonly<Record<string, { readonly count: number; readonly reason: string }>> = {
   "components/editor/asset-picker/asset-picker-modal.tsx": { count: 2, reason: `deleting an entity and cloning a community listing: ${NO_CREDITS}` },
   "components/editor/component-marketplace-modal.tsx": { count: 1, reason: `updating a component: ${NO_CREDITS}` },
   "components/editor/editor-toolbar.tsx": { count: 5, reason: `export and import of a workflow file: ${NO_CREDITS}` },
-  "components/nodes/suno-voice-setup-modal.tsx": { count: 2, reason: `the two recording uploads (the paid validation and generation tell the wallet in the modal's own note): ${NO_CREDITS}` },
   "components/presentation/credential-lock-dialog.tsx": { count: 1, reason: `saving an app's credential lock: ${NO_CREDITS}` },
   "components/presentation/publish-dialog.tsx": { count: 2, reason: `publishing an app: ${NO_CREDITS}` },
   "components/presentation/share-dialog.tsx": { count: 3, reason: `sharing a workflow: ${NO_CREDITS}` },
@@ -344,6 +351,9 @@ describe("every screen that shows a caught error tells a deployment wallet's rea
       expect(unlisted, "a modal's toast cannot be clicked: tell the reason in the modal (useWalletNotedState + WalletRefusalNote) and drop the toast's offer, close the dialog first, or list the file with why its calls are never declined:").toEqual([])
       const stale = Object.keys(OFFER_TOAST_BESIDE_MODAL).filter((rel) => !found.has(rel))
       expect(stale).toEqual([])
+      const byRel = new Map(scanAll().map((s) => [s.rel, s.scan]))
+      const tellsInline = [...found.keys()].filter((rel) => byRel.get(rel)?.modal.keepsNotes)
+      expect(tellsInline, "a modal that tells the wallet inline has a call a wallet can decline: none of its toasts may carry the offer, listed or not").toEqual([])
       expect(Object.entries(OFFER_TOAST_BESIDE_MODAL).filter(([, e]) => e.reason.trim().length < 20).map(([rel]) => rel)).toEqual([])
     },
     TIMEOUT,
@@ -422,6 +432,35 @@ describe("the guard reads a fresh file as the rule says", () => {
     ])
   })
 
+  it("fails a file's display function handed the error beside its text unless it gives that error to a wallet helper", () => {
+    const sites = sitesOf(`
+      const fail = (message: string, caught?: unknown) => { toast.error(message) }
+      const tell = (message: string, caught?: unknown) => { toast.error(message, ...walletOfferToastArgs(caught)) }
+      async function a() { try { await go() } catch (err) { fail(err.message, err) } }
+      async function b() { try { await go() } catch (err) { tell(err.message, err) } }
+    `)
+    expect(sites.map((s) => [s.kind, s.told])).toEqual([["call", false], ["call", true]])
+  })
+
+  it("fails the review's further shapes: a finally, an alias through ?? or toError, an onFail callback, a settled result's reason", () => {
+    const sites = sitesOf(`
+      async function a() { let failure; try { await go() } catch (err) { failure = err.message } finally { if (failure) toast.error(failure) } }
+      async function b() { try { await go() } catch (err) { const e = err ?? new Error("x"); toast.error(e.message) } }
+      async function c() { try { await go() } catch (err) { const e2 = toError(err); setNote(e2.message) } }
+      const D = () => <Uploader onFail={(e) => toast.error(e.message)} />
+      async function f(xs) { const results = await Promise.allSettled(xs); for (const r of results) if (r.status === "rejected") toast.error(r.reason.message) }
+      function g(results) { results.forEach((r) => r.status === "rejected" && notify(String(r.reason))) }
+    `)
+    expect(shape(sites)).toEqual([
+      ["after-catch", "toast", false],
+      ["catch", "toast", false],
+      ["catch", "setter", false],
+      ["onError", "toast", false],
+      ["settled", "toast", false],
+      ["settled", "call", false],
+    ])
+  })
+
   it("never reads a timer, storage, a map, logging, string plumbing or a value a helper builds as a display", () => {
     const sites = sitesOf(`
       async function a() {
@@ -469,6 +508,11 @@ describe("the guard reads a fresh file as the rule says", () => {
     ])
   })
 
+  it("reads a reason destructured from a wallet helper as the reason", () => {
+    const scan = scanSource("fixture.tsx", `async function a() { try { await go() } catch (e) { const { description } = walletOfferToastOptions(e); setErr(description ?? e.message) } }`)
+    expect(scan.sites.map((s) => [s.kind, s.replaces])).toEqual([["setter", true]])
+  })
+
   it("fails the reason put in place of a screen's words, and a description the offer replaces or that replaces the reason", () => {
     const scan = scanSource(
       "fixture.tsx",
@@ -505,7 +549,8 @@ describe("the guard reads a fresh file as the rule says", () => {
        function M() { async function run() { try { await go() } catch (e) { toast.error(e.message, ...walletOfferToastArgs(e)) } }
          return <Dialog><DialogContent><Picker /></DialogContent></Dialog> }`,
     )
-    expect(scan.modal).toEqual({ rendersModal: true, offerToasts: 1, modalChildren: [{ tag: "Picker", from: "@/components/picker" }] })
+    expect(scan.modal).toEqual({ rendersModal: true, offerToasts: 1, modalChildren: [{ tag: "Picker", from: "@/components/picker" }], keepsNotes: false })
+    expect(scanSource("fixture.tsx", `function N() { const [e, setE, { walletRefusalFor }] = useWalletNotedState(null); return <DialogContent><WalletRefusalNote refusal={walletRefusalFor(e)} /></DialogContent> }`).modal.keepsNotes).toBe(true)
   })
 
   it("fails the wallet's reason written into node data, directly, through a local, a function, a reassignment or a store's updater", () => {
@@ -522,5 +567,19 @@ describe("the guard reads a fresh file as the rule says", () => {
        function h(node, err) { const write = (p) => updateNodeData(node.id, p); write({ errorMessage: walletReasonOf(err) }) }`,
     )
     expect(scan.reasonWrites.map((w) => w.line)).toEqual([1, 2, 5, 6, 7, 8, 8, 9])
+  })
+
+  it("fails the reason through a destructured helper, a direct lookup or Object.assign onto node data, and the offer's link outside the keys a save strips", () => {
+    const scan = scanSource(
+      "fixture.ts",
+      `function a(node, err) { const { description } = walletOfferToastOptions(err); updateNodeData(node.id, { errorMessage: description }) }
+       function b(node, r) { updateNodeData(node.id, { errorMessage: tx(WALLET_DENY_REASON_KEYS[r.reason]) }) }
+       function c(node, err) { Object.assign(node.data, { errorMessage: walletReasonOf(err) }) }
+       function d(node, r) { updateNodeData(node.id, { link: walletOfferLink(r), offer: walletOfferAction(r) }) }
+       function e(node, r) { const url = r.actionUrl; setNodes((ns) => ns.map((n) => ({ ...n, data: { ...n.data, offerUrl: url } }))) }
+       function f(node, r) { updateNodeData(node.id, { executionStatus: "failed", walletRefusal: { ...r, actionUrl: r.actionUrl } }) }
+       function g(node, err) { Object.assign(node, { errorMessage: walletReasonOf(err) }) }`,
+    )
+    expect(scan.reasonWrites.map((w) => w.line)).toEqual([1, 2, 3, 4, 5])
   })
 })
