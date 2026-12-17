@@ -133,7 +133,7 @@ describe.each(STUDIOS)("%s jobs: a finished job is read through the API", (_name
     emit({ id: "j1", user_id: "user-1", status: "failed" })
     await settle()
 
-    expect(onFailed).toHaveBeenCalledWith("j1")
+    expect(onFailed).toHaveBeenCalledWith("j1", { errorHint: undefined })
     expect(onResolved).not.toHaveBeenCalled()
     expect(result.current.tracked).toHaveLength(0)
     unmount()

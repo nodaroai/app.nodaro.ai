@@ -20,6 +20,7 @@ import { workflowViewUrl } from "@/lib/public-links"
 import { CopyField } from "./copy-field"
 import { EmbedCodeField } from "./embed-code-field"
 import { ExportFileControls } from "./export-file-controls"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface ViewLinkSectionProps {
   readonly workflowId: string
@@ -60,7 +61,7 @@ export function ViewLinkSection({ workflowId, workflowName, active }: ViewLinkSe
         if (done) toast.success(done)
       } catch (err) {
         if (isNotAvailableError(err)) setNotAvailable(true)
-        else toast.error(err instanceof Error ? err.message : tx("workflowView.actionFailed"))
+        else toast.error(err instanceof Error ? err.message : tx("workflowView.actionFailed"), ...walletOfferToastArgs(err))
       } finally {
         setBusy(null)
       }

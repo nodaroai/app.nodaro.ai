@@ -24,6 +24,7 @@ const ACCEPTS_ELEMENTS   = (t: string) => isValidGenerateImageConnection("elemen
 const ACCEPTS_LOOK       = (t: string) => isValidGenerateImageConnection("look",       t, isPickerType)
 const ACCEPTS_SETTINGS   = (t: string) => isValidGenerateImageConnection(SETTINGS_INPUT_HANDLE, t, isPickerType)
 import { computeDeleteResultUpdates, copyToClipboard } from "@/lib/utils"
+import { listFieldsAfterResultDelete } from "@/lib/list-result-delete"
 import { NodeJobProgress } from "./node-job-progress"
 import { BaseNode } from "./base-node"
 import { imageNodeSizing } from "./video-node-defaults"
@@ -154,23 +155,8 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
 
   function handleDeleteResult(indexToDelete: number) {
     const updates = computeDeleteResultUpdates(results, activeIndex, indexToDelete, "generatedImageUrl")
-    // Keep __listResults in sync
-    const listResults = (nodeData as Record<string, unknown>).__listResults as string[] | undefined
-    if (listResults) {
-      const deletedUrl = results[indexToDelete]?.url
-      const newListResults = deletedUrl ? listResults.filter((u) => u !== deletedUrl) : listResults
-      if (newListResults.length <= 1) {
-        updates.__listResults = undefined
-        updates.__listInputs = undefined
-        updates.__listTotal = undefined
-        updates.__listCompleted = undefined
-      } else {
-        updates.__listResults = newListResults
-        updates.__listTotal = newListResults.length
-        updates.__listCompleted = newListResults.length
-      }
-    }
-    updateNodeData(id, updates)
+    // Keep the node's list in sync: its rows, and what a wallet said about each (lib/list-result-delete.ts).
+    updateNodeData(id, { ...updates, ...listFieldsAfterResultDelete(nodeData as Record<string, unknown>, results[indexToDelete]?.url) })
   }
 
   // Media preview (running / result / failed / idle) + ALL absolute hover

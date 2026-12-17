@@ -20,6 +20,7 @@ import type { StoredInlineGraph } from "@nodaro/render-rules"
 import { supabase } from "../supabase.js"
 import { loadExecutionForWrapper } from "../execution-inline-graph.js"
 import { markJobFailed } from "../job-failure.js"
+import { walletCreditsHint, walletRefusalOfFailedStates } from "../reserve-errors.js"
 import { UNQUEUED_EXECUTION_MESSAGE } from "../unqueued-run-message.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../job-status.js"
 import { commitReservedCreditsForJob, refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
@@ -142,8 +143,12 @@ export async function finalizeUseCaseWrapper(executionId: string, expectedWrappe
   // the same key starts a new run. Every other failure keeps it — the retry
   // is answered with that run's result.
   const neverQueued = exec.status === "failed" && exec.errorMessage === UNQUEUED_EXECUTION_MESSAGE
+  // A step a deployment's external wallet declined, saying why: its reason and
+  // offer ride the wrapper's hint, so the node that started the run says them.
+  const walletRefusal = exec.status === "failed" ? walletRefusalOfFailedStates(exec.nodeStates, output.failedNodeId) : undefined
   const flipped = await markJobFailed(exec.wrapperJobId, {
     error_message: failureMessage(exec.status, exec.errorMessage, output, exec.inlineGraph),
+    ...(walletRefusal ? { error_hint: walletCreditsHint(walletRefusal) } : {}),
     extra: { output_data: published, ...backfill, ...(neverQueued ? { idempotency_key: null } : {}) },
     from: [...OPEN],
   })

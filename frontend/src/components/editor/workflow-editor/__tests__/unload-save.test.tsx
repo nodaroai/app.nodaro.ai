@@ -165,6 +165,53 @@ describe("the unload save keeps the settings keys the editor does not manage", (
   })
 })
 
+/**
+ * What a deployment's wallet said when it declined a run stays with the run
+ * and its person: the unload save, like every other save, stores none of it
+ * (a saved graph is what an app or a template hands to others).
+ */
+describe("the unload save never stores what a deployment's wallet said", () => {
+  const REFUSAL = { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+  const sentNodes = () => (JSON.parse(unloadSaveRequest(AUTH)!.init.body as string) as { nodes: Array<{ id: string; data: Record<string, unknown> }> }).nodes
+
+  it("drops the refusals from the nodes it sends, and the editor keeps them", () => {
+    // A person's own value of the same name, inside a result: saved as it stands.
+    const own = { walletRefusal: { reason: "a field of my own" } }
+    const declined = {
+      quality: "proxy",
+      errorMessage: "The shared wallet could not authorize this generation.",
+      errorHint: { kind: "credits", code: "external_wallet_denied", ...REFUSAL },
+      walletRefusal: REFUSAL,
+      __listWalletRefusals: [REFUSAL],
+      __listResultStamps: [{ jobId: "j1", walletRefusal: REFUSAL }],
+      generatedResults: [
+        { url: "https://r2/a.mp4", failedClipsWalletRefusal: REFUSAL, failedClipList: [{ index: 1, walletRefusal: REFUSAL }] },
+        { url: "https://r2/b.mp4", json: own },
+      ],
+    }
+    useWorkflowStore.setState({
+      isDirty: true,
+      nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "cut" ? { ...n, data: declined } : n)),
+    } as never)
+    expect(sentNodes().find((n) => n.id === "cut")!.data).toEqual({
+      quality: "proxy",
+      errorMessage: "The shared wallet could not authorize this generation.",
+      errorHint: { kind: "credits", code: "external_wallet_denied" },
+      __listResultStamps: [{ jobId: "j1" }],
+      generatedResults: [
+        { url: "https://r2/a.mp4", failedClipList: [{ index: 1 }] },
+        { url: "https://r2/b.mp4", json: own },
+      ],
+    })
+    expect(useWorkflowStore.getState().nodes.find((n) => n.id === "cut")!.data).toEqual(declined)
+  })
+
+  it("sends a graph that holds none exactly as it stands", () => {
+    useWorkflowStore.setState({ isDirty: true } as never)
+    expect(sentNodes()).toEqual(JSON.parse(JSON.stringify(useWorkflowStore.getState().nodes)))
+  })
+})
+
 describe("workflow-editor-main's beforeunload handlers go through unload-save", () => {
   const source = readFileSync(join(__dirname, "..", "workflow-editor-main.tsx"), "utf8")
 

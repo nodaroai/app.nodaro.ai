@@ -12,6 +12,8 @@ import { useT, tx } from "@/lib/i18n"
 import { QueuedPollClock } from "@/lib/queued-poll-clock"
 import { segmentColor } from "@/lib/segment-colors"
 import type { GenerateImageData, GeneratedResult, GrokSegmentInfo } from "@/types/nodes"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * "Refine regions" — grok-2's task-chained region editing, in the Generate
@@ -153,7 +155,7 @@ function fillStyle(seg: GrokSegmentInfo, color: string, opacity: number): React.
 export function RefineRegionsSection({ nodeId, data, onUpdate }: RefineRegionsSectionProps) {
   const t = useT()
   const [detecting, setDetecting] = useState(false)
-  const [detectError, setDetectError] = useState<string | undefined>()
+  const [detectError, setDetectError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | undefined>(undefined)
   const [applying, setApplying] = useState(false)
   const [hoveredIndex, setHoveredIndex] = useState<number | undefined>()
   // Cancels the detect poll loop if the panel unmounts mid-flight.
@@ -223,7 +225,7 @@ export function RefineRegionsSection({ nodeId, data, onUpdate }: RefineRegionsSe
       throw new Error(tx("cfgext.refineDetectionTimedOut"))
     } catch (err) {
       if (aliveRef.current) {
-        setDetectError(err instanceof Error ? err.message : tx("cfgext.refineDetectionFailed"))
+        setDetectError(withWalletNote(err, err instanceof Error ? err.message : tx("cfgext.refineDetectionFailed")))
       }
     } finally {
       if (aliveRef.current) setDetecting(false)
@@ -376,6 +378,7 @@ export function RefineRegionsSection({ nodeId, data, onUpdate }: RefineRegionsSe
             </button>
           )}
           {detectError && <p className="text-[11px] text-destructive">{detectError}</p>}
+          <WalletRefusalNote refusal={walletRefusalFor(detectError)} />
 
           {/* Edit prompt + apply */}
           <Textarea

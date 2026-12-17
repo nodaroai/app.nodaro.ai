@@ -73,6 +73,16 @@ export interface PickerOption {
    * everywhere else, so draw `imageUrl` there instead.
    */
   imageLargeUrl?: string
+  /**
+   * A short clip of the option (an absolute https address of an .mp4, .webm,
+   * .mov or .m4v file) to play over `imageUrl` wherever your picker shows it,
+   * the enlarged view included: looping, muted, only while it is on screen,
+   * with the picture shown until the clip plays and whenever it cannot.
+   * Present only on a deployment that shows its own pictures (its surface
+   * profile's `catalogs.images: "own"`) and gave one for this option; absent
+   * everywhere else, so draw the picture alone there.
+   */
+  imageClipUrl?: string
 }
 
 export interface PickerDimension {

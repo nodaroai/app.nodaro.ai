@@ -19,6 +19,8 @@
  */
 import { balanceManagedByDeployment, balanceNextStep } from "../amounts.js"
 import { sentAudioInput } from "../../safety-block.js"
+import { walletRefusalOfJobHint } from "../../reserve-errors.js"
+import { walletRefusalNote } from "../wallet-refusal-note.js"
 import { VOICE_NOT_FOUND_FRAGMENT } from "../../../providers/elevenlabs/voice-not-found.js"
 
 // Content-policy / moderation (permanent for the given prompt/image). Split
@@ -256,6 +258,9 @@ export function failureGuidance(job: {
   // or the cap changes — so not retryable as-is, whatever the message says.
   if (hint && hint.kind === "credits") {
     const code = typeof hint.code === "string" && /^[a-z0-9_]{1,64}$/.test(hint.code) ? hint.code : null
+    // A deployment's wallet that declined the step and said why: its reason and offer, as a refused
+    // request's are told (wallet-refusal-note.ts); "" otherwise, so the guidance reads as before.
+    const walletNote = walletRefusalNote(walletRefusalOfJobHint(hint))
     // Where the deployment manages the balance, nobody tops up or raises a
     // plan here: the user asks its operator (lib/mcp/amounts.ts).
     if (balanceManagedByDeployment()) {
@@ -264,7 +269,8 @@ export function failureGuidance(job: {
         guidance:
           "The balance ran out partway through this job" +
           (code ? ` (${code})` : "") +
-          `, so it stopped and what it held was refunded. ${balanceNextStep()}, then run the same request again.`,
+          `, so it stopped and what it held was refunded. ${balanceNextStep()}, then run the same request again.` +
+          walletNote,
       }
     }
     return {
@@ -273,7 +279,8 @@ export function failureGuidance(job: {
         "The account ran out of credits partway through this job" +
         (code ? ` (${code})` : "") +
         ", so it stopped and its credits were refunded. Ask the user to top up (check_balance shows the balance) " +
-        "or raise the plan or workspace cap, then run the same request again.",
+        "or raise the plan or workspace cap, then run the same request again." +
+        walletNote,
     }
   }
 

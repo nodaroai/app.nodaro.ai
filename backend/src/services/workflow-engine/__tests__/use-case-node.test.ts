@@ -231,6 +231,22 @@ describe("executeUseCaseNode — the run", () => {
     const err = await rejection(executeUseCaseNode(tighten(), wired(), ctx(), undefined))
     expect(err.message).toBe("Apply Cut: The render could not read the recording")
     expect(err.output).toEqual({ json: { v: 1 }, transcript: { words: [] } })
+    expect(err).not.toHaveProperty("errorCode")
+    expect(err).not.toHaveProperty("walletRefusal")
+  })
+
+  it("a step a deployment's wallet declined with its reason and offer: the wrapper's hint reads as that refusal on the node", async () => {
+    const refusal = { reason: "insufficient_funds", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    m.rows.set("job-w", wrapper({
+      status: "failed",
+      error_message: "Apply Cut: Credit reservation failed for apply-edl: The shared wallet could not authorize this generation.",
+      error_hint: { kind: "credits", code: "external_wallet_denied", ...refusal },
+      output_data: { quality: "final", _executionId: "exec-in", failedNodeId: "uc-render", failedStep: "Apply Cut" },
+    }))
+    const err = await rejection(executeUseCaseNode(tighten(), wired(), ctx(), undefined))
+    expect(err.message).toBe("Apply Cut: Credit reservation failed for apply-edl: The shared wallet could not authorize this generation.")
+    expect(err.errorCode).toBe("external_wallet_denied")
+    expect((err as { walletRefusal?: unknown }).walletRefusal).toEqual(refusal)
   })
 
   it("the outer run is cancelled: the wrapper (and through it the inner run) is cancelled", async () => {

@@ -5,6 +5,7 @@ import { useShallow } from "zustand/react/shallow"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useT } from "@/lib/i18n"
 import { useProviderDetailsHiddenFromCache } from "@/lib/provider-details-cache"
+import { walletReasonText, walletRefusalCarried } from "@/lib/wallet-refusal-copy"
 import type { JobErrorHint } from "@/types/nodes"
 
 /**
@@ -25,7 +26,7 @@ export function NodePolicyOverlay({ nodeId }: { readonly nodeId: string }) {
   const t = useT()
   // A deployment that hides its provider details shows no provider's words (a run from before it hid them still has them).
   const providerDetailsHidden = useProviderDetailsHiddenFromCache()
-  const { awaiting, hint, failed, providerWords } = useWorkflowStore(
+  const { awaiting, hint, failed, providerWords, walletReason } = useWorkflowStore(
     useShallow((s: { nodes: Array<{ id: string; data?: unknown }> }) => {
       const d = s.nodes.find((n) => n.id === nodeId)?.data as Record<string, unknown> | undefined
       return {
@@ -40,6 +41,9 @@ export function NodePolicyOverlay({ nodeId }: { readonly nodeId: string }) {
         // The provider's own words for the failure (`errorDetail`), when the
         // job carried any: shown as they are, under the card's own error line.
         providerWords: typeof d?.errorDetail === "string" && d.errorDetail !== "" ? d.errorDetail : null,
+        // Why a deployment's external wallet declined the run, when it said:
+        // the run's own (`walletRefusal`, run state the save never keeps).
+        walletReason: walletRefusalCarried(d?.walletRefusal)?.reason ?? null,
       }
     }),
   )
@@ -75,6 +79,23 @@ export function NodePolicyOverlay({ nodeId }: { readonly nodeId: string }) {
         {hint.creditsKept === true && (
           <span className="text-[11px] text-amber-200/60">{t("node.policyBlock.creditsKept")}</span>
         )}
+      </div>
+    )
+  }
+
+  // A run a deployment's wallet declined, saying why: the reason on the same
+  // strip, while the session lasts. The card's own red line keeps the sentence
+  // of a decline that said nothing, which is all a save keeps and a reload
+  // shows (the reason is the run's person's alone: never saved, never shared).
+  const walletReasonWords = failed && walletReason ? walletReasonText({ reason: walletReason }) : undefined
+  if (walletReasonWords) {
+    return (
+      <div
+        className="absolute inset-x-1 bottom-1 z-20 rounded-md border border-red-500/40 bg-red-950/85 px-2 py-1 text-[11px] leading-snug text-red-100/90 line-clamp-2 break-words"
+        title={walletReasonWords}
+        data-testid="node-wallet-reason"
+      >
+        {walletReasonWords}
       </div>
     )
   }

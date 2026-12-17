@@ -693,6 +693,37 @@ describe("buildDuplicatedNodeData", () => {
     expect(Object.keys(d).sort()).toEqual(["generatedResults", "label"])
   })
 
+  it("starts without what a deployment's wallet said about the source's run, wherever it sits, and keeps the rest", () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const own = { walletRefusal: { reason: "a field of my own" } }
+    const d = clone("clip-pack", {
+      label: "Clips",
+      walletRefusal: refusal,
+      errorHint: { kind: "credits", code: "external_wallet_denied", ...refusal },
+      __listWalletRefusals: [refusal, null],
+      generatedResults: [
+        { url: "u1", jobId: "j1", failedClips: 2, failedClipsWalletRefusal: refusal, failedClipList: [{ index: 0, walletRefusal: refusal }] },
+        { url: "u2", jobId: "j2", json: own },
+      ],
+    })
+    expect(d).toEqual({
+      label: "Clips",
+      // The hint a decline that said nothing leaves: its kind and code.
+      errorHint: { kind: "credits", code: "external_wallet_denied" },
+      generatedResults: [
+        { url: "u1", jobId: "j1", failedClips: 2, failedClipList: [{ index: 0 }] },
+        { url: "u2", jobId: "j2", json: own },
+      ],
+    })
+  })
+
+  it("copies data that holds no wallet refusal exactly as before: the same values, nested ones by reference", () => {
+    const generatedResults = [{ url: "u", jobId: "j1", failedClips: 1, edl: { cuts: [{ at: 1 }] } }]
+    const d = clone("clip-pack", { label: "Clips", generatedResults })
+    expect(d).toEqual({ label: "Clips", generatedResults })
+    expect(d.generatedResults).toBe(generatedResults)
+  })
+
   it("regenerates sub-workflow port/route ids and router route ids", () => {
     const sub = clone("sub-workflow-input", { routeId: "r1", ports: [{ id: "p1", name: "a", mediaType: "image" }] })
     expect(sub.routeId).not.toBe("r1")

@@ -19,6 +19,7 @@ import { useAppDir } from "@/lib/locale-store"
 import { formatDate } from "@/lib/i18n/format"
 import type { ConnectedApp } from "@/lib/api"
 import { useConnectedApps, useRevokeConnectedAppMutation } from "@/hooks/queries/use-connected-apps-queries"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /** How each kind of grant reads. An MCP client that registered itself chose
  *  its own name, so the row says so — the same caution the consent screen
@@ -50,7 +51,7 @@ export default function ConnectedAppsPage() {
       await revoke.mutateAsync(confirming.authorizationId)
       toast.success(t("connApps.revoked"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("apiErr.revokeConnectedApp"))
+      toast.error(err instanceof Error ? err.message : t("apiErr.revokeConnectedApp"), ...walletOfferToastArgs(err))
     } finally {
       setConfirming(null)
     }

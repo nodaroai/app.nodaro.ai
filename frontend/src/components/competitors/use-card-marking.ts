@@ -5,6 +5,7 @@ import { useCardMarkMutations, useCardMarks } from "@/hooks/queries/use-competit
 import { tx, type MessageKey } from "@/lib/i18n"
 import type { CardMarking } from "./action-card-view"
 import type { MarkHandlers } from "./tried-cards"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * "Did it work?" on the wall: the marks, "I did this" shown at once, linking
@@ -24,7 +25,7 @@ export function useCardMarking(enabled: boolean) {
   const [undoing, setUndoing] = useState<CardAction | null>(null)
   const markByCard = useMemo(() => new Map((data?.actions ?? []).filter((a) => a.onWall).map((a) => [a.cardId, a] as const)), [data])
 
-  const fail = (fallback: MessageKey) => (err: unknown) => toast.error(err instanceof Error ? err.message : tx(fallback))
+  const fail = (fallback: MessageKey) => (err: unknown) => toast.error(err instanceof Error ? err.message : tx(fallback), ...walletOfferToastArgs(err))
   const unmarkLocally = (cardId: string) => setJustMarked((prev) => new Set([...prev].filter((id) => id !== cardId)))
 
   const markCard = (card: ActionCard) => {

@@ -14,6 +14,7 @@ import { StudioAssetMedia } from "../studio-shell/studio-asset-media"
 import type { ObjectStudioState } from "./use-object-studio"
 import type { ObjectAssetItem, ObjectNodeData } from "@/types/nodes"
 import { useCuratedEntries } from "@/lib/picker-ui"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Shared workhorse for the 3 object image-asset tabs — Angles, Materials,
@@ -74,8 +75,9 @@ export function ObjectAssetTab({
   const jobs = useObjectStudioJobs([])
 
   useEffect(() => {
-    jobs.onFailed((jobId) => {
-      toast.error(tx("studio.genFailedId", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("studio.genFailedId", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onFailed])
 
@@ -132,7 +134,7 @@ export function ObjectAssetTab({
       // throw but do NOT toast (apiJson only throws), so without this the
       // "Generating…" card just vanished with no explanation — e.g. out of
       // credits, or a rejected variant. Mirrors the location precedent.
-      toast.error(e instanceof Error ? e.message : tx("studio.genFailedTryAgain"))
+      toast.error(e instanceof Error ? e.message : tx("studio.genFailedTryAgain"), ...walletOfferToastArgs(e))
     }
   }
 

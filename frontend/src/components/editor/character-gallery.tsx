@@ -13,6 +13,7 @@ import { useAuth } from "@/hooks/use-auth"
 import { useCharacters, useArchivedCharacters } from "@/hooks/queries/use-assets-queries"
 import { useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const CharacterPageModal = lazy(() => import("./character-page-modal").then((m) => ({ default: m.CharacterPageModal })))
 
@@ -148,7 +149,7 @@ export function CharacterGalleryButton() {
       toast.success(tx("entity.archivedName", { name: archiveTarget.character.name }))
       setArchiveTarget(null)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : tx("entity.archiveCharacterFailed"))
+      toast.error(e instanceof Error ? e.message : tx("entity.archiveCharacterFailed"), ...walletOfferToastArgs(e))
     } finally {
       setArchiving(false)
     }
@@ -166,7 +167,7 @@ export function CharacterGalleryButton() {
             : tx("entity.restoredName", { name: result.name }),
         )
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : tx("entity.restoreCharacterFailed"))
+        toast.error(err instanceof Error ? err.message : tx("entity.restoreCharacterFailed"), ...walletOfferToastArgs(err))
       }
     },
     [invalidateLists],

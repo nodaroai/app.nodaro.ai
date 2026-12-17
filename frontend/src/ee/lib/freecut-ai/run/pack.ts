@@ -76,6 +76,9 @@ interface NodeStateLike {
   readonly status?: string
   readonly output?: { readonly json?: unknown }
   readonly error?: string
+  /** A node a deployment's wallet declined: its code, and what the wallet said. */
+  readonly errorCode?: string
+  readonly walletRefusal?: unknown
 }
 
 /** A tool's plan, read from its run as soon as the plan step is done; its job's own output when the run cannot be read. */
@@ -87,7 +90,7 @@ async function planOf(ctx: RunContext, run: ToolRun, made: PackMade): Promise<un
         const execution = await getWorkflowExecution(run.executionId)
         const state = execution.nodeStates?.[PLAN_NODE[made]] as NodeStateLike | undefined
         if (state?.status === "completed" && state.output?.json !== undefined) return planFrom(state.output.json)
-        if (state?.status === "failed") throw new JobFailed(state.error ?? "failed")
+        if (state?.status === "failed") throw new JobFailed(state.error ?? "failed", undefined, { errorCode: state.errorCode, walletRefusal: state.walletRefusal })
         if (ENDED.has(execution.status)) throw new JobFailed(execution.status)
         if (execution.status === "completed") break
       } catch (error) {

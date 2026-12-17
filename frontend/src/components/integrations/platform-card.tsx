@@ -20,6 +20,7 @@ import { describeProvider } from "./platform-meta"
 import { TelegramConnectDialog, FieldsConnectDialog } from "./connect-dialogs"
 import { classifySocialConnectMessage } from "./social-connect-message"
 import { runtimeCallbackOrigin } from "@/lib/runtime-config"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
 
 /**
  * One connectable network. Everything about it comes from the registry entry,
@@ -46,7 +47,7 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
   const [fieldsOpen, setFieldsOpen] = useState(false)
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
   const [dialogBusy, setDialogBusy] = useState(false)
-  const [dialogError, setDialogError] = useState<string | null>(null)
+  const [dialogError, setDialogError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   const openFieldsDialog = useCallback(() => {
     const defaults: Record<string, string> = {}
@@ -163,11 +164,11 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
       setBotToken("")
       onConnectionChange()
     } catch (err) {
-      setDialogError(err instanceof Error ? err.message : t("integ.failedConnectBot"))
+      setDialogError(withWalletNote(err, err instanceof Error ? err.message : t("integ.failedConnectBot")))
     } finally {
       setDialogBusy(false)
     }
-  }, [botToken, onConnectionChange, t])
+  }, [botToken, onConnectionChange, t, withWalletNote])
 
   const handleFieldsConnect = useCallback(async () => {
     setDialogError(null)
@@ -184,11 +185,11 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
       setFieldsOpen(false)
       onConnectionChange()
     } catch (err) {
-      setDialogError(err instanceof Error ? err.message : t("integ.connectionFailed"))
+      setDialogError(withWalletNote(err, err instanceof Error ? err.message : t("integ.connectionFailed")))
     } finally {
       setDialogBusy(false)
     }
-  }, [provider.id, provider.label, fieldValues, onConnectionChange, t])
+  }, [provider.id, provider.label, fieldValues, onConnectionChange, t, withWalletNote])
 
   const isConnected = connections.length > 0
 
@@ -290,6 +291,7 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
         onTokenChange={setBotToken}
         busy={dialogBusy}
         error={dialogError}
+        walletRefusal={walletRefusalFor(dialogError)}
         onConnect={handleTelegramConnect}
       />
 
@@ -304,6 +306,7 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
         onValuesChange={setFieldValues}
         busy={dialogBusy}
         error={dialogError}
+        walletRefusal={walletRefusalFor(dialogError)}
         onConnect={handleFieldsConnect}
       />
     </div>

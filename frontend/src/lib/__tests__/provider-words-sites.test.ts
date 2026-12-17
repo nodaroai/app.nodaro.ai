@@ -84,9 +84,6 @@ const SENTENCE_ELSEWHERE: Record<string, { readonly reads: number; readonly reje
 const WORDS_NOT_SHOWN_YET: Record<string, { readonly reads: number; readonly rejections: number }> = {
   "components/editor/character-page-modal.tsx": { reads: 3, rejections: 3 },
   "components/editor/object-page-modal.tsx": { reads: 3, rejections: 3 },
-  "components/editor/character-studio/use-character-studio-jobs.ts": { reads: 1, rejections: 1 },
-  "components/editor/reference-sheet/poll-sheet-job.ts": { reads: 1, rejections: 1 },
-  "components/editor/reference-sheet/sheet-tab-adapter.ts": { reads: 1, rejections: 1 },
   "components/editor/workflow-editor/scene-story-handlers.ts": { reads: 1, rejections: 1 },
   "routes/video-director-page.tsx": { reads: 1, rejections: 0 },
 }

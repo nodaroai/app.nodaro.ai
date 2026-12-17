@@ -16,7 +16,7 @@ import { useImageOverlayAddLayer } from "@/hooks/use-image-overlay-add-layer"
 import { useImageOverlayLayers } from "@/hooks/use-image-overlay-layers"
 import { ImageOverlayPreview } from "./image-overlay-preview"
 import { QrLayerPreview, ShapeGlyph } from "./image-overlay-kinds"
-import { OverlayLayerEditor } from "@/components/editor/config-panels/image-overlay-layer-editor"
+import { OverlayLayerEditor, type LayerSuggestion } from "@/components/editor/config-panels/image-overlay-layer-editor"
 import { overlayRenderOrder } from "@/lib/image-overlay-geometry"
 import { qrLinkLabel, textLayerLabel } from "@/lib/image-overlay-labels"
 import { overlayFontFamily } from "@/lib/overlay-fonts"
@@ -75,6 +75,7 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const upstream = useImageOverlayUpstream(nodeId)
   const [selected, setSelected] = useState<number | null>(initialSelected === undefined ? 0 : initialSelected)
+  const [suggestions, setSuggestions] = useState<Readonly<Record<number, LayerSuggestion>>>({})
   /** Layers hidden while editing (the eye on a row): a working aid only, never saved and never applied to the run. */
   const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set())
   const toggleHidden = (i: number) => setHidden((h) => { const next = new Set(h); if (next.has(i)) next.delete(i); else next.add(i); return next })
@@ -284,6 +285,10 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
             {selected !== null ? (
               <OverlayLayerEditor
                 index={selected}
+                // Each layer's placement suggestion is held here, by layer: a run and its note stay with
+                // the layer that started them, and its button stays busy, across a switch.
+                suggestion={suggestions[selected]}
+                onSuggestion={(at, next) => setSuggestions((prev) => ({ ...prev, [at]: next }))}
                 layer={filled[selected] ?? DEFAULT_OVERLAY_LAYER}
                 connected={(filled[selected]?.kind ?? "image") !== "image" || !!upstream.layers[selected]}
                 base={upstream.baseSize}

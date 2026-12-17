@@ -20,6 +20,7 @@ import { createClient } from "@/lib/supabase"
 import { PricingEmbed } from "./pricing-embed"
 import { checkoutPriceIdOf, chooseFigures, figuresFromPlans, figuresFromPricingPage, type PricingFigures } from "./pricing-figures"
 import { PricingSections } from "./pricing-sections"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Theme-aware pricing page, ported 1:1 from the designer's Pricing mocks
@@ -203,7 +204,7 @@ function PricingPlans({
     try {
       await startLoadCheckout(amountUsd)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("pricing.failedOpenCheckout"))
+      toast.error(err instanceof Error ? err.message : t("pricing.failedOpenCheckout"), ...walletOfferToastArgs(err))
       setLoadingTopup(false)
     }
   }
@@ -280,7 +281,7 @@ function PricingPlans({
         return
       }
       const message = err instanceof Error ? err.message : t("pricing.somethingWentWrong")
-      toast.error(message)
+      toast.error(message, ...walletOfferToastArgs(err))
     } finally {
       setLoadingTier(null)
     }

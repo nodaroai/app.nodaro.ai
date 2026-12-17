@@ -13,7 +13,8 @@
  * outlives the turn that proposed it by design.
  */
 import { useEffect, useMemo } from "react"
-import { executionErrorText } from "@/lib/execution-error-text"
+import { runFailureText } from "@/lib/execution-error-text"
+import { walletRefusalOfStates } from "@/lib/wallet-refusal-copy"
 import { useQuery } from "@tanstack/react-query"
 import { getWorkflowExecution } from "@/lib/api"
 import { executionStatusRefetchInterval } from "@/components/editor/execution-status-bar"
@@ -186,7 +187,8 @@ export function CopilotRunSection({ userId, nodeCount, onStopRun }: CopilotRunSe
       <RunFailedCard
         credits={execution?.totalCreditsUsed ?? 0}
         failedStep={execution?.completedNodes != null ? execution.completedNodes + 1 : null}
-        message={executionErrorText(execution?.errorMessage)}
+        message={runFailureText(execution?.errorMessage, execution?.nodeStates)}
+        walletRefusal={walletRefusalOfStates(execution?.nodeStates)}
         onFix={askForFix}
         disabled={streaming}
       />

@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { publishToCommunity } from "@/lib/api"
 import { tx, useT, type MessageKey } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface PublishDialogProps {
   entityType: "character" | "location" | "object" | "creature"
@@ -96,7 +97,7 @@ export function PublishDialog({
       })
       onOpenChange(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("pubDialog.publishFailed"))
+      toast.error(err instanceof Error ? err.message : tx("pubDialog.publishFailed"), ...walletOfferToastArgs(err))
     } finally {
       setSubmitting(false)
     }

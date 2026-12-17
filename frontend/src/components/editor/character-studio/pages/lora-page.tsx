@@ -41,6 +41,7 @@ import type { StudioPageProps } from "../../studio-shell/types"
 import type { CharacterStudioState } from "../use-character-studio"
 import type { CharacterStudioJobs } from "../use-character-studio-jobs"
 import { formatDate, formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const POLL_INTERVAL_MS = 8000
 const MIN_PHOTOS = 4
@@ -206,7 +207,7 @@ export function LoraPage({ state }: StudioPageProps<CharacterStudioState, Charac
       // this nothing would poll the just-queued training to completion.
       setPollNonce((n) => n + 1)
     } catch (err) {
-      toast.error((err as Error).message)
+      toast.error((err as Error).message, ...walletOfferToastArgs(err))
     } finally {
       setBusy(false)
     }
@@ -242,7 +243,7 @@ export function LoraPage({ state }: StudioPageProps<CharacterStudioState, Charac
         loraTriggerWord: null,
       })
     } catch (err) {
-      toast.error((err as Error).message)
+      toast.error((err as Error).message, ...walletOfferToastArgs(err))
     } finally {
       setBusy(false)
     }

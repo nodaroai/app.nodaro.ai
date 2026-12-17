@@ -83,6 +83,7 @@ import {
   warnUnderMinRows,
   type BalanceCheckRun,
 } from "./run-handlers"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 
 export type RenderRunKind = "final" | "proxy"
 
@@ -351,8 +352,10 @@ export async function handleRenderFinal(
       // The run did not start (the plain re-send after a refused continuation
       // included): nothing ran, so nothing this click cleared stays cleared.
       giveUp()
+      const failureText = err instanceof Error ? err.message : tx("run.unknownError")
       toast.error(tx("run.failedToStartExecution"), {
-        description: err instanceof Error ? err.message : tx("run.unknownError"),
+        description: failureText,
+        ...walletOfferToastOptions(err, failureText),
       })
     }
   } finally {

@@ -18,6 +18,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { BillingContext } from "../../lib/billing-context.js"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import {
   ownedAssetUrlsById,
   sceneNodeDataAssetIds,
@@ -60,6 +61,8 @@ export class BranchPipelineError extends Error {
   constructor(
     public readonly code: string,
     message: string,
+    /** `external_wallet_denied`: what the deployment's wallet said (its reason and offer), when it did. */
+    public readonly walletRefusal?: ExternalWalletRefusal,
   ) {
     super(message)
     this.name = "BranchPipelineError"
@@ -246,6 +249,7 @@ export async function branchPipeline(
       reservation.reason === "insufficient_credits"
         ? "Not enough credits to branch this pipeline"
         : `Credit reservation failed: ${reservation.reason}`,
+      reservation.walletRefusal,
     )
   }
 

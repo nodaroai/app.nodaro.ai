@@ -70,7 +70,8 @@ import { AppToaster } from "@/components/app-toaster"
 import { AccessBlockedScreen } from "@/components/access-blocked-screen"
 import { AccessibilityMenuRoot } from "@/components/accessibility/accessibility-menu-root"
 import { applySavedPreferences } from "@/lib/accessibility-preferences"
-import { queryClient } from "@/lib/query-client"
+import { queryClient, registerWalletOfferToastArgs } from "@/lib/query-client"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { router } from "./router"
 
 const ReactQueryDevtools = lazy(() =>
@@ -80,6 +81,8 @@ const ReactQueryDevtools = lazy(() =>
 )
 
 void bootstrapCatalogs()
+// The query client's own failure toast tells a deployment wallet's reason and offer, like every other.
+registerWalletOfferToastArgs(walletOfferToastArgs)
 importLegacyStorage()
 // A 401 to a plain fetch that carried the session's token is confirmed with the auth server (lib/session-auth.ts).
 installRefusedSessionCheck()

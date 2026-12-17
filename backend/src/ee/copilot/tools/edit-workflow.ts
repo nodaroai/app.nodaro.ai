@@ -18,6 +18,7 @@ import {
 } from "@nodaro/shared/nodes"
 import {
   isExecutionDataKey,
+  nodeDataWithoutWalletRefusals,
   SCHEDULE_TRIGGER_NODE_TYPE,
   TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE,
   stripTransientRuntimeData,
@@ -430,10 +431,14 @@ function prepare(
   // So: an execution value that deep-equals what is already stored is the
   // user's own and survives; one the model INTRODUCED or CHANGED is stripped.
   // The forgery it guards against is by definition a value that differs.
+  // The stored side is read as a save keeps it — what a deployment's wallet
+  // said taken out, as the strip just took it out of the upsert — so a
+  // refusal stored with a result never makes that result look changed.
   const stripped = stripTransientRuntimeData(upserts).map((node) => {
     const data = node.data as Record<string, unknown> | undefined
     if (!data) return node
     const storedData = existingById.get(node.id)?.data as Record<string, unknown> | undefined
+    const storedResults = storedData ? nodeDataWithoutWalletRefusals(storedData) : undefined
     // A trigger's person-set values are compared with the stored node only
     // when it was the SAME type: re-typing a node is a new trigger, so values
     // planted on it under another type earlier never pass as "stored".
@@ -444,7 +449,7 @@ function prepare(
         cleaned[key] = value
         continue
       }
-      if (storedData && JSON.stringify(storedData[key]) === JSON.stringify(value)) cleaned[key] = value
+      if (storedResults && JSON.stringify(storedResults[key]) === JSON.stringify(value)) cleaned[key] = value
     }
     // A Schedule Trigger's switch (`active`) is the PERSON'S: a schedule never
     // runs from a save alone, and an edit is a save. The stored switch rides

@@ -56,7 +56,9 @@ import {
   ugcCreatorCheckPasses,
   type UgcCreatorRoundResult,
 } from "@nodaro/render-rules"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { DrainAbortError } from "../../lib/worker-drain.js"
+import { walletRefusalOfReply } from "../../lib/reserve-errors.js"
 import { withChargedCredits } from "./failed-node-output.js"
 import type { ExecuteNodeResult } from "./node-executor.js"
 import type { NodeOutput, OrchestratorContext, ResolvedInputs, SimpleNode } from "./types.js"
@@ -221,6 +223,12 @@ function shortfallOf(text: unknown): { required: number; balance: number } | und
   return typeof required === "number" && typeof balance === "number" ? { required, balance } : undefined
 }
 
+/** A 402's deployment-wallet decline (`external_wallet_denied`) with its reason and offer, when its body names them. */
+function walletRefusalOfReplyBody(text: unknown): ExternalWalletRefusal | undefined {
+  const body = typeof text === "string" ? asObject(parseJson(text)) : undefined
+  return walletRefusalOfReply(body?.error)
+}
+
 /** A child route's refusal: its sentence, with its status, code and body riding along for the round. */
 function childRefusal(status: number, text: string): Error {
   return Object.assign(new Error(ugcFailure(status, text)), { status, code: routeCodeOf(text), body: text })
@@ -260,9 +268,12 @@ function spendStop(refusal: unknown, candidates: readonly UgcCreatorCandidate[] 
     ...(candidates.length > 0 ? { ugcCandidates: candidates } : {}),
     ...(shortfall ? { ugcShortfall: shortfall } : {}),
   }
+  const walletRefusal = walletRefusalOfReplyBody(r.body)
   return Object.assign(new Error(typeof r.message === "string" ? r.message : "Insufficient credits"), {
     errorCode: typeof r.code === "string" ? r.code : "insufficient_credits",
     ...(Object.keys(output).length > 0 ? { output } : {}),
+    // A deployment wallet's decline names its reason and offer: the node state carries them.
+    ...(walletRefusal ? { walletRefusal } : {}),
   })
 }
 

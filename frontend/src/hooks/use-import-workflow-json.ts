@@ -14,6 +14,7 @@ import {
   readFileAsText,
   toWorkflowExportPayload,
 } from "@/lib/workflow-import"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Import a workflow JSON file from the home screen: parse it, land it in the
@@ -107,6 +108,7 @@ export function useImportWorkflowJson(): {
           err instanceof SyntaxError || /Missing (nodes|edges) array/.test(message)
             ? t("editor.invalidFile", { error: message })
             : t("editor.importFailed", { error: message }),
+          ...walletOfferToastArgs(err),
         )
       } finally {
         // Unlike the create path this always clears: the import can fail after

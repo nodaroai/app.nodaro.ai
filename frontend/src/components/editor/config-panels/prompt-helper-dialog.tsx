@@ -33,6 +33,8 @@ import { useT, tx } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 interface PromptHelperDialogProps {
   readonly open: boolean
@@ -164,7 +166,8 @@ export function PromptHelperDialog({
     return (localStorage.getItem("prompt-wizard-reasoning-effort") as LlmReasoningEffort | null) || undefined
   })
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState("")
+  // A call a deployment's wallet declined keeps today's words; its reason and step show beside them.
 
   // Target selector state (only for text-prompt nodes)
   const hasTargetSelector = !!downstreamTargets
@@ -273,7 +276,7 @@ export function PromptHelperDialog({
       setCustomTexts({})
       setPhase("review")
     } catch (err) {
-      setError(err instanceof Error ? err.message : tx("cfgext.phdAnalysisFailed"))
+      setError(withWalletNote(err, err instanceof Error ? err.message : tx("cfgext.phdAnalysisFailed")))
     } finally {
       setLoading(false)
     }
@@ -320,7 +323,7 @@ export function PromptHelperDialog({
       setRecommendedModel(result.recommendedModel ?? null)
       setPhase("result")
     } catch (err) {
-      setError(err instanceof Error ? err.message : tx("cfgext.phdGenerationFailed"))
+      setError(withWalletNote(err, err instanceof Error ? err.message : tx("cfgext.phdGenerationFailed")))
     } finally {
       setLoading(false)
     }
@@ -717,6 +720,7 @@ export function PromptHelperDialog({
           {error && (
             <p className="text-xs text-destructive">{error}</p>
           )}
+          <WalletRefusalNote refusal={walletRefusalFor(error)} />
         </div>
 
         <div className="shrink-0 px-6 py-3 border-t bg-background">

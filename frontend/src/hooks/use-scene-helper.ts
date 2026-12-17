@@ -2,6 +2,8 @@ import { useState, useCallback } from "react"
 import type { SceneHelperName } from "@nodaro/shared/pipeline"
 import type { SceneHelperBody, SceneHelperResult } from "@/lib/pipelines-api"
 import { pipelinesApi } from "@/lib/pipelines-api"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 
 /**
  * §6.11 Scene-Context helper state machine.
@@ -34,7 +36,13 @@ export type SceneHelperState =
   | { status: "idle" }
   | { status: "loading"; name: SceneHelperName }
   | SceneHelperReadyState
-  | { status: "error"; name: SceneHelperName; message: string }
+  | {
+      status: "error"
+      name: SceneHelperName
+      message: string
+      /** A deployment's external wallet declined the helper's credits: what it said (its offer goes in the modal). */
+      walletRefusal?: ExternalWalletRefusal
+    }
 
 export function useSceneHelper(
   pipelineId: string | undefined,
@@ -59,10 +67,13 @@ export function useSceneHelper(
         // every consumer.
         setState({ status: "ready", name, result } as SceneHelperReadyState)
       } catch (err) {
+        // A deployment's external wallet that declined: the message reads as before, its reason and step go beside it.
+        const walletRefusal = walletRefusalOf(err)
         setState({
           status: "error",
           name,
           message: err instanceof Error ? err.message : "unknown error",
+          ...(walletRefusal ? { walletRefusal } : {}),
         })
       }
     },

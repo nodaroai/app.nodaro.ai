@@ -19,6 +19,7 @@ import { usecaseCameraNoteLines } from "@/lib/use-case-cameras-note"
 import { cn } from "@/lib/utils"
 import { usecaseTakeMedium } from "@/lib/use-case-run-result"
 import { usecaseRenderFinalOffered } from "@/components/editor/workflow-editor/use-case-render-final-set"
+import { walletReasonText, walletRefusalCarried } from "@/lib/wallet-refusal-copy"
 import type { ClipPackData } from "./types"
 
 /**
@@ -62,6 +63,8 @@ function ClipPackNodeComponent({ id, data, selected }: NodeProps) {
   const clips = usecaseRunRowsOnShow(results, activeResult, clipPackRowKey)
   // What the run of the take on show could not deliver — that take's own, never a later run's.
   const failedClips = typeof activeResult?.failedClips === "number" && activeResult.failedClips > 0 ? activeResult.failedClips : 0
+  // …and why, when a deployment's wallet kept a clip from being rendered and said so.
+  const failedClipsReason = failedClips > 0 ? walletReasonText(walletRefusalCarried(activeResult?.failedClipsWalletRefusal)) : undefined
   const uncaptioned = clips.some((c) => c.row.captionsFailed === true)
   // What the last multicam run's cameras report says to look at (a speaker with no clear camera, a weak sync).
   const cameraNote = hasResult ? usecaseCameraNoteLines(nodeData.useCaseCameras, t) : []
@@ -152,6 +155,7 @@ function ClipPackNodeComponent({ id, data, selected }: NodeProps) {
           {failedClips > 0 && (
             <p className="text-[11px] text-amber-500">{failedClips === 1 ? t("node.clipPackFailedOne") : t("node.clipPackFailedMany", { count: failedClips })}</p>
           )}
+          {failedClipsReason && <p className="text-[11px] text-amber-500" data-testid="clip-pack-wallet-reason">{failedClipsReason}</p>}
           {uncaptioned && <p className="text-[11px] text-amber-500">{t("node.clipPackCaptionsFailed")}</p>}
         </>
       }

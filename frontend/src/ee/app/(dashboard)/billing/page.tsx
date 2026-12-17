@@ -33,6 +33,7 @@ import { useT, tx } from "@/lib/i18n"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { formatDate } from "@/lib/i18n/format"
 import { whenActivated } from "@/lib/prerender"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * MiniApp earnings — preserved from the previous billing page (self-hides
@@ -155,7 +156,7 @@ export default function BillingPage() {
         toast.error(t("billing.portalUnavailable"))
       }
     } catch (err) {
-      toast.error(purchaseFailureMessage(err, t("billing.portalFailed")))
+      toast.error(purchaseFailureMessage(err, t("billing.portalFailed")), ...walletOfferToastArgs(err))
     }
   }
 

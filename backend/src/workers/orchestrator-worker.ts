@@ -41,6 +41,7 @@ import { executionEvents, type ExecutionEvent } from "../lib/execution-events.js
 import { supabase } from "../lib/supabase.js"
 import { readableFailureText, stackHeadOf } from "../lib/network-errors.js"
 import { isUserBlocked } from "../lib/access-blocks.js"
+import { carriedWalletRefusal } from "../lib/reserve-errors.js"
 import { payloadBillingContext, type BillingContext } from "../lib/billing-context.js"
 import { monetizationRpcArgs } from "../services/workflow-engine/monetization-args.js"
 import { reconcileNodeStatesFromJobs } from "../lib/reconcile/node-states.js"
@@ -2223,6 +2224,8 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
           // state (attached at the node-executor throw site) — text stays
           // display-only.
           const errorCode = (result.reason as { errorCode?: string } | null)?.errorCode
+          // …and, beside it, a deployment wallet's reason and offer (read again by the shared rules).
+          const walletRefusal = carriedWalletRefusal(result.reason)
           // PR9: a worker safety-block verdict rides the same way (attached
           // at pollJobToCompletion's throw site, node-executor.ts).
           const errorHint = (result.reason as { errorHint?: NodeExecutionState["errorHint"] } | null)?.errorHint
@@ -2251,6 +2254,7 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
             nodeType: node.type,
             error,
             ...(errorCode ? { errorCode } : {}),
+            ...(walletRefusal ? { walletRefusal } : {}),
             ...(errorHint ? { errorHint } : {}),
             ...(typeof errorDetail === "string" && errorDetail !== "" ? { errorDetail } : {}),
             ...(output ? { output } : {}),

@@ -10,7 +10,7 @@ import {
   type UiStringManifest,
   type UiStringProduct,
 } from "@nodaro/shared/runtime-config"
-import { canonicalLocaleId } from "./surface-profile-client-keys.js"
+import { canonicalLocaleId } from "./surface-locale-id.js"
 
 /**
  * The deployment's UI-string overrides (`strings` in the surface profile),

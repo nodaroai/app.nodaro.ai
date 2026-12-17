@@ -12,7 +12,7 @@ import { coveredMarkOf } from "../../lib/covered-step.js"
 import { agentRunMarkOf, type EditorAgentRun } from "../../lib/editor-agent-run.js"
 import { insertAppReport } from "../../lib/app-reports.js"
 import { isBillingContext, isDeploymentBillingContext, type BillingContext } from "../../lib/billing-context.js"
-import { mapReserveError } from "../../lib/reserve-errors.js"
+import { mapReserveError, walletRefusalFields } from "../../lib/reserve-errors.js"
 import { holdShortfallMessage } from "../../lib/stated-credit-messages.js"
 import { deniedModelRejectionMessage, isModelDenied } from "../../lib/surface-deny.js"
 import { isModelSwitchedOff } from "../../lib/model-switch.js"
@@ -33,7 +33,7 @@ export { llmHoldForCalls } from "./llm-billing-impl.js"
 const TABLE = "llm_side_holds"
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-function refusal(code: LlmSideHoldRefusal["code"], message: string, extra: { required?: number; balance?: number } = {}): LlmSideHoldRefusal {
+function refusal(code: LlmSideHoldRefusal["code"], message: string, extra: Pick<LlmSideHoldRefusal, "required" | "balance" | "reason" | "offer" | "actionUrl"> = {}): LlmSideHoldRefusal {
   return { ok: false, code, message, ...extra }
 }
 
@@ -206,7 +206,8 @@ export async function reserveLlmSideHoldImpl(args: LlmSideHoldReserveArgs): Prom
     }
     if (detail.includes("SIDE_HOLD_CONFLICT:")) return refusal("conflict", "The hold conflicts with the job or an earlier hold")
     const mapped = mapReserveError(err)
-    if (mapped) return refusal(mapped.code, mapped.message)
+    // A deployment wallet's reason and offer ride beside the code.
+    if (mapped) return refusal(mapped.code, mapped.message, walletRefusalFields(mapped.walletRefusal))
     if (/insufficient/i.test(detail)) return refusal("insufficient_credits", holdShortfallMessage(holdCredits), { required: holdCredits })
     console.error(`[llm-side-hold] job ${args.jobId}: the side-hold reservation failed (a hold it may have made is released by the side-hold sweep): ${detail}`)
     return refusal("reservation_failed", "Failed to reserve credits")

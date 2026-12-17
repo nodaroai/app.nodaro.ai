@@ -1,4 +1,6 @@
 import { isWorldId, type SurfaceWorlds, type WorldId } from "./worlds.js"
+import { isToolAppId } from "./tool-app-id.js"
+import { toolAppClipsOf, toolAppWordsOf, type SurfaceToolAppWords } from "./tool-app-words.js"
 
 /**
  * The deployment runtime config — the object a Nodaro platform container
@@ -107,10 +109,7 @@ export const MAX_TOOL_APP_PICTURES = 200
 /** How many mini apps `toolApps.apps` may name, and how many `toolApps.examples` may give examples for. */
 export const MAX_TOOL_APPS = 200
 
-/** A mini app's id, as the tools app addresses it below `/apps` (`image-upscale`). */
-export function isToolAppId(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value)
-}
+export { isToolAppId }
 
 /** How many examples `toolApps.examples` may give one mini app, and the longest an example's ask, title and text may be. */
 export const MAX_APP_EXAMPLES = 6
@@ -215,8 +214,13 @@ export interface RuntimeSurface {
    * viewer may run it), and `[]` offers none; absent, every app the viewer
    * may run. The editor's own header lists apps only from this list.
    * `examples` gives the deployment's own before-and-after examples for an
-   * app, by app id, which the app's page shows; `{}` = none. No effect where
-   * the header is not white-label.
+   * app, by app id, which the app's page shows; `{}` = none. `words` gives
+   * the deployment's own words for an app (`SurfaceAppWords`: any of its
+   * name, tagline, use and get), by interface-language id, then app id,
+   * which replace the platform's wherever the app is named; `{}` = none.
+   * `clips` gives a short clip for a tile of the apps-first menus, by the
+   * keys `pictures` uses, played over the tile's picture; `{}` = none. No
+   * effect where the header is not white-label.
    */
   readonly toolApps: {
     readonly menus: boolean
@@ -224,6 +228,8 @@ export interface RuntimeSurface {
     readonly pictures: Readonly<Record<string, string>>
     readonly apps?: readonly string[]
     readonly examples: Readonly<Record<string, readonly SurfaceAppExample[]>>
+    readonly words: SurfaceToolAppWords
+    readonly clips: Readonly<Record<string, string>>
   }
   /**
    * The deployment's own welcome samples, by world: what a white-label
@@ -574,6 +580,8 @@ function toolAppsOf(value: unknown): RuntimeSurface["toolApps"] {
     pictures: toolAppPicturesOf(given.pictures),
     ...optional("apps", toolAppIdsOf(given.apps)),
     examples: toolAppExamplesOf(given.examples),
+    words: toolAppWordsOf(given.words),
+    clips: toolAppClipsOf(given.clips),
   }
 }
 

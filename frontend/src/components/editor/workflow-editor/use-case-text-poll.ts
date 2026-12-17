@@ -114,6 +114,7 @@ export function pollUseCaseTextJob(jobId: string, nodeId: string, ctx: PollCtx, 
         if (job.status === "completed") return finish(() => resolve({ kind: "completed", output: (job.output_data as Record<string, unknown> | null) ?? {} }))
         if (job.status === "cancelled") return finish(() => resolve({ kind: "cancelled" }))
         if (job.status === "failed") {
+          // A step a deployment's wallet declined: the error carries the job's hint (its reason and offer, told beside the message).
           const message = job.error_message || tx("run.unknownError")
           return finish(() => reject(failedJobError(message, job)))
         }

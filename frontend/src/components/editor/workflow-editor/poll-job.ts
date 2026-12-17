@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { guardedToast } from "./toast-hold";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { getJobStatusLean, getExecutionEstimate, cancelJob } from "@/lib/api";
 import { estimateModelKey } from "@/lib/execution-estimate-key";
@@ -39,6 +39,7 @@ import {
   type ExecutionContext,
 } from "./types";
 import { creditsShortfallOf } from "./credits-shortfall";
+import { walletOfferToastArgs, walletOfferToastOptions, walletRefusalOf, walletRefusalOfJobHint } from "@/lib/wallet-refusal-copy";
 import { updateQueueInfoIfChanged } from "./node-queue-info";
 import { QueuedPollClock } from "@/lib/queued-poll-clock";
 
@@ -153,19 +154,8 @@ export async function pollJobOutputWithEnd(
   throw new Error("The scrape did not finish in time");
 }
 
-/** When true, toast notifications are suppressed (used during list fan-out). */
-let _suppressToasts = false;
-export function setSuppressToasts(suppress: boolean): void {
-  _suppressToasts = suppress;
-}
-
-/** Toast wrapper that respects the suppression flag. Use instead of raw `toast.*` in execution handlers. */
-export const guardedToast = {
-  info: (...args: Parameters<typeof toast.info>) => { if (!_suppressToasts) toast.info(...args); },
-  success: (...args: Parameters<typeof toast.success>) => { if (!_suppressToasts) toast.success(...args); },
-  error: (...args: Parameters<typeof toast.error>) => { if (!_suppressToasts) toast.error(...args); },
-  warning: (...args: Parameters<typeof toast.warning>) => { if (!_suppressToasts) toast.warning(...args); },
-};
+/** The run's toast hold (a list run's items toast nothing until it ends): defined in a leaf, toast-hold.ts. */
+export { guardedToast, setSuppressToasts } from "./toast-hold";
 
 export type OutputKey = "generatedVideoUrl" | "generatedAudioUrl" | "generatedImageUrl";
 
@@ -236,6 +226,8 @@ export const RUN_START_RESET = {
   __runSkipReason: undefined,
   // Nor the previous run's place in line.
   queueInfo: undefined,
+  // Nor what a deployment's wallet said when it declined the previous run.
+  walletRefusal: undefined,
 } as const;
 
 export function pollJobToCompletion(
@@ -451,10 +443,14 @@ export function pollJobWithNodeUpdate(
   /**
    * A failed job, read by the poll or by its last check after the status went quiet: the node
    * shows its sentence, its classified hint and the provider's words, and the run ends with an
-   * error that carries them (`failedJobError`).
+   * error that carries them (`failedJobError`). A step a deployment's wallet declined saying
+   * why (the job's credits hint) keeps the job's own sentence, as every decline does: the reason
+   * is said while the session lasts, on the node (`walletRefusal`, run state never saved) and in
+   * the toast, which offers the wallet's next step. Any other failure reads as before.
    */
   const landFailedJob = (job: Awaited<ReturnType<typeof getJobStatusLean>>, reject: (err: Error) => void) => {
     const errMsg = job.error_message ?? "Unknown error";
+    const walletRefusal = walletRefusalOfJobHint(job.error_hint);
     updateNodeData(nodeId, {
       executionStatus: "failed",
       errorMessage: errMsg,
@@ -473,8 +469,9 @@ export function pollJobWithNodeUpdate(
       jobAwaitingReview: undefined,
       // A failure read after the status went quiet: the reconnecting badge goes with it.
       jobConnectionLost: undefined,
+      ...(walletRefusal ? { walletRefusal } : {}),
     });
-    guardedToast.error(tx("nodeRun.failed", { label: localizeJobLabel(label) }), { description: errMsg });
+    guardedToast.error(tx("nodeRun.failed", { label: localizeJobLabel(label) }), { description: errMsg, ...walletOfferToastOptions({ errorHint: job.error_hint }, errMsg) });
     reject(failedJobError(errMsg, job));
   };
 
@@ -653,6 +650,9 @@ export function pollJobWithNodeUpdate(
         // subscription ask leave the node as they always did.
         const takenByDialog = checkStorageError(err, ctx);
         const creditsRefusal = takenByDialog && creditsShortfallOf(err) !== null;
+        // A deployment's wallet that said why it declined: the node says it while the session
+        // lasts (`walletRefusal`, never saved), and is otherwise left as every decline leaves it.
+        const walletRefusal = walletRefusalOf(err);
         updateNodeData(nodeId, {
           executionStatus: "failed",
           currentJobId: undefined,
@@ -670,14 +670,15 @@ export function pollJobWithNodeUpdate(
             : isWarning
               ? { errorMessage: msg, errorCode: code }
               : {}),
+          ...(walletRefusal ? { walletRefusal } : {}),
         });
         if (!takenByDialog) {
           if (isPolicyBlock) {
             guardedToast.warning(tx("run.jobBlocked", { label: localizeJobLabel(label) }));
           } else if (isWarning) {
-            guardedToast.warning(msg);
+            guardedToast.warning(msg, ...walletOfferToastArgs(err));
           } else {
-            guardedToast.error(tx("nodeRun.failedToStart", { label: localizeJobLabel(label) }), { description: msg });
+            guardedToast.error(tx("nodeRun.failedToStart", { label: localizeJobLabel(label) }), { description: msg, ...walletOfferToastOptions(err, msg) });
           }
         }
         reject(err);
@@ -780,6 +781,8 @@ export function pollImageRefineToNode(
             if (job.status === "failed") {
               clearInterval(poll);
               const errMsg = job.error_message ?? "Unknown error";
+              // A step a deployment's wallet declined saying why: said while the session lasts (landFailedJob's rule).
+              const walletRefusal = walletRefusalOfJobHint(job.error_hint);
               updateNodeData(nodeId, {
                 executionStatus: "failed",
                 errorMessage: errMsg,
@@ -793,8 +796,9 @@ export function pollImageRefineToNode(
                 // A REJECTED hold is pending_review -> failed: the amber chrome
                 // must not sit on top of the block explanation.
                 jobAwaitingReview: undefined,
+                ...(walletRefusal ? { walletRefusal } : {}),
               });
-              guardedToast.error(tx("nodeRun.failed", { label: localizeJobLabel(label) }), { description: errMsg });
+              guardedToast.error(tx("nodeRun.failed", { label: localizeJobLabel(label) }), { description: errMsg, ...walletOfferToastOptions({ errorHint: job.error_hint }, errMsg) });
               reject(failedJobError(errMsg, job));
             }
           } catch (err) {
@@ -830,6 +834,8 @@ export function pollImageRefineToNode(
         // red "Failed to start" at the user for OUR policy decision.
         const isPolicyBlock = (err as { code?: unknown })?.code === "job_blocked";
         const msg = err instanceof Error ? err.message : "Unknown error";
+        // A deployment's wallet that said why it declined: said while the session lasts, never saved.
+        const walletRefusal = walletRefusalOf(err);
         updateNodeData(nodeId, {
           executionStatus: "failed",
           // The message is written on BOTH arms: without it an ordinary start
@@ -842,11 +848,12 @@ export function pollImageRefineToNode(
           currentJobId: undefined,
           currentJobProgress: undefined,
           jobAwaitingReview: undefined,
+          ...(walletRefusal ? { walletRefusal } : {}),
         });
         if (isPolicyBlock) {
           guardedToast.warning(tx("run.jobBlocked", { label: localizeJobLabel(label) }));
         } else {
-          guardedToast.error(tx("nodeRun.failedToStart", { label: localizeJobLabel(label) }), { description: msg });
+          guardedToast.error(tx("nodeRun.failedToStart", { label: localizeJobLabel(label) }), { description: msg, ...walletOfferToastOptions(err, msg) });
         }
         reject(err);
       });

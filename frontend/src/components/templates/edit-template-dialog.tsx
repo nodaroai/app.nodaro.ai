@@ -14,6 +14,7 @@ import { templateCategoryLabel } from "@/lib/template-categories"
 import { queryKeys } from "@/lib/query-keys"
 import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface Draft {
   readonly name: string
@@ -76,7 +77,7 @@ export function EditTemplateDialog({
       queryClient.invalidateQueries({ queryKey: queryKeys.templateMarketplace.all })
       onOpenChange(false)
     },
-    onError: (err: Error) => toast.error(err.message || t("templates.failedUpdate")),
+    onError: (err: Error) => toast.error(err.message || t("templates.failedUpdate"), ...walletOfferToastArgs(err)),
   })
 
   const canSave = draft !== null && draft.name.trim().length > 0 && !mutation.isPending

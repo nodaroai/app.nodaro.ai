@@ -35,6 +35,7 @@ import { useT } from "@/lib/i18n"
 import type { LibraryAsset } from "@/lib/api"
 import { uiLocale } from "@/lib/i18n/format"
 import { useLibraryDeepLink } from "./use-library-deep-link"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -280,8 +281,10 @@ export default function LibraryPage() {
       })
       toast.success(t("lib.fileDeleted"))
     } catch (err) {
+      const description = err instanceof Error ? err.message : t("lib.unknownError")
       toast.error(t("lib.deleteFailed"), {
-        description: err instanceof Error ? err.message : t("lib.unknownError"),
+        description,
+        ...walletOfferToastOptions(err, description),
       })
     }
   }, [user?.id, deleteMutation, t])

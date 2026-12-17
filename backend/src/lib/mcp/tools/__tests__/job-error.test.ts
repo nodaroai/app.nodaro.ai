@@ -241,7 +241,7 @@ describe("failureGuidance (PR9 — offers the safety-block fallback)", () => {
 
     const result = failureGuidance({
       error_message: message,
-      error_hint: { kind: "policy-block", policyId: "sai-moderation", reason: "Nudity", hookPoint: "result" },
+      error_hint: { kind: "policy-block", policyId: "example-moderation", reason: "Nudity", hookPoint: "result" },
     })
     expect(result.retryable).toBe(false)
     expect(result.suggestedProvider).toBeUndefined()
@@ -295,6 +295,21 @@ describe("failureGuidance (PR9 — offers the safety-block fallback)", () => {
     expect(result.guidance).toContain("check_balance")
     // The refusal code is named so an agent can tell a balance from a cap.
     expect(result.guidance).toContain("insufficient_credits")
+  })
+
+  it("a credits hint a deployment's wallet decline wrote adds what the wallet said and its link; one that said nothing reads as before", () => {
+    const told = failureGuidance({
+      error_message: "Apply Cut: Credit reservation failed for apply-edl: The shared wallet could not authorize this generation.",
+      error_hint: { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+    expect(told.retryable).toBe(false)
+    expect(told.guidance).toContain("[reason: daily_cap]")
+    expect(told.guidance).toContain("https://wallet.example.test/plans [offer: upgrade]")
+    const bare = failureGuidance({ error_message: "Failed.", error_hint: { kind: "credits", code: "external_wallet_denied" } })
+    const other = failureGuidance({ error_message: "Failed.", error_hint: { kind: "credits", code: "insufficient_credits", reason: "daily_cap" } })
+    expect(bare.guidance).not.toContain("wallet declined")
+    expect(other.guidance).not.toContain("wallet declined")
+    expect(bare.guidance).toBe(failureGuidance({ error_message: "Failed.", error_hint: { kind: "credits", code: "external_wallet_denied", reason: "toString" } }).guidance)
   })
 
   it("a credits hint with a malformed code still gets the top-up guidance, without echoing the code", () => {

@@ -8,6 +8,8 @@ import { META_ADS_ADVERTISER_MAX_RESULTS, META_ADS_SCRAPE_MAX_SOURCES, metaAdsAd
 import { metaAdsAdvertisers } from "@/lib/api"
 import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * The Meta Ads node's advertiser picker — the Ad Library's own search box,
@@ -31,7 +33,7 @@ export function MetaAdsAdvertiserPicker({
   const [status, setStatus] = useState<"idle" | "searching" | "done" | "error">("idle")
   // The server's line when it has one (a missing key says what to do, a
   // limit says when to retry); the generic line otherwise.
-  const [errorText, setErrorText] = useState<string | null>(null)
+  const [errorText, setErrorText, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   // Only the LATEST lookup may paint — a slow earlier answer, or one landing
   // after the panel closed, is dropped.
   const requestRef = useRef(0)
@@ -54,7 +56,7 @@ export function MetaAdsAdvertiserPicker({
     } catch (err) {
       if (id !== requestRef.current) return
       setResults([])
-      setErrorText(err instanceof Error && err.message ? err.message : null)
+      setErrorText(withWalletNote(err, err instanceof Error && err.message ? err.message : null))
       setStatus("error")
     }
   }
@@ -104,12 +106,16 @@ export function MetaAdsAdvertiserPicker({
         </button>
       </div>
 
-      <p role="status" aria-live="polite" className={cn("text-[11.5px] font-semibold", status === "error" ? "text-primary-ink" : "text-[var(--meta-ads-muted)]", status === "idle" && "hidden")}>
-        {status === "searching" && t("cfgext.metaAdsAdvertiserSearching")}
-        {status === "error" && (errorText ?? t("cfgext.metaAdsAdvertiserFailed"))}
-        {status === "done" && results.length === 0 && t("cfgext.metaAdsAdvertiserNone")}
-        {status === "done" && results.length > 0 && t("cfgext.metaAdsAdvertiserCount", { count: results.length })}
-      </p>
+      {/* One status region: a screen reader announces the wallet's reason with the failure it explains. */}
+      <div role="status" aria-live="polite" className={cn("flex flex-col gap-1.5", status === "idle" && "hidden")}>
+        <p className={cn("text-[11.5px] font-semibold", status === "error" ? "text-primary-ink" : "text-[var(--meta-ads-muted)]")}>
+          {status === "searching" && t("cfgext.metaAdsAdvertiserSearching")}
+          {status === "error" && (errorText ?? t("cfgext.metaAdsAdvertiserFailed"))}
+          {status === "done" && results.length === 0 && t("cfgext.metaAdsAdvertiserNone")}
+          {status === "done" && results.length > 0 && t("cfgext.metaAdsAdvertiserCount", { count: results.length })}
+        </p>
+        {status === "error" && <WalletRefusalNote refusal={walletRefusalFor(errorText)} />}
+      </div>
 
       {status === "done" && results.length > 0 && (
         <ul className="flex flex-col overflow-hidden rounded-xl border border-[var(--meta-ads-border)]" aria-label={t("cfgext.metaAdsAdvertisers")}>

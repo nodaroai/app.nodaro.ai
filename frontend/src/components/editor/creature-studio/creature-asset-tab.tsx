@@ -1,5 +1,6 @@
 import { CoverButton } from "@/components/ui/cover-button"
 import { useEffect, useMemo, useState } from "react"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
@@ -77,8 +78,9 @@ export function CreatureAssetTab({
   const jobs = useCreatureStudioJobs([])
 
   useEffect(() => {
-    jobs.onFailed((jobId) => {
-      toast.error(tx("creature.generationFailed", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("creature.generationFailed", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onFailed])
 

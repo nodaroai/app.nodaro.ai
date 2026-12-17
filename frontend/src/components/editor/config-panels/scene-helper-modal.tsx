@@ -21,6 +21,7 @@ import { creditUnits } from "@/lib/credit-units"
 import type { SceneHelperState } from "@/hooks/use-scene-helper"
 import type { SceneNodeFrontendData } from "@/types/nodes"
 import { useT, tx } from "@/lib/i18n"
+import { WalletOfferLink, WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * §6.11 Scene-Context helper result modal.
@@ -74,6 +75,8 @@ export function SceneHelperModal({ state, data, onAccept, onReject }: Props) {
             {state.status === "error" && t("cfgext.shmFailedWithMessage", { message: state.message })}
             {state.status === "ready" && t("cfgext.shmReviewResult")}
           </DialogDescription>
+          {/* A deployment's external wallet that declined: its reason, beside the failure's own words. */}
+          {state.status === "error" && <WalletRefusalNote refusal={state.walletRefusal} withOffer={false} />}
         </DialogHeader>
 
         {state.status === "ready" && (
@@ -87,6 +90,8 @@ export function SceneHelperModal({ state, data, onAccept, onReject }: Props) {
 
         {state.status === "error" && (
           <DialogFooter className="mt-4">
+            {/* A deployment's external wallet that offered a next step: its link beside Close. */}
+            <WalletOfferLink refusal={state.walletRefusal} className="self-center" />
             <Button variant="outline" onClick={onReject}>
               {t("common.close")}
             </Button>

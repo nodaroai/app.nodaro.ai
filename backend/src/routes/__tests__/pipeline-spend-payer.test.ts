@@ -191,3 +191,24 @@ describe("pipeline-attributed spends bill the pipeline's stamp (P14)", () => {
     expect(reserveSawContext.value).toBe(STAMP)
   })
 })
+
+describe("a scene helper refused by a deployment's external wallet", () => {
+  it("answers 402 with the wallet's reason, offer and link beside the code; without them, today's body", async () => {
+    mockReserveHelperCredits.mockResolvedValueOnce({
+      ok: false,
+      reason: "external_wallet_denied",
+      detail: "The shared wallet could not authorize this generation.",
+      walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+    const res = await app.inject({ method: "POST", url: "/v1/pipelines/pipe-1/entities/scene-ent-1/helpers/audit_prompt", payload: {} })
+    expect(res.statusCode).toBe(402)
+    expect(res.json()).toEqual({
+      error: { code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+
+    mockReserveHelperCredits.mockResolvedValueOnce({ ok: false, reason: "external_wallet_denied", detail: "The shared wallet could not authorize this generation." })
+    const plain = await app.inject({ method: "POST", url: "/v1/pipelines/pipe-1/entities/scene-ent-1/helpers/audit_prompt", payload: {} })
+    expect(plain.statusCode).toBe(402)
+    expect(plain.body).toBe(JSON.stringify({ error: { code: "external_wallet_denied" } }))
+  })
+})

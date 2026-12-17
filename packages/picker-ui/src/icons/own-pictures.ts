@@ -15,7 +15,8 @@ import { useSyncExternalStore } from "react"
  * look / music / voice pictures (look-previews/registry.ts, so LookArt and the
  * sound tiles, by the key the platform's renders use there). The enlarged
  * picture is used where a picture is drawn at several sizes (LookArt); a
- * single-file slot draws the picture.
+ * single-file slot draws the picture. A clip plays over the picture in both
+ * (LookArt and the character photos).
  *
  * They arrive after the first render (the server's answer is fetched), so a
  * component reading them subscribes (`useOwnPickerPicturesVersion`).
@@ -29,6 +30,12 @@ export interface OwnPickerPicture {
   readonly url: string
   /** Its enlarged version, when the deployment gave one; either form, like `url`. */
   readonly largeUrl?: string
+  /**
+   * A short clip to play over the picture wherever it is drawn (looping,
+   * muted, only on screen: look-previews/own-clip.tsx), when the deployment
+   * gave one: an https address on its media host.
+   */
+  readonly clipUrl?: string
 }
 
 /** One catalog's pictures, keyed by option id. */

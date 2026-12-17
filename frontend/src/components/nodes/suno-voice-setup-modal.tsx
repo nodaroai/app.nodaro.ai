@@ -24,6 +24,8 @@ import { outputTaskIdOf } from "@/lib/job-output-task"
 import type {
   SunoVoiceData, SunoVoiceLanguage, SunoVoiceSkillLevel,
 } from "@/types/nodes"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 interface Props {
   nodeId: string
@@ -82,7 +84,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
   const [style, setStyle] = useState(data.style ?? "")
   const [skillLevel, setSkillLevel] = useState<SunoVoiceSkillLevel>(data.singerSkillLevel ?? "beginner")
   const [generating, setGenerating] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   // Refs to control polling loops on unmount/close.
   const pollAbort = useRef<AbortController | null>(null)
@@ -140,8 +142,9 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
       setStep(2)
     } catch (err) {
       const msg = (err as Error).message
-      setError(msg)
+      setError(withWalletNote(err, msg))
       persist({ status: "fail", errorMessage: msg })
+      // The modal's own note tells a deployment wallet's reason and offer (a toast's button is not reachable over a modal).
       toast.error(tx("node.validationFailedWith", { message: msg }))
     } finally {
       setValidating(false)
@@ -187,7 +190,8 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
       }
     } catch (err) {
       const msg = (err as Error).message
-      setError(msg)
+      setError(withWalletNote(err, msg))
+      // The modal's own note tells a deployment wallet's reason and offer (a toast's button is not reachable over a modal).
       toast.error(tx("node.regenerateFailedWith", { message: msg }))
     } finally {
       setRegenerating(false)
@@ -202,6 +206,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
       setVerifyUrl(url)
       persist({ verifyAudioUrl: url })
     } catch (err) {
+      // Inside the dialog a toast carries no offer (its button cannot be reached); an upload reserves no credits.
       toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }))
     } finally {
       setUploadingVerify(false)
@@ -215,6 +220,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
       setSourceUrl(url)
       persist({ sourceAudioUrl: url })
     } catch (err) {
+      // Inside the dialog a toast carries no offer (its button cannot be reached); an upload reserves no credits.
       toast.error(tx("node.uploadFailedWith", { message: (err as Error).message }))
     } finally {
       setUploadingSource(false)
@@ -273,8 +279,9 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
         onClose()
       } catch (err) {
         const msg = (err as Error).message
-        setError(msg)
+        setError(withWalletNote(err, msg))
         persist({ status: "fail", errorMessage: msg })
+        // The modal's own note tells a deployment wallet's reason and offer (a toast's button is not reachable over a modal).
         toast.error(tx("node.generationFailedWith", { message: msg }))
       } finally {
         setGenerating(false)
@@ -407,6 +414,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
                 {error}
               </div>
             )}
+            <WalletRefusalNote refusal={walletRefusalFor(error)} />
           </div>
         )}
 
@@ -470,6 +478,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
                 {error}
               </div>
             )}
+            <WalletRefusalNote refusal={walletRefusalFor(error)} />
           </div>
         )}
 
@@ -544,6 +553,7 @@ export function SunoVoiceSetupModal({ nodeId, data, open, onClose }: Props) {
                 {error}
               </div>
             )}
+            <WalletRefusalNote refusal={walletRefusalFor(error)} />
           </div>
         )}
 

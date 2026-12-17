@@ -15,6 +15,7 @@ import { useT } from "@/lib/i18n"
 import { emptyForm, formFrom, inputFrom, mergeDiscovery, termCapOf, type CompetitorFormState } from "./competitor-form"
 import { useScanPagesPrice } from "./scan-price"
 import { addTerms } from "./search-terms-field"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * The brand form's state while its dialog is open: the fields, a search term
@@ -62,7 +63,7 @@ export function useCompetitorForm(open: boolean, editing: TrackedCompetitor | nu
       const found = await discoverCompetitor(website)
       if (ticket === lookup.current) setForm((cur) => mergeDiscovery(cur, found))
     } catch (err) {
-      if (ticket === lookup.current) toast.error(err instanceof Error ? err.message : t("apiErr.discoverCompetitor"))
+      if (ticket === lookup.current) toast.error(err instanceof Error ? err.message : t("apiErr.discoverCompetitor"), ...walletOfferToastArgs(err))
     } finally {
       if (ticket === lookup.current) setFinding(false)
     }

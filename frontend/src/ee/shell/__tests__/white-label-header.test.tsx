@@ -153,6 +153,23 @@ describe("the header mount on a white-label deployment", () => {
     expect(Object.hasOwn(props, "appsMenus")).toBe(false)
     expect(Object.hasOwn(props, "offeredApps")).toBe(false)
     expect(Object.hasOwn(props, "appPictures")).toBe(false)
+    expect(Object.hasOwn(props, "appWords")).toBe(false)
+    expect(Object.hasOwn(props, "appClips")).toBe(false)
+  })
+
+  it("the deployment's own words for its apps and clips for its tiles reach the header", () => {
+    const words = { he: { "video-social": { name: "שינוי צורת סרטון", tagline: "אותו סרטון: עומד, שוכב או ריבוע" } } }
+    const clips = { "tile:video:createVideo": "https://media.example.com/clips/create.mp4" }
+    const toolApps = { menus: true, pages: true, apps: ["video-social"], words, clips }
+    window.__NODARO_RUNTIME__ = { surface: { ...WHITE_LABEL_SURFACE, toolApps } } as unknown as typeof window.__NODARO_RUNTIME__
+    const props = mount().props()
+    expect(props.appWords).toEqual(words)
+    expect(props.appClips).toEqual(clips)
+    // The menus with only pictures, as before: no words or clips prop at all.
+    window.__NODARO_RUNTIME__ = { surface: { ...WHITE_LABEL_SURFACE, toolApps: { menus: true, pages: true, apps: ["video-social"] } } } as unknown as typeof window.__NODARO_RUNTIME__
+    const plain = mount().props()
+    expect(Object.hasOwn(plain, "appWords")).toBe(false)
+    expect(Object.hasOwn(plain, "appClips")).toBe(false)
   })
 
   it("marks the profile's worlds to come, and never draws one as a world", () => {

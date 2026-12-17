@@ -93,10 +93,15 @@ const EXEMPT_BODY = "the body of a route that is exempt (a stored graph, a listi
  */
 /** The podcast pack's per-tool settings: sent on to each tool's own route, which judges them as its own body. */
 const PACK_TOOL_SETTINGS = "a podcast pack tool's settings: sent on, inside the tool's own body, to that tool's own judged route"
+/** What a deployment's external wallet adds to a deny: read loosely so no value of it can fail the reply. */
+const WALLET_DENY_WORDS = "an external wallet's answer to a hold, never a request body: kept only as a known reason, a known offer and an https page on a host the deployment allows, which the person opens and this server never fetches (denyRefusalOf)"
 
 const SUBTREES: Readonly<Record<string, string>> = {
   // An installed content checker's answer, never a request body: its record is cleaned to short words and numbers before it is kept.
   "lib/content-check.ts record": NOT_CONTENT,
+  "ee/billing/external-wallet-client.ts reason": WALLET_DENY_WORDS,
+  "ee/billing/external-wallet-client.ts offer": WALLET_DENY_WORDS,
+  "ee/billing/external-wallet-client.ts action_url": WALLET_DENY_WORDS,
   "lib/use-case/pack-body.ts tools.tighten-episode": PACK_TOOL_SETTINGS,
   "lib/use-case/pack-body.ts tools.episode-chapters": PACK_TOOL_SETTINGS,
   "lib/use-case/pack-body.ts tools.episode-trailer": PACK_TOOL_SETTINGS,

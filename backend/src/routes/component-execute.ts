@@ -10,6 +10,7 @@ import { executeAppRun, type ExecuteAppRunResult } from "../services/app-executi
 import { UnqueuedRunError } from "../lib/enqueue-execution.js"
 import { failWaitingExecution } from "../lib/concurrency-lanes/run-failure.js"
 import { markJobFailedDetailed } from "../lib/job-failure.js"
+import { walletCreditsHint, walletRefusalOfFailedStates, type WalletCreditsHint } from "../lib/reserve-errors.js"
 import { parentExecutionIdOf } from "../lib/concurrency-lanes/parent-execution.js"
 import { importViaOf } from "../lib/import-via.js"
 import type { ComponentMetadata } from "@nodaro/shared/apps"
@@ -92,9 +93,9 @@ async function completeWrapperJob(jobId: string, fields: Record<string, unknown>
  * Never throws; a write that fails leaves the wrapper to the stuck-wrapper
  * sweep.
  */
-async function failFollowedWrapper(jobId: string, message: string, extra: Record<string, unknown> = {}): Promise<void> {
+async function failFollowedWrapper(jobId: string, message: string, extra: Record<string, unknown> = {}, hint?: WalletCreditsHint): Promise<void> {
   try {
-    await markJobFailedDetailed(jobId, { error_message: message, from: ["processing"], extra })
+    await markJobFailedDetailed(jobId, { error_message: message, ...(hint ? { error_hint: hint } : {}), from: ["processing"], extra })
   } catch {
     // The stuck-wrapper sweep (sweepStuckComponentWrappers) settles a wrapper left `processing`.
   }
@@ -203,7 +204,9 @@ async function followInnerRun(w: InnerRunWatch): Promise<void> {
             credits_actual: fullExec.total_credits_used ?? 0,
           })
         } else {
-          await failFollowedWrapper(wrapperJobId, fullExec?.error_message ?? "Component execution failed", { output_data: runIds })
+          // A step a deployment's external wallet declined, saying why: its reason and offer ride the wrapper's hint.
+          const walletRefusal = walletRefusalOfFailedStates(fullExec?.node_states)
+          await failFollowedWrapper(wrapperJobId, fullExec?.error_message ?? "Component execution failed", { output_data: runIds }, walletRefusal ? walletCreditsHint(walletRefusal) : undefined)
         }
         return
       }

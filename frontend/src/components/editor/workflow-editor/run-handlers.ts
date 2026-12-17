@@ -10,6 +10,7 @@ import {
   type NodeExecutionStateWire
 } from "@nodaro/shared/workflow";
 import { withWiredSettings, type RenderQuality, type RunResultRowStamp } from "@nodaro/shared/nodes";
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits";
 import { ugcRunWaitsForPick } from "@nodaro/shared/ugc";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { patchNodeData } from "@/lib/workflow-node";
@@ -69,6 +70,8 @@ import { isSeededState } from "@/lib/seeded-node-state"
 import { videoOverlayListRowFields, videoOverlayRunOutputFields } from "@/lib/video-overlay-run-output"
 import { toastBackendRunCompleted, toastBackendRunFailed } from "./run-ended-toast";
 import { usecaseRefusalOnCanvas } from "./use-case-refusal";
+import { offerPartWalletStepOnce, offerWalletStepOnce } from "./wallet-offer-once";
+import { listWalletRefusalsOfStamps, listWalletRefusalsPatch, partWalletOfferRefusal } from "@/lib/list-wallet-refusals";
 import { collapseExpandedClones } from "./execution-graph";
 import { shouldAbandonNode } from "./abandon-guard";
 import { getListFanOutForNode } from "./node-input-resolver";
@@ -86,6 +89,7 @@ import { recoverAuditReportsOnCanvas } from "./audit-report-canvas";
 import { beginTriggeredRunPaint } from "./triggered-run-paint";
 import { sunoVariantFields } from "@/lib/suno-ids";
 import { tx } from "@/lib/i18n";
+import { walletOfferToastArgs, walletOfferToastOptions, walletRefusalOf, walletRefusalOfJobHint } from "@/lib/wallet-refusal-copy";
 import { isScrapeNodeType, scrapeJobResult, scrapeResultPatch, scrapeServerRunPatch } from "@/components/nodes/scrape-result-recovery";
 import { applyWebScrapeFailure } from "@/components/nodes/web-scrape-run-state";
 import { resolveSceneCompletion } from "@/lib/scene3d/revisions";
@@ -413,7 +417,7 @@ export async function confirmRunOrAbort(
   const alive = opts?.alive ?? (() => true);
   try { assertCanvasExecutionAllowed(executable); }
   catch (error) {
-    if (error instanceof SequenceExecutionRequiredError) { toast.error(error.message); return false; }
+    if (error instanceof SequenceExecutionRequiredError) { toast.error(error.message, ...walletOfferToastArgs(error)); return false; }
     throw error;
   }
   // A Transcribe node on a word-incapable lane feeding Add Captions: the lane
@@ -765,8 +769,11 @@ export async function handleRun(
     }
     setIsRunning(false);
     markNodesStatus(executableIds, undefined);
+    const failureText = err instanceof Error ? err.message : tx("run.unknownError");
     toast.error(tx("run.failedToStartWorkflow"), {
-      description: err instanceof Error ? err.message : tx("run.unknownError"),
+      description: failureText,
+      // A start a deployment's wallet declined with a next step keeps its button.
+      ...walletOfferToastOptions(err, failureText),
     });
   }
 }
@@ -1086,6 +1093,8 @@ export async function handleRunSingleNode(
       if (cur?.data?.executionStatus === "pending") {
         useWorkflowStore.getState().markNodesStatus([nodeId], "failed");
       }
+      // What a deployment's wallet said when it declined the run is on the node already: every
+      // single run tells it where it rejects (executeNode, node-wallet-refusal.ts).
     })
     .finally(() => {
       clearNodeRunAbort(nodeId, abortController);
@@ -1324,8 +1333,11 @@ async function startSubsetRun(o: {
     }
     setIsRunning(false);
     markNodesStatus(executableIds, undefined);
+    const failureText = err instanceof Error ? err.message : tx("run.unknownError");
     toast.error(tx("run.failedToStartExecution"), {
-      description: err instanceof Error ? err.message : tx("run.unknownError"),
+      description: failureText,
+      // A start a deployment's wallet declined with a next step keeps its button.
+      ...walletOfferToastOptions(err, failureText),
     });
   }
 }
@@ -1471,6 +1483,9 @@ export function restorePollingForRunningJobs(
           } else if (job.status === "failed") {
             ctx.untrackInterval(poll);
             const errMsg = job.error_message ?? tx("run.unknownError");
+            // A step a deployment's wallet declined saying why: the node and the toast say it while the
+            // session lasts (`walletRefusal`, never saved); the toast offers the wallet's step.
+            const walletRefusal = walletRefusalOfJobHint(job.error_hint);
             updateNodeData(nodeId, {
               // A scrape card reads its state off `lastRunOutcome`, not the
               // transient status — without the run-state patch a restored
@@ -1483,8 +1498,9 @@ export function restorePollingForRunningJobs(
               currentJobId: undefined,
               currentJobProgress: undefined,
               jobAwaitingReview: undefined,
+              ...(walletRefusal ? { walletRefusal } : {}),
             });
-            toast.error(tx("run.jobFailed"), { description: errMsg });
+            toast.error(tx("run.jobFailed"), { description: errMsg, ...walletOfferToastOptions({ errorHint: job.error_hint }, errMsg) });
           } else if (job.status === "cancelled") {
             ctx.untrackInterval(poll);
             updateNodeData(nodeId, {
@@ -1516,6 +1532,7 @@ export function restorePollingForRunningJobs(
                 return;
               }
               if (finalJob.status === "failed") {
+                const walletRefusal = walletRefusalOfJobHint(finalJob.error_hint);
                 updateNodeData(nodeId, {
                   executionStatus: "failed",
                   errorMessage: finalJob.error_message ?? "Unknown error",
@@ -1523,6 +1540,8 @@ export function restorePollingForRunningJobs(
                   currentJobId: undefined,
                   currentJobProgress: undefined,
                   jobAwaitingReview: undefined,
+                  // What a deployment's wallet said, while the session lasts (never saved).
+                  ...(walletRefusal ? { walletRefusal } : {}),
                 });
                 return;
               }
@@ -1791,8 +1810,11 @@ export function streamBackendExecution(
   // UGC Creator's credits stop opens the buy-credits dialog once per run, with
   // the refusing route's numbers (the one mid-run refusal that opens it).
   const promptedCreditStops = new Set<string>();
+  // The run's node states as last heard (a failed event's text is told with them: run-ended-toast.ts).
+  let lastStates: Record<string, NodeExecutionState> | undefined;
   const applyStates = (s: Record<string, NodeExecutionState>) => {
     if (abandoned || finished) return; // a discarded or ended stream stops painting the canvas
+    lastStates = { ...lastStates, ...s };
     const painted = triggered ? triggered.paintable(s) : s;
     // Every node that ends in this run is stamped with its id, so a reopen
     // never paints the same run again over what changed since.
@@ -1875,7 +1897,7 @@ export function streamBackendExecution(
         if (finished) return;
         if (status === "failed" || status === "cancelled" || status === "timed_out") revertActiveNodesToIdle();
         cleanup();
-        if (status === "failed") toastBackendRunFailed(executionId, errorMessage, ctx.continueFailedRun);
+        if (status === "failed") toastBackendRunFailed(executionId, errorMessage, ctx.continueFailedRun, finalStates ?? lastStates);
         else if (status === "cancelled") toast.info(tx("run.backendCancelled"));
         else if (status === "timed_out") toast.error(tx("run.backendTimedOut"));
         else toastBackendRunCompleted(finalStates);
@@ -1888,7 +1910,7 @@ export function streamBackendExecution(
         // still "pending" — settle those instead of leaving them spinning.
         revertActiveNodesToIdle();
         cleanup();
-        toastBackendRunFailed(executionId, data.errorMessage as string | undefined, ctx.continueFailedRun);
+        toastBackendRunFailed(executionId, data.errorMessage as string | undefined, ctx.continueFailedRun, lastStates);
       },
       onCancelled: () => {
         if (finished) return;
@@ -1949,7 +1971,7 @@ export function streamBackendExecution(
         if (exec.status === "completed") {
           toastBackendRunCompleted(nodeStates);
         } else if (exec.status === "failed") {
-          toastBackendRunFailed(executionId, exec.errorMessage, ctx.continueFailedRun);
+          toastBackendRunFailed(executionId, exec.errorMessage, ctx.continueFailedRun, nodeStates);
         } else if (exec.status === "cancelled") {
           toast.info(tx("run.backendCancelled"));
         } else {
@@ -2001,7 +2023,7 @@ export function streamBackendExecution(
           if (finalExec.status === "failed") {
             revertActiveNodesToIdle();
             cleanup();
-            toastBackendRunFailed(executionId, finalExec.errorMessage, ctx.continueFailedRun);
+            toastBackendRunFailed(executionId, finalExec.errorMessage, ctx.continueFailedRun, finalStates);
             return;
           }
           if (finalExec.status === "cancelled") {
@@ -2209,8 +2231,12 @@ export interface NodeExecutionState {
     resultCompositionKey?: string;
     /** Video Overlay list fan-out: each row's own freshness key, row-aligned with listResults. */
     listResultCompositionKeys?: string[];
-    /** Each fan-out row's own job, thumbnail and render stamps, row-aligned with listResults. Mirrors backend NodeOutput. */
+    /** Each fan-out row's own job, thumbnail and render stamps, row-aligned with listResults (and, on a row a
+     *  deployment's wallet declined, what it said). Mirrors backend NodeOutput. */
     listResultStamps?: RunResultRowStamp[];
+    /** Clip Pack: what a deployment's wallet said about the first clip it kept from being rendered. Mirrors
+     *  backend NodeOutput; read only through `partWalletOfferRefusal` (lib/list-wallet-refusals.ts), which reads it again. */
+    failedClipsWalletRefusal?: unknown;
     /** Apply EDL: the quality the render was made at, the plan clip it cut, the
      *  plan value it cut and its own settings. */
     quality?: RenderQuality;
@@ -2243,6 +2269,9 @@ export interface NodeExecutionState {
   error?: string;
   /** Stable billing-refusal code (backend reserve-errors.ts) — branch on this, never on text. */
   errorCode?: string;
+  /** Beside `errorCode` `external_wallet_denied`: why the deployment's wallet declined and the step it
+   *  offers — read only through `walletRefusalOf` (lib/wallet-refusal-copy.ts), which reads it again. */
+  walletRefusal?: ExternalWalletRefusal;
   /** Structured safety-block detail mirrored from the failed job (see `JobErrorHint`). */
   errorHint?: JobErrorHint;
   /** The provider's own words for the failure (`jobs.error_detail`), display only. Mirrors the shared wire contract. */
@@ -2325,6 +2354,9 @@ export interface SyncNodeStatesOptions {
    *  reopen lane knows the node already shows the run, or a newer one
    *  (newer-run-review.ts). */
   readonly runId?: string;
+  /** The run a deployment wallet's offer is made for, once (wallet-offer-once.ts), when the paint
+   *  names no `runId` of its own: an ended run painted by the follower, which stamps its nodes itself. */
+  readonly offerRunId?: string;
 }
 
 /**
@@ -2574,6 +2606,9 @@ function syncNodeStatesToStore(
         // failed one too, so the clip cards match rows by key (decided
         // 2026-10-06). Always written (undefined clears an earlier batch's).
         updates.__listResultStamps = carriesRowStamps(nodeType) ? state.output.listResultStamps : undefined;
+        // The rows a deployment's wallet declined say why on their holes (written only when one
+        // did; an earlier run's are emptied). The step it offers is offered below, for every lane.
+        Object.assign(updates, listWalletRefusalsPatch(listWalletRefusalsOfStamps(state.output.listResultStamps), data));
         // Selector dual-channel mirror — orchestrator state carries
         // pickedResults/restResults but the SelectorNode UI reads from
         // node.data (`__pickedResults`/`__restResults` + the snapshot
@@ -2671,6 +2706,10 @@ function syncNodeStatesToStore(
         if (nodeType === "ugc-clip") Object.assign(updates, ugcRunPatch(nodeType, state.output as Record<string, unknown>));
       }
       patchMap.set(node.id, updates);
+      // The wallet's step for what it left undone (a declined row, whatever lane landed the node,
+      // or a clip pack's clips it kept from being rendered): once per run, through the claim the
+      // failed nodes use, once the node's patch is set.
+      offerPartWalletStepOnce(node, partWalletOfferRefusal(state.output), runId ?? opts.offerRunId);
     } else if (state.status === "running") {
       // Always update running nodes (may have progress changes). Progress is
       // propagated for ALL running nodes, not just components — the backend
@@ -2750,6 +2789,7 @@ function syncNodeStatesToStore(
           : node.type === "ugc-creator"
             ? ugcStopPatch(state.output as Record<string, unknown> | undefined)
             : {};
+      const walletRefusal = walletRefusalOf(state);
       patchMap.set(node.id, {
         ...retained,
         // A use-case node keeps what its run finished and its wrapper, for Continue.
@@ -2760,8 +2800,13 @@ function syncNodeStatesToStore(
         errorDetail: typeof state.errorDetail === "string" && state.errorDetail !== "" ? state.errorDetail : undefined,
         jobAwaitingReview: undefined,
         ...(data.__runSkipReason !== undefined ? { __runSkipReason: undefined } : {}),
+        // What a deployment's wallet said about it, told while the session lasts (run state a save never
+        // keeps); an earlier run's goes. A state the wallet said nothing about patches as before.
+        ...(walletRefusal ? { walletRefusal } : data.walletRefusal !== undefined ? { walletRefusal: undefined } : {}),
         ...endedMark(state),
       });
+      // A deployment's wallet that declined the node and offered a next step: offered once, as a toast's button.
+      offerWalletStepOnce(node, state, runId ?? opts.offerRunId);
     } else if (state.status === "skipped") {
       // A gated node settles idle (not stuck in "pending") unless it still
       // shows a completed result. A node the RUN skipped for want of input

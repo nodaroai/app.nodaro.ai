@@ -276,3 +276,41 @@ describe("a load that fails with an error is asked again when the caller says so
     expect(JSON.stringify(published.nodes)).not.toContain(RENDER2)
   })
 })
+
+/**
+ * What a deployment's external wallet said when it declined a run belongs to the person who ran it:
+ * whatever client wrote it into the graph, nothing anyone else receives carries it (an app, a
+ * template, a view link, a shared read or a run of any of them all go through this funnel).
+ */
+describe("what a deployment's wallet said never ships", () => {
+  const REFUSAL = { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example/plans" }
+
+  it("a node state's, a list row stamp's, a Clip Pack result's, a list run's copy and the job hint's are gone; the rest ships", async () => {
+    const own = { walletRefusal: { reason: "a field of my own" } }
+    const nodes = [
+      n("img", "generate-image", {
+        prompt: "a cat",
+        walletRefusal: REFUSAL,
+        errorHint: { kind: "credits", code: "external_wallet_denied", ...REFUSAL },
+        __listWalletRefusals: [null, REFUSAL],
+        __listResultStamps: [{ jobId: "j1" }, { jobId: "j2", walletRefusal: REFUSAL }],
+      }),
+      n("clips", "clip-pack", { generatedResults: [{ url: "https://cdn.example/c.mp4", failedClips: 1, failedClipsWalletRefusal: REFUSAL, failedClipList: [{ index: 1, walletRefusal: REFUSAL }] }] }),
+      n("chat", "llm-chat", { generatedJson: own }),
+    ]
+    const published = await ugcPublishedGraph(nodes, [], OWNER)
+    expect(published.nodes).toEqual([
+      n("img", "generate-image", { prompt: "a cat", errorHint: { kind: "credits", code: "external_wallet_denied" }, __listResultStamps: [{ jobId: "j1" }, { jobId: "j2" }] }),
+      n("clips", "clip-pack", { generatedResults: [{ url: "https://cdn.example/c.mp4", failedClips: 1, failedClipList: [{ index: 1 }] }] }),
+      n("chat", "llm-chat", { generatedJson: own }),
+    ])
+    expect(JSON.stringify(published.pricedNodes)).not.toMatch(/failedClipsWalletRefusal|__listWalletRefusals|wallet\.example|not_in_plan|upgrade/)
+    // The author's graph is never changed.
+    expect(nodes[0]!.data.walletRefusal).toEqual(REFUSAL)
+  })
+
+  it("a graph without one ships as before", async () => {
+    const nodes = [n("img", "generate-image", { prompt: "a cat", __listResultStamps: [{ jobId: "j1" }] })]
+    expect((await ugcPublishedGraph(nodes, [], OWNER)).nodes).toEqual(nodes)
+  })
+})

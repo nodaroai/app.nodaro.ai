@@ -3,6 +3,7 @@ import { unitBatchSideOutputs } from "@nodaro/render-rules"
 import type { NodeOutput } from "../services/workflow-engine/types.js"
 import type { ExecuteNodeResult } from "../services/workflow-engine/node-executor.js"
 import { DrainAbortError } from "../lib/worker-drain.js"
+import { carriedWalletRefusal } from "../lib/reserve-errors.js"
 import { unitDescriptorOf } from "../lib/unit-descriptors.js"
 import { unitHasSideOutputs } from "../lib/unit-compose.js"
 import { chargedCreditsOfRejection, withChargedCredits, withFanOutProgress } from "../services/workflow-engine/failed-node-output.js"
@@ -122,7 +123,9 @@ function rowStampOf(result: ExecuteNodeResult): RunResultRowStamp {
  * one per plan clip) to clips by key, never by position (decided 2026-10-06).
  * A landed take's own stamp wins. A row that never ran (a Stop, or the
  * fail-fast after another row failed) is also marked `cancelled`, so it reads
- * as not rendered, never as a failure.
+ * as not rendered, never as a failure. A row that failed because a
+ * deployment's wallet declined its step carries the refusal
+ * (`walletRefusal`) when the wallet said why or offered a next step.
  */
 export function assembleFanOutResult(
   settled: PromiseSettledResult<FanOutIterationValue>[],
@@ -201,6 +204,11 @@ export function assembleFanOutResult(
       // What a failed iteration already charged (its own paid child jobs) still counts.
       totalCreditsUsed += chargedCreditsOfRejection(entry.reason) ?? 0
       if (genuineFailure === undefined) genuineFailure = entry.reason
+      // A row a deployment's wallet declined says why on its hole (and its
+      // offer, which the editor makes once per run). Nothing else is stamped:
+      // a failure the wallet did not explain leaves the row as it was.
+      const walletRefusal = carriedWalletRefusal(entry.reason)
+      if (walletRefusal && slot < itemCount) allStamps[slot] = { ...allStamps[slot], walletRefusal }
     }
   }
 

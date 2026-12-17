@@ -8,6 +8,9 @@ import { getOAuthAppInfo, oauthAuthorize, type OAuthAppInfo } from "@/lib/api"
 import { McpConsentNotice } from "@/components/oauth/McpConsentNotice"
 import { toast } from "sonner"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 // Values are message KEYS, translated at the render site (this map is
 // module-level, so it can't call the `t` hook itself).
@@ -84,7 +87,7 @@ export default function OAuthAuthorizePage() {
   const resourcesKey = resources.join("\n")
 
   const [appInfo, setAppInfo] = useState<OAuthAppInfo | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [switching, setSwitching] = useState(false)
 
@@ -106,9 +109,9 @@ export default function OAuthAuthorizePage() {
       .then((info) => { if (!cancelled) setAppInfo(info) })
       // tx() (not the `t` hook) so the error message is localized without adding
       // `t` to the deps — which would re-fetch the app info on every locale switch.
-      .catch((err) => { if (!cancelled) setLoadError(err instanceof Error ? err.message : tx("oauth.failedLoadAppInfo")) })
+      .catch((err) => { if (!cancelled) setLoadError(withWalletNote(err, err instanceof Error ? err.message : tx("oauth.failedLoadAppInfo"))) })
     return () => { cancelled = true }
-  }, [clientId, redirectUri, resourcesKey, missingParam, framed])
+  }, [clientId, redirectUri, resourcesKey, missingParam, framed, withWalletNote])
 
   // The server compares redirect_uri with the app's registered list (exact
   // match, same rule the Allow path enforces in POST /v1/oauth/authorize).
@@ -208,7 +211,7 @@ export default function OAuthAuthorizePage() {
       window.location.href = url.toString()
     } catch (err) {
       const msg = err instanceof Error ? err.message : t("oauth.authorizationFailed")
-      toast.error(msg)
+      toast.error(msg, ...walletOfferToastArgs(err))
       setSubmitting(false)
     }
   }
@@ -274,6 +277,7 @@ export default function OAuthAuthorizePage() {
             <h1 className="text-lg font-semibold">{t("oauth.loadFailedTitle")}</h1>
           </div>
           <p className="text-sm text-muted-foreground">{loadError}</p>
+          <WalletRefusalNote refusal={walletRefusalFor(loadError)} className="mt-2" />
           {/* Nothing is known about this app, so there is no redirect_uri we
               can vouch for — the way out is local, never the query string. */}
           <Button variant="outline" className="mt-4" onClick={() => navigate("/")}>{t("common.close")}</Button>

@@ -13,6 +13,7 @@ import { MultiImageLightbox } from "@/components/ui/multi-image-lightbox"
 import { injectAssetAsCanvasNode, setCharacterNodeDefaultAsset } from "./inject-helpers"
 import { resolveCharacterAspectRatio, aspectRatioToNumber } from "@nodaro/shared/entities"
 import { lowerNameSet } from "../studio-shell/preset-state"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 // Curated top-tier image models for character work. Drop budget/older options — the studio is
 // opinionated about quality and these all produce high-fidelity character output by default.
@@ -144,7 +145,7 @@ export function ImageAssetTab({
         characterId = await state.ensureSaved()
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
         return
       }
       try {
@@ -170,7 +171,7 @@ export function ImageAssetTab({
         jobs.settle(tempId, jobId)
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"))
+        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"), ...walletOfferToastArgs(e))
       }
     },
     [state, jobs, assetType, attachToColumn, trackingAssetType],
@@ -193,7 +194,7 @@ export function ImageAssetTab({
       try {
         characterId = await state.ensureSaved()
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
         return
       }
       const trackName = mode === "replace" ? asset.name : `${asset.name} (v)`
@@ -237,7 +238,7 @@ export function ImageAssetTab({
       try {
         characterId = await state.ensureSaved()
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
         return
       }
       // "replace" deletes the old card immediately; the new generation lands as a fresh card on
@@ -290,7 +291,7 @@ export function ImageAssetTab({
         characterId = await state.ensureSaved()
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"))
+        toast.error(e instanceof Error ? e.message : tx("studio.couldNotSaveCharacter"), ...walletOfferToastArgs(e))
         return
       }
       try {
@@ -317,7 +318,7 @@ export function ImageAssetTab({
         jobs.settle(tempId, jobId)
       } catch (e) {
         jobs.abort(tempId)
-        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"))
+        toast.error(e instanceof Error ? e.message : tx("studio.generationFailedDot"), ...walletOfferToastArgs(e))
       }
     },
     [state, jobs, assetType, currentModel, attachToColumn, trackingAssetType],

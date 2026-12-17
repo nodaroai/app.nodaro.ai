@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import type { ReferencePhoto, ReferencePhotoKind } from "@/lib/reference-photo-routing"
 import { uploadImage } from "@/lib/api"
 import { tx, useT, type MessageKey } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Reference Photos block — 7 named slots for raw reference photos that get
@@ -68,7 +69,7 @@ export function ReferencePhotosBlock({ photos, onChange }: ReferencePhotosBlockP
       const filtered = slot === "other" ? photos : photos.filter((p) => p.kind !== slot)
       onChange([...filtered, { url, kind: slot }])
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tx("studio.uploadFailed"))
+      toast.error(err instanceof Error ? err.message : tx("studio.uploadFailed"), ...walletOfferToastArgs(err))
     } finally {
       setUploadingSlot(null)
     }

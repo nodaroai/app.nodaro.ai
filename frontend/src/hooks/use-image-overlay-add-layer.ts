@@ -6,6 +6,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { isNodeOf } from "@/lib/workflow-node"
 import { OVERLAY_HANDLE_IDS, OVERLAY_MAX_LAYERS, visibleOverlayLayerCount } from "@/types/nodes"
 import { tx } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * "Upload an image as a layer" from inside the compositor. A layer is a WIRE
@@ -67,7 +68,7 @@ export function useImageOverlayAddLayer(nodeId: string): { addFromFile: (file: F
         const shown = visibleOverlayLayerCount(data.layerCount, Array.isArray(data.layers) ? data.layers.length : 0, 0)
         if (free + 1 > shown) store.updateNodeData(nodeId, { layerCount: free + 1 })
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : tx("pipe.uploadFailed"))
+        toast.error(err instanceof Error ? err.message : tx("pipe.uploadFailed"), ...walletOfferToastArgs(err))
       } finally {
         setIsUploading(false)
       }

@@ -13,6 +13,10 @@ const api = vi.hoisted(() => {
     transcribeNoCredits: false,
     transcribeJobFails: false,
     musicJobFails: false,
+    /** The music job a deployment's wallet declined, with what it said on the job's hint. */
+    musicJobDeclined: false,
+    /** The pack's plan node a deployment's wallet declined, with its code and refusal on the node state. */
+    packPlanDeclined: false,
     packFails: false,
     words: [] as Array<{ text: string; startMs: number; endMs: number; speaker?: string }>,
     order: [] as string[],
@@ -105,6 +109,10 @@ vi.mock("@/lib/api", () => ({
     return { jobId: "job-pack", tools: Object.keys(p.tools).map((tool) => ({ tool, jobId: `job-${tool}`, executionId: `exec-${tool}` })) }
   }),
   getWorkflowExecution: vi.fn(async (id: string) => {
+    if (api.packPlanDeclined) {
+      const walletRefusal = { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" }
+      return { id, status: "running", nodeStates: { "uc-plan": { status: "failed", error: "The shared wallet could not authorize this generation.", errorCode: "external_wallet_denied", walletRefusal } } }
+    }
     const plans: Record<string, unknown> = {
       // The clips plan step answers a bare list, as a real run does.
       "exec-clip-pack": [{ segments: [{ inMs: 1000, outMs: 4000 }] }, { segments: [{ inMs: 3500, outMs: 4000 }] }],
@@ -118,6 +126,9 @@ vi.mock("@/lib/api", () => ({
     if (id === "job-transcribe") {
       if (api.transcribeJobFails) return { status: "failed", error_message: "The transcription failed.", error_detail: "Audio file contains no audible speech" }
       return { status: "completed", output_data: { json: { version: 1, language: "eng", words: api.words } } }
+    }
+    if (id === "job-music" && api.musicJobDeclined) {
+      return { status: "failed", error_message: "The shared wallet could not authorize this generation.", error_hint: { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" } }
     }
     if (id === "job-music") return api.musicJobFails ? { status: "failed", error_message: "The music could not be made.", error_detail: "Suno refused the prompt" } : { status: "completed", output_data: { audioUrl: "https://cdn.example.com/track.mp3" } }
     if (id === "job-image") return { status: "completed", output_data: { imageUrl: "https://cdn.example.com/shot.png" } }
@@ -307,6 +318,8 @@ beforeEach(() => {
   api.transcribeNoCredits = false
   api.transcribeJobFails = false
   api.musicJobFails = false
+  api.musicJobDeclined = false
+  api.packPlanDeclined = false
   api.packFails = false
   api.words = WORDS
   api.order = []
@@ -433,6 +446,12 @@ describe("runAiEdit: the Cutter and Captions", () => {
     expect(transcribeApi).not.toHaveBeenCalled()
   })
 
+  it("a listen a deployment's wallet declined stops the run with the refusal beside its words", async () => {
+    const refusal = { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" }
+    vi.mocked(transcribeApi).mockRejectedValueOnce(Object.assign(new Error("The shared wallet could not authorize this generation."), { code: "external_wallet_denied", walletRefusal: refusal }))
+    await expect(run(fakeLink(), [], undefined, { request: "add captions, add upbeat music" })).rejects.toMatchObject({ key: "freecutAi.listenFailed", walletRefusal: refusal })
+  })
+
   it("stops on a failed transcription with the provider's words, and pays for nothing else", async () => {
     api.transcribeJobFails = true
     await expect(run(fakeLink(), [], undefined, { request: "add captions, add upbeat music" })).rejects.toMatchObject({ key: "freecutAi.listenFailed", detail: "Audio file contains no audible speech" })
@@ -458,6 +477,37 @@ describe("runAiEdit: the other agents", () => {
     link.state.items = [...link.state.items, { id: "old-music", type: "audio", trackId: "tm", from: 0, durationInFrames: 180, mediaId: "m-old" }]
     await run(link, [], undefined, { request: "cut the pauses" })
     expect(opsOf(link, "fitItem")[0]).toMatchObject({ id: "old-music" })
+  })
+
+  it("a music start a deployment's wallet declined keeps its card's words and carries what the wallet said, for the session", async () => {
+    const refusal = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    vi.mocked(sunoGenerateApi).mockRejectedValueOnce(Object.assign(new Error("The shared wallet could not authorize this generation."), { code: "external_wallet_denied", walletRefusal: refusal }))
+    const events: RunEvent[] = []
+    await run(fakeLink(), events, undefined, { request: "cut the pauses, add upbeat music" })
+    expect(stepEvents(events, "music").at(-1)).toMatchObject({ state: "failed", key: "freecutAi.unexpected", walletRefusal: refusal })
+    expect(stepEvents(events, "pauses").at(-1)).toMatchObject({ state: "done" })
+  })
+
+  it("a music job a deployment's wallet declined carries what the wallet said, from the job's hint", async () => {
+    api.musicJobDeclined = true
+    const events: RunEvent[] = []
+    await run(fakeLink(), events, undefined, { request: "cut the pauses, add upbeat music" })
+    expect(stepEvents(events, "music").at(-1)).toMatchObject({ state: "failed", walletRefusal: { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" } })
+  })
+
+  it("a pack plan a deployment's wallet declined carries what the wallet said, from the run's node state", async () => {
+    api.packPlanDeclined = true
+    const events: RunEvent[] = []
+    await run(fakeLink(), events, undefined, { request: "make chapters" })
+    expect(stepEvents(events, "chapters").at(-1)).toMatchObject({ state: "failed", walletRefusal: { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" } })
+  })
+
+  it("any other failed music start carries no refusal", async () => {
+    vi.mocked(sunoGenerateApi).mockRejectedValueOnce(new Error("Provider timed out"))
+    const events: RunEvent[] = []
+    await run(fakeLink(), events, undefined, { request: "cut the pauses, add upbeat music" })
+    expect(stepEvents(events, "music").at(-1)).toMatchObject({ state: "failed", key: "freecutAi.unexpected" })
+    expect(stepEvents(events, "music").at(-1)).not.toHaveProperty("walletRefusal")
   })
 
   it("finishes the rest of the edit when the music cannot be made, and says why on its card", async () => {

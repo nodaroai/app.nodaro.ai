@@ -166,4 +166,42 @@ describe("NodePolicyOverlay", () => {
     expect(screen.queryByTestId("node-provider-words")).toBeNull()
     expect(container).toBeEmptyDOMElement()
   })
+
+  // What a deployment's external wallet said when it declined the run: the reason, on
+  // the same strip, from the run's own `walletRefusal` (run state, never saved). The
+  // saved line is the sentence of a decline that said nothing, so a reload says only that.
+  const DECLINE_SENTENCE = "The shared wallet could not authorize this generation."
+
+  it("a failed node a deployment's wallet declined saying why shows the reason along the bottom edge", () => {
+    renderFor({
+      executionStatus: "failed",
+      errorMessage: DECLINE_SENTENCE,
+      errorHint: { kind: "credits", code: "external_wallet_denied", reason: "not_in_plan" },
+      walletRefusal: { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" },
+    })
+    const strip = screen.getByTestId("node-wallet-reason")
+    expect(strip).toHaveTextContent("This creation isn't included in your plan.")
+    expect(strip).toHaveAttribute("title", "This creation isn't included in your plan.")
+  })
+
+  it("the wallet's reason comes before the provider's words", () => {
+    renderFor({ executionStatus: "failed", errorMessage: DECLINE_SENTENCE, errorDetail: WORDS, walletRefusal: { reason: "daily_cap" } })
+    expect(screen.getByTestId("node-wallet-reason")).toHaveTextContent("You've reached today's limit. Try again tomorrow.")
+    expect(screen.queryByTestId("node-provider-words")).toBeNull()
+  })
+
+  it("after a reload the node holds only what a save keeps, and says no reason", () => {
+    const { container } = renderFor({
+      executionStatus: "failed",
+      errorMessage: DECLINE_SENTENCE,
+      errorHint: { kind: "credits", code: "external_wallet_denied" },
+    })
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it("a reason left on a node that is not failed, or one no wallet gives, paints nothing", () => {
+    expect(renderFor({ executionStatus: "completed", walletRefusal: { reason: "payg_cap" } }).container).toBeEmptyDOMElement()
+    cleanup()
+    expect(renderFor({ executionStatus: "failed", errorMessage: DECLINE_SENTENCE, walletRefusal: { reason: "toString" } }).container).toBeEmptyDOMElement()
+  })
 })

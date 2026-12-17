@@ -297,6 +297,7 @@ import { pricingPageRoutes } from "./ee/routes/pricing-page.js"
 import { connectedInstancesRoutes } from "./ee/routes/connected-instances.js"
 import { galleryRoutes } from "./routes/gallery.js"
 import { runtimeSurfaceProfile, surfaceProfileFailedToLoad } from "./lib/surface-profile.js"
+import { exitOnToolAppSettingsProblems } from "./lib/surface-tool-app-settings.js"
 import { loadAvailabilityOverrides } from "./lib/availability-override.js"
 import { loadSwitchedOffModels } from "./lib/model-switch.js"
 import { configureDeploymentPayer, deploymentPayerActive, payerWebFreeConflict } from "./lib/deployment-payer.js"
@@ -518,6 +519,12 @@ export async function buildApp() {
     )
     process.exit(1)
   }
+
+  // The deployment's own words for its mini apps and clips for its header's
+  // tiles (`toolApps.words`, `toolApps.clips`): any problem, an app or tile
+  // this build does not know included, refuses the boot of every process
+  // that builds the app. Inert unless one of the two is set.
+  exitOnToolAppSettingsProblems()
 
   // B5: warm the admin availability-override cache. Non-blocking by design —
   // a dead settings DB must not hang boot; until the read lands, requests

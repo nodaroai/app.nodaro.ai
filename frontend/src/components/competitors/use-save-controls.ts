@@ -4,6 +4,7 @@ import type { SavedPostSource, SocialPost } from "@nodaro/shared/social"
 import { useSavedPostLookup, useSavedPostMutations } from "@/hooks/queries/use-saved-posts-queries"
 import { useT } from "@/lib/i18n"
 import type { SaveControls } from "./action-card-view"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Save-to-Inspiration bookmarks for a set of posts: which are saved (one
@@ -33,7 +34,7 @@ export function useSaveControls(postIds: readonly string[], source: SavedPostSou
         toast.success(t("social.savedToWall"))
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t(saveId ? "apiErr.deleteSavedPost" : "apiErr.savePost"))
+      toast.error(err instanceof Error ? err.message : t(saveId ? "apiErr.deleteSavedPost" : "apiErr.savePost"), ...walletOfferToastArgs(err))
     } finally {
       setBusy(null)
     }

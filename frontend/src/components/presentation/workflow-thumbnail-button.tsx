@@ -17,6 +17,7 @@ import { useFileUpload } from "@/hooks/use-file-upload"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useT } from "@/lib/i18n"
 import { createClient } from "@/lib/supabase"
+import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
 
 const VIDEO_URL = /\.(mp4|webm|mov|m4v)(\?|#|$)/i
 
@@ -52,8 +53,10 @@ export function WorkflowThumbnailButton({ workflowId }: { readonly workflowId: s
       const { url } = await upload(file)
       if (await setWorkflowThumbnail(url)) queryClient.setQueryData(workflowThumbnailKey(workflowId), url)
     } catch (err) {
+      const description = err instanceof Error ? err.message : undefined
       toast.error(t("present.thumbnailUploadFailed"), {
-        description: err instanceof Error ? err.message : undefined,
+        description,
+        ...walletOfferToastOptions(err, description),
       })
     } finally {
       // The same file can be chosen again after a failure.

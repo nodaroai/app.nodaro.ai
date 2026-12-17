@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Sparkles, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { useT } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 interface AiHelperButtonProps {
   /**
@@ -37,7 +38,7 @@ export function AiHelperButton({
       const text = typeof answer === "string" ? answer.trim() : ""
       if (text.length > 0) onReplace?.(text)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("misc.suggestionFailed"))
+      toast.error(err instanceof Error ? err.message : t("misc.suggestionFailed"), ...walletOfferToastArgs(err))
     } finally {
       setBusy(false)
     }

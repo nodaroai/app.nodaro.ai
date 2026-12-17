@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/use-auth"
 import { createApiToken } from "@/lib/api"
 import { toast } from "sonner"
 import { useT, type MessageKey } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * CLI login bridge — `nodaro auth login` opens the browser here with a
@@ -75,7 +76,7 @@ export default function AuthCliPage() {
       }, 600)
     } catch (err) {
       const message = err instanceof Error ? err.message : t("cli.failedIssueToken")
-      toast.error(message)
+      toast.error(message, ...walletOfferToastArgs(err))
       setSubmitting(false)
     }
   }

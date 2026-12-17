@@ -40,6 +40,8 @@ import { prefetchModelCredits, useModelCredits } from "@/ee/hooks/use-model-cred
 import { formatCreditUnits } from "@/lib/credit-units"
 import type { ConfigProps } from "./types"
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 type CharacterConfigProps = ConfigProps<CharacterNodeData> & { nodeId?: string }
 
@@ -169,7 +171,7 @@ function CharacterVideoSubjectField({ value, onChange }: { value: string | undef
   const { user } = useAuth()
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const clip = value?.trim() ?? ""
 
   const onFile = async (file: File | undefined) => {
@@ -180,7 +182,7 @@ function CharacterVideoSubjectField({ value, onChange }: { value: string | undef
       const result = await uploadFile(file, user?.id)
       onChange(result.url)
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : t("cfgext.entVideoSubjectUploadFailed"))
+      setError(withWalletNote(e, e instanceof Error && e.message ? e.message : t("cfgext.entVideoSubjectUploadFailed")))
     } finally {
       setUploading(false)
       if (fileRef.current) fileRef.current.value = ""
@@ -224,6 +226,7 @@ function CharacterVideoSubjectField({ value, onChange }: { value: string | undef
       ) : null}
       <p className="text-[11px] text-muted-foreground">{t("cfgext.entVideoSubjectHint")}</p>
       {error ? <p className="text-[11px] text-red-500">{error}</p> : null}
+      <WalletRefusalNote refusal={walletRefusalFor(error)} />
     </div>
   )
 }

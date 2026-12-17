@@ -25,6 +25,7 @@ import { isNodeOf } from "@/lib/workflow-node"
 import { openSubWorkflow } from "@/lib/sub-workflow-navigation"
 import { createChildSubWorkflow } from "@/lib/api"
 import { DEFAULT_VIEW_MODE_ID, listSubWorkflowViewModes } from "@/components/nodes/sub-workflow-views/view-mode-registry"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 // ---------- Shared: Ports Editor ----------
 
@@ -380,7 +381,7 @@ export function SubWorkflowConfig({ data, onUpdate }: ConfigProps<SubWorkflowDat
               })
             } catch (err) {
               console.error("Failed to create sub-workflow:", err)
-              toast.error(err instanceof Error ? err.message : tx("cfgext.subwfCreateFailed"))
+              toast.error(err instanceof Error ? err.message : tx("cfgext.subwfCreateFailed"), ...walletOfferToastArgs(err))
             } finally {
               setCreating(false)
             }

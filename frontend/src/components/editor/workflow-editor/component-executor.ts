@@ -18,6 +18,7 @@ import { clearJobConnectionLost, jobGoneMessage, shouldStopPolling } from "./pol
 import { ComponentWaitDeadline } from "./component-wait"
 import { QueuedPollClock } from "@/lib/queued-poll-clock"
 import { tx } from "@/lib/i18n"
+import { offerNodeWalletStep } from "./node-wallet-offer"
 import { executionErrorText } from "@/lib/execution-error-text"
 import { caughtErrorWords, failedJobError } from "@/lib/failed-job-error"
 
@@ -25,12 +26,15 @@ const POLL_INTERVAL_MS = 2_500
 
 /**
  * Execute a component node via POST /v1/component/execute.
- * Creates a wrapper job (black box) and polls it to completion.
+ * Creates a wrapper job (black box) and polls it to completion. `runId` names
+ * the editor run it is part of (a list batch), so a deployment wallet's step is
+ * offered once for that run (`offerNodeWalletStep`).
  */
 export async function executeComponent(
   node: WorkflowNode,
   inputs: FrontendResolvedInputs,
   ctx: ExecutionContext,
+  runId?: string,
 ): Promise<string> {
   const { updateNodeData } = useWorkflowStore.getState()
   const data = isNodeOf(node, "component") ? node.data : undefined
@@ -190,6 +194,8 @@ export async function executeComponent(
       }
 
       if (job.status === "failed") {
+        // A step a deployment's wallet declined: the error carries the job's hint, which the catch's
+        // offer (offerNodeWalletStep) and the node's strip tell; its message is the job's own.
         throw failedJobError(executionErrorText(job.error_message) ?? "Component execution failed", job)
       }
 
@@ -230,6 +236,9 @@ export async function executeComponent(
     })
     // A start refused for a credits shortfall opens the not-enough-credits dialog.
     promptCreditsShortfall(err, ctx)
+    // A deployment's wallet that declined it (or a step of its run) with a next step: offered here,
+    // the one toast a component's failure makes.
+    offerNodeWalletStep(node, err, runId)
     throw err
   }
 }

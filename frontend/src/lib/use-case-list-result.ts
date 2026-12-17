@@ -21,6 +21,7 @@
  * node's audio, never its video.
  */
 import { USE_CASE_RESULT_KEYS, isUseCaseNodeType, usecaseDescriptor, usecaseListsItsResult } from "@nodaro/render-rules"
+import { externalWalletRefusalOf, hasExternalWalletRefusal, type ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { runResultIdentity } from "@/lib/run-result-identity"
 import type { GeneratedResult } from "@/types/nodes"
 
@@ -215,22 +216,28 @@ export interface UseCaseRunShortfall {
   readonly failedFormats?: readonly string[]
   /** Clip Pack: how many planned clips could not be rendered (the others were delivered). */
   readonly failedClips?: number
+  /** Clip Pack: what a deployment's wallet said about the first of them it kept from being rendered (why, or a next step). */
+  readonly failedClipsWalletRefusal?: ExternalWalletRefusal
 }
 
 const count = (v: unknown): number | undefined => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined)
 
 /**
  * What a run could not deliver, as it reports it — the formats it could not
- * render (Trailer), how many clips it could not render (Clip Pack) — each
- * only when there is one. Every take of the run carries it, and the node
- * names it under the take on show.
+ * render (Trailer), how many clips it could not render (Clip Pack) and, for
+ * a clip a deployment's wallet kept from being rendered, what the wallet
+ * said — each only when there is one. Every take of the run carries it, and
+ * the node names it under the take on show.
  */
 export function usecaseRunShortfall(output: Output | null | undefined): UseCaseRunShortfall {
   const formats = Array.isArray(output?.failedFormats) ? (output!.failedFormats as unknown[]).filter((f): f is string => typeof f === "string" && f !== "") : []
   const clips = count(output?.failedClips)
+  // Read again by the shared rules, and only beside clips it could not render.
+  const refusal = clips !== undefined ? externalWalletRefusalOf(output?.failedClipsWalletRefusal) : undefined
   return {
     ...(formats.length > 0 ? { failedFormats: formats } : {}),
     ...(clips !== undefined ? { failedClips: clips } : {}),
+    ...(hasExternalWalletRefusal(refusal) ? { failedClipsWalletRefusal: refusal } : {}),
   }
 }
 

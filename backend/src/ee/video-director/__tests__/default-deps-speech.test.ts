@@ -27,3 +27,25 @@ describe("defaultDirectorDeps().createSpeechJob", () => {
     )
   })
 })
+
+describe("defaultDirectorDeps(): a step's refused request", () => {
+  const refusal = { reason: "insufficient_funds", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+  const refused = (error: Record<string, unknown>) =>
+    defaultDirectorDeps({ inject: vi.fn().mockResolvedValue({ statusCode: 402, body: JSON.stringify({ error }) }) } as never)
+
+  it("a deployment wallet's decline that said why rides the error as the job's credits hint, beside the same message", async () => {
+    const err = await refused({ code: "external_wallet_denied", message: "The shared wallet could not authorize this generation.", ...refusal })
+      .createSpeechJob("Voice-over line.", "user-1").catch((e: unknown) => e) as Error & { failureHint?: unknown }
+    expect(err.message).toMatch(/^\/v1\/text-to-speech failed \(402\): /)
+    expect(err.failureHint).toEqual({ kind: "credits", code: "external_wallet_denied", ...refusal })
+  })
+
+  it.each([
+    ["a decline that said nothing", { code: "external_wallet_denied", message: "The shared wallet could not authorize this generation." }],
+    ["another refusal", { code: "insufficient_credits", message: "Not enough credits.", ...refusal }],
+  ])("%s carries no hint: the step fails exactly as before", async (_name, error) => {
+    const err = await refused(error).createSpeechJob("Voice-over line.", "user-1").catch((e: unknown) => e) as Error
+    expect(err.message).toBe(`/v1/text-to-speech failed (402): ${JSON.stringify({ error })}`)
+    expect(err).not.toHaveProperty("failureHint")
+  })
+})

@@ -10,6 +10,7 @@ import { TOPUP_PACKAGES, type TopupPackage, creditsForLoadUsd, MIN_LOAD_USD, MAX
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { tx, useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 export function CreditTopup() {
   const t = useT()
@@ -27,7 +28,7 @@ export function CreditTopup() {
     try {
       await startLoadCheckout(parsedUsd)
     } catch (err) {
-      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")))
+      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")), ...walletOfferToastArgs(err))
     } finally {
       setLoadingId(null)
     }
@@ -43,7 +44,7 @@ export function CreditTopup() {
     try {
       await startCheckout({ priceId, mode: "payment" })
     } catch (err) {
-      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")))
+      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")), ...walletOfferToastArgs(err))
     } finally {
       setLoadingId(null)
     }

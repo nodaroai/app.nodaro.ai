@@ -7,6 +7,7 @@ import type { BillingContext } from "../../lib/billing-context.js"
 import type { Caption } from "@remotion/captions"
 import type { ErrorHint } from "../../lib/safety-block.js"
 import type { NodeExecutionStatus, NodeExecutionStateWire, NodeSkipReason } from "@nodaro/shared/workflow"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { VideoOverlayWarning } from "@nodaro/shared/video"
 import type { RenderQuality, RunResultRowStamp } from "@nodaro/shared/nodes"
 import type { UnitInputValue, UseCaseCamerasReport } from "@nodaro/render-rules"
@@ -187,6 +188,8 @@ export interface NodeOutput {
   }>
   /** Clip Pack: how many planned clips could not be rendered (the others were delivered). */
   failedClips?: number
+  /** Clip Pack: what a deployment's wallet said about the first clip it kept from being rendered (why, or a next step). */
+  failedClipsWalletRefusal?: ExternalWalletRefusal
   /** Clip Pack: how many delivered clips came without captions. */
   failedCaptions?: number
   /** Selector node `picked` output channel (selected items). */
@@ -341,6 +344,10 @@ export interface NodeExecutionState {
    *  (`video_too_long`). PRESENCE alone does not mean "billing" — read the
    *  specific code, the way `isInputWarningCode` does on the frontend. */
   errorCode?: string
+  /** With `errorCode` `external_wallet_denied`: what the deployment's wallet
+   *  said (its reason, and an offer with its link), carried from the throw
+   *  site like `errorCode` — present only when it said so. */
+  walletRefusal?: ExternalWalletRefusal
   /** PR9 (2026-09-03): the worker's structured content-policy verdict
    *  (`jobs.error_hint`, migration 376), carried through unchanged from
    *  `pollJobToCompletion`'s thrown Error the same way `errorCode` rides a

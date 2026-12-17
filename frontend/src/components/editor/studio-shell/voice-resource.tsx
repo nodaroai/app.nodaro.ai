@@ -4,6 +4,8 @@ import { textToSpeech, lipSyncApi, voiceDesignApi, getJobStatusLean } from "@/li
 import type { CharacterVoice } from "@/types/nodes"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
 import { QueuedPollClock } from "@/lib/queued-poll-clock"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /** The voice source's caption beside the chosen voice. */
 const VOICE_TYPE_KEYS: Record<"premade" | "custom" | "library", MessageKey> = {
@@ -97,7 +99,7 @@ export function VoiceResource({ voice: v, onVoiceChange, sourceImageUrl }: Voice
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState<null | "speak" | "lipsync">(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   // VoiceResource unmounts on every studio navigation (StudioShell renders only the
   // active page). The Talk preview's job poll runs up to ~3 min — guard every
@@ -122,7 +124,7 @@ export function VoiceResource({ voice: v, onVoiceChange, sourceImageUrl }: Voice
       if (url) setAudioUrl(url)
       else setError(tx("entity.voiceTimedOut"))
     } catch (e) {
-      if (mounted.current) setError(previewErrorText(e, tx("entity.speechFailed")))
+      if (mounted.current) setError(withWalletNote(e, previewErrorText(e, tx("entity.speechFailed"))))
     } finally {
       if (mounted.current) setBusy(null)
     }
@@ -143,7 +145,7 @@ export function VoiceResource({ voice: v, onVoiceChange, sourceImageUrl }: Voice
       if (url) setVideoUrl(url)
       else setError(tx("entity.voiceTimedOut"))
     } catch (e) {
-      if (mounted.current) setError(previewErrorText(e, tx("entity.lipSyncFailed")))
+      if (mounted.current) setError(withWalletNote(e, previewErrorText(e, tx("entity.lipSyncFailed"))))
     } finally {
       if (mounted.current) setBusy(null)
     }
@@ -223,6 +225,7 @@ export function VoiceResource({ voice: v, onVoiceChange, sourceImageUrl }: Voice
               </div>
             )}
             {error && <div className="text-[11px] text-red-400">{error}</div>}
+            <WalletRefusalNote refusal={walletRefusalFor(error)} />
             {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the speech generated for the lip-sync; no captions exist for it */}
             {audioUrl && <audio src={audioUrl} controls className="w-full" />}
             {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the lip-sync video generated; no captions exist for it */}
@@ -247,7 +250,7 @@ function DesignAuditionPanel() {
   )
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const tooShort = text.trim().length < DESIGN_MIN_CHARS
 
   // Same unmount-safety as the Talk preview — this panel disappears on studio
@@ -265,7 +268,7 @@ function DesignAuditionPanel() {
       if (url) setAudioUrl(url)
       else setError(tx("entity.voiceTimedOut"))
     } catch (e) {
-      if (mounted.current) setError(previewErrorText(e, tx("entity.auditionFailed")))
+      if (mounted.current) setError(withWalletNote(e, previewErrorText(e, tx("entity.auditionFailed"))))
     } finally {
       if (mounted.current) setBusy(false)
     }
@@ -301,6 +304,7 @@ function DesignAuditionPanel() {
         {busy ? t("entity.voiceAuditioning") : t("entity.voiceAudition")}
       </button>
       {error && <div className="text-[11px] text-red-400">{error}</div>}
+      <WalletRefusalNote refusal={walletRefusalFor(error)} />
       {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the audition the voice generated; no captions exist for it */}
       {audioUrl && <audio src={audioUrl} controls className="w-full" />}
     </div>

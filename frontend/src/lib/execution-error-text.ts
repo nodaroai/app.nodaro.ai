@@ -41,6 +41,8 @@ import { usecaseLabelVars, usecaseListDrivenKey } from "@/lib/use-case-request-b
 import { tx, type MessageKey } from "@/lib/i18n"
 import { USE_CASE_RECORDINGS_REASON_KEYS } from "@/lib/use-case-recordings-copy"
 import { previewRefusalText } from "@/lib/preview-refusal-text"
+import { walletReasonText, walletRefusalOf } from "@/lib/wallet-refusal-copy"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 
 /** The continue route's code for a Render final of a run that made no Preview (backend render-final-run.ts). */
 const RENDER_FINAL_NOT_PREVIEW = "render_final_not_preview"
@@ -136,19 +138,64 @@ const NODE_FAILURES_PREFIX = "Node execution failed: "
 /**
  * A run stopped by failed nodes, with each node's error that is a known code
  * or sentence (a list-driven review-on node's refusal) in the reader's
- * language; null when none is known, so every other run's text is untouched.
+ * language — or, for a node in `told` (by id), the words given there — null
+ * when none is known, so every other run's text is untouched.
  */
-function nodeFailuresText(message: string): string | null {
+function nodeFailuresText(message: string, told: ReadonlyMap<string, string> = new Map()): string | null {
   if (!message.startsWith(NODE_FAILURES_PREFIX)) return null
   let known = false
   const parts = message.slice(NODE_FAILURES_PREFIX.length).split("; ").map((part) => {
     const at = part.indexOf(": ")
-    const text = at > 0 ? knownText(part.slice(at + 2)) : null
+    const text = at > 0 ? (told.get(part.slice(0, at)) ?? knownText(part.slice(at + 2))) : null
     if (text === null) return part
     known = true
     return `${part.slice(0, at)}: ${text}`
   })
   return known ? `${NODE_FAILURES_PREFIX}${parts.join("; ")}` : null
+}
+
+/**
+ * A run's failure, as a person reads it, with what a deployment's external
+ * wallet said about the nodes it declined (their failed states'
+ * `walletRefusal`): when every failed node is one the wallet declined giving
+ * a reason, the reason's words alone (each distinct reason once); when other
+ * nodes failed too, each declined node's part of the run's text says its
+ * reason. A run no wallet declined with a reason reads exactly as
+ * `executionErrorText` reads it.
+ */
+export function runFailureText(message: string | null | undefined, nodeStates: unknown): string | null {
+  const failed = failedStatesOf(nodeStates)
+  const told = new Map<string, string>()
+  for (const [id, state] of failed) {
+    const reason = walletReasonText(walletRefusalOf(state))
+    if (reason) told.set(id, reason)
+  }
+  if (told.size === 0) return executionErrorText(message)
+  if (told.size === failed.length) return [...new Set(told.values())].join(" ")
+  return (message ? nodeFailuresText(message, told) : null) ?? executionErrorText(message)
+}
+
+/**
+ * A failed run's words read back WITHOUT its node states (a reopened Render
+ * final: the run views carry what a deployment's wallet said about it, never
+ * the final's failed states): the wallet's reason in the reader's language
+ * when the run's text names one failed node, which is then the node the
+ * wallet declined, as `runFailureText` reads that run with its states.
+ * Undefined otherwise (several nodes failed, or the wallet gave no reason),
+ * so the run's own text stands.
+ */
+export function walletReasonOfRunText(message: string | null | undefined, refusal: ExternalWalletRefusal | undefined): string | undefined {
+  const reason = walletReasonText(refusal)
+  if (reason === undefined || !message?.startsWith(NODE_FAILURES_PREFIX)) return undefined
+  return message.includes("; ", NODE_FAILURES_PREFIX.length) ? undefined : reason
+}
+
+/** A run's failed node states, by node id, in the order they come. */
+function failedStatesOf(nodeStates: unknown): ReadonlyArray<readonly [string, unknown]> {
+  if (nodeStates === null || typeof nodeStates !== "object") return []
+  return Object.entries(nodeStates as Record<string, unknown>).filter(
+    ([, state]) => state !== null && typeof state === "object" && (state as { status?: unknown }).status === "failed",
+  )
 }
 
 /** Node refusals the server records with a stable `errorCode`, shown in the reader's language. */
@@ -184,7 +231,9 @@ export function nodeErrorCodeText(code: string, nodeType?: string | null): strin
 /**
  * A failed node state's error, as a person reads it: a known code localized,
  * a known sentence (a use-case node's run cancelled) localized, any other
- * error as sent.
+ * error as sent. A deployment wallet's decline reads as its own sentence:
+ * what the wallet said (`walletRefusal`) is told beside it, never kept in it
+ * (lib/wallet-refusal-copy.ts).
  */
 export function nodeStateErrorText(
   state: { readonly error?: string | null; readonly errorCode?: string | null },

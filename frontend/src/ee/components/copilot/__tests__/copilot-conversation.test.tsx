@@ -254,5 +254,38 @@ describe("the 402 banner", () => {
     })
     renderConversation(persistedHistory)
     expect(screen.getByText(/this turn needs 20, you have 4/)).toBeInTheDocument()
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+
+  // A deployment's external wallet that declined the turn: its reason in place of
+  // the shortfall line, and its offered step as a link. One that said nothing
+  // reads exactly as before (the shortfall line, no link).
+  it("says a deployment wallet's reason, and offers its step", () => {
+    useCopilotStore.setState({
+      insufficient: {
+        required: 0,
+        balance: 0,
+        code: "external_wallet_denied",
+        walletRefusal: { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" },
+      },
+      runPhase: "idle",
+      proposalDismissed: true,
+    })
+    renderConversation(persistedHistory)
+    expect(screen.getByText(en["apiErr.reason.walletPaygCap"])).toBeInTheDocument()
+    expect(screen.queryByText(/this turn needs/)).toBeNull()
+    const link = screen.getByRole("link", { name: en["apiErr.walletOffer.enablePayg"] })
+    expect(link.getAttribute("href")).toBe("https://wallet.example.test/payg")
+  })
+
+  it("a wallet's decline that said nothing reads as before", () => {
+    useCopilotStore.setState({
+      insufficient: { required: 0, balance: 0, code: "external_wallet_denied" },
+      runPhase: "idle",
+      proposalDismissed: true,
+    })
+    renderConversation(persistedHistory)
+    expect(screen.getByText(/this turn needs 0, you have 0/)).toBeInTheDocument()
+    expect(screen.queryByRole("link")).toBeNull()
   })
 })

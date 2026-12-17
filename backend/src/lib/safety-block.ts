@@ -16,6 +16,8 @@ import type { KieError } from "../providers/kie/client.js"
 import { providerErrorText, refusalLeavesOnlyTheClip } from "../providers/kie/seedance-edit-mode.js"
 import { safetyRetryPolicy, getModel } from "@nodaro/shared/model-catalog"
 import { jobBlockOf } from "./job-policy.js"
+import { walletRefusalFields, walletRefusalOfReply } from "./reserve-errors.js"
+import type { ExternalWalletDenyReason, ExternalWalletOffer } from "@nodaro/shared/credits"
 
 export type SafetyBlock = {
   class: "copyright" | "likeness" | "safety"
@@ -118,10 +120,18 @@ export type PolicyBlockHint = {
  *  `code` is the refusal code the reserving route answered with
  *  (`insufficient_credits`, `free_video_limit`, `budget_exceeded`, …): a
  *  lowercase snake_case token, never free text — `creditsHintOf` drops
- *  anything else, so it is user-safe like the other arms. */
+ *  anything else, so it is user-safe like the other arms.
+ *
+ *  A deployment's external wallet that declined (`external_wallet_denied`)
+ *  and said why adds its reason and the next step it offers with that step's
+ *  link (@nodaro/shared/credits): only values the shared rules keep, passed
+ *  on from the refused route's reply, never written by the thrower. */
 export type CreditsHint = {
   kind: "credits"
   code: string
+  reason?: ExternalWalletDenyReason
+  offer?: ExternalWalletOffer
+  actionUrl?: string
 }
 
 /** A PROVIDER refused the job's input video without naming a content-policy
@@ -187,7 +197,8 @@ const CREDITS_CODE_RE = /^[a-z0-9_]{1,64}$/
 /** A handler's credits refusal, read off the thrown error (or anything on its
  *  `cause` chain): a duck-typed `failureHint: { kind: "credits", code }` own
  *  property, which survives the plugin boundary where a class would not.
- *  Returns a FRESH object of exactly those two fields — the column reaches
+ *  Returns a FRESH object of exactly those two fields (and, for a wallet
+ *  decline that said why, its kept reason and offer) — the column reaches
  *  non-admins verbatim, so nothing else the thrower attached may ride along.
  *  A malformed hint (other kind, a code that is not a plain token) is null.
  *  Never throws: the worker calls it before it marks the row failed and
@@ -201,7 +212,8 @@ export function creditsHintOf(err: unknown): CreditsHint | null {
       if (typeof hint === "object" && hint !== null) {
         const { kind, code } = hint as { kind?: unknown; code?: unknown }
         if (kind === "credits" && typeof code === "string" && CREDITS_CODE_RE.test(code)) {
-          return { kind: "credits", code }
+          // The wallet's reason and offer ride only with its own code, read again by the shared rules.
+          return { kind: "credits", code, ...walletRefusalFields(walletRefusalOfReply(hint)) }
         }
       }
       cur = (cur as { cause?: unknown }).cause

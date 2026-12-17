@@ -50,14 +50,30 @@ export function untilStopped<T>(promise: Promise<T>, signal: AbortSignal): Promi
 
 export class JobTimedOut extends Error {}
 
+/** What a failed job or run node carries beside its words: a step a deployment's wallet declined says why there (`walletRefusalOf`). */
+export interface JobFailedFacts {
+  /** The job's credits hint (`error_hint`). */
+  readonly errorHint?: unknown
+  /** A run node's code and kept refusal (`errorCode`, `walletRefusal`). */
+  readonly errorCode?: string
+  readonly walletRefusal?: unknown
+}
+
 /** A job that failed for good: its sentence, with the provider's words when it had any. */
 export class JobFailed extends Error {
+  readonly errorHint?: unknown
+  readonly errorCode?: string
+  readonly walletRefusal?: unknown
   constructor(
     message: string,
     readonly errorDetail?: string,
+    facts: JobFailedFacts = {},
   ) {
     super(message)
     this.name = "JobFailed"
+    if (facts.errorHint !== undefined && facts.errorHint !== null) this.errorHint = facts.errorHint
+    if (facts.errorCode !== undefined) this.errorCode = facts.errorCode
+    if (facts.walletRefusal !== undefined) this.walletRefusal = facts.walletRefusal
   }
 }
 
@@ -79,7 +95,7 @@ export async function waitForJob(jobId: string, signal: AbortSignal, timeoutMs: 
     try {
       const job = await getJobStatusLean(jobId)
       if (job.status === "completed") return (job.output_data ?? {}) as Record<string, unknown>
-      if (job.status === "failed" || job.status === "cancelled") throw new JobFailed(job.error_message ?? "failed", job.error_detail ?? undefined)
+      if (job.status === "failed" || job.status === "cancelled") throw new JobFailed(job.error_message ?? "failed", job.error_detail ?? undefined, { errorHint: job.error_hint })
     } catch (error) {
       if (error instanceof JobFailed) throw error
       const status = statusOf(error)

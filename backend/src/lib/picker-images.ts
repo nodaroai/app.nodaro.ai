@@ -24,9 +24,10 @@ import { surfaceCatalogImages } from "./surface-profile.js"
  * - `"own"`: the deployment's own pictures (lib/picker-pictures.ts), never the
  *   platform's. An option it registered none for has no picture, and no topic
  *   has one. With none registered at all it is exactly `"none"` (undefined).
- *   Its enlarged picture rides as `imageLargeUrl` when `srcSet` is asked for —
- *   the same request that gets a CDN render's widths — so the REST routes carry
- *   it and the MCP tools do not. A picture registered as a path on the site
+ *   Its enlarged picture rides as `imageLargeUrl`, and its clip as
+ *   `imageClipUrl`, when `srcSet` is asked for — the same request that gets a
+ *   CDN render's widths — so the REST routes carry them and the MCP tools do
+ *   not. A picture registered as a path on the site
  *   stays that path on the REST replies (`onSite`) and is absolute on the
  *   reader's base on the MCP tools.
  *
@@ -118,8 +119,12 @@ export function shownRestylePreviews(): ReadonlyMap<string, ShownRestylePreview>
 function ownPicture(catalogId: string, optionId: string, reader: Parameters<typeof sitePictureAddress>[1]): PickerOwnPicture | undefined {
   const entry = registeredPickerPicture(catalogId, optionId)
   if (!entry) return undefined
-  const url = sitePictureAddress(entry.pictureUrl, reader)
-  return entry.enlargedPictureUrl ? { url, largeUrl: sitePictureAddress(entry.enlargedPictureUrl, reader) } : { url }
+  return {
+    url: sitePictureAddress(entry.pictureUrl, reader),
+    ...(entry.enlargedPictureUrl ? { largeUrl: sitePictureAddress(entry.enlargedPictureUrl, reader) } : {}),
+    // Always an absolute address on the media host (registerPickerPictures), so as registered.
+    ...(entry.clipUrl ? { clipUrl: entry.clipUrl } : {}),
+  }
 }
 
 /**

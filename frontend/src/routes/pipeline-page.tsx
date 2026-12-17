@@ -35,7 +35,12 @@ import { CinemaTopBar, FlowGraphModal } from "@/components/pipeline/cinema-top-b
 import { AiDirectorPanel } from "@/components/pipeline/ai-director-panel"
 import { ReelPipeline } from "@/components/pipeline/reel-pipeline"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
+import { PipelineWalletNotice } from "@/components/editor/pipeline-panel/pipeline-wallet-notice"
 import { formatNumber } from "@/lib/i18n/format"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
 
 /**
  * Phase 0.x — the standalone "pipeline" tracer with per-stage CONTROL.
@@ -331,6 +336,7 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
   const [prompt, setPrompt] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorRefusal, setErrorRefusal] = useState<ExternalWalletRefusal | undefined>(undefined)
   const [recent, setRecent] = useState<PipelineRecord[]>([])
   // Autonomy dial — how much the engine self-drives vs pauses for the user.
   const [autonomy, setAutonomy] = useState<Autonomy>("copilot")
@@ -399,7 +405,9 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
       })
       onOpen(id)
     } catch (e) {
+      // A deployment's external wallet that declined: its reason and offered step under the error, which reads as before.
       setError(e instanceof Error ? e.message : t("pipe.failedStart"))
+      setErrorRefusal(walletRefusalOf(e))
       setBusy(false)
     }
   }, [prompt, busy, onOpen, autonomy, styleId, duration, imageModel, videoModel, t])
@@ -558,6 +566,7 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
           </span>
         </div>
         {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+        {error && <WalletRefusalNote refusal={errorRefusal} className="mt-2" />}
         <button
           type="button"
           onClick={() => void start()}
@@ -708,7 +717,7 @@ function EntityDescGate({
   const [libTab, setLibTab] = useState<"featured" | "mine">("featured")
   const [library, setLibrary] = useState<LibraryItem[]>([])
   const [libLoading, setLibLoading] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
+  const [err, setErr, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const featured = getFeaturedEntities(card.entityType)
 
   const toggleReuse = async () => {
@@ -720,7 +729,7 @@ function EntityDescGate({
       try {
         setLibrary(await fetchLibraryByType(card.entityType))
       } catch (e) {
-        setErr(e instanceof Error ? e.message : t("pipe.couldntLoadLibrary"))
+        setErr(withWalletNote(e, e instanceof Error ? e.message : t("pipe.couldntLoadLibrary")))
       } finally {
         setLibLoading(false)
       }
@@ -743,7 +752,7 @@ function EntityDescGate({
       const { url } = await uploadImage(file)
       onUpload(card.entityId, url, file)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : t("pipe.uploadFailed"))
+      setErr(withWalletNote(e, e instanceof Error ? e.message : t("pipe.uploadFailed")))
     } finally {
       setUploading(false)
     }
@@ -799,6 +808,7 @@ function EntityDescGate({
         className="w-full rounded-md border bg-background p-2 text-xs text-foreground"
       />
       {err && <p className="mt-1 text-xs text-red-400">{err}</p>}
+      <WalletRefusalNote refusal={walletRefusalFor(err)} className="mt-1" />
       {reuseOpen && (
         <div className="mt-2">
           <div className="mb-1.5 flex gap-1">
@@ -1516,6 +1526,10 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<MessageKey | null>(null)
+  // A deployment's external wallet that declined the action: its reason and offered step under the banner's words.
+  const [actionRefusal, setActionRefusal] = useState<ExternalWalletRefusal | undefined>(undefined)
+  // A step a deployment's external wallet declined, as the pipeline names it (`walletRefusal`).
+  const [stepRefusal, setStepRefusal] = useState<unknown>(undefined)
   const feedRef = useRef<HTMLDivElement>(null)
   // Last scene count we rebuilt the player at — avoids resetting playback on
   // every 5s poll when the scene count hasn't changed.
@@ -1528,6 +1542,7 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
     try {
       const p = await pipelinesApi.get(pipelineId)
       setStatus(p.status)
+      setStepRefusal(p.walletRefusal)
       // Keep the last real stage — do NOT clobber it with a transient null
       // during a stage handoff / re-drive (the row briefly has no
       // current_stage). Otherwise the tab view bounces back to "Script" on
@@ -1635,8 +1650,12 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
       if (acting) return
       setActing(true)
       setActionError(null)
+      setActionRefusal(undefined)
       void fn()
-        .catch((e) => setActionError(friendlyActionError(e)))
+        .catch((e) => {
+          setActionError(friendlyActionError(e))
+          setActionRefusal(walletRefusalOf(e))
+        })
         .finally(() => {
           setActing(false)
           void refreshGate()
@@ -1946,6 +1965,7 @@ npm run pipeline-worker:dev
           {actionError && (
             <div className="mb-4 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-400">
               {t(actionError)}
+              <WalletRefusalNote refusal={actionRefusal} className="mt-2" />
             </div>
           )}
 
@@ -1954,6 +1974,7 @@ npm run pipeline-worker:dev
               {t("pipe.runDidNotFinish", { error })}
             </div>
           )}
+          <PipelineWalletNotice refusal={stepRefusal} className="mb-4" />
 
           {/* Gate for the viewed tab only. */}
           {!isTerminal && (

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { cancelJob, getJobStatusLean } from "@/lib/api"
+import { failedJobError } from "@/lib/failed-job-error"
+import type { StudioJobFailure } from "@/lib/studio-job-failure"
 
 export type StudioAssetType =
   | "expressions"
@@ -89,11 +91,12 @@ const POLL_MS = 2000
 
 /**
  * @param onResolved called when a job completes successfully — push { name, url } into the matching staged array
- * @param onFailed   called when a job fails — mark the pending card errored
+ * @param onFailed   called when a job fails — mark the pending card errored; `failed` carries the
+ *                   job's hint, so a step a deployment's wallet declined can say why
  */
 export function useCharacterStudioJobs(
   onResolved: (a: ResolvedAsset) => void,
-  onFailed: (jobId: string, assetType: StudioAssetType) => void,
+  onFailed: (jobId: string, assetType: StudioAssetType, failed: StudioJobFailure) => void,
 ): CharacterStudioJobs {
   const [pending, setPending] = useState<Map<string, PendingJob>>(new Map())
   // Failed generations the user hasn't dismissed/retried yet. Mirrors `pending`
@@ -240,7 +243,7 @@ export function useCharacterStudioJobs(
             // bump the header counter (onFailed) AND surface a persistent,
             // dismissible failed tile in the grid via the `failed` map.
             if (job.status === "failed") {
-              onFailedRef.current(jobId, meta.assetType)
+              onFailedRef.current(jobId, meta.assetType, { errorHint: job.error_hint, awaited: waitersRef.current.has(jobId) })
               setFailed((prev) => {
                 const n = new Map(prev)
                 n.set(jobId, { assetType: meta.assetType, name: meta.name, meta: meta.meta })
@@ -250,7 +253,8 @@ export function useCharacterStudioJobs(
             const waiter = waitersRef.current.get(jobId)
             if (waiter) {
               waitersRef.current.delete(jobId)
-              waiter.reject(new Error(job.error_message ?? job.status))
+              // The job's hint and words ride on the error, so its catch can tell a wallet's reason.
+              waiter.reject(failedJobError(job.error_message ?? job.status, job))
             }
             setPending((prev) => { const n = new Map(prev); n.delete(jobId); return n })
           } else if (typeof job.progress === "number" && job.progress !== meta.progress) {

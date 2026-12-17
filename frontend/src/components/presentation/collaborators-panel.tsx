@@ -21,6 +21,7 @@ import {
   type WorkflowAccessInfo,
 } from "@/lib/api"
 import { useT, tx, type MessageKey } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * People with access to one workflow, and the workspace-wide switch beside
@@ -80,20 +81,20 @@ export function CollaboratorsPanel({
     // The server's message is the useful one here: "no account with that
     // address", "already has access", "that is the owner". Replacing it with a
     // generic failure would throw away the only part the person can act on.
-    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotShare")),
+    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotShare"), ...walletOfferToastArgs(err)),
   })
 
   const changeRole = useMutation({
     mutationFn: (v: { userId: string; role: CollaboratorRole }) =>
       updateWorkflowCollaborator(workflowId, v.userId, v.role),
     onSuccess: invalidate,
-    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotChangeRole")),
+    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotChangeRole"), ...walletOfferToastArgs(err)),
   })
 
   const remove = useMutation({
     mutationFn: (userId: string) => removeWorkflowCollaborator(workflowId, userId),
     onSuccess: invalidate,
-    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotRemoveAccess")),
+    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotRemoveAccess"), ...walletOfferToastArgs(err)),
   })
 
   const setVisibility = useMutation({
@@ -102,7 +103,7 @@ export function CollaboratorsPanel({
       onVisibilityChanged?.()
       toast.success(tx("common.updated"))
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotUpdate")),
+    onError: (err) => toast.error(err instanceof Error ? err.message : tx("present.couldNotUpdate"), ...walletOfferToastArgs(err)),
   })
 
   const collaborators = data?.data ?? []

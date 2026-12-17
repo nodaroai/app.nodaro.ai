@@ -571,6 +571,9 @@ forward-compat.
 - `code` is the refusal's own code: `"insufficient_credits"` for the caller's
   own balance (and when the server sent none), or another 402 code such as
   `"free_video_limit"` or `"insufficient_app_credits"`. `status = 402`
+- A deployment's [shared wallet](./external-wallet.md) that declined the request answers
+  `code: "external_wallet_denied"`; what it said is in `details`: `reason`, and
+  `offer` with `actionUrl` (see [Error envelope](./api-integration.md#8-error-envelope))
 - `required?: number`
 - `available?: number` — the balance (or, for a cap, what the cap has left)
 - **Constructor:** `new InsufficientCreditsError(message?: string, required?: number, available?: number, code?: string)`
@@ -1659,7 +1662,10 @@ written by the deployment's policy, or by the platform when the policy supplies 
 or that ran out of credits partway (`kind: "credits"`, carrying the refusal's
 `code` — `insufficient_credits`, or a plan or workspace cap such as
 `free_video_limit` or `budget_exceeded`; the job was refunded, so ask the
-person to top up and run it again), or whose input video the provider refused
+person to top up and run it again; with `code: "external_wallet_denied"` a
+deployment's [shared wallet](./external-wallet.md) declined a step, and the
+hint also carries what it said, each only when it was said: `reason`, and
+`offer` with `actionUrl`), or whose input video the provider refused
 without naming a content-policy class (`kind: "input-refused"`, `subject:
 "input_video"` — send a different clip; a `safety-block` carries the same
 `subject` when the refused input video also has a class, and `subject:
@@ -6301,6 +6307,13 @@ While the pipeline waits for its turn (a free run slot) its `status` stays
 [Waiting for a slot](./api-integration.md#waiting-for-a-slot)); the field is
 present only while it waits.
 
+On a deployment with its own shared wallet, a step the wallet declined while
+the pipeline is under way or failed is named as `walletRefusal`
+(`ExternalWalletRefusal`: `reason`, and `offer` with `actionUrl`), each part
+only when the wallet said it, and only while that step's job is the
+pipeline's newest finished one (see
+[A step a deployment's wallet declined](./api-integration.md#a-step-a-deployments-wallet-declined)).
+
 ```ts
 const pipeline = await client.pipelines.get(id)
 console.log(pipeline.status, pipeline.current_stage)
@@ -10728,7 +10741,9 @@ pictures (`catalogs.images: "own"`) returns its own `imageUrl` for the options
 it gave one, and may add **`imageLargeUrl`** (`PickerOption.imageLargeUrl`):
 the option's enlarged picture, for where your picker shows it big (on hover,
 zoomed, in a detail view). Only such a deployment sends it; draw `imageUrl`
-wherever an option has none. Its pictures are either absolute URLs on its media
+wherever an option has none. It may also add **`imageClipUrl`**
+(`PickerOption.imageClipUrl`): a short clip on its media host (an absolute
+`https` address), made to play over the picture, looping and muted. Its pictures are either absolute URLs on its media
 host or files it ships on its own site; for the latter, `imageUrl` and
 `imageLargeUrl` are a **path on the site** (`"/brand/style/noir.webp"`), so
 resolve them against the address you call the API at
@@ -10804,7 +10819,7 @@ list(opts?: { detail?: "compact" | "full" }): Promise<CatalogsListResponse>
 ones — read them per picker with `client.pickerCatalogs.get(nodeType)`. One
 exception: a deployment that shows its own picker pictures returns `data` with
 `curated: false` — the bundled catalogs, carrying its pictures.
-Options carry the same `imageUrl` (and, on such a deployment, `imageLargeUrl`),
+Options carry the same `imageUrl` (and, on such a deployment, `imageLargeUrl` and `imageClipUrl`),
 and person / styling the same `sections`, as `client.pickerCatalogs.get`.
 `detail: "compact"` (default) carries `id`, `label`, `category`, `term`, `icon`;
 `detail: "full"` additionally carries each option's `description` and
@@ -11620,7 +11635,10 @@ rendered (or, on several cameras, whose camera switch failed) is skipped and
 not charged, and counted in `output_data.failedClips` and named in
 `output_data.failedClipList` (`ClipPackFailedClip[]`: each one's `clipKey`,
 `title`, `hook` and place in the recording, in the plan's order); the run completes with the others and keeps its
-fee. A clip whose captions could not be added comes uncaptioned, marked
+fee. A clip a deployment's external wallet kept from being rendered, saying
+why or offering a next step, carries what it said as `walletRefusal` (`reason`;
+`offer` with `actionUrl`), and `output_data.failedClipsWalletRefusal` repeats
+the first of them in the plan's order; each only when the wallet said it. A clip whose captions could not be added comes uncaptioned, marked
 `captionsFailed: true` and counted in `output_data.failedCaptions`; those
 captions are not charged. A run with no clip rendered fails, and its fee is
 refunded.
@@ -12174,7 +12192,7 @@ not two.
 
 ### Pipelines
 
-- `PipelineRecord` — pipeline state: `{ id, status, current_stage, spent_credits, reserved_credits, upfront_credit_estimate, branched_from_pipeline_id, branched_from_stage, mode, failure_reason, current_progress_message, queue? }`; `queue` (`JobQueueInfo`) is present on `get()` only while the pipeline waits for a slot
+- `PipelineRecord` — pipeline state: `{ id, status, current_stage, spent_credits, reserved_credits, upfront_credit_estimate, branched_from_pipeline_id, branched_from_stage, mode, failure_reason, current_progress_message, queue?, walletRefusal? }`; `queue` (`JobQueueInfo`) is present on `get()` only while the pipeline waits for a slot; `walletRefusal` (`ExternalWalletRefusal`) on `get()` only, for a step a deployment's shared wallet declined
 - `PipelineInput`, `PipelineStatus`, `PipelineMode`, `PipelineStageName`, `SubGateName`, `AnimateSubGate`, `ChatEnabledStage`, `ProposedChange` — re-exported from `@nodaro/shared`
 - `PipelineInput` — body for `create()`, re-exported from `@nodaro/shared`
 - `PendingApproval` — `{ stage_name: PipelineStageName; output: unknown }`

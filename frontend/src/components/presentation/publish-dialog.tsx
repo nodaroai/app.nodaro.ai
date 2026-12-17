@@ -45,6 +45,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { publishedAppUrl } from "@/lib/public-links"
 import { appInputNodeIds, presentationItemNodeIds, readUgcComposedGraph, ugcCreatorsWithoutPhotoInput } from "@/lib/ugc-publish-photo"
 import { ugcComposedKey, ugcSubWorkflowReference, type UgcComposedGraph } from "@nodaro/render-rules"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /** Extract unique node IDs from a PresentationItem list (recursive for groups). */
 const extractItemNodeIds = presentationItemNodeIds
@@ -430,13 +431,13 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
       if (err instanceof CredentialUnboundError) {
         if (err.details.length === 0) {
           // Refused, but nothing named to lock: say so rather than do nothing.
-          toast.error(err.message)
+          toast.error(err.message, ...walletOfferToastArgs(err))
           return
         }
         setUnboundUses(err.details)
         return
       }
-      toast.error(err instanceof Error ? err.message : t("pubDialog.publishFailed"))
+      toast.error(err instanceof Error ? err.message : t("pubDialog.publishFailed"), ...walletOfferToastArgs(err))
     } finally {
       setPublishing(false)
     }

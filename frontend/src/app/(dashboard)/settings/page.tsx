@@ -55,6 +55,7 @@ const VALID_TEMPLATE_KEYS = new Set(Object.keys(SYSTEM_PROMPT_TEMPLATES))
 
 import { useT } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 export default function SettingsPage() {
   const t = useT()
   const isRtl = useAppDir() === "rtl"
@@ -106,7 +107,7 @@ export default function SettingsPage() {
       await nodeMenuMutation.mutateAsync({ userId: user.id, showRecentNodes: next })
       toast.success(next ? t("settings.recentShown") : t("settings.recentHidden"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("settings.failedToUpdate"))
+      toast.error(err instanceof Error ? err.message : t("settings.failedToUpdate"), ...walletOfferToastArgs(err))
     }
   }
 
@@ -116,7 +117,7 @@ export default function SettingsPage() {
       await variableModeMutation.mutateAsync({ userId: user.id, variableDisplayMode: next })
       toast.success(t("settings.variableDisplayUpdated"))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("settings.failedToUpdate"))
+      toast.error(err instanceof Error ? err.message : t("settings.failedToUpdate"), ...walletOfferToastArgs(err))
     }
   }
 
@@ -148,7 +149,7 @@ export default function SettingsPage() {
       toast.success(t("settings.promptTemplatesSaved"))
     } catch (err) {
       const message = err instanceof Error ? err.message : t("settings.failedToSave")
-      toast.error(message)
+      toast.error(message, ...walletOfferToastArgs(err))
     }
   }
 
@@ -210,7 +211,7 @@ export default function SettingsPage() {
       toast.success(t("settings.generateTextTemplatesSaved"))
     } catch (err) {
       const message = err instanceof Error ? err.message : t("settings.failedToSave")
-      toast.error(message)
+      toast.error(message, ...walletOfferToastArgs(err))
     }
   }
 

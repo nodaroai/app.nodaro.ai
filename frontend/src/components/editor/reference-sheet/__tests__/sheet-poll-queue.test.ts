@@ -13,6 +13,7 @@ vi.mock("@/lib/api", () => ({
 
 import { pollSheetJob, SHEET_POLL_MAX_ATTEMPTS, SHEET_POLL_MS } from "../poll-sheet-job"
 import { SHEET_TAB_ADAPTERS } from "../sheet-tab-adapter"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 
 /** Queued for `queuedReads` reads, then `after` for the rest. */
 function queuedThen(queuedReads: number, after: Record<string, unknown>) {
@@ -65,5 +66,34 @@ describe("sheet poll and waiting for a free slot", () => {
     await vi.advanceTimersByTimeAsync(2000 * 151)
     await settled
     expect(mockGetJobStatusLean).toHaveBeenCalledTimes(150)
+  })
+})
+
+describe("a sheet job a deployment's wallet declined", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockGetJobStatusLean.mockReset()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const DENIED = "The shared wallet could not authorize this generation."
+
+  it("fails with the job's own message, and what the wallet said rides on the error for the sheet's toast", async () => {
+    const hint = { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    mockGetJobStatusLean.mockResolvedValue({ id: "j1", status: "failed", error_message: DENIED, error_hint: hint })
+    const failed = pollSheetJob("j1").catch((err: unknown) => err)
+    await vi.advanceTimersByTimeAsync(SHEET_POLL_MS * 2)
+    const err = await failed
+    expect((err as Error).message).toBe(DENIED)
+    expect(walletRefusalOf(err)).toEqual({ reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" })
+  })
+
+  it("any other failed job carries no refusal", async () => {
+    mockGetJobStatusLean.mockResolvedValue({ id: "j1", status: "failed", error_message: "Provider timed out" })
+    const failed = pollSheetJob("j1").catch((err: unknown) => err)
+    await vi.advanceTimersByTimeAsync(SHEET_POLL_MS * 2)
+    const err = await failed
+    expect((err as Error).message).toBe("Provider timed out")
+    expect(walletRefusalOf(err)).toBeUndefined()
   })
 })

@@ -10,6 +10,7 @@ import { connectTelegram, getSocialConnections } from "@/lib/api"
 import { BOTFATHER_URL } from "@/lib/telegram-links"
 import { useT } from "@/lib/i18n"
 import { useSocialConnections } from "./social-configs"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
 
 const SECTION_LABEL = "text-[11px] font-semibold uppercase tracking-widest text-gray-500 dark:text-[#64748B]"
 const HINT = "text-[11px] text-muted-foreground mt-1 leading-snug"
@@ -54,7 +55,7 @@ export function TelegramBotPicker({ connectionId, onPick }: { readonly connectio
   const [open, setOpen] = useState(false)
   const [token, setToken] = useState("")
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   async function connect() {
     setError(null)
@@ -69,7 +70,7 @@ export function TelegramBotPicker({ connectionId, onPick }: { readonly connectio
       setOpen(false)
       setToken("")
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("integ.failedConnectBot"))
+      setError(withWalletNote(err, err instanceof Error ? err.message : t("integ.failedConnectBot")))
     } finally {
       setBusy(false)
     }
@@ -116,6 +117,7 @@ export function TelegramBotPicker({ connectionId, onPick }: { readonly connectio
         onTokenChange={setToken}
         busy={busy}
         error={error}
+        walletRefusal={walletRefusalFor(error)}
         onConnect={() => void connect()}
       />
     </div>

@@ -2244,7 +2244,8 @@ ships.
 
 - The REST replies a browser on the site reads — `GET /v1/catalogs`,
   `GET /v1/picker-catalogs` and `/v1/picker-catalogs/{nodeType}` (`imageUrl`,
-  `imageLargeUrl`), `GET /v1/node-presets/factory` and `/factory/groups`
+  `imageLargeUrl`; a clip, `imageClipUrl`, is always on the media host),
+  `GET /v1/node-presets/factory` and `/factory/groups`
   (`previewUrl`, `previewUrls`) — carry the path as registered. It resolves
   against whichever of the deployment's hosts the page is on, so one reply
   works on all of them and the public cache can share it. A client on another
@@ -2596,6 +2597,8 @@ logo is dropped with a warning and the rest of `brand` is kept.
       pictureUrl: "/brand/pictures/style/cinematic.3f9a2c1e.webp",
       // …or one on its media host. Optional: the larger version, where a picker shows the option big.
       enlargedPictureUrl: "https://media.example.com/pictures/style/cinematic-large.webp",
+      // Optional: a short clip, played over the picture. Only on the media host.
+      clipUrl: "https://media.example.com/pictures/style/cinematic.mp4",
     },
   ])
   ```
@@ -2610,14 +2613,22 @@ logo is dropped with a warning and the rest of `brand` is kept.
     - **an `https` address on this install's own media host**: the origin of
       `R2_PUBLIC_URL`, or the `R2_PUBLIC_FALLBACK_DOMAIN` host, the same rule
       the platform applies to its other "our own media" checks. An address on
-      any other host, the Nodaro CDN included, is refused, and so is one that
-      names a clip (`.mp4`, `.webm`, `.mov`, `.m4v`): an entry carries
-      pictures only. Installs with different media hosts (a staging and a
-      production install, say) register different addresses.
+      any other host, the Nodaro CDN included, is refused, and so is a
+      picture address that names a clip (`.mp4`, `.webm`, `.mov`, `.m4v`):
+      a clip goes in `clipUrl`. Installs with different media hosts (a
+      staging and a production install, say) register different addresses.
+    - **A clip (`clipUrl`, optional)** is an `https` address on the media
+      host only, never a path on the site, and names a `.mp4`, `.webm`,
+      `.mov` or `.m4v` file. An entry without one is drawn exactly as before.
+    - An address on the media host, a picture's or a clip's, carries no user
+      name or password (`https://user:pass@…`): a browser would not load it,
+      and the catalog replies would publish it.
   - **Refused at registration.** A call with an entry that is not an object, a
     missing or blank `catalogId` / `optionId`, a key an entry does not carry
     (a misspelt one), an address that is neither a path on the site that
-    passes the path rule nor an address on the media host, or an option
+    passes the path rule nor an address on the media host, an address that
+    carries a user name or password, a `clipUrl` that is not an `https`
+    address of a clip on the media host, or an option
     registered twice (in that call or an earlier one) registers none of its
     entries and throws, naming every problem. The overlay loader turns that
     into a refused boot, as it does for a preset pack.
@@ -2649,6 +2660,14 @@ logo is dropped with a warning and the rest of `brand` is kept.
     drawn where a picture is drawn large (a canvas node, a large picker tile);
     a character photo is drawn from `pictureUrl` alone. Without an enlarged
     picture, the picture serves there too.
+  - **A clip.** The REST replies carry it as `imageClipUrl`; the MCP tool
+    leaves it out. In the editor it plays over the option's picture wherever
+    that picture is drawn, the large views included, the way the platform's
+    Camera Motion tiles play theirs: looping, muted, only while the tile is on
+    screen, never in a slot too small to read motion in (an icon, a chip) and
+    never when the viewer's system asks for reduced motion. The picture shows
+    until the clip plays, and stays when it fails to load or the browser
+    refuses to play it.
   - **Keys.** A picture belongs to a catalog and an option id. An option id
     that appears in several of one catalog's settings (the `auto` of a
     Transition's position, duration and intensity) gets the same picture in
@@ -2758,11 +2777,58 @@ logo is dropped with a warning and the rest of `brand` is kept.
     this list: it does not know which node types an app runs, so a deployment
     that turns `menus` on names its apps here for both headers on the site to
     show the same ones.
+  - `words`: the deployment's own words for a mini app, by language, then by
+    app id: `{ "he": { "video-social": { "name": "…", "tagline": "…" } } }`.
+    A language is one this build's pages are shown in, as its key manifests
+    list them (`en`, `de`, `es`, `he`, `ja`, `ko` and `pt-BR`), written in
+    any case. An app gives any of `name`, `tagline` (its one
+    line), `use` (who it suits) and `get` (what one gets), and each word it
+    gives replaces the product's in that language wherever the app is named:
+    the headers' apps-first menus (its tile, its row, its card and the
+    search), the tools app's list of apps, the app's own page and the page's
+    title. A word left out, and every language not named, keep the product's
+    words. A word is plain text of 1 to 400 characters once trimmed: valid
+    Unicode (no lone surrogate), with no HTML tag, `<!` or `<?`, no
+    character reference (`&amp;`), no control character other than a
+    line break, no bidi embedding or override (U+202A to U+202E; a mark or an
+    isolate is fine), and no `{placeholder}`.
+  - `clips`: a short clip for a tile of the apps-first menus, by the keys
+    `pictures` uses (an app's id, or `tile:<world>:<tile>`), each an
+    `https://` address of a `.mp4`, `.webm`, `.mov` or `.m4v` file. The tile
+    plays it muted and looping over its picture, only while the tile is on
+    screen; the picture stays until the clip plays, and where the clip does
+    not load or the visitor asked for less motion. Like a picture, a clip is
+    played only from this site or `mediaOrigin`: a clip on any other host is
+    not played and its tile keeps its picture, so keep the clips on the
+    deployment's own media storage. A key is 1 to 80 characters, and an
+    address carries no user name or password. At most 200.
+
+  With `words` or `clips` set, every process that builds the app (the API
+  server, and on Cloud the video worker and the video director) refuses to
+  start, naming every problem, when an entry cannot be used as given: a
+  language that is not one, is named twice, or is one no page of this build
+  is shown in; an app id that is not one of this build's apps; a word that
+  is empty, too long or not plain text, or a field other than the four; a
+  clip key that is not one of the header's tiles; or a clip address that is
+  not `https://`, carries a user name or password, or is not a clip. It also
+  refuses when the two would take the surface that `/config.js` carries past
+  its size limit, or would leave room in it only by leaving out the
+  deployment's `strings` (when the strings fit without them). This build's
+  apps and tiles are the header package's own list, which a cloud build that
+  carries the header writes beside its output (`shell-app-keys.json`), and
+  the tools app's apps, read from its key manifest
+  (`ui-strings-manifest.tools.json`); its languages are the ones its key
+  manifests list (`ui-strings-manifest.flow.json` and the tools app's). A
+  word is checked against the lists the build carries; where it carries
+  neither, `words` cannot be checked and is refused whole, and `clips` is
+  refused without the header's list. Every other process leaves an entry
+  that is not well formed out, with a warning.
 
   On an image that carries the shared header, the editor's white-label header
   follows the same keys, so it and the tools app's header agree: a world named
   in `worlds.soon` is a tab marked "Soon", and with `menus` its tabs open the
-  apps-first menus with the apps of `apps` and the pictures of `pictures`.
+  apps-first menus with the apps of `apps`, the pictures of `pictures`, the
+  words of `words` and the clips of `clips`.
 - `samples`: `{ "image": [...], "video": [...] }` — the deployment's own
   welcome samples, shown where Nodaro's sites show Nodaro's (a white-label
   deployment never shows those). At most 12 a world. Every address is a path
@@ -4370,3 +4436,9 @@ maintains, without saving a second copy. Cache misses still use a clean `npm ci`
 ## External customer wallets
 
 Cloud deployments with a designated billing payer can use an [external shared wallet](external-wallet.md) for customer authorization, settlement and balance display.
+
+Set the wallet's variables on the API and on every worker:
+
+- `DEPLOYMENT_WALLET_URL`, `DEPLOYMENT_WALLET_TOKEN` and `DEPLOYMENT_WALLET_SSO_PROVIDER`: all three or none. The URL must use HTTPS.
+- `DEPLOYMENT_WALLET_TIMEOUT_MS`: optional, 1000–30000, default 10000.
+- `DEPLOYMENT_WALLET_ACTION_HOSTS`: optional. The hosts besides the wallet's own that a declined request's offer may link to (the wallet's `action_url`): a comma-separated list of `host` or `host:port`, matched exactly, with no scheme, path or wildcard; each host is an ASCII host name, an internationalized name in its punycode form (`xn--…`), or an IPv4 address. A link is compared by its host, including port: it must equal the wallet's own (`DEPLOYMENT_WALLET_URL`'s host, including port) or one entry, where `host` alone stands for the default port (`:443`) and a link on any other port needs its `host:port` entry. Unset or empty, only the wallet's own host, including port, is allowed. An entry that is not a host refuses activation. See [Reason and offer in a denial](external-wallet.md#reason-and-offer-in-a-denial).

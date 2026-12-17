@@ -17,6 +17,8 @@ import { alignmentWordsFromTranscript } from "../../services/shot-sequence/align
 import { ensureLogoLockupScene } from "./logo-lockup-net.js"
 import { waitForJob as _waitForJob } from "../../lib/mcp/tools/_wait-for-job.js"
 import { config } from "../../lib/config.js"
+import { walletCreditsHint } from "../../lib/reserve-errors.js"
+import { routeWalletRefusalFields } from "../../services/workflow-engine/sync-http-failure.js"
 import { LANE_PARENT_HEADER, laneParentHeaderValue } from "../../lib/concurrency-lanes/lane-parent.js"
 import { resolveBrandInput, type BrandTokens } from "@nodaro/prompts/presets"
 import { DEFAULT_TTS_PROVIDER } from "@nodaro/shared/models"
@@ -108,7 +110,7 @@ export async function runVideoDirector(
     const r = await deps.createSpeechJob(authored.voScript, userId)
     speechJobId = r.jobId
   } catch (err) {
-    throw new Error(`speech: ${err instanceof Error ? err.message : String(err)}`)
+    throw new Error(`speech: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
   }
   const speechOut = await deps.waitForJob(speechJobId).catch((e: unknown) => {
     throw new Error(`speech: ${e instanceof Error ? e.message : String(e)}`)
@@ -130,7 +132,7 @@ export async function runVideoDirector(
       const r = await deps.createAlignmentJob(audioUrl, authored.voScript, userId)
       alignJobId = r.jobId
     } catch (err) {
-      throw new Error(`alignment: ${err instanceof Error ? err.message : String(err)}`)
+      throw new Error(`alignment: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
     }
     const alignOut = await deps.waitForJob(alignJobId).catch((e: unknown) => {
       throw new Error(`alignment: ${e instanceof Error ? e.message : String(e)}`)
@@ -220,7 +222,7 @@ export async function runVideoDirector(
     const r = await deps.createRenderJob(plan, userId)
     renderJobId = r.jobId
   } catch (err) {
-    throw new Error(`render: ${err instanceof Error ? err.message : String(err)}`)
+    throw new Error(`render: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
   }
   const renderOut = await deps.waitForJob(renderJobId).catch((e: unknown) => {
     throw new Error(`render: ${e instanceof Error ? e.message : String(e)}`)
@@ -268,7 +270,11 @@ export function defaultDirectorDeps(fastify: FastifyInstance, opts: { directorJo
       payload: payload as object,
     })
     if (res.statusCode >= 400) {
-      throw new Error(`${url} failed (${res.statusCode}): ${res.body}`)
+      // A deployment's external wallet that declined the step and said why: its
+      // reason and offer ride the error as the job's credits hint (the worker
+      // writes it), beside the message the run has always failed with.
+      const { walletRefusal } = routeWalletRefusalFields(res.statusCode, res.body)
+      throw Object.assign(new Error(`${url} failed (${res.statusCode}): ${res.body}`), walletRefusal ? { failureHint: walletCreditsHint(walletRefusal) } : {})
     }
     const body = JSON.parse(res.body) as { jobId?: string; id?: string }
     const jobId = body.jobId ?? body.id

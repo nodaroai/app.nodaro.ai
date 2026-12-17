@@ -37,6 +37,9 @@ import {
   type ReplicaRecording,
 } from "@/lib/voice-clone"
 import type { DialogueLine, DialogueSpeakerDirection, ReplicaConsentRecord } from "@/types/nodes"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * A one-off clone of a person's voice (Gemini 3.8 Flash, decided 2026-11-13):
@@ -133,7 +136,7 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
   const { user } = useAuth()
   const consentId = useId()
   const [busy, setBusy] = useState<ReplicaRecording | "consent-record" | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
   const source = replica?.sourceAudioUrl ?? ""
   const consentUrl = replica?.consentAudioUrl ?? ""
   const sentence = t("audiocfg.cloneConsentSentence")
@@ -150,7 +153,7 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
     } catch (err) {
       // Nothing is stored: the box stays unticked. A deployment that withholds clones says so
       // (`VoiceCloneUnavailableError`); any other refusal carries the route's own words.
-      toast.error(err instanceof Error && err.message ? err.message : t("apiErr.voiceCloneConsent"))
+      toast.error(err instanceof Error && err.message ? err.message : t("apiErr.voiceCloneConsent"), ...walletOfferToastArgs(err))
     } finally {
       setBusy(null)
     }
@@ -168,7 +171,7 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
       const { url } = await uploadAudio(file)
       onChange(withRecording(replica, which, url))
     } catch (err) {
-      setError(err instanceof StorageExceededError ? err.message : t("audiocfg.cloneUploadFailed"))
+      setError(withWalletNote(err, err instanceof StorageExceededError ? err.message : t("audiocfg.cloneUploadFailed")))
     } finally {
       setBusy(null)
     }
@@ -207,7 +210,13 @@ export function ReplicaRecordingsFields({ replica, consent, onChange }: {
           </p>
         )}
       </div>
-      {error && <p className="text-[11px] text-red-500" role="alert">{error}</p>}
+      {/* One alert: a screen reader announces the wallet's reason with the failure it explains. */}
+      {error && (
+        <div role="alert" className="flex flex-col gap-1.5">
+          <p className="text-[11px] text-red-500">{error}</p>
+          <WalletRefusalNote refusal={walletRefusalFor(error)} />
+        </div>
+      )}
       <div className="flex items-start gap-2">
         <Checkbox
           id={consentId}

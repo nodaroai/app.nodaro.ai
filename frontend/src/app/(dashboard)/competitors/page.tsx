@@ -20,6 +20,7 @@ import { WhoIsWhere, focusBrandOpener, type BrandActions } from "@/components/co
 import { useCompetitorCards, useCompetitorMutations, useCompetitors } from "@/hooks/queries/use-competitors-queries"
 import { queryKeys } from "@/lib/query-keys"
 import { useT, type MessageKey } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 /**
  * Competitors: who is where (every tracked brand against every platform),
@@ -61,7 +62,7 @@ export default function CompetitorsPage() {
   const evidenceIds = useMemo(() => [...new Set((cards.data?.cards ?? []).flatMap((c) => c.evidence))], [cards.data])
   const save = useSaveControls(evidenceIds, "competitors")
 
-  const fail = (fallback: MessageKey) => (err: unknown) => toast.error(err instanceof Error ? err.message : t(fallback))
+  const fail = (fallback: MessageKey) => (err: unknown) => toast.error(err instanceof Error ? err.message : t(fallback), ...walletOfferToastArgs(err))
 
   const submit = (input: CreateCompetitorInput) => {
     const done = () => {

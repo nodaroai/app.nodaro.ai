@@ -132,3 +132,46 @@ describe("mergeNodeData", () => {
     })
   })
 })
+
+describe("a wallet's refusal leaves when a run starts", () => {
+  const REFUSAL = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example/plans" }
+  const declined = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    label: "Poster",
+    executionStatus: "failed",
+    errorMessage: "The shared wallet could not authorize this generation.",
+    walletRefusal: REFUSAL,
+    ...over,
+  })
+
+  it.each([["pending"], ["running"]])("a write that sets the node %s drops it", (status) => {
+    const out = mergeNodeData(declined(), { executionStatus: status })
+    expect(out.walletRefusal).toBeUndefined()
+    expect(out.executionStatus).toBe(status)
+    expect(out.errorMessage).toBe("The shared wallet could not authorize this generation.")
+  })
+
+  it("a write that names it is taken as written", () => {
+    const other = { reason: "insufficient_funds" }
+    expect(mergeNodeData(declined(), { executionStatus: "running", walletRefusal: other }).walletRefusal).toBe(other)
+  })
+
+  it.each([["failed"], ["completed"], [undefined]])("a write that sets the node %s keeps it", (status) => {
+    expect(mergeNodeData(declined(), { executionStatus: status }).walletRefusal).toBe(REFUSAL)
+  })
+
+  it("a write that sets no status keeps it", () => {
+    expect(mergeNodeData(declined(), { prompt: "a wolf" }).walletRefusal).toBe(REFUSAL)
+  })
+
+  it("a node without one gains no key from a run's start", () => {
+    const { walletRefusal: _none, ...bare } = declined()
+    const out = mergeNodeData(bare, { executionStatus: "pending" })
+    expect(Object.keys(out)).toEqual(Object.keys(bare))
+  })
+
+  it("leaves with the provider's words when both go", () => {
+    const out = mergeNodeData(declined({ errorDetail: "Request blocked." }), { executionStatus: "running", errorMessage: undefined })
+    expect(out.walletRefusal).toBeUndefined()
+    expect(out.errorDetail).toBeUndefined()
+  })
+})

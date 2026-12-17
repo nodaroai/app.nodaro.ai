@@ -13,9 +13,11 @@ interface TextOutputCardProps {
   text?: string
   nodeId?: string
   actions?: OutputCardActions
+  /** What a failed card says in place of "generation failed" (a deployment wallet's reason); absent: as before. */
+  failedText?: string
 }
 
-function TextOutputCardImpl({ label, status, text, nodeId, actions }: TextOutputCardProps) {
+function TextOutputCardImpl({ label, status, text, nodeId, actions, failedText }: TextOutputCardProps) {
   const t = useT()
   const bound = resolveTextCardActions(actions, nodeId)
   return (
@@ -79,7 +81,7 @@ function TextOutputCardImpl({ label, status, text, nodeId, actions }: TextOutput
         <div className="flex flex-col items-center justify-center h-20 rounded-lg bg-muted/30 text-muted-foreground">
           <FileText className="w-8 h-8 mb-1 animate-pulse" />
           <span className="text-xs">
-            {status === "failed" ? t("present.generationFailed") : t("present.awaitingGeneration")}
+            {status === "failed" ? (failedText ?? t("present.generationFailed")) : t("present.awaitingGeneration")}
           </span>
         </div>
       )}

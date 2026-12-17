@@ -39,6 +39,7 @@ import {
 } from "@/hooks/queries/use-app-marketplace-queries"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useT, type MessageKey } from "@/lib/i18n"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 // ---------------------------------------------------------------------------
 // Types
@@ -348,7 +349,7 @@ export function ComponentMarketplaceModal({ open, onOpenChange, onSelect, varian
       setEditComp(null)
       toast.success(t("marketplace.toastComponentUpdated"))
     },
-    onError: (err: Error) => { toast.error(err.message || t("marketplace.toastUpdateFailed")) },
+    onError: (err: Error) => { toast.error(err.message || t("marketplace.toastUpdateFailed"), ...walletOfferToastArgs(err)) },
   })
 
   const scrollRef = useRef({ hasNextPage, isFetchingNextPage, fetchNextPage })

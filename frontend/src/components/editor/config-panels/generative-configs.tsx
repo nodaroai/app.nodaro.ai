@@ -19,6 +19,9 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { pipelinesApi } from "@/lib/pipelines-api"
 import { ModelSearchSelect } from "./model-search-select"
 import { useT, tx } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import type { ConfigProps } from "./types"
 
 function MODE_LABELS(): Record<PipelineMode, string> {
@@ -140,6 +143,8 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
   const selectedNodeId = useWorkflowStore((s) => s.selectedNodeId)
   const [running, setRunning] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // A deployment's external wallet that declined the run: its reason and step under the error, which reads as before.
+  const [errRefusal, setErrRefusal] = useState<ExternalWalletRefusal | undefined>(undefined)
 
   const format: PipelineFormat = data.format ?? "short_film"
   const duration = data.target_duration_seconds ?? 35
@@ -180,6 +185,7 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
   )
 
   async function handleRun() {
+    setErrRefusal(undefined)
     if (!selectedNodeId) {
       setErr(tx("cfgext.genErrNoNode"))
       return
@@ -224,6 +230,7 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
       onUpdate({ pipeline_id: id, status: "queued" })
     } catch (e) {
       setErr(e instanceof Error ? e.message : tx("cfgext.genErrFailedStart"))
+      setErrRefusal(walletRefusalOf(e))
     } finally {
       setRunning(false)
     }
@@ -396,6 +403,7 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
         {running ? t("cfgext.genStarting") : data.pipeline_id ? t("cfgext.genRerun") : t("cfgext.genRunPipeline")}
       </Button>
       {err && <div className="text-xs text-red-600 dark:text-red-400">{err}</div>}
+      {err && <WalletRefusalNote refusal={errRefusal} />}
     </div>
   )
 }

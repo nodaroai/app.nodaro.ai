@@ -115,6 +115,44 @@ describe("loadOverlay — picker pictures the overlay registered", () => {
     expect(getRegisteredPickerPictures()).toEqual([])
   })
 
+  it("boots with a clip beside a picture", async () => {
+    setImages("own")
+    const exit = vi.fn() as unknown as (code: number) => never
+    vi.spyOn(console, "log").mockImplementation(() => {})
+    const result = await loadOverlay({
+      ...overlayRegistering(() =>
+        registerPickerPictures([
+          { catalogId: "style", optionId: "cinematic", pictureUrl: picture("a"), clipUrl: "https://media.example.com/clips/a.mp4" },
+        ]),
+      ),
+      exit,
+    })
+    expect(result).toEqual({ loaded: "acme-overlay" })
+    expect(exit).not.toHaveBeenCalled()
+    expect(getRegisteredPickerPictures()[0]?.clipUrl).toBe("https://media.example.com/clips/a.mp4")
+  })
+
+  for (const [what, clipUrl, message] of [
+    ["is not a clip", "https://media.example.com/clips/a.webp", /clipUrl .* is not a clip \(a \.mp4, \.webm, \.mov or \.m4v file\)/],
+    ["is not on this install's media host", "https://elsewhere.example.org/clips/a.mp4", /clipUrl .* is not an https address on this install's media host \(https:\/\/media\.example\.com\)/],
+    ["is not https", "http://media.example.com/clips/a.mp4", /clipUrl .* is not an https address on this install's media host/],
+    ["is a path on the site", "/brand/clips/a.mp4", /clipUrl .* is a path on this site: a clip must be an https address on this install's media host/],
+  ] as const) {
+    it(`refuses the boot when a clipUrl ${what}`, async () => {
+      setImages("own")
+      const exit = vi.fn() as unknown as (code: number) => never
+      const error = vi.spyOn(console, "error").mockImplementation(() => {})
+      await loadOverlay({
+        ...overlayRegistering(() => registerPickerPictures([{ catalogId: "style", optionId: "cinematic", pictureUrl: picture("a"), clipUrl }])),
+        exit,
+      })
+      expect(exit).toHaveBeenCalledWith(1)
+      expect(String(error.mock.calls[0]?.[0])).toMatch(/register\(\) threw: picker pictures: /)
+      expect(String(error.mock.calls[0]?.[0])).toMatch(message)
+      expect(getRegisteredPickerPictures()).toEqual([])
+    })
+  }
+
   it('says the pictures are not shown when catalogs.images is not "own"', async () => {
     setImages("none")
     const exit = vi.fn() as unknown as (code: number) => never

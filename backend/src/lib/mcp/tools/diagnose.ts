@@ -1,4 +1,5 @@
 import { executionOutcome } from "@nodaro/shared/workflow"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
 import type { FastifyInstance } from "fastify"
@@ -14,6 +15,7 @@ import { runJobsProviderWords, runWordsReadable } from "../../provider-words-rea
 import { amountsNote, statedAmount, unitFields } from "../amounts.js"
 import { statedName } from "../deployment-name.js"
 import { providerDetailsHidden } from "../../provider-details.js"
+import { carriedWalletRefusal, walletRefusalOfJobHint } from "../../reserve-errors.js"
 import { withoutProviderNames } from "../../provider-names.js"
 
 const diagnoseGate: ToolGate = { required: ["jobs:read"] }
@@ -77,6 +79,8 @@ interface NodeState {
   errorCode?: string
   /** The provider's own words for the failure, carried from the job (`errorDetail` on the wire). */
   errorDetail?: string | null
+  /** With `errorCode` `external_wallet_denied`: what the deployment's wallet said (its reason, and an offer with its link). */
+  walletRefusal?: unknown
 }
 
 interface JobRow {
@@ -91,6 +95,8 @@ interface JobRow {
   output_data?: Record<string, unknown> | null
   /** Read so that the words of a job a private plugin ran are judged by its type too (lib/provider-words.ts). */
   job_type?: string | null
+  /** A step a deployment's wallet declined writes its reason and offer here (`{ kind: "credits" }`, lib/reserve-errors.ts). */
+  error_hint?: unknown
 }
 
 /** The stable code a failed UGC Clip job recorded in `output_data.clipError.code`. */
@@ -119,6 +125,8 @@ interface Failure {
   error: string | null
   /** The stable code recorded beside the error, when there is one. */
   errorCode?: string
+  /** `external_wallet_denied`: why the deployment's wallet declined, and the next step it offers at its link (`actionUrl`, for the user). */
+  walletRefusal?: ExternalWalletRefusal
   /** The provider's own words for the failure (the job's `error_detail`, else
    *  the node state's), links cut to their host and secrets removed, when
    *  there are any. Display only: `class` and `remediation` are the verdict. */
@@ -285,7 +293,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
           const neutralSentence = answered && (job === undefined || job.status === "failed")
           // A trend run's failure text is replaced (an MCP session is never an admin one).
           const error = neutralSentence ? ANSWERED_REQUEST_FAILURE_MESSAGE : trendRunErrorText(job?.error_message ?? s.error ?? null, job?.input_data, false)
-          return buildFailure(
+          const failure = buildFailure(
             nodeId,
             s.nodeType ?? null,
             s.jobId ?? null,
@@ -296,6 +304,9 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
             s.errorCode ?? jobErrorCode(job),
             answered ? undefined : providerReasonOf(job?.error_detail ?? s.errorDetail, job?.input_data, job?.job_type, runReader),
           )
+          // A deployment wallet's decline: why, and its offer's link, read again by the shared rules.
+          const walletRefusal = carriedWalletRefusal(s)
+          return walletRefusal ? { ...failure, walletRefusal } : failure
         })
 
         const total = Object.keys(nodeStates).length
@@ -352,7 +363,7 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
         .from("jobs")
         .select(
           // workflow_execution_id is read for the run rule alone (runJobsProviderWords).
-          "id, status, error_message, error_detail, input_data, credits_actual, output_data, job_type, user_id, workflow_execution_id",
+          "id, status, error_message, error_detail, error_hint, input_data, credits_actual, output_data, job_type, user_id, workflow_execution_id",
         )
         .eq("id", args.id)
         .eq("user_id", session.userId)
@@ -384,20 +395,26 @@ export function registerDiagnose({ server, session }: RegisterDiagnoseOpts): voi
       const [judged] = await runJobsProviderWords([job as JobRow & { status?: string; job_type?: string }], { isAdmin: false, userId: session.userId })
       const j = judged!
       const sideCharges = await sideHoldChargesFor([j.id])
+      // A step a deployment's wallet declined (a Component's or a use-case node's run, a Video
+      // Director job): the reason and offer its credits hint kept, as a run's node carries them.
+      const jobWalletRefusal = j.status === "failed" ? walletRefusalOfJobHint((j as JobRow).error_hint) : undefined
       const failures: Failure[] =
         j.status === "failed"
           ? [
-              buildFailure(
-                j.id ?? args.id,
-                (j.job_type as string) ?? null,
-                j.id ?? args.id,
-                trendRunErrorText(j.error_message, j.input_data, false),
-                providerOf(j.input_data),
-                // In the deployment's unit when it has one (lib/mcp/amounts.ts).
-                statedAmount(withSideCharge(j.credits_actual ?? null, j.id, sideCharges)),
-                jobErrorCode(j),
-                providerReasonOf((j as JobRow).error_detail, j.input_data, j.job_type),
-              ),
+              {
+                ...buildFailure(
+                  j.id ?? args.id,
+                  (j.job_type as string) ?? null,
+                  j.id ?? args.id,
+                  trendRunErrorText(j.error_message, j.input_data, false),
+                  providerOf(j.input_data),
+                  // In the deployment's unit when it has one (lib/mcp/amounts.ts).
+                  statedAmount(withSideCharge(j.credits_actual ?? null, j.id, sideCharges)),
+                  jobErrorCode(j),
+                  providerReasonOf((j as JobRow).error_detail, j.input_data, j.job_type),
+                ),
+                ...(jobWalletRefusal ? { errorCode: "external_wallet_denied", walletRefusal: jobWalletRefusal } : {}),
+              },
             ]
           : []
       const summary =

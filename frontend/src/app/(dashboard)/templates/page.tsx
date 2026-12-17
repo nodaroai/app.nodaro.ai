@@ -29,6 +29,7 @@ import { UseCaseTiles } from "@/components/templates/use-case-tiles"
 import { TemplateSearch } from "@/components/templates/template-search"
 import { MyTemplatesGrid } from "@/components/templates/my-templates-grid"
 import { EditTemplateDialog } from "@/components/templates/edit-template-dialog"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
 const TemplateDetailModal = lazyWithRetry(() =>
   import("@/components/templates/template-detail-modal").then((m) => ({ default: m.TemplateDetailModal })),
@@ -152,7 +153,7 @@ function TemplatesContent() {
       qc.invalidateQueries({ queryKey: queryKeys.templateMarketplace.all })
       toast.success(t("templates.deleted"))
     },
-    onError: (err: Error) => toast.error(err.message || t("templates.failedDelete")),
+    onError: (err: Error) => toast.error(err.message || t("templates.failedDelete"), ...walletOfferToastArgs(err)),
   })
 
   const showBrowse = viewMode !== "mine"

@@ -23,7 +23,9 @@ import {
   type UseCaseNodeType,
   type UseCaseRunViewer,
 } from "@nodaro/render-rules"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { RENDER_FINAL_ALREADY_RUNNING } from "../../lib/render-final-codes.js"
+import { walletRefusalOfReply } from "../../lib/reserve-errors.js"
 import { usecaseBodyTakesEmpty, usecaseBodyTakesNull } from "../../lib/use-case/bodies.js"
 import { loopbackFetch } from "./loopback-fetch.js"
 import { failedAttemptJobIdOf } from "./failed-attempt.js"
@@ -49,7 +51,7 @@ export type UseCaseAnswer =
   | { readonly kind: "superseded"; readonly jobId: string; readonly message: string }
   | { readonly kind: "settling" }
 
-export type CodedError = Error & { errorCode?: string; output?: NodeOutput }
+export type CodedError = Error & { errorCode?: string; output?: NodeOutput; walletRefusal?: ExternalWalletRefusal }
 
 export function coded(message: string, code?: string, output?: NodeOutput): CodedError {
   const err = new Error(message) as CodedError
@@ -208,6 +210,8 @@ export async function askRoute(request: UseCaseRequest, key: string, ctx: Orches
     { label: `Use-case call to ${request.path}` },
   )
   const answer = (await res.json().catch(() => ({}))) as { jobId?: unknown; error?: { code?: string; message?: string } }
+  // A deployment wallet's decline names its reason and offer beside the code: the node state carries them.
+  const walletRefusal = walletRefusalOfReply(answer.error)
   // 202 (a run started, or a keyed retry's earlier run) and 200 (the credit
   // guard's dedup of the same request) both name the wrapper to wait on.
   if (res.ok && typeof answer.jobId === "string") return { kind: "started", jobId: answer.jobId }
@@ -225,5 +229,7 @@ export async function askRoute(request: UseCaseRequest, key: string, ctx: Orches
   if (code === RENDER_FINAL_ALREADY_RUNNING && typeof answer.jobId === "string") return { kind: "running", jobId: answer.jobId }
   if (code === CONTINUATION_SUPERSEDED && typeof answer.jobId === "string") return { kind: "superseded", jobId: answer.jobId, message }
   if (code === CONTINUATION_SETTLING) return { kind: "settling" }
-  throw coded(message, code)
+  const err = coded(message, code)
+  if (walletRefusal) err.walletRefusal = walletRefusal
+  throw err
 }

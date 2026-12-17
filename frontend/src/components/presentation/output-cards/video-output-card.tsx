@@ -23,9 +23,11 @@ interface VideoOutputCardProps {
   nodeType?: string
   /** The take is a Preview (a render at proxy quality) — labelled so (F1). */
   preview?: boolean
+  /** What a failed card says in place of "generation failed" (a deployment wallet's reason); absent: as before. */
+  failedText?: string
 }
 
-function VideoOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementSize, actions, nodeType, preview }: VideoOutputCardProps) {
+function VideoOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementSize, actions, nodeType, preview, failedText }: VideoOutputCardProps) {
   const t = useT()
   const maxHClass = ELEMENT_SIZES.videoOutput[elementSize ?? "md"]
   const bound = resolveCardActions(actions, nodeId, "video", url)
@@ -130,7 +132,7 @@ function VideoOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementS
         <div className="flex flex-col items-center justify-center h-32 sm:h-48 rounded-lg bg-muted/30 text-muted-foreground">
           <VideoIcon className="w-10 h-10 mb-2 animate-pulse" />
           <span className="text-xs">
-            {status === "failed" ? t("present.generationFailed") : t("present.awaitingGeneration")}
+            {status === "failed" ? (failedText ?? t("present.generationFailed")) : t("present.awaitingGeneration")}
           </span>
         </div>
       )}

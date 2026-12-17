@@ -509,6 +509,8 @@ export function RunLimitDialog({ run, port, onAllow, onDecline }: {
     // Other layers close as it opens.
     toast.dismiss()
     return () => {
+      // A scroll hold still running ends with the dialog: its timer and listeners never outlive it.
+      holding.current?.()
       // Its close event comes once the dialog is gone: no answer of its own.
       if (el.open && typeof el.close === "function") el.close()
       if (lifted && wrap && typeof wrap.hidePopover === "function") {

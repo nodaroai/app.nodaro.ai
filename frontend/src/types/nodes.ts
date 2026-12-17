@@ -20,6 +20,7 @@ import type { Node, Edge } from "@xyflow/react"
 import type { VideoUpscaleResolution } from "@nodaro/shared/model-catalog"
 import type { TtsOutputFormat, TtsReplica, AudioSeparationProvider, VideoSfxProvider, DubbingProvider, SeedAudioOutputFormat } from "@nodaro/shared/models"
 import type { SEED_AUDIO_DIALOGUE_ID } from "@nodaro/shared/models"
+import type { ExternalWalletDenyReason, ExternalWalletOffer, ExternalWalletRefusal } from "@nodaro/shared/credits"
 // Node units (frontend/src/nodes/<type>/, tools/units/README.md): this file is
 // the reviewed composer of the definitions aggregate — NODE_DEFINITIONS is the
 // legacy literal below ∪ every unit, each at its position.after.
@@ -220,6 +221,10 @@ export interface GeneratedResult {
   // (the node names them under it).
   readonly captionsFailed?: boolean
   readonly failedClips?: number
+  // Clip Pack: what a deployment's wallet said about the first clip of that run
+  // it kept from being rendered (why, or a next step; read only through
+  // `walletRefusalCarried`, lib/wallet-refusal-copy.ts).
+  readonly failedClipsWalletRefusal?: ExternalWalletRefusal
   // A use-case list row of an audio run (a Clip Pack of an audio recording):
   // the run says it is audio, whatever its file is named.
   readonly medium?: "audio"
@@ -341,6 +346,11 @@ export interface PolicyBlockHint {
 export interface CreditsHint {
   readonly kind: "credits"
   readonly code: string
+  /** With `code` `external_wallet_denied`: why a deployment's external wallet declined, when it said. */
+  readonly reason?: ExternalWalletDenyReason
+  /** …and the next step it offers, always beside `actionUrl` (read through `walletRefusalOfJobHint`). */
+  readonly offer?: ExternalWalletOffer
+  readonly actionUrl?: string
 }
 
 /**

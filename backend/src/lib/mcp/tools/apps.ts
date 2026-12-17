@@ -24,6 +24,7 @@ import { surfaceAllowsPublicOutputs, surfaceListsPublishedApps } from "../../sur
 import { publishedAppWithheld } from "../../published-app-access.js"
 import { LISTING_ESTIMATE_FLAG_COLUMN, listingEstimateFlag, selectWithEstimateFlag } from "../../listing-estimate-flag-column.js"
 import { amountsNote, amountWord, balanceManagedByDeployment, balanceNextStep, balanceRefusal, statedAmount, statedAmountFields, unitFields } from "../amounts.js"
+import { walletRefusalNoteOf } from "../wallet-refusal-note.js"
 
 /**
  * Every listed price a listing of `published_apps` names (the "from" figures and
@@ -347,7 +348,9 @@ export function registerApps({ server, session, fastify }: RegisterAppsOpts): vo
           const cloneNext = cloneRefusalNext(refusedBody)
           // The route's 402 states its figures in raw credits: a deployment in its
           // own terms is told the refusal without them (lib/mcp/amounts.ts).
-          const balance = res.statusCode === 402 ? balanceRefusal("this app run", routeCodeOf(refusedBody)) : null
+          const refusedFor = res.statusCode === 402 ? balanceRefusal("this app run", routeCodeOf(refusedBody)) : null
+          // …with a deployment wallet's reason and offer, when it gave them.
+          const balance = refusedFor === null ? null : refusedFor + walletRefusalNoteOf(refusedBody)
           return {
             content: [
               { type: "text", text: cloneNext ? `Error from Nodaro: ${res.statusCode}. ${cloneNext}` : (balance ?? `Error from Nodaro: ${res.statusCode} ${res.body}`) },
@@ -595,7 +598,8 @@ function retryRefused(slug: string, runId: string, statusCode: number, raw: stri
   const refused =
     statusCode === 402 && typeof error?.message === "string" && error.message
       ? (balanceRefusal("this Retry", routeCodeOf(body)) ??
-        `Nodaro rejected the request (402${typeof error.code === "string" ? ` ${error.code}` : ""}): ${error.message}`)
+          `Nodaro rejected the request (402${typeof error.code === "string" ? ` ${error.code}` : ""}): ${error.message}`) +
+        walletRefusalNoteOf(body)
       : errorResult(statusCode, raw).content[0].text
   const next = retryRefusalNext(slug, runId, body)
   return { content: [{ type: "text" as const, text: next ? `${refused} ${next}` : refused }], isError: true as const }

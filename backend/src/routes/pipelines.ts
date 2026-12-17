@@ -6,7 +6,7 @@ import { hasCredits } from "../lib/config.js"
 import { insertSyncJob } from "../lib/insert-job.js"
 import { jobBlockedBody } from "../lib/job-policy.js"
 import { requireScope, type Scope } from "../lib/scopes.js"
-import { RESERVE_STATUS_BY_CODE } from "../lib/reserve-errors.js"
+import { RESERVE_STATUS_BY_CODE, walletDeclineReply, walletRefusalFields } from "../lib/reserve-errors.js"
 import { createSSEStream } from "../lib/sse.js"
 import { ownedAssetUrlsById, ownedSceneNodeData } from "../lib/pipeline-asset-ownership.js"
 import { supabase } from "../lib/supabase.js"
@@ -19,6 +19,7 @@ import { filmPipelineAvailabilityHook } from "../lib/film-pipeline-availability.
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 import { completedJobColumns } from "../lib/job-status.js"
 import { markJobFailed } from "../lib/job-failure.js"
+import { PIPELINE_STATUSES_WITH_WALLET_REFUSAL, pipelineWalletRefusal } from "../lib/pipeline-wallet-refusal.js"
 
 /**
  * Phase 1D.2b E1: body schema for the stage-approve route. `edits` is an
@@ -195,7 +196,8 @@ export async function pipelinesRoutes(app: FastifyInstance) {
       if (result.message !== undefined) errBody.message = result.message
       if (result.detail !== undefined) errBody.detail = result.detail
       if (result.model !== undefined) errBody.model = result.model
-      return reply.status(result.status).send({ error: errBody })
+      // A deployment wallet's reason and offer ride beside the code.
+      return reply.status(result.status).send({ error: { ...errBody, ...walletRefusalFields(result.walletRefusal) } })
     }
 
     return reply.status(201).send({ id: result.pipelineId })
@@ -235,7 +237,12 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     const { user_id: _userId, lane_queued_at: _laneQueuedAt, ...publicFields } = row
     // A pipeline waiting for its run slot stays `queued` and says where it stands.
     const queues = await queueInfoFor(waitingRowsOf("pipeline", [row]))
-    return { ...publicFields, ...queueField(row.id, queues) }
+    // A step a deployment's external wallet declined, saying why or offering a
+    // next step: what it said, only while the pipeline is under way or failed.
+    const walletRefusal = typeof row.status === "string" && PIPELINE_STATUSES_WITH_WALLET_REFUSAL.has(row.status)
+      ? await pipelineWalletRefusal(row.id, userId)
+      : undefined
+    return { ...publicFields, ...queueField(row.id, queues), ...(walletRefusal ? { walletRefusal } : {}) }
   })
 
   // ── PATCH /v1/pipelines/:id — mode switch (manual target only) ─────────
@@ -1969,6 +1976,10 @@ export async function pipelinesRoutes(app: FastifyInstance) {
           referenceImageUrls,
         })
       } catch (e) {
+        // A deployment's wallet that declined with its reason or a next step
+        // answers as a reservation refusal (402, its words); anything else as before.
+        const declined = walletDeclineReply(e)
+        if (declined) return reply.status(declined.status).send(declined.body)
         return reply.status(502).send({
           error: {
             code: "keyframe_regen_failed",
@@ -2101,6 +2112,10 @@ export async function pipelinesRoutes(app: FastifyInstance) {
           pipelineMode: "manual",
         })
       } catch (e) {
+        // A deployment's wallet that declined with its reason or a next step
+        // answers as a reservation refusal (402, its words); anything else as before.
+        const declined = walletDeclineReply(e)
+        if (declined) return reply.status(declined.status).send(declined.body)
         return reply.status(502).send({
           error: {
             code: "reanimate_failed",
@@ -3148,7 +3163,7 @@ export async function pipelinesRoutes(app: FastifyInstance) {
             ...RESERVE_STATUS_BY_CODE,
           }
           const httpStatus = statusMap[err.code] ?? 500
-          return reply.status(httpStatus).send({ error: { code: err.code } })
+          return reply.status(httpStatus).send({ error: { code: err.code, ...walletRefusalFields(err.walletRefusal) } })
         }
         throw err
       }

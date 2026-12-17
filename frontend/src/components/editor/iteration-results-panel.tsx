@@ -12,6 +12,8 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { WaveformAudioPlayer } from "@/components/audio-player"
 import { useT } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
+import { listWalletRefusalAt } from "@/lib/list-wallet-refusals"
+import { walletReasonText } from "@/lib/wallet-refusal-copy"
 
 const VIDEO_TYPES = new Set(["image-to-video", "video-to-video", "text-to-video", "video-upscale", "video-depth", "motion-transfer", "lip-sync", "suno-music-video"])
 const AUDIO_TYPES = new Set(["text-to-speech", "generate-music", "text-to-audio", "suno-generate", "suno-cover", "suno-extend", "suno-separate"])
@@ -82,6 +84,8 @@ interface IterationResultsPanelProps {
   readonly nodeType: string
   readonly listResults: readonly string[]
   readonly listInputs: readonly string[]
+  /** The node's `__listWalletRefusals`: the rows a deployment's wallet declined, with what it said. */
+  readonly walletRefusals?: unknown
 }
 
 function IterationCard({
@@ -90,6 +94,7 @@ function IterationCard({
   result,
   mediaType,
   nodeId,
+  walletReason,
 }: {
   readonly index: number
   readonly input: string
@@ -97,6 +102,8 @@ function IterationCard({
   readonly mediaType: "image" | "video" | "audio" | "text"
   readonly nodeType: string
   readonly nodeId: string
+  /** Why a deployment's wallet declined this row, in the reader's language; undefined when it did not say. */
+  readonly walletReason?: string
 }) {
   const t = useT()
   const isRtl = useAppDir() === "rtl"
@@ -258,7 +265,7 @@ function IterationCard({
           )}
 
           {!hasResult && (
-            <p className="text-[11px] text-red-400 pt-1">{t("common.failed")}</p>
+            <p className="text-[11px] text-red-400 pt-1">{walletReason ?? t("common.failed")}</p>
           )}
 
           {/* Action buttons */}
@@ -297,6 +304,7 @@ export function IterationResultsPanel({
   nodeType,
   listResults,
   listInputs,
+  walletRefusals,
 }: IterationResultsPanelProps) {
   const t = useT()
   const [downloading, setDownloading] = useState(false)
@@ -342,6 +350,7 @@ export function IterationResultsPanel({
             mediaType={mediaType}
             nodeType={nodeType}
             nodeId={nodeId}
+            walletReason={walletReasonText(listWalletRefusalAt(walletRefusals, i))}
           />
         ))}
       </div>

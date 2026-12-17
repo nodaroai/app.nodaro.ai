@@ -12,6 +12,8 @@ import { type RunSlot, type RunSlotNodeState } from "@/components/app-runner/typ
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import type { OutputStatus } from "../output-cards/shared"
 import { OutputCard } from "../output-card"
+import { RunWalletNotice } from "@/components/wallet-refusal-note"
+import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 import { outputIsPreview } from "../render-preview"
 import {
   buildStepChips,
@@ -261,6 +263,8 @@ function ChatMessage({
   )
   const isRunning = slot.executionStatus === "running"
   const isDone = slot.executionStatus === "completed"
+  // What a deployment's wallet said declining this run as it started (no node ran).
+  const startRefusal = useAppRunnerStore((s) => s.runtimes[slot.id]?.walletRefusal)
 
   // Bound to this message's slot; stable across the run's progress poll so the
   // memoized OutputCards below don't reconcile on every tick.
@@ -357,10 +361,14 @@ function ChatMessage({
                   progress={isRunning ? combinedProgress[node.id] : undefined}
                   clipOutput={out}
                   preview={outputIsPreview(node.type, undefined, out as Record<string, unknown> | undefined)}
+                  walletRefusal={walletRefusalOf(st)}
                 />
               )
             })}
           </div>
+
+          {/* Each message is one run: a run a deployment's wallet stopped says why, and offers its step, once */}
+          <RunWalletNotice nodeStates={slot.nodeStates} failed={slot.executionStatus === "failed"} refusal={startRefusal} />
 
           {chips.length > 1 && (
             <div className="flex flex-wrap gap-1.5">
@@ -415,6 +423,7 @@ function ChatMessage({
                     onOpenMedia={u ? openResult : undefined}
                     clipOutput={out}
                     preview={outputIsPreview(node?.type, undefined, out as Record<string, unknown> | undefined)}
+                    walletRefusal={walletRefusalOf(slot.nodeStates[c.nodeId])}
                   />
                 )
               })}

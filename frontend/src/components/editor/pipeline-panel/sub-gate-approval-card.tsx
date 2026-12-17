@@ -19,6 +19,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useT, tx } from "@/lib/i18n"
+import { useWalletNotedState } from "@/hooks/use-wallet-refusal-note"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 /**
  * Phase 1C.2 — shared approve/reject state machine for Stage 7 sub-gates
@@ -72,7 +74,7 @@ export function SubGateApprovalCard({
   const [isRejectOpen, setIsRejectOpen] = useState(false)
   const [feedback, setFeedback] = useState("")
   const [inFlight, setInFlight] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError, { withWalletNote, walletRefusalFor }] = useWalletNotedState<string | null>(null)
 
   async function handleApprove() {
     if (inFlight) return
@@ -81,7 +83,7 @@ export function SubGateApprovalCard({
     try {
       await pipelinesApi.approveSubGate(pipelineId, gate)
     } catch (err) {
-      setError(err instanceof Error ? err.message : tx("pipe.approvalFailed"))
+      setError(withWalletNote(err, err instanceof Error ? err.message : tx("pipe.approvalFailed")))
     } finally {
       setInFlight(false)
     }
@@ -100,7 +102,7 @@ export function SubGateApprovalCard({
       setIsRejectOpen(false)
       setFeedback("")
     } catch (err) {
-      setError(err instanceof Error ? err.message : tx("pipe.rejectionFailed"))
+      setError(withWalletNote(err, err instanceof Error ? err.message : tx("pipe.rejectionFailed")))
     } finally {
       setInFlight(false)
     }
@@ -120,9 +122,11 @@ export function SubGateApprovalCard({
       </CardHeader>
       <CardContent className="space-y-3">
         {children}
+        {/* One alert: a screen reader announces the wallet's reason with the failure it explains. */}
         {error && (
-          <div className="text-xs text-red-600" role="alert">
-            {error}
+          <div role="alert" className="flex flex-col gap-1.5">
+            <div className="text-xs text-red-600">{error}</div>
+            <WalletRefusalNote refusal={walletRefusalFor(error)} />
           </div>
         )}
         <div className="flex gap-2 justify-end pt-1">

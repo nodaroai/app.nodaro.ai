@@ -12,6 +12,8 @@ import { useEffect, useRef, useState } from "react"
 import { COPILOT_KEYS as K } from "@/ee/lib/copilot/strings"
 import { creditUnits } from "@/lib/credit-units"
 import { useT } from "@/lib/i18n"
+import { walletReasonText } from "@/lib/wallet-refusal-copy"
+import { WalletOfferLink } from "@/components/wallet-refusal-note"
 import { mentionDisplayName, splitWireMessage } from "@/ee/lib/copilot/mentions"
 import { useCopilotStore } from "@/ee/lib/copilot/turn-store"
 import { CopilotActivityRows } from "./copilot-activity"
@@ -154,12 +156,16 @@ export function CopilotConversation({
               the only part the user can act on: on a payer instance nobody can
               buy credits and no admin can top anyone up, so the line names the
               billing account instead of quoting a shortfall they cannot fix. */}
-          {insufficient.code === "user_allowance_exceeded"
-            ? t("credits.allowanceExceeded")
-            : t(K.notEnoughCredits, {
-                required: creditUnits(insufficient.required),
-                balance: creditUnits(insufficient.balance),
-              })}
+          {/* A deployment's external wallet that said why says its reason; one
+              that offered a step offers it. One that said nothing reads as before. */}
+          {walletReasonText(insufficient.walletRefusal) ??
+            (insufficient.code === "user_allowance_exceeded"
+              ? t("credits.allowanceExceeded")
+              : t(K.notEnoughCredits, {
+                  required: creditUnits(insufficient.required),
+                  balance: creditUnits(insufficient.balance),
+                }))}
+          <WalletOfferLink refusal={insufficient.walletRefusal} className="mt-1.5 flex" />
         </div>
       )}
       {turn.creditsCharged !== null && turn.creditsCharged > 0 && (

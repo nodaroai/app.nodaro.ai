@@ -440,6 +440,67 @@ describe("diagnose_run tool", () => {
     expect(byNode.other.class).toBe("rate_limited")
   })
 
+  it("a deployment wallet's decline carries its reason and offer, read again by the shared rules", async () => {
+    mockSupabase({
+      execution: {
+        id: "exec-wallet",
+        status: "failed",
+        node_states: {
+          img: {
+            status: "failed", nodeType: "generate-image", errorCode: "external_wallet_denied",
+            error: "Credit reservation failed for generate-image: The shared wallet could not authorize this generation.",
+            walletRefusal: { reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" },
+          },
+          // A stored value the rules do not keep (an unknown reason, an http link) is not served.
+          vid: {
+            status: "failed", nodeType: "image-to-video", errorCode: "external_wallet_denied", error: "declined",
+            walletRefusal: { reason: "mystery", offer: "upgrade", actionUrl: "http://wallet.example.test/plans" },
+          },
+          other: { status: "failed", nodeType: "generate-image", errorCode: "external_wallet_denied", error: "declined" },
+        },
+        error_message: "Execution failed",
+      },
+    })
+    const server = buildServer()
+    registerDiagnose({ server, session: diagnoseSession(), fastify: Fastify() })
+    const out = parse(await callTool(server, "diagnose_run", { id: "exec-wallet" }))
+    const byNode = Object.fromEntries(out.failures.map((f: { nodeId: string }) => [f.nodeId, f]))
+    expect(byNode.img.walletRefusal).toEqual({ reason: "payg_cap", offer: "enable_payg", actionUrl: "https://wallet.example.test/payg" })
+    expect("walletRefusal" in byNode.vid).toBe(false)
+    expect("walletRefusal" in byNode.other).toBe(false)
+  })
+
+  it.each([
+    ["a reason and an offer", { kind: "credits", code: "external_wallet_denied", reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }, { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }],
+    ["nothing", { kind: "credits", code: "external_wallet_denied" }, undefined],
+    ["values the rules do not keep", { kind: "credits", code: "external_wallet_denied", reason: "toString", offer: "upgrade", actionUrl: "http://wallet.example.test/plans" }, undefined],
+  ])("a job diagnosed by its id whose step a deployment's wallet declined, saying %s", async (_what, error_hint, kept) => {
+    const job = {
+      id: "job-w",
+      status: "failed",
+      error_message: "Credit reservation failed for generate-image: The shared wallet could not authorize this generation.",
+      input_data: {},
+      credits_actual: null,
+      job_type: "component",
+    }
+    mockSupabase({ execution: null, jobSingle: { ...job, error_hint } })
+    const server = buildServer()
+    registerDiagnose({ server, session: diagnoseSession(), fastify: Fastify() })
+    const out = parse(await callTool(server, "diagnose_run", { id: "job-w" }))
+    expect(out.failures).toHaveLength(1)
+    if (kept) {
+      expect(out.failures[0].walletRefusal).toEqual(kept)
+      expect(out.failures[0].errorCode).toBe("external_wallet_denied")
+    } else {
+      // Exactly as a job with no hint reads.
+      mockSupabase({ execution: null, jobSingle: job })
+      const plain = parse(await callTool(server, "diagnose_run", { id: "job-w" }))
+      expect(out.failures).toEqual(plain.failures)
+      expect("walletRefusal" in out.failures[0]).toBe(false)
+      expect("errorCode" in out.failures[0]).toBe(false)
+    }
+  })
+
   it("a failed UGC Clip job's own clipError code is surfaced when diagnosed by its job id", async () => {
     mockSupabase({
       execution: null,

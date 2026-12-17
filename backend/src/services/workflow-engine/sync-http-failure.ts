@@ -26,7 +26,9 @@
  *    bare HTTP reason phrase ("Bad Request") or code ("insufficient_credits").
  */
 import { STATUS_CODES } from "node:http"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { redactProviderDetail } from "../../lib/provider-error-detail.js"
+import { walletRefusalOfReply } from "../../lib/reserve-errors.js"
 
 /** Longest route message shown as-is; anything longer is a diagnostic. */
 const MAX_USER_MESSAGE = 300
@@ -44,14 +46,53 @@ export class SyncHttpCallError extends Error {
   readonly routeCode?: string
   /** The raw status and body — logs and `providerDetailOf` only, never the person. */
   readonly internalDetails: string
+  /**
+   * A deployment wallet's decline that said why (and offered a next step):
+   * the node state's `errorCode` and `walletRefusal`, which the orchestrator
+   * copies. Absent for every other failure, which keeps its state as before.
+   */
+  declare readonly errorCode?: "external_wallet_denied"
+  declare readonly walletRefusal?: ExternalWalletRefusal
 
-  constructor(message: string, opts: { status: number; routeCode?: string; internalDetails: string }) {
+  constructor(message: string, opts: { status: number; routeCode?: string; internalDetails: string; walletRefusal?: ExternalWalletRefusal }) {
     super(message)
     this.name = "SyncHttpCallError"
     this.status = opts.status
     this.routeCode = opts.routeCode
     this.internalDetails = opts.internalDetails
+    if (opts.walletRefusal) {
+      this.errorCode = "external_wallet_denied"
+      this.walletRefusal = opts.walletRefusal
+    }
   }
+}
+
+/** The wallet refusal a route's refused reply names (`walletRefusalOfReply`), read from its body text. */
+function walletRefusalOfBody(body: string): ExternalWalletRefusal | undefined {
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return isObject(parsed) ? walletRefusalOfReply(parsed.error) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** What a node's error carries when its route's 402 is a wallet decline that said why. */
+export interface RouteWalletRefusalFields {
+  readonly errorCode?: "external_wallet_denied"
+  readonly walletRefusal?: ExternalWalletRefusal
+}
+
+/**
+ * The fields a node's error carries for its route's refused reply: the code
+ * and the wallet's reason and offer, which the orchestrator copies onto the
+ * node state, when the reply is a 402 a deployment's external wallet
+ * declined and said why; empty for every other reply. For a lane that words
+ * its own message (UGC, Replace Audio) as much as for this module's error.
+ */
+export function routeWalletRefusalFields(status: number, body: string): RouteWalletRefusalFields {
+  const walletRefusal = status === 402 ? walletRefusalOfBody(body) : undefined
+  return walletRefusal ? { errorCode: "external_wallet_denied", walletRefusal } : {}
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -151,5 +192,6 @@ export function syncHttpCallError(
   console.error(
     `[orchestrator] ${label} failed (${status})${where ? ` — ${where}` : ""}: ${message} | body: ${redactProviderDetail(body) ?? "<empty>"}`,
   )
-  return new SyncHttpCallError(message, { status, routeCode: routeErrorOf(body).code, internalDetails })
+  const { walletRefusal } = routeWalletRefusalFields(status, body)
+  return new SyncHttpCallError(message, { status, routeCode: routeErrorOf(body).code, internalDetails, ...(walletRefusal ? { walletRefusal } : {}) })
 }

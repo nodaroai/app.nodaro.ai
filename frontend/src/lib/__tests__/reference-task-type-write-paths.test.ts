@@ -12,7 +12,9 @@
  * `use-workflow-persistence-save.test.ts` and `use-projects-store.test.ts`.
  *
  * Besides the file census, each site the hook tests do not reach is pinned to
- * the rule on the node list it writes.
+ * the rule on the node list it writes. A writer may build what it stores in a
+ * module of its own (`APPLIED_IN`): that module calls the rule, the writer
+ * calls it.
  */
 import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync, statSync } from "node:fs"
@@ -26,7 +28,12 @@ const APPLIES: Readonly<Record<string, string>> = {
   "hooks/use-projects-store.ts": "a copy, a copy into another project and a workflow made from imported content",
   "components/app-runner/mobile-app-shell.tsx": "a remix of an app (mobile)",
   "components/presentation/presentation-view.tsx": "a remix of an app",
-  "components/editor/workflow-canvas.tsx": "a graph imported onto the canvas as a new workflow",
+  "components/editor/workflow-canvas.tsx": "a graph imported onto the canvas as a new workflow (built by importedWorkflowGraph)",
+}
+
+/** A writer that stores a graph another module builds: that module calls the rule, and the writer stores what it built. */
+const APPLIED_IN: Readonly<Record<string, { readonly module: string; readonly call: string }>> = {
+  "components/editor/workflow-canvas.tsx": { module: "components/editor/canvas-graph-hand-off.ts", call: "importedWorkflowGraph(" },
 }
 
 /** Writers that do not, and why. */
@@ -69,8 +76,12 @@ describe("every editor path that stores a workflow graph holds its stored refere
     expect(writers.filter((f) => !APPLIES[f.rel] && !EXEMPT[f.rel]).map((f) => f.rel)).toEqual([])
   })
 
-  it("each writer said to apply it calls the rule", () => {
-    expect(Object.keys(APPLIES).filter((rel) => !textOf(rel).includes(RULE))).toEqual([])
+  it("each writer said to apply it calls the rule, itself or in the module that builds what it stores", () => {
+    const calls = (rel: string) => {
+      const through = APPLIED_IN[rel]
+      return through ? textOf(rel).includes(through.call) && textOf(through.module).includes(RULE) : textOf(rel).includes(RULE)
+    }
+    expect(Object.keys(APPLIES).filter((rel) => !calls(rel))).toEqual([])
   })
 
   it("no listed file is stale", () => {
@@ -82,7 +93,8 @@ describe("every editor path that stores a workflow graph holds its stored refere
     for (const rel of ["components/app-runner/mobile-app-shell.tsx", "components/presentation/presentation-view.tsx"]) {
       expect(textOf(rel), rel).toContain("nodes: JSON.parse(JSON.stringify(withListedReferenceTaskTypes(appData.snapshotNodes))),")
     }
-    expect(textOf("components/editor/workflow-canvas.tsx")).toContain("nodes: JSON.parse(JSON.stringify(withListedReferenceTaskTypes(newNodes))),")
+    expect(textOf("components/editor/workflow-canvas.tsx")).toContain('.from("workflows").update(importedWorkflowGraph(newNodes, newEdges))')
+    expect(textOf("components/editor/canvas-graph-hand-off.ts")).toContain("nodes: asJson(withListedReferenceTaskTypes(nodesWithoutWalletRefusals(nodes))),")
     // The load's write-back of healed nodes.
     expect(textOf("hooks/use-workflow-persistence.ts")).toContain(".update({ nodes: JSON.parse(JSON.stringify(withListedReferenceTaskTypes(stripTransientRuntimeData(orderNodesParentFirst(nodes))))) })")
     // Every delta and full save.

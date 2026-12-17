@@ -75,6 +75,16 @@ export interface ProjectedCatalogOption {
    * its site, like `imageUrl`. Absent otherwise — draw `imageUrl` there instead.
    */
   imageLargeUrl?: string
+  /**
+   * A short clip of the option to play over its picture (`imageUrl`) wherever
+   * the picker shows it, the enlarged view included: looping, muted, only
+   * while it is on screen, the picture staying until the clip plays and
+   * whenever it cannot. Present only on a deployment that shows its own
+   * pictures (`catalogs.images: "own"`) and gave one for this option, on the
+   * REST replies: an absolute https address on its media host (`.mp4`,
+   * `.webm`, `.mov` or `.m4v`). Absent otherwise — the picture alone.
+   */
+  imageClipUrl?: string
 }
 
 export interface ProjectedCatalogDimension {

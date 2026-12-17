@@ -203,6 +203,68 @@ describe('"own" with pictures registered', () => {
   })
 })
 
+describe("an own picture with a clip (clipUrl)", () => {
+  const CLIP = `${MEDIA}/style/cinematic.mp4`
+
+  function registerWithClip(): void {
+    registerPickerPictures([
+      { catalogId: "style", optionId: "cinematic", pictureUrl: STYLE.url, enlargedPictureUrl: STYLE.large, clipUrl: CLIP },
+      { catalogId: "person", optionId: "man", pictureUrl: PERSON },
+    ])
+  }
+
+  const optionOf = (catalog: { options?: { id: string }[]; dimensions?: { options: { id: string }[] }[] }, id: string) =>
+    [...(catalog.options ?? []), ...(catalog.dimensions ?? []).flatMap((d) => d.options)].find((o) => o.id === id) as Record<string, unknown>
+
+  it("rides as imageClipUrl on the REST catalog and on /v1/catalogs (the editor's source), beside the picture", async () => {
+    deploy("cloud", "own")
+    registerWithClip()
+    for (const url of ["/v1/picker-catalogs/style", "/v1/picker-catalogs/style?detail=full"]) {
+      expect(optionOf(JSON.parse(await rest(url)).data, "cinematic"), url).toMatchObject({ imageUrl: STYLE.url, imageLargeUrl: STYLE.large, imageClipUrl: CLIP })
+    }
+    for (const url of ["/v1/catalogs", "/v1/catalogs?detail=full"]) {
+      const style = JSON.parse(await rest(url)).data.find((c: { catalogId: string }) => c.catalogId === "style")
+      expect(optionOf(style, "cinematic"), url).toMatchObject({ imageUrl: STYLE.url, imageClipUrl: CLIP })
+    }
+  })
+
+  it("an option registered without a clip answers exactly as before clips existed", async () => {
+    deploy("cloud", "own")
+    registerWithClip()
+    const person = JSON.parse(await rest("/v1/picker-catalogs/person?detail=full")).data
+    const man = optionOf(person, "man")
+    expect(Object.keys(man).filter((k) => k.startsWith("image"))).toEqual(["imageUrl"])
+    expect(man.imageUrl).toBe(PERSON)
+    // And with no clip registered at all, no reply names one.
+    resetPickerPicturesForTests()
+    registerOwn()
+    for (const r of await everyReply()) expect(r.body, r.surface).not.toContain("imageClipUrl")
+  })
+
+  it("the MCP tool leaves it out, as it leaves out the enlarged picture", async () => {
+    deploy("cloud", "own")
+    registerWithClip()
+    for (const args of [{ node_type: "style" }, { node_type: "style", detail: "full" }]) {
+      const body = await mcp(args)
+      expect(addresses(body, "imageUrl")).toEqual([STYLE.url])
+      expect(body).not.toContain("imageClipUrl")
+      expect(body).not.toContain(CLIP)
+    }
+  })
+
+  it('is shown nowhere when the deployment does not show its own pictures ("none", "default", no setting)', async () => {
+    for (const images of ["none", "default", undefined]) {
+      deploy("cloud", images)
+      registerWithClip()
+      for (const r of await everyReply()) {
+        expect(r.body, `${images ?? "no setting"}: ${r.surface}`).not.toContain("imageClipUrl")
+        expect(r.body, `${images ?? "no setting"}: ${r.surface}`).not.toContain(CLIP)
+      }
+      resetPickerPicturesForTests()
+    }
+  })
+})
+
 describe('"none" with pictures registered: nothing shows', () => {
   it("no reply carries a picture, and /v1/catalogs without a pack has no body", async () => {
     deploy("cloud", "none")

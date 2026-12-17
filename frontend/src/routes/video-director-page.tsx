@@ -4,6 +4,9 @@ import { runVideoDirector, getJobStatusLean } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { useT, type MessageKey } from "@/lib/i18n"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { walletRefusalOf, walletRefusalOfJobHint } from "@/lib/wallet-refusal-copy"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 
 type Genre = "explainer" | "product-launch"
 
@@ -57,6 +60,8 @@ export default function VideoDirectorPage() {
   const [progress, setProgress] = useState(0)
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  // A deployment's wallet that declined the run (its start, or a step of it): its reason and offered step under the failure, which reads as before.
+  const [errorRefusal, setErrorRefusal] = useState<ExternalWalletRefusal | undefined>(undefined)
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -81,6 +86,7 @@ export default function VideoDirectorPage() {
     setPhase("running")
     setProgress(10)
     setErrorMessage(null)
+    setErrorRefusal(undefined)
     setVideoUrl(null)
 
     let jobId: string
@@ -90,6 +96,7 @@ export default function VideoDirectorPage() {
     } catch (err) {
       setPhase("failed")
       setErrorMessage(err instanceof Error ? err.message : t("vd.failedStart"))
+      setErrorRefusal(walletRefusalOf(err))
       return
     }
 
@@ -109,12 +116,15 @@ export default function VideoDirectorPage() {
         } else if (job.status === "failed") {
           stopPolling()
           setPhase("failed")
+          // A step a deployment's wallet declined says its reason under the failure (the job's credits hint).
           setErrorMessage(job.error_message ?? t("vd.generationFailed"))
+          setErrorRefusal(walletRefusalOfJobHint(job.error_hint))
         }
       } catch (err) {
         stopPolling()
         setPhase("failed")
         setErrorMessage(err instanceof Error ? err.message : t("vd.pollingError"))
+        setErrorRefusal(walletRefusalOf(err))
       }
     }, 2500)
   }, [genre, brief, phase, stopPolling, t])
@@ -125,6 +135,7 @@ export default function VideoDirectorPage() {
     setProgress(0)
     setVideoUrl(null)
     setErrorMessage(null)
+    setErrorRefusal(undefined)
   }, [stopPolling])
 
   const selectedGenreOption = GENRE_OPTIONS.find((o) => o.value === genre)!
@@ -263,6 +274,7 @@ export default function VideoDirectorPage() {
             <p className="mb-3 text-sm text-red-400">
               {errorMessage ?? t("vd.failedGeneric")}
             </p>
+            <WalletRefusalNote refusal={errorRefusal} className="mb-3" />
             <Button onClick={handleReset}>{t("vd.tryAgain")}</Button>
           </div>
         )}

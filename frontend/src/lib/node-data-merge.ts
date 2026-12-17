@@ -37,6 +37,14 @@
  * Who names the words: a write that has the failed job in hand names them from the job, absent
  * ones included. A write that only has a caught error names them when the error carries them and
  * leaves the key out otherwise, so this rule decides.
+ *
+ * A failed node may also hold what a deployment's external wallet said when it declined the run
+ * (`walletRefusal`, run state a save never keeps; its strip tells the reason). Many places set a
+ * node pending or running as a run starts (a Run click's optimistic flip, a run of the whole
+ * workflow, a poll), and some later failures are written without naming it. So a write that sets
+ * the status to "pending" or "running" without naming `walletRefusal` drops it: an earlier run's
+ * refusal never stands over whatever a later run ends with. A write that names it is taken as
+ * written, and any other status keeps it.
  */
 
 type Data = Record<string, unknown>
@@ -54,13 +62,27 @@ function dropsProviderWords(current: Data, patch: Data): boolean {
   return was != null && was !== "failed"
 }
 
+/** The statuses a node takes as a run starts or waits to start. */
+const STARTING_STATUSES: ReadonlySet<unknown> = new Set(["pending", "running"])
+
+/** Whether merging `patch` into `current` starts a run on a node that holds what a wallet said about an earlier one. */
+function dropsWalletRefusal(current: Data, patch: Data): boolean {
+  if (current.walletRefusal === undefined) return false
+  if (names(patch, "walletRefusal")) return false
+  return STARTING_STATUSES.has(patch.executionStatus)
+}
+
 /**
  * `{ ...current, ...patch }`, with the provider's words leaving when the failure they explain
- * does. Returns a new object; neither argument is changed.
+ * does, and a wallet's refusal when a run starts. Returns a new object; neither argument is changed.
  */
 export function mergeNodeData<T extends object>(current: T, patch: object): T {
   const base = current as Data
   const write = patch as Data
-  const merged = dropsProviderWords(base, write) ? { ...base, ...write, errorDetail: undefined } : { ...base, ...write }
+  const dropWords = dropsProviderWords(base, write)
+  const dropRefusal = dropsWalletRefusal(base, write)
+  const merged = dropWords || dropRefusal
+    ? { ...base, ...write, ...(dropWords ? { errorDetail: undefined } : {}), ...(dropRefusal ? { walletRefusal: undefined } : {}) }
+    : { ...base, ...write }
   return merged as T
 }

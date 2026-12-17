@@ -288,6 +288,38 @@ describe("a node's own results survive being edited", () => {
     expect(data.label).toBe("The cat")
   })
 
+  it("keeps results stored beside what a deployment's wallet said, and writes them without it", async () => {
+    // A save never stores it, but a graph written another way may hold it. The
+    // write strips it from the upsert, so a comparison with the stored data AS
+    // IT STANDS would read the row stamps and the hint as changed, and drop them.
+    const refusal = { reason: "not_in_plan", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const stamps = [{ jobId: "j1" }, { jobId: "j2", walletRefusal: refusal }]
+    graphState.nodes = [
+      {
+        id: "gen",
+        type: "generate-image",
+        data: {
+          prompt: "a cat",
+          generatedResults: RESULTS,
+          __listResults: ["https://r2.example/done.png", ""],
+          __listResultStamps: stamps,
+          errorMessage: "The shared wallet could not authorize this generation.",
+          errorHint: { kind: "credits", code: "external_wallet_denied", ...refusal },
+        },
+      },
+    ]
+
+    await runEditWorkflow(ctx, { note: "rename it", patchNodes: [{ id: "gen", data: { label: "The cat" } }] })
+
+    const data = persistedNodes()[0]!.data
+    expect(data.generatedResults).toEqual(RESULTS)
+    expect(data.__listResults).toEqual(["https://r2.example/done.png", ""])
+    expect(data.__listResultStamps).toEqual([{ jobId: "j1" }, { jobId: "j2" }])
+    expect(data.errorMessage).toBe("The shared wallet could not authorize this generation.")
+    expect(data.errorHint).toEqual({ kind: "credits", code: "external_wallet_denied" })
+    expect(JSON.stringify(data)).not.toContain("wallet.example.test")
+  })
+
   it("strips an execution value the model INVENTED", async () => {
     // Anything URL-shaped never gets this far — the egress lock refuses it one
     // step earlier (see below). What the strip still owns is the rest of the

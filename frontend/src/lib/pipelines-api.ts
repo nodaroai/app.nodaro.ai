@@ -4,7 +4,10 @@ import type {
   ChatStageResult,
   ApplyChatProposalResult,
 } from "@nodaro/sdk/pipelines"
-import { getAuthHeaders } from "@/lib/api"
+import { getAuthHeaders, throwApiError } from "@/lib/api"
+import type { MessageKey } from "@/lib/i18n"
+import { walletRefusalOfEnvelope } from "@/lib/wallet-refusal-copy"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { PipelineTimelineInput } from "@remotion-pkg/lib/build-scene-graph-from-pipeline"
 
 // Pipelines API uses the same proxy convention as the rest of the frontend:
@@ -13,15 +16,44 @@ import type { PipelineTimelineInput } from "@remotion-pkg/lib/build-scene-graph-
 // exception (handled separately by the SSE client when streaming events).
 const API_BASE = ""
 
+/**
+ * A failed reply, thrown. A deployment's external wallet that declined with a
+ * reason or a next step (`external_wallet_denied`'s `reason`, `offer`,
+ * `actionUrl`) is thrown as every other request throws it (`throwApiError`):
+ * the message of a decline that says nothing, the refusal beside the code for
+ * the reason and the step a screen tells (`walletReasonText`,
+ * `walletOfferToastOptions`, `WalletOfferLink`). Any other failure is thrown
+ * exactly as before.
+ */
+async function failedResponse(res: Response, label: MessageKey): Promise<never> {
+  const text = await res.text()
+  if (res.status === 402) {
+    let json: unknown = null
+    try {
+      json = JSON.parse(text)
+    } catch {
+      json = null
+    }
+    if (json !== null && typeof json === "object" && !Array.isArray(json)) {
+      const body = json as Record<string, unknown>
+      if (walletRefusalOfEnvelope(body.error) !== undefined) throwApiError(body, label)
+    }
+  }
+  throw new Error(`${res.status}: ${text}`)
+}
+
+/** The headline of a refusal of a request that starts a film (a new run, a branch of one); in English the reason alone. */
+const START_LABEL: MessageKey = "pipe.failedStart"
+
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { ...(await getAuthHeaders()) },
   })
-  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`)
+  if (!res.ok) return failedResponse(res, "common.failed")
   return res.json() as Promise<T>
 }
 
-async function postJson<T>(path: string, body?: unknown): Promise<T> {
+async function postJson<T>(path: string, body?: unknown, label: MessageKey = "common.failed"): Promise<T> {
   // Only send a JSON content-type when there's actually a body — otherwise
   // Fastify's content-type parser rejects the empty body with
   // FST_ERR_CTP_EMPTY_JSON_BODY (e.g. the no-body cancel/approve POSTs).
@@ -34,7 +66,7 @@ async function postJson<T>(path: string, body?: unknown): Promise<T> {
     },
     body: hasBody ? JSON.stringify(body) : undefined,
   })
-  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`)
+  if (!res.ok) return failedResponse(res, label)
   return res.json() as Promise<T>
 }
 
@@ -47,7 +79,7 @@ async function patchJson<T>(path: string, body: unknown): Promise<T> {
     },
     body: JSON.stringify(body),
   })
-  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`)
+  if (!res.ok) return failedResponse(res, "common.failed")
   return res.json() as Promise<T>
 }
 
@@ -88,6 +120,13 @@ export interface PipelineRecord {
    * active.
    */
   current_progress_message?: string | null
+  /**
+   * A step a deployment's external wallet declined, saying why or offering a
+   * next step. On `get` only, while the pipeline is under way or failed and
+   * its newest finished step is the declined one. Read it through
+   * `walletRefusalCarried` (lib/wallet-refusal-copy.ts).
+   */
+  walletRefusal?: ExternalWalletRefusal
 }
 
 /**
@@ -147,7 +186,7 @@ export type ApproveDescriptionBody =
     }
 
 export const pipelinesApi = {
-  create: (body: PipelineInput) => postJson<{ id: string }>("/v1/pipelines", body),
+  create: (body: PipelineInput) => postJson<{ id: string }>("/v1/pipelines", body, START_LABEL),
   get: (id: string) => getJson<PipelineRecord>(`/v1/pipelines/${id}`),
   list: () => getJson<PipelineRecord[]>("/v1/pipelines"),
   /** Phase 0 studio — entities of a type, for the curate-before-generate gate. */
@@ -462,7 +501,7 @@ export const pipelinesApi = {
     pipelineId: string
     clonedStages: string[]
     clonedEntities: string[]
-  }> => postJson(`/v1/pipelines/${id}/branch`, { fromStage }),
+  }> => postJson(`/v1/pipelines/${id}/branch`, { fromStage }, START_LABEL),
 
   /**
    * Phase 1D.1 — Zero-credit action that flips `accepted_match_cut_break=true`

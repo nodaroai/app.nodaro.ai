@@ -370,6 +370,30 @@ describe("runUgcCards", () => {
     expect(err.output).toBeUndefined()
     expect(posted.some((p) => p.path === "/v1/ugc/cards")).toBe(false)
   })
+  it("a deployment wallet's decline on a timing job carries its reason and offer beside the code", async () => {
+    const declined = (extra: Record<string, unknown>) => ({
+      status: 402,
+      body: { error: { code: "external_wallet_denied", message: "The shared wallet could not authorize this generation.", ...extra } },
+    })
+    const words = { reason: "daily_cap", offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
+    const { deps } = stubDeps({
+      "GET /v1/ugc/categories": [{ status: 200, body: { categories: [] } }],
+      "/v1/forced-alignment": [declined(words)],
+      "/v1/transcribe": [declined(words)],
+    })
+    const err = (await runUgcCards(cardsNode, inputs(PLAN_OUT), RUN, deps).catch((e: unknown) => e)) as Error & { errorCode?: string; walletRefusal?: unknown }
+    expect(err.errorCode).toBe("external_wallet_denied")
+    expect(err.walletRefusal).toEqual(words)
+    // Without the wallet's words, the refusal is the one it always was.
+    const plain = stubDeps({
+      "GET /v1/ugc/categories": [{ status: 200, body: { categories: [] } }],
+      "/v1/forced-alignment": [declined({})],
+      "/v1/transcribe": [declined({})],
+    })
+    const plainErr = (await runUgcCards(cardsNode, inputs(PLAN_OUT), RUN, plain.deps).catch((e: unknown) => e)) as Error & { errorCode?: string }
+    expect(plainErr.errorCode).toBe("external_wallet_denied")
+    expect("walletRefusal" in plainErr).toBe(false)
+  })
   it("a timing job that fails for another reason still leaves the other timing to make the cards", async () => {
     const { deps, posted } = stubDeps(
       {

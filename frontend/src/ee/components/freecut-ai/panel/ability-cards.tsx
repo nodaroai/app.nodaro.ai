@@ -27,8 +27,11 @@ import {
   Type,
 } from "lucide-react"
 import type { ReactNode } from "react"
+import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
+import { WalletRefusalNote } from "@/components/wallet-refusal-note"
 import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
+import { PANEL_WALLET_NOTE, walletNoteSteps } from "./wallet-notes"
 import { ABILITIES, ABILITY_GROUPS, ABILITY_HINT, ABILITY_NAME, ABILITY_OF, GROUP_TITLE, type AbilityGroup } from "@/ee/lib/freecut-ai/abilities"
 import type { EditStep } from "@/ee/lib/freecut-ai/edit-plan"
 import type { StepOutcome, StepOutcomes } from "@/ee/lib/freecut-ai/panel-model"
@@ -71,6 +74,8 @@ export interface AbilityRowsProps {
   readonly brollNote?: ReactNode
   /** Shown under the titles row while it is asked for: the look, and how many texts. */
   readonly titlesNote?: ReactNode
+  /** What a deployment's wallet said that the panel already tells above the cards: a card that would say the same says nothing. */
+  readonly walletToldAbove?: readonly (ExternalWalletRefusal | undefined)[]
 }
 
 /** The frame of the speaker layout: the phone, or the wide one with the speakers side by side. */
@@ -95,8 +100,10 @@ function LayoutFrame({ wide, locked, onChange }: { readonly wide: boolean; reado
   )
 }
 
-export function AbilityRows({ groups = ABILITY_GROUPS, asked, outcomes, locked, hidden, onToggle, layoutWide = false, onLayoutWide, pictureNote, brollNote, titlesNote }: AbilityRowsProps) {
+export function AbilityRows({ groups = ABILITY_GROUPS, asked, outcomes, locked, hidden, onToggle, layoutWide = false, onLayoutWide, pictureNote, brollNote, titlesNote, walletToldAbove }: AbilityRowsProps) {
   const t = useT()
+  const shown = groups.flatMap((group) => ABILITIES.filter((a) => a.group === group && !hidden.includes(a.key)).map((a) => a.key))
+  const walletNotes = walletNoteSteps(shown, outcomes, walletToldAbove)
   return (
     <div className="flex flex-col gap-3">
       {groups.map((group) => {
@@ -108,6 +115,8 @@ export function AbilityRows({ groups = ABILITY_GROUPS, asked, outcomes, locked, 
             <div className="flex flex-col gap-1">
               {rows.flatMap((a) => [
                 <AbilityRow key={a.key} step={a.key} checked={asked.includes(a.key)} outcome={outcomes[a.key]} locked={locked} onToggle={onToggle} />,
+                // A step a deployment's wallet declined: why, and its offer, under its card (never inside its button).
+                ...(walletNotes.has(a.key) ? [<WalletRefusalNote key={`${a.key}-wallet`} refusal={outcomes[a.key]?.walletRefusal} className={cn("ps-9", PANEL_WALLET_NOTE)} />] : []),
                 ...(a.key === "layout" && asked.includes("layout") && onLayoutWide ? [<LayoutFrame key="layout-frame" wide={layoutWide} locked={locked} onChange={onLayoutWide} />] : []),
                 ...(a.key === "picture" && asked.includes("picture") && pictureNote ? [<div key="picture-note">{pictureNote}</div>] : []),
                 ...(a.key === "broll" && asked.includes("broll") && brollNote ? [<div key="broll-note">{brollNote}</div>] : []),

@@ -27,6 +27,7 @@
  * refused, never rendered as v1 (§5).
  */
 import { toast } from "sonner"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { tx } from "@/lib/i18n"
 import {
   SPEAKER_VIEW_NOT_PRICED_MESSAGE,
@@ -102,8 +103,10 @@ export async function executeSpeakerView(
 ): Promise<string> {
   if (!isNodeOf(node, "speaker-view")) return Promise.reject(new Error("Not a speaker-view node"))
   const data = node.data
-  const fail = (message: string, error: string): Promise<never> => {
-    toast.error(message)
+  // `caught`: the failure the node is failing for, when it is a caught one, so a deployment
+  // wallet's decline tells its reason and offer beside the message (nothing for any other).
+  const fail = (message: string, error: string, caught?: unknown): Promise<never> => {
+    toast.error(message, ...walletOfferToastArgs(caught))
     return Promise.reject(new Error(error))
   }
 
@@ -143,7 +146,7 @@ export async function executeSpeakerView(
       if (err instanceof ClipMeasureStopped && err.reason === "stale") throw new WorkflowStaleError()
       if (ctx.signal?.aborted) return stopped()
       const message = err instanceof Error ? err.message : String(err)
-      return fail(nodeRunText(data.label, message), message)
+      return fail(nodeRunText(data.label, message), message, err)
     }
     // A Stop or a restart that lands as the measurement ends.
     if (ctx.signal?.aborted) return stopped()
@@ -165,7 +168,7 @@ export async function executeSpeakerView(
     )
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    return fail(nodeRunText(data.label, message), message)
+    return fail(nodeRunText(data.label, message), message, err)
   }
 
   // A list row is one clip of several (the run judges each on its own).

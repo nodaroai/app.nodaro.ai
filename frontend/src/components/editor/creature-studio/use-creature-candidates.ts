@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 import { ConcurrentModificationError, generateCreature } from "@/lib/api"
 import { useCreatureStudioJobs, type TrackedJob } from "./use-creature-studio-jobs"
 import type { CreatureStudioState } from "./use-creature-studio"
@@ -54,8 +55,9 @@ export function useCreatureCandidates(studio: CreatureStudioState): CreatureCand
         prev.some((c) => c.jobId === j.jobId) ? prev : [...prev, { jobId: j.jobId, url: j.url }],
       )
     })
-    jobs.onFailed((jobId) => {
-      toast.error(tx("studio.candidateFailedId", { id: jobId.slice(0, 8) }))
+    jobs.onFailed((jobId, failed) => {
+      // What a deployment's wallet said when it declined the job, beside the line (nothing for any other failure).
+      toast.error(tx("studio.candidateFailedId", { id: jobId.slice(0, 8) }), ...walletOfferToastArgs(failed))
     })
   }, [jobs.onResolved, jobs.onFailed])
 
