@@ -251,6 +251,13 @@ const STORING_SOURCES: ReadonlySet<string> = new Set([
  *  `uploads/<image|video|audio|data>s/<uuid>.<ext>`. */
 const UPLOAD_KEY_RE =
   /^uploads\/(?:image|video|audio|data)s\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9]+$/i
+/** The keys the MCP upload lanes mint in the uploader's own folder, a
+ *  `manual_upload` row's storing shape since migration 962:
+ *  `uploads/<image|video|audio>/<userId>/<uuid>.<ext>` (prepare_*_upload) and
+ *  `uploads/handoff/<image|video|audio>/<userId>/<uuid>` (request_*_upload,
+ *  the upload widgets). */
+const MCP_UPLOAD_KEY_RE =
+  /^uploads\/(?:handoff\/)?(?:image|video|audio)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[A-Za-z0-9]+)?$/i
 /** A job output in the worker's output folders: `<folder>/<jobId>[-<suffix>][.<ext>]`. */
 const OUTPUT_KEY_RE =
   /^(?:images|videos|audios|audio)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-[^/]*)?(?:\.[^./]*)?$/i
@@ -259,6 +266,7 @@ const OUTPUT_KEY_RE =
 export const RECORDED_REFERENCE_SHAPES = {
   storingSources: [...STORING_SOURCES],
   uploadKey: UPLOAD_KEY_RE,
+  mcpUploadKey: MCP_UPLOAD_KEY_RE,
   outputKey: OUTPUT_KEY_RE,
 } as const
 
@@ -274,7 +282,8 @@ export const RECORDED_REFERENCE_SHAPES = {
  *   - it has neither a job nor a size: a library save, an attached image, any
  *     row whose writer stored nothing;
  *   - it is a `manual_upload` pointing at a pipeline (an entity's attached
- *     image), or naming a key no upload path mints;
+ *     image), or naming a key no upload path mints (`POST /v1/upload`'s, or
+ *     since migration 962 the MCP upload lanes');
  *   - it is a generation's row (`generated`) for a key outside its job's
  *     family (an output that repeated a url its input named), or — its job
  *     since deleted — a key that is not a job output in the worker's folders.
@@ -292,7 +301,9 @@ export function recordedReferenceByShape(row: AssetProvenance): boolean {
   if (!STORING_SOURCES.has(source)) return true
   const jobId = row.job_id ? String(row.job_id).toLowerCase() : null
   if (jobId === null && !(Number(row.size_bytes ?? 0) > 0)) return true
-  if (source === "manual_upload") return !!(row.pipeline_entity_id || row.pipeline_id) || !UPLOAD_KEY_RE.test(key)
+  if (source === "manual_upload") {
+    return !!(row.pipeline_entity_id || row.pipeline_id) || (!UPLOAD_KEY_RE.test(key) && !MCP_UPLOAD_KEY_RE.test(key))
+  }
   if (source === "generated") return jobId !== null ? !isOwnedObjectKey(jobId, key) : !OUTPUT_KEY_RE.test(key)
   return false
 }

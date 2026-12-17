@@ -299,7 +299,7 @@ export type StructuredCompletionBody = Pick<
 export function structuredCompletionRequest(
   body: StructuredCompletionBody,
   prepared: { model: { id: string } },
-  input: string,
+  input: LlmRequest["messages"][number]["content"],
 ): LlmRequest {
   return {
     modelId: prepared.model.id,
@@ -319,7 +319,7 @@ export function structuredCompletionRequest(
 export function runStructuredCompletion(
   body: StructuredCompletionBody,
   prepared: { model: { id: string }; schema: ZodType },
-  input: string,
+  input: LlmRequest["messages"][number]["content"],
 ): Promise<StructuredLlmOutput<unknown>> {
   return llmCompleteStructured(
     structuredCompletionRequest(body, prepared, input),

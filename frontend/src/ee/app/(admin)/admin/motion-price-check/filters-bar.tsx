@@ -14,6 +14,7 @@ import { ArrowDown, ArrowUp } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { MotionEngine, MotionKind, MotionSort, MotionStyle } from "@/ee/lib/motion-price-check-api"
+import { ENGINE_GROUPS, engineLabel } from "./format"
 
 export interface MotionPriceFilters {
   fromDay: string
@@ -34,8 +35,7 @@ interface Option<T extends string> {
 
 const ENGINES: readonly Option<MotionPriceFilters["engine"]>[] = [
   { value: "all", label: "All engines" },
-  { value: "prism", label: "Prism" },
-  { value: "pulse", label: "Pulse" },
+  ...ENGINE_GROUPS.map((engine) => ({ value: engine, label: engineLabel(engine) })),
 ]
 const STYLES: readonly Option<MotionPriceFilters["style"]>[] = [
   { value: "all", label: "All styles" },

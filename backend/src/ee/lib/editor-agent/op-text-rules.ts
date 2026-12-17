@@ -46,6 +46,8 @@
  *
  * Each pattern reads in time linear in its input (`__tests__/op-addresses-cost.test.ts`).
  */
+import { colonIdKept } from "./address-allowlist.js"
+import { EDITOR_COLON_ID_SHAPES } from "./editor-id-shapes.js"
 import { LOOKALIKE_DOT, NO_WEB_ADDRESS_IN_TEXT, hasWebAddressInText } from "./shown-text.js"
 
 /** Where media come from instead, said in every refusal of an address. */
@@ -74,17 +76,11 @@ function trimmedForUrl(text: string): string {
 }
 
 /**
- * The editor's own ids written with a colon, matched whole: an effect's
- * keyframe property (`effect:<effect type>:<effect id>:<parameter>`), a path
- * vertex's (`pathVertex:<n>:<component>`), and a lottie slot's override key
- * (`s:<slot id>`). Only the scheme reading is waived for them: every other
- * check still reads them.
+ * The editor's own ids written with a colon, matched whole (`editor-id-shapes.ts`, the one list the read allowlist
+ * reads too): an effect's keyframe property, a path vertex's, a project's cover picture and a lottie slot's override
+ * key (`s:<slot id>`). Only the scheme reading is waived for them: every other check still reads them.
  */
-export const EDITOR_COLON_IDS: readonly RegExp[] = [
-  /^effect:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/,
-  /^pathVertex:\d{1,6}:(?:positionX|positionY|inX|inY|outX|outY)$/,
-  /^s:[\p{L}\p{N} _.-]{1,128}$/u,
-]
+export const EDITOR_COLON_IDS: readonly RegExp[] = EDITOR_COLON_ID_SHAPES
 
 /** A scheme: a letter-led word straight before a colon with something other than a space after it ("https:", "blob:x", "data:…"). */
 export const SCHEME = /(?:^|[^a-z0-9+.-])[a-z][a-z0-9+.-]*:(?!\s|$)/
@@ -182,8 +178,6 @@ function decodedReferences(read: string): string {
   })
 }
 
-const isEditorColonId = (text: string): boolean => EDITOR_COLON_IDS.some((shape) => shape.test(text))
-
 /** The readings a string's loadable forms are looked for in: as a URL parser reads it, and with its ASCII escapes decoded. */
 function readingsOf(folded: string): string[] {
   const read = urlReadingOf(folded)
@@ -209,7 +203,8 @@ const onVideoLoadableIn = (read: string): boolean =>
 /** `isLoadable` on a string already compatibility-folded. */
 function loadableFolded(text: string, folded: string): boolean {
   // An editor id as written and as folded: no character folds into a second scheme past the check.
-  const colonId = isEditorColonId(text.trim()) && isEditorColonId(folded.trim())
+  // Its parts read as text, as the read allowlist reads them (`colonIdKept`): only the name and the colons are exempt.
+  const colonId = colonIdKept(text.trim()) && colonIdKept(folded.trim())
   return readingsOf(folded).some((read) => strictLoadableIn(read, colonId))
 }
 
@@ -322,6 +317,20 @@ export function stringProblem(text: string): TextProblem | null {
   if (strictOnly(shownReadingOf(folded))) return ADDRESS
   if (WEB_ADDRESS_CHARACTER.test(folded) && hasWebAddressInText(text)) return WEB_ADDRESS
   return null
+}
+
+/**
+ * Why a value in a field that is an id by name, already in the editor's id shape (letters, digits, "_", "-", "."
+ * and ":": no slash, backslash, bracket, quote, "@", "%", "&" or space), may not stand, or null. The shape leaves
+ * no form that loads but a scheme's colon, and the editor never reads an id field as an address: it looks an id up,
+ * names a cache file of its own by it, or sets it inside a quoted selector or a `url(#…)` fragment, none of which
+ * the shape can leave. So an id is not read for a web address ("intro.v2"), and its colon is held apart: only the
+ * editor's own colon ids may hold one (`op-addresses.ts` `isIdValue`); the other forms of an address the shape can
+ * still hold are refused, as everywhere: "localhost", IPv6, an IPv4 number.
+ */
+export function idValueProblem(text: string): TextProblem | null {
+  const shown = shownReadingOf(text.normalize("NFKC"))
+  return IPV6.test(shown) || LOCALHOST.test(shown) || holdsAddressNumber(shown) ? ADDRESS : null
 }
 
 /** Why an on-video text may not stand in an operation (only what a browser could load), or null. */

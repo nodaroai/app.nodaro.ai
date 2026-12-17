@@ -707,6 +707,8 @@ describe("who may quote, start, answer, stop and read a run", () => {
 
   it(`the ${RUNS_PER_MINUTE + 1}st quote or start in a minute is refused runs_rate_limited; a refused one is not counted`, async () => {
     const t = await testApp()
+    // Keep all quotes in one clock minute, even when the test starts just before rollover.
+    t.advance(60_000 - (Date.now() % 60_000) + 1_000)
     const tab = await runsTab(t)
     // Refused before the count: a bad plan, a used quote.
     expect((await agentInject(t, { method: "POST", url: runsUrl(tab.sessionId), payload: { action: "quote", plan: { steps: [] } } })).statusCode).toBe(400)

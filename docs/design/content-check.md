@@ -586,25 +586,28 @@ A database without migration 945, or without the table, has nothing held:
 every read answers nothing to do, with no error per tick. The sweeps' index is migration 946, built in a
 transaction of its own.
 
-**Viewing.** Admin → Content Check offers **Held files** only on a blocked
+**Viewing.** Admin → Content Check and the admin job page offer **Held files** only on a blocked
 result with at least one file held (the checks list carries each blocked
 result's hold state and held count, never a key: a hold finished with the
-switch off, or whose every copy failed, offers nothing). A picture up to 20 MB is shown inline; a video, a
-sound, any other file and a larger picture are offered as a download, fetched
-only when asked for. Any admin may view them, like the page's other reads. The
+switch off, or whose every copy failed, offers nothing). A picture up to 20 MB is shown inline; a video can be previewed in the dialog or downloaded. For a single output video with a recorded frame time, playback opens paused at that sample. **Jump to flagged frame** returns to it. A sound, other file or larger picture can be downloaded. Any admin may view them, like the page's other reads. The
 manifest names counts, kinds, sizes, the state and the expiry, never a key or
 an address. Each file is streamed through the API, only while its record holds
 it, and only after its `admin_actions` row (`content_check_held_view`) is
 written; every request that streams writes one, a ranged one too, and one that
 cannot be written serves nothing (503). A file is served private, never
 cached, `nosniff`, with a sandboxing content security policy, inline only as a
-picture, video or audio type, and as a download otherwise. There is no action
-that releases a block judged wrong.
+picture, video or audio type, and as a download otherwise.
+**Release video.** A platform operator can restore a held, non-severe, settled
+single MP4 generation with its optional PNG thumbnail. One click marks the
+block wrong and restores the job and library item for the owner. It keeps
+the original charge and does not restart a workflow. The original decision
+and release audit remain. The private review copies still expire on schedule.
+The button is absent for expired or incomplete holds, deleted or restricted jobs,
+and until the database supports release.
 
 **Unreachable in code.** `held/` is a kept prefix: the media bucket's delete
 helpers skip it, and only the hold's own delete removes a held key
-(`lib/held-objects.ts`). No writer writes a held key and no copy reads or
-writes one, and no public address is built for one (`r2Url`). The byte
+(`lib/held-objects.ts`). No writer writes a held key and only the private hold writer and the operator release copy use one, and no public address is built for one (`r2Url`). The byte
 readers answer one as not present; only the admin's stream reads its bytes.
 The metadata readers (a HEAD for size and type) still answer for a held key:
 they give no bytes. A held path in any spelling is never a job's own file

@@ -18,9 +18,9 @@
 --      a run's figures: the SQL cannot drift from it. A job no case expects
 --      (a trend's face-mask make) is not a run, nor is a job of a run's own
 --      type below another job, by its id, in a range or for a range's tasks.
---   2. `public.admin_motion_engine` (migration 660's) answers every case of
+--   2. `public.admin_motion_engine` (migration 963's) answers every case of
 --      supabase/tests/fixtures/motion-engine-cases.json (the twin holds the same
---      table to `castSwapEngineFrom`).
+--      table to `castSwapEngineOfRun` and the wire's `MOTION_ENGINE_OF`).
 --   3. `public.admin_motion_style`: a hand run is Flex when it picked it; a
 --      trend run reads the prompt style its recipe ran, else its full-depth
 --      clip while masking is on, never its own `style`.

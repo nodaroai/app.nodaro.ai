@@ -15,6 +15,7 @@ import {
   EDITOR_COLON_IDS,
   ID_SHAPE,
   INLINE_DATA_PATHS,
+  LUT_EXTENSIONS,
   LUT_NAME_PATHS,
   ON_VIDEO_TEXT_PATHS,
   ON_VIDEO_TEXT_RULE,
@@ -23,6 +24,7 @@ import {
   OP_REFUSALS,
   RESERVED_NAMES,
   checkedOps,
+  idValueProblem,
   isIdKey,
   isLoadable,
   isLoadableOnVideo,
@@ -272,11 +274,10 @@ const ON_VIDEO_PLACES: readonly Place[] = [
   ["caption word", (v) => ({ op: "addTranscriptCaptions", mediaId: "m-1", cues: [{ text: "ok", start: 0, end: 1, words: [{ text: v, start: 0, end: 1 }] }] }), ["cues", 0, "words", 0, "text"]],
   ["subtitle cue", (v) => ({ op: "updateItem", id: "c-1", updates: { cues: [{ id: "q1", startSeconds: 0, endSeconds: 1, text: v }] } }), ["updates", "cues", 0, "text"]],
 ]
-/** Where an app may put a string read strictly: every other kind of field, a future one deep inside an operation, and a key. */
+/** Where an app may put a string read strictly: every other kind of field (an id's: "ids" below), a future one deep inside an operation, and a key. */
 const PLACES: readonly Place[] = [
   ["label", (v) => ({ op: "addItem", item: { type: "image", trackId: "track-1", from: 0, durationInFrames: 30, label: v, mediaId: "m-1" } }), ["item", "label"]],
   ["name", (v) => ({ op: "createSequence", name: v, pieces: [{ mediaId: "m-1", sourceStart: 0, sourceEnd: 1 }] }), ["name"]],
-  ["id", (v) => ({ op: "updateItem", id: v, updates: { from: 1 } }), ["id"]],
   ["colour", (v) => ({ op: "addText", text: "Hi", color: v }), ["color"]],
   ["font family", (v) => ({ op: "addText", text: "Hi", fontFamily: v }), ["fontFamily"]],
   ["shape fill", (v) => ({ op: "addItem", item: { type: "shape", shapeType: "rectangle", fillColor: v } }), ["item", "fillColor"]],
@@ -561,10 +562,11 @@ describe("the reading of a string", () => {
     for (const near of ["effect:a:b:c/../x", "effect:a:b", "s:evil.com", "s://x", "s:head;line", "pathVertex:1:inX extra:y", "xeffect:a:b:c"]) expect(strictly(near), near).not.toBeNull()
   })
 
-  it("a lottie slot's key may hold a dot, and nothing that loads: its shape, as written and as folded, holds no character a loadable form needs", () => {
+  it("a lottie slot's key holds nothing that loads and no dot: its shape, as written and as folded, holds no character a loadable form needs", () => {
     for (const key of ["s:url⑴", "s:ｊａｖａｓｃｒｉｐｔ：x", "s:a\u200B/b"]) expect(problemOf({ op: "updateItem", id: "c", updates: { textOverrides: { [key]: "Sale" } } }), key).not.toBeNull()
-    for (const key of ["s:headline", "s:title.main", "s:Text 1"]) expect(problemOf({ op: "updateItem", id: "c", updates: { textOverrides: { [key]: "Sale" } } }), key).toBeNull()
-    for (const key of ["s:head;line", "s://x", "s:a(b)", "s:x/y"]) expect(problemOf({ op: "updateItem", id: "c", updates: { textOverrides: { [key]: "Sale" } } })?.rule, key).toBe("address_in_key")
+    for (const key of ["s:headline", "s:Text 1", "s:color_primary"]) expect(problemOf({ op: "updateItem", id: "c", updates: { textOverrides: { [key]: "Sale" } } }), key).toBeNull()
+    // A dotted slot key is no colon id (the read allowlist withholds every dotted key): read as a key is, a scheme.
+    for (const key of ["s:head;line", "s://x", "s:a(b)", "s:x/y", "s:title.main", "s:evil.com"]) expect(problemOf({ op: "updateItem", id: "c", updates: { textOverrides: { [key]: "Sale" } } })?.rule, key).toBe("address_in_key")
   })
 
   it("times, ratios and a colon followed by a space are not schemes", () => {
@@ -674,6 +676,55 @@ describe("ids", () => {
     }
   })
 
+  it("an id holds a colon only as one of the editor's own colon ids: any other is refused, as no id the editor writes", () => {
+    for (const id of ["track:2", "a:1", "s:title.main", "lut:kodak-2383", "media:3f2a", "http:evil", "javascript:alert", "data:x"]) {
+      expect(problemOf({ op: "updateItem", id, updates: { from: 1 } })?.rule, id).toBe("id_shape")
+      expect(problemOf({ op: "removeItems", ids: ["ok-1", id] })?.rule, id).toBe("id_shape")
+      expect(opsProblemOfCommand({ place: { trackId: id } }), id).not.toBeNull()
+    }
+    for (const id of ["effect:gpu-saturation:abc123:amount", "pathVertex:3:inX", "project:p-1:cover", "s:headline"]) {
+      expect(problemOf({ op: "somethingNew", deep: { maskId: id, thumbnailId: id } }), id).toBeNull()
+    }
+  })
+
+  it("an id in the editor's shape stands whole, a dot included; only the address forms the shape can hold are refused", () => {
+    let strictlyRefused = 0
+    for (const id of ["intro.v2", "clip.de", "seq.final.cut", "v1.2", "evil.com", "project:p-1:cover"]) {
+      expect(problemOf({ op: "updateItem", id, updates: { from: 1 } }), id).toBeNull()
+      expect(problemOf({ op: "removeItems", ids: ["ok-1", id] }), id).toBeNull()
+      expect(problemOf({ op: "somethingNew", deep: { maskId: id, targetTrackIds: [id] } }), id).toBeNull()
+      // The same value in a field that is not an id is read strictly, as before.
+      const asLabel = problemOf({ op: "addMarkers", markers: [{ frame: 0, label: id }] })
+      expect(asLabel === null, id).toBe(stringProblem(id) === null)
+      if (asLabel) strictlyRefused++
+    }
+    expect(strictlyRefused).toBeGreaterThanOrEqual(3)
+    for (const address of ["localhost", "my-localhost", "::1", "fe80::1", "0x7f000001", "127.1", "0177.0.0.1"]) {
+      expect(ID_SHAPE.test(address), address).toBe(true)
+      expect(problemOf({ op: "updateItem", id: address, updates: { from: 1 } })?.rule, address).toBe("address")
+      expect(problemOf({ op: "removeItems", ids: [address] })?.path, address).toEqual([0, "ids", 0])
+    }
+  })
+
+  it("every address form in an id field: refused when it leaves the id shape or is a form the shape can hold (localhost, IPv6, an IPv4 number)", () => {
+    let shaped = 0
+    for (const address of ADDRESSES) {
+      const problem = problemOf({ op: "updateItem", id: address, updates: { from: 1 } })
+      // Anything a loadable form needs past a bare scheme's colon (a slash, a backslash, a bracket, "@", "%", "&",
+      // a quote, a space) leaves the id shape: refused, whatever it is.
+      if (/[/\\()@%&'"\s]/.test(address)) expect(problem, JSON.stringify(address)).not.toBeNull()
+      if (!ID_SHAPE.test(address)) {
+        expect(problem?.rule, JSON.stringify(address)).toBe("id_shape")
+        continue
+      }
+      shaped++
+      // The address forms the shape can hold first; then a colon that is not one of the editor's own colon ids.
+      const colonOff = address.includes(":") && !EDITOR_COLON_IDS.some((shape) => shape.test(address))
+      expect(problem?.rule ?? null, JSON.stringify(address)).toBe(idValueProblem(address)?.rule ?? (colonOff ? "id_shape" : null))
+    }
+    expect(shaped).toBeGreaterThan(5)
+  })
+
   it("knows a key naming an id, in every spelling, and nothing else", () => {
     for (const key of ["id", "ID", "ids", "itemId", "trackIds", "itemID", "item_id", "item-ids", "parentItemId", "compositionId"]) expect(isIdKey(key), key).toBe(true)
     for (const key of ["grid", "paid", "valid", "android", "idle", "identity", "hidden", "video"]) expect(isIdKey(key), key).toBe(false)
@@ -753,6 +804,15 @@ describe("a LUT's name", () => {
       expect(problemOf({ op: "addEffect", itemId: "c", params: { lutName: name } }), name).not.toBeNull()
     }
   })
+
+  it("is exempt only with a LUT file's extension: a name with any other one is read as any text is", () => {
+    expect(LUT_EXTENSIONS).toEqual(["cube"])
+    for (const name of ["evil.com", "kodak.io", "look.dev", "film.lut.app", "warm.cubes", "warm.cub"]) {
+      expect(stringProblem(name)?.rule, name).toBe("web_address")
+      expect(problemOf({ op: "addEffect", itemId: "c", params: { lutName: name } })?.rule, name).toBe("web_address")
+      expect(problemOf({ op: "addEffect", itemId: "c", effect: { type: "gpu-effect", gpuEffectType: "gpu-lut", params: { lutName: name } } })?.rule, name).toBe("web_address")
+    }
+  })
 })
 
 // ── On-video text: the decision ──────────────────────────────────────────────
@@ -795,6 +855,23 @@ describe("on-video text, read for what could load only", () => {
     ]) {
       expect(problemOf(op), JSON.stringify(op)).not.toBeNull()
     }
+  })
+
+  it("is matched exactly: a value one level below an on-video text, or under it, is read strictly", () => {
+    for (const op of [
+      { op: "updateItem", id: "x", updates: { textOverrides: { a: { b: "Title:Main" } } } },
+      { op: "updateItem", id: "x", updates: { textOverrides: { a: ["Title:Main"] } } },
+      { op: "updateItem", id: "x", updates: { text: { x: "Title:Main" } } },
+      { op: "addText", text: { nested: "Visit example.com" } },
+      { op: "addText", text: ["Visit example.com"] },
+      { op: "addItem", item: { cues: [{ text: { more: "Visit example.com" } }] } },
+      { op: "addTranscriptCaptions", cues: [{ text: "ok", words: [{ text: ["Visit example.com"] }] }] },
+    ]) {
+      expect(problemOf(op), JSON.stringify(op)).not.toBeNull()
+    }
+    // At the path itself the same words stand.
+    expect(problemOf({ op: "updateItem", id: "x", updates: { textOverrides: { a: "Title:Main" } } })).toBeNull()
+    expect(problemOf({ op: "addText", text: "Visit example.com" })).toBeNull()
   })
 
   it("still refuses there everything that could load", () => {
@@ -861,6 +938,11 @@ describe("the walk's limits", () => {
     expect(problemOf(texts(OPS_WALK_LIMITS.totalChars / 8 + 1, () => "abcdefgh"))).toEqual({ path: [0], rule: "too_much_text", message: OP_REFUSALS.too_much_text })
     // Different texts are each read: past the read budget, refused.
     expect(problemOf(texts(OPS_WALK_LIMITS.readChars / 8 + 1, (i) => `t${i.toString(36).padStart(7, "0")}`))).toEqual({ path: [0], rule: "too_much_to_read", message: OP_REFUSALS.too_much_to_read })
+    // Ids are read too, and count against the same budget, with the texts.
+    const ids = (count: number) => ({ op: "removeItems", ids: Array.from({ length: count }, (_, i) => `i${i.toString(36).padStart(7, "0")}`) })
+    expect(problemOf(ids(OPS_WALK_LIMITS.readChars / 8 - 4))).toBeNull()
+    expect(problemOf(ids(OPS_WALK_LIMITS.readChars / 8 + 1))).toEqual({ path: [0], rule: "too_much_to_read", message: OP_REFUSALS.too_much_to_read })
+    expect(opsAddressProblem([ids(OPS_WALK_LIMITS.readChars / 16), texts(OPS_WALK_LIMITS.readChars / 16 + 1, (i) => `t${i.toString(36).padStart(7, "0")}`)])?.rule).toBe("too_much_to_read")
   })
 })
 

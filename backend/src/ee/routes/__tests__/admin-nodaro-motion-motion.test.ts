@@ -99,6 +99,7 @@ const URL = "/v1/admin/video-remake/motion"
 const ENGINES = [
   { id: "nodaro-prism", name: "Nodaro Prism", internal: "seedance-2-5" },
   { id: "nodaro-pulse", name: "Nodaro Pulse", internal: "kling-4" },
+  { id: "nodaro-wave", name: "Nodaro Wave", internal: "happywan" },
 ]
 const MOTION = {
   "nodaro-prism": { masking: { mode: "always", source: "full-depth", scene: "original" }, promptStyle: "flexible" },

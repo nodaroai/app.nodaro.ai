@@ -5,6 +5,8 @@
  * analysis route; this handler waits for the child, composes the input, runs
  * the completion and completes the row. Handler body: see below (Task 6).
  */
+import { formatPrompts } from "../../lib/video-prompt-format.js"
+import { promptEvidence } from "../../lib/video-prompt-evidence.js"
 import type { Job } from "bullmq"
 import { stripDerivedAnalysisFields, videoAnalysisResultSchema, type VideoAnalysisResult } from "@nodaro/shared/video"
 import { LLM_TEXT_INPUT_MAX } from "@nodaro/shared/models"
@@ -195,10 +197,13 @@ export const handleLlmStructured: HandlerFn = async function handleLlmStructured
     await setJobProgress(job, ctx.jobId, DRAFT_PROGRESS)
 
     // The draft as it is sent — what the spend's attempts are recorded against.
+    const evidence = p.origin === "video-analysis" ? await promptEvidence(p, ctx.jobUserId) : undefined
+    const draft = evidence ? { ...p, system: evidence.system } : p
+    const content = evidence?.content ?? input
     const draftRequest: LlmRequest = {
       modelId: prepared.model.id,
-      system: p.system,
-      messages: [{ role: "user", content: input }],
+      system: draft.system,
+      messages: [{ role: "user", content }],
       // The caller's schema rides the request as its size (`requestChars`) — the
       // structured call sends its normalized form of the same schema.
       jsonSchema: { name: p.schemaName ?? "structured_output", schema: p.jsonSchema as Record<string, unknown> },
@@ -209,7 +214,7 @@ export const handleLlmStructured: HandlerFn = async function handleLlmStructured
     await billing.callStarting()
     let completion: Awaited<ReturnType<typeof runStructuredCompletion>>
     try {
-      completion = await runStructuredCompletion(p, prepared, input)
+      completion = await runStructuredCompletion(draft, prepared, content)
     } catch (err) {
       // Every attempt the failure billed (each validation re-ask, a billed
       // refusal, a cap stop) — the failure net charges them on a metered hold.
@@ -232,7 +237,7 @@ export const handleLlmStructured: HandlerFn = async function handleLlmStructured
     // markJobCompleted REPLACES output_data — the ids must ride this write.
     const ok = await markJobCompleted(ctx.jobId, {
       output_data: {
-        output,
+        output: evidence ? formatPrompts(output, evidence.ratio) : output,
         inputTokens,
         outputTokens,
         ...(p.analysisJobId ? { analysisJobId: p.analysisJobId } : {}),

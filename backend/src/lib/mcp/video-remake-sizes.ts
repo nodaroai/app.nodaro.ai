@@ -19,10 +19,26 @@
  *              before the change;
  *   unread     the settings could not be read: no size is named, only that a
  *              size not offered is refused with the sizes offered.
+ *
+ * Each also carries what is offered here (`offered`: the engines and choices,
+ * read through `offeredVideoRemakeEngines` / `offeredVideoRemakeChoices`,
+ * lib/cast-swap-engines.ts), and every text names only those engines and their
+ * choices. Unresolved (off Nodaro Cloud, the generated docs): every id offered
+ * wherever its package declares it (`VIDEO_REMAKE_OFFER_RULES` `declared`),
+ * never a `listed` one.
  */
-import { NODARO_MOTION_ENGINES, VIDEO_REMAKE_FLASH_ENGINES } from "@nodaro/shared/models"
+import {
+  NODARO_MOTION_ENGINES,
+  VIDEO_REMAKE_CHOICE_IDS,
+  VIDEO_REMAKE_FLASH_ENGINES,
+  nodaroMotionEngineOfFlash,
+  videoRemakeFlashEngineFrom,
+  type NodaroMotionEngine,
+} from "@nodaro/shared/models"
 import { hasCredits } from "../config.js"
 import { getAppSettings, settingsReadFailed } from "../app-settings.js"
+import { offeredVideoRemakeChoices, offeredVideoRemakeEngines, type VideoRemakeOffered } from "../cast-swap-engines.js"
+import { VIDEO_REMAKE_OFFER_RULES } from "../video-remake-offer.js"
 import { getPluginSupports } from "../private-plugins/supports-registry.js"
 import { enginePreciseUpscale } from "../video-remake-upscale-choice.js"
 import {
@@ -35,12 +51,40 @@ import {
   type VideoRemakeResolutions,
 } from "../video-remake-delivered-resolution.js"
 
-export type VideoRemakeSizesHere =
+export type VideoRemakeSizesHere = (
   | { readonly kind: "delivered"; readonly resolutions: VideoRemakeResolutions }
   | { readonly kind: "engine" }
   | { readonly kind: "unread" }
+) & {
+  /** What is offered here; absent where it was not resolved (`videoRemakeOfferedOf`). */
+  readonly offered?: VideoRemakeOffered
+}
 
 const ENGINE_CHOICES: readonly VideoRemakeEngineChoice[] = [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_FLASH_ENGINES]
+
+/** Every id offered wherever its package declares it: what the texts name where nothing was resolved. */
+const DECLARED_EVERYWHERE: VideoRemakeOffered = {
+  engines: NODARO_MOTION_ENGINES.filter((engine) => VIDEO_REMAKE_OFFER_RULES[engine] === "declared"),
+  choices: VIDEO_REMAKE_CHOICE_IDS.filter((choice) => VIDEO_REMAKE_OFFER_RULES[choice] === "declared"),
+}
+
+/** What the texts name: what is offered here, or (unresolved) every id offered wherever its package declares it. */
+export function videoRemakeOfferedOf(here: VideoRemakeSizesHere | undefined): VideoRemakeOffered {
+  return here?.offered ?? DECLARED_EVERYWHERE
+}
+
+/** The engine whose run an engine choice is. */
+const engineOfChoice = (choice: VideoRemakeEngineChoice): NodaroMotionEngine => {
+  const flash = videoRemakeFlashEngineFrom(choice)
+  return flash ? nodaroMotionEngineOfFlash(flash) : (choice as NodaroMotionEngine)
+}
+
+/** The engine choices whose engine is offered (`engines`), in `ENGINE_CHOICES`' order. */
+const choicesOfEngines = (engines: readonly NodaroMotionEngine[]): VideoRemakeEngineChoice[] =>
+  ENGINE_CHOICES.filter((choice) => engines.includes(engineOfChoice(choice)))
+
+/** The engine choices the texts name sizes for. */
+const sizeChoices = (here: VideoRemakeSizesHere | undefined) => choicesOfEngines(videoRemakeOfferedOf(here).engines)
 const SIZE_ORDER: readonly VideoRemakeDeliveredSize[] = ["480p", "720p", "1080p", "4k"]
 
 /**
@@ -51,14 +95,19 @@ const SIZE_ORDER: readonly VideoRemakeDeliveredSize[] = ["480p", "720p", "1080p"
 export async function resolveVideoRemakeSizes(): Promise<VideoRemakeSizesHere | undefined> {
   if (!hasCredits()) return undefined
   const cs = getPluginSupports().castSwap
-  if (!engineDeliversResolution(cs)) return { kind: "engine" }
-  if (!deliveredResolutionsReadSettings(cs)) return { kind: "delivered", resolutions: deliveredResolutionsOffered(cs, null) }
+  const [engines, choices] = await Promise.all([offeredVideoRemakeEngines(), offeredVideoRemakeChoices()])
+  const offered: VideoRemakeOffered = { engines, choices }
+  // The sizes of the engine choices offered here only, as style-choice's `resolutions` holds them.
+  const only = (resolutions: VideoRemakeResolutions): VideoRemakeResolutions =>
+    Object.fromEntries(choicesOfEngines(engines).flatMap((choice) => (resolutions[choice] ? [[choice, resolutions[choice]]] : [])))
+  if (!engineDeliversResolution(cs)) return { kind: "engine", offered }
+  if (!deliveredResolutionsReadSettings(cs)) return { kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, null)), offered }
   try {
     const settings = await getAppSettings()
-    if (settingsReadFailed(settings)) return { kind: "unread" }
-    return { kind: "delivered", resolutions: deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs)) }
+    if (settingsReadFailed(settings)) return { kind: "unread", offered }
+    return { kind: "delivered", resolutions: only(deliveredResolutionsOffered(cs, enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs))), offered }
   } catch {
-    return { kind: "unread" }
+    return { kind: "unread", offered }
   }
 }
 
@@ -76,11 +125,12 @@ function sizesInWords(sizes: readonly VideoRemakeDeliveredSize[], fixedDefault: 
 
 /** Each engine choice and its sizes, choices with the same sizes named together; null when a choice has none. */
 function perChoice(
+  choices: readonly VideoRemakeEngineChoice[],
   sizesOf: (choice: VideoRemakeEngineChoice) => readonly VideoRemakeDeliveredSize[] | undefined,
   fixedDefault: boolean,
 ): string | null {
   const groups: { choices: VideoRemakeEngineChoice[]; sizes: readonly VideoRemakeDeliveredSize[] }[] = []
-  for (const choice of ENGINE_CHOICES) {
+  for (const choice of choices) {
     const sizes = sizesOf(choice)
     if (!sizes || sizes.length === 0) return null
     const same = groups.find((g) => g.sizes.join() === sizes.join())
@@ -92,28 +142,30 @@ function perChoice(
 
 const REFUSED = "A size not offered is refused (resolution_not_offered, its offered naming the sizes offered)."
 
-/** The engine's own sizes, per engine choice (an engine that does not deliver resolutions). */
-const engineSizes = () => perChoice((choice) => engineMadeSizes(choice), true)
+/** The engine's own sizes, per engine choice offered (an engine that does not deliver resolutions). */
+const engineSizes = (here: VideoRemakeSizesHere | undefined) => perChoice(sizeChoices(here), (choice) => engineMadeSizes(choice), true)
 
 /** The `resolution` argument's description. */
 export function videoRemakeResolutionArg(here: VideoRemakeSizesHere | undefined): string {
   if (here?.kind === "delivered") {
-    const named = perChoice((choice) => here.resolutions[choice], false)
+    const named = perChoice(sizeChoices(here), (choice) => here.resolutions[choice], false)
     if (named) return `The size delivered: ${named}. If omitted, a configured deployment default applies; otherwise the smallest size applies. ${REFUSED}`
   }
   // An engine from before the delivered sizes: as the tool said before them, and no refusal it may not give.
-  if (here?.kind === "engine") return `The size the engine makes: ${engineSizes()}; any other is refused.`
+  if (here?.kind === "engine") return `The size the engine makes: ${engineSizes(here)}; any other is refused.`
   return `The size delivered, by engine choice. ${REFUSED}`
 }
 
 /**
- * `modify_video`'s clause on the two engines' `resolution` (it offers the engines, not their Flash choices): the sizes
- * each delivers here, the engine's own where it does not deliver resolutions, none where the settings were not read.
+ * `modify_video`'s clause on the engines' `resolution` (it offers the engines offered here, not their choices): the
+ * sizes each delivers here, the engine's own where it does not deliver resolutions, none where the settings were not
+ * read.
  */
 export function videoRemakeEnginesSizes(here: VideoRemakeSizesHere | undefined): string {
+  const engines = videoRemakeOfferedOf(here).engines
   const compact = (sizesOf: (choice: VideoRemakeEngineChoice) => readonly VideoRemakeDeliveredSize[] | undefined, fixedDefault: boolean): string | null => {
     const groups: { choices: string[]; sizes: string }[] = []
-    for (const choice of NODARO_MOTION_ENGINES) {
+    for (const choice of engines) {
       const sizes = sizesOf(choice)
       if (!sizes || sizes.length === 0) return null
       const words = sizes.map((size, i) => (i === 0 && fixedDefault ? `${size} (default)` : size)).join("/")
@@ -128,14 +180,14 @@ export function videoRemakeEnginesSizes(here: VideoRemakeSizesHere | undefined):
     if (named) return `delivered: ${named} (deployment default if omitted)`
   }
   if (here?.kind === "engine") return `the engine's size: ${compact((choice) => engineMadeSizes(choice), true)}`
-  return "nodaro-prism / nodaro-pulse: the size delivered, as offered here (else resolution_not_offered)"
+  return `${engines.join(" / ")}: the size delivered, as offered here (else resolution_not_offered)`
 }
 
 /** The description's sentence on `resolution`, after the engine's ("…; " + this + ". "). */
 export function videoRemakeResolutionSentence(here: VideoRemakeSizesHere | undefined): string {
   if (here?.kind === "delivered") {
     const prism = here.resolutions["nodaro-prism"]
-    const all = ENGINE_CHOICES.flatMap((choice) => here.resolutions[choice] ?? [])
+    const all = sizeChoices(here).flatMap((choice) => here.resolutions[choice] ?? [])
     const largest = [...SIZE_ORDER].reverse().find((size) => all.includes(size))
     if (prism && prism.length > 0 && largest !== undefined) {
       return prism[0] === largest
@@ -147,8 +199,9 @@ export function videoRemakeResolutionSentence(here: VideoRemakeSizesHere | undef
   return "resolution is the size delivered (see resolution)"
 }
 
-/** A stable key of the answer, for the shared builds' shape. */
+/** A stable key of the answer, for the shared builds' shape: the sizes and what is offered (both change the texts). */
 export function videoRemakeSizesShape(here: VideoRemakeSizesHere | undefined): unknown {
-  if (here?.kind !== "delivered") return here?.kind ?? null
-  return ENGINE_CHOICES.map((choice) => [choice, here.resolutions[choice] ?? []])
+  const offered = here?.offered ? [here.offered.engines, here.offered.choices] : null
+  if (here?.kind !== "delivered") return [here?.kind ?? null, offered]
+  return [ENGINE_CHOICES.map((choice) => [choice, here.resolutions[choice] ?? []]), offered]
 }

@@ -28,15 +28,18 @@ import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
-import { CAST_SWAP_ENGINE_OF_NODARO_MOTION, NODARO_MOTION_ENGINES, NODARO_MOTION_ENGINE_NAMES, VIDEO_REMAKE_FLASH_ENGINE_NAMES, videoRemakeFlashEngineOf } from "@nodaro/shared/models"
+import { CAST_SWAP_ENGINE_OF_NODARO_MOTION, NODARO_MOTION_ENGINES, NODARO_MOTION_ENGINE_NAMES, VIDEO_REMAKE_FLASH_ENGINE_NAMES } from "@nodaro/shared/models"
 import {
+  FLASH_OFFER_REFUSED_FOR,
   NODARO_MOTION_FLASH_OFFER_KEY,
   anyFlashOfferOn,
   engineTakesFlashChoices,
+  flashChoiceOf,
   flashOffersOn,
   nodaroMotionFlashOfferSchema,
   type NodaroMotionFlashOffer,
 } from "../../lib/nodaro-motion-flash-offer.js"
+import { engineEntryRefusal } from "../../lib/nodaro-motion-engine-keys.js"
 import { readNodaroMotionFlashOffer, saveNodaroMotionFlashOffer } from "../../lib/nodaro-motion-flash-offer-store.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { listEngineEnvironments } from "../lib/engine-environments.js"
@@ -57,7 +60,12 @@ export const NODARO_MOTION_FLASH_OFFER_SECTION = defineNodaroMotionSettingsSecti
   path: "/v1/admin/video-remake/flash-offer",
   label: "Offer Flash",
   body: putBody,
-  prepare: (body) => ({ value: { flashOffer: flashOffersOn(body.flashOffer) } }),
+  prepare: (body) => {
+    // "On" for an engine with no Flash choice offers nothing ("off" is the default, left out below).
+    const refused = engineEntryRefusal(body.flashOffer, FLASH_OFFER_REFUSED_FOR, (value) => value === "on")
+    if (refused) return { refusal: { status: 400, error: { code: "flash_offer_engine", message: refused.message } } }
+    return { value: { flashOffer: flashOffersOn(body.flashOffer) } }
+  },
   // "On" is saved once some environment's engine runs the Flash choices (only such an engine takes one); off always.
   engineRefusal: async ({ flashOffer }) =>
     anyFlashOfferOn(flashOffer) && noEnvironmentRunsFlashChoices(await listEngineEnvironments())
@@ -73,7 +81,7 @@ export interface NodaroMotionFlashOfferView {
   /** null = never saved: off for every engine. Only the engines that are on are listed. */
   flashOffer: NodaroMotionFlashOffer | null
   updatedAt: string | null
-  /** Each engine, with the name of its Flash choice. */
+  /** Each engine that has a Flash choice, with that choice's name (an engine with none has no row). */
   engines: Array<NodaroMotionAdminEngine & { flashName: string }>
   /** Whether this environment's Cast Swap engine runs the Flash choices (`castSwap.flashChoices`). */
   supported: boolean
@@ -86,12 +94,11 @@ async function view(): Promise<NodaroMotionFlashOfferView> {
   return {
     flashOffer,
     updatedAt,
-    engines: NODARO_MOTION_ENGINES.map((id) => ({
-      id,
-      name: NODARO_MOTION_ENGINE_NAMES[id],
-      internal: CAST_SWAP_ENGINE_OF_NODARO_MOTION[id],
-      flashName: VIDEO_REMAKE_FLASH_ENGINE_NAMES[videoRemakeFlashEngineOf(id)],
-    })),
+    // Only an engine with a Flash choice has a row: there is nothing to offer on another.
+    engines: NODARO_MOTION_ENGINES.flatMap((id) => {
+      const flash = flashChoiceOf(id)
+      return flash ? [{ id, name: NODARO_MOTION_ENGINE_NAMES[id], internal: CAST_SWAP_ENGINE_OF_NODARO_MOTION[id], flashName: VIDEO_REMAKE_FLASH_ENGINE_NAMES[flash] }] : []
+    }),
     supported: engineTakesFlashChoices(getPluginSupports().castSwap),
     environments: environmentsThatRunFlashChoices(environments),
   }

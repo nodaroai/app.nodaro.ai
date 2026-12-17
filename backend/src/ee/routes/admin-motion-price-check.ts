@@ -32,7 +32,7 @@ import { formatZodError } from "../../lib/zod-error.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { kieFailureMessage, kieUsdSchema, motionTaskIdsOf, noMotionTasks, readKieReal } from "../lib/motion-price-check/kie-real.js"
 import { LOCAL_ROUTES } from "../lib/motion-price-check/steps.js"
-import { listOf, runDetailOf, type MotionSort } from "../lib/motion-price-check/wire.js"
+import { MOTION_ENGINES, listOf, runDetailOf, type MotionSort } from "../lib/motion-price-check/wire.js"
 
 /** The two runs routes carry `kieUsd` (up to 10,000 tasks). */
 const RUNS_BODY_LIMIT = 2_097_152
@@ -63,7 +63,7 @@ const listBody = z
   .object({
     from: instant,
     to: instant,
-    engine: z.enum(["prism", "pulse"]).optional(),
+    engine: z.enum(MOTION_ENGINES).optional(),
     style: z.enum(["precise", "flex"]).optional(),
     kind: z.enum(["trend", "hand"]).optional(),
     resolution: z.string().min(1).max(32).optional(),

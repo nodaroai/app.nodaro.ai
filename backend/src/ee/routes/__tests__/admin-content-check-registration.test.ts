@@ -45,6 +45,7 @@ const ROUTES = [
   ["GET", "/v1/admin/content-check/stuck-charges"],
   ["POST", "/v1/admin/content-check/stuck-charges/:checkId/settle"],
   ["POST", "/v1/admin/content-check/stuck-charges/:checkId/refund"],
+  ["POST", "/v1/admin/content-check/checks/:id/release"],
   ["GET", "/v1/admin/content-check/checks/:id/held"],
   ["GET", "/v1/admin/content-check/checks/:id/held/:index"],
 ] as const

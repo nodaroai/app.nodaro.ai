@@ -1,6 +1,6 @@
 import type { SeedAudioOutputFormat, VideoSfxProvider, VideoToVideoNodeProvider } from "@nodaro/shared/models"
 import type { GenerationSessionParams } from "./nodes.js"
-import type { VideoRemakeEngine, VideoRemakeEstimate, VideoRemakeParams, VideoRemakeResolution } from "./cast-swap.js"
+import type { VideoRemakeChoiceId, VideoRemakeEngineChoice, VideoRemakeEstimate, VideoRemakeParams, VideoRemakeResolution } from "./cast-swap.js"
 
 /**
  * Typed request body for `nodes.run("video-to-video", …)` / `runAndWait` /
@@ -78,8 +78,12 @@ export interface VideoToVideoParams extends GenerationSessionParams {
 
 /**
  * `nodes.run("video-to-video", …)` / `nodes.quote` with a Video Remake engine
- * as the `provider` (`"nodaro-prism"`, `"nodaro-pulse"`; Nodaro Cloud). The
- * route starts NOTHING for these two: `run` resolves a
+ * as the `provider` (`"nodaro-prism"`, `"nodaro-pulse"` and, where the
+ * deployment has switched it on, `"nodaro-wave"`; Nodaro Cloud), or a choice
+ * beside one ({@link VideoRemakeChoiceId}: a Flash choice where its engine's
+ * Flash is offered, else 409 `flash_not_offered`; `"nodaro-wave-prime"` where
+ * the deployment has switched it on, else 503 `engine_unavailable`). The
+ * route starts NOTHING for these: `run` resolves a
  * {@link VideoToVideoRemakeQuote}, Video Remake's price for the clip and the
  * instruction, with the request that runs it on `client.videoRemake.run`.
  *
@@ -98,9 +102,9 @@ export interface VideoToVideoRemakeParams {
   videoUrl: string
   /** What to change, in your own words. Required. */
   prompt: string
-  /** The Video Remake engine, by its public id. */
-  provider: VideoRemakeEngine
-  /** The size delivered (see {@link VideoRemakeResolution}): Nodaro Prism and Nodaro Pulse 720p (the default), 1080p or 4k. */
+  /** The Video Remake engine by its public id, or a choice beside one. */
+  provider: VideoRemakeEngineChoice
+  /** The size delivered (see {@link VideoRemakeResolution}): Nodaro Prism and Nodaro Pulse 720p (the default), 1080p or 4k; Nodaro Wave 480p, 720p or 1080p. */
   resolution?: VideoRemakeResolution
   /** Nodaro Prism only: a 480p draft that Full Quality can finish at 1080p. */
   draft?: boolean
@@ -111,7 +115,8 @@ export interface VideoToVideoRemakeParams {
 export type VideoToVideoRemakeRun = Pick<VideoRemakeParams, "videoUrl" | "roles" | "postPrompt" | "resolution" | "draft"> & {
   roles: []
   postPrompt: string
-  engine: VideoRemakeEngine
+  /** The engine, or the choice named. */
+  engine: VideoRemakeEngineChoice
   /** The quote's motion-route decision, when it was routed: the run is made as it was quoted. */
   motionRoute?: { token: string }
 }
@@ -129,8 +134,9 @@ export interface VideoToVideoRemakeQuote {
   readonly videoRemake: {
     /** Video Remake's quote for this clip and instruction: `totalCredits` is the hold, `expectedCredits` the expected charge. */
     readonly quote: Omit<VideoRemakeEstimate, "engine" | "maskingCredits"> & {
-      readonly engine: VideoRemakeEngine
-      /** The engine's name, as people read it ("Nodaro Prism", "Nodaro Pulse"). */
+      /** The engine quoted, or the choice named. */
+      readonly engine: VideoRemakeEngineChoice
+      /** The engine's or the choice's name, as people read it ("Nodaro Prism", "Nodaro Wave Prime"). */
       readonly engineName: string
     }
     /** The request that runs it. */

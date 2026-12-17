@@ -98,6 +98,12 @@ describe("sharedModelOf", () => {
   it("names a Video Remake run's engine by its public name, never the internal one", () => {
     expect(sharedModelOf({ type: "cast-swap", engine: "kling-4" })).toEqual({ id: "nodaro-pulse", name: "Nodaro Pulse" })
     expect(sharedModelOf({ type: "cast-swap" })).toEqual({ id: "nodaro-prism", name: "Nodaro Prism" })
+    expect(sharedModelOf({ type: "cast-swap", engine: "happywan" })).toEqual({ id: "nodaro-wave", name: "Nodaro Wave" })
+  })
+
+  it("names a run of a choice by the choice's public name (Nodaro Wave Prime as the Flash choices are)", () => {
+    expect(sharedModelOf({ type: "cast-swap", engine: "nodaro-wave-prime" })).toEqual({ id: "nodaro-wave-prime", name: "Nodaro Wave Prime" })
+    expect(sharedModelOf({ type: "cast-swap", engine: "nodaro-prism-flash" })).toEqual({ id: "nodaro-prism-flash", name: "Nodaro Prism Flash" })
   })
 })
 

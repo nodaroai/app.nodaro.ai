@@ -14,7 +14,7 @@ import { passesGate } from "../tool-schemas.js"
 import { BATCH_ID_PATTERN, LABEL_MAX, MAX_ADD_ITEMS, MAX_OPS } from "../editor-session-limits.js"
 import { resolveEditorMedia, type EditorMediaRefusal } from "../editor-media.js"
 import type { RegisterOpts } from "./verbs-image.js"
-import { EDITOR_EDIT_GATE, agentShape, callEditor, commandsUrl, jsonResult, refusalResult, toolRefusal, type EditorRefusal, type EditorToolResult } from "./editor-call.js"
+import { EDITOR_EDIT_GATE, agentShape, callEditor, commandResult, commandsUrl, jsonResult, refusalResult, toolRefusal, withheldBeside, type EditorRefusal, type EditorToolResult } from "./editor-call.js"
 import { LABEL_RULE, PRINTABLE_LABEL, editorAgentArgs, editorSessionArgs } from "./_editor-args.js"
 
 /**
@@ -125,7 +125,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
       })
       if (!out.ok) return refusalResult(out.refusal)
       const result = (out.body.result && typeof out.body.result === "object" ? out.body.result : {}) as Record<string, unknown>
-      return jsonResult(agentShape({ ...result, ...(out.body.batchId !== undefined ? { batchId: out.body.batchId } : {}) }))
+      return jsonResult(agentShape({ ...result, ...withheldBeside(out.body), ...(out.body.batchId !== undefined ? { batchId: out.body.batchId } : {}) }))
     },
   )
 
@@ -152,7 +152,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
         payload: { kind: "undo", args: { batchId: args.batch_id, ...(args.agent !== undefined ? { agent: args.agent } : {}) } },
       })
       if (!out.ok) return refusalResult(out.refusal)
-      return jsonResult(agentShape(out.body.result ?? null))
+      return jsonResult(commandResult(out.body))
     },
   )
 
@@ -238,6 +238,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
       return jsonResult(
         agentShape({
           ...result,
+          ...withheldBeside(out.body),
           ...(out.body.requestId !== undefined ? { requestId: out.body.requestId } : {}),
           ...(renamed.length > 0 ? { renamed, note: renamedNote(renamed) } : {}),
         }),

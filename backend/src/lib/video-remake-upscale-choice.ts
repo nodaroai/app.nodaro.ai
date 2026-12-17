@@ -17,9 +17,11 @@
  *                         still declared by the engine): the admin's Precise upscale page words its rows that way
  */
 import {
-  NODARO_MOTION_ENGINE_OF_FLASH,
   VIDEO_REMAKE_FLASH_ENGINES,
+  nodaroMotionEngineOfChoice,
+  videoRemakeChoiceFrom,
   type NodaroMotionEngine,
+  type VideoRemakeChoiceId,
   type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
 import type { PluginSupports } from "./private-plugins/types.js"
@@ -35,8 +37,8 @@ import { topazVideoDisabledHere } from "./topaz-video-availability.js"
 /** An engine size a step starts from. */
 export type VideoRemakeUpscaleSize = "480p" | "720p" | "1080p"
 
-/** An engine, or its Flash choice. */
-export type VideoRemakeUpscaleEngine = NodaroMotionEngine | VideoRemakeFlashEngine
+/** An engine, or one of its choices (a Flash choice, Nodaro Wave Prime): a choice reads its engine's switch. */
+export type VideoRemakeUpscaleEngine = NodaroMotionEngine | VideoRemakeChoiceId
 
 /** The admin's row values that turn a size on (any Topaz target). */
 const PRECISE_UPSCALE_ON: readonly unknown[] = ["720p", "1080p", "4k"]
@@ -77,14 +79,28 @@ function prismRowOffers(precise: unknown, size: VideoRemakeUpscaleSize, flash: b
 }
 
 /**
+ * How each engine's step is switched, read as its engine reads it (`flash`: the run is the engine's Flash
+ * choice). Typed over every engine, so a new one states its own rather than read another's rows.
+ */
+const STEP_SWITCH: { readonly [engine in NodaroMotionEngine]: (size: VideoRemakeUpscaleSize, precise: unknown, flash: boolean) => boolean } = {
+  // Its size's row; Nodaro Prism Flash its own `flash` row, else the size's.
+  "nodaro-prism": (size, precise, flash) => prismRowOffers(precise, size, flash),
+  // No row: on.
+  "nodaro-pulse": () => true,
+  // No step: it delivers the sizes it makes.
+  "nodaro-wave": () => false,
+}
+
+/**
  * The deployment's kill switch for one step up from the engine's `size` on `engine` (an engine or a Flash
  * choice), read exactly as the engine reads it: off everywhere while this deployment withholds Topaz; Nodaro
  * Pulse and Nodaro Pulse Flash have no row (on); Nodaro Prism reads the size's row, Nodaro Prism Flash its own
- * `flash` row, else the size's. `precise` is the value the engine is handed (`enginePreciseUpscale`), or null
- * (no Prism-family step). The rule the delivered sizes (lib/video-remake-delivered-resolution.ts) are built from.
+ * `flash` row, else the size's; Nodaro Wave has no step (`STEP_SWITCH`). `precise` is the value the engine is
+ * handed (`enginePreciseUpscale`), or null (no Prism-family step). The rule the delivered sizes
+ * (lib/video-remake-delivered-resolution.ts) are built from.
  */
 export function upscaleStepOffered(engine: VideoRemakeUpscaleEngine, size: VideoRemakeUpscaleSize, precise: unknown): boolean {
   if (topazVideoDisabledHere()) return false
-  const base = isFlashEngine(engine) ? NODARO_MOTION_ENGINE_OF_FLASH[engine] : engine
-  return base === "nodaro-pulse" || prismRowOffers(precise, size, engine === "nodaro-prism-flash")
+  const choice = videoRemakeChoiceFrom(engine)
+  return STEP_SWITCH[choice !== undefined ? nodaroMotionEngineOfChoice(choice) : (engine as NodaroMotionEngine)](size, precise, isFlashEngine(engine))
 }

@@ -22,12 +22,12 @@
  * less the steps this deployment's admin switched off). An engine that does not declare it is never sent
  * `quality: "full" | "economy"` (middleware/video-remake-quality.ts): it would refuse the value.
  */
-import { NODARO_MOTION_ENGINES, VIDEO_REMAKE_FLASH_ENGINES } from "@nodaro/shared/models"
 import type { PluginSupports } from "./private-plugins/types.js"
 import { getPluginSupports } from "./private-plugins/supports-registry.js"
 import { upscaleStepOffered } from "./video-remake-upscale-choice.js"
 import {
   VIDEO_REMAKE_DELIVERED_SIZES,
+  VIDEO_REMAKE_ENGINE_CHOICES,
   deliveredResolutionsOf,
   engineDeliversResolution,
   type VideoRemakeDeliveredSize,
@@ -43,7 +43,7 @@ export type VideoRemakeQuality = (typeof VIDEO_REMAKE_QUALITIES)[number]
 /** `style-choice`'s `quality`: per engine choice, the delivered sizes where the choice exists here, smallest first. */
 export type VideoRemakeQualityOffered = Partial<Record<VideoRemakeEngineChoice, VideoRemakeDeliveredSize[]>>
 
-const ENGINE_CHOICES: readonly VideoRemakeEngineChoice[] = [...NODARO_MOTION_ENGINES, ...VIDEO_REMAKE_FLASH_ENGINES]
+const ENGINE_CHOICES = VIDEO_REMAKE_ENGINE_CHOICES
 const ENGINE_SIZES: readonly VideoRemakeEngineSize[] = ["480p", "720p", "1080p"]
 const rank = (size: VideoRemakeDeliveredSize): number => VIDEO_REMAKE_DELIVERED_SIZES.indexOf(size)
 const isDeliveredSize = (v: unknown): v is VideoRemakeDeliveredSize => typeof v === "string" && (VIDEO_REMAKE_DELIVERED_SIZES as readonly string[]).includes(v)

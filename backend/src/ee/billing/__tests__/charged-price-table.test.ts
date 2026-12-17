@@ -10,11 +10,11 @@
  * for every identifier.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { imageOverlayCredits } from "@nodaro/shared/credits"
+import { buildVideoAnalysisCreditId, imageOverlayCredits } from "@nodaro/shared/credits"
 
 const { db, settings, edition } = vi.hoisted(() => ({
   db: {
-    rows: [] as Array<{ model_identifier: string; credit_cost: number }>,
+    rows: [] as Array<{ model_identifier: string; credit_cost: number; admin_locked?: boolean }>,
     /** PostgREST's max_rows: the most rows one response can carry. */
     cap: 1000,
     /** How many whole-table reads fail before one succeeds. */
@@ -39,7 +39,7 @@ function modelPricingQuery() {
     single: async () => {
       const row = db.rows.find((r) => r.model_identifier === identifier)
       return row
-        ? { data: { credit_cost: row.credit_cost, is_enabled: true, tier_restriction: null }, error: null }
+        ? { data: { credit_cost: row.credit_cost, admin_locked: row.admin_locked, is_enabled: true, tier_restriction: null }, error: null }
         : { data: null, error: { code: "PGRST116" } }
     },
     range: async (from: number, to: number) => {
@@ -99,6 +99,30 @@ beforeEach(() => {
 })
 
 describe("getChargedPriceTable", () => {
+  it.each([[false, 544], [true, 416]] as const)("respects Smart seed locks before migration (%s)", async (admin_locked, expected) => {
+    const model_identifier = buildVideoAnalysisCreditId("smart", 60)
+    db.rows.push({ model_identifier, credit_cost: 416, admin_locked })
+    expect(chargedCredits(await getChargedPriceTable(), model_identifier)).toBe(expected)
+    expect((await getModelCreditCostFromDB(model_identifier)).creditCost).toBe(expected)
+  })
+
+  it("quotes and reserves Smart at every started second including fractional trims", async () => {
+    settings.value.cost_markup_percent = 10
+    const table = await getChargedPriceTable()
+    for (let s = 1; s <= 600; s++) {
+      const id = buildVideoAnalysisCreditId("smart", s - 0.01)
+      expect(id).toBe("video-analysis:smart:" + s + "s")
+      const price = s <= 20 ? 249 + 10 * s : s <= 30 ? 449 + 5 * (s - 20)
+        : s <= 60 ? 499 + Math.ceil((s - 30) * 100 / 30)
+        : s <= 180 ? 599 + Math.ceil((s - 60) * 200 / 120)
+        : 799 + Math.ceil((s - 180) * 1700 / 420)
+      expect(chargedCredits(table, id), id).toBe(price)
+      expect((await getModelCreditCostFromDB(id)).creditCost, id).toBe(price)
+    }
+    expect(chargedCredits(table, buildVideoAnalysisCreditId("smart"))).toBe(2499)
+    expect(buildVideoAnalysisCreditId("mixed", 61)).toBe("video-analysis:mixed:60s")
+  })
+
   it("prices every identifier exactly as the Run button's single lookup does", async () => {
     db.rows = [
       { model_identifier: OVERRIDDEN, credit_cost: 999 },

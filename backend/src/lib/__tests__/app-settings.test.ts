@@ -232,6 +232,26 @@ describe("getAppSettings", () => {
     expect((await getAppSettings()).nodaro_motion_no_person).toBeNull()
   })
 
+  it("reads where Video Remake offers its listed engines and choices: a bad entry dropped, not an object (or no row, or a failed read) as never saved", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      mockSelect.mockResolvedValueOnce({ data: [{ key: "video_remake_offer", value: { "nodaro-wave": { environments: ["staging"] }, "nodaro-wave-prime": { environments: 3 } } }], error: null })
+      expect((await getAppSettings()).video_remake_offer).toEqual({ "nodaro-wave": { environments: ["staging"] } })
+
+      for (const data of [[], [{ key: "video_remake_offer", value: "on" }]]) {
+        invalidateSettingsCache()
+        mockSelect.mockResolvedValueOnce({ data, error: null })
+        expect((await getAppSettings()).video_remake_offer ?? null).toBeNull()
+      }
+
+      invalidateSettingsCache()
+      mockSelect.mockResolvedValueOnce({ data: null, error: { message: "fail" } })
+      expect((await getAppSettings()).video_remake_offer ?? null).toBeNull()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it("returns cached result on second call within TTL", async () => {
     mockSelect.mockResolvedValueOnce({
       data: [

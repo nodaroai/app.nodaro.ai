@@ -104,8 +104,8 @@ const GRANTS: ReadonlyArray<readonly Scope[]> = [
  * matches is removed.
  */
 const PINNED: ReadonlyArray<{ id: string; token: RegExp; why: string; followedBy?: RegExp }> = [
-  { id: "engine id", token: /^nodaro-(?:prism|pulse)(?:-flash)?$/, why: "a Video Remake engine's public id (or its Flash choice's), which a client sends as `engine` and reads back" },
-  { id: "engine name", token: /^(?:Nodaro|NODARO)$/, followedBy: /^\s+(?:Prism|Pulse|PRISM|PULSE)\b/, why: "a Video Remake engine's name (Nodaro Prism, Nodaro Pulse), the same on every deployment" },
+  { id: "engine id", token: /^nodaro-(?:(?:prism|pulse)(?:-flash)?|wave(?:-prime)?)$/, why: "a Video Remake engine's public id (or one of its choices': Flash, Prime), which a client sends as `engine` and reads back" },
+  { id: "engine name", token: /^(?:Nodaro|NODARO)$/, followedBy: /^\s+(?:Prism|Pulse|Wave|PRISM|PULSE|WAVE)\b/, why: "a Video Remake engine's name (Nodaro Prism, Nodaro Pulse, Nodaro Wave), the same on every deployment" },
   { id: "widget resource URI", token: /^ui:\/\/nodaro\/widget\/(?:v[2-6]\/)?[a-z-]+$/, why: "the resource a tool's `_meta.ui.resourceUri` names: an id the host stores with the tool list and asks for by name" },
   { id: "house model id", token: /^nodaro-(?:image|video)-upscale$/, why: "a model id a client passes as `model` (its label is the deployment's: \"Acme Studio Image Upscale\")" },
   { id: "maker id", token: /^nodaro$/, why: "`maker.id` of the platform's own models in list_models, and the `_meta.nodaro` key of the Studio tools: ids, beside a maker name that says the deployment's" },
@@ -250,6 +250,8 @@ describe("the rules: what a sentence says instead", () => {
     ["\"nodaro-prism\" (Nodaro Prism) or \"nodaro-pulse\" (Nodaro Pulse)", "\"nodaro-prism\" (Nodaro Prism) or \"nodaro-pulse\" (Nodaro Pulse)"],
     ["This Nodaro Prism run is quoted by Nodaro.", "This Nodaro Prism run is quoted by Acme Studio."],
     ["NODARO PULSE, by NODARO", "NODARO PULSE, by ACME STUDIO"],
+    ["Nodaro Wave is not available on this deployment yet.", "Nodaro Wave is not available on this deployment yet."],
+    ["\"nodaro-wave-prime\" (Nodaro Wave Prime), on Nodaro", "\"nodaro-wave-prime\" (Nodaro Wave Prime), on Acme Studio"],
     ["`nodaro-image-upscale` — Nodaro Image Upscale", "`nodaro-image-upscale` — Acme Studio Image Upscale"],
     ["a Nodaro Studio production", "a Studio production"],
     ["# Nodaro Video Director — Motion Director Skill", "# Video Director — Motion Director Skill"],
@@ -411,7 +413,7 @@ const NAME_FILES: Readonly<Record<string, { count: number; how: string; funnel?:
   "tools/_verb-helpers.ts": { count: 7, how: `the route refusals (${REFUSALS}); the card sentence of a started job through statedName`, funnel: true },
   "tools/apps.ts": { count: 4, how: LIST_AND_REFUSALS },
   "tools/cast-swap-full-quality.ts": { count: 1, how: LIST_AND_REFUSALS },
-  "tools/cast-swap.ts": { count: 14, how: `${LIST_AND_REFUSALS}; the quote's engine and the started sentence through statedName`, funnel: true },
+  "tools/cast-swap.ts": { count: 11, how: `${LIST_AND_REFUSALS}; the quote's engine and the started sentence through statedName`, funnel: true },
   "tools/characters.ts": { count: 1, how: LIST },
   "tools/components.ts": { count: 2, how: LIST_AND_REFUSALS },
   "tools/editor-call.ts": { count: 2, how: REFUSALS },
@@ -441,7 +443,7 @@ const NAME_FILES: Readonly<Record<string, { count: number; how: string; funnel?:
   "tools/verbs-use-case.ts": { count: 4, how: REFUSALS },
   "tools/verbs-video-mask.ts": { count: 4, how: LIST },
   "tools/verbs-video-overlay.ts": { count: 1, how: LIST },
-  "tools/verbs-video.ts": { count: 26, how: LIST },
+  "tools/verbs-video.ts": { count: 27, how: LIST },
   "tools/video-director-tools.ts": { count: 1, how: LIST },
   "tools/video-director.ts": { count: 18, how: `the doctrine's header and fallback: ${DOCUMENT}` },
   "tools/workflows.ts": { count: 2, how: REFUSALS },

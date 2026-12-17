@@ -27,18 +27,18 @@ import { ROUTE_MEASURE_DEADLINE_MS } from "../lib/pre-charge-probe-bounds.js"
 import { probeRefusalStatus } from "../providers/video/probe-guard.js"
 import { hasCredits } from "../lib/config.js"
 import { deniedModelRejectionMessage, isModelDenied } from "../lib/surface-deny.js"
-import { loadedEngineRuns } from "../lib/cast-swap-engines.js"
+import { loadedEngineRuns, videoRemakeIdOfferedHere } from "../lib/cast-swap-engines.js"
 import { CAST_SWAP_PREFIX } from "../lib/video-remake-paths.js"
-import { castSwapEngineFrom } from "@nodaro/shared/models"
+import { castSwapEngineFrom, type NodaroMotionEngine } from "@nodaro/shared/models"
 import { FLASH_NOT_OFFERED, flashChoiceOffered, flashNotOfferedMessage } from "../lib/video-remake-flash.js"
 import {
   VIDEO_REMAKE_ESTIMATE_ROUTE,
   VIDEO_REMAKE_RUN_ROUTE,
   requestVideoRemakeEstimate,
   videoRemakeChoiceName,
-  videoRemakeChoiceOf,
   videoRemakeEngineQuoteOf,
   videoRemakeNodeQuote,
+  videoRemakeProviderChoiceOf,
   videoRemakeQuoteAnswer,
   videoRemakeRunOf,
 } from "../lib/video-remake-engine-quote.js"
@@ -116,9 +116,23 @@ const refuse = (reply: FastifyReply, status: number, code: string, message: stri
   reply.status(status).send({ error: { code, message } })
 
 /**
+ * Whether the model door also asks for the video model an engine runs on, by that model's own id, stated for every
+ * engine. Nodaro Prism and Nodaro Pulse: yes, as before Nodaro Wave (a deployment that denies `seedance-2-5` or
+ * `kling-4` refuses them, naming that model). Nodaro Wave: no. Its internal id is also a Video to Video model of its
+ * own, which a deployment may deny or not list on its own account; Nodaro Wave is gated by its public ids and its
+ * offer, and a refusal never names its internal id.
+ */
+const DOOR_ASKS_ENGINE_MODEL: Readonly<Record<NodaroMotionEngine, boolean>> = {
+  "nodaro-prism": true,
+  "nodaro-pulse": true,
+  "nodaro-wave": false,
+}
+
+/**
  * The route's FIRST pre-check, and the whole of a request that names a Video
- * Remake engine (`provider: "nodaro-prism"` / `"nodaro-pulse"`, the public ids
- * only): it is answered here with Video Remake's QUOTE and the request that
+ * Remake engine (`provider: "nodaro-prism"` / `"nodaro-pulse"` /
+ * `"nodaro-wave"`, the public ids only) or one of its per-run choices (an id of
+ * the shared choices table): it is answered here with Video Remake's QUOTE and the request that
  * runs it on `POST /v1/video-remake`, and nothing after this step runs. No
  * job, no hold, no queue: the credit guard is never reached. `POST /v1/quote`
  * runs this same step and answers the same quote in a node quote's shape, so
@@ -128,7 +142,11 @@ const refuse = (reply: FastifyReply, status: number, code: string, message: stri
  * model door for the engine, the node doors of BOTH nodes (`video-to-video`,
  * this route's, and `cast-swap`, Video Remake's), and whether Video Remake is
  * served here at all (the Cloud plugin's route). Each refusal is the typed
- * one the run would give; nothing falls back to another model.
+ * one the run would give; nothing falls back to another model. A choice id is
+ * accepted exactly where its engine is and refused the same way: a Flash
+ * choice by its own offer (409 `flash_not_offered`), every other engine or
+ * choice where this deployment does not offer it (503 `engine_unavailable`,
+ * naming it), before the engine's estimate is asked.
  *
  * Of the request, Video Remake reads the clip, the prompt (its instruction),
  * `resolution` and `draft`. The other levers of this route (`duration`,
@@ -142,12 +160,12 @@ export async function quoteVideoRemakeEngine(req: FastifyRequest, reply: Fastify
   const body = req.body
   if (body === null || typeof body !== "object" || Array.isArray(body)) return undefined
   const record = body as Record<string, unknown>
-  // An engine, or (decided 2026-11-22) its Flash choice beside it, offered only where its engine's Offer Flash is on.
-  const choice = videoRemakeChoiceOf(record.provider)
+  // An engine, or a per-run choice beside it (the shared choices table: Flash, Prime).
+  const choice = videoRemakeProviderChoiceOf(record.provider)
   if (!choice) return undefined
   if (!req.userId) return refuse(reply, 401, "unauthorized", "Authentication required")
 
-  const { engine, flash } = choice
+  const { engine, choice: named, flash } = choice
   const internal = castSwapEngineFrom(engine)!
   const engineName = videoRemakeChoiceName(choice)
   // A canvas node's own run (the editor sends its node and workflow ids): a node runs the node's models only,
@@ -162,8 +180,8 @@ export async function quoteVideoRemakeEngine(req: FastifyRequest, reply: Fastify
   if (!hasCredits() || !req.server.hasRoute({ method: "POST", url: VIDEO_REMAKE_ESTIMATE_ROUTE })) {
     return refuse(reply, 404, "not_available", "Video Remake is a Nodaro Cloud feature and is not served on this deployment.")
   }
-  // The model door: the engine by its public id, and the video model it runs on.
-  const deniedModels = [...(flash ? [flash] : []), engine, internal].filter((id) => isModelDenied(id))
+  // The model door: the choice named, the engine by its public id, and the video model it runs on where it asks for one.
+  const deniedModels = [...(named ? [named] : []), engine, ...(DOOR_ASKS_ENGINE_MODEL[engine] ? [internal] : [])].filter((id) => isModelDenied(id))
   if (deniedModels.length > 0) return refuse(reply, 403, "model_not_available", deniedModelRejectionMessage([deniedModels[0]!]))
   // The node doors: this route's node, then Video Remake's.
   const nodeRefusal =
@@ -187,12 +205,16 @@ export async function quoteVideoRemakeEngine(req: FastifyRequest, reply: Fastify
     return refuse(reply, 503, "engine_unavailable", `${engineName} is not available on this deployment yet.`)
   }
 
-  // A Flash choice not offered here: refused with the run route's own code, before anything is asked.
-  if (flash && !(await flashChoiceOffered(flash))) {
-    return refuse(reply, 409, FLASH_NOT_OFFERED, flashNotOfferedMessage(flash))
+  if (flash) {
+    // A Flash choice not offered here: refused with the run route's own code, before anything is asked.
+    if (!(await flashChoiceOffered(flash))) return refuse(reply, 409, FLASH_NOT_OFFERED, flashNotOfferedMessage(flash))
+  } else if (!(await videoRemakeIdOfferedHere(named ?? engine))) {
+    // An engine or choice this deployment does not offer (Nodaro Wave, Nodaro Wave Prime where not switched on):
+    // refused as the run route refuses it, by its own name, before anything is asked.
+    return refuse(reply, 503, "engine_unavailable", `${engineName} is not available on this deployment yet.`)
   }
 
-  const run = videoRemakeRunOf(flash ?? engine, parsed.data)
+  const run = videoRemakeRunOf(named ?? engine, parsed.data)
   const res = await requestVideoRemakeEstimate(req, run, { webFreeMode: await resolveWebSurfaceFlag(req) })
   let answer: unknown
   try {
@@ -206,7 +228,7 @@ export async function quoteVideoRemakeEngine(req: FastifyRequest, reply: Fastify
     if (error !== null && typeof error === "object") return reply.status(res.statusCode).send({ error })
     return refuse(reply, 502, "engine_error", "Video Remake answered unexpectedly.")
   }
-  const quote = videoRemakeEngineQuoteOf(answer, flash ?? engine)
+  const quote = videoRemakeEngineQuoteOf(answer, named ?? engine)
   if (!quote) return refuse(reply, 502, "engine_error", "Video Remake answered unexpectedly.")
   return reply.status(200).send(req.quoteOnly === true ? { data: videoRemakeNodeQuote(quote) } : videoRemakeQuoteAnswer(quote, run))
 }
@@ -373,7 +395,8 @@ const onlyForSeedanceEdit = (precheck: (req: FastifyRequest, reply: FastifyReply
 /**
  * Everything /v1/video-to-video prices a request with — registered as the
  * route's preHandlers and run as-is by `POST /v1/quote` (one copy):
- * - a Video Remake engine (`nodaro-prism`, `nodaro-pulse`) is answered whole
+ * - a Video Remake engine or per-run choice (`nodaro-prism`, `nodaro-pulse`,
+ *   `nodaro-wave`, the shared choice ids) is answered whole
  *   by the first pre-check with Video Remake's quote (`quoteVideoRemakeEngine`):
  *   nothing below prices it and no job is made;
  * - HappyHorse Edit and Wan 2.7 VideoEdit are priced by the length of their

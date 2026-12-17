@@ -23,8 +23,14 @@
  * STRINGS (`op-text-rules.ts` says how each reading reads):
  *  - an ID (a value under a key named `id`, `…Id`, `…Ids`, `…_id`: `isIdKey`)
  *    is held to the editor's id shape (`ID_SHAPE`: letters, digits, "_",
- *    "-", "." and ":"), and may not be a reserved name: an id lands in element
- *    ids, `url(#…)` references and selectors, and in the editor's indexes;
+ *    "-", "." and ":"), a colon only in one of the editor's own colon ids
+ *    (`editor-id-shapes.ts`, the list the read allowlist passes too, so such an
+ *    id reads back as written), and may not be a reserved name: an id lands in
+ *    element ids, `url(#…)` references and selectors, and in the editor's
+ *    indexes. In that shape it is read only for the forms of an address the
+ *    shape can still hold (`idValueProblem`: "localhost", IPv6, an IPv4
+ *    number), never for a web address, so `intro.v2` stands (and reads back
+ *    withheld, as a dotted word does);
  *  - ON-VIDEO TEXT (`ON_VIDEO_TEXT_PATHS`, exact paths: a text item's text,
  *    spans and drafts, subtitle and caption cues and their words, a lottie's
  *    text overrides, all drawn as text and nothing else) is read as
@@ -58,7 +64,9 @@
  */
 import { z } from "zod"
 import { MAX_OPS } from "./keys.js"
-import { ADDRESS, EDITOR_COLON_IDS, MEDIA_BY_ID, WEB_ADDRESS, isFileNameWith, onVideoProblem, stringProblem, type TextProblem } from "./op-text-rules.js"
+import { colonIdKept, keyMayStay } from "./address-allowlist.js"
+import { editorColonIdOf } from "./editor-id-shapes.js"
+import { ADDRESS, MEDIA_BY_ID, WEB_ADDRESS, idValueProblem, isFileNameWith, onVideoProblem, stringProblem, type TextProblem } from "./op-text-rules.js"
 import { isSourceKey } from "./source-keys.js"
 
 export {
@@ -70,6 +78,7 @@ export {
   MEDIA_BY_ID,
   SCHEME,
   holdsPath,
+  idValueProblem,
   isLoadable,
   isLoadableOnVideo,
   onVideoProblem,
@@ -111,7 +120,7 @@ export const OP_REFUSALS: Readonly<Record<OpRule, string>> = {
   address: ADDRESS.message,
   web_address: WEB_ADDRESS.message,
   address_in_key: `a key holding an address, link or file path (${MEDIA_BY_ID})`,
-  id_shape: "an id as the editor writes it: letters, digits, '_', '-', '.' and ':' only (take ids from editor_get_timeline)",
+  id_shape: "an id as the editor writes it: letters, digits, '_', '-' and '.', with ':' only in the editor's own colon ids (take ids from editor_get_timeline)",
   reserved_name: "a name every object already has (such as __proto__ or constructor), which no key or id may be",
   key_too_long: `a key of at most ${OPS_WALK_LIMITS.keyChars} characters`,
   text_too_long: `a text of at most ${OPS_WALK_LIMITS.stringChars} characters`,
@@ -129,8 +138,16 @@ const LIMIT_RULES: ReadonlySet<OpRule> = new Set(["too_deep", "too_many_values",
 // key is refused whatever its value.
 export { KEY_SPELLING, SOURCE_KEY_NAMES, SOURCE_KEY_PREFIXES, SOURCE_KEY_SUFFIXES, isSourceKey } from "./source-keys.js"
 
-/** Whether a key is one of the editor's own colon ids, as written and as folded. */
-const isEditorColonIdKey = (key: string): boolean => [key, key.normalize("NFKC")].every((form) => EDITOR_COLON_IDS.some((shape) => shape.test(form)))
+/**
+ * How a key that is one of the editor's colon ids stands: an animation slot's key (`s:<slot id>`, the only colon id
+ * the editor writes as a key) exactly when a read keeps it (`keyMayStay`: its slot id read as text is); any other
+ * (`effect:…`, `project:…:cover`, `pathVertex:…`) is a value, never a key, and is refused as one. Null: not a colon id.
+ */
+function colonIdKeyStands(key: string): boolean | null {
+  const id = editorColonIdOf(key)
+  if (id === null) return null
+  return id.slot && keyMayStay(key)
+}
 
 /** The names every object already has: as a key or an id, one would be read through the editor's plain-object indexes. */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set(["__proto__", "prototype", ...Object.getOwnPropertyNames(Object.prototype)])
@@ -140,6 +157,12 @@ const ID_KEY = /^(?:[iI][dD]s?|.*[a-z0-9]I[dD]s?|.*[_-][iI][dD]s?)$/
 export const isIdKey = (key: string): boolean => ID_KEY.test(key)
 /** An id as the editor writes one (uuids, `track-1`, `caption-<id>-0`, `fx-1`): letters, digits, "_", "-", "." and ":". */
 export const ID_SHAPE = /^[\p{L}\p{N}_.:-]{1,256}$/u
+/**
+ * Whether a value may stand as an id: in `ID_SHAPE`, no reserved name, and a colon only in one of the editor's own
+ * colon ids (`editor-id-shapes.ts`): an id with any other colon ("track:2") is no id the editor writes, and would read
+ * back withheld (the read allowlist reads it as a scheme).
+ */
+export const isIdValue = (text: string): boolean => ID_SHAPE.test(text) && !RESERVED_NAMES.has(text) && (!text.includes(":") || colonIdKept(text))
 
 // ── Where the rule reads otherwise ───────────────────────────────────────────
 
@@ -246,34 +269,37 @@ const pathOf = (frame: Frame | null): Array<string | number> => {
 const OVER_BUDGET = Symbol("over the read budget")
 
 /**
- * The strict reading of a batch's strings and keys: one remembered for the
- * batch when it is short (keys, words and ids repeat), and every one read
- * counted against `OPS_WALK_LIMITS.readChars`.
+ * A reading of a batch's strings and keys: one remembered for the batch when it
+ * is short (keys, words and ids repeat), and every one read counted against
+ * `OPS_WALK_LIMITS.readChars`, the batch's readings together.
  */
 type StrictReader = (text: string) => TextProblem | null | typeof OVER_BUDGET
 const MEMO_MAX_CHARS = 256
-function strictReader(): StrictReader {
-  const memo = new Map<string, TextProblem | null>()
+function readers(): { strict: StrictReader; id: StrictReader } {
   let read = 0
-  return (text) => {
-    const short = text.length <= MEMO_MAX_CHARS
-    const known = short ? memo.get(text) : undefined
-    if (known !== undefined) return known
-    read += text.length
-    if (read > OPS_WALK_LIMITS.readChars) return OVER_BUDGET
-    const problem = stringProblem(text)
-    if (short) memo.set(text, problem)
-    return problem
+  const reader = (check: (text: string) => TextProblem | null): StrictReader => {
+    const memo = new Map<string, TextProblem | null>()
+    return (text) => {
+      const short = text.length <= MEMO_MAX_CHARS
+      const known = short ? memo.get(text) : undefined
+      if (known !== undefined) return known
+      read += text.length
+      if (read > OPS_WALK_LIMITS.readChars) return OVER_BUDGET
+      const problem = check(text)
+      if (short) memo.set(text, problem)
+      return problem
+    }
   }
+  return { strict: reader(stringProblem), id: reader(idValueProblem) }
 }
 
 /** Why one key may not stand in an operation, or null; `named`: the key itself may be said (it holds no address). */
 function keyProblem(key: string, strict: StrictReader): { rule: OpRule; named: boolean } | null {
   if (key.length > OPS_WALK_LIMITS.keyChars) return { rule: "key_too_long", named: false }
   if (RESERVED_NAMES.has(key)) return { rule: "reserved_name", named: true }
-  // The editor's own colon ids as keys (a lottie slot's `s:<slot id>`) name a slot, never shown. Their shape, as written
-  // and as folded, holds no character any loadable form needs (no other colon, slash, backslash, bracket, "%" or "&").
-  if (isEditorColonIdKey(key)) return null
+  // An animation slot's key stands exactly when a read keeps it (`keyMayStay`): its slot id is read as text is.
+  const colonId = colonIdKeyStands(key)
+  if (colonId !== null) return colonId ? null : { rule: "address_in_key", named: false }
   const read = strict(key)
   if (read === OVER_BUDGET) return { rule: "too_much_to_read", named: false }
   // A key holding an address is never named back: the path stops at the object holding it.
@@ -283,13 +309,26 @@ function keyProblem(key: string, strict: StrictReader): { rule: OpRule; named: b
 }
 
 /** Why a string at `path` (under the key `field`) of an operation of `kind` may not stand, or null. */
-function valueProblem(text: string, kind: string, pathOfText: () => readonly (string | number)[], field: string | null, strict: StrictReader, onVideoText: OnVideoTextRule): OpRule | typeof OVER_BUDGET | null {
+function valueProblem(
+  text: string,
+  kind: string,
+  pathOfText: () => readonly (string | number)[],
+  field: string | null,
+  reading: { strict: StrictReader; id: StrictReader },
+  onVideoText: OnVideoTextRule,
+): OpRule | typeof OVER_BUDGET | null {
+  const strict = reading.strict
   let known: readonly (string | number)[] | null = null
   const at = (patterns: readonly FieldPattern[] | undefined): boolean => patterns !== undefined && atPath(patterns, (known ??= pathOfText()))
   if (text.length > OPS_WALK_LIMITS.stringChars) return at(INLINE_DATA_PATHS[kind]) && isInlineData(text) ? null : "text_too_long"
   if (field !== null && isIdKey(field)) {
     if (!ID_SHAPE.test(text)) return "id_shape"
     if (RESERVED_NAMES.has(text)) return "reserved_name"
+    const asId = reading.id(text)
+    if (asId === OVER_BUDGET) return OVER_BUDGET
+    if (asId !== null) return asId.rule
+    // A colon only in one of the editor's own colon ids (`isIdValue`).
+    return isIdValue(text) ? null : "id_shape"
   }
   if (onVideoText === "loadable-only" && at(ON_VIDEO_TEXT_PATHS[kind])) return onVideoProblem(text)?.rule ?? null
   const read = strict(text)
@@ -308,7 +347,7 @@ function valueProblem(text: string, kind: string, pathOfText: () => readonly (st
 export function opsAddressProblems(ops: readonly unknown[], options: OpsCheckOptions = {}): OpsAddressProblem[] {
   const onVideoText = options.onVideoText ?? ON_VIDEO_TEXT_RULE
   const maxProblems = options.maxProblems ?? OPS_MAX_PROBLEMS
-  const strict = strictReader()
+  const read = readers()
   const problems: OpsAddressProblem[] = []
   let values = 0
   let chars = 0
@@ -335,7 +374,7 @@ export function opsAddressProblems(ops: readonly unknown[], options: OpsCheckOpt
           refuse(null, "too_much_text")
           return problems
         }
-        const rule = valueProblem(value, kind, () => pathOf(frame), frame.field, strict, onVideoText)
+        const rule = valueProblem(value, kind, () => pathOf(frame), frame.field, read, onVideoText)
         if (rule === OVER_BUDGET) {
           refuse(null, "too_much_to_read")
           return problems
@@ -359,7 +398,7 @@ export function opsAddressProblems(ops: readonly unknown[], options: OpsCheckOpt
             return problems
           }
           const child: Frame = { value: inner, parent: frame, segment: key, field: key, depth: frame.depth + 1 }
-          const problem = keyProblem(key, strict)
+          const problem = keyProblem(key, read.strict)
           if (problem === null) {
             children.push(child)
             continue
@@ -437,6 +476,6 @@ export function opsProblemOfCommand(args: Readonly<Record<string, unknown>>): { 
     if (problems.length > 0) return refusalDetails(at, problems)
   }
   const trackId = isRecord(args.place) ? args.place.trackId : undefined
-  if (trackId !== undefined && (typeof trackId !== "string" || !ID_SHAPE.test(trackId) || RESERVED_NAMES.has(trackId))) return { issue: TRACK_ID_ISSUE }
+  if (trackId !== undefined && (typeof trackId !== "string" || !isIdValue(trackId))) return { issue: TRACK_ID_ISSUE }
   return null
 }

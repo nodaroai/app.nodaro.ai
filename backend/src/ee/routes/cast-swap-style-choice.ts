@@ -18,12 +18,29 @@
  *                                      portion: boolean,
  *                                      shortClips: boolean,
  *                                      longClips: { maxSourceSec: number } | null,
- *                                      motionRoute?: { live: boolean } }
+ *                                      motionRoute?: { live: boolean },
+ *
+ *                                      choices: { [engine]?: Choice[] } }
+ *
+ * ONLY THE ENGINES OFFERED HERE (`videoRemakeOfferedIn`, lib/cast-swap-engines.ts):
+ * every per-engine map, and every map keyed by engine choice, holds only the
+ * engines this deployment offers (and their choices), so a client never
+ * shows an engine the platform then refuses (`503 engine_unavailable`). With
+ * no `video_remake_offer` row that is every engine the loaded package
+ * declares among Nodaro Prism and Nodaro Pulse, as before; Nodaro Wave only
+ * where the deployment has switched it on for this environment.
+ *
+ * `choices` (2026-12-14) lists, per offered engine, each of its per-run
+ * choices (`@nodaro/shared/models` `VIDEO_REMAKE_CHOICES`): `{ id, kind,
+ * name, offered, resolutions, maxImages?, maxSec? }`, `offered` whether a
+ * run may name it here (a Flash choice also needs its Offer Flash, as `flash`
+ * says), `resolutions` and the limits the choice's own row in that table.
+ * A client reading a server from before it finds none and reads `flash`.
  *
  * TRANSITION SHIM (the 2026-11-17 engine ids): each map also answers every
- * engine under its previous id (`"motion-prism"`, `"motion-pulse"`), the same
- * value, for a client built before (`withPreviousEngineIds`). Remove once no
- * client reads those keys.
+ * engine that had a previous id under it (`"motion-prism"`, `"motion-pulse"`),
+ * the same value, for a client built before (`withPreviousEngineIds`). Remove
+ * once no client reads those keys.
  *
  * `Choice = "user" | "precise" | "flex"`: `"user"` = people choose a direct
  * run's style (Precise or Flex) as before; `"flex"` = every direct run and
@@ -193,7 +210,19 @@
  * failed-read one included (lib/video-remake-motion-route.ts).
  */
 import type { FastifyInstance, RouteHandlerMethod } from "fastify"
-import { NODARO_MOTION_ENGINES, NODARO_MOTION_LEGACY_ENGINE_OF, type NodaroMotionEngine } from "@nodaro/shared/models"
+import {
+  NODARO_MOTION_LEGACY_ENGINE_OF,
+  nodaroMotionEngineFrom,
+  nodaroMotionEngineOfFlash,
+  videoRemakeChoiceFrom,
+  videoRemakeChoicesOf,
+  videoRemakeFlashEngineFrom,
+  type NodaroMotionEngine,
+  type NodaroMotionLegacyEngine,
+  type VideoRemakeChoiceId,
+  type VideoRemakeChoiceKind,
+} from "@nodaro/shared/models"
+import { videoRemakeOfferedIn, type VideoRemakeOffered } from "../../lib/cast-swap-engines.js"
 import { getAppSettings, settingsReadFailed } from "../../lib/app-settings.js"
 import { engineTakesStyleChoice, styleChoices } from "../../lib/nodaro-motion-style.js"
 import { engineTakesStyleOnly } from "../../lib/nodaro-motion-style-only.js"
@@ -211,7 +240,7 @@ import { enginePreciseUpscale } from "../../lib/video-remake-upscale-choice.js"
 import { engineLongClips, engineTakesPortion, engineTakesShortClips } from "../../lib/video-remake-portion.js"
 import { engineMotionRoute, type VideoRemakeMotionRouteLive } from "../../lib/video-remake-motion-route.js"
 import { qualityOffered, type VideoRemakeQualityOffered } from "../../lib/video-remake-quality.js"
-import { offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../../lib/video-remake-defaults.js"
+import { ENGINE_RUNS_FLEX, offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../../lib/video-remake-defaults.js"
 import {
   deliveredResolutionsOffered,
   type VideoRemakeResolutions,
@@ -220,37 +249,117 @@ import {
 /** How long a client (or a CDN) may keep the answer: about the settings cache's own life. */
 export const STYLE_CHOICE_MAX_AGE_SECONDS = 60
 
-/** Whether each engine takes a style-only run: Prism as its engine declares, Pulse never (no art style). A new object. */
+/** Whether each engine takes a style-only run: Prism as its engine declares, Pulse and Wave never (no art style). A new object. */
 function styleOnlyEngines(castSwap: Parameters<typeof engineTakesStyleOnly>[0]): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": engineTakesStyleOnly(castSwap), "nodaro-pulse": false }
+  return { "nodaro-prism": engineTakesStyleOnly(castSwap), "nodaro-pulse": false, "nodaro-wave": false }
 }
 
-/** Whether each engine takes an art style on a Precise run: Prism as its engine declares, Pulse never (no art style). A new object. */
+/** Whether each engine takes an art style on a Precise run: Prism as its engine declares, Pulse and Wave never (no art style). A new object. */
 function preciseArtStyleEngines(castSwap: Parameters<typeof engineTakesPreciseArtStyle>[0]): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": engineTakesPreciseArtStyle(castSwap), "nodaro-pulse": false }
+  return { "nodaro-prism": engineTakesPreciseArtStyle(castSwap), "nodaro-pulse": false, "nodaro-wave": false }
 }
 
-/** Whether an art style alone is a Precise run's change on each engine: Prism as its engine declares, Pulse never (no art style). A new object. */
+/** Whether an art style alone is a Precise run's change on each engine: Prism as its engine declares, Pulse and Wave never (no art style). A new object. */
 function preciseArtStyleAloneEngines(castSwap: Parameters<typeof engineTakesPreciseArtStyleAlone>[0]): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": engineTakesPreciseArtStyleAlone(castSwap), "nodaro-pulse": false }
+  return { "nodaro-prism": engineTakesPreciseArtStyleAlone(castSwap), "nodaro-pulse": false, "nodaro-wave": false }
 }
 
-/** Whether each engine takes a custom style: Prism when its engine declares it and the deployment offers it (`offered`), Pulse never (no art style). A new object. */
+/** Whether each engine takes a custom style: Prism when its engine declares it and the deployment offers it (`offered`), Pulse and Wave never (no art style). A new object. */
 function customStyleEngines(offered: boolean): Record<NodaroMotionEngine, boolean> {
-  return { "nodaro-prism": offered, "nodaro-pulse": false }
+  return { "nodaro-prism": offered, "nodaro-pulse": false, "nodaro-wave": false }
 }
 
-type PreviousEngineId = (typeof NODARO_MOTION_LEGACY_ENGINE_OF)[NodaroMotionEngine]
+/** A map by engine holding only the engines offered here, in their order. A new object. */
+function onlyOffered<T>(byEngine: Record<NodaroMotionEngine, T>, engines: readonly NodaroMotionEngine[]): Partial<Record<NodaroMotionEngine, T>> {
+  return Object.fromEntries(engines.map((engine) => [engine, byEngine[engine]])) as Partial<Record<NodaroMotionEngine, T>>
+}
 
-/** A map by engine with each value also under the engine's previous id (a new object). */
-export function withPreviousEngineIds<T>(byEngine: Record<NodaroMotionEngine, T>): Record<NodaroMotionEngine | PreviousEngineId, T> {
-  const out = { ...byEngine } as Record<NodaroMotionEngine | PreviousEngineId, T>
-  for (const engine of NODARO_MOTION_ENGINES) out[NODARO_MOTION_LEGACY_ENGINE_OF[engine]] = byEngine[engine]
+/** The engine whose run an engine-choice key is (an engine id, or a Flash choice's), or undefined. */
+function engineOfChoiceKey(key: string): NodaroMotionEngine | undefined {
+  const flash = videoRemakeFlashEngineFrom(key)
+  return flash ? nodaroMotionEngineOfFlash(flash) : nodaroMotionEngineFrom(key)
+}
+
+/**
+ * A map by engine choice holding only what is offered here: an engine offered here, a Flash choice of one (as
+ * before the choice table: whether it runs is `flash`'s to say), any other choice (Nodaro Wave Prime) only where
+ * the choice itself is offered. A new object.
+ */
+function onlyOfferedChoices<M extends object>(byChoice: M, offered: VideoRemakeOffered): M {
+  return Object.fromEntries(
+    Object.entries(byChoice).filter(([key]) => {
+      const other = videoRemakeFlashEngineFrom(key) === undefined ? videoRemakeChoiceFrom(key) : undefined
+      if (other !== undefined) return offered.choices.includes(other)
+      const engine = engineOfChoiceKey(key)
+      return engine !== undefined && offered.engines.includes(engine)
+    }),
+  ) as M
+}
+
+/** Whether a choice of each kind also needs more than its own offer to be run here: a Flash choice its engine's Offer Flash (`flash`). */
+const CHOICE_ALSO_NEEDS: { readonly [kind in VideoRemakeChoiceKind]: (engine: NodaroMotionEngine, flash: Record<NodaroMotionEngine, boolean>) => boolean } = {
+  flash: (engine, flash) => flash[engine],
+  prime: () => true,
+}
+
+/** A choice as the answer lists it. */
+interface StyleChoiceChoice {
+  id: VideoRemakeChoiceId
+  kind: VideoRemakeChoiceKind
+  name: string
+  offered: boolean
+  resolutions: string[]
+  maxImages?: number
+  maxSec?: number
+}
+
+/** Per offered engine, each of its choices (`VIDEO_REMAKE_CHOICES`), with whether a run may name it here. New objects. */
+function choicesOf(offered: VideoRemakeOffered, flash: Record<NodaroMotionEngine, boolean>): Partial<Record<NodaroMotionEngine, StyleChoiceChoice[]>> {
+  return Object.fromEntries(
+    offered.engines.map((engine) => [
+      engine,
+      videoRemakeChoicesOf(engine).map((choice): StyleChoiceChoice => ({
+        id: choice.id,
+        kind: choice.kind,
+        name: choice.name,
+        offered: offered.choices.includes(choice.id) && CHOICE_ALSO_NEEDS[choice.kind](engine, flash),
+        resolutions: [...choice.resolutions],
+        ...("maxImages" in choice ? { maxImages: choice.maxImages } : {}),
+        ...("maxSec" in choice ? { maxSec: choice.maxSec } : {}),
+      })),
+    ]),
+  )
+}
+
+/**
+ * A map by engine with each value also under the engine's previous id, for
+ * the engines it holds that had one (an engine with no previous id, Nodaro
+ * Wave, is answered under its own alone). A new object.
+ */
+export function withPreviousEngineIds<T>(byEngine: Partial<Record<NodaroMotionEngine, T>>): Partial<Record<NodaroMotionEngine | NodaroMotionLegacyEngine, T>> {
+  const out: Partial<Record<NodaroMotionEngine | NodaroMotionLegacyEngine, T>> = { ...byEngine }
+  const previous: Partial<Record<NodaroMotionEngine, NodaroMotionLegacyEngine>> = NODARO_MOTION_LEGACY_ENGINE_OF
+  for (const [engine, value] of Object.entries(byEngine) as [NodaroMotionEngine, T][]) {
+    const id = previous[engine]
+    if (id !== undefined) out[id] = value
+  }
   return out
 }
 
-/** The answer: every map with the previous ids beside the current ones. */
+/**
+ * Each engine's style choice, `"precise"` on an engine that runs Precise only (`ENGINE_RUNS_FLEX`, Nodaro Wave) whatever
+ * the forced-style setting holds for it, so no app shows it a style control. A new object.
+ */
+function withEngineStyleFacts<T>(engines: Record<NodaroMotionEngine, T>): Record<NodaroMotionEngine, T | "precise"> {
+  return Object.fromEntries(
+    (Object.keys(engines) as NodaroMotionEngine[]).map((engine) => [engine, ENGINE_RUNS_FLEX[engine] ? engines[engine] : "precise"]),
+  ) as Record<NodaroMotionEngine, T | "precise">
+}
+
+/** The answer: every map holding only the engines offered here, with the previous ids beside the current ones. */
 function answer(
+  /** What is offered here (`videoRemakeOfferedIn`). */
+  offered: VideoRemakeOffered,
   engines: Record<NodaroMotionEngine, unknown>,
   maps: Record<"styleOnly" | "preciseArtStyle" | "preciseArtStyleAlone" | "customStyle", Record<NodaroMotionEngine, boolean>>,
   planRoles: boolean,
@@ -270,19 +379,21 @@ function answer(
   motionRoute: VideoRemakeMotionRouteLive | null,
   defaults?: VideoRemakeDefaults,
 ) {
+  const here = offered.engines
   return {
-    engines: withPreviousEngineIds(engines),
-    styleOnly: withPreviousEngineIds(maps.styleOnly),
-    preciseArtStyle: withPreviousEngineIds(maps.preciseArtStyle),
-    preciseArtStyleAlone: withPreviousEngineIds(maps.preciseArtStyleAlone),
-    customStyle: withPreviousEngineIds(maps.customStyle),
+    engines: withPreviousEngineIds(onlyOffered(withEngineStyleFacts(engines), here)),
+    styleOnly: withPreviousEngineIds(onlyOffered(maps.styleOnly, here)),
+    preciseArtStyle: withPreviousEngineIds(onlyOffered(maps.preciseArtStyle, here)),
+    preciseArtStyleAlone: withPreviousEngineIds(onlyOffered(maps.preciseArtStyleAlone, here)),
+    customStyle: withPreviousEngineIds(onlyOffered(maps.customStyle, here)),
     planRoles,
     planRolesPreviz: takesPlanRolesPreviz && planRoles && previz,
     previz,
     roleFace,
-    flash: withPreviousEngineIds(flash),
-    resolutions,
-    quality,
+    flash: withPreviousEngineIds(onlyOffered(flash, here)),
+    resolutions: onlyOfferedChoices(resolutions, offered),
+    quality: onlyOfferedChoices(quality, offered),
+    choices: choicesOf(offered, flash),
     ...(defaults ? { defaults } : {}),
     portion: clipLength.portion,
     shortClips: clipLength.shortClips,
@@ -313,7 +424,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
   const motionRoute = engineMotionRoute(castSwap)
   // What the answer says without the settings: people choose the style, no custom style, no roles planned from the prompt, no 3D previz clip.
   const withoutSettings = () =>
-    answer(styleChoices(null), { styleOnly, preciseArtStyle, preciseArtStyleAlone, customStyle: customStyleEngines(false) }, false, false, roleFace, false, flashOfferedEngines(null, castSwap), deliveredResolutionsOffered(castSwap, null), qualityOffered(castSwap, null), clipLength, motionRoute)
+    answer(videoRemakeOfferedIn(null, castSwap), styleChoices(null), { styleOnly, preciseArtStyle, preciseArtStyleAlone, customStyle: customStyleEngines(false) }, false, false, roleFace, false, flashOfferedEngines(null, castSwap), deliveredResolutionsOffered(castSwap, null), qualityOffered(castSwap, null), clipLength, motionRoute)
   if (!castSwap) {
     return reply.header("Cache-Control", `public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`).send(withoutSettings())
   }
@@ -329,8 +440,10 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
   const precise = enginePreciseUpscale(settings.nodaro_motion_precise_upscale, castSwap)
   const resolutions = deliveredResolutionsOffered(castSwap, precise)
   const quality = qualityOffered(castSwap, precise)
+  const offered = videoRemakeOfferedIn(settings, castSwap)
   return reply.header("Cache-Control", `public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`).send(
     answer(
+      offered,
       styleChoices(takesStyleChoice ? settings.nodaro_motion_style : null),
       {
         styleOnly,
@@ -347,7 +460,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
       quality,
       clipLength,
       motionRoute,
-      offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality),
+      offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality, offered.engines),
     ),
   )
 }

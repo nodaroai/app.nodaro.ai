@@ -256,6 +256,10 @@ function scratchCallSites(): string[] {
  * so the walk is still checked against it.
  */
 const IN_FAMILY_BUILT_ELSEWHERE: Readonly<Record<string, { key: (jobId: string) => string; why: string }>> = {
+  "ee/lib/content-check-release.ts :: key": {
+    key: jobId => `videos/${jobId}-${"a".repeat(32)}.mp4`,
+    why: "operator release copies the video and optional thumbnail under the job id and a fresh suffix, recorded in output_data",
+  },
   "lib/reconcile/kie.ts :: variantJobId(row.id, i)": {
     key: (j) => `audios/${variantJobId(j, 1)}.mp3`,
     why: "`row` is the jobs row being reconciled: its variants are `<jobId>-v<i>`",

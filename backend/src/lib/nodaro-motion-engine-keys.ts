@@ -1,8 +1,8 @@
 /**
  * A Video Remake `app_settings` row keyed by engine (pure): the per-engine
  * face masking (`nodaro_motion_masking`) and the per-engine prompt part
- * overrides (`nodaro_motion_prompt_parts`). Both are keyed by the PUBLIC
- * engine ids (`"nodaro-prism"`, `"nodaro-pulse"`); a row written before the
+ * overrides (`nodaro_motion_prompt_parts`), among others. Each is keyed by the
+ * PUBLIC engine ids (`NODARO_MOTION_ENGINES`); a row written before the
  * 2026-11-17 rename names the earlier ones (`"motion-prism"`,
  * `"motion-pulse"`), and one written before the 2026-10-26 rename the ones
  * before them (`"motion-pro"`, `"motion-lite"`).
@@ -161,13 +161,41 @@ export function withCurrentEngineKeys(value: unknown): unknown {
 }
 
 /**
- * What an admin saves of a setting keyed by engine: strict over the current
- * ids (`"nodaro-prism"`, `"nodaro-pulse"`), each entry read by `entry`. An
- * earlier id is refused like any unknown key (a settings file from before a
+ * What an admin saves of a setting keyed by engine: strict over every current
+ * id (`NODARO_MOTION_ENGINES`, so a new engine's entry saves without an edit
+ * here), each entry read by `entry`. An earlier id, an internal id and a
+ * choice id are refused like any unknown key (a settings file from before a
  * rename is read through its own upgrade, ee/lib/nodaro-motion-settings-sets.ts).
+ * A setting whose feature an engine lacks refuses that engine's entry itself,
+ * with a sentence of its own (`engineEntryRefusal`).
  */
 export function byEngineSchema<T>(entry: z.ZodType<T>): z.ZodType<ByEngine<T>> {
-  return z.strictObject({ "nodaro-prism": entry.optional(), "nodaro-pulse": entry.optional() }) as unknown as z.ZodType<ByEngine<T>>
+  return z.strictObject(Object.fromEntries(NODARO_MOTION_ENGINES.map((engine) => [engine, entry.optional()]))) as unknown as z.ZodType<ByEngine<T>>
+}
+
+/**
+ * Per engine, why a setting takes no entry for it (a plain sentence), or null
+ * where it takes one. A record over every engine, so a new engine must state
+ * its value for each setting that has one.
+ */
+export type EngineEntryRefusals = Readonly<Record<NodaroMotionEngine, string | null>>
+
+/**
+ * The first engine, in the engine list's order, whose entry in `value` carries
+ * something (`holds`; any entry by default) while `refusals` says the setting
+ * takes none for it, with its sentence; null when there is none. Pure.
+ */
+export function engineEntryRefusal<T>(
+  value: ByEngine<T>,
+  refusals: EngineEntryRefusals,
+  holds: (entry: T) => boolean = () => true,
+): { engine: NodaroMotionEngine; message: string } | null {
+  for (const engine of NODARO_MOTION_ENGINES) {
+    const message = refusals[engine]
+    const entry = value[engine]
+    if (message !== null && entry !== undefined && holds(entry)) return { engine, message }
+  }
+  return null
 }
 
 /** Whether `value` is a map keyed by engine: an object with at least one key, every key a current or an earlier public id. */

@@ -21,11 +21,22 @@
 import { CAST_SWAP_PREVIZ_ERA_PART_IDS } from "@nodaro/render-rules"
 import { NODARO_MOTION_ENGINES } from "@nodaro/shared/models"
 import { NODARO_MOTION_PROMPT_PARTS_KEYS, type NodaroMotionPromptParts, type NodaroMotionPromptPartTexts } from "../../lib/nodaro-motion-prompt-parts.js"
+import type { EngineEntryRefusals } from "../../lib/nodaro-motion-engine-keys.js"
 import { TREND_PUBLISH_ENVIRONMENTS, platformOf, type EngineEnvironment } from "./engine-environments.js"
 import { PLATFORM_UNSUPPORTED, type PlatformHold } from "./nodaro-motion-face-mesh.js"
 
 /** The refusal (400 `previz_engine`) of anything previz for Nodaro Pulse: it takes no 3D previz clip, so an entry for it would never be read. */
 export const PULSE_TAKES_NO_PREVIZ_MESSAGE = "Nodaro Pulse takes no 3D previz clip, so it has no previz prompt."
+
+/** The same refusal for Nodaro Wave: it takes no 3D previz clip in this stage. */
+export const WAVE_TAKES_NO_PREVIZ_MESSAGE = "Nodaro Wave takes no 3D previz clip yet, so it has no previz prompt."
+
+/** Per engine, why it has no previz prompt (400 `previz_engine`), or null where it has one. */
+export const PREVIZ_REFUSED_FOR: EngineEntryRefusals = {
+  "nodaro-prism": null,
+  "nodaro-pulse": PULSE_TAKES_NO_PREVIZ_MESSAGE,
+  "nodaro-wave": WAVE_TAKES_NO_PREVIZ_MESSAGE,
+}
 
 /** Whether `a` and `b` hold the same texts (both absent counts as the same). */
 function sameTexts(a: NodaroMotionPromptPartTexts | undefined, b: NodaroMotionPromptPartTexts | undefined): boolean {

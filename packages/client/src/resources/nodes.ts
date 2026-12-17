@@ -19,7 +19,15 @@ import {
 import type { ConnectedReference, DescribedReference } from "@nodaro/shared/types"
 import type { VideoCharacterReference } from "@nodaro/shared/video"
 import type { ModelInputAdjustment } from "@nodaro/shared/model-catalog"
-import type { ImageBackground, ImageOutputFormat, ImageSvgLevel, TtsOutputFormat, TtsReplicaRequest } from "@nodaro/shared/models"
+import {
+  NODARO_MOTION_ENGINES,
+  videoRemakeChoiceFrom,
+  type ImageBackground,
+  type ImageOutputFormat,
+  type ImageSvgLevel,
+  type TtsOutputFormat,
+  type TtsReplicaRequest,
+} from "@nodaro/shared/models"
 import type { VideoDepthProvider, VideoDepthModelSize, VideoDepthColormap, VideoDepthResolution } from "@nodaro/shared/media"
 import type { DirectionFields, SubjectFields } from "@nodaro/prompts/prompt-builder"
 
@@ -966,9 +974,13 @@ function isImageBatchRequest(type: string, params: Record<string, unknown>): boo
   return (typeof params.count === "number" && params.count > 1) || Array.isArray(params.models)
 }
 
-/** Whether a video-to-video request names a Video Remake engine, which the route quotes and never runs. */
+/**
+ * Whether a video-to-video request names a Video Remake engine or a choice beside one (by its current public
+ * id), which the route quotes and never runs. An internal or earlier engine id is a model of its own there.
+ */
 function isRemakeEngineRequest(type: string, params: Record<string, unknown>): boolean {
-  return type === "video-to-video" && (params.provider === "nodaro-prism" || params.provider === "nodaro-pulse")
+  if (type !== "video-to-video") return false
+  return (NODARO_MOTION_ENGINES as readonly unknown[]).includes(params.provider) || videoRemakeChoiceFrom(params.provider) !== undefined
 }
 
 function remakeEngineRefusal(provider: string): NodaroError {

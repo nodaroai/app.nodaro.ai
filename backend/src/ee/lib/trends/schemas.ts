@@ -9,6 +9,7 @@
 import { z } from "zod"
 import { LANGUAGES } from "@nodaro/shared/i18n"
 import {
+  CAST_SWAP_ENGINES,
   CAST_SWAP_ENGINE_IDS_ACCEPTED,
   CAST_SWAP_ENGINE_WHEN_OMITTED,
   castSwapEngineFrom,
@@ -17,14 +18,15 @@ import {
   TREND_PROMPT_LIMITS,
   VIDEO_REMAKE_FLASH_ENGINE_NAMES,
   VIDEO_REMAKE_FLASH_RESOLUTIONS,
+  castSwapEngineOfRun,
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
   videoRemakeFlashEngineFrom,
-  videoRemakeFlashEngineOf,
   type CastSwapEngine,
   type NodaroMotionEngine,
   type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
+import { flashChoiceOf } from "../../../lib/nodaro-motion-flash-offer.js"
 import {
   CAST_SWAP_FACE_MASK_MARK_LIMITS,
   CAST_SWAP_PROMPT_PART_IDS,
@@ -330,10 +332,46 @@ export function engineOf(data: Pick<TrendVersionData, "engine">): CastSwapEngine
 /** Whether a trend version runs on its engine's Flash choice (`flash: true`). */
 export const trendIsFlash = (data: Pick<TrendVersionData, "flash">): boolean => data.flash === true
 
-/** A trend's choice by its public id, as runs, quotes and the trend page name it: its Flash choice's id, else its engine's. */
+/**
+ * A trend's choice by its public id, as runs, quotes and the trend page name it: its Flash choice's id, else its
+ * engine's. An engine with no Flash choice (Nodaro Wave) is named by its own id, never by another engine's Flash
+ * choice; validation refuses such a trend (`TREND_ENGINE_REFUSED`) and `engineSupports` never runs it.
+ */
 export function trendChoiceId(data: Pick<TrendVersionData, "engine" | "flash">): NodaroMotionEngine | VideoRemakeFlashEngine {
   const engine = nodaroMotionEngineOf(engineOf(data))
-  return trendIsFlash(data) ? videoRemakeFlashEngineOf(engine) : engine
+  return (trendIsFlash(data) ? flashChoiceOf(engine) : undefined) ?? engine
+}
+
+/**
+ * Per engine, whether trends run on it. A record over every engine, so a new engine states whether its trends run:
+ * Nodaro Wave's do not yet.
+ */
+const TRENDS_RUN_ON: Readonly<Record<CastSwapEngine, boolean>> = {
+  "seedance-2-5": true,
+  "kling-4": true,
+  happywan: false,
+}
+
+/** The engines trends run on, by name, in the engine list's order ("Nodaro Prism or Nodaro Pulse"). */
+const TREND_ENGINE_NAMES = CAST_SWAP_ENGINES.filter((engine) => TRENDS_RUN_ON[engine]).map(nodaroMotionEngineName)
+const TREND_ENGINE_NAMES_TEXT = `${TREND_ENGINE_NAMES.slice(0, -1).join(", ")}${TREND_ENGINE_NAMES.length > 1 ? " or " : ""}${TREND_ENGINE_NAMES.at(-1) ?? ""}`
+
+/** Per engine, why a trend may not name it (refused at validation, and never run), or null where trends run on it. */
+export const TREND_ENGINE_REFUSED: Readonly<Record<CastSwapEngine, string | null>> = Object.fromEntries(
+  CAST_SWAP_ENGINES.map((engine) => [
+    engine,
+    TRENDS_RUN_ON[engine] ? null : `Trends do not run on ${nodaroMotionEngineName(engine)} yet: pick ${TREND_ENGINE_NAMES_TEXT}.`,
+  ]),
+) as Record<CastSwapEngine, string | null>
+
+/**
+ * Why a trend's `engine` value is refused, when it names an engine trends do not run on: by any of the engine's ids,
+ * or by one of its choices' ids (`nodaro-wave-prime`), which a trend never takes but which names that engine all the
+ * same. Undefined for any other value (the plain refusal, or none).
+ */
+function trendEngineRefusalOf(value: unknown): string | undefined {
+  const engine = castSwapEngineOfRun(value)
+  return (engine && TREND_ENGINE_REFUSED[engine]) || undefined
 }
 
 /** A trend's choice by its name ("Nodaro Prism Flash", else the engine's). */
@@ -344,7 +382,8 @@ export function trendChoiceName(data: Pick<TrendVersionData, "engine" | "flash">
 
 /** The resolutions a run of the trend may ask for, its default first: its Flash choice's, else its engine's. */
 export function trendResolutions(data: Pick<TrendVersionData, "engine" | "flash">): readonly ("480p" | "720p" | "1080p")[] {
-  return trendIsFlash(data) ? VIDEO_REMAKE_FLASH_RESOLUTIONS[trendChoiceId(data) as VideoRemakeFlashEngine] : CAST_SWAP_RESOLUTIONS_BY_ENGINE[engineOf(data)]
+  const flash = videoRemakeFlashEngineFrom(trendChoiceId(data))
+  return flash ? VIDEO_REMAKE_FLASH_RESOLUTIONS[flash] : CAST_SWAP_RESOLUTIONS_BY_ENGINE[engineOf(data)]
 }
 
 /**
@@ -443,9 +482,18 @@ export const trendVersionDataSchema: z.ZodType<TrendVersionData> = z
     // names none is kept without the key, so re-saving an old draft is no change.
     // Video Remake's public ids are taken too and stored as the internal id
     // they name (`castSwapEngineFrom`), the vocabulary every stored version uses.
+    // An engine trends do not run on yet (Nodaro Wave, by any of its ids or its choice's) is refused with a sentence
+    // of its own (`TREND_ENGINE_REFUSED`).
     engine: z
-      .enum(CAST_SWAP_ENGINE_IDS_ACCEPTED)
-      .transform((id): CastSwapEngine => castSwapEngineFrom(id)!)
+      .enum(CAST_SWAP_ENGINE_IDS_ACCEPTED, { error: (issue) => trendEngineRefusalOf(issue.input) })
+      .transform((id, ctx): CastSwapEngine => {
+        const refusal = trendEngineRefusalOf(id)
+        if (refusal) {
+          ctx.addIssue({ code: "custom", message: refusal, input: id })
+          return z.NEVER
+        }
+        return castSwapEngineFrom(id)!
+      })
       .optional(),
     // The trend runs on its engine's Flash choice (Nodaro Prism Flash, Nodaro Pulse Flash); absent = the engine itself.
     flash: z.literal(true).optional(),

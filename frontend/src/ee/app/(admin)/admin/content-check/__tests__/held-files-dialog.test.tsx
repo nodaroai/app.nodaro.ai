@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import type { HeldFiles } from "@/ee/lib/content-check-api"
 
-const h = vi.hoisted(() => ({ manifest: vi.fn(), blob: vi.fn(), review: vi.fn() }))
+const h = vi.hoisted(() => ({ release: vi.fn(), manifest: vi.fn(), blob: vi.fn(), review: vi.fn() }))
 
 vi.mock("@/lib/edition", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/edition")>()),
@@ -13,6 +13,7 @@ vi.mock("@/lib/edition", async (importOriginal) => ({
 vi.mock("@/ee/lib/content-check-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/ee/lib/content-check-api")>()),
   fetchHeldFiles: h.manifest,
+  releaseHeldVideo: h.release,
   fetchHeldFileBlob: h.blob,
 }))
 vi.mock("@/ee/lib/review-api", async (importOriginal) => ({
@@ -41,12 +42,12 @@ function manifest(overrides: Partial<HeldFiles> = {}): HeldFiles {
   }
 }
 
-function renderButton() {
+function renderButton(flaggedAtSec?: number) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <HeldFilesButton checkId={CHECK} />
+        <HeldFilesButton checkId={CHECK} flaggedAtSec={flaggedAtSec} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -88,6 +89,36 @@ describe("Held files on a blocked result", () => {
     expect(within(dialog).getByText("Video 1 · 2.4 MB")).toBeInTheDocument()
     expect(within(dialog).getByText("Picture 2 · 2 KB · kept beside the result")).toBeInTheDocument()
     expect(within(dialog).getByText(/Not held: this file could not be copied/)).toBeInTheDocument()
+  })
+
+  it("offers one-click release only on eligible holds and shows the result", async () => {
+    h.manifest.mockResolvedValue(manifest({ release: "ready" }))
+    h.release.mockResolvedValue({ jobId: "job" })
+    renderButton()
+    fireEvent.click(screen.getByRole("button", { name: "Held files" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Release video" }))
+    await screen.findByText(/Released to the owner/)
+    expect(h.release.mock.calls).toEqual([[CHECK]])
+    expect(screen.queryByRole("button", { name: "Release video" })).toBeNull()
+  })
+
+  it("plays only on request, seeks to the deciding frame and revokes the object URL", async () => {
+    const view = renderButton(21.89)
+    fireEvent.click(screen.getByRole("button", { name: "Held files" }))
+    fireEvent.click(await screen.findByRole("button", { name: /Preview flagged frame · 21.89s/ }))
+    const jump = await screen.findByRole("button", { name: /Jump to flagged frame/ })
+    const video = document.querySelector("video")!
+    expect(video.controls).toBe(true)
+    expect(h.blob).toHaveBeenCalledWith(CHECK, 0)
+    Object.defineProperty(video, "duration", { value: 25 })
+    vi.spyOn(video, "pause").mockImplementation(() => {})
+    fireEvent.loadedMetadata(video)
+    expect(video.currentTime).toBe(21.89)
+    video.currentTime = 2
+    fireEvent.click(jump)
+    expect(video.currentTime).toBe(21.89)
+    view.unmount()
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:held-file")
   })
 
   it("a video, or a picture too large to show, is fetched only when its Download is pressed", async () => {

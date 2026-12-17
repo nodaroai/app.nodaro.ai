@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  FLASH_OFFER_REFUSED_FOR,
+  NODARO_MOTION_FLASH_OFFER_ENGINES,
   NODARO_MOTION_FLASH_OFFER_KEY,
   anyFlashOfferOn,
+  flashChoiceOf,
   engineTakesFlashChoices,
   nodaroMotionFlashOfferSchema,
   parseNodaroMotionFlashOffer,
@@ -19,7 +22,10 @@ import {
  *    is not it, so that row (on in production) exposes nothing;
  *  - off everywhere until an admin turns an engine on: no deployment default;
  *  - "off" is the same as left out, and is never stored or answered;
- *  - the engine is answered each engine that is on by its public id, or null.
+ *  - the engine is answered each engine that is on by its public id, or null;
+ *  - only an engine with a Flash choice (the choices table's rows of kind
+ *    "flash") has an entry: Nodaro Wave has none, so an entry for it is never
+ *    stored, read or answered, and the route refuses "on" for it.
  */
 describe("nodaro_motion_flash_offer", () => {
   it("is the app_settings row nodaro_motion_flash_offer, never the retired test's", () => {
@@ -77,5 +83,30 @@ describe("nodaro_motion_flash_offer", () => {
   it("an engine runs the Flash choices only when it declares castSwap.flashChoices (the retired flashModel flag is not it)", () => {
     expect(engineTakesFlashChoices({ flashChoices: true })).toBe(true)
     for (const cs of [undefined, {}, { flashChoices: false }, { flashModel: true }, { shotLock: true }]) expect(engineTakesFlashChoices(cs as never), JSON.stringify(cs)).toBe(false)
+  })
+
+  it("reads each engine's Flash choice from the choices table: Prism's and Pulse's, none for Wave", () => {
+    expect(flashChoiceOf("nodaro-prism")).toBe("nodaro-prism-flash")
+    expect(flashChoiceOf("nodaro-pulse")).toBe("nodaro-pulse-flash")
+    expect(flashChoiceOf("nodaro-wave")).toBeUndefined()
+    expect(NODARO_MOTION_FLASH_OFFER_ENGINES).toEqual(["nodaro-prism", "nodaro-pulse"])
+    expect(FLASH_OFFER_REFUSED_FOR).toEqual({
+      "nodaro-prism": null,
+      "nodaro-pulse": null,
+      "nodaro-wave": "Nodaro Wave has no Flash choice, so it has no Offer Flash.",
+    })
+  })
+
+  it("never stores, reads or answers an entry for an engine with no Flash choice", () => {
+    const warn = vi.fn()
+    expect(nodaroMotionFlashOfferSchema.safeParse({ "nodaro-wave": "off" }).success).toBe(true)
+    expect(flashOffersOn({ "nodaro-prism": "on", "nodaro-wave": "on" })).toEqual({ "nodaro-prism": "on" })
+    expect(flashOfferOf({ "nodaro-wave": "on" }, "nodaro-wave")).toBe("off")
+    expect(anyFlashOfferOn({ "nodaro-wave": "on" })).toBe(false)
+    expect(flashOfferForPlugin({ "nodaro-wave": "on" })).toBeNull()
+    expect(flashOfferForPlugin({ "nodaro-pulse": "on", "nodaro-wave": "on" })).toEqual({ "nodaro-pulse": "on" })
+    // A row written by hand with Wave on reads as Prism's and Pulse's entries alone.
+    expect(parseNodaroMotionFlashOffer({ "nodaro-prism": "on", "nodaro-pulse": "on", "nodaro-wave": "on" }, warn)).toEqual({ "nodaro-prism": "on", "nodaro-pulse": "on" })
+    expect(warn).not.toHaveBeenCalled()
   })
 })

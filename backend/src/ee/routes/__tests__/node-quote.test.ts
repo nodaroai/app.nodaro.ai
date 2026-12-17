@@ -89,17 +89,6 @@ vi.mock("../../../lib/supabase.js", () => ({
 }))
 
 const reserveSpy = vi.fn((..._args: unknown[]) => Promise.resolve({ usageLogId: "log-1", creditsReserved: 1, watermark: false }))
-vi.mock("../../billing/credits.js", async () => {
-  const actual = await vi.importActual<typeof import("../../billing/credits.js")>("../../billing/credits.js")
-  return {
-    ...actual,
-    CreditsService: {
-      checkStorageLimitWithProfile: () => ({ allowed: true, usedBytes: 0, limitBytes: 1e10 }),
-      checkCreditsWithProfile: vi.fn(() => Promise.resolve({ allowed: true, watermark: false })),
-      reserveCredits: reserveSpy,
-    },
-  }
-})
 vi.mock("../../../lib/queue.js", () => ({
   videoQueue: { add: vi.fn(() => Promise.resolve({ id: "queue-1" })) },
 }))
@@ -125,6 +114,13 @@ vi.mock("../../billing/video-route-admission.js", async (importOriginal) => {
 // then its own work, not the module graph it would otherwise load cold (6 s
 // on a loaded CI host). The hook runs under the hook limit.
 beforeAll(async () => {
+  // The reference-price helpers import credits while credits imports them.
+  // Spreading a partial mock during that cycle can capture an undefined
+  // PriceNotConfiguredError and price table. Keep the live module bindings.
+  const { CreditsService } = await import("../../billing/credits.js")
+  vi.spyOn(CreditsService, "checkStorageLimitWithProfile").mockReturnValue({ allowed: true, usedBytes: 0, limitBytes: 1e10 })
+  vi.spyOn(CreditsService, "checkCreditsWithProfile").mockResolvedValue({ allowed: true, watermark: false })
+  vi.spyOn(CreditsService, "reserveCredits").mockImplementation(reserveSpy)
   await Promise.all([
     import("../../../routes/text-to-video.js"),
     import("../../../routes/generate-video.js"),

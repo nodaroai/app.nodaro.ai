@@ -49,7 +49,9 @@
  * /v1/cast-swap/steps`, internal only, as the admin through `engineRequest`)
  * with the engine's public id, whatever form the admin sent: the current one
  * once the engine lists it in `castSwap.engines`, else the one before
- * (`publicEngineIdForLoadedEngine`). The
+ * (`publicEngineIdForLoadedEngine`). An engine the package knows by no id
+ * (one it does not run) is never asked: 503 `engine_unavailable`
+ * (`nodaro-motion-engine-package-gate.ts`). The
  * default texts live in the engine and are only relayed here, never kept. An
  * engine that does not declare `castSwap.steps` is never asked: defaults
  * answers null, check the platform's problems alone; the engine's 404 reads
@@ -114,6 +116,7 @@ import { readNodaroMotionMotion } from "../../lib/nodaro-motion-motion-store.js"
 import { readNodaroMotionMasking } from "../../lib/nodaro-motion-masking-store.js"
 import type { CastSwapSteps } from "../../lib/cast-swap-steps.js"
 import { publicEngineIdForLoadedEngine } from "../../lib/cast-swap-engines.js"
+import { enginePackageUnavailable, loadedPackageKnowsEngine } from "../lib/nodaro-motion-engine-package-gate.js"
 
 /** Whether an engine's steps turn its Precise shot list on (its marker in the Precise prompt). */
 const preciseShotListOn = (s: CastSwapSteps | undefined): boolean => s?.shotList?.precise?.mode === "on"
@@ -179,10 +182,13 @@ async function askEngine(
   app: FastifyInstance,
   req: FastifyRequest,
   body: { engine: NodaroMotionEngine; steps?: unknown },
-): Promise<{ kind: "answer"; answer: Record<string, unknown> } | { kind: "absent" } | { kind: "failed" }> {
+): Promise<{ kind: "answer"; answer: Record<string, unknown> } | { kind: "absent" } | { kind: "failed" } | { kind: "unknown-engine" }> {
   if (!loadedEngineTakesSteps()) return { kind: "absent" }
   // The engine's route takes a public id: the one this engine knows (an engine that does not list the current ids takes the one before).
-  const res = await engineRequest(app, req, ENGINE_STEPS_ROUTE, { ...body, engine: publicEngineIdForLoadedEngine(body.engine) })
+  const engine = publicEngineIdForLoadedEngine(body.engine)
+  // An engine this package knows by no id: never asked (it would answer its default engine's steps under that name).
+  if (engine === undefined) return { kind: "unknown-engine" }
+  const res = await engineRequest(app, req, ENGINE_STEPS_ROUTE, { ...body, engine })
   if (res.statusCode === 404) return { kind: "absent" }
   if (res.statusCode < 200 || res.statusCode >= 300) {
     req.log.warn({ status: res.statusCode }, "cast-swap steps: the engine refused")
@@ -328,6 +334,10 @@ export function registerNodaroMotionStepsRoutes(app: FastifyInstance): void {
         : []
       if (listOn.length > 0) {
         const saved = (await readNodaroMotionPromptParts()).promptParts
+        // An engine this package does not run is never asked (it would check its default engine's prompt): its list
+        // turning on with a saved Precise prompt cannot be checked here, so the save is refused.
+        const unchecked = listOn.find((engine) => saved?.[engine]?.precise !== undefined && !loadedPackageKnowsEngine(engine))
+        if (unchecked) return sendRefusal(reply, enginePackageUnavailable(unchecked))
         const motion = (await readNodaroMotionMotion()).motion
         const masking = (await readNodaroMotionMasking()).masking
         const problems: DirectRunPromptProblem[] = []
@@ -364,6 +374,7 @@ export function registerNodaroMotionStepsRoutes(app: FastifyInstance): void {
     try {
       const engine = nodaroMotionEngineFrom(parsed.data.engine)!
       const asked = await askEngine(app, req, { engine })
+      if (asked.kind === "unknown-engine") return sendRefusal(reply, enginePackageUnavailable(engine))
       if (asked.kind === "failed") return engineError(reply)
       return { data: asked.kind === "answer" ? asked.answer : null }
     } catch (e) {
@@ -380,6 +391,7 @@ export function registerNodaroMotionStepsRoutes(app: FastifyInstance): void {
       const platform = own.success ? [] : stepsProblems(own.error, STEPS_PATH)
       const engine = nodaroMotionEngineFrom(parsed.data.engine)!
       const asked = await askEngine(app, req, { engine, steps: forLoadedEngine(steps) })
+      if (asked.kind === "unknown-engine") return sendRefusal(reply, enginePackageUnavailable(engine))
       if (asked.kind === "failed") return engineError(reply)
       let fromEngine: CastSwapStepsProblem[] = []
       if (asked.kind === "answer") {

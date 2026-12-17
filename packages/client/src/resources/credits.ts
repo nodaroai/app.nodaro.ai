@@ -69,6 +69,9 @@ export interface UserBalance {
    * `firstRemakeOffer.allowed` says which runs it covers.
    */
   firstRemakeOffer?: FirstRemakeOfferState
+  /** Personal payer only. A Smart quote strictly below the ceiling costs
+   * at most the spendable balance. A null ceiling means no Smart offer. */
+  analysisOffers?: { smartCeiling: number | null; freePrompt: boolean }
   /**
    * When the account's first generation completed: the `completed_at` of its
    * earliest completed job, as an ISO-8601 UTC string (`"2026-12-10T09:14:03.120Z"`).

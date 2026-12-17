@@ -145,6 +145,17 @@ describe("Admin → Remake faults", () => {
     await user.selectOptions(kind, "intent_override")
     await waitFor(() => expect(lastCall()).toMatchObject({ severity: "recovered", kind: "intent_override", offset: 0 }))
 
+    // Every engine group the database files runs under, Wave included.
+    const engines = screen.getByLabelText("Engine") as HTMLSelectElement
+    expect([...engines.options].map((o) => [o.value, o.textContent])).toEqual([
+      ["all", "All engines"],
+      ["prism", "Prism"],
+      ["pulse", "Pulse"],
+      ["wave", "Wave"],
+    ])
+    await user.selectOptions(engines, "wave")
+    await waitFor(() => expect(lastCall()).toMatchObject({ engine: "wave", kind: "intent_override", offset: 0 }))
+
     await user.selectOptions(screen.getByLabelText("Engine"), "pulse")
     await waitFor(() => expect(lastCall()).toMatchObject({ engine: "pulse", kind: "intent_override", offset: 0 }))
 

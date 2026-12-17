@@ -28,7 +28,16 @@ import { z } from "zod"
 import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { CAST_SWAP_ENGINE_OF_NODARO_MOTION, NODARO_MOTION_ENGINES, NODARO_MOTION_ENGINE_NAMES } from "@nodaro/shared/models"
-import { NODARO_MOTION_STYLE_KEY, anyStyleForced, engineTakesStyleChoice, forcedStyles, nodaroMotionStyleSchema, type NodaroMotionStyle } from "../../lib/nodaro-motion-style.js"
+import {
+  FORCED_STYLE_REFUSED_FOR,
+  NODARO_MOTION_STYLE_KEY,
+  anyStyleForced,
+  engineTakesStyleChoice,
+  forcedStyles,
+  nodaroMotionStyleSchema,
+  type NodaroMotionStyle,
+} from "../../lib/nodaro-motion-style.js"
+import { engineEntryRefusal } from "../../lib/nodaro-motion-engine-keys.js"
 import { readNodaroMotionStyle, saveNodaroMotionStyle } from "../../lib/nodaro-motion-style-store.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { listEngineEnvironments } from "../lib/engine-environments.js"
@@ -49,7 +58,12 @@ export const NODARO_MOTION_STYLE_SECTION = defineNodaroMotionSettingsSection({
   path: "/v1/admin/video-remake/style",
   label: "Style choice",
   body: putBody,
-  prepare: (body) => ({ value: { style: forcedStyles(body.style) } }),
+  prepare: (body) => {
+    const style = forcedStyles(body.style)
+    // An engine with one style has none to force ("user", people choosing, is left out above).
+    const refused = engineEntryRefusal(style, FORCED_STYLE_REFUSED_FOR)
+    return refused ? { refusal: { status: 400, error: { code: "style_engine", message: refused.message } } } : { value: { style } }
+  },
   // A forced style is saved only once every environment's engine enforces it (the row is shared by every environment).
   engineRefusal: async ({ style }) => {
     if (!anyStyleForced(style)) return null

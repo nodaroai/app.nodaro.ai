@@ -2491,7 +2491,8 @@ interface VideoRemakeParams {
   previewStart?: number            // seconds, default 0
   portionStart?: number            // a part of the clip: where it starts, seconds ≥ 0, with portionSec; where styleChoice() answers portion
   portionSec?: number              // the part's length in seconds (see A part of the clip below)
-  engine?: VideoRemakeEngineChoice    // "nodaro-prism" (default) | "nodaro-pulse", or where offered "nodaro-prism-flash" | "nodaro-pulse-flash" (see below)
+  engine?: VideoRemakeEngineChoice    // "nodaro-prism" (default) | "nodaro-pulse", or where offered "nodaro-prism-flash" | "nodaro-pulse-flash",
+                                      // "nodaro-wave" | "nodaro-wave-prime" (see below)
   style?: VideoRemakeStyle            // "precise" | "motion"; omitted uses the deployment default
   direction?: { style: string }    // an art style, a `style` picker id, nodaro-prism only: Flex (see Style only), or Precise where styleChoice() says so
            | { customStyle: string } // or the style in your own words, ≤ 600 characters, where styleChoice() answers customStyle (see A custom style)
@@ -2510,9 +2511,11 @@ interface VideoRemakeParams {
   origin?: string
 }
 
-type VideoRemakeEngine = "nodaro-prism" | "nodaro-pulse" // Nodaro Prism / Pulse: what the trend routes and estimate() answer
+type VideoRemakeEngine = "nodaro-prism" | "nodaro-pulse" | "nodaro-wave" // Nodaro Prism / Pulse / Wave (Wave where offered): what estimate() answers
 type VideoRemakeFlashEngine = "nodaro-prism-flash" | "nodaro-pulse-flash" // Nodaro Prism Flash / Nodaro Pulse Flash, where offered (see Flash choices)
-type VideoRemakeEngineChoice = VideoRemakeEngine | VideoRemakeFlashEngine
+type VideoRemakeChoiceId = VideoRemakeFlashEngine | "nodaro-wave-prime" // a choice beside its engine (see Choices)
+type VideoRemakeChoiceKind = "flash" | "prime"          // faster at a lower price / faster at its own price
+type VideoRemakeEngineChoice = VideoRemakeEngine | VideoRemakeChoiceId
 type VideoRemakeStyle = "precise" | "motion"            // how the run follows the clip (see below)
 type VideoRemakeEngineLegacyId = …     // @deprecated: the ids older clients sent; still accepted in a request, never returned
 type VideoRemakeResolution = "480p" | "720p" | "1080p" | "4k" // a size delivered ("4k" lower-case)
@@ -2634,11 +2637,30 @@ nothing is held. A trend may be made on a Flash choice (its `engine` then names
 it); its runs are refused `409 flash_not_offered` while it is not offered. The job records the choice in `input_data.engine`, and the completed
 job's output in its `engine`.
 
+**Nodaro Wave** (`"nodaro-wave"`) and its choice **Nodaro Wave Prime**
+(`"nodaro-wave-prime"`) are offered only where the deployment has switched
+them on: `styleChoice()` then answers `"nodaro-wave"` in `engines` (always
+`"precise"`: it runs Precise only) and Nodaro Wave Prime in `choices` with
+`offered: true`. Anywhere else a `run()`, `estimate()`, `planRoles()` or
+`intent()` naming either is refused `503 engine_unavailable`, before anything
+is held. Nodaro Wave remakes a clip of 2 to 45 seconds in one take, Precise
+only, at `"480p"`, `"720p"` or `"1080p"`, with up to 30 pictures; no draft, no
+Full Quality, no art style. Nodaro Wave Prime is a faster choice of it at its
+own price (`estimate()` shows it), with the same sizes and limits.
+
+**Choices** (`styleChoice().choices`, `VideoRemakeChoiceOption[]` per engine
+offered here): each `{ id, kind, name, offered, resolutions, maxImages?,
+maxSec? }`. Show a choice only where `offered` is `true`, and word it only as
+its `kind` says (`"flash"`: faster, at a lower price; `"prime"`: faster, at its
+own price). An older server leaves `choices` out: offer the Flash choices
+`flash` answers, and no other.
+
 **The size delivered** (`resolution`, `VideoRemakeResolution`): the size you
 receive. Nodaro Prism and Nodaro Pulse deliver `"720p"` (the default), `"1080p"`
 or `"4k"` (lower-case); their Flash choices `"720p"` (the default) or `"1080p"`.
 A deployment may offer fewer: `styleChoice()` answers `resolutions`, per engine
-choice the sizes it offers there, smallest (the default) first, e.g.
+choice the sizes it offers there (Nodaro Wave Prime under `"nodaro-wave-prime"`,
+only where it is offered), smallest (the default) first, e.g.
 `{ "nodaro-prism": ["720p", "1080p", "4k"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash": ["720p", "1080p"], "nodaro-pulse-flash": ["720p", "1080p"] }`.
 List exactly those. A size the engine choice does not offer is refused
 `400 resolution_not_offered` (the body `{ error: { code, message, offered:
@@ -2763,7 +2785,7 @@ if (out.partial) console.warn(out.partial.message) // the video covers only the 
 **A forced style** (`styleChoice()`, `VideoRemakeStyleChoice`): Nodaro may fix
 an engine's style for everyone as Motion, and every `run()` and `estimate()` on it then
 uses that style whatever `style` says. `styleChoice()` answers
-`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null, motionRoute?: { live: boolean } }`,
+`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption, "nodaro-wave"?: VideoRemakeStyleChoiceOption }, choices?: { [engine]?: VideoRemakeChoiceOption[] }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null, motionRoute?: { live: boolean } }`,
 each engine `"user"` (the caller chooses), `"precise"` or `"flex"`
 (`style: "motion"`, fixed as above). `"precise"` changes no request: Nodaro's
 own apps run Precise on that engine and hide their style control, and every
@@ -4731,14 +4753,16 @@ The edit is built server-side (see [Video to Video → Seedance 2.5 Edit](nodes/
 so you send the same body as for any other edit model.
 
 Video Remake ([`client.videoRemake`](#clientvideoremake)) is the recommended
-way to edit, modify, restyle or transfer the motion of a clip. Its two engines
-are also named providers here: `nodes.run("video-to-video", { videoUrl, prompt,
-provider: "nodaro-prism" | "nodaro-pulse", resolution?, draft? })`
-(`VideoToVideoRemakeParams`) starts **no job** and resolves a
+way to edit, modify, restyle or transfer the motion of a clip. Its engines,
+and the choices beside them, are also named providers here:
+`nodes.run("video-to-video", { videoUrl, prompt, provider, resolution?, draft? })`
+with `provider` a `VideoRemakeEngineChoice` (`"nodaro-prism"`, `"nodaro-pulse"`,
+and where the deployment offers them `"nodaro-wave"`, the Flash choices and
+`"nodaro-wave-prime"`; `VideoToVideoRemakeParams`) starts **no job** and resolves a
 `VideoToVideoRemakeQuote`: `{ quoteOnly: true, message, videoRemake: { quote,
 run } }`, where `quote` is Video Remake's estimate (`totalCredits`,
-`expectedCredits`, `breakdown`, `privacyCredits?`, `settlesLower`, `engine`,
-`engineName`, `resolution?`, and `motionRoute?` when the instruction was routed: see
+`expectedCredits`, `breakdown`, `privacyCredits?`, `settlesLower`, `engine`
+(the engine, or the choice named), `engineName`, `resolution?`, and `motionRoute?` when the instruction was routed: see
 `VideoRemakeEstimate`) and `run.body` is the body for `client.videoRemake.run` (with
 the quote's routing decision, `motionRoute: { token }`, when it was routed, so the run
 is made as quoted: send it as it is). Nothing is held.
@@ -4751,8 +4775,10 @@ const quoted = await client.nodes.run("video-to-video", {
 const { jobId } = await client.videoRemake.run(quoted.videoRemake.run.body)
 ```
 
-The other Video to Video fields are ignored for these two providers and a
-reference list is refused (400). `isVideoToVideoRemakeQuote(result)` tells the
+The other Video to Video fields are ignored for these providers and a
+reference list is refused (400). One not offered here is refused as a Video
+Remake run naming it is: `409 flash_not_offered` for a Flash choice,
+`503 engine_unavailable` for Nodaro Wave and Nodaro Wave Prime. `isVideoToVideoRemakeQuote(result)` tells the
 quote from a started job when the provider is not known at compile time.
 `nodes.quote("video-to-video", …)` answers the same figures as a `NodeQuote`
 with a `quote_only_provider` warning (and a `motion_route` warning when the

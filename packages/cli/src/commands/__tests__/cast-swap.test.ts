@@ -45,6 +45,15 @@ describe("video-remake full-quality", () => {
     vi.mocked(emit).mockReset()
   })
 
+  it("says only a Nodaro Prism draft has Full Quality, without listing the engines that have none", () => {
+    const fullQuality = videoRemakeCommand().commands.find((c) => c.name() === "full-quality")!
+    const text = fullQuality.description()
+    expect(text).toContain("Nodaro Prism draft")
+    expect(text).toContain("no other engine makes drafts")
+    // A list of the engines without drafts goes stale with every new engine (Nodaro Wave has none either).
+    expect(text).not.toMatch(/Nodaro (Pulse|Wave)/)
+  })
+
   it("estimate quotes the draft and never starts it", async () => {
     mocks.fullQualityEstimate.mockResolvedValueOnce(QUOTE)
     await runCmd("video-remake", "full-quality", "estimate", "draft-1")

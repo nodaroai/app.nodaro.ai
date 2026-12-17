@@ -41,7 +41,8 @@ import {
 import { readNodaroMotionStyleOnly, saveNodaroMotionStyleOnly } from "../../lib/nodaro-motion-style-only-store.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { listEngineEnvironments } from "../lib/engine-environments.js"
-import { NO_ENGINE_RUNS_STYLE_ONLY_MESSAGE, PULSE_RUNS_NO_STYLE_ONLY_MESSAGE, noEnvironmentRunsStyleOnly } from "../lib/nodaro-motion-style-only-gate.js"
+import { NO_ENGINE_RUNS_STYLE_ONLY_MESSAGE, STYLE_ONLY_REFUSED_FOR, noEnvironmentRunsStyleOnly } from "../lib/nodaro-motion-style-only-gate.js"
+import { engineEntryRefusal } from "../../lib/nodaro-motion-engine-keys.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { defineNodaroMotionSettingsSection, sendRefusal, type NodaroMotionSaveRefusal } from "../lib/nodaro-motion-settings-section.js"
 import { audit } from "./admin-trends-lifecycle.js"
@@ -90,10 +91,9 @@ export const NODARO_MOTION_STYLE_ONLY_SECTION = defineNodaroMotionSettingsSectio
   body: putBody,
   prepare: (body) => {
     const styleOnly = withoutDefaultStyleOnly(body[BODY_KEY])
-    // Art styles are Prism's: Pulse never gets a style-only run, so a change for it would never be read.
-    if (styleOnly["nodaro-pulse"]) {
-      return { refusal: { status: 400, error: { code: "style_only_engine", message: PULSE_RUNS_NO_STYLE_ONLY_MESSAGE } } }
-    }
+    // Art styles are Prism's: another engine never gets a style-only run, so a change for it would never be read.
+    const refused = engineEntryRefusal(styleOnly, STYLE_ONLY_REFUSED_FOR)
+    if (refused) return { refusal: { status: 400, error: { code: "style_only_engine", message: refused.message } } }
     // The store validates nothing: the save-time step rules (a known model that can see what it is shown) are applied here.
     const problems = NODARO_MOTION_ENGINES.flatMap((engine) => {
       const entry = styleOnly[engine]

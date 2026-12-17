@@ -1,4 +1,4 @@
-import { nodaroMotionEngineFrom, videoRemakeFlashEngineFrom } from "@nodaro/shared/models"
+import { nodaroMotionEngineFrom, videoRemakeChoiceFrom } from "@nodaro/shared/models"
 import type { NodaroClientCore } from "../core.js"
 
 /**
@@ -14,10 +14,12 @@ import type { NodaroClientCore } from "../core.js"
  * pictures for a role it could not prepare. Locations are not prepared.
  *
  * Engines: a run is made on Nodaro Prism (`engine` left out, or
- * `"nodaro-prism"`) or Nodaro Pulse (`"nodaro-pulse"`). Prism renders
+ * `"nodaro-prism"`), Nodaro Pulse (`"nodaro-pulse"`) or, where the deployment
+ * has switched it on, Nodaro Wave (`"nodaro-wave"`). Prism renders
  * 480p (the default; plain unless `draft: true`), 720p or 1080p. Pulse renders
  * 720p (its default) or 1080p and makes a new take guided by the clip and
  * pictures; it has no draft, so no Full Quality: run it again at 1080p instead.
+ * Wave renders 480p, 720p or 1080p, with no draft and no Full Quality.
  *
  * `faceMasking` is no longer read (deprecated: accepted and ignored).
  *
@@ -63,7 +65,9 @@ import type { NodaroClientCore } from "../core.js"
  * (a `sessionId` you may not use, `run()` only); 422 `job_blocked` (`run()`
  * only); 503 `host_too_old` (both); 503 `estimate_unavailable` (`estimate()`
  * only); 409 `resolution_unavailable` (a size the engine choice offers that
- * this request cannot have: try a smaller one). A Flash choice ({@link VideoRemakeFlashEngine}) adds 409
+ * this request cannot have: try a smaller one); 503 `engine_unavailable` (an
+ * engine, or a choice other than a Flash choice, that is not offered here:
+ * see {@link VideoRemakeStyleChoice.choices}). A Flash choice ({@link VideoRemakeFlashEngine}) adds 409
  * `flash_not_offered` (not offered here) and 400
  * `flash_model_unsupported` (what it cannot take: a draft, Nodaro Prism
  * Flash's 10 images, Nodaro Pulse Flash's 20 seconds).
@@ -80,15 +84,21 @@ import type { NodaroClientCore } from "../core.js"
  *   4K, never a draft (`draft: true` answers 400 `draft_unsupported`), so no
  *   Full Quality: run it again at a larger size instead. A preview is still 4 s
  *   from `previewStart`.
+ * - `"nodaro-wave"` (Nodaro Wave): offered only where the deployment has
+ *   switched it on ({@link VideoRemakeResource.styleChoice} answers it in
+ *   `engines`); anywhere else a run or estimate naming it is refused 503
+ *   `engine_unavailable`. Delivered at 480p, 720p or 1080p, never upscaled,
+ *   never a draft and no Full Quality.
  */
-export type VideoRemakeEngine = "nodaro-prism" | "nodaro-pulse"
+export type VideoRemakeEngine = "nodaro-prism" | "nodaro-pulse" | "nodaro-wave"
 
 /**
- * A Flash choice: a faster, lower-cost run of an engine, at its own price
- * (the estimate shows it). Offered only
+ * A Flash choice: a faster, lower-cost run of Nodaro Prism or Nodaro Pulse,
+ * at its own price (the estimate shows it). Offered only
  * where {@link VideoRemakeResource.styleChoice} answers `flash` true for the
  * engine; anywhere else a run or estimate naming one is refused 409
- * `flash_not_offered`. A trend may be made on one too.
+ * `flash_not_offered`. A trend may be made on one too. Nodaro Wave has no
+ * Flash choice.
  *
  * - `"nodaro-prism-flash"` (Nodaro Prism Flash, a Nodaro Prism run): delivered
  *   at 720p (the default) or 1080p; no draft and no Full Quality; at most 10
@@ -103,8 +113,33 @@ export type VideoRemakeEngine = "nodaro-prism" | "nodaro-pulse"
  */
 export type VideoRemakeFlashEngine = "nodaro-prism-flash" | "nodaro-pulse-flash"
 
-/** What a run may name as its `engine`: an engine, or (where offered) its Flash choice. */
-export type VideoRemakeEngineChoice = VideoRemakeEngine | VideoRemakeFlashEngine
+/**
+ * What a choice is beside its engine: `"flash"` (a faster, lower-cost run of
+ * it, see {@link VideoRemakeFlashEngine}) or `"prime"` (a faster run of it, at
+ * its own, higher price). Say a choice is faster or lower-cost only as its
+ * kind says.
+ */
+export type VideoRemakeChoiceKind = "flash" | "prime"
+
+/**
+ * A choice offered beside an engine, picked per run in `engine` and priced at
+ * its own rate (the estimate shows it): a Flash choice
+ * ({@link VideoRemakeFlashEngine}), or
+ *
+ * - `"nodaro-wave-prime"` (Nodaro Wave Prime, a Nodaro Wave run, kind
+ *   `"prime"`): faster than Nodaro Wave, with Nodaro Wave's sizes and limits;
+ *   no draft and no Full Quality. Offered only where the deployment has
+ *   switched it on ({@link VideoRemakeStyleChoice.choices} lists it with
+ *   `offered: true`); anywhere else a run or estimate naming it is refused 503
+ *   `engine_unavailable`.
+ *
+ * The job records the choice in `input_data.engine`, and a completed job's
+ * output in its `engine`.
+ */
+export type VideoRemakeChoiceId = VideoRemakeFlashEngine | "nodaro-wave-prime"
+
+/** What a run may name as its `engine`: an engine, or (where offered) one of the choices beside it. */
+export type VideoRemakeEngineChoice = VideoRemakeEngine | VideoRemakeChoiceId
 
 /**
  * The engine ids an older client sent: the earlier public ids
@@ -372,8 +407,8 @@ export interface VideoRemakeParams {
   /** The part's length in seconds, with {@link portionStart}. */
   portionSec?: number
   /**
-   * The engine (see {@link VideoRemakeEngine}), or where it is offered its
-   * Flash choice (see {@link VideoRemakeFlashEngine}). Default
+   * The engine (see {@link VideoRemakeEngine}), or where it is offered a
+   * choice beside it (see {@link VideoRemakeChoiceId}). Default
    * `"nodaro-prism"`. The job records it in `input_data.engine`, and a
    * completed job's output in its `engine`. The ids an older client sent
    * ({@link VideoRemakeEngineLegacyId}) are still accepted.
@@ -526,7 +561,9 @@ export interface VideoRemakeMotionRouteDecision {
  * `"4k"` is lower-case). Each engine choice offers its own, its default first:
  *
  * - Nodaro Prism and Nodaro Pulse: `"720p"` (default), `"1080p"` or `"4k"`;
- * - Nodaro Prism Flash and Nodaro Pulse Flash: `"720p"` (default) or `"1080p"`.
+ * - Nodaro Prism Flash and Nodaro Pulse Flash: `"720p"` (default) or `"1080p"`;
+ * - Nodaro Wave and Nodaro Wave Prime: `"480p"`, `"720p"` or `"1080p"`, each
+ *   rendered at that size (never upscaled).
  *
  * A deployment may offer fewer: {@link VideoRemakeStyleChoice.resolutions}
  * lists what each engine choice offers there, and a size it does not offer is
@@ -537,7 +574,8 @@ export interface VideoRemakeMotionRouteDecision {
  * empty, the deployment's engine does not deliver resolutions yet and
  * `resolution` is the size it makes: Nodaro Prism `"480p"` (default),
  * `"720p"` or `"1080p"`, Nodaro Pulse `"720p"` (default) or `"1080p"`, Nodaro
- * Prism Flash `"480p"` (default) or `"720p"`, Nodaro Pulse Flash `"720p"`.
+ * Prism Flash `"480p"` (default) or `"720p"`, Nodaro Pulse Flash `"720p"`,
+ * Nodaro Wave and Nodaro Wave Prime `"480p"`, `"720p"` or `"1080p"`.
  */
 export type VideoRemakeResolution = "480p" | "720p" | "1080p" | "4k"
 
@@ -1019,8 +1057,9 @@ export type VideoRemakePlanRolesRefusalCode =
 export interface VideoRemakeEstimate {
   /**
    * The engine the run would use, by its public id (absent from an older
-   * server = `"nodaro-prism"`), or the Flash choice it was asked for. An id an
-   * older server answers is read as the public id it names.
+   * server = `"nodaro-prism"`), or the choice it was asked for (a Flash choice,
+   * Nodaro Wave Prime). An id an older server answers is read as the public id
+   * it names.
    */
   engine?: VideoRemakeEngineChoice
   /**
@@ -1275,9 +1314,51 @@ export type VideoRemakeFullQualityRefusalCode =
  */
 export type VideoRemakeStyleChoiceOption = "user" | "precise" | "flex"
 
+/** One choice beside an engine, as {@link VideoRemakeStyleChoice.choices} lists it. */
+export interface VideoRemakeChoiceOption {
+  /** Its id: what a run names in `engine`. */
+  id: VideoRemakeChoiceId
+  /** What it is beside its engine. Call it faster or lower-cost only as its kind says. */
+  kind: VideoRemakeChoiceKind
+  /** Its name to show. */
+  name: string
+  /**
+   * Whether a run may name it here. One named where it is `false` is refused:
+   * 409 `flash_not_offered` for a Flash choice, 503 `engine_unavailable` for
+   * any other.
+   */
+  offered: boolean
+  /**
+   * The sizes it renders, the default first. Which sizes a run of it is
+   * delivered at here is {@link VideoRemakeStyleChoice.resolutions}'s to say.
+   */
+  resolutions: VideoRemakeResolution[]
+  /** The most pictures one run sends, where it takes fewer than its engine. */
+  maxImages?: number
+  /** The longest output one run renders, whole seconds, where it renders less than its engine. */
+  maxSec?: number
+}
+
 /** What {@link VideoRemakeResource.styleChoice} answers: every engine's choice, by its public id. */
 export interface VideoRemakeStyleChoice {
-  engines: Record<VideoRemakeEngine, VideoRemakeStyleChoiceOption>
+  /**
+   * Each engine offered here, by its public id, and who decides its style.
+   * Nodaro Prism and Nodaro Pulse are always answered; Nodaro Wave only where
+   * the deployment has switched it on (absent everywhere else, and from an
+   * older server). Every other per-engine map here holds only the engines
+   * this one lists.
+   */
+  engines: Record<"nodaro-prism" | "nodaro-pulse", VideoRemakeStyleChoiceOption> & Partial<Record<VideoRemakeEngine, VideoRemakeStyleChoiceOption>>
+  /**
+   * Per engine offered here, the choices beside it (see
+   * {@link VideoRemakeChoiceId}), each with its kind, name, sizes and limits
+   * and whether it is offered here: e.g. `{ "nodaro-wave": [{ id:
+   * "nodaro-wave-prime", kind: "prime", name: "Nodaro Wave Prime", offered:
+   * true, resolutions: ["480p", "720p", "1080p"] }] }`. Show a choice only
+   * where it is `offered`, and word it by its `kind`. Absent from an older
+   * server: offer the Flash choices {@link flash} answers, and no other.
+   */
+  choices?: Partial<Record<VideoRemakeEngine, VideoRemakeChoiceOption[]>>
   /**
    * Per engine, whether the engine takes style-only runs: a Flex run
    * (`style: "motion"`) with an art style (`direction`) and nothing to swap
@@ -1361,18 +1442,19 @@ export interface VideoRemakeStyleChoice {
    * {@link VideoRemakeFlashEngine}). `true` only where the engine runs it and
    * Nodaro offers it on this deployment; a run naming one anywhere else is
    * refused 409 `flash_not_offered`. Every other map here is read for a Flash
-   * choice under its engine. Absent from an older server, and an engine
-   * missing from it: `false` (offer the two engines alone).
+   * choice under its engine. Nodaro Wave has no Flash choice. Absent from an
+   * older server, and an engine missing from it: `false` (offer the engines
+   * alone).
    */
   flash?: Partial<Record<VideoRemakeEngine, boolean>>
   /**
-   * Per engine choice (each engine and Flash choice), the sizes a run is
+   * Per engine choice (each engine and each choice beside one), the sizes a run is
    * delivered at here, smallest (the default) first (see
    * {@link VideoRemakeResolution}): e.g. `{ "nodaro-prism": ["720p", "1080p",
    * "4k"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash":
    * ["720p", "1080p"], "nodaro-pulse-flash": ["720p", "1080p"] }`. List
-   * exactly these. Whether a Flash choice is offered at all is {@link flash}'s
-   * to say. `{}` where the deployment's engine does not deliver resolutions
+   * exactly these. Whether a choice is offered at all is {@link choices}' to
+   * say (for a Flash choice, also {@link flash}'s). `{}` where the deployment's engine does not deliver resolutions
    * yet (`resolution` is then the engine's size). Absent from an older
    * server: treat it as `{}`.
    */
@@ -1878,8 +1960,8 @@ export class VideoRemakeResource {
    */
   async estimate(params: VideoRemakeParams): Promise<VideoRemakeEstimate> {
     const quote = await this.client.request<VideoRemakeEstimate>("POST", "/v1/video-remake/estimate", { body: params })
-    // A Flash choice is answered as it is (never read as its engine).
-    if (videoRemakeFlashEngineFrom(quote?.engine)) return quote
+    // A choice (a Flash choice, Nodaro Wave Prime) is answered as it is (never read as its engine).
+    if (videoRemakeChoiceFrom(quote?.engine)) return quote
     // An older server names the engine by an earlier id: answered as the public id it names.
     const engine = nodaroMotionEngineFrom(quote?.engine)
     return engine && engine !== quote.engine ? { ...quote, engine } : quote

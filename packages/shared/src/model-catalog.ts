@@ -4996,11 +4996,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     description: "Highest-accuracy analysis — a hybrid pass that blends a native skeleton read with several donor analysis rolls, then always refines the merged result to find shot boundaries and identify the cast by appearance. Best choice when the shot list will drive regeneration. Billed per duration bucket.",
     useCases: ["video-analysis", "shot-list", "premium", "most-accurate"],
     pricing: [
-      { identifier: "video-analysis:smart", credits: 2097, note: "10-min ceiling (no duration given)" },
-      { identifier: "video-analysis:smart:60s", credits: 416 },
-      { identifier: "video-analysis:smart:180s", credits: 508 },
-      { identifier: "video-analysis:smart:360s", credits: 1280 },
-      { identifier: "video-analysis:smart:600s", credits: 2097, note: "10-min ceiling" },
+      { identifier: "video-analysis:smart", credits: 2271, note: "10-min ceiling (no duration given)" },
+      { identifier: "video-analysis:smart:60s", credits: 544 },
+      { identifier: "video-analysis:smart:180s", credits: 726 },
+      { identifier: "video-analysis:smart:360s", credits: 1389 },
+      { identifier: "video-analysis:smart:600s", credits: 2271, note: "10-min ceiling" },
     ],
   },
   // ── AI Audit (`video-audit`) ── a SEPARATE node from video-analysis (own

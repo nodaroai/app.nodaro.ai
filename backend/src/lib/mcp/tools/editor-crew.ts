@@ -47,7 +47,7 @@ import {
   SHOW_TYPED_MAX,
 } from "../editor-session-limits.js"
 import type { RegisterOpts } from "./verbs-image.js"
-import { EDITOR_EDIT_GATE, EDITOR_READ_GATE, agentShape, callEditor, commandsUrl, crewUrl, jsonResult, refusalResult, type EditorRefusal, type EditorToolResult } from "./editor-call.js"
+import { EDITOR_EDIT_GATE, EDITOR_READ_GATE, agentShape, callEditor, commandsUrl, crewUrl, jsonResult, refusalResult, withheldBeside, type EditorRefusal, type EditorToolResult } from "./editor-call.js"
 import { PRINTABLE_LABEL, editorSessionArgs } from "./_editor-args.js"
 
 /**
@@ -263,7 +263,7 @@ export function registerEditorCrewTools({ server, session, fastify }: RegisterOp
       })
       if (!out.ok) return refusalResult(inToolNames(out.refusal))
       const result = (out.body.result && typeof out.body.result === "object" ? out.body.result : {}) as Record<string, unknown>
-      return jsonResult(agentShape({ ...result, ...(out.body.batchId !== undefined ? { batchId: out.body.batchId } : {}) }))
+      return jsonResult(agentShape({ ...result, ...withheldBeside(out.body), ...(out.body.batchId !== undefined ? { batchId: out.body.batchId } : {}) }))
     },
   )
 }

@@ -3,6 +3,7 @@
 // is true. This keeps community/business builds free of any credit-system code
 // at runtime.
 
+import { checkPromptGrant, promptGrant } from "./analysis-offers.js"
 import { admitRoutedVideo } from "../billing/video-route-admission.js"
 import { admitPlatformRoute, platformRouteMayAsk } from "../billing/video-route-platform.js"
 import { admitPlatformImageRoute, admitRoutedImage, imageRouteAdmissionMayAsk, platformImageRouteMayAsk } from "../billing/image-route-admission.js"
@@ -518,6 +519,10 @@ export function creditGuardImpl(
         const routed = await videoPreflightQuote(req, modelIdentifier, routeName, opts?.routedVideoInput)
         if (routed) preflightCredits = routed.price + (routed.withAddons ? await routedAddonCredits(req, modelIdentifier) : 0)
       }
+      const freePrompt = !opts?.checkOnly && !batchIds && await checkPromptGrant(req, routeName, userId)
+      // Verified Video Analysis prompts reserve the displayed premium tier
+      // once per request, regardless of the number of clips it returns.
+      if (promptGrant(req)) preflightCredits = computedCreditOverride = undefined
       const checkModel = (identifier: string) => CreditsService.checkCreditsWithProfile(
         userId,
         checkedProfile,
@@ -540,6 +545,7 @@ export function creditGuardImpl(
           // merely names a target video model (Prompt Helper) is not a run.
           video: req.freeVideoRequest ?? (readsVideoBody(identifier.split(":")[0] ?? "") ? freeVideoRequestOf(req.body as Record<string, unknown> | undefined) : undefined),
           ...(freeVideoLimitsLifted ? { freeVideoLimitsLifted: true } : {}),
+          ...(freePrompt ? { covered: true } : {}),
           ...(runCover > 0 ? { firstRemakeCover: runCover } : {}),
         },
       )
@@ -875,6 +881,7 @@ export async function reserveCreditsForJobImpl(
         // exclusion predicate. (A workspace payer is additionally excluded
         // INSIDE reserveCredits, as an invariant — not a flag here.)
         skipAutoRecharge: Boolean(req.appAuthorization),
+        ...(promptGrant(req)?.free ? { analysisPromptSource: promptGrant(req)?.source } : {}),
         // A metered hold wins over the guard's pre-check figure.
         creditOverride: holdCredits ?? req.creditReservation?.creditOverride,
         ...(options?.oncePerJob ? { oncePerJob: true } : {}),

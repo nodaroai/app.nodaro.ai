@@ -66,6 +66,8 @@ import {
   loadedEngineDeliversTrendResolution,
 } from "../../../lib/video-remake-delivered-resolution.js"
 import type { ComposedTrendRun, TrendRunDisplay, TrendRunDisplaySlot } from "./compose.js"
+import { TREND_ENGINE_REFUSED } from "./schemas.js"
+import { flashChoiceOf } from "../../../lib/nodaro-motion-flash-offer.js"
 import {
   CAST_SWAP_ENGINE_WHEN_OMITTED,
   VIDEO_REMAKE_FLASH_ENGINE_NAMES,
@@ -73,7 +75,6 @@ import {
   nodaroMotionEngineName,
   nodaroMotionEngineOf,
   videoRemakeFlashEngineFrom,
-  videoRemakeFlashEngineOf,
   type NodaroMotionEngine,
   type VideoRemakeFlashEngine,
 } from "@nodaro/shared/models"
@@ -521,9 +522,15 @@ export function engineSupports(composed: ComposedTrendRun): boolean {
   const cs = getPluginSupports().castSwap
   if (!cs || cs.trendRun !== true) return false
   if (unsupportedTrendMaskEffect(composed.body.faceMasking, cs)) return false
+  // An engine trends do not run on yet (Nodaro Wave): never, whatever the loaded engine declares.
+  if (TREND_ENGINE_REFUSED[composed.needs.engine] !== null) return false
   if (!castSwapEnginesOf(cs).includes(composed.needs.engine)) return false
-  // A Flash trend: the engine must run its Flash choice (whether it is offered is the engine hook's to say: 409 flash_not_offered).
-  if (composed.needs.flash && !engineRunsFlashChoice(cs, videoRemakeFlashEngineOf(nodaroMotionEngineOf(composed.needs.engine)))) return false
+  // A Flash trend: the engine must run its Flash choice (whether it is offered is the engine hook's to say: 409
+  // flash_not_offered). An engine with no Flash choice has none to run.
+  if (composed.needs.flash) {
+    const choice = flashChoiceOf(nodaroMotionEngineOf(composed.needs.engine))
+    if (!choice || !engineRunsFlashChoice(cs, choice)) return false
+  }
   for (const kind of composed.needs.roleKinds) if (!cs.roleKinds.includes(kind)) return false
   if (composed.needs.fixedReferences && cs.fixedReferences !== true) return false
   if (composed.needs.faceMasking && cs.faceMasking !== true) return false

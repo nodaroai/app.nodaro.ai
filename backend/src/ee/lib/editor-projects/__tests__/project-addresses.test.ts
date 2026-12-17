@@ -314,8 +314,22 @@ describe("the fields the editor draws with", () => {
 })
 
 describe("maps keyed by ids: their keys are ids, and their values are read by the map's own rule", () => {
-  it("a Lottie slot id has the same shape here as in the check of the operations an app sends", () => {
-    expect(EDITOR_COLON_IDS.map((shape) => shape.source)).toContain(`^s:${LOTTIE_SLOT_ID}$`)
+  it("agent slot keys fit saved projects, which also accept dotted animation slot names", () => {
+    const projectSlot = new RegExp(`^s:${LOTTIE_SLOT_ID}$`, "u")
+    const agentSlot = (key: string) => EDITOR_COLON_IDS.some((shape) => shape.test(key))
+    for (const id of ["Brand scale", "色_2-A", "x".repeat(128)]) {
+      expect(agentSlot(`s:${id}`)).toBe(true)
+      expect(projectSlot.test(`s:${id}`)).toBe(true)
+    }
+    for (const dot of [".", "\uA78F", "\u02D1", "\u1427", "\uA4F8"]) {
+      const key = `s:Brand${dot}scale`
+      expect(agentSlot(key)).toBe(false)
+      expect(problemOf(withMapEntry("textOverrides", key, "Title"))).toBeNull()
+    }
+    for (const id of ["", "x".repeat(129), "a/b", "a:b"]) {
+      expect(agentSlot(`s:${id}`)).toBe(false)
+      expect(projectSlot.test(`s:${id}`)).toBe(false)
+    }
   })
 
   /** Content with `entry` under key `key` of the map `map` (or of a map the walk does not know), as JSON text parsed, so `__proto__` is an own key. */

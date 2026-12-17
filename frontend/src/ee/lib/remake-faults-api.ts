@@ -1,5 +1,6 @@
 import { getAuthHeaders } from "@/lib/api"
 import type { CastSwapFault, CastSwapFaultSeverity } from "@/lib/api"
+import type { MotionEngine } from "./motion-price-check-api"
 
 /**
  * The admin Remake faults list's client: `GET /v1/admin/remake-faults`,
@@ -11,7 +12,8 @@ import type { CastSwapFault, CastSwapFaultSeverity } from "@/lib/api"
  * the database lacks the function).
  */
 
-export type RemakeEngine = "prism" | "pulse"
+/** The engine groups, the price check's (`MOTION_ENGINES`): the server reads one list for both. */
+export type RemakeEngine = MotionEngine
 
 export interface RemakeFaultRun {
   id: string

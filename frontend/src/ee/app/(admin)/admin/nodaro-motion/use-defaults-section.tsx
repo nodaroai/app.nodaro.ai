@@ -1,10 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { fetchVideoRemakeDefaults, saveVideoRemakeDefaults, type VideoRemakeDefaults } from "@/lib/api"
 import { hasAdmin } from "@/lib/edition"
+import { EngineRunsNote } from "./components/EngineRunsNote"
 import { DEFAULTS_SPEC } from "./settings-sections"
 import { useSectionDraft } from "./use-section-draft"
 
 const queryKey = ["admin", "video-remake-defaults"] as const
+
+const STYLE_LABELS = { precise: "Precise", motion: "Flex" } as const
+const QUALITY_LABELS = { economy: "Economy", full: "Full" } as const
+const QUALITIES = ["economy", "full"] as const
 
 export function useDefaultsSection(held: boolean) {
   const client = useQueryClient()
@@ -26,25 +31,30 @@ export function useDefaultsSection(held: boolean) {
         {view?.engines.map(({ id, name }) => {
           const entry = draft[id] ?? {}
           const sizes = view.resolutions[id] ?? []
+          // Only the styles the server takes for this engine (an engine it names none for: Precise, which every engine runs).
+          const styles = view.styles[id] ?? ["precise"]
+          // Economy and Full only where the server lists a size with both ways for this engine (`quality`); elsewhere
+          // every size is made one way and a saved choice is never applied (shown as unavailable, kept on save).
+          const qualities: readonly (typeof QUALITIES)[number][] = view.quality[id]?.length ? QUALITIES : []
           const update = (patch: NonNullable<VideoRemakeDefaults[typeof id]>) => {
             setDraft((current) => ({ ...current, [id]: { ...current[id], ...patch } }))
           }
           return (
             <fieldset key={id} className="grid min-w-0 gap-2 rounded-md border p-3 text-sm">
               <legend className="px-1 font-medium">{name}</legend>
+              <EngineRunsNote engine={id} name={name} />
               <label className="flex items-center justify-between gap-3">
                 Style
-                <select className="rounded border bg-background p-1" value={entry.style} onChange={(event) => update({ style: event.target.value === "motion" ? "motion" : "precise" })}>
-                  <option value="precise">Precise</option>
-                  <option value="motion">Flex</option>
+                <select className="rounded border bg-background p-1" value={entry.style} onChange={(event) => update({ style: styles.find((style) => style === event.target.value) ?? "precise" })}>
+                  {styles.map((style) => <option key={style} value={style}>{STYLE_LABELS[style]}</option>)}
                 </select>
               </label>
               <label className="flex items-center justify-between gap-3">
                 Quality
-                <select className="rounded border bg-background p-1" value={entry.quality ?? ""} onChange={(event) => update({ quality: event.target.value === "full" ? "full" : event.target.value === "economy" ? "economy" : undefined })}>
+                <select className="rounded border bg-background p-1" value={entry.quality ?? ""} onChange={(event) => update({ quality: qualities.find((quality) => quality === event.target.value) })}>
                   <option value="">Automatic</option>
-                  <option value="economy">Economy</option>
-                  <option value="full">Full</option>
+                  {entry.quality && !qualities.includes(entry.quality) && <option value={entry.quality} disabled>{QUALITY_LABELS[entry.quality]} (unavailable)</option>}
+                  {qualities.map((quality) => <option key={quality} value={quality}>{QUALITY_LABELS[quality]}</option>)}
                 </select>
               </label>
               <label className="flex items-center justify-between gap-3">
@@ -63,5 +73,6 @@ export function useDefaultsSection(held: boolean) {
       {mutation.error && <p role="alert" className="text-xs text-destructive">{mutation.error.message}</p>}
     </section>
   )
-  return { binding, changed, pending: mutation.isPending, save: () => mutation.mutateAsync(draft), node }
+  // Saved in its stored form (DEFAULTS_SPEC: no engine left at its base), as a set saves it.
+  return { binding, changed, pending: mutation.isPending, save: () => binding.save(binding.draft), node }
 }

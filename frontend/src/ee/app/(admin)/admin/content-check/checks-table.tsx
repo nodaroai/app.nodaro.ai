@@ -112,7 +112,7 @@ function CheckRow({
               Open
             </JobPageLink>
           ) : NONE}
-          {row.hook === "result" && row.decision === "blocked" && row.heldState === "held" && (row.heldCount ?? 0) > 0 && <HeldFilesButton checkId={row.id} />}
+          {row.hook === "result" && row.decision === "blocked" && row.heldState === "held" && (row.heldCount ?? 0) > 0 && <HeldFilesButton checkId={row.id} flaggedAtSec={row.flaggedAtSec} />}
         </span>
       </td>
       {showCharge && <td className={CELL}>{chargeText(row.chargeKept)}</td>}

@@ -70,9 +70,12 @@ if (edition === "cloud") {
   // public pages name what production serves: Nodaro Prism and Nodaro Pulse 720p / 1080p / 4K, their Flash
   // choices 720p / 1080p (lib/mcp/video-remake-sizes.ts). Declared as sizes the engine makes, so the
   // capture reads no admin setting (it has no database); the engine's other declarations stay absent.
+  // Its engines as production's package declares them: the tool texts name only the engines offered
+  // (lib/cast-swap-engines.ts), and an engine the package does not declare is not.
   const remakeSizes = (sizes: readonly string[]) => sizes.map((size) => ({ size }))
   setPluginSupports({
     castSwap: {
+      engines: ["nodaro-prism", "nodaro-pulse", "seedance-2-5", "kling-4"],
       deliveredResolution: true,
       deliveredResolutions: {
         "nodaro-prism": remakeSizes(["720p", "1080p", "4k"]),
