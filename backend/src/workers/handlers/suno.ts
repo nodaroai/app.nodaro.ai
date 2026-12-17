@@ -2,7 +2,7 @@ import { DEFAULT_SUNO_MODEL, SUNO_MASHUP_LYRICS_MAX, SUNO_TITLE_MAX } from "@nod
 import { storedVideoFields, storeVideoResult } from "../../lib/video-result-store.js"
 import { variantJobId } from "@nodaro/shared/workflow"
 import { midiVocalRefusal } from "../../lib/suno-midi.js"
-import { sunoMaxCostUsd } from "../../providers/kie/suno-max.js"
+import { sunoMaxCostUsd, sunoRequestCostUsd } from "../../providers/kie/suno-max.js"
 import { sunoMashupCreditId, sunoMaxCreditId } from "@nodaro/shared/credits"
 import type { Job } from "bullmq"
 import { uploadToR2 } from "../../lib/storage.js"
@@ -151,7 +151,7 @@ async function finalizeSunoJob(
   const outputData = runFacts ? { ...tracksOutput, ...runFacts } : tracksOutput
   await setJobProgress(job, ctx.jobId, 100)
   if (!await shouldSaveJobResult(ctx.jobId)) return
-  const cost = providerCostUsd ?? sunoMaxCostUsd(job.name, job.data?.maxMode)
+  const cost = providerCostUsd ?? sunoRequestCostUsd(job.name, job.data?.maxMode, job.data?.model)
   if (!await markJobCompleted(ctx.jobId, {
     output_data: outputData,
     provider,
