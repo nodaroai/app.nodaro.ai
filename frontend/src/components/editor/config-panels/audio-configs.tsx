@@ -536,7 +536,7 @@ function SunoMaxSwitch({ data, customMode, onChange }: {
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-sm font-medium">Max Mode</label>
+        <label htmlFor={id} className="text-sm font-medium">{t("audiocfg.maxMode")}</label>
         <Switch id={id} checked={data.maxMode === true} disabled={blocked && !data.maxMode} onCheckedChange={onChange} aria-describedby={id + "-hint"} />
       </div>
       <p id={id + "-hint"} className="text-xs text-muted-foreground">

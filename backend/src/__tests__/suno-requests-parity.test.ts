@@ -77,6 +77,7 @@ vi.mock("@/providers/kie/suno-client.js", async (importOriginal) => {
   return {
     ...orig,
     sunoGenerate: call("sunoGenerate"),
+    sunoReplaceSection: call("sunoReplaceSection"),
     sunoCover: call("sunoCover"),
     sunoExtend: call("sunoExtend"),
     sunoAddInstrumental: call("sunoAddInstrumental"),
@@ -269,6 +270,40 @@ describe.each(["V6_1", "V6_1_WILD"])("Suno %s", (version) => {
 })
 
 describe("Suno Max Mode", () => {
+  it.each([undefined, "V6_1"])("Replace Section preserves model %s and reserves its own Max price", async (model) => {
+    const data = {
+      taskId: "src", audioId: "song", infillStartS: 10, infillEndS: 25,
+      prompt: "bridge", title: "Song", tags: "rock", fullLyrics: "lyrics", maxMode: true,
+      ...(model ? { model } : {}),
+    }
+    vi.mocked(reserveCreditsForJob).mockClear()
+    const res = await app.inject({ method: "POST", url: "/v1/suno/replace-section", payload: { userId: USER, ...data } })
+    expect(res.statusCode).toBe(200)
+    const id = "suno-replace-section:max"
+    expect(h.guards.at(-1)?.check).toBe(id)
+    expect(vi.mocked(reserveCreditsForJob).mock.calls.at(-1)?.[3]).toBe(id)
+    expect(charged(id)).toBe(37)
+    const node = { id: "section", type: "suno-replace-section", data } as SimpleNode
+    const built = buildPayload(node, "job-1", {} as ResolvedInputs, "usage-1", { nodes: [node], edges: [], nodeStates: {} } as never)
+    expect(built.modelIdentifier).toBe(id)
+    for (const payload of [built.payload, vi.mocked(videoQueue.add).mock.calls.at(-1)?.[1]]) {
+      const client = await clientCallOf("suno-replace-section", payload as Json)
+      expect(client.egressId).toBe(id)
+      expect((client.params as Json).model).toBe(model)
+      expect((client.params as Json).maxMode).toBe(true)
+    }
+  })
+
+  it("records the provider cost for each Max operation only when enabled", async () => {
+    const { sunoMaxCostUsd } = await import("../providers/kie/suno-max.js")
+    for (const op of Object.keys(SUNO_CASE_INPUTS)) {
+      expect(sunoMaxCostUsd(op, true)).toBe(0.12)
+      expect(sunoMaxCostUsd(op, false)).toBeUndefined()
+    }
+    expect(sunoMaxCostUsd("suno-replace-section", true)).toBe(0.05)
+    expect(sunoMaxCostUsd("suno-speech", true)).toBeUndefined()
+  })
+
   it.each(Object.keys(SUNO_CASE_INPUTS))("%s uses one Max price from guard through provider", async (op) => {
     const c = { op, version: "V6_1" }
     const options = op === "suno-generate" ? { customMode: true, maxMode: true, style: "Jazz", title: "Sea" } : { maxMode: true }
