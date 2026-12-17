@@ -976,7 +976,7 @@ export async function sunoRoutes(app: FastifyInstance) {
   app.post(
     "/v1/suno/replace-section",
     {
-      preHandler: creditGuard((req) => guardSunoCreditType(req.body, "suno-replace-section")),
+      preHandler: creditGuard((req) => guardSunoCreditType(req.body, "suno-replace-section"), { runModel: jobRunModel("suno-replace-section") }),
     },
     async (req, reply) => {
       const parsed = sunoReplaceSectionBody.safeParse(req.body)

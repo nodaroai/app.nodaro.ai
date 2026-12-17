@@ -177,7 +177,6 @@ const RUN_MODEL_EXEMPT: Readonly<Record<string, string>> = {
   "POST /v1/suno/lyrics": OUTSIDE_CATALOG,
   "POST /v1/suno/separate": OUTSIDE_CATALOG,
   "POST /v1/suno/music-video": OUTSIDE_CATALOG,
-  "POST /v1/suno/replace-section": OUTSIDE_CATALOG,
   "POST /v1/suno/style-boost": OUTSIDE_CATALOG,
   "POST /v1/suno/convert-wav": OUTSIDE_CATALOG,
   "POST /v1/suno/voice/generate": OUTSIDE_CATALOG,
@@ -729,6 +728,7 @@ describe("every option a credit-guarded route accepts runs a model a restriction
     expect([...lipSync.gateable]).toEqual(expect.arrayContaining(["latentsync", "heygen-lipsync-precision", "lipsync-2-pro", "kling-avatar"]))
     expect(lipSync.outside.size).toBe(0)
     // Suno V4_5PLUS, V4_5ALL and V4_5 on every Suno route that runs a version (decided 2026-11-12).
+    expect([...byName("POST /v1/suno/replace-section")!.gateable]).toEqual(expect.arrayContaining(["suno-v6", "suno-v6_1"]))
     for (const op of ["generate", "cover", "extend", "mashup", "upload-extend"]) {
       const suno = byName(`POST /v1/suno/${op}`)!
       expect([...suno.gateable], op).toEqual(expect.arrayContaining(["suno-v4_5plus", "suno-v4_5all", "suno-v4_5", "suno-v6", "suno"]))
