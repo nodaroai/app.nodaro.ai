@@ -1,3 +1,4 @@
+import { kling45NeedsRoute } from "../../lib/kling45-inputs.js"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import { applyServiceMarkup } from "./service-margin.js"
 /**
@@ -320,6 +321,13 @@ export function refuseHiddenChoice(args: {
   throw hiddenChoiceRefusal(args.priceId, choice)
 }
 
+/** A fixed-price request goes through the platform decision after its regular hold.
+ * Unsupported requests must never become ordinary generations on the default path. */
+function offersPreviewAtPlatformPrice(): boolean {
+  const service = getPluginServices().alternateRoutes
+  return service?.platformRouteDrafts === true && service.platformRouteWanted?.("kling-4-5-preview") === true
+}
+
 /**
  * The routed hold for job `jobId`, priced on `priceId`, or null for "hold as
  * always". Throws `RouteCannotTakeRequestError` when the selected route cannot
@@ -347,7 +355,7 @@ export async function admitRoutedVideo(args: {
   const choices = await routeChoicesNow()
   const mayHide = choices.mayHide(parsed.model)
   // The shipped state: nothing routed, nothing hidden, nothing read.
-  if (!anyModelRouted(policy) && !mayHide) return null
+  if (!anyModelRouted(policy) && !mayHide && parsed.model !== "kling-4-5-preview") return null
 
   // trash-read: a job being admitted right now.
   const { data, error } = await supabase.from("jobs").select("job_type, parent_job_id, input_data").eq("id", args.jobId).maybeSingle()
@@ -365,7 +373,11 @@ export async function admitRoutedVideo(args: {
   if (!routeTakesRequestTaskType({ jobType, model: parsed.model, input: row.input_data ?? {} }, switches)) return null
   const taskType = routedRequestTaskType({ jobType, model: parsed.model, input: row.input_data ?? {} })
   if (mayHide) refuseHiddenChoice({ jobId: args.jobId, priceId: args.priceId, parsed, jobType: jobType as AlternateRouteJobType, parent, service, input: row.input_data ?? {}, choices })
-  if (videoRouteChoiceFor(policy, parsed.model, service, taskType, switches) !== "alternate") return null
+  const requiresRoute = parsed.model === "kling-4-5-preview" && kling45NeedsRoute(row.input_data ?? {})
+  if (videoRouteChoiceFor(policy, parsed.model, service, taskType, switches) !== "alternate") {
+    if (requiresRoute && !offersPreviewAtPlatformPrice()) throw new RouteCannotTakeRequestError(args.priceId, "unavailable", "draft-or-silent")
+    return null
+  }
 
   // Never a decision already on the row: whatever is there (a replay's, or a
   // value that reached the input some other way) is replaced by this one,
@@ -383,7 +395,7 @@ export async function admitRoutedVideo(args: {
     // exclusively (lib/route-choices.ts): the default provider runs it, held and charged as an
     // unrouted request (no decision stored). A route that is gone or cannot take the model keeps
     // the refusal and its alert below.
-    if (routeDeclinedRequest(consult) && choices.fallsBackToDefault(parsed.model)) {
+    if (!requiresRoute && routeDeclinedRequest(consult) && choices.fallsBackToDefault(parsed.model)) {
       console.warn(`[video-route] job ${args.jobId}: ${parsed.model} is routed for ${service}; the route declined the request (${why}) and falls back: the default provider runs it`)
       await recordOutcome(args.jobId, input, { route: "default", why: `declined-fallback:${why}`, model: parsed.model, service, env: getRuntimeEnv(), at: new Date().toISOString() })
       return null
@@ -627,7 +639,7 @@ export async function quoteRoutedVideo(args: {
   // A choice the model is not offered right now is refused, as its admission refuses it.
   const choices = await routeChoicesNow()
   const mayHide = choices.mayHide(parsed.model)
-  if (!anyModelRouted(settings.video_route_policy) && !mayHide) return null
+  if (!anyModelRouted(settings.video_route_policy) && !mayHide && parsed.model !== "kling-4-5-preview") return null
   // The service exactly as admission names it for this request: a request on its own has no parent
   // job, and its job type is the one its run route stores (`ROUTED_QUOTE_JOB_TYPES`, node-quote.ts).
   const parent = args.parentJobId ? await readParent(args.parentJobId) : null
@@ -637,13 +649,17 @@ export async function quoteRoutedVideo(args: {
   if (!routeTakesRequestTaskType({ jobType: args.jobType, model: parsed.model, input: args.input }, switches)) return null
   const taskType = routedRequestTaskType({ jobType: args.jobType, model: parsed.model, input: args.input })
   if (mayHide) refuseHiddenChoice({ jobId: "quote", priceId: args.priceId, parsed, jobType: args.jobType, parent, service, input: args.input, choices })
-  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, service, taskType, switches) !== "alternate") return null
+  const requiresRoute = parsed.model === "kling-4-5-preview" && kling45NeedsRoute(args.input)
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, service, taskType, switches) !== "alternate") {
+    if (requiresRoute && !offersPreviewAtPlatformPrice()) throw new RouteCannotTakeRequestError(args.priceId, "unavailable", "draft-or-silent")
+    return null
+  }
   const consult = await consultRoute({
     jobId: "quote", jobType: args.jobType, parent, service, input: args.input, priceId: args.priceId, parsed, settings, view: currentRouteView(modelOfPriceId), switches,
   })
   if (consult.decision.route !== "alternate" || !consult.quote) {
     // Declined by a route that falls back to the default provider: quoted at the default price, as its admission holds it.
-    if (routeDeclinedRequest(consult) && choices.fallsBackToDefault(parsed.model)) return null
+    if (!requiresRoute && routeDeclinedRequest(consult) && choices.fallsBackToDefault(parsed.model)) return null
     throw routedConsultRefusal(args.priceId, consult)
   }
   return consult.quote.chargedCredits
@@ -679,6 +695,7 @@ export async function admitRoutedVideoAnywhere(args: {
     // Only a draft the route made is the route's to finalize.
     if (!alternateRouteTaskRefOf(str(args.payload?.kieTaskId) ?? str(args.payload?.taskId))) return null
   } else if (
+    !(parsed.model === "kling-4-5-preview" && kling45NeedsRoute(args.payload ?? {})) &&
     !anyModelRouted((await getVideoRouteSettings(args.priceId)).video_route_policy) &&
     // A model that may have choices hidden (lib/route-choices.ts, this environment's published copy):
     // the API's admission judges the request, so a hidden choice is refused before the node's hold.

@@ -992,7 +992,7 @@ export function getModelIdentifier(
   // bucket — the most a run can hold, so the estimate never quotes below the
   // run (the server estimate's rule). The run measures the audio itself.
   if (nodeType === "lip-sync") {
-    const rate = lipSyncAudioRateOf(provider)
+    const rate = lipSyncAudioRateOf(provider, data.resolution)
     if (rate) return rate.rateId
     if (isPerSecondLipSyncProvider(provider)) {
       return buildLipSyncCreditId(provider, lipSyncQuotedAudioSec(node, nodes ?? [], edges ?? [], reruns))

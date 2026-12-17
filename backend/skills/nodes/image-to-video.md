@@ -1,7 +1,7 @@
 ---
 node_type: image-to-video
-generated_at: 2026-12-13T19:05:59.168Z
-generated_from: 5c996a332d
+generated_at: 2026-12-17T15:22:50.375Z
+generated_from: efaa10fb15
 ---
 
 # image-to-video
@@ -33,7 +33,7 @@ generated_from: 5c996a332d
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`
 - `activeResultIndex?: number`
-- `aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto"`
+- `aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto" | "auto"`
 - `fps?: number`
 - `multiShot?: boolean`
 - `draft?: boolean`

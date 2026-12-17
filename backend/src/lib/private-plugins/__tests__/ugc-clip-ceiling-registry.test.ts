@@ -17,7 +17,7 @@ const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?
 const VIDEO = Object.keys(MODEL_CATALOG)
   .filter((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) > 0)
   .sort((a, b) => longestOf(b) - longestOf(a))
-/** A video model whose longest clip is 30 s (the catalog's longest is 45 s, HappyWan's), and one shorter still. */
+/** A video model whose longest clip is 30 s (the catalog's longest is 60 s, PixVerse V7's), and one shorter still. */
 const SHORT_ID = VIDEO.find((id) => longestOf(id) === 30)!
 const SHORTER_ID = VIDEO.find((id) => longestOf(id) < longestOf(SHORT_ID))!
 const NOT_VIDEO_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind !== "video")!
@@ -28,14 +28,14 @@ afterEach(() => {
 })
 
 describe("adoptUgcClipModels", () => {
-  it("the catalog has the models these cases need: a 30 s model, beside a 45 s one", () => {
+  it("the catalog has the models these cases need: a 30 s model, beside a 60 s one", () => {
     expect(SHORT_ID).toBeDefined()
-    expect(longestCatalogVideoSec()).toBe(45)
+    expect(longestCatalogVideoSec()).toBe(60)
     expect(SHORTER_ID).toBeDefined()
     expect(NOT_VIDEO_ID).toBeDefined()
   })
 
-  it("registers the longest clip of the models named (30 s), not the catalog's longest (45 s)", () => {
+  it("registers the longest clip of the models named (30 s), not the catalog's longest (60 s)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     expect(adoptUgcClipModels({ clipModels: () => [SHORTER_ID, SHORT_ID] })).toBe(30)
     expect(registeredUgcClipCeilingSec()).toBe(30)

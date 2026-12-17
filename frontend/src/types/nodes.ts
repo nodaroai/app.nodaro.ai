@@ -2152,7 +2152,7 @@ export type ImageToVideoData = PromptAffixFields & {
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
   activeResultIndex?: number
-  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto"
+  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "Auto" | "auto"
   /** Frame rate, for a model with a frame-rate setting (catalog `frameRates`,
    *  LTX 2.5: 24, 25, 48 or 50; unset = its default, 24). Ignored by every
    *  other model. */
@@ -2354,7 +2354,7 @@ export type TextToVideoData = PromptAffixFields & {
   provider: TextToVideoProvider
   duration: number
   /** Unset reads as the model's own default (`uiAspectRatioFill`, both engines). */
-  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive"
+  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive" | "auto"
   /** Frame rate, for a model with a frame-rate setting (catalog `frameRates`,
    *  LTX 2.5: 24, 25, 48 or 50; unset = its default, 24). Ignored by every
    *  other model. */

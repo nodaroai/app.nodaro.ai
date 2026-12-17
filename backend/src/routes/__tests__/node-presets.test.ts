@@ -605,6 +605,11 @@ describe("node-presets routes", () => {
 describe("app setting presets", () => {
   beforeEach(() => vi.clearAllMocks())
   const config = { schemaVersion: 1, provider: "seedance-2-5", resolution: "480p", segmentSec: "max", renderMethod: "extend", anchorMode: "upfront", citeStyle: "bare", promptTiming: true, textOnly: false, interactive: true, anchorGates: false, musicGates: true, musicSource: "generated" }
+  it("round-trips 2K video settings in portable render presets", async () => {
+    const { portablePresetData } = await import("../../lib/presets/app-presets.js")
+    const data = { ...config, provider: "pixverse-v7", resolution: "2k", renderMethod: "keyframes" }
+    expect(portablePresetData("recast-render", data)).toEqual(data)
+  })
   it("serves complete immutable factory snapshots", async () => {
     const app = buildApp(); await app.register(nodePresetRoutes)
     const res = await app.inject({ method: "GET", url: "/v1/node-presets/factory?nodeType=recast-render" })

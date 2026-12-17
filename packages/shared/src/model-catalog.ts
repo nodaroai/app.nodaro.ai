@@ -3069,6 +3069,41 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "kling-4-hdr:5s:4k", credits: 180, note: "HDR add-on, 5s at 4K" },
     ],
   },
+  "kling-4-5-preview": {
+    id: "kling-4-5-preview",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "Kuaishou",
+    maker: "kuaishou",
+    label: "Kling 4.5 Preview",
+    series: "Kling",
+    description: "Generate 3–45 seconds with sound from text or a start frame, optionally with an end frame. A draft can be finalized once at 1080p where available.",
+    useCases: ["narrative", "high-res"],
+    features: ["audio", "end-frame"],
+    aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "auto"],
+    durations: Array.from({ length: 43 }, (_, i) => i + 3),
+    defaultDuration: 5,
+    resolutions: ["480p", "1080p"],
+    defaultResolution: "1080p",
+    noSeed: true,
+    pricing: [
+      { identifier: "kling-4-5-preview", credits: 450, note: "5s 1080p" },
+      { identifier: "kling-4-5-preview:4s:480p", credits: 90, note: "4s 480p" },
+      { identifier: "kling-4-5-preview:45s:1080p", credits: 3990, note: "45s 1080p" },
+    ],
+  },
+  "kling-4-5-preview-hd": {
+    id: "kling-4-5-preview-hd",
+    kind: "video",
+    modes: ["video-upscale"] as const,
+    family: "Kuaishou",
+    maker: "kuaishou",
+    label: "Kling 4.5 Preview HD (from draft)",
+    series: "Kling",
+    description: "Render your Kling 4.5 Preview draft at 1080p once within seven days.",
+    useCases: ["upscale", "high-res"],
+    pricing: [{ identifier: "kling-4-5-preview-hd", credits: 450, note: "5s 1080p" }],
+  },
   // Kling 4.0 Flash — ONE id over KIE's two Flash endpoints, picked by what is
   // wired (backend kie/kling4.ts): a start frame alone runs on
   // docs.kie.ai/market/kling/v4-flash-keyframe-to-video, where it is the exact
@@ -3979,6 +4014,33 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     ],
   },
   // ── PixVerse ──
+  "pixverse-v7": {
+    id: "pixverse-v7",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "PixVerse",
+    maker: "pixverse",
+    label: "PixVerse V7",
+    noSeed: true,
+    series: "PixVerse",
+    description: "Generate 3–60s from text, an exact first frame or Fusion references. Mention @image1, @video1 and @audio1 followed by a space. Reference video adds its combined duration to the price. Native audio is optional.",
+    useCases: ["motion", "narrative", "long-form"],
+    features: ["audio", "reference-image", "reference-to-video"],
+    aspectRatios: [...VIDEO_RATIOS_PIXVERSE_V6_MAX, "auto"],
+    durations: Array.from({ length: 58 }, (_, i) => i + 3),
+    defaultDuration: 10,
+    resolutions: ["480p", "720p", "1080p", "2k"],
+    defaultResolution: "1080p",
+    unlistedResolutionRendersAs: "1080p",
+    pricing: [
+      { identifier: "pixverse-v7", credits: 710, note: "10s 1080p" },
+      { identifier: "pixverse-v7:3s:480p", credits: 60, note: "3s 480p" },
+      { identifier: "pixverse-v7:10s:720p", credits: 360, note: "10s 720p" },
+      { identifier: "pixverse-v7:10s:1080p", credits: 710, note: "10s 1080p" },
+      { identifier: "pixverse-v7:90s:2k", credits: 12020, note: "60s 2K with 30s of reference video" },
+    ],
+  },
+
   // PixVerse V6 Max — ONE id over two KIE endpoints, picked by what is wired
   // (backend kie/pixverse-v6-max.ts): a start frame runs on
   // docs.kie.ai/market/pixverse/v6-max-image-to-video, where it is the exact
@@ -4682,6 +4744,23 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "omnihuman-1-5:15s", credits: 1020 },
       { identifier: "omnihuman-1-5:30s", credits: 2030 },
       { identifier: "omnihuman-1-5:60s", credits: 4050 },
+    ],
+  },
+  "longcat-avatar-1-6": {
+    id: "longcat-avatar-1-6",
+    kind: "video",
+    modes: ["lip-sync"] as const,
+    family: "LongCat",
+    maker: "meituan",
+    label: "LongCat Avatar 1.6",
+    series: "LongCat",
+    description: "Animate a portrait or illustrated character to speech or singing for 1–180 seconds. Optional motion and camera direction, repeatable seed and 25 fps output. Price shown for one second at 480p. Default resolution is 720p.",
+    useCases: ["lip-sync", "talking-head", "singing"],
+    resolutions: ["480p", "720p"],
+    defaultResolution: "720p",
+    pricing: [
+      { identifier: "longcat-avatar-1-6:480p:per-second", credits: 15, note: "480p per second of audio, measured to 0.01 s" },
+      { identifier: "longcat-avatar-1-6:720p:per-second", credits: 30, note: "720p per second of audio, measured to 0.01 s" },
     ],
   },
   // A different model from 1.5, offered beside it (decided 2026-11-11): one
@@ -7075,7 +7154,8 @@ export function normalizeVideoRequestParams(
   // to the credit identifier and the provider wire. Handing back the caller's
   // `1080` or `[]` verbatim would break that promise at exactly the sites that
   // must agree on one value.
-  const aspect = readOptionToken(input.aspectRatio)
+  const rawAspect = readOptionToken(input.aspectRatio)
+  const aspect = modelId === "kling-4-5-preview" && /^(auto|adaptive)$/i.test(rawAspect ?? "") ? "auto" : rawAspect
   const requestedRes = readOptionToken(input.resolution)
   // Seedance Draft renders at 480p only (the provider rejects anything else),
   // so a draft is PRICED and SENT at 480p whatever resolution came with it — an
@@ -7088,7 +7168,7 @@ export function normalizeVideoRequestParams(
   if (draft && requestedRes !== undefined && requestedRes.toLowerCase() !== SEEDANCE_DRAFT_RESOLUTION) {
     out.adjustments.push({
       field: "resolution", from: requestedRes, to: SEEDANCE_DRAFT_RESOLUTION,
-      reason: `A Seedance draft renders at ${SEEDANCE_DRAFT_RESOLUTION} only — using "${SEEDANCE_DRAFT_RESOLUTION}" instead of "${requestedRes}". Finalize the draft to get the same take at 1080p.`,
+      reason: `A draft renders at ${SEEDANCE_DRAFT_RESOLUTION} only — using "${SEEDANCE_DRAFT_RESOLUTION}" instead of "${requestedRes}". Finalize the draft to get the same take at 1080p.`,
     })
   }
   if (!m) return out

@@ -2,6 +2,16 @@ import { describe, it, expect } from "vitest"
 import { buildLipSyncInput } from "../video.js"
 import { KIE_LIP_SYNC_MODELS } from "../models.js"
 
+it("sends only LongCat fields with safety enabled and no invented direction", () => {
+  const model = KIE_LIP_SYNC_MODELS["longcat-avatar-1-6"]!
+  expect(model.model).toBe("longcat/avatar-1-6")
+  const common = { imageUrl: "i", audioUrl: "a" }
+  const input = { image_url: "i", audio_url: "a", nsfw_checker: true }
+  expect(buildLipSyncInput(model, common)).toEqual({ ...input, resolution: "720p" })
+  expect(buildLipSyncInput(model, { ...common, resolution: "480p", prompt: "Smile", options: { seed: 0, fastMode: true } }))
+    .toEqual({ ...input, resolution: "480p", prompt: "Smile", seed: 0 })
+})
+
 // OmniHuman 1.5 has distinct KIE param names vs the other avatars:
 // output_resolution ("720"|"1080") + pe_fast_mode + seed. The generic
 // buildLipSyncInput must map them from config, and must NOT leak those onto

@@ -232,3 +232,22 @@ describe("PixVerse V6 Max — provider cost", () => {
     expect(await at("1080p", 15, true, true)).toBeCloseTo(22.4 * 0.005 * 15, 6)
   })
 })
+
+describe("PixVerse V7 dispatch through the shared video adapter", () => {
+  it("sends the V7 text body and dimensions", async () => {
+    await provider.textToVideo("a neon city", "pixverse-v7", 60, "21:9", { resolution: "2k", sound: false })
+    expect(capturedModel()).toBe("pixverse-v7/text-to-video")
+    expect(capturedDimensions()).toMatchObject({ duration: 60, resolution: "2k", audio: false })
+  })
+  it("sends an exact first frame alone", async () => {
+    await provider.imageToVideo(START, "p", "pixverse-v7", 4, undefined, { resolution: "480p" })
+    expect(capturedModel()).toBe("pixverse-v7/image-to-video")
+    expect(captured().image_urls).toEqual([START])
+  })
+  it("switches to Fusion and keeps the video and frame", async () => {
+    await provider.imageToVideo(START, "@video1 pans", "pixverse-v7", 4, undefined, { referenceVideoUrls: ["https://x/v.mp4"] })
+    expect(capturedModel()).toBe("pixverse-v7/reference-to-video")
+    expect(captured().image_references).toEqual([{ image_url: START, ref_name: "image1" }])
+    expect(captured().video_references).toEqual([{ video_url: "https://x/v.mp4", ref_name: "video1" }])
+  })
+})

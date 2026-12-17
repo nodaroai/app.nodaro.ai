@@ -96,6 +96,7 @@ export function wan3RequestRoutedBody(modelKey: string, body: Body): Record<stri
  * gate the body it sends).
  */
 export function defaultSendGateBody(modelKey: string, taskModel: string, body: Body): Readonly<Record<string, unknown>> {
+  if (modelKey === "pixverse-v7") return pixverseV7RoutedBody(body)
   if (speaksWan3Request(modelKey)) return wan3RequestRoutedBody(modelKey, body)
   if (isKling4RunnerProvider(modelKey)) return kling4RoutedBody(taskModel, body)
   if (isGeminiOmniPerSecondProvider(modelKey)) return geminiOmni12RoutedBody(body)
@@ -167,5 +168,30 @@ export function grokVideo15RoutedBody(body: Body): Record<string, unknown> {
   const start = out.first_frame_url
   if (Array.isArray(body.image_urls) && !(body.image_urls.length === 1 && body.image_urls[0] === start)) out.image_urls = body.image_urls
   if (body.aspect_ratio !== undefined) out.aspect_ratio = followInput(body.aspect_ratio)
+  return out
+}
+
+/** Translate the named media in the prepared request to ordered route references.
+ * The same translation feeds the default send guard and the alternate send. */
+export function pixverseV7RoutedBody(body: Body): Record<string, unknown> {
+  const out = without(body, "quality", "generate_audio_switch", "image_urls", "image_references", "video_references", "audio_references")
+  out.resolution = body.quality
+  out.generate_audio = body.generate_audio_switch
+  if (Array.isArray(body.image_urls) && body.image_urls.length === 1) {
+    out.first_frame_url = body.image_urls[0]
+    out.aspect_ratio = "adaptive"
+  } else if (body.aspect_ratio === "auto") out.aspect_ratio = "adaptive"
+  const tokens = new Map<string, string>()
+  for (const kind of ["image", "video", "audio"] as const) {
+    const refs = body[kind + "_references"]
+    if (!Array.isArray(refs)) continue
+    out["reference_" + kind + "_urls"] = refs.map((ref, i) => {
+      tokens.set(ref.ref_name, "@" + kind + "_" + (i + 1))
+      return ref[kind + "_url"]
+    })
+  }
+  if (typeof body.prompt === "string" && tokens.size) {
+    out.prompt = body.prompt.replace(/@([a-zA-Z][a-zA-Z0-9]*)\b/g, (token, name: string) => tokens.get(name) ?? token)
+  }
   return out
 }

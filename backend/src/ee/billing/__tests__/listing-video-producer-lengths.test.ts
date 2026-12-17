@@ -184,26 +184,26 @@ describe("steps with a length of their own", () => {
 
   // A UGC clip takes a quarter second past its length in place of the slack: no catalog model declares
   // how far its clips run past the length asked (LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, decided 2026-12-09).
-  it("UGC Clip, nothing registered: one clip, at most the longest clip any catalog video model declares (45 s), a quarter second past it, fixed", () => {
-    expect(longestCatalogVideoSec()).toBe(45)
+  it("UGC Clip, nothing registered: one clip, at most the longest clip any catalog video model declares (60 s), a quarter second past it, fixed", () => {
+    expect(longestCatalogVideoSec()).toBe(60)
     const d = chain({ id: "step", type: "ugc-clip", data: {} }, [], combine)
     expect(d.perMinute).toBe(0)
-    expect(d.fixed).toBe(combineCharge([45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
+    expect(d.fixed).toBe(combineCharge([60 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
   })
 
   describe("UGC Clip with the deployment's clip models registered (decided 2026-12-09)", () => {
     const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
-    // A model whose longest clip is 30 s, while the catalog's longest is 45 s (HappyWan's): picked by its length, never named.
+    // A model whose longest clip is 30 s, while the catalog's longest is 60 s (PixVerse V7's): picked by its length, never named.
     const SHORT_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === 30)!
     afterEach(() => clearUgcClipCeiling())
 
-    it("one clip at that model's longest clip (30 s, not the catalog's 45 s), a quarter second past it, fixed", () => {
+    it("one clip at that model's longest clip (30 s, not the catalog's 60 s), a quarter second past it, fixed", () => {
       expect(adoptUgcClipModels({ clipModels: () => [SHORT_ID] })).toBe(30)
-      expect(longestCatalogVideoSec()).toBe(45)
+      expect(longestCatalogVideoSec()).toBe(60)
       const d = chain({ id: "step", type: "ugc-clip", data: {} }, [], combine)
       expect(d.perMinute).toBe(0)
       expect(d.fixed).toBe(combineCharge([30 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
-      expect(d.fixed).toBeLessThan(combineCharge([45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
+      expect(d.fixed).toBeLessThan(combineCharge([60 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
     })
   })
 

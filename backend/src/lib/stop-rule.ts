@@ -20,7 +20,7 @@
  * {@link finishesWhenStopped}, and ONE set of filters keeps every cancel's
  * write to the rows it may still cancel, {@link withUnsentFilters}.
  */
-import { SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
+import { isDraftFinalizeProvider } from "@nodaro/shared/model-catalog"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "./alternate-route-request.js"
 import { isTailRecipeProvider, TAIL_RECIPES } from "./extend-recipe.js"
@@ -50,7 +50,7 @@ export const TIMED_OUT_FINISHING_MESSAGE = "Stopped waiting. This step had alrea
  * 2026-12-09).
  */
 export function followsStartedRunToEnd(model: unknown): boolean {
-  return stopFinishesStartedRun(model) || extendFollowsItsModel(model) || model === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  return stopFinishesStartedRun(model) || extendFollowsItsModel(model) || isDraftFinalizeProvider(model)
 }
 
 /**

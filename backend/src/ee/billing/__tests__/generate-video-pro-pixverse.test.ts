@@ -170,3 +170,9 @@ describe("generate-video-pro × models whose price does not depend on audio: tod
     }
   })
 })
+
+it("uses the nearest supported PixVerse V7 tier for a saved 4k request", async () => {
+  const { gvpRenderResolution } = await import("@nodaro/render-rules")
+  expect(gvpRenderResolution("pixverse-v7", "4k")).toBe("2k")
+  expect(gvpRenderResolution("pixverse-v7", "2K")).toBe("2k")
+})

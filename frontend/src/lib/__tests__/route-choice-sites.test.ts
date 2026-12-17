@@ -76,7 +76,8 @@ describe("every editor site that offers a routable video model's choices reads t
       if (!line.includes("onUpdate({ generateAudio: e.target.checked })")) return
       const id = lines.slice(Math.max(0, i - 3), i).join(" ").match(/id="([^"]+)"/)?.[1] ?? `line ${i + 1}`
       if (NOT_A_GENERATION_LANE.has(id)) return
-      if (!lines[i + 1]?.includes("{...soundSwitch}")) unswitched.push(id)
+      const inline = line.includes("<input ") && line.includes("{...soundSwitch}") && line.includes("/>")
+      if (!inline && !lines[i + 1]?.includes("{...soundSwitch}")) unswitched.push(id)
     })
     expect(unswitched).toEqual([])
   })
@@ -119,7 +120,25 @@ describe("every editor site that offers a routable video model's choices reads t
 
   it("each aspect-ratio grid over a routable model's ratios names the model", () => {
     const text = source("components/editor/config-panels/video-configs.tsx")
-    const grids = elements(text, "AspectRatioSelector").filter((e) => /getAspectRatiosForVideoModel\(|SEEDANCE_2_VIDEO_RATIOS/.test(e))
+    // Kling shares one grid. Check the node type and sound lock at each caller,
+    // then verify that the shared grid forwards that type with the selected model.
+    const start = text.indexOf("function KlingPreviewFields(")
+    const end = text.indexOf("\n}", text.indexOf("  const provider =", start))
+    const shared = text.slice(start, end)
+    expect(shared).toContain('const provider = "kling-4-5-preview"')
+    const sharedGrids = elements(shared, "AspectRatioSelector")
+    expect(sharedGrids).toHaveLength(1)
+    expect(sharedGrids[0]).toContain("routeNode={{ nodeType, data: { ...data, provider } }}")
+    expect(elements(text, "KlingPreviewFields")).toHaveLength(3)
+    for (const [panel, type] of [["ImageToVideo", "image-to-video"], ["TextToVideo", "text-to-video"], ["GenerateVideo", "generate-video"]]) {
+      const body = text.split(`function ${panel}ConfigImpl(`)[1]!.split("\n}")[0]!
+      expect(body).toContain(`const soundSwitch = routeSoundSwitch({ nodeType: "${type}"`)
+      const calls = elements(body, "KlingPreviewFields")
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toContain(`nodeType="${type}"`)
+      expect(calls[0]).toContain("soundSwitch")
+    }
+    const grids = elements(text.slice(0, start) + text.slice(end), "AspectRatioSelector").filter((e) => /getAspectRatiosForVideoModel\(|SEEDANCE_2_VIDEO_RATIOS/.test(e))
     expect(grids.length).toBeGreaterThan(5)
     expect(grids.filter((e) => !/\brouteNode=\{\{ nodeType: "/.test(e))).toEqual([])
     // The app runner's fields: a generation node's grid names its node; Generate Video Pro's

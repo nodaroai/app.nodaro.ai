@@ -33,6 +33,14 @@ describe("_credit-hint — derived credit figures", () => {
     expect(lipSyncPriceSuffix("wav2lip")).toBe(` (${statedPrices().credits("wav2lip")} cr)`)
   })
 
+  it("shows LongCat's one-second charges in resolution order and its duration precision", () => {
+    const prices = statedPrices()
+    const low = prices.credits("longcat-avatar-1-6:480p:per-second", 1)
+    const high = prices.credits("longcat-avatar-1-6:720p:per-second", 1)
+    expect(lipSyncPriceSuffix("longcat-avatar-1-6")).toBe(` (1 s at 480p/720p: ${low}/${high} cr, billed by 0.01 s)`)
+    expect(prices.credits("longcat-avatar-1-6:480p:per-second", 10.04)).toBe(167)
+  })
+
   it("prices Voice Changer per started 10 seconds of its audio, at the charged price of one unit of its rate", () => {
     const unit = statedPrices().credits("elevenlabs-voice-changer:per-10s", 1)!
     expect(unit).toBeGreaterThan(0)

@@ -68,6 +68,7 @@ let fetched: {
   /** Modes of an offered model this install cannot run (`models.deniedModes`), as `<model id>:<mode>`. */
   modelModes: ReadonlySet<string>
   /** Per model, the values of each setting it is not offered right now (`models.hiddenChoices`, backend lib/route-choices.ts). */
+  klingPreview?: { draft?: boolean; silent?: boolean }
   hiddenChoices: ReadonlyMap<string, RouteHiddenChoices>
   /** Per model, the task types the alternate route is switched on to take here (`models.routeTaskTypes`, backend lib/video-route-task-type-switches.ts). */
   routeTaskTypes: ReadonlyMap<string, ReadonlySet<string>>
@@ -195,7 +196,7 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
     }
     const json = (await res.json()) as {
       nodes?: { denied?: unknown; hiddenFromUsers?: unknown }
-      models?: { denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; routeTaskTypes?: unknown; ugcClipCeilingSec?: unknown }
+      models?: { klingPreview?: { draft?: boolean; silent?: boolean }; denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown; routeTaskTypes?: unknown; ugcClipCeilingSec?: unknown }
       webScrapeSources?: { denied?: unknown; hiddenFromUsers?: unknown }
       worlds?: unknown
     }
@@ -214,6 +215,7 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
       // A server that predates the field runs every mode as far as we know.
       modelModes: toSet(json.models?.deniedModes),
       // A server that predates the field (or hides nothing) offers every choice.
+      klingPreview: json.models?.klingPreview,
       hiddenChoices: answerHiddenChoices(json.models?.hiddenChoices),
       // A server that predates the field (or switches nothing on): every switch off.
       routeTaskTypes: answerRouteTaskTypes(json.models?.routeTaskTypes),
@@ -306,6 +308,7 @@ export function __resetSurfaceAvailabilityForTests(
     /** `models.deniedModes`; defaults to none. */
     modelModes?: string[]
     /** `models.hiddenChoices`; defaults to none. */
+    klingPreview?: { draft?: boolean; silent?: boolean }
     hiddenChoices?: Record<string, RouteHiddenChoices>
     /** `models.routeTaskTypes`; defaults to none. */
     routeTaskTypes?: Record<string, string[]>
@@ -322,6 +325,7 @@ export function __resetSurfaceAvailabilityForTests(
         models: new Set(next.models),
         modelsRestricted: next.modelsRestricted ?? false,
         modelModes: new Set(next.modelModes ?? []),
+        klingPreview: next.klingPreview,
         hiddenChoices: answerHiddenChoices(next.hiddenChoices ?? {}),
         routeTaskTypes: answerRouteTaskTypes(next.routeTaskTypes ?? {}),
         ugcClipCeilingSec: answerCeilingSec(next.ugcClipCeilingSec),
@@ -511,6 +515,10 @@ export function servedUgcClipCeilingSec(): number | undefined {
  * makes a hidden choice, never changes it). Readers that draw subscribe with
  * `useSurfaceAvailability()`.
  */
+export function klingPreviewOffered(control: "draft" | "silent"): boolean {
+  return fetched?.klingPreview?.[control] === true
+}
+
 export function routeHiddenChoicesOf(model: string | null | undefined): RouteHiddenChoices | null {
   if (!model || !fetched) return null
   return fetched.hiddenChoices.get(model) ?? null

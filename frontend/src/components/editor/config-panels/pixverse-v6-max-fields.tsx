@@ -111,8 +111,9 @@ export function PixverseV6MaxFields({
           onChange={(e) => onUpdate({ sound: e.target.checked })}
           className="rounded border-muted-foreground/40"
         />
-        <label htmlFor={`${idPrefix}-pixverseAudio`} className="text-xs">{t("vidcfg.generateAudioPricing")}</label>
+        <label htmlFor={`${idPrefix}-pixverseAudio`} className="text-xs">{provider === "pixverse-v7" ? t("vidcfg.generateAudio") : t("vidcfg.generateAudioPricing")}</label>
       </div>
+      {provider === "pixverse-v7" ? <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.pixverseV7Note")}</p> : <>
       <div>
         <Label className="text-xs">{t("field.seedOptional")}</Label>
         <Input
@@ -126,6 +127,7 @@ export function PixverseV6MaxFields({
         <p className="text-[11px] text-muted-foreground mt-1">{t("vidcfg.sameSeedSimilar")}</p>
       </div>
       <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.pixverseV6MaxNote")}</p>
+      </>}
     </>
   )
 }

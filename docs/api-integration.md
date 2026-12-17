@@ -3734,6 +3734,16 @@ so a value the model doesn't support is ignored, never a 400:
   or HDR task the provider cannot deliver fails and is refunded; it never
   falls back to 1080p SDR. Every other model ignores `dynamicRange` (it is not
   sent and not billed). Kling 4.0 Flash has no 4K and no HDR.
+- **`kling-4-5-preview`** accepts 3–45 whole seconds (default 5), 480p or 1080p (default). Use `/v1/text-to-video` with a prompt and optional `aspectRatio` including `auto`, or `/v1/generate-video` with `imageUrl`, optional `endFrameUrl` and optional prompt. A supported route can accept `draft: true` (480p) or `generateAudio: false` (draft or 1080p) with a prompt, fixed ratio and 4–45 seconds. Finalize once within seven days via `/v1/video-upscale` with `provider: "kling-4-5-preview-hd"` and the original `sourceJobId` or `taskId`.
+
+  To make a silent draft where supported, send this body to `POST /v1/text-to-video`.
+
+  ```json
+  {"provider":"kling-4-5-preview","prompt":"A lighthouse beam sweeps the bay","duration":5,"resolution":"480p","aspectRatio":"16:9","draft":true,"generateAudio":false}
+  ```
+
+  After the draft completes, send `{"provider":"kling-4-5-preview-hd","sourceJobId":"<draft job id>"}` to `POST /v1/video-upscale`. A regular 480p run cannot be finalized.
+
 - **`kling-4-flash`** (Kling 4.0 Flash) is one id over two provider
   endpoints, picked by what is sent: an `imageUrl` with no
   `referenceImageUrls`, no `referenceVideoUrls` and no `characterReferences`
@@ -3760,6 +3770,24 @@ so a value the model doesn't support is ignored, never a 400:
   **output + max(output, total reference-video seconds)** at its `-ref` rate.
   Unlike the other Kling models it runs on free credits, as a 3 or 4 second
   clip.
+- **`pixverse-v7`** takes a prompt on `POST /v1/text-to-video` or an `imageUrl` on
+  `POST /v1/generate-video` for an exact first frame. Use 3–60 whole seconds and
+  `480p`, `720p`, `1080p` or `2k`. Adding reference arrays selects [Fusion](nodes/ai-video/generate-video.md#pixverse-v7).
+  Include a prompt (up to 20,000 characters) and at least one image or video.
+  An `imageUrl` then follows the reference images and no longer fixes the first frame.
+  The server adds measured reference video time to billed duration.
+  For example, send this JSON to `POST /v1/text-to-video` with your own media URLs.
+
+  ```json
+  {
+    "provider": "pixverse-v7",
+    "prompt": "@hero:image1 follows the camera move in @video1 to the beat of @audio1 .",
+    "referenceImageUrls": ["https://cdn.example.com/hero.png"],
+    "referenceVideoUrls": ["https://cdn.example.com/move.mp4"],
+    "referenceAudioUrls": ["https://cdn.example.com/beat.wav"],
+    "aspectRatio": "16:9", "duration": 4, "resolution": "480p", "sound": true
+  }
+  ```
 - **`pixverse-v6-max`** (PixVerse V6 Max) is one id over two provider
   endpoints: `POST /v1/generate-video` with an `imageUrl` runs image-to-video,
   where the image is the **exact first frame** and the clip takes its shape
@@ -6429,7 +6457,9 @@ Transparent enlarges the clip by the largest factor that fits it inside the reso
 
 ### Seedance 2.5 HD finalize estimates
 
-`POST /v1/credits/seedance-hd-estimate` returns the credits to finalize a Seedance 2.5 draft at 1080p (Video Upscale with `provider: "seedance-2-5-hd"`). It reads prices without creating a job or reserving credits. Cloud only; requires authentication.
+`POST /v1/credits/seedance-hd-estimate` returns the credits to finalize a Seedance 2.5 or Kling 4.5 Preview draft at 1080p. It reads prices without creating a job or reserving credits. Cloud only, authentication required.
+
+For Kling, send `{"plannedDraft":{"provider":"kling-4-5-preview","duration":5}}` to price a planned take or `{"minimumProvider":"kling-4-5-preview-hd"}` for the lowest price across 4–45 seconds. A named draft takes precedence over both options.
 
 Name the draft the way the finalize does, by `sourceJobId` (its job id) or `taskId` (its `providerTaskId`):
 
@@ -6437,7 +6467,7 @@ Name the draft the way the finalize does, by `sourceJobId` (its job id) or `task
 {"sourceJobId":"<the draft's job id>"}
 ```
 
-The response is `{ "data": { "credits": 1580, "minimum": false } }` for a 4 s draft without a reference video. Read the live response for current prices. `credits` is exactly what `POST /v1/video-upscale` reserves for the same draft — the same checks, the same billable length, the same pricing. The billable length is the draft's take, never more than the length the draft's own run reserved: a take that came back longer is billed at that length. A draft the finalize would refuse is refused here with the same status and code (`403 forbidden`, `404 draft_not_found`, `409 draft_not_ready` / `draft_not_finalizable`, `422 not_a_draft` / `not_a_seedance_draft` / `invalid_media_duration`), and nothing is charged. A workflow estimate made for you (`POST /v1/credits/estimate-workflow`, the `estimatedCredits` of `GET /v1/api/schema`) prices the finalize of a draft you already have at this same figure, when the draft's node does not run again in the estimated run (it is frozen) or the finalize names the draft itself; a draft that is not yours stays at the provider's 8-second row.
+The response is `{ "data": { "credits": 1580, "minimum": false } }` for a 4 s Seedance 2.5 draft without a reference video. Read the live response for current prices. `credits` is exactly what `POST /v1/video-upscale` reserves for the same draft — the same checks, the same billable length, the same pricing. The billable length is the draft's take, never more than the length the draft's own run reserved: a take that came back longer is billed at that length. A draft the finalize would refuse is refused here with the same status and code (`403 forbidden`, `404 draft_not_found`, `409 draft_not_ready` / `draft_not_finalizable`, `422 not_a_draft` / `not_a_seedance_draft` / `invalid_media_duration`), and nothing is charged. A workflow estimate made for you (`POST /v1/credits/estimate-workflow`, the `estimatedCredits` of `GET /v1/api/schema`) prices the finalize of a draft you already have at this same figure, when the draft's node does not run again in the estimated run (it is frozen) or the finalize names the draft itself; a draft that is not yours stays at the provider's 8-second row.
 
 With no draft named, send `plannedDraft` — the request of a draft that does not exist yet, in the fields of [Seedance reference-video estimates](#seedance-reference-video-estimates) — for the finalize of that draft at the length its run reserves for, plus its reference clips. A finalize is never charged for more output than its draft's run reserved, so this is the most a finalize of that draft can be charged, whatever take it delivers; it is what the workflow's cost estimate quotes for a run that makes the draft and finalizes it. A named draft wins: a request with `sourceJobId` or `taskId` is answered as above, whatever `plannedDraft` holds. Rate-limited to 60 requests a minute (only requests with a `plannedDraft` and no draft named).
 
@@ -6447,17 +6477,17 @@ With no draft named, send `plannedDraft` — the request of a draft that does no
 
 | `plannedDraft` field | Type | Meaning |
 |---|---|---|
-| `provider` | string | The draft's model: `seedance-2-5`. Any other model is a `400 validation_error`. |
+| `provider` | string | Use `seedance-2-5` or `kling-4-5-preview`. Other models return `400 validation_error`. |
 | `resolution` | string? | As the draft's run sends it (a draft renders at 480p; it does not change the finalize's price). |
-| `duration` | number or string? | The draft's output seconds (a numeric string reads as its number); `-1` = Auto. Omitted = the model's default. |
+| `duration` | number or string? | Kling takes 4–45 whole seconds (default 5), with no Auto. Seedance accepts `-1` for Auto. Numeric strings are accepted. |
 | `draft` | `true`? | Optional: a planned draft is always a draft (`false` is a `400`). |
-| `referenceTaskType` | string? | The draft's [reference task type](#seedance-25-reference-task-type), resolved as its run resolves it; an unknown value is ignored. |
-| `referenceVideoUrls` | string[]? | The draft's reference clips, in order; omitted = none. They are measured, and a clip the draft's run would refuse is a `400 video_too_long`. |
-| `unknownReferenceVideos` | number? | Wired clips whose file does not exist yet: each counted as the longest clip the model accepts. |
+| `referenceTaskType` | string? | Seedance only. The draft's [reference task type](#seedance-25-reference-task-type), resolved as its run resolves it; an unknown value is ignored. |
+| `referenceVideoUrls` | string[]? | Kling accepts no reference videos. For Seedance, supply the draft's reference clips, in order; omitted = none. They are measured, and a clip the draft's run would refuse is a `400 video_too_long`. |
+| `unknownReferenceVideos` | number? | Omit or set to zero for Kling. For Seedance, count wired clips whose file does not exist yet: each counted as the longest clip the model accepts. |
 
-The finalize's output is the draft's held length — with no reference video, its `duration` (Auto: the model's longest take); with reference videos, the hold the draft's own run reserves for those clips (see [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the rule and worked examples) — and its input is the clips' seconds, priced as a finalize is priced. The response is `{ "data": { "credits": …, "minimum": false } }`.
+For Seedance, the finalize's output is the draft's held length — with no reference video, its `duration` (Auto: the model's longest take); with reference videos, the hold the draft's own run reserves for those clips (see [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the rule and worked examples) — and its input is the clips' seconds, priced as a finalize is priced. The response is `{ "data": { "credits": …, "minimum": false } }`.
 
-Send `{}` (no draft) for the lowest price any draft can finalize for, returned with `minimum: true` — the editor's "from N". That is **1568**<!-- credits: seedance-2-5-hd:4s-ref@1.5 -->: the shortest reference clip Seedance 2.5 accepts (2 s) with the shortest draft (4 s), priced as 2 + 4 seconds. See [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the formula.
+Send `{}` (no draft) for the lowest price to finalize a Seedance 2.5 draft, returned with `minimum: true` — the editor's "from N". That is **1568**<!-- credits: seedance-2-5-hd:4s-ref@1.5 -->: the shortest reference clip Seedance 2.5 accepts (2 s) with the shortest draft (4 s), priced as 2 + 4 seconds. See [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the formula.
 
 ### Seedance reference-video estimates
 
@@ -6501,6 +6531,24 @@ The response is `{ "data": { identifier, reserve, expected?, adjustments, warnin
 | `warnings` | `{ code, message }` — `settles_to_actual` (`reserve` is the most the run can cost: it is charged for what it delivers and the rest of `reserve` is refunded), `ref_video_unmeasured` (a clip could not be measured and is priced as the longest the model accepts), `image_size_unmeasured` (a picture's size could not be read before the run). |
 
 Without a `settles_to_actual` warning, `reserve` is what the run is charged when it completes. An invalid body gets the run route's own `400`, a clip the run would refuse gets its `400 video_too_long`, a model this deployment does not offer gets the run's `403 model_not_available`, and a node it does not offer you gets the run's `403 node_not_available`. A video request this deployment cannot run on the chosen model right now (for example a draft that is also an edit) gets the run's `422 route_cannot_take_request`, with a `reason` and a sentence that says why, or `503 route_cannot_take_request` when the model cannot run at all right now (see [Error envelope](#8-error-envelope)). A clip stored on Nodaro (an upload or a generated result) is remembered for 15 minutes once measured, so quoting and then running the same body measures it once. A quote checks the body and the price, not your balance or plan: the run can still answer `402`, and a few checks only the run makes (for example a model that needs a start frame) can still refuse a body that was quoted.
+
+**LongCat Avatar 1.6** animates one portrait with 1–180 seconds of speech or singing. To quote it, send this JSON to `POST /v1/quote`. To start the job, send only the inner `params` object to `POST /v1/lip-sync`.
+
+```json
+{
+  "type": "lip-sync",
+  "params": {
+    "provider": "longcat-avatar-1-6",
+    "imageUrl": "https://cdn.example.com/portrait.jpg",
+    "audioUrl": "https://cdn.example.com/voice.mp3",
+    "resolution": "480p",
+    "prompt": "Smile and nod",
+    "seed": 0
+  }
+}
+```
+
+The server measures the audio. Omit `resolution` for 720p. A motion prompt (up to 2,000 characters) and an integer seed (0–2147483647) are optional. See [input limits and pricing](nodes/ai-video/lip-sync.md#longcat-avatar-16).
 
 **Nodaro Image Upscale** (`edit-image` with `provider: "nodaro-image-upscale"`) is priced by the size of the picture it makes, so its quote reads the picture you send — checked (this deployment's upload checks included) and measured exactly as the run does it, with nothing stored — and answers that size's exact price. A link to another site follows this deployment's link-import setting (`403 link_imports_disabled` when it is off), and a picture the run would refuse (too large, unreadable) gets the run's own `400`. A quote gives an outside picture 15 seconds to arrive: past that it answers `503 input_timed_out` (try again, or upload the picture). Where this deployment does not offer the model, the quote gets the run's `403 model_not_available`, before the picture is read.
 

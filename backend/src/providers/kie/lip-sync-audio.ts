@@ -190,7 +190,8 @@ export async function prepareLipSyncAudio(
   label: string,
   heldBilledSeconds: number | undefined,
 ): Promise<PreparedLipSyncAudio> {
-  if (heldBilledSeconds === undefined || !Number.isInteger(heldBilledSeconds) || heldBilledSeconds <= 0) {
+  const exact = pricing.kind === "rate" && pricing.rate.centiseconds
+  if (heldBilledSeconds === undefined || !Number.isFinite(heldBilledSeconds) || (exact ? Math.round(heldBilledSeconds * 100) / 100 !== heldBilledSeconds : !Number.isInteger(heldBilledSeconds)) || heldBilledSeconds <= 0) {
     throw new DeterministicJobError(`${label}: this run was not priced from its audio, so it was not sent. Run it again.`)
   }
   const capSec = lipSyncAudioCapSec(pricing)
@@ -216,7 +217,7 @@ export async function prepareLipSyncAudio(
     if (source.overCap && pricing.kind === "rate") throw changed(`over ${capSec} seconds`)
     const billedSeconds = lipSyncHeldSecondsOf(pricing, source)
     const measuredSec = source.overCap ? capSec : source.seconds
-    if (billedSeconds === undefined || billedSeconds > heldBilledSeconds) {
+    if (billedSeconds === undefined || (exact ? billedSeconds !== heldBilledSeconds : billedSeconds > heldBilledSeconds)) {
       throw changed(source.overCap ? `over ${capSec} seconds` : `${Number(measuredSec.toFixed(2))} seconds`)
     }
 
@@ -237,7 +238,7 @@ export async function prepareLipSyncAudio(
     if (!sent) throw new Error(`${label}: the prepared audio could not be measured`)
     const forgivenSec = pricing.kind === "rate" ? CLIP_PRICE_GRACE_SEC : 0
     const sendLimitSec = Math.max(heldBilledSeconds + forgivenSec, shape.padToSec ?? 0)
-    if (sent.overCap || sent.seconds > sendLimitSec + LIP_SYNC_ENCODE_TOLERANCE_SEC) {
+    if (sent.overCap || (exact && (sent.seconds > heldBilledSeconds || sent.seconds < pricing.rate.minSeconds)) || sent.seconds > sendLimitSec + LIP_SYNC_ENCODE_TOLERANCE_SEC) {
       throw new DeterministicJobError(
         `${label}: prepared for the model, the audio plays ${sent.overCap ? `over ${capSec + 1}` : Number(sent.seconds.toFixed(3))} seconds, ` +
           `longer than the ${heldBilledSeconds} seconds this run was priced for, so it was not sent. Nothing is charged.`,

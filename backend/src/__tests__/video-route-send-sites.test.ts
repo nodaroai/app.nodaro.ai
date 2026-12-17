@@ -188,6 +188,17 @@ describe("every routable model's runner hands its prepared request to the altern
     return { taskModel: run.taskModel, body: run.body, routed: await run.routedBody() }
   }
 
+  it("PixVerse V7 sends named references to the default provider and numbered references on the route", async () => {
+    await new KieVideoProvider().textToVideo("@hero:image1 walks", "pixverse-v7", 5, "16:9", {
+      resolution: "1080p", referenceImageUrls: ["https://cdn.example/hero.png"], sound: false,
+    }, t2vJob)
+    const { body, routed } = await lastBodies()
+    expect(body).toMatchObject({ quality: "1080p", image_references: [{ ref_name: "hero" }], generate_audio_switch: false })
+    expect(routed).toMatchObject({ resolution: "1080p", generate_audio: false, prompt: "@image_1 walks" })
+    expect(routed.reference_image_urls).toHaveLength(1)
+    expect(routed).not.toHaveProperty("image_references")
+  })
+
   it("Wan 3.0's routed send names its resolution in lower case and its sound as `generate_audio`; its default request keeps `720P` and `audio`", async () => {
     await new KieVideoProvider().textToVideo("a cat walks", "wan-3", 8, "16:9", { resolution: "720p", sound: false }, t2vJob)
     const { body, routed } = await lastBodies()

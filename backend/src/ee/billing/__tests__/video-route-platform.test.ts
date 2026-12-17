@@ -628,3 +628,27 @@ describe("reportPlatformSettled", () => {
     warn.mockRestore()
   })
 })
+
+describe("Kling Preview on a fixed-price route", () => {
+  const provider = "kling-4-5-preview"
+  const priceId = provider + ":5s:480p"
+  beforeEach(() => {
+    withService({ platformRouteDrafts: true, platformRouteWanted: (m: string) => m === provider })
+    h.job = { ...h.job, job_type: "text-to-video", input_data: { provider, prompt: "A wave", aspectRatio: "16:9", duration: 5, resolution: "480p", draft: true } }
+  })
+  it("keeps the platform price and the selected supplier on a draft", async () => {
+    const routeId = "rt:kling-4-5-preview:draft:480p:n"
+    platformRoute.mockReturnValueOnce({ routeId })
+    const admitted = await admitPlatformRoute({ jobId: JOB, priceId, heldCredits: 121 })
+    expect(platformRoute).toHaveBeenCalledWith(expect.objectContaining({
+      request: expect.objectContaining({ model: provider, draft: true, durationSec: 5 }),
+      chargedCredits: 121,
+    }))
+    expect(admitted).toMatchObject({ routeId, priceMode: "platform" })
+  })
+  it("releases the hold if a draft cannot be served", async () => {
+    platformRoute.mockReturnValueOnce(null)
+    expect(isRouteCannotTakeRequestError(await admitPlatformRoute({ jobId: JOB, priceId, heldCredits: 121 }))).toBe(true)
+    expect(funnels.refundJobHoldsConfirmed).toHaveBeenCalledWith(JOB)
+  })
+})

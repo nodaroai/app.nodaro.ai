@@ -26,6 +26,8 @@
    "elevenlabs-dubbing": 260,
    "speaker-frames": 2,
    "topaz-video:per-unit": 40,
+   "longcat-avatar-1-6:480p:per-second": 15,
+   "longcat-avatar-1-6:720p:per-second": 30,
    "omnihuman-2-0:per-second": 35,
    "nodaro-video-upscale:2k:per-4s": 30,
    "seedance-2-5-extend:720p:per-2s": 190,
@@ -1239,6 +1241,88 @@
     "servedUnit": 45,
     "credits": 314,
     "perUnitQuote": 315
+   }
+  },
+  {
+   "name": "Lip Sync (LongCat Avatar 480p): a 10.031 s audio upload is billed 10.04 seconds",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "upload-audio",
+     "data": {
+      "url": "https://m.test/voice.mp3",
+      "metadata": {
+       "durationSeconds": 10.031
+      }
+     }
+    },
+    {
+     "id": "x",
+     "type": "lip-sync",
+     "data": {
+      "provider": "longcat-avatar-1-6",
+      "resolution": "480p",
+      "prompt": ""
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "a-x",
+     "source": "a",
+     "target": "x",
+     "targetHandle": "audio"
+    }
+   ],
+   "node": "x",
+   "expect": {
+    "rateId": "longcat-avatar-1-6:480p:per-second",
+    "units": 10.04,
+    "quoteId": "longcat-avatar-1-6:480p:per-second:10.04u",
+    "servedUnit": 18,
+    "credits": 174,
+    "perUnitQuote": 198
+   }
+  },
+  {
+   "name": "Lip Sync (LongCat Avatar 720p): a 10.031 s audio upload is billed 10.04 seconds",
+   "nodes": [
+    {
+     "id": "a",
+     "type": "upload-audio",
+     "data": {
+      "url": "https://m.test/voice.mp3",
+      "metadata": {
+       "durationSeconds": 10.031
+      }
+     }
+    },
+    {
+     "id": "x",
+     "type": "lip-sync",
+     "data": {
+      "provider": "longcat-avatar-1-6",
+      "resolution": "720p",
+      "prompt": ""
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "a-x",
+     "source": "a",
+     "target": "x",
+     "targetHandle": "audio"
+    }
+   ],
+   "node": "x",
+   "expect": {
+    "rateId": "longcat-avatar-1-6:720p:per-second",
+    "units": 10.04,
+    "quoteId": "longcat-avatar-1-6:720p:per-second:10.04u",
+    "servedUnit": 35,
+    "credits": 348,
+    "perUnitQuote": 385
    }
   },
   {

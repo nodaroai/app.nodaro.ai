@@ -1,6 +1,6 @@
 "use client"
 
-import { SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
+import { isDraftFinalizeProvider } from "@nodaro/shared/model-catalog"
 import { isTopazVideoResolution, NODARO_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { useT } from "@/lib/i18n"
@@ -50,7 +50,7 @@ function VideoUpscaleNodeComponent({ id, data, selected }: NodeProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const upscaleProvider = (nodeData.provider as string | undefined) || "topaz"
   const isTopaz = isTopazVideoUpscaleProvider(nodeData.provider)
-  const isSeedanceHd = upscaleProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  const isDraftHd = isDraftFinalizeProvider(upscaleProvider)
   // VEO upscales are a flat row each (the backend's upscaleCreditModel()).
   const veoIdentifier = upscaleProvider === "veo-1080p" || upscaleProvider === "veo-4k" ? upscaleProvider : undefined
   const veoCredits = useModelCredits(veoIdentifier, veoIdentifier === "veo-4k" ? 38 : 2)
@@ -81,12 +81,12 @@ function VideoUpscaleNodeComponent({ id, data, selected }: NodeProps) {
   // one request per draft); before that, or while the draft is refused, the
   // lowest any draft costs, shown as "from N".
   const draftTaskId = useWorkflowStore((s) =>
-    isSeedanceHd ? resolveUpstreamKieTaskId(id, s.nodes.find((n) => n.id === id)?.data as Record<string, unknown> | undefined, s.nodes, s.edges) : undefined,
+    isDraftHd ? resolveUpstreamKieTaskId(id, s.nodes.find((n) => n.id === id)?.data as Record<string, unknown> | undefined, s.nodes, s.edges) : undefined,
   )
-  const draftCredits = useSeedanceHdDraftCredits(draftTaskId, isSeedanceHd)
-  const minimumCredits = useSeedanceHdMinimumCredits(isSeedanceHd && draftCredits === undefined)
-  const creditsFrom = isSeedanceHd && draftCredits === undefined
-  const credits = isSeedanceHd ? draftCredits ?? minimumCredits : isTopaz ? topazCredits : isNodaro ? nodaroCredits : veoCredits
+  const draftCredits = useSeedanceHdDraftCredits(draftTaskId, isDraftHd)
+  const minimumCredits = useSeedanceHdMinimumCredits(isDraftHd && draftCredits === undefined, upscaleProvider === "kling-4-5-preview-hd")
+  const creditsFrom = isDraftHd && draftCredits === undefined
+  const credits = isDraftHd ? draftCredits ?? minimumCredits : isTopaz ? topazCredits : isNodaro ? nodaroCredits : veoCredits
   const creditsEstimate = isTopaz || isNodaro
 
   const hasResult = status !== "running" && !!activeUrl
@@ -214,8 +214,8 @@ function VideoUpscaleNodeComponent({ id, data, selected }: NodeProps) {
                   ? t("node.veo1080pUpscale")
                   : upscaleProvider === "veo-4k"
                     ? t("node.veo4kUpscale")
-                    : upscaleProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
-                      ? t("node.seedanceHdUpscale")
+                    : isDraftFinalizeProvider(upscaleProvider)
+                      ? upscaleProvider === "kling-4-5-preview-hd" ? t("node.klingPreviewHdUpscale") : t("node.seedanceHdUpscale")
                       : isNodaro
                         ? t("node.nodaroUpscaleTo", { resolution: topazVideoResolutionLabel(nodaroTier) })
                         : !isTopazVideoResolution(nodeData.targetResolution) && nodeData.upscaleFactor
@@ -242,7 +242,7 @@ function VideoUpscaleNodeComponent({ id, data, selected }: NodeProps) {
       {/* Read from the result's own job — looked up only while the node is a
           Seedance 2.5 HD finalize: a Topaz/VEO upscale never carries the
           warning, so it never pays a job lookup for it. */}
-      {hasResult && isSeedanceHd && <SeedanceHdAudioWarning result={activeResult} />}
+      {hasResult && isDraftHd && <SeedanceHdAudioWarning result={activeResult} />}
       <HandleWithPopover nodeId={id} nodeType="video-upscale" handleId="video" type="target" position={Position.Left}  label="Video" color={HANDLE_COLORS.video} icon={<Film />} side="left"  top="calc(100% - 24px)" accepts={ACCEPTS_VIDEO} />
       <HandleWithPopover nodeId={id} nodeType="video-upscale" handleId="video" type="source" position={Position.Right} label="Video" color={HANDLE_COLORS.video} icon={<Film />} side="right" top="24px" />
       {activeUrl && (

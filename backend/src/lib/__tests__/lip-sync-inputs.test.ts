@@ -30,6 +30,7 @@ vi.mock("../image-source-probe.js", () => ({
 }))
 vi.mock("../../providers/video/ffmpeg-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../providers/video/ffmpeg-utils.js")>()),
+  probeMediaStreams: async () => ({ hasVideo: false }),
   downloadFile: async (url: string, path: string, opts: unknown) => {
     state.downloads.push({ url, opts })
     if (state.gate) await state.gate
@@ -84,6 +85,33 @@ beforeEach(() => {
   state.gate = undefined
   state.decoded = 10
   state.measureCaps = []
+})
+
+describe("LongCat decoded duration and portrait limits", () => {
+  const provider = "longcat-avatar-1-6"
+  const portrait = { ...OK_IMAGE, head: Buffer.from([255, 216, 255]) }
+  it.each([[1, 1], [10.031, 10.04], [10.04, 10.04], [180, 180]])("measures %s from the recording", async (seconds, billedSeconds) => {
+    state.image = portrait
+    state.decoded = seconds
+    const payload = { provider, audioUrl: AUDIO, imageUrl: IMAGE, audioDurationSec: 1, lipSyncBilledSeconds: 1 }
+    expect(await stampLipSyncInputs("lip-sync", payload)).toBeUndefined()
+    expect(payload).toMatchObject({ audioDurationSec: seconds, lipSyncBilledSeconds: billedSeconds })
+  })
+  it.each([0.999, 180.001])("refuses %s without padding or grace", async seconds => {
+    state.image = portrait
+    state.decoded = seconds
+    expect(await check({ provider })).toMatchObject({ ok: false })
+  })
+  it("refuses invalid seeds, video, unsupported formats and undersized portraits", async () => {
+    state.image = portrait
+    for (const over of [{ seed: -1 }, { seed: 2147483648 }, { videoUrl: IMAGE }]) {
+      expect(await check({ provider, ...over })).toMatchObject({ ok: false })
+    }
+    state.image = { ...portrait, size: { width: 255, height: 500 } }
+    expect(await check({ provider })).toMatchObject({ code: "image_out_of_bounds" })
+    state.image = OK_IMAGE
+    expect(await check({ provider })).toMatchObject({ code: "image_unreadable" })
+  })
 })
 
 describe("checkLipSyncInputs — OmniHuman 2.0", () => {
@@ -321,7 +349,7 @@ describe("checkLipSyncInputs — the bucketed models", () => {
 
   it("is every model priced by a length bucket, and no other", () => {
     expect(LIP_SYNC_PROVIDERS.filter((p) => lipSyncAudioPricingOf(p)?.kind === "bucket")).toEqual(BUCKETED)
-    expect(LIP_SYNC_PROVIDERS.filter((p) => lipSyncAudioPricingOf(p)?.kind === "rate")).toEqual(["omnihuman-2-0"])
+    expect(LIP_SYNC_PROVIDERS.filter((p) => lipSyncAudioPricingOf(p)?.kind === "rate")).toEqual(["longcat-avatar-1-6", "omnihuman-2-0"])
     for (const p of LIP_SYNC_PROVIDERS) expect(lipSyncAudioPricingOf(p)?.kind === "bucket", p).toBe(isPerSecondLipSyncProvider(p))
   })
 

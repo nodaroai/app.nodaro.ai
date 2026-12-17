@@ -106,7 +106,7 @@ import { motionTransferRateBaseCredits } from "../../../lib/motion-transfer-inpu
 import { videoToVideoClipBaseCredits } from "../../../lib/video-to-video-clip-input.js"
 import { audioIsolationStampedBaseCredits } from "../../../lib/audio-isolation-input.js"
 import { voiceChangerStampedBaseCredits } from "../../../lib/voice-changer-input.js"
-import { LIP_SYNC_AUDIO_RATES, MOTION_TRANSFER_RATE_IDS, OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID, SEEDANCE_EXTEND_SENT_SECOND_WEIGHT } from "@nodaro/shared/credits"
+import { lipSyncAudioRateOf, LIP_SYNC_AUDIO_RATES, MOTION_TRANSFER_RATE_IDS, OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID, SEEDANCE_EXTEND_SENT_SECOND_WEIGHT } from "@nodaro/shared/credits"
 import { buildToolkit } from "../../../lib/private-plugins/toolkit.js"
 import { SCAN_PAGE_CREDIT_COSTS } from "@nodaro/shared/social"
 import { SRC, parseText, walk } from "../../../lib/__tests__/source-ast.js"
@@ -194,6 +194,10 @@ const CHARGES: Readonly<Record<string, Charge>> = {
   [TOPAZ_VIDEO_UNIT_CREDIT_ID]: { units: 7, charge: async () => markedUp(TOPAZ_VIDEO_UNIT_CREDIT_ID, await topazVideoHoldBaseCredits({ holdUnits: 7 })) },
   // routes/lip-sync.ts (computeCredits) and the workflow run's computeLipSyncRateCreditOverride:
   // OmniHuman 2.0 billed 7 seconds of its measured audio.
+  ...Object.fromEntries(["480p", "720p"].map((resolution): [string, Charge] => {
+    const rate = lipSyncAudioRateOf("longcat-avatar-1-6", resolution)!
+    return [rate.rateId, { units: 10.04, charge: async () => markedUp(rate.rateId, await lipSyncRateBaseCredits(rate, 10.04)) }]
+  })),
   [OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID]: {
     units: 7,
     charge: async () => markedUp(OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID, await lipSyncRateBaseCredits(LIP_SYNC_AUDIO_RATES["omnihuman-2-0"]!, 7)),

@@ -21,9 +21,11 @@ import { gracedMeasuredSec } from "./priced-clip-seconds.js"
  * up once by the pricing chain that charges every per-unit rate.
  */
 export interface LipSyncAudioRate {
-  /** The one-second price row (`model_pricing`, else `STATIC_CREDIT_COSTS`). */
+  /** Strict duration bounds, no padding or grace, rounded up to 0.01 seconds. */
+  readonly centiseconds?: boolean
+  readonly lowResolutionRateId?: string
   readonly rateId: string
-  /** The fewest seconds a run is charged. Shorter audio is padded with silence to this length before the model sees it. */
+  /** The fewest seconds a run is charged. For whole-second models shorter audio is padded with silence to this length before the model sees it. */
   readonly minSeconds: number
   /** The longest audio the model takes. Longer audio is refused before anything is held. */
   readonly maxSeconds: number
@@ -38,20 +40,26 @@ export const OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID = "omnihuman-2-0:per-second"
  * hold are the rate × {@link lipSyncBilledSeconds}.
  */
 export const LIP_SYNC_AUDIO_RATES: Readonly<Record<string, LipSyncAudioRate>> = {
+  "longcat-avatar-1-6": {
+    rateId: "longcat-avatar-1-6:720p:per-second",
+    lowResolutionRateId: "longcat-avatar-1-6:480p:per-second",
+    minSeconds: 1, maxSeconds: 180, centiseconds: true,
+  },
   // OmniHuman 2.0 (KIE): audio from 4 to 300 seconds; the output is as long as the audio.
   "omnihuman-2-0": { rateId: OMNIHUMAN_2_0_PER_SECOND_CREDIT_ID, minSeconds: 4, maxSeconds: 300 },
 }
 
 /** The per-second rate a lip-sync model is charged at, or undefined for every model priced another way. */
-export function lipSyncAudioRateOf(provider: unknown): LipSyncAudioRate | undefined {
-  return typeof provider === "string" && Object.prototype.hasOwnProperty.call(LIP_SYNC_AUDIO_RATES, provider)
+export function lipSyncAudioRateOf(provider: unknown, resolution?: unknown): LipSyncAudioRate | undefined {
+  const rate = typeof provider === "string" && Object.prototype.hasOwnProperty.call(LIP_SYNC_AUDIO_RATES, provider)
     ? LIP_SYNC_AUDIO_RATES[provider]
     : undefined
+  return resolution === "480p" && rate?.lowResolutionRateId ? { ...rate, rateId: rate.lowResolutionRateId } : rate
 }
 
 /**
  * The seconds a run of a per-second-rate model is charged for audio measured at
- * `measuredSec`: rounded up to a whole second, and at least the rate's minimum.
+ * `measuredSec`: rounded up to a whole second or hundredth, and at least the rate's minimum.
  * THE one place this rounding happens — the route, the workflow run, the
  * estimates and the provider's own cost all read it. Pass the length of the
  * audio as it was given, never of a copy padded to the minimum (a padded clip
@@ -59,6 +67,8 @@ export function lipSyncAudioRateOf(provider: unknown): LipSyncAudioRate | undefi
  */
 export function lipSyncBilledSeconds(rate: LipSyncAudioRate, measuredSec: number): number {
   if (!Number.isFinite(measuredSec) || measuredSec <= 0) return rate.minSeconds
+  // A decoded sample is much longer than the floating point noise at a centisecond boundary.
+  if (rate.centiseconds) return Math.max(rate.minSeconds, Math.ceil(measuredSec * 100 - 1e-9) / 100)
   return Math.max(rate.minSeconds, Math.ceil(measuredSec))
 }
 
@@ -72,6 +82,7 @@ export function lipSyncBilledSeconds(rate: LipSyncAudioRate, measuredSec: number
  */
 export function lipSyncHeldSeconds(rate: LipSyncAudioRate, measuredSec: number): number {
   if (!Number.isFinite(measuredSec) || measuredSec <= 0) return rate.minSeconds
+  if (rate.centiseconds) return lipSyncBilledSeconds(rate, measuredSec)
   return lipSyncBilledSeconds(rate, Math.max(Number.MIN_VALUE, gracedMeasuredSec(measuredSec)))
 }
 

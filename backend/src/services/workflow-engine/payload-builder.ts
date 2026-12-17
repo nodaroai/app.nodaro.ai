@@ -87,7 +87,7 @@ import {
   defaultImageModel,
   pricedSentImages,
   IMAGE_MODEL_ROLE_DEFAULTS,
-  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  isDraftFinalizeProvider,
   type SourceImageSize,
   MODEL_CATALOG,
   hasFeature,
@@ -5650,7 +5650,7 @@ function buildPayloadOf(
           },
         }
       }
-      const audioRate = lipSyncAudioRateOf(provider)
+      const audioRate = lipSyncAudioRateOf(provider, data.resolution)
       if (audioRate) {
         const levers = withoutLipSyncLeversNotTaken(provider, { resolution: data.resolution, seed: data.seed, fastMode: data.fastMode })
         return {
@@ -5662,7 +5662,7 @@ function buildPayloadOf(
             imageUrl: resolvedInputs.imageUrl || data.imageUrl,
             videoUrl: resolvedInputs.videoUrl || data.videoUrl,
             audioUrl: resolvedInputs.audioUrl || data.audioUrl,
-            prompt: applyPromptAffixes((resolvedInputs.prompt || data.prompt) as string | undefined, readPromptAffixes(data), refMap) || "A person talking naturally",
+            prompt: applyPromptAffixes((resolvedInputs.prompt || data.prompt) as string | undefined, readPromptAffixes(data), refMap) || (provider === "longcat-avatar-1-6" ? undefined : "A person talking naturally"),
             provider,
             resolution: levers.resolution,
             seed: levers.seed,
@@ -6000,7 +6000,7 @@ function buildPayloadOf(
         // The draft finalize's exact per-length id is stamped by node-executor
         // (seedanceDraftFinalizeStamp) from the SOURCE draft; this bare row is
         // only the build-time basis.
-        : vuProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? SEEDANCE_DRAFT_FINALIZE_PROVIDER
+        : isDraftFinalizeProvider(vuProvider) ? vuProvider
         // Topaz holds per unit: node-executor stamps the clip's plan
         // (stampTopazVideoUpscale) and reserves the unit row × its units.
         : TOPAZ_VIDEO_UNIT_CREDIT_ID
@@ -6011,11 +6011,13 @@ function buildPayloadOf(
       // with the fix spelled out (2026-09-09: an uploaded clip + provider VEO 1080p).
       // Seedance 2.5 HD re-renders a Seedance 2.5 DRAFT by its task id — same
       // shape of refusal, with its own fix spelled out.
-      if (vuProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER && !vuTask) {
+      if (isDraftFinalizeProvider(vuProvider) && !vuTask) {
         const vuLabel = typeof data.label === "string" && data.label.trim() ? data.label : "Upscale Video"
         throw codedMediaRefusal(
           "video_required",
-          `node "${vuLabel}" is set to Seedance 2.5 HD (from draft), which only works on a Seedance 2.5 draft generated earlier in this workflow — connect a Seedance 2.5 node with Draft on, or switch the provider to Topaz for any other video.`,
+          vuProvider === "kling-4-5-preview-hd"
+            ? `node "${vuLabel}" needs a Kling 4.5 Preview video generated with Draft on in this workflow.`
+            : `node "${vuLabel}" is set to Seedance 2.5 HD (from draft), which only works on a Seedance 2.5 draft generated earlier in this workflow — connect a Seedance 2.5 node with Draft on, or switch the provider to Topaz for any other video.`,
         )
       }
       const vuVeo = vuProvider === "veo-1080p" || vuProvider === "veo-4k"

@@ -703,7 +703,10 @@ export function buildVideoCreditModelIdentifier(
   // ever named (none is seeded). The frame rate's half of the limit is applied
   // before the identifier, where the request's frame rate is known
   // (`pricedVideoSelection`).
-  const durationSec = videoDurationCappedAt(effectiveProvider, pricedOutputDurationSec(effectiveProvider, duration), {
+  // Fusion bills input plus output. Only this sum can exceed the output menu.
+  const durationSec = effectiveProvider === "pixverse-v7" && hasVideoRef && Number(duration) > 60
+    ? Math.min(90, Math.ceil(Number(duration)))
+    : videoDurationCappedAt(effectiveProvider, pricedOutputDurationSec(effectiveProvider, duration), {
     resolution: wireNormalizedResolution(effectiveProvider, resolution),
   })
   const tiers = VIDEO_DURATION_TIERS[effectiveProvider]

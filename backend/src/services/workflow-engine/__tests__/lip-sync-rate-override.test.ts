@@ -25,7 +25,7 @@ vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("@/ee/billing/credits.js", () => ({
   CreditsService: { checkCredits: vi.fn(), reserveCredits: vi.fn() },
   getModelCreditBaseCost: vi.fn(async (id: string) => ({
-    creditCost: id === "omnihuman-2-0:per-second" ? 35 : 999,
+    creditCost: id === "omnihuman-2-0:per-second" ? 35 : id === "longcat-avatar-1-6:480p:per-second" ? 15 : id === "longcat-avatar-1-6:720p:per-second" ? 30 : 999,
     isEnabled: true,
     tierRestriction: null,
   })),
@@ -47,6 +47,20 @@ const SETTINGS = { cost_markup_percent: 10 }
 describe("computeLipSyncRateCreditOverride", () => {
   beforeEach(() => {
     mockGetAppSettings.mockResolvedValue(SETTINGS)
+  })
+
+  it.each([["480p", 151], ["720p", 302], [undefined, 302]] as const)("LongCat %s holds the same rounded price on both paths", async (resolution, base) => {
+    const provider = "longcat-avatar-1-6"
+    const data = { provider, resolution, seed: 0, fastMode: true }
+    const id = `${provider}:${resolution ?? "720p"}:per-second`
+    const built = buildPayload({ id: "x", type: "lip-sync", data }, "j", { imageUrl: "https://cdn.test/i", audioUrl: "https://cdn.test/a" })
+    expect(built.modelIdentifier).toBe(id)
+    expect(built.payload.seed).toBe(0)
+    expect(built.payload.fastMode).toBeUndefined()
+    expect(built.payload.prompt).toBeUndefined()
+    const req = { requestMeasures: { lipSyncAudio: { audioSec: 10.031, billedSeconds: 10.04 } } } as unknown as FastifyRequest
+    expect(await lipSyncComputeCredits(data, req)).toBe(base)
+    expect(await computeLipSyncRateCreditOverride("lip-sync", { ...built.payload, lipSyncBilledSeconds: 10.04 }, id)).toBe(applyServiceMarkup(base, SETTINGS as never, id))
   })
 
   it.each([

@@ -230,6 +230,7 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   "kling-4":             { field: "resolution", values: { low: "720p", mid: "720p", high: "1080p" } },
   "kling-4-keyframes":   { field: "resolution", values: { low: "720p", mid: "720p", high: "1080p" } },
   // Kling 4.0 Flash — 720p only, so every level lands on it.
+  "kling-4-5-preview": { field: "resolution", values: { low: "480p", mid: "1080p", high: "1080p" } },
   "kling-4-flash":       { field: "resolution", values: { low: "720p", mid: "720p", high: "720p" } },
   // MAGI-2 — 1080p only, so every level lands on it.
   "magi-2":              { field: "resolution", values: { low: "1080p", mid: "1080p", high: "1080p" } },
@@ -252,6 +253,7 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   "grok-imagine-video-1.5": { field: "resolution", values: { low: "480p", mid: "720p", high: "1080p" } },
   // PixVerse V6 Max — four tiers; "low" stops at 540p (360p is a preview tier,
   // as on Gemini Omni Flash 1.2) and "mid" is its declared 720p default.
+  "pixverse-v7": { field: "resolution", values: { low: "480p", mid: "1080p", high: "2k" } },
   "pixverse-v6-max":     { field: "resolution", values: { low: "540p", mid: "720p", high: "1080p" } },
   // LTX 2.5 — Fast's three tiers one per rung; Pro has two, so "high" stays
   // at its top 1080p. "mid" is the declared 1080p default on both.

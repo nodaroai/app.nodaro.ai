@@ -67,7 +67,7 @@ import {
 } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, isSeedanceLipSyncProvider, seedanceLipSyncResolution, grokExtendSeconds, ltxExtendDurationSec, ltxRetakeDurationSec, pixverseExtendCreditId, pixverseExtendQuality, tailExtendResolution, usdToCredits } from "@nodaro/shared/credits"
 import { faceSwapSettle } from "../../lib/face-swap-input.js"
-import { isAutoVideoDuration, ttsSupportsAudioTags, SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
+import { isAutoVideoDuration, ttsSupportsAudioTags, isDraftFinalizeProvider } from "@nodaro/shared/model-catalog"
 import type { CharacterVoiceSpec, DialogueLine, ResolvedDialogueVoiceLine } from "@nodaro/shared/pipeline"
 import type { VideoCharacterReference, FrameFit, FrameDelivery } from "@nodaro/shared/video"
 import { mergeVideoAudio } from "../../providers/video/merge-video-audio.js"
@@ -1770,7 +1770,7 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
       // `/api/v1/jobs/recordInfo` for VEO 4K / 1080p tasks that live on
       // `/api/v1/veo/record-info` / `/api/v1/veo/get-1080p-video` — every
       // stuck row got force-failed after 18 wrong-endpoint polls.
-      if (upscaleProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER) {
+      if (isDraftFinalizeProvider(upscaleProvider)) {
         // Seedance draft finalize: the route / workflow run validated the
         // draft (owner, model, draft flag, completed) and stamped ITS task id.
         if (!kieTaskId) throw new DeterministicJobError("Seedance 2.5 HD needs the draft's task id — finalize a completed Seedance 2.5 draft.")
@@ -1791,6 +1791,7 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
           finalizeMeta = { url: routed.url, ...(typeof routed.cost === "number" ? { cost: routed.cost } : {}), ...(routed.routedVia ? { routedVia: routed.routedVia } : {}) }
           return routed.url
         }
+        if (upscaleProvider === "kling-4-5-preview-hd") throw new DeterministicJobError("This draft requires its original route.")
         await markVideoSendStarted(ctx.jobId)
         const result = await runSeedanceDraftFinalize(kieTaskId, {
           onProgress,
@@ -1840,7 +1841,7 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
   // A Seedance draft finalize re-applies the draft's post-render audio mux
   // (a merged audioUrl, a voiced lane's dialogue track) to the 1080p render, so
   // the HD keeps the draft's sound. Every other upscale: unchanged.
-  const finalizeMux = upscaleProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? readDraftAudioMux(draftAudioMux) : undefined
+  const finalizeMux = isDraftFinalizeProvider(upscaleProvider) ? readDraftAudioMux(draftAudioMux) : undefined
   const muxed = finalizeMux
     ? await applyDraftAudioMux({ videoUrl: outputUrl, mux: finalizeMux, draftVideoUrl, jobId: ctx.jobId, userId: ctx.jobUserId, watermark: ctx.shouldWatermark })
     : undefined

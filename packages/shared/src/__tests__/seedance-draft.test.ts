@@ -9,8 +9,8 @@ import { MODEL_CATALOG, normalizeVideoRequestParams } from "../model-catalog.js"
 import { VIDEO_UPSCALE_PROVIDERS } from "../model-constants.js"
 
 describe("Seedance Draft — the one capability gate", () => {
-  it("only Seedance 2.5 offers a draft", () => {
-    expect([...SEEDANCE_DRAFT_MODELS]).toEqual(["seedance-2-5"])
+  it("Seedance 2.5 and Kling 4.5 Preview offer drafts", () => {
+    expect([...SEEDANCE_DRAFT_MODELS]).toEqual(["seedance-2-5", "kling-4-5-preview"])
     expect(isSeedanceDraftCapable("seedance-2-5")).toBe(true)
     for (const other of ["seedance-2", "seedance-2-fast", "kling-3.0", "seedance-2-5-hd", undefined]) {
       expect(isSeedanceDraftCapable(other)).toBe(false)

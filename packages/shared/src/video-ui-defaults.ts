@@ -57,7 +57,7 @@ export function uiAspectRatioFill(provider: string): string | undefined {
 /** See the file docstring — per-family on purpose; never a generic
  *  PRICING_DEFAULT_RESOLUTION read (that would reprice seedance-2-5). */
 export function uiResolutionFill(provider: string): string | undefined {
-  if (speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider)) return PRICING_DEFAULT_RESOLUTION[provider]
+  if (provider === "kling-4-5-preview" || speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || provider === "pixverse-v7" || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider)) return PRICING_DEFAULT_RESOLUTION[provider]
   if (isSeedance2Provider(provider)) return MODEL_CATALOG[provider]?.resolutions?.[0]
   return undefined
 }
@@ -73,7 +73,8 @@ export function uiResolutionFill(provider: string): string | undefined {
  * undefined and the caller keeps `durations[0]`.
  */
 export function uiDurationFill(provider: string): number | undefined {
-  if (speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isPixverseV6MaxProvider(provider) || isMagi2Provider(provider)) return 5
+  if (provider === "pixverse-v7") return 10
+  if (provider === "kling-4-5-preview" || speaksWan3Request(provider) || isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isPixverseV6MaxProvider(provider) || isMagi2Provider(provider)) return 5
   if (isGeminiOmniProvider(provider)) return 8
   if (isLtx25Provider(provider)) return MODEL_CATALOG[provider]?.defaultDuration
   return undefined

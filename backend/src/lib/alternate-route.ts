@@ -1747,6 +1747,10 @@ export async function finalizeRoutedDraft(jobId: string): Promise<ProviderResult
   // The draft's own reference clips (the lengths are signed with the decision).
   const sourceJobId = typeof row.input_data?.sourceJobId === "string" ? row.input_data.sourceJobId : null
   const source = sourceJobId ? await readJob(sourceJobId) : null
+  const draftRouteId = stamp.model === "kling-4-5-preview" ? alternateRouteRecordOf(source?.input_data)?.routeId : undefined
+  if (stamp.model === "kling-4-5-preview" && !draftRouteId) {
+    throw Object.assign(new Error(ALTERNATE_ROUTE_DRAFT_MESSAGE), { deterministic: true as const })
+  }
   const refUrls = Array.isArray(source?.input_data?.referenceVideoUrls) ? (source!.input_data!.referenceVideoUrls as unknown[]).filter((u): u is string => typeof u === "string") : []
   const request: PluginAlternateRouteRequest = {
     jobId,
@@ -1755,6 +1759,7 @@ export async function finalizeRoutedDraft(jobId: string): Promise<ProviderResult
     parent: null,
     service: stamp.service,
     kind: "draft-finalize",
+    ...(draftRouteId ? { draftRouteId } : {}),
     draftRouteTaskRef: stamp.draftRouteTaskRef,
     prompt: "",
     draft: false,

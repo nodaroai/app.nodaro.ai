@@ -140,6 +140,7 @@ const kindOf = (url: string): "image" | "video" | "sound" | "other" =>
  */
 const NOT_READ: Readonly<Record<string, string>> = {
   audio_url: "a sound",
+  "audio_references[].audio_url": "a Fusion sound reference",
   reference_audio_urls: "sounds",
   reference_audio_url: "a sound",
   voice_url: "a voice recording",

@@ -37,6 +37,7 @@ vi.mock("@/lib/lip-sync-download-slots.js", async (importOriginal) => {
 })
 vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/providers/video/ffmpeg-utils.js")>()),
+  probeMediaStreams: async () => ({ hasVideo: false }),
   downloadFile: async (_url: string, path: string) => {
     state.downloads++
     // A sparse file of that size: what the size check reads, without the disk.
@@ -54,7 +55,7 @@ vi.mock("@/providers/video/decoded-audio-length.js", async (importOriginal) => (
 }))
 vi.mock("@/lib/credit-base-cost.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/credit-base-cost.js")>()),
-  unitRateBaseCredits: async (rateId: string, units: number) => (rateId === "omnihuman-2-0:per-second" ? 35 * units : 0),
+  unitRateBaseCredits: async (rateId: string, units: number) => (rateId === "omnihuman-2-0:per-second" ? 35 * units : rateId === "longcat-avatar-1-6:480p:per-second" ? Math.ceil(15 * units) : 0),
 }))
 vi.mock("@/lib/insert-job.js", () => ({
   insertJob: vi.fn(async () => ({ data: { id: "job-1" }, error: null })),
@@ -126,6 +127,19 @@ describe("POST /v1/lip-sync — OmniHuman 2.0", () => {
   })
 
   afterEach(async () => { await app.close() })
+
+  it("LongCat reserves on the decoded fraction and queues the selected resolution and seed", async () => {
+    const provider = "longcat-avatar-1-6"
+    state.image = Object.assign({}, state.image, { head: Buffer.from([255, 216, 255]) })
+    state.audio.seconds = 10.031
+    const payload = body({ provider, resolution: "480p", seed: 0, fastMode: true, audioDurationSec: 1, prompt: "a".repeat(2000) })
+    const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload })
+    expect(res.statusCode).toBe(200)
+    expect(state.guardCalls).toEqual([{ identifier: "longcat-avatar-1-6:480p:per-second", base: 151 }])
+    const queued = vi.mocked(videoQueue.add).mock.calls[0]![1] as Record<string, unknown>
+    expect(queued).toMatchObject({ provider, resolution: "480p", seed: 0, audioDurationSec: 10.031, lipSyncBilledSeconds: 10.04 })
+    expect(queued.fastMode).toBeUndefined()
+  })
 
   it("prices the audio it measured itself (10.1 s → 11 s at the rate), not the length the request sent", async () => {
     const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: body({ audioDurationSec: 3, resolution: "1080p", seed: 7, fastMode: true }) })

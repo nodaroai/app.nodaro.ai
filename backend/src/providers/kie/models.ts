@@ -307,6 +307,8 @@ export interface KieModelConfig {
    * output, in KIE credits. The job's provider cost is this × the run's billed
    * seconds × `KIE_CREDIT_USD`, not the flat `cost`.
    */
+  lowResolutionCreditsPerAudioSecond?: number
+  optionalLipSyncPrompt?: boolean
   kieCreditsPerAudioSecond?: number
   /**
    * RENDER-SPEED FACT: how slowly this video model renders, where a run may take
@@ -1975,6 +1977,16 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 
+  "kling-4-5-preview": {
+    model: "kling-4.5-preview/image-to-video",
+    credits: 177,
+    cost: 0.885,
+    // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
+    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
+    omitSeed: true,
+    acceptsResolution: true,
+    allowedDurations: Array.from({ length: 43 }, (_, i) => i + 3),
+  },
   // Kling 4.0 Flash — ONE Nodaro id over two KIE endpoints, registered in BOTH
   // maps (both endpoints also run with no image). Dispatched through the same
   // bespoke `runKling4` (bodies built by kling4.ts, which picks the endpoint:
@@ -1992,6 +2004,17 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     omitSeed: true,
     acceptsResolution: true,  // `resolution` 720p (both Flash schemas; the only value)
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  },
+
+  "pixverse-v7": {
+    omitSeed: true,
+    model: "pixverse-v7/image-to-video",
+    credits: 284,
+    cost: 1.42,
+    acceptsResolution: true,
+    imageParam: "image_urls", supportsEndFrame: false,
+    extraParams: { generate_audio_switch: true },
+    allowedDurations: Array.from({ length: 58 }, (_, i) => i + 3),
   },
 
   // PixVerse V6 Max — ONE Nodaro id over two KIE endpoints, registered in BOTH
@@ -2434,6 +2457,16 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 
+  "kling-4-5-preview": {
+    model: "kling-4.5-preview/text-to-video",
+    credits: 177,
+    cost: 0.885,
+    // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
+    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
+    omitSeed: true,
+    acceptsResolution: true,
+    allowedDurations: Array.from({ length: 43 }, (_, i) => i + 3),
+  },
   // Kling 4.0 Flash — the t2v twin of the i2v entry (same id, same bespoke
   // runKling4). Text-only runs take the reference endpoint with no materials.
   // `credits`/`cost`: 5s @720p at 17 KIE cr/s, audit logging only.
@@ -2444,6 +2477,16 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     omitSeed: true,
     acceptsResolution: true,  // `resolution` 720p (both Flash schemas; the only value)
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  },
+
+  "pixverse-v7": {
+    omitSeed: true,
+    model: "pixverse-v7/text-to-video",
+    credits: 284,
+    cost: 1.42,
+    acceptsResolution: true,
+    extraParams: { generate_audio_switch: true },
+    allowedDurations: Array.from({ length: 58 }, (_, i) => i + 3),
   },
 
   // PixVerse V6 Max — the t2v twin of the i2v entry (same id, same bespoke
@@ -2760,6 +2803,23 @@ export const KIE_LIP_SYNC_MODELS: Record<string, KieModelConfig> = {
     supportsFastMode: true,
     supportsSeed: true,
     extraParams: {},
+  },
+
+  "longcat-avatar-1-6": {
+    model: "longcat/avatar-1-6",
+    credits: 180,
+    cost: 0.9,
+    kieCreditsPerAudioSecond: 12,
+    lowResolutionCreditsPerAudioSecond: 6,
+    optionalLipSyncPrompt: true,
+    maxPromptChars: MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER["longcat-avatar-1-6"],
+    supportsSeed: true,
+    resolutionParam: "resolution",
+    resolutionMap: { "480p": "480p", "720p": "720p" },
+    defaultResolution: "720p",
+    inputFields: ["image_url", "audio_url", "resolution", "prompt", "seed", "nsfw_checker"],
+    extraParams: { nsfw_checker: true },
+    safetyLevers: [{ ...NSFW_CHECKER_LEVER, shipped: true }],
   },
 
   // OmniHuman 2.0 (ByteDance) — a different model from 1.5, offered beside it.

@@ -174,6 +174,17 @@ describe("the request admission asks about is the request the runner sends", () 
   })
 
 
+  it("Kling Preview keeps both frames and sound intent on the draft route", async () => {
+    const provider = "kling-4-5-preview"
+    const opts = { draft: true, generateAudio: false, resolution: "480p", aspectRatio: "9:16" }
+    const input = { provider, ...opts, prompt: "a cat walks", imageUrl: FRAME, endFrameUrl: END, duration: 45 }
+    await new KieVideoProvider().imageToVideo(FRAME, input.prompt, provider, 45, END, opts, job("image-to-video"))
+    const run = await sent("image-to-video", provider)
+    expect(shapeOf(asked("image-to-video", provider, input))).toEqual(shapeOf(run))
+    expect(run).toMatchObject({ draft: true, durationSec: 45, resolution: "480p", aspectRatio: "9:16", generateAudio: false })
+    expect(send.runKieTask).not.toHaveBeenCalled()
+  })
+
   it("Kling 4.0: the frame among the reference images, `auto` as `adaptive`, 4K asked as 4K", async () => {
     const input = { provider: "kling-4", prompt: "a cat walks", imageUrl: FRAME, duration: 10, resolution: "4k", aspectRatio: "auto" }
     await new KieVideoProvider().imageToVideo(FRAME, "a cat walks", "kling-4", 10, undefined, { resolution: "4k", aspectRatio: "auto" }, job("image-to-video"))

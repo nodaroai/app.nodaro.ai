@@ -3985,6 +3985,24 @@ if ("jobId" in result) {
 }
 ```
 
+For [LongCat Avatar 1.6](nodes/ai-video/lip-sync.md#longcat-avatar-16), use `LipSyncParams` to quote a portrait and 1–180 seconds of audio. Reuse the same inputs with `run` for a job ID or `runAndWait` for the finished output. Resolution defaults to 720p.
+
+```ts
+import type { LipSyncParams } from "@nodaro/sdk/nodes"
+
+const params = {
+  provider: "longcat-avatar-1-6",
+  imageUrl: "https://cdn.example.com/portrait.jpg",
+  audioUrl: "https://cdn.example.com/voice.mp3",
+  resolution: "480p",
+  prompt: "Smile and nod",
+  seed: 0,
+} satisfies LipSyncParams
+const quote = await client.nodes.quote("lip-sync", params)
+// After reviewing quote.reserve, start the job.
+const output = await client.nodes.runAndWait("lip-sync", params)
+```
+
 The input/source nodes work the same way. A scraper answers synchronously —
 the response carries both a `jobId` (for history) and the data — so you can use
 the result directly. Meta Ads (`meta-ads-scrape`), for example, pulls public
@@ -4106,6 +4124,30 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > `resolution`) it is a `400` before anything is reserved. The downloaded clip
 > keeps HDR; editing nodes produce SDR. See
 > [Kling 4.0](nodes/ai-video/generate-video.md#kling-40-references-characters-and-keyframes).
+> **Kling 4.5 Preview** (`kling-4-5-preview`) accepts 3–45 whole seconds, 480p or 1080p and an optional end frame with a start frame. Where offered, set `draft: true` and finalize the result with `provider: "kling-4-5-preview-hd"` and `sourceJobId`. See [draft requirements](nodes/ai-video/generate-video.md#kling-45-preview).
+>
+> Use `text-to-video` for a prompt alone. For a first and last frame, supply your own image URLs. A standard frame run follows the first frame’s shape.
+>
+> ```ts
+> import type { GenerateVideoParams, TextToVideoParams } from "@nodaro/sdk/nodes"
+>
+> const frames: GenerateVideoParams = {
+>   provider: "kling-4-5-preview", duration: 3, resolution: "1080p", sound: true,
+>   imageUrl: "https://cdn.example.com/start.jpg", endFrameUrl: "https://cdn.example.com/end.jpg",
+> }
+> await client.nodes.run("generate-video", frames)
+>
+> // Where supported, a silent draft requires a prompt, a fixed ratio and 4–45 seconds.
+> const draft: TextToVideoParams = {
+>   provider: "kling-4-5-preview", prompt: "A lighthouse beam sweeps the bay",
+>   duration: 5, resolution: "480p", aspectRatio: "16:9", draft: true, generateAudio: false,
+> }
+> const result = await client.nodes.run("text-to-video", draft)
+> ```
+>
+> Once the draft completes, use its `result.jobId` as `sourceJobId` in `client.nodes.run("video-upscale", …)` to finalize once within seven days.
+>
+
 > **Kling 4.0 Flash** (`kling-4-flash`) takes an `imageUrl` alone as the exact
 > opening frame; anything else (a prompt alone, `referenceImageUrls` ≤ 10,
 > `referenceVideoUrls` ≤ 5 at 2–20 s together, `characterReferences` ≤ 7, or a
@@ -4115,6 +4157,19 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > otherwise its clip is dropped, as is any clip past the last character. `duration` 3–20 (default 5), 720p only
 > (anything else → 720p), no end frame, no seed, no `audioSoundtrack`. See
 > [Kling 4.0 Flash](nodes/ai-video/generate-video.md#kling-40-flash).
+> **PixVerse V7** uses `imageUrl` for an exact first frame. For [Fusion](nodes/ai-video/generate-video.md#pixverse-v7), pass reference arrays and mention their entries in the prompt. Replace the example URL with your image.
+>
+> ```ts
+> import type { GenerateVideoParams } from "@nodaro/sdk/nodes"
+>
+> const params: GenerateVideoParams = {
+>   provider: "pixverse-v7", prompt: "@hero:image1 waves at sunrise",
+>   referenceImageUrls: ["https://cdn.example.com/hero.png"],
+>   duration: 4, resolution: "480p", aspectRatio: "16:9", sound: false,
+> }
+> await client.nodes.run("generate-video", params)
+> ```
+
 > **PixVerse V6 Max** (`pixverse-v6-max`) runs `run("generate-video")` with an
 > `imageUrl` as the exact first frame (no `aspectRatio` is sent), and
 > `run("text-to-video")` with `aspectRatio` `16:9` / `4:3` / `1:1` / `3:4` /

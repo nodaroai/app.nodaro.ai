@@ -1,3 +1,5 @@
+import { checkKling45 } from "../lib/kling45-inputs.js"
+import { pixverseFusionProblem } from "../lib/pixverse-fusion.js"
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify"
 import { z } from "zod"
 import { clientOriginSchema } from "../lib/client-origin-schema.js"
@@ -761,9 +763,14 @@ export async function refuseVideoReferencesOverLimitPreHandler(
 ): Promise<void> {
   const body = (req.body ?? {}) as Record<string, unknown>
   const provider = typeof body.provider === "string" ? body.provider : undefined
-  const problem = videoReferencesOverLimitProblem(provider, sentVideoReferenceCounts(body))
+  const counts = sentVideoReferenceCounts(body)
+  const problem = videoReferencesOverLimitProblem(provider, counts)
   if (problem) {
     return reply.status(400).send({ error: { code: "too_many_references", message: problem } })
+  }
+  if (provider === "pixverse-v7") {
+    const message = pixverseFusionProblem(body.prompt, counts)
+    if (message) return reply.status(400).send({ error: { code: "validation_error", message } })
   }
 }
 
@@ -807,6 +814,10 @@ export function sentVideoReferenceCounts(body: Record<string, unknown>): VideoRe
   const videos = present(body.referenceVideoUrls)
   const audio = present(body.referenceAudioUrls)
   const refuses = !!provider && VIDEO_REF_LIMITS_BY_PROVIDER[provider]?.requestRefusesOverLimit === true
+  // Flat Fusion arrays reach the provider in order, including repeated URLs.
+  // Only the structured assembly deduplicates them before assigning names.
+  const flatFusion = provider === "pixverse-v7" && !hasVideoReferenceChannels(body)
+    && !(typeof body.prompt === "string" && REFERENCE_TOKEN_PROBE.test(body.prompt))
   const images = refuses && connected.length > 0
     ? (assembleVideoConnectedReferences({
         prompt: typeof body.prompt === "string" ? body.prompt : undefined,
@@ -818,9 +829,9 @@ export function sentVideoReferenceCounts(body: Record<string, unknown>): VideoRe
         referenceAudioCount: audio.length,
         uncappedForCount: true,
       }).referenceImageUrls ?? []).length
-    : new Set(baseImages).size
+    : flatFusion ? baseImages.length : new Set(baseImages).size
   const frame = (v: unknown) => (typeof v === "string" && v.trim().length > 0 ? 1 : 0)
-  return { images, videos: videos.length, audio: audio.length, frames: frame(body.imageUrl) + frame(body.endFrameUrl) }
+  return { images, videos: videos.length, audio: audio.length, frames: frame(body.imageUrl) + (provider === "pixverse-v7" ? 0 : frame(body.endFrameUrl)) }
 }
 
 export async function validateSeedance2AudioPreHandler(
@@ -1001,7 +1012,7 @@ export async function validateRefVideoDurationPreHandler(
  * is what the run reserves).
  */
 export const generateVideoPricing: RoutePricing = {
-  prechecks: [imageToVideoModelPreHandler, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
+  prechecks: [imageToVideoModelPreHandler, checkKling45, dropHdrFromPluginChildPreHandler, refuseHdrAtUnsupportedResolutionPreHandler, seatCharacterVideosPreHandler, applyAudioSoundtrackPreHandler, refuseVideoReferencesOverLimitPreHandler, refuseEditSourceVideosPreHandler, validateSeedance2AudioPreHandler, validateRefVideoDurationPreHandler, drivingAudioPreHandler],
   modelResolver: (req) => {
     const body = req.body as Record<string, unknown>
     const sel = applyDefaultVideoSelection({ provider: body?.provider as string | undefined, duration: body?.duration as number | string | undefined })

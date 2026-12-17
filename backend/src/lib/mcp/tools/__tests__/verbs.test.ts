@@ -935,6 +935,20 @@ describe("lip_sync verb", () => {
     expect(received.body?.provider).toBe("kling-avatar")
   })
 
+  it("forwards LongCat performance direction, 480p and seed zero without a client duration", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/lip-sync", { jobId: "j" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const prompt = "a".repeat(2000)
+    const result = await callTool(server, "lip_sync", {
+      model: "longcat-avatar-1-6", image_url: "https://a/face.jpg", audio_url: "https://a/v.mp3",
+      resolution: "480p", seed: 0, audio_duration_sec: 1, prompt,
+    })
+    expect(result.isError).toBeUndefined()
+    expect(received.body).toMatchObject({ provider: "longcat-avatar-1-6", resolution: "480p", seed: 0, prompt })
+    expect(received.body).not.toHaveProperty("audioDurationSec")
+  })
+
   // The route measures the audio of every model priced by its length (decided
   // 2026-11-13): the tool never sends a length, even one it was given.
   it.each([

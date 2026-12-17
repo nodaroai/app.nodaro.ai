@@ -608,6 +608,21 @@ describe("lip-sync handler", () => {
     )
   })
 
+  it("LongCat preserves the fractional audio hold, resolution and seed through the image lane", async () => {
+    mocks.mockLipSync.mockResolvedValueOnce(VIDEO_RESULT)
+    const job = makeJob("lip-sync", {
+      imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "longcat-avatar-1-6",
+      resolution: "480p", seed: 0, audioDurationSec: 10.031, lipSyncBilledSeconds: 10.04,
+    })
+    await handler(job as never, makeCtx())
+    expect(mocks.mockLipSync).toHaveBeenCalledWith(
+      "https://face.png", "https://speech.mp3", "longcat-avatar-1-6", undefined, "480p", 10.031,
+      expect.objectContaining({ onTaskCreated: expect.any(Function) }),
+      { fastMode: undefined, seed: 0, billedSeconds: 10.04 },
+    )
+    expect(mocks.mockFinalizeJobWithMedia.mock.calls[0][0].result).not.toHaveProperty("meteredCost")
+  })
+
   it("OmniHuman 2.0 runs through the KIE image lipSync with the measured length, and commits its reservation (never metered)", async () => {
     mocks.mockLipSync.mockResolvedValueOnce({ ...VIDEO_RESULT, cost: 0.77 })
     const job = makeJob("lip-sync", {

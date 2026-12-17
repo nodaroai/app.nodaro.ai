@@ -29,6 +29,7 @@
  * the null answer's, and only a signed record is kept on the job, under the
  * same compare-and-set as a decision.
  */
+import { kling45NeedsRoute } from "../../lib/kling45-inputs.js"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
 import { getPluginServices, pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
@@ -207,6 +208,9 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
 
   if (pastDeadline(args)) return lateDecision(args)
   const answer = askPlatformRoute(service, args.jobId, request, base, held, args.priceId)
+  if (parsed.model === "kling-4-5-preview" && kling45NeedsRoute(input) && (!answer || "watchKey" in answer)) {
+    return refusePlatformRun(args, { model: parsed.model, service: svc })
+  }
   if (!answer) return null
   // The caller stopped waiting while this was decided: nothing is written, the run is its default one.
   if (pastDeadline(args)) return lateDecision(args)

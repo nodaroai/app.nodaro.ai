@@ -36,7 +36,7 @@ const earlierBody = z.object({
     if (data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER) return !!(data.taskId ?? data.kieTaskId ?? data.sourceJobId)
     return !!data.videoUrl
   },
-  { message: "VEO upscale requires taskId (the source generation's providerTaskId); Seedance 2.5 HD requires the draft's taskId or sourceJobId; Topaz requires videoUrl" },
+  { message: "VEO upscale requires taskId (the source generation's providerTaskId); Seedance 2.5 HD or Kling 4.5 Preview HD requires the draft's taskId or sourceJobId; Topaz requires videoUrl" },
 )
 
 /** What a 400 states for a body (`formatZodError`), or "accepted". */
