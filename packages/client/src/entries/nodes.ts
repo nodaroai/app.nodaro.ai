@@ -97,6 +97,7 @@ export { isVideoToVideoRemakeQuote } from "../resources/nodes-video-params.js"
 export type {
   // `nodes.run("video-to-video", …)` and `nodes.quote(type, params)`.
   VideoToVideoParams,
+  LipSyncParams,
   // `nodes.run("video-sfx", …)`.
   VideoSfxParams,
   VideoToVideoRemakeParams,

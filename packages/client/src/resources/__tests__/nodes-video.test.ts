@@ -1,6 +1,7 @@
 import { describe, it, expect, expectTypeOf, vi } from "vitest"
 import type { SeedanceReferenceTaskType } from "@nodaro/shared/models"
 import { createClient, StaticTokenAuth } from "../../index.js"
+import type { LipSyncParams, NodeJobOutput } from "../../entries/nodes.js"
 import type { GenerateVideoParams, NodeQuote, RunNodeResult, TextToVideoParams, VideoToVideoParams } from "../../index.js"
 
 type FetchMock = ReturnType<typeof vi.fn> & typeof fetch
@@ -19,6 +20,47 @@ function call(fetchMock: FetchMock, i: number) {
   const [url, init] = fetchMock.mock.calls[i] as [string, { method: string; body?: string; headers: Record<string, string> }]
   return { url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers }
 }
+
+describe("LongCat Avatar 1.6", () => {
+  const params = {
+    provider: "longcat-avatar-1-6",
+    imageUrl: "https://cdn.example.com/portrait.jpg",
+    audioUrl: "https://cdn.example.com/voice.mp3",
+    resolution: "480p",
+    prompt: "Smile and nod",
+    seed: 0,
+  } satisfies LipSyncParams
+
+  it("quotes and submits the same portrait and voice, preserving seed zero", async () => {
+    const fetchMock = fetchAnswering({ jobId: "job-1" })
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ data: { reserve: 167 } }) } as Response)
+    const { nodes } = client(fetchMock)
+    expect(await nodes.quote("lip-sync", params)).toEqual({ reserve: 167 })
+    await nodes.run("lip-sync", params)
+    expect(call(fetchMock, 0)).toMatchObject({
+      method: "POST", url: "https://api.example.com/v1/quote", body: { type: "lip-sync", params },
+    })
+    expect(call(fetchMock, 1)).toMatchObject({ method: "POST", url: "https://api.example.com/v1/lip-sync" })
+    expect(call(fetchMock, 1).body).toEqual(params)
+  })
+
+  it("runAndWait leaves the default resolution to the server", async () => {
+    const { provider, imageUrl, audioUrl } = params
+    const minimal: LipSyncParams = { provider, imageUrl, audioUrl }
+    const output = { videoUrl: "https://cdn.example.com/result.mp4" }
+    const fetchMock = fetchAnswering({ data: { id: "job-1", status: "completed", progress: 100, output_data: output } })
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ jobId: "job-1" }) } as Response)
+    const result = await client(fetchMock).nodes.runAndWait("lip-sync", minimal)
+    expectTypeOf(result).toEqualTypeOf<NodeJobOutput>()
+    expect(result).toEqual(output)
+    expect(call(fetchMock, 0).body).toEqual(minimal)
+  })
+
+  it("types the required inputs and supported resolutions", () => {
+    expectTypeOf<LipSyncParams>().toExtend<{ provider: "longcat-avatar-1-6"; imageUrl: string; audioUrl: string }>()
+    expectTypeOf<LipSyncParams["resolution"]>().toEqualTypeOf<"480p" | "720p" | undefined>()
+  })
+})
 
 const V2V: VideoToVideoParams = { videoUrl: "https://cdn.example.com/clip.mp4", prompt: "make it noir", provider: "luma-modify" }
 

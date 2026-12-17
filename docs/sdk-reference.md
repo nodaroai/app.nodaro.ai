@@ -3952,6 +3952,24 @@ if ("jobId" in result) {
 }
 ```
 
+For [LongCat Avatar 1.6](nodes/ai-video/lip-sync.md#longcat-avatar-16), use `LipSyncParams` to quote a portrait and 1–180 seconds of audio. Reuse the same inputs with `run` for a job ID or `runAndWait` for the finished output. Resolution defaults to 720p.
+
+```ts
+import type { LipSyncParams } from "@nodaro/sdk/nodes"
+
+const params = {
+  provider: "longcat-avatar-1-6",
+  imageUrl: "https://cdn.example.com/portrait.jpg",
+  audioUrl: "https://cdn.example.com/voice.mp3",
+  resolution: "480p",
+  prompt: "Smile and nod",
+  seed: 0,
+} satisfies LipSyncParams
+const quote = await client.nodes.quote("lip-sync", params)
+// After reviewing quote.reserve, start the job.
+const output = await client.nodes.runAndWait("lip-sync", params)
+```
+
 The input/source nodes work the same way. A scraper answers synchronously —
 the response carries both a `jobId` (for history) and the data — so you can use
 the result directly. Meta Ads (`meta-ads-scrape`), for example, pulls public

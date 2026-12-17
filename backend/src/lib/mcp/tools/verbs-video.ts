@@ -257,8 +257,7 @@ function mcpVideoRefCaps(provider: string): { images?: number; videos?: number; 
 }
 
 /** A-14 (audit 2026-09-06): the lip_sync model list derives from LIP_SYNC_PROVIDERS and
- *  its prices from `lipSyncPriceSuffix` (`_credit-hint.ts`) — a flat price, a per-second
- *  model's 15 s bucket, "duration-tiered" for the video-model lanes, nothing off-cloud. */
+ *  its prices and billing units from `lipSyncPriceSuffix` (`_credit-hint.ts`). */
 
 const executeGate: ToolGate = { required: ["workflows:execute"] }
 
@@ -1537,7 +1536,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .string()
           .url()
           .optional()
-          .describe("Portrait/face image. Use this for kling-avatar(-pro) and infinitalk."),
+          .describe("Portrait for longcat-avatar-1-6, kling-avatar(-pro) or infinitalk."),
         image_asset_id: z.string().optional(),
         video_url: z
           .string()
@@ -1562,7 +1561,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .string()
           .optional()
           .describe(
-            `Lip-sync model. Default kling-avatar. Options (charged price where the model has one fixed price; per-second models show their 15 s bucket; duration-tiered models say so): ` +
+            `Lip-sync model. Default kling-avatar. Prices include their billing units. Options: ` +
             LIP_SYNC_PROVIDERS.map((id) => `${id}${lipSyncPriceSuffix(id)}`).join(", ") +
             `. Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). ` +
             `An unknown model is refused.`,

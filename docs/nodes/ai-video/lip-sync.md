@@ -37,14 +37,14 @@ Choose `longcat-avatar-1-6` for a single subject speaking or singing. Use a phot
 
 Choose 480p for a draft or 720p (default) for more detail. Leave the prompt empty for natural motion or describe expression, gestures and camera movement in up to 2,000 characters, preferably in English. Set an optional seed from 0 to 2147483647 to repeat a performance.
 
-Nodaro decodes the audio before reserving credits and ignores client duration hints. Round the length **up to the next hundredth of a second**, multiply by the resolution rate and round up to a whole credit before the final service adjustment. The displayed rates include that adjustment. Each run rounds at both steps.
+Nodaro decodes the audio before reserving credits and ignores client duration hints. Nodaro rounds the duration up to the nearest 0.01 second, multiplies by the base rate for the resolution and rounds up to a whole credit. It then applies the service adjustment once and rounds up again. The effective rates below already include the adjustment. For an exact total including both rounding steps, use [a run quote](../../api-integration.md#run-quotes).
 
 | Resolution | Effective credits per second | 10 seconds |
 |---|---:|---:|
 | 480p | 16.5<!-- credits-rate: longcat-avatar-1-6:480p:per-second --> | 165<!-- credits: longcat-avatar-1-6:480p:per-second@10 --> |
 | 720p | 33<!-- credits-rate: longcat-avatar-1-6:720p:per-second --> | 330<!-- credits: longcat-avatar-1-6:720p:per-second@10 --> |
 
-For example, 10.031 seconds bills as 10.04 seconds. Until the length is known the editor shows a 15-second estimate. An unreadable or out-of-range recording is refused before reservation.
+For example, a 10.031-second recording bills as 10.04 seconds and costs 167 credits<!-- credits: longcat-avatar-1-6:480p:per-second@10.04 --> at 480p. Until the length is known the editor shows a 15-second estimate. An unreadable or out-of-range recording is refused before reservation.
 
 ### OmniHuman 2.0
 

@@ -6428,6 +6428,24 @@ The response is `{ "data": { identifier, reserve, expected?, adjustments, warnin
 
 Without a `settles_to_actual` warning, `reserve` is what the run is charged when it completes. An invalid body gets the run route's own `400`, a clip the run would refuse gets its `400 video_too_long`, a model this deployment does not offer gets the run's `403 model_not_available`, and a node it does not offer you gets the run's `403 node_not_available`. A video request this deployment cannot run on the chosen model right now (for example a draft that is also an edit) gets the run's `422 route_cannot_take_request`, with a `reason` and a sentence that says why, or `503 route_cannot_take_request` when the model cannot run at all right now (see [Error envelope](#8-error-envelope)). A clip stored on Nodaro (an upload or a generated result) is remembered for 15 minutes once measured, so quoting and then running the same body measures it once. A quote checks the body and the price, not your balance or plan: the run can still answer `402`, and a few checks only the run makes (for example a model that needs a start frame) can still refuse a body that was quoted.
 
+**LongCat Avatar 1.6** animates one portrait with 1–180 seconds of speech or singing. To quote it, send this JSON to `POST /v1/quote`. To start the job, send only the inner `params` object to `POST /v1/lip-sync`.
+
+```json
+{
+  "type": "lip-sync",
+  "params": {
+    "provider": "longcat-avatar-1-6",
+    "imageUrl": "https://cdn.example.com/portrait.jpg",
+    "audioUrl": "https://cdn.example.com/voice.mp3",
+    "resolution": "480p",
+    "prompt": "Smile and nod",
+    "seed": 0
+  }
+}
+```
+
+The server measures the audio. Omit `resolution` for 720p. A motion prompt (up to 2,000 characters) and an integer seed (0–2147483647) are optional. See [input limits and pricing](nodes/ai-video/lip-sync.md#longcat-avatar-16).
+
 **Nodaro Image Upscale** (`edit-image` with `provider: "nodaro-image-upscale"`) is priced by the size of the picture it makes, so its quote reads the picture you send — checked (this deployment's upload checks included) and measured exactly as the run does it, with nothing stored — and answers that size's exact price. A link to another site follows this deployment's link-import setting (`403 link_imports_disabled` when it is off), and a picture the run would refuse (too large, unreadable) gets the run's own `400`. A quote gives an outside picture 15 seconds to arrive: past that it answers `503 input_timed_out` (try again, or upload the picture). Where this deployment does not offer the model, the quote gets the run's `403 model_not_available`, before the picture is read.
 
 ```json

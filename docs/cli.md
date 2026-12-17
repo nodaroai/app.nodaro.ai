@@ -925,6 +925,15 @@ nodaro nodes run generate-image --param prompt="on the seawall at dusk" \
   --param subject='{"type":"woman","age":"age-30s","heldProp":"smartphone"}' --watch
 ```
 
+Animate a portrait with [LongCat Avatar 1.6](nodes/ai-video/lip-sync.md#longcat-avatar-16). Supply 1–180 seconds of audio. Omit `resolution` for 720p.
+
+```bash
+nodaro nodes run lip-sync --param provider=longcat-avatar-1-6 \
+  --param imageUrl=https://cdn.example.com/portrait.jpg \
+  --param audioUrl=https://cdn.example.com/voice.mp3 \
+  --param resolution=480p --param prompt="Smile and nod" --param seed=0 --watch
+```
+
 Input/source nodes run the same way. Meta Ads (`meta-ads-scrape`) pulls public Facebook + Instagram ads from Meta's Ad Library and answers synchronously (the result carries the ad array directly):
 
 ```bash

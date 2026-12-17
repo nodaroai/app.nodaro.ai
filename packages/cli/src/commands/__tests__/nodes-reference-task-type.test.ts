@@ -28,6 +28,18 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ jobId: "job-1" })
 })
 
+it("nodes run lip-sync forwards LongCat inputs and keeps seed zero numeric", async () => {
+  await runCmd("nodes", "run", "lip-sync", "--param", "provider=longcat-avatar-1-6",
+    "--param", "imageUrl=https://cdn.example.com/portrait.jpg", "--param", "audioUrl=https://cdn.example.com/voice.mp3",
+    "--param", "resolution=480p", "--param", "prompt=Smile and nod", "--param", "seed=0", "--json")
+  expect(mocks.run).toHaveBeenCalledWith("lip-sync", {
+    provider: "longcat-avatar-1-6",
+    imageUrl: "https://cdn.example.com/portrait.jpg",
+    audioUrl: "https://cdn.example.com/voice.mp3",
+    resolution: "480p", prompt: "Smile and nod", seed: 0,
+  })
+})
+
 describe("nodes run --reference-task-type", () => {
   it.each([["generate-video"], ["text-to-video"]])("%s: the value goes on the body as referenceTaskType", async (type) => {
     await runCmd("nodes", "run", type, "--param", "prompt=a fox", "--reference-task-type", "extend", "--json")

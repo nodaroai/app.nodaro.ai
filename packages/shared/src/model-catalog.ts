@@ -4692,7 +4692,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "meituan",
     label: "LongCat Avatar 1.6",
     series: "LongCat",
-    description: "Animate a portrait or illustrated character to speech or singing for 1–180 seconds. Optional motion and camera direction, repeatable seed and 25 fps output.",
+    description: "Animate a portrait or illustrated character to speech or singing for 1–180 seconds. Optional motion and camera direction, repeatable seed and 25 fps output. Price shown for one second at 480p. Default resolution is 720p.",
     useCases: ["lip-sync", "talking-head", "singing"],
     resolutions: ["480p", "720p"],
     defaultResolution: "720p",
