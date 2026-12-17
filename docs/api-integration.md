@@ -5043,6 +5043,32 @@ its LLM calls to nodaro.ai the route answers `503 provider_unavailable` —
 use the synchronous route there. SDK: `client.llm.structuredJob(body)` and
 `client.jobs.list({ type: "llm-structured", origin })`.
 
+#### Target duration in Video Analysis
+
+In **Recreate a section**, the target starts at the exact selected duration.
+Choose a whole second from two thirds of that duration rounded up through
+one and a half times that duration rounded down. For 15 seconds the range
+is 10–22 seconds. **Original** restores the exact selection, including
+fractional seconds. The target changes the pacing of the generated prompts.
+The selected footage and the price basis stay the same.
+
+The per-video limit applies separately. A 52.112-second selection with
+a 45-second target and a 45-second limit produces one prompt. Prompt
+history restores the source ranges, instructions, target and clip limit.
+In the writer's JSON input, optional `targetSeconds` records the requested
+length. `durationSec` and `totalMs` still describe the selection. Output
+clip `endMs` values use the new timeline. Omitting the target preserves
+the original timeline.
+
+**Use references** lets you keep the action and dialogue while substituting
+editable placeholders for selected details. In the prompt writer input,
+set `technique` to `false` and include an optional `references` array of
+distinct values from `character`, `location` and `object`. For example,
+`["character", "object"]` requests a prompt like “`@character_1` walks through
+a train station and opens `@object_1`.” The station stays in the description.
+Multiple characters use `@character_1`, `@character_2` and so on. These are
+text placeholders. This option does not upload images.
+
 ### Direct uploads
 
 `POST /v1/upload` (multipart: `file` + `type` of `image` / `video` /

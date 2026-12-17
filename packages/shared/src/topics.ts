@@ -12,6 +12,7 @@
  */
 import type { ActionCard, CompetitorSchedule } from "./competitors.js"
 import { COMPETITOR_SCAN_PAGE_CREDIT_ID } from "./competitors.js"
+import type { ExternalWalletRefusal } from "./external-wallet-refusal.js"
 import type { SocialPlatform, SocialPost } from "./social-search.js"
 import { SOCIAL_SEARCH_CREDITS_PER_PAGE, socialSearchEffectiveCount, socialSearchPages } from "./social-search.js"
 
@@ -50,6 +51,12 @@ export interface TrackedTopic {
   readonly lastScanId: string | null
   /** Why the last scan (or scheduled start) fell short; null when it did not. */
   readonly lastScanError: string | null
+  /**
+   * What a deployment's external wallet said when it declined the scan that
+   * `lastScanError` tells of (as `TrackedCompetitor.lastScanWalletRefusal`).
+   * Present only beside that line and only when the wallet said something.
+   */
+  readonly lastScanWalletRefusal?: ExternalWalletRefusal
   /** A scan is running now. */
   readonly scanning: boolean
   /** Social Search pages one scan runs: the scan costs this many pages. */

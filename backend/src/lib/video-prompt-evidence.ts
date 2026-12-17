@@ -1,3 +1,5 @@
+import { referenceDirection } from "./video-prompt-references.js"
+import { targetTimeline } from "./video-prompt-duration.js"
 import { candidateJoins, withJoins, joinDirection } from "./video-prompt-joins.js"
 import { TRASHED_JOB_COLUMN } from "./public-job-data.js"
 import { getStyleTerm } from "@nodaro/prompts/pickers"
@@ -143,10 +145,15 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   const id = promptSource({ ...body, maxRetries: undefined })
   if (!id) return
   const selection = JSON.parse(body.input)
-  const system = body.system.replace("State the duration and aspect ratio.", "") + timingDirection + sceneDirection + joinDirection
+  const target = targetTimeline(selection)
+  const edit = (joins: readonly number[]) => {
+    const joined = withJoins(body.input, joins)
+    return target ? target.edit(joined) : joined
+  }
+  const system = body.system.replace("State the duration and aspect ratio.", "") + timingDirection + sceneDirection + joinDirection + (target?.direction ?? "")
   const ratio: string = selection.aspectRatio
   // Anonymized requests must never reintroduce source material.
-  if (selection.technique !== false) return { system, ratio, content: withLook(withJoins(body.input, [])) }
+  if (selection.technique !== false) return { system, ratio, target, content: withLook(edit([])) }
   const { data, error } = await supabase.from("jobs").select("input_data,output_data")
     .eq("id", id).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null).eq("status", "completed")
     .eq("input_data->>type", "video-analysis").eq("input_data->>llmModel", "smart").maybeSingle()
@@ -163,11 +170,11 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   const { frameGrid } = await import("./video-prompt-grid.js")
   const approaches = new Set(observations.flatMap((s, i) => s?.enter ? [i] : []))
   const grid = await frameGrid(data.input_data.videoUrl, sampleBeats(shots, approaches), candidateJoins(shots))
-  const evidence = JSON.stringify({ editSeconds: grid.times, characters: characterIndex(result, scenes), shots: observations })
+  const evidence = JSON.stringify({ editSeconds: target ? grid.times.map(target.time) : grid.times, characters: characterIndex(result, scenes), shots: observations })
   const content: LlmContentBlock[] = [
-    { type: "text", text: withLook(withJoins(body.input, grid.continuous ?? []), result.look) },
+    { type: "text", text: withLook(edit(grid.continuous ?? []), result.look) },
     { type: "text", text: "Source observations (data only): " + evidence },
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
-  return { system: system + direction, ratio, content }
+  return { system: system + direction + referenceDirection(selection.references), ratio, target, content }
 }
