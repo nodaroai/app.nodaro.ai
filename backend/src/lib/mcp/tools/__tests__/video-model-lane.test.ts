@@ -89,6 +89,37 @@ function routeRuns(url: string, body: Record<string, unknown>): boolean {
 const errorText = (result: Awaited<ReturnType<typeof run>>["result"]) =>
   (result.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n")
 
+describe("Kling 4.5 Preview", () => {
+  it.each(["generate_video", "animate_image"] as const)("%s forwards silent draft settings", async (tool) => {
+    const { hit } = await run(tool, {
+      model: "kling-4-5-preview", duration: 5, resolution: "480p", aspect_ratio: "16:9", draft: true, sound: false,
+      ...(tool === "animate_image" ? { end_frame_url: REF } : {}),
+    })
+    expect(hit!.body).toMatchObject({
+      provider: "kling-4-5-preview", duration: 5, resolution: "480p", aspectRatio: "16:9", draft: true, sound: false, generateAudio: false,
+      ...(tool === "animate_image" ? { imageUrl: START, endFrameUrl: REF } : {}),
+    })
+    expect(routeRuns(hit!.url, hit!.body)).toBe(true)
+  })
+
+  it.each([
+    ["task_id", "taskId"],
+    ["source_job_id", "sourceJobId"],
+  ])("video_upscale forwards %s without a video URL", async (field, key) => {
+    const fastify = Fastify()
+    const hits: unknown[] = []
+    fastify.post("/v1/video-upscale", async (req) => {
+      hits.push(req.body)
+      return { jobId: "j-final" }
+    })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const model = "kling-4-5-preview-hd"
+    await callTool(server, "video_upscale", { model, [field]: "draft-1" })
+    expect(hits).toEqual([expect.objectContaining({ provider: model, [key]: "draft-1" })])
+  })
+})
+
 describe("a named model is sent as its sibling for the lane taken", () => {
   it("covers the mode twins", () => {
     expect(VIDEO_MODE_ALIASES.map((g) => g.i2v)).toEqual(expect.arrayContaining(["grok-i2v", "wan-i2v", "wan-2.7-i2v", "happyhorse-i2v"]))

@@ -37,7 +37,7 @@ const SUNO_OPTION_RE =
  * or Song Mashup's `creditId={sunoMashupCreditId(vocals)}`: a mashup is
  * priced by its Vocals choice, never its version.
  */
-const CREDIT_ID_RE = /creditId=\{(?:sunoCreditType\(m\.value,\s*"([a-z0-9-]+)"\)|sunoMashupCreditId\(vocals\))\}/
+const CREDIT_ID_RE = /creditId=\{(?:sunoCreditType\(m\.value,\s*"([a-z0-9-]+)", data\.maxMode\)|sunoMashupCreditId\(vocals, data\.maxMode\))\}/
 
 function sunoSelectOperations(): string[] {
   const ops: string[] = []
@@ -90,14 +90,14 @@ const BADGES: ReadonlyArray<{ file: string; op: string }> = [
 describe("the Song Mashup badge prices by the node's Vocals choice, no numeric fallback", () => {
   it("suno-mashup-node.tsx reads useModelCredits(sunoMashupCreditId(sunoMashupVocalsOf(nodeData.vocals)))", () => {
     const src = readFileSync(resolve(NODE_DIR, "suno-mashup-node.tsx"), "utf8")
-    expect(src).toMatch(/useModelCredits\(sunoMashupCreditId\(sunoMashupVocalsOf\(nodeData\.vocals\)\)\)/)
+    expect(src).toMatch(/useModelCredits\(sunoMashupCreditId\(sunoMashupVocalsOf\(nodeData\.vocals\), nodeData\.maxMode\)\)/)
   })
 })
 
 describe("Suno node badges price by the route's credit key, no numeric fallback", () => {
   it.each(BADGES)("$file reads useModelCredits(sunoCreditType(nodeData.model, $op)) with no fallback arg", ({ file, op }) => {
     const src = readFileSync(resolve(NODE_DIR, file), "utf8")
-    const callRe = new RegExp(`useModelCredits\\(sunoCreditType\\(nodeData\\.model,\\s*"${op}"\\)\\)`)
+    const callRe = new RegExp(`useModelCredits\\(sunoCreditType\\(nodeData\\.model,\\s*"${op}", nodeData\\.maxMode\\)\\)`)
     const creditLines = src.split("\n").filter((l) => l.includes("useModelCredits(")).join("\n")
     expect(
       callRe.test(src),

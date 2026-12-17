@@ -61,6 +61,8 @@ import {
   type CatalogExtendProvider,
   type SeedanceExtendProvider,
   type TailExtendProvider,
+  SUNO_ACTIVE_MODELS,
+  DEFAULT_SUNO_MODEL,
   type SunoMashupVocals,
 } from "./model-constants.js"
 import {
@@ -1471,9 +1473,27 @@ export const SUNO_MASHUP_CREDIT_IDS: Readonly<Record<SunoMashupVocals, string>> 
   lyrics: "suno-mashup:lyrics",
 })
 
+/** Max is optional. A stale selection never authorizes a different version or a standard-price send. */
+export function sunoMaxProblem(settings: { model?: unknown; maxMode?: unknown; customMode?: unknown }, generate = false): string | undefined {
+  if (settings.maxMode !== true) return undefined
+  if (!SUNO_ACTIVE_MODELS.some((model) => model === (settings.model ?? DEFAULT_SUNO_MODEL))) {
+    return "Choose a V6 or V6.1 model to use Max Mode."
+  }
+  if (generate && settings.customMode !== true) return "Max Mode requires Custom Mode for music generation."
+  return undefined
+}
+
+/** An operation owns its Max row regardless of music version. Mashup also keeps its lyrics tier. */
+export function sunoMaxCreditId(operation: string, maxMode?: unknown): string {
+  if (maxMode !== true) return operation
+  if (operation === "suno-replace-section" || SUNO_SELECT_OPERATIONS.some((id) => id === operation)) return `${operation}:max`
+  return operation
+}
+
 /** The price id of a mashup that sings `vocals` (read it with `sunoMashupVocalsOf` / `sunoMashupVocalsRequested`). */
-export function sunoMashupCreditId(vocals: SunoMashupVocals): string {
-  return SUNO_MASHUP_CREDIT_IDS[vocals]
+export function sunoMashupCreditId(vocals: SunoMashupVocals, maxMode?: unknown): string {
+  const id = SUNO_MASHUP_CREDIT_IDS[vocals]
+  return maxMode === true ? `${id}:max` : id
 }
 
 /**
@@ -1550,7 +1570,8 @@ export function speakerViewCreditId(quality: unknown, tier?: unknown): SpeakerVi
  * entry (V4) falls back to the operation key, and a non-version-priced
  * operation is returned unchanged.
  */
-export function sunoCreditType(model: string | undefined, operation: string): string {
+export function sunoCreditType(model: string | undefined, operation: string, maxMode?: unknown): string {
+  if (maxMode === true) return sunoMaxCreditId(operation, maxMode)
   if (!(SUNO_VERSION_PRICED_OPERATIONS as readonly string[]).includes(operation)) {
     return operation
   }
@@ -1566,6 +1587,8 @@ export function sunoCreditType(model: string | undefined, operation: string): st
  * would silently bill at the operation key).
  */
 export const SUNO_VERSION_CREDIT_KEYS: Readonly<Record<string, string>> = {
+  V6_1: "suno-v6_1",
+  V6_1_WILD: "suno-v6_1_wild",
   V6: "suno-v6",
   V6_WILD: "suno-v6_wild",
   V6_MINI: "suno-v6_mini",

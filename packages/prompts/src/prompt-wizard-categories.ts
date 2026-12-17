@@ -296,6 +296,7 @@ export const PROVIDER_CAPABILITIES: Record<string, Record<string, string>> = {
     "magi-2": "Sand AI MAGI-2 — 1080p picture and sound in one pass (quoted dialogue is spoken), 4–30s; text, or up to 10 image / 5 video / 5 audio refs",
     "kling-4": "Kling 4.0 — text, or up to 10 reference images / 5 videos / 7 characters / 3 voices; native audio, 3–30s, 720p/1080p",
     "kling-4-keyframes": "Kling 4.0 Keyframes — start frame, up to 8 in-between frames and an end frame; native audio, 3–30s, 720p/1080p",
+    "kling-4-5-preview": "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame",
     "kling-4-flash": "Kling 4.0 Flash — text, or up to 10 reference images / 5 videos / 7 characters (a voice clip per character); native audio, 3–20s, 720p",
     "grok-imagine-video-1.5": "Grok Imagine 1.5 — image-to-video only; exact start and end frame (the same image loops), up to 4 in-between frames; requires an input image",
     "pixverse-v7": "PixVerse V7 — text, first frame or Fusion with @image1, @video1 and @audio1 references, 3–60s, 480p–2K",
@@ -342,6 +343,7 @@ export const PROVIDER_CAPABILITIES: Record<string, Record<string, string>> = {
     "magi-2": "Sand AI MAGI-2 — the image guides the clip (not guaranteed to be its exact first frame); 1080p picture and sound in one pass, 4–30s",
     "kling-4": "Kling 4.0 — a start frame joins up to 10 reference images, 5 videos, 7 characters and 3 voices; native audio, 3–30s, 720p/1080p",
     "kling-4-keyframes": "Kling 4.0 Keyframes — start frame, up to 8 in-between frames and an end frame; native audio, 3–30s, 720p/1080p",
+    "kling-4-5-preview": "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame",
     "kling-4-flash": "Kling 4.0 Flash — a start frame alone is the exact opening frame; beside up to 10 reference images, 5 videos and 7 characters it joins them; native audio, 3–20s, 720p",
     "grok-imagine-video-1.5": "Grok Imagine 1.5 — stylized animation, 1–15s, 480p/720p/1080p, start + up to 4 in-between + end frames (image required)",
     "pixverse-v7": "PixVerse V7 — text, first frame or Fusion with @image1, @video1 and @audio1 references, 3–60s, 480p–2K",
@@ -387,9 +389,11 @@ export const PROVIDER_CAPABILITIES: Record<string, Record<string, string>> = {
     "minimax": "General music generation, multiple genres",
   },
   "suno-generate": {
-    // Current generation first (V6 = default), then the earlier ones — all
+    // Current generation first (new music nodes use V6.1), then the earlier ones — all
     // offered in the picker; mirrors SUNO_MODELS order in @nodaro/shared.
-    "V6": "Flagship — greater musical expression, more natural vocals, richer details",
+    "V6_1": "Clearer vocals and tighter control over song structure.",
+    "V6_1_WILD": "More varied arrangements and vocal performances for exploring a song idea.",
+    "V6": "Greater musical expression, more natural vocals, richer details",
     "V6_WILD": "Bolder, more distinctive, less predictable results for exploration",
     "V6_MINI": "Lightweight and fast — quality/speed balance",
     "V5_5": "Custom-model tuning with strong vocal quality",

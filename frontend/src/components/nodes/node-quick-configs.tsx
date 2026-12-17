@@ -693,6 +693,7 @@ const videoUpscaleProviderControl = (): QuickConfigControl => ({
     { value: "topaz", label: "Topaz" },
     { value: "veo-1080p", label: "VEO 1080p" },
     { value: "veo-4k", label: "VEO 4K" },
+    { value: "kling-4-5-preview-hd", label: "Kling 4.5 Preview HD (from draft)" },
     { value: "seedance-2-5-hd", label: "Seedance 2.5 HD (from draft)" },
     // Withheld (like every model row) where this deployment does not serve it.
     { value: NODARO_VIDEO_UPSCALE_PROVIDER, label: tx("vidcfg.nodaroUpscale") },
@@ -859,6 +860,8 @@ export const seedanceDraftControl = (resolutionField: "resolution" | "v2vResolut
   // Not offered where the draft's size or its finalize's 1080p is hidden right now, unless the node is set to draft (it may turn it off).
   options: (data) =>
     isSeedanceDraftCapable(typeof data.provider === "string" ? data.provider : fallbackProvider) &&
+    (data.provider !== "kling-4-5-preview" || data.draft === true ||
+      (Number(data.duration) !== 3 && !/^(auto|adaptive)$/i.test(String(data.aspectRatio)))) &&
     (data.draft === true || routeDraftLeverOffered(typeof data.provider === "string" ? data.provider : fallbackProvider))
       ? [
           { value: "full", label: tx("vidcfg.seedanceDraftOff") },

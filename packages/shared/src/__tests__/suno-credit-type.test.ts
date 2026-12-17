@@ -59,9 +59,10 @@ describe("sunoCreditType — the ONE implementation of the Suno route pricing co
     }
   })
 
-  it("keeps the model lists active-first with the default at the head", () => {
-    expect([...SUNO_ACTIVE_MODELS]).toEqual(["V6", "V6_WILD", "V6_MINI"])
-    expect(SUNO_MODELS[0]).toBe(DEFAULT_SUNO_MODEL)
+  it("keeps the model lists active-first with the editor default first and API fallback unchanged", () => {
+    expect([...SUNO_ACTIVE_MODELS]).toEqual(["V6_1", "V6_1_WILD", "V6", "V6_WILD", "V6_MINI"])
+    expect(SUNO_MODELS[0]).toBe("V6_1")
+    expect(DEFAULT_SUNO_MODEL).toBe("V6")
     expect([...SUNO_MODELS]).toEqual([...SUNO_ACTIVE_MODELS, ...SUNO_LEGACY_MODELS])
     // The two halves never overlap.
     for (const legacy of SUNO_LEGACY_MODELS) {

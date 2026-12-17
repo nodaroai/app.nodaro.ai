@@ -38,7 +38,7 @@ import {
   type RouteChoiceWiringEdge,
   type RouteHiddenChoices,
 } from "@nodaro/render-rules"
-import { routeHiddenChoicesOf } from "./surface-availability"
+import { klingPreviewOffered, routeHiddenChoicesOf } from "./surface-availability"
 
 /** The setting a node-data field writes (one table, shared with the server's app input lists). */
 export { ROUTE_CHOICE_FIELD_SETTINGS, routeSettingOfField } from "@nodaro/render-rules"
@@ -56,7 +56,12 @@ const hiddenOf = (model: string): RouteHiddenChoices | null => routeHiddenChoice
 
 /** The hidden values of `setting` a node's control leaves out: null where its run is not judged on it. */
 function hiddenForControl(node: RouteChoiceNode, setting: RouteChoiceSetting): RouteHiddenChoices | null {
-  return nodeSettingHiddenChoices(node.nodeType, node.data, setting, hiddenOf)
+  const hidden = nodeSettingHiddenChoices(node.nodeType, node.data, setting, hiddenOf)
+  const { provider, draft, generateAudio } = node.data
+  if (provider !== "kling-4-5-preview" || (draft !== true && generateAudio !== false)) return hidden
+  const blocked = setting === "duration" ? "3" : setting === "aspectRatio" ? "auto"
+    : setting === "resolution" && draft !== true ? "480p" : undefined
+  return blocked ? { ...hidden, [setting]: [...(hidden?.[setting] ?? []), blocked] } : hidden
 }
 
 /**
@@ -158,6 +163,7 @@ export function routeChoiceRowLock(
  * such a draft up front). True with nothing hidden.
  */
 export function routeDraftLeverOffered(provider: string | undefined): boolean {
+  if (provider === "kling-4-5-preview" && !klingPreviewOffered("draft")) return false
   return routeDraftOffered(routeHiddenChoicesOf(routeChoiceModelOfNode(undefined, { provider })))
 }
 

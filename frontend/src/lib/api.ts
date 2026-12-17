@@ -6022,6 +6022,8 @@ export async function scanTopic(id: string): Promise<{ jobId: string }> {
 
 
 export async function sunoGenerateApi(params: {
+  midiUrl?: string
+  maxMode?: boolean
   prompt: string
   model?: string
   lyrics?: string
@@ -6040,6 +6042,7 @@ export async function sunoGenerateApi(params: {
   userId?: string
 }): Promise<{ jobId: string }> {
   const body: Record<string, unknown> = { prompt: params.prompt }
+  if (params.midiUrl) body.midiUrl = params.midiUrl
   if (params.model) body.model = params.model
   if (params.lyrics) body.lyrics = params.lyrics
   if (params.style) body.style = params.style
@@ -6056,6 +6059,7 @@ export async function sunoGenerateApi(params: {
     body.personaId = params.personaId
     body.personaModel = params.personaModel ?? "voice_persona"
   }
+  if (params.maxMode) body.maxMode = true
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/suno/generate", {
     body,
@@ -6065,6 +6069,7 @@ export async function sunoGenerateApi(params: {
 }
 
 export async function sunoCoverApi(params: {
+  maxMode?: boolean
   prompt: string
   /** Any audio by URL. With a Suno track's ids beside it the server still covers this URL (a cover by id is for ids sent alone, until the server's gate is lifted). */
   uploadUrl?: string
@@ -6101,6 +6106,7 @@ export async function sunoCoverApi(params: {
     body.personaId = params.personaId
     body.personaModel = params.personaModel ?? "voice_persona"
   }
+  if (params.maxMode) body.maxMode = true
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/suno/cover", {
     body,
@@ -6110,6 +6116,7 @@ export async function sunoCoverApi(params: {
 }
 
 export async function sunoExtendApi(params: {
+  maxMode?: boolean
   audioId: string
   defaultParamFlag?: boolean
   prompt?: string
@@ -6144,6 +6151,7 @@ export async function sunoExtendApi(params: {
     body.personaId = params.personaId
     body.personaModel = params.personaModel ?? "voice_persona"
   }
+  if (params.maxMode) body.maxMode = true
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/suno/extend", {
     body,
@@ -6237,6 +6245,7 @@ export async function sunoMusicVideoApi(params: {
 }
 
 export async function sunoMashupApi(params: {
+  maxMode?: boolean
   uploadUrlList: [string, string]
   model?: string
   style?: string
@@ -6258,6 +6267,7 @@ export async function sunoMashupApi(params: {
   if (params.vocals) body.vocals = params.vocals
   if (params.linesPerTurn) body.linesPerTurn = params.linesPerTurn
   if (params.lyrics) body.lyrics = params.lyrics
+  if (params.maxMode) body.maxMode = true
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/suno/mashup", {
     body,
@@ -6267,6 +6277,8 @@ export async function sunoMashupApi(params: {
 }
 
 export async function sunoReplaceSectionApi(params: {
+  maxMode?: boolean
+  model?: string
   taskId: string
   audioId: string
   infillStartS: number
@@ -6282,6 +6294,8 @@ export async function sunoReplaceSectionApi(params: {
   if (params.title) body.title = params.title
   if (params.fullLyrics) body.fullLyrics = params.fullLyrics
   if (params.negativeTags) body.negativeTags = params.negativeTags
+  if (params.model) body.model = params.model
+  if (params.maxMode) body.maxMode = true
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/suno/replace-section", {
     body,
@@ -6306,6 +6320,7 @@ export async function sunoStyleBoostApi(params: {
 /** What Add Instrumental and Add Vocals both take: the song (a link to its
  *  file, a Suno track's ids, or both) and the direction shared by the two. */
 export interface SunoAddTrackParams {
+  maxMode?: boolean
   uploadUrl?: string
   taskId?: string
   audioId?: string
@@ -6322,6 +6337,7 @@ export interface SunoAddTrackParams {
 
 function sunoAddTrackBody(params: SunoAddTrackParams): Record<string, unknown> {
   return {
+    ...(params.maxMode ? { maxMode: true } : {}),
     ...(params.uploadUrl ? { uploadUrl: params.uploadUrl } : {}),
     ...(params.taskId && params.audioId ? { taskId: params.taskId, audioId: params.audioId } : {}),
     ...(params.model ? { model: params.model } : {}),
@@ -6375,6 +6391,7 @@ export async function sunoConvertWavApi(params: {
 }
 
 export async function sunoUploadExtendApi(params: {
+  maxMode?: boolean
   uploadUrl: string
   continueAt: number
   prompt?: string
@@ -6397,6 +6414,7 @@ export async function sunoUploadExtendApi(params: {
   if (params.title) body.title = params.title
   if (params.negativeStyle) body.negativeStyle = params.negativeStyle
   if (params.vocalGender) body.vocalGender = params.vocalGender
+  if (params.maxMode) body.maxMode = true
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/suno/upload-extend", {
     body,
@@ -11978,7 +11996,7 @@ export type SeedancePlannedDraftRequest = Pick<
  * run's own error code.
  */
 export async function estimateSeedanceHdCredits(
-  draft: { readonly taskId?: string; readonly sourceJobId?: string; readonly plannedDraft?: SeedancePlannedDraftRequest } = {},
+  draft: { readonly minimumProvider?: "kling-4-5-preview-hd"; readonly taskId?: string; readonly sourceJobId?: string; readonly plannedDraft?: SeedancePlannedDraftRequest } = {},
 ): Promise<{ credits: number; minimum: boolean }> {
   const result = await apiJson<{ data: { credits: number; minimum: boolean } }>("/v1/credits/seedance-hd-estimate", {
     body: { ...draft },

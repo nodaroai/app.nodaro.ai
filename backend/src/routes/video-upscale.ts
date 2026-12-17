@@ -49,7 +49,7 @@ import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/re
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
 import { withResolvedModel } from "../lib/job-resolved-model.js"
-import { SEEDANCE_DRAFT_FINALIZE_PROVIDER, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
+import { isDraftFinalizeProvider, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
 import {
   NODARO_VIDEO_UPSCALE_MODES,
   NODARO_VIDEO_UPSCALE_PROVIDER,
@@ -137,14 +137,14 @@ const upscaleBody = z.object(videoUpscaleFields(TOPAZ_VIDEO_RESOLUTIONS)).refine
       return !!(data.taskId ?? data.kieTaskId)
     }
     // The draft finalize names its draft by task id or job id
-    if (data.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER) {
+    if (isDraftFinalizeProvider(data.provider)) {
       return !!(data.taskId ?? data.kieTaskId ?? data.sourceJobId)
     }
     // Topaz requires videoUrl
     return !!data.videoUrl
   },
   {
-    message: "VEO upscale requires taskId (the source generation's providerTaskId); Seedance 2.5 HD requires the draft's taskId or sourceJobId; Topaz requires videoUrl",
+    message: "VEO upscale requires taskId (the source generation's providerTaskId); Seedance 2.5 HD or Kling 4.5 Preview HD requires the draft's taskId or sourceJobId; Topaz requires videoUrl",
   }
 )
 
@@ -183,7 +183,7 @@ function upscaleCreditModel(provider: string, targetResolution?: unknown): strin
   // 400 before anything is held; priced here at the default's row).
   if (provider === TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER) return topazRheaCreditId(topazRheaTargetOf(targetResolution) ?? "1080p")
   if (provider === "veo-4k") return "veo-4k"
-  if (provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER) return SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  if (isDraftFinalizeProvider(provider)) return provider
   // Topaz is held per unit: the unit's row × the units the clip's plan holds.
   return TOPAZ_VIDEO_UNIT_CREDIT_ID
 }
@@ -395,7 +395,7 @@ async function nodaroVideoUpscaleBeforePricing(req: FastifyRequest, reply: Fasti
 }
 
 const isDraftFinalizeBody = (body: unknown): boolean =>
-  (body as { provider?: unknown } | undefined)?.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  isDraftFinalizeProvider((body as { provider?: unknown } | undefined)?.provider)
 
 /**
  * Seedance draft finalize: resolve and validate the draft BEFORE the credit
@@ -412,6 +412,7 @@ async function seedanceDraftFinalizePreHandler(req: FastifyRequest, reply: Fasti
   const str = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : undefined)
   const resolved = await resolveSeedanceDraftFinalize({
     userId: req.userId,
+    finalizeProvider: str(body.provider),
     taskId: str(body.taskId) ?? str(body.kieTaskId),
     sourceJobId: str(body.sourceJobId),
     // Only a worker-side handler's own request may finalize a child job
@@ -522,11 +523,11 @@ export async function videoUpscaleRoutes(app: FastifyInstance) {
     // Seedance draft finalize: the preHandler resolved the draft (and refused
     // anything it may not finalize). The task sent is the DRAFT's own, read
     // from the validated source job — never the caller's string.
-    const draft = provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? req.seedanceDraftFinalize : undefined
-    if (provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER && !draft) {
+    const draft = isDraftFinalizeProvider(provider) ? req.seedanceDraftFinalize : undefined
+    if (isDraftFinalizeProvider(provider) && !draft) {
       // Only reachable if the preHandler did not run (it always does on this route).
       return reply.status(400).send({
-        error: { code: "draft_source_required", message: "Seedance 2.5 HD finalizes a Seedance 2.5 draft — pass the draft's taskId or sourceJobId." },
+        error: { code: "draft_source_required", message: provider === "kling-4-5-preview-hd" ? "Pass the Kling 4.5 Preview draft’s taskId or sourceJobId." : "Seedance 2.5 HD finalizes a Seedance 2.5 draft — pass the draft's taskId or sourceJobId." },
       })
     }
     const kieTaskId = draft ? draft.draftTaskId : parsed.data.taskId ?? parsed.data.kieTaskId
@@ -599,6 +600,9 @@ export async function videoUpscaleRoutes(app: FastifyInstance) {
       })
 
     if (error) {
+      if (provider === "kling-4-5-preview-hd" && "code" in error && error.code === "23505") {
+        return reply.status(409).send({ error: { code: "draft_already_used", message: "This draft is already being finalized or has been finalized." } })
+      }
       return sendInternalError(reply, req, error, "Failed to create job")
     }
 

@@ -87,7 +87,7 @@ import {
   defaultImageModel,
   pricedSentImages,
   IMAGE_MODEL_ROLE_DEFAULTS,
-  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  isDraftFinalizeProvider,
   type SourceImageSize,
   MODEL_CATALOG,
   hasFeature,
@@ -147,6 +147,8 @@ import {
   resolveNormalizedImageGen,
   imageFormatInputOf,
   sunoMashupCreditId,
+  sunoMaxCreditId,
+  sunoMaxProblem,
 } from "@nodaro/shared/credits"
 import {
   TELEGRAM_ACCOUNT_SEND_NODE_TYPE,
@@ -3301,6 +3303,14 @@ function buildPayloadOf(
   // carrying a dangling typed reference reports the missing media first (the
   // input the user must supply), and both fire before any reservation.
 
+  if (type === "suno-replace-section" && data.model != null && data.model !== "V6" && data.model !== "V6_1") {
+    throw new Error("Replace Section requires V6 or V6.1.")
+  }
+  if (type !== "suno-generate" && sunoMaxCreditId(type, data.maxMode) !== type) {
+    const problem = sunoMaxProblem({ model: data.model, maxMode: true })
+    if (problem) throw new Error(problem)
+  }
+
   switch (type) {
     // --- Image generation ---
     case "generate-image": {
@@ -5990,7 +6000,7 @@ function buildPayloadOf(
         // The draft finalize's exact per-length id is stamped by node-executor
         // (seedanceDraftFinalizeStamp) from the SOURCE draft; this bare row is
         // only the build-time basis.
-        : vuProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER ? SEEDANCE_DRAFT_FINALIZE_PROVIDER
+        : isDraftFinalizeProvider(vuProvider) ? vuProvider
         // Topaz holds per unit: node-executor stamps the clip's plan
         // (stampTopazVideoUpscale) and reserves the unit row × its units.
         : TOPAZ_VIDEO_UNIT_CREDIT_ID
@@ -6001,11 +6011,13 @@ function buildPayloadOf(
       // with the fix spelled out (2026-09-09: an uploaded clip + provider VEO 1080p).
       // Seedance 2.5 HD re-renders a Seedance 2.5 DRAFT by its task id — same
       // shape of refusal, with its own fix spelled out.
-      if (vuProvider === SEEDANCE_DRAFT_FINALIZE_PROVIDER && !vuTask) {
+      if (isDraftFinalizeProvider(vuProvider) && !vuTask) {
         const vuLabel = typeof data.label === "string" && data.label.trim() ? data.label : "Upscale Video"
         throw codedMediaRefusal(
           "video_required",
-          `node "${vuLabel}" is set to Seedance 2.5 HD (from draft), which only works on a Seedance 2.5 draft generated earlier in this workflow — connect a Seedance 2.5 node with Draft on, or switch the provider to Topaz for any other video.`,
+          vuProvider === "kling-4-5-preview-hd"
+            ? `node "${vuLabel}" needs a Kling 4.5 Preview video generated with Draft on in this workflow.`
+            : `node "${vuLabel}" is set to Seedance 2.5 HD (from draft), which only works on a Seedance 2.5 draft generated earlier in this workflow — connect a Seedance 2.5 node with Draft on, or switch the provider to Topaz for any other video.`,
         )
       }
       const vuVeo = vuProvider === "veo-1080p" || vuProvider === "veo-4k"
@@ -6980,7 +6992,7 @@ function buildPayloadOf(
 
     // --- Suno ---
     case "suno-generate": {
-      const sunoGenCreditId = sunoCreditType(data.model as string | undefined, "suno-generate")
+      const sunoGenCreditId = sunoCreditType(data.model as string | undefined, "suno-generate", data.maxMode)
       // Delegate the custom-mode / connected-picker fold to the shared
       // assembler — the single source of truth shared with the FE run +
       // editor preview. `throwOnEmpty: false`: the orchestrator never rejects
@@ -6999,12 +7011,14 @@ function buildPayloadOf(
         persona: resolvePersona(resolvedInputs, data),
         throwOnEmpty: false,
       })
+      const maxProblem = sunoMaxProblem(result, true)
+      if (maxProblem) throw new Error(maxProblem)
       return simpleResult("suno-generate", sunoGenCreditId, { jobId, ...result, usageLogId })
     }
 
     case "suno-cover": {
       const hasCoverCustomFields = !!(data.style || data.title || data.lyrics)
-      const sunoCoverCreditId = sunoCreditType(data.model as string | undefined, "suno-cover")
+      const sunoCoverCreditId = sunoCreditType(data.model as string | undefined, "suno-cover", data.maxMode)
       // The source track is mandatory — Suno Cover has nothing to cover
       // without it, and KIE's own validator rejects an absent/empty
       // uploadUrl outright ("uploadUrl cannot be null", spec §11.3). Fail
@@ -7026,6 +7040,7 @@ function buildPayloadOf(
         throw codedMediaRefusal("audio_required", "connect an audio track to the Suno Cover node")
       }
       return simpleResult("suno-cover", sunoCoverCreditId, {
+        ...(data.maxMode === true ? { maxMode: true } : {}),
         jobId,
         prompt: applyPromptAffixes(resolvedInputs.prompt || resolveRefs(data.prompt as string | undefined, refMap), readPromptAffixes(data), refMap),
         ...coverIds,
@@ -7051,8 +7066,9 @@ function buildPayloadOf(
       // the next hop), never an input: reading them before the manual field
       // made a stale self-stamp shadow a hand-typed id on orchestrator runs
       // (#819 review).
-      const sunoExtCreditId = sunoCreditType(data.model as string | undefined, "suno-extend")
+      const sunoExtCreditId = sunoCreditType(data.model as string | undefined, "suno-extend", data.maxMode)
       return simpleResult("suno-extend", sunoExtCreditId, {
+        ...(data.maxMode === true ? { maxMode: true } : {}),
         jobId,
         audioId: resolvedInputs.sunoTrackId || data.audioId,
         defaultParamFlag: data.defaultParamFlag ?? true,
@@ -7150,7 +7166,8 @@ function buildPayloadOf(
         throw new Error(`Suno Mashup: the lyrics must be at most ${SUNO_MASHUP_LYRICS_MAX} characters`)
       }
       // Held under its Vocals choice's own price row, as the route holds it.
-      return simpleResult("suno-mashup", sunoMashupCreditId(mashupVocals), {
+      return simpleResult("suno-mashup", sunoMashupCreditId(mashupVocals, data.maxMode), {
+        ...(data.maxMode === true ? { maxMode: true } : {}),
         jobId,
         uploadUrlList: mashupSongs,
         model: data.model,
@@ -7165,7 +7182,9 @@ function buildPayloadOf(
     }
 
     case "suno-replace-section":
-      return simpleResult("suno-replace-section", "suno-replace-section", {
+      return simpleResult("suno-replace-section", sunoMaxCreditId("suno-replace-section", data.maxMode), {
+        ...(data.model ? { model: data.model } : {}),
+        ...(data.maxMode === true ? { maxMode: true } : {}),
         jobId,
         taskId: resolvedInputs.sunoTaskId || data.taskId,
         audioId: resolvedInputs.sunoTrackId || data.audioId,
@@ -7185,7 +7204,7 @@ function buildPayloadOf(
       if (tooLong) throw new Error(`Suno Add Instrumental: ${tooLong}`)
       const addTrack = sunoAddTrackPayload({ jobId, data, resolvedInputs, usageLogId })
       if (!addTrack) throw codedMediaRefusal("audio_required", "connect a song to the Suno Add Instrumental node")
-      return simpleResult("suno-add-instrumental", "suno-add-instrumental", addTrack)
+      return simpleResult("suno-add-instrumental", sunoMaxCreditId("suno-add-instrumental", data.maxMode), { ...addTrack, ...(data.maxMode === true ? { maxMode: true } : {}) })
     }
 
     case "suno-add-vocals": {
@@ -7195,7 +7214,7 @@ function buildPayloadOf(
       if (tooLong) throw new Error(`Suno Add Vocals: ${tooLong}`)
       const addTrack = sunoAddTrackPayload({ jobId, data, resolvedInputs, prompt: lyrics, usageLogId })
       if (!addTrack) throw codedMediaRefusal("audio_required", "connect a song to the Suno Add Vocals node")
-      return simpleResult("suno-add-vocals", "suno-add-vocals", addTrack)
+      return simpleResult("suno-add-vocals", sunoMaxCreditId("suno-add-vocals", data.maxMode), { ...addTrack, ...(data.maxMode === true ? { maxMode: true } : {}) })
     }
 
     case "suno-convert-wav": {
@@ -7228,7 +7247,8 @@ function buildPayloadOf(
       if (!uploadExtendUrl) {
         throw codedMediaRefusal("audio_required", "connect an audio track to the Suno Upload Extend node")
       }
-      return simpleResult("suno-upload-extend", "suno-upload-extend", {
+      return simpleResult("suno-upload-extend", sunoMaxCreditId("suno-upload-extend", data.maxMode), {
+        ...(data.maxMode === true ? { maxMode: true } : {}),
         jobId,
         uploadUrl: uploadExtendUrl,
         prompt: applyPromptAffixes(resolveRefs(data.prompt as string | undefined, refMap), readPromptAffixes(data), refMap),

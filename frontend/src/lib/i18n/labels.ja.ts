@@ -737,6 +737,7 @@ const MODEL_DESCRIPTIONS_JA: Record<string, string> = {
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2、4〜30 秒、1080p、映像と音声を一度に生成、開始／終了フレームまたは画像／動画／オーディオのリファレンス",
   "Kuaishou Kling 4.0, 3\u201330s, 720p/1080p, native audio, image/video/character/voice refs": "Kuaishou Kling 4.0、3〜30 秒、720p/1080p、ネイティブオーディオ、画像／動画／キャラクター／ボイスのリファレンス",
   "Kuaishou Kling 4.0, 3\u201330s, start + up to 8 in-between + end frames, native audio": "Kuaishou Kling 4.0、3〜30 秒、開始フレーム + 中間フレーム最大 8 枚 + 終了フレーム、ネイティブオーディオ",
+  "Kling 4.5 Preview, 3–45s, 480p/1080p, sound, text or first and optional last frame": "Kling 4.5 Preview, 3–45s, 480p/1080p, 音声付き、テキストまたは開始フレームと任意の終了フレーム",
   "Kuaishou Kling 4.0 Flash, 3\u201320s, 720p, native audio, start frame or image/video/character refs, voice per character": "Kuaishou Kling 4.0 Flash、3〜20 秒、720p、ネイティブオーディオ、開始フレームまたは画像／動画／キャラクターのリファレンス、キャラクターごとのボイス",
   "PixVerse, 1\u201315s, 360p\u20131080p, optional native audio, text or an exact first frame": "PixVerse、1〜15 秒、360p〜1080p、オンオフできるネイティブオーディオ、テキストまたは正確な最初のフレーム",
   "PixVerse, 1\u201315s, 360p\u20131080p, 8 aspect ratios, optional native audio": "PixVerse、1〜15 秒、360p〜1080p、8 種類のアスペクト比、オンオフできるネイティブオーディオ",

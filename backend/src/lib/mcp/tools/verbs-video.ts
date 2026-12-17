@@ -29,7 +29,7 @@ import {
 } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
-import { MODEL_CATALOG, modelIdsByKindMode, SEEDANCE_DRAFT_FINALIZE_PROVIDER, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, modelIdsByKindMode, isDraftFinalizeProvider, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
 import { getMaxVideoPromptChars, VIDEO_PROMPT_MAX, EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
 import { getVideoAudioCapability, VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, editTakesOneSourceVideo, SEEDANCE_VIDEO_EDIT_PROVIDERS, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
@@ -93,7 +93,7 @@ const soundModels = (ids: readonly string[], kind: "switch" | "always"): string 
 const soundArg = (ids: readonly string[]) =>
   z.boolean().optional().describe(
     `true = with a sound track, false = without, on models with a sound switch: ${soundModels(ids, "switch")}. ` +
-    `These always make sound, so false does nothing: ${soundModels(ids, "always")}. Every other model is silent. ` +
+    `Kling Preview off: supported routes only, 4–45s, prompt, fixed ratio, Draft or 1080p. These always make sound, so false does nothing: ${soundModels(ids, "always")}. Every other model is silent. ` +
     "For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video " +
     "(silent: true, trim_end_frames: 0).",
   )
@@ -354,7 +354,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         fps: z.union([z.number(), z.string()]).optional().describe("Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most."),
         negative_prompt: z.string().max(8000).optional(),
         seed: z.number().int().min(0).max(2147483647).optional(),
-        draft: z.boolean().optional().describe("seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd."),
+        draft: z.boolean().optional().describe("480p draft: seedance-2-5 or supported kling-4-5-preview (4–45s, prompt, fixed ratio). Finalize via video_upscale with matching -hd."),
         reference_task_type: z.enum(SEEDANCE_REFERENCE_TASK_TYPES).optional()
           .describe("seedance-2-5: what the references are for (auto: model guesses). edit: the reference video's own ratio+length (each 4-30s); extend: adaptive, set length. happywan(-prime): edit only, one clip (2-45s)."),
         structured: StructuredFields.optional(),
@@ -704,7 +704,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           ),
         sound: soundArg(modelIdsByKindMode("video", ["i2v"])),
         fps: z.union([z.number(), z.string()]).optional().describe("Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most."),
-        draft: z.boolean().optional().describe("seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd."),
+        draft: z.boolean().optional().describe("480p draft: seedance-2-5 or supported kling-4-5-preview (4–45s, prompt, fixed ratio). Finalize via video_upscale with matching -hd."),
         // End-frame face source. Pass ONE of:
         //   - end_frame_url: a public HTTPS URL to an image
         //   - end_frame_asset_id: a Nodaro job id or upload asset id
@@ -3090,13 +3090,14 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Video Upscale",
       description:
-        "Upscale a video with Topaz AI, Nodaro Video Upscale or VEO upscale, or finalize a Seedance 2.5 draft at 1080p. " +
+        "Upscale with Topaz AI, Nodaro Video Upscale or VEO, or finalize a Kling or Seedance draft at 1080p. " +
         "Returns a job_id with the enhanced video.\n\n" +
         "**Models**:\n" +
         "  • `topaz` (default) — Topaz upscale to target_resolution at target_fps. Metered: charged the actual cost, at most the quote.\n" +
         "  • `nodaro-video-upscale` — any clip up to 60 s and 50 MB, keeping its shape, frame rate, length and sound; offered only where list_models lists it. mode: transparent (default; keeps the original colours and look, safer for people; 720p/1080p/2k/4k, priced per second at the exact length) or sharp (adds crisp detail for objects, products, scenery, text; 1080p/2k/4k, per whole second).\n" +
         "  • `veo-1080p` — VEO upscale to 1080p (requires task_id from the original VEO generation).\n" +
         "  • `veo-4k` — VEO upscale to 4K (requires task_id from the original VEO generation).\n" +
+        "  • `kling-4-5-preview-hd` — finalize a Kling 4.5 Preview draft once within seven days at 1080p.\n" +
         "  • `seedance-2-5-hd` — finalize a Seedance 2.5 DRAFT (a generate_video / animate_image / modify_video run with draft: true): " +
         "the same take re-rendered at 1080p, at the draft's own length. Pass source_job_id (the draft's job id) or task_id (its providerTaskId). " +
         "Priced from the draft's length (see list_models); drafts are kept about 7 days.",
@@ -3108,8 +3109,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         mode: z.enum(NODARO_VIDEO_UPSCALE_MODES).optional().describe("nodaro-video-upscale only: transparent (default) or sharp."),
         target_fps: z.number().int().min(TOPAZ_VIDEO_FPS_MIN).max(TOPAZ_VIDEO_FPS_MAX).optional().describe("topaz: output fps. Default: the source's."),
         upscale_factor: z.enum(["1", "2", "4"]).optional().describe("Legacy; use target_resolution."),
-        task_id: z.string().optional().describe("Task id of the original VEO generation, its output providerTaskId (veo-1080p / veo-4k), or of the Seedance 2.5 draft (seedance-2-5-hd)."),
-        source_job_id: z.string().optional().describe("seedance-2-5-hd only: the job id of the Seedance 2.5 draft to finalize (alternative to task_id)."),
+        task_id: z.string().optional().describe("Pass providerTaskId from the original VEO generation or matching draft."),
+        source_job_id: z.string().optional().describe("Draft HD models: the job id of the matching draft to finalize (alternative to task_id)."),
         kie_task_id: z.string().optional().describe("Use task_id."),
       },
       outputSchema: JOB_OUTPUT_SCHEMA,
@@ -3122,7 +3123,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     async (args) => {
       const provider = args.model ?? "topaz"
       const isVeo = provider === "veo-1080p" || provider === "veo-4k"
-      const isDraftFinalize = provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+      const isDraftFinalize = isDraftFinalizeProvider(provider)
       const taskId = args.task_id ?? args.kie_task_id
 
       if (isVeo && !taskId) {
@@ -3130,7 +3131,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
       }
       if (isDraftFinalize) {
         if (!taskId && !args.source_job_id) {
-          return { content: [{ type: "text" as const, text: "seedance-2-5-hd finalizes a Seedance 2.5 draft — pass source_job_id (the draft's job id) or task_id (its providerTaskId)." }], isError: true }
+          return { content: [{ type: "text" as const, text: "To finalize a matching draft, pass source_job_id (the draft's job id) or task_id (its providerTaskId)." }], isError: true }
         }
         const draftPayload: Record<string, unknown> = {
           provider,
@@ -3139,7 +3140,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           mcp_client: session.clientName,
           userId: session.userId,
         }
-        return dispatchJob(fastify, session, { url: "/v1/video-upscale", payload: draftPayload, label: "Seedance draft finalize", widgetKind: "video", widgetData: { prompt: "(1080p from draft)", model: provider } })
+        return dispatchJob(fastify, session, { url: "/v1/video-upscale", payload: draftPayload, label: provider === "kling-4-5-preview-hd" ? "Kling 4.5 Preview draft finalize" : "Seedance draft finalize", widgetKind: "video", widgetData: { prompt: "(1080p from draft)", model: provider } })
       }
 
       const videoUrl =

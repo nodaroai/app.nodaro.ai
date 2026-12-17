@@ -257,6 +257,10 @@ export function plannedSeedanceDraftFinalizePlan(
   draft: PlannedSeedanceDraft,
 ): Pick<SeedanceDraftFinalizePlan, "creditId" | "hasRefVideo" | "outputSec" | "refVideoDurationsSec"> {
   const { provider } = draft
+  if (provider === "kling-4-5-preview") {
+    const outputSec = Number(draft.duration ?? 5)
+    return { creditId: seedanceDraftFinalizeCreditId(outputSec, false, provider), hasRefVideo: false, outputSec, refVideoDurationsSec: [] }
+  }
   const cap = refVideoCapFor(provider)
   const known = draft.durationsSec.slice(0, cap)
   const unknown = Math.max(0, Math.min(draft.unknownClips, cap - known.length))

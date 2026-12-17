@@ -1975,6 +1975,16 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 
+  "kling-4-5-preview": {
+    model: "kling-4.5-preview/image-to-video",
+    credits: 177,
+    cost: 0.885,
+    // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
+    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "auto", generate_audio: true },
+    omitSeed: true,
+    acceptsResolution: true,
+    allowedDurations: Array.from({ length: 43 }, (_, i) => i + 3),
+  },
   // Kling 4.0 Flash — ONE Nodaro id over two KIE endpoints, registered in BOTH
   // maps (both endpoints also run with no image). Dispatched through the same
   // bespoke `runKling4` (bodies built by kling4.ts, which picks the endpoint:
@@ -2444,6 +2454,16 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 
+  "kling-4-5-preview": {
+    model: "kling-4.5-preview/text-to-video",
+    credits: 177,
+    cost: 0.885,
+    // Declarative defaults only. The runner sends audio intent only to a route with a sound switch.
+    extraParams: { duration: 5, resolution: "1080p", aspect_ratio: "auto", generate_audio: true },
+    omitSeed: true,
+    acceptsResolution: true,
+    allowedDurations: Array.from({ length: 43 }, (_, i) => i + 3),
+  },
   // Kling 4.0 Flash — the t2v twin of the i2v entry (same id, same bespoke
   // runKling4). Text-only runs take the reference endpoint with no materials.
   // `credits`/`cost`: 5s @720p at 17 KIE cr/s, audit logging only.
@@ -2838,6 +2858,8 @@ export const KIE_MUSIC_MODELS: Record<string, KieModelConfig> = {
   },
   // V6 family (2026-09): 12 KIE credits per generate request, same as every
   // prior version (kie.ai/suno-api "Generate Music costs 12 credits per request").
+  "suno-v6_1": { model: "suno/v6_1", credits: 12, cost: 0.06 },
+  "suno-v6_1_wild": { model: "suno/v6_1_wild", credits: 12, cost: 0.06 },
   "suno-v6": {
     model: "suno/v6",
     credits: 12,

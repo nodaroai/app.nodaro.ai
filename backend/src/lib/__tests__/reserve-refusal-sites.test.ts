@@ -35,7 +35,7 @@ const DEFINER = "lib/reserve-errors.ts"
 /** A read of the refusal map. */
 const MAP_READ = /\bmapReserveError\(|\breserveRefusalFor\(|\.\.\.RESERVE_STATUS_BY_CODE\b|\bRESERVE_STATUS_BY_CODE\[/g
 /** A carrier of the wallet's words. */
-const CARRIER = /\breserveRefusalEnvelope\(|\bwalletRefusalFields\(|\bwalletRefusal\b/
+const CARRIER = /\breserveRefusalEnvelope\(|\bsendReserveRefusal\(|\bwalletRefusalFields\(|\bwalletRefusal\b/
 
 type Site = { reads: number; carries: true } | { reads: number; carries?: false; why: string }
 

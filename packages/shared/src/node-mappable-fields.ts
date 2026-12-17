@@ -41,7 +41,7 @@ export const NODE_MAPPABLE_FIELDS: Readonly<Record<string, readonly string[]>> =
   "lip-sync":            ["prompt"],
   "generate-music":      ["prompt", "lyrics", "genre", "mood"],
   "text-to-audio":       ["prompt"],
-  "suno-generate":       ["prompt", "lyrics", "style", "title", "negativeStyle"],
+  "suno-generate":       ["prompt", "lyrics", "style", "title", "negativeStyle", "midiUrl"],
   "suno-cover":          ["prompt", "lyrics", "style", "title", "negativeStyle"],
   "suno-extend":         ["prompt", "style", "title"],
   "suno-lyrics":         ["prompt"],
@@ -99,7 +99,7 @@ export const NODE_MAPPABLE_FIELDS: Readonly<Record<string, readonly string[]>> =
 }
 
 /** suno-generate secondary text fields exposed as `field-<key>` canvas handles. */
-export const SUNO_FIELD_HANDLE_FIELDS = ["style", "lyrics", "title", "negativeStyle"] as const
+export const SUNO_FIELD_HANDLE_FIELDS = ["style", "lyrics", "title", "negativeStyle", "midiUrl"] as const
 /** Map a `field-<key>` handle id to its data key, or null if not a field handle. */
 export function fieldKeyFromHandle(handleId: string): string | null {
   return handleId.startsWith("field-") ? handleId.slice("field-".length) : null

@@ -113,6 +113,7 @@ import { requestPluginDaemon } from "../plugin-daemons/client.js"
 import { checkIsAdmin } from "../admin-check.js"
 import { videoQueue } from "../queue.js"
 import { checkPayerCanAfford, creditGuard, reserveCreditsForJob, reserveCreditsForJobOnce } from "../../middleware/credit-guard.js"
+import { sentReserveRefusalOf } from "../sent-reserve-refusal.js"
 import { safeUrlSchema, YOUTUBE_HOSTS, hostnameMatchesAllowlist } from "../url-validator.js"
 import { safeFetch } from "../safe-fetch.js"
 import { safeFetchBytes } from "../safe-fetch-bytes.js"
@@ -2544,6 +2545,8 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       creditGuard,
       reserveCreditsForJob,
       reserveCreditsForJobOnce,
+      // The refusal a reservation answered the reply with, for the route's own record of it.
+      sentReserveRefusal: sentReserveRefusalOf,
       // A routed run (PluginRoutedRunPricing): held at its signed quote, its send token bound to the job.
       ...(hasCredits() ? {
         quoteUgcRoutedClip: async (args) => {

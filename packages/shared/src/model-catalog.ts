@@ -859,7 +859,7 @@ export const MODEL_RECOMMENDATIONS: readonly ModelRecommendation[] = [
   { intent: "best cinematic video", modelIds: ["kling-3.0", "seedance-2"], note: "Kling 3.0 for music-synced motion; Seedance 2 for reference-driven consistency." },
   { intent: "cheap batch video clips", modelIds: ["veo3_lite", "wan-turbo", "bytedance-lite"], note: "VEO 3.1 Lite is the best price/quality balance with native audio." },
   { intent: "video with start + end frame", modelIds: ["veo3_lite", "kling-turbo", "minimax", "hailuo-standard", "seedance-2"], note: "All listed support an end frame; VEO uses imageUrls[start, end]." },
-  { intent: "music / song generation", modelIds: ["suno-v6", "suno-v6_wild", "suno-v6_mini", "suno-v5_5"], note: "V6 is the default flagship; V6 Wild for bolder, less predictable results; V6 Mini when speed matters; v5.5 / v5 / v4 keep their own character. Same price." },
+  { intent: "music / song generation", modelIds: ["suno-v6_1", "suno-v6_1_wild", "suno-v6", "suno-v6_wild", "suno-v6_mini", "suno-v5_5"], note: "New music nodes start on V6.1 for clearer vocals. Pick V6.1 Wild or V6 Wild for bolder, less predictable results; V6 Mini when speed matters; v5.5 / v5 / v4 keep their own character. Same price." },
   { intent: "voice over / narration", modelIds: ["elevenlabs-v4", "elevenlabs-v3", "elevenlabs-v4-turbo", "elevenlabs-turbo"], note: "v4 is the default: [audio tags] for emotion and up to 10,000 characters per request. v3 is the previous expressive model, still selectable. v4 Turbo keeps v4's tags at Turbo's credit price; Turbo v2.5 is the cheapest for plain narration without tags." },
   { intent: "low-cost narration with a named voice", modelIds: ["gemini-3-8-flash-lite-tts", "gemini-3-8-flash-tts", "gemini-3-1-flash-tts", "gemini-2-5-pro-tts"], note: "Google's Gemini voices cost far less per character than ElevenLabs. Each speaks only its own named voices (no clones or library voices) and no language is set: the text decides. 3.8 Flash-Lite is the cheapest; 3.8 Flash is the larger 3.8 model; both take their own tone tags (laugh, sigh, short pause…) and a free-text style. 3.1 Flash and 2.5 Pro take [audio tags] and a style, pace, accent and audio profile." },
   { intent: "lip-sync a portrait to audio", modelIds: ["kling-avatar-pro", "kling-avatar", "infinitalk"], note: "Pro for best mouth shape; InfiniTalk for resolution control." },
@@ -3068,6 +3068,41 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "kling-4-hdr:5s:1080p", credits: 110, note: "HDR add-on, 5s at 1080p (on the output seconds, beside the clip's own price)" },
       { identifier: "kling-4-hdr:5s:4k", credits: 180, note: "HDR add-on, 5s at 4K" },
     ],
+  },
+  "kling-4-5-preview": {
+    id: "kling-4-5-preview",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "Kuaishou",
+    maker: "kuaishou",
+    label: "Kling 4.5 Preview",
+    series: "Kling",
+    description: "Generate 3–45 seconds with sound from text or a start frame, optionally with an end frame. A draft can be finalized once at 1080p where available.",
+    useCases: ["narrative", "high-res"],
+    features: ["audio", "end-frame"],
+    aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "auto"],
+    durations: Array.from({ length: 43 }, (_, i) => i + 3),
+    defaultDuration: 5,
+    resolutions: ["480p", "1080p"],
+    defaultResolution: "1080p",
+    noSeed: true,
+    pricing: [
+      { identifier: "kling-4-5-preview", credits: 450, note: "5s 1080p" },
+      { identifier: "kling-4-5-preview:4s:480p", credits: 90, note: "4s 480p" },
+      { identifier: "kling-4-5-preview:45s:1080p", credits: 3990, note: "45s 1080p" },
+    ],
+  },
+  "kling-4-5-preview-hd": {
+    id: "kling-4-5-preview-hd",
+    kind: "video",
+    modes: ["video-upscale"] as const,
+    family: "Kuaishou",
+    maker: "kuaishou",
+    label: "Kling 4.5 Preview HD (from draft)",
+    series: "Kling",
+    description: "Render your Kling 4.5 Preview draft at 1080p once within seven days.",
+    useCases: ["upscale", "high-res"],
+    pricing: [{ identifier: "kling-4-5-preview-hd", credits: 450, note: "5s 1080p" }],
   },
   // Kling 4.0 Flash — ONE id over KIE's two Flash endpoints, picked by what is
   // wired (backend kie/kling4.ts): a start frame alone runs on
@@ -5813,6 +5848,32 @@ const AUDIO_MODELS: Record<string, ModelCatalogEntry> = {
     useCases: ["music", "song", "vocals", "premium"],
     pricing: [{ identifier: "suno-v5_5", credits: 30, note: "per generation" }],
   },
+  "suno-v6_1": {
+    id: "suno-v6_1",
+    kind: "audio",
+    modes: ["music"] as const,
+    family: "Suno",
+    maker: "suno",
+    label: "Suno V6.1",
+    series: "Suno",
+    dataValue: "V6_1",
+    description: "Suno V6.1 — Clearer vocals and tighter control over song structure.",
+    useCases: ["music", "song", "vocals"],
+    pricing: [{ identifier: "suno-v6_1", credits: 30, note: "per generation" }],
+  },
+  "suno-v6_1_wild": {
+    id: "suno-v6_1_wild",
+    kind: "audio",
+    modes: ["music"] as const,
+    family: "Suno",
+    maker: "suno",
+    label: "Suno V6.1 Wild",
+    series: "Suno",
+    dataValue: "V6_1_WILD",
+    description: "Suno V6.1 Wild — More varied arrangements and vocal performances for exploring a song idea.",
+    useCases: ["music", "song", "vocals"],
+    pricing: [{ identifier: "suno-v6_1_wild", credits: 30, note: "per generation" }],
+  },
   "suno-v6": {
     id: "suno-v6",
     kind: "audio",
@@ -5822,7 +5883,7 @@ const AUDIO_MODELS: Record<string, ModelCatalogEntry> = {
     label: "Suno V6",
     series: "Suno",
     dataValue: "V6",
-    description: "Suno V6 — greater musical expression with more natural vocals and richer details. The flagship and the default.",
+    description: "Suno V6 — greater musical expression with more natural vocals and richer details. Used when the API omits the model.",
     useCases: ["music", "song", "vocals", "premium"],
     pricing: [{ identifier: "suno-v6", credits: 30, note: "per generation" }],
     featured: true,
@@ -7075,7 +7136,8 @@ export function normalizeVideoRequestParams(
   // to the credit identifier and the provider wire. Handing back the caller's
   // `1080` or `[]` verbatim would break that promise at exactly the sites that
   // must agree on one value.
-  const aspect = readOptionToken(input.aspectRatio)
+  const rawAspect = readOptionToken(input.aspectRatio)
+  const aspect = modelId === "kling-4-5-preview" && /^(auto|adaptive)$/i.test(rawAspect ?? "") ? "auto" : rawAspect
   const requestedRes = readOptionToken(input.resolution)
   // Seedance Draft renders at 480p only (the provider rejects anything else),
   // so a draft is PRICED and SENT at 480p whatever resolution came with it — an
@@ -7088,7 +7150,7 @@ export function normalizeVideoRequestParams(
   if (draft && requestedRes !== undefined && requestedRes.toLowerCase() !== SEEDANCE_DRAFT_RESOLUTION) {
     out.adjustments.push({
       field: "resolution", from: requestedRes, to: SEEDANCE_DRAFT_RESOLUTION,
-      reason: `A Seedance draft renders at ${SEEDANCE_DRAFT_RESOLUTION} only — using "${SEEDANCE_DRAFT_RESOLUTION}" instead of "${requestedRes}". Finalize the draft to get the same take at 1080p.`,
+      reason: `A draft renders at ${SEEDANCE_DRAFT_RESOLUTION} only — using "${SEEDANCE_DRAFT_RESOLUTION}" instead of "${requestedRes}". Finalize the draft to get the same take at 1080p.`,
     })
   }
   if (!m) return out

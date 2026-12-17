@@ -7,6 +7,7 @@
  * suno-speech).
  */
 import { z } from "zod"
+import { SUNO_ACTIVE_MODELS } from "@nodaro/shared/models"
 import { SUNO_SPEECH_LIMITS, SUNO_SPEECH_VOCAL_GENDERS, sunoSpeechProblem, sunoSpeechRun } from "@nodaro/render-rules"
 import { widgetModelOf } from "../widget-models.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
@@ -37,6 +38,7 @@ export function registerSunoSpeechVerb({ server, session, fastify }: RegisterOpt
       title: "Suno Speech",
       description: sunoSpeechDescription(nodeType),
       inputSchema: {
+        model: z.enum(SUNO_ACTIVE_MODELS).optional(),
         mode: z.enum(["brief", "script"]).optional().describe('"brief" (default): Suno writes the script from `prompt`. "script": it speaks `script`.'),
         // The route's own caps: twice each limit raw, so padding is trimmed, not refused; the limits themselves are checked below, after trimming.
         prompt: z.string().max(l.promptMax * 2).optional().describe("Brief mode: a one-line scene description."),
@@ -52,6 +54,7 @@ export function registerSunoSpeechVerb({ server, session, fastify }: RegisterOpt
     },
     async (args) => {
       const run = sunoSpeechRun({
+        model: args.model,
         mode: args.mode,
         prompt: args.prompt,
         script: args.script,

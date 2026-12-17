@@ -149,6 +149,7 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   // and 768P rows both under it.
   "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: MINIMAX_H3_ASKS },
   "kling-4": { priceHeads: { "kling-4": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
+  "kling-4-5-preview": { priceHeads: { "kling-4-5-preview": "generate", "kling-4-5-preview-hd": "draft-finalize" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, stopFinishesStartedRun: true, requestDefaults: { resolution: "1080p", durationSec: 5, aspectRatio: "16:9", sound: true } },
   "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },

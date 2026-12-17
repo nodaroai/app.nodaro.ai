@@ -36,8 +36,8 @@ beforeEach(() => {
 describe("the Suno Speech worker", () => {
   it("sends the policed brief, saves its task under the market lane's kind, marks the takes as speech and records the provider's charge", async () => {
     m.policy.mockImplementation((a: { prompt: string }) => ({ prompt: `${a.prompt}, in a calm voice`, negativePrompt: "" }))
-    await run({ mode: "brief", prompt: "A short morning news intro" })
-    expect(m.sunoSpeech).toHaveBeenCalledWith({ mode: "brief", prompt: "A short morning news intro, in a calm voice" }, expect.objectContaining({ modelKey: "suno-speech" }))
+    await run({ model: "V6_1_WILD", mode: "brief", prompt: "A short morning news intro" })
+    expect(m.sunoSpeech).toHaveBeenCalledWith({ model: "V6_1_WILD", mode: "brief", prompt: "A short morning news intro, in a calm voice" }, expect.objectContaining({ modelKey: "suno-speech" }))
     expect(m.makeOnTaskCreated).toHaveBeenCalledWith("job-1", "kie-suno-market")
     const [, , label, , cost, facts] = m.runTracks.mock.calls[0]!
     expect(label).toBe("Suno Speech returned no takes")

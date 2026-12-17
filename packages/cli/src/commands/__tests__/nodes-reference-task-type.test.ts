@@ -74,3 +74,26 @@ it("nodes run forwards PixVerse V7 Fusion arrays and typed output settings", asy
     duration: 4, resolution: "480p", aspectRatio: "16:9", sound: false,
   })
 })
+
+describe("nodes run — Kling 4.5 Preview", () => {
+  it("preserves typed draft options and the matching finalize job id", async () => {
+    await runCmd("nodes", "run", "text-to-video", "--param", "provider=kling-4-5-preview",
+      "--param", "prompt=A lighthouse beam sweeps the bay", "--param", "duration=5",
+      "--param", "resolution=480p", "--param", "aspectRatio=16:9",
+      "--param", "draft=true", "--param", "generateAudio=false", "--json")
+    expect(mocks.run).toHaveBeenCalledWith("text-to-video", {
+      provider: "kling-4-5-preview", prompt: "A lighthouse beam sweeps the bay",
+      duration: 5, resolution: "480p", aspectRatio: "16:9", draft: true, generateAudio: false,
+    })
+    await runCmd("nodes", "run", "video-upscale", "--param", "provider=kling-4-5-preview-hd", "--param", "sourceJobId=job-1", "--json")
+    expect(mocks.run).toHaveBeenCalledWith("video-upscale", { provider: "kling-4-5-preview-hd", sourceJobId: "job-1" })
+  })
+
+  it("passes both frames without requiring a prompt", async () => {
+    const imageUrl = "https://cdn.example.com/start.jpg"
+    const endFrameUrl = "https://cdn.example.com/end.jpg"
+    await runCmd("nodes", "run", "generate-video", "--param", "provider=kling-4-5-preview",
+      "--param", `imageUrl=${imageUrl}`, "--param", `endFrameUrl=${endFrameUrl}`, "--json")
+    expect(mocks.run).toHaveBeenCalledWith("generate-video", { provider: "kling-4-5-preview", imageUrl, endFrameUrl })
+  })
+})

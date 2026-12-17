@@ -1,3 +1,4 @@
+import { kling45Problem } from "./kling45-inputs.js"
 import { uiAspectRatioFill, uiResolutionFill } from "@nodaro/shared/video"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { isSeedanceLipSyncProvider, seedanceLipSyncResolution, seedanceVideoEditCreditId, tailExtendResolution } from "@nodaro/shared/credits"
@@ -46,6 +47,8 @@ export function seedanceDraftField(provider: string | undefined, draft: unknown)
  * own lists with the priced fills (`resolveVideoRequestNorm`).
  */
 export function videoGenerationRunNorm(provider: string, data: Readonly<Record<string, unknown>>): VideoRequestNorm {
+  const problem = kling45Problem(provider, data)
+  if (problem) throw new Error(problem)
   return resolveVideoRequestNorm({
     provider,
     aspectRatio: (data.aspectRatio as string | undefined) ?? uiAspectRatioFill(provider),

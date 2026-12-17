@@ -1,7 +1,7 @@
 ---
 node_type: suno-upload-extend
-generated_at: 2026-11-30T19:42:27.396Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:57:43.919Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Upload Extend
@@ -28,6 +28,7 @@ generated_from: 9dca9b9df6
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `maxMode?: boolean`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
@@ -41,7 +42,7 @@ generated_from: 9dca9b9df6
 {
   "label": "Suno Upload Extend",
   "prompt": "",
-  "model": "V6",
+  "model": "V6_1",
   "style": "",
   "title": "",
   "negativeStyle": "",
@@ -63,6 +64,7 @@ generated_from: 9dca9b9df6
 **Input parameters:**
 - `audio_url`
 - `continue_at`
+- `max_mode`
 - `model`
 - `style`
 - `title`
@@ -89,7 +91,7 @@ generated_from: 9dca9b9df6
   "data": {
     "label": "Suno Upload Extend",
     "prompt": "",
-    "model": "V6",
+    "model": "V6_1",
     "style": "",
     "title": "",
     "negativeStyle": "",

@@ -2141,6 +2141,7 @@ All errors share the same shape:
 
 | HTTP | code | Extra field | When / route family |
 |---|---|---|---|
+| 400 | `suno_midi` | — | The MIDI reference failed a model, mode, link, file or deployment check before credit reservation. Use a compatible Simple Mode model and one readable HTTPS .mid or .midi file up to 256 KB. Where voice settings are enforced, select instrumental or remove the reference. |
 | 400 | `suno_cover_source` | — | `POST /v1/suno/cover` with `taskId` + `audioId` that cannot be covered by id, and no `uploadUrl` to cover instead: a task no run here made, a Suno task that is not a song (a WAV conversion, a separation, lyrics, a music video, a speech run), a song that is not finished, an `audioId` that is not one of the song's tracks, or settings a cover by id cannot carry (a prompt beside a style, a prompt longer than a style, lyrics beside a prompt in Custom mode). Pass the audio as `uploadUrl`. Nothing is charged. See [Suno Cover → Cover by id](./nodes/suno-music/suno-cover.md#cover-by-id). |
 | 400 | `suno_wav_stem` | — | Suno Convert to WAV on a stem that cannot be converted: the separation was made by Demucs (no Suno stems), it kept no stem ids (run it again), or `audioId` is not one of its stems. Nothing is charged. See [Suno Convert WAV → Stems](./nodes/suno-music/suno-convert-wav.md#stems). |
 | 400 | `suno_not_a_track` | — | `POST /v1/suno/convert-wav`, `/v1/suno/extend` or `/v1/suno/separate` named a [Suno Speech](./nodes/suno-music/suno-speech.md) take by its Suno ids. A spoken take is not a song. Nothing is charged; pass its audio by URL where the route takes one. |
@@ -3528,6 +3529,47 @@ The editor asks this route again when an Edit Plan node's settings open or the
 browser tab regains focus, at most once a minute, so a change in the answer
 shows up without a page reload.
 
+### Suno music and speech
+
+Send JSON to the routes below. The active `model`
+values are `V6` (music API default), `V6_1`, `V6_1_WILD`, `V6_WILD` and
+`V6_MINI`. Replace Section accepts only `V6` and `V6_1`. Each route in
+this table accepts optional `maxMode: true` for higher quality at an
+additional charge on an active model. Omit it for standard pricing.
+
+| POST route | Request fields |
+|---|---|
+| `/v1/suno/generate` | Send `prompt` or a MIDI reference. For Max, send `prompt` and `customMode: true`. Add `lyrics` for sung words or `instrumental: true` for music alone. |
+| `/v1/suno/cover` | Send `prompt` with `uploadUrl` or a song's `taskId` and `audioId`. See [Cover by id](./nodes/suno-music/suno-cover.md#cover-by-id). |
+| `/v1/suno/extend` | Send `audioId`. Optional `continueAt` is in seconds. `defaultParamFlag` defaults to true. |
+| `/v1/suno/upload-extend` | Send `uploadUrl` and `continueAt` in seconds. `defaultParamFlag` defaults to false. |
+| `/v1/suno/replace-section` | Send `taskId`, `audioId`, `prompt`, `tags`, `infillStartS` and `infillEndS`. Select 6–60 seconds, at most half the length of the song. |
+| `/v1/suno/add-vocals`, `/v1/suno/add-instrumental` | Send `uploadUrl` or both `taskId` and `audioId`. Supply `style` unless it can be read from your own song. |
+| `/v1/suno/mashup` | Send two audio URLs in `uploadUrlList`. Both [vocals](./nodes/suno-music/suno-mashup.md#vocals) and `maxMode` determine the price. |
+
+For example, to generate an instrumental in Max Mode, post this body to
+`/v1/suno/generate`.
+
+```json
+{"model":"V6_1","prompt":"A quiet piano trio","style":"acoustic jazz","title":"Dawn","instrumental":true,"customMode":true,"maxMode":true}
+```
+
+**Suno Speech.** `POST /v1/suno-speech` takes the same five active models
+and defaults to `V6_MINI`. Send a `prompt` in Brief mode (default) or use
+`{"mode":"script","model":"V6_1_WILD","script":"Next stop, Central.","variety":1,"backgroundMusic":false}`.
+Script also accepts `tone` and `vocalGender`. The model choice keeps the
+same price for both takes. Speech has no Max Mode or MIDI input.
+Poll `GET /v1/jobs/:id` using the returned `jobId` for the [speech results](./nodes/suno-music/suno-speech.md).
+
+**Suno MIDI references.** To guide Create Music with a melody, upload a
+`.mid` or `.midi` file of at most 256 KB using `POST /v1/upload`. Pass
+its HTTPS URL as `midiUrl` on `POST /v1/suno/generate` with
+`customMode: false` and `model` set to `V6_1`, `V6_1_WILD` or `V6_WILD`.
+For example, send `{"model":"V6_1","midiUrl":"https://cdn.example/theme.mid","instrumental":true}`
+with your own URL. A prompt is optional with MIDI. The server checks the file header and size
+before reserving credits. Outside links follow the deployment's import
+settings. Max Mode requires Custom Mode and cannot be combined with MIDI.
+
 ### Seedance 2 video capabilities
 
 The video routes (`/v1/text-to-video`, `/v1/generate-video`) accept these on
@@ -3692,6 +3734,16 @@ so a value the model doesn't support is ignored, never a 400:
   or HDR task the provider cannot deliver fails and is refunded; it never
   falls back to 1080p SDR. Every other model ignores `dynamicRange` (it is not
   sent and not billed). Kling 4.0 Flash has no 4K and no HDR.
+- **`kling-4-5-preview`** accepts 3–45 whole seconds (default 5), 480p or 1080p (default). Use `/v1/text-to-video` with a prompt and optional `aspectRatio` including `auto`, or `/v1/generate-video` with `imageUrl`, optional `endFrameUrl` and optional prompt. A supported route can accept `draft: true` (480p) or `generateAudio: false` (draft or 1080p) with a prompt, fixed ratio and 4–45 seconds. Finalize once within seven days via `/v1/video-upscale` with `provider: "kling-4-5-preview-hd"` and the original `sourceJobId` or `taskId`.
+
+  To make a silent draft where supported, send this body to `POST /v1/text-to-video`.
+
+  ```json
+  {"provider":"kling-4-5-preview","prompt":"A lighthouse beam sweeps the bay","duration":5,"resolution":"480p","aspectRatio":"16:9","draft":true,"generateAudio":false}
+  ```
+
+  After the draft completes, send `{"provider":"kling-4-5-preview-hd","sourceJobId":"<draft job id>"}` to `POST /v1/video-upscale`. A regular 480p run cannot be finalized.
+
 - **`kling-4-flash`** (Kling 4.0 Flash) is one id over two provider
   endpoints, picked by what is sent: an `imageUrl` with no
   `referenceImageUrls`, no `referenceVideoUrls` and no `characterReferences`
@@ -5061,6 +5113,32 @@ its LLM calls to nodaro.ai the route answers `503 provider_unavailable` —
 use the synchronous route there. SDK: `client.llm.structuredJob(body)` and
 `client.jobs.list({ type: "llm-structured", origin })`.
 
+#### Target duration in Video Analysis
+
+In **Recreate a section**, the target starts at the exact selected duration.
+Choose a whole second from two thirds of that duration rounded up through
+one and a half times that duration rounded down. For 15 seconds the range
+is 10–22 seconds. **Original** restores the exact selection, including
+fractional seconds. The target changes the pacing of the generated prompts.
+The selected footage and the price basis stay the same.
+
+The per-video limit applies separately. A 52.112-second selection with
+a 45-second target and a 45-second limit produces one prompt. Prompt
+history restores the source ranges, instructions, target and clip limit.
+In the writer's JSON input, optional `targetSeconds` records the requested
+length. `durationSec` and `totalMs` still describe the selection. Output
+clip `endMs` values use the new timeline. Omitting the target preserves
+the original timeline.
+
+**Use references** lets you keep the action and dialogue while substituting
+editable placeholders for selected details. In the prompt writer input,
+set `technique` to `false` and include an optional `references` array of
+distinct values from `character`, `location` and `object`. For example,
+`["character", "object"]` requests a prompt like “`@character_1` walks through
+a train station and opens `@object_1`.” The station stays in the description.
+Multiple characters use `@character_1`, `@character_2` and so on. These are
+text placeholders. This option does not upload images.
+
 ### Direct uploads
 
 `POST /v1/upload` (multipart: `file` + `type` of `image` / `video` /
@@ -6373,7 +6451,9 @@ Transparent enlarges the clip by the largest factor that fits it inside the reso
 
 ### Seedance 2.5 HD finalize estimates
 
-`POST /v1/credits/seedance-hd-estimate` returns the credits to finalize a Seedance 2.5 draft at 1080p (Video Upscale with `provider: "seedance-2-5-hd"`). It reads prices without creating a job or reserving credits. Cloud only; requires authentication.
+`POST /v1/credits/seedance-hd-estimate` returns the credits to finalize a Seedance 2.5 or Kling 4.5 Preview draft at 1080p. It reads prices without creating a job or reserving credits. Cloud only, authentication required.
+
+For Kling, send `{"plannedDraft":{"provider":"kling-4-5-preview","duration":5}}` to price a planned take or `{"minimumProvider":"kling-4-5-preview-hd"}` for the lowest price across 4–45 seconds. A named draft takes precedence over both options.
 
 Name the draft the way the finalize does, by `sourceJobId` (its job id) or `taskId` (its `providerTaskId`):
 
@@ -6381,7 +6461,7 @@ Name the draft the way the finalize does, by `sourceJobId` (its job id) or `task
 {"sourceJobId":"<the draft's job id>"}
 ```
 
-The response is `{ "data": { "credits": 1580, "minimum": false } }` for a 4 s draft without a reference video. Read the live response for current prices. `credits` is exactly what `POST /v1/video-upscale` reserves for the same draft — the same checks, the same billable length, the same pricing. The billable length is the draft's take, never more than the length the draft's own run reserved: a take that came back longer is billed at that length. A draft the finalize would refuse is refused here with the same status and code (`403 forbidden`, `404 draft_not_found`, `409 draft_not_ready` / `draft_not_finalizable`, `422 not_a_draft` / `not_a_seedance_draft` / `invalid_media_duration`), and nothing is charged. A workflow estimate made for you (`POST /v1/credits/estimate-workflow`, the `estimatedCredits` of `GET /v1/api/schema`) prices the finalize of a draft you already have at this same figure, when the draft's node does not run again in the estimated run (it is frozen) or the finalize names the draft itself; a draft that is not yours stays at the provider's 8-second row.
+The response is `{ "data": { "credits": 1580, "minimum": false } }` for a 4 s Seedance 2.5 draft without a reference video. Read the live response for current prices. `credits` is exactly what `POST /v1/video-upscale` reserves for the same draft — the same checks, the same billable length, the same pricing. The billable length is the draft's take, never more than the length the draft's own run reserved: a take that came back longer is billed at that length. A draft the finalize would refuse is refused here with the same status and code (`403 forbidden`, `404 draft_not_found`, `409 draft_not_ready` / `draft_not_finalizable`, `422 not_a_draft` / `not_a_seedance_draft` / `invalid_media_duration`), and nothing is charged. A workflow estimate made for you (`POST /v1/credits/estimate-workflow`, the `estimatedCredits` of `GET /v1/api/schema`) prices the finalize of a draft you already have at this same figure, when the draft's node does not run again in the estimated run (it is frozen) or the finalize names the draft itself; a draft that is not yours stays at the provider's 8-second row.
 
 With no draft named, send `plannedDraft` — the request of a draft that does not exist yet, in the fields of [Seedance reference-video estimates](#seedance-reference-video-estimates) — for the finalize of that draft at the length its run reserves for, plus its reference clips. A finalize is never charged for more output than its draft's run reserved, so this is the most a finalize of that draft can be charged, whatever take it delivers; it is what the workflow's cost estimate quotes for a run that makes the draft and finalizes it. A named draft wins: a request with `sourceJobId` or `taskId` is answered as above, whatever `plannedDraft` holds. Rate-limited to 60 requests a minute (only requests with a `plannedDraft` and no draft named).
 
@@ -6391,17 +6471,17 @@ With no draft named, send `plannedDraft` — the request of a draft that does no
 
 | `plannedDraft` field | Type | Meaning |
 |---|---|---|
-| `provider` | string | The draft's model: `seedance-2-5`. Any other model is a `400 validation_error`. |
+| `provider` | string | Use `seedance-2-5` or `kling-4-5-preview`. Other models return `400 validation_error`. |
 | `resolution` | string? | As the draft's run sends it (a draft renders at 480p; it does not change the finalize's price). |
-| `duration` | number or string? | The draft's output seconds (a numeric string reads as its number); `-1` = Auto. Omitted = the model's default. |
+| `duration` | number or string? | Kling takes 4–45 whole seconds (default 5), with no Auto. Seedance accepts `-1` for Auto. Numeric strings are accepted. |
 | `draft` | `true`? | Optional: a planned draft is always a draft (`false` is a `400`). |
-| `referenceTaskType` | string? | The draft's [reference task type](#seedance-25-reference-task-type), resolved as its run resolves it; an unknown value is ignored. |
-| `referenceVideoUrls` | string[]? | The draft's reference clips, in order; omitted = none. They are measured, and a clip the draft's run would refuse is a `400 video_too_long`. |
-| `unknownReferenceVideos` | number? | Wired clips whose file does not exist yet: each counted as the longest clip the model accepts. |
+| `referenceTaskType` | string? | Seedance only. The draft's [reference task type](#seedance-25-reference-task-type), resolved as its run resolves it; an unknown value is ignored. |
+| `referenceVideoUrls` | string[]? | Kling accepts no reference videos. For Seedance, supply the draft's reference clips, in order; omitted = none. They are measured, and a clip the draft's run would refuse is a `400 video_too_long`. |
+| `unknownReferenceVideos` | number? | Omit or set to zero for Kling. For Seedance, count wired clips whose file does not exist yet: each counted as the longest clip the model accepts. |
 
-The finalize's output is the draft's held length — with no reference video, its `duration` (Auto: the model's longest take); with reference videos, the hold the draft's own run reserves for those clips (see [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the rule and worked examples) — and its input is the clips' seconds, priced as a finalize is priced. The response is `{ "data": { "credits": …, "minimum": false } }`.
+For Seedance, the finalize's output is the draft's held length — with no reference video, its `duration` (Auto: the model's longest take); with reference videos, the hold the draft's own run reserves for those clips (see [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the rule and worked examples) — and its input is the clips' seconds, priced as a finalize is priced. The response is `{ "data": { "credits": …, "minimum": false } }`.
 
-Send `{}` (no draft) for the lowest price any draft can finalize for, returned with `minimum: true` — the editor's "from N". That is **1568**<!-- credits: seedance-2-5-hd:4s-ref@1.5 -->: the shortest reference clip Seedance 2.5 accepts (2 s) with the shortest draft (4 s), priced as 2 + 4 seconds. See [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the formula.
+Send `{}` (no draft) for the lowest price to finalize a Seedance 2.5 draft, returned with `minimum: true` — the editor's "from N". That is **1568**<!-- credits: seedance-2-5-hd:4s-ref@1.5 -->: the shortest reference clip Seedance 2.5 accepts (2 s) with the shortest draft (4 s), priced as 2 + 4 seconds. See [Seedance 2.5 HD (from draft)](nodes/processing-video/video-upscale.md#seedance-25-hd-from-draft) for the formula.
 
 ### Seedance reference-video estimates
 

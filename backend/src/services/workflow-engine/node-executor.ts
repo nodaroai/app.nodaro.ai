@@ -1,3 +1,4 @@
+import { midiRefusal } from "../../lib/suno-midi.js"
 import { pixverseFusionProblem } from "../../lib/pixverse-fusion.js"
 import { videoReferencesOverLimitProblem } from "@nodaro/shared/models"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
@@ -2973,6 +2974,10 @@ async function executeWorkerNode(
   // placeholder row behind.
   let sunoIdStamp: Awaited<ReturnType<typeof stampSunoIdSource>>
   try {
+    if (jobName === "suno-generate" && payload.midiUrl !== undefined) {
+      const refusal = await midiRefusal(payload)
+      if (refusal) throw new Error(refusal)
+    }
     sunoIdStamp = await stampSunoIdSource(jobName, payload, ctx.userId)
   } catch (err) {
     await supabase.from("jobs").delete().eq("id", jobId)

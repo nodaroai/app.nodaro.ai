@@ -1,3 +1,4 @@
+import { sunoMidiProblem } from "@nodaro/shared/models"
 /**
  * Suno on KIE's market lane (`POST /api/v1/jobs/createTask` +
  * `GET /api/v1/jobs/recordInfo`), for the abilities only that lane
@@ -286,6 +287,26 @@ async function runSunoMarketMusic(
     await fireOnTaskCreated(reconcileOpts, taskId, "[Suno]")
     return pollSunoMarketTracks(taskId, label)
   })
+}
+
+export function sunoMidiInput(run: {
+  midiUrl: string; model?: string; prompt: string; instrumental?: boolean; style?: string
+  lyrics?: string; negativeStyle?: string; customMode?: boolean; maxMode?: boolean
+}): Record<string, unknown> {
+  const problem = sunoMidiProblem(run)
+  if (problem || !run.midiUrl) throw new Error(problem ?? "A MIDI reference is required.")
+  return {
+    custom_mode: false, instrumental: run.instrumental ?? false, model: run.model,
+    midi_urls: [run.midiUrl],
+    ...(run.prompt ? { prompt: run.prompt } : {}),
+    ...(run.style ? { style: run.style } : {}),
+    ...(run.lyrics ? { lyrics: run.lyrics } : {}),
+    ...(run.negativeStyle ? { negative_tags: run.negativeStyle } : {}),
+  }
+}
+
+export function sunoMidi(run: Parameters<typeof sunoMidiInput>[0], opts?: ReconcileOpts): Promise<SunoTaskResult> {
+  return runSunoMarketMusic("MIDI", "ai-music-api/generate", sunoMidiInput(run), opts)
 }
 
 /** Sing over a song: the song's file, the style, and the lyrics or direction when given. */

@@ -42,7 +42,7 @@ import {
 } from "@nodaro/shared/models"
 import {
   MODEL_CATALOG,
-  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  isDraftFinalizeProvider,
 } from "@nodaro/shared/model-catalog"
 
 export const NODARO_PROVIDER_ID = "nodaro"
@@ -80,7 +80,7 @@ const nodaroInfo: ProviderInfo = {
     // the deployment serves them, never through this connection.
     // Minus Topaz Rhea: it runs on this install's own fal key (the worker's
     // fal branch), never through this connection.
-    "video-upscale": VIDEO_UPSCALE_PROVIDERS.filter((p) => p !== SEEDANCE_DRAFT_FINALIZE_PROVIDER && p !== "topaz-rhea" && MODEL_CATALOG[p]?.ownLabel !== true),
+    "video-upscale": VIDEO_UPSCALE_PROVIDERS.filter((p) => !isDraftFinalizeProvider(p) && p !== "topaz-rhea" && MODEL_CATALOG[p]?.ownLabel !== true),
     "lip-sync": [...LIP_SYNC_PROVIDERS],
     // Single-model node (Wan S2V) — the cloud's /v1/speech-to-video route
     // takes no provider field, so the routing id is the node's own name.

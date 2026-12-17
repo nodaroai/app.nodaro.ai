@@ -212,7 +212,12 @@ const seedance25Flash: DefaultSendCost = (body) => {
 }
 
 /** The models whose default send's cost is told here. */
+export function kling45CostUsd(body: Readonly<Record<string, unknown>>): number {
+  return Number(body.duration) * (body.resolution === "480p" ? 44 : 177) / 1000
+}
+
 export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
+  "kling-4-5-preview": kling45CostUsd,
   "pixverse-v7": (body, facts) => {
     const seconds = sendOutputSec("pixverse-v7", body)
     const resolution = str(body.resolution) ?? str(body.quality)

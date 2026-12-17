@@ -72,11 +72,11 @@ export function useSeedanceHdDraftCredits(draftTaskId: string | undefined, enabl
  * quoted before a draft is wired. Server-computed: it depends on admin-edited
  * rows and the markup, which only the server knows.
  */
-export function useSeedanceHdMinimumCredits(enabled: boolean = true): number | undefined {
+export function useSeedanceHdMinimumCredits(enabled: boolean = true, kling = false): number | undefined {
   const readOnly = useReadOnlyCanvas()
   const { data } = useQuery({
-    queryKey: queryKeys.credits.seedanceHdMinimum(),
-    queryFn: () => estimateSeedanceHdCredits(),
+    queryKey: kling ? [...queryKeys.credits.seedanceHdMinimum(), "kling-4-5-preview-hd"] : queryKeys.credits.seedanceHdMinimum(),
+    queryFn: () => kling ? estimateSeedanceHdCredits({ minimumProvider: "kling-4-5-preview-hd" }) : estimateSeedanceHdCredits(),
     enabled: !readOnly && enabled && hasCredits(),
     staleTime: Infinity,
     gcTime: 30 * 60_000,

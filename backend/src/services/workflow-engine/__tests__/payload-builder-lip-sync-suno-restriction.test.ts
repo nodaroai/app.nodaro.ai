@@ -105,6 +105,21 @@ describe("a workflow's Suno nodes under models.allow", () => {
   ]
   const node = (type: string, data: Record<string, unknown>): SimpleNode => ({ id: `${type}-1`, type, data: { label: "Suno", ...data } })
 
+  it.each([
+    [undefined, "suno-v6"],
+    ["V6", "suno-v6"],
+    ["V6_1", "suno-v6_1"],
+  ] as const)("Replace Section judges %s independently of its Max price", (model, catalogId) => {
+    const n = node("suno-replace-section", { model, maxMode: true, taskId: "task-1", audioId: "track-1" })
+    setProfile({ models: { allow: ["suno-v6_wild"] } })
+    expect(refusalOf(() => build(n, {} as ResolvedInputs))).toEqual({
+      code: "model_not_available",
+      message: deniedModelRejectionMessage([catalogId]),
+    })
+    setProfile({ models: { allow: [catalogId] } })
+    expect(build(n, {} as ResolvedInputs).modelIdentifier).toBe("suno-replace-section:max")
+  })
+
   for (const [version, catalogId] of Object.entries(VERSIONS)) {
     for (const spec of NODES) {
       it(`${spec.type} @ ${version}: refused with model_not_available when the list leaves ${catalogId} out; built as before when it names it`, () => {

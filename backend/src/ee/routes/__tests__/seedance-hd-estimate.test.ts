@@ -149,6 +149,12 @@ describe("POST /v1/credits/seedance-hd-estimate", () => {
     expect(res.body).not.toContain("connection reset")
   })
 
+  it("prices the minimum for a Kling draft separately from Seedance", async () => {
+    const res = await post({ minimumProvider: "kling-4-5-preview-hd" })
+    const prices = Array.from({ length: 42 }, (_, i) => STATIC_CREDIT_COSTS[`kling-4-5-preview-hd:${i + 4}s`]!)
+    expect(res.json()).toEqual({ data: { credits: Math.min(...prices), minimum: true } })
+  })
+
   it("with no draft named, answers the lowest price any draft can finalize for — without resolving", async () => {
     const res = await post({})
     expect(res.statusCode).toBe(200)
@@ -202,6 +208,25 @@ describe("POST /v1/credits/seedance-hd-estimate with a planned draft", () => {
 
   const post = (payload: Record<string, unknown>) =>
     app.inject({ method: "POST", url: URL_, payload, headers: { "x-test-user": "user-a" } })
+
+  it.each([
+    [{}, 5],
+    [{ duration: "4" }, 4],
+    [{ duration: 45 }, 45],
+  ] as const)("quotes the Kling HD row for %o", async (options, seconds) => {
+    const res = await post({ plannedDraft: { provider: "kling-4-5-preview", ...options } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ data: { credits: STATIC_CREDIT_COSTS[`kling-4-5-preview-hd:${seconds}s`], minimum: false } })
+  })
+
+  it.each([
+    { duration: -1 }, { duration: 3 }, { duration: 4.5 }, { duration: 46 },
+    { referenceVideoUrls: ["https://cdn.example.com/clip.mp4"] }, { unknownReferenceVideos: 1 },
+  ])("rejects unsupported Kling draft options %o", async (options) => {
+    const res = await post({ plannedDraft: { provider: "kling-4-5-preview", ...options } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe("validation_error")
+  })
 
   it("a draft with no reference video: its length's row (5 s → 1980), without resolving anything", async () => {
     const res = await post({ plannedDraft: PLANNED })

@@ -550,6 +550,7 @@ const BASE_TARGET_HANDLE_ACCEPTS: Record<string, ReadonlyArray<TargetHandleEntry
     { handleId: "field-lyrics",        label: AUDIO_TEXT_HANDLE_LABELS["suno-generate"]["field-lyrics"],        accepts: (s) => isValidSunoGenerateConnection("field-lyrics",        s, isVisualPickerType) },
     { handleId: "field-title",         label: AUDIO_TEXT_HANDLE_LABELS["suno-generate"]["field-title"],         accepts: (s) => isValidSunoGenerateConnection("field-title",         s, isVisualPickerType) },
     { handleId: "field-negativeStyle", label: AUDIO_TEXT_HANDLE_LABELS["suno-generate"]["field-negativeStyle"], accepts: (s) => isValidSunoGenerateConnection("field-negativeStyle", s, isVisualPickerType) },
+    { handleId: "field-midiUrl", label: AUDIO_TEXT_HANDLE_LABELS["suno-generate"]["field-midiUrl"], accepts: (s) => isValidSunoGenerateConnection("field-midiUrl", s, isVisualPickerType) },
   ],
   "suno-cover": [
     { handleId: "audio",  label: AUDIO_TEXT_HANDLE_LABELS["suno-cover"].audio,  accepts: (s) => isValidSunoCoverConnection("audio",  s, isVisualPickerType) },

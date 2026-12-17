@@ -1,3 +1,5 @@
+import { validReferences } from "../lib/video-prompt-references.js"
+import { validTarget } from "../lib/video-prompt-duration.js"
 import { preparePromptShape } from "../lib/video-prompt-format.js"
 import type { FastifyInstance, FastifyRequest, LightMyRequestResponse } from "fastify"
 import { z } from "zod"
@@ -93,6 +95,14 @@ export const llmStructuredJobBody = llmStructuredBody
      *  of analyzing `videoUrl` again — no child is created, nothing more is
      *  reserved for analysis. */
     analysisJobId: z.uuid().optional(),
+  })
+  .refine(b => b.origin !== "video-analysis" || b.schemaName !== "video_prompts" || validTarget(b.input), {
+    message: "Target duration must be a whole number of seconds between two thirds and 1.5 times the selected duration.",
+    path: ["input"],
+  })
+  .refine(b => b.origin !== "video-analysis" || b.schemaName !== "video_prompts" || validReferences(b.input), {
+    message: "Choose distinct character, location or object references with the original scene.",
+    path: ["input"],
   })
   .refine((b) => !b.videoAnalysis || Boolean(b.videoUrl), {
     message: "videoAnalysis requires videoUrl",
