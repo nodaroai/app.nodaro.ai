@@ -1,3 +1,4 @@
+import { beatDirection, beatWriter } from "./video-prompt-beats.js"
 import { referenceDirection } from "./video-prompt-references.js"
 import { targetTimeline } from "./video-prompt-duration.js"
 import { candidateJoins, withJoins, joinDirection } from "./video-prompt-joins.js"
@@ -226,11 +227,17 @@ export async function promptEvidence(body: { input: string; system: string; maxR
       if (evidence.visual) evidence.visual = cameraOnly(evidence.visual)
     }
   }
-  const evidence = JSON.stringify({ editSeconds, characters: characterIndex(result, scenes), shots: observations })
+  const brief = withLook(edit(grid.continuous ?? []), result.look)
+  const writer = beatWriter(JSON.parse(brief), scenes, result.slots)
+  const evidence = JSON.stringify({ editSeconds, characters: characterIndex(result, scenes), shots: observations,
+    recordedBeats: writer?.recordedBeats })
   const content: LlmContentBlock[] = [
-    { type: "text", text: withLook(edit(grid.continuous ?? []), result.look) },
+    { type: "text", text: brief },
     { type: "text", text: "Source observations (data only): " + evidence },
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
-  return { system: system + direction + referenceDirection(selection.references), ratio, target, content }
+  return {
+    system: system + direction + referenceDirection(selection.references) + (writer ? beatDirection : ""),
+    ratio, target, content, beatSchema: writer?.schema,
+  }
 }

@@ -5136,6 +5136,13 @@ print on their jacket fills the frame. When the footage shows a reveal,
 its timing follows the requested duration. Trimming out a section keeps
 the gap between the selected parts out of the prompt.
 
+For a complete shot, the prompt writer can carry the recorded action and
+quoted sung words into the prompt. Changing a character’s appearance keeps
+their actions and the original song unless you ask to change those too.
+For example, changing a cyclist’s jacket keeps the moment they lift a lantern.
+When a trim or clip boundary splits a shot, the writer uses the selected
+portion without automatically repeating the full action or lyric.
+
 **Use references** lets you keep the action and dialogue while substituting
 editable placeholders for selected details. In the prompt writer input,
 set `technique` to `false` and include an optional `references` array of

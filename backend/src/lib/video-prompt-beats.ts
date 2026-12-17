@@ -1,0 +1,191 @@
+import type { VideoAnalysisResult } from "@nodaro/shared/video"
+import { z } from "zod"
+import { fitsTimeline } from "./video-prompt-duration.js"
+
+type Scene = VideoAnalysisResult["scenes"][number]
+type Shot = {
+  startSec: number
+  endSec: number
+  source: { keepFromSec: number; keepToSec: number }
+  exit?: { edit: string }
+}
+type Plan = {
+  shots: Shot[]
+  totalMs: number
+  maxSeconds: number
+  instructions?: string
+  references?: string[]
+  technique: boolean
+}
+const ms = (seconds: number) => Math.round(seconds * 1000)
+const slot = /\{slot:([a-z0-9-]+)\}/g
+
+// Only a vocal cue immediately introducing quoted words qualifies. A title,
+// a description of an instrumental or a speech layer is not a sung line.
+function vocalQuotes(content: string) {
+  const out: { words: string; start: number; end: number }[] = []
+  const intro = /\b(?:singing|sings|sung|lyrics?|vocals?|rapping)\b\s*(?:the (?:words|line|lyrics?)\s*)?[:,-]?\s*(["“'‘«])/giu
+  for (let m = intro.exec(content); m; m = intro.exec(content)) {
+    const open = m[1]!
+    const close = open === "“" ? "”" : open === "‘" ? "’" : open === "«" ? "»" : open
+    const start = intro.lastIndex
+    let i = content.indexOf(close, start)
+    // A contraction like l'amour can sit inside single quotation marks.
+    while (i >= 0 && (close === "'" || close === "’") && /[\p{L}\p{N}]/u.test(content[i + 1] ?? "")) {
+      i = content.indexOf(close, i + 1)
+    }
+    if (i < 0) break
+    const words = content.slice(start, i).trim()
+    if (words && !/\b(?:no|without)\s*$/i.test(content.slice(0, m.index))) out.push({ words, start, end: i })
+    intro.lastIndex = i + 1
+  }
+  return out
+}
+
+export function sungWords(content: string) {
+  return vocalQuotes(content).map(q => q.words)
+}
+
+// If the writer already sang the line, keep it in place. Restore accent
+// marks from the recording's transcription only inside an identified vocal,
+// never in dialogue or unrelated prose containing one of the words.
+function withLyrics(prose: string, lines: string[]) {
+  const key = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/’/g, "'").toLowerCase()
+  const remaining = [...lines]
+  let offset = 0
+  let text = ""
+  for (const quote of vocalQuotes(prose)) {
+    const index = remaining.findIndex(line => key(line) === key(quote.words))
+    if (index < 0) continue
+    text += prose.slice(offset, quote.start) + remaining[index]
+    offset = quote.end
+    remaining.splice(index, 1)
+  }
+  text += prose.slice(offset)
+  return remaining.length ? text + " Sung words " + remaining.map(line => "“" + line + "”").join(" ") + "." : text
+}
+
+type Category = "character" | "location" | "object"
+
+// Preserve only a standalone actor-led clause from the tokenized observation.
+// Never interpolate a saved label, a resolved description or camera guesses.
+// Ambiguous fragments stay in the writer's normal visual evidence.
+function actionClause(scene: Scene, categories: Map<string, Category>) {
+  const text = scene.visual ?? ""
+  const actor = Array.from(text.matchAll(slot)).find(m => categories.get(m[1]!) === "character")
+  if (!actor || actor.index === undefined) return
+  const before = text.slice(0, actor.index).trim()
+  if (before && !/[,:;.!?]$/.test(before)) return
+  const action = text.slice(actor.index)
+    .split(/\s+(?:as|while|before|until) (?:the )?(?:camera|lens)\b|[.!?;\n]/i, 1)[0]!.trim().replace(/,$/, "")
+  const predicate = action.slice(actor[0].length).trim()
+  if (action.length > 320 || !/^(?:[a-z]+ly )?[a-z]{2,}s\b/.test(predicate) ||
+      /\b(?:is|was|has|wears|appears|looks like|camera|lens|zoom|lighting|grade|mood|cut to|frame fills)\b/i.test(predicate)) return
+  const ids = Array.from(action.matchAll(slot), m => m[1]!)
+  if (ids.some(id => !categories.has(id) || !scene.slotRefs?.includes(id)) ||
+      /[{}"“”<>\[\]]/.test(action.replace(slot, ""))) return
+  return { action, ids }
+}
+
+const draft = z.object({
+  clips: z.array(z.object({
+    endMs: z.number().int(),
+    intro: z.string().trim().min(1),
+    beats: z.array(z.object({
+      shot: z.number().int(),
+      opening: z.string().trim(),
+      names: z.array(z.string().trim().min(1)),
+      direction: z.string().trim().min(1),
+      actionChange: z.string().trim(),
+      lyricChange: z.string().trim(),
+    })),
+  })),
+})
+
+export const beatDirection = `
+Return each clip as intro (the short story and global direction separated by a blank line) and beats. One beat for EACH overlapping selected shot, in order, even within a continuous take. Use the 1-based shot numbers in recordedBeats. Repeat a split shot only in clips containing part of it. Do not print headers, time windows or cut labels. The app supplies local windows and joins continuous paragraphs. Keep specific action and reveal times within the prose.
+For a whole beat with a recorded action, the app inserts that sentence between opening and direction. Supply names in token order, one short noun phrase per slot occurrence including articles or reference placeholders. Use final edited identities only. Example: for "{slot:rider} lifts {slot:lamp}", names ["The cyclist in blue","her lantern"]. Do not repeat the action. Use opening for the starting pose and setting (or ""), and direction for how the movement plays out, camera, sound, transitions and closing state. Specify visible changes of support, weight, stopping and timing. Do not turn forward movement into a camera-facing walk. Keep the tracked target on its owner.
+The app appends the recorded sung words to that beat. Describe the music and delivery without printing those words elsewhere. Keep spoken dialogue and other audio in direction. When a clip boundary divides a beat, write ONLY the retained action and supported audio yourself on each side. No full-beat sentence or lyric is inserted on either side. For a missing or split action use names [].
+Use actionChange and lyricChange "" by default. ONLY if the user's top-level instructions explicitly replace or remove that action or those sung words, quote the exact relevant instruction in the corresponding field, and write the requested result in the prose instead. An appearance or identity change alone never removes an action or song. If a raw modifier or pronoun inside the recorded action itself conflicts with the requested edit, preserve the physical action with the updated wording in direction and quote the requested edit in actionChange. Never include edit explanations, tokens from the analysis, or earlier identities in the prose.`
+
+// The public response stays { clips: [{ endMs, prompt }] }. The provider sees
+// the input side of the schema. Its validated output is assembled just once,
+// before storage, without another model pass or a change to past drafts.
+export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: VideoAnalysisResult["slots"]) {
+  if (plan.technique !== false || !Number.isSafeInteger(plan.totalMs) || !Number.isInteger(plan.maxSeconds)) return
+  const categories = new Map(slots.map(s => [s.slotId,
+    s.source === "wired-location" ? "location" : s.source === "wired-object" ? "object" : "character"] as const))
+  const facts = plan.shots.map((shot, index) => {
+    const scene = scenes[index]
+    const start = ms(shot.startSec)
+    // The final scene can end just before the last audio samples. Let its
+    // closing pose occupy that tail, keeping the actual source trim intact.
+    const end = index === plan.shots.length - 1 ? Math.max(ms(shot.endSec), plan.totalMs) : ms(shot.endSec)
+    // A selected portion lacks word and contact times. Never infer them
+    // from the complete scene, even if a caller marked the portion as full.
+    const whole = scene && ms(scene.startSec) === ms(shot.source.keepFromSec)
+      && ms(scene.endSec) === ms(shot.source.keepToSec)
+    const observed = whole ? actionClause(scene, categories) : undefined
+    // An embedded, unbound prop or place cannot safely become a reference.
+    // Keep these sentences with the writer unless every requested category
+    // can be filled from slots rather than an original description.
+    const clause = plan.references?.some(category => !observed?.ids.some(id => categories.get(id) === category))
+      ? undefined : observed
+    const lyrics = whole ? (scene.audio ?? []).flatMap(a => a.mode === "music" ? sungWords(a.content) : []) : []
+    return { shot: index + 1, start, end, ...clause, lyrics,
+      continuous: shot.exit?.edit === "continue same take without a cut" }
+  })
+  if (!facts.some(f => f.action || f.lyrics.length) ||
+    facts.some((f, i) => !(f.end > f.start) || f.start !== (facts[i - 1]?.end ?? 0)) ||
+    facts.at(-1)?.end !== plan.totalMs) return
+  const recordedBeats = facts.map(({ shot, action, lyrics }) => ({ shot, action, lyrics }))
+  const instructions = typeof plan.instructions === "string" ? plan.instructions : ""
+  const limit = { endMs: plan.totalMs, maxSeconds: plan.maxSeconds }
+  const schema = draft.transform(({ clips }, ctx) => {
+    const fail = (message: string) => {
+      ctx.addIssue({ code: "custom", message })
+      return z.NEVER
+    }
+    if (!fitsTimeline({ clips: clips.map(c => ({ endMs: c.endMs, prompt: c.intro })) }, limit)) {
+      return fail(`Use increasing endMs up to ${limit.maxSeconds}s per clip ending at ${limit.endMs}ms. Use one clip if it fits.`)
+    }
+    const output: { endMs: number; prompt: string }[] = []
+    let start = 0
+    for (const { endMs, intro, beats } of clips) {
+      const retained = facts.filter(f => f.start < endMs && f.end > start)
+      if (beats.length !== retained.length || beats.some((b, i) => b.shot !== retained[i]!.shot)) {
+        return fail(`For the clip ending at ${endMs}ms return beats for these shot numbers in order: ${retained.map(f => f.shot).join(", ")}.`)
+      }
+      let prompt = intro
+      for (const [i, b] of beats.entries()) {
+        const f = retained[i]!
+        const whole = f.start >= start && f.end <= endMs
+        if ([b.actionChange, b.lyricChange].some(reason => reason && !instructions.includes(reason))) {
+          return fail(`Shot ${b.shot}: only quote a literal instruction for a change. Otherwise leave it empty.`)
+        }
+        let action = ""
+        if (whole && f.action && f.ids && !b.actionChange) {
+          if (b.names.length !== f.ids.length || b.names.some((name, j) => {
+            const category = categories.get(f.ids![j]!)!
+            if (plan.references?.includes(category)) return !new RegExp(`^@${category}_[1-9]\\d*$`).test(name)
+            return /[{}\r\n]/.test(name)
+          })) return fail(`Shot ${b.shot}: give ${f.ids.length} final noun phrases in action slot order, using required reference tokens.`)
+          let j = 0
+          action = f.action.replace(slot, () => b.names[j++]!) + "."
+        }
+        const from = Math.round((Math.max(f.start, start) - start) / 100) / 10
+        const to = Math.round((Math.min(f.end, endMs) - start) / 100) / 10
+        const window = beats.length > 1 && to > from ? `${from}s–${to}s` : ""
+        const alreadyWritten = action && (b.opening.includes(action) || b.direction.includes(action))
+        const prose = [b.opening, alreadyWritten ? "" : action, b.direction].filter(Boolean).join(" ")
+        const text = whole && f.lyrics.length && !b.lyricChange ? withLyrics(prose, f.lyrics) : prose
+        const sameTake = i > 0 && retained[i - 1]!.continuous
+        prompt += (sameTake ? " " : "\n\n") + [window, text].filter(Boolean).join(" ")
+      }
+      output.push({ endMs, prompt })
+      start = endMs
+    }
+    return { clips: output }
+  })
+  return { schema, recordedBeats }
+}

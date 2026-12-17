@@ -13,6 +13,8 @@
  *   - a lost completion CAS never commits.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { beatWriter } from "../../../lib/video-prompt-beats.js"
+import * as videoEvidence from "../../../lib/video-prompt-evidence.js"
 
 const mocks = vi.hoisted(() => ({
   markJobCompleted: vi.fn(),
@@ -209,6 +211,35 @@ describe("waitForAnalysis", () => {
 })
 
 describe("handleLlmStructured", () => {
+  it("stores just the assembled prompt after a single structured writer call", async () => {
+    const source = videoAnalysisResultSchema.parse(analysis)
+    const shots = [{ startSec: 0, endSec: 4, source: { keepFromSec: 0, keepToSec: 4 } }]
+    const writer = beatWriter({ shots, technique: false, totalMs: 4000, maxSeconds: 4 }, source.scenes, source.slots)!
+    const spy = vi.spyOn(videoEvidence, "promptEvidence").mockResolvedValueOnce({
+      system: "Write beats", content: [{ type: "text", text: "Selected footage" }],
+      ratio: "21:9", target: undefined, beatSchema: writer.schema,
+    })
+    try {
+      mocks.runStructuredCompletion.mockImplementationOnce(async (request, checked) => {
+        expect(request.maxRetries).toBe(2)
+        expect(checked.model).toBe(prepared.model)
+        const output = checked.schema.parse({ clips: [{ endMs: 4000, intro: "A farewell.", beats: [{
+          shot: 1, opening: "", names: ["The skater"], direction: "Snow flurries.",
+          actionChange: "", lyricChange: "",
+        }] }] })
+        return { output, inputTokens: 10, outputTokens: 5, providerCost: 0.0021, lane: "kie" }
+      })
+      await handleLlmStructured(job({ ...base, origin: "video-analysis" }), ctx)
+      expect(mocks.runStructuredCompletion).toHaveBeenCalledTimes(1)
+      expect(mocks.markJobCompleted).toHaveBeenCalledWith("parent-1", {
+        output_data: { output: { clips: [{ endMs: 4000, prompt: "A farewell.\n\nThe skater waves. Snow flurries.\n\n21:9 · 4s" }] },
+          inputTokens: 10, outputTokens: 5 },
+        provider: "kie", provider_cost: 0.0021,
+      })
+    } finally {
+      spy.mockRestore()
+    }
+  })
   it("story run: drafts the input verbatim, completes with output + usage, commits", async () => {
     await handleLlmStructured(job(base), ctx)
     expect(mocks.runStructuredCompletion).toHaveBeenCalledWith(expect.objectContaining({ system: "SYS" }), prepared, "Draft this.")
