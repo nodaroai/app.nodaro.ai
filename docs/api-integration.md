@@ -5064,9 +5064,9 @@ the original timeline.
 editable placeholders for selected details. In the prompt writer input,
 set `technique` to `false` and include an optional `references` array of
 distinct values from `character`, `location` and `object`. For example,
-`["character", "object"]` requests a prompt like “[character] walks through
-a train station and opens [object].” The station stays in the description.
-Multiple characters use [character 1], [character 2] and so on. These are
+`["character", "object"]` requests a prompt like “`@character_1` walks through
+a train station and opens `@object_1`.” The station stays in the description.
+Multiple characters use `@character_1`, `@character_2` and so on. These are
 text placeholders. This option does not upload images.
 
 ### Direct uploads
