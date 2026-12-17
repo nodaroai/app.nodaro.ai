@@ -14203,6 +14203,7 @@ export const he: ChromeDict = {
   "sunoSpeech.modeBriefHint": "תארו את הסצנה בשורה אחת; Suno כותב את התסריט ומבצע אותו.",
   "sunoSpeech.modeScript": "תסריט",
   "sunoSpeech.modeScriptHint": "כתבו את הטקסט להקראה, ואם רוצים — הגדירו טון, קול ומוזיקה.",
+  "sunoSpeech.model": "מודל",
   "sunoSpeech.modelPicks": "המודל בוחר",
   "sunoSpeech.price": "הרצה עולה {credits} קרדיטים ומפיקה שני טייקים.",
   "sunoSpeech.script": "תסריט",

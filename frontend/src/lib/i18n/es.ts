@@ -13989,6 +13989,7 @@ export const es: ChromeDict = {
   "sunoSpeech.modeBriefHint": "Describe la escena en una línea; Suno escribe el guion y lo interpreta.",
   "sunoSpeech.modeScript": "Guion",
   "sunoSpeech.modeScriptHint": "Escribe el texto que se dirá y, si quieres, define el tono, la voz y la música.",
+  "sunoSpeech.model": "Modelo",
   "sunoSpeech.modelPicks": "Lo elige el modelo",
   "sunoSpeech.price": "Una ejecución cuesta {credits} créditos y genera dos tomas.",
   "sunoSpeech.script": "Guion",

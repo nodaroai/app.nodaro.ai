@@ -13993,6 +13993,7 @@ export const ja: ChromeDict = {
   "sunoSpeech.modeBriefHint": "シーンを 1 行で説明してください。Suno が台本を書いて読み上げます。",
   "sunoSpeech.modeScript": "台本",
   "sunoSpeech.modeScriptHint": "読み上げる文章を書き、必要に応じてトーン、声、音楽を設定してください。",
+  "sunoSpeech.model": "モデル",
   "sunoSpeech.modelPicks": "モデルが選択",
   "sunoSpeech.price": "1 回の実行で {credits} クレジットかかり、2 つのテイクを作成します。",
   "sunoSpeech.script": "台本",

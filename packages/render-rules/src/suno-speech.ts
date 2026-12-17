@@ -6,13 +6,15 @@
  *
  * Two modes, whose provider fields are mutually exclusive:
  *   - Brief (`customMode: false`): a one-line scene description; the model
- *     writes the script and performs it. Sends `customMode` and `prompt` only.
+ *     writes the script and performs it. Sends `customMode` and `prompt`, plus the optional model.
  *   - Script (`customMode: true`): the words to speak, plus an optional tone,
  *     variety (0-4), voice gender and background music. Sends `customMode`,
  *     `script` and only the optional fields that are set.
  *
  * Limits are counted after trimming, as the provider counts them.
  */
+
+import { SUNO_ACTIVE_MODELS, type SunoActiveModel } from "@nodaro/shared/models"
 
 export const SUNO_SPEECH_MODES = ["brief", "script"] as const
 export type SunoSpeechMode = (typeof SUNO_SPEECH_MODES)[number]
@@ -38,6 +40,7 @@ export type SunoSpeechVocalGender = (typeof SUNO_SPEECH_VOCAL_GENDERS)[number]
 
 /** What a Suno Speech run is asked for, as the node, the API and MCP spell it. */
 export interface SunoSpeechSettings {
+  readonly model?: unknown
   readonly mode?: unknown
   readonly prompt?: unknown
   readonly script?: unknown
@@ -49,6 +52,7 @@ export interface SunoSpeechSettings {
 
 /** A run's settings, normalized: what every lane sends on. */
 export interface SunoSpeechRun {
+  readonly model?: SunoActiveModel
   readonly mode: SunoSpeechMode
   /** Brief only. */
   readonly prompt?: string
@@ -88,11 +92,14 @@ export function sunoSpeechVocalGender(v: unknown): SunoSpeechVocalGender | undef
  */
 export function sunoSpeechRun(s: SunoSpeechSettings): SunoSpeechRun {
   const mode = sunoSpeechMode(s.mode)
-  if (mode === "brief") return { mode, prompt: trimmed(s.prompt) }
+  const version = SUNO_ACTIVE_MODELS.find((value) => value === s.model)
+  const selected = version ? { model: version } : {}
+  if (mode === "brief") return { ...selected, mode, prompt: trimmed(s.prompt) }
   const tone = trimmed(s.tone)
   const variety = sunoSpeechVariety(s.variety)
   const vocalGender = sunoSpeechVocalGender(s.vocalGender)
   return {
+    ...selected,
     mode,
     script: trimmed(s.script),
     ...(tone ? { tone } : {}),
@@ -120,12 +127,14 @@ export function sunoSpeechProblem(run: SunoSpeechRun): string | undefined {
 
 /**
  * The provider's `input` for a run: an allow-list, never a spread. Brief sends
- * exactly `customMode: false` and `prompt`; Script sends `customMode: true`,
+ * the optional model plus `customMode: false` and `prompt`; Script sends `customMode: true`,
  * `script` and each optional field only when set, the gender as `f` / `m`.
  */
 export function sunoSpeechProviderInput(run: SunoSpeechRun): Record<string, unknown> {
-  if (run.mode === "brief") return { customMode: false, prompt: run.prompt ?? "" }
+  const selected = run.model ? { model: run.model } : {}
+  if (run.mode === "brief") return { ...selected, customMode: false, prompt: run.prompt ?? "" }
   return {
+    ...selected,
     customMode: true,
     script: run.script ?? "",
     ...(run.tone ? { tone: run.tone } : {}),

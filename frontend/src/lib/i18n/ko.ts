@@ -13993,6 +13993,7 @@ export const ko: ChromeDict = {
   "sunoSpeech.modeBriefHint": "장면을 한 줄로 설명하세요. Suno가 대본을 쓰고 직접 연기합니다.",
   "sunoSpeech.modeScript": "대본",
   "sunoSpeech.modeScriptHint": "말할 내용을 쓰고, 원하면 톤, 목소리, 음악을 설정하세요.",
+  "sunoSpeech.model": "모델",
   "sunoSpeech.modelPicks": "모델이 선택",
   "sunoSpeech.price": "실행 한 번에 {credits}크레딧이 들며 테이크 2개를 만듭니다.",
   "sunoSpeech.script": "대본",

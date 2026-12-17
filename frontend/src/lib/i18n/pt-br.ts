@@ -13993,6 +13993,7 @@ export const ptBR: ChromeDict = {
   "sunoSpeech.modeBriefHint": "Descreva a cena em uma linha; o Suno escreve o roteiro e o interpreta.",
   "sunoSpeech.modeScript": "Roteiro",
   "sunoSpeech.modeScriptHint": "Escreva o texto a ser falado e, se quiser, defina o tom, a voz e a música.",
+  "sunoSpeech.model": "Modelo",
   "sunoSpeech.modelPicks": "O modelo escolhe",
   "sunoSpeech.price": "Uma execução custa {credits} créditos e gera duas tomadas.",
   "sunoSpeech.script": "Roteiro",

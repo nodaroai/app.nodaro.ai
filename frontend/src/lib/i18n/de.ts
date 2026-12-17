@@ -13989,6 +13989,7 @@ export const de: ChromeDict = {
   "sunoSpeech.modeBriefHint": "Beschreibe die Szene in einer Zeile; Suno schreibt das Skript und spricht es ein.",
   "sunoSpeech.modeScript": "Skript",
   "sunoSpeech.modeScriptHint": "Schreib den zu sprechenden Text und lege, wenn du möchtest, Tonfall, Stimme und Musik fest.",
+  "sunoSpeech.model": "Modell",
   "sunoSpeech.modelPicks": "Modell wählt",
   "sunoSpeech.price": "Eine Ausführung kostet {credits} Credits und erstellt zwei Takes.",
   "sunoSpeech.script": "Skript",

@@ -721,6 +721,8 @@ export type SunoModelOption = { value: SunoModel; label: string; desc: string }
  * for it, and `__tests__/model-options.test.ts` fails if the two drift.
  */
 export const SUNO_MODELS: readonly SunoModelOption[] = [
+  { value: "V6_1", label: "Suno V6.1", desc: "Clearer vocals and tighter control over song structure." },
+  { value: "V6_1_WILD", label: "Suno V6.1 Wild", desc: "More varied arrangements and vocal performances for exploring a song idea." },
   { value: "V6", label: "Suno V6", desc: "Greater musical expression with more natural vocals and richer details." },
   { value: "V6_WILD", label: "Suno V6 Wild", desc: "Pushes creative boundaries for bolder, more distinctive musical expression." },
   { value: "V6_MINI", label: "Suno V6 Mini", desc: "Lightweight and fast, balancing quality and speed for effortless creation." },

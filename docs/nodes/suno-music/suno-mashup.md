@@ -11,7 +11,7 @@ The mashup sings only the words it is given. That is why the default reads each 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Model | enum | `"V6"` | Suno model version: `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| Model | enum | `"V6_1"` | New nodes use `V6_1` for clearer vocals. Choose `V6_1_WILD` for more variation. API requests without a model still use `V6`. Other choices include `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | Vocals (`vocals`) | enum | `"songs"` | What the mashup sings. See the table below. A node saved before this setting existed runs as `"songs"`; a value that is not one of the five is refused before the run starts. |
 | Lines per turn (`linesPerTurn`) | `2` | `4` | `8` | `4` | Under **Show advanced settings**, shown when Vocals is **Both songs' words**: how many lines each song sings before the other where its words have no sections of their own. See below. A value that is not 2, 4 or 8 is refused before the run starts. |
 | Lyrics (`lyrics`) | string (max 5000) | `""` | The words to sing. Shown and sent only when Vocals is **My own lyrics**. A text wired into the **Lyrics** input fills it. |

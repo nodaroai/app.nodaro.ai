@@ -14304,6 +14304,7 @@ export const en = {
   "sunoSpeech.modeBriefHint": "Describe the scene in one line; Suno writes the script and performs it.",
   "sunoSpeech.modeScript": "Script",
   "sunoSpeech.modeScriptHint": "Write the words to speak, and set the tone, the voice and the music if you like.",
+  "sunoSpeech.model": "Model",
   "sunoSpeech.modelPicks": "Model picks",
   "sunoSpeech.price": "A run costs {credits} credits and makes two takes.",
   "sunoSpeech.script": "Script",
