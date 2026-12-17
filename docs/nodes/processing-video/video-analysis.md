@@ -1,6 +1,6 @@
 # Video Analysis
 
-> Break a video down scene-by-scene into a prompt-ready, AI-recreatable JSON breakdown — segmented shots, layered audio, and castable entity slots.
+> Break a video into timed shots and structured JSON. To select footage and write a prompt interactively, open [Video Analysis](https://nodaro.ai/video-analysis).
 
 ## Overview
 
@@ -22,10 +22,7 @@ scene can later be re-cast onto your own characters, objects, or locations.
 - **Scene-segmented** — every scene is a single castable shot. A scene that
   genuinely can't be cut to 8 seconds or less is kept whole and flagged
   `oversized` (see [Output](#output)).
-- **Windowed for long videos** — videos up to 180 seconds are analyzed in a
-  single pass. Longer videos (up to the 10-minute cap) are analyzed in
-  overlapping ~150-second windows (5s overlap) and merged into one continuous,
-  renumbered result.
+- Videos up to ten minutes return one continuous shot list.
 
 ## Inputs & Outputs
 
@@ -83,8 +80,8 @@ Any source is capped at **10 minutes (600s)**.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Analysis Quality (`llmModel`) | Select | `pro` | `smart` (highest accuracy — a hybrid pass that blends a native skeleton read with several donor analysis rolls, then always refines the merged result; pick this when the shot list will drive regeneration), `ultra` (the deepest-reasoning analysis model reads every window three times, a judge compares the readings and a frame-level check tests the result against the footage — it holds up on fast cutting and on scenes with many people, and does not invent cuts that are not there; it samples the video at the same one frame per second as `pro`, and refines on `combine` like `pro`), `fast` (economy), `pro` (default), or `mixed` / `mixed-fast` (several economy passes combined for completeness). See [Credit Cost](#credit-cost) |
-| Result Selection (`selectionMode`) | Select | `choose` | `choose` — the standard result. `combine` — an enhanced result with additional verification for maximum captured detail (slightly slower, recommended); applies to `ultra` as to `pro`. **Does not apply to `smart`** — that tier always refines regardless of this setting |
+| Analysis Quality (`llmModel`) | Select | `pro` | Choose `smart` for recreation, `ultra` for crowded scenes, `pro` for general use, `fast` for economy, or `mixed` / `mixed-fast` for continuity. See [Credit Cost](#credit-cost) |
+| Result Selection (`selectionMode`) | Select | `choose` | `choose` for a standard result or `combine` for additional detail. Does not apply to `smart`. |
 | Cast variations (`variations`) | Checkbox | off | On — the analysis also detects per-entity appearance **looks** — a plain wardrobe change between scenes (a different outfit at the café, on the boat, at the wedding) counts exactly as much as a dream, flashback, disguise, transformation, or era look — and binds each look to the scenes where it is active (`slots[].variations` + `scenes[].slotVariations`). Off — the result keeps the pre-variations shape. Look extraction runs as its own dedicated pass after the main analysis, so turning it on does not reduce how many entities are extracted |
 | Music video (`musicVideo`) | API / MCP only | off | On — the clip is declared a **music video**: the song IS the piece, so all sung lyrics are transcribed verbatim as per-scene `speech` layers (the instrumental bed stays its own `music` layer). Off — the default classification: soundtrack vocals nobody on screen performs are folded into the `music` layer's description, and `speech` carries only words uttered inside the story world. No canvas control yet — pass it in the request body (`musicVideo: true`) or the MCP tool's `music_video` flag |
 | Translate speech (`translateSpeechToEnglish`) | Checkbox | off | On — spoken and sung words come back in English. See [Output language](#output-language) |
@@ -101,16 +98,7 @@ audio understanding, which only a subset of models provide) and is intentionally
 not surfaced, so a tier's backing model can improve over time without changing
 your workflow.
 
-**Result Selection.** `choose` returns the standard analysis. `combine` runs
-additional verification to maximize captured detail — named places, on-screen
-text, brands, concurrent audio — and is guaranteed to return at least the
-standard result's quality. Use `combine` whenever completeness matters; `choose`
-is the faster baseline.
-
-**Not on `smart`.** The `smart` tier ignores `selectionMode` entirely — its
-hybrid analysis plan (see [Credit Cost](#credit-cost)) always includes the
-equivalent of the `combine` verification pass, so there is nothing extra to
-opt into and the field has no effect when this tier is selected.
+**Result Selection.** Use `choose` for the standard result or `combine` for additional detail. Smart ignores this setting.
 
 ### Output language
 
@@ -262,17 +250,7 @@ bleeding into the others. When more looks are detected than the per-slot cap
 allows, the extras are folded into the default look and the fold is recorded on
 the result's `variationFolds` so nothing disappears silently.
 
-**Looks are found two ways, and both run.** One pass watches the footage for
-wardrobe, hair and makeup changes. A second reads the finished analysis —
-scene prose, dialogue and narration — for looks the footage alone does not
-show: a time jump, a life stage, a flashback, an era. So a look can be
-reported for a subject whose *appearance* never visibly changes in a single
-shot, because the writing establishes a different context for it ("twenty
-years later…"). The second pass only adds looks the first did not already
-find; neither can rename a slot, alter a scene's text, or introduce an entity
-the analysis does not have, and the per-slot cap applies to their combined
-output. If either pass cannot run, the analysis still completes with whatever
-the other found.
+A look can reflect wardrobe, hair, makeup or a change in context such as a flashback. For example, the same person may have a different look in a scene set twenty years earlier.
 
 Looks are an **opt-in on the API request** (`variations: true`); the platform
 node analyzes without them, and consuming apps that support per-look casting
@@ -379,7 +357,7 @@ every downstream consumer should render from today.
 ## Credit Cost
 
 **Smart** charges for each started second. The first second costs 259<!-- credits: video-analysis:smart:1s --> credits. A 5-second clip costs 299<!-- credits: video-analysis:smart:5s --> credits and a 15-second clip costs 399<!-- credits: video-analysis:smart:15s --> credits.
-Between the following points, interpolate in proportion to elapsed seconds and round up to a whole credit. When duration is unknown, the estimate uses the ten-minute maximum.
+Check the quote for your clip before running. Unknown lengths use the ten-minute maximum.
 
 | Seconds | 20 | 30 | 60 | 180 | 600 |
 |---|---|---|---|---|---|
@@ -404,101 +382,7 @@ charged on Nodaro Cloud.
 | `mixed` / `mixed-fast` | 303<!-- credits: video-analysis:mixed:60s --> | 328<!-- credits: video-analysis:mixed:180s --> | 823<!-- credits: video-analysis:mixed:360s --> | 1330<!-- credits: video-analysis:mixed:600s --> |
 | `ultra` (deepest reasoning) | 384<!-- credits: video-analysis:gemini-4-carbon:60s --> | 413<!-- credits: video-analysis:gemini-4-carbon:180s --> | 1160<!-- credits: video-analysis:gemini-4-carbon:360s --> | 1920<!-- credits: video-analysis:gemini-4-carbon:600s --> |
 
-The two mixed tiers are variants of the same advanced analysis and share one
-price: `mixed` is tuned for maximum result quality; `mixed-fast` for the most
-consistent output character run-to-run. Since 2026-08-04 both mixed tiers also
-run the cross-scene **continuity review** (previously `smart`-only): a final
-reasoning pass over the finished shot list that corrects internally impossible
-claims and raises `continuity watch` warnings for suspected persistent-state
-omissions (for example, an object handcuffed to a character that silently
-disappears from later scenes). Every correction and watch flag is disclosed in
-the result's `warnings`.
-
-> These values are the internal pricing formula's current outputs.
-
-> **New `ultra` tier, 2026-11-13.** `ultra` reads every window with the
-> deepest-reasoning analysis model, at the same one frame per second as `pro`,
-> and with `pro`'s shape: three independent readings of each window, a judge and
-> a frame-level check, and a refine pass when `combine` is chosen.
-> Pick it for footage that trips the other tiers: fast cutting, and scenes with
-> many people. It keeps up with rapid cuts without inventing cuts that are not
-> there. It is priced between the mixed tiers and `smart`; no other tier's
-> price changed.
-
-> **Fast tier on a newer model, 2026-11-13.** The `fast` tier now runs on a
-> newer flash model: its previous model stopped being served. The `fast` row
-> moved with it, and so did the `mixed` and `smart` rows, whose plans also run
-> the fast model; `pro` did not change. A workflow saved with the previous fast
-> model's own id keeps that id's price and is analysed by the current fast
-> model.
-
-> **Schedule refreshed, 2026-08-30.** The analysis doctrine gained a defined
-> transition vocabulary (twelve named values, with an absent transition
-> asserting nothing) on top of the earlier on-screen-text and shot-craft
-> additions. Each addition lengthens the instructions the analyser reads on
-> every window, so the formula's output ticks up: across those rounds most
-> buckets rose by well under 1% each. The tables above are the current values;
-> nothing about how a tier is priced changed.
-
-> **Hybrid smart plan + measured judge/refine terms, 2026-08-03.** The `smart`
-> tier is now a **hybrid plan**: one native skeleton pass blended with several
-> economy-transport donor rolls, with the merged result always refined —
-> `smart` ignores [`selectionMode`](#configuration) and always applies the
-> equivalent of `combine`. Every multi-roll tier (`mixed` and `smart`) now
-> carries its own explicit judge and refine terms instead of an implicit share
-> of a single-pass budget, trued up from measurement. This is a full reprice —
-> every tier and bucket rises, including the economy tiers, so the numbers
-> above reflect real, sustainable per-run cost rather than an introductory
-> rate.
-
-> **Smart re-based, 2026-07-31.** The `smart` tier's video sampling was re-tuned
-> after a measurement campaign found the same analysis quality — and more
-> consistent casting — at a much lower sampling cost, so its prices dropped
-> 27–47% per bucket at the time (superseded by the 2026-08-03 reprice above).
-> The other tiers ticked up 3–6% from a re-measurement of fixed analysis
-> overhead. Analyses also now always report a camera `angle` per scene.
-
-> **Credit re-denomination, 2026-07-30.** A credit is now worth a tenth of what
-> it was, so every number in this table is ~10× its old value — the price in
-> real terms did not rise. It is not exactly 10× because the formula rounds up
-> to a whole credit: with finer credits there is less to round away, so each
-> bucket was re-derived from the formula rather than multiplied. That rounding
-> is why the ≤60s `fast` bucket came out at 23 rather than 30 at the time (the
-> later reprices above replaced those figures).
-
-> **Repriced 2026-07-28.** Video Analysis now sends the video itself to the
-> model instead of a link to it, and the prices were recalculated for that.
-
-Longer videos cost more because they are analyzed in more overlapping windows (a
-video over 180s is split into ~150-second windows), and higher tiers cost more
-per window.
-
-Every tier also analyzes each window **several times independently** and keeps
-(or merges) the best result — three passes on `fast` and `pro`, and six on the
-mixed tiers (three of each model, so their readings can be compared and
-combined). `ultra` has `pro`'s shape — three readings of each window at one
-frame per second, a judge that compares them, a frame-level check of the
-result against the footage, and a refine pass when `combine` is chosen — with
-the deepest-reasoning model doing the reading. `smart` runs its own hybrid
-roll plan — a native skeleton pass plus several economy-tier donor rolls — and
-always refines the merged result. That repetition is the main reason a tier
-costs what it does, and it is why the mixed and smart tiers sit well above a
-single-model tier. `ultra` is the exception among the single-model tiers: the
-deepest-reasoning model reads every window, which is why it sits above the
-mixed tiers.
-
-**Duration tolerance.** Credits are reserved up front from the bucket that fits
-the probed (metadata) duration, grace included. After download, the worker
-re-probes the true duration and re-checks it against the reserved bucket with a
-**6-second allowance** (`VIDEO_ANALYSIS_DURATION_TOLERANCE_SEC`). That is the
-3-second pricing grace plus 3 seconds for `ffprobe` floats, which routinely run a
-fraction of a second over a nominal length. So a video the grace priced into a
-bucket is never refused at its true length.
-
-**Missing-duration fallback.** If the duration can't be determined at submit
-time, the ceiling bucket (≤600s) price is reserved. In practice the route probes
-duration first and rejects un-probeable sources, so this fallback is only a
-safety net.
+The two mixed options share a price. Both can report continuity issues across scenes. For Smart, use the quote for the exact clip duration.
 
 **After a generated video or a Trim in a workflow run.** After a video made at an
 automatic length, or by a Seedance 2.5 Edit or Extend, a workflow run prices
@@ -530,8 +414,6 @@ refunded.
   rejected.
 - **No live streams:** a YouTube live stream is rejected up front — analyze the
   VOD once the stream ends.
-- **Windowing:** videos over 180 seconds are analyzed in overlapping ~150-second
-  windows (5s overlap) and merged; ≤180s runs as a single pass.
 
 ## Best Practices
 
