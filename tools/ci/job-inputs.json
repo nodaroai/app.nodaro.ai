@@ -1761,6 +1761,37 @@
         "packages/shared/**",
         "tools/ci-build-artifact.mjs"
       ]
+    },
+    "agent_dialog": {
+      "job": "agent-dialog-browser",
+      "inputs": [
+        "frontend/playwright.agent-dialog.config.ts",
+        "frontend/playwright/agent-dialog/**",
+        "frontend/public/fonts/**",
+        "frontend/src/ee/components/freecut-ai/agent/allow-press.ts",
+        "frontend/src/ee/components/freecut-ai/agent/event-trust.ts",
+        "frontend/src/ee/components/freecut-ai/agent/panel-presence.ts",
+        "frontend/src/ee/components/freecut-ai/agent/run-limit-dialog.tsx",
+        "frontend/src/ee/lib/freecut-ai/abilities.ts",
+        "frontend/src/ee/lib/freecut-ai/agent/run-plan-caps.ts",
+        "frontend/src/ee/lib/freecut-ai/edit-plan.ts",
+        "frontend/src/ee/lib/freecut-ai/request-reading.ts",
+        "frontend/src/ee/shell/header-module-plugin.ts",
+        "frontend/src/globals.css",
+        "frontend/src/lib/credit-units.ts",
+        "frontend/src/lib/i18n/en.ts",
+        "frontend/src/lib/i18n/format.ts",
+        "frontend/src/lib/i18n/he.ts",
+        "frontend/src/lib/i18n/interpolate-nodes.ts",
+        "frontend/src/lib/i18n/overrides.ts",
+        "frontend/src/lib/i18n/platform-languages.ts",
+        "frontend/src/lib/i18n/ui-strings-manifest-plugin.ts",
+        "frontend/src/lib/phone-layout.ts",
+        "frontend/src/lib/surface-profile.ts",
+        "frontend/src/lib/surface-selectors.ts",
+        "packages/shared/**",
+        "tools/ci-build-artifact.mjs"
+      ]
     }
   }
 }

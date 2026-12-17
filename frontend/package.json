@@ -18,6 +18,7 @@
     "test:qualify-shared": "node scripts/qualify-no-isolate.mjs",
     "test:perf": "playwright test -c playwright.perf.config.ts",
     "test:sign-in": "playwright test -c playwright.sign-in.config.ts",
+    "test:agent-dialog": "playwright test -c playwright.agent-dialog.config.ts",
     "gen:node-docs": "node ../scripts/gen-node-docs.mjs"
   },
   "dependencies": {

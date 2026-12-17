@@ -19,11 +19,10 @@ import { TITLE_LOOKS, type TitleLook } from "../title-style"
 import { EDIT_STEPS, LOOKS, SPEAKER_LAYOUT_KINDS, type EditPlan, type EditStep, type Look, type SpeakerLayoutKind } from "../edit-plan"
 import { shownText } from "../crew/shown-text"
 import type { MessageKey } from "@/lib/i18n"
+import { MUSIC_STYLE_MAX, PICTURE_INSTRUCTION_MAX, PICTURE_WHAT_MAX } from "./run-plan-caps"
 
 /** The longest texts an agent's plan carries (the server's bounds). */
-export const MUSIC_STYLE_MAX = 200
-export const PICTURE_WHAT_MAX = 80
-export const PICTURE_INSTRUCTION_MAX = 300
+export { MUSIC_STYLE_MAX, PICTURE_INSTRUCTION_MAX, PICTURE_WHAT_MAX }
 const CLIPS_MAX = 6
 
 export interface AgentRunPlan {
