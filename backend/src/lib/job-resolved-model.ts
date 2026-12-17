@@ -133,6 +133,7 @@ export const RESOLVED_MODEL_OF_JOB: Readonly<Record<string, (d: Data) => string 
   "suno-cover": sunoModel,
   "suno-extend": sunoModel,
   "suno-mashup": sunoModel,
+  "suno-replace-section": sunoModel,
   "suno-add-instrumental": sunoModel,
   "suno-add-vocals": sunoModel,
   "suno-upload-extend": sunoModel,
