@@ -5130,6 +5130,16 @@ is 10–22 seconds. **Original** restores the exact selection, including
 fractional seconds. The target changes the pacing of the generated prompts.
 The selected footage and the price basis stay the same.
 
+One prompt set costs `20 + 2 × S` credits, where S is the combined selected
+source duration in seconds rounded up once. A 25-second selection costs
+70 credits<!-- credits: video-prompt:25s -->. A 52.112-second selection costs
+126 credits<!-- credits: video-prompt:53s --> even when shortened or split.
+The first eligible set remains free. Query `GET /v1/credits/model-cost` with
+`model=video-prompt:53s` for the regular price of that second example.
+For verified Video Analysis jobs, send the displayed amount as top-level
+`promptQuoteCredits`. A missing or stale paid quote returns HTTP 409
+(`prompt_quote_changed`). Refresh the quote before submitting again.
+
 The per-video limit applies separately. A 52.112-second selection with
 a 45-second target and a 45-second limit produces one prompt. Prompt
 history restores the source ranges, instructions, target and clip limit.

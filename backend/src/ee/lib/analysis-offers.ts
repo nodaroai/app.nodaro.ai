@@ -1,3 +1,4 @@
+import { selectionCredits } from "../billing/video-prompt-price.js"
 import { TRASHED_JOB_COLUMN } from "../../lib/public-job-data.js"
 import { promptSource } from "../../lib/video-prompt-source.js"
 export { promptSource } from "../../lib/video-prompt-source.js"
@@ -35,6 +36,20 @@ export async function checkPromptGrant(req: FastifyRequest, route: string, userI
   const free = (await analysisOffers(userId, req.billingContext, true))?.freePrompt === true
   grants.set(req, { source, free })
   return free
+}
+
+// A quote only confirms what was shown. Never use the submitted price as
+// the amount to reserve. A lost free offer must not become a paid request.
+export function promptCharge(req: FastifyRequest, route: string) {
+  if (route !== "/v1/llm/structured/jobs") return
+  const body = req.body as { origin?: string; schemaName?: string; input?: string; promptQuoteCredits?: number } | undefined
+  if (body?.origin !== "video-analysis" || body.schemaName !== "video_prompts") return
+  const grant = promptGrant(req)
+  if (!grant || typeof body.input !== "string") return null
+  const amount = selectionCredits(body.input)
+  if (amount === undefined) return null
+  if (grant.free || body.promptQuoteCredits === amount) return amount
+  return null
 }
 
 export async function claimAnalysisOffer(userId: string, jobId: string, price: number, source?: string) {

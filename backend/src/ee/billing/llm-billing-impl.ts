@@ -90,7 +90,7 @@ export async function reserveLlmCallImpl(
     sendLlmModelUnpriced(reply, err)
     return undefined
   }
-  // Verified analysis prompts use the premium tier (first free). A metered
+  // Verified analysis prompts use the selection price (first free). A metered
   // reservation would bill the account again when the worker settles.
   if (args.feature === "llm-structured" && promptGrant(req)) return { metered: false }
   const { chargeId } = hold
