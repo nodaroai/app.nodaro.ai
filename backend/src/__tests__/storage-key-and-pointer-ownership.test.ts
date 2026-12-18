@@ -358,6 +358,8 @@ const SERVER_MADE_KEYS: Readonly<Record<string, string>> = {
     "the delete funnel (decided 2026-10-08): deletes exactly the keys its callers pass and records what failed; every caller is in this census itself",
   "backend/src/lib/private-plugins/types.ts": "declares the plugin toolkit's deleter type; deletes nothing",
   "backend/src/ee/routes/admin.ts": "the app expunge deletes collectAppR2Keys' answer, which asks key-ownership itself",
+  "backend/src/lib/upload-token-media.ts":
+    "on record failure deletes only the fresh object named by the signed upload token and its generated thumbnail, after checking that no Media record exists",
   "backend/src/routes/large-upload.ts":
     "deletes only the object its own upload made: the key comes from the signed upload token minted at /start (a fresh random key), never from a row",
   "backend/src/lib/job-policy-outputs.ts": "deletes only keys in the blocked job's own key family (isOwnedObjectKey)",

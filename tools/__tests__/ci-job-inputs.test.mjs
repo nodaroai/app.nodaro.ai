@@ -241,7 +241,7 @@ test("each job with a Vitest suite or a Playwright check checks its declaration 
   assert.deepEqual(pageJobs, ["agent_dialog"])
   assert.deepEqual(vitestInvocation(jobs["remotion-tests"], scriptOf), { project: "packages/remotion", config: null, files: null })
   assert.deepEqual(vitestInvocation(jobs.characterize, scriptOf), { project: "backend", config: "vitest.characterize.config.ts", files: null })
-  assert.equal(vitestInvocation(jobs["ffmpeg-ledger-redis"], scriptOf).files.length, 11)
+  assert.equal(vitestInvocation(jobs["ffmpeg-ledger-redis"], scriptOf).files.length, 12)
   assert.deepEqual(vitestInvocation(jobs["media-e2e"], scriptOf), { project: "backend", config: "vitest.media-e2e.config.ts", files: null })
   assert.deepEqual(playwrightInvocation(jobs["agent-dialog-browser"], scriptOf), { project: "frontend", config: "playwright.agent-dialog.config.ts" })
   // a job's own Playwright install is not its check

@@ -3861,11 +3861,87 @@ content rights confirmation, for a dub made from a link someone else holds).
 All upload tools require `assets:write`. Three upload strategies are provided
 — prefer the one suited to your client environment.
 
+**Every uploaded file becomes one of your Media files.** Whichever tool you
+use, the file the user uploads is kept in their uploads (it is listed by
+[`browse_uploads`](#browse_uploads) and in the editor's media), counts toward
+their storage, and gives that storage back when it is permanently deleted —
+the same as a
+file uploaded in the web app. This includes a picture uploaded only to feed a
+generation.
+
+- **The Media id.** Every upload tool answers `asset_id`: the Media id the
+  file will have. It is known up front (like `public_url`), and it names the
+  file once the upload completes — before that it names nothing, and
+  [`editor_add_media`](#editor_add_media) answers `not_found` for it. Pass it
+  straight to `editor_add_media` (`items: [{ "asset_id": "…" }]`) or to any
+  `*_asset_id` argument. The widgets answer it per slot (`uploads[].asset_id`)
+  and for the first slot (`asset_id`), and announce each file's Media id with
+  its URL when the upload finishes. The upload itself also answers it: the
+  JSON answer of the `curl` PUT (and of the upload page's POST) carries
+  `asset_id` beside `url`, `bytes` and `mime`.
+- **Full storage.** When the user's storage is already full, the tool is
+  refused with `storage_limit_exceeded` (the web upload's code and message)
+  and no upload link is made. A file that does not fit in the room left is
+  refused by the upload with HTTP `413` and the same `storage_limit_exceeded`
+  body (`message`, `usedBytes`, `quotaBytes`, `remainingBytes`, `tier`) —
+  from its declared length, before the file is sent, where the client
+  declares one. The link stays usable: once the user frees space, the same
+  link, address and Media id work. A deployment with no storage limit (the
+  Community edition, or one that pays for its own storage) never refuses.
+- **Types and sizes.** An upload takes the same files as the web upload,
+  per kind, plus Matroska video:
+
+  | Kind | Types | Largest file |
+  |------|-------|--------------|
+  | Image | PNG, JPEG, WebP, GIF, AVIF, HEIC, HEIF | 25 MB |
+  | Audio | MP3, WAV, M4A (MP4 audio), AAC, OGG, WebM audio, FLAC | 50 MB |
+  | Video | MP4, WebM, MOV, AVI, MKV | 500 MB |
+
+  `prepare_*_upload` takes these types as its `mime_type`. The upload page and
+  the widgets offer only these types in their file pickers and check the size
+  before they send. The upload itself checks both again and refuses with
+  `{ error: { code, message } }`, its message naming the types and size the
+  upload takes:
+  - `400 unsupported_type`: a type no upload takes (SVG included, and any
+    other type not in the table). For the upload page and widgets the type is
+    the browser's, or the file's extension when the browser reports none.
+  - `400 wrong_kind`: another kind's file (an audio file on an image link).
+  - `413 file_too_large`: a file over its kind's limit, from its declared
+    length before the file is sent where the client declares one, and on the
+    bytes themselves otherwise.
+
+  - `409 upload_in_progress`: the link is already receiving a file (one
+    upload per link at a time).
+  - `429 too_many_uploads`: the user already has 12 uploads arriving at once
+    (the widget sends up to 10 together).
+  - `503 upload_unavailable`: the server cannot count uploads in progress just
+    then; try again.
+  - `415 unsupported_content_type` (the `curl` PUT): a `Content-Type` that is
+    not a media type or `application/octet-stream`.
+  - `400 invalid_form` (the upload page and widgets): a field or another part
+    sent before the file (anything after the file is ignored).
+
+  None of these refusals uses up the link: the same link takes a file that
+  fits. A HEIC or HEIF image is stored converted to JPEG (or PNG), as on the
+  web. The file's content is not inspected beyond this, the same as on the
+  web: a file is stored and served as the type it was accepted as.
+- **How long the file is kept.** The same rules as a web upload: on a free
+  plan, an uploaded file is removed after 60 days, and deleting it from Media
+  deletes the file, even when an earlier generation used it as an input.
+- **A link that is never used** leaves nothing behind: no Media file and no
+  storage charge. A link is used once: sending to it again after a finished
+  upload is refused (`409 token_already_used`), and never makes a second
+  Media file or a second charge. An upload that fails after the file arrived
+  (the file could not be stored: `502 r2_upload_failed`; or it could not be
+  added to the Media: `500 media_record_failed`) leaves nothing behind — no
+  Media file, no storage charge, the stored file taken down again — and gives
+  the link back, so the same link and Media id can be used again.
+
 ### Widget uploads (preferred for Claude.ai web)
 
 | Tool | Description |
 |------|-------------|
-| `upload_image_widget` | Opens an in-chat file picker for images. Supports `max_files` (1–10). Auto-announces the resulting URL(s) back to the chat. |
+| `upload_image_widget` | Opens an in-chat file picker for images. Supports `max_files` (1–10). Returns `uploads` (`{ upload_url, public_url, asset_id }` per slot) plus the first slot's `upload_url`, `public_url` and `asset_id`. Auto-announces the resulting URL(s) and Media id(s) back to the chat. |
 | `upload_audio_widget` | Opens an in-chat file picker for audio. |
 | `upload_video_widget` | Opens an in-chat file picker for video. |
 
@@ -3873,7 +3949,7 @@ All upload tools require `assets:write`. Three upload strategies are provided
 
 | Tool | Description |
 |------|-------------|
-| `request_image_upload` | Returns an `upload_page_url` the user opens in their browser to drop the file, plus the deterministic `public_url`. Works in all MCP clients including Claude.ai web/Android. |
+| `request_image_upload` | Returns an `upload_page_url` the user opens in their browser to drop the file, plus the deterministic `public_url` and the file's Media id (`asset_id`). Works in all MCP clients including Claude.ai web/Android. |
 | `request_audio_upload` | Browser-handoff for audio. |
 | `request_video_upload` | Browser-handoff for video. |
 
@@ -3881,7 +3957,7 @@ All upload tools require `assets:write`. Three upload strategies are provided
 
 | Tool | Description |
 |------|-------------|
-| `prepare_image_upload` | Returns a presigned R2 PUT URL. Stream the file via `curl -X PUT --data-binary @file -H 'Content-Type: <mime>'`. Use in Cursor / Cline / Claude Desktop / Claude Code only — fails on Claude.ai web/Android. |
+| `prepare_image_upload` | Returns a presigned PUT URL, the `public_url` and the file's Media id (`asset_id`). Stream the file via `curl -X PUT --data-binary @file -H 'Content-Type: <mime>'`; the PUT answers `{ ok, url, bytes, mime, asset_id }`. Use in Cursor / Cline / Claude Desktop / Claude Code only — fails on Claude.ai web/Android. |
 | `prepare_audio_upload` | Presigned upload for audio. |
 | `prepare_video_upload` | Presigned upload for video. |
 

@@ -10,7 +10,9 @@ import Fastify from "fastify"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
-vi.mock("@/lib/supabase.js", async () => ({ supabase: (await import("./editor-projects-fakes.js")).fakeSupabase }))
+vi.mock("@/lib/supabase.js", async () => ({
+  supabase: (await import("./editor-projects-media-owners.js")).supabaseWithMediaOwners((await import("./editor-projects-fakes.js")).fakeSupabase),
+}))
 vi.mock("@/ee/lib/editor-projects/bucket.js", async () => ({
   editorProjectsStore: (await import("./editor-projects-fakes.js")).fakeEditorProjectsStore,
 }))
@@ -19,6 +21,7 @@ import { db, storage, type ProjectRow } from "./editor-projects-fakes.js"
 import { editorProjectRoutes } from "../editor-projects.js"
 import { ADDRESS_RULE_SCOPE, addressRuleOf } from "../../lib/editor-projects/request.js"
 import { editorSavedForm } from "../../lib/editor-projects/__tests__/editor-saved-form.js"
+import { OWNER, resetMediaOwners, uploadedBy } from "./editor-projects-media-owners.js"
 import { TAB, TAB2, asCaller, envelope, heldProject, json, patchFile, putFile, saveWhole, savedText, startApp, stopApp, type Caller } from "./editor-projects-harness.js"
 
 const OWN = "https://media.example.com"
@@ -27,6 +30,10 @@ beforeEach(async () => {
   envBefore = { publicUrl: process.env.R2_PUBLIC_URL, fallback: process.env.R2_PUBLIC_FALLBACK_DOMAIN }
   process.env.R2_PUBLIC_URL = OWN
   delete process.env.R2_PUBLIC_FALLBACK_DOMAIN
+  // Every file these tests name on this deployment's storage is the person's own upload (own-media.ts asks).
+  resetMediaOwners()
+  for (const name of ["m-intro", "m-interview", "m-broll", "m-music", "m-logo"]) uploadedBy(OWNER, `user-uploads/0000/${name}`)
+  uploadedBy(OWNER, "user-uploads/x.mp4")
   await startApp()
 })
 afterEach(async () => {
@@ -243,6 +250,31 @@ describe("a connected app's saves", () => {
       expect(res.statusCode, res.body).toBe(200)
     })
     expect(p.content_hash).toBe(first.hash)
+  })
+})
+
+describe("a restore of a version stored as a difference", () => {
+  it("is held to the rule as a whole version is: the content it rebuilds is what would become current", async () => {
+    const p = heldProject()
+    const value = asSaved() as { media: Record<string, Record<string, unknown>>; projectJson: { project: { name: string } } }
+    const id = Object.keys(value.media).sort()[0]!
+    const planted = structuredClone(value)
+    planted.media[id]!.assetUrl = "https://planted.example/x.mp4"
+    const later = structuredClone(value)
+    later.projectJson.project.name = "Later"
+    await asCaller(SESSION, async () => {
+      await saveWhole(p, value)
+      expect((await json("POST", `/v1/editor-projects/${p.id}/versions`, { label: "Base", author: "you", holder: TAB })).statusCode).toBe(200)
+      await saveWhole(p, planted)
+      expect((await json("POST", `/v1/editor-projects/${p.id}/versions`, { label: "Planted", author: "you", holder: TAB })).statusCode).toBe(200)
+      await saveWhole(p, later)
+    })
+    // Version 2 is stored as a difference from version 1.
+    expect(db.versions.find((v) => v.project_id === p.id && v.number === 2)?.kind).toBe("patch")
+    const before = stateOf()
+    const res = await asCaller(APP, () => json("POST", `/v1/editor-projects/${p.id}/versions/2/restore`, { holder: TAB }))
+    expectRefusedAt(res, `media.${id}.assetUrl`)
+    expect(stateOf()).toEqual(before)
   })
 })
 

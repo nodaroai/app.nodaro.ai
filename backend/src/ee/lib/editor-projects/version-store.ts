@@ -3,7 +3,7 @@ import type { EditorProjectsStore } from "./bucket.js"
 import { EditorProjectRefusal, failureOf, refuse, refusalOf, withoutDetail } from "./errors.js"
 import { DIFF_TEXT_MAX_BYTES } from "./heavy-jobs.js"
 import { fileFacts, versionContent, versionPatch } from "./heavy.js"
-import type { AddressRule } from "./project-addresses.js"
+import type { AddressRule, MediaAddress } from "./project-addresses.js"
 import {
   deleteVersion,
   deleteVersionByKey,
@@ -302,21 +302,24 @@ export async function readVersionGzip(ctx: VersionContext, version: VersionRecor
  * `readVersionGzip`, with the names of our stored files the content holds (what a restore records with it).
  * `addresses`: the address rule the content is held to before it is answered (a restore by an app, which would make
  * it the project's content again: 422 `address_not_allowed`, project-addresses.ts), or null (a read). Every caller
- * says which. `aroundRebuild`, when given, runs the rebuild (the heavy-work job) and only it: the files are read from
- * storage before it is called (an agent's read holds its shared slot only around the job, `editor-agent/project-reads.ts`).
+ * says which. Held to the rule, `added` is the media addresses the content names that `current` (the project's saved
+ * file, gzip; null when there is none to read) does not. `aroundRebuild`, when given, runs the rebuild (the
+ * heavy-work job) and only it: the files are read from storage before it is called (an agent's read holds its
+ * shared slot only around the job, `editor-agent/project-reads.ts`).
  */
 export async function readVersionContent(
   ctx: VersionContext,
   version: VersionRecord,
   addresses: AddressRule,
   aroundRebuild: <T>(rebuild: () => Promise<T>) => Promise<T> = (rebuild) => rebuild(),
-): Promise<{ gz: Buffer; names: string[] }> {
+  current: Uint8Array | null = null,
+): Promise<{ gz: Buffer; names: string[]; added: MediaAddress[] }> {
   const file = await versionFile(ctx, version.blob_key)
-  if (version.kind === "full") return aroundRebuild(() => versionContent(file, version, null, addresses))
+  if (version.kind === "full") return aroundRebuild(() => versionContent(file, version, null, addresses, current))
   const base = version.base_number === null ? null : await readVersionRecord(ctx.projectId, version.base_number)
   if (!base || base.kind !== "full") throw refuse(500, "version_unreadable")
   const baseFile = await versionFile(ctx, base.blob_key)
-  return aroundRebuild(() => versionContent(file, version, { file: baseFile, content_hash: base.content_hash }, addresses))
+  return aroundRebuild(() => versionContent(file, version, { file: baseFile, content_hash: base.content_hash }, addresses, current))
 }
 
 /** A deleted project's version files (the keys its version rows named, read before the delete). */

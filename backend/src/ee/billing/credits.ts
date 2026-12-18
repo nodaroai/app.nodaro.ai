@@ -1,3 +1,4 @@
+import { writerQuote } from "./video-prompt-price.js"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
@@ -4810,6 +4811,8 @@ export interface ExistingSeedanceDrafts {
  * fractional — a retake window is set to the frame.
  */
 export function chargedCredits(prices: ChargedPriceTable, identifier: string, units = 1): number | undefined {
+  const prompt = writerQuote(identifier)
+  if (prompt !== undefined) return prompt
   const base = prices.base(identifier)
   return base === undefined ? undefined : prices.charge(identifier, quoteBaseCredits(base, units))
 }
@@ -6718,6 +6721,8 @@ export class CreditsService {
   }
 
   static async getModelCreditCost(modelIdentifier: string): Promise<number> {
+    const prompt = writerQuote(modelIdentifier)
+    if (prompt !== undefined) return prompt
     if (!speechUnitRowServed(modelIdentifier)) throw new PriceNotConfiguredError(modelIdentifier)
     const pricing = await getModelCreditCostFromDB(modelIdentifier)
     return pricing.creditCost

@@ -2,16 +2,9 @@ import { validSunoMidi } from "@nodaro/shared/models"
 import type { FastifyInstance } from "fastify"
 import multipart from "@fastify/multipart"
 import { randomUUID } from "node:crypto"
-import { PutObjectCommand } from "@aws-sdk/client-s3"
-import { config } from "../lib/config.js"
-import { supabase } from "../lib/supabase.js"
 import { assetSourceColumns } from "../lib/job-source.js"
-import { s3, withObjectAcl } from "../lib/storage.js"
-import { storageTransferOptions } from "../lib/storage-timeouts.js"
 import {
   validateFile,
-  checkStorageQuota,
-  reserveStorageIfWithinLimit,
   refundStorage,
   getExtensionFromMime,
   resolveUploadMime,
@@ -20,12 +13,7 @@ import {
   type FileCategory,
 } from "../utils/file-validation.js"
 import { speakerTrackUploadLimit } from "../lib/speaker-track-upload.js"
-import {
-  processImage,
-  processVideo,
-  processAudio,
-  type FileMetadata,
-} from "../utils/thumbnail.js"
+import { putUploadObject, recordUploadedMedia, reserveUploadStorage } from "../lib/upload-media.js"
 import { applyUploadPolicies, uploadBlockedBody, uploadKindFromMime } from "../lib/upload-policy.js"
 import { faststartVideoBuffer, noteFaststartOutcome } from "../utils/faststart.js"
 import { isHeifFamilyMime, transcodeHeifForStorage } from "../utils/heif-decode.js"
@@ -60,24 +48,6 @@ const MAX_FILE_SIZE = 500 * 1024 * 1024
 // ============================================================
 // Helpers
 // ============================================================
-
-async function uploadBufferToS3(
-  buffer: Buffer,
-  key: string,
-  contentType: string,
-): Promise<string> {
-  await s3.send(
-    new PutObjectCommand(withObjectAcl({
-      Bucket: config.R2_BUCKET_NAME,
-      Key: key,
-      Body: buffer,
-      ContentType: contentType,
-      CacheControl: "public, max-age=31536000, immutable",
-    })),
-    storageTransferOptions(buffer.length),
-  )
-  return `${config.R2_PUBLIC_URL}/${key}`
-}
 
 // ============================================================
 // Routes
@@ -212,24 +182,10 @@ export async function uploadRoutes(app: FastifyInstance) {
     // reserve-if-within-limit RPC (FOR UPDATE check+increment in one statement)
     // closes the concurrent-upload oversubscription race that the previous
     // check-then-increment left open — N parallel uploads can no longer each pass
-    // a stale snapshot and then all increment past the limit.
-    if (userId) {
-      const reserved = await reserveStorageIfWithinLimit(userId, buffer.length)
-      if (!reserved) {
-        // Over quota — fetch usage details only to build an informative error.
-        const quota = await checkStorageQuota(userId, buffer.length)
-        return reply.status(413).send({
-          error: {
-            code: "storage_limit_exceeded",
-            message: quota.error,
-            usedBytes: quota.usedBytes,
-            quotaBytes: quota.quotaBytes,
-            remainingBytes: quota.remainingBytes,
-            tier: quota.tier,
-          },
-        })
-      }
-    }
+    // a stale snapshot and then all increment past the limit. The funnel every
+    // upload lane shares (lib/upload-media.ts).
+    const storageRefusal = await reserveUploadStorage(userId, buffer.length)
+    if (storageRefusal) return reply.status(413).send(storageRefusal)
 
     // Step 3: Upload original file to R2. If this throws after we reserved quota
     // in Step 2, release the reservation so a failed upload doesn't leak quota.
@@ -238,75 +194,32 @@ export async function uploadRoutes(app: FastifyInstance) {
     const r2Key = `uploads/${category}s/${fileId}.${ext}`
     let publicUrl: string
     try {
-      publicUrl = await uploadBufferToS3(buffer, r2Key, mimeTypeFinal)
+      publicUrl = await putUploadObject(buffer, r2Key, mimeTypeFinal)
     } catch (err) {
-      if (userId) await refundStorage(userId, buffer.length)
+      await refundStorage(userId, buffer.length)
       throw err
     }
 
-    // Step 4: Generate thumbnail & extract metadata
-    let thumbnailUrl: string | null = null
-    let metadata: FileMetadata | null = null
-
-    try {
-      if (category === "image") {
-        const result = await processImage(buffer)
-        metadata = result.metadata
-        const thumbKey = `uploads/${category}s/${fileId}_thumb.${ext}`
-        thumbnailUrl = await uploadBufferToS3(result.thumbnail, thumbKey, mimeTypeFinal)
-      } else if (category === "video") {
-        const result = await processVideo(buffer)
-        metadata = result.metadata
-        const thumbKey = `uploads/${category}s/${fileId}_thumb.png`
-        thumbnailUrl = await uploadBufferToS3(result.thumbnail, thumbKey, "image/png")
-      } else if (category === "audio") {
-        const result = await processAudio(buffer)
-        metadata = result.metadata
-        // Audio has no thumbnail
-      }
-    } catch (err) {
-      // Log but don't fail the upload - metadata/thumbnail are nice-to-have
-      console.error(`[upload] Metadata extraction failed for ${category}:`, err)
-    }
-
-    // Step 5: Create asset record in database
-    let assetId: string | null = null
-    if (userId) {
-      const displayFilename = filenameOverride ?? originalFilename
-
-      const { data: asset, error: insertError } = await supabase
-        .from("assets")
-        .insert({
-          user_id: userId,
-          type: category,
-          filename: displayFilename,
-          mime_type: mimeTypeFinal,
-          size_bytes: buffer.length,
-          r2_key: r2Key,
-          r2_url: publicUrl,
-          upload_source: "manual_upload",
-          // Which surface uploaded this (migration 285). The same derivation
-          // jobs use, so a library filtered to "extension" catches BOTH the
-          // media an extension generated and the media it uploaded.
-          ...assetSourceColumns(req),
-          metadata: {
-            ...(metadata ?? {}),
-            thumbnail_url: thumbnailUrl,
-            original_filename: originalFilename,
-          },
-        })
-        .select("id")
-        .single()
-
-      if (insertError) {
-        console.error("[upload] Failed to create asset record:", insertError)
-      } else {
-        assetId = asset.id
-      }
-
-      // Storage usage was already reserved atomically in Step 2 — no post-hoc
-      // increment (that was the oversubscription race).
-    }
+    // Steps 4-5: thumbnail & metadata, then the asset record that makes the
+    // file a Media file. Storage usage was already reserved atomically in
+    // Step 2 — no post-hoc increment (that was the oversubscription race).
+    const displayFilename = filenameOverride ?? originalFilename
+    const { assetId, thumbnailUrl, metadata } = await recordUploadedMedia({
+      userId,
+      category,
+      buffer,
+      mime: mimeTypeFinal,
+      r2Key,
+      publicUrl,
+      filename: displayFilename,
+      originalFilename,
+      thumbStem: `uploads/${category}s/${fileId}`,
+      ext,
+      // Which surface uploaded this (migration 285). The same derivation
+      // jobs use, so a library filtered to "extension" catches BOTH the
+      // media an extension generated and the media it uploaded.
+      sourceColumns: assetSourceColumns(req),
+    })
 
     return {
       data: {
@@ -369,7 +282,7 @@ export async function uploadRoutes(app: FastifyInstance) {
     const ext = file.filename.split(".").pop() ?? "mp3"
     const key = `uploads/${randomUUID()}.${ext}`
 
-    const publicUrl = await uploadBufferToS3(buffer, key, audioMime)
+    const publicUrl = await putUploadObject(buffer, key, audioMime)
 
     return { url: publicUrl }
   })
@@ -428,7 +341,7 @@ export async function uploadRoutes(app: FastifyInstance) {
     const ext = MIME_TO_EXT[mime] ?? "jpg"
     const key = `uploads/${randomUUID()}.${ext}`
 
-    const publicUrl = await uploadBufferToS3(buffer, key, mime)
+    const publicUrl = await putUploadObject(buffer, key, mime)
 
     return { url: publicUrl }
   })
@@ -472,7 +385,7 @@ export async function uploadRoutes(app: FastifyInstance) {
       return reply.status(422).send(uploadBlockedBody(uploadDecision))
     }
     const key = `projects/${randomUUID()}.json`
-    const publicUrl = await uploadBufferToS3(buffer, key, "application/json")
+    const publicUrl = await putUploadObject(buffer, key, "application/json")
 
     return { url: publicUrl }
   })

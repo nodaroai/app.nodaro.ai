@@ -170,9 +170,9 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
     `${NOT_A_JOB} (a blocked result's file held for an admin's review, \`held/content-check/<jobId>/<random>/<name>\`: never the job's own (\`isOwnedObjectKey\` refuses the held prefix), its content check's record names it, and the hold's own sweep deletes it when it expires)`,
   "lib/private-plugins/scene3d-upload-grants.ts :: key":
     `${NOT_A_JOB} (a presigned PUT into the private scene bucket, keyed by user + revision, with its own reservation record)`,
-  "routes/upload.ts :: key": UPLOAD,
-  "routes/upload-proxy.ts :: payload.key": UPLOAD,
-  "routes/upload-handoff.ts :: payload.key": UPLOAD,
+  // The upload funnel's one write (lib/upload-media.ts `putUploadObject`): the
+  // file of POST /v1/upload, the proxy PUT and the handoff POST, and their thumbnails.
+  "lib/upload-media.ts :: key": UPLOAD,
 }
 
 /**

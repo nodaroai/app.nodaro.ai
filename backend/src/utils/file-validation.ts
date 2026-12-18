@@ -296,6 +296,8 @@ export function getExtensionFromMime(mimeType: string): string {
     "application/json": "json",
     "audio/midi": "mid",
     "application/pdf": "pdf",
+    // Taken only by the MCP upload lanes (`TOKEN_UPLOAD_EXTRA_TYPES`).
+    "video/x-matroska": "mkv",
   }
   return map[mimeType] ?? "bin"
 }
@@ -554,5 +556,162 @@ export async function accountStorage(
 
   if (error) {
     console.error("[accountStorage] increment_storage RPC failed:", error.message)
+  }
+}
+
+// ============================================================
+// The MCP upload lanes (`PUT /v1/upload-proxy/:token`,
+// `POST /v1/upload-page/:token`)
+// ============================================================
+
+/** The kind an MCP upload link is minted for. */
+export type TokenUploadKind = "image" | "audio" | "video"
+
+export const TOKEN_UPLOAD_KINDS: ReadonlyArray<TokenUploadKind> = ["image", "audio", "video"]
+
+/**
+ * What the MCP upload lanes take beyond the web upload's own types (decided
+ * 2026-12-18: the web's list, plus the containers the upload tools already
+ * named): Matroska video. Kept here, beside `ALLOWED_MIME_TYPES`, so the two
+ * lists cannot drift; the web upload itself does not take these.
+ */
+const TOKEN_UPLOAD_EXTRA_TYPES: Readonly<Record<TokenUploadKind, ReadonlyArray<string>>> = {
+  image: [],
+  audio: [],
+  video: ["video/x-matroska"],
+}
+
+/** Spellings and extensions of the extra types, resolved like `resolveUploadMime` resolves the web's. */
+const TOKEN_UPLOAD_EXTRA_ALIASES: Readonly<Record<string, string>> = {
+  "video/mkv": "video/x-matroska",
+  "video/matroska": "video/x-matroska",
+}
+const TOKEN_UPLOAD_EXTRA_EXTENSIONS: Readonly<Record<string, string>> = {
+  mkv: "video/x-matroska",
+}
+
+/** Every type an MCP upload of `kind` takes: the web upload's types of that kind, plus the extra containers. */
+export function tokenUploadTypes(kind: TokenUploadKind): ReadonlyArray<string> {
+  return [...ALLOWED_MIME_TYPES[kind]!, ...TOKEN_UPLOAD_EXTRA_TYPES[kind]]
+}
+
+/** The file extensions of those types (`png`, `jpg`, …), in list order, each once. */
+export function tokenUploadExtensions(kind: TokenUploadKind): ReadonlyArray<string> {
+  return [...new Set(tokenUploadTypes(kind).map(getExtensionFromMime))].filter((ext) => ext !== "bin")
+}
+
+/**
+ * The file picker's `accept` list for an upload of `kind`: every type it takes
+ * and their extensions, so a picker never offers what the upload refuses (an
+ * SVG under `image/*`, say). The upload page and the upload widget share it.
+ */
+export function tokenUploadAccept(kind: TokenUploadKind): string {
+  return [...tokenUploadTypes(kind), ...tokenUploadExtensions(kind).map((ext) => `.${ext}`)].join(",")
+}
+
+/** The largest file an MCP upload of `kind` takes: the web upload's limit for that kind (`getSizeLimit`). */
+export function tokenUploadLimit(kind: TokenUploadKind): number {
+  return getSizeLimit(kind)
+}
+
+/** The largest file any MCP upload takes: what a lane's body limit is set to, before it knows the kind. */
+export const TOKEN_UPLOAD_MAX_BYTES = Math.max(...TOKEN_UPLOAD_KINDS.map(tokenUploadLimit))
+
+/** A limit in whole megabytes, as the refusals and the upload pages state it ("500 MB"). */
+export function megabytes(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`
+}
+
+/** "A video upload takes mp4, webm, mov, avi or mkv, up to 500 MB." */
+export function tokenUploadRuleSentence(kind: TokenUploadKind): string {
+  const exts = tokenUploadExtensions(kind)
+  const list = exts.length > 1 ? `${exts.slice(0, -1).join(", ")} or ${exts[exts.length - 1]}` : exts.join("")
+  return `A${kind === "image" ? "n" : ""} ${kind} upload takes ${list}, up to ${megabytes(tokenUploadLimit(kind))}.`
+}
+
+/**
+ * What a browser needs to resolve a picked file's type exactly as
+ * `resolveTokenUploadMime` does, for an upload of `kind`: the accepted types,
+ * the aliases that resolve to one of them, the uninformative types (the file
+ * name then decides) and the extensions of this kind. The upload widget checks
+ * a file with it before sending, so it never refuses a file the upload takes.
+ */
+export function tokenUploadClientRules(kind: TokenUploadKind): {
+  readonly types: ReadonlyArray<string>
+  readonly aliases: Readonly<Record<string, string>>
+  readonly uninformative: ReadonlyArray<string>
+  readonly extensions: Readonly<Record<string, string>>
+} {
+  const types = tokenUploadTypes(kind)
+  const ofKind = (entries: Record<string, string>) =>
+    Object.fromEntries(Object.entries(entries).filter(([, mime]) => types.includes(mime)))
+  return {
+    types,
+    aliases: ofKind({ ...MIME_ALIASES, ...TOKEN_UPLOAD_EXTRA_ALIASES }),
+    uninformative: [...UNINFORMATIVE_MIME_TYPES],
+    extensions: ofKind({ ...EXTENSION_MIME, ...TOKEN_UPLOAD_EXTRA_EXTENSIONS }),
+  }
+}
+
+/** The kind of an accepted MCP upload type, or null for a type no MCP upload takes. */
+function tokenUploadKindOf(mime: string): TokenUploadKind | null {
+  for (const kind of TOKEN_UPLOAD_KINDS) if (tokenUploadTypes(kind).includes(mime)) return kind
+  return null
+}
+
+/**
+ * The canonical type an MCP upload is checked and stored as: `resolveUploadMime`
+ * (parameters stripped, aliases, the file name for an uninformative type), then
+ * the extra containers' own spellings and extension.
+ */
+export function resolveTokenUploadMime(declaredMime: string | null | undefined, filename?: string | null): string {
+  const resolved = resolveUploadMime(declaredMime, filename)
+  if (ALL_ALLOWED_TYPES.has(resolved)) return resolved
+  const alias = TOKEN_UPLOAD_EXTRA_ALIASES[resolved]
+  if (alias) return alias
+  if (UNINFORMATIVE_MIME_TYPES.has(resolved) && filename) {
+    const dot = filename.lastIndexOf(".")
+    const byExtension = dot >= 0 ? TOKEN_UPLOAD_EXTRA_EXTENSIONS[filename.slice(dot + 1).toLowerCase()] : undefined
+    if (byExtension) return byExtension
+  }
+  return resolved
+}
+
+/** Why an MCP upload is refused: the lane answers `status` with `{ error: { code, message } }`. */
+export interface TokenUploadRefusal {
+  readonly status: 400 | 413
+  readonly code: "unsupported_type" | "wrong_kind" | "file_too_large"
+  readonly message: string
+}
+
+/**
+ * Is the file's type one an upload of `kind` takes? The canonical type when it
+ * is; otherwise `unsupported_type` (no MCP upload takes it — an SVG, a
+ * document, an unknown type) or `wrong_kind` (another kind's type), each
+ * message naming the types this upload takes.
+ */
+export function checkTokenUploadType(
+  kind: TokenUploadKind,
+  declaredMime: string | null | undefined,
+  filename?: string | null,
+): { readonly ok: true; readonly mime: string } | ({ readonly ok: false } & TokenUploadRefusal) {
+  const mime = resolveTokenUploadMime(declaredMime, filename)
+  if (tokenUploadTypes(kind).includes(mime)) return { ok: true, mime }
+  const shown = (declaredMime ?? "").trim() || "no type"
+  const other = tokenUploadKindOf(mime)
+  if (other) {
+    return { ok: false, status: 400, code: "wrong_kind", message: `Expected a ${kind} file (got ${shown}). ${tokenUploadRuleSentence(kind)}` }
+  }
+  return { ok: false, status: 400, code: "unsupported_type", message: `Unsupported file type: ${shown}. ${tokenUploadRuleSentence(kind)}` }
+}
+
+/** `file_too_large` (413) when `sizeBytes` is over the limit for `kind`; null when it fits. */
+export function checkTokenUploadSize(kind: TokenUploadKind, sizeBytes: number): TokenUploadRefusal | null {
+  const limit = tokenUploadLimit(kind)
+  if (sizeBytes <= limit) return null
+  return {
+    status: 413,
+    code: "file_too_large",
+    message: `File too large (${formatBytes(sizeBytes)}). ${tokenUploadRuleSentence(kind)}`,
   }
 }

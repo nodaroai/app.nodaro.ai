@@ -33,4 +33,20 @@ describe("widget resource versions", () => {
       expect(old.contents[0]!.text).toBe(current.contents[0]!.text)
     },
   )
+
+  it("the upload widgets are at v7 (their pickers changed), and v6 and every older version still answer with the v7 page", async () => {
+    const pages = registered()
+    for (const kind of ["image", "audio", "video"] as const) {
+      const current = `ui://nodaro/widget/v7/upload-${kind}`
+      expect(Object.values(WIDGET_URI)).toContain(current)
+      const page = await pages.get(current)!(new URL(current))
+      expect(page.contents[0]!.text).toContain("var MAX_BYTES")
+      for (const old of [`ui://nodaro/widget/v6/upload-${kind}`, `ui://nodaro/widget/v5/upload-${kind}`, `ui://nodaro/widget/upload-${kind}`]) {
+        expect((await pages.get(old)!(new URL(old))).contents[0]!.text).toBe(page.contents[0]!.text)
+      }
+    }
+    // Every other widget stays at v6, with no v7 address.
+    expect(pages.has("ui://nodaro/widget/v7/job-video")).toBe(false)
+  })
 })
+

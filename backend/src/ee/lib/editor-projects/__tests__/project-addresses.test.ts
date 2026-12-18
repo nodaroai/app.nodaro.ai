@@ -27,8 +27,11 @@ const problemOf = (doc: unknown) => projectAddressProblem(doc, RULE)
 const envelopeWith = (media: Record<string, unknown>, projectJson: unknown = { project: {} }) => ({ format: 1, projectJson, media })
 
 describe("a media entry's assetUrl", () => {
-  it("absent, or an address on this deployment's storage, is accepted", () => {
+  it("absent, null, or an address on this deployment's storage, is accepted", () => {
     expect(problemOf(envelopeWith({ m1: { ref: "", name: "a.mp4", type: "video/mp4", deviceOnly: true } }))).toBeNull()
+    // The page reads an entry whose address is not a string as a file on the person's device: it fetches nothing.
+    expect(problemOf(envelopeWith({ m1: { ref: "", name: "a.mp4", type: "video/mp4", assetUrl: null, deviceOnly: true } }))).toBeNull()
+    expect(problemOf(envelopeWith({ m1: { ref: "", name: "a.mp4", type: "video/mp4", assetUrl: null } }))).toBeNull()
     expect(problemOf(envelopeWith({ m1: { ref: "r", name: "a.mp4", type: "video/mp4", assetUrl: `${OWN}/user-uploads/a.mp4`, assetId: "asset-1" } }))).toBeNull()
   })
 
@@ -50,7 +53,8 @@ describe("a media entry's assetUrl", () => {
     ["empty", ""],
     ["a number", 5],
     ["an object", { url: `${OWN}/x.mp4` }],
-    ["null", null],
+    ["a list", [`${OWN}/x.mp4`]],
+    ["a boolean", true],
   ]
   for (const [what, assetUrl] of REFUSED) {
     it(`${what} is refused, at the entry's path`, () => {
@@ -196,6 +200,8 @@ describe("the forms the editor writes under a source key", () => {
     ["reverseConformPath", "https://planted.example/media/m/cache/reverse-conform/a.mp4"],
     ["reverseConformPreviewPath", "media/m/cache/other/a.mp4"],
     ["reverseConformKey", "a/b"],
+    ["reverseConformPreviewKey", "a/b"],
+    ["reverseConformPreviewKey", "x".repeat(181)],
     ["reverseConformStatus", "https://planted.example"],
     ["thumbnail", "data:image/svg+xml;base64,PHN2Zz4="],
     ["thumbnail", "https://planted.example/cover.png"],
@@ -214,6 +220,44 @@ describe("the forms the editor writes under a source key", () => {
       expect(problemOf(withItem({ ...REVERSED_CLIP, [key]: value }))).toEqual({ path: [...ITEM_AT, key], message: ADDRESS_REFUSALS.sourceField })
     })
   }
+})
+
+describe("a source key never holds a file of this deployment's storage", () => {
+  // Whose a file is, is asked only of the media entries' addresses (own-media.ts): a file of our own storage named under
+  // a source key would never be asked. So every source key refuses one, on a reversed clip (where the forms that read
+  // the clip are most permissive), each key alone, whatever spelling and whichever host of our storage.
+  const rule = { ownStorage: { publicUrl: OWN, fallbackDomain: "files.example.net" } }
+  const SOURCE_KEYS = [
+    "src",
+    "audioSrc",
+    "thumbnailUrl",
+    "thumbnail",
+    "reverseConformSrc",
+    "reverseConformPreviewSrc",
+    "reverseConformPath",
+    "reverseConformPreviewPath",
+    "reverseConformKey",
+    "reverseConformPreviewKey",
+    "reverseConformStatus",
+    "posterUrl",
+    "imageSrc",
+    "videoUrl",
+    "audio_src",
+  ]
+  for (const key of SOURCE_KEYS) {
+    for (const url of [`${OWN}/user-uploads/x.mp4`, "https://files.example.net/user-uploads/x.mp4", `${OWN}/media/m/cache/reverse-conform/a.mp4`]) {
+      it(`${key} = ${url} is refused, at its path`, () => {
+        expect(projectAddressProblem(withItem({ ...REVERSED_CLIP, [key]: url }), rule)).toEqual({ path: [...ITEM_AT, key], message: ADDRESS_REFUSALS.sourceField })
+      })
+    }
+  }
+
+  it("each of a reversed copy's fields that reads the clip is refused on a clip that is not reversed, each alone", () => {
+    for (const key of ["reverseConformSrc", "reverseConformPreviewSrc", "reverseConformPath", "reverseConformPreviewPath"] as const) {
+      const item = { id: "v1", type: "video", mediaId: "m", src: "", isReversed: false, [key]: REVERSED_CLIP[key] }
+      expect(problemOf(withItem(item)), key).toEqual({ path: [...ITEM_AT, key], message: ADDRESS_REFUSALS.sourceField })
+    }
+  })
 })
 
 describe("the fields the editor draws with", () => {

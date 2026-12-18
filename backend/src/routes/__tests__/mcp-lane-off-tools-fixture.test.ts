@@ -96,6 +96,7 @@ const WIDGETS = [
   "ui://nodaro/widget/v6/job-auto",
   "ui://nodaro/widget/v6/workflow",
   "ui://nodaro/widget/v6/upload-image",
+  "ui://nodaro/widget/v7/upload-image",
 ]
 
 /** The random parts of an upload link: the signed token, and the key's uuid. */

@@ -106,7 +106,7 @@ const GRANTS: ReadonlyArray<readonly Scope[]> = [
 const PINNED: ReadonlyArray<{ id: string; token: RegExp; why: string; followedBy?: RegExp }> = [
   { id: "engine id", token: /^nodaro-(?:(?:prism|pulse)(?:-flash)?|wave(?:-prime)?)$/, why: "a Video Remake engine's public id (or one of its choices': Flash, Prime), which a client sends as `engine` and reads back" },
   { id: "engine name", token: /^(?:Nodaro|NODARO)$/, followedBy: /^\s+(?:Prism|Pulse|Wave|PRISM|PULSE|WAVE)\b/, why: "a Video Remake engine's name (Nodaro Prism, Nodaro Pulse, Nodaro Wave), the same on every deployment" },
-  { id: "widget resource URI", token: /^ui:\/\/nodaro\/widget\/(?:v[2-6]\/)?[a-z-]+$/, why: "the resource a tool's `_meta.ui.resourceUri` names: an id the host stores with the tool list and asks for by name" },
+  { id: "widget resource URI", token: /^ui:\/\/nodaro\/widget\/(?:v[2-7]\/)?[a-z-]+$/, why: "the resource a tool's `_meta.ui.resourceUri` names: an id the host stores with the tool list and asks for by name" },
   { id: "house model id", token: /^nodaro-(?:image|video)-upscale$/, why: "a model id a client passes as `model` (its label is the deployment's: \"Acme Studio Image Upscale\")" },
   { id: "maker id", token: /^nodaro$/, why: "`maker.id` of the platform's own models in list_models, and the `_meta.nodaro` key of the Studio tools: ids, beside a maker name that says the deployment's" },
   { id: "package name", token: /^@nodaro\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/, why: "a public package's name, where a document points at the contract or type it publishes (`@nodaro/shared` `Edl`)" },

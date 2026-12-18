@@ -32,81 +32,35 @@ import { config } from "../../config.js"
 import { passesGate, type ToolGate } from "../tool-schemas.js"
 import type { McpSession } from "../session.js"
 import { signUploadToken } from "../../../routes/upload-proxy.js"
+import { storageRefusalBeforeBytes } from "../../upload-media.js"
+import { tokenClientName } from "../../upload-token-media.js"
+import { getExtensionFromMime, tokenUploadRuleSentence, tokenUploadTypes } from "../../../utils/file-validation.js"
 
 const writeGate: ToolGate = { required: ["assets:write"] }
 
-const SUPPORTED_IMAGE_MIME = [
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/avif",
-  "image/heic",
-  "image/heif",
-] as const
-
-const SUPPORTED_AUDIO_MIME = [
-  "audio/mpeg",
-  "audio/mp4",
-  "audio/wav",
-  "audio/x-wav",
-  "audio/webm",
-  "audio/ogg",
-  "audio/flac",
-  "audio/x-flac",
-  "audio/aac",
-  "audio/x-m4a",
-] as const
-
-const SUPPORTED_VIDEO_MIME = [
-  "video/mp4",
-  "video/webm",
-  "video/quicktime",
-  "video/x-matroska",
-] as const
-
-const MIME_TO_EXT: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-  "image/avif": "avif",
-  "image/heic": "heic",
-  "image/heif": "heif",
-  "audio/mpeg": "mp3",
-  "audio/mp4": "m4a",
-  "audio/wav": "wav",
-  "audio/x-wav": "wav",
-  "audio/webm": "webm",
-  "audio/ogg": "ogg",
-  "audio/flac": "flac",
-  "audio/x-flac": "flac",
-  "audio/aac": "aac",
-  "audio/x-m4a": "m4a",
-  "video/mp4": "mp4",
-  "video/webm": "webm",
-  "video/quicktime": "mov",
-  "video/x-matroska": "mkv",
-}
-
+/**
+ * The types and sizes each kind takes are the web upload's (decided
+ * 2026-12-18), from the one list the upload routes check
+ * (`tokenUploadTypes` / `tokenUploadLimit` in utils/file-validation.ts): the
+ * tools' type enum and their descriptions are built from it, so they cannot
+ * drift from what the upload accepts.
+ */
 interface KindMeta {
   kind: "image" | "audio" | "video"
-  supportedMime: readonly string[]
   callsiteHint: string
 }
 
 const KIND_META: Record<"image" | "audio" | "video", KindMeta> = {
   image: {
     kind: "image",
-    supportedMime: SUPPORTED_IMAGE_MIME,
     callsiteHint: "modify_image / image_to_video / lip_sync",
   },
   audio: {
     kind: "audio",
-    supportedMime: SUPPORTED_AUDIO_MIME,
     callsiteHint: "lip_sync (audio_url) / dubbing",
   },
   video: {
     kind: "video",
-    supportedMime: SUPPORTED_VIDEO_MIME,
     callsiteHint: "video_to_video / extend_video / motion_transfer / add_captions",
   },
 }
@@ -119,6 +73,36 @@ export interface RegisterUploadOpts {
 function errorResult(text: string) {
   return { content: [{ type: "text" as const, text }], isError: true }
 }
+
+/**
+ * Every file uploaded through these tools becomes one of the person's Media
+ * files (decided 2026-12-15): listed in their uploads, counted toward their
+ * storage. A person whose storage is already full is refused here, before any
+ * link is minted or any byte is sent, with the web upload's code and message;
+ * the upload itself reserves the file's exact size when it arrives.
+ */
+async function fullStorageRefusal(session: McpSession) {
+  const refusal = await storageRefusalBeforeBytes(session.userId, 1)
+  if (!refusal) return null
+  return errorResult(`storage_limit_exceeded: ${refusal.error.message ?? "Your storage is full. Free some space and try again."}`)
+}
+
+/** The storage rule, as each upload tool's description states it. */
+const MEDIA_RULE_DESCRIPTION =
+  `The file becomes a Media file of the person (counts toward storage; \`storage_limit_exceeded\` when full; ` +
+  `kept like a web upload: removed after 60 days on a free plan); ` +
+  `\`asset_id\` is its Media id once uploaded (editor_add_media, *_asset_id).`
+
+/** The types and the size an upload of `kind` takes, as its tools' descriptions state them. */
+function typesRuleDescription(kind: KindMeta["kind"]): string {
+  return `${tokenUploadRuleSentence(kind)} Other types (SVG too): \`unsupported_type\`; larger: \`file_too_large\`.`
+}
+
+/** The note every upload tool's answer carries about the Media id. */
+const MEDIA_ID_NOTE =
+  "The file becomes one of the person's Media files (in their uploads, counted toward their storage) " +
+  "under `asset_id` once the upload completes; pass that id wherever a Media id is taken " +
+  "(editor_add_media, any *_asset_id argument). Until the upload completes it names nothing."
 
 export function registerUploadTools({ server, session }: RegisterUploadOpts): void {
   if (!passesGate(session, writeGate)) return
@@ -162,9 +146,9 @@ export function registerUploadTools({ server, session }: RegisterUploadOpts): vo
  * accept-MIME and copy.
  */
 const WIDGET_URI_FOR_KIND: Record<KindMeta["kind"], string> = {
-  image: "ui://nodaro/widget/v6/upload-image",
-  audio: "ui://nodaro/widget/v6/upload-audio",
-  video: "ui://nodaro/widget/v6/upload-video",
+  image: "ui://nodaro/widget/v7/upload-image",
+  audio: "ui://nodaro/widget/v7/upload-audio",
+  video: "ui://nodaro/widget/v7/upload-video",
 }
 
 /** Reasonable upper bound — identity-training flows typically accept up to ~10 photos. */
@@ -187,16 +171,18 @@ function registerWidgetUpload(
         `Opens an in-iframe file picker (multi-select supported via ` +
         `\`max_files\`; on phones the picker opens the camera or library ` +
         `natively). The widget uploads the file(s) to Nodaro and announces ` +
-        `the resulting public URL(s) back to the chat automatically — the ` +
+        `the resulting public URL(s) and Media id(s) back to the chat automatically — the ` +
         `user only taps the picker once. Returns \`uploads\` (array of ` +
-        `\`{upload_url, public_url}\`) plus a single \`upload_url\` / ` +
-        `\`public_url\` referencing the first slot, so even hosts that ` +
+        `\`{upload_url, public_url, asset_id}\`) plus a single \`upload_url\` / ` +
+        `\`public_url\` / \`asset_id\` referencing the first slot, so even hosts that ` +
         `don't render the widget can present the URLs as plain links.\n\n` +
         `Pass \`max_files\` to allocate that many upload slots (default 1, ` +
         `max ${MAX_FILES_HARD_CAP}). Use the higher count for "use these N ` +
         `references" flows (e.g. character training, multi-angle headshots). ` +
         `Pass \`purpose\` to label the upload card and seed the ` +
-        `announcement message so the LLM remembers what each upload is for.`,
+        `announcement message so the LLM remembers what each upload is for.\n\n` +
+        `${typesRuleDescription(meta.kind)}\n\n` +
+        MEDIA_RULE_DESCRIPTION,
       inputSchema: {
         purpose: z
           .string()
@@ -221,7 +207,7 @@ function registerWidgetUpload(
         // Multi-file shape (preferred — what the new widget reads).
         uploads: z
           .array(
-            z.object({ upload_url: z.string(), public_url: z.string() }),
+            z.object({ upload_url: z.string(), public_url: z.string(), asset_id: z.string() }),
           )
           .optional(),
         // Single-file alias for the first slot — kept so hosts caching the
@@ -229,6 +215,7 @@ function registerWidgetUpload(
         // callers can grab the URL without indexing into uploads[0].
         upload_url: z.string(),
         public_url: z.string(),
+        asset_id: z.string(),
         expires_in_seconds: z.number(),
         prompt: z.string().optional(),
       },
@@ -246,17 +233,20 @@ function registerWidgetUpload(
       },
     },
     async (args) => {
+      const refused = await fullStorageRefusal(session)
+      if (refused) return refused
       const expiresIn = 60 * 60 // 1 hour
       const count = Math.min(
         Math.max(1, args.max_files ?? 1),
         MAX_FILES_HARD_CAP,
       )
-      const uploads: Array<{ upload_url: string; public_url: string }> = []
+      const uploads: Array<{ upload_url: string; public_url: string; asset_id: string }> = []
       // The session's upload-page host (lib/mcp-lane-addresses.ts) — also the
       // widget iframe's connect-src (widgets/registrar.ts), so the two agree.
       const publicBase = session.addresses.uploadPageBase
       for (let i = 0; i < count; i++) {
         const key = `uploads/handoff/${meta.kind}/${session.userId}/${randomUUID()}`
+        const assetId = randomUUID()
         const token = signUploadToken({
           userId: session.userId,
           key,
@@ -266,10 +256,13 @@ function registerWidgetUpload(
           exp: Date.now() + expiresIn * 1000,
           purpose: "handoff",
           kind: meta.kind,
+          assetId,
+          client: tokenClientName(session.clientName),
         })
         uploads.push({
           upload_url: `${publicBase}/v1/upload-page/${token}`,
           public_url: `${config.R2_PUBLIC_URL}/${key}`,
+          asset_id: assetId,
         })
       }
       const first = uploads[0]!
@@ -282,17 +275,21 @@ function registerWidgetUpload(
               `Opened the upload widget for the user (${slotsCopy}).\n\n` +
               `When they pick the file(s) the widget will upload them and ` +
               `post a follow-up chat message containing the resulting ` +
-              `URL(s). The first eventual URL will be:\n  ` +
+              `URL(s) and Media id(s). The first eventual URL will be:\n  ` +
               first.public_url +
+              `\nand its Media id (asset_id): ` +
+              first.asset_id +
               `\n\nWait for the announcement, then use the URL(s) as the ` +
               `${meta.kind} input(s) for the next step ` +
-              `(${meta.callsiteHint}).`,
+              `(${meta.callsiteHint}).\n\n` +
+              MEDIA_ID_NOTE,
           },
         ],
         structuredContent: {
           uploads,
           upload_url: first.upload_url,
           public_url: first.public_url,
+          asset_id: first.asset_id,
           expires_in_seconds: expiresIn,
           ...(args.purpose ? { prompt: args.purpose } : {}),
         },
@@ -336,7 +333,7 @@ function registerHandoffUpload(
       description:
         `**PREFERRED upload path for user-attached ${meta.kind} files.** Works ` +
         `in EVERY MCP client (Claude.ai web/Android, Cursor, Cline, Claude ` +
-        `Desktop, Claude Code) at any file size by routing the upload through ` +
+        `Desktop, Claude Code) by routing the upload through ` +
         `the user's OWN browser instead of any LLM-side bash sandbox.\n\n` +
         `**Use this whenever** the user attached a ${meta.kind} (or asked you ` +
         `to use one they have locally) and there is no public URL for it yet. ` +
@@ -346,7 +343,8 @@ function registerHandoffUpload(
         `  - \`upload_page_url\` — short Nodaro link the user opens in any ` +
         `browser to drop the file.\n` +
         `  - \`public_url\` — the eventual R2 URL (deterministic from the ` +
-        `token, known up front so you can reference it in the next tool call).\n\n` +
+        `token, known up front so you can reference it in the next tool call).\n` +
+        `  - \`asset_id\` — the Media id the file will have, known up front the same way.\n\n` +
         `**After calling this tool**, in your same response back to the user ` +
         `you MUST present both of:\n` +
         `  1. A download button/link for the ${meta.kind} the user attached ` +
@@ -359,22 +357,28 @@ function registerHandoffUpload(
         `**Skip this tool only when** the ${meta.kind} already has a public ` +
         `URL — either from a prior generation job (\`outputUrl\`) or because ` +
         `the user pasted a URL directly. In that case call ` +
-        `${meta.callsiteHint} with that URL.`,
+        `${meta.callsiteHint} with that URL.\n\n` +
+        `${typesRuleDescription(meta.kind)}\n\n` +
+        MEDIA_RULE_DESCRIPTION,
       inputSchema: {},
       outputSchema: {
         upload_page_url: z.string(),
         public_url: z.string(),
+        asset_id: z.string(),
         expires_in_seconds: z.number(),
         kind: z.enum(["image", "audio", "video"]),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async () => {
+      const refused = await fullStorageRefusal(session)
+      if (refused) return refused
       // Extension-less key: the user's mime isn't known until upload, but
       // Claude needs the eventual URL up-front (deterministic-URL invariant).
       // Downstream providers fetch by URL and use the Content-Type response
       // header, so the missing extension is harmless.
       const key = `uploads/handoff/${meta.kind}/${session.userId}/${randomUUID()}`
+      const assetId = randomUUID()
       const expiresIn = 60 * 60 // 1 hour
       const token = signUploadToken({
         userId: session.userId,
@@ -386,6 +390,8 @@ function registerHandoffUpload(
         exp: Date.now() + expiresIn * 1000,
         purpose: "handoff",
         kind: meta.kind,
+        assetId,
+        client: tokenClientName(session.clientName),
       })
       const uploadPageUrl = `${session.addresses.handoffPageBase}/v1/upload-page/${token}`
       const publicUrl = `${config.R2_PUBLIC_URL}/${key}`
@@ -401,13 +407,16 @@ function registerHandoffUpload(
               `  2. This upload page: ${uploadPageUrl}\n\n` +
               `Once they confirm the upload is done, call ` +
               `${meta.callsiteHint} with this ${meta.kind}_url:\n` +
-              `  ${publicUrl}\n\n` +
-              `Link valid for ${expiresIn / 60} minutes.`,
+              `  ${publicUrl}\n` +
+              `Its Media id (asset_id): ${assetId}\n\n` +
+              `Link valid for ${expiresIn / 60} minutes.\n\n` +
+              MEDIA_ID_NOTE,
           },
         ],
         structuredContent: {
           upload_page_url: uploadPageUrl,
           public_url: publicUrl,
+          asset_id: assetId,
           expires_in_seconds: expiresIn,
           kind: meta.kind,
         },
@@ -445,7 +454,7 @@ function registerPresignedUrl(
         `a prior network call to a non-Anthropic host succeeded).\n\n` +
         `Workflow when applicable:\n` +
         `  1. Call \`${toolName}\` with the file's mime_type → ` +
-        `{ upload_url, public_url }\n` +
+        `{ upload_url, public_url, asset_id }\n` +
         `  2. In the code-interpreter / bash, stream the file:\n` +
         `       curl -X PUT --data-binary @path/to/file \\\n` +
         `         -H 'Content-Type: <mime_type>' \\\n` +
@@ -453,29 +462,38 @@ function registerPresignedUrl(
         `     curl exits 0 on success.\n` +
         `  3. Pass \`public_url\` to ${meta.callsiteHint} as ${meta.kind}_url.\n\n` +
         `URL valid for 1 hour. The file bytes never traverse the LLM context ` +
-        `— any file size, no base64 inflation, no truncation.`,
+        `— no base64 inflation, no truncation.\n\n` +
+        `${typesRuleDescription(meta.kind)}\n\n` +
+        MEDIA_RULE_DESCRIPTION,
       inputSchema: {
         mime_type: z
-          .enum(meta.supportedMime as readonly [string, ...string[]])
+          .enum(tokenUploadTypes(meta.kind) as readonly [string, ...string[]])
           .describe("MIME type of the file you intend to PUT."),
       },
       outputSchema: {
         upload_url: z.string(),
         public_url: z.string(),
+        asset_id: z.string(),
         expires_in_seconds: z.number(),
         mime_type: z.string(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (args) => {
-      const ext = MIME_TO_EXT[args.mime_type] ?? "bin"
+      const refused = await fullStorageRefusal(session)
+      if (refused) return refused
+      const ext = getExtensionFromMime(args.mime_type)
       const key = `uploads/${meta.kind}/${session.userId}/${randomUUID()}.${ext}`
+      const assetId = randomUUID()
       const expiresIn = 60 * 60 // 1 hour
       const token = signUploadToken({
         userId: session.userId,
         key,
         mime: args.mime_type,
         exp: Date.now() + expiresIn * 1000,
+        kind: meta.kind,
+        assetId,
+        client: tokenClientName(session.clientName),
       })
       // Upload via the MCP resource host specifically. LLM code-interpreter
       // sandboxes (Claude.ai) only allowlist the MCP resource server
@@ -493,13 +511,17 @@ function registerPresignedUrl(
             text:
               `Upload URL ready for ${meta.kind} (${args.mime_type}).\n` +
               `1. PUT the file to: ${uploadUrl}\n` +
+              `   with the header Content-Type: ${args.mime_type} (curl -X PUT --data-binary @file -H 'Content-Type: ${args.mime_type}')\n` +
               `2. Reference downstream as: ${publicUrl}\n` +
-              `Valid for ${expiresIn / 60} minutes.`,
+              `Media id (asset_id): ${assetId} — the PUT's JSON answer repeats it.\n` +
+              `Valid for ${expiresIn / 60} minutes.\n\n` +
+              MEDIA_ID_NOTE,
           },
         ],
         structuredContent: {
           upload_url: uploadUrl,
           public_url: publicUrl,
+          asset_id: assetId,
           expires_in_seconds: expiresIn,
           mime_type: args.mime_type,
         },

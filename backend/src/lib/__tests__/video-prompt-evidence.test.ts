@@ -112,6 +112,39 @@ it("keeps the two blondes and their props separate across the reveal after an ag
   expect(result?.system).toContain("short unique identifier")
 })
 
+it("ties words to their performer while keeping voice-over and soundtrack cues separate", () => {
+  const scenes = [{ ...film.scenes[0]!, audio: [
+    { mode: "speech" as const, speakerSlot: "host", content: "No way.", voice: "whispered" },
+    { mode: "speech" as const, content: "Later that day" },
+    { mode: "music" as const, content: "female vocal singing 'l’amour m’ha parlé'" },
+    { mode: "music" as const, content: "brass swell" },
+  ] }]
+  const [first] = shotEvidence({ ...film, scenes }, [shot(0, 2)])
+  expect(first?.voices).toEqual([
+    { layer: 1, performer: "host", line: "No way.", voice: "whispered" },
+    { layer: 2, line: "Later that day" },
+    { layer: 3, lyrics: ["l’amour m’ha parlé"] },
+  ])
+  expect(shotEvidence({ ...film, scenes }, [shot(0.5, 1)])[0]?.voices?.[0]).not.toHaveProperty("line")
+})
+
+it("distinguishes visible performance from a backing track without inventing a singer", async () => {
+  const scenes = [{ ...film.scenes[0]!, visual: "{slot:host} lip-syncs while {slot:guest} listens",
+    audio: [{ mode: "music", content: 'Singer singing “Turn around”' },
+      { mode: "music", content: 'Instrumental theme titled "The River"' }] }]
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: { ...film, scenes } } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1] })
+  const input = JSON.stringify({ technique: false, shots: [shot(0, 2)] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const block = result?.content[1]
+  if (!block || typeof block === "string" || block.type !== "text") throw Error("missing observations")
+  const [observed] = JSON.parse(block.text.slice(block.text.indexOf("{"))).shots
+  expect(observed.visual).toBe(scenes[0]!.visual)
+  expect(observed.voices).toEqual([{ layer: 1, lyrics: ["Turn around"] }])
+  expect(result?.system).toContain("visible singer or lip-sync performance")
+  expect(result?.system).toContain("background vocalist")
+  expect(result?.system).toContain("speaking verb")
+})
 it("gives the writer one continuous take when adjacent frames disprove a reported cut", async () => {
   const setup = { camera: "static", shotType: "wide", storyJump: "continuous" }
   const input = JSON.stringify({ technique: false, shots: [

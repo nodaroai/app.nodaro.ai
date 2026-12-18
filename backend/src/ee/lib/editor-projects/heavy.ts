@@ -3,7 +3,7 @@ import { Worker } from "node:worker_threads"
 import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
 import type { HeavyJob, HeavyResult, VersionToRebuild } from "./heavy-jobs.js"
-import type { AddressRule } from "./project-addresses.js"
+import type { AddressRule, MediaAddress } from "./project-addresses.js"
 import { refuse } from "./refusal.js"
 
 /**
@@ -278,18 +278,30 @@ const overLimits = (err: unknown): boolean => err instanceof HeavyJobKilled && e
 /** A save's own work past its limits is 422 `too_complex`. */
 const asSaveRefusal = (err: unknown): unknown => (overLimits(err) ? refuse(422, "too_complex") : err)
 
+/** What a save's heavy work answers: the canonical text, its gzip, the file names it holds, and (held to the address rule only) the media addresses it adds. */
+export interface SavedContent {
+  text: Buffer
+  gz: Buffer
+  names: string[]
+  /** The media addresses the content names that the content saved before it does not: empty unless held to the rule. */
+  added: MediaAddress[]
+}
+
 /**
  * PUT: the body (gzip) as canonical text and its gzip, checked against `hash`,
  * and against the address rule when `addresses` is set (422
- * `address_not_allowed`, project-addresses.ts). Every route that saves passes
- * the rule it derived (`addressRuleOf`); null, the default, holds nothing.
+ * `address_not_allowed`, project-addresses.ts), with the media addresses it
+ * adds to `stored` (the saved file, gzip; null when there is none to read).
+ * Every route that saves passes the rule it derived (`addressRuleOf`); null,
+ * the default, holds nothing.
  */
-export async function canonicalContent(body: Uint8Array, hash: string, addresses: AddressRule = null): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
+export async function canonicalContent(body: Uint8Array, hash: string, addresses: AddressRule = null, stored: Uint8Array | null = null): Promise<SavedContent> {
   const copy = owned(body)
+  const s = addresses && stored ? owned(stored) : null
   try {
-    const result = await run({ kind: "content", body: copy, hash, addresses }, [copy.buffer as ArrayBuffer])
+    const result = await run({ kind: "content", body: copy, hash, addresses, stored: s }, s ? [copy.buffer as ArrayBuffer, s.buffer as ArrayBuffer] : [copy.buffer as ArrayBuffer])
     if (result.kind !== "content") throw new Error("unexpected job result")
-    return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names }
+    return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names, added: result.added ?? [] }
   } catch (err) {
     throw asSaveRefusal(err)
   }
@@ -298,15 +310,15 @@ export async function canonicalContent(body: Uint8Array, hash: string, addresses
 /**
  * PATCH: the client's patch (gzip) applied to the saved file (gzip), checked
  * against `hash`; the whole result held to the address rule when `addresses`
- * is set.
+ * is set, with the media addresses it adds to the saved file.
  */
-export async function patchedContent(patch: Uint8Array, base: Uint8Array, hash: string, addresses: AddressRule = null): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
+export async function patchedContent(patch: Uint8Array, base: Uint8Array, hash: string, addresses: AddressRule = null): Promise<SavedContent> {
   const p = owned(patch)
   const b = owned(base)
   try {
     const result = await run({ kind: "patch", patch: p, base: b, hash, addresses }, [p.buffer as ArrayBuffer, b.buffer as ArrayBuffer])
     if (result.kind !== "content") throw new Error("unexpected job result")
-    return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names }
+    return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names, added: result.added ?? [] }
   } catch (err) {
     throw asSaveRefusal(err)
   }
@@ -343,23 +355,33 @@ export async function versionPatch(base: Uint8Array, baseHash: string, current: 
  * A version's whole content as gzip, rebuilt and verified (500
  * `version_unreadable` otherwise, past the limits included), with the file
  * names it holds; held to the address rule when `addresses` is set (a restore
- * by an app: 422 `address_not_allowed`).
+ * by an app: 422 `address_not_allowed`), with the media addresses it adds to
+ * `current` (the project's saved file, gzip; null when there is none to read).
  */
 export async function versionContent(
   file: Uint8Array,
   version: VersionToRebuild,
   base: { file: Uint8Array; content_hash: string } | null,
   addresses: AddressRule = null,
-): Promise<{ gz: Buffer; names: string[] }> {
+  current: Uint8Array | null = null,
+): Promise<{ gz: Buffer; names: string[]; added: MediaAddress[] }> {
   const f = owned(file)
   const b = base ? owned(base.file) : null
+  const c = addresses && current ? owned(current) : null
   try {
     const result = await run(
-      { kind: "version", file: f, version: { kind: version.kind, content_hash: version.content_hash }, base: b && base ? { file: b, content_hash: base.content_hash } : null, addresses },
-      b ? [f.buffer as ArrayBuffer, b.buffer as ArrayBuffer] : [f.buffer as ArrayBuffer],
+      {
+        kind: "version",
+        file: f,
+        version: { kind: version.kind, content_hash: version.content_hash },
+        base: b && base ? { file: b, content_hash: base.content_hash } : null,
+        addresses,
+        current: c,
+      },
+      [f, b, c].flatMap((bytes) => (bytes ? [bytes.buffer as ArrayBuffer] : [])),
     )
     if (result.kind !== "version") throw new Error("unexpected job result")
-    return { gz: asBuffer(result.gz), names: result.names }
+    return { gz: asBuffer(result.gz), names: result.names, added: result.added ?? [] }
   } catch (err) {
     throw overLimits(err) ? refuse(500, "version_unreadable") : err
   }

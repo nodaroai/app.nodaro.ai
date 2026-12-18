@@ -5113,6 +5113,14 @@ its LLM calls to nodaro.ai the route answers `503 provider_unavailable` —
 use the synchronous route there. SDK: `client.llm.structuredJob(body)` and
 `client.jobs.list({ type: "llm-structured", origin })`.
 
+#### Speech and vocals in Video Analysis
+
+When recreating a section, the prompt writer uses the source analysis to
+identify speakers and distinguish on-screen singing or lip-sync from
+background vocals. A visible listener alone does not identify the singer.
+The writer keeps spoken reactions and lyrics in their original language
+unless the instructions request a change.
+
 #### Target duration in Video Analysis
 
 In **Recreate a section**, the target starts at the exact selected duration.
@@ -5121,6 +5129,16 @@ one and a half times that duration rounded down. For 15 seconds the range
 is 10–22 seconds. **Original** restores the exact selection, including
 fractional seconds. The target changes the pacing of the generated prompts.
 The selected footage and the price basis stay the same.
+
+One prompt set costs `20 + 2 × S` credits, where S is the combined selected
+source duration in seconds rounded up once. A 25-second selection costs
+70 credits<!-- credits: video-prompt:25s -->. A 52.112-second selection costs
+126 credits<!-- credits: video-prompt:53s --> even when shortened or split.
+The first eligible set remains free. Query `GET /v1/credits/model-cost` with
+`model=video-prompt:53s` for the regular price of that second example.
+For verified Video Analysis jobs, send the displayed amount as top-level
+`promptQuoteCredits`. A missing or stale paid quote returns HTTP 409
+(`prompt_quote_changed`). Refresh the quote before submitting again.
 
 The per-video limit applies separately. A 52.112-second selection with
 a 45-second target and a 45-second limit produces one prompt. Prompt
@@ -5206,6 +5224,59 @@ rewritten file is re-wrapped, the stored size can differ slightly from the
 number of bytes you sent: `sizeBytes` (and the byte count the upload returns) is
 always the stored object's final length, so do not compare it to your local
 file size or checksum. Files uploaded before this change are not rewritten. A self-hosted install can turn the rewrite off with `UPLOAD_FASTSTART_ENABLED=false` (see the deployment guide); every upload is then stored exactly as sent.
+
+**A file uploaded through the MCP upload tools is a Media file too.** The
+proxy PUT behind `prepare_*_upload` (`PUT /v1/upload-proxy/:token`) and the
+handoff page and widget behind `request_*_upload` (`POST
+/v1/upload-page/:token`) keep the file in the uploader's Media, as
+`POST /v1/upload` does: it is listed in their uploads (`GET /v1/library`),
+counts toward their storage, and gives that storage back when permanently
+deleted. Both answer
+`{ ok, url, bytes, mime, asset_id }`, where `asset_id` is the Media id the
+tool that made the link already announced (see
+[MCP upload tools](mcp/tools.md#upload-tools)). A link is used once: a second
+upload to it is refused with `409 token_already_used` and never makes a second
+record or charge; an upload that fails after the file arrived (`502
+r2_upload_failed`, `500 media_record_failed`) keeps nothing (no record, no
+charge, the stored file removed again) and leaves the link usable. A file that does not
+fit the uploader's storage is refused with `413 storage_limit_exceeded`, the
+same body as `POST /v1/upload` — before the file is read when the request
+declares its length — and the link stays usable once space is freed. With no
+storage limit (the Community edition) nothing is refused.
+
+These two routes take the same types and sizes as `POST /v1/upload`, per the
+kind the link was made for, plus Matroska video (`video/x-matroska`, `.mkv`):
+an image of up to 25 MB, an audio file of up to 50 MB, a video of up to
+500 MB (the types are listed under
+[MCP upload tools](mcp/tools.md#upload-tools)). A type no upload takes, SVG
+included, is refused with `400 unsupported_type`, another kind's file with
+`400 wrong_kind`, and a file over its kind's limit with `413 file_too_large` —
+from the declared length before the body is read, or on the bytes otherwise.
+An invalid or expired link (`403 invalid_token`) and a link already used
+(`409 token_already_used`) are refused before the body is read too. None of
+these refusals uses up the link. A refusal is answered at once, with
+`Connection: close`; what the client is still sending is then read and
+dropped for at most 4 MB or 5 seconds, after which the connection is cut, so
+a client should stop sending when it receives the answer.
+
+A link takes one upload at a time: a second request while a file is still
+arriving on it is refused with `409 upload_in_progress` (the link stays
+usable once the first finishes or fails). An account can have at most 12
+uploads arriving on these two routes at once (the widget sends up to 10
+files together); one more is refused with `429 too_many_uploads`. When the
+server cannot count uploads in progress it refuses with
+`503 upload_unavailable` rather than take the file. The proxy PUT takes only
+a body sent as a media type (`image/*`, `audio/*`, `video/*`) or
+`application/octet-stream`; any other `Content-Type` is refused with
+`415 unsupported_content_type` before the body is read. The upload page's
+POST reads a form's first part as the file: a field or another part sent
+before the file is refused with `400 invalid_form`, and anything sent after
+the file is ignored. On the upload page the type is the one the
+browser reports for the file, or its extension when it reports none; as on
+`POST /v1/upload`, the file's content is not inspected to confirm it. A file
+kept this way follows the same retention rules as any other upload: on a free
+plan it is removed after 60 days, and deleting it from Media deletes the file,
+even when an earlier generation used it as an input.
 
 #### Large uploads straight to storage
 
@@ -10266,10 +10337,22 @@ patch) and every restore it asks for (`POST /:id/versions/:n/restore`) is
 checked before anything is stored:
 
 - **Media.** A media entry's `assetUrl` (an entry of the content's `media`
-  object, the files the editor fetches when the project opens) is absent, or
-  the `https:` address of a file on this deployment's storage: the address one
-  of the person's assets has. An entry without one names a file kept on the
-  person's device only.
+  object, the files the editor fetches when the project opens) is absent,
+  `null`, or the `https:` address of a file on this deployment's storage. An
+  entry without one names a file kept on the person's device only.
+- **The person's own files.** Every media address the save adds (one the
+  content saved before it does not name, under any media id) is a file of the
+  person's own: an upload to their Media, the output of one of their
+  generations, or a file an agent uploaded for them. A file the project
+  already names is not asked again, so a file the person put in the project
+  themselves never fails the app's later saves; a file the app removes and
+  then adds back is asked again. A restore is compared with the content saved
+  now. An app's whole save (`PUT`) lands only while the content it was
+  checked against is still the saved content: if another save landed in the
+  meantime it is `409 base_mismatch` and nothing is stored, and sending it
+  again checks it against the content saved then. A save may add at most 1,000 different files (`422 too_complex` past
+  it); if the files cannot be checked, the save fails (`500`) and nothing is
+  stored.
 - **Source fields.** `src`, `audioSrc`, `thumbnailUrl`,
   `thumbnail`, the `reverseConform…` fields, and any field named like a source
   (a name that, in any letter case and without `_`, `-`, `.` or spaces, begins
@@ -10310,9 +10393,11 @@ Content that breaks one of these is refused `422 address_not_allowed`. The
 { "error": "address_not_allowed", "message": "media.8d116ece-1738-47d9-bd9c-172411e20b8f.assetUrl: a media file is named only by its address in the person's library on this deployment's storage" }
 ```
 
-Nothing is stored, no version is cut, and the claim stays as it was. To use a
-file from somewhere else, add it to the person's storage first (see
-[Direct uploads](#direct-uploads)), then name the address it has there.
+Another person's file and a file that does not exist get the same answer,
+naming the entry's path. Nothing is stored, no version is cut, and the claim
+stays as it was. To use a file from somewhere else, add it to the person's
+storage first (see [Direct uploads](#direct-uploads)), then name the address
+it has there.
 
 ### Versions
 
@@ -10357,8 +10442,9 @@ the project's content:
    `500 version_unreadable` and nothing has changed. Asked by an OAuth app,
    its content is also checked as an app's save is
    ([What an OAuth app may save](#what-an-oauth-app-may-save)): content that
-   names media from outside the person's library is
-   `422 address_not_allowed` and nothing has changed.
+   names media from outside the person's library, or adds to the content saved
+   now a file that is not the person's own, is `422 address_not_allowed` and
+   nothing has changed.
 4. The current content is kept as a version labelled `Before restore`
    (author `you`), unless it already is the newest version. If that fails,
    the restore fails and nothing has changed. The one exception is a project

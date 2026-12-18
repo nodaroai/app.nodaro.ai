@@ -9,7 +9,7 @@
  * message Claude sees after a successful upload.
  *
  * Multi-file support: structuredContent carries an `uploads` array of
- * `{upload_url, public_url}` pairs (one per intended file). The widget
+ * `{upload_url, public_url, asset_id}` slots (one per intended file). The widget
  * uploads the picked files in parallel into the next available slot
  * and announces ALL urls together once everything succeeds. For the
  * single-file case (the default and historical shape), the tool emits
@@ -42,39 +42,44 @@
  * in the script body. SVG icons live in static body templates.
  */
 import { uiProtocolShim } from "./_common.js"
+import {
+  megabytes,
+  tokenUploadAccept,
+  tokenUploadClientRules,
+  tokenUploadExtensions,
+  tokenUploadLimit,
+  type TokenUploadKind,
+} from "../../../utils/file-validation.js"
 
-type UploadKind = "image" | "audio" | "video"
+type UploadKind = TokenUploadKind
 
 interface KindCopy {
-  acceptMime: string
   title: string
-  hint: string
   noun: string
   nounPlural: string
 }
 
 const KIND_COPY: Record<UploadKind, KindCopy> = {
   image: {
-    acceptMime: "image/*",
     title: "Drop an image or tap to choose",
-    hint: "PNG, JPG, WEBP, HEIC — up to 50 MB each",
     noun: "image",
     nounPlural: "images",
   },
   audio: {
-    acceptMime: "audio/*",
     title: "Drop an audio file or tap to choose",
-    hint: "MP3, WAV, M4A, OGG, FLAC — up to 50 MB each",
     noun: "audio file",
     nounPlural: "audio files",
   },
   video: {
-    acceptMime: "video/*",
     title: "Drop a video or tap to choose",
-    hint: "MP4, WEBM, MOV, MKV — up to 50 MB each",
     noun: "video",
     nounPlural: "videos",
   },
+}
+
+/** "PNG, JPG, WEBP, … — up to 25 MB each": the types and the limit the upload itself checks (utils/file-validation.ts). */
+function kindHint(kind: UploadKind): string {
+  return `${tokenUploadExtensions(kind).map((ext) => ext.toUpperCase()).join(", ")} — up to ${megabytes(tokenUploadLimit(kind))} each`
 }
 
 const UPLOAD_CSS = `
@@ -148,6 +153,7 @@ const UPLOAD_CSS = `
 
 export function buildUploadWidget(kind: UploadKind): string {
   const copy = KIND_COPY[kind]
+  const hint = kindHint(kind)
   return `<!DOCTYPE html>
 <html><head>
 <meta charset="UTF-8" />
@@ -157,14 +163,14 @@ ${uiProtocolShim()}
 <body>
 <div class="card" id="card">
   <div class="drop" id="drop">
-    <input id="file" type="file" accept="${copy.acceptMime}" multiple aria-label="Choose ${copy.nounPlural}" />
+    <input id="file" type="file" accept="${tokenUploadAccept(kind)}" multiple aria-label="Choose ${copy.nounPlural}" />
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
       <polyline points="17 8 12 3 7 8"/>
       <line x1="12" y1="3" x2="12" y2="15"/>
     </svg>
     <div class="title">${copy.title}</div>
-    <div class="hint">${copy.hint}</div>
+    <div class="hint">${hint}</div>
   </div>
   <div class="file-list" id="file-list" hidden></div>
   <div class="status" id="status"></div>
@@ -174,14 +180,29 @@ ${uiProtocolShim()}
     var KIND = ${JSON.stringify(kind)};
     var NOUN = ${JSON.stringify(copy.noun)};
     var NOUN_PLURAL = ${JSON.stringify(copy.nounPlural)};
-    var ACCEPT_PREFIX = ${JSON.stringify(kind + "/")};
+    // What the upload takes (utils/file-validation.ts): checked here before any byte is sent.
+    var RULES = ${JSON.stringify(tokenUploadClientRules(kind))};
+    var MAX_BYTES = ${tokenUploadLimit(kind)};
+    var LIMIT_TEXT = ${JSON.stringify(megabytes(tokenUploadLimit(kind)))};
+    var HINT = ${JSON.stringify(hint)};
+
+    /** Does the upload take this file's type? Resolved as the upload resolves it: the reported type, an alias of an accepted one, or (an uninformative type) the extension. */
+    function typeAccepted(file) {
+      var type = (file.type || '').split(';')[0].trim().toLowerCase();
+      if (RULES.types.indexOf(type) >= 0) return true;
+      if (Object.prototype.hasOwnProperty.call(RULES.aliases, type)) return true;
+      if (RULES.uninformative.indexOf(type) < 0) return false;
+      var dot = file.name ? file.name.lastIndexOf('.') : -1;
+      var ext = dot >= 0 && dot < file.name.length - 1 ? file.name.slice(dot + 1).toLowerCase() : '';
+      return ext !== '' && Object.prototype.hasOwnProperty.call(RULES.extensions, ext);
+    }
 
     // Slot = one tool-allocated upload destination. Each slot is consumed by
     // at most one picked file. If the user picks more files than slots, we
     // drop the extras with a clear error so the LLM can re-run with a higher
     // max_files next turn.
-    var slots = []; // [{upload_url, public_url, taken: bool}]
-    var rows = []; // parallel array of accepted picks: [{file, status, publicUrl}]
+    var slots = []; // [{upload_url, public_url, asset_id, taken: bool}]
+    var rows = []; // parallel array of accepted picks: [{file, status, publicUrl, assetId}]
     var prompt = null;
 
     var card = document.getElementById('card');
@@ -342,16 +363,20 @@ ${uiProtocolShim()}
     /** Compose the announcement message Claude sees after all uploads succeed. */
     function announceToHost() {
       if (!window.NodaroMCP || !window.NodaroMCP.pushUserMessage) return;
-      var urls = rows.filter(function(r) { return r.publicUrl; }).map(function(r) { return r.publicUrl; });
+      var done = rows.filter(function(r) { return r.publicUrl; });
+      var urls = done.map(function(r) { return r.publicUrl; });
       if (urls.length === 0) return;
+      // Each file is now one of the person's Media files; its id goes beside its URL.
+      var withId = done.map(function(r) { return r.publicUrl + (r.assetId ? ' (Media id ' + r.assetId + ')' : ''); });
       var purpose = prompt ? ' (' + prompt + ')' : '';
       var head;
       if (urls.length === 1) {
-        head = "The user's " + NOUN + " is uploaded and ready at " + urls[0] + purpose +
-          '. Use this URL as the ' + KIND + ' input for the next step.';
+        head = "The user's " + NOUN + " is uploaded and ready at " + withId[0] + purpose +
+          '. Use this URL as the ' + KIND + ' input for the next step' +
+          (done[0].assetId ? ', and the Media id wherever an asset_id is taken.' : '.');
       } else {
         head = "The user uploaded " + urls.length + ' ' + NOUN_PLURAL + purpose +
-          '. URLs (in pick order):\\n  - ' + urls.join('\\n  - ') +
+          '. URLs (in pick order):\\n  - ' + withId.join('\\n  - ') +
           '\\nUse these as the ' + KIND + ' inputs for the next step.';
       }
       // Same Q&A trailer the gallery / single-job action buttons use —
@@ -376,7 +401,14 @@ ${uiProtocolShim()}
             ctrl.setProgress(100);
             ctrl.setStatus('Uploaded');
             ctrl.markDone();
-            resolve({ ok: true, publicUrl: slot.public_url });
+            // The upload's answer names the Media file it became; the slot's
+            // own id (announced by the tool) when the answer has none.
+            var assetId = slot.asset_id || null;
+            try {
+              var done = JSON.parse(xhr.responseText);
+              if (done && typeof done.asset_id === 'string') assetId = done.asset_id;
+            } catch (_) {}
+            resolve({ ok: true, publicUrl: slot.public_url, assetId: assetId });
           } else {
             var msg = 'Upload failed';
             try {
@@ -410,12 +442,17 @@ ${uiProtocolShim()}
         );
         return;
       }
-      // Wrong-kind sanity check — file picker accept attribute filters most
-      // mistakes but the camera capture path can still hand back odd MIMEs
-      // on some browsers (e.g. video/quicktime when picking an image).
+      // Type and size check — the picker's accept list filters most
+      // mistakes, but drag-and-drop and the camera capture path can still
+      // hand back other files (e.g. video/quicktime when picking an image).
+      // The upload refuses the same files; this only saves sending them.
       for (var i = 0; i < picked.length; i++) {
-        if (!picked[i].type || picked[i].type.indexOf(ACCEPT_PREFIX) !== 0) {
-          setStatus("That doesn't look like a " + NOUN + ' — pick a different file.', true);
+        if (!typeAccepted(picked[i])) {
+          setStatus(picked[i].name + " is not a file this upload takes. Accepted: " + HINT + '.', true);
+          return;
+        }
+        if (picked[i].size > MAX_BYTES) {
+          setStatus(picked[i].name + ' is too large: the most this upload takes is ' + LIMIT_TEXT + '.', true);
           return;
         }
       }
@@ -435,7 +472,7 @@ ${uiProtocolShim()}
       // concurrent multipart writes fine.
       var results = await Promise.all(jobs.map(function(j) {
         return uploadOne(j.slot, j.file, j.ctrl).then(function(r) {
-          if (r.ok) j.entry.publicUrl = r.publicUrl;
+          if (r.ok) { j.entry.publicUrl = r.publicUrl; j.entry.assetId = r.assetId; }
           else j.entry.status = 'failed';
           return r;
         });
@@ -475,9 +512,9 @@ ${uiProtocolShim()}
     window.addEventListener('mcp-tool-result', function(e) {
       var sc = (e.detail && e.detail.structuredContent) || {};
       if (Array.isArray(sc.uploads) && sc.uploads.length > 0) {
-        slots = sc.uploads.map(function(u) { return { upload_url: u.upload_url, public_url: u.public_url, taken: false }; });
+        slots = sc.uploads.map(function(u) { return { upload_url: u.upload_url, public_url: u.public_url, asset_id: u.asset_id || null, taken: false }; });
       } else if (sc.upload_url && sc.public_url) {
-        slots = [{ upload_url: sc.upload_url, public_url: sc.public_url, taken: false }];
+        slots = [{ upload_url: sc.upload_url, public_url: sc.public_url, asset_id: sc.asset_id || null, taken: false }];
       }
       if (sc.prompt) prompt = sc.prompt;
       if (slots.length > 0) markReady();

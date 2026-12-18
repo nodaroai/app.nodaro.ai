@@ -8,6 +8,9 @@ import { buildServer, callTool, listTools } from "./_helpers.js"
 // modules so import doesn't try to open real connections.
 vi.mock("../../../storage.js", () => ({ s3: { send: vi.fn() } }))
 vi.mock("../../../queue.js", () => ({ redis: {} }))
+// The tool-time storage check (lib/upload-media.ts) reads the person's quota:
+// storage not full here (the refusal has its own tests).
+vi.mock("../../../upload-media.js", () => ({ storageRefusalBeforeBytes: vi.fn(async () => null) }))
 
 const { registerUploadTools } = await import("../upload.js")
 
@@ -69,6 +72,9 @@ describe("upload_<kind>_widget tools", () => {
     const slot = (sc.uploads as Array<Record<string, string>>)[0]!
     expect(slot.upload_url).toBe(sc.upload_url)
     expect(slot.public_url).toBe(sc.public_url)
+    // The Media id the file will have, on the slot and at the top level.
+    expect(slot.asset_id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(sc.asset_id).toBe(slot.asset_id)
   })
 
   it("mints N upload slots with distinct tokens + URLs when max_files=N", async () => {

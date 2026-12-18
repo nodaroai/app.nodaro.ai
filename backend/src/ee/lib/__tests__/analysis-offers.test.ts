@@ -5,7 +5,8 @@ vi.mock("node:crypto", () => ({ createHash: () => ({ update: () => ({ digest }) 
 vi.mock("../../../lib/supabase.js", () => ({ supabase: {
   rpc, from: () => ({ select() { return this }, eq() { return this }, is() { return this }, maybeSingle: lookup }),
 } }))
-import { analysisOffers, claimAnalysisOffer, checkPromptGrant, promptGrant, promptSource, isSmartCharge } from "../analysis-offers.js"
+import { selectionCredits, writerQuote } from "../../billing/video-prompt-price.js"
+import { promptCharge, analysisOffers, claimAnalysisOffer, checkPromptGrant, promptGrant, promptSource, isSmartCharge } from "../analysis-offers.js"
 
 const source = "77bb34e7-852e-4d7e-b228-29848361314e"
 const route = "/v1/llm/structured/jobs"
@@ -62,4 +63,43 @@ it("never falls through to metered or paid pricing on a failed prompt lookup", a
   const req = request()
   expect(await checkPromptGrant(req, route, "user")).toBe(false)
   expect(promptGrant(req)).toEqual({ source, free: false })
+})
+
+
+function pricedRequest(seconds: number, quote?: number) {
+  const req = request()
+  const input = JSON.stringify({ analysisId: source, totalMs: Math.round(seconds * 1000), durationSec: seconds,
+    targetSeconds: 45, maxSeconds: 15, selection: { startSec: 0, endSec: seconds },
+    shots: [{ startSec: 0, endSec: seconds, source: { keepFromSec: 0, keepToSec: seconds } }] })
+  Object.assign(req.body as object, { input, promptQuoteCredits: quote })
+  return req
+}
+
+it.each([[25, 70], [52.112, 126], [15, 50], [600, 1220]])("prices %s seconds once independently of the target and clips", async (seconds, cost) => {
+  const req = pricedRequest(seconds, cost)
+  rpc.mockResolvedValue({ data: { freePrompt: false } })
+  await checkPromptGrant(req, route, "user")
+  expect(promptCharge(req, route)).toBe(cost)
+  expect(writerQuote("video-prompt:" + Math.ceil(seconds) + "s")).toBe(cost)
+})
+
+it("adds disconnected intervals before rounding and refuses a forged shorter timeline", () => {
+  const data = { totalMs: 2400, durationSec: 2.4, selection: { ranges: [[0, 1.2], [3, 4.2]] },
+    shots: [{ startSec: 0, endSec: 1.2, source: { keepFromSec: 0, keepToSec: 1.2 } },
+      { startSec: 1.2, endSec: 2.4, source: { keepFromSec: 3, keepToSec: 4.2 } }] }
+  expect(selectionCredits(JSON.stringify(data))).toBe(26)
+  expect(selectionCredits(JSON.stringify({ ...data, durationSec: 1, totalMs: 1000 }))).toBeUndefined()
+  expect(selectionCredits(JSON.stringify({ ...data, selection: { startSec: 0, endSec: 3 } }))).toBeUndefined()
+  expect(writerQuote("video-prompt:601s")).toBeUndefined()
+  expect(writerQuote("video-prompt:0s")).toBeUndefined()
+})
+
+it.each([0, 40, undefined])("blocks a stale paid quote %s without blocking the free claim", async quote => {
+  for (const freePrompt of [true, false]) {
+    const req = pricedRequest(25, quote)
+    rpc.mockResolvedValue({ data: { freePrompt } })
+    expect(await checkPromptGrant(req, route, "user")).toBe(freePrompt)
+    expect(promptCharge(req, route)).toBe(freePrompt ? 70 : null)
+    expect(promptCharge(req, "/v1/llm/structured")).toBeUndefined()
+  }
 })
