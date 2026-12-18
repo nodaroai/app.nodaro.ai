@@ -3,7 +3,7 @@
 // is true. This keeps community/business builds free of any credit-system code
 // at runtime.
 
-import { checkPromptGrant, promptGrant } from "./analysis-offers.js"
+import { checkPromptGrant, promptCharge, promptGrant } from "./analysis-offers.js"
 import { admitRoutedVideo } from "../billing/video-route-admission.js"
 import { admitPlatformRoute, platformRouteMayAsk } from "../billing/video-route-platform.js"
 import { admitPlatformImageRoute, admitRoutedImage, imageRouteAdmissionMayAsk, platformImageRouteMayAsk } from "../billing/image-route-admission.js"
@@ -521,9 +521,12 @@ export function creditGuardImpl(
         if (routed) preflightCredits = routed.price + (routed.withAddons ? await routedAddonCredits(req, modelIdentifier) : 0)
       }
       const freePrompt = !opts?.checkOnly && !batchIds && await checkPromptGrant(req, routeName, userId)
-      // Verified Video Analysis prompts reserve the displayed premium tier
-      // once per request, regardless of the number of clips it returns.
-      if (promptGrant(req)) preflightCredits = computedCreditOverride = undefined
+      const charge = promptCharge(req, routeName)
+      if (charge === null) {
+        reply.status(409).send({ error: { code: "prompt_quote_changed", message: "Refresh Video Analysis to see the current prompt price." } })
+        return
+      }
+      if (charge !== undefined) preflightCredits = computedCreditOverride = charge
       const checkModel = (identifier: string) => CreditsService.checkCreditsWithProfile(
         userId,
         checkedProfile,

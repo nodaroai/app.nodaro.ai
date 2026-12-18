@@ -1,3 +1,4 @@
+import { writerQuote } from "../billing/video-prompt-price.js"
 import { routedSettleCandidate } from "../../lib/video-route-policy.js"
 import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
 import { getAppSettings } from "../../lib/app-settings.js"
@@ -406,7 +407,9 @@ export async function creditsRoutes(app: FastifyInstance) {
     if (refusePayerBalanceToProgrammaticCaller(req, reply)) return reply
 
     try {
-      const result = await CreditsService.checkCredits(userId, model)
+      const quote = writerQuote(model)
+      const result = quote === undefined ? await CreditsService.checkCredits(userId, model)
+        : await CreditsService.checkCredits(userId, "llm-structured:premium", undefined, quote)
       const creditCost = await CreditsService.getModelCreditCost(model)
 
       return {
