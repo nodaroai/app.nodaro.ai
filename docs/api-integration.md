@@ -5409,7 +5409,11 @@ so a page can ask for its whole price list at once (every length, size and
 sound setting of every model it offers) and price each change from memory;
 more than 5000 is a `400 validation_error`. An identifier with no price lands
 in `missing` and never fails the call. `GET /v1/credits/model-cost?model=<id>`
-answers one identifier. The SDK's `client.credits.modelCosts(ids)` sends up to
+answers one identifier. If a video option is unavailable on the selected route,
+the batch lists it in `missing`, the single lookup returns
+`route_cannot_take_request` (422 for an unsupported option or 503 for an
+unavailable route), and the REST and MCP model catalogs omit that price row.
+The SDK's `client.credits.modelCosts(ids)` sends up to
 5000 ([SDK reference](./sdk-reference.md)).
 
 **`UsageSummary`** (`GET /v1/credits/usage-summary`): `{ period: { from, to,

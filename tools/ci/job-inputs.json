@@ -385,6 +385,7 @@
         "backend/src/ee/billing/upload-clip-lengths.ts",
         "backend/src/ee/billing/use-case-fees.ts",
         "backend/src/ee/billing/video-pro-segment-reserve.ts",
+        "backend/src/ee/billing/video-prompt-price.ts",
         "backend/src/ee/billing/video-route-admin-model.ts",
         "backend/src/ee/billing/video-route-admission.ts",
         "backend/src/ee/billing/video-route-alerts.ts",

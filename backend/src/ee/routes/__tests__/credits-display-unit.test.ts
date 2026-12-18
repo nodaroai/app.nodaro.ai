@@ -44,11 +44,20 @@ vi.mock("@/lib/config.js", async (importOriginal) => {
 })
 
 const FIXED_ID = "nano-banana"
+const REFUSED = "seedance-2-0-extend:8s:720p"
 vi.mock("@/ee/billing/credits.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../billing/credits.js")>()
   return {
     ...actual,
-    getChargedPriceTable: async () => actual.chargedPriceTableFrom(new Map([[FIXED_ID, 40]]), { cost_markup_percent: 10 } as never),
+    getChargedPriceTable: async () => {
+      const table = actual.chargedPriceTableFrom(new Map([[FIXED_ID, 40]]), { cost_markup_percent: 10 } as never)
+      return {
+        ...table,
+        routes: (id: string) => id === REFUSED,
+        refuses: (id: string) => id === REFUSED,
+        base: (id: string) => id === REFUSED ? undefined : table.base(id),
+      }
+    },
   }
 })
 vi.mock("@/ee/services/credits.js", () => ({
@@ -159,6 +168,14 @@ function getCredits(userId: string) {
 }
 const batch = (models: string[]) => app.inject({ method: "POST", url: "/v1/credits/model-costs", payload: { models } })
 const single = (model: string) => app.inject({ method: "GET", url: `/v1/credits/model-cost?model=${encodeURIComponent(model)}` })
+
+it("does not expose a database price for an option the route refuses", async () => {
+  expect((await batch([REFUSED])).json().missing).toContain(REFUSED)
+  const res = await single(REFUSED)
+  expect(res.statusCode).toBe(422)
+  expect(res.json().error.code).toBe("route_cannot_take_request")
+  expect(h.getModelCreditCost).not.toHaveBeenCalled()
+})
 
 describe("with no display unit configured, nothing changes", () => {
   it("GET /v1/user/credits carries no display key", async () => {
