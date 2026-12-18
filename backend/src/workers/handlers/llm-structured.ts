@@ -199,11 +199,14 @@ export const handleLlmStructured: HandlerFn = async function handleLlmStructured
 
     // The draft as it is sent — what the spend's attempts are recorded against.
     const evidence = p.origin === "video-analysis" ? await promptEvidence(p, ctx.jobUserId) : undefined
-    const draft = evidence ? { ...p, system: evidence.system } : p
+    // Only the authenticated, contract-checked writer gets this effort.
+    // Keep the public model, offer, and the router's existing fallback.
+    const draft = evidence ? { ...p, system: evidence.system, reasoningEffort: "high" as const } : p
     const content = evidence?.content ?? input
     const draftRequest: LlmRequest = {
       modelId: prepared.model.id,
       system: draft.system,
+      reasoningEffort: draft.reasoningEffort,
       messages: [{ role: "user", content }],
       // Record the actual provider contract even when the job returns assembled prose.
       jsonSchema: { name: p.schemaName ?? "structured_output", schema: evidence?.beatSchema

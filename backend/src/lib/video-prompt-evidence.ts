@@ -134,6 +134,11 @@ At the first visible appearance in EACH independent clip, including a miniature 
 Read the grid in row order at the listed edit seconds. Before writing, trace each physical beat from the first retained pose through contact, handoff, release and follow-through to the last visible pose. Use these times inside each clip. State the visible prop state and any observed grip and hand, repeating persistent constraints at each independent generation. Track just one instance of each unique item: lowering glasses moves the same pair from the eyes, never a second pair on clothing. Prefer visible evidence for physical facts. Do not invent actions between samples or copy a watermark. The entire-shot visual is context only for trims.
 Separate subject travel from optical growth. Follow the feet against fixed landmarks. Give the initial screen side, path across the surface, orientation, stops and weight shifts before camera motion. Do not infer walking toward camera just from increasing scale. Distinguish the support of a carried item from its resting position and swing. Trace any visible strap to its attachment. Do not invent a grip from a nearby hand.
 During an approach keep actor motion visible independently of magnification. For observed walking, describe a visible step sequence against the supporting surface (plant, transfer weight, opposite stride, carried item responding) while the camera advances. Time the onset, continuation and stop to the observed beats. For balancing, show the weight corrections without turning them into a dance. A moving camera alone cannot animate a frozen pose. Never add motion to a deliberate hold.
+Use viewer-left and viewer-right consistently. For each moving prop establish the initial holder, visible state, moment of contact and final holder. Verify the last visible pose against the last picture. Keep a continuous take continuous through changes of cast or action.
+Write direction in English unless the user requests another language. sourceAudioLanguage describes the recording only. Preserve dialogue, sung words and visible titles in their own languages. Keep the speaker, delivery and exact order of speech and reactions. Give action times from the start of each generated clip, never restarting at each shot. Use only the time precision supported by the images.
+Before drafting, check each shot against its earliest and latest visible pose and the intermediate evidence. Use these observations only to write the final prompt. Keep descriptions concise and avoid repeating the same movement.`
+
+const approachDirection = `
 For each approach trace the landing patch back to its position in the wider view. State the initial screen side relative to its owner, the observed drift and the exact material that fills frame. A centered landing alone does not imply a centered approach. When a coarse direction conflicts with visible landmarks, follow the landmarks. Preserve genuinely axial moves. Name one landing surface and its side relative to an identifiable landmark. Exclude adjacent skin, openings and other surfaces that leave frame from the destination.
 A trackedReveal follows the center of a late sample backwards. Its earlier xPercent and yPercent are measured from the left and top of the image. Use them to locate the material at earlierEditSec. This takes precedence over conflicting drift guesses for that interval. When staysNearHorizontalCenter is true, the patch remains near the horizontal center during the measured interval. Preserve its actual vertical path and the preceding camera move. Do not repeat conflicting left or right drift from the analysis. Separate the part of the body from its screen position. A side detail can already be near the optical axis. Never translate actor travel into camera drift. Keep the source horizon orientation through the approach. Preserve visible intentional camera roll. Neither the zoom nor the rotation of a local texture implies a camera roll. Translate evidence into natural direction, omitting measurement data.
 For each revealFrames sequence use the numbered grid cells (1-based) as timing anchors, including the first available view after the boundary. In the finished prompt give explicit clip-local times for the ongoing physical action, the last observed pre-reveal pose and scale, and the first visible appearance of the next detail. Keep its actual size at each checkpoint. Without evidence on both sides never claim an exact onset. Let the current action occupy its observed time while the zoom proceeds. Do not show the next figure before the last frame that lacks it or advance a close-up into time still occupied by a wider view. The beat boundary is approximate: use visible frames for reveal timing without changing clip durations. If onset is between samples, bracket it using those times without inventing exact contact. If already present at entry, continue from that pose. Never refer to grid cells in the prompt or describe the reveal twice.
@@ -188,7 +193,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     if (keepToSec - keepFromSec < .8 || next.keepFromSec !== keepToSec) return []
     return [{ i, from: Math.max(keepFromSec, keepToSec - 1.6), until: Math.min(next.keepToSec, keepToSec + .43) }]
   })
-  const grid = await frameGrid(data.input_data.videoUrl, sampleBeats(shots, approaches), candidateJoins(shots), probes)
+  const grid = await frameGrid(data.input_data.videoUrl, sampleBeats(shots, approaches), candidateJoins(shots), probes, target?.time)
   // Select evidence on the source edit, then convert all displayed times
   // exactly once. Retime neither the source trim nor the decoder seeks.
   const editTime = target?.time ?? ((t: number) => t)
@@ -227,6 +232,10 @@ export async function promptEvidence(body: { input: string; system: string; maxR
       if (evidence.visual) evidence.visual = cameraOnly(evidence.visual)
     }
   }
+  if (typeof selection.language === "string") {
+    selection.sourceAudioLanguage = selection.language
+    delete selection.language
+  }
   const brief = withLook(edit(grid.continuous ?? []), result.look)
   const writer = beatWriter(JSON.parse(brief), scenes, result.slots)
   const evidence = JSON.stringify({ editSeconds, characters: characterIndex(result, scenes), shots: observations,
@@ -237,7 +246,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
   return {
-    system: system + direction + referenceDirection(selection.references) + (writer ? beatDirection : ""),
+    system: system + direction + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (writer ? beatDirection : ""),
     ratio, target, content, beatSchema: writer?.schema,
   }
 }

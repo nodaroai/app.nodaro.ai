@@ -222,6 +222,7 @@ describe("handleLlmStructured", () => {
     try {
       mocks.runStructuredCompletion.mockImplementationOnce(async (request, checked) => {
         expect(request.maxRetries).toBe(2)
+        expect(request.reasoningEffort).toBe("high")
         expect(checked.model).toBe(prepared.model)
         const output = checked.schema.parse({ clips: [{ endMs: 4000, intro: "A farewell.", beats: [{
           shot: 1, opening: "", names: ["The skater"], direction: "Snow flurries.",
@@ -242,6 +243,7 @@ describe("handleLlmStructured", () => {
   })
   it("story run: drafts the input verbatim, completes with output + usage, commits", async () => {
     await handleLlmStructured(job(base), ctx)
+    expect(mocks.runStructuredCompletion.mock.calls[0][0].reasoningEffort).toBeUndefined()
     expect(mocks.runStructuredCompletion).toHaveBeenCalledWith(expect.objectContaining({ system: "SYS" }), prepared, "Draft this.")
     expect(mocks.jobUpdate).toHaveBeenCalledWith({ output_data: { stage: "drafting" } })
     // The lane and the cost ride the sync route's admin-only columns, never output_data.
