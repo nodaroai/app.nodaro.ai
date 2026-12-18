@@ -1,4 +1,5 @@
 import { beatDirection, beatWriter, sungWords } from "./video-prompt-beats.js"
+import { shortEditDirection, shortEditSchema } from "./video-prompt-short-edit.js"
 import { referenceDirection } from "./video-prompt-references.js"
 import { targetTimeline } from "./video-prompt-duration.js"
 import { candidateJoins, withJoins, joinDirection } from "./video-prompt-joins.js"
@@ -195,7 +196,12 @@ export async function promptEvidence(body: { input: string; system: string; maxR
   const system = body.system.replace("State the duration and aspect ratio.", "") + timingDirection + sceneDirection + joinDirection + (target?.direction ?? "")
   const ratio: string = selection.aspectRatio
   // Anonymized requests must never reintroduce source material.
-  if (selection.technique !== false) return { system, ratio, target, content: withLook(edit([])) }
+  if (selection.technique !== false) {
+    const content = withLook(edit([]))
+    return target?.shorten
+      ? { system: system + shortEditDirection, ratio, target, content, beatSchema: shortEditSchema(JSON.parse(content)) }
+      : { system, ratio, target, content }
+  }
   const { data, error } = await supabase.from("jobs").select("input_data,output_data")
     .eq("id", id).eq("user_id", userId).is(TRASHED_JOB_COLUMN, null).eq("status", "completed")
     .eq("input_data->>type", "video-analysis").eq("input_data->>llmModel", "smart").maybeSingle()
@@ -261,7 +267,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     delete selection.language
   }
   const brief = withLook(edit(grid.continuous ?? []), result.look)
-  const writer = beatWriter(JSON.parse(brief), scenes, result.slots)
+  const writer = target?.shorten ? undefined : beatWriter(JSON.parse(brief), scenes, result.slots)
   const evidence = JSON.stringify({ editSeconds, characters: characterIndex(result, scenes), shots: observations,
     recordedBeats: writer?.recordedBeats })
   const content: LlmContentBlock[] = [
@@ -270,7 +276,7 @@ export async function promptEvidence(body: { input: string; system: string; maxR
     { type: "image_base64", mediaType: "image/jpeg", data: grid.jpeg },
   ]
   return {
-    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (writer ? beatDirection : ""),
-    ratio, target, content, beatSchema: writer?.schema,
+    system: system + direction + (observations.some(s => s?.voices) ? voiceDirection : "") + (approaches.size ? approachDirection : "") + referenceDirection(selection.references) + (target?.shorten ? shortEditDirection : writer ? beatDirection : ""),
+    ratio, target, content, beatSchema: target?.shorten ? shortEditSchema(JSON.parse(brief)) : writer?.schema,
   }
 }

@@ -313,3 +313,34 @@ it("keeps recorded language distinct from direction and limits zoom rules to act
   expect(result?.system).not.toContain("SAME moving patch")
   expect(result?.system).toContain("viewer-left")
 })
+
+it("re-edits selected ranges without restoring omitted dialogue or rescaling observations", async () => {
+  const shots = [shot(0, 20), { ...shot(25, 45, 20), audio: ["Omit these words"] }, shot(60, 80, 40)]
+  const input = JSON.stringify({ technique: true, instructions: "Use a blue coat", durationSec: 60,
+    totalMs: 60000, targetSeconds: 15, maxSeconds: 10, shots })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(JSON.parse(result!.content as string)).toMatchObject({
+    totalMs: 15000, sourceTotalMs: 60000, instructions: "Use a blue coat", shots,
+  })
+  expect(result?.system).toContain("Smart shorten")
+  const parse = result!.beatSchema!
+  const clip = (shot: number, endMs: number, direction = "He stops.") =>
+    ({ endMs, intro: "A blue coat.", beats: [{ shot, endMs, direction }] })
+  const a = clip(1, 7000, 'She whispers "Wait."')
+  const b = clip(3, 15000)
+  expect(parse.parse({ clips: [a, b] })).toEqual({ clips: [
+    { endMs: 7000, prompt: 'A blue coat.\n\nShe whispers "Wait."' },
+    { endMs: 15000, prompt: "A blue coat.\n\nHe stops." },
+  ] })
+  for (const clips of [[a], [b], [a, clip(4, 15000)], [clip(2, 7000), clip(1, 15000)],
+    [a, { ...b, beats: [] }], [a, { ...b, beats: a.beats }], [a, clip(3, 15000, " ")]]) {
+    expect(parse.safeParse({ clips }).success).toBe(false)
+  }
+  const split = { ...b, beats: [...clip(1, 9500).beats, ...b.beats] }
+  expect(parse.parse({ clips: [a, split] }).clips[1]?.prompt).toContain("2.5s–8s")
+})
+
+it("keeps the source clock on a tracked reveal during smart shortening", async () => {
+  const { observation } = await revealRequest([.4, .8, 1.2, 3.9], 1.4, true, 2)
+  expect(observation.enter.trackedReveal).toMatchObject({ earlierEditSec: .4, sampleEditSec: 1.2 })
+})
