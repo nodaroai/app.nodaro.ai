@@ -16,6 +16,8 @@
 import { hasCredits } from "../config.js"
 
 export interface ChargedPrices {
+  /** True when this deployment explicitly refuses the listed combination. */
+  refuses?(identifier: string): boolean
   /**
    * The credits charged for `units` of `identifier` (1 by default; a rate row
    * such as a per-second price takes the seconds), or undefined when the
@@ -62,6 +64,7 @@ export async function loadChargedPrices(): Promise<ChargedPrices> {
   // The live table, so no snapshot: every rate is priced from its row.
   const { rateOf } = docsPricing(table, chargedCredits, {})
   return {
+    refuses: (identifier) => table.refuses?.(identifier) ?? false,
     credits: (identifier, units) => chargedCredits(table, identifier, units),
     rate: rateOf,
     llmQuote: (identifier) => {
