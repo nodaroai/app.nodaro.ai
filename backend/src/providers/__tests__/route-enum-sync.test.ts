@@ -83,6 +83,8 @@ const DIRECT_API_EXEMPTIONS = new Set<string>([
   // handler to `bytedance/seedance-2-5-draft` (providers/kie/seedance-draft.ts),
   // keyed by the DRAFT's task id — there is no URL to route.
   "seedance-2-5-hd",
+  // HD rendering uses the source draft task through the video-upscale handler.
+  "kling-4-5-preview-hd",
   // Topaz Rhea: dispatched directly by the video-upscale handler to fal
   // (providers/fal/topaz-rhea.ts), not via providerRegistry.
   "topaz-rhea",

@@ -30,7 +30,7 @@ export const lipSyncBody = z.object({
   imageUrl: safeUrlSchema.optional(),     // Portrait/face image (required for the KIE avatars)
   videoUrl: safeUrlSchema.optional(),     // Video input (required for LatentSync and the dubbing models)
   audioUrl: safeUrlSchema,                // Audio to sync
-  prompt: z.string().max(500).optional(),
+  prompt: z.string().max(4000).optional(),
   userPrompt: z.string().max(8000).optional(),
   provider: z.enum(LIP_SYNC_PROVIDERS).optional(),
   // 1080p / 4k only valid for the seedance-2 family; infinitalk caps at 720p.
@@ -73,6 +73,8 @@ export const lipSyncBody = z.object({
   alignAudioReverse: z.boolean().optional(),
   templStartSeconds: z.number().min(0).max(86400).optional(),
   userId: z.string().uuid().optional(),
+}).refine(({ provider, prompt }) => !prompt || (provider === "longcat-avatar-1-6" ? Array.from(prompt).length <= 2000 : prompt.length <= 500), {
+  path: ["prompt"], message: "Prompt limit is 2000 characters for LongCat Avatar and 500 for other Lip Sync models.",
 })
 
 /** A measured audio-to-video run (`measureDrivingAudio`'s answer when it prices the run). */
@@ -95,7 +97,7 @@ export function resolveLipSyncIdentifier(body: Record<string, unknown> | undefin
   // A model charged per second of its audio at a rate (OmniHuman 2.0): its
   // one-second row, which `computeCredits` multiplies by the seconds the
   // guard's measuring step measured. Before the bucket branch below, which would bucket it.
-  const rate = lipSyncAudioRateOf(provider)
+  const rate = lipSyncAudioRateOf(provider, body?.resolution)
   if (rate) return rate.rateId
   if (provider === "infinitalk") {
     return `infinitalk:${(body?.resolution as string) ?? "720p"}`
@@ -238,7 +240,7 @@ export async function lipSyncInputPreHandler(req: FastifyRequest, reply: Fastify
   const body = (req.body ?? {}) as Record<string, unknown>
   const model = (body.provider ?? LIP_SYNC_DEFAULT_PROVIDER) as string
   if (isDrivingAudioLipSyncProvider(model)) return drivingAudioLipSyncStep(req, reply, model, body)
-  const pricing = lipSyncAudioPricingOf(model)
+  const pricing = lipSyncAudioPricingOf(model, body.resolution)
   if (!pricing) return
   const parsed = lipSyncBody.safeParse(body)
   if (!parsed.success) {
@@ -255,6 +257,10 @@ export async function lipSyncInputPreHandler(req: FastifyRequest, reply: Fastify
   if (floor) return void reply.status(floor.statusCode).send(floor.body)
   const checked = await checkLipSyncInputs({
     provider: body.provider ?? LIP_SYNC_DEFAULT_PROVIDER,
+    resolution: body.resolution,
+    seed: body.seed,
+    videoUrl: body.videoUrl,
+    prompt: body.prompt,
     audioUrl: body.audioUrl,
     imageUrl: body.imageUrl,
     userId: req.userId,
@@ -340,7 +346,7 @@ async function lipSyncPricingStep(req: FastifyRequest, reply: FastifyReply): Pro
  */
 export async function lipSyncComputeCredits(body: unknown, req: FastifyRequest): Promise<number | undefined> {
   const b = body as Record<string, unknown> | undefined
-  const rate = lipSyncAudioRateOf(b?.provider ?? LIP_SYNC_DEFAULT_PROVIDER)
+  const rate = lipSyncAudioRateOf(b?.provider ?? LIP_SYNC_DEFAULT_PROVIDER, b?.resolution)
   if (!rate) return undefined
   const billed = lipSyncMeasureOf(req)?.billedSeconds
   if (billed === undefined) throw new Error("lip-sync: a per-second-rate run reached the credit guard without its measured audio")

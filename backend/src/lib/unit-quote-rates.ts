@@ -16,7 +16,7 @@
  * per-minute rows (whole started minutes only, at most the longest span a dub
  * may cover — `<row>:2.5u` is not a count a dub is charged at), Speaker
  * Frames' per-block row (whole started blocks of 1,000 sampled frames), each
- * per-second lip-sync rate (`LIP_SYNC_AUDIO_RATES`: whole seconds, from the
+ * per-second lip-sync rate (`LIP_SYNC_AUDIO_RATES`: seconds or hundredths, from the
  * model's minimum to its maximum — OmniHuman 2.0's 4 to 300), the Nodaro
  * Video Upscale tiers' four-second rows (a quarter-unit per billed second),
  * the Topaz Rhea targets' one-second rows (the exact length, in 1/64 s steps),
@@ -92,6 +92,7 @@ export interface UnitQuoteRule {
   readonly minUnits?: number
   /** Whether a run is charged whole units only (started minutes of a dub), so a fractional count is no run's. */
   readonly wholeUnits: boolean
+  readonly centiseconds?: boolean
 }
 
 const ANY_UNITS: UnitQuoteRule = { maxUnits: UNIT_QUOTE_MAX_UNITS, wholeUnits: false }
@@ -194,10 +195,10 @@ export const UNIT_QUOTE_RATES: ReadonlyMap<string, UnitQuoteRule> = new Map([
   // Voice Changer: whole started ten-second units of the audio it revoices,
   // one to the 5-minute cap's 30.
   [VOICE_CHANGER_RATE_ID, { minUnits: 1, maxUnits: VOICE_CHANGER_MAX_UNITS, wholeUnits: true }] as const,
-  // A per-second lip-sync rate: the whole seconds a run of it can be billed.
-  ...Object.values(LIP_SYNC_AUDIO_RATES).map(
-    (rate) => [rate.rateId, { maxUnits: rate.maxSeconds, minUnits: rate.minSeconds, wholeUnits: true }] as const,
-  ),
+  // A per-second lip-sync rate: the seconds and precision each model accepts.
+  ...Object.values(LIP_SYNC_AUDIO_RATES).flatMap(rate =>
+    [rate.rateId, ...(rate.lowResolutionRateId ? [rate.lowResolutionRateId] : [])].map(id =>
+      [id, { maxUnits: rate.maxSeconds, minUnits: rate.minSeconds, wholeUnits: !rate.centiseconds, centiseconds: rate.centiseconds }] as const)),
 ])
 
 /** The rates a whole-run quote may name. */
@@ -213,6 +214,7 @@ export function parseRateQuoteCreditId(id: string): UnitQuoteCreditIdParts | und
   const parts = parseUnitQuoteCreditId(id)
   const rule = parts && UNIT_QUOTE_RATES.get(parts.rateId)
   if (!parts || !rule || parts.units > rule.maxUnits || parts.units < (rule.minUnits ?? 0) || (rule.wholeUnits && !Number.isInteger(parts.units))) return undefined
+  if (rule.centiseconds && Math.round(parts.units * 100) / 100 !== parts.units) return undefined
   return parts
 }
 

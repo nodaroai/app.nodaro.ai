@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent run dialog check: the page that hosts the panel</title>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; background: #eee; height: 3000px; }
+      #host-input { position: absolute; left: 10px; top: 10px; width: 300px; }
+      #panel { position: absolute; left: 400px; top: 40px; border: 0; }
+    </style>
+  </head>
+  <body>
+    <!-- The page around the panel, on another origin than the panel (127.0.0.1 here, localhost there): its own field, and a body taller than the window so a wheel could scroll it. -->
+    <input id="host-input" />
+    <iframe id="panel" title="panel"></iframe>
+    <script>
+      const query = new URLSearchParams(location.search)
+      const frame = document.getElementById("panel")
+      frame.style.width = (query.get("w") || "380") + "px"
+      frame.style.height = (query.get("h") || "640") + "px"
+      const panel = new URL("panel.html", location.href)
+      panel.hostname = location.hostname === "localhost" ? "127.0.0.1" : "localhost"
+      if (query.get("lang")) panel.searchParams.set("lang", query.get("lang"))
+      frame.src = panel.href
+    </script>
+  </body>
+</html>

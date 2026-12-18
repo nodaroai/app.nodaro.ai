@@ -122,10 +122,11 @@ export const KIE_VIDEO_SEND: KieSendCheck = {
   check: {
     texts: [
       "prompt", "negative_prompt", "multi_prompt[].prompt",
+      "image_references[].ref_name", "video_references[].ref_name", "audio_references[].ref_name",
       "elements[].description", "elements[].name", "kling_elements[].description", "kling_elements[].name",
     ],
     // A subject's or an element's name: read, never replaced (the prompt mentions it, KIE holds it to a pattern).
-    fixedTexts: ["elements[].name", "kling_elements[].name"],
+    fixedTexts: ["elements[].name", "kling_elements[].name", "image_references[].ref_name", "video_references[].ref_name", "audio_references[].ref_name"],
     // A subject's or an element's description is cut to its own limit. A shot's prompt has no limit of
     // its own declared anywhere in the repo: it is held to its model's prompt limit, as the prompt is.
     maxChars: { "elements[].description": KLING_4_SUBJECT_DESCRIPTION_MAX, "kling_elements[].description": KLING3_ELEMENT_DESCRIPTION_MAX },
@@ -133,10 +134,12 @@ export const KIE_VIDEO_SEND: KieSendCheck = {
       "image", "image_url", "image_urls", "input_urls", "image_input",
       "first_frame_url", "last_frame_url", "end_frame", "end_image_url", "tail_image_url", "loop_url",
       "reference_image", "reference_image_url", "reference_image_urls",
+      "image_references[].image_url",
       "keyframe_urls", "keyframes[].url",
       "elements[].image_urls", "kling_elements[].element_input_urls",
     ],
     videos: [
+      "video_references[].video_url",
       "video_url", "video_urls", "reference_video_urls", "video_list", "video_list[].url",
       "elements[].video_url", "kling_elements[].element_input_video_urls",
     ],

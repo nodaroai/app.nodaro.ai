@@ -60,11 +60,12 @@ vi.mock("@/lib/video-result-store.js", async (importOriginal) => ({
 }))
 vi.mock("@/lib/nodaro-connect.js", () => ({ isNodaroConnected: mocks.mockIsNodaroConnected }))
 vi.mock("@/providers/nodaro/run-on-cloud.js", () => ({ runJobOnCloud: mocks.mockRunJobOnCloud }))
-const market = vi.hoisted(() => ({ coverById: vi.fn() }))
+const market = vi.hoisted(() => ({ coverById: vi.fn(), midi: vi.fn() }))
 vi.mock("@/providers/kie/suno-market.js", async (importOriginal) => ({
   // The real refusal class and the rest; the by-id cover, the two add-track runs and the mashup are stubbed.
   ...(await importOriginal<typeof import("@/providers/kie/suno-market.js")>()),
   sunoCoverById: market.coverById,
+  sunoMidi: market.midi,
   sunoAddInstrumental: mocks.mockSunoAddInstrumental,
   sunoAddVocals: mocks.mockSunoAddVocals,
   sunoMashup: mocks.mockSunoMashup,
@@ -166,6 +167,21 @@ beforeEach(() => {
 
 describe("suno-generate handler", () => {
   const handler = sunoHandlers["suno-generate"]
+
+  it.each([
+    ["V6_1", false, 0.06], ["V6_1_WILD", false, 0.06], ["V6_1", true, 0.12],
+  ] as const)("records one request cost for %s with Max %s", async (model, maxMode, cost) => {
+    await handler(makeJob("suno-generate", { prompt: "ocean", model, maxMode, customMode: true }) as never, makeCtx())
+    expect(mocks.mockMarkJobCompleted).toHaveBeenCalledWith("job-1", expect.objectContaining({ provider: "kie", provider_cost: cost }))
+  })
+
+  it.each(["V6_1", "V6_1_WILD", "V6_WILD"])("records both MIDI takes as one request for %s", async model => {
+    market.midi.mockResolvedValueOnce(SUNO_RESULT)
+    const job = makeJob("suno-generate", { prompt: "ocean", model, midiUrl: "https://cdn.example.com/song.mid", instrumental: true })
+    await handler(job as never, makeCtx())
+    expect(market.midi).toHaveBeenCalledTimes(1)
+    expect(mocks.mockMarkJobCompleted).toHaveBeenCalledWith("job-1", expect.objectContaining({ provider: "kie", provider_cost: 0.06 }))
+  })
 
   it("happy path: generates, uploads first track, saves metadata", async () => {
     const job = makeJob("suno-generate", { prompt: "epic rock song" })

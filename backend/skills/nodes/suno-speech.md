@@ -1,7 +1,7 @@
 ---
 node_type: suno-speech
-generated_at: 2026-11-30T19:42:27.398Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:47:28.338Z
+generated_from: efaa10fb15
 ---
 
 # Suno Speech
@@ -19,6 +19,7 @@ generated_from: 9dca9b9df6
 
 **Optional data fields:**
 - `mode?: SunoSpeechMode`
+- `model?: SunoActiveModel`
 - `prompt?: string`
 - `script?: string`
 - `tone?: string`
@@ -55,6 +56,7 @@ generated_from: 9dca9b9df6
 **MCP tool:** `suno_speech`
 
 **Input parameters:**
+- `model`
 - `mode`
 - `prompt`
 - `script`

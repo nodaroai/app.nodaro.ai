@@ -157,7 +157,7 @@ async function routeBase(nodeType: string, rateId: string, units: number): Promi
     case "lip-sync":
       // routes/lip-sync.ts computeCredits and the workflow run's computeLipSyncRateCreditOverride:
       // the model's per-second row × the billed seconds of the measured audio.
-      return lipSyncRateBaseCredits(lipSyncAudioRateOf("omnihuman-2-0")!, units)
+      return lipSyncRateBaseCredits(lipSyncAudioRateOf(rateId.split(":")[0], rateId.split(":")[1])!, units)
     case "motion-transfer":
       // routes/motion-transfer.ts computeCredits and the workflow run's computeMotionTransferRateCreditOverride
       // (lib/motion-transfer-input.ts): the model and size's four-second row × the billed seconds of the video ÷ 4.

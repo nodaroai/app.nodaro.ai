@@ -93,6 +93,9 @@ function sent(): { images: string[]; prompt: string } {
     return { images: imageUrls as string[], prompt: prompt as string }
   }
   const input = mocks.mockRunKieTask.mock.calls[0]![1] as Record<string, unknown>
+  if (Array.isArray(input.image_references)) {
+    return { images: input.image_references.map(ref => ref.image_url), prompt: String(input.prompt ?? "") }
+  }
   const images = Object.values(input).find((v) => Array.isArray(v) && (v as unknown[]).includes(FRAME)) as string[] | undefined
   return { images: images ?? [], prompt: String(input.prompt ?? "") }
 }
@@ -115,7 +118,9 @@ describe("frames after references, at the wire", () => {
       expect(images.slice(0, 2), `${provider} refs`).toEqual(REFS)
       const seat = images.indexOf(FRAME) + 1
       expect(seat, `${provider} frame seat`).toBe(3)
-      expect(prompt, `${provider} binding`).toContain(imageBindingFor(videoProviderReferenceSyntax(provider)).frame(seat, "opening"))
+      const binding = imageBindingFor(videoProviderReferenceSyntax(provider)).frame(seat, "opening")
+      // Fusion uses the named wire slot @image3 for the editor's @image_3.
+      expect(prompt, `${provider} binding`).toContain(provider === "pixverse-v7" ? binding.replace("@image_", "@image") : binding)
       expect(MODEL_CATALOG[provider]?.features, provider).toContain("reference-image")
     })
   }

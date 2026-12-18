@@ -42,7 +42,7 @@ const world = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../lib/image-source-probe.js", () => ({
-  probeImageSource: async () => ({ size: { width: 1024, height: 1536 }, sizeBytes: 2_000_000 }),
+  probeImageSource: async () => ({ head: Buffer.from([255, 216, 255]), size: { width: 1024, height: 1536 }, sizeBytes: 2_000_000 }),
 }))
 vi.mock("../../video/ffmpeg-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../video/ffmpeg-utils.js")>()),
@@ -140,6 +140,18 @@ describe.skipIf(!hasFfmpeg)("the hold equals what the encode bills — real file
   beforeEach(() => {
     world.uploads = 0
   })
+
+  it("LongCat counts a single sample past a hundredth and sends the exact measured samples", async () => {
+    const path = join(dir, "fraction.wav")
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:r=44100", "-af", "atrim=end_sample=442765", path)
+    const provider = "longcat-avatar-1-6"
+    const audioUrl = serve(path)
+    const held = await checkLipSyncInputs({ provider, audioUrl, imageUrl: IMAGE })
+    expect(held).toMatchObject({ ok: true, billedSeconds: 10.05 })
+    if (!held?.ok) throw new Error("not held")
+    const sent = await prepareRateLipSyncAudio(audioUrl, LIP_SYNC_AUDIO_RATES[provider]!, LIP_SYNC_INPUT_RULES[provider]!, "LongCat Avatar", held.billedSeconds)
+    expect(sent).toMatchObject({ measuredSamples: 442765, sentSamples: 442765, providerBilledSeconds: 10.05, padded: false, trimmed: false })
+  }, REAL_MEDIA_TIMEOUT_MS)
 
   const honest: Array<[string, () => string, number]> = [
     ["a CBR MP3 (10.04 s)", () => {

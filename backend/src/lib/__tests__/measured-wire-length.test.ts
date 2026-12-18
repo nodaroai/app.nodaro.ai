@@ -261,9 +261,9 @@ describe("the slack: once on each clip a node makes in the run, carried on by th
 
   it("a ceiling that reads no setting is a planned clip too (3D Render Pro, UGC Clip: a quarter second past it, LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)", () => {
     expect(read("p", [{ id: "p", type: "pro-3d-render", data: {} }], [], TENTH)).toBeCloseTo(60 + TENTH, 9)
-    // UGC Clip with nothing registered: the catalog's longest clip (45 s, HappyWan's; a model with a longer one raises it), a quarter second past it.
-    expect(longestCatalogVideoSec()).toBe(45)
-    expect(read("k", [{ id: "k", type: "ugc-clip", data: {} }], [], VO)).toBeCloseTo(45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+    // UGC Clip with nothing registered: the catalog's longest clip (60 s, PixVerse V7's; a model with a longer one raises it), a quarter second past it.
+    expect(longestCatalogVideoSec()).toBe(60)
+    expect(read("k", [{ id: "k", type: "ugc-clip", data: {} }], [], VO)).toBeCloseTo(60 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
   })
 
   it("once per clip made, never again at a step that only carries its input (Lip Sync → Motion Transfer adds two; → Resize → Fade adds one)", () => {
@@ -487,19 +487,19 @@ describe("UGC Clip: planned at the longest clip of the models the deployment ren
   const ugc: N = { id: "k", type: "ugc-clip", data: {} }
   const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
   // A video model whose longest clip is below the catalog's longest — the deployment registers it; never named here.
-  // A model whose longest clip is 30 s registered while the catalog's longest is 45 s (HappyWan's): picked by its length, never named.
+  // A model whose longest clip is 30 s registered while the catalog's longest is 60 s (PixVerse V7's): picked by its length, never named.
   const REGISTERED_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === 30)!
   const SHORT = longestClipOfVideoModels([REGISTERED_ID]).sec!
   const walk = (ugcClipCeilingSec: number | undefined, slack = VO) =>
     measuredWireLengthSec("k", [ugc], [], new Set(["k"]), { plannedClipSlackSec: slack, ugcClipCeilingSec })
 
-  it("the case: a 30 s model registered, a 45 s model in the catalog", () => {
+  it("the case: a 30 s model registered, a 60 s model in the catalog", () => {
     expect(REGISTERED_ID).toBeDefined()
     expect(SHORT).toBe(30)
-    expect(longestCatalogVideoSec()).toBe(45)
+    expect(longestCatalogVideoSec()).toBe(60)
   })
 
-  it("registered: the measured walk plans one clip at that model's longest clip (30 s, not the catalog's 45 s), a quarter second past it on every step", () => {
+  it("registered: the measured walk plans one clip at that model's longest clip (30 s, not the catalog's 60 s), a quarter second past it on every step", () => {
     // No catalog model declares how far its clips run past the length asked: a UGC clip takes the longest
     // overshoot the walk declares, on the container and the video stream alike (decided 2026-12-09).
     expect(walk(SHORT)).toBeCloseTo(30 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
@@ -521,14 +521,14 @@ describe("UGC Clip: planned at the longest clip of the models the deployment ren
     expect(VIDEO_LENGTH_RULES["ugc-clip"]!.run!(ugc, [], { ugcClipCeilingSec: SHORT })).toEqual({ fixedSec: 30, perEpisodeSec: 0 })
   })
 
-  it("nothing registered: the longest clip any catalog video model declares (45 s), a quarter second past it", () => {
-    expect(walk(undefined)).toBeCloseTo(45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
-    expect(plannedVideoLengthSec(ugc, () => undefined, [ugc], [], { ugcClipCeilingSec: undefined })).toBe(45)
-    expect(VIDEO_LENGTH_RULES["ugc-clip"]!.run!(ugc, [], { ugcClipCeilingSec: undefined })).toEqual({ fixedSec: 45, perEpisodeSec: 0 })
+  it("nothing registered: the longest clip any catalog video model declares (60 s), a quarter second past it", () => {
+    expect(walk(undefined)).toBeCloseTo(60 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+    expect(plannedVideoLengthSec(ugc, () => undefined, [ugc], [], { ugcClipCeilingSec: undefined })).toBe(60)
+    expect(VIDEO_LENGTH_RULES["ugc-clip"]!.run!(ugc, [], { ugcClipCeilingSec: undefined })).toEqual({ fixedSec: 60, perEpisodeSec: 0 })
   })
 
   it("a ceiling no clip can be read as nothing registered", () => {
-    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect(walk(bad), String(bad)).toBeCloseTo(45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect(walk(bad), String(bad)).toBeCloseTo(60 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
   })
 
   it("a clip outside the run hands on its take, whatever the ceiling", () => {

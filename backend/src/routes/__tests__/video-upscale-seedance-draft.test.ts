@@ -154,7 +154,7 @@ describe("POST /v1/video-upscale — seedance-2-5-hd", () => {
   it("prices from the source draft and sends the DRAFT's task id, not the body's", async () => {
     const res = await post({ sourceJobId: PLAN.sourceJobId, taskId: "something-else" })
     expect(res.statusCode).toBe(200)
-    expect(resolver.calls[0]).toEqual({ userId: "user-a", taskId: "something-else", sourceJobId: PLAN.sourceJobId, allowChildSource: false })
+    expect(resolver.calls[0]).toEqual({ userId: "user-a", finalizeProvider: "seedance-2-5-hd", taskId: "something-else", sourceJobId: PLAN.sourceJobId, allowChildSource: false })
     expect(guardSeen).toEqual([{ id: "seedance-2-5-hd:4s", computes: false }])
     expect(vi.mocked(reserveCreditsForJob).mock.calls[0]![3]).toBe("seedance-2-5-hd:4s")
     expect(vi.mocked(videoQueue.add)).toHaveBeenCalledWith("video-upscale", expect.objectContaining({

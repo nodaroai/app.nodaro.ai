@@ -1,7 +1,7 @@
 ---
 node_type: suno-extend
-generated_at: 2026-11-30T19:42:24.927Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Extend
@@ -23,6 +23,7 @@ generated_from: 9dca9b9df6
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `maxMode?: boolean`
 - `style?: string`
 - `title?: string`
 - `continueAt?: number`
@@ -50,7 +51,7 @@ generated_from: 9dca9b9df6
   "audioId": "",
   "defaultParamFlag": true,
   "prompt": "",
-  "model": "V6",
+  "model": "V6_1",
   "style": "",
   "title": "",
   "continueAt": 0,
@@ -73,6 +74,7 @@ generated_from: 9dca9b9df6
 - `style`
 - `title`
 - `continue_at`
+- `max_mode`
 - `model`
 - `vocal_gender`
 <!-- AUTO-GEN:END mcp-call -->
@@ -97,7 +99,7 @@ generated_from: 9dca9b9df6
     "audioId": "",
     "defaultParamFlag": true,
     "prompt": "",
-    "model": "V6",
+    "model": "V6_1",
     "style": "",
     "title": "",
     "continueAt": 0,

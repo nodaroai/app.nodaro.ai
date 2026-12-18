@@ -141,21 +141,21 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `prompt` | string |  | At most 8000 characters. |
+| `prompt` | string |  | 8000; PixVerse V7 20000; Kling 4.5 30000. At most 30000 characters. |
 | `image_url` | string (URL) |  |  |
 | `image_asset_id` | string |  |  |
-| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, bytedance-pro-fast, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok-i2v, grok-imagine-video-1.5, hailuo-2.3, hailuo-2.3-pro, hailuo-standard, happyhorse-i2v, happyhorse-ref2v, happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4, kling-4-flash, kling-4-keyframes, kling-master, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, vidu-q4, wan-2.7-i2v, wan-3, wan-3-prime, wan-i2v, wan-turbo. Unknown values silently fall back. Call list_models { kind: "video", mode: "i2v" } for capabilities + recommendations. |
+| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, bytedance-pro-fast, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok-i2v, grok-imagine-video-1.5, hailuo-2.3, hailuo-2.3-pro, hailuo-standard, happyhorse-i2v, happyhorse-ref2v, happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4, kling-4-5-preview, kling-4-flash, kling-4-keyframes, kling-master, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, vidu-q4, wan-2.7-i2v, wan-3, wan-3-prime, wan-i2v, wan-turbo. Unknown values silently fall back. Call list_models { kind: "video", mode: "i2v" } for capabilities + recommendations. |
 | `duration` | number |  | Duration (seconds). Snaps to nearest supported. |
 | `aspect_ratio` | string |  | Aspect ratio. Variations / unsupported fall back. |
 | `resolution` | string |  | Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k. Unknown values fall back to the model's default. |
-| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3-omni, kling-3.0, magi-2, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, vidu-q4, wan-3, wan-3-prime. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
+| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3-omni, kling-3.0, kling-4-5-preview, magi-2, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, vidu-q4, wan-3, wan-3-prime. Kling Preview off: supported routes only, 4–45s, prompt, fixed ratio, Draft or 1080p. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
 | `fps` | number or string |  | Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most. |
-| `draft` | boolean |  | seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd. |
+| `draft` | boolean |  | 480p draft: seedance-2-5 or supported kling-4-5-preview (4–45s, prompt, fixed ratio). Finalize via video_upscale with matching -hd. |
 | `end_frame_url` | string (URL) |  |  |
 | `end_frame_asset_id` | string |  | Nodaro job id or upload asset id whose image is used as the END frame. Use this instead of end_frame_url when you have a Nodaro asset — never construct /jobs/.../output URLs manually, those don't exist. |
-| `reference_image_urls` | string[] or string |  | Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own limit: happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, happyhorse-ref2v 9, veo3_lite 3. Resolved server-side; silently dropped on models with no reference path. Accepts an array; a lone URL or JSON-stringified array is coerced. |
-| `reference_video_urls` | string[] or string |  | Reference videos for style/motion transfer (URLs or Nodaro asset IDs). seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s; HappyWan 2-45s, ≤45s, ≤90s), gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1; dropped on models without video-reference support. Ignored in 'frames' mode. A reference video carries its light, time of day, framing and camera move into the result: attach one only when that look is wanted. Accepts an array; a lone URL or JSON-stringified array is coerced. |
-| `reference_audio_urls` | string[] or string |  | Reference audio for soundtrack-driven motion (URLs or Nodaro asset IDs). seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime up to 5 (each clip 1-15s, ≤15s combined; HappyWan 2-45s, ≤45s); dropped on models without audio-reference support. Ignored in 'frames' mode. Accepts an array; a lone URL or JSON-stringified array is coerced. |
+| `reference_image_urls` | string[] or string |  | Images (URLs or Nodaro asset IDs), model limit: happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, happyhorse-ref2v 9, veo3_lite 3. Resolved server-side; silently dropped on models with no reference path. Array, single URL or JSON array string. |
+| `reference_video_urls` | string[] or string |  | Motion/style videos (URLs or Nodaro asset IDs). seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s; HappyWan 2-45s, ≤45s, ≤90s), gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1; dropped on models without video-reference support. Ignored in 'frames' mode. A reference video carries its light, time of day, framing and camera move into the result: attach one only when that look is wanted. Array, single URL or JSON array string. |
+| `reference_audio_urls` | string[] or string |  | Audio (URLs or Nodaro asset IDs). seedance-2-5 / happywan(-prime) up to 10, pixverse-v7 / seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime up to 5 (each clip 1-15s, ≤15s combined; HappyWan 2-45s, ≤45s); dropped on models without audio-reference support. Ignored in 'frames' mode. Array, single URL or JSON array string. |
 | `loop_trim` | object |  | Smart-loop-cut post-process. When enabled, trims the output to its cleanest loop boundary. quality=lossless for byte-perfect stream-copy at keyframes, precise for frame-precise re-encode. |
 | `loop_trim.enabled` | boolean | yes |  |
 | `loop_trim.frames_to_test` | integer |  | From 1 to 64. |
@@ -1398,7 +1398,9 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `prompt` | string |  | From 1 to 2000 characters. |
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your prompt. From 1 to 200 characters. |
-| `model` | string |  | Music model. Default suno-v6; suno-v6_wild bolder, suno-v6_mini faster; suno-v5_5 (also as suno-v5-5) / suno-v5 / suno-v4_5plus / suno-v4_5all / suno-v4_5 / suno earlier; minimax needs a reference_audio_url. One of `suno`, `suno-v4_5`, `suno-v4_5all`, `suno-v4_5plus`, `suno-v5`, `suno-v5_5`, `suno-v6`, `suno-v6_wild`, `suno-v6_mini`, `suno-v5-5`, `minimax`. |
+| `model` | string |  | Default suno-v6. suno-v5-5 aliases suno-v5_5. MiniMax needs reference audio. One of `suno`, `suno-v4_5`, `suno-v4_5all`, `suno-v4_5plus`, `suno-v5`, `suno-v5_5`, `suno-v6_1`, `suno-v6_1_wild`, `suno-v6`, `suno-v6_wild`, `suno-v6_mini`, `suno-v5-5`, `minimax`. |
+| `max_mode` | boolean |  | Suno Custom only. Costs extra. |
+| `midi_url` | string (URL) |  | Simple suno-v6_1, suno-v6_1_wild or suno-v6_wild. |
 | `duration` | number |  | From 1 to 30. |
 | `instrumental` | boolean |  |  |
 | `lyrics` | string |  | The exact words to sing, with [Intro]/[Verse]/[Chorus] structure tags on their own lines. Supplying them switches Suno to custom mode, where they are sung as written (and `duration` starts working); without them the model invents its own words from the prompt. At most 2000 characters. |
@@ -1574,17 +1576,17 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `prompt` | string |  | From 1 to 8000 characters. |
+| `prompt` | string |  | 8000; PixVerse V7 20000; Kling 4.5 30000. From 1 to 30000 characters. |
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your prompt. From 1 to 200 characters. |
-| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok, hailuo-standard, happyhorse, happywan, happywan-prime, kling, kling-3.0, kling-4, kling-4-flash, kling-4-keyframes, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, wan, wan-2.7-t2v, wan-3, wan-3-prime, wan-turbo. Unknown values silently fall back to the default. Call list_models { kind: "video", mode: "t2v" } for capability details. |
+| `model` | string |  | Video model. Default seedance-2-fast. Recommended: bytedance-lite, bytedance-pro, gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, grok, hailuo-standard, happyhorse, happywan, happywan-prime, kling, kling-3.0, kling-4, kling-4-5-preview, kling-4-flash, kling-4-keyframes, kling-turbo, ltx-2.3-fast, ltx-2.3-pro, ltx-2.5-fast, ltx-2.5-pro, magi-2, minimax, minimax-h3, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, veo3_lite, wan, wan-2.7-t2v, wan-3, wan-3-prime, wan-turbo. Unknown values silently fall back to the default. Call list_models { kind: "video", mode: "t2v" } for capability details. |
 | `duration` | number |  | Duration (seconds). Snaps to nearest supported value. -1 = Auto (Seedance 2): the model picks the length. |
 | `aspect_ratio` | string |  | Aspect ratio (16:9, 9:16, 1:1, etc.). Variations and unsupported values fall back. |
 | `resolution` | string |  | Output resolution. Provider-dependent — common values: 480p, 720p, 1080p, 4k. |
-| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3.0, magi-2, pixverse-v6-max, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, wan-3, wan-3-prime. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
+| `sound` | boolean |  | true = with a sound track, false = without, on models with a sound switch: happywan, happywan-prime, kling, kling-3.0, kling-4-5-preview, magi-2, pixverse-v6-max, pixverse-v7, seedance-2, seedance-2-5, seedance-2-5-flash, seedance-2-fast, seedance-2-mini, wan-3, wan-3-prime. Kling Preview off: supported routes only, 4–45s, prompt, fixed ratio, Draft or 1080p. These always make sound, so false does nothing: gemini-omni-flash, gemini-omni-flash-1-2, gemini-omni-video, kling-4, kling-4-flash, kling-4-keyframes, ltx-2.5-fast, ltx-2.5-pro, minimax-h3, veo3_lite. Every other model is silent. For a silent clip on an always-on model, pick a switch model or remove the sound afterwards with trim_video (silent: true, trim_end_frames: 0). |
 | `fps` | number or string |  | Frame rate, ltx-2.5-*: 24 (default), 25, 48, 50; Fast at 48/50 runs 10s at most. |
 | `negative_prompt` | string |  | At most 8000 characters. |
 | `seed` | integer |  | From 0 to 2147483647. |
-| `draft` | boolean |  | seedance-2-5: 480p draft (480p price); finalize with video_upscale seedance-2-5-hd. |
+| `draft` | boolean |  | 480p draft: seedance-2-5 or supported kling-4-5-preview (4–45s, prompt, fixed ratio). Finalize via video_upscale with matching -hd. |
 | `reference_task_type` | string |  | seedance-2-5: what the references are for (auto: model guesses). edit: the reference video's own ratio+length (each 4-30s); extend: adaptive, set length. happywan(-prime): edit only, one clip (2-45s). One of `auto`, `reference`, `edit`, `extend`. |
 | `structured` | object |  |  |
 | `structured.person` | object |  |  |
@@ -1645,10 +1647,10 @@ Needs `workflows:execute`.
 | `described_references[].name` | string | yes | At most 80 characters. |
 | `described_references[].description` | string | yes | At most 2000 characters. |
 | `reference_order` | string[] |  | Advanced: reorder connected_references by their stable ids; renumbers the @image_N bindings. At most 14 items. |
-| `reference_image_urls` | string[] or string |  | Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own limit (happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3_lite 3, ...). Dropped on models with no reference path, except where the model's image-to-video id takes them: grok then runs as grok-i2v (7). Accepts an array; a lone URL or JSON-stringified array is coerced. |
-| `reference_video_urls` | string[] or string |  | Reference videos for style/motion transfer, capped at the model's own limit (seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1). Wan 3.0 takes each clip at 1-15s and ≤15s combined, and input video seconds + output duration must stay ≤30s; HappyWan 2-45s each, ≤45s combined, ≤90s with the output. Dropped on models without video-reference support. A reference video carries its light, time of day, framing and camera move into the result: attach one only when that look is wanted, and say what each clip is for in reference_video_captions. |
+| `reference_image_urls` | string[] or string |  | Images (URLs or Nodaro asset IDs), model limit (happywan(-prime) 50, pixverse-v7 / seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3_lite 3, ...). Dropped if unsupported. grok switches to grok-i2v (7). Array, single URL or JSON array string. |
+| `reference_video_urls` | string[] or string |  | Style/motion videos by model (seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, pixverse-v7 / wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1). Wan 3.0 takes each clip at 1-15s and ≤15s combined, and input video seconds + output duration must stay ≤30s; HappyWan 2-45s each, ≤45s combined, ≤90s with the output. Dropped if unsupported. Clips influence lighting, framing and camera motion. Explain each in reference_video_captions. |
 | `reference_video_captions` | string[] |  | Index-aligned with reference_video_urls: what each clip is FOR. Rendered `@video_N: <caption>.`. At most 10 items. |
-| `reference_audio_urls` | string[] or string |  | Reference audio, capped per model (seedance-2-5 10; seedance-2 family, minimax-h3 3; wan-3 5, 1-15s each, ≤15s total; happywan(-prime) 10, 2-45s each, ≤45s total; magi-2 5, 2-30s each, ≤30s total; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped. |
+| `reference_audio_urls` | string[] or string |  | Audio (pixverse-v7 5 with image/video, seedance-2-5 10; seedance-2 family, minimax-h3 3; wan-3 5, 1-15s each, ≤15s total; happywan(-prime) 10, 2-45s each, ≤45s total; magi-2 5, 2-30s each, ≤30s total; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped. |
 | `character_references` | object[] |  | Keeps a person's face (gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 / kling-4 / kling-4-flash only); see docs/nodes/ai-video/generate-video.md. At most 7 items. |
 | `character_references[].image_url` | string | yes |  |
 | `character_references[].body_image_url` | string |  |  |
@@ -2080,17 +2082,17 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `image_url` | string (URL) |  | Portrait/face image. Use this for kling-avatar(-pro) and infinitalk. |
+| `image_url` | string (URL) |  | Portrait for longcat-avatar-1-6, kling-avatar(-pro) or infinitalk. |
 | `image_asset_id` | string |  |  |
 | `video_url` | string (URL) |  | Face video (for video-input providers like latentsync / heygen-lipsync-precision). Most users want image_url. |
 | `video_asset_id` | string |  |  |
 | `audio_url` | string (URL) |  |  |
 | `audio_asset_id` | string |  |  |
 | `audio_duration_sec` | number |  | Ignored: accepted so older calls still work. A model priced by its audio's length is priced on the length measured from the audio itself. From 0.1 to 600. |
-| `prompt` | string |  | Optional performance hint (e.g. 'a confident TED speaker'). Some models use it; others ignore. At most 500 characters. |
-| `model` | string |  | Lip-sync model. Default kling-avatar. Options (charged price where the model has one fixed price; per-second models show their 15 s bucket; duration-tiered models say so): kling-avatar (330<!-- credits: kling-avatar:15s --> cr/15s), kling-avatar-pro (660<!-- credits: kling-avatar-pro:15s --> cr/15s), infinitalk (462<!-- credits: infinitalk --> cr), omnihuman-1-5 (1122<!-- credits: omnihuman-1-5:15s --> cr/15s), omnihuman-2-0 (578<!-- credits: omnihuman-2-0:per-second@15 --> cr/15s, per second of audio, at least 154<!-- credits: omnihuman-2-0:per-second@4 --> cr), latentsync (125<!-- credits: latentsync:15s --> cr/15s), heygen-lipsync-precision (561<!-- credits: heygen-lipsync-precision:15s --> cr/15s), lipsync-2-pro (693<!-- credits: lipsync-2-pro:15s --> cr/15s), sync-lipsync-v3 (1100<!-- credits: sync-lipsync-v3:15s --> cr/15s), volcengine-lipsync (330<!-- credits: volcengine-lipsync:15s --> cr/15s), seedance-2 (8s clip: 902<!-- credits: seedance-2:8s:720p --> cr at 720p, by resolution), seedance-2-fast (8s clip: 726<!-- credits: seedance-2-fast:8s:720p --> cr at 720p, by resolution), seedance-2-mini (8s clip: 451<!-- credits: seedance-2-mini:8s:720p --> cr at 720p, by resolution), seedance-2-5 (8s clip: 948<!-- credits: seedance-2-5:8s:720p --> cr at 720p, by resolution), seedance-2-5-flash (8s clip: 902<!-- credits: seedance-2-5-flash:8s:720p --> cr at 720p, by resolution), minimax-h3 (605<!-- credits: minimax-h3 --> cr), ltx-2.5-fast (by the voice's length, a whole second at a time: 121<!-- credits: ltx-2.5-fast:4s:720p --> cr for 4s at 720p). Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). An unknown model is refused. |
-| `resolution` | string |  | Resolution lever, per model: kling-avatar, kling-avatar-pro, infinitalk, seedance-2-fast, seedance-2-mini, seedance-2-5-flash, minimax-h3: 480p\|720p; omnihuman-1-5: 720p\|1080p (default 1080p); seedance-2, seedance-2-5: 480p\|720p\|1080p\|4k; ltx-2.5-fast: 720p\|1080p\|1440p. 1440p is ltx-2.5-fast's alone (another model is refused it). Other models ignore this. One of `480p`, `720p`, `1080p`, `1440p`, `4k`. |
-| `seed` | integer |  | Reproducibility seed (omnihuman-1-5). Same seed + inputs → near-identical result. From 0 to 2147483647. |
+| `prompt` | string |  | Optional motion and camera direction. Up to 2000 characters for longcat-avatar-1-6, 500 otherwise. |
+| `model` | string |  | Lip-sync model. Default kling-avatar. Prices include their billing units. Options: kling-avatar (330<!-- credits: kling-avatar:15s --> cr/15s), kling-avatar-pro (660<!-- credits: kling-avatar-pro:15s --> cr/15s), infinitalk (462<!-- credits: infinitalk --> cr), omnihuman-1-5 (1122<!-- credits: omnihuman-1-5:15s --> cr/15s), longcat-avatar-1-6 (1 s at 480p/720p: 17<!-- credits: longcat-avatar-1-6:480p:per-second@1 -->/33<!-- credits: longcat-avatar-1-6:720p:per-second@1 --> cr, billed by 0.01 s), omnihuman-2-0 (578<!-- credits: omnihuman-2-0:per-second@15 --> cr/15s, per second of audio, at least 154<!-- credits: omnihuman-2-0:per-second@4 --> cr), latentsync (125<!-- credits: latentsync:15s --> cr/15s), heygen-lipsync-precision (561<!-- credits: heygen-lipsync-precision:15s --> cr/15s), lipsync-2-pro (693<!-- credits: lipsync-2-pro:15s --> cr/15s), sync-lipsync-v3 (1100<!-- credits: sync-lipsync-v3:15s --> cr/15s), volcengine-lipsync (330<!-- credits: volcengine-lipsync:15s --> cr/15s), seedance-2 (8s clip: 902<!-- credits: seedance-2:8s:720p --> cr at 720p, by resolution), seedance-2-fast (8s clip: 726<!-- credits: seedance-2-fast:8s:720p --> cr at 720p, by resolution), seedance-2-mini (8s clip: 451<!-- credits: seedance-2-mini:8s:720p --> cr at 720p, by resolution), seedance-2-5 (8s clip: 948<!-- credits: seedance-2-5:8s:720p --> cr at 720p, by resolution), seedance-2-5-flash (8s clip: 902<!-- credits: seedance-2-5-flash:8s:720p --> cr at 720p, by resolution), minimax-h3 (605<!-- credits: minimax-h3 --> cr), ltx-2.5-fast (by the voice's length, a whole second at a time: 121<!-- credits: ltx-2.5-fast:4s:720p --> cr for 4s at 720p). Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). An unknown model is refused. |
+| `resolution` | string |  | Resolution lever, per model: kling-avatar, kling-avatar-pro, infinitalk, longcat-avatar-1-6, seedance-2-fast, seedance-2-mini, seedance-2-5-flash, minimax-h3: 480p\|720p; omnihuman-1-5: 720p\|1080p (default 1080p); seedance-2, seedance-2-5: 480p\|720p\|1080p\|4k; ltx-2.5-fast: 720p\|1080p\|1440p. 1440p is ltx-2.5-fast's alone (another model is refused it). Other models ignore this. One of `480p`, `720p`, `1080p`, `1440p`, `4k`. |
+| `seed` | integer |  | Reproducibility seed (omnihuman-1-5, longcat-avatar-1-6). Same seed + inputs → near-identical result. From 0 to 2147483647. |
 | `fast_mode` | boolean |  | omnihuman-1-5 only — trade some quality for faster generation. |
 | `mode` | string |  | volcengine-lipsync only. 'lite' (default) = single-person frontal, faster. 'basic' = complex scenes; pair with open_scenedet for multi-speaker. Other models ignore this. One of `lite`, `basic`. |
 | `separate_vocal` | boolean |  | volcengine-lipsync only. Strip background noise from the driving audio. |
@@ -3481,7 +3483,8 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `audio_asset_id` | string |  | Audio job id of the song: a Suno track made here, or any audio. At least 1 character. |
 | `audio_url` | string (URL) |  | Direct link to the song's audio file, instead of audio_asset_id. |
-| `model` | string |  | Suno model. Default V6. One of `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
+| `max_mode` | boolean |  | V6/V6.1. Costs extra. |
+| `model` | string |  | Suno model. Default V6. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
 | `style` | string |  | Style of the new layer. Unset: your original Suno song's style; required for any other audio. At most 1000 characters. |
 | `title` | string |  | Result title. Unset: the original's. At most 80 characters. |
 | `negative_tags` | string |  | Styles to avoid, comma separated. At most 200 characters. |
@@ -3498,7 +3501,8 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `audio_asset_id` | string |  | Audio job id of the song: a Suno track made here, or any audio. At least 1 character. |
 | `audio_url` | string (URL) |  | Direct link to the song's audio file, instead of audio_asset_id. |
-| `model` | string |  | Suno model. Default V6. One of `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
+| `max_mode` | boolean |  | V6/V6.1. Costs extra. |
+| `model` | string |  | Suno model. Default V6. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V4_5PLUS`, `V5`, `V5_5`. |
 | `style` | string |  | Style of the new layer. Unset: your original Suno song's style; required for any other audio. At most 1000 characters. |
 | `title` | string |  | Result title. Unset: the original's. At most 80 characters. |
 | `negative_tags` | string |  | Styles to avoid, comma separated. At most 200 characters. |
@@ -3534,7 +3538,8 @@ Needs `workflows:execute`.
 | `instrumental` | boolean |  |  |
 | `custom_mode` | boolean |  |  |
 | `vocal_gender` | string |  | One of `male`, `female`. |
-| `model` | string |  | Suno version. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `max_mode` | boolean |  | V6/V6.1. Costs extra. |
+| `model` | string |  | Default V6. V6_1 clear vocals, Wild bolder, Mini faster. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 
 ## `suno_extend`
 
@@ -3547,7 +3552,8 @@ Needs `workflows:execute`.
 | `style` | string |  | At most 1000 characters. |
 | `title` | string |  | At most 80 characters. |
 | `continue_at` | number |  | Timestamp (seconds) in the source where the extension picks up. Omit for default. At least 0. |
-| `model` | string |  | Suno version. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `max_mode` | boolean |  | V6/V6.1. Costs extra. |
+| `model` | string |  | Default V6. V6_1 clear vocals, Wild bolder, Mini faster. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | `vocal_gender` | string |  | One of `male`, `female`. |
 
 ## `suno_generate`
@@ -3556,8 +3562,10 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `prompt` | string | yes | Song description or inspiration prompt. From 1 to 5000 characters. |
-| `model` | string |  | Suno model. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `prompt` | string |  | At most 5000 characters. |
+| `midi_url` | string (URL) |  | Simple V6.1, V6.1 Wild or V6 Wild. HTTPS .mid/.midi ≤256 KB. |
+| `max_mode` | boolean |  | V6/V6.1. Costs extra. |
+| `model` | string |  | Default V6. V6_1 clear vocals, Wild bolder, Mini faster. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | `style` | string |  | Musical style tags (e.g. 'lo-fi hip-hop, melancholy, piano'). At most 500 characters. |
 | `title` | string |  | At most 80 characters. |
 | `lyrics` | string |  | Full lyrics (only used when custom_mode=true). At most 5000 characters. |
@@ -3586,6 +3594,8 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
+| `model` | string |  | One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`. |
+| `max_mode` | boolean |  | Costs extra. |
 | `audio_url_1` | string (URL) |  | First track URL. |
 | `audio_asset_id_1` | string |  | First track Nodaro audio job id. |
 | `audio_url_2` | string (URL) |  | Second track URL. |
@@ -3611,6 +3621,8 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
+| `model` | string |  | One of `V6`, `V6_1`. |
+| `max_mode` | boolean |  | Costs extra. |
 | `audio_asset_id` | string | yes | Nodaro audio job id of a Suno track. At least 1 character. |
 | `infill_start_s` | number | yes | Start time in seconds of the region to replace. At least 0. |
 | `infill_end_s` | number | yes | End time in seconds. The replaced interval (end − start) must be 6-60s and at most 50% of the song. At least 6. |
@@ -3638,6 +3650,7 @@ Needs `workflows:execute`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
+| `model` | string |  | One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`. |
 | `mode` | string |  | "brief" (default): Suno writes the script from `prompt`. "script": it speaks `script`. One of `brief`, `script`. |
 | `prompt` | string |  | Brief mode: a one-line scene description. At most 6000 characters. |
 | `script` | string |  | Script mode: the words to speak (multiline). At most 10000 characters. |
@@ -3662,7 +3675,8 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `audio_url` | string (URL) | yes | Public URL of the audio file to extend. |
 | `continue_at` | number | yes | Timestamp (seconds) from which Suno continues generating. At least 0. |
-| `model` | string |  | Suno model. Default V6; V6_WILD bolder, V6_MINI faster; V5_5 and earlier too. One of `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| `max_mode` | boolean |  | V6/V6.1. Costs extra. |
+| `model` | string |  | Default V6. V6_1 clear vocals, Wild bolder, Mini faster. One of `V6_1`, `V6_1_WILD`, `V6`, `V6_WILD`, `V6_MINI`, `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | `style` | string |  | At most 500 characters. |
 | `title` | string |  | At most 80 characters. |
 | `negative_style` | string |  | At most 500 characters. |
@@ -4074,13 +4088,13 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `video_url` | string (URL) |  | Source video URL (required for topaz and nodaro-video-upscale). |
 | `video_asset_id` | string |  | Nodaro video job id (required for topaz and nodaro-video-upscale). |
-| `model` | string |  | Upscale model. Default topaz. One of `topaz`, `veo-1080p`, `veo-4k`, `seedance-2-5-hd`, `nodaro-video-upscale`, `topaz-rhea`. |
+| `model` | string |  | Upscale model. Default topaz. One of `topaz`, `veo-1080p`, `veo-4k`, `kling-4-5-preview-hd`, `seedance-2-5-hd`, `nodaro-video-upscale`, `topaz-rhea`. |
 | `target_resolution` | string |  | topaz: 720p/1080p/4k (short side; 2k is refused); nodaro-video-upscale: transparent 720p/1080p/2k/4k, sharp 1080p/2k/4k (720p runs at 1080p). Default 1080p. One of `720p`, `1080p`, `2k`, `4k`. |
 | `mode` | string |  | nodaro-video-upscale only: transparent (default) or sharp. One of `transparent`, `sharp`. |
 | `target_fps` | integer |  | topaz: output fps. Default: the source's. From 15 to 60. |
 | `upscale_factor` | string |  | Legacy; use target_resolution. One of `1`, `2`, `4`. |
-| `task_id` | string |  | Task id of the original VEO generation, its output providerTaskId (veo-1080p / veo-4k), or of the Seedance 2.5 draft (seedance-2-5-hd). |
-| `source_job_id` | string |  | seedance-2-5-hd only: the job id of the Seedance 2.5 draft to finalize (alternative to task_id). |
+| `task_id` | string |  | Pass providerTaskId from the original VEO generation or matching draft. |
+| `source_job_id` | string |  | Draft HD models: the job id of the matching draft to finalize (alternative to task_id). |
 | `kie_task_id` | string |  | Use task_id. |
 | `user_request` | string |  | The user's latest message to you, word for word. At most 4000 characters. |
 | `flow_id` | string |  | "new" starts a flow; a flow id from a result continues it. At most 36 characters. |

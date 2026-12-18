@@ -337,7 +337,7 @@ export interface MeasuredWireReadOptions {
    * model priced by its audio's length — `LIP_SYNC_AUDIO_WIRE_READ_OPTIONS`); every other step
    * reads the recorded length.
    */
-  readonly decodedAudioLength?: boolean
+  readonly decodedAudioLength?: boolean | "aac-frames"
 }
 
 /**
@@ -486,6 +486,13 @@ export function measuredWireLengthSec(
     }
     if (RECORDING_SOURCE_TYPES.has(resolved.type ?? "")) {
       const recorded = recordingLengthSec(resolved)
+      // Centisecond rates have no grace. Round AAC to the next complete frame,
+      // using the existing one-frame upper bound when the sample rate is unknown.
+      if (recorded !== undefined && options.decodedAudioLength === "aac-frames") {
+        const frame = recordingDecodeOverhangSec(resolved)
+        const rate = (resolved.data as { metadata?: { sampleRate?: number } } | undefined)?.metadata?.sampleRate
+        return frame && rate && rate > 0 ? Math.ceil(recorded / frame - 1e-9) * frame : recorded + frame
+      }
       // Its sound's decoded length, when the step asks: an AAC recording plays up to a frame past its record, less
       // the hair the step's charge forgives (`CLIP_PRICE_GRACE_SEC`), so a frame the charge already forgives adds nothing.
       return recorded === undefined || !options.decodedAudioLength ? recorded : recorded + Math.max(0, recordingDecodeOverhangSec(resolved) - CLIP_PRICE_GRACE_SEC)

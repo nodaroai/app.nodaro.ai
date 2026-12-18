@@ -1,5 +1,5 @@
 import {
-  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  isDraftFinalizeProvider,
   isSeedanceDraftCapable,
   isAutoVideoDuration,
   seedanceDraftFinalizeBillableSec,
@@ -77,6 +77,7 @@ interface DraftJobRow {
   status: string | null
   provider_task_id: string | null
   provider_kind: string | null
+  created_at?: string
   relay_job_id?: string | null
   parent_job_id?: string | null
   input_data: Record<string, unknown> | null
@@ -101,6 +102,7 @@ const isDraftRow = (row: DraftJobRow): boolean =>
  */
 export async function resolveSeedanceDraftFinalize(args: {
   userId: string
+  finalizeProvider?: string
   taskId?: string
   sourceJobId?: string
   /**
@@ -111,16 +113,17 @@ export async function resolveSeedanceDraftFinalize(args: {
   allowChildSource?: boolean
 }): Promise<SeedanceDraftFinalizeResolution> {
   const { userId, taskId, sourceJobId, allowChildSource = false } = args
+  const wantsKling = args.finalizeProvider === "kling-4-5-preview-hd"
   if (!taskId && !sourceJobId) {
-    return refuse(400, "draft_source_required", "Seedance 2.5 HD finalizes a Seedance 2.5 draft — pass the draft's taskId or sourceJobId.")
+    return refuse(400, "draft_source_required", wantsKling ? "Pass the Kling 4.5 Preview draft’s taskId or sourceJobId." : "Seedance 2.5 HD finalizes a Seedance 2.5 draft — pass the draft's taskId or sourceJobId.")
   }
   if (sourceJobId && !UUID_RE.test(sourceJobId)) {
-    return refuse(404, "draft_not_found", "No Seedance draft was found for that id.")
+    return refuse(404, "draft_not_found", wantsKling ? "No Kling 4.5 Preview draft was found for that id." : "No Seedance draft was found for that id.")
   }
 
   const query = supabase
     .from("jobs")
-    .select("id, user_id, status, provider_task_id, provider_kind, relay_job_id, parent_job_id, input_data, output_data")
+    .select("id, created_at, user_id, status, provider_task_id, provider_kind, relay_job_id, parent_job_id, input_data, output_data")
   // A task id can be carried by more than one row (a VEO upscale child stores
   // its parent's id), so read a handful and pick, never `.limit(1)` blindly.
   const { data, error } = sourceJobId
@@ -134,10 +137,13 @@ export async function resolveSeedanceDraftFinalize(args: {
   if (own.length === 0) {
     return rows.length > 0
       ? refuse(403, "forbidden", "You do not own the referenced draft.")
-      : refuse(404, "draft_not_found", "No Seedance draft was found for that id.")
+      : refuse(404, "draft_not_found", wantsKling ? "No Kling 4.5 Preview draft was found for that id." : "No Seedance draft was found for that id.")
   }
 
   const drafts = own.filter(isDraftRow)
+  if (drafts.length === 0 && args.finalizeProvider === "kling-4-5-preview-hd") {
+    return refuse(422, "not_a_draft", "Kling 4.5 Preview HD needs a matching draft. A finished 480p video cannot be finalized.")
+  }
   if (drafts.length === 0) {
     const fromDraftModel = own.some((r) => isSeedanceDraftCapable(r.input_data?.provider as string | undefined))
     return fromDraftModel
@@ -174,6 +180,25 @@ export async function resolveSeedanceDraftFinalize(args: {
       "draft_not_finalizable",
       "This draft has no provider task recorded, so it can't be finalized. Make a new draft.",
     )
+  }
+
+  const kling = completed.input_data?.provider === "kling-4-5-preview"
+  if (args.finalizeProvider && kling !== (args.finalizeProvider === "kling-4-5-preview-hd")) {
+    return refuse(422, "draft_model_mismatch", "Choose the HD model matching your draft.")
+  }
+  if (kling) {
+    const created = Date.parse(completed.created_at ?? "")
+    if (!routeDraft || !Number.isFinite(created) || Date.now() >= created + 7 * 86400000) {
+      return refuse(409, "draft_not_finalizable", "A Kling 4.5 Preview draft can be finalized once within seven days on its original route.")
+    }
+    const outputSec = Number(completed.input_data?.duration ?? 5)
+    if (!Number.isInteger(outputSec) || outputSec < 4 || outputSec > 45) return refuse(422, "invalid_media_duration", "Invalid draft length.")
+    return {
+      ok: true, sourceJobId: completed.id, draftTaskId: completed.provider_task_id,
+      outputSec, hasRefVideo: false, refVideoDurationsSec: [],
+      creditId: seedanceDraftFinalizeCreditId(outputSec, false, "kling-4-5-preview"),
+      ...withAudioMux(completed.input_data ?? {}, completed.output_data ?? {}),
+    }
   }
 
   const takeSec = await draftOutputSeconds(completed)
@@ -380,7 +405,7 @@ export async function seedanceDraftFinalizeQueuedBilledSec(payload: Readonly<Rec
 
 /** True when a video-upscale payload is a Seedance draft finalize. */
 export function isSeedanceDraftFinalizePayload(jobName: string, payload: Record<string, unknown>): boolean {
-  return jobName === "video-upscale" && payload.provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  return jobName === "video-upscale" && isDraftFinalizeProvider(payload.provider)
 }
 
 /** What {@link seedanceDraftFinalizeStamp} returns: the fields to merge into the payload, or the route's refusal. */
@@ -405,6 +430,7 @@ export async function seedanceDraftFinalizeStamp(
   if (!isSeedanceDraftFinalizePayload(jobName, payload)) return { ok: true, patch: {} }
   const resolved = await resolveSeedanceDraftFinalize({
     userId,
+    finalizeProvider: typeof payload.provider === "string" ? payload.provider : undefined,
     taskId: typeof payload.kieTaskId === "string" ? payload.kieTaskId : undefined,
     sourceJobId: typeof payload.sourceJobId === "string" ? payload.sourceJobId : undefined,
   })

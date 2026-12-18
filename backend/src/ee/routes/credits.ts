@@ -9,7 +9,8 @@ import { registerSeedanceRefEstimate } from "./seedance-ref-estimate.js"
 import { registerNodeQuote } from "./node-quote.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { openApiRegistry } from "../../lib/openapi-registry.js"
-import { mapReserveError, reserveRefusalEnvelope } from "../../lib/reserve-errors.js"
+import { mapReserveError } from "../../lib/reserve-errors.js"
+import { sendReserveRefusal } from "../../lib/sent-reserve-refusal.js"
 import { billingService } from "../../lib/billing-context.js"
 import { z as zOpenApi } from "zod"
 import { z } from "zod"
@@ -587,7 +588,7 @@ export async function creditsRoutes(app: FastifyInstance) {
       // interpolated ids/amounts and belongs in the log line above).
       const mapped = mapReserveError(error)
       if (mapped) {
-        return reply.status(mapped.status).send(reserveRefusalEnvelope(mapped))
+        return sendReserveRefusal(reply, mapped)
       }
       return reply.status(400).send({
         error: { code: "insufficient_credits", message: "Failed to reserve credits" },

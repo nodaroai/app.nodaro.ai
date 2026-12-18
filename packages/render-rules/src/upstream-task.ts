@@ -23,7 +23,7 @@
  * `outputKieTaskId` ({@link RUN_OUTPUT_TASK_FIELD}); on the server a node that
  * ran in this run hands on its output's task directly.
  */
-import { isSeedanceDraftCapable, SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
+import { isSeedanceDraftCapable, isDraftFinalizeProvider } from "@nodaro/shared/model-catalog"
 import { canonicalVideoProvider, GROK_EXTEND_SOURCE_NODE_TYPES, isGrokExtendProvider, isGrokExtendSourceModel, isVeoProvider } from "@nodaro/shared/models"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER } from "./node-default-models"
 
@@ -75,7 +75,7 @@ function targetTakes(target: UpstreamTaskNode, origin: SourceOrigin): boolean {
   if (target.type === "video-upscale") {
     const provider = dataOf(target).provider
     if (provider === "veo-1080p" || provider === "veo-4k") return isVeoGeneration(origin) || (origin.kind === "extension" && origin.provider === "veo-extend")
-    if (provider === SEEDANCE_DRAFT_FINALIZE_PROVIDER) return origin.kind === "generation" && typeof origin.model === "string" && isSeedanceDraftCapable(origin.model)
+    if (isDraftFinalizeProvider(provider)) return origin.kind === "generation" && typeof origin.model === "string" && isSeedanceDraftCapable(origin.model) && provider === `${origin.model}-hd`
     return false
   }
   return false

@@ -60,6 +60,7 @@ import { stat } from "node:fs/promises"
 import { cleanupWorkDir, createWorkDir, downloadFile, probeMediaStreams, type DownloadLimits } from "../providers/video/ffmpeg-utils.js"
 import { isAudioReadStopped, isStoppedLaunch, measureDecodedAudio, type DecodedAudioLength } from "../providers/video/decoded-audio-length.js"
 import { PROBE_UNAVAILABLE, probeNotRunCause, probeUnavailableFor, type ProbeNotRunCause } from "../providers/video/probe-guard.js"
+import { sniffRasterImageFormat } from "./image-format-sniff.js"
 import { planImageSize } from "./image-min-size.js"
 import { probeImageSource } from "./image-source-probe.js"
 import { unitRateBaseCredits } from "./credit-base-cost.js"
@@ -103,6 +104,7 @@ export interface LipSyncInputRule {
     /** The file as given must be smaller than this (`LIP_SYNC_AUDIO_SOURCE_MAX_BYTES`): the cap on the bytes read. */
     readonly maxSourceBytes: number
   }
+  readonly strictPortrait?: boolean
   readonly image: {
     /** The file must be smaller than this. */
     readonly maxBytes: number
@@ -124,6 +126,12 @@ export interface LipSyncInputRule {
  * ffmpeg decodes, up to a larger source (`maxSourceBytes`), and send our MP3.
  */
 export const LIP_SYNC_INPUT_RULES: Readonly<Record<string, LipSyncInputRule>> = {
+  "longcat-avatar-1-6": {
+    // The byte checks use exclusive upper bounds. Aspect ratio is guidance only.
+    strictPortrait: true,
+    audio: { maxBytes: 50_000_001, maxSourceBytes: 50_000_001 },
+    image: { maxBytes: 20_000_001, minSide: 256, maxSide: Infinity, minRatio: 0, maxRatio: Infinity },
+  },
   "omnihuman-2-0": {
     audio: { maxBytes: 15_000_000, maxSourceBytes: LIP_SYNC_AUDIO_SOURCE_MAX_BYTES },
     image: { maxBytes: 30_000_000, minSide: 300, maxSide: 6000, minRatio: 0.4, maxRatio: 2.5 },
@@ -131,8 +139,8 @@ export const LIP_SYNC_INPUT_RULES: Readonly<Record<string, LipSyncInputRule>> = 
 }
 
 /** A per-second-rate lip-sync model's rate and input rule, or undefined for every other model. */
-export function lipSyncRateModelOf(provider: unknown): { readonly rate: LipSyncAudioRate; readonly rule: LipSyncInputRule } | undefined {
-  const rate = lipSyncAudioRateOf(provider)
+export function lipSyncRateModelOf(provider: unknown, resolution?: unknown): { readonly rate: LipSyncAudioRate; readonly rule: LipSyncInputRule } | undefined {
+  const rate = lipSyncAudioRateOf(provider, resolution)
   if (!rate || typeof provider !== "string") return undefined
   const rule = Object.prototype.hasOwnProperty.call(LIP_SYNC_INPUT_RULES, provider) ? LIP_SYNC_INPUT_RULES[provider] : undefined
   return rule ? { rate, rule } : undefined
@@ -162,9 +170,9 @@ export type LipSyncAudioPricing =
   | { readonly kind: "rate"; readonly rate: LipSyncAudioRate; readonly rule: LipSyncInputRule }
   | { readonly kind: "bucket"; readonly provider: string; readonly maxSeconds: number; readonly rule: LipSyncAudioSourceRule }
 
-export function lipSyncAudioPricingOf(provider: unknown): LipSyncAudioPricing | undefined {
+export function lipSyncAudioPricingOf(provider: unknown, resolution?: unknown): LipSyncAudioPricing | undefined {
   if (typeof provider !== "string") return undefined
-  const rateModel = lipSyncRateModelOf(provider)
+  const rateModel = lipSyncRateModelOf(provider, resolution)
   if (rateModel) return { kind: "rate", ...rateModel }
   if (isPerSecondLipSyncProvider(provider)) {
     return { kind: "bucket", provider, maxSeconds: getLipSyncMaxAudioSeconds(provider), rule: LIP_SYNC_BUCKET_AUDIO_RULE }
@@ -228,6 +236,7 @@ function bucketWithEdgeTolerance(sec: number): number {
 export function lipSyncHeldSecondsOf(pricing: LipSyncAudioPricing, length: DecodedAudioLength): number | undefined {
   if (pricing.kind === "rate") {
     // A hair past the maximum (the grace its hold forgives) is held at the maximum, and trimmed to it before it is sent.
+    if (!length.overCap && pricing.rate.centiseconds && (length.seconds < pricing.rate.minSeconds || length.seconds > pricing.rate.maxSeconds)) return undefined
     if (length.overCap || !withinCapGrace(length.seconds, pricing.rate.maxSeconds, CLIP_PRICE_GRACE_SEC)) return undefined
     // A hair past a whole second forgiven (`lipSyncHeldSeconds`, decided 2026-11-14); the quote reads the length exactly.
     return lipSyncHeldSeconds(pricing.rate, length.seconds)
@@ -404,6 +413,12 @@ async function imageRefusal(label: string, rule: LipSyncInputRule, imageUrl: str
     }
   }
   const { width, height } = probe.size
+  if (rule.strictPortrait) {
+    const format = probe.head && sniffRasterImageFormat(probe.head)
+    if (!format || format === "gif") return { ok: false, code: "image_unreadable", message: `${label} takes a JPEG, PNG or WebP portrait.` }
+    if (Math.min(width, height) < image.minSide) return { ok: false, code: "image_out_of_bounds", message: `${label} requires at least ${image.minSide} pixels on each side.` }
+    return undefined
+  }
   const ratio = width / height
   // A picture under the minimum side is not refused for that: the run
   // enlarges it, shape kept, before it is sent (lib/image-min-size.ts). Only a
@@ -509,6 +524,10 @@ function unsafeLinkRefusal(label: string, field: string, url: string): Extract<L
  * fetched.
  */
 export async function checkLipSyncInputs(args: {
+  readonly resolution?: unknown
+  readonly videoUrl?: unknown
+  readonly seed?: unknown
+  readonly prompt?: unknown
   readonly provider: unknown
   readonly audioUrl: unknown
   readonly imageUrl: unknown
@@ -517,8 +536,15 @@ export async function checkLipSyncInputs(args: {
   /** How long to wait for a measuring slot: a request's {@link LIP_SYNC_MEASURE_SLOT_WAIT_MS} by default. */
   readonly slotWaitMs?: number
 }): Promise<LipSyncInputCheck | undefined> {
-  const pricing = lipSyncAudioPricingOf(args.provider)
+  const pricing = lipSyncAudioPricingOf(args.provider, args.resolution)
   if (!pricing) return undefined
+  if (args.provider === "longcat-avatar-1-6") {
+    if (args.videoUrl) return { ok: false, code: "validation_error", message: "LongCat Avatar takes a portrait, with no video input." }
+    if (args.seed !== undefined && (typeof args.seed !== "number" || !Number.isInteger(args.seed) || args.seed < 0 || args.seed > 2147483647)) {
+      return { ok: false, code: "validation_error", message: "LongCat Avatar seed must be an integer from 0 to 2147483647." }
+    }
+    if (typeof args.prompt === "string" && Array.from(args.prompt).length > 2000) return { ok: false, code: "validation_error", message: "LongCat Avatar takes up to 2000 prompt characters." }
+  }
   const label = lipSyncModelLabel(String(args.provider))
   return pricing.kind === "rate" ? checkRateModelInputs(pricing, label, args) : checkBucketModelAudio(pricing, label, args)
 }
@@ -546,12 +572,15 @@ async function checkRateModelInputs(
 
   const [image, audio] = await Promise.all([
     imageRefusal(label, rule, imageUrl),
-    measureAudio(audioUrl, lipSyncAudioDecodeCapSec(pricing), rule, args.userId, args.slotWaitMs ?? LIP_SYNC_MEASURE_SLOT_WAIT_MS),
+    measureAudio(audioUrl, lipSyncAudioDecodeCapSec(pricing), rule, args.userId, args.slotWaitMs ?? LIP_SYNC_MEASURE_SLOT_WAIT_MS, undefined, rate.centiseconds ? { audioOnly: true } : undefined),
   ])
   if (image) return image
   if (audio.kind !== "measured") return audioRefusal(label, rule, audio)
 
   const { length } = audio
+  if (rate.centiseconds && !length.overCap && length.seconds < rate.minSeconds) {
+    return { ok: false, code: "validation_error", message: `${label} requires at least ${rate.minSeconds} second of audio.` }
+  }
   const billedSeconds = lipSyncHeldSecondsOf(pricing, length)
   if (length.overCap || billedSeconds === undefined) {
     return {
@@ -622,6 +651,10 @@ export async function stampLipSyncInputs(
   if (!lipSyncAudioPricingOf(payload.provider)) return undefined
   // A run waits longer for a measuring slot than a request: a level or a list fans out many nodes at once.
   const checked = await checkLipSyncInputs({
+    resolution: payload.resolution,
+    videoUrl: payload.videoUrl,
+    seed: payload.seed,
+    prompt: payload.prompt,
     provider: payload.provider,
     audioUrl: payload.audioUrl,
     imageUrl: payload.imageUrl,
@@ -638,6 +671,8 @@ export async function stampLipSyncInputs(
 /** The billed seconds a payload was stamped with, or undefined. */
 export function stampedLipSyncBilledSeconds(payload: Record<string, unknown>): number | undefined {
   const s = payload.lipSyncBilledSeconds
+  const rate = lipSyncAudioRateOf(payload.provider, payload.resolution)
+  if (rate?.centiseconds) return typeof s === "number" && s >= rate.minSeconds && s <= rate.maxSeconds && Math.round(s * 100) / 100 === s ? s : undefined
   return typeof s === "number" && Number.isInteger(s) && s > 0 ? s : undefined
 }
 

@@ -47,8 +47,10 @@ const BASE_SENDS: readonly Send[] = CANONICAL_DEFAULT_SENDS
  */
 const SENDS: readonly Send[] = BASE_SENDS.flatMap((s) => [
   s,
-  { provider: s.provider, body: { ...s.body, generate_audio: false } },
-  { provider: s.provider, body: { ...s.body, first_frame_url: "https://cdn.example/frame.png" } },
+  { provider: s.provider, body: { ...s.body, [s.provider === "pixverse-v7" ? "generate_audio_switch" : "generate_audio"]: false } },
+  s.provider === "pixverse-v7"
+    ? { provider: s.provider, body: { ...s.body, image_urls: ["https://cdn.example/frame.png"] } }
+    : { provider: s.provider, body: { ...s.body, first_frame_url: "https://cdn.example/frame.png" } },
   { provider: s.provider, body: { ...s.body, duration: String(s.body.duration) } },
 ])
 
@@ -63,9 +65,10 @@ describe("the default send's cost check against every plain price row of a routa
     expect([...new Set(SENDS.map((s) => s.provider))].sort()).toEqual(Object.keys(DEFAULT_SEND_COST).sort())
     // Wan 3.0 and Prime: 2 × (29 lengths + Auto) × 3 sizes = 180; HappyWan and Prime: 2 × (44 lengths + Auto) × 3 sizes = 270;
     // Seedance 2.5: (27 + Auto) × (4 sizes + a draft) = 140; Flash: (27 + Auto) × 2 sizes = 56; MiniMax H3: 12 lengths × 2 sizes = 24.
-    // 670 plain sends, each in 4 shapes.
-    expect(BASE_SENDS.length).toBe(670)
-    expect(SENDS.length).toBe(2680)
+    // PixVerse V7: 58 lengths × 4 sizes = 232. Kling 4.5 Preview: 43 lengths × 2 sizes = 86.
+    // 988 plain sends, each in 4 shapes.
+    expect(BASE_SENDS.length).toBe(988)
+    expect(SENDS.length).toBe(3952)
   })
 
   it("every send prices on a row and has a cost", () => {

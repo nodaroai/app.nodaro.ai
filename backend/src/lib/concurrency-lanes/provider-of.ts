@@ -43,7 +43,7 @@
 // (laneForCallNow in lib/llm/router.ts: keys and refused-account latches).
 import { isDrivingAudioLipSyncProvider } from "@nodaro/shared/credits"
 import { FAL_VIDEO_DEPTH_PROVIDERS, REPLICATE_VIDEO_DEPTH_PROVIDERS } from "@nodaro/shared/media"
-import { defaultImageModel, IMAGE_MODEL_ROLE_DEFAULTS, SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
+import { defaultImageModel, IMAGE_MODEL_ROLE_DEFAULTS, isDraftFinalizeProvider } from "@nodaro/shared/model-catalog"
 import {
   FAL_LIP_SYNC_PROVIDERS,
   REPLICATE_LIP_SYNC_PROVIDERS,
@@ -170,7 +170,7 @@ function lipSyncProvider(d: Data): string | null {
 function videoUpscaleProvider(d: Data): string | null {
   const model = str(d.provider) ?? VIDEO_UPSCALE_DEFAULT_PROVIDER
   // Task re-renders of a prior KIE generation, outside the router.
-  if (model === SEEDANCE_DRAFT_FINALIZE_PROVIDER) return "kie"
+  if (isDraftFinalizeProvider(model)) return "kie"
   if ((model === "veo-1080p" || model === "veo-4k") && str(d.kieTaskId)) return "kie"
   return route("video-upscale", VIDEO_UPSCALE_DEFAULT_PROVIDER)
 }

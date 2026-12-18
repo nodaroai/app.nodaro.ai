@@ -3,12 +3,13 @@ import { join } from "node:path"
 import { smoothJoin } from "./video-prompt-joins.js"
 import { readFile, stat } from "node:fs/promises"
 import { downloadVideoSource } from "../providers/video/editing-source.js"
+import { measureReveal, type Probe, type Anchor } from "./video-prompt-motion.js"
 import sharp from "sharp"
 import { cleanupWorkDir, createWorkDir, runFfmpeg, BIG_MEDIA_DOWNLOAD_LIMITS } from "../providers/video/ffmpeg-utils.js"
 
 // One bounded contact sheet. Sequential seeks use the shared ffmpeg slot
 // limiter. No uploads, job fields, cache entries or original audio.
-export async function frameGrid(url: string, samples: { at: number; until: number; edit: number }[], joins: { i: number; at: number }[] = []) {
+export async function frameGrid(url: string, samples: { at: number; until: number; edit: number }[], joins: { i: number; at: number }[] = [], probes: Probe[] = []) {
   const dir = await createWorkDir("prompt-frames")
   try {
     const file = join(dir, "source.mp4")
@@ -39,7 +40,24 @@ export async function frameGrid(url: string, samples: { at: number; until: numbe
         break
       }
     }
-    return { jpeg: image.toString("base64"), continuous, times: frames.map(f => f.edit) }
+    const anchors: Anchor[] = []
+    for (const { i, from, until } of probes.slice(0, 5)) {
+      const raw = join(dir, "motion-" + i + ".pgm")
+      try {
+        await runFfmpeg(["-y", "-protocol_whitelist", "file,pipe", "-ss", String(from), "-i", file,
+          "-t", String(until - from), "-frames:v", "61", "-an", "-vf",
+          "fps=30,scale=256:256:force_original_aspect_ratio=decrease:force_divisible_by=2,format=gray",
+          "-c:v", "pgm", "-f", "image2pipe", raw], 10000)
+        const result = measureReveal(await readFile(raw))
+        if (result && until - from - result.lastOffset < .08) {
+          anchors.push({ i, ...result.motion, sampleSourceSec: from + result.lastOffset })
+        }
+      } catch {
+        // Optional evidence. Don't retry a failed decoder or fail the paid request.
+        break
+      }
+    }
+    return { anchors, jpeg: image.toString("base64"), continuous, times: frames.map(f => f.edit) }
   } finally {
     await cleanupWorkDir(dir)
   }

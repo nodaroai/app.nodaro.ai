@@ -11,6 +11,7 @@
  * `competitors` resource types; the card `kind` vocabulary is what a client
  * phrases a card by. How a card is decided is not part of the contract.
  */
+import type { ExternalWalletRefusal } from "./external-wallet-refusal.js"
 import type { SocialPlatform, SocialPost } from "./social-search.js"
 import { SOCIAL_SEARCH_CREDITS_PER_PAGE } from "./social-search.js"
 
@@ -96,6 +97,13 @@ export interface TrackedCompetitor {
   readonly lastScanId: string | null
   /** Why the last scan (or scheduled start) fell short; null when it did not. */
   readonly lastScanError: string | null
+  /**
+   * What a deployment's external wallet said when it declined the scan that
+   * `lastScanError` tells of: why, and the next step it offers at its own
+   * link. Present only beside that line and only when the wallet said
+   * something; absent otherwise, and from a server older than this field.
+   */
+  readonly lastScanWalletRefusal?: ExternalWalletRefusal
   /** A scan is running now. */
   readonly scanning: boolean
   /** Searches one scan runs. */

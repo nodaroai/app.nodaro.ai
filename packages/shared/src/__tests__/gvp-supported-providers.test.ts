@@ -75,6 +75,7 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
       // `magi-2` meets the bar and is left out by its catalog `gvpExcluded` (decided 2026-11-30).
       // Admitted by its explicit catalog opt-in, `gvpWithoutReferences` (decided
       // 2026-11-12): a start frame and no reference images.
+      "pixverse-v7",
       "pixverse-v6-max",
     ])
   })

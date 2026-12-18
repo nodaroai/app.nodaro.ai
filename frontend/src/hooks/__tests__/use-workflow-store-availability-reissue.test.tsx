@@ -20,7 +20,7 @@ import { videoDepthQuotedSec, videoSfxQuotedSec } from "@/lib/video-utility-esti
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
-/** The deployment's ceiling the server serves here: 30 s, the longest clip of a catalog video model, beside the catalog's 45 s (HappyWan's). */
+/** The deployment's ceiling the server serves here: 30 s, the longest clip of a catalog video model, beside the catalog's 60 s (PixVerse V7's). */
 const SHORT = 30
 /** How far past the ceiling Video Depth reads a UGC clip: its slack, or the quarter second a UGC clip declares. */
 const DEPTH_SLACK = Math.max(MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC["video-depth"], LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)
@@ -51,9 +51,9 @@ afterEach(() => {
 })
 
 describe("a quote after a UGC Clip follows the availability answer, with no graph change", () => {
-  it("the case: a 30 s model's ceiling served, a 45 s model in the catalog", () => {
+  it("the case: a 30 s model's ceiling served, a 60 s model in the catalog", () => {
     expect(Object.keys(MODEL_CATALOG).some((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === SHORT)).toBe(true)
-    expect(longestCatalogVideoSec()).toBe(45)
+    expect(longestCatalogVideoSec()).toBe(60)
     expect(DEPTH_SLACK).toBe(LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)
   })
 
@@ -65,7 +65,7 @@ describe("a quote after a UGC Clip follows the availability answer, with no grap
         return self ? videoDepthQuotedSec(self, s.nodes, s.edges) : null
       }),
     )
-    expect(result.current).toBeCloseTo(45 + DEPTH_SLACK, 9)
+    expect(result.current).toBeCloseTo(60 + DEPTH_SLACK, 9)
     await answerLands(SHORT)
     expect(result.current).toBeCloseTo(30 + DEPTH_SLACK, 9)
   })
@@ -89,7 +89,7 @@ describe("a quote after a UGC Clip follows the availability answer, with no grap
         return self ? videoDepthQuotedSec(self, nodes, edges) : null
       }, [nodes, edges])
     })
-    expect(result.current).toBeCloseTo(45 + DEPTH_SLACK, 9)
+    expect(result.current).toBeCloseTo(60 + DEPTH_SLACK, 9)
     await answerLands(SHORT)
     expect(result.current).toBeCloseTo(30 + DEPTH_SLACK, 9)
   })

@@ -9,11 +9,11 @@ Suno Create Music creates complete songs from text prompts. It supports multiple
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| Prompt | string | `""` | Main text prompt describing the song (in custom mode, the lyrics). Supports Suno metatag autocomplete. Max length is per-version: **5000** for the V6 family (V6 / V6_WILD / V6_MINI) and V4.5 / V4.5PLUS / V4.5ALL / V5 / V5.5, **3000** for V4; **3000** in non-custom (inspiration) mode on every version. Over-long input is truncated to the model's limit — the editor warns first so you can switch model or shorten. |
-| Model | enum | `"V6"` | Suno model version: `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
+| Prompt | string | `""` | Main text prompt describing the song (in custom mode, the lyrics). Supports Suno metatag autocomplete. Max length is per-version: **5000** for the V6 family (V6_1 / V6_1_WILD / V6 / V6_WILD / V6_MINI) and V4.5 / V4.5PLUS / V4.5ALL / V5 / V5.5, **3000** for V4; **3000** in non-custom (inspiration) mode on every version. Over-long input is truncated to the model's limit — the editor warns first so you can switch model or shorten. |
+| Model | enum | `"V6_1"` | New nodes use `V6_1` for clearer vocals. Choose `V6_1_WILD` for more variation. API requests without a model still use `V6`. Other choices include `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | Title | string (max 80) | `""` | Title for the generated song (Suno caps titles at 80 characters). |
-| Lyrics | string | `""` | Song lyrics with metatag support (`[Verse]`, `[Chorus]`, `[Bridge]`, etc.). Same per-version max as Prompt (5000 for V6 / V4.5+ / V5, 3000 for V4). |
-| Style | string (max 1000) | `""` | Genre and style tags (e.g., "pop rock, upbeat, energetic"). Max **1000** for V6 / V4.5+ / V5, **200** for V4. |
+| Lyrics | string | `""` | Song lyrics with metatag support (`[Verse]`, `[Chorus]`, `[Bridge]`, etc.). Same per-version max as Prompt (5000 for V6.1 / V6 / V4.5+ / V5, 3000 for V4). |
+| Style | string (max 1000) | `""` | Genre and style tags (e.g., "pop rock, upbeat, energetic"). Max **1000** for V6.1 / V6 / V4.5+ / V5, **200** for V4. |
 | Negative Style | string (max 500) | `""` | Styles to avoid in generation. |
 | Vocal Gender | enum | auto | `"male"`, `"female"`, or unset for automatic selection. |
 | Style Weight | number | `0.5` | Influence of style tags on output (0.0 to 1.0). |
@@ -21,7 +21,7 @@ Suno Create Music creates complete songs from text prompts. It supports multiple
 | Audio Weight | number | `0.5` | Balance between prompt and audio characteristics (0.0 to 1.0). |
 | Custom Mode | boolean | `false` | Enables advanced parameter control. |
 | Instrumental | boolean | `false` | When true, generates instrumental-only (no vocals). |
-| Duration | number (10–360) | auto | Requested song length in seconds. **V6 family (V6 / V6_WILD / V6_MINI) + custom mode only** — with any other model, or outside custom mode, Suno ignores it and picks the length itself. Leave empty for automatic. |
+| Duration | number (10–360) | auto | Requested song length in seconds. **V6 family (V6_1 / V6_1_WILD / V6 / V6_WILD / V6_MINI) + custom mode only** — with any other model, or outside custom mode, Suno ignores it and picks the length itself. Leave empty for automatic. |
 | `promptPrefix` / `promptSuffix` | text | -- | Optional pre/post text wrapped around the prompt at run time (settings panel → **Pre & post text**; hidden from app users; captured by presets). See [Prompt pre & post text](../../prompt-pre-post-text.md). |
 
 ## Inputs & Outputs
@@ -85,7 +85,7 @@ Each button is hidden when its field is wired from another node. (Title has no A
 - Keep Style Weight around 0.5 for balanced results; push toward 1.0 only when you need strict genre adherence.
 - Set Weirdness to 0.0 for predictable output; increase gradually for more experimental results.
 - Use Negative Style to explicitly exclude unwanted genres (e.g., "metal, screaming") rather than relying on the prompt alone.
-- `V6` is the flagship and the best default. Pick `V6_WILD` when you want bolder, less predictable results, and `V6_MINI` when turnaround matters more than the last bit of detail.
+- New nodes start on `V6_1`. Pick `V6_WILD` when you want bolder, less predictable results, and `V6_MINI` when turnaround matters more than the last bit of detail.
 
 ## Common Use Cases
 
@@ -101,3 +101,22 @@ Each button is hidden when its field is wired from another node. (Title has no A
 - The Instrumental toggle is useful for creating backing tracks that can later receive vocals via Suno Add Vocals.
 - When using Custom Mode, all advanced parameters (style weight, weirdness, audio weight) become active.
 - Connect a Suno Lyrics node upstream to auto-generate lyrics before song creation.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 66 credits<!-- credits: suno-generate:max -->. Turn on Custom Mode first.
+
+## MIDI reference
+
+Disconnect the voice persona or remove the MIDI reference before running. Using both stops the run before you are charged.
+
+In Simple Mode choose **V6.1**, **V6.1 Wild** or **V6 Wild**. Attach one
+`.mid` or `.midi` file (up to 256 KB) in the MIDI field. To reuse a reference,
+connect a Text node with its HTTPS file URL to **MIDI URL** under Advanced,
+or map the field to a workflow input. The reference can be used on its own
+or with a prompt. On deployments that require a particular vocal gender, choose Instrumental or remove the MIDI file. Simple Mode cannot enforce a vocal gender. A different model or Custom Mode keeps the attachment
+but prevents the run until you change the setting or remove the file.
+
+For the API use `midiUrl` on `POST /v1/suno/generate`. For MCP pass
+`midi_url` to `suno_generate` or `generate_music`. The address must be
+readable by the server and the music service. Standard generation pricing applies.

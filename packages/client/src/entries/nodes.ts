@@ -97,6 +97,7 @@ export { isVideoToVideoRemakeQuote } from "../resources/nodes-video-params.js"
 export type {
   // `nodes.run("video-to-video", …)` and `nodes.quote(type, params)`.
   VideoToVideoParams,
+  LipSyncParams,
   // `nodes.run("video-sfx", …)`.
   VideoSfxParams,
   VideoToVideoRemakeParams,
@@ -112,6 +113,18 @@ export type {
   LlmChatParams,
 } from "../resources/nodes-llm-params.js"
 export type {
+  SunoGenerateParams,
+  SunoSpeechParams,
+  SunoCoverParams,
+  SunoExtendParams,
+  SunoUploadExtendParams,
+  SunoReplaceSectionParams,
+  SunoLyricsParams,
+  SunoStyleBoostParams,
+  SunoConvertWavParams,
+  SunoMusicVideoParams,
+  SunoSeparateParams,
+  SunoVoiceParams,
   SunoAddTrackParams,
   SunoAddVocalsParams,
   SunoAddInstrumentalParams,

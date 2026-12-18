@@ -26,6 +26,7 @@ import { safeUrlSchema } from "../lib/url-validator.js"
 import { linkImportRefusal } from "../lib/link-imports.js"
 import { insertJob } from "../lib/insert-job.js"
 import { videoQueue } from "../lib/queue.js"
+import { sunoMaxCreditId, sunoMaxProblem } from "@nodaro/shared/credits"
 import { creditGuard, reserveCreditsForJob } from "../middleware/credit-guard.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
@@ -46,6 +47,7 @@ const sharedFields = {
   taskId: z.string().min(1).max(200).optional(),
   audioId: z.string().min(1).max(200).optional(),
   model: sunoAddTrackModelEnum,
+  maxMode: z.boolean().optional(),
   style: z.string().max(SUNO_ADD_TRACK_STYLE_MAX).optional(),
   title: z.string().max(SUNO_TITLE_MAX).optional(),
   negativeTags: z.string().max(SUNO_ADD_TRACK_NEGATIVE_MAX).optional(),
@@ -56,7 +58,9 @@ const sharedFields = {
   userId: z.string().uuid().optional(),
 }
 
-function sourceRefine(body: { uploadUrl?: string; taskId?: string; audioId?: string }, ctx: z.RefinementCtx): void {
+function sourceRefine(body: { model?: string; maxMode?: boolean; uploadUrl?: string; taskId?: string; audioId?: string }, ctx: z.RefinementCtx): void {
+  const message = sunoMaxProblem(body)
+  if (message) ctx.addIssue({ code: "custom", path: ["maxMode"], message })
   if (!body.taskId !== !body.audioId) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: [body.taskId ? "audioId" : "taskId"], message: "Pass a Suno track's taskId and audioId together" })
   } else if (!body.uploadUrl && !body.taskId) {
@@ -94,7 +98,7 @@ function refusedLink(reply: FastifyReply, uploadUrl: string): boolean {
 
 /** The route options of one tool: its credit guard, under the tool's own id. */
 function addTrackOptions(jobType: SunoAddTrackJobType) {
-  return { preHandler: creditGuard(() => jobType, { runModel: jobRunModel(jobType) }) }
+  return { preHandler: creditGuard((req) => sunoMaxCreditId(jobType, (req.body as { maxMode?: unknown } | undefined)?.maxMode), { runModel: jobRunModel(jobType) }) }
 }
 
 type ResolvedSource = { readonly uploadUrl: string; readonly style: string; readonly title?: string }
@@ -105,6 +109,7 @@ function addTrackRunOf(jobType: SunoAddTrackJobType, body: AddTrackBody, source:
     ...(body.taskId && body.audioId ? { taskId: body.taskId, audioId: body.audioId } : {}),
     uploadUrl: source.uploadUrl,
     model: body.model,
+    ...(body.maxMode ? { maxMode: true } : {}),
     ...(jobType === "suno-add-vocals" && body.prompt?.trim() ? { prompt: body.prompt } : {}),
     style: source.style,
     ...(source.title ? { title: source.title } : {}),
@@ -167,7 +172,7 @@ function addTrackHandler(jobType: SunoAddTrackJobType, schema: typeof sunoAddVoc
     })
     if (error) return sendInternalError(reply, req, error, "Failed to create job")
 
-    const reservation = await reserveCreditsForJob(req, reply, job.id, jobType)
+    const reservation = await reserveCreditsForJob(req, reply, job.id, sunoMaxCreditId(jobType, body.maxMode))
     if (reply.sent) return
     await enqueueRouteJob(req, reply, job.id, () => videoQueue.add(jobType, {
       jobId: job.id,

@@ -25,7 +25,7 @@ const SIZED_ROWS: ChargedPriceTable = {
 }
 
 const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
-/** The model the deployment registers here: its longest clip is 30 s, while the catalog's longest is 45 s (HappyWan's). Picked by its length, never named. */
+/** The model the deployment registers here: its longest clip is 30 s, while the catalog's longest is 60 s (PixVerse V7's). Picked by its length, never named. */
 const SHORT_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === 30)!
 
 /** The Video Depth's own line of the estimate of `UGC Clip -> Video Depth`, a whole run. */
@@ -56,15 +56,15 @@ const DEPTH_SLACK = Math.max(MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC["video-depth"
 afterEach(() => clearUgcClipCeiling())
 
 describe("the run estimate plans a UGC Clip at the deployment's ceiling", () => {
-  it("the case: a 30 s model registered, a 45 s model in the catalog", () => {
+  it("the case: a 30 s model registered, a 60 s model in the catalog", () => {
     expect(longestOf(SHORT_ID)).toBe(30)
-    expect(longestCatalogVideoSec()).toBe(45)
+    expect(longestCatalogVideoSec()).toBe(60)
     expect(DEPTH_SLACK).toBe(LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)
   })
 
-  it("nothing registered: the step after it is quoted at the catalog's longest clip (45 s) a quarter second past it: 46 s", () => {
-    expect(depthLine()).toBe(Math.ceil(45 + DEPTH_SLACK))
-    expect(depthLine()).toBe(46)
+  it("nothing registered: the step after it is quoted at the catalog's longest clip (60 s) a quarter second past it: 61 s", () => {
+    expect(depthLine()).toBe(Math.ceil(60 + DEPTH_SLACK))
+    expect(depthLine()).toBe(61)
   })
 
   it("registered: the step after it is quoted at the registered model's longest clip (30 s) a quarter second past it: 31 s", () => {

@@ -2343,6 +2343,23 @@ export interface PluginCreditReservation {
   creditOverride?: number
 }
 
+/**
+ * The body a reply refused at its reservation was answered with
+ * (`reserveRefusalEnvelope`, `lib/reserve-errors.ts`): the stable code and its
+ * fixed message, and, beside `external_wallet_denied`, what a deployment's
+ * external wallet said (its `reason`, and an `offer` with its `actionUrl`),
+ * each only when the host kept it.
+ */
+export interface PluginReserveRefusalBody {
+  readonly error: {
+    readonly code: string
+    readonly message: string
+    readonly reason?: ExternalWalletDenyReason
+    readonly offer?: ExternalWalletOffer
+    readonly actionUrl?: string
+  }
+}
+
 /** Mirrors `CreditGuardOpts` (`middleware/credit-guard.ts`). */
 export interface PluginCreditGuardOpts {
   /** Already charged credits for a routed request; undefined uses the ordinary pricing hook. */
@@ -2676,6 +2693,17 @@ export interface PluginHttpToolkit {
   reserveCreditsForJobOnce?(
     req: FastifyRequest, reply: FastifyReply, jobId: string, modelIdentifier: string,
   ): Promise<PluginCreditReservation | undefined>;
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — `?.`-guard it.
+   * The reservation refusal the host answered `reply` with, when a reservation
+   * (`reserveCreditsForJob`, `reserveCreditsForJobOnce`, `reserveRoutedRun`)
+   * was refused with a mapped code: a copy of the body it sent, so a route
+   * that keeps a record of its own (a row's "why it did not start" line) can
+   * say what the caller was told. Undefined for a reply answered any other way
+   * (an insufficient balance answered by the balance check among them).
+   * Mirrors `sentReserveRefusalOf` (`lib/sent-reserve-refusal.ts`).
+   */
+  sentReserveRefusal?(reply: FastifyReply): PluginReserveRefusalBody | undefined
   /** Mirrors `safeUrlSchema` (`lib/url-validator.ts`). */
   safeUrlSchema: ZodType<string>
   /** Mirrors `extractWorkflowId` (`lib/request-helpers.ts`). */

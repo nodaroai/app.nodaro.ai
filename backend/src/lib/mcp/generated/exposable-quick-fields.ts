@@ -82,7 +82,7 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
   "generate-video": {
     "aspectRatio": { valueType: "string", fixed: false, values: ["16:9","1:1","21:9","2:3","3:2","3:4","4:3","4:5","5:4","9:16","9:21","adaptive","auto"] },
     "draft": { valueType: "boolean", fixed: false, values: [true] },
-    "duration": { valueType: "number", fixed: false, values: [-1,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45] },
+    "duration": { valueType: "number", fixed: false, values: [-1,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60] },
     "fps": { valueType: "number", fixed: false, values: [24,25,48,50] },
     "resolution": { valueType: "string", fixed: false, values: ["1080P","1080p","1440p","2K","2k","360p","480p","4k","512P","540p","720P","720p","768P"] },
   },
@@ -128,30 +128,30 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
     "resolution": { valueType: "string", fixed: true, values: ["480p","580p","720p"] },
   },
   "suno-add-instrumental": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-add-vocals": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-cover": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-extend": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-generate": {
     "instrumental": { valueType: "boolean", fixed: true, values: [false,true] },
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
     "vocalGender": { valueType: "string", fixed: false, values: ["female","male"] },
   },
   "suno-mashup": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "suno-separate": {
     "type": { valueType: "string", fixed: true, values: ["separate_vocal","split_stem","split_stem_advanced"] },
   },
   "suno-upload-extend": {
-    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_MINI","V6_WILD"] },
+    "model": { valueType: "string", fixed: true, values: ["V4","V4_5","V4_5ALL","V4_5PLUS","V5","V5_5","V6","V6_1","V6_1_WILD","V6_MINI","V6_WILD"] },
   },
   "switchx": {
     "alphaKeyframeIndex": { valueType: "number", fixed: false, values: [0,1,2,3,4,5,6,7,8,9] },
@@ -191,7 +191,7 @@ export const EXPOSABLE_QUICK_FIELDS: Readonly<Record<string, Readonly<Record<str
   },
   "video-upscale": {
     "mode": { valueType: "string", fixed: false, values: ["sharp","transparent"] },
-    "provider": { valueType: "string", fixed: true, values: ["nodaro-video-upscale","seedance-2-5-hd","topaz","veo-1080p","veo-4k"] },
+    "provider": { valueType: "string", fixed: true, values: ["kling-4-5-preview-hd","nodaro-video-upscale","seedance-2-5-hd","topaz","veo-1080p","veo-4k"] },
     "targetResolution": { valueType: "string", fixed: false, values: ["1080p","2k","4k","720p"] },
   },
   "voice-changer": {

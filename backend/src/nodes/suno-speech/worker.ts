@@ -34,7 +34,7 @@ export const worker: UnitWorker = async (job, ctx) => {
       ? applyPromptPolicies({ prompt: asked.prompt ?? "", negativePrompt: "", kind: "audio" })
       : applyPromptPolicies({ prompt: asked.tone ?? "", negativePrompt: "", kind: "audio", vocalGender: asked.vocalGender })
     const run = asked.mode === "brief"
-      ? sunoSpeechRun({ mode: "brief", prompt: policed.prompt })
+      ? sunoSpeechRun({ ...asked, prompt: policed.prompt })
       : sunoSpeechRun({ ...asked, tone: policed.prompt, vocalGender: policed.vocalGender ?? asked.vocalGender })
     // A policy may have lengthened the brief or the tone: the run is held to
     // the provider's limits again as it will be sent, and refused (and

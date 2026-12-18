@@ -1005,6 +1005,24 @@ describe("the dialog asking the person to allow a limit", () => {
     await steadied(allow)
   })
 
+  it("is not ready, and allows nothing, while the page says the panel is hidden; waits again once it is shown", async () => {
+    const { allow, port, server } = await open()
+    const shown = vi.spyOn(port, "panelShown").mockReturnValue(false)
+    act(() => port.layoutChanged())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700))
+    })
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+    await act(async () => noPointerClick(allow))
+    expect(server.limit).not.toHaveBeenCalled()
+    shown.mockReturnValue(true)
+    act(() => port.layoutChanged())
+    expect(allow).toHaveAttribute("aria-disabled", "true")
+    await steadied(allow)
+    await act(async () => noPointerClick(allow))
+    expect(server.limit).toHaveBeenCalledWith(65, RUN)
+  })
+
   it("forgets a key or a pointer whose release was never seen once the window lost and regained the focus", async () => {
     const { allow, server } = await open()
     // A key held as the person switched away: its release is never seen.

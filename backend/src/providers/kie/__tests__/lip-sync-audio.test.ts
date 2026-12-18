@@ -219,6 +219,22 @@ describe("an honest file runs, billed as reserved, and the model gets OUR encode
   })
 })
 
+describe("LongCat prepared audio", () => {
+  it.each([["480p", 6], ["720p", 12]] as const)("charges the %s rate on the prepared duration", async (resolution, rate) => {
+    serve({ bytes: 400_000 })
+    state.measures = [10.031, 10.031]
+    const out = await new KieVideoProvider().lipSync(FACE, URL_, undefined, "longcat-avatar-1-6", resolution, 10.031, undefined, { billedSeconds: 10.04 })
+    expect(state.kieInputs).toEqual([{ image_url: FACE, audio_url: "https://cdn.test/scratch/lip-sync-prepared.mp3", resolution, nsfw_checker: true }])
+    expect(out.cost).toBe(lipSyncKieCostUsd(rate, 10.04))
+  })
+  it("stops before submission if the recording crosses even one hundredth", async () => {
+    serve({ bytes: 400_000 })
+    state.measures = [10.041]
+    await expect(new KieVideoProvider().lipSync(FACE, URL_, undefined, "longcat-avatar-1-6", "480p", 10.031, undefined, { billedSeconds: 10.04 })).rejects.toThrow(/changed/)
+    expect(state.kieInputs).toEqual([])
+  })
+})
+
 describe("the portrait", () => {
   it("one under 300 px on a side is enlarged to 300, shape kept, and the enlarged copy is sent", async () => {
     state.images.set(FACE, await solidPng(250, 400))

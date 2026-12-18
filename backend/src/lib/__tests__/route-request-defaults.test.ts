@@ -1,6 +1,7 @@
 // @test-units-by-name it names only routable video models and node types, never a node unit
 import { describe, expect, it } from "vitest"
 import {
+  type RouteRequestDefaults,
   ROUTABLE_VIDEO_MODELS,
   ROUTE_CHOICE_SETTINGS,
   nodeRouteChoiceAsk,
@@ -11,6 +12,8 @@ import {
   routeRequestDefaultsOf,
   routeRequestSettings,
 } from "@nodaro/render-rules"
+import { kling45Request } from "../../providers/kie/kling45.js"
+import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS, RESOLUTION_CONSUMING_PARAM_ADAPTERS } from "../../providers/kie/models.js"
 
@@ -28,25 +31,35 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" &
  * always sends a size, the one its catalog says an unset request renders at,
  * and every one of its videos carries a soundtrack (it has no sound-off lever).
  */
-const ADAPTER_SENDS: Readonly<Record<string, { readonly resolution?: string; readonly sound?: boolean }>> = {
+const pixverse = buildPixverseV7Request("p", undefined, undefined, undefined).input
+const kling = kling45Request({ prompt: "p" }).routed
+const ADAPTER_SENDS: Readonly<Record<string, RouteRequestDefaults>> = {
+  "pixverse-v7": {
+    resolution: String(pixverse.quality), durationSec: num(pixverse.duration),
+    aspectRatio: String(pixverse.aspect_ratio), sound: pixverse.generate_audio_switch === true,
+  },
+  "kling-4-5-preview": {
+    resolution: kling.resolution, durationSec: kling.duration,
+    aspectRatio: kling.aspect_ratio, sound: kling.generate_audio,
+  },
   "minimax-h3": { resolution: MODEL_CATALOG["minimax-h3"]!.unlistedResolutionRendersAs, sound: true },
 }
 
 describe("what a routable model's request asks when a setting is unset", () => {
-  it("is the default provider's own request, on both lanes, for every routable model", () => {
-    for (const model of ROUTABLE_VIDEO_MODELS) {
-      const asks = routeRequestDefaultsOf(model)
-      for (const lane of [KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS]) {
-        const params = lane[model]?.extraParams as Record<string, unknown> | undefined
-        const adapter = ADAPTER_SENDS[model]
-        const expected = {
-          resolution: typeof params?.resolution === "string" ? params.resolution : adapter?.resolution,
-          durationSec: num(params?.duration),
-          aspectRatio: typeof params?.aspect_ratio === "string" ? params.aspect_ratio : undefined,
-          sound: params?.generate_audio === true || params?.audio === true || adapter?.sound === true,
-        }
-        expect({ model, ...asks }).toEqual({ model, ...Object.fromEntries(Object.entries(expected).filter(([, v]) => v !== undefined)) })
+  it.each(ROUTABLE_VIDEO_MODELS)("%s matches the default provider's own request on both lanes", (model) => {
+    const asks = routeRequestDefaultsOf(model)
+    const adapter = ADAPTER_SENDS[model]
+    // Check the actual request even when both lane declarations also supply defaults.
+    if (adapter) expect(asks, model).toMatchObject(adapter)
+    for (const lane of [KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS]) {
+      const params = lane[model]?.extraParams as Record<string, unknown> | undefined
+      const expected = {
+        resolution: typeof params?.resolution === "string" ? params.resolution : adapter?.resolution,
+        durationSec: num(params?.duration) ?? adapter?.durationSec,
+        aspectRatio: typeof params?.aspect_ratio === "string" ? params.aspect_ratio : adapter?.aspectRatio,
+        sound: (params?.generate_audio ?? params?.audio ?? params?.generate_audio_switch ?? adapter?.sound) === true,
       }
+      expect({ model, ...asks }).toEqual({ model, ...Object.fromEntries(Object.entries(expected).filter(([, v]) => v !== undefined)) })
     }
   })
 

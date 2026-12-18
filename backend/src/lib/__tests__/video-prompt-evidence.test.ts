@@ -120,7 +120,7 @@ it("gives the writer one continuous take when adjacent frames disprove a reporte
   read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "source" }, output_data: { json: film } } })
   frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1], continuous: [0] })
   const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
-  expect(frames).toHaveBeenLastCalledWith("source", expect.any(Array), [{ i: 0, at: 2, claimed: true }])
+  expect(frames).toHaveBeenLastCalledWith("source", expect.any(Array), [{ i: 0, at: 2, claimed: true }], expect.any(Array))
   expect(result?.content).toMatchObject([{ text: expect.stringContaining("continue same take without a cut") },
     { type: "text" }, { type: "image_base64" }])
   expect(JSON.stringify(result?.content)).not.toContain("hard cut")
@@ -151,4 +151,119 @@ it("samples the off-axis target before the landing without exceeding the same gr
   expect(frames.some(f => f.at >= 8.76 && f.at < 8.833)).toBe(true)
   expect(frames.some(f => f.at > 7.6 && f.at < 8.1)).toBe(true)
   for (const s of shots) expect(frames.some(f => f.at >= s.startSec && f.at < s.endSec)).toBe(true)
+})
+
+it("maps a tracked center back to the edit clock without confusing garment side with camera drift", async () => {
+  const camera = "tracking right, then push-in drifting right onto the viewer-left print, then roll clockwise"
+  const input = JSON.stringify({ technique: false, shots: [
+    { ...shot(1, 2, 0), camera }, shot(2, 2.3, 1),
+  ] })
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0], anchors: [{ i: 0, sampleSourceSec: 2.2,
+    secondsBeforeSample: .9, xPercent: 48, yPercent: 36, staysNearHorizontalCenter: true, localRotation: "stable" }] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(frames).toHaveBeenLastCalledWith("own", expect.any(Array), [], [{ i: 0, from: 1, until: 2.3 }])
+  const text = JSON.stringify(result?.content)
+  expect(text).toContain("tracking right, then push-in onto the viewer-left print, then roll clockwise")
+  expect(text).toContain("earlierEditSec\\\":0.3")
+  expect(result?.system).toContain("SAME moving patch")
+  expect(result?.system).toContain("transfer weight")
+})
+
+it("anchors the reveal to delivered frames on both sides, never the rest of the next shot", async () => {
+  const input = JSON.stringify({ technique: false, shots: [shot(0, 2), shot(2, 5)] })
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [.24, 1.64, 1.94, 2.24, 4.75] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const block = result?.content[1] as { text: string }
+  const observed = JSON.parse(block.text.slice(block.text.indexOf("{")))
+  expect(observed.shots[0].enter.revealFrames).toEqual([
+    { cell: 1, editSec: .2 }, { cell: 2, editSec: 1.6 }, { cell: 3, editSec: 1.9 }, { cell: 4, editSec: 2.2 },
+  ])
+  expect(result?.system).toContain("last observed pre-reveal pose and scale")
+})
+
+async function revealRequest(times: number[], sampleStart = 1.2, centered = true, targetSeconds = 4) {
+  const camera = "tracking right, then push-in drifting right and down onto the viewer-left print at frame right"
+  const visual = "She walks to frame right. The camera pushes in, drifting left onto her left lapel."
+  const source = { ...film, scenes: [{ ...film.scenes[0], visual }, film.scenes[1]] }
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: source } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times, anchors: [{ i: 0, sampleSourceSec: 2.2,
+    secondsBeforeSample: 2.2 - sampleStart, xPercent: centered ? 51 : 29, yPercent: 37,
+    staysNearHorizontalCenter: centered, localRotation: "variable" }] })
+  const input = JSON.stringify({ technique: false, totalMs: 4000, durationSec: 4, targetSeconds, maxSeconds: 6,
+    shots: [{ ...shot(1, 2, 0), camera, visual }, shot(2, 5, 1)] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const [plan, grid] = result!.content as { text: string }[]
+  const observed = JSON.parse(grid!.text.slice(grid!.text.indexOf("{")))
+  return { shot: JSON.parse(plan!.text).shots[0], observation: observed.shots[0], camera, visual }
+}
+
+it.each([3, 6])("uses the same %is output clock for every reveal cue, after a source trim", async target => {
+  const { observation } = await revealRequest([.4, .8, 1.2, 3.9], 1.4, true, target)
+  expect(observation.enter.revealFrames).toEqual([1, 2, 3].map(cell => ({ cell, editSec: cell * target / 10 })))
+  expect(observation.enter.trackedReveal).toMatchObject({ earlierEditSec: target / 10, sampleEditSec: 3 * target / 10 })
+})
+
+it("keeps vertical motion, garment side, actor path and initial tracking independent", async () => {
+  const { shot, observation } = await revealRequest([.4, .8, 1.2])
+  expect(shot.camera).toBe("tracking right, then push-in drifting down onto the viewer-left print")
+  expect(shot.visual).toBe("She walks to frame right. The camera pushes in onto her left lapel.")
+  expect(observation.visual).toBe(shot.visual)
+  expect(observation.enter.trackedReveal).not.toHaveProperty("localRotation")
+})
+
+it("retains lateral directions for an off-axis move and abstains on one-sided evidence", async () => {
+  const side = await revealRequest([.4, .8, 1.2], 1.2, false)
+  expect(side.shot.camera).toBe(side.camera)
+  expect(side.observation.visual).toBe(side.visual)
+  for (const times of [[.4, .8], [1.1, 1.2]]) {
+    const { shot, camera, observation } = await revealRequest(times, 2.01)
+    expect(shot.camera).toBe(camera)
+    expect(observation.enter).not.toHaveProperty("trackedReveal")
+    expect(observation.enter).not.toHaveProperty("revealFrames")
+  }
+})
+
+it("retimes exits and frame labels only after reading the selected source frames", async () => {
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1, 2, 3.8] })
+  const input = JSON.stringify({ technique: false, durationSec: 4, totalMs: 4000, targetSeconds: 6,
+    maxSeconds: 6, shots: [shot(0, 2), shot(3, 5, 2)] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const [plan, grid] = result!.content as { text: string }[]
+  expect(JSON.parse(plan!.text)).toMatchObject({
+    durationSec: 6, totalMs: 6000, sourceTotalMs: 4000,
+    shots: [{ endSec: 3, exit: { atSec: 3, edit: "selection splice" } },
+      { startSec: 3, endSec: 6, source: { keepFromSec: 3, keepToSec: 5 } }],
+  })
+  expect(grid!.text).toContain('"editSeconds":[0.15,3,5.7]')
+  expect(result?.system).toContain("exactly 6000 ms")
+  expect(result?.target?.endMs).toBe(6000)
+  expect(frames.mock.calls.at(-1)?.[1].at(-1).at).toBeLessThan(5)
+})
+
+it("fits a private technique selection into a single shorter clip without fetching media", async () => {
+  const input = JSON.stringify({ technique: true, durationSec: 52.112, totalMs: 52112,
+    targetSeconds: 45, maxSeconds: 45, shots: [shot(0, 52)] })
+  const calls = read.mock.calls.length
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(read.mock.calls.length).toBe(calls)
+  expect(JSON.parse(result!.content as string)).toMatchObject({
+    durationSec: 45, totalMs: 45000, shots: [{ endSec: 45, source: { keepToSec: 52 } }],
+  })
+  expect(result?.system).toContain("Shorten pauses")
+})
+
+it("requests only the selected placeholders while retaining action, speech and visual evidence", async () => {
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1] })
+  const input = JSON.stringify({ technique: false, references: ["character", "object"],
+    shots: [{ ...shot(0, 2), audio: [{ mode: "speech", content: "No way." }] }] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  expect(result?.system).toContain("@character_1, @object_1")
+  expect(result?.system).not.toContain("@location_1")
+  expect(result?.system).toContain("stable token per entity across all clips")
+  expect(JSON.stringify(result?.content)).toContain("No way.")
+  expect(JSON.stringify(result?.content)).toContain("pixels")
 })

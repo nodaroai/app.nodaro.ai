@@ -1,7 +1,7 @@
 ---
 node_type: suno-cover
-generated_at: 2026-11-30T19:42:24.666Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-17T13:57:43.918Z
+generated_from: cb9b3ec0db
 ---
 
 # Suno Cover
@@ -22,6 +22,7 @@ generated_from: 9dca9b9df6
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `maxMode?: boolean`
 - `currentJobProgress?: number`
 - `uploadUrl?: string`
 - `lyrics?: string`
@@ -44,7 +45,7 @@ generated_from: 9dca9b9df6
 {
   "label": "Suno Cover",
   "prompt": "",
-  "model": "V6",
+  "model": "V6_1",
   "uploadUrl": "",
   "lyrics": "",
   "style": "",
@@ -74,6 +75,7 @@ generated_from: 9dca9b9df6
 - `instrumental`
 - `custom_mode`
 - `vocal_gender`
+- `max_mode`
 - `model`
 <!-- AUTO-GEN:END mcp-call -->
 
@@ -95,7 +97,7 @@ generated_from: 9dca9b9df6
   "data": {
     "label": "Suno Cover",
     "prompt": "",
-    "model": "V6",
+    "model": "V6_1",
     "uploadUrl": "",
     "lyrics": "",
     "style": "",

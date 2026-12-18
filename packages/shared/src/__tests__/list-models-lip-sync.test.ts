@@ -21,9 +21,9 @@ describe("listModels({ mode })", () => {
     }
   })
 
-  it("lip-sync: the lip-sync mode's 11 models first, in today's order, then the node's own 7, in its order, each once", () => {
+  it("lip-sync: the lip-sync mode's 12 models first, in today's order, then the node's own 7, in its order, each once", () => {
     const before = byOwnModes("lip-sync")
-    expect(before).toHaveLength(11)
+    expect(before).toHaveLength(12)
     const ids = listModels({ mode: "lip-sync" }).map((m) => m.id)
     expect(ids).toEqual([...before, ...ADDED])
     expect(new Set(ids).size).toBe(ids.length)

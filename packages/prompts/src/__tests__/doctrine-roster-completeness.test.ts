@@ -12,6 +12,7 @@ import { getPromptDoctrine } from "../provider-prompt-doctrine.js"
 
 /** Models deliberately left WITHOUT a doctrine, with the reason. */
 const DELIBERATELY_GENERIC: ReadonlyMap<string, string> = new Map([
+  ["kling-4-5-preview", "Plain text or frame animation without model-specific reference syntax."],
   // Older ByteDance engine (pre-Seedance-2 surface: single image, no refs/audio
   // levers) — mapping the Seedance family doctrine would overclaim.
   ["bytedance-lite", "older engine, different surface"],
@@ -31,6 +32,7 @@ const DELIBERATELY_GENERIC: ReadonlyMap<string, string> = new Map([
   ["sora2-pro", "roster utility — no first-party guide via KIE"],
   // A new maker on the platform (decided 2026-11-12): no sourced prompting
   // guide yet, so it runs on the platform default until one is written.
+  ["pixverse-v7", "Fusion naming is documented, no dedicated creative guide sourced"],
   ["pixverse-v6-max", "no vendor prompt guide sourced yet"],
 ])
 

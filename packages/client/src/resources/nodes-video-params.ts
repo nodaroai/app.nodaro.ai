@@ -2,6 +2,21 @@ import type { SeedAudioOutputFormat, VideoSfxProvider, VideoToVideoNodeProvider 
 import type { GenerationSessionParams } from "./nodes.js"
 import type { VideoRemakeChoiceId, VideoRemakeEngineChoice, VideoRemakeEstimate, VideoRemakeParams, VideoRemakeResolution } from "./cast-swap.js"
 
+/** LongCat Avatar 1.6 input for POST /v1/lip-sync. Other models use the generic node methods. */
+export type LipSyncParams = Pick<GenerationSessionParams, "sessionId" | "origin"> & {
+  provider: "longcat-avatar-1-6"
+  /** One portrait (JPEG, PNG or WebP). */
+  imageUrl: string
+  /** Speech or singing, 1–180 seconds. The server measures the audio. */
+  audioUrl: string
+  /** Defaults to 720p. */
+  resolution?: "480p" | "720p"
+  /** Motion and camera direction, up to 2,000 characters. */
+  prompt?: string
+  /** Integer from 0 through 2147483647. */
+  seed?: number
+}
+
 /**
  * Typed request body for `nodes.run("video-to-video", …)` / `runAndWait` /
  * `quote` — `POST /v1/video-to-video`: edit an existing clip by instruction.

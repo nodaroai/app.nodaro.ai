@@ -541,10 +541,10 @@ export function getModelIdentifier(
   // suno-separate is excluded because its branch below is a different axis,
   // and Song Mashup because it is priced by its Vocals choice, never its version.
   if (nodeType === "suno-mashup") {
-    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals))
+    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals), data.maxMode)
   }
   if (nodeType.startsWith("suno-") && nodeType !== "suno-separate") {
-    return sunoCreditType(data.model as string | undefined, nodeType)
+    return sunoCreditType(data.model as string | undefined, nodeType, data.maxMode)
   }
 
   // Suno separate: each mode has its own price (the shared rule)
@@ -992,7 +992,7 @@ export function getModelIdentifier(
   // bucket — the most a run can hold, so the estimate never quotes below the
   // run (the server estimate's rule). The run measures the audio itself.
   if (nodeType === "lip-sync") {
-    const rate = lipSyncAudioRateOf(provider)
+    const rate = lipSyncAudioRateOf(provider, data.resolution)
     if (rate) return rate.rateId
     if (isPerSecondLipSyncProvider(provider)) {
       return buildLipSyncCreditId(provider, lipSyncQuotedAudioSec(node, nodes ?? [], edges ?? [], reruns))

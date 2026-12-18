@@ -1,9 +1,9 @@
 import type { GenerateScene3DParams, EditScene3DParams, RenderScene3DParams, Scene3DJobOutput, Pro3DRenderRunParams, Pro3DRenderJobOutput } from "./scene3d-types.js"
 import type { ImageToImageParams, EditImageParams, SplitImageParams, SplitImageResult, GenerateMaskParams, GenerateMaskJobOutput, ImageJobStarted } from "./nodes-image-params.js"
-import type { VideoSfxParams, VideoToVideoParams, VideoToVideoRemakeParams, VideoToVideoRemakeQuote, NodeQuote } from "./nodes-video-params.js"
+import type { LipSyncParams, VideoSfxParams, VideoToVideoParams, VideoToVideoRemakeParams, VideoToVideoRemakeQuote, NodeQuote } from "./nodes-video-params.js"
 import type { EditVideoProParams, RelightSwitchParams } from "./nodes-relight-edit-params.js"
 import type { LlmChatParams } from "./nodes-llm-params.js"
-import type { SunoAddVocalsParams, SunoAddInstrumentalParams, SunoMashupParams } from "./nodes-suno-params.js"
+import type { SunoRequests } from "./nodes-suno-params.js"
 import type { NodaroClientCore } from "../core.js"
 import type { JobStatusResult, JobsResource } from "./jobs.js"
 import { JobAbortedError, JobFailedError, JobHeldError, JobTimeoutError, NodaroError, NotFoundError } from "../errors.js"
@@ -490,11 +490,21 @@ export interface GenerateImageBatchOutput {
   readonly results: readonly BatchJobOutcome[]
 }
 
+interface VideoGenerationOptions {
+  duration?: number
+  resolution?: string
+  aspectRatio?: string
+  /** Native audio toggle, on the models that render sound. */
+  sound?: boolean
+  /** Kling 4.5 Preview supports false on eligible drafts and 1080p runs. */
+  generateAudio?: boolean
+}
+
 /**
  * Typed request body for `nodes.run("generate-video", …)` / `runAndWait`.
  * Common fields are typed; any other route field passes through.
  */
-export interface GenerateVideoParams extends StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
+export interface GenerateVideoParams extends VideoGenerationOptions, StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
   prompt?: string
   provider?: string
   /** Start-frame image (image-to-video). */
@@ -558,7 +568,9 @@ export interface GenerateVideoParams extends StructuredReferenceParams, Referenc
    *  bound in the prompt as the opening frame. Default `"auto"`, which picks per
    *  model. Ignored by models that take no reference images. */
   frameDelivery?: "auto" | "frame" | "reference"
-  /** Seedance Draft (`seedance-2-5` only; ignored elsewhere): render a 480p
+  /** Kling 4.5 Preview where offered: use a prompt, fixed ratio and 4–45 seconds.
+   *  Finalize once within seven days with `kling-4-5-preview-hd`.
+   *  Seedance Draft (`seedance-2-5`): render a 480p
    *  DRAFT — it costs the same as a 480p run and any `resolution` is replaced
    *  by 480p. Finalize the take you like with `nodes.run("video-upscale",
    *  { provider: "seedance-2-5-hd", sourceJobId })`: the same take, frame for
@@ -614,15 +626,10 @@ export interface GenerateVideoParams extends StructuredReferenceParams, Referenc
  *
  * Common fields are typed; any other route field passes through.
  */
-export interface TextToVideoParams extends StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
+export interface TextToVideoParams extends VideoGenerationOptions, StructuredReferenceParams, ReferenceCaptionParams, GenerationSessionParams {
   prompt: string
   provider?: string
-  duration?: number
-  /** Native audio toggle, on the models that render sound. */
-  sound?: boolean
   negativePrompt?: string
-  aspectRatio?: string
-  resolution?: string
   /** Frame rate on a model with a frame-rate setting (LTX 2.5) — see {@link GenerateVideoParams.fps}. */
   fps?: number
   seed?: number
@@ -641,7 +648,9 @@ export interface TextToVideoParams extends StructuredReferenceParams, ReferenceC
   direction?: DirectionFields
   /** WHO is in the shot as picker-catalog ids ({@link Subject}), folded ahead of the direction clauses. */
   subject?: Subject
-  /** Seedance Draft (`seedance-2-5` only; ignored elsewhere): render a 480p
+  /** Kling 4.5 Preview where offered: use a prompt, fixed ratio and 4–45 seconds.
+   *  Finalize once within seven days with `kling-4-5-preview-hd`.
+   *  Seedance Draft (`seedance-2-5`): render a 480p
    *  DRAFT — it costs the same as a 480p run and any `resolution` is replaced
    *  by 480p. Finalize the take you like with `nodes.run("video-upscale",
    *  { provider: "seedance-2-5-hd", sourceJobId })`: the same take, frame for
@@ -681,6 +690,7 @@ export interface TextToVideoParams extends StructuredReferenceParams, ReferenceC
  *   video_too_long` past the run's size limit, `400 video_unreadable`, and
  *   `503 provider_unavailable` on an install with no fal key.
  * - `veo-1080p` / `veo-4k`: re-render a VEO generation by its `taskId`.
+ * - `kling-4-5-preview-hd`: render your draft at 1080p once within seven days.
  * - `seedance-2-5-hd`: finalize a Seedance 2.5 DRAFT (a `draft: true` run) —
  *   the same take re-rendered at 1080p at the draft's own length. Name the
  *   draft by `sourceJobId` (its job id) or `taskId` (its providerTaskId). The
@@ -716,7 +726,7 @@ export interface TextToVideoParams extends StructuredReferenceParams, ReferenceC
  * Any other route field passes through.
  */
 export interface VideoUpscaleParams extends GenerationSessionParams {
-  provider?: "topaz" | "topaz-rhea" | "veo-1080p" | "veo-4k" | "seedance-2-5-hd" | "nodaro-video-upscale"
+  provider?: "topaz" | "topaz-rhea" | "veo-1080p" | "veo-4k" | "kling-4-5-preview-hd" | "seedance-2-5-hd" | "nodaro-video-upscale"
   videoUrl?: string
   /** topaz, topaz-rhea: the frame's short side (720p / 1080p / 4k; "2k" is a 400);
    *  nodaro-video-upscale: transparent 720p / 1080p / 2k / 4k, sharp 1080p / 2k / 4k. Default "1080p". */
@@ -811,6 +821,8 @@ export interface NodeJobOutput {
   /** `text-to-speech` / `generate-music` / audio nodes write here. For
    *  `audio-separation` this is the primary stem (vocals). */
   readonly audioUrl?: string
+  /** All audio takes returned by a Suno music or speech job. */
+  readonly audioUrls?: readonly string[]
   /** `audio-separation` (Demucs) per-stem URLs. `vocalUrl`/`instrumentalUrl`
    *  in vocal/instrumental mode; the rest in full-stems mode. */
   readonly vocalUrl?: string
@@ -1032,7 +1044,8 @@ export class NodesResource {
    * `params` as the request body to the node's API route. Most use
    * `POST /v1/<type>`; the rest are listed in `NODE_RUN_ROUTES` (exported by
    * `@nodaro/shared`): scene authoring uses `/v1/3d-scene/generate|edit`,
-   * `llm-chat` uses `/v1/llm-chat/generate`, the Suno nodes `/v1/suno/…`, the
+   * `llm-chat` uses `/v1/llm-chat/generate`, Suno Speech uses `/v1/suno-speech`,
+   * other Suno nodes use `/v1/suno/…`, the
    * social post nodes `/v1/social/publish` (a per-platform node fills in its
    * `platform` when you leave it out), and render-video with a planType uses
    * `/v1/render-video/plan`.
@@ -1078,13 +1091,12 @@ export class NodesResource {
    *  the request that runs it on `client.videoRemake.run`. No job is started and nothing is held. */
   run(type: "video-to-video", params: VideoToVideoRemakeParams, options?: RunNodeOptions): Promise<VideoToVideoRemakeQuote>
   run(type: "video-to-video", params: VideoToVideoParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "lip-sync", params: LipSyncParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "video-sfx", params: VideoSfxParams, options?: RunNodeOptions): Promise<RunNodeResult>
   /** Synchronous: answers `{ jobId, generatedText }`. */
   run(type: "llm-chat", params: LlmChatParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "video-upscale", params: VideoUpscaleParams, options?: RunNodeOptions): Promise<RunNodeResult>
-  run(type: "suno-add-vocals", params: SunoAddVocalsParams, options?: RunNodeOptions): Promise<RunNodeResult>
-  run(type: "suno-add-instrumental", params: SunoAddInstrumentalParams, options?: RunNodeOptions): Promise<RunNodeResult>
-  run(type: "suno-mashup", params: SunoMashupParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run<T extends keyof SunoRequests>(type: T, params: SunoRequests[T], options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "assemble-narrated-video", params?: AssembleNarratedVideoParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "social-search", params: SocialSearchParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "video-depth", params: VideoDepthParams, options?: RunNodeOptions): Promise<RunNodeResult>
@@ -1148,11 +1160,12 @@ export class NodesResource {
    * @param params  The run body.
    */
   quote(type: "text-to-video", params: TextToVideoParams): Promise<NodeQuote>
+  quote(type: "lip-sync", params: LipSyncParams): Promise<NodeQuote>
   quote(type: "generate-video", params: GenerateVideoParams): Promise<NodeQuote>
   /** With a Video Remake engine as the `provider`: Video Remake's own quote (`reserve` its hold,
    *  `expected` its expected charge), with a `quote_only_provider` warning. */
   quote(type: "video-to-video", params: VideoToVideoParams | VideoToVideoRemakeParams): Promise<NodeQuote>
-  /** A Seedance 2.5 draft's 1080p finalize (`seedance-2-5-hd`) is priced from
+  /** A Seedance 2.5 or Kling 4.5 Preview draft’s 1080p finalize is priced from
    *  the draft itself, including the clips it was made with. */
   quote(type: "video-upscale", params: VideoUpscaleParams): Promise<NodeQuote>
   /** Every edit model. `nodaro-image-upscale` is priced by its output's size:
@@ -1212,8 +1225,10 @@ export class NodesResource {
   runAndWait(type: "generate-video", params?: GenerateVideoParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "text-to-video", params: TextToVideoParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "video-to-video", params: VideoToVideoParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait(type: "lip-sync", params: LipSyncParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "video-sfx", params: VideoSfxParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "video-upscale", params: VideoUpscaleParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
+  runAndWait<T extends keyof SunoRequests>(type: T, params: SunoRequests[T], opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "assemble-narrated-video", params?: AssembleNarratedVideoParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>
   runAndWait(type: "social-search", params: SocialSearchParams, opts?: RunAndWaitOptions): Promise<SocialSearchJobOutput>
   runAndWait(type: "video-depth", params: VideoDepthParams, opts?: RunAndWaitOptions): Promise<NodeJobOutput>

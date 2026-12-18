@@ -1,3 +1,4 @@
+import { fitsTimeline } from "../../lib/video-prompt-duration.js"
 /**
  * `llm-structured` — the async twin of POST /v1/llm/structured. The route
  * (`routes/llm-structured-jobs.ts`) inserted the row, reserved the LLM
@@ -16,7 +17,7 @@ import { throwIfJobCancelled } from "../../lib/job-cancellation.js"
 import { commitReservedCreditsForJob } from "../../lib/credits-job-lifecycle.js"
 import { prepareStructuredRequest, runStructuredCompletion } from "../../lib/llm-structured-request.js"
 import { billedProviderCost } from "../../lib/llm-errors.js"
-import { StructuredLlmError } from "../../lib/llm/structured.js"
+import { structuredJsonSchema, StructuredLlmError } from "../../lib/llm/structured.js"
 import { attachLlmSpend, markJobCompleted, setJobProgress, workerLlmBilling, type HandlerFn, type JobContext, type WorkerLlmBilling } from "../shared.js"
 import type { LlmRequest } from "../../lib/llm/types.js"
 import type { LlmStructuredBody } from "../../lib/llm-structured-request.js"
@@ -204,9 +205,9 @@ export const handleLlmStructured: HandlerFn = async function handleLlmStructured
       modelId: prepared.model.id,
       system: draft.system,
       messages: [{ role: "user", content }],
-      // The caller's schema rides the request as its size (`requestChars`) — the
-      // structured call sends its normalized form of the same schema.
-      jsonSchema: { name: p.schemaName ?? "structured_output", schema: p.jsonSchema as Record<string, unknown> },
+      // Record the actual provider contract even when the job returns assembled prose.
+      jsonSchema: { name: p.schemaName ?? "structured_output", schema: evidence?.beatSchema
+        ? structuredJsonSchema(evidence.beatSchema) : p.jsonSchema as Record<string, unknown> },
     }
     // R38: the row stops being "pre-call" only now — a cancel during the
     // analysis wait above refunded the hold at once; a row cancelled first
@@ -214,7 +215,14 @@ export const handleLlmStructured: HandlerFn = async function handleLlmStructured
     await billing.callStarting()
     let completion: Awaited<ReturnType<typeof runStructuredCompletion>>
     try {
-      completion = await runStructuredCompletion(draft, prepared, content)
+      // Use the structured writer's existing correction loop before accepting a retimed draft.
+      const target = evidence?.target
+      const checked = evidence?.beatSchema ? { ...prepared, schema: evidence.beatSchema } : target ? {
+        ...prepared,
+        schema: prepared.schema.refine(value => fitsTimeline(value, target),
+          `Return nonempty prompts in order, each at most ${target.maxSeconds}s, ending exactly at ${target.endMs}ms. Use one clip if it fits.`),
+      } : prepared
+      completion = await runStructuredCompletion(draft, checked, content)
     } catch (err) {
       // Every attempt the failure billed (each validation re-ask, a billed
       // refusal, a cap stop) — the failure net charges them on a metered hold.

@@ -75,8 +75,14 @@ function floorCandidates(): SeedanceDraftFinalizePricedPlan[] {
  * length is priced (not just the shortest) so a row edited out of order still
  * cannot leave a cheaper draft below the floor.
  */
-export async function seedanceDraftFinalizeMinimumCredits(): Promise<number> {
-  const prices = await Promise.all(floorCandidates().map(seedanceDraftFinalizeChargedCredits))
+export async function seedanceDraftFinalizeMinimumCredits(provider?: "kling-4-5-preview-hd"): Promise<number> {
+  const candidates = provider === "kling-4-5-preview-hd"
+    ? Array.from({ length: 42 }, (_, i) => ({
+        creditId: seedanceDraftFinalizeCreditId(i + 4, false, "kling-4-5-preview"),
+        hasRefVideo: false, outputSec: i + 4, refVideoDurationsSec: [],
+      }))
+    : floorCandidates()
+  const prices = await Promise.all(candidates.map(seedanceDraftFinalizeChargedCredits))
   return Math.min(...prices)
 }
 

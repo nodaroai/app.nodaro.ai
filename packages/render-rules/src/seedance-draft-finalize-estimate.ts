@@ -30,7 +30,7 @@
 import {
   isSeedanceDraftCapable,
   seedanceDraftFinalizeCreditId,
-  SEEDANCE_DRAFT_FINALIZE_PROVIDER,
+  isDraftFinalizeProvider,
 } from "@nodaro/shared/model-catalog"
 import {
   applyDefaultVideoSelection,
@@ -135,7 +135,7 @@ export function seedanceFinalizeDraftQuote(
 ): SeedanceFinalizeDraftQuote | undefined {
   if (finalize.type !== "video-upscale") return undefined
   const fData = (withWiredSettings({ id: finalize.id, type: finalize.type, data: finalize.data }, nodes, rawEdges).data ?? {}) as Record<string, unknown>
-  if (fData.provider !== SEEDANCE_DRAFT_FINALIZE_PROVIDER) return undefined
+  if (!isDraftFinalizeProvider(fData.provider)) return undefined
   // A finalize that names its draft's task finalizes that take, whatever is wired.
   const named = str(fData.kieTaskId)
   if (named) return { kind: "existing", taskId: named }
@@ -173,5 +173,5 @@ export function seedanceFinalizeDraftQuote(
     ? applyDefaultVideoSelection({ provider, duration: data.duration as number | string | undefined }).duration
     : (data.duration as number | string | undefined)
   const run = seedanceTaskTypeAsRun({ provider, duration: asked, data, referenceVideoSec: [] })
-  return { kind: "planned", draft, hasRefVideo: false, creditId: seedanceDraftFinalizeCreditId(pricedOutputDurationSec(provider, run.duration), false) }
+  return { kind: "planned", draft, hasRefVideo: false, creditId: seedanceDraftFinalizeCreditId(pricedOutputDurationSec(provider, run.duration), false, provider) }
 }

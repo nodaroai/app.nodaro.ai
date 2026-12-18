@@ -144,7 +144,7 @@ function LipSyncNodeComponent({ id, data, selected }: NodeProps) {
   const quotedAudioSec = useLipSyncQuotedAudioSec(id)
   const creditModelId = useMemo(() => {
     // A per-second-rate model has no row of its own id: its one-second row (priced below as the whole run).
-    const rate = lipSyncAudioRateOf(lipSyncProvider)
+    const rate = lipSyncAudioRateOf(lipSyncProvider, nodeData.resolution)
     if (rate) return rate.rateId
     if (lipSyncProvider === "infinitalk") return `infinitalk:${nodeData.resolution ?? "720p"}`
     if (isPerSecondLipSyncProvider(lipSyncProvider)) {
@@ -165,8 +165,8 @@ function LipSyncNodeComponent({ id, data, selected }: NodeProps) {
   // price for the billed seconds (`<rate>:<N>u`, marked up once, as the run is
   // charged) — the reading the Run button, the confirm and the workflow badge
   // share. Until the audio's length is known it quotes 15 s, shown as `≈`.
-  const audioRate = lipSyncAudioRateOf(lipSyncProvider)
-  const rateCredits = useUnitQuoteCredits(audioRate?.rateId, useLipSyncQuotedSeconds(id), 35)
+  const audioRate = lipSyncAudioRateOf(lipSyncProvider, nodeData.resolution)
+  const rateCredits = useUnitQuoteCredits(audioRate?.rateId, useLipSyncQuotedSeconds(id), audioRate?.centiseconds ? (nodeData.resolution === "480p" ? 15 : 30) : 35)
   const quoteIsEstimate = useLipSyncQuoteIsEstimate(id)
   const credits = audioRate ? rateCredits : bucketCredits
   // A saved node on a model retired from Lip Sync: no price (it does not run),

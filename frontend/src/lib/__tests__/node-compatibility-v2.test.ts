@@ -208,7 +208,7 @@ describe("field-* handles surface text producers, not pickers", () => {
     opt("music-genre"),
     opt("upload-image"),
   ]
-  for (const id of ["field-style", "field-lyrics", "field-title", "field-negativeStyle"]) {
+  for (const id of ["field-style", "field-lyrics", "field-title", "field-negativeStyle", "field-midiUrl"]) {
     it(`${id} target → text producers direct, no music-genre`, () => {
       const res = getCompatibleNodes(id, "target", pool, "suno-generate")
       // `ai-writer` is a real runtime node type but intentionally outside the

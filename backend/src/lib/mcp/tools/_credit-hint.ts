@@ -94,6 +94,10 @@ export function lipSyncPriceSuffix(id: string): string {
   if (!hasCredits()) return ""
   const rate = lipSyncAudioRateOf(id)
   if (rate) {
+    if (rate.lowResolutionRateId) {
+      const cost = (row: string) => stated(rateCreditsOf(row, 1), `${row}@1`)
+      return ` (1 s at 480p/720p: ${cost(rate.lowResolutionRateId)}/${cost(rate.rateId)} ${amountAbbreviation()}, billed by 0.01 s)`
+    }
     const per15 = stated(rateCreditsOf(rate.rateId, LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS), `${rate.rateId}@${LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS}`)
     const least = stated(rateCreditsOf(rate.rateId, rate.minSeconds), `${rate.rateId}@${rate.minSeconds}`)
     const cr = amountAbbreviation()

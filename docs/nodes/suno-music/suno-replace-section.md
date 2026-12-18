@@ -47,3 +47,7 @@ Suno Replace Section targets a precise time range within an existing Suno track 
 - Both Task ID and Audio ID are resolved automatically when connected to an upstream Suno node — a live connection overrides manual values. Copy them from a Suno Create Music node (shown under its player) to edit a track from an earlier session.
 - The Tags field is required by the backend validation -- always provide at least basic genre tags.
 - This is one of the most cost-efficient Suno nodes, making it ideal for iterative refinement workflows.
+
+## Max Mode
+
+Max Mode is off by default. It is available on active V6 and V6.1 models. A Max run costs 37 credits<!-- credits: suno-replace-section:max -->. New nodes use V6.1 automatically. Older nodes and requests without a model keep V6.

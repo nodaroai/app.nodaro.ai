@@ -1,19 +1,23 @@
 // tools/__tests__/ci-job-inputs.test.mjs
-// The CI job gate (tools/ci/, decided 2026-10-20): five jobs run on a PR only
-// when one of their declared inputs changed (Media E2E joined them 2026-11-08). These tests hold the gate's
+// The CI job gate (tools/ci/, decided 2026-10-20): six jobs run on a PR only
+// when one of their declared inputs changed (Media E2E joined them 2026-11-08,
+// the Agent Dialog Browser Check 2026-12-14). These tests hold the gate's
 // decisions, its wiring in ci.yml, and the declaration to the tree — the
-// scripts and SQL each job's steps run. What a job's Vitest suite reaches is
-// held by tools/ci/job-inputs-check.mjs, a step of each such job; the last
-// test here runs it too when this checkout has the install and the build.
+// scripts and SQL each job's steps run. What a job's Vitest suite, or its
+// Playwright check and the page that check builds, reaches is held by
+// tools/ci/job-inputs-check.mjs, a step of each such job; a test here runs it
+// too when this checkout has the install and the build.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { matchesAny } from "../test-select/glob.mjs"
-import { gateJobs, isCovered, isGlobCovered, loadJobInputs, staticJobReach, vitestInvocation, workflowJobs } from "../ci/job-inputs.mjs"
+import {
+  cssLoads, gateJobs, isCovered, isGlobCovered, loadJobInputs, localReach, pageBuilds, playwrightInvocation, playwrightTestDir, staticJobReach, vitestInvocation, workflowJobs,
+} from "../ci/job-inputs.mjs"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }).split("\n").filter(Boolean)
@@ -22,7 +26,7 @@ const read = (p) => (trackedSet.has(p) && existsSync(path.join(root, p)) ? readF
 const workflow = read(".github/workflows/ci.yml")
 const jobs = workflowJobs(workflow)
 const declared = loadJobInputs()
-const KEYS = ["remotion", "characterize", "migrations", "ffmpeg_ledger", "media_e2e"]
+const KEYS = ["remotion", "characterize", "migrations", "ffmpeg_ledger", "media_e2e", "agent_dialog"]
 const scriptOf = (dir, name) => JSON.parse(read(`${dir}/package.json`)).scripts?.[name] ?? null
 
 const pr = (files, baseRef = "dev") => gateJobs({ event: "pull_request", baseRef, files, jobs: declared })
@@ -81,7 +85,9 @@ test("an unrelated change runs none of them", () => {
 })
 
 test("a shared input runs every job that reaches it", () => {
-  assert.deepEqual(running(pr(["packages/shared/src/index.ts"])), ["characterize", "ffmpeg_ledger", "media_e2e", "remotion"])
+  assert.deepEqual(running(pr(["packages/shared/src/index.ts"])), ["agent_dialog", "characterize", "ffmpeg_ledger", "media_e2e", "remotion"])
+  // the dialog's English and Hebrew strings are what its browser check lays out
+  assert.deepEqual(running(pr(["frontend/src/lib/i18n/he.ts"])), ["agent_dialog"])
   assert.deepEqual(running(pr(["supabase/migrations/001_x.sql"])), ["migrations"])
 })
 
@@ -140,17 +146,17 @@ function runGate({ files, ghFails = false, env = {} }) {
 test("the Diff Gate's sparse checkout holds everything the gate loads", () => {
   assert.deepEqual(SPARSE, ["tools/test-select", "tools/ci"])
   const r = runGate({ files: ["frontend/src/main.tsx", ownInput("migrations")] })
-  assert.deepEqual(r.outputs, { remotion: "false", characterize: "false", migrations: "true", ffmpeg_ledger: "false", media_e2e: "false" })
+  assert.deepEqual(r.outputs, { remotion: "false", characterize: "false", migrations: "true", ffmpeg_ledger: "false", media_e2e: "false", agent_dialog: "false" })
   // renames count under both names: a move out of a job's inputs runs it
   assert.match(r.ghArgs, /pulls\/7\/files --paginate --jq \.\[\] \| \.filename, \(\.previous_filename \/\/ empty\)/)
 })
 
 test("a gate that cannot read the diff runs every job; a push never asks", () => {
   const failed = runGate({ files: [], ghFails: true })
-  assert.deepEqual(failed.outputs, { remotion: "true", characterize: "true", migrations: "true", ffmpeg_ledger: "true", media_e2e: "true" })
+  assert.deepEqual(failed.outputs, { remotion: "true", characterize: "true", migrations: "true", ffmpeg_ledger: "true", media_e2e: "true", agent_dialog: "true" })
   assert.match(failed.stdout, /could not list the PR's files/)
   const push = runGate({ files: ["frontend/src/main.tsx"], env: { EVENT_NAME: "push", BASE_REF: "" } })
-  assert.deepEqual(push.outputs, { remotion: "true", characterize: "true", migrations: "true", ffmpeg_ledger: "true", media_e2e: "true" })
+  assert.deepEqual(push.outputs, { remotion: "true", characterize: "true", migrations: "true", ffmpeg_ledger: "true", media_e2e: "true", agent_dialog: "true" })
   assert.equal(push.ghArgs, "")
 })
 
@@ -200,28 +206,77 @@ test("a Diff Gate failure cannot fail a gated job by itself: its preparation che
   }
 })
 
-test("each Vitest job checks its declaration before its tests, and every test file it names is declared", () => {
+test("each job with a Vitest suite or a Playwright check checks its declaration before its tests; a job with neither never runs the check", () => {
   const vitestJobs = []
+  const pageJobs = []
   for (const [key, { job }] of Object.entries(declared)) {
     const body = jobs[job]
     const run = vitestInvocation(body, scriptOf)
-    if (!run) {
-      assert.doesNotMatch(body, /job-inputs-check/, `${job} runs no Vitest suite`)
+    const page = run ? null : playwrightInvocation(body, scriptOf)
+    if (!run && !page) {
+      assert.doesNotMatch(body, /job-inputs-check/, `${job} runs no Vitest suite and no Playwright check`)
       continue
     }
-    vitestJobs.push(key)
+    ;(run ? vitestJobs : pageJobs).push(key)
+    const project = (run ?? page).project
     const check = body.indexOf(`run: node tools/ci/job-inputs-check.mjs ${key}\n`)
     assert.ok(check > 0, `${job} must run the declaration check`)
+    assert.equal(body.indexOf("job-inputs-check.mjs"), body.lastIndexOf("job-inputs-check.mjs"), `${job} runs the check once`)
     assert.ok(check > body.indexOf("kind: packages"), `${job}: after the packages are restored`)
-    assert.ok(check < body.lastIndexOf(`working-directory: ${run.project}`), `${job}: before the tests`)
-    for (const f of run.files ?? []) assert.ok(isCovered(`${run.project}/${f}`, declared[key].inputs), `${job} runs ${f}, an undeclared input`)
-    if (run.config) assert.ok(isCovered(`${run.project}/${run.config}`, declared[key].inputs), `${run.config}`)
+    assert.ok(check < body.lastIndexOf(`working-directory: ${project}`), `${job}: before the tests`)
+    if (run) {
+      for (const f of run.files ?? []) assert.ok(isCovered(`${run.project}/${f}`, declared[key].inputs), `${job} runs ${f}, an undeclared input`)
+      if (run.config) assert.ok(isCovered(`${run.project}/${run.config}`, declared[key].inputs), `${run.config}`)
+    } else {
+      // the check's config, and every page its web server builds, are inputs
+      const config = `${page.project}/${page.config ?? "playwright.config.ts"}`
+      assert.ok(trackedSet.has(config) && isCovered(config, declared[key].inputs), `${job}: ${config}`)
+      const builds = pageBuilds(read(config))
+      assert.ok(builds.length > 0, `${job}: ${config} builds no page`)
+      for (const b of builds) assert.ok(isCovered(`${page.project}/${b ?? "vite.config.ts"}`, declared[key].inputs), `${job}: ${b}`)
+      assert.equal(declared[key].untaggedScanners, undefined, `${key}: a page check has no Vitest test files`)
+    }
   }
   assert.deepEqual(vitestJobs.sort(), ["characterize", "ffmpeg_ledger", "media_e2e", "remotion"])
+  assert.deepEqual(pageJobs, ["agent_dialog"])
   assert.deepEqual(vitestInvocation(jobs["remotion-tests"], scriptOf), { project: "packages/remotion", config: null, files: null })
   assert.deepEqual(vitestInvocation(jobs.characterize, scriptOf), { project: "backend", config: "vitest.characterize.config.ts", files: null })
   assert.equal(vitestInvocation(jobs["ffmpeg-ledger-redis"], scriptOf).files.length, 11)
   assert.deepEqual(vitestInvocation(jobs["media-e2e"], scriptOf), { project: "backend", config: "vitest.media-e2e.config.ts", files: null })
+  assert.deepEqual(playwrightInvocation(jobs["agent-dialog-browser"], scriptOf), { project: "frontend", config: "playwright.agent-dialog.config.ts" })
+  // a job's own Playwright install is not its check
+  assert.equal(playwrightInvocation("    steps:\n      - name: x\n        run: npx playwright install --with-deps chromium\n        working-directory: frontend\n", scriptOf), null)
+})
+
+test("reading a Playwright check: its config, the pages its web server builds, its tests, what a stylesheet loads by itself", () => {
+  const job = (...steps) => `    steps:\n${steps.map(([dir, run]) => `      - name: x\n        run: ${run}\n        working-directory: ${dir}\n`).join("")}`
+  assert.deepEqual(playwrightInvocation(job(["frontend", "npx playwright test -c a.config.ts --project webkit"]), scriptOf), { project: "frontend", config: "a.config.ts" })
+  assert.deepEqual(playwrightInvocation(job(["frontend", "npx playwright test"]), scriptOf), { project: "frontend", config: null })
+  assert.deepEqual(playwrightInvocation(job(["frontend", "npm run test:agent-dialog"]), scriptOf), { project: "frontend", config: "playwright.agent-dialog.config.ts" })
+  assert.equal(playwrightInvocation(job(["frontend", "npx vitest run"]), scriptOf), null)
+  assert.throws(() => playwrightInvocation(job(["frontend", "npx playwright test"], ["frontend", "npx playwright test -c b.ts"]), scriptOf), /2 Playwright checks/)
+  assert.deepEqual(pageBuilds("command: `vite build -c p/vite.config.ts --logLevel error && vite preview -c p/vite.config.ts --port 1`"), ["p/vite.config.ts"])
+  assert.deepEqual(pageBuilds('command: "vite build --config x.ts && vite build && vite preview"'), ["x.ts", null])
+  assert.deepEqual(pageBuilds('command: "vite preview"'), [])
+  assert.equal(playwrightTestDir('testDir: "./playwright/x",'), "./playwright/x")
+  assert.equal(playwrightTestDir("export default {}"), ".")
+  assert.deepEqual(cssLoads('@import "tailwindcss";\n@import "./tokens.css";\n@import url("../a.css") layer(x);\n@plugin "./p.js";\n@config "../tw.config.js";\n@reference "./r.css";\n@source "../../node_modules/x/dist";\n'),
+    ["./tokens.css", "../a.css", "./p.js", "../tw.config.js", "./r.css"])
+  // followed through: a script's relative imports (extension and index found as its loader finds them), a stylesheet's own loads
+  const files = {
+    "c/check.config.ts": 'import { defineConfig } from "@playwright/test"\nimport { PORT } from "./c/port"\n',
+    "c/c/port.ts": 'export const PORT = 1\nimport("./lazy")\n',
+    "c/c/lazy/index.mjs": "export {}\n",
+    "c/c/x.spec.ts": 'import type { A } from "../shapes"\nimport "./gone"\n',
+    "c/shapes.tsx": "export type A = 1\n",
+    "s/app.css": '@import "tailwindcss";\n@import "./tokens.css";\n@import "./absent.css";\n@source "./never";\n',
+    "s/tokens.css": '@plugin "../p/plugin.js";\n',
+    "p/plugin.js": 'import "./helper.js"\n',
+    "p/helper.js": "\n",
+  }
+  const r = localReach(["c/check.config.ts", "c/c/x.spec.ts", "s/app.css", "c/missing.ts"], (p) => files[p] ?? null)
+  assert.deepEqual(r.paths, ["c/c/lazy/index.mjs", "c/c/port.ts", "c/c/x.spec.ts", "c/check.config.ts", "c/shapes.tsx", "p/helper.js", "p/plugin.js", "s/app.css", "s/tokens.css"])
+  assert.deepEqual(r.problems, ["c/c/x.spec.ts imports ./gone, which is not there", "s/app.css loads ./absent.css, which is not there", "c/missing.ts is not there"])
 })
 
 test("what each job's steps run is declared: its scripts, their imports and reads, the actions it uses, the SQL it applies", () => {
@@ -261,7 +316,7 @@ test("the static walk: includes, imports, reads, actions — and a step naming a
 
 // ── the Vitest graph (when this checkout can build it) ──────────────────
 
-const canGraph = existsSync(path.join(root, "node_modules/vitest/package.json")) && existsSync(path.join(root, "packages/shared/dist"))
+const canGraph = existsSync(path.join(root, "node_modules/vitest/package.json")) && existsSync(path.join(root, "node_modules/vite/package.json")) && existsSync(path.join(root, "packages/shared/dist"))
 test("each Vitest job's tests reach only its declared inputs (Vitest's graph)", { skip: canGraph ? false : "needs npm ci and npm run build:packages — each gated job runs this check itself" }, async () => {
   const { checkJob } = await import("../ci/job-inputs-check.mjs")
   for (const key of ["remotion", "characterize", "ffmpeg_ledger", "media_e2e"]) {
@@ -269,6 +324,112 @@ test("each Vitest job's tests reach only its declared inputs (Vitest's graph)", 
     assert.deepEqual(r.problems, [], key)
     assert.deepEqual(r.missing, [], `${key}: node tools/ci/job-inputs-check.mjs ${key} --write`)
     assert.ok(r.tests > 0, key)
+  }
+})
+
+test("the page check's own files and its page build reach only its declared inputs (Vite's graph)", { skip: canGraph ? false : "needs npm ci and npm run build:packages — the job runs this check itself" }, async () => {
+  const { checkJob, pageReach } = await import("../ci/job-inputs-check.mjs")
+  const r = await checkJob("agent_dialog")
+  assert.equal(r.kind, "page")
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.missing, [], "node tools/ci/job-inputs-check.mjs agent_dialog --write")
+  // An input taken away is named again: a file of the page, a config file's @reads, a workspace package by its sources.
+  const without = (...gone) => checkJob("agent_dialog", { inputs: declared.agent_dialog.inputs.filter((i) => !gone.includes(i)) })
+  assert.deepEqual((await without("frontend/src/lib/i18n/he.ts", "frontend/src/lib/i18n/platform-languages.ts", "packages/shared/**")).missing,
+    ["frontend/src/lib/i18n/he.ts", "frontend/src/lib/i18n/platform-languages.ts", "packages/shared/**"])
+  // What the reach must hold, by where it comes from: the check's own files, the page's module graph (the dialog, its
+  // strings, a workspace package's build output), the build config's files and what they declare they read.
+  const reach = await pageReach(playwrightInvocation(jobs["agent-dialog-browser"], scriptOf))
+  for (const f of [
+    "frontend/playwright.agent-dialog.config.ts", "frontend/playwright/agent-dialog/run-limit-dialog.spec.ts",
+    "frontend/playwright/agent-dialog/panel.tsx", "frontend/src/ee/components/freecut-ai/agent/run-limit-dialog.tsx",
+    "frontend/src/ee/components/freecut-ai/agent/allow-press.ts", "frontend/src/ee/components/freecut-ai/agent/panel-presence.ts",
+    "frontend/src/lib/i18n/he.ts", "frontend/src/globals.css", "frontend/vite.config.ts", "frontend/src/lib/phone-layout.ts",
+  ]) assert.ok(reach.paths.includes(f), f)
+  assert.ok(reach.paths.some((p) => p.startsWith("packages/shared/dist/")), "a workspace package, by its build output")
+  assert.ok(reach.globs.includes("frontend/src/lib/i18n/platform-languages.ts"), "a config file's @reads")
+  assert.ok(!reach.paths.some((p) => p.includes("node_modules")), "a dependency's files are the lockfile's")
+  // the check's stand-ins keep the app's language machinery and server calls out of the page
+  for (const f of ["frontend/src/lib/i18n/index.ts", "frontend/src/lib/i18n/dicts.ts", "frontend/src/lib/locale-store.ts", "frontend/src/lib/api.ts"]) {
+    assert.ok(!reach.paths.includes(f), f)
+  }
+})
+
+// A small repository in a temporary directory, its page built by the real Vite: every way a page check reaches a file,
+// every way the declaration check refuses one, and `--write`.
+test("a page job's declaration check, on a repository made for it: what it reaches, what it refuses, what --write declares", { skip: canGraph ? false : "needs npm ci — the job runs this check itself" }, async () => {
+  const { checkJob, pageReach } = await import("../ci/job-inputs-check.mjs")
+  const t = mkdtempSync(path.join(tmpdir(), "page-reach-"))
+  const outside = mkdtempSync(path.join(tmpdir(), "page-reach-outside-"))
+  try {
+    const put = (p, text) => { mkdirSync(path.dirname(path.join(t, p)), { recursive: true }); writeFileSync(path.join(t, p), text) }
+    symlinkSync(path.join(root, "node_modules"), path.join(t, "node_modules"))
+    writeFileSync(path.join(outside, "far.js"), "export const far = 1\n")
+    writeFileSync(path.join(outside, "far-config.mjs"), "export const farConfig = {}\n")
+    put(".github/workflows/ci.yml", "jobs:\n  page-check:\n    steps:\n      - name: The page\n        run: npm run test:page\n        working-directory: proj\n")
+    put("tools/ci/job-inputs.json", `${JSON.stringify({ jobs: { page: { job: "page-check", inputs: ["proj/main.js"], untaggedScanners: ["proj/checks/a.spec.ts"] } } }, null, 2)}\n`)
+    put("proj/package.json", '{ "name": "fixture", "private": true, "type": "module", "scripts": { "test:page": "playwright test -c check.config.ts" } }\n')
+    put("proj/check.config.ts", 'import { PORT } from "./checks/port"\nexport default { testDir: "./checks", webServer: { command: `vite build -c page/vite.config.mjs --logLevel error && vite preview --port ${PORT}` } }\n')
+    put("proj/checks/port.ts", "export const PORT = 1\n")
+    put("proj/checks/a.spec.ts", 'import { PORT } from "./port"\nimport "./gone"\n')
+    const stamp = 'import { readFileSync } from "node:fs"\nexport const peek = () => readFileSync("data/x.txt", "utf8")\nexport const stamp = () => ({ name: "stamp" })\n'
+    put("proj/page/stamp.mjs", `// @reads proj/data/**\n${stamp}`)
+    put("proj/page/vite.config.mjs", [
+      'import { stamp } from "./stamp.mjs"',
+      `import { farConfig } from ${JSON.stringify(path.join(outside, "far-config.mjs"))}`,
+      "export default {",
+      "  ...farConfig,",
+      "  resolve: { preserveSymlinks: true },",
+      "  plugins: [stamp(), {",
+      '    name: "made", resolveId: (id) => (id === "made" ? "/page-reach-nowhere/made.js" : id === "virtual:x" ? "\\0virtual:x" : null),',
+      '    load: (id) => (id === "/page-reach-nowhere/made.js" || id === "\\0virtual:x" ? "export const made = 1" : null),',
+      "  }],",
+      "}",
+    ].join("\n"))
+    put("proj/index.html", '<script type="module" src="./main.js"></script>\n')
+    put("proj/main.js", ['import "./style.css"', 'import { made } from "made"', 'import "virtual:x"', 'import { lib } from "@fx/shared/dist/lib.js"', 'import { create } from "zustand"',
+      `import { far } from ${JSON.stringify(path.join(outside, "far.js"))}`, "console.log(made, lib, create, far)", ""].join("\n"))
+    put("proj/style.css", '@import "./tokens.css";\n.a { color: red }\n')
+    put("proj/tokens.css", ".b { color: blue }\n")
+    // a workspace package linked under node_modules counts as its own sources, not as a dependency's files
+    put("packages/fxshared/package.json", '{ "name": "@fx/shared", "type": "module" }\n')
+    put("packages/fxshared/dist/lib.js", "export const lib = 1\n")
+    mkdirSync(path.join(t, "proj/node_modules/@fx"), { recursive: true })
+    symlinkSync(path.join(t, "packages/fxshared"), path.join(t, "proj/node_modules/@fx/shared"))
+
+    const reach = await pageReach({ project: "proj", config: "check.config.ts" }, { root: t })
+    assert.deepEqual(reach.paths, ["packages/fxshared/dist/lib.js", "proj/check.config.ts", "proj/checks/a.spec.ts", "proj/checks/port.ts", "proj/index.html", "proj/main.js",
+      "proj/page/stamp.mjs", "proj/page/vite.config.mjs", "proj/style.css", "proj/tokens.css"])
+    assert.deepEqual(reach.globs, ["proj/data/**"])
+    assert.equal(reach.problems.length, 3, reach.problems.join("\n"))
+    assert.match(reach.problems[0], /^the page build of proj\/check\.config\.ts reaches .*\/far\.js, outside the repository$/)
+    assert.match(reach.problems[1], /^the page build of proj\/check\.config\.ts loads .*\/far-config\.mjs, outside the repository$/)
+    assert.equal(reach.problems[2], "proj/checks/a.spec.ts imports ./gone, which is not there")
+
+    // The job found from its workflow step and its npm script; what the declaration lacks is named (a workspace
+    // package by its sources, a global trigger never), and every refusal is passed on.
+    const r = await checkJob("page", { root: t })
+    assert.equal(r.kind, "page")
+    assert.deepEqual(r.missing, ["packages/fxshared/**", "proj/check.config.ts", "proj/checks/a.spec.ts", "proj/checks/port.ts", "proj/data/**", "proj/index.html",
+      "proj/page/stamp.mjs", "proj/style.css", "proj/tokens.css"])
+    assert.deepEqual(r.problems, [...reach.problems, "page runs no Vitest suite, so it has no untaggedScanners — remove them from tools/ci/job-inputs.json"])
+    // --write declares exactly what was missing; then nothing is
+    const w = await checkJob("page", { root: t, write: true })
+    assert.deepEqual(w.added, r.missing)
+    assert.deepEqual(JSON.parse(readFileSync(path.join(t, "tools/ci/job-inputs.json"), "utf8")).jobs.page.inputs, ["proj/main.js", ...r.missing].sort())
+    assert.deepEqual((await checkJob("page", { root: t })).missing, [])
+
+    // a config file that reads files and says neither what nor that it reads none
+    put("proj/page/stamp.mjs", stamp)
+    const undeclared = await pageReach({ project: "proj", config: "check.config.ts" }, { root: t })
+    assert.deepEqual(undeclared.globs, [])
+    assert.ok(undeclared.problems.includes("proj/page/stamp.mjs, a file of the page build's config, reads files and declares no @reads"), undeclared.problems.join("\n"))
+    // a check whose web server builds no page has nothing for the check to hold
+    put("proj/check.config.ts", 'export default { testDir: "./checks", webServer: { command: "vite preview" } }\n')
+    await assert.rejects(pageReach({ project: "proj", config: "check.config.ts" }, { root: t }), /proj\/check\.config\.ts builds no page with Vite/)
+  } finally {
+    rmSync(t, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
   }
 })
 
@@ -289,16 +450,20 @@ test("a red gated job on the post-merge dev run is attributed to its PR; a skipp
 })
 
 test("a failed declaration check fails the job but never hides the tests' result", () => {
+  let checked = 0
   for (const [key, { job }] of Object.entries(declared)) {
     const body = jobs[job]
-    if (!vitestInvocation(body, scriptOf)) continue
+    if (!vitestInvocation(body, scriptOf) && !playwrightInvocation(body, scriptOf)) continue
     const steps = body.split(/\n(?=      - )/)
     const at = steps.findIndex((st) => st.includes(`run: node tools/ci/job-inputs-check.mjs ${key}\n`) || st.endsWith(`job-inputs-check.mjs ${key}`))
+    assert.ok(at > 0, job)
     assert.doesNotMatch(steps[at], /continue-on-error/, `${job}: the check still fails the job`)
     const testStep = steps[at + 1]
     assert.match(testStep, /^        if: \$\{\{ !cancelled\(\) && steps\.build-packages\.outcome == 'success' \}\}$/m, `${job}: its tests run after a failed check`)
     assert.match(body, /- name: Restore shared packages\n        id: build-packages\n/, job)
+    checked += 1
   }
+  assert.equal(checked, 5)
 })
 
 test("a hung gate cannot hold the Diff Gate", () => {

@@ -72,6 +72,7 @@ export interface AssembleSunoInput {
 }
 
 export interface AssembleSunoResult {
+  midiUrl?: string
   prompt: string
   style?: string
   lyrics?: string
@@ -82,6 +83,7 @@ export interface AssembleSunoResult {
   weirdnessConstraint?: number
   audioWeight?: number
   customMode: boolean
+  maxMode?: boolean
   instrumental: boolean
   model?: string
   /**
@@ -111,7 +113,7 @@ export function assembleSunoInput(input: AssembleSunoInput): AssembleSunoResult 
   // Divergence A — opt-in empty-prompt guard. Checked BEFORE the fold so an
   // upstream picker that supplies the whole prompt still runs (matches the FE
   // `if (!typedPrompt && !audioStyle.text)` gate).
-  if (input.throwOnEmpty && !input.userPrompt && !audioStyle.text) {
+  if (input.throwOnEmpty && !data.midiUrl && !input.userPrompt && !audioStyle.text) {
     throw new Error("Suno: no prompt found")
   }
 
@@ -137,6 +139,7 @@ export function assembleSunoInput(input: AssembleSunoInput): AssembleSunoResult 
 
   return {
     prompt: finalPrompt,
+    ...(data.midiUrl !== undefined && data.midiUrl !== "" ? { midiUrl: data.midiUrl as string } : {}),
     model: (data.model as string | undefined) || undefined,
     // Divergence C — lyrics is caller-pre-resolved; Divergence E — `|| undefined`.
     lyrics: input.lyrics || undefined,
@@ -150,6 +153,7 @@ export function assembleSunoInput(input: AssembleSunoInput): AssembleSunoResult 
     audioWeight: data.audioWeight as number | undefined,
     duration: data.duration as number | undefined,
     customMode,
+    ...(data.maxMode === true ? { maxMode: true } : {}),
     instrumental: (data.instrumental as boolean | undefined) ?? false,
     ...(input.persona ?? {}),
   }

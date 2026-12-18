@@ -191,6 +191,8 @@ const DEFAULT_REQUEST: Record<string, "offered" | "routed only by the admin's se
   "minimax-h3": "routed only by the admin's setting",
   "kling-4": "routed only by the admin's setting",
   "kling-4-flash": "routed only by the admin's setting",
+  "kling-4-5-preview": "offered",
+  "pixverse-v7": "routed only by the admin's setting",
   "gemini-omni-flash-1-2": "routed only by the admin's setting",
   "grok-imagine-video-1.5": "routed only by the admin's setting",
 }

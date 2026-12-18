@@ -935,6 +935,20 @@ describe("lip_sync verb", () => {
     expect(received.body?.provider).toBe("kling-avatar")
   })
 
+  it("forwards LongCat performance direction, 480p and seed zero without a client duration", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/lip-sync", { jobId: "j" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const prompt = "a".repeat(2000)
+    const result = await callTool(server, "lip_sync", {
+      model: "longcat-avatar-1-6", image_url: "https://a/face.jpg", audio_url: "https://a/v.mp3",
+      resolution: "480p", seed: 0, audio_duration_sec: 1, prompt,
+    })
+    expect(result.isError).toBeUndefined()
+    expect(received.body).toMatchObject({ provider: "longcat-avatar-1-6", resolution: "480p", seed: 0, prompt })
+    expect(received.body).not.toHaveProperty("audioDurationSec")
+  })
+
   // The route measures the audio of every model priced by its length (decided
   // 2026-11-13): the tool never sends a length, even one it was given.
   it.each([
@@ -970,6 +984,45 @@ describe("lip_sync verb", () => {
       image_url: "https://a/face.jpg",
     })
     expect(result.isError).toBe(true)
+  })
+})
+
+describe("Suno models and generation modes", () => {
+  it("forwards a selected speech model with script controls", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/suno-speech", { jobId: "j-speech" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "suno_speech", {
+      model: "V6_1_WILD", mode: "script", script: "Hello", variety: 0, background_music: false,
+    })
+    expect(result.isError).toBeFalsy()
+    expect(received.body).toMatchObject({
+      model: "V6_1_WILD", mode: "script", script: "Hello", variety: 0, backgroundMusic: false,
+    })
+  })
+
+  it("infers Custom Mode for Max music with lyrics", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/suno/generate", { jobId: "j-max" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "generate_music", {
+      model: "suno-v6_1", max_mode: true, prompt: "jazz", lyrics: "Good morning",
+    })
+    expect(result.isError).toBeFalsy()
+    expect(received.body).toMatchObject({ model: "V6_1", maxMode: true, customMode: true, lyrics: "Good morning" })
+  })
+
+  it.each([
+    ["generate_music", "suno-v6_1_wild"],
+    ["suno_generate", "V6_1_WILD"],
+  ])("%s forwards a MIDI reference without requiring a prompt", async (tool, model) => {
+    const { fastify, received } = stubRoute("POST", "/v1/suno/generate", { jobId: "j-midi" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const midiUrl = "https://cdn.example.com/melody.mid"
+    const result = await callTool(server, tool, { model, midi_url: midiUrl })
+    expect(result.isError).toBeFalsy()
+    expect(received.body).toMatchObject({ model: "V6_1_WILD", midiUrl, prompt: "" })
   })
 })
 

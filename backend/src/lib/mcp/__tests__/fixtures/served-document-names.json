@@ -86,7 +86,7 @@
  "get_node_skill lens": "tools: get_picker_catalog list_models | models: -",
  "get_node_skill lighting": "tools: get_picker_catalog list_models | models: -",
  "get_node_skill linkedin-post": "tools: list_models | models: -",
- "get_node_skill lip-sync": "tools: lip_sync list_models | models: heygen-lipsync-precision infinitalk kling-avatar kling-avatar-pro latentsync lipsync-2-pro omnihuman-1-5 omnihuman-2-0 seedance-2=\"Seedance 2\" seedance-2-fast sync-lipsync-v3 volcengine-lipsync",
+ "get_node_skill lip-sync": "tools: lip_sync list_models | models: heygen-lipsync-precision infinitalk kling-avatar kling-avatar-pro latentsync lipsync-2-pro longcat-avatar-1-6 omnihuman-1-5 omnihuman-2-0 seedance-2=\"Seedance 2\" seedance-2-fast sync-lipsync-v3 volcengine-lipsync",
  "get_node_skill list": "tools: list_models | models: -",
  "get_node_skill llm-chat": "tools: list_models | models: -",
  "get_node_skill location": "tools: list_models | models: -",

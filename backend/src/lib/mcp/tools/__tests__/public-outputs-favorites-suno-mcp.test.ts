@@ -160,6 +160,19 @@ describe("with outputs.allowPublic false", () => {
     expect(received.url).toBeUndefined()
   })
 
+  it("forwards the selected Replace Section version and Max Mode for an owned song", async () => {
+    db.job = { ...othersPublicTrack(), user_id: CALLER, is_public: false }
+    const { fastify, received } = stubRoute("POST", "/v1/suno/replace-section", { jobId: "j-edit" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "suno_replace_section", {
+      audio_asset_id: JOB, model: "V6_1", max_mode: true,
+      infill_start_s: 10, infill_end_s: 20, prompt: "soft piano", tags: "jazz",
+    })
+    expect(result.isError).toBeFalsy()
+    expect(received.body).toMatchObject({ audioId: "track-1", taskId: "task-1", model: "V6_1", maxMode: true })
+  })
+
   it("suno_extend on the caller's own track goes on as before", async () => {
     db.job = { ...othersPublicTrack(), user_id: CALLER, is_public: false }
     const { result, received } = await sunoExtend()

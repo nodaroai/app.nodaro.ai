@@ -1,3 +1,5 @@
+import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
+import { pixverseV7RoutedBody } from "../../providers/kie/routed-bodies.js"
 import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
@@ -5,6 +7,7 @@ import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
+import { kling45Request } from "../../providers/kie/kling45.js"
 import { buildKling4Request } from "../../providers/kie/kling4.js"
 import { buildGeminiOmni12RequestWith, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12Resolution } from "../../providers/kie/gemini-omni-12-request.js"
 import { buildGrokVideo15Request } from "../../providers/kie/grok-video-15.js"
@@ -119,7 +122,7 @@ export function admissionRouteRequest(args: {
     : lipSync ? seedanceLipSyncResolution(args.model, i.resolution)
     : tailExtendResolution(extend!, i.resolution)
   const generateAudio = asked.generateAudio
-  const aspect = asked.aspectRatio
+  const aspect = args.model === "kling-4-5-preview" && !i.aspectRatio && (i.imageUrl || i.startFrameUrl || drafting || generateAudio === false) ? "16:9" : asked.aspectRatio
   const prompt = typeof i.prompt === "string" ? i.prompt : ""
   const firstFrame = str(i.startFrameUrl) ?? str(i.imageUrl) ?? str(i.sourceImageUrl) ?? (recipe?.startImage ? "https://frame.invalid/last.png" : undefined)
   return {
@@ -266,7 +269,7 @@ export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
  * already in the route request's words.
  */
 export function hasBespokeRoutedBody(model: string): boolean {
-  return speaksWan3Request(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
+  return model === "kling-4-5-preview" || model === "pixverse-v7" || speaksWan3Request(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
 }
 
 /** What the default request carries that the route's request has no field for, read from the job's input when it is known. */
@@ -307,6 +310,13 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
     referenceAudioUrls: req.referenceAudioUrls,
   }
   try {
+    if (req.model === "pixverse-v7") {
+      const { input } = buildPixverseV7Request(req.prompt, req.durationSec, req.aspectRatio, req.firstFrameUrl, {
+        referenceImageUrls: [...refs.referenceImageUrls], referenceVideoUrls: [...refs.referenceVideoUrls],
+        referenceAudioUrls: [...refs.referenceAudioUrls], resolution: req.resolution, sound: req.generateAudio,
+      })
+      return pixverseV7RoutedBody(input)
+    }
     if (speaksWan3Request(req.model)) {
       // HappyWan's automatic length is sent as asked (`runWan3` keeps it too).
       const auto = req.durationSec === WAN_3_AUTO_DURATION && supportsAutoVideoDuration(req.model)
@@ -328,6 +338,7 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
       })
       return wan3RequestRoutedBody(req.model, input)
     }
+    if (req.model === "kling-4-5-preview") return kling45Request(req).routed
     if (isKling4RunnerProvider(req.model)) {
       const { model, input } = buildKling4Request({
         provider: req.model,

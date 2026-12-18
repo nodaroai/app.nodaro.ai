@@ -327,3 +327,10 @@ describe("what the dialog shows first", () => {
     expect(card.lastElementChild).toContainElement(screen.getByRole("button", { name: "Allow" }))
   })
 })
+
+describe("the wait before Allow works", () => {
+  it("is at least half a second", () => {
+    // Every other test, here and in the browser check, counts relative to this constant: only this one holds its value.
+    expect(ALLOW_DELAY_MS).toBeGreaterThanOrEqual(500)
+  })
+})

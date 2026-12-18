@@ -252,6 +252,23 @@ comment — see `tools/test-select/README.md`. Product code that reads
 repository files (templates, skills, migrations) declares them the same way
 with `// @reads <glob>`.
 
+A few jobs run on a pull request only when their own inputs changed, and on
+every push: each declares those inputs in `tools/ci/job-inputs.json`. One of
+them, the **Agent Dialog Browser Check**, runs the spending-limit dialog an
+outside app opens before it spends credits in the three real browser engines
+the test runner ships: the real dialog, framed by a page on another
+origin, at phone-sized panels, in English and Hebrew
+(`frontend/playwright/agent-dialog/`). It runs when a file its page build
+reaches changes (the dialog's code, its English and Hebrew strings, the shared
+package, the build configuration), or its harness or job. Run it locally with:
+
+```bash
+cd frontend
+npx playwright install chromium webkit firefox   # once
+npm run test:agent-dialog                         # builds its pages, then runs every engine
+npm run test:agent-dialog -- --project=webkit     # one engine
+```
+
 Local flakiness is rare; if a test fails locally but passes in CI (or
 vice versa), open an issue with reproduction steps.
 

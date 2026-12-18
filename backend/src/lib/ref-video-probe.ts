@@ -337,6 +337,12 @@ export async function refVideoContainerProblem(provider: string, referenceVideoU
   const probes = await Promise.allSettled(refVideoProbeCandidates(provider, referenceVideoUrls).map((url) => probeMediaFormatAndDuration(url)))
   for (const probe of probes) {
     if (probe.status !== "fulfilled") continue
+    if (provider === "pixverse-v7") {
+      const { sizeBytes, width, height } = probe.value
+      if ((sizeBytes ?? 0) > 50 * 1024 * 1024 || Math.max(width ?? 0, height ?? 0) > 1920) {
+        return "Fusion reference videos must be at most 50 MB and 1920 pixels per side."
+      }
+    }
     const problem = refVideoFormatProblem(provider, probe.value.formatNames)
     if (problem) return problem
   }

@@ -33,6 +33,10 @@ export const CANONICAL_DEFAULT_SENDS: readonly CanonicalSend[] = Object.freeze([
     { provider: "seedance-2-5", body: { prompt: "p", duration, resolution: "480p", draft: true } },
     ...["480p", "720p"].map((resolution) => ({ provider: "seedance-2-5-flash", body: { prompt: "p", duration, resolution } })),
   ]),
+  // PixVerse sends the output size as quality. Longer rows include Fusion input seconds.
+  ...range(3, 60).flatMap((duration) => ["480p", "720p", "1080p", "2k"].map((quality) => ({ provider: "pixverse-v7", body: { prompt: "p", duration, quality } }))),
+  // Kling drafts and silent runs require an alternate route.
+  ...range(3, 45).flatMap((duration) => ["480p", "1080p"].map((resolution) => ({ provider: "kling-4-5-preview", body: { prompt: "p", duration, resolution } }))),
   // MiniMax H3: 4-15 s at 2K and 768P (the sizes its adapter sends); it takes no Auto length.
   ...range(4, 15).flatMap((duration) => ["2K", "768P"].map((resolution) => ({ provider: "minimax-h3", body: { prompt: "p", duration, resolution } }))),
 ])

@@ -141,10 +141,11 @@ does not cover) is in
 Until an account buys anything, its video runs within these limits:
 
 - **Not available:** every Kling model (generation, motion transfer, lip-sync)
-  except Kling 4.0 Flash, and Seedance 2.5 (including its HD finalize step)
+  except Kling 4.0 Flash and Kling 4.5 Preview, and Seedance 2.5 (including its HD finalize step)
   except Seedance 2.5 Flash,
   video upscaling (VEO 1080p / 4K, Topaz), and extending a video.
-- **Kling 4.0 Flash** (`kling-4-flash`) is the one Kling model open to free
+- **Kling 4.5 Preview** (`kling-4-5-preview`) allows 3 or 4 seconds at 480p from text or frames under the default limits. HD finalization requires paid access.
+- **Kling 4.0 Flash** (`kling-4-flash`) is open to free
   credits, within the limits below: 3 or 4 second clips at 720p, its only
   resolution.
 - **Seedance 2.5 Flash** (`seedance-2-5-flash`) is open to free credits within

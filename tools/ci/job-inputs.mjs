@@ -3,7 +3,9 @@
 // test one corner of the tree on paid runners — Remotion Tests, FFmpeg Output
 // Characterization, Migration Behavior, FFmpeg Ledger — and ran on every PR
 // whatever it changed; Media E2E (decided 2026-11-08) holds the real-media
-// e2e files too heavy for the Backend Tests shards. Each one's inputs are declared ONCE, in job-inputs.json
+// e2e files too heavy for the Backend Tests shards, and the Agent Dialog
+// Browser Check (decided 2026-12-14) runs one dialog in three real browser
+// engines. Each one's inputs are declared ONCE, in job-inputs.json
 // (job key → globs); the Diff Gate (job-gate.mjs) emits one output per key,
 // and the job runs when the PR touched one of its inputs, a global trigger of
 // the test-selection engine, or this gate itself.
@@ -11,7 +13,10 @@
 // The declaration checks itself. A job with a Vitest suite runs
 // job-inputs-check.mjs before its tests: every file its tests reach (Vitest's
 // own graph, plus the setup files and every @reads / @test-watches glob on the
-// way) must be an input. tools/__tests__/ci-job-inputs.test.mjs holds the rest
+// way) must be an input. So does a job with a Playwright check of a page it
+// builds with Vite (the Agent Dialog Browser Check, decided 2026-12-14): every
+// file of the check's own and every file the page's build reaches.
+// tools/__tests__/ci-job-inputs.test.mjs holds the rest
 // to the tree: the scripts each job's steps run, the SQL the migration job
 // applies, the ci.yml wiring. The argument it rests on: the reached files are
 // all inputs, so a PR that changes none of them (and no global trigger, which
@@ -114,6 +119,90 @@ export function vitestInvocation(body, scriptOf) {
   }
   if (runs.length > 1) throw new Error(`the job runs ${runs.length} Vitest suites — declare one per job`)
   return runs[0] ?? null
+}
+
+// The `-c` / `--config` value among a command's words (null: none given).
+function configArg(words) {
+  const args = words.trim().split(/\s+/).filter(Boolean)
+  const at = args.findIndex((a) => a === "-c" || a === "--config")
+  return at >= 0 ? (args[at + 1] ?? null) : null
+}
+
+// The Playwright check a job's steps run: the one step with a
+// working-directory that runs `npx playwright test …` or an npm script that
+// does. Returns { project, config } (config: the `-c` file, null for the
+// project's own) or null when the job runs none; more than one is an error.
+export function playwrightInvocation(body, scriptOf) {
+  const runs = []
+  for (const step of stepsOf(body)) {
+    const dir = step.match(/^\s+working-directory: (\S+)$/m)?.[1]
+    const command = step.match(/^\s+run: (.+)$/m)?.[1]?.trim()
+    if (!dir || !command) continue
+    const npm = command.match(/^npm run ([\w:-]+)$/)
+    const line = npm ? scriptOf(dir, npm[1]) : command
+    const playwright = line?.match(/(?:^|&&\s*|\s)(?:npx )?playwright test(?<args>(?: \S+)*)\s*$/)
+    if (!playwright) continue
+    runs.push({ project: dir, config: configArg(playwright.groups.args) })
+  }
+  if (runs.length > 1) throw new Error(`the job runs ${runs.length} Playwright checks — declare one per job`)
+  return runs[0] ?? null
+}
+
+// The pages a Playwright config's web server builds: the Vite config of each
+// `vite build` in its text (`-c`; null for the project's own), in order.
+export const pageBuilds = (configText) =>
+  [...configText.matchAll(/\bvite build((?: +(?!&&)[^\s"'`]+)*)/g)].map((m) => configArg(m[1]))
+
+// Where a Playwright config's tests live: its `testDir`, or its own directory.
+export const playwrightTestDir = (configText) => configText.match(/\btestDir:\s*["'`]([^"'`]+)["'`]/)?.[1] ?? "."
+
+// The files a stylesheet loads by itself, out of its bundler's sight: the
+// relative paths of its `@import`, `@plugin`, `@config` and `@reference`. A
+// package's (`"tailwindcss"`) is the lockfile's. A `@source` glob is not one:
+// it only adds the classes found there, and the rules of the classes a page's
+// own files use do not depend on it.
+export const cssLoads = (text) =>
+  [...text.matchAll(/@(?:import|plugin|config|reference)\s+(?:url\(\s*)?["']([^"']+)["']/g)]
+    .map((m) => m[1])
+    .filter((spec) => spec.startsWith("./") || spec.startsWith("../"))
+
+const SCRIPT = /\.[cm]?[jt]sx?$/
+const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs"]
+
+// What files load by themselves, from `starts`: a script's relative imports
+// (as written, with a script extension, or a directory's index) and a
+// stylesheet's `cssLoads`, followed through. `read(path)` returns a file's text
+// (null when absent). Returns { paths, problems } (paths sorted, the starts
+// included).
+export function localReach(starts, read) {
+  const paths = new Set()
+  const problems = []
+  const visit = (p) => {
+    if (paths.has(p)) return
+    const text = read(p)
+    if (text === null) return
+    paths.add(p)
+    const dir = posix.dirname(p)
+    if (SCRIPT.test(p)) {
+      for (const m of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}\/[^"']+)\1/g)) {
+        const base = posix.normalize(posix.join(dir, m[2]))
+        const hit = [base, ...SCRIPT_EXTENSIONS.flatMap((ext) => [`${base}${ext}`, `${base}/index${ext}`])].find((c) => read(c) !== null)
+        if (hit) visit(hit)
+        else problems.push(`${p} imports ${m[2]}, which is not there`)
+      }
+    } else if (p.endsWith(".css")) {
+      for (const spec of cssLoads(text)) {
+        const loaded = posix.normalize(posix.join(dir, spec))
+        if (read(loaded) === null) problems.push(`${p} loads ${spec}, which is not there`)
+        else visit(loaded)
+      }
+    }
+  }
+  for (const p of starts) {
+    if (read(p) === null) problems.push(`${p} is not there`)
+    else visit(p)
+  }
+  return { paths: [...paths].sort(), problems }
 }
 
 // The repo files a job's steps run, statically: `node <script>` and `bash

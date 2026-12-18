@@ -304,21 +304,22 @@ describe("UGC Clip: one clip, at most the longest clip of the models the deploym
   // The catalog's own maximum, read here without the rule's code.
   const catalogMax = Math.max(0, ...Object.values(MODEL_CATALOG).filter((m) => m.kind === "video").flatMap((m) => [...(m.durations ?? [])]))
   const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
-  // The model the deployment registers here: its longest clip is 30 s, while the catalog's longest is 45 s (HappyWan's). Picked by its length, never named.
+  // The model the deployment registers here: its longest clip is 30 s, while the catalog's longest is 60 s (PixVerse V7's). Picked by its length, never named.
   const SHORT_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === 30)!
   const SHORT = longestOf(SHORT_ID)
   afterEach(() => clearUgcClipCeiling())
 
-  it("the fallback is the longest duration any catalog video model declares: 45 s (HappyWan's)", () => {
-    expect(catalogMax).toBe(45)
+  it("the fallback is the longest duration any catalog video model declares: 60 s (PixVerse V7's)", () => {
+    expect(longestOf("pixverse-v7")).toBe(60)
+    expect(catalogMax).toBe(60)
     expect(longestCatalogVideoSec()).toBe(catalogMax)
   })
-  it("nothing registered: lists one clip at the catalog's longest (45 s), whatever its ticket wire carries", () => {
-    expect(run("ugc-clip", [])).toEqual(fixed(45))
-    expect(run("ugc-clip", [wire("other", undefined, "clip")])).toEqual(fixed(45))
-    expect(run("ugc-clip", [wire("other", fixed(600), "clip")])).toEqual(fixed(45))
+  it("nothing registered: lists one clip at the catalog's longest (60 s), whatever its ticket wire carries", () => {
+    expect(run("ugc-clip", [])).toEqual(fixed(60))
+    expect(run("ugc-clip", [wire("other", undefined, "clip")])).toEqual(fixed(60))
+    expect(run("ugc-clip", [wire("other", fixed(600), "clip")])).toEqual(fixed(60))
   })
-  it("the deployment's UGC lane registered a 30 s model while the catalog's longest is 45 s: one clip at 30 s", () => {
+  it("the deployment's UGC lane registered a 30 s model while the catalog's longest is 60 s: one clip at 30 s", () => {
     expect(SHORT).toBe(30)
     expect(adoptUgcClipModels({ clipModels: () => [SHORT_ID] })).toBe(30)
     expect(run("ugc-clip", [])).toEqual(fixed(30))

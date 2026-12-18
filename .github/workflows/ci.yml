@@ -61,8 +61,9 @@ jobs:
   # reported and checked for misses) until the repository variable
   # TEST_SELECT_ENFORCE is exactly `true`, which makes them `affected`.
   # The job outputs `remotion`, `characterize`, `migrations`, `ffmpeg_ledger`
-  # (decided 2026-10-20) and `media_e2e` (decided 2026-11-08) gate five jobs
-  # that test one corner of the tree: each declares its inputs once, in
+  # (decided 2026-10-20), `media_e2e` (decided 2026-11-08) and `agent_dialog`
+  # (decided 2026-12-14) gate six jobs that test one corner of the tree: each
+  # declares its inputs once, in
   # tools/ci/job-inputs.json, and
   # runs on a PR only when one changed (or a global trigger, or tools/ci/) —
   # always on a push and on a PR into main. Each such job's `if:` reads
@@ -88,6 +89,7 @@ jobs:
       migrations: ${{ steps.jobs.outputs.migrations }}
       ffmpeg_ledger: ${{ steps.jobs.outputs.ffmpeg_ledger }}
       media_e2e: ${{ steps.jobs.outputs.media_e2e }}
+      agent_dialog: ${{ steps.jobs.outputs.agent_dialog }}
       mode: ${{ steps.mode.outputs.mode }}
       reason: ${{ steps.mode.outputs.reason }}
     steps:
@@ -924,8 +926,8 @@ jobs:
     # The suites, and the jobs gated by tools/ci/job-inputs.json — which always
     # run on a push, so their failure here is this merge's to answer for. A
     # skipped job is never a failure.
-    needs: [frontend-tests, backend-tests, remotion-tests, characterize, migration-behavior, ffmpeg-ledger-redis, media-e2e]
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && (needs.frontend-tests.result == 'failure' || needs.backend-tests.result == 'failure' || needs.remotion-tests.result == 'failure' || needs.characterize.result == 'failure' || needs.migration-behavior.result == 'failure' || needs.ffmpeg-ledger-redis.result == 'failure' || needs.media-e2e.result == 'failure') }}
+    needs: [frontend-tests, backend-tests, remotion-tests, characterize, migration-behavior, ffmpeg-ledger-redis, media-e2e, agent-dialog-browser]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && (needs.frontend-tests.result == 'failure' || needs.backend-tests.result == 'failure' || needs.remotion-tests.result == 'failure' || needs.characterize.result == 'failure' || needs.migration-behavior.result == 'failure' || needs.ffmpeg-ledger-redis.result == 'failure' || needs.media-e2e.result == 'failure' || needs.agent-dialog-browser.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1121,6 +1123,88 @@ jobs:
         env:
           MEDIA_E2E_REQUIRE_VITEST: "1"
         run: node --test tools/__tests__/media-e2e-ownership.test.mjs
+
+  # The agent-run spending-limit dialog in three real browser engines (decided
+  # 2026-12-14; frontend/playwright/agent-dialog/): the real dialog and press
+  # rule, framed by a page on another origin, at phone-sized panels, in English
+  # and Hebrew. Unit tests have no layout: this is where a dialog whose buttons
+  # one engine draws out of view, or a press rule that lets a press through,
+  # shows. Gated like the jobs above (tools/ci/job-inputs.json `agent_dialog`).
+  agent-dialog-browser:
+    name: Agent Dialog Browser Check
+    needs: [changes, prepare-packages]
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.prepare-packages.result != 'success' || needs.changes.outputs.agent_dialog != 'false') }}
+    # A named image, not ubuntu-latest: Playwright installs system packages per
+    # OS release and refuses one it does not know yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Checkout is all the token is used for: this run's build artifact, the
+    # browser cache and the trace upload go through the runner's own token.
+    permissions:
+      contents: read
+    steps:
+      - name: Require successful preparation
+        env:
+          PREPARE_RESULT: ${{ needs.prepare-packages.result }}
+        run: test "$PREPARE_RESULT" = success
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Pin npm 11
+        run: corepack enable npm && corepack prepare npm@11.12.1 --activate
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Restore shared packages
+        id: build-packages
+        uses: ./.github/actions/restore-ci-build
+        with:
+          kind: packages
+      # The browsers of the Playwright the lockfile pins, kept between runs by
+      # that version: a hit skips the download and installs only their system
+      # packages. A fresh download is saved at once, whatever the check then finds.
+      - name: Read the pinned Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright's browsers
+        id: browsers
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit-firefox
+      - name: Install Playwright's browsers
+        if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium webkit firefox
+        working-directory: frontend
+      - name: Keep Playwright's browsers for the next run
+        if: steps.browsers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit-firefox
+      - name: Install the browsers' system packages
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium webkit firefox
+        working-directory: frontend
+      - name: Declared inputs cover what the check and its page build reach
+        run: node tools/ci/job-inputs-check.mjs agent_dialog
+      - name: The dialog in three browser engines
+        # The declaration check fails the job, but never hides the result.
+        if: ${{ !cancelled() && steps.build-packages.outcome == 'success' }}
+        run: npm run test:agent-dialog
+        working-directory: frontend
+      - name: Keep the traces of a failure
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: agent-dialog-traces
+          path: frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 14
 
   typecheck:
     name: Type Check

@@ -1,3 +1,4 @@
+import { SUNO_MIDI_MAX_BYTES } from "@nodaro/shared/models"
 import { supabase } from "../lib/supabase.js"
 import { resolveEffectiveTier } from "@nodaro/shared/credits"
 import { hasCredits } from "../lib/config.js"
@@ -38,6 +39,7 @@ const ALLOWED_MIME_TYPES: Record<string, ReadonlyArray<string>> = {
     "audio/x-flac",
   ],
   data: [
+    "audio/midi",
     "application/json",
   ],
   // Documents an LLM reads (decided 2026-11-13: PDF only — the aggregator
@@ -151,6 +153,8 @@ const MIME_ALIASES: Readonly<Record<string, string>> = {
   "image/heif-sequence": "image/heif",
   // data
   "text/json": "application/json",
+  "audio/x-midi": "audio/midi",
+  "application/x-midi": "audio/midi",
   // document
   "application/x-pdf": "application/pdf",
 }
@@ -191,6 +195,8 @@ export const EXTENSION_MIME: Readonly<Record<string, string>> = {
   weba: "audio/webm",
   flac: "audio/flac",
   json: "application/json",
+  mid: "audio/midi",
+  midi: "audio/midi",
   pdf: "application/pdf",
 }
 
@@ -288,6 +294,7 @@ export function getExtensionFromMime(mimeType: string): string {
     "audio/flac": "flac",
     "audio/x-flac": "flac",
     "application/json": "json",
+    "audio/midi": "mid",
     "application/pdf": "pdf",
   }
   return map[mimeType] ?? "bin"
@@ -343,7 +350,7 @@ export function validateFile(
   }
 
   // Check size limit
-  const limit = opts.maxBytes ?? getSizeLimit(category)
+  const limit = resolved === "audio/midi" ? SUNO_MIDI_MAX_BYTES : opts.maxBytes ?? getSizeLimit(category)
   if (sizeBytes > limit) {
     return {
       valid: false,
