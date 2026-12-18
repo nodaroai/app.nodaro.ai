@@ -50,7 +50,7 @@ export interface RegisterModelsOpts {
  * The catalog's pricing rows at the credits a run is charged. The catalog
  * holds base prices; `prices` is what the Run button and the reservation read,
  * so a listed price is the price paid. A row nothing prices keeps its catalog
- * figure — except a speech `:per-100-chars` row, a RATE this server does not
+ * figure unless the selected route refuses the combination or it is a speech `:per-100-chars` row, a RATE this server does not
  * charge while length pricing is off: it is omitted, so a client that sees the
  * row may apply it (lib/speech-credits.ts :: speechUnitRowServed). That row is
  * the price of ONE unit: a request's total is marked up once, so its units ×
@@ -60,7 +60,7 @@ export interface RegisterModelsOpts {
 export function chargedPricing(rows: ModelCatalogEntry["pricing"], prices: ChargedPrices): ModelCatalogEntry["pricing"] {
   return rows.flatMap((row) => {
     const credits = prices.credits(row.identifier)
-    if (credits === undefined && isSpeechLengthPriceId(row.identifier)) return []
+    if (credits === undefined && (prices.refuses?.(row.identifier) || isSpeechLengthPriceId(row.identifier))) return []
     return [credits === undefined || credits === row.credits ? row : { ...row, credits }]
   })
 }
