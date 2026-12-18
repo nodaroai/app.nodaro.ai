@@ -3,6 +3,7 @@ import { supabase } from "./supabase.js"
 import { isOwnedObjectKey, objectKeyJobIdCandidates } from "./job-policy-outputs.js"
 import { relayPossible } from "./relay-possible.js"
 import { coverKeysNamedByJobs } from "./job-cover/cover-job-refs.js"
+import type { OwnStorageHosts } from "./own-storage-address.js"
 
 /** The client the lookups read with: the backend's service role, or a test's stand-in. */
 type LookupClient = Pick<typeof supabase, "from">
@@ -626,10 +627,12 @@ export type RecordableUrl =
  * public path prefix followed by a CANONICAL key — no percent escape, no
  * doubled slash. The url parser has already resolved `.`/`..` segments and
  * dropped the query and fragment. A path of ours that is not exactly one key
- * is `unreadable`. With no public url configured, nothing is ours.
+ * is `unreadable`. With no public url configured, nothing is ours. `hosts`:
+ * the storage hosts to read against (a caller that already held the url to
+ * `isOwnStorageAddress` passes the same ones), else the configured ones.
  */
-function storageObjectKeyOf(url: string): { kind: "external" } | { kind: "ours"; key: string } | { kind: "unreadable" } {
-  if (!config.R2_PUBLIC_URL) return { kind: "external" }
+function storageObjectKeyOf(url: string, hosts: OwnStorageHosts = configuredHosts()): { kind: "external" } | { kind: "ours"; key: string } | { kind: "unreadable" } {
+  if (!hosts.publicUrl) return { kind: "external" }
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -639,11 +642,11 @@ function storageObjectKeyOf(url: string): { kind: "external" } | { kind: "ours";
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { kind: "external" }
   const host = parsed.hostname.toLowerCase()
   let prefix: string | null = null
-  const fallback = (config.R2_PUBLIC_FALLBACK_DOMAIN ?? "").trim().toLowerCase()
+  const fallback = (hosts.fallbackDomain ?? "").trim().toLowerCase()
   if (fallback !== "" && host === fallback) prefix = "/"
   if (prefix === null) {
     try {
-      const base = new URL(config.R2_PUBLIC_URL)
+      const base = new URL(hosts.publicUrl)
       if (host === base.hostname.toLowerCase()) {
         prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`
       }
@@ -656,6 +659,9 @@ function storageObjectKeyOf(url: string): { kind: "external" } | { kind: "ours";
   const key = parsed.pathname.slice(prefix.length)
   return isCanonicalObjectKey(key) ? { kind: "ours", key } : { kind: "unreadable" }
 }
+
+/** The storage hosts as configured (`R2_PUBLIC_URL`, `R2_PUBLIC_FALLBACK_DOMAIN`). */
+const configuredHosts = (): OwnStorageHosts => ({ publicUrl: config.R2_PUBLIC_URL, fallbackDomain: config.R2_PUBLIC_FALLBACK_DOMAIN ?? "" })
 
 /**
  * What a writer that records a url a caller names (a library save, a pipeline
@@ -671,12 +677,37 @@ export async function judgeUrlForRecording(
   url: string,
   client: LookupClient = supabase,
 ): Promise<RecordableUrl> {
-  const where = storageObjectKeyOf(url)
-  if (where.kind === "external") return { kind: "external" }
-  if (where.kind === "unreadable") return { kind: "refused" }
-  const verdict = (await judgeKeys(userId, [where.key], client)).get(where.key)
-  if (!verdict?.owned) return { kind: "refused" }
-  return { kind: "owned", key: where.key, url: `${config.R2_PUBLIC_URL}/${where.key}` }
+  return (await judgeUrlsForRecording(userId, [url], client)).get(url) ?? { kind: "refused" }
+}
+
+/**
+ * `judgeUrlForRecording` for many urls at once: each url's answer, keyed by
+ * the url as given, from ONE judgment of every key they name (`judgeKeys`:
+ * reads of `jobs` and of relayed jobs, where a relay is possible, per 100 of
+ * the job ids the keys carry (at most one a key), and of `assets` per 100
+ * keys, paged past 1,000 rows). `hosts`: the storage hosts the urls are read
+ * against, else the configured ones. Throws when the lookup fails.
+ */
+export async function judgeUrlsForRecording(
+  userId: string,
+  urls: readonly string[],
+  client: LookupClient = supabase,
+  hosts: OwnStorageHosts = configuredHosts(),
+): Promise<Map<string, RecordableUrl>> {
+  const answers = new Map<string, RecordableUrl>()
+  const keyOf = new Map<string, string>()
+  for (const url of new Set(urls)) {
+    const where = storageObjectKeyOf(url, hosts)
+    if (where.kind === "external") answers.set(url, { kind: "external" })
+    else if (where.kind === "unreadable") answers.set(url, { kind: "refused" })
+    else keyOf.set(url, where.key)
+  }
+  if (keyOf.size === 0) return answers
+  const verdicts = await judgeKeys(userId, [...keyOf.values()], client)
+  for (const [url, key] of keyOf) {
+    answers.set(url, verdicts.get(key)?.owned ? { kind: "owned", key, url: `${hosts.publicUrl}/${key}` } : { kind: "refused" })
+  }
+  return answers
 }
 
 // ---------------------------------------------------------------------------

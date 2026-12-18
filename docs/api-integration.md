@@ -10284,10 +10284,22 @@ patch) and every restore it asks for (`POST /:id/versions/:n/restore`) is
 checked before anything is stored:
 
 - **Media.** A media entry's `assetUrl` (an entry of the content's `media`
-  object, the files the editor fetches when the project opens) is absent, or
-  the `https:` address of a file on this deployment's storage: the address one
-  of the person's assets has. An entry without one names a file kept on the
-  person's device only.
+  object, the files the editor fetches when the project opens) is absent,
+  `null`, or the `https:` address of a file on this deployment's storage. An
+  entry without one names a file kept on the person's device only.
+- **The person's own files.** Every media address the save adds (one the
+  content saved before it does not name, under any media id) is a file of the
+  person's own: an upload to their Media, the output of one of their
+  generations, or a file an agent uploaded for them. A file the project
+  already names is not asked again, so a file the person put in the project
+  themselves never fails the app's later saves; a file the app removes and
+  then adds back is asked again. A restore is compared with the content saved
+  now. An app's whole save (`PUT`) lands only while the content it was
+  checked against is still the saved content: if another save landed in the
+  meantime it is `409 base_mismatch` and nothing is stored, and sending it
+  again checks it against the content saved then. A save may add at most 1,000 different files (`422 too_complex` past
+  it); if the files cannot be checked, the save fails (`500`) and nothing is
+  stored.
 - **Source fields.** `src`, `audioSrc`, `thumbnailUrl`,
   `thumbnail`, the `reverseConform…` fields, and any field named like a source
   (a name that, in any letter case and without `_`, `-`, `.` or spaces, begins
@@ -10328,9 +10340,11 @@ Content that breaks one of these is refused `422 address_not_allowed`. The
 { "error": "address_not_allowed", "message": "media.8d116ece-1738-47d9-bd9c-172411e20b8f.assetUrl: a media file is named only by its address in the person's library on this deployment's storage" }
 ```
 
-Nothing is stored, no version is cut, and the claim stays as it was. To use a
-file from somewhere else, add it to the person's storage first (see
-[Direct uploads](#direct-uploads)), then name the address it has there.
+Another person's file and a file that does not exist get the same answer,
+naming the entry's path. Nothing is stored, no version is cut, and the claim
+stays as it was. To use a file from somewhere else, add it to the person's
+storage first (see [Direct uploads](#direct-uploads)), then name the address
+it has there.
 
 ### Versions
 
@@ -10375,8 +10389,9 @@ the project's content:
    `500 version_unreadable` and nothing has changed. Asked by an OAuth app,
    its content is also checked as an app's save is
    ([What an OAuth app may save](#what-an-oauth-app-may-save)): content that
-   names media from outside the person's library is
-   `422 address_not_allowed` and nothing has changed.
+   names media from outside the person's library, or adds to the content saved
+   now a file that is not the person's own, is `422 address_not_allowed` and
+   nothing has changed.
 4. The current content is kept as a version labelled `Before restore`
    (author `you`), unless it already is the newest version. If that fails,
    the restore fails and nothing has changed. The one exception is a project

@@ -9,6 +9,7 @@ import { failureOf, refuse, refusalOf, sendEditorProjectError } from "../lib/edi
 import { BASE_HASH_HEADER, CONTENT_HASH_HEADER, CUT_VERSION_HEADER, HOLDER_HEADER, RELEASE_HEADER } from "../../lib/editor-project-headers.js"
 import type { EditorProjectGates } from "../lib/editor-projects/gates.js"
 import { canonicalContent, patchedContent } from "../lib/editor-projects/heavy.js"
+import { refuseMediaNotTheirs } from "../lib/editor-projects/own-media.js"
 import { requireRoom, requireRoomFor } from "../lib/editor-projects/storage-ceiling.js"
 import type { AddressRule } from "../lib/editor-projects/project-addresses.js"
 import { HOLDER_PATTERN, addressRuleOf, callerOf, projectIdOf } from "../lib/editor-projects/request.js"
@@ -54,11 +55,17 @@ import { OWN_AUTHOR } from "../lib/editor-projects/versions.js"
  *      content (422 `address_not_allowed`, project-addresses.ts; `addressRuleOf`
  *      decides who it holds), canonicalise, hash: 422 `hash_mismatch` unless it
  *      is `x-content-hash`; a canonical text over 8 MB is 413; gzip;
+ *   3b. for a connected app's save, every media file the content adds to the
+ *      saved file must be the person's own (own-media.ts: 422
+ *      `address_not_allowed`; 422 `too_complex` past its bound; a PUT reads
+ *      the saved file to tell what it adds);
  *   4. the deployment's upload policy (422 `upload_blocked`);
  *   5. content already saved (the same hash) writes nothing. New content is
  *      written to a key no save has used (`<uuid>.json.gz` in the private
  *      bucket); the database records it (re-checking the claim, and for a
- *      PATCH the base, under its row lock) and answers the key it replaced,
+ *      PATCH the base, and for a connected app's PUT the content it was
+ *      checked against in 3b, under its row lock: 409 `base_mismatch` when
+ *      that moved on) and answers the key it replaced,
  *      which is then deleted. A save it refuses, or one that lost to the same
  *      content, deletes the file it wrote. The row always names a file that
  *      exists;
@@ -171,6 +178,15 @@ function isEmptyPatch(body: Buffer): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * The project's saved file (gzip), for an app's save to tell which media it adds; null when the row names none of
+ * this project's files or the file is gone (then every media address the save names counts as added).
+ */
+export async function savedFile(save: Pick<SaveRequest, "userId" | "projectId">, row: Pick<ProjectRow, "blob_key">, store: EditorProjectsStore): Promise<Buffer | null> {
+  if (!isProjectFileKey(save.userId, save.projectId, row.blob_key)) return null
+  return store.read(row.blob_key, PROJECT_TEXT_MAX_BYTES)
 }
 
 /** The caller's live project that this tab holds (404 / 409 otherwise). */
@@ -390,11 +406,20 @@ async function putContent(req: FastifyRequest, save: ContentSave, store: EditorP
   // then exactly, before anything is written.
   const replaced = row.size_bytes ?? 0
   const total = row.content_hash !== save.hash ? await requireRoomFor(save.userId, body.length - replaced) : null
-  // A connected app's content is held to the address rule there too, before anything is stored (422 `address_not_allowed`).
-  const { text, gz, names } = await canonicalContent(body, save.hash, save.addresses)
+  // A connected app's content is held to the address rule there too, before anything is stored (422
+  // `address_not_allowed`), and the media it adds to the saved file (read for that only) must be the person's own.
+  // The content already saved (a retry, or a save that only cuts a version or gives the claim up) adds nothing.
+  const changed = row.content_hash !== save.hash
+  const stored = save.addresses && changed ? await savedFile(save, row, store) : null
+  const { text, gz, names, added } = await canonicalContent(body, save.hash, save.addresses, stored)
+  if (changed) await refuseMediaNotTheirs(save.userId, save.addresses, added)
   requireRoom(total, gz.length - replaced)
   await policeContent(save, text)
-  return commit(save, store, row, gz, undefined, { names })
+  // An app's save is judged against the content it read (`row`): it lands only while that is still the saved content
+  // (else 409 `base_mismatch`, as a PATCH), so a file removed meanwhile is never put back unasked. A person's own whole
+  // save replaces whatever is saved, as before.
+  const judgedAgainst = save.addresses && row.content_hash ? row.content_hash : undefined
+  return commit(save, store, row, gz, judgedAgainst, { names })
 }
 
 async function patchFile(req: FastifyRequest, userId: string, gates: EditorProjectGates) {
@@ -426,8 +451,10 @@ async function patchContent(req: FastifyRequest, save: ContentSave, store: Edito
   // not known yet), then exactly, before anything is written.
   const replaced = row.size_bytes ?? 0
   const total = row.content_hash !== hash ? await requireRoomFor(userId, 0) : null
-  // The op rules first, then the patch, then (a connected app's) the address rule on the whole result (heavy-jobs.ts).
-  const { text, gz, names } = await patchedContent(body, stored, hash, save.addresses)
+  // The op rules first, then the patch, then (a connected app's) the address rule on the whole result (heavy-jobs.ts),
+  // and the media the result adds to the saved file must be the person's own.
+  const { text, gz, names, added } = await patchedContent(body, stored, hash, save.addresses)
+  await refuseMediaNotTheirs(userId, save.addresses, added)
   requireRoom(total, gz.length - replaced)
   await policeContent(save, text)
   return commit(save, store, row, gz, base, { names })

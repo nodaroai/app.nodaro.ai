@@ -5,7 +5,7 @@ import { PATCH_TEXT_MAX_BYTES, PROJECT_TEXT_MAX_BYTES } from "./limits.js"
 import { MAX_INDEX_OPS, applyProjectPatch, checkedPatch } from "./patch.js"
 import { EditorProjectRefusal, refuse } from "./refusal.js"
 import { rebuildVersionText, storesAsPatch } from "./versions.js"
-import type { AddressRule } from "./project-addresses.js"
+import type { AddressRule, MediaAddress } from "./project-addresses.js"
 import { namedFileTokens } from "../../../lib/named-file-tokens.js"
 
 /**
@@ -32,16 +32,32 @@ export const DIFF_TEXT_MAX_BYTES = 2 * 1024 * 1024
 export const DIFF_MAX_OPS = 50_000
 
 export type HeavyJob =
-  /** PUT: the body's gzip to the canonical text and its gzip, checked against `hash`, and against `addresses` when it is set. */
-  | { kind: "content"; body: Uint8Array; hash: string; addresses: AddressRule }
-  /** PATCH: the client's patch applied to the saved file, checked against `hash`; the RESULT checked against `addresses` when it is set. */
+  /**
+   * PUT: the body's gzip to the canonical text and its gzip, checked against `hash`, and against `addresses` when it
+   * is set; then `stored` (the saved file, null when there is none to read) is what the media it adds are told from.
+   */
+  | { kind: "content"; body: Uint8Array; hash: string; addresses: AddressRule; stored: Uint8Array | null }
+  /**
+   * PATCH: the client's patch applied to the saved file, checked against `hash`; the RESULT checked against
+   * `addresses` when it is set, and the media it adds told from the saved file's.
+   */
   | { kind: "patch"; patch: Uint8Array; base: Uint8Array; hash: string; addresses: AddressRule }
   /** Whether a stored project file inflates to text with this hash, and that text's size. */
   | { kind: "verify"; file: Uint8Array; hash: string }
   /** A cut: the gzip of a patch from the full version `base` to `current`, or none (store whole). */
   | { kind: "diff"; base: Uint8Array; baseHash: string; current: Uint8Array; currentHash: string }
-  /** A version's whole content, rebuilt and verified, as gzip; checked against `addresses` when it is set (a restore by an app). */
-  | { kind: "version"; file: Uint8Array; version: VersionToRebuild; base: { file: Uint8Array; content_hash: string } | null; addresses: AddressRule }
+  /**
+   * A version's whole content, rebuilt and verified, as gzip; checked against `addresses` when it is set (a restore
+   * by an app), and the media it adds told from `current`'s (the project's saved file, null when there is none).
+   */
+  | {
+      kind: "version"
+      file: Uint8Array
+      version: VersionToRebuild
+      base: { file: Uint8Array; content_hash: string } | null
+      addresses: AddressRule
+      current: Uint8Array | null
+    }
   /** The names of our stored files a stored project or version file's text holds (null when it does not inflate within the cap). */
   | { kind: "names"; file: Uint8Array }
   /**
@@ -56,11 +72,15 @@ export interface VersionToRebuild {
   content_hash: string
 }
 
+/**
+ * `added`, on a result held to the address rule only: the media addresses the content names that the content
+ * saved before it does not name under any id (`afterAddressRule`), whose owner the route then asks (`own-media.ts`).
+ */
 export type HeavyResult =
-  | { kind: "content"; text: Uint8Array; gz: Uint8Array; names: string[] }
+  | { kind: "content"; text: Uint8Array; gz: Uint8Array; names: string[]; added?: MediaAddress[] }
   | { kind: "verified"; ok: boolean; textBytes: number; names: string[] }
   | { kind: "diff"; patch: Uint8Array | null }
-  | { kind: "version"; gz: Uint8Array; names: string[] }
+  | { kind: "version"; gz: Uint8Array; names: string[]; added?: MediaAddress[] }
   | { kind: "names"; names: string[] | null }
   | { kind: "agentRead"; content: Uint8Array | null }
 
@@ -76,15 +96,15 @@ export function runHeavyJob(job: HeavyJob): HeavyResult | Promise<HeavyResult> {
   switch (job.kind) {
     case "content": {
       const value = parseJson(inflate(job.body, PROJECT_TEXT_MAX_BYTES))
-      return job.addresses ? afterAddressRule(value, job.addresses, () => contentOf(value, job.hash)) : contentOf(value, job.hash)
+      const stored = job.stored
+      return job.addresses ? afterAddressRule(value, job.addresses, (read) => read(storedValue(stored)), () => contentOf(value, job.hash)) : contentOf(value, job.hash)
     }
     case "patch": {
       // The op rules first, before the saved content is inflated.
       const ops = checkedPatch(parseJson(inflate(job.patch, PATCH_TEXT_MAX_BYTES)), { indexBudget: MAX_INDEX_OPS })
       const base = parseJson(inflate(job.base, PROJECT_TEXT_MAX_BYTES))
-      // The rule reads what the patch makes, the whole of it: a patch alone says nothing of the content it lands in.
-      const result = applyProjectPatch(base, ops)
-      return job.addresses ? afterAddressRule(result, job.addresses, () => contentOf(result, job.hash)) : contentOf(result, job.hash)
+      if (!job.addresses) return contentOf(applyProjectPatch(base, ops), job.hash)
+      return heldPatch(base, ops, job.hash, job.addresses)
     }
     case "verify": {
       const text = textWithHash(job.file, job.hash)
@@ -96,7 +116,8 @@ export function runHeavyJob(job: HeavyJob): HeavyResult | Promise<HeavyResult> {
       const text = versionText(job)
       const result = (): HeavyResult => ({ kind: "version", gz: own(gzipSync(Buffer.from(text, "utf8"))), names: namedFileTokens([text]) })
       // A restore by an app: the version's whole content is held to the rule before it can become the project's again.
-      return job.addresses ? afterAddressRule(versionValue(text), job.addresses, result) : result()
+      const current = job.current
+      return job.addresses ? afterAddressRule(versionValue(text), job.addresses, (read) => read(storedValue(current)), result) : result()
     }
     case "names": {
       let text: string
@@ -113,16 +134,50 @@ export function runHeavyJob(job: HeavyJob): HeavyResult | Promise<HeavyResult> {
   }
 }
 
+/** How the media the stored content names are read: `read` applied to the content saved before (null: none). */
+type StoredMedia = (read: (stored: unknown) => MediaAddress[]) => MediaAddress[]
+
 /**
  * `then`, once `value` (the content a save would store, parsed once for this
- * job) passes the address rule: else the rule's refusal, and nothing is built.
- * The rule (`project-addresses.ts`) is loaded only when a job is held to it,
- * so a heavy worker that only ever runs a person's own saves never loads it.
+ * job) passes the address rule, with the media addresses it adds to the
+ * stored content (`stored`, read only then): else the rule's refusal, and
+ * nothing is built. The rule (`project-addresses.ts`) is loaded only when a
+ * job is held to it, so a heavy worker that only ever runs a person's own
+ * saves never loads it.
  */
-async function afterAddressRule(value: unknown, rule: NonNullable<AddressRule>, then: () => HeavyResult): Promise<HeavyResult> {
-  const { refuseOutsideAddresses } = await import("./project-addresses.js")
+async function afterAddressRule(value: unknown, rule: NonNullable<AddressRule>, stored: StoredMedia, then: () => HeavyResult): Promise<HeavyResult> {
+  const { refuseOutsideAddresses, mediaAddressesOf } = await import("./project-addresses.js")
   refuseOutsideAddresses(value, rule)
-  return then()
+  const before = new Set(stored(mediaAddressesOf).map((m) => m.url))
+  const added = mediaAddressesOf(value).filter((m) => !before.has(m.url))
+  const result = then()
+  return result.kind === "content" || result.kind === "version" ? { ...result, added } : result
+}
+
+/**
+ * An app's PATCH: the saved content's media read BEFORE the patch is applied
+ * (it is applied in place, to `base` itself), then the rule on the result.
+ */
+async function heldPatch(base: unknown, ops: Operation[], hash: string, rule: NonNullable<AddressRule>): Promise<HeavyResult> {
+  const { mediaAddressesOf } = await import("./project-addresses.js")
+  const before = mediaAddressesOf(base)
+  const result = applyProjectPatch(base, ops)
+  return afterAddressRule(result, rule, () => before, () => contentOf(result, hash))
+}
+
+/**
+ * The content saved before a save or a restore, parsed; null when there is
+ * none, or when it does not inflate within the cap or is not JSON (then it
+ * names no media, and every address the new content names is one it adds).
+ */
+function storedValue(file: Uint8Array | null): unknown {
+  if (file === null) return null
+  try {
+    return JSON.parse(inflate(file, PROJECT_TEXT_MAX_BYTES).toString("utf8"))
+  } catch (err) {
+    if (err instanceof EditorProjectRefusal || err instanceof SyntaxError) return null
+    throw err
+  }
 }
 
 /** A rebuilt version's text, parsed (it was verified as the version's canonical text, so it is JSON; else 500 `version_unreadable`). */

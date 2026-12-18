@@ -20,10 +20,13 @@ import { refuse } from "./refusal.js"
  *
  *  1. MEDIA: a media entry's `assetUrl` (an entry of the envelope's `media`,
  *     the files the page has the editor fetch when the project opens) is
- *     absent or an address on this deployment's own storage
- *     (`isOwnStorageAddress`). An entry's other fields are not fetched (`ref`,
- *     `name`, `type`, `assetId`, `deviceOnly`); a source key among them is
- *     held as in 2.
+ *     absent, null (the page reads an entry without an address as a file on
+ *     the person's device, and fetches nothing), or an address on this
+ *     deployment's own storage (`isOwnStorageAddress`). Whose file it is, is
+ *     asked after this rule, off this thread (`own-media.ts`): this rule says
+ *     where a file is, that one whose it is. An entry's other fields are not
+ *     fetched (`ref`, `name`, `type`, `assetId`, `deviceOnly`); a source key
+ *     among them is held as in 2.
  *  2. SOURCE KEYS (`source-keys.ts`, the rule the operations an app sends a
  *     live editor are held to): absent, or a value that carries no address
  *     ("", a number, a boolean, null), or exactly what the editor itself
@@ -349,7 +352,7 @@ export function projectAddressProblem(doc: unknown, rule: NonNullable<AddressRul
     }
     // Every other record's keys are field names. One that names a map keyed by ids holds that map (an object) or nothing.
     if (mapNamed(role, key) && inner !== null && !isRecord(inner)) return { refused: key === "media" ? ADDRESS_REFUSALS.mediaAddress : ADDRESS_REFUSALS.idKeyedValue }
-    if (role.kind === "mediaEntry" && key === "assetUrl") return typeof inner === "string" && isOwnStorageAddress(inner, hosts) ? null : { refused: ADDRESS_REFUSALS.mediaAddress }
+    if (role.kind === "mediaEntry" && key === "assetUrl") return inner === null || (typeof inner === "string" && isOwnStorageAddress(inner, hosts)) ? null : { refused: ADDRESS_REFUSALS.mediaAddress }
     const kind = classify(key)
     if (kind.source) return sourceValueAllowed(key, inner, record) ? null : { refused: ADDRESS_REFUSALS.sourceField }
     const shape = colourControl && key === "defaultValue" ? isColour : kind.shape
@@ -405,3 +408,33 @@ export function refuseOutsideAddresses(doc: unknown, rule: NonNullable<AddressRu
   const problem = projectAddressProblem(doc, rule)
   if (problem) throw refuse(422, "address_not_allowed", addressRefusalMessage(problem))
 }
+
+// ── The media files a project names ─────────────────────────────────────────
+
+/** One media file a project names: its entry's id in the envelope's `media`, and the address. */
+export interface MediaAddress {
+  readonly id: string
+  readonly url: string
+}
+
+/**
+ * Every address the envelope's media name (`media.<id>.assetUrl`, a string),
+ * in the order of the ids: exactly the field 1 above reads, and the only one
+ * that can name a file on this deployment's storage (no source key holds an
+ * address, 2 above). Anything else, at any depth, names none. Read for content
+ * an app saves (after the rule passed it) and for the content stored before it,
+ * whatever that holds (a person's own saves are not held to the rule, and an
+ * older project may not be an envelope at all: then it names none).
+ */
+export function mediaAddressesOf(doc: unknown): MediaAddress[] {
+  if (!isRecord(doc) || !isRecord(doc.media)) return []
+  const out: MediaAddress[] = []
+  for (const id of Object.keys(doc.media).sort()) {
+    const entry = doc.media[id]
+    if (isRecord(entry) && typeof entry.assetUrl === "string") out.push({ id, url: entry.assetUrl })
+  }
+  return out
+}
+
+/** The path a refusal names for a media entry's address (`media.<id>.assetUrl`, an id that is not id-shaped as `<key>`). */
+export const mediaAddressPath = (id: string): Array<string | number> => ["media", named(id), "assetUrl"]

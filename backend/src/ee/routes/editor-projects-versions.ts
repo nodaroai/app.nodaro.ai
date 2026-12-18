@@ -7,6 +7,7 @@ import { readProject, readVersionRecord, type ProjectRow } from "../lib/editor-p
 import type { EditorProjectGates } from "../lib/editor-projects/gates.js"
 import { requireRoomFor } from "../lib/editor-projects/storage-ceiling.js"
 import { requireStore } from "../lib/editor-projects/store.js"
+import { refuseMediaNotTheirs } from "../lib/editor-projects/own-media.js"
 import {
   CurrentFileUnreadable,
   cutVersion,
@@ -16,7 +17,7 @@ import {
   type VersionContext,
 } from "../lib/editor-projects/version-store.js"
 import { OWN_AUTHOR } from "../lib/editor-projects/versions.js"
-import { SAVE_RATE_LIMIT, commit } from "./editor-projects-file.js"
+import { SAVE_RATE_LIMIT, commit, savedFile } from "./editor-projects-file.js"
 
 /**
  * A video-editor project's labelled versions (Cloud; migration 703). Both
@@ -141,8 +142,12 @@ export async function editorProjectVersionRoutes(app: FastifyInstance, opts: { g
     await requireRoomFor(ctx.userId, Math.max(savedBytes, version.size_bytes))
     // Rebuilt and verified before anything is cut or saved (the gzip of its canonical text). A connected app's
     // restore holds the version's whole content to the address rule there (422 `address_not_allowed`): restoring
-    // would make it the project's content again. Refused, nothing is cut, saved or released.
-    const { gz, names } = await readVersionContent(ctx, version, addressRuleOf(req))
+    // would make it the project's content again. And every media file it adds to the current content (read for
+    // that only) must be the person's own (own-media.ts). Refused, nothing is cut, saved or released.
+    const addresses = addressRuleOf(req)
+    const current = addresses ? await savedFile(ctx, row, ctx.store) : null
+    const { gz, names, added } = await readVersionContent(ctx, version, addresses, undefined, current)
+    await refuseMediaNotTheirs(ctx.userId, addresses, added)
     // The current state, kept as a version. A failure here fails the restore —
     // except a current file that is missing or unreadable: there is no state
     // to keep, and saving version n is the repair. A repair deletes no file
