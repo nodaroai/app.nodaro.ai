@@ -97,7 +97,7 @@ export const llmStructuredJobBody = llmStructuredBody
     analysisJobId: z.uuid().optional(),
   })
   .refine(b => b.origin !== "video-analysis" || b.schemaName !== "video_prompts" || validTarget(b.input), {
-    message: "Target duration must be a whole number of seconds between two thirds and 1.5 times the selected duration.",
+    message: "Target duration must be a whole number of seconds from 10% through 200% of the selected duration, at least 2 seconds.",
     path: ["input"],
   })
   .refine(b => b.origin !== "video-analysis" || b.schemaName !== "video_prompts" || validReferences(b.input), {

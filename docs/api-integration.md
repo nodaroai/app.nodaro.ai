@@ -5124,9 +5124,12 @@ unless the instructions request a change.
 #### Target duration in Video Analysis
 
 In **Recreate a section**, the target starts at the exact selected duration.
-Choose a whole second from two thirds of that duration rounded up through
-one and a half times that duration rounded down. For 15 seconds the range
-is 10–22 seconds. **Original** restores the exact selection, including
+Choose whole seconds from 10% of the selection rounded up (at least 2 seconds)
+through twice the selection rounded down. A 60-second selection offers 6–120 seconds.
+Below two thirds, Smart shorten can omit shots and dialogue to keep key moments.
+A smaller reduction keeps all scenes and tightens pauses. Expansion gives actions
+more time, developing movement and camera paths above 150% without adding scenes.
+**Original** restores the exact selection, including
 fractional seconds. The target changes the pacing of the generated prompts.
 The selected footage and the price basis stay the same.
 
