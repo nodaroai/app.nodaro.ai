@@ -104,8 +104,8 @@ const draft = z.object({
 
 export const beatDirection = `
 Return each clip as intro (the short story and global direction separated by a blank line) and beats. One beat for EACH overlapping selected shot, in order, even within a continuous take. Use the 1-based shot numbers in recordedBeats. Repeat a split shot only in clips containing part of it. Do not print headers, time windows or cut labels. The app supplies local windows and joins continuous paragraphs. Keep specific action and reveal times within the prose.
-For a whole beat with a recorded action, the app inserts that sentence between opening and direction. Supply names in token order, one short noun phrase per slot occurrence including articles or reference placeholders. Use final edited identities only. Example: for "{slot:rider} lifts {slot:lamp}", names ["The cyclist in blue","her lantern"]. Do not repeat the action. Use opening for the starting pose and setting (or ""), and direction for how the movement plays out, camera, sound, transitions and closing state. Specify visible changes of support, weight, stopping and timing. Do not turn forward movement into a camera-facing walk. Keep the tracked target on its owner.
-The app appends the recorded sung words to that beat. Describe the music and delivery without printing those words elsewhere. Keep spoken dialogue and other audio in direction. When a clip boundary divides a beat, write ONLY the retained action and supported audio yourself on each side. No full-beat sentence or lyric is inserted on either side. For a missing or split action use names [].
+For a whole beat with a recorded action, the app inserts that sentence between opening and direction. Supply exactly nameCount names in nameSlots order for an intact action, one short noun phrase per slot occurrence including articles or reference placeholders. Use final edited identities only. Example: for "{slot:rider} lifts {slot:lamp}", names ["The cyclist in blue","her lantern"]. Do not repeat the action. Use opening for the starting pose and setting (or ""), and direction for how the movement plays out, camera, sound, transitions and closing state. Specify visible changes of support, weight, stopping and timing. Do not turn forward movement into a camera-facing walk. Keep the tracked target on its owner.
+The app appends the recorded sung words to that beat. Describe the music and delivery without printing those words elsewhere. Place speech and sound in chronological order. If speech or preparation precedes the recorded action, put it in opening BEFORE the inserted sentence. Never describe the result of the inserted action in opening. Keep only subsequent details in direction. Do not restart a completed action. When a clip boundary divides a beat, write ONLY the retained action and supported audio yourself on each side. No full-beat sentence or lyric is inserted on either side. For a missing or split action use names [].
 Use actionChange and lyricChange "" by default. ONLY if the user's top-level instructions explicitly replace or remove that action or those sung words, quote the exact relevant instruction in the corresponding field, and write the requested result in the prose instead. An appearance or identity change alone never removes an action or song. If a raw modifier or pronoun inside the recorded action itself conflicts with the requested edit, preserve the physical action with the updated wording in direction and quote the requested edit in actionChange. Never include edit explanations, tokens from the analysis, or earlier identities in the prose.`
 
 // The public response stays { clips: [{ endMs, prompt }] }. The provider sees
@@ -133,12 +133,15 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
       ? undefined : observed
     const lyrics = whole ? (scene.audio ?? []).flatMap(a => a.mode === "music" ? sungWords(a.content) : []) : []
     return { shot: index + 1, start, end, ...clause, lyrics,
+      spoken: scene?.audio?.some(a => a.mode === "speech"),
       continuous: shot.exit?.edit === "continue same take without a cut" }
   })
   if (!facts.some(f => f.action || f.lyrics.length) ||
     facts.some((f, i) => !(f.end > f.start) || f.start !== (facts[i - 1]?.end ?? 0)) ||
     facts.at(-1)?.end !== plan.totalMs) return
-  const recordedBeats = facts.map(({ shot, action, lyrics }) => ({ shot, action, lyrics }))
+  const recordedBeats = facts.map(({ shot, action, lyrics, ids }) => ({
+    shot, action, lyrics, nameSlots: ids ?? [], nameCount: ids?.length ?? 0,
+  }))
   const instructions = typeof plan.instructions === "string" ? plan.instructions : ""
   const limit = { endMs: plan.totalMs, maxSeconds: plan.maxSeconds }
   const schema = draft.transform(({ clips }, ctx) => {
@@ -177,7 +180,12 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
         const to = Math.round((Math.min(f.end, endMs) - start) / 100) / 10
         const window = beats.length > 1 && to > from ? `${from}s–${to}s` : ""
         const alreadyWritten = action && (b.opening.includes(action) || b.direction.includes(action))
-        const prose = [b.opening, alreadyWritten ? "" : action, b.direction].filter(Boolean).join(" ")
+        // A summary can include a reaction that follows the dialogue. Keep
+        // it out of the sequence when the writer gives explicit timing.
+        const timedSpeech = f.spoken && /\b\d+(?:\.\d+)?s\b/.test(b.direction)
+        const prose = action && !alreadyWritten && timedSpeech
+          ? `Action overview — ${action} Timing — ${[b.opening, b.direction].filter(Boolean).join(" ")}`
+          : [b.opening, alreadyWritten ? "" : action, b.direction].filter(Boolean).join(" ")
         const text = whole && f.lyrics.length && !b.lyricChange ? withLyrics(prose, f.lyrics) : prose
         const sameTake = i > 0 && retained[i - 1]!.continuous
         prompt += (sameTake ? " " : "\n\n") + [window, text].filter(Boolean).join(" ")

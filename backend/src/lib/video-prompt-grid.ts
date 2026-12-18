@@ -9,7 +9,7 @@ import { cleanupWorkDir, createWorkDir, runFfmpeg, BIG_MEDIA_DOWNLOAD_LIMITS } f
 
 // One bounded contact sheet. Sequential seeks use the shared ffmpeg slot
 // limiter. No uploads, job fields, cache entries or original audio.
-export async function frameGrid(url: string, samples: { at: number; until: number; edit: number }[], joins: { i: number; at: number }[] = [], probes: Probe[] = []) {
+export async function frameGrid(url: string, samples: { at: number; until: number; edit: number }[], joins: { i: number; at: number }[] = [], probes: Probe[] = [], editTime = (time: number) => time) {
   const dir = await createWorkDir("prompt-frames")
   try {
     const file = join(dir, "source.mp4")
@@ -25,8 +25,16 @@ export async function frameGrid(url: string, samples: { at: number; until: numbe
     }
     if (!frames.length) throw new Error("No selected frames available for prompt generation")
     const columns = Math.ceil(Math.sqrt(frames.length))
-    const image = await sharp({ create: { width: columns * w, height: Math.ceil(frames.length / columns) * h, channels: 3, background: "black" } })
-      .composite(frames.map(({ input }, i) => ({ input, left: (i % columns) * w, top: Math.floor(i / columns) * h })))
+    // Label only successfully decoded cells, in the same edit clock as the brief.
+    const labelHeight = 40
+    const rowHeight = h + labelHeight
+    const image = await sharp({ create: { width: columns * w, height: Math.ceil(frames.length / columns) * rowHeight, channels: 3, background: "black" } })
+      .composite(frames.flatMap(({ input, edit }, i) => {
+        const left = (i % columns) * w, top = Math.floor(i / columns) * rowHeight
+        const time = editTime(edit).toFixed(1)
+        const label = Buffer.from(`<svg width="${w}" height="${labelHeight}" xmlns="http://www.w3.org/2000/svg"><text x="50%" y="28" text-anchor="middle" font-family="sans-serif" font-size="22" fill="white">${time}s</text></svg>`)
+        return [{ input: label, left, top }, { input, left, top: top + labelHeight }]
+      }))
       .jpeg({ quality: 88 }).toBuffer()
     const continuous: number[] = []
     for (const { i, at } of joins) {

@@ -120,7 +120,7 @@ it("gives the writer one continuous take when adjacent frames disprove a reporte
   read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "source" }, output_data: { json: film } } })
   frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1], continuous: [0] })
   const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
-  expect(frames).toHaveBeenLastCalledWith("source", expect.any(Array), [{ i: 0, at: 2, claimed: true }], expect.any(Array))
+  expect(frames).toHaveBeenLastCalledWith("source", expect.any(Array), [{ i: 0, at: 2, claimed: true }], expect.any(Array), undefined)
   expect(result?.content).toMatchObject([{ text: expect.stringContaining("continue same take without a cut") },
     { type: "text" }, { type: "image_base64" }])
   expect(JSON.stringify(result?.content)).not.toContain("hard cut")
@@ -162,7 +162,7 @@ it("maps a tracked center back to the edit clock without confusing garment side 
   frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0], anchors: [{ i: 0, sampleSourceSec: 2.2,
     secondsBeforeSample: .9, xPercent: 48, yPercent: 36, staysNearHorizontalCenter: true, localRotation: "stable" }] })
   const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
-  expect(frames).toHaveBeenLastCalledWith("own", expect.any(Array), [], [{ i: 0, from: 1, until: 2.3 }])
+  expect(frames).toHaveBeenLastCalledWith("own", expect.any(Array), [], [{ i: 0, from: 1, until: 2.3 }], undefined)
   const text = JSON.stringify(result?.content)
   expect(text).toContain("tracking right, then push-in onto the viewer-left print, then roll clockwise")
   expect(text).toContain("earlierEditSec\\\":0.3")
@@ -240,6 +240,7 @@ it("retimes exits and frame labels only after reading the selected source frames
   expect(grid!.text).toContain('"editSeconds":[0.15,3,5.7]')
   expect(result?.system).toContain("exactly 6000 ms")
   expect(result?.target?.endMs).toBe(6000)
+  expect(frames.mock.calls.at(-1)?.[4](2)).toBe(3)
   expect(frames.mock.calls.at(-1)?.[1].at(-1).at).toBeLessThan(5)
 })
 
@@ -266,4 +267,16 @@ it("requests only the selected placeholders while retaining action, speech and v
   expect(result?.system).toContain("stable token per entity across all clips")
   expect(JSON.stringify(result?.content)).toContain("No way.")
   expect(JSON.stringify(result?.content)).toContain("pixels")
+})
+
+it("keeps recorded language distinct from direction and limits zoom rules to actual approaches", async () => {
+  read.mockResolvedValueOnce({ data: { input_data: { videoUrl: "own" }, output_data: { json: film } } })
+  frames.mockResolvedValueOnce({ jpeg: "pixels", times: [0.1] })
+  const input = JSON.stringify({ technique: false, language: "Italian", shots: [shot(0, 1)] })
+  const result = await promptEvidence({ input, system: "writer", maxRetries: 2 }, "user")
+  const [block] = result!.content as { text: string }[]
+  expect(JSON.parse(block!.text).sourceAudioLanguage).toBe("Italian")
+  expect(JSON.parse(block!.text)).not.toHaveProperty("language")
+  expect(result?.system).not.toContain("SAME moving patch")
+  expect(result?.system).toContain("viewer-left")
 })

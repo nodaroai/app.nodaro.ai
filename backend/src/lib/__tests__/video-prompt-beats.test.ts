@@ -32,13 +32,19 @@ const one = (changes: Partial<typeof first>) => ({
 describe("assembly of complete recorded beats", () => {
   it("uses the edited nouns with exact actions and sung words, returning just user-facing prose", () => {
     const writer = beatWriter(plan, scenes, slots)!
-    expect(writer.recordedBeats[0]).toEqual({ shot: 1, action: "{slot:cyclist} stops and lifts {slot:light}", lyrics: ["l'été est là"] })
+    expect(writer.recordedBeats[0]).toEqual({ shot: 1, nameSlots: ["cyclist", "light"], nameCount: 2, action: "{slot:cyclist} stops and lifts {slot:light}", lyrics: ["l'été est là"] })
     const wire = structuredJsonSchema(writer.schema)
     expect(JSON.stringify(wire)).toContain('"beats"')
     expect(JSON.stringify(wire)).not.toContain('"prompt"')
     expect(writer.schema.parse(data)).toEqual({ clips: [{ endMs: 4000, prompt:
       "She signals a friend.\n\nWatercolor.\n\n0s–2s A road at dusk. The red-haired cyclist stops and lifts her lantern. Its glow fills the frame. Strings swell. Sung words “l'été est là”.\n\n2s–4s She nods. Her silhouette holds still. Sung words “déjà vu”." }] })
     expect(data.clips[0]!.beats[0]).toEqual(first)
+  })
+  it("keeps a summarized reaction out of the timed dialogue sequence", () => {
+    const direction = 'At 0.5s she whispers "Look". At 1s she lifts the lantern.'
+    const result = beatWriter(plan, scenes, slots)!.schema.parse(one({ direction }))
+    expect(result.clips[0]!.prompt).toContain(
+      `Action overview — The red-haired cyclist stops and lifts her lantern. Timing — A road at dusk. ${direction}`)
   })
   it("honors narrow changes separately and never prints the instruction", () => {
     const instructions = "Keep riding instead of stopping. Use an instrumental ending."
