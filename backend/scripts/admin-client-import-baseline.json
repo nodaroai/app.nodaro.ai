@@ -348,11 +348,6 @@
       "line": 5
     },
     {
-      "file": "src/routes/upload.ts",
-      "hash": "98c2a93127d5",
-      "line": 6
-    },
-    {
       "file": "src/routes/user-settings.ts",
       "hash": "98c2a93127d5",
       "line": 3

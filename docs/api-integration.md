@@ -5225,6 +5225,59 @@ number of bytes you sent: `sizeBytes` (and the byte count the upload returns) is
 always the stored object's final length, so do not compare it to your local
 file size or checksum. Files uploaded before this change are not rewritten. A self-hosted install can turn the rewrite off with `UPLOAD_FASTSTART_ENABLED=false` (see the deployment guide); every upload is then stored exactly as sent.
 
+**A file uploaded through the MCP upload tools is a Media file too.** The
+proxy PUT behind `prepare_*_upload` (`PUT /v1/upload-proxy/:token`) and the
+handoff page and widget behind `request_*_upload` (`POST
+/v1/upload-page/:token`) keep the file in the uploader's Media, as
+`POST /v1/upload` does: it is listed in their uploads (`GET /v1/library`),
+counts toward their storage, and gives that storage back when permanently
+deleted. Both answer
+`{ ok, url, bytes, mime, asset_id }`, where `asset_id` is the Media id the
+tool that made the link already announced (see
+[MCP upload tools](mcp/tools.md#upload-tools)). A link is used once: a second
+upload to it is refused with `409 token_already_used` and never makes a second
+record or charge; an upload that fails after the file arrived (`502
+r2_upload_failed`, `500 media_record_failed`) keeps nothing (no record, no
+charge, the stored file removed again) and leaves the link usable. A file that does not
+fit the uploader's storage is refused with `413 storage_limit_exceeded`, the
+same body as `POST /v1/upload` — before the file is read when the request
+declares its length — and the link stays usable once space is freed. With no
+storage limit (the Community edition) nothing is refused.
+
+These two routes take the same types and sizes as `POST /v1/upload`, per the
+kind the link was made for, plus Matroska video (`video/x-matroska`, `.mkv`):
+an image of up to 25 MB, an audio file of up to 50 MB, a video of up to
+500 MB (the types are listed under
+[MCP upload tools](mcp/tools.md#upload-tools)). A type no upload takes, SVG
+included, is refused with `400 unsupported_type`, another kind's file with
+`400 wrong_kind`, and a file over its kind's limit with `413 file_too_large` —
+from the declared length before the body is read, or on the bytes otherwise.
+An invalid or expired link (`403 invalid_token`) and a link already used
+(`409 token_already_used`) are refused before the body is read too. None of
+these refusals uses up the link. A refusal is answered at once, with
+`Connection: close`; what the client is still sending is then read and
+dropped for at most 4 MB or 5 seconds, after which the connection is cut, so
+a client should stop sending when it receives the answer.
+
+A link takes one upload at a time: a second request while a file is still
+arriving on it is refused with `409 upload_in_progress` (the link stays
+usable once the first finishes or fails). An account can have at most 12
+uploads arriving on these two routes at once (the widget sends up to 10
+files together); one more is refused with `429 too_many_uploads`. When the
+server cannot count uploads in progress it refuses with
+`503 upload_unavailable` rather than take the file. The proxy PUT takes only
+a body sent as a media type (`image/*`, `audio/*`, `video/*`) or
+`application/octet-stream`; any other `Content-Type` is refused with
+`415 unsupported_content_type` before the body is read. The upload page's
+POST reads a form's first part as the file: a field or another part sent
+before the file is refused with `400 invalid_form`, and anything sent after
+the file is ignored. On the upload page the type is the one the
+browser reports for the file, or its extension when it reports none; as on
+`POST /v1/upload`, the file's content is not inspected to confirm it. A file
+kept this way follows the same retention rules as any other upload: on a free
+plan it is removed after 60 days, and deleting it from Media deletes the file,
+even when an earlier generation used it as an input.
+
 #### Large uploads straight to storage
 
 `POST /v1/upload` holds the whole file on the server and takes at most 500 MB.

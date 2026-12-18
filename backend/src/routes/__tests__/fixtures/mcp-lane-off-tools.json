@@ -8,15 +8,15 @@
   },
   "mcp.nodaro.ai tools/call prepare_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nValid for 60 minutes.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n   with the header Content-Type: image/png (curl -X PUT --data-binary @file -H 'Content-Type: image/png')\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nMedia id (asset_id): <uuid> — the PUT's JSON answer repeats it.\\nValid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "mcp.nodaro.ai tools/call upload_image_widget": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s) and Media id(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nand its Media id (asset_id): <uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "mcp.nodaro.ai tools/call request_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nLink valid for 60 minutes.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nIts Media id (asset_id): <uuid>\\n\\nLink valid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "mcp.nodaro.ai tools/call get_picker_catalog setting": {
     "status": 200,
@@ -118,7 +118,28 @@
         "prefersBorder": false
       }
     },
-    "sha256": "4216169dea74c5c05f60b304f33fd39beabaf0d8c13b74ed7a13efafc55fda29",
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
+    "addresses": []
+  },
+  "mcp.nodaro.ai resources/read ui://nodaro/widget/v7/upload-image": {
+    "status": 200,
+    "meta": {
+      "ui": {
+        "csp": {
+          "resourceDomains": [
+            "https://cdn.nodaro.ai",
+            "https://assets.nodaro.ai",
+            "https://*.r2.cloudflarestorage.com",
+            "https://cdn.example.com"
+          ],
+          "connectDomains": [
+            "https://app.nodaro.ai"
+          ]
+        },
+        "prefersBorder": false
+      }
+    },
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
     "addresses": []
   },
   "app.nodaro.ai tools/list": {
@@ -130,15 +151,15 @@
   },
   "app.nodaro.ai tools/call prepare_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nValid for 60 minutes.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n   with the header Content-Type: image/png (curl -X PUT --data-binary @file -H 'Content-Type: image/png')\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nMedia id (asset_id): <uuid> — the PUT's JSON answer repeats it.\\nValid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "app.nodaro.ai tools/call upload_image_widget": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s) and Media id(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nand its Media id (asset_id): <uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "app.nodaro.ai tools/call request_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nLink valid for 60 minutes.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nIts Media id (asset_id): <uuid>\\n\\nLink valid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "app.nodaro.ai tools/call get_picker_catalog setting": {
     "status": 200,
@@ -240,7 +261,28 @@
         "prefersBorder": false
       }
     },
-    "sha256": "4216169dea74c5c05f60b304f33fd39beabaf0d8c13b74ed7a13efafc55fda29",
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
+    "addresses": []
+  },
+  "app.nodaro.ai resources/read ui://nodaro/widget/v7/upload-image": {
+    "status": 200,
+    "meta": {
+      "ui": {
+        "csp": {
+          "resourceDomains": [
+            "https://cdn.nodaro.ai",
+            "https://assets.nodaro.ai",
+            "https://*.r2.cloudflarestorage.com",
+            "https://cdn.example.com"
+          ],
+          "connectDomains": [
+            "https://app.nodaro.ai"
+          ]
+        },
+        "prefersBorder": false
+      }
+    },
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
     "addresses": []
   },
   "studio.example.com tools/list": {
@@ -252,15 +294,15 @@
   },
   "studio.example.com tools/call prepare_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nValid for 60 minutes.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n   with the header Content-Type: image/png (curl -X PUT --data-binary @file -H 'Content-Type: image/png')\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nMedia id (asset_id): <uuid> — the PUT's JSON answer repeats it.\\nValid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "studio.example.com tools/call upload_image_widget": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s) and Media id(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nand its Media id (asset_id): <uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "studio.example.com tools/call request_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nLink valid for 60 minutes.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nIts Media id (asset_id): <uuid>\\n\\nLink valid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "studio.example.com tools/call get_picker_catalog setting": {
     "status": 200,
@@ -362,7 +404,28 @@
         "prefersBorder": false
       }
     },
-    "sha256": "4216169dea74c5c05f60b304f33fd39beabaf0d8c13b74ed7a13efafc55fda29",
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
+    "addresses": []
+  },
+  "studio.example.com resources/read ui://nodaro/widget/v7/upload-image": {
+    "status": 200,
+    "meta": {
+      "ui": {
+        "csp": {
+          "resourceDomains": [
+            "https://cdn.nodaro.ai",
+            "https://assets.nodaro.ai",
+            "https://*.r2.cloudflarestorage.com",
+            "https://cdn.example.com"
+          ],
+          "connectDomains": [
+            "https://app.nodaro.ai"
+          ]
+        },
+        "prefersBorder": false
+      }
+    },
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
     "addresses": []
   },
   "unlisted.example.net tools/list": {
@@ -374,15 +437,15 @@
   },
   "unlisted.example.net tools/call prepare_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nValid for 60 minutes.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload URL ready for image (image/png).\\n1. PUT the file to: https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\\n   with the header Content-Type: image/png (curl -X PUT --data-binary @file -H 'Content-Type: image/png')\\n2. Reference downstream as: https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\\nMedia id (asset_id): <uuid> — the PUT's JSON answer repeats it.\\nValid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_url\":\"https://mcp.nodaro.ai/v1/upload-proxy/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/image/<uuid>/<uuid>.png\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"mime_type\":\"image/png\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "unlisted.example.net tools/call upload_image_widget": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Opened the upload widget for the user (up to 2 files).\\n\\nWhen they pick the file(s) the widget will upload them and post a follow-up chat message containing the resulting URL(s) and Media id(s). The first eventual URL will be:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nand its Media id (asset_id): <uuid>\\n\\nWait for the announcement, then use the URL(s) as the image input(s) for the next step (modify_image / image_to_video / lip_sync).\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"uploads\":[{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"},{\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\"}],\"upload_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "unlisted.example.net tools/call request_image_upload": {
     "status": 200,
-    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\n\\nLink valid for 60 minutes.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
+    "body": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Upload page ready for image.\\n\\nIn your reply to the user, present:\\n  1. A download link/button for the image they attached (so they can save it to disk).\\n  2. This upload page: https://app.nodaro.ai/v1/upload-page/<signed token>\\n\\nOnce they confirm the upload is done, call modify_image / image_to_video / lip_sync with this image_url:\\n  https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\\nIts Media id (asset_id): <uuid>\\n\\nLink valid for 60 minutes.\\n\\nThe file becomes one of the person's Media files (in their uploads, counted toward their storage) under `asset_id` once the upload completes; pass that id wherever a Media id is taken (editor_add_media, any *_asset_id argument). Until the upload completes it names nothing.\"}],\"structuredContent\":{\"upload_page_url\":\"https://app.nodaro.ai/v1/upload-page/<signed token>\",\"public_url\":\"https://cdn.example.com/uploads/handoff/image/<uuid>/<uuid>\",\"asset_id\":\"<uuid>\",\"expires_in_seconds\":3600,\"kind\":\"image\"}},\"jsonrpc\":\"2.0\",\"id\":1}"
   },
   "unlisted.example.net tools/call get_picker_catalog setting": {
     "status": 200,
@@ -484,7 +547,28 @@
         "prefersBorder": false
       }
     },
-    "sha256": "4216169dea74c5c05f60b304f33fd39beabaf0d8c13b74ed7a13efafc55fda29",
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
+    "addresses": []
+  },
+  "unlisted.example.net resources/read ui://nodaro/widget/v7/upload-image": {
+    "status": 200,
+    "meta": {
+      "ui": {
+        "csp": {
+          "resourceDomains": [
+            "https://cdn.nodaro.ai",
+            "https://assets.nodaro.ai",
+            "https://*.r2.cloudflarestorage.com",
+            "https://cdn.example.com"
+          ],
+          "connectDomains": [
+            "https://app.nodaro.ai"
+          ]
+        },
+        "prefersBorder": false
+      }
+    },
+    "sha256": "80e9f9b9309a5deeea0986f006dcf42a8855d108f2aafcbe40bf9885983d62ff",
     "addresses": []
   }
 }

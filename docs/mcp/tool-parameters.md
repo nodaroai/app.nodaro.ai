@@ -2759,7 +2759,7 @@ Needs `assets:write`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `mime_type` | string | yes | MIME type of the file you intend to PUT. One of `audio/mpeg`, `audio/mp4`, `audio/wav`, `audio/x-wav`, `audio/webm`, `audio/ogg`, `audio/flac`, `audio/x-flac`, `audio/aac`, `audio/x-m4a`. |
+| `mime_type` | string | yes | MIME type of the file you intend to PUT. One of `audio/mpeg`, `audio/mp3`, `audio/wav`, `audio/x-wav`, `audio/mp4`, `audio/x-m4a`, `audio/aac`, `audio/ogg`, `audio/webm`, `audio/flac`, `audio/x-flac`. |
 
 ## `prepare_image_upload`
 
@@ -2767,7 +2767,7 @@ Needs `assets:write`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `mime_type` | string | yes | MIME type of the file you intend to PUT. One of `image/png`, `image/jpeg`, `image/webp`, `image/avif`, `image/heic`, `image/heif`. |
+| `mime_type` | string | yes | MIME type of the file you intend to PUT. One of `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `image/avif`, `image/heic`, `image/heif`. |
 
 ## `prepare_video_upload`
 
@@ -2775,7 +2775,7 @@ Needs `assets:write`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `mime_type` | string | yes | MIME type of the file you intend to PUT. One of `video/mp4`, `video/webm`, `video/quicktime`, `video/x-matroska`. |
+| `mime_type` | string | yes | MIME type of the file you intend to PUT. One of `video/mp4`, `video/webm`, `video/quicktime`, `video/x-msvideo`, `video/x-matroska`. |
 
 ## `pro_3d_render`
 

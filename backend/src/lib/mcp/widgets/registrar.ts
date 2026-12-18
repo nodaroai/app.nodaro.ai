@@ -30,9 +30,12 @@ export const WIDGET_URI = {
   workflow: "ui://nodaro/widget/v6/workflow",
   gallery: "ui://nodaro/widget/v6/gallery",
   appRun: "ui://nodaro/widget/v6/app-run",
-  uploadImage: "ui://nodaro/widget/v6/upload-image",
-  uploadAudio: "ui://nodaro/widget/v6/upload-audio",
-  uploadVideo: "ui://nodaro/widget/v6/upload-video",
+  // v7 for the upload widgets alone (their pickers offer only the accepted
+  // types and check the size before sending): a cached v6 picker would offer
+  // files the upload refuses. v6 still answers, with the current HTML.
+  uploadImage: "ui://nodaro/widget/v7/upload-image",
+  uploadAudio: "ui://nodaro/widget/v7/upload-audio",
+  uploadVideo: "ui://nodaro/widget/v7/upload-video",
   recast: "ui://nodaro/widget/v6/recast",
 } as const
 
@@ -167,6 +170,9 @@ const LEGACY_URI_PREFIXES = [
 
 const CURRENT_URI_PREFIX = "ui://nodaro/widget/v6/"
 
+/** A widget URI's version prefix, whichever it is (`ui://nodaro/widget/v<n>/`). */
+const VERSIONED_URI_PREFIX = /^ui:\/\/nodaro\/widget\/v\d+\//
+
 const KIND_OF = {
   jobImage: "job-image",
   jobVideo: "job-video",
@@ -181,11 +187,12 @@ export function registerWidgetResources(server: McpServer, addresses: McpLaneAdd
   const csp = widgetCsp(addresses)
   for (const w of WIDGETS) {
     // Derive the kind suffix from the current URI so we can mirror it on each
-    // legacy prefix.
-    const kind = w.uri.replace(CURRENT_URI_PREFIX, "")
+    // legacy prefix. A widget bumped past the shared current prefix on its own
+    // (the upload widgets, at v7) keeps answering at that prefix too.
+    const kind = w.uri.replace(VERSIONED_URI_PREFIX, "")
     const allUris = [
       w.uri,
-      ...LEGACY_URI_PREFIXES.map((prefix) => `${prefix}${kind}`),
+      ...[...LEGACY_URI_PREFIXES, CURRENT_URI_PREFIX].map((prefix) => `${prefix}${kind}`).filter((uri) => uri !== w.uri),
     ]
     for (let i = 0; i < allUris.length; i++) {
       const uri = allUris[i]!

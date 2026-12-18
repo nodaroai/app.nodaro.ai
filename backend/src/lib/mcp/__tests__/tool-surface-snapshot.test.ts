@@ -2136,6 +2136,21 @@ const MASK_COMPOSITE_SOLID_FILL_BYTES = 57
 // 582_803 B, 2_389 B more (generate_video 1_302, animate_image 1_087), with 4 B of headroom before it, which this
 // keeps. No tool reaches the per-tool budget.
 const VIDEO_AGENT_GUIDANCE_BYTES = 2_389
+// RAISED by MCP uploads becoming Media files (decided 2026-12-15): every upload tool (`prepare_*_upload`,
+// `request_*_upload`, `upload_*_widget`) answers `asset_id`, the Media id the uploaded file will have (in its
+// outputSchema, per widget slot too), and its description says the file becomes one of the person's Media files,
+// counts toward their storage and is refused with `storage_limit_exceeded` when it is full. No tool was added, so
+// the membership fixtures do NOT move (tool-list-wire.json does). Measured by this suite on the same tree before and
+// after: 582_711 B, then 585_207 B, 2_496 B more, all of it the nine upload tools, with 96 B of headroom before it,
+// which this keeps. No tool reaches the per-tool budget.
+const MCP_UPLOADS_MEDIA_BYTES = 2_496
+// RAISED by MCP uploads taking the web upload's types and sizes (decided 2026-12-18): each of the nine upload tools
+// states the types and the largest file its kind takes (from the shared list in utils/file-validation.ts), the
+// `unsupported_type` / `file_too_large` refusals and the free plan's 60-day removal; `prepare_image_upload`'s type
+// enum gains GIF. No tool was added and no argument, so the membership fixtures do NOT move (tool-list-wire.json
+// does). Measured by this suite on the same tree before and after: 585_019 B, then 586_807 B, 1_788 B more, all of it
+// the nine upload tools, with 326 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
+const MCP_UPLOAD_LIMITS_BYTES = 1_788
 // RAISED by VEO Extend on the Lite tier (2026-12-15): `extend_video` names `veo-extend` again (its model list and
 // the sentence saying it continues a VEO 3.1 video on VEO 3.1 Lite by its task). No tool was added and no
 // argument, so the membership fixtures do NOT move (tool-list-wire.json does). Measured by this suite with the
@@ -2412,6 +2427,8 @@ export const TOOL_WIRE_BUDGET = {
     SEED_AUDIO_SURFACES_BYTES +
     MASK_COMPOSITE_SOLID_FILL_BYTES +
     VIDEO_AGENT_GUIDANCE_BYTES +
+    MCP_UPLOADS_MEDIA_BYTES +
+    MCP_UPLOAD_LIMITS_BYTES +
     VEO_EXTEND_LITE_BYTES,
 }
 

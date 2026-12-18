@@ -57,6 +57,7 @@ import {
   LARGE_UPLOAD_PART_URL_TTL_SEC,
 } from "../lib/large-upload-storage.js"
 import { signLargeUploadToken, verifyLargeUploadToken, type LargeUploadTokenPayload } from "../lib/large-upload-token.js"
+import { storageLimitBody } from "../lib/upload-media.js"
 import { readStoredMedia, storedVideoPoster, type StoredMediaReading } from "../lib/large-upload-media.js"
 import { MEDIA_IMPORT_MAX_BYTES, MEDIA_TOO_LARGE_MESSAGE, MediaImportLengthError, assertImportableMedia } from "../lib/media-import-length.js"
 import {
@@ -139,20 +140,6 @@ function readToken(req: FastifyRequest, reply: FastifyReply, userId: string): La
 }
 
 /** The storage-quota refusal, in `POST /v1/upload`'s exact shape. */
-async function quotaRefusalBody(userId: string, sizeBytes: number) {
-  const quota = await checkStorageQuota(userId, sizeBytes)
-  return {
-    error: {
-      code: "storage_limit_exceeded",
-      message: quota.error,
-      usedBytes: quota.usedBytes,
-      quotaBytes: quota.quotaBytes,
-      remainingBytes: quota.remainingBytes,
-      tier: quota.tier,
-    },
-  }
-}
-
 // ── /complete's claim on its upload: one call does the work, a repeat reads its answer ──
 
 const claimKey = (uploadId: string) => `upload:large:complete:${uploadId}`
@@ -227,7 +214,7 @@ async function finishUpload(req: FastifyRequest, payload: LargeUploadTokenPayloa
   }
 
   if (!(await reserveStorageIfWithinLimit(userId, sizeBytes))) {
-    const body = await quotaRefusalBody(userId, sizeBytes)
+    const body = await storageLimitBody(userId, sizeBytes)
     await dropObject(key)
     throw new CompleteRefusal(413, body)
   }

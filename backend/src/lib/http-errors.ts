@@ -449,6 +449,19 @@ export function registerRefusalErrorHandler(app: FastifyInstance): void {
  *  rest are observe-only product-failure telemetry (never rewritten). */
 const TELEMETRY_STATUSES = new Set([400, 402, 500, 503])
 
+/**
+ * The structured-failure telemetry for an error answer that does not pass
+ * through `onSend` (a route that writes its answer itself, as the upload
+ * lanes' bounded refusals do — lib/upload-refusal.ts): the same recording the
+ * `onSend` net makes, for the same statuses. A 500 is not observed here: it is
+ * reported where it is made.
+ */
+export function observeStructuredFailure(req: FastifyRequest, statusCode: number, body: unknown): void {
+  if (statusCode === 500 || !TELEMETRY_STATUSES.has(statusCode)) return
+  if (!body || typeof body !== "object") return
+  reportStructuredFailure(req, statusCode, body as Parameters<typeof reportStructuredFailure>[2])
+}
+
 /** Observe-only telemetry for structured client-visible failures: credit
  *  walls, parameter rejects that never reach a provider, and missing-price
  *  misconfig. Reports into `app_reports`, response bytes untouched. */
@@ -530,7 +543,7 @@ function sanitizeInternalErrorBody(req: FastifyRequest, reply: FastifyReply, pay
   if (!body || typeof body !== "object") return payload
 
   if (reply.statusCode !== 500) {
-    reportStructuredFailure(req, reply.statusCode, body)
+    observeStructuredFailure(req, reply.statusCode, body)
     return payload
   }
 

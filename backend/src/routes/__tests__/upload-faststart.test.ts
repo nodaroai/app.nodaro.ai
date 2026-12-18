@@ -46,6 +46,8 @@ vi.mock("../../lib/queue.js", () => ({
       if (nonce.existsThrows) throw new Error("redis down")
       return nonce.claimed ? 1 : 0
     }),
+    // The in-flight hold (lib/token-upload-inflight.ts), always taken here.
+    eval: vi.fn(async () => 0),
   },
 }))
 vi.mock("../../lib/supabase.js", () => ({

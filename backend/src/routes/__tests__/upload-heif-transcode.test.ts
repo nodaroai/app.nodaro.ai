@@ -29,7 +29,8 @@ vi.mock("../../lib/storage.js", () => ({
   }),
 }))
 vi.mock("../../lib/queue.js", () => ({
-  redis: { set: vi.fn(async () => "OK"), exists: vi.fn(async () => 0) },
+  // `eval`: the in-flight hold (lib/token-upload-inflight.ts), always taken here.
+  redis: { set: vi.fn(async () => "OK"), exists: vi.fn(async () => 0), eval: vi.fn(async () => 0) },
 }))
 vi.mock("../../lib/supabase.js", () => ({
   supabase: { from: vi.fn(() => ({ insert: vi.fn(() => ({ select: vi.fn(() => ({ single: vi.fn().mockResolvedValue({ data: { id: "asset-1" }, error: null }) })) })) })) },

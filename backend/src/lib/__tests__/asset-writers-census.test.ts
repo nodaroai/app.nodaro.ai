@@ -26,7 +26,8 @@ import { eachSourceFile, SCAN_TIMEOUT_MS, walk } from "./source-scan.js"
  * chain, as every writer spells it today.)
  */
 const STORING_PATHS: Readonly<Record<string, string>> = {
-  "routes/upload.ts": "stores the uploaded bytes under a key it mints (`uploads/<kind>s/<uuid>.<ext>`) and records them for the uploader",
+  "lib/upload-media.ts":
+    "the upload funnel: records the bytes its caller just stored under a key the server minted — POST /v1/upload's (`uploads/<kind>s/<uuid>.<ext>`) and the MCP upload lanes' in the uploader's own folder (`uploads/<kind>/<userId>/<uuid>.<ext>`, `uploads/handoff/<kind>/<userId>/<uuid>`, named in the signed token) — for the uploader",
   "routes/large-upload.ts": "the large-upload lane: the browser sends the bytes in parts to a key the server mints (`uploads/<kind>s/<uuid>.<ext>`, named in its signed token), and /complete records them for the uploader",
   "lib/media-import.ts": "stores fetched bytes under a key it mints (`uploads/images/<uuid>.<ext>`) and records them for the importer",
   "lib/media-portability.ts": "re-hosts a bundle's media under a key it mints (`uploads/<kind>s/<uuid>.<ext>`) for the importer",
@@ -89,7 +90,7 @@ describe("assets writers census: every row that names a key is classified", { ti
   const found = assetWriters()
 
   it("finds the writers (the scan works)", () => {
-    expect(found.has("routes/upload.ts")).toBe(true)
+    expect(found.has("lib/upload-media.ts")).toBe(true)
     expect(found.has("routes/library.ts")).toBe(true)
   })
 
