@@ -5113,6 +5113,14 @@ its LLM calls to nodaro.ai the route answers `503 provider_unavailable` —
 use the synchronous route there. SDK: `client.llm.structuredJob(body)` and
 `client.jobs.list({ type: "llm-structured", origin })`.
 
+#### Speech and vocals in Video Analysis
+
+When recreating a section, the prompt writer uses the source analysis to
+identify speakers and distinguish on-screen singing or lip-sync from
+background vocals. A visible listener alone does not identify the singer.
+The writer keeps spoken reactions and lyrics in their original language
+unless the instructions request a change.
+
 #### Target duration in Video Analysis
 
 In **Recreate a section**, the target starts at the exact selected duration.

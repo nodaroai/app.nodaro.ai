@@ -125,6 +125,12 @@ describe("assembly of complete recorded beats", () => {
     const word = beatWriter(plan, [{ ...scenes[0]!, audio }, scenes[1]], slots)!
     expect(word.schema.parse(one({ direction: "Golden light." })).clips[0]!.prompt).toContain("“Go”")
   })
+  it.each(["The rider lip-syncs", "A background vocalist sings"])("keeps %s attached to a single lyric", cue => {
+    const writer = beatWriter(plan, scenes, slots)!
+    const text = writer.schema.parse(one({ direction: cue + " “l'été est là”." })).clips[0]!.prompt
+    expect(text).toContain(cue + " “l'été est là”")
+    expect(text.match(/l'été est là/g)).toHaveLength(1)
+  })
   it("holds the last pose through a short audio tail without changing the source shot", () => {
     const writer = beatWriter({ ...plan, totalMs: 4064, maxSeconds: 5 }, scenes, slots)!
     const result = writer.schema.parse({ clips: [{ ...data.clips[0]!, endMs: 4064 }] })
