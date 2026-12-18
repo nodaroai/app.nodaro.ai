@@ -1,3 +1,5 @@
+import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
+import { routedPriceIdOf } from "../billing/video-route-listing.js"
 import { routedSettleCandidate } from "../../lib/video-route-policy.js"
 import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
 import { getAppSettings } from "../../lib/app-settings.js"
@@ -453,8 +455,16 @@ export async function creditsRoutes(app: FastifyInstance) {
           return reply.send({ data: { model, creditCost: quote.credits, estimate: true, ...(display ? { display } : {}) } })
         }
       }
-      const creditCost = await CreditsService.getModelCreditCost(model)
-      reply.header("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400")
+      // A route can refuse an otherwise priced identifier. Match the batch
+      // lookup and avoid caching a supplier choice across policy changes.
+      const table = routedPriceIdOf(model) ? await getChargedPriceTable() : undefined
+      const routed = table?.routes?.(model)
+      const listed = routed && table ? chargedCredits(table, model) : undefined
+      if (routed && listed === undefined) {
+        throw new RouteCannotTakeRequestError(model, table?.routeRefusal?.(model) ?? "other", "not-listed")
+      }
+      const creditCost = listed ?? await CreditsService.getModelCreditCost(model)
+      reply.header("Cache-Control", table ? "no-store" : "public, max-age=3600, stale-while-revalidate=86400")
       const display = modelCostDisplay(creditCost)
       return reply.send({ data: { model, creditCost, ...(display ? { display } : {}) } })
     } catch (error) {
