@@ -2,13 +2,14 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { startLoadCheckout } from "@/lib/checkout"
 import { purchaseFailureMessage } from "@/lib/purchase-refusal"
-import { creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-data"
+import { figuresFromPlans } from "@/app/pricing/pricing-figures"
+import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
+import { loadTermsOf } from "@/ee/lib/load-terms"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { tx, useT } from "@/lib/i18n"
 import {
   CYAN_TEXT,
   MONO_FONT,
-  PINK,
   formatCredits,
   inputShell,
   monoInput,
@@ -18,15 +19,11 @@ import {
 } from "./billing-styles"
 import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
 
-/** The four fixed pack amounts — all routed through startLoadCheckout(usd). */
-const PACK_USD_AMOUNTS = [10, 25, 50, 100] as const
-const POPULAR_PACK_USD = 25
-
 /**
  * "Buy Credit Packs" + "Or load any amount" card, ported from the mock.
- * Packs are plain USD loads (no Stripe price ids): credits and the per-credit
- * rate label both derive from creditsForLoadUsd so the tiles can never drift
- * from the real load rate.
+ * The packs, the range and the rate are the deployment's own list
+ * (`GET /v1/billing/plans`), never written here. A pack is a plain USD load
+ * of its price (no Stripe price ids).
  */
 export function BuyPacksSection() {
   const t = useT()
@@ -34,17 +31,16 @@ export function BuyPacksSection() {
   const [customUsd, setCustomUsd] = useState("")
 
   const parsedUsd = /^\d+$/.test(customUsd) ? parseInt(customUsd, 10) : NaN
-  const customCredits = Number.isNaN(parsedUsd) ? null : creditsForLoadUsd(parsedUsd)
+  const { data: plans, isLoading: plansLoading } = useBillingPlans()
+  const terms = loadTermsOf(plans)
+  const customAccepted = terms?.accepts(parsedUsd) ?? false
+  const customCredits = customAccepted ? (terms?.creditsFor(parsedUsd) ?? null) : null
 
-  const packs = PACK_USD_AMOUNTS.map((usd) => {
-    const credits = creditsForLoadUsd(usd)
-    return {
-      usd,
-      credits: credits ?? 0,
-      perCredit: credits ? `$${(usd / creditUnits(credits)).toFixed(4)} / ${creditUnitLabel(t("credits.unit.one"))}` : "",
-      popular: usd === POPULAR_PACK_USD,
-    }
-  })
+  const packs = (plans ? figuresFromPlans(plans).packs : []).map(({ price, credits }) => ({
+    usd: price,
+    credits,
+    perCredit: `$${(price / creditUnits(credits)).toFixed(4)} / ${creditUnitLabel(t("credits.unit.one"))}`,
+  }))
 
   async function handleLoad(id: string, usd: number) {
     setLoadingId(id)
@@ -60,8 +56,8 @@ export function BuyPacksSection() {
   const amountHint =
     customCredits !== null
       ? t("billing.amountHintCredits", { n: formatCredits(creditUnits(customCredits)) })
-      : customUsd
-        ? t("credits.loadRangeWholeDollars", { min: MIN_LOAD_USD, max: MAX_LOAD_USD })
+      : customUsd && terms && !customAccepted
+        ? t("credits.loadRangeWholeDollars", { min: terms.min, max: terms.max })
         : t("billing.goesToTopup")
 
   return (
@@ -78,7 +74,7 @@ export function BuyPacksSection() {
         {t("billing.packsLandInTopup")}
       </p>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 14 }}>
         {packs.map((pack) => (
           <button
             key={pack.usd}
@@ -92,39 +88,13 @@ export function BuyPacksSection() {
               cursor: "pointer",
               padding: "22px 14px 18px",
               borderRadius: 14,
-              ...(pack.popular
-                ? {
-                    border: `1px solid ${PINK}`,
-                    background: "var(--blg-pop-bg)",
-                  }
-                : {
-                    border: "1px solid var(--blg-pack-border)",
-                    background: "var(--blg-pack-bg)",
-                  }),
+              border: "1px solid var(--blg-pack-border)",
+              background: "var(--blg-pack-bg)",
               ...(loadingId === `pack_${pack.usd}`
                 ? { opacity: 0.6, pointerEvents: "none" }
                 : {}),
             }}
           >
-            {pack.popular && (
-              <span
-                style={{
-                  position: "absolute",
-                  top: -10,
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  background: PINK,
-                  color: "#fff",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: "3px 11px",
-                  borderRadius: 99,
-                  letterSpacing: "0.03em",
-                }}
-              >
-                {t("pricing.popular")}
-              </span>
-            )}
             <div
               style={{
                 fontSize: 26,
@@ -152,6 +122,9 @@ export function BuyPacksSection() {
           </button>
         ))}
       </div>
+      {!plans && (
+        <p role="status" style={{ ...mutedParagraph, margin: 0 }}>{t(plansLoading ? "common.loading" : "pricing.priceUnavailable")}</p>
+      )}
 
       <div
         style={{
@@ -174,7 +147,7 @@ export function BuyPacksSection() {
           <input
             type="text"
             inputMode="numeric"
-            placeholder={`${MIN_LOAD_USD}–${MAX_LOAD_USD}`}
+            placeholder={terms ? `${terms.min}–${terms.max}` : undefined}
             value={customUsd}
             onChange={(e) => setCustomUsd(e.target.value.replace(/[^0-9]/g, ""))}
             className="placeholder:text-[var(--blg-placeholder)]"
@@ -185,7 +158,7 @@ export function BuyPacksSection() {
         <span style={{ fontSize: 13, color: "var(--blg-t2-dim)" }}>{amountHint}</span>
         <button
           onClick={() => handleLoad("custom", parsedUsd)}
-          disabled={customCredits === null || loadingId === "custom"}
+          disabled={!customAccepted || loadingId === "custom"}
           className="bg-[var(--blg-pink)] hover:bg-[var(--blg-pink-hover)] disabled:pointer-events-none disabled:opacity-70"
           style={{
             marginLeft: "auto",

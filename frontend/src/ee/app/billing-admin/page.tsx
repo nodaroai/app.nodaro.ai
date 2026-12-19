@@ -4,7 +4,8 @@ import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useT } from "@/lib/i18n"
-import { creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-data"
+import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
+import { loadTermsOf } from "@/ee/lib/load-terms"
 import { ConnectedInstances } from "@/ee/components/billing/ConnectedInstances"
 import {
   useDeploymentBalance,
@@ -379,14 +380,16 @@ function CardBlock({ overview }: { overview: DeploymentBillingOverview }) {
   const [error, setError] = useState<string | null>(null)
   const checkout = useDeploymentCheckoutMutation()
 
-  // The quote is in RAW Nodaro credits, from the frontend mirror of the
-  // canonical load rate — this purchase buys the POOL, not an allowance, so a
+  // The quote is in RAW Nodaro credits, at the rate and in the range this
+  // deployment sells at (`GET /v1/billing/plans`) — this purchase buys the POOL, not an allowance, so a
   // figure in the customer's unit would be the wrong currency entirely.
   const parsed = /^\d+$/.test(amount.trim()) ? Number(amount.trim()) : null
-  const quote = parsed === null ? null : creditsForLoadUsd(parsed)
+  const { data: plans } = useBillingPlans({ when: true })
+  const terms = loadTermsOf(plans)
+  const quote = parsed !== null && terms?.accepts(parsed) ? terms.creditsFor(parsed) : null
 
   function submit() {
-    const reason = dollarsInputError(amount, MIN_LOAD_USD, MAX_LOAD_USD)
+    const reason = dollarsInputError(amount, terms?.min ?? 1, terms?.max ?? Number.MAX_SAFE_INTEGER)
     if (reason !== null) {
       setError(t("billingAdmin.errInvalidAmount"))
       return
@@ -421,9 +424,11 @@ function CardBlock({ overview }: { overview: DeploymentBillingOverview }) {
           </span>
         )}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t("billingAdmin.cardRange", { min: MIN_LOAD_USD, max: MAX_LOAD_USD })}
-      </p>
+      {terms && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("billingAdmin.cardRange", { min: terms.min, max: terms.max })}
+        </p>
+      )}
       {/* R4's product half: `stripeConfigured` is read from the config, never by
           calling getStripe() (which throws) — so a deployment whose operator has
           not set the key degrades honestly instead of erroring. */}

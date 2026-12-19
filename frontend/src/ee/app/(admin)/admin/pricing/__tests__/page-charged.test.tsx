@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
+vi.mock("@/ee/hooks/queries/use-billing-queries", () => ({ useBillingPlans: () => ({ data: PLANS_ON_SALE, isLoading: false }) }))
 vi.mock("@/lib/edition", async (orig) => ({
   ...(await orig<typeof import("@/lib/edition")>()),
   hasAdmin: () => true,
@@ -24,6 +25,7 @@ vi.mock("@/lib/edition", async (orig) => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
 
 import { toast } from "sonner"
+import { PLANS_ON_SALE } from "@/ee/lib/__tests__/plans-on-sale.fixture"
 import AdminPricingPage from "../page"
 
 const VID = "kling-a:1080p:10s"

@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { en } from "@/lib/i18n/en"
 import { he } from "@/lib/i18n/he"
+import { PLANS_ON_SALE } from "@/ee/lib/__tests__/plans-on-sale.fixture"
 import { useLocaleStore } from "@/lib/locale-store"
 import { isDeploymentPayer } from "@/lib/surface-selectors"
 import { ENTRY_BY_LINK } from "@/lib/surface-nav-registry"
@@ -236,6 +237,8 @@ vi.mock("@/ee/hooks/queries/use-deployment-billing", async (importOriginal) => {
     useSetPayerAutoRechargeMutation: () => ({ mutate: autoRechargeMutate, isPending: false, isError: false }),
   }
 })
+
+vi.mock("@/ee/hooks/queries/use-billing-queries", () => ({ useBillingPlans: () => ({ data: PLANS_ON_SALE, isLoading: false }) }))
 
 vi.mock("@/ee/components/billing/ConnectedInstances", () => ({
   ConnectedInstances: () => <div data-testid="connected-instances-stub" />,
@@ -584,8 +587,8 @@ describe("block 5 — the card", () => {
     const { container } = renderPage()
     const card = container.querySelector("[data-testid='card-block']")!
     fireEvent.change(card.querySelector("input")!, { target: { value: "100" } })
-    // $100 → 36,000 credits through the shared load-rate mirror.
-    expect(card.textContent).toContain("36,000")
+    // $100 → 34,000 credits at the rate of the packs on sale.
+    expect(card.textContent).toContain("34,000")
     fireEvent.click(card.querySelector("button")!)
     expect(checkoutMutate).toHaveBeenCalledWith({ amountUsd: 100 })
   })
@@ -593,8 +596,10 @@ describe("block 5 — the card", () => {
   it("refuses an amount outside the platform's range without a round trip", () => {
     const { container } = renderPage()
     const card = container.querySelector("[data-testid='card-block']")!
-    fireEvent.change(card.querySelector("input")!, { target: { value: "2000" } })
-    fireEvent.click(card.querySelector("button")!)
+    for (const value of ["2000", "10"]) {
+      fireEvent.change(card.querySelector("input")!, { target: { value } })
+      fireEvent.click(card.querySelector("button")!)
+    }
     expect(checkoutMutate).not.toHaveBeenCalled()
   })
 })
@@ -931,6 +936,18 @@ describe("auto top-up — the billing account's card refill", () => {
     fireEvent.click(screen.getByTestId("auto-recharge-enabled"))
     fireEvent.change(screen.getByTestId("auto-recharge-threshold"), { target: { value: "50" } })
     fireEvent.change(screen.getByTestId("auto-recharge-amount"), { target: { value: "50" } })
+    fireEvent.click(screen.getByTestId("auto-recharge-save"))
+    expect(autoRechargeMutate).not.toHaveBeenCalled()
+  })
+
+  it("one that is on keeps an amount saved under today's minimum; no other amount under it is taken", () => {
+    state.autoRecharge = { ...state.autoRecharge, enabled: true, thresholdCredits: 1000, amountUsd: 10 }
+    renderPage()
+    fireEvent.change(screen.getByTestId("auto-recharge-threshold"), { target: { value: "2000" } })
+    fireEvent.click(screen.getByTestId("auto-recharge-save"))
+    expect(autoRechargeMutate).toHaveBeenCalledWith({ enabled: true, thresholdCredits: 2000, amountUsd: 10 })
+    autoRechargeMutate.mockClear()
+    fireEvent.change(screen.getByTestId("auto-recharge-amount"), { target: { value: "20" } })
     fireEvent.click(screen.getByTestId("auto-recharge-save"))
     expect(autoRechargeMutate).not.toHaveBeenCalled()
   })

@@ -1,7 +1,4 @@
-// @test-watches frontend/src/lib/pricing-data.ts
 import { describe, it, expect } from "vitest"
-import { readFileSync } from "fs"
-import path from "path"
 import {
   creditsForLoadUsd,
   MIN_LOAD_USD,
@@ -76,18 +73,5 @@ describe("shape invariants", () => {
     for (const [price, credits] of plans) {
       expect(price / credits).toBeLessThan(bestLoadUsdPerCredit)
     }
-  })
-})
-
-describe("frontend mirror stays in sync", () => {
-  it("pricing-data.ts carries the same anchors and ceiling", () => {
-    const fe = readFileSync(
-      path.resolve(__dirname, "../../../../../frontend/src/lib/pricing-data.ts"),
-      "utf8"
-    )
-    for (const a of LOAD_RATE_ANCHORS) {
-      expect(fe).toContain(`{ usd: ${a.usd}, credits: ${a.credits} }`)
-    }
-    expect(fe).toContain("MAX_LOAD_RATE_PER_USD = 360")
   })
 })

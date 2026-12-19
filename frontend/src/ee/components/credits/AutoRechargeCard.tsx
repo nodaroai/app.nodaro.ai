@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { getAutoRecharge, updateAutoRecharge, type AutoRechargeConfig } from "@/lib/api"
-import { creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-data"
+import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
+import { loadTermsOf } from "@/ee/lib/load-terms"
 import { creditUnits } from "@/lib/credit-units"
 import { tx, useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
@@ -19,6 +20,10 @@ import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
  * The failure state doubles as the in-app notification surface: declined
  * attempts show here, and three failures auto-disable until the user
  * re-saves a card (any manual load does) and re-enables.
+ *
+ * The range and the rate are the deployment's own list. A recharge that is on
+ * with an amount under today's minimum keeps it (the server still charges it),
+ * and its threshold can change; any other amount follows today's range.
  */
 
 const SAVE_DEBOUNCE_MS = 900
@@ -49,9 +54,12 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
 
   const parsedThreshold = /^\d+$/.test(threshold) ? parseInt(threshold, 10) : NaN
   const parsedAmount = /^\d+$/.test(amount) ? parseInt(amount, 10) : NaN
-  const previewCredits = Number.isNaN(parsedAmount) ? null : creditsForLoadUsd(parsedAmount)
-  const valuesValid =
-    parsedThreshold >= 100 && parsedThreshold <= 100000 && previewCredits !== null
+  const { data: plans, isLoading: plansLoading } = useBillingPlans()
+  const terms = loadTermsOf(plans)
+  const savedAmount = config?.enabled ? config.amountUsd : null
+  const amountValid = terms ? terms.accepts(parsedAmount, savedAmount) : parsedAmount === savedAmount
+  const previewCredits = amountValid ? (terms?.creditsFor(parsedAmount) ?? null) : null
+  const valuesValid = parsedThreshold >= 100 && parsedThreshold <= 100000 && amountValid
 
   async function persist(nextEnabled: boolean, th: number | undefined, am: number | undefined) {
     const key = JSON.stringify([nextEnabled, th ? String(th) : "", am ? String(am) : ""])
@@ -64,7 +72,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
         ...(am === undefined ? {} : { amountUsd: am }),
       })
       lastSavedRef.current = key
-      setConfig((c) => (c ? { ...c, enabled: nextEnabled, failureCount: 0 } : c))
+      setConfig((c) => (c ? { ...c, enabled: nextEnabled, failureCount: 0, ...(am === undefined ? {} : { amountUsd: am }) } : c))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : tx("credits.autoRechargeSaveFailed"), ...walletOfferToastArgs(err))
     } finally {
@@ -79,11 +87,8 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
       return // persists once the fields become valid (debounced effect below)
     }
     setEnabled(next)
-    void persist(
-      next,
-      Number.isNaN(parsedThreshold) ? undefined : parsedThreshold,
-      Number.isNaN(parsedAmount) ? undefined : parsedAmount,
-    )
+    // Turning it off never waits on what the fields hold: values that would not be taken are left out.
+    void persist(next, valuesValid ? parsedThreshold : undefined, valuesValid ? parsedAmount : undefined)
   }
 
   // Debounced field auto-save — fires only for valid values, never on mount.
@@ -98,7 +103,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threshold, amount, enabled])
+  }, [threshold, amount, enabled, valuesValid])
 
   if (!config) return null
 
@@ -107,7 +112,9 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
     : enabled
       ? valuesValid
         ? t("credits.autoRechargeActive")
-        : t("credits.autoRechargeEnterValues", { min: MIN_LOAD_USD, max: MAX_LOAD_USD })
+        : terms
+          ? t("credits.autoRechargeEnterValues", { min: terms.min, max: terms.max })
+          : t(plansLoading ? "common.loading" : "pricing.priceUnavailable")
       : t("credits.autoRechargePaused")
 
   const inputStyle: React.CSSProperties = {
@@ -184,7 +191,7 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
             inputMode="numeric"
             value={amount}
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))}
-            placeholder={`${MIN_LOAD_USD}-${MAX_LOAD_USD}`}
+            placeholder={terms ? `${terms.min}-${terms.max}` : undefined}
             aria-label={t("credits.rechargeAmountAria")}
             style={{ background: "transparent", border: "none", outline: "none", color: "var(--blg-t1)", fontSize: 15, fontWeight: 600, width: "100%" }}
           />
