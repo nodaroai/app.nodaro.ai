@@ -29,7 +29,7 @@ function vocalQuotes(content: string, written = false) {
   // Only broaden matching for generated prose compared with known lyrics.
   // Leave extraction from source music descriptions strict.
   const intro = written
-    ? /\b(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b(?:\s+[\p{L}-]+ly)?(?:\s+(?:(?:the|an?)\s+)?(?:[\p{L}-]+\s+){0,3}(?:words|line|phrase|lyrics?))?\s*[:,-]?\s*(["“'‘«])/giu
+    ? /\b(?:(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b(?:\s+[\p{L}-]+ly)?|(?:vocalist|singer|choir|voice)\b(?=\s+(?:builds|carries|delivers|reaches|sustains|holds|returns|swells|rises)\b))(?:(?:\s+[\p{L}-]+){0,7}\s+(?:words|line|phrase|lyrics?))?\s*[:,-]?\s*(["“'‘«])/giu
     : /\b(?:singing|sings|sung|lip[- ]?syncs?|mouths|lyrics?|vocals?|rapping)\b\s*(?:the (?:words|line|lyrics?)\s*)?[:,-]?\s*(["“'‘«])/giu
   for (let m = intro.exec(content); m; m = intro.exec(content)) {
     const open = m[1]!
