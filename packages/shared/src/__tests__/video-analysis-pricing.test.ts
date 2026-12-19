@@ -3,7 +3,7 @@ import {
   VIDEO_ANALYSIS_DURATION_BUCKETS, VIDEO_ANALYSIS_DURATION_TOLERANCE_SEC, VIDEO_ANALYSIS_BUCKET_GRACE_SEC,
   VIDEO_ANALYSIS_BUCKET_CREDITS,
   pickVideoAnalysisBucket, buildVideoAnalysisCreditId, bucketSecondsFromCreditId,
-  videoAnalysisNumWindows,
+  videoAnalysisNumWindows, smartAnalysisBase, smartAnalysisSpan,
   VIDEO_AUDIT_BUCKET_CREDITS,
   buildVideoAuditCreditId, videoAuditCreditsForBucket, bucketSecondsFromAuditCreditId,
 } from "../video-analysis-pricing.js"
@@ -266,4 +266,16 @@ describe("video-audit-pricing", () => {
       expect(auto - base, `auto-base mismatch at ${bucketSec}s`).toBe(fastRow)
     }
   })
+})
+
+it("prices Lite from the exact Smart quote, including every anchor and the ceiling", () => {
+  expect(resolveVideoAnalysisModel("lite")).toBe("lite")
+  expect(buildVideoAnalysisCreditId("lite")).toBe("video-analysis:lite:600s")
+  for (let sec = 1; sec <= 600; sec++) {
+    const lite = buildVideoAnalysisCreditId("lite", sec - 0.1)
+    expect(lite).toBe(`video-analysis:lite:${sec}s`)
+    expect(smartAnalysisBase(lite)).toBe(Math.ceil(0.6 * smartAnalysisBase(buildVideoAnalysisCreditId("smart", sec))!))
+  }
+  expect(smartAnalysisSpan("video-analysis:lite:60s")?.base(() => 599)).toBe(360)
+  expect(smartAnalysisSpan("video-analysis:lite:601s")).toBeUndefined()
 })

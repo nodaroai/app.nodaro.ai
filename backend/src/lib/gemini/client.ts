@@ -108,7 +108,10 @@ function buildConfig(model: LlmModelDef, req: LlmRequest, p: GeminiCallParams, s
     // model with neither falls through to llmCompleteStructured's parse+retry,
     // exactly as on the KIE lane. Every answer is validated there either way.
     ...(req.jsonSchema && structuredWireMode(model)
-      ? { responseMimeType: "application/json", responseJsonSchema: toGeminiResponseSchema(req.jsonSchema.schema) }
+      ? {
+          responseMimeType: "application/json",
+          ...(req.analysisOutput === "json" ? {} : { responseJsonSchema: toGeminiResponseSchema(req.jsonSchema.schema) }),
+        }
       : {}),
     ...(signal ? { abortSignal: signal } : {}),
   }

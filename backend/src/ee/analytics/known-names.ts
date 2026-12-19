@@ -31,7 +31,7 @@ const OWN_KINDS = [
 /** Models no list has: what a model is on its provider's side, one that was offered once, and how a run is told to choose one. */
 const OWN_MODELS = [
   "beeble", "claude", "eleven_english_sts_v2", "eleven_multilingual_sts_v2", "eleven_multilingual_ttv_v2", "eleven_ttv_v3", "fast", "flux-pro", "gemini", "grok-upscale", "grounded-sam", "ideogram-reframe", "mixed",
-  "mixed-fast", "pro", "roop", "sam-3", "sam-3.1", "seedance", "seedance-2-extend", "seedream-5-5-layer-decomposition", "smart", "topaz/video-upscale", "veo",
+  "lite", "mixed-fast", "pro", "roop", "sam-3", "sam-3.1", "seedance", "seedance-2-extend", "seedream-5-5-layer-decomposition", "smart", "topaz/video-upscale", "veo",
 ] as const
 /** A price of one size or length is a price of its model: "kling:10s" is kling's. */
 const baseOf = (price: string): string => price.split(":")[0] ?? price

@@ -45,7 +45,7 @@ describe("model catalog video-analysis pricing", () => {
     const bucketed = catalogRows.filter((r) => /:\d+s$/.test(r.identifier))
     expect(bucketed.length).toBeGreaterThan(0)
     for (const row of bucketed) {
-      const price = row.identifier.startsWith("video-analysis:smart:")
+      const price = /^video-analysis:(smart|lite):/.test(row.identifier)
         ? smartAnalysisBase(row.identifier) : VIDEO_ANALYSIS_BUCKET_CREDITS[row.identifier]
       expect(
         row.credits,
@@ -75,7 +75,7 @@ describe("model catalog video-analysis pricing", () => {
     }
     for (const [model, buckets] of byModel) {
       expect([...buckets].sort((a, b) => a - b), `${model} bucket coverage`)
-        .toEqual(model === "smart" ? [1, ...VIDEO_ANALYSIS_DURATION_BUCKETS] : [...VIDEO_ANALYSIS_DURATION_BUCKETS])
+        .toEqual(model === "smart" || model === "lite" ? [1, ...VIDEO_ANALYSIS_DURATION_BUCKETS] : [...VIDEO_ANALYSIS_DURATION_BUCKETS])
     }
   })
 })

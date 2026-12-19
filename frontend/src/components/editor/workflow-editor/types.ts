@@ -741,7 +741,7 @@ export function estimateNodeCredits(
     const durationSec = fromPosts !== null
       ? fromPosts
       : (probed && probed.url === node.data.youtubeUrl ? probed.durationSec : undefined) ?? probedWired?.durationSec
-    if (model === "smart") return smartAnalysisBase(buildVideoAnalysisCreditId(model, durationSec)) ?? NODE_CREDIT_COSTS["video-analysis"] ?? 0
+    if (model === "smart" || model === "lite") return smartAnalysisBase(buildVideoAnalysisCreditId(model, durationSec)) ?? NODE_CREDIT_COSTS["video-analysis"] ?? 0
     const bucketSec = bucketSecondsFromCreditId(buildVideoAnalysisCreditId(model, durationSec))
     // The $-derived formula moved to the private @nodaroai/cloud-plugins formula (output published as VIDEO_ANALYSIS_BUCKET_CREDITS)
     // (S5) — look up the precomputed credit table instead of computing it here.

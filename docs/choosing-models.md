@@ -142,6 +142,7 @@ Many video models support **both** `t2v` and `i2v` from the same id — the Gene
 | LatentSync | LatentSync | Everyday | 125<!-- credits: latentsync:15s --> | lip-sync | Diffusion lip sync on an existing video — strong on singing and expressive vocals. Video input, charged by what the run uses. |
 | PixVerse V6 Extend | PixVerse | Everyday | 132<!-- credits: pixverse-v6-extend:5s:720p:audio --> | extend | Extend ANY video with PixVerse V6: 1–15s continuation at 360p to 1080p, with optional sound, joined onto your original clip. |
 | Kling 2.5 Turbo Pro | Kuaishou | Everyday | 138<!-- credits: kling-turbo --> | i2v, t2v | Faster Kling — good quality at lower cost. Supports end frame. |
+| Video Analysis (Lite) | Nodaro | Everyday | 156<!-- credits: video-analysis:lite:1s --> | video-analysis | Analyze shots, audio and subjects in a single pass per segment with timing correction. Billed per started second. |
 | Hailuo 02 I2V Pro | MiniMax | Everyday | 158<!-- credits: minimax --> | i2v, t2v | Hailuo 02 Pro — strong photoreal motion, fixed 5-second clips. Supports end frame. |
 | Grok Imagine (I2V) | xAI | Everyday | 165<!-- credits: grok-i2v --> | i2v | Grok image-to-video — stylized motion. Up to 15s. |
 | Kling 2.6 Motion Transfer | Kuaishou | Everyday | 165<!-- credits: motion-transfer --> | motion-transfer | Transfer the motion from a driving video onto a still subject. Kling 2.6 base. |
@@ -186,7 +187,7 @@ Many video models support **both** `t2v` and `i2v` from the same id — the Gene
 | LTX 2.5 Fast | Lightricks | Standard | 429<!-- credits: ltx-2.5-fast --> | i2v, t2v | Lightricks LTX 2.5 Fast — picture and sound (dialogue, effects, ambience) in one pass, from text or a start frame, or to an audio clip (2–20s, the clip as long as the audio); 6–20s at 720p or 1080p, 6–10s at 1440p or 48/50 fps. Quoted text is spoken; several shots can be written in one prompt. |
 | Kling 2.1 Master | Kuaishou | Standard | 440<!-- credits: kling-master --> | i2v | Master tier I2V — strong cinematic quality. |
 | Wan Animate Move | Alibaba | Standard | 451<!-- credits: wan-animate-move:720p --> | motion-transfer | Wan 2.2 Animate: moves the subject of a still image with the motion of a driving video. |
-| InfiniTalk | InfiniTalk | Standard | 462<!-- credits: infinitalk --> | lip-sync | Audio-driven talking-head from a still image. 480p / 720p. |
+| InfiniTalk | InfiniTalk | Premium | 462<!-- credits: infinitalk --> | lip-sync | Audio-driven talking-head from a still image. 480p / 720p. |
 | Kling 4 Extend | Kuaishou | Premium | 468<!-- credits: kling-4-extend:5s:720p --> | extend | Extend ANY video with Kling 4: 3–30s continuation (audio included), stitched into one seamless clip. |
 | Kling 4.5 Preview | Kuaishou | Premium | 495<!-- credits: kling-4-5-preview --> | i2v, t2v | Generate 3–45 seconds with sound from text or a start frame, optionally with an end frame. A draft can be finalized once at 1080p where available. |
 | Kling 4.5 Preview HD (from draft) | Kuaishou | Premium | 495<!-- credits: kling-4-5-preview-hd --> | video-upscale | Render your Kling 4.5 Preview draft at 1080p once within seven days. |

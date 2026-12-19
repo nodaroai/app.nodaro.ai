@@ -6527,6 +6527,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
       </div>
       {/* reasoning-effort selector deliberately absent: video-analysis models expose no effort levels (v1) */}
 
+      {tier !== "lite" && <>
       {/* Best-of-N result strategy */}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="video-analysis-selection">{t("vidcfg.resultSelection")}</Label>
@@ -6567,6 +6568,7 @@ export function VideoAnalysisConfig({ data, onUpdate }: ConfigProps<VideoAnalysi
         </p>
       </div>
 
+      </>}
       {/* Output language — two INDEPENDENT levers. Both off (the default) means
           the analysis keeps the footage's own language and the request body is
           byte-for-byte what it was before the feature existed. They are separate

@@ -46,6 +46,9 @@ export function resolveModel(req: LlmRequest): LlmModelDef {
   if (!model) {
     throw new Error(`Unknown LLM model: ${modelId}`)
   }
+  if (req.analysisOutput && req.requireLane === "direct" && model.id === "gemini-4-neon") {
+    return { ...model, directGeminiModel: model.id, supportsTemperature: undefined, thinkingDefaultOn: undefined, maxOutputTokens: 65_536 }
+  }
   return model
 }
 
