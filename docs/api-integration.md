@@ -5133,8 +5133,9 @@ A smaller reduction keeps all scenes and tightens pauses. Within a single clip,
 the writer can give a complex action more time by shortening its setup.
 Expansion gives existing actions and reactions more time. Above 150%, the
 writer develops intermediate movement and camera paths without adding scenes.
-In a single clip, extra time can go to a particular gesture or reveal while
-speech keeps its cadence. Retimed prompts aim to describe shared details once
+When an expansion fits a single clip, the writer uses the selected footage’s
+original timing to plan the new scene lengths. Extra time can go to a
+particular gesture or reveal while speech keeps its cadence. Retimed prompts aim to describe shared details once
 and leave a final title or product in view long enough to read.
 **Original** restores the exact selection, including
 fractional seconds. The target changes the pacing of the generated prompts.

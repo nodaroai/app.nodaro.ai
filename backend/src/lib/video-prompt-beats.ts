@@ -156,7 +156,7 @@ export function beatWriter(plan: Plan, scenes: (Scene | undefined)[], slots: Vid
   const instructions = typeof plan.instructions === "string" ? plan.instructions : ""
   const limit = { endMs: plan.totalMs, maxSeconds: plan.maxSeconds }
   const pacing = flexible ? `
-For this single retimed clip set an absolute endMs for every beat, strictly increasing to the exact target. Keep every shot. The supplied scaled times are a starting layout. Redistribute time among these same beats for contact, natural speech and a readable ending. Map observed frames and actions into their revised beat, keeping their order. Use only the new times in prose. Do not scale the clip again.` : ""
+For this single retimed clip set an absolute endMs for every beat, strictly increasing to the exact target. Keep every shot. Redistribute time among these same beats for contact, natural speech and a readable ending. Map observed frames and actions into their revised beat, keeping their order. Use only the new times in prose. Do not scale the clip again.` : ""
   const schema = draft(flexible).transform(({ clips }, ctx) => {
     const fail = (message: string) => {
       ctx.addIssue({ code: "custom", message })
