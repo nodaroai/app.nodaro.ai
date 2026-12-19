@@ -190,7 +190,7 @@ For this shortened single clip set an absolute endMs for every beat, strictly in
           action = f.action.replace(slot, () => b.names[j++]!) + "."
         }
         const end = flexible ? b.endMs! : Math.min(f.end, endMs)
-        if (end <= cursor || end > endMs || (i === beats.length - 1 && end !== endMs)) {
+        if (typeof end !== "number" || end <= cursor || end > endMs || (i === beats.length - 1 && end !== endMs)) {
           return fail("Use increasing beat endMs inside the clip, ending exactly at the clip endMs.")
         }
         const from = Math.round((cursor - start) / 100) / 10

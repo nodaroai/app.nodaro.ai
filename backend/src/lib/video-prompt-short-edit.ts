@@ -50,7 +50,7 @@ export function shortEditSchema(plan: {
           return fail("Use retained source shot numbers in increasing order.")
         }
         if (b.endMs <= cursor || b.endMs > endMs) return fail("Give each retained beat positive time inside its clip.")
-        if (previous && b.shot > previous + 1 && !(directed && b.cutInstruction && directed.includes(b.cutInstruction))) {
+        if (previous && b.shot > previous + 1 && !(directed && typeof b.cutInstruction === "string" && b.cutInstruction && directed.includes(b.cutInstruction))) {
           let edge = previous - 1
           while (edge < b.shot - 1 && linked(edge)) edge++
           if (edge === b.shot - 1) return fail(`Keep the connecting beats between shots ${previous} and ${b.shot} in this continuous move.`)
