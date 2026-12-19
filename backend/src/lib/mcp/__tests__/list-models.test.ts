@@ -20,7 +20,11 @@ function staticFigureOf(identifier: string, modelId: string): number | undefined
   // Extend run, decided 2026-11-17): priced from them by the registry the price lookups read.
   const whole = wholeRequestQuoteOf(identifier)
   if (whole && !parseRateQuoteCreditId(identifier)) {
-    return whole.rows.every((id) => id.startsWith(`${modelId}:`)) ? whole.base((id) => (STATIC_CREDIT_COSTS as Record<string, number | undefined>)[id]) : undefined
+    // Lite derives its duration quotes exclusively from Smart analysis anchors.
+    const prefix = modelId === "lite-video-analysis" && identifier.startsWith("video-analysis:lite:")
+      ? "video-analysis:smart:"
+      : `${modelId}:`
+    return whole.rows.every((id) => id.startsWith(prefix)) ? whole.base((id) => (STATIC_CREDIT_COSTS as Record<string, number | undefined>)[id]) : undefined
   }
   const quote = parseRateQuoteCreditId(identifier)
   if (!quote || !quote.rateId.startsWith(`${modelId}:`)) return undefined
@@ -29,6 +33,12 @@ function staticFigureOf(identifier: string, modelId: string): number | undefined
 }
 
 describe("Model catalog ↔ STATIC_CREDIT_COSTS", () => {
+  it("only permits Lite to derive its prices from Smart analysis rows", () => {
+    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
+    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
+    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
+  })
+
   it("every catalog pricing identifier exists in STATIC_CREDIT_COSTS (or is a whole-run quote of a priced rate) with matching cost", () => {
     const mismatches: string[] = []
     for (const entry of Object.values(MODEL_CATALOG)) {
@@ -144,11 +154,23 @@ describe("validateModelInput", () => {
 describe("MCP tool enums match catalog modes", () => {
   // Imports here so the module-load-time enum builders run with the latest
   // catalog state (these arrays are frozen at import).
+  it("only permits Lite to derive its prices from Smart analysis rows", () => {
+    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
+    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
+    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
+  })
+
   it("every catalog t2i image model is in the route's IMAGE_GEN_PROVIDERS", async () => {
     const { IMAGE_GEN_PROVIDERS } = await import("@nodaro/shared/models")
     const t2iIds = listModels({ kind: "image", mode: "t2i" }).map((m) => m.id)
     const missing = t2iIds.filter((id) => !IMAGE_GEN_PROVIDERS.includes(id as never))
     expect(missing).toEqual([])
+  })
+
+  it("only permits Lite to derive its prices from Smart analysis rows", () => {
+    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
+    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
+    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
   })
 
   it("every catalog i2i + edit image model is in IMAGE_I2I_PROVIDERS or IMAGE_EDIT_PROVIDERS", async () => {
@@ -162,6 +184,12 @@ describe("MCP tool enums match catalog modes", () => {
     ])
     const missing = i2iIds.filter((id) => !allowed.has(id))
     expect(missing).toEqual([])
+  })
+
+  it("only permits Lite to derive its prices from Smart analysis rows", () => {
+    expect(staticFigureOf("video-analysis:lite:60s", "lite-video-analysis")).toBe(327)
+    expect(staticFigureOf("video-analysis:lite:60s", "other")).toBeUndefined()
+    expect(staticFigureOf("video-analysis:smart:25s", "lite-video-analysis")).toBeUndefined()
   })
 
   it("every catalog t2v + i2v video model is in TEXT_TO_VIDEO_PROVIDERS or IMAGE_TO_VIDEO_PROVIDERS", async () => {
