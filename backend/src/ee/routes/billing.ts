@@ -211,6 +211,16 @@ const SELF_SERVE_DISABLED = {
   },
 } as const
 
+/** Whether the account's auto-recharge is already on with exactly this amount; null when that could not be read. */
+async function keepsSavedRecharge(userId: string, amountUsd: number): Promise<boolean | null> {
+  const { data, error } = await supabase.from("profiles").select("auto_recharge_enabled, auto_recharge_amount_usd").eq("id", userId).single()
+  if (error || !data) {
+    console.error("[billing] auto-recharge config read failed:", error?.message ?? "no profile")
+    return null
+  }
+  return data.auto_recharge_enabled === true && data.auto_recharge_amount_usd === amountUsd
+}
+
 export async function billingRoutes(app: FastifyInstance) {
   // The plans and credit packs on sale, with what each costs. Public pricing
   // data (middleware/auth.ts lists the path): no credential is needed, and one
@@ -653,8 +663,13 @@ export async function billingRoutes(app: FastifyInstance) {
     if (enabled && (!thresholdCredits || !amountUsd)) {
       return reply.status(400).send({ error: "Enabling requires thresholdCredits and amountUsd" })
     }
-    // Turning it off is never refused over the amount it holds; turning it on takes only an amount sold today.
-    if (enabled && amountUsd !== undefined && amountUsd < MIN_PURCHASE_USD) {
+    // An amount under today's minimum is kept only by a recharge that is already
+    // on with it (saved before the minimum rose): its threshold can change and it
+    // can always be turned off, but no new one is taken.
+    const smallAmount = enabled && amountUsd !== undefined && amountUsd < MIN_PURCHASE_USD
+    const kept = smallAmount ? await keepsSavedRecharge(userId, amountUsd) : true
+    if (kept === null) return reply.status(500).send({ error: "Failed to update auto-recharge settings" })
+    if (!kept) {
       return reply.status(400).send({ error: `amountUsd must be a whole dollar amount between ${MIN_PURCHASE_USD} and ${MAX_LOAD_USD}` })
     }
 

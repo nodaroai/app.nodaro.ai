@@ -21,9 +21,9 @@ import { walletOfferToastArgs } from "@/lib/wallet-refusal-copy"
  * attempts show here, and three failures auto-disable until the user
  * re-saves a card (any manual load does) and re-enables.
  *
- * The range and the rate are the deployment's own list. An amount
- * saved under an earlier minimum is not charged: the card asks for one in
- * today's range.
+ * The range and the rate are the deployment's own list. A recharge that is on
+ * with an amount under today's minimum keeps it (the server still charges it),
+ * and its threshold can change; any other amount follows today's range.
  */
 
 const SAVE_DEBOUNCE_MS = 900
@@ -56,7 +56,8 @@ export function AutoRechargeCard({ frameless = false }: { frameless?: boolean } 
   const parsedAmount = /^\d+$/.test(amount) ? parseInt(amount, 10) : NaN
   const { data: plans, isLoading: plansLoading } = useBillingPlans()
   const terms = loadTermsOf(plans)
-  const amountValid = terms?.accepts(parsedAmount) ?? false
+  const savedAmount = config?.enabled ? config.amountUsd : null
+  const amountValid = terms ? terms.accepts(parsedAmount, savedAmount) : parsedAmount === savedAmount
   const previewCredits = amountValid ? (terms?.creditsFor(parsedAmount) ?? null) : null
   const valuesValid = parsedThreshold >= 100 && parsedThreshold <= 100000 && amountValid
 

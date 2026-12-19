@@ -4,8 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify"
 /**
  * What was saved or begun before Starter went on sale, on a server that sells
  * it: an auto-recharge with a small amount, a load's page still open and an
- * organization pack still being paid. The payments are granted as agreed;
- * the recharge waits for an amount sold today.
+ * organization pack still being paid. Each is charged and granted as agreed.
  */
 
 const ORG = "0a0a0a0a-1111-4222-8333-000000000001"
@@ -22,6 +21,7 @@ const TEST_CATALOG = {
 
 const h = vi.hoisted(() => ({
   profile: {} as Record<string, unknown> | null,
+  readFails: false,
   updates: [] as Array<Record<string, unknown>>,
   rpc: vi.fn(),
   piCreate: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock("@/lib/supabase.js", () => ({
     from: (table: string) => {
       const answer = () => {
         if (table === "stripe_customers") return { data: { stripe_customer_id: "cus_1", user_id: null, org_id: ORG }, error: null }
-        return { data: h.profile, error: null }
+        return h.readFails ? { data: null, error: { message: "down" } } : { data: h.profile, error: null }
       }
       const chain: Record<string, unknown> = {
         select: () => chain,
@@ -89,6 +89,7 @@ afterAll(async () => {
 })
 beforeEach(() => {
   h.profile = { auto_recharge_enabled: true, auto_recharge_amount_usd: 10, auto_recharge_threshold_credits: 1000, auto_recharge_failure_count: 0, subscription_credits: 0, topup_credits: 10 }
+  h.readFails = false
   h.updates = []
   h.piCreate.mockReset().mockResolvedValue({ id: "pi_1", status: "succeeded" })
   h.rpc.mockReset().mockImplementation(async (fn: string) => ({ data: fn === "claim_auto_recharge" ? [{ amount_usd: 10, threshold_credits: 1000 }] : true, error: null }))
@@ -97,33 +98,33 @@ beforeEach(() => {
 const save = (payload: Record<string, unknown>) => app.inject({ method: "PUT", url: "/v1/billing/auto-recharge", payload })
 
 describe("an auto-recharge saved at $10", () => {
-  it("is not charged, and says it is not active, until its owner chooses an amount sold today", async () => {
+  it("is still charged exactly $10, for credits at the smallest pack's rate", async () => {
     await recharge.attemptAutoRecharge("u1")
-    expect(h.rpc).not.toHaveBeenCalled()
-    expect(h.piCreate).not.toHaveBeenCalled()
-    expect(await recharge.readAutoRechargeStatus("u1")).toMatchObject({ enabled: true, active: false, amountUsd: 10 })
+    expect(h.piCreate).toHaveBeenCalledTimes(1)
+    expect(h.piCreate.mock.calls[0]![0]).toMatchObject({ amount: 1000, currency: "usd", metadata: { kind: "auto_recharge", loadUsd: "10" } })
+    expect(rate.creditsForLoadUsd(10)).toBe(3200)
   })
 
-  it("is charged from $25, for that pack's credits", async () => {
-    h.profile = { ...h.profile, auto_recharge_amount_usd: 25 }
-    h.rpc.mockImplementation(async () => ({ data: [{ amount_usd: 25, threshold_credits: 1000 }], error: null }))
-    expect(await recharge.readAutoRechargeStatus("u1")).toMatchObject({ active: true })
-    await recharge.attemptAutoRecharge("u1")
-    expect(h.piCreate.mock.calls[0]![0]).toMatchObject({ amount: 2500, metadata: { kind: "auto_recharge", loadUsd: "25", credits: "8000" } })
-  })
-
-  it("can be turned off as it is", async () => {
+  it("keeps its amount when its threshold changes, and can be turned off", async () => {
+    expect((await save({ enabled: true, thresholdCredits: 2000, amountUsd: 10 })).statusCode).toBe(200)
+    expect(h.updates.at(-1)).toMatchObject({ auto_recharge_enabled: true, auto_recharge_threshold_credits: 2000, auto_recharge_amount_usd: 10 })
     expect((await save({ enabled: false, amountUsd: 10 })).statusCode).toBe(200)
-    expect(h.updates.at(-1)).toMatchObject({ auto_recharge_enabled: false })
   })
 
-  it("takes no amount under $25, its own included", async () => {
+  it("takes no other amount under $25, and not the same one once it is off", async () => {
     const other = await save({ enabled: true, thresholdCredits: 1000, amountUsd: 20 })
     expect(other.statusCode).toBe(400)
     expect(other.json().error).toBe("amountUsd must be a whole dollar amount between 25 and 1000")
+    h.profile = { ...h.profile, auto_recharge_enabled: false }
     expect((await save({ enabled: true, thresholdCredits: 1000, amountUsd: 10 })).statusCode).toBe(400)
     expect(h.updates).toEqual([])
     expect((await save({ enabled: true, thresholdCredits: 1000, amountUsd: 25 })).statusCode).toBe(200)
+  })
+
+  it("changes nothing when the saved one cannot be read", async () => {
+    h.readFails = true
+    expect((await save({ enabled: true, thresholdCredits: 2000, amountUsd: 10 })).statusCode).toBe(500)
+    expect(h.updates).toEqual([])
   })
 })
 
