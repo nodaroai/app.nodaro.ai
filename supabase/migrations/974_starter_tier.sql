@@ -6,6 +6,9 @@
 -- backend/src/ee/billing/stripe-config.ts; both move in this change. Nothing is
 -- sold by this file: Starter is on sale once the Stripe catalogue names its price.
 
+-- Give up rather than queue every read of profiles behind a long transaction; the push is run again.
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_tier_check;
 ALTER TABLE public.profiles
   ADD CONSTRAINT profiles_tier_check

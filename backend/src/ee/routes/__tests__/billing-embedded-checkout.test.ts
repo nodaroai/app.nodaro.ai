@@ -37,7 +37,7 @@ vi.mock("@/ee/billing/stripe-config.js", () => ({
 }))
 
 const firstMonth = vi.hoisted(() => ({ couponFor: vi.fn() }))
-vi.mock("@/ee/billing/first-month.js", () => ({ firstMonthFor: firstMonth.couponFor, paidForPlanBefore: vi.fn() }))
+vi.mock("@/ee/billing/first-month.js", () => ({ FirstMonthUnavailableError: class extends Error {}, firstMonthFor: firstMonth.couponFor, paidForPlanBefore: vi.fn() }))
 
 vi.mock("@/ee/billing/provision-credits.js", () => ({ ensureStripeCustomer: vi.fn() }))
 

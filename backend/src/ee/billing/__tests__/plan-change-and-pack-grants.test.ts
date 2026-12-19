@@ -362,6 +362,24 @@ describe("invoice.paid — the paid plan-change invoice grants the gap, once", (
     warn.mockRestore()
   })
 
+  it("an upgrade invoice of 0 that the left plan's unused time paid for grants the gap (a yearly plan to a monthly one)", async () => {
+    mockSelect("subscriptions", { tier: "pro", user_id: "user-001" })
+    mockRpc.mockResolvedValueOnce({ data: [{ claimed: true, granted_credits: TIER_CREDITS.pro! - TIER_CREDITS.basic! }], error: null })
+
+    await handleInvoicePaid({
+      ...upgradeInvoice,
+      amountPaid: 0,
+      lines: [
+        { priceId: STRIPE_PRODUCTS.basic.yearly, amount: -10_000 },
+        { priceId: STRIPE_PRODUCTS.pro.monthly, amount: 5900 },
+      ],
+    })
+
+    expect(rpcCalls("grant_plan_change_credits")).toEqual([
+      expect.objectContaining({ p_from_credits: TIER_CREDITS.basic, p_to_credits: TIER_CREDITS.pro, p_amount_usd: 0 }),
+    ])
+  })
+
   it("a renewal invoice is recorded by the renewal funnel, never the plan-change grant or the generic record", async () => {
     mockSelect("subscriptions", { tier: "pro", user_id: "user-001" })
     mockRpc.mockResolvedValueOnce({ data: [{ outcome: "recorded", credits: 0, balance: null }], error: null })

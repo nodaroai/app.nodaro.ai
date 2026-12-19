@@ -18,6 +18,7 @@
  */
 
 import type { FastifyInstance, FastifyRequest } from "fastify"
+import type Stripe from "stripe"
 import { resolveEffectiveTier, resolveStoredTier } from "@nodaro/shared/credits"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
@@ -27,7 +28,7 @@ import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_L
 import { creditsForLoadUsd, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
 import { readBillingPlans } from "../billing/plans.js"
-import { firstMonthFor, paidForPlanBefore } from "../billing/first-month.js"
+import { FirstMonthUnavailableError, firstMonthFor, paidForPlanBefore } from "../billing/first-month.js"
 import { liveSubscriptionFirst } from "../billing/live-subscription-first.js"
 import { BILLING_UI_MODES, embeddedSessionAnswer, embeddedSessionParams, stripePublishableKey } from "../billing/embedded-checkout.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
@@ -219,6 +220,13 @@ async function keepsSavedRecharge(userId: string, amountUsd: number): Promise<bo
     return null
   }
   return data.auto_recharge_enabled === true && data.auto_recharge_amount_usd === amountUsd
+}
+
+/** Whether the subscription is still in a first month bought with a discount: its newest invoice is the one that began it. */
+async function paidDiscountedFirstInvoice(latest: Stripe.Subscription["latest_invoice"]): Promise<boolean> {
+  if (!latest) return false
+  const invoice = typeof latest === "string" ? await getStripe().invoices.retrieve(latest) : latest
+  return invoice.billing_reason === "subscription_create" && (invoice.total_discount_amounts ?? []).some((each) => each.amount > 0)
 }
 
 export async function billingRoutes(app: FastifyInstance) {
@@ -481,6 +489,9 @@ export async function billingRoutes(app: FastifyInstance) {
       if (uiMode === "embedded") return reply.send({ data: embeddedSessionAnswer(session) })
       return reply.send({ data: { url: session.url } })
     } catch (err) {
+      if (err instanceof FirstMonthUnavailableError) {
+        return reply.status(503).send({ error: "The price of your first month could not be read just now. Nothing was charged. Please try again in a moment." })
+      }
       console.error("[billing] Failed to create checkout session:", (err as Error).message)
       return reply.status(500).send({ error: "Failed to create checkout session" })
     }
@@ -850,7 +861,8 @@ export async function billingRoutes(app: FastifyInstance) {
       // Upgrade: invoice the difference now, and let Stripe apply the new
       // price only once that invoice is paid. Downgrade: today's request,
       // unchanged (nothing is charged; the unused time is credited on the
-      // next invoice).
+      // next invoice). In a discounted first month nothing is credited: the
+      // month's full credits stay, at the first month's price.
       const updated = await getStripe().subscriptions.update(
         sub.stripe_subscription_id,
         isUpgrade
@@ -861,7 +873,7 @@ export async function billingRoutes(app: FastifyInstance) {
             }
           : {
               items: [{ id: itemId, price: newPriceId }],
-              proration_behavior: "create_prorations",
+              proration_behavior: (await paidDiscountedFirstInvoice(stripeSub.latest_invoice)) ? "none" : "create_prorations",
             }
       )
 

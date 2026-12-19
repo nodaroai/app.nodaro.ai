@@ -181,6 +181,8 @@ interface PriceFacts {
 type PriceTable = ReadonlyMap<string, PriceFacts | null>
 
 interface Snapshot {
+  /** First-month coupons Stripe did not answer for in this read. */
+  readonly unreadCoupons: ReadonlySet<string>
   readonly plans: BillingPlans
   readonly readAt: number
   /** Some price failed to read (not archived — failed): read again sooner. */
@@ -309,23 +311,34 @@ async function readSnapshot(): Promise<Snapshot> {
   const planIds = PLAN_KEYS.flatMap((plan) => pricesOfPlan(STRIPE_PRODUCTS, plan).map(([id]) => id))
   const [{ prices, incomplete }, coupons] = await Promise.all([readStripePrices([...planIds, ...Object.keys(TOP_UPS)]), readFirstMonthCoupons()])
   warnOnMisbilledIntervals(prices)
-  return { plans: assemble(prices, coupons.read), readAt: Date.now(), incomplete: incomplete || coupons.incomplete }
+  return { plans: assemble(prices, coupons.read), readAt: Date.now(), incomplete: incomplete || coupons.incomplete, unreadCoupons: coupons.unread }
 }
 
 type CouponTable = ReadonlyMap<string, Stripe.Coupon>
 
 /** The first month's coupons. One that cannot be read is left out: that plan then offers no first month, at checkout too. */
-async function readFirstMonthCoupons(): Promise<{ readonly read: CouponTable; readonly incomplete: boolean }> {
+async function readFirstMonthCoupons(): Promise<{ readonly read: CouponTable; readonly unread: ReadonlySet<string>; readonly incomplete: boolean }> {
   const ids = [...new Set(Object.values(FIRST_MONTH_COUPONS))]
-  if (ids.length === 0) return { read: new Map(), incomplete: false }
+  if (ids.length === 0) return { read: new Map(), unread: new Set(), incomplete: false }
   const stripe = getStripe()
   const settled = await Promise.allSettled(ids.map((id) => stripe.coupons.retrieve(id, {}, STRIPE_REQUEST)))
   const read = new Map<string, Stripe.Coupon>()
+  const unread = new Set<string>()
   settled.forEach((outcome, i) => {
     if (outcome.status === "fulfilled") read.set(ids[i]!, outcome.value)
-    else console.warn(`[billing] first month: Stripe coupon ${ids[i]} could not be read; its plan offers none`)
+    else {
+      // A coupon Stripe does not have is no offer; any other failure is one that may pass.
+      if ((outcome.reason as { code?: unknown } | null)?.code !== "resource_missing") unread.add(ids[i]!)
+      console.warn(`[billing] first month: Stripe coupon ${ids[i]} could not be read; its plan offers none`)
+    }
   })
-  return { read, incomplete: read.size < ids.length }
+  return { read, unread, incomplete: read.size < ids.length }
+}
+
+/** Whether a plan's first-month coupon is named but could not be read just now: its offer is unknown, not absent. */
+export function firstMonthUnread(planId: string): boolean {
+  const id = FIRST_MONTH_COUPONS[planId as PlanKey]
+  return id !== undefined && (snapshot === null || snapshot.unreadCoupons.has(id))
 }
 
 /**

@@ -8,7 +8,7 @@
  * checkout charges what the page said, or neither offers anything.
  */
 import { supabase } from "../../lib/supabase.js"
-import { readBillingPlans, type FirstMonthPrice, type PlanMoney } from "./plans.js"
+import { firstMonthUnread, readBillingPlans, type FirstMonthPrice, type PlanMoney } from "./plans.js"
 
 /**
  * Whether the account ever paid for a plan: any paid plan invoice in the
@@ -49,13 +49,18 @@ export function firstMonthTerms(first: FirstMonthPrice, monthly: PlanMoney): str
   return `**You pay ${today} today for your first month. After that, your plan renews automatically at ${then} per month** until you cancel. Cancel before the renewal and you won't be charged ${then}.`
 }
 
+/** A new customer's first-month price could not be read: selling at the full price would charge more than the page said. */
+export class FirstMonthUnavailableError extends Error {}
+
 /** The first month this account's checkout of `plan` takes, or null. Monthly billing only. */
 export async function firstMonthFor(userId: string, plan: string, interval: "monthly" | "yearly"): Promise<FirstMonthCheckout | null> {
   if (interval !== "monthly") return null
   const read = await readBillingPlans()
-  if (!read.ok) return null
-  const monthly = read.plans.data.find((each) => each.id === plan)?.prices?.monthly
-  if (!monthly?.firstMonth) return null
+  const monthly = read.ok ? read.plans.data.find((each) => each.id === plan)?.prices?.monthly : undefined
+  if (!monthly?.firstMonth) {
+    if (firstMonthUnread(plan) && !(await paidForPlanBefore(userId))) throw new FirstMonthUnavailableError("first month: the price could not be read")
+    return null
+  }
   if (await paidForPlanBefore(userId)) return null
   return { couponId: monthly.firstMonth.couponId, terms: firstMonthTerms(monthly.firstMonth, monthly) }
 }
