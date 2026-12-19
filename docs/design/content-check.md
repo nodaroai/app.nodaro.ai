@@ -599,8 +599,10 @@ cached, `nosniff`, with a sandboxing content security policy, inline only as a
 picture, video or audio type, and as a download otherwise.
 **Release video.** A platform operator can restore a held, non-severe, settled
 single MP4 generation with its optional PNG thumbnail. One click marks the
-block wrong and restores the job and library item for the owner. It keeps
-the original charge and does not restart a workflow. The original decision
+block wrong, restores the job and adds the video to the owner's private
+media picker without sharing it. If the owner removes the video from the
+picker, repeating the release will not add it back. Release keeps the
+original charge and does not restart a workflow. The original decision
 and release audit remain. The private review copies still expire on schedule.
 The button is absent for expired or incomplete holds, deleted or restricted jobs,
 and until the database supports release.
