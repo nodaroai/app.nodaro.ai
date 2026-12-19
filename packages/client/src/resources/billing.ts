@@ -32,6 +32,14 @@ export interface BillingMonthlyPrice extends BillingMoney {
   priceId: string
   /** `null` when the price does not state it. */
   credits: BillingPriceCredits | null
+  /**
+   * What an account that never paid for a plan pays for the first month, with
+   * the month's full credits; the next month is `amount`. Show it only to an
+   * account whose `subscription()` says `firstMonthEligible` (or before
+   * sign-in): the checkout applies it by itself, and only for such an account.
+   * Absent when the plan has none.
+   */
+  firstMonth?: { amount: number; couponId: string }
 }
 
 /** A yearly price, what it comes to per month, and what it grants. */
@@ -94,6 +102,8 @@ export interface BillingTopUp {
 export interface BillingPlansResult {
   /** The free plan first, then each paid plan from the smallest. */
   data: BillingPlan[]
+  /** Plans no longer sold that subscriptions still renew on: to show a subscriber their own plan, never to offer. Absent while there are none. */
+  offSale?: BillingPlan[]
   /** The credit packs, from the smallest. */
   topUps: BillingTopUp[]
   /** Any whole amount in this range can be loaded as credits, at the same rate as the packs. */
@@ -134,6 +144,8 @@ export interface BillingSubscriptionResult {
    * as `"enterprise"`.
    */
   effectiveTier: string
+  /** Whether the account may take a plan's `firstMonth` price: it never paid for a plan. Absent when that could not be read, or on an older server. */
+  firstMonthEligible?: boolean
 }
 
 /** How this deployment bills, the same for every caller (`GET /v1/billing/surface`). */

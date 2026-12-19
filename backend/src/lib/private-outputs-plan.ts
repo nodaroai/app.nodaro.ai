@@ -2,7 +2,7 @@ import { hasCredits } from "./config.js"
 import { payerCoverage } from "./deployment-payer.js"
 
 /** The plans that include private outputs. Everything else (Free, Basic, pay-as-you-go) is public. */
-const PRIVATE_OUTPUTS_TIERS: ReadonlySet<string> = new Set(["standard", "pro", "business"])
+const PRIVATE_OUTPUTS_TIERS: ReadonlySet<string> = new Set(["starter", "standard", "pro", "business"])
 
 /**
  * Whether a person on this STORED plan may keep their outputs private: the one

@@ -26,6 +26,7 @@ import { createCheckoutSession, createPortalSession } from "../billing/stripe-en
 import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS, TOP_UPS } from "../billing/stripe-config.js"
 import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { readBillingPlans } from "../billing/plans.js"
+import { firstMonthCouponFor, paidForPlanBefore } from "../billing/first-month.js"
 import { liveSubscriptionFirst } from "../billing/live-subscription-first.js"
 import { BILLING_UI_MODES, embeddedSessionAnswer, embeddedSessionParams, stripePublishableKey } from "../billing/embedded-checkout.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
@@ -272,6 +273,16 @@ export async function billingRoutes(app: FastifyInstance) {
           })
         : "free"
 
+    // Whether the first month's price is this account's to take (first-month.ts):
+    // a page shows it only then. Left out when it cannot be read, or where a
+    // deployment pays: a page then shows the plan's own price.
+    const firstMonth = covered
+      ? {}
+      : await paidForPlanBefore(userId).then(
+          (paid) => ({ firstMonthEligible: !paid }),
+          () => ({}),
+        )
+
     const columns = "id, stripe_subscription_id, tier, status, stripe_price_id, current_period_start, current_period_end, cancel_at_period_end, cancel_at, canceled_at"
     const { data, error } = await supabase
       .from("subscriptions")
@@ -282,11 +293,11 @@ export async function billingRoutes(app: FastifyInstance) {
       .single()
 
     if (error || !data) {
-      return reply.status(200).send({ data: null, effectiveTier })
+      return reply.status(200).send({ data: null, effectiveTier, ...firstMonth })
     }
 
     // The live plan first: a newer row that ended does not hide it.
-    return reply.send({ data: await liveSubscriptionFirst(userId, columns, data), effectiveTier })
+    return reply.send({ data: await liveSubscriptionFirst(userId, columns, data), effectiveTier, ...firstMonth })
   })
 
   // Get transaction history for a user. JWT-only like every other billing
@@ -428,6 +439,12 @@ export async function billingRoutes(app: FastifyInstance) {
         return { success_url: successUrl, cancel_url: cancelUrl }
       }
 
+      // A new customer's first month (first-month.ts), read before the session
+      // this one replaces is expired: a failed read leaves that one usable.
+      // Stripe takes a coupon or a promotion code on one session, never both.
+      const plan = checkoutMode === "subscription" ? ON_SALE_PRICE_TO_PLAN[priceId] : undefined
+      const firstMonthCoupon = plan ? await firstMonthCouponFor(userId, plan.plan, plan.interval) : null
+
       const notReplaced = expireFirst === null ? null : await finishReplacement(userId, expireFirst)
       if (notReplaced) return reply.status(notReplaced.status).send(notReplaced.body)
 
@@ -445,7 +462,7 @@ export async function billingRoutes(app: FastifyInstance) {
         // Promotion codes apply to plans only. A credit pack is sold at its
         // price: its credits are fixed by the price, so a discount would buy
         // the same credits for less (and a 100%-off one for nothing).
-        ...(checkoutMode === "subscription" ? { allow_promotion_codes: true } : {}),
+        ...(checkoutMode === "subscription" ? (firstMonthCoupon ? { discounts: [{ coupon: firstMonthCoupon }] } : { allow_promotion_codes: true }) : {}),
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 

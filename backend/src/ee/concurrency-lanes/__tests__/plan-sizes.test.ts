@@ -449,7 +449,7 @@ describe("cloudPlanSizes", () => {
   it("is every plan tier, the table over the code defaults", async () => {
     db.tables.lane_plan_sizes.rows = db.tables.lane_plan_sizes.rows.filter((r) => r.tier !== "standard")
     const plans = await cloudPlanSizes()
-    expect(Object.keys(plans).sort()).toEqual(["basic", "business", "enterprise", "free", "payg", "pro", "standard"])
+    expect(Object.keys(plans).sort()).toEqual(["basic", "business", "enterprise", "free", "payg", "pro", "standard", "starter"])
     expect(plans.enterprise).toEqual(defaultLaneSizesForTier("business"))
     expect(plans.pro).toEqual({ provider: 11, llm: 21, local: 22, run: 9 })
     expect(plans.standard).toEqual(defaultLaneSizesForTier("standard"))

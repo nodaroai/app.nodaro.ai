@@ -7,7 +7,7 @@
 
 import { VIDEO_DURATION_TIERS } from "@nodaro/shared/models"
 import { defaultLaneSizesForTier, PARALLELISM_TIERS } from "../../lib/concurrency-lanes/defaults.js"
-import { PLAN_KEYS, resolveStripeCatalog, type PlanKey, type PlanPrice, type StripeProduct } from "./stripe-catalog.js"
+import { PLAN_KEYS, plansOnSale, pricesOfPlan, resolveStripeCatalog, type PlanKey, type PlanPrice, type StripeProducts } from "./stripe-catalog.js"
 
 /**
  * Every Vidu Q4 4K composite the credit identifier can emit
@@ -32,14 +32,17 @@ const GEMINI_OMNI_12_4K_COMPOSITES: readonly string[] = (VIDEO_DURATION_TIERS["g
  */
 const CATALOG = resolveStripeCatalog({ secretKey: process.env.STRIPE_SECRET_KEY, testCatalog: process.env.STRIPE_TEST_CATALOG })
 
-export const STRIPE_PRODUCTS: Readonly<Record<PlanKey, StripeProduct>> = CATALOG.products
+export const STRIPE_PRODUCTS: StripeProducts = CATALOG.products
+
+/** The plans a new checkout or a plan change can pick, from the smallest. */
+export const PLANS_ON_SALE: readonly PlanKey[] = plansOnSale(CATALOG.products)
+
+/** By plan: the Stripe coupon of a new customer's first month (first-month.ts). */
+export const FIRST_MONTH_COUPONS: Readonly<Partial<Record<PlanKey, string>>> = CATALOG.firstMonth ?? {}
 
 /** The prices on sale → { plan, interval }. Checkout and plan changes accept only these. */
 export const ON_SALE_PRICE_TO_PLAN: Record<string, PlanPrice> = Object.fromEntries(
-  PLAN_KEYS.flatMap((plan): Array<[string, PlanPrice]> => [
-    [STRIPE_PRODUCTS[plan].monthly, { plan, interval: "monthly" }],
-    [STRIPE_PRODUCTS[plan].yearly, { plan, interval: "yearly" }],
-  ]),
+  PLANS_ON_SALE.flatMap((plan) => pricesOfPlan(STRIPE_PRODUCTS, plan)),
 )
 
 /**
@@ -47,7 +50,10 @@ export const ON_SALE_PRICE_TO_PLAN: Record<string, PlanPrice> = Object.fromEntri
  * keep resolving to their plan (tier, monthly credits on a yearly plan), but a
  * new checkout or plan change can never pick them.
  */
-export const RETIRED_PRICE_TO_PLAN: Record<string, PlanPrice> = { ...CATALOG.retired }
+export const RETIRED_PRICE_TO_PLAN: Record<string, PlanPrice> = {
+  ...CATALOG.retired,
+  ...Object.fromEntries(PLAN_KEYS.filter((plan) => !PLANS_ON_SALE.includes(plan)).flatMap((plan) => pricesOfPlan(STRIPE_PRODUCTS, plan))),
+}
 
 /** Every price a subscription can be on (on sale or retired) → { plan, interval }. */
 export const PRICE_TO_PLAN: Record<string, PlanPrice> = {
@@ -100,6 +106,8 @@ export const TIER_CREDITS: Record<string, number> = {
   // an account that already holds 1,500 keeps them).
   free: 300,
   basic: 4500,
+  // Its own tier, never Basic renamed: Basic's subscribers keep 4,500 at their price.
+  starter: 7000,
   standard: 11000,
   pro: 23000,
   business: 52000,
@@ -130,6 +138,7 @@ export const TIER_STORAGE_LIMITS: Record<string, number> = {
   free: 1 * 1024 * 1024 * 1024,          // 1 GB
   payg: 10 * 1024 * 1024 * 1024,         // 10 GB — write-managed floor, = basic
   basic: 10 * 1024 * 1024 * 1024,        // 10 GB
+  starter: 25 * 1024 * 1024 * 1024,      // 25 GB, = standard
   standard: 25 * 1024 * 1024 * 1024,     // 25 GB
   pro: 50 * 1024 * 1024 * 1024,          // 50 GB
   business: 200 * 1024 * 1024 * 1024,    // 200 GB

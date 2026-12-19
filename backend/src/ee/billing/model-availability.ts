@@ -18,7 +18,7 @@ import { modelNeedsPaidPlanMessage, modelTierRestrictedMessage } from "../../lib
 // Tier order for restriction checks. payg ranks above free and below basic:
 // inert while all model_pricing.tier_restriction seeds are null, but keeps an
 // admin-set "basic and up" restriction meaning "not for payg" deliberately.
-export const TIER_ORDER = ["free", "payg", "basic", "standard", "pro", "business"] as const
+export const TIER_ORDER = ["free", "payg", "basic", "starter", "standard", "pro", "business"] as const
 
 export type ModelAvailabilityRefusal =
   | { readonly reason: "disabled"; readonly error: string }

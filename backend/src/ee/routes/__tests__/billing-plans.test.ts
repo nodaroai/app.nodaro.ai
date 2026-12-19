@@ -61,7 +61,8 @@ import { STRIPE_PRODUCTS, TIER_CREDITS, TIER_PARALLELISM, TIER_STORAGE_LIMITS, T
 import { LOAD_CURRENCY, LOAD_RATE_ANCHORS, MAX_LOAD_USD, MIN_LOAD_USD } from "../../billing/load-rate.js"
 import { FREE_VIDEO_LIMITS_DEFAULTS } from "../../billing/free-video-limits.js"
 
-const PLANS = Object.entries(STRIPE_PRODUCTS)
+// The live catalogue: every plan in both intervals (Starter, monthly only, is in stripe-catalog.test.ts).
+const PLANS = Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string }]>
 const PLAN_PRICE_IDS = PLANS.flatMap(([, p]) => [p.monthly, p.yearly])
 const PACK_PRICE_IDS = Object.keys(TOP_UPS)
 const ALL_PRICE_IDS = [...PLAN_PRICE_IDS, ...PACK_PRICE_IDS]

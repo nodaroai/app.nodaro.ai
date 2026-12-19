@@ -120,12 +120,26 @@ describe("GET /v1/billing/subscription: the live plan first", () => {
   it("a newest row that is live is answered from the one read, as before", async () => {
     state.db.tables.subscriptions = [{ ...REFUSED, created_at: "2026-10-01T00:00:00.000Z" }, FIRST]
     expect((await read()).data).toMatchObject({ id: "first" })
-    expect(state.tablesRead).toEqual(["profiles", "subscriptions"])
+    expect(state.tablesRead).toEqual(["profiles", "transactions", "subscriptions"])
   })
 
   it("no subscription at all: null, from the one read", async () => {
-    expect(await read()).toEqual({ data: null, effectiveTier: "pro" })
-    expect(state.tablesRead).toEqual(["profiles", "subscriptions"])
+    expect(await read()).toEqual({ data: null, effectiveTier: "pro", firstMonthEligible: true })
+    expect(state.tablesRead).toEqual(["profiles", "transactions", "subscriptions"])
+  })
+
+  it("the first month is for an account that never paid for a plan: a pack does not count, an ended plan does", async () => {
+    const paid = (over: Row): Row => ({ id: "t1", user_id: USER, type: "subscription", amount_usd: 12, ...over })
+    const eligible = async () => ((await read()) as { firstMonthEligible?: boolean }).firstMonthEligible
+    state.db.tables.transactions = [paid({ type: "topup" })]
+    expect(await eligible()).toBe(true)
+    state.db.tables.transactions = [paid({ user_id: "someone-else" })]
+    expect(await eligible()).toBe(true)
+    state.db.tables.transactions = [paid({ amount_usd: 0 })]
+    expect(await eligible()).toBe(true)
+    state.db.tables.subscriptions = [{ ...FIRST, status: "canceled" }]
+    state.db.tables.transactions = [paid({})]
+    expect(await eligible()).toBe(false)
   })
 
   it("a failed read of the live row answers the newest rather than an error", async () => {

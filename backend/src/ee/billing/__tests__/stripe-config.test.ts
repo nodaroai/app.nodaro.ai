@@ -24,7 +24,7 @@ describe("stripe-config", () => {
     })
 
     it("each product has productId, monthly, yearly as non-empty strings", () => {
-      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS)) {
+      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string }]>) {
         expect(product.productId, `${tier}.productId`).toEqual(expect.any(String))
         expect(product.productId.length, `${tier}.productId length`).toBeGreaterThan(0)
         expect(product.monthly, `${tier}.monthly`).toEqual(expect.any(String))
@@ -41,7 +41,7 @@ describe("stripe-config", () => {
     })
 
     it("every STRIPE_PRODUCTS price ID exists in ON_SALE_PRICE_TO_PLAN", () => {
-      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS)) {
+      for (const [tier, product] of Object.entries(STRIPE_PRODUCTS) as Array<[string, { productId: string; monthly: string; yearly: string }]>) {
         expect(ON_SALE_PRICE_TO_PLAN[product.monthly], `${tier} monthly`).toEqual({
           plan: tier,
           interval: "monthly",

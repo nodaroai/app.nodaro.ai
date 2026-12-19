@@ -7,8 +7,13 @@
  * Pure: the key and the setting come in as arguments, so stripe-config.ts
  * resolves it once at load and tests can ask it directly.
  *
- * A test catalogue is used only when it is whole: the four plans with both
- * intervals, distinct price ids, and the packs on the live ladder credit for
+ * Starter (decided 2026-12-18) joins a catalogue with its price: while a
+ * catalogue names none, Basic and Standard are sold as before; once it does,
+ * Starter, Pro and Business are sold, and Basic's and Standard's prices keep
+ * renewing for the subscriptions already on them ({@link plansOnSale}).
+ *
+ * A test catalogue is used only when it is whole: the four long-standing plans
+ * with both intervals, distinct price ids, and the packs on the live ladder credit for
  * credit (each pack grants what its live twin grants, so a pack bought in test
  * mode tests the real grant). Anything else keeps the live ids with one
  * warning: test mode cannot sell a live id, so a mistake shows as an
@@ -16,13 +21,20 @@
  */
 import { z } from "zod"
 
-export const PLAN_KEYS = ["basic", "standard", "pro", "business"] as const
+/** Every paid plan an account can be on, by its monthly credits. */
+export const PLAN_KEYS = ["basic", "starter", "standard", "pro", "business"] as const
 export type PlanKey = (typeof PLAN_KEYS)[number]
 
 export interface StripeProduct {
   readonly productId: string
   readonly monthly: string
-  readonly yearly: string
+  /** null: the plan is not sold yearly. */
+  readonly yearly: string | null
+}
+
+/** Starter only where the catalogue sells it; the other four always, in both intervals. */
+export type StripeProducts = Readonly<Record<Exclude<PlanKey, "starter">, StripeProduct & { readonly yearly: string }>> & {
+  readonly starter?: StripeProduct
 }
 
 export interface PlanPrice {
@@ -31,7 +43,12 @@ export interface PlanPrice {
 }
 
 export interface StripeCatalog {
-  readonly products: Readonly<Record<PlanKey, StripeProduct>>
+  readonly products: StripeProducts
+  /**
+   * A new customer's first month: by plan, the Stripe coupon (an amount off,
+   * `duration: once`) the checkout puts on its monthly price (first-month.ts).
+   */
+  readonly firstMonth?: Readonly<Partial<Record<PlanKey, string>>>
   /** Prices no longer sold that existing subscriptions still renew on. */
   readonly retired: Readonly<Record<string, PlanPrice>>
   /** A fixed credit pack's price id → the credits it grants. */
@@ -78,11 +95,29 @@ export const LIVE_STRIPE_CATALOG: StripeCatalog = Object.freeze({
   }),
 })
 
+/** The plans a new checkout or a plan change can pick, from the smallest. */
+export function plansOnSale(products: StripeProducts): readonly PlanKey[] {
+  return products.starter ? ["starter", "pro", "business"] : ["basic", "standard", "pro", "business"]
+}
+
+/** A plan's price ids with their interval: one for a plan sold monthly only. */
+export function pricesOfPlan(products: StripeProducts, plan: PlanKey): Array<[string, PlanPrice]> {
+  const product: StripeProduct | undefined = products[plan]
+  if (!product) return []
+  return [
+    [product.monthly, { plan, interval: "monthly" }],
+    ...(product.yearly ? [[product.yearly, { plan, interval: "yearly" }] as [string, PlanPrice]] : []),
+  ]
+}
+
 const priceId = z.string().regex(/^price_[A-Za-z0-9]+$/)
 const product = z.object({ productId: z.string().regex(/^prod_[A-Za-z0-9]+$/), monthly: priceId, yearly: priceId }).strict()
+const monthlyOnly = z.object({ productId: z.string().regex(/^prod_[A-Za-z0-9]+$/), monthly: priceId, yearly: z.null().default(null) }).strict()
+const couponId = z.string().min(1).max(200)
 const testCatalogSchema = z
   .object({
-    products: z.object({ basic: product, standard: product, pro: product, business: product }).strict(),
+    products: z.object({ basic: product, starter: monthlyOnly.optional(), standard: product, pro: product, business: product }).strict(),
+    firstMonth: z.object({ pro: couponId.optional(), business: couponId.optional() }).strict().optional(),
     retired: z.record(priceId, z.object({ plan: z.enum(PLAN_KEYS), interval: z.enum(["monthly", "yearly"]) }).strict()).default({}),
     topUps: z.record(priceId, z.number().int().positive()),
   })
@@ -91,7 +126,7 @@ const testCatalogSchema = z
 /** Why a test catalogue cannot be used, or null when it is whole. */
 function catalogProblem(catalog: StripeCatalog): string | null {
   const ids = [
-    ...PLAN_KEYS.flatMap((plan) => [catalog.products[plan].monthly, catalog.products[plan].yearly]),
+    ...PLAN_KEYS.flatMap((plan) => pricesOfPlan(catalog.products, plan).map(([id]) => id)),
     ...Object.keys(catalog.retired),
     ...Object.keys(catalog.topUps),
   ]

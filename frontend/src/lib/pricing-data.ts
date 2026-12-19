@@ -182,6 +182,7 @@ export const TIER_STORAGE_BYTES: Record<string, number> = {
   free: 1 * 1024 * 1024 * 1024,          // 1 GB
   payg: 10 * 1024 * 1024 * 1024,         // 10 GB — derived tier, = basic
   basic: 10 * 1024 * 1024 * 1024,        // 10 GB
+  starter: 25 * 1024 * 1024 * 1024,      // 25 GB
   standard: 25 * 1024 * 1024 * 1024,     // 25 GB
   pro: 50 * 1024 * 1024 * 1024,          // 50 GB
   business: 200 * 1024 * 1024 * 1024,    // 200 GB
@@ -202,6 +203,7 @@ export const TIER_PARALLELISM: Record<string, number> = {
   free: 2,
   payg: 4, // derived tier, = basic
   basic: 4,
+  starter: 6,
   standard: 6,
   pro: 10,
   business: 12,

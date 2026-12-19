@@ -101,6 +101,76 @@ describe("stripe-config under a test-mode deployment", () => {
   })
 })
 
+describe("a catalogue that sells Starter", () => {
+  const WITH_STARTER = {
+    ...TEST_CATALOG,
+    products: { ...TEST_CATALOG.products, starter: { productId: "prod_TestStarter", monthly: "price_TestStarterM" } },
+    firstMonth: { pro: "first_pro", business: "first_business" },
+  }
+  afterEach(() => {
+    vi.doUnmock("../../../lib/config.js")
+    vi.doUnmock("../stripe-client.js")
+    vi.doUnmock("../../../lib/concurrency-lanes/sizes.js")
+    vi.doUnmock("../../lib/free-plan-video-limits.js")
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+  async function load(coupons: Record<string, unknown>) {
+    vi.resetModules()
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_x")
+    vi.stubEnv("STRIPE_TEST_CATALOG", JSON.stringify(WITH_STARTER))
+    const real = await vi.importActual<typeof import("../../../lib/config.js")>("../../../lib/config.js")
+    vi.doMock("../../../lib/config.js", () => ({ ...real, config: { ...real.config, STRIPE_SECRET_KEY: "sk_test_x" } }))
+    vi.doMock("../../../lib/concurrency-lanes/sizes.js", () => ({ lastMirroredEnforced: () => false }))
+    vi.doMock("../../lib/free-plan-video-limits.js", () => ({ freePlanVideoLimits: async () => ({ enabled: true, maxSeconds: 4 }) }))
+    const usd: Record<string, number> = { StarterM: 19, BasicM: 12, BasicY: 120, StandardM: 29, StandardY: 288, ProM: 59, ProY: 588, BusinessM: 129, BusinessY: 1308, Pack10: 10, Pack25: 25, Pack50: 50, Pack100: 100 }
+    vi.doMock("../stripe-client.js", () => ({
+      getStripe: () => ({
+        prices: { retrieve: async (id: string) => ({ id, active: true, currency: "usd", unit_amount: usd[id.replace("price_Test", "")]! * 100, recurring: id.includes("Pack") ? null : { interval: id.endsWith("Y") ? "year" : "month", interval_count: 1 } }) },
+        coupons: { retrieve: async (id: string) => coupons[id] ?? Promise.reject(new Error("No such coupon")) },
+      }),
+    }))
+    return { cfg: await import("../stripe-config.js"), plans: await import("../plans.js") }
+  }
+  const coupon = (off: number, over: Record<string, unknown> = {}) => ({ valid: true, duration: "once", amount_off: off * 100, currency: "usd", ...over })
+
+  it("sells Starter, Pro and Business; Basic and Standard are never sold again and keep renewing with their credits", async () => {
+    const { cfg } = await load({})
+    expect(cfg.PLANS_ON_SALE).toEqual(["starter", "pro", "business"])
+    expect(cfg.ON_SALE_PRICE_TO_PLAN.price_TestStarterM).toEqual({ plan: "starter", interval: "monthly" })
+    for (const id of ["price_TestBasicM", "price_TestBasicY", "price_TestStandardM", "price_TestStandardY"]) {
+      expect(cfg.ON_SALE_PRICE_TO_PLAN[id], id).toBeUndefined()
+      expect(cfg.PRICE_TO_PLAN[id], id).toBeDefined()
+    }
+    expect(cfg.TIER_CREDITS[cfg.getTierFromPriceId("price_TestBasicM")]).toBe(4500)
+    expect(cfg.TIER_CREDITS.starter).toBe(7000)
+  })
+
+  it("answers the first month as the price less its coupon, on the two plans alone, and the plans off sale apart", async () => {
+    const { plans } = await load({ first_pro: coupon(12), first_business: coupon(82) })
+    const read = await plans.readBillingPlans()
+    if (!read.ok) throw new Error(read.code)
+    expect(read.plans.data.map((p) => p.id)).toEqual(["free", "starter", "pro", "business"])
+    expect(read.plans.offSale?.map((p) => p.id)).toEqual(["basic", "standard"])
+    expect(read.plans.data.map((p) => p.prices?.monthly?.firstMonth?.amount)).toEqual([undefined, undefined, 47, 47])
+    expect(read.plans.data[1]!.prices).toMatchObject({ monthly: { amount: 19, credits: { amount: 7000, per: "month" } }, yearly: null })
+  })
+
+  it.each([
+    ["repeats", coupon(12, { duration: "forever" })],
+    ["is a percent", coupon(0, { amount_off: null, percent_off: 20 })],
+    ["leaves nothing to pay", coupon(59)],
+    ["is in another currency", coupon(12, { currency: "eur" })],
+    ["is used up", coupon(12, { valid: false })],
+  ])("offers no first month by a coupon that %s", async (_why, bad) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { plans } = await load({ first_pro: bad })
+    const read = await plans.readBillingPlans()
+    if (!read.ok) throw new Error(read.code)
+    for (const plan of read.plans.data) expect(plan.prices?.monthly?.firstMonth).toBeUndefined()
+  })
+})
+
 describe("GET /v1/billing/plans under a test-mode deployment", () => {
   afterEach(() => {
     vi.doUnmock("../../../lib/config.js")
