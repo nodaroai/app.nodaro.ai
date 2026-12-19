@@ -38,7 +38,14 @@ BEGIN
   UPDATE public.jobs SET restricted_at=NULL WHERE id=job;
   IF public.admin_release_held_video('staging',cid,job,owner_id,keys,delivery) <> 'published'
     THEN RAISE EXCEPTION 'first release'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.assets WHERE job_id=job AND user_id=owner_id
+      AND in_library AND NOT is_library_item AND NOT is_shared AND restricted_at IS NULL
+      AND r2_url=delivery->>'url' AND metadata->>'thumbnail_url'=delivery->>'thumbnailUrl')
+    THEN RAISE EXCEPTION 'release must appear in the owner private library only'; END IF;
+  -- Repeating a release after the owner removes the item must respect that choice.
+  UPDATE public.assets SET in_library=false WHERE job_id=job;
   IF public.admin_release_held_video('staging',cid,job,owner_id,keys,delivery) <> 'released'
+    OR EXISTS (SELECT 1 FROM public.assets WHERE job_id=job AND in_library)
     THEN RAISE EXCEPTION 'duplicate release'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.jobs WHERE id=job AND status='completed' AND error_message IS NULL
       AND output_data->>'videoUrl'=delivery->>'url' AND output_data->>'thumbnailUrl'=delivery->>'thumbnailUrl'

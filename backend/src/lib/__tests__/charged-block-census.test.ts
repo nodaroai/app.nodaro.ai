@@ -124,12 +124,17 @@ describe("migration 940 keeps the mark server-only, and a deliberate refund alwa
   const m940 = readFileSync(join(MIGRATIONS, "940_content_check_kept_charge.sql"), "utf8")
 
   it("only settlement and the operator release of an already settled video touch the mark", () => {
-    expect(files.filter((f) => COLUMNS.test(readFileSync(join(MIGRATIONS, f), "utf8")))).toEqual(["940_content_check_kept_charge.sql", "960_release_held_video.sql"])
-    const release = readFileSync(join(MIGRATIONS, "960_release_held_video.sql"), "utf8")
-    expect(release).toContain("j.billing_charged_block IS DISTINCT FROM true OR j.billing_force_refund IS TRUE")
-    expect(release).toContain("WHERE id=j.usage_log_id AND status='committed' FOR SHARE")
-    expect(release.match(/billing_charged_block\s*=\s*\w+/g)).toEqual(["billing_charged_block=false"])
-    expect(release.match(/charged_block_replay\s*=\s*\w+/g)).toEqual(["charged_block_replay=NULL"])
+    const releases = ["960_release_held_video.sql", "972_release_video_private_library.sql"]
+    expect(files.filter((f) => COLUMNS.test(readFileSync(join(MIGRATIONS, f), "utf8")))).toEqual([
+      "940_content_check_kept_charge.sql", ...releases,
+    ])
+    for (const file of releases) {
+      const release = readFileSync(join(MIGRATIONS, file), "utf8")
+      expect(release).toContain("j.billing_charged_block IS DISTINCT FROM true OR j.billing_force_refund IS TRUE")
+      expect(release).toContain("WHERE id=j.usage_log_id AND status='committed' FOR SHARE")
+      expect(release.match(/billing_charged_block\s*=\s*\w+/g)).toEqual(["billing_charged_block=false"])
+      expect(release.match(/charged_block_replay\s*=\s*\w+/g)).toEqual(["charged_block_replay=NULL"])
+    }
   })
 
   it("no migration grants the columns to a client role; 940 revokes them and refuses a client's marked insert", () => {

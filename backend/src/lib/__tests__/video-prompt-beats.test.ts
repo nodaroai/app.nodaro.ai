@@ -125,11 +125,20 @@ describe("assembly of complete recorded beats", () => {
     const word = beatWriter(plan, [{ ...scenes[0]!, audio }, scenes[1]], slots)!
     expect(word.schema.parse(one({ direction: "Golden light." })).clips[0]!.prompt).toContain("“Go”")
   })
-  it.each(["The rider lip-syncs", "A background vocalist sings"])("keeps %s attached to a single lyric", cue => {
+  it.each(["The rider lip-syncs", "A background vocalist sings", "A vocalist sings passionately",
+    "A vocalist builds to the emotional phrase", "The singer carries the next line",
+    "A vocalist sings a soaring line,", "A vocalist sings an emotional phrase,"])("keeps %s attached to a single lyric", cue => {
     const writer = beatWriter(plan, scenes, slots)!
     const text = writer.schema.parse(one({ direction: cue + " “l'été est là”." })).clips[0]!.prompt
     expect(text).toContain(cue + " “l'été est là”")
     expect(text.match(/l'été est là/g)).toHaveLength(1)
+  })
+  it("keeps spoken and printed words distinct from a matching lyric", () => {
+    const writer = beatWriter(plan, scenes, slots)!
+    for (const cue of ["The vocalist says", "A singer reads the sign", "The track is titled"]) {
+      const text = writer.schema.parse(one({ direction: cue + " “l'été est là”." })).clips[0]!.prompt
+      expect(text).toContain("Sung words “l'été est là”")
+    }
   })
   it("holds the last pose through a short audio tail without changing the source shot", () => {
     const writer = beatWriter({ ...plan, totalMs: 4064, maxSeconds: 5 }, scenes, slots)!
